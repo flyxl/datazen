@@ -887,6 +887,67 @@ steps:
         self.expect_rendered(closed, key="workflow-history-list-item-overflow-6")
         self.assertEqual(history.read_bytes(), original)
 
+    def test_workflow_saved_steps_scroll_independently_from_history_panel_tabs(self):
+        """Use the saved result only; do not reconnect, run SQL or mutate history."""
+        fixture(self.store, self.db)
+        saved_db = self.db.read_bytes()
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        step_id = lambda index: f"customer_snapshot_step_{index:02}"
+        steps = [{
+            "stepId": step_id(index), "stepType": "query", "status": "success",
+            "executionTimeMs": 1, "connectionName": "Rune SQLite E2E",
+            "sqlExecuted": f"SELECT customer_name AS person FROM customers WHERE id={customer}",
+            "result": {"columns": [{"name": "person", "dataType": "TEXT"}],
+                       "rows": [[label]], "rows_count": 1},
+        } for index in range(1, 9)
+          for customer, label in [(1, "fixture-ada") if index == 1 else (2, "fixture-lin")]]
+        history = self.root / "workflow-run-history.json"
+        records = [{
+            "id": f"wide-report-{index}", "workflowId": "saved-sqlite-history",
+            "workflowName": f"Saved SQLite Customer Report {index}", "variables": {},
+            "createdAt": f"2026-01-01T00:00:0{index}Z",
+            "result": {"success": True, "finalOutput": "", "totalTimeMs": index,
+                       "steps": steps if index == 6 else []},
+        } for index in range(1, 7)]
+        history.write_text(json.dumps(records), encoding="utf-8")
+        saved_history = history.read_bytes()
+        actions = [tap(.5, "rail-workflows"), tap(1.8, "workflow-side-tab-history")]
+        actions.extend(tap(3 + index * .55, f"workflow-history-list-item-wide-report-{index}")
+                       for index in range(1, 7))
+        panels = "workflow-panel-tabs-scroll"
+        substeps = "workflow-steps-scroll"
+        size = "960x640"
+        panel_scroll = {"t": 7.1, "type": "wheel", "key": panels, "dx": -2500}
+        top = self.replay([*actions, panel_scroll], until=7.8, size=size)
+        rect = self._settled_rect
+        outer = rect(top, panels)
+        inner = rect(top, substeps)
+        self.assertLess(outer[1] + outer[3], inner[1])
+        outer_tail = rect(top, "workflow-tab-hist-6-close")
+        self.assertLessEqual(outer_tail[0] + outer_tail[2], outer[0] + outer[2] + 1)
+        self.expect_rendered(top, key="workflow-step-detail-id", text=step_id(8))
+        self.expect_rendered(top, key="workflow-step-table-cell-0-0", text="fixture-lin")
+        grid = rect(top, "workflow-step-table")
+
+        trailing = f"workflow-step-{step_id(1)}"
+        step_scroll = {"t": 8.0, "type": "wheel", "key": substeps, "dx": -2500}
+        bottom = self.replay([*actions, panel_scroll, step_scroll, tap(8.7, trailing)],
+                             until=9.7, size=size)
+        trailing_rect = rect(bottom, trailing)
+        self.assertGreaterEqual(trailing_rect[0], inner[0] - 1)
+        self.assertLessEqual(trailing_rect[0] + trailing_rect[2], inner[0] + inner[2] + 1)
+        self.assertEqual(rect(bottom, panels), outer)
+        self.assertEqual(rect(bottom, substeps), inner)
+        self.assertEqual(rect(bottom, "workflow-tab-hist-6-close"), outer_tail)
+        self.assertEqual(rect(bottom, "workflow-step-table"), grid)
+        self.expect_rendered(bottom, key="workflow-step-detail-id", text=step_id(1))
+        self.expect_rendered(bottom, key="workflow-step-table-col-type-0", text="TEXT")
+        self.expect_rendered(bottom, key="workflow-step-table-cell-0-0", text="fixture-ada")
+        self.assertEqual(history.read_bytes(), saved_history)
+        self.assertEqual(self.db.read_bytes(), saved_db)
+
     def test_legacy_workflow_history_survives_restart_and_requires_confirmation_to_clear(self):
         """Migrate SW-03 and history tab reuse using actual SQLite and native storage."""
         fixture(self.store, self.db)

@@ -1535,23 +1535,29 @@ fn run_status_row(state: &AppState, result: &WorkflowExecutionResult, k: &Kit) -
 /// `stepIndices`), each with the status icon ladder and the `[{stepType}]`
 /// chip.
 fn steps_bar(state: &AppState, result: &WorkflowExecutionResult, k: &Kit) -> El {
-    let mut bar = row()
+    let bar = row()
         .key("workflow-steps")
         .w_full()
         .shrink()
         .items_center()
-        .gap(4.0)
-        .px(12.0)
         .py(4.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .fill(k.c.surface_weak);
+    let mut tabs = row().items_center().gap(4.0).px(12.0);
     let indices = step_indices(result, state.workflow_step_order());
     for index in indices {
         let Some(step) = result.steps.get(index) else { continue };
         let active = state.workflow_active_step == Some(index);
-        bar = bar.child(step_tab(step, index, active, k));
+        tabs = tabs.child(step_tab(step, index, active, k));
     }
-    bar
+    bar.child(
+        row()
+            .key("workflow-steps-scroll")
+            .grow(1.0)
+            .min_w(0.0)
+            .scroll_x()
+            .child(tabs),
+    )
 }
 
 /// React's `stepIndices` memo: every index, reversed for `desc`.
