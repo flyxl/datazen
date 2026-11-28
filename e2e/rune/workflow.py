@@ -425,12 +425,21 @@ steps:
         editor = "workflow-form-step-0-sql-input"
         # The empty seed and stored value use the same addressable edit control.
         initial = self.replay(edit, until=3.2)
-        self.expect_rendered(initial, key=editor, text=old_sql)
+        self.expect_rendered(initial, key="input", within=editor, text=old_sql)
+        before_edit = store.read_bytes()
         wheel = {"t": 3.3, "type": "wheel", "key": "workflow-edit-visual", "dy": -480}
-        saved = self.replay([
-            *edit, wheel, tap(4.2, editor), key(4.4, "a", cmd=True),
-            type_text(4.55, new_sql), tap(7.5, "workflow-yaml-save"),
-        ], until=8.8)
+        typing = [
+            *edit, wheel, tap(4.2, f"{editor}/input"), key(4.4, "a", cmd=True),
+            type_text(4.55, new_sql),
+        ]
+        typed = self.replay(typing, until=7.25)
+        self.expect_rendered(typed, key="input", within=editor, text=new_sql)
+        landed = [node for node in typed["elements"]
+                  if node.get("path", "").endswith(f"/{editor}/input") and not node.get("exiting")]
+        self.assertEqual(len(landed), 1)
+        self.assertTrue(landed[0].get("focused"), "actual edit field owns focus before Save")
+        self.assertEqual(store.read_bytes(), before_edit)
+        saved = self.replay([*typing, tap(7.5, "workflow-yaml-save")], until=8.8)
         self.expect_rendered(saved, key=f"workflow-{name}")
         self.assertFalse(visible(saved, key=editor))
         rows = [row for row in json.loads(store.read_text(encoding="utf-8")) if row["name"] == name]
@@ -439,7 +448,7 @@ steps:
         self.assertNotIn(old_sql, rows[0]["definitionYaml"])
 
         reopened = self.replay(edit, until=3.2)
-        self.expect_rendered(reopened, key=editor, text=new_sql)
+        self.expect_rendered(reopened, key="input", within=editor, text=new_sql)
         run = self.replay([
             tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-workflows"),
             tap(4.5, f"workflow-{name}"), tap(6, "workflow-execute-button"),
