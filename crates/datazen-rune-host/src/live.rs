@@ -2913,6 +2913,17 @@ impl LiveAdapter {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn native_app_version(&self) -> Option<String> {
+        // The release guard checks this canonical version against tauri.conf.json.
+        // CARGO_PKG_VERSION here belongs to the Rune host crate, not the app.
+        #[derive(serde::Deserialize)]
+        struct Release {
+            version: String,
+        }
+        let release: Release = serde_json::from_str(include_str!("../../../package.json")).ok()?;
+        (!release.version.trim().is_empty()).then_some(release.version)
+    }
+
     fn supports_native_saved_tunnels(&self) -> bool {
         true
     }

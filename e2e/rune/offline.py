@@ -6,6 +6,7 @@ import sqlite3
 import sys
 
 from contextlib import closing
+from pathlib import Path
 
 from scenarios import open_tool_steps, fixture, query_steps, tap, type_text, visible
 
@@ -36,6 +37,31 @@ def fill(t, element, value):
 
 class OfflineJourneys:
     """Mix into the native replay harness; no externally hosted service."""
+
+    def test_settings_general_displays_the_desktop_release_version(self):
+        # Independent oracle: the Tauri desktop app reads this product version;
+        # the native executable must not display the Rune host crate's version.
+        repo = Path(__file__).resolve().parents[2]
+        config = repo / "crates" / "datazen-desktop" / "tauri.conf.json"
+        version = json.loads(config.read_text(encoding="utf-8"))["version"]
+        self.assertIsInstance(version, str)
+        self.assertTrue(version.strip())
+        settings = self.root / "settings.json"
+        original = b'{"ui":{"language":"en","themeMode":"light"},"keep":"sentinel"}'
+        settings.write_bytes(original)
+
+        general = self.replay([SETTINGS], until=2.2)
+        self.expect_rendered(general, key="settings-app-version", within="settings-section-general")
+        self.expect_rendered(general, text=f"DataZen v{version}", within="settings-app-version")
+        language = self._settled_rect(general, "settings-language-row")
+        about = self._settled_rect(general, "settings-app-version")
+        self.assertGreaterEqual(about[1], language[1] + language[3])
+        self.expect_rendered(general, key="settings-favorites")
+
+        appearance = self.replay([SETTINGS, tap(1.5, "settings-nav-appearance")], until=2.8)
+        self.expect_rendered(appearance, key="appearance-color-scheme-select-trigger")
+        self.assertFalse(visible(appearance, key="settings-app-version"))
+        self.assertEqual(settings.read_bytes(), original, "reading the app version is read-only")
 
     def test_settings_language_changes_other_ui_labels_and_survives_restart(self):
         settings = self.root / "settings.json"
