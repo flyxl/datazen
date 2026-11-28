@@ -1918,6 +1918,9 @@ fn step_detail_view(
         .as_ref()
         .is_some_and(|result| !result.columns.is_empty() && !result.rows.is_empty());
     let rows_count = preview.as_ref().map_or(0, |preview| preview.rows_count);
+    // An empty error string is not an error in the original step pane.
+    // Use the same test for displaying an error and hiding the empty hint.
+    let step_error = step.error.as_deref().filter(|error| !error.is_empty());
     let chart_mode = state.workflow_step_chart.contains(&step.step_id);
 
     let mut view = col().key("workflow-step-detail").grow(1.0).min_h(0.0);
@@ -2016,7 +2019,7 @@ fn step_detail_view(
     }
 
     // The step error block.
-    if let Some(error) = step.error.as_deref().filter(|error| !error.is_empty()) {
+    if let Some(error) = step_error {
         view = view.child(
             col()
                 .key("workflow-step-error")
@@ -2108,7 +2111,7 @@ fn step_detail_view(
         }
     } else if let Some(statement) = statement.as_ref().filter(|_| has_data) {
         view = view.child(step_table(step, statement, k));
-    } else if step.step_type.as_deref() == Some("query") && step.error.is_none() {
+    } else if step.step_type.as_deref() == Some("query") && step_error.is_none() {
         view = view.child(
             col()
                 .key("workflow-step-no-result")

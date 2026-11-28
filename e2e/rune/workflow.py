@@ -948,6 +948,58 @@ steps:
         self.assertEqual(history.read_bytes(), saved_history)
         self.assertEqual(self.db.read_bytes(), saved_db)
 
+    def test_workflow_saved_empty_query_distinguishes_blank_from_real_error(self):
+        """Open stored reports without reconnecting or executing their SQL."""
+        fixture(self.store, self.db)
+        saved_db = self.db.read_bytes()
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        history = self.root / "workflow-run-history.json"
+        statement = "SELECT customer_name FROM customers WHERE id=-1"
+        def record(label, success, error, steps=True):
+            return {
+                "id": label, "workflowId": "saved-empty-query", "workflowName": label,
+                "variables": {}, "createdAt": "2026-01-01T00:00:01Z",
+                "result": {"success": success, "finalOutput": "", "totalTimeMs": 1,
+                           "steps": [{
+                               "stepId": label, "stepType": "query",
+                               "status": "success" if success else "failed",
+                               "executionTimeMs": 1, "connectionName": "Rune SQLite E2E",
+                               "sqlExecuted": statement, "error": error,
+                               "result": {"columns": [{"name": "customer_name", "dataType": "TEXT"}],
+                                          "rows": [], "rows_count": 0} if success else None,
+                           }] if steps else []},
+            }
+        history.write_text(json.dumps([
+            record("no-steps", True, None, steps=False),
+            record("empty-query", True, ""),
+            record("failed-query", False, "Stored SQLite query failed"),
+        ]), encoding="utf-8")
+        saved_history = history.read_bytes()
+        start = [tap(.5, "rail-workflows"), tap(1.8, "workflow-side-tab-history")]
+        no_steps = self.replay([*start, tap(3.4, "workflow-history-list-item-no-steps")], until=4.4)
+        self.expect_rendered(no_steps, key="workflow-select-step")
+        self.assertFalse(visible(no_steps, key="workflow-step-detail"))
+
+        empty = [*start, tap(3.4, "workflow-history-list-item-empty-query")]
+        zero_rows = self.replay(empty, until=4.4)
+        self.expect_rendered(zero_rows, key="workflow-step-detail-id", text="empty-query")
+        self.expect_rendered(zero_rows, key="workflow-step-sql-text", text=statement)
+        self.expect_rendered(zero_rows, key="workflow-step-no-result-text",
+                             text="This step returned no query result")
+        self.assertFalse(visible(zero_rows, key="workflow-step-error"))
+        self.assertFalse(visible(zero_rows, key="workflow-step-table"))
+
+        failure = self.replay([*empty, tap(4.7, "workflow-history-list-item-failed-query")], until=5.8)
+        self.expect_rendered(failure, key="workflow-run-status", text="✗ 1ms")
+        self.expect_rendered(failure, key="workflow-step-detail-id", text="failed-query")
+        self.expect_rendered(failure, key="workflow-step-error-text", text="Stored SQLite query failed")
+        self.assertFalse(visible(failure, key="workflow-step-no-result"))
+        self.assertFalse(visible(failure, key="workflow-step-table"))
+        self.assertEqual(history.read_bytes(), saved_history)
+        self.assertEqual(self.db.read_bytes(), saved_db)
+
     def test_legacy_workflow_history_survives_restart_and_requires_confirmation_to_clear(self):
         """Migrate SW-03 and history tab reuse using actual SQLite and native storage."""
         fixture(self.store, self.db)
