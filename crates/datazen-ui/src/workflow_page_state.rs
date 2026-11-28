@@ -26,7 +26,43 @@ use rune::{TextEdit, Tx};
 use rune::el::PointerPress;
 use datazen_ui_api::{AdapterJob, WorkspaceApi};
 
+pub(crate) struct WorkflowEditSnapshot {
+    pub(crate) draft: crate::views::workflow_form::WorkflowDraft,
+    yaml: SqlEditor,
+    mode: WorkflowEditorMode,
+}
+
 impl AppState {
+    /// Keep each open editor's draft, YAML document and mode. The form
+    /// controls still bind to the single mounted editor, not to a hidden tab.
+    fn activate_workflow_panel(&mut self, next: Option<String>) {
+        if self.workflow_active_panel == next {
+            return;
+        }
+        let old = self.workflow_active_panel.take();
+        if let Some(id) = old.filter(|id| self.workflow_panels.iter()
+            .any(|panel| matches!(panel, WorkflowPanel::Edit(edit) if edit.id == *id)))
+        {
+            let snapshot = WorkflowEditSnapshot {
+                draft: std::mem::replace(
+                    &mut self.workflow_draft, crate::views::workflow_form::WorkflowDraft::empty(),
+                ),
+                yaml: std::mem::replace(&mut self.workflow_yaml, SqlEditor::new()),
+                mode: self.workflow_editor_mode,
+            };
+            self.workflow_edit_snapshots.insert(id, snapshot);
+        }
+        self.workflow_active_panel = next;
+        self.reset_workflow_form_caches();
+        if let Some(snapshot) = self.workflow_active_panel.as_ref()
+            .and_then(|id| self.workflow_edit_snapshots.remove(id))
+        {
+            self.workflow_draft = snapshot.draft;
+            self.workflow_yaml = snapshot.yaml;
+            self.workflow_editor_mode = snapshot.mode;
+        }
+    }
+
     // ── the mount-time halves (React's page `useEffect`) ─────────────────────
 
     /// React's `loadWorkflows` (the store's fetch): the host registry's lite
@@ -103,7 +139,7 @@ impl AppState {
         if let Some(existing) = self.workflow_panels.iter().find(|panel| {
             matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow.id)
         }) {
-            self.workflow_active_panel = Some(existing.id().to_owned());
+            self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
         }
         let id = self.next_workflow_panel_id("wf");
@@ -121,7 +157,7 @@ impl AppState {
             id,
         }));
         let active = self.workflow_panels.last().map(|panel| panel.id().to_owned());
-        self.workflow_active_panel = active;
+        self.activate_workflow_panel(active);
         self.workflow_active_step = None;
         // React's `clearWorkflowResult()` — the store's slot (the page's other
         // panels keep their own results).
@@ -143,12 +179,12 @@ impl AppState {
             .iter()
             .find(|panel| matches!(panel, WorkflowPanel::AiCreate { .. }))
         {
-            self.workflow_active_panel = Some(existing.id().to_owned());
+            self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
         }
         let id = self.next_workflow_panel_id("ai");
         self.workflow_panels.push(WorkflowPanel::AiCreate { id: id.clone() });
-        self.workflow_active_panel = Some(id);
+        self.activate_workflow_panel(Some(id));
     }
 
     /// React's `handleEdit` press — the registry lookup (`workflowGet`) then
@@ -187,7 +223,7 @@ impl AppState {
         if let Some(existing) = self.workflow_panels.iter().find(|panel| {
             matches!(panel, WorkflowPanel::Edit(edit) if edit.editing_id.as_deref() == editing_id)
         }) {
-            self.workflow_active_panel = Some(existing.id().to_owned());
+            self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
         }
         let name = if editing_id.is_some() {
@@ -204,18 +240,18 @@ impl AppState {
             // first step.
             vec!["SELECT 1".to_owned()]
         };
-        self.workflow_yaml = SqlEditor::from_doc(workflow_yaml(&name, &steps));
-        self.workflow_draft = draft;
-        // React's fresh mount: the form's interaction state starts clean.
-        self.reset_workflow_form_caches();
-        self.workflow_editor_mode = WorkflowEditorMode::Visual;
         let id = self.next_workflow_panel_id("edit");
         self.workflow_panels.push(WorkflowPanel::Edit(WorkflowEditPanel {
             editing_id: editing_id.map(str::to_owned),
             id,
         }));
         let active = self.workflow_panels.last().map(|panel| panel.id().to_owned());
-        self.workflow_active_panel = active;
+        self.activate_workflow_panel(active);
+        self.workflow_yaml = SqlEditor::from_doc(workflow_yaml(&name, &steps));
+        self.workflow_draft = draft;
+        // React's fresh mount: the form's interaction state starts clean.
+        self.reset_workflow_form_caches();
+        self.workflow_editor_mode = WorkflowEditorMode::Visual;
     }
 
     /// React's `openHistoryPanel` — a history panel for the id is reactivated
@@ -232,7 +268,7 @@ impl AppState {
             let reseed = existing
                 .execution_result()
                 .and_then(|result| first_shown_index(result.steps.len(), self.workflow_step_order()));
-            self.workflow_active_panel = Some(existing.id().to_owned());
+            self.activate_workflow_panel(Some(existing.id().to_owned()));
             self.workflow_active_step = reseed;
             return;
         }
@@ -275,7 +311,7 @@ impl AppState {
         };
         let active = panel.id.clone();
         self.workflow_panels.push(WorkflowPanel::History(panel));
-        self.workflow_active_panel = Some(active);
+        self.activate_workflow_panel(Some(active));
         self.workflow_active_step = first;
     }
 
@@ -306,7 +342,7 @@ impl AppState {
                         .last()
                         .map(|panel| panel.id().to_owned())
                 });
-            self.workflow_active_panel = neighbour;
+            self.activate_workflow_panel(neighbour);
             // The active panel's content unmounts with it.
             self.workflow_variable_select = None;
             self.workflow_step_expanded.clear();
@@ -316,14 +352,14 @@ impl AppState {
             self.workflow_chart_export_open.clear();
         }
         if matches!(closed, WorkflowPanel::Edit(_)) {
-            self.reset_workflow_form_caches();
+            self.workflow_edit_snapshots.remove(panel_id);
         }
     }
 
     /// React's panel-tab click — the panel becomes the active one and the
     /// step view re-seeds at the result's first shown step.
     pub fn select_workflow_panel(&mut self, panel_id: &str) {
-        self.workflow_active_panel = Some(panel_id.to_owned());
+        self.activate_workflow_panel(Some(panel_id.to_owned()));
         self.workflow_variable_select = None;
         self.workflow_active_step = self
             .workflow_panels
@@ -605,7 +641,7 @@ impl AppState {
             .as_deref()
             .is_some_and(|id| self.workflow_panels.iter().all(|panel| panel.id() != id))
         {
-            self.workflow_active_panel = self.workflow_panels.last().map(|panel| panel.id().to_owned());
+            self.activate_workflow_panel(self.workflow_panels.last().map(|panel| panel.id().to_owned()));
         }
         self.fetch_workflow_list();
     }

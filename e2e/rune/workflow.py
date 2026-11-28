@@ -457,6 +457,61 @@ steps:
         self.expect_rendered(run, key="workflow-step-table-cell-0-0", text="fixture-lin")
         self.assertFalse(visible(run, key="workflow-step-table-cell-0-0", text="fixture-ada"))
 
+    def test_workflow_edit_tabs_keep_own_drafts_and_modes_until_save(self):
+        """Switch two saved editor tabs; write only the intended definition."""
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        alpha, beta = "e2e-workflow-edit-alpha", "e2e-workflow-edit-beta"
+        first_sql = "SELECT customer_name AS alpha FROM customers WHERE id=1"
+        edited_sql = first_sql[:-1] + "2"
+        second_sql = "SELECT customer_name AS beta FROM customers WHERE id=1"
+        store = self.root / "workflows.json"
+        records = [{
+            "id": name, "name": name, "description": "", "visibility": "user",
+            "definitionYaml": (f'id: {name}\nname: {name}\nsteps:\n'
+                               f'  - type: query\n    id: read_customer\n    sql: {sql}\n'),
+            "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+        } for name, sql in ((alpha, first_sql), (beta, second_sql))]
+        store.write_text(json.dumps(records), encoding="utf-8")
+        original = store.read_bytes()
+        editor = "workflow-form-step-0-sql-input"
+        typing = [
+            tap(.5, "rail-workflows"), tap(1.8, f"workflow-{alpha}-edit"),
+            {"t": 3.3, "type": "wheel", "key": "workflow-edit-visual", "dy": -480},
+            tap(4.2, f"{editor}/input"), key(4.4, "a", cmd=True), type_text(4.55, edited_sql),
+        ]
+        opened_beta = [*typing, tap(7.5, f"workflow-{beta}-edit")]
+        second = self.replay(opened_beta, until=8.8)
+        self.expect_rendered(second, key="input", within=editor, text=second_sql)
+        self.expect_rendered(second, key="workflow-tab-edit-1-label", text=alpha)
+        self.expect_rendered(second, key="workflow-tab-edit-2-label", text=beta)
+        self.assertEqual(store.read_bytes(), original)
+
+        back = [*opened_beta, tap(9.0, "workflow-mode-yaml"), tap(10.2, "workflow-tab-edit-1")]
+        first = self.replay(back, until=11.4)
+        self.expect_rendered(first, key="input", within=editor, text=edited_sql)
+        self.assertFalse(visible(first, key="workflow-yaml-editor"))
+        self.assertEqual(store.read_bytes(), original)
+        revisit = [*back, tap(11.6, "workflow-tab-edit-2")]
+        second_yaml = self.replay(revisit, until=12.5)
+        self.expect_rendered(second_yaml, key="workflow-yaml-editor")
+        self.assertFalse(visible(second_yaml, key=editor))
+
+        canceled = [*revisit, tap(12.8, "workflow-editor-cancel")]
+        restored = self.replay(canceled, until=13.7)
+        self.expect_rendered(restored, key="input", within=editor, text=edited_sql)
+        self.assertFalse(visible(restored, key="workflow-tab-edit-2"))
+        self.assertEqual(store.read_bytes(), original)
+        saved = self.replay([*canceled, tap(14, "workflow-yaml-save")], until=15.2)
+        self.assertFalse(visible(saved, key="workflow-tab-edit-1"))
+        final = {record["name"]: record for record in json.loads(store.read_bytes())}
+        self.assertEqual(set(final), {alpha, beta})
+        self.assertEqual(final[beta], records[1])
+        self.assertIn(edited_sql, final[alpha]["definitionYaml"])
+        self.assertNotIn(first_sql, final[alpha]["definitionYaml"])
+
     def test_legacy_workflow_confirmed_delete_preserves_unrelated_definition(self):
         """The save/list/delete slice of SW-01 through the real native host."""
         target = "e2e-workflow-delete-target"

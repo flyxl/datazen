@@ -426,6 +426,10 @@ pub struct AppState {
     /// document model (T145: the edit panel's yaml mode and the lite editor
     /// before it — the surface the workspace-tabs tests pin).
     pub workflow_yaml: SqlEditor,
+    /// Dormant editor documents, keyed by the live workflow panel id.
+    pub(crate) workflow_edit_snapshots: std::collections::BTreeMap<
+        String, crate::workflow_page_state::WorkflowEditSnapshot,
+    >,
     /// The last workflow run's results.
     pub workflow_results: Vec<WorkflowStepResult>,
     /// T019: the same run as the ported execution-result panel's view model
@@ -820,6 +824,7 @@ impl Default for AppState {
             dashboard_create_error: None,
             dashboard_report_open: false,
             workflow_yaml: SqlEditor::new(),
+            workflow_edit_snapshots: std::collections::BTreeMap::new(),
             workflow_results: Vec::new(),
             workflow_execution: None,
             workflow_step_expanded: std::collections::BTreeSet::new(),
