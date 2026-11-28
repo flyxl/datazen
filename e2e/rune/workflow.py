@@ -844,6 +844,49 @@ steps:
                 self.assertAlmostEqual(bottom_text[1] + bottom_text[3],
                                        viewport[1] + viewport[3], delta=2)
 
+    def test_workflow_history_panel_tabs_scroll_and_remain_actionable_at_narrow_width(self):
+        """The original panel strip keeps its trailing saved-run tabs reachable."""
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        history = self.root / "workflow-run-history.json"
+        entries = [{
+            "id": f"overflow-{index}", "workflowId": "overflow-fixture",
+            "workflowName": f"Long Workflow History Entry {index}",
+            "variables": {}, "createdAt": f"2026-01-01T00:00:0{index}Z",
+            "result": {"success": True, "finalOutput": "", "steps": [], "totalTimeMs": index},
+        } for index in range(1, 7)]
+        history.write_text(json.dumps(entries), encoding="utf-8")
+        original = history.read_bytes()
+        actions = [tap(.5, "rail-workflows"), tap(1.8, "workflow-side-tab-history")]
+        actions.extend(tap(3 + index * .55, f"workflow-history-list-item-overflow-{index}")
+                       for index in range(1, 7))
+        size = "960x640"
+        before = self.replay(actions, until=7, size=size)
+        rect = self._settled_rect
+        strip = rect(before, "workflow-panel-tabs-scroll")
+        first = rect(before, "workflow-tab-hist-1")
+        self.assertGreaterEqual(first[0], strip[0] - 1)
+        self.assertAlmostEqual(rect(before, "workflow-panel-tabs")[3], 33, delta=1)
+        self.expect_rendered(before, key="workflow-run-status", text="✓ 6ms")
+
+        scrolled = [*actions, {"t": 7.1, "type": "wheel",
+                               "key": "workflow-panel-tabs-scroll", "dx": -2500}]
+        tail = self.replay([*scrolled, tap(7.8, "workflow-tab-hist-5")], until=8.5, size=size)
+        last = rect(tail, "workflow-tab-hist-6-close")
+        self.assertEqual(rect(tail, "workflow-panel-tabs-scroll"), strip)
+        self.assertGreaterEqual(last[0], strip[0] - 1)
+        self.assertLessEqual(last[0] + last[2], strip[0] + strip[2] + 1)
+        self.expect_rendered(tail, key="workflow-run-status", text="✓ 5ms")
+
+        closed = self.replay([*scrolled, tap(7.8, "workflow-tab-hist-6-close")],
+                             until=8.5, size=size)
+        self.assertFalse(visible(closed, key="workflow-tab-hist-6"))
+        self.expect_rendered(closed, key="workflow-run-status", text="✓ 5ms")
+        self.expect_rendered(closed, key="workflow-history-list-item-overflow-6")
+        self.assertEqual(history.read_bytes(), original)
+
     def test_legacy_workflow_history_survives_restart_and_requires_confirmation_to_clear(self):
         """Migrate SW-03 and history tab reuse using actual SQLite and native storage."""
         fixture(self.store, self.db)

@@ -1170,7 +1170,7 @@ fn workflow_main(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> 
 /// The panel tab bar — one tab per open panel (the kind's glyph, the label,
 /// the ✓/✗ status mark, the executing spinner, the close X).
 fn panel_tab_bar(state: &AppState, k: &Kit, dark: bool) -> El {
-    let mut bar = row()
+    let bar = row()
         .key("workflow-panel-tabs")
         .w_full()
         // Chromium: y=81..114 at 1440×900. Include the bottom edge;
@@ -1179,10 +1179,19 @@ fn panel_tab_bar(state: &AppState, k: &Kit, dark: bool) -> El {
         .shrink()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .fill(k.c.surface_weak);
+    let mut tabs = row().h_full();
     for panel in &state.workflow_panels {
-        bar = bar.child(panel_tab(state, panel, k, dark));
+        tabs = tabs.child(panel_tab(state, panel, k, dark));
     }
-    bar
+    bar.child(
+        row()
+            .key("workflow-panel-tabs-scroll")
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .scroll_x()
+            .child(tabs),
+    )
 }
 
 /// One panel tab (React's tab `div` + its close button).
