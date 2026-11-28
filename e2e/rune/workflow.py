@@ -470,7 +470,7 @@ steps:
         store = self.root / "workflows.json"
         records = [{
             "id": name, "name": name, "description": "", "visibility": "user",
-            "definitionYaml": (f'id: {name}\nname: {name}\nsteps:\n'
+            "definitionYaml": (f'id: {name}\nname: {name}\ndescription: ""\nsteps:\n'
                                f'  - type: query\n    id: read_customer\n    sql: {sql}\n'),
             "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
         } for name, sql in ((alpha, first_sql), (beta, second_sql))]
