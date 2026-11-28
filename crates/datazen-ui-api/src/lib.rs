@@ -2252,6 +2252,12 @@ pub enum WappListError {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
+    /// Release version of the installed application, if this host provides one.
+    /// Headless/demo and web adapters need not report a desktop app version.
+    fn native_app_version(&self) -> Option<String> {
+        None
+    }
+
     /// Saved definitions only; does not advertise a live tunnel connection.
     fn supports_native_saved_tunnels(&self) -> bool {
         false

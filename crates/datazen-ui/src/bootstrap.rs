@@ -52,6 +52,9 @@ use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRI
 pub fn start_shared_app_state(adapter: Option<Box<dyn DesktopAdapter>>) -> AppState {
     let mut state = AppState::default();
     if let Some(adapter) = adapter {
+        if let Some(version) = adapter.native_app_version() {
+            state.settings_content.note_app_version(&version);
+        }
         state.desktop = adapter;
     }
     // registerBundledValuePresentationContributions(): activation only
