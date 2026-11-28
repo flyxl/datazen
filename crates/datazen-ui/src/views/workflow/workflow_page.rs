@@ -411,10 +411,12 @@ pub fn panel_tab_label(state: &AppState, panel: &WorkflowPanel) -> String {
         edit: t("workflows.edit").to_owned(),
         create: t("workflows.create").to_owned(),
     };
+    let draft_name = state.workflow_edit_snapshots.get(panel.id())
+        .map_or(&state.workflow_draft.name.text, |snapshot| &snapshot.draft.name.text);
     super::workflow_panel_guards::panel_tab_label(
         panel,
         &labels,
-        state.workflow_draft.name.text.as_str(),
+        draft_name.as_str(),
     )
 }
 
