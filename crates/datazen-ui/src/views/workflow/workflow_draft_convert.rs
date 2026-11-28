@@ -98,7 +98,7 @@ pub fn workflow_definition_to_draft(workflow: &WorkflowDefinition) -> WorkflowDr
                 WorkflowStepDraft {
                     kind,
                     id: TextEdit::new(s.id.clone()),
-                    sql: s.sql.clone().unwrap_or_default(),
+                    sql: TextEdit::new(s.sql.clone().unwrap_or_default()),
                     prompt: TextEdit::new(s.prompt.clone().unwrap_or_default()),
                     connection: s.connection.clone(),
                     database: s.database.clone(),
@@ -207,7 +207,7 @@ pub fn workflow_draft_to_definition(draft: &WorkflowDraft) -> WorkflowDefinition
             // draft boundary).
             WorkflowStepKind::Query => {
                 let mut step = base_step(WorkflowStepType::Query, s.id.text.clone());
-                step.sql = Some(s.sql.clone()); // `s.sql ?? ''`
+                step.sql = Some(s.sql.text.clone()); // `s.sql ?? ''`
                 step.connection = s.connection.clone();
                 step.database = s.database.clone();
                 step

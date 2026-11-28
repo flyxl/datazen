@@ -401,6 +401,53 @@ steps:
                               (3, "fixture-decoy", 99, "integer")])
 
 
+    def test_workflow_visual_query_edit_saves_reopens_and_runs_the_edited_sql(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        name = "e2e-workflow-visual-query-edit"
+        old_sql = "SELECT customer_name AS visual_edit FROM customers WHERE id=1"
+        new_sql = old_sql[:-1] + "2"
+        document = f"name: {name}\nsteps:\n  - {old_sql}\n"
+        store = self.root / "workflows.json"
+        seed_at = 4.4 + .027 * len(document) + 1.2
+        seeded = self.replay([
+            tap(.5, "rail-workflows"), tap(1.8, "workflow-create"),
+            tap(3, "workflow-mode-yaml"), tap(3.8, "yaml-editor-scroll"),
+            key(4.1, "a", cmd=True), type_text(4.4, document),
+            tap(seed_at, "workflow-yaml-save"),
+        ], until=seed_at + 1.5)
+        self.expect_rendered(seeded, key=f"workflow-{name}")
+        self.assertIn(old_sql, store.read_text(encoding="utf-8"))
+
+        edit = [tap(.5, "rail-workflows"), tap(1.8, f"workflow-{name}-edit")]
+        editor = "workflow-form-step-0-sql-input"
+        # The empty seed and stored value use the same addressable edit control.
+        initial = self.replay(edit, until=3.2)
+        self.expect_rendered(initial, key=editor, text=old_sql)
+        wheel = {"t": 3.3, "type": "wheel", "key": "workflow-edit-visual", "dy": -480}
+        saved = self.replay([
+            *edit, wheel, tap(4.2, editor), key(4.4, "a", cmd=True),
+            type_text(4.55, new_sql), tap(7.5, "workflow-yaml-save"),
+        ], until=8.8)
+        self.expect_rendered(saved, key=f"workflow-{name}")
+        self.assertFalse(visible(saved, key=editor))
+        rows = [row for row in json.loads(store.read_text(encoding="utf-8")) if row["name"] == name]
+        self.assertEqual(len(rows), 1)
+        self.assertIn(new_sql, rows[0]["definitionYaml"])
+        self.assertNotIn(old_sql, rows[0]["definitionYaml"])
+
+        reopened = self.replay(edit, until=3.2)
+        self.expect_rendered(reopened, key=editor, text=new_sql)
+        run = self.replay([
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-workflows"),
+            tap(4.5, f"workflow-{name}"), tap(6, "workflow-execute-button"),
+        ], until=9.5)
+        self.expect_rendered(run, key="workflow-step-sql-text", text=new_sql)
+        self.expect_rendered(run, key="workflow-step-table-cell-0-0", text="fixture-lin")
+        self.assertFalse(visible(run, key="workflow-step-table-cell-0-0", text="fixture-ada"))
+
     def test_legacy_workflow_confirmed_delete_preserves_unrelated_definition(self):
         """The save/list/delete slice of SW-01 through the real native host."""
         target = "e2e-workflow-delete-target"

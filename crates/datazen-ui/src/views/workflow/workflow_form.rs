@@ -18,11 +18,9 @@
 //!   `workflow-form` / `step-up-*` / `step-down-*` keys the workspace-tabs
 //!   tests pin, so this form roots at `workflow-form-root` — T147 swaps the
 //!   whole edit pane and may reclaim the shorter key then.
-//! - **The editable SQL engine** (`components/SqlEditor.tsx`, T243): the
-//!   query-step and command-`sql` frames render React's geometry (`h-36`
-//!   bordered frame, the `workflow-sql-editor` / `command-sql-editor`
-//!   testids, per-step keys) with the draft's SQL as read-only mono text.
-//!   The context menu (T155) and `formatSql` (T615) ride along with it.
+//! - **SQL editing**: the query frame binds a plain multiline Native
+//!   text control to the draft. SQL-language tooling and the command
+//!   input frame remain separate from this query editing path.
 //! - **The loaders** React drives through effects — `driverCommands` per
 //!   command connection, `listDatabasesDedicated` per multi-db connection
 //!   (T467), the `aiCommands.workflowGet` hydrate for editing a saved
@@ -185,7 +183,7 @@ pub struct WorkflowStepDraft {
     pub id: TextEdit,
     /// The query step's SQL document — the data path the SQL engine (T243)
     /// binds its editor to.
-    pub sql: String,
+    pub sql: TextEdit,
     /// The AI step's prompt (React's textarea).
     pub prompt: TextEdit,
     pub connection: Option<String>,
@@ -202,7 +200,7 @@ impl WorkflowStepDraft {
         Self {
             kind: WorkflowStepKind::Query,
             id: TextEdit::new(id.to_owned()),
-            sql: String::new(),
+            sql: TextEdit::new(String::new()),
             prompt: TextEdit::new(String::new()),
             connection: None,
             database: None,
@@ -215,7 +213,7 @@ impl WorkflowStepDraft {
         Self {
             kind: WorkflowStepKind::Command,
             id: TextEdit::new(id.to_owned()),
-            sql: String::new(),
+            sql: TextEdit::new(String::new()),
             prompt: TextEdit::new(String::new()),
             connection: None,
             database: None,
@@ -1447,12 +1445,24 @@ fn step_card<S: 'static>(
 
     // ── the query body: the h-36 SQL frame (React's `workflow-sql-editor`) ──
     if step.kind == WorkflowStepKind::Query {
-        card = card.child(sql_frame(
-            k,
-            format!("{key}-sql"),
-            &step.sql,
-            "SELECT ...",
-        ));
+        card = card.child(
+            col()
+                .key(format!("{key}-sql"))
+                .w_full()
+                .h(SQL_FRAME_H)
+                .min_h(SQL_FRAME_H)
+                .child(
+                    TextArea::new(&step.sql)
+                        .placeholder("SELECT ...")
+                        .rows(6)
+                        .on_edit(move |s: &mut S| {
+                            &mut (slots.draft_mut)(s).steps[i].sql
+                        })
+                        .build(k)
+                        .key(format!("{key}-sql-input"))
+                        .h(SQL_FRAME_H),
+                ),
+        );
     }
 
     // ── the AI body: the prompt textarea (rows=4) ──
