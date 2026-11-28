@@ -206,7 +206,7 @@ fn the_steps_carry_their_kind_legs_and_the_exotic_kinds_fold_to_query() {
     let q = &draft.steps[0];
     assert_eq!(q.kind, WorkflowStepKind::Query);
     assert_eq!(q.id.text, "q1");
-    assert_eq!(q.sql, "SELECT 1");
+    assert_eq!(q.sql.text, "SELECT 1");
     assert_eq!(q.connection.as_deref(), Some("pg-replica"));
     assert_eq!(q.database.as_deref(), Some("raw"));
     assert!(q.command.is_none() && q.input.is_empty());
@@ -216,19 +216,19 @@ fn the_steps_carry_their_kind_legs_and_the_exotic_kinds_fold_to_query() {
     assert_eq!(c.kind, WorkflowStepKind::Command);
     assert_eq!(c.command.as_deref(), Some("fs.copy"));
     assert_eq!(c.input.get("path"), Some(&Value::String("/tmp/x.csv".into())));
-    assert_eq!(c.sql, "");
+    assert_eq!(c.sql.text, "");
 
     // Ai step: prompt carried.
     let a = &draft.steps[2];
     assert_eq!(a.kind, WorkflowStepKind::Ai);
     assert_eq!(a.prompt.text, "summarise");
-    assert_eq!(a.sql, "");
+    assert_eq!(a.sql.text, "");
 
     // The exotic kind folds to a Query draft step (the module docs'
     // deviation — React's save degrades it the same way one boundary later).
     let folded = &draft.steps[3];
     assert_eq!(folded.kind, WorkflowStepKind::Query);
-    assert_eq!(folded.sql, "SELECT 2");
+    assert_eq!(folded.sql.text, "SELECT 2");
     assert!(folded.command.is_none() && folded.input.is_empty());
 }
 
@@ -272,7 +272,7 @@ fn the_draft_saves_back_trimmed_with_the_three_step_kinds() {
     d.steps.clear();
     let mut q = datazen_ui::views::workflow_form::WorkflowStepDraft::query("q1");
     q.id = TextEdit::new(" q1 ".to_owned());
-    q.sql = "SELECT 1".to_owned();
+    q.sql = rune::TextEdit::new("SELECT 1".to_owned());
     q.connection = Some("pg-replica".to_owned());
     q.database = Some("raw".to_owned());
     let mut a = datazen_ui::views::workflow_form::WorkflowStepDraft::query("a1");
@@ -428,7 +428,7 @@ fn the_round_trip_is_stable_for_the_three_form_kinds() {
     let mut d = draft();
     d.steps.clear();
     let mut q = datazen_ui::views::workflow_form::WorkflowStepDraft::query("q1");
-    q.sql = "SELECT 1".to_owned();
+    q.sql = rune::TextEdit::new("SELECT 1".to_owned());
     q.connection = Some("pg-replica".to_owned());
     q.database = Some("raw".to_owned());
     let mut c = datazen_ui::views::workflow_form::WorkflowStepDraft::command("c1");
@@ -452,7 +452,7 @@ fn the_round_trip_is_stable_for_the_three_form_kinds() {
     assert_eq!(back.schedule_interval.text, "90");
     assert_eq!(back.steps.len(), 3);
     assert_eq!(back.steps[0].kind, WorkflowStepKind::Query);
-    assert_eq!(back.steps[0].sql, "SELECT 1");
+    assert_eq!(back.steps[0].sql.text, "SELECT 1");
     assert_eq!(back.steps[0].connection.as_deref(), Some("pg-replica"));
     assert_eq!(back.steps[0].database.as_deref(), Some("raw"));
     assert_eq!(back.steps[1].kind, WorkflowStepKind::Command);
@@ -615,7 +615,7 @@ fn the_step_fields_carry_regardless_of_their_kind() {
 
     let c = &draft.steps[1];
     assert_eq!(c.kind, WorkflowStepKind::Command);
-    assert_eq!(c.sql, "SELECT 0", "sql rides a command step ungated");
+    assert_eq!(c.sql.text, "SELECT 0", "sql rides a command step ungated");
     assert_eq!(c.prompt.text, "unused", "prompt rides a command step ungated");
     assert_eq!(c.connection.as_deref(), Some("pg-alt"));
     assert_eq!(c.database.as_deref(), Some("alt-db"));
@@ -623,7 +623,7 @@ fn the_step_fields_carry_regardless_of_their_kind() {
 
     let a = &draft.steps[2];
     assert_eq!(a.kind, WorkflowStepKind::Ai);
-    assert_eq!(a.sql, "SELECT 9");
+    assert_eq!(a.sql.text, "SELECT 9");
     assert_eq!(a.prompt.text, "summarise");
     assert_eq!(a.connection.as_deref(), Some("pg-alt2"));
     assert_eq!(a.database.as_deref(), Some("alt-db2"));

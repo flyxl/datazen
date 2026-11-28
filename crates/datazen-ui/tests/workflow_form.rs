@@ -504,8 +504,8 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
     let frame = element(&rt, "workflow-form-step-0-sql");
     assert!((frame.rect[3] - 144.0).abs() < 0.5, "h-36: {:?}", frame.rect);
     assert!(
-        !frame.focusable,
-        "the SQL engine seam (T243) renders read-only"
+        element(&rt, "workflow-form-step-0-sql-input").focusable,
+        "the query SQL is directly editable inside the preserved frame"
     );
     let card = element(&rt, "workflow-form-step-0");
     let head = element(&rt, "workflow-form-step-0-head");
@@ -791,7 +791,7 @@ fn the_exported_rules_pin_react_semantics() {
     let ai = WorkflowStepDraft {
         kind: WorkflowStepKind::Ai,
         id: TextEdit::new("s3".to_owned()),
-        sql: String::new(),
+        sql: TextEdit::new(String::new()),
         prompt: TextEdit::new(String::new()),
         connection: Some("c3".to_owned()),
         database: None,

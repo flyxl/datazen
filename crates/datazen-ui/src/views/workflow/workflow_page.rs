@@ -435,7 +435,7 @@ pub fn workflow_definition_to_draft(flow: &datazen_ui_api::Workflow) -> Workflow
         .enumerate()
         .map(|(index, text)| {
             let mut step = WorkflowStepDraft::query(&format!("step{}", index + 1));
-            step.sql = text.clone();
+            step.sql = TextEdit::new(text.clone());
             step
         })
         .collect();
@@ -450,10 +450,10 @@ pub fn workflow_draft_to_steps(draft: &WorkflowDraft) -> Vec<String> {
         .steps
         .iter()
         .map(|step| {
-            if step.sql.trim().is_empty() {
+            if step.sql.text.trim().is_empty() {
                 step.id.text.clone()
             } else {
-                step.sql.clone()
+                step.sql.text.clone()
             }
         })
         .collect()

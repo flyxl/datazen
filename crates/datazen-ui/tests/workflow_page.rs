@@ -183,7 +183,7 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
         2,
         "the parse read the steps"
     );
-    assert_eq!(rt.state.workflow_draft.steps[0].sql, "compare structures");
+    assert_eq!(rt.state.workflow_draft.steps[0].sql.text, "compare structures");
 
     // The parse-error branch: a document the lean parse refuses keeps the
     // mode and names the error (React's `editorMode` stays `p`).
