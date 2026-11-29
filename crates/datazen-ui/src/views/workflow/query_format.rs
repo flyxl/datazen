@@ -145,7 +145,7 @@ impl AppState {
         ) else { return false };
         edit.undo_group(|edit| {
             edit.set_selection(update.from, update.to);
-            edit.insert(update.insert);
+            edit.insert(&update.insert);
             edit.set_selection(update.anchor, update.head);
         });
         true
