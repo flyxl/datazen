@@ -26,6 +26,26 @@ pub(crate) fn list(profile: &Path) -> Result<Vec<NativeInstalledLanguagePack>, E
     Ok(rows)
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn read_messages(
+    profile: &Path, code: &str,
+) -> Result<datazen_ui_api::LanguagePackMessages, Error> {
+    use datazen::language_packs::manifest::validate_locale_code;
+    validate_locale_code(code).map_err(|_| Error::InvalidInstalledPack)?;
+    if datazen_ui_api::BUILTIN_LOCALES.iter().any(|reserved| reserved.eq_ignore_ascii_case(code)) {
+        return Err(Error::InvalidInstalledPack);
+    }
+    let root = profile.join("language-packs");
+    if !fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
+        return Err(Error::UnreadableDirectory);
+    }
+    let pack = LanguagePackManager::new(root).read_messages(code)
+        .map_err(|_| Error::InvalidInstalledPack)?;
+    Ok(datazen_ui_api::LanguagePackMessages {
+        code: pack.code, label: pack.label, messages: pack.messages,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +157,11 @@ impl InstallReviewSlot {
             datazen_ui_api::NativeLanguagePackPreviewError::Unreadable => InstallError::Unreadable,
             _ => InstallError::Invalid,
         })?;
+        if datazen_ui_api::BUILTIN_LOCALES.iter()
+            .any(|reserved| reserved.eq_ignore_ascii_case(&preview.code))
+        {
+            return Err(InstallError::Invalid);
+        }
         let review = InstallReview { token: uuid::Uuid::new_v4().to_string(), preview };
         self.pending = Some((review.clone(), bytes, std::time::Instant::now()));
         Ok(review)
@@ -244,6 +269,10 @@ fn install_uses_only_current_review_bytes_and_never_overwrites() {
     let item = slot.confirm(&current.token, profile.path()).unwrap();
     assert_eq!(item.code, "ja");
     assert_eq!(list(profile.path()).unwrap(), vec![item]);
+    let snapshot = read_messages(profile.path(), "ja").unwrap();
+    assert_eq!(snapshot.messages.get("common.ok").map(String::as_str), Some("OK"));
+    assert_eq!(read_messages(profile.path(), "zh-cn"), Err(Error::InvalidInstalledPack));
+    assert_eq!(read_messages(source.path(), "ja"), Err(Error::UnreadableDirectory));
     assert_eq!(slot.confirm(&current.token, profile.path()), Err(InstallError::StaleReview));
     let core = profile.path().join("language-packs/ja/core.json");
     let before = fs::read(core.as_path()).unwrap();

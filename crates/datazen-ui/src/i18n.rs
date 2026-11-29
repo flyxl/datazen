@@ -45,6 +45,33 @@ pub fn t(key: &str) -> &str {
         .unwrap_or(key)
 }
 
+/// Opt-in translation against a view-owned, host-validated snapshot. No
+/// thread-local references or leaked strings. Only generated application
+/// messages may be overlaid; native-only warnings retain their builtin text.
+pub fn translate_for_view<'a>(
+    snapshot: Option<&'a datazen_ui_api::LanguagePackMessages>,
+    fallback: BuiltinLanguage,
+    key: &'a str,
+) -> &'a str {
+    let tables: [&[(&str, &str)]; 2] = [&EN, &ZH_CN];
+    let generated = tables.iter().any(|table| {
+        table.binary_search_by(|(candidate, _)| (*candidate).cmp(key)).is_ok()
+    });
+    if generated {
+        if let Some(pack) = snapshot.filter(|pack| {
+            !pack.code.is_empty() && !datazen_ui_api::BUILTIN_LOCALES.iter()
+                .any(|reserved| reserved.eq_ignore_ascii_case(&pack.code))
+        }) {
+            if let Some(value) = pack.messages.get(key) {
+                return value;
+            }
+        }
+    }
+    lookup(fallback, key)
+        .or_else(|| lookup(BuiltinLanguage::SimplifiedChinese, key))
+        .unwrap_or(key)
+}
+
 /// Whether `key` has a translation; useful for a parity test over used keys.
 pub fn has(key: &str) -> bool {
     lookup(BuiltinLanguage::SimplifiedChinese, key).is_some()
@@ -249,6 +276,26 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn view_owned_pack_only_overlays_generated_keys_without_cross_view_state() {
+        use super::*;
+        let key = "common.cancel";
+        let fallback = BuiltinLanguage::English;
+        let mut pack = datazen_ui_api::LanguagePackMessages {
+            code: "ja".into(), label: "Japanese".into(), ..Default::default()
+        };
+        pack.messages.insert(key.into(), "キャンセル".into());
+        pack.messages.insert("not.a.key".into(), "unexpected".into());
+        assert_eq!(translate_for_view(Some(&pack), fallback, key), "キャンセル");
+        assert_eq!(translate_for_view(Some(&pack), fallback, "not.a.key"), "not.a.key");
+        assert_eq!(translate_for_view(Some(&pack), fallback, "common.save"),
+                   translate_for_view(None, fallback, "common.save"));
+        assert_ne!(translate_for_view(None, fallback, key), "キャンセル");
+        pack.code = "en".into();
+        assert_eq!(translate_for_view(Some(&pack), fallback, key),
+                   translate_for_view(None, fallback, key));
+    }
+
     use super::*;
 
     #[test]

@@ -3167,6 +3167,13 @@ impl DesktopAdapter for LiveAdapter {
         crate::installed_language_packs::list(&self.data_dir)
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn read_native_language_pack_messages(
+        &self, code: &str,
+    ) -> Result<datazen_ui_api::LanguagePackMessages, datazen_ui_api::NativeInstalledLanguagePacksError> {
+        crate::installed_language_packs::read_messages(&self.data_dir, code)
+    }
+
     #[cfg(unix)]
     fn supports_native_language_pack_preview(&self) -> bool { true }
 
