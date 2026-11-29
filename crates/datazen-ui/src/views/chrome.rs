@@ -169,7 +169,16 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
     let mut toolbar = ContentToolbar::<AppState>::new(&vm);
     if show_new_query {
         toolbar = toolbar.on_new_query(|state: &mut AppState| {
-            state.open_query_tab("Query");
+            if state.desktop_connection.is_some() {
+                if state.has_query_shortcut_context() && state.connect_loading.is_none() {
+                    // Same current database and connection checks as the
+                    // keyboard and Navigator paths. Never retry unscoped.
+                    state.new_query_in_current_database();
+                }
+            } else {
+                // Preserve the standalone/demo workspace behavior.
+                state.open_query_tab("Query");
+            }
         });
         toolbar = toolbar.on_ai_chat(|state: &mut AppState| state.toggle_ai_chat());
     }

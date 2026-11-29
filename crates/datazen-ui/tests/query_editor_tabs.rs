@@ -996,3 +996,53 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
     tap(&mut rt, "sql-run");
     assert_eq!(sent.borrow().len(), 2, "the explicit toolbar action remains available");
 }
+
+#[test]
+fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_running_sql() {
+    struct CatalogOnly(&'static str);
+    impl DesktopAdapter for CatalogOnly {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            panic!("the toolbar must not fetch saved profiles")
+        }
+        fn native_query_database_context(&self) -> Option<QueryDatabaseContext> {
+            Some(QueryDatabaseContext {
+                current: NativeQueryDatabase { connection_id: self.0.into(), database: "default".into() },
+                choices: vec!["default".into(), "selected".into()],
+            })
+        }
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            panic!("creating a draft must not open a connection or execute SQL")
+        }
+        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage, String> {
+            panic!("creating a draft must not read rows")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("creating a draft must not write rows")
+        }
+    }
+
+    let mut rt = runtime();
+    rt.state.desktop_connection = Some("saved-pg".into());
+    rt.state.desktop_catalog = Some(Catalog { databases: Vec::new() });
+    let original = rt.state.open_query_tab("Original").unwrap();
+    let target = NativeQueryDatabase { connection_id: "saved-pg".into(), database: "selected".into() };
+    rt.state.query_database_targets.insert(original, target.clone());
+    rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT 123;");
+    rt.frame(0.0);
+    rt.state.desktop = Box::new(CatalogOnly("stale-other-profile"));
+
+    tap(&mut rt, "conn-toolbar-new-query");
+    assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(original),
+        "a foreign adapter scope must not fall back to a blank unscoped draft");
+    assert_eq!(rt.state.sql.doc(), "SELECT 123;");
+
+    rt.state.desktop = Box::new(CatalogOnly("saved-pg"));
+    tap(&mut rt, "conn-toolbar-new-query");
+    let new_tab = rt.state.tabs.selected().expect("mounted toolbar opens a real Query tab");
+    assert_ne!(new_tab.id, original);
+    assert_eq!(new_tab.kind, TabKind::Query);
+    assert_eq!(rt.state.query_database_targets.get(&new_tab.id), Some(&target));
+    assert_eq!(rt.state.sql.doc(), "");
+    tap_tab(&mut rt, original);
+    assert_eq!(rt.state.sql.doc(), "SELECT 123;");
+}
