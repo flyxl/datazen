@@ -35,6 +35,7 @@ impl AppState {
 
     pub fn open_connection_dialog(&mut self) {
         self.connection_dialog_open = true;
+        self.connection_driver_query = TextEdit::new("");
         self.invalidate_connection_probe();
         self.redis_probe_pending = false;
         self.redis_probe_result = None;

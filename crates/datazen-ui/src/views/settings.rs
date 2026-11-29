@@ -276,6 +276,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .child(font_size)
         .child(editor_syntax_live::font_family_row(state, &k, &mut overlays))
         .child(editor_syntax_live::row(state, dark, &k, &mut overlays))
+        .child(editor_syntax_live::completion_quote_policy_row(state, &k, &mut overlays))
         .children(editor_syntax_live::execute_shortcut_card(state, &k, &mut overlays))
         .children(state.settings_error.as_ref().map(|_| settings_error_row(state, theme)))
         // The custom list uses the native name/SQL store for Add, Edit and Delete.

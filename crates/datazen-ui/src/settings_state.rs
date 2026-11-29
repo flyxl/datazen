@@ -207,6 +207,26 @@ impl AppState {
         self.settings_error = self.write_ui_setting(Setting::EditorFontFamily { family }).err();
     }
 
+    pub(crate) fn editor_completion_quote_policy(&self) -> datazen_ui_api::NativeEditorCompletionQuotePolicy {
+        self.ui_settings().into_iter().find_map(|setting| match setting {
+            Setting::EditorCompletionQuotePolicy { policy } => Some(policy),
+            _ => None,
+        }).unwrap_or_default()
+    }
+
+    pub(crate) fn save_editor_completion_quote_policy(
+        &mut self, policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
+    ) {
+        if self.active != crate::types::Section::Settings || self.settings_section() != "editor" {
+            return;
+        }
+        self.settings_content.close_select();
+        if policy != self.editor_completion_quote_policy() {
+            self.settings_error = self.write_ui_setting(Setting::EditorCompletionQuotePolicy { policy }).err();
+            self.sql.completion_close();
+        }
+    }
+
     pub(crate) fn sql_syntax_theme(&self) -> datazen_ui_api::SqlSyntaxTheme {
         self.ui_settings().into_iter().find_map(|setting| match setting {
             Setting::SqlSyntaxTheme { theme } => Some(theme),

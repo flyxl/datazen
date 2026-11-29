@@ -78,8 +78,9 @@ fn menus(state: &AppState) -> Vec<MenuBarMenu> {
     let native_tools = state.desktop.supports_native_transfer();
     let keep = |id: &str| match id {
         "new-connection" | "open-settings" | "theme-light" | "theme-dark" | "theme-system"
-        | "workflow" | "dashboard" | "help-report" => true,
+        | "workflow" | "dashboard" | "help-docs" | "help-report" => true,
         "schema-diff" | "data-sync" | "data-transfer" => native_tools,
+        "import-connections" => true,
         "backup" => state.supports_tools_backup(),
         _ => false,
     };
@@ -93,6 +94,13 @@ fn menus(state: &AppState) -> Vec<MenuBarMenu> {
             if item.separator && !items.is_empty() {
                 separator = Some(item);
             } else if keep(&item.id) {
+                if item.id == "import-connections" {
+                    // Only file import has a mounted native dialog and a live parse/confirm port.
+                    item.children.retain(|child| child.id == "import-connections-file");
+                    if item.children.is_empty() {
+                        continue;
+                    }
+                }
                 items.extend(separator.take());
                 if item.id == "new-connection" && state.has_query_shortcut_context() {
                     // File still offers the explicit action, but Ctrl+N now
@@ -109,6 +117,9 @@ fn menus(state: &AppState) -> Vec<MenuBarMenu> {
 
 fn open(state: &mut AppState, id: &str) {
     state.theme_toggle_open = false;
+    if state.titlebar_menu.open_menu.as_deref() != Some(id) {
+        state.titlebar_menu.open_submenu = None;
+    }
     state.titlebar_menu.open_menu = Some(id.to_owned());
 }
 
@@ -120,9 +131,16 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
     let entries = menus(state);
     host.child(
         MenuBar::new(&entries, state.titlebar_menu.open_menu.as_deref())
+            .controlled_submenu(state.titlebar_menu.open_submenu.as_deref(), |state: &mut AppState, id| {
+                let expanded = state.titlebar_menu.open_submenu.as_deref() == Some(id);
+                state.titlebar_menu.open_submenu = (!expanded).then(|| id.to_owned());
+            })
             .on_open(open)
             .on_hover(open)
-            .on_close(|state: &mut AppState| state.titlebar_menu.open_menu = None)
+            .on_close(|state: &mut AppState| {
+                state.titlebar_menu.open_menu = None;
+                state.titlebar_menu.open_submenu = None;
+            })
             .on_select_action(dispatch)
             .on_navigate(|state: &mut AppState, id, forward| {
                 if let Some(next) = next_menu_id(&menus(state), id, forward) {
@@ -144,12 +162,17 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
         MenuBarAction::OpenDataSync => native_tool(state, NativeTool::SyncPreview),
         MenuBarAction::OpenDataTransfer => native_tool(state, NativeTool::Transfer),
         MenuBarAction::OpenBackup { restore: false } => state.open_native_backup_tool(),
+        MenuBarAction::OpenDocs => {
+            let url = datazen_ui_api::build_docs_url(state.builtin_language().code(), None);
+            let _ = tx.open_url(&url);
+        }
         MenuBarAction::OpenReportIssue => {
             // Fixed public destination, handled by Rune's URL policy.
             let _ = tx.open_url(REPORT_ISSUE);
         }
         MenuBarAction::EmitMenuAction(id) => match id.as_str() {
             "new-connection" if !state.connection_dialog_open => state.open_connection_dialog(),
+            "import-connections-file" if !state.import_dialog_open => state.open_import_dialog(),
             "open-settings" => state.open_settings(None),
             "workflow" => state.select(Section::Workflows),
             "dashboard" => state.select(Section::Dashboards),
@@ -174,6 +197,7 @@ fn native_tool(state: &mut AppState, tool: NativeTool) {
 pub(crate) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !in_window_menu()
         || state.connection_dialog_open
+        || state.import_dialog_open
         || !ev.mods.cmd
         || ev.mods.alt
         || ev.mods.shift

@@ -660,17 +660,31 @@ impl AppState {
             self.native_from_completion_scope().as_ref() == Some(old))
     }
 
+    fn native_completion_has_verified_sqlite_dialect(&self, scope: &crate::sql_editor::CompletionScope) -> bool {
+        use datazen_ui_api::native_sql_format::NativeSqlFormatLanguage;
+        self.desktop.native_sql_format_context().is_some_and(|context|
+            context.language == NativeSqlFormatLanguage::Sqlite
+                && context.session_generation == scope.session_generation
+                && context.default_target.connection_id == scope.target.connection_id)
+    }
+
     pub(crate) fn refresh_native_from_completion(&mut self) {
         if let Some(scope) = self.native_from_completion_scope() {
             if let Some(catalog) = self.desktop_catalog.as_ref() {
-                self.sql.refresh_from_catalog(scope, catalog);
+                let dialect = crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id("sqlite");
+                let policy = self.native_completion_has_verified_sqlite_dialect(&scope)
+                    .then(|| (self.editor_completion_quote_policy(), &dialect));
+                self.sql.refresh_from_catalog_with_policy(scope, catalog, policy);
             }
         }
     }
 
     pub(crate) fn request_native_query_completion(&mut self) {
         let scope = self.native_from_completion_scope();
-        self.sql.request_completion(scope.zip(self.desktop_catalog.as_ref()));
+        let dialect = crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id("sqlite");
+        let policy = scope.as_ref().filter(|scope| self.native_completion_has_verified_sqlite_dialect(scope))
+            .map(|_| (self.editor_completion_quote_policy(), &dialect));
+        self.sql.request_completion_with_policy(scope.zip(self.desktop_catalog.as_ref()), policy);
     }
 
     fn query_database_target(&self) -> Option<datazen_ui_api::NativeQueryDatabase> {

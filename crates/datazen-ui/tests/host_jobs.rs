@@ -589,6 +589,7 @@ use rune::{Env, Runtime};
                     Setting::EditorFontSize { .. } => "editorFontSize".to_string(),
                     Setting::EditorFontFamily { .. } => "editorFontFamily".to_string(),
                     Setting::SqlSyntaxTheme { .. } => "sqlSyntaxTheme".to_string(),
+                    Setting::EditorCompletionQuotePolicy { .. } => "editorCompletionQuotePolicy".to_string(),
                     Setting::TablePageSize { .. } => "tablePageSize".to_string(),
                     Setting::QueryMaxRows { .. } => "queryMaxRows".to_string(),
                     // One slot per region key, like the memory port.

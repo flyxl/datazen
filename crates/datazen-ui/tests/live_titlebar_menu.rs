@@ -38,7 +38,7 @@ fn titlebar_file_items_open_real_dialog_and_preserve_settings_return_route() {
     }
     click(&mut rt, "menu-bar-file-trigger");
     assert!(has(&rt, "menu-bar-file-menu"));
-    assert!(!has(&rt, "menu-bar-file-item3"), "no inert File entries");
+    assert!(!has(&rt, "menu-bar-file-item5"), "no inert File entries");
     click(&mut rt, "menu-bar-file-item0");
     assert!(rt.state.connection_dialog_open);
     assert!(!has(&rt, "menu-bar-file-menu"));
@@ -49,7 +49,7 @@ fn titlebar_file_items_open_real_dialog_and_preserve_settings_return_route() {
     click(&mut rt, "menu-bar-tools-item0");
     assert_eq!(rt.state.active, Section::Workflows);
     click(&mut rt, "menu-bar-file-trigger");
-    click(&mut rt, "menu-bar-file-item2");
+    click(&mut rt, "menu-bar-file-item4");
     assert_eq!(rt.state.active, Section::Settings);
     assert!(has(&rt, "settings-section-general"));
     click(&mut rt, "settings-back");
@@ -82,7 +82,7 @@ fn titlebar_view_persists_theme_and_help_requests_only_the_real_url() {
     assert!(rt.take_url_requests().is_empty());
 
     click(&mut rt, "menu-bar-help-trigger");
-    click(&mut rt, "menu-bar-help-item0");
+    click(&mut rt, "menu-bar-help-item2");
     assert_eq!(
         rt.take_url_requests(),
         vec!["https://github.com/flyxl/datazen/issues/new".to_owned()]
@@ -122,4 +122,51 @@ fn file_shortcuts_use_the_same_actions_without_resetting_an_open_draft() {
     });
     settle(&mut rt);
     assert_eq!(rt.state.connection_dialog_epoch, opened);
+}
+
+#[test]
+fn titlebar_help_documentation_requests_the_current_language_manual_once() {
+    use datazen_ui_api::{BuiltinLanguage, DOCS_BASE_EN, DOCS_BASE_ZH};
+    let mut rt = runtime();
+    for (locale, expected) in [
+        (BuiltinLanguage::English, DOCS_BASE_EN),
+        (BuiltinLanguage::SimplifiedChinese, DOCS_BASE_ZH),
+    ] {
+        rt.state.write_ui_setting(Setting::BuiltinLanguage { locale }).unwrap();
+        rt.invalidate();
+        settle(&mut rt);
+        click(&mut rt, "menu-bar-help-trigger");
+        assert!(has(&rt, "menu-bar-help-menu"));
+        assert!(rt.take_url_requests().is_empty());
+        click(&mut rt, "menu-bar-help-item0");
+        assert!(!has(&rt, "menu-bar-help-menu"));
+        assert_eq!(rt.take_url_requests(), vec![expected.to_owned()]);
+    }
+}
+
+#[test]
+fn titlebar_import_file_opens_the_real_share_dialog_without_submitting() {
+    let mut rt = runtime();
+    settle(&mut rt);
+    let epoch = rt.state.import_dialog_epoch;
+    click(&mut rt, "menu-bar-file-trigger");
+    let parent = "menu-bar-file-item2";
+    let leaf = "menu-bar-file-item2-sub-item0";
+    assert!(has(&rt, parent));
+    assert!(!has(&rt, leaf));
+    click(&mut rt, parent);
+    assert!(has(&rt, leaf));
+    assert!(!has(&rt, "menu-bar-file-item2-sub-item1"), "unsupported importers stay hidden");
+    assert!(!rt.state.import_dialog_open);
+    click(&mut rt, leaf);
+    assert!(!has(&rt, "menu-bar-file-menu"));
+    assert!(rt.state.import_dialog_open);
+    assert_eq!(rt.state.import_dialog_epoch, epoch.wrapping_add(1));
+    assert!(has(&rt, "import-confirm"));
+    assert!(rt.state.import_file.is_none() && rt.state.import_preview.is_none());
+    click(&mut rt, "dialog-cancel");
+    assert!(!rt.state.import_dialog_open);
+    assert!(!has(&rt, "import-confirm"));
+    click(&mut rt, "menu-bar-file-trigger");
+    assert!(!has(&rt, leaf), "a reopened File menu must start collapsed");
 }

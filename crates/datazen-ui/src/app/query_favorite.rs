@@ -63,7 +63,7 @@ impl AppState {
         self.native_query_favorite.save_failed = false;
     }
 
-    fn open_query_favorite(&mut self) {
+    pub(crate) fn open_query_favorite(&mut self) {
         let sql = self.sql.doc().trim();
         if sql.is_empty() || self.native_query_favorite.pending.is_some() {
             return;

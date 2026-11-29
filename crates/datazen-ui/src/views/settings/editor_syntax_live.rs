@@ -51,6 +51,41 @@ pub(super) fn font_family_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El
     setting_row(kit, overlays, "settings-editor-font-family-row".to_owned(), label, None, field)
 }
 
+pub(super) fn completion_quote_policy_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> El {
+    use datazen_ui_api::NativeEditorCompletionQuotePolicy as Policy;
+
+    let label = t("settings.editorCompletionQuotePolicy");
+    let labels = [t("settings.quotePolicy.unquoted"), t("settings.quotePolicy.both"), t("settings.quotePolicy.always")];
+    let policies = [Policy::Unquoted, Policy::Both, Policy::Always];
+    let current = match state.editor_completion_quote_policy() {
+        Policy::Unquoted => labels[0], Policy::Both => labels[1], Policy::Always => labels[2],
+    };
+    let which = SettingsSelect::QuotePolicy;
+    let select = Select::new("settings-completion-quote-policy", &labels)
+        .values(&policies.map(Policy::as_wire))
+        .current(Some(current))
+        .label(label)
+        .open(state.settings_content.open_select == Some(which))
+        .on_toggle(move |state: &mut AppState| {
+            if state.active == crate::types::Section::Settings && state.settings_section() == "editor" {
+                state.settings_content.toggle_select(which);
+            }
+        })
+        .on_close(move |state: &mut AppState| {
+            if state.settings_content.open_select == Some(which) {
+                state.settings_content.close_select();
+            }
+        })
+        .on_choose(|state: &mut AppState, value, _tx| {
+            if let Some(policy) = Policy::from_wire(value) {
+                state.save_editor_completion_quote_policy(policy);
+            }
+        });
+    let field = editor_preference_trigger(select, &editor_field_kit(kit), overlays);
+    setting_row(kit, overlays, "settings-completion-quote-policy-row".to_owned(), label,
+        Some(t("settings.editorCompletionQuotePolicyHint")), field)
+}
+
 const THEME_SELECT: &str = "settings-sql-syntax-theme";
 const THEME_TRIGGER: &str = "settings-sql-syntax-theme-trigger";
 

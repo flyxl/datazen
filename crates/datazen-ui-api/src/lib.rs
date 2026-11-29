@@ -2161,6 +2161,35 @@ impl EditorFontFamily {
     }
 }
 
+/// Persisted identifier policy for SQL schema completions. The consumer
+/// still quotes identifiers that require it in the active SQL dialect.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NativeEditorCompletionQuotePolicy {
+    #[default]
+    Unquoted,
+    Always,
+    Both,
+}
+
+impl NativeEditorCompletionQuotePolicy {
+    pub const fn from_wire(value: &str) -> Option<Self> {
+        match value.as_bytes() {
+            b"unquoted" => Some(Self::Unquoted),
+            b"always" => Some(Self::Always),
+            b"both" => Some(Self::Both),
+            _ => None,
+        }
+    }
+
+    pub const fn as_wire(self) -> &'static str {
+        match self {
+            Self::Unquoted => "unquoted",
+            Self::Always => "always",
+            Self::Both => "both",
+        }
+    }
+}
+
 /// One typed settings entry. A write validates a single entry; a failure
 /// leaves every entry at its old value.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2185,6 +2214,9 @@ pub enum Setting {
     },
     SqlSyntaxTheme {
         theme: SqlSyntaxTheme,
+    },
+    EditorCompletionQuotePolicy {
+        policy: NativeEditorCompletionQuotePolicy,
     },
     TablePageSize {
         rows: u32,
@@ -2234,7 +2266,8 @@ impl Setting {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             Setting::Theme { .. } | Setting::BuiltinLanguage { .. }
-            | Setting::SqlSyntaxTheme { .. } | Setting::EditorFontFamily { .. } => Ok(()),
+            | Setting::SqlSyntaxTheme { .. } | Setting::EditorFontFamily { .. }
+            | Setting::EditorCompletionQuotePolicy { .. } => Ok(()),
             Setting::ThemeMode { mode }
                 if matches!(mode.as_str(), "light" | "dark" | "system") =>
             {
@@ -3723,6 +3756,7 @@ fn setting_kind(setting: &Setting) -> u8 {
         Setting::EditorFontSize { .. } => 5,
         Setting::SqlSyntaxTheme { .. } => 6,
         Setting::EditorFontFamily { .. } => 7,
+        Setting::EditorCompletionQuotePolicy { .. } => 8,
     }
 }
 

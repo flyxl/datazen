@@ -422,10 +422,21 @@ impl SqlEditor {
 
     /// Replace the ordinary keyword popup only if this exact native catalog can
     /// actually offer a relation in a supported FROM position.
-    pub(crate) fn refresh_from_catalog(
+    #[cfg(test)]
+    pub(crate) fn refresh_from_catalog(&mut self, scope: CompletionScope, catalog: &datazen_ui_api::Catalog) {
+        self.refresh_from_catalog_with_policy(scope, catalog, None);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn request_completion(&mut self, from: Option<(CompletionScope, &datazen_ui_api::Catalog)>) {
+        self.request_completion_with_policy(from, None);
+    }
+
+    pub(crate) fn refresh_from_catalog_with_policy(
         &mut self,
         scope: CompletionScope,
         catalog: &datazen_ui_api::Catalog,
+        policy: Option<CatalogQuotePolicy<'_>>,
     ) {
         let caret = self.selection.main();
         if self.selection.len() != 1 || caret.anchor != caret.head || self.composition.is_some() {
@@ -434,20 +445,24 @@ impl SqlEditor {
         let Some((start, prefix)) = super::from_completion::from_prefix(&self.doc, caret.head, false) else {
             return;
         };
-        if let Some(completion) = catalog_completion(scope, catalog, start, prefix) {
+        if let Some(completion) = catalog_completion(scope, catalog, start, prefix, policy) {
             self.completion = Some(completion);
         }
     }
 
     /// Start (not accept) a manual completion. A known relation position
     /// never falls back to guessed tables or to a different database.
-    pub(crate) fn request_completion(&mut self, from: Option<(CompletionScope, &datazen_ui_api::Catalog)>) {
+    pub(crate) fn request_completion_with_policy(
+        &mut self,
+        from: Option<(CompletionScope, &datazen_ui_api::Catalog)>,
+        policy: Option<CatalogQuotePolicy<'_>>,
+    ) {
         let caret = self.selection.main();
         if self.selection.len() != 1 || caret.anchor != caret.head || self.composition.is_some() {
             return;
         }
         if let Some((start, prefix)) = super::from_completion::from_prefix(&self.doc, caret.head, true) {
-            self.completion = from.and_then(|(scope, catalog)| catalog_completion(scope, catalog, start, prefix));
+            self.completion = from.and_then(|(scope, catalog)| catalog_completion(scope, catalog, start, prefix, policy));
             return;
         }
         let Some(before) = self.doc.get(..caret.head) else { return };
@@ -898,13 +913,19 @@ impl SqlEditor {
     }
 }
 
+type CatalogQuotePolicy<'a> = (
+    datazen_ui_api::NativeEditorCompletionQuotePolicy,
+    &'a crate::components::sql_editor::completion::SqlCompletionDialect,
+);
+
 fn catalog_completion(
     scope: CompletionScope,
     catalog: &datazen_ui_api::Catalog,
     start: usize,
     prefix: &str,
+    policy: Option<CatalogQuotePolicy<'_>>,
 ) -> Option<Completion> {
-    let items = super::from_completion::relations(catalog, &scope.target.database, prefix);
+    let items = super::from_completion::relations_with_policy(catalog, &scope.target.database, prefix, policy);
     (!items.is_empty()).then(|| Completion {
         start,
         prefix: prefix.to_owned(),
