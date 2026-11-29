@@ -150,6 +150,84 @@ class ConnectionLandingJourney:
         # header; assert no logical schema or data changes after the query.
         self.assertEqual(read_fixture(), original)
 
+    def _new_folder_replay_fixture(self):
+        import json
+
+        fixture(self.store, self.db)
+        document = json.loads(self.store.read_bytes())
+        document["groups"] = ["Existing folder"]
+        document["connections"][0].update(group="Existing folder", futureField={"keep": True})
+        self.store.write_text(json.dumps(document), encoding="utf-8")
+        settings = self.root / "settings.json"
+        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        return document, {p: p.read_bytes() for p in (self.store, self.db, settings)}
+
+    def _new_folder_focused_input(self, tree, dialog):
+        field = dialog + "-input"
+        self.expect_rendered(tree, key=field)
+        paths = [node["path"] for node in tree["elements"]
+                 if node.get("key") == field and not node.get("exiting")]
+        self.assertEqual(len(paths), 1)
+        caret = [node for node in tree["elements"]
+                 if node["path"] == paths[0] + "/value/input" and node.get("focusable")
+                 and node.get("focused") and not node.get("exiting")]
+        self.assertEqual(len(caret), 1, "opening New Folder must focus the real textbox")
+        return caret[0]
+
+    def test_native_navigator_new_folder_blank_dismiss_and_trimmed_enter(self):
+        import json
+
+        document, before = self._new_folder_replay_fixture()
+        opener = "navigator-new-group"
+        dialog = opener + "-dialog"
+        old_row = "nav-folder-" + document["groups"][0].encode().hex()
+        create = [tap(.8, opener)]
+
+        def draft(text):
+            return [*create, {"t": 1.65, "type": "paste", "text": text}]
+
+        # Prove the whitespace reached the real bound editor, not an inert
+        # key or the initial empty field.
+        whitespace = "   "
+        waiting = self.replay(draft(whitespace), until=2.5)
+        self.assertEqual(self._new_folder_focused_input(waiting, dialog).get("text"), whitespace)
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+
+        for value in ("", whitespace):
+            for submit in (key(2.7, "Enter"), tap(2.7, dialog + "-ok")):
+                with self.subTest(value=value, route=submit["type"]):
+                    closed = self.replay([*(draft(value) if value else create), submit], until=3.8)
+                    self.assertFalse(visible(closed, key=dialog))
+                    self.expect_rendered(closed, key=old_row)
+                    self.assertEqual({p: p.read_bytes() for p in before}, before)
+
+        for dismiss in (tap(2.7, dialog + "-cancel"), key(2.7, "Escape")):
+            with self.subTest(dismiss=dismiss["type"]):
+                closed = self.replay([*draft("Do not store"), dismiss], until=3.8)
+                self.assertFalse(visible(closed, key=dialog))
+                self.expect_rendered(closed, key=old_row)
+                self.assertEqual({p: p.read_bytes() for p in before}, before)
+
+        name = "New team 研究"
+        new_row = "nav-folder-" + name.encode().hex()
+        created = self.replay([*draft(f"  {name}  "), key(2.7, "Enter")], until=3.8)
+        self.assertFalse(visible(created, key=dialog))
+        self.expect_rendered(created, key=new_row)
+        self.expect_rendered(created, key=old_row)
+        document["groups"].append(name)
+        created_bytes = self.store.read_bytes()
+        self.assertEqual(json.loads(created_bytes), document)
+        restarted = self.replay([], until=1.3)
+        self.expect_rendered(restarted, key=new_row)
+        self.expect_rendered(restarted, key=old_row)
+        self.expect_rendered(restarted, key="nav-conn-e2e-sqlite")
+        self.assertEqual(self.store.read_bytes(), created_bytes)
+        for path, content in before.items():
+            if path != self.store:
+                self.assertEqual(path.read_bytes(), content)
+        for suffix in ("-wal", "-shm", "-journal"):
+            self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
+
     def test_native_navigator_folder_create_rename_and_cancel_keep_real_members(self):
         import json
         fixture(self.store, self.db)
