@@ -6,6 +6,7 @@ use datazen_ui_api::native_transfer::{TransferChoice, TransferSide, NATIVE_SYNC_
 use rune::tok::{self, type_};
 use rune::{col, row, text, El, ScrollSpec};
 
+mod endpoint_pair;
 mod schema_diff_endpoints;
 mod sqlite_transfer_tables;
 
@@ -242,7 +243,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     }
     match transfer.tool {
         NativeTool::SchemaDiff => return schema_diff_view(page, state, theme, dark),
-        NativeTool::SyncPreview => return sync_preview_view(page, state, theme),
+        NativeTool::SyncPreview => return sync_preview_view(page, state, theme, dark),
         NativeTool::Transfer => {}
     }
     let mut page = page
@@ -310,8 +311,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         ));
     }
     page = page
-        .child(endpoint(state, TransferSide::Source, theme))
-        .child(endpoint(state, TransferSide::Target, theme));
+        .child(endpoint_pair::view(state, theme, dark));
     if [TransferSide::Source, TransferSide::Target].into_iter().all(|side| {
         transfer.side(side).catalog.as_ref().is_some_and(|c| c.choice.table.is_some())
     }) {
@@ -417,7 +417,7 @@ fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme, dark: b
             "Read-only comparison of columns, named CHECK constraints and ordinary secondary indexes. No SQL is applied.",
             theme,
         ))
-        .child(schema_diff_endpoints::view(state, theme, dark));
+        .child(endpoint_pair::view(state, theme, dark));
     if comparison.comparing_schema {
         return page.child(label(
             "native-schema-running",
@@ -518,7 +518,7 @@ fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme, dark: b
     page.child(results)
 }
 
-fn sync_preview_view(page: El, state: &AppState, theme: tok::Theme) -> El {
+fn sync_preview_view(page: El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let sync = &state.native_transfer;
     let mut page = page
         .child(text("SQLite Data Sync Preview").font(type_::TITLE).color(theme.text))
@@ -527,8 +527,7 @@ fn sync_preview_view(page: El, state: &AppState, theme: tok::Theme) -> El {
             format!("Read-only preview. Matching columns and primary keys required; up to {NATIVE_SYNC_ROW_LIMIT} rows per table."),
             theme,
         ))
-        .child(endpoint(state, TransferSide::Source, theme))
-        .child(endpoint(state, TransferSide::Target, theme));
+        .child(endpoint_pair::view(state, theme, dark));
     if sync.previewing_sync {
         return page.child(label("native-sync-running", "Comparing rows…", theme));
     }
