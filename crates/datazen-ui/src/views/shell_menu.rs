@@ -78,7 +78,7 @@ fn menus(state: &AppState) -> Vec<MenuBarMenu> {
     let native_tools = state.desktop.supports_native_transfer();
     let keep = |id: &str| match id {
         "new-connection" | "open-settings" | "theme-light" | "theme-dark" | "theme-system"
-        | "workflow" | "dashboard" | "help-docs" | "help-report" => true,
+        | "workflow" | "dashboard" | "fullscreen" | "help-docs" | "help-report" => true,
         "schema-diff" | "data-sync" | "data-transfer" => native_tools,
         "import-connections" => true,
         "backup" => state.supports_tools_backup(),
@@ -174,6 +174,7 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
         }
         MenuBarAction::OpenDataTransfer => native_tool(state, NativeTool::Transfer),
         MenuBarAction::OpenBackup { restore: false } => state.open_native_backup_tool(),
+        MenuBarAction::ToggleFullscreen => tx.toggle_full_screen(),
         MenuBarAction::OpenDocs => {
             let url = datazen_ui_api::build_docs_url(state.builtin_language().code(), None);
             let _ = tx.open_url(&url);
