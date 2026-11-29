@@ -435,6 +435,8 @@ pub struct LiveAdapter {
     folders: Option<folder_port::FileFolderPort>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     language_pack_install: crate::installed_language_packs::InstallReviewSlot,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    active_custom_language: Option<Arc<datazen_ui_api::LanguagePackMessages>>,
     connection_ports: std::collections::BTreeMap<String, u16>,
     file_connection_engines: std::collections::BTreeSet<String>,
     query_stops: std::collections::HashMap<u32, Arc<std::sync::atomic::AtomicBool>>,
@@ -575,6 +577,11 @@ impl LiveAdapter {
         ));
         let settings = datazen::settings::application::SettingsService::new(settings_repository);
         let loaded_settings = futures_executor::block_on(settings.read_app_settings());
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let active_custom_language = loaded_settings.as_ref().ok()
+            .and_then(|settings| settings.get("ui")?.get("nativeCustomLanguage")?.as_str())
+            .and_then(|code| crate::installed_language_packs::read_messages(data_dir, code).ok())
+            .map(Arc::new);
         #[cfg(feature = "native-sql-formatter")]
         let native_sql_formatter = if loaded_settings.as_ref().is_ok_and(serde_json::Value::is_object) {
             live_sql_format::LiveSqlFormatter::launch()
@@ -1093,6 +1100,8 @@ impl LiveAdapter {
             folders: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             language_pack_install: Default::default(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            active_custom_language,
             connection_ports,
             file_connection_engines,
             query_stops: Default::default(),
@@ -3172,6 +3181,40 @@ impl DesktopAdapter for LiveAdapter {
         &self, code: &str,
     ) -> Result<datazen_ui_api::LanguagePackMessages, datazen_ui_api::NativeInstalledLanguagePacksError> {
         crate::installed_language_packs::read_messages(&self.data_dir, code)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn native_active_custom_language(&self) -> Option<Arc<datazen_ui_api::LanguagePackMessages>> {
+        self.active_custom_language.clone()
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn select_native_custom_language(&mut self, code: Option<&str>) -> Result<(), String> {
+        let next = code.map(|code| {
+            crate::installed_language_packs::read_messages(&self.data_dir, code)
+                .map(Arc::new).map_err(|_| "The installed language could not be verified.")
+        }).transpose()?;
+        // Explicit choice merges into the latest usable document, not into the
+        // compatibility fallback for malformed settings or the boot snapshot.
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let mut document = repository.document_for_shortcut_edit()
+            .map_err(|_| "The settings file could not be read.")?;
+        let ui = document.as_object_mut().ok_or("The settings file is invalid.")?
+            .entry("ui").or_insert_with(|| serde_json::json!({}))
+            .as_object_mut().ok_or("The UI settings are invalid.")?;
+        if let Some(pack) = next.as_ref() {
+            ui.insert("nativeCustomLanguage".into(), serde_json::json!(pack.code));
+        } else if ui.remove("nativeCustomLanguage").is_none() {
+            self.active_custom_language = None;
+            return Ok(());
+        }
+        let stored = futures_executor::block_on(self.settings.save_app_settings(document))
+            .map_err(|_| "The language preference could not be saved.")?;
+        *self.settings_document.lock().expect("the settings lock") = stored;
+        self.active_custom_language = next;
+        Ok(())
     }
 
     #[cfg(unix)]
@@ -5541,6 +5584,54 @@ mod tests {
             assert!(host.native_sql_format_context().is_none());
             assert_eq!(std::fs::read(settings).unwrap(), b"{broken");
         }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn native_custom_locale_restores_verified_install_without_replacing_builtin() {
+        use std::io::Write;
+        let profile = tempfile::tempdir().unwrap();
+        let input = tempfile::tempdir().unwrap();
+        let path = input.path().join("language.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("manifest.json", opts).unwrap();
+        zip.write_all(br#"{"packVersion":1,"code":"ja","label":"Japanese","version":"1.0.0"}"#).unwrap();
+        zip.start_file("core.json", opts).unwrap();
+        zip.write_all(r#"{"common.cancel":"キャンセル"}"#.as_bytes()).unwrap();
+        zip.finish().unwrap();
+        let settings = profile.path().join("settings.json");
+        let start = br#"{"ui":{"language":"en","keep":7},"other":{"keep":true}}"#;
+        std::fs::write(&settings, start).unwrap();
+        let repo = Arc::new(FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap());
+        let mut live = LiveAdapter::with_data_dir(repo.clone(), profile.path());
+        let review = live.review_native_language_pack_install(&path).unwrap();
+        std::fs::write(&path, b"replacement after review").unwrap();
+        live.confirm_native_language_pack_install(&review.token).unwrap();
+        assert!(live.native_active_custom_language().is_none(), "install did not select");
+        assert_eq!(std::fs::read(&settings).unwrap(), start);
+        live.select_native_custom_language(Some("ja")).unwrap();
+        let stored = std::fs::read(&settings).unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&stored).unwrap(),
+            serde_json::json!({"ui":{"language":"en","keep":7,"nativeCustomLanguage":"ja"},"other":{"keep":true}}));
+        assert!(live.select_native_custom_language(Some("en")).is_err());
+        assert_eq!(std::fs::read(&settings).unwrap(), stored);
+        drop(live);
+
+        let active = LiveAdapter::with_data_dir(repo.clone(), profile.path())
+            .native_active_custom_language().unwrap();
+        assert_eq!(active.code, "ja");
+        assert_eq!(active.messages.get("common.cancel").map(String::as_str), Some("キャンセル"));
+        std::fs::rename(profile.path().join("language-packs/ja"), profile.path().join("held-pack")).unwrap();
+        let mut fresh = LiveAdapter::with_data_dir(repo, profile.path());
+        assert!(fresh.native_active_custom_language().is_none());
+        assert_eq!(std::fs::read(&settings).unwrap(), stored, "fallback does not erase preference");
+        assert!(fresh.read_ui_settings().unwrap().contains(&datazen_ui_api::Setting::BuiltinLanguage {
+            locale: datazen_ui_api::BuiltinLanguage::English,
+        }));
+        fresh.select_native_custom_language(None).unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&std::fs::read(settings).unwrap()).unwrap(),
+                   serde_json::from_slice::<serde_json::Value>(start).unwrap());
     }
 
     #[test]
