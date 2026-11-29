@@ -776,14 +776,17 @@ impl AppState {
                 .to_owned();
     }
 
-    /// React's docs button — `openDocsWindow('workflows')` needs the window
-    /// manager; the Rune app is single-window, so the press says so (the
-    /// feedback line is the seam the module docs name).
-    pub fn open_workflow_docs(&mut self) {
-        self.workflow_feedback =
-            "the workflows docs window needs the window manager; no second window exists in \
-             this Rune build yet"
-                .to_owned();
+    /// Open the same localized workflow guide linked from the public manual.
+    pub fn open_workflow_docs(&mut self, tx: &mut rune::Tx) {
+        let url = match self.builtin_language() {
+            datazen_ui_api::BuiltinLanguage::English =>
+                "https://github.com/flyxl/datazen/blob/main/docs/features/workflow-guide.en.md",
+            datazen_ui_api::BuiltinLanguage::SimplifiedChinese =>
+                "https://github.com/flyxl/datazen/blob/main/docs/features/workflow-guide.zh-CN.md",
+        };
+        if let Err(error) = tx.open_url(url) {
+            self.workflow_feedback = format!("Error: {error}");
+        }
     }
 
     /// The list row's secondary press — the native context-menu seam's

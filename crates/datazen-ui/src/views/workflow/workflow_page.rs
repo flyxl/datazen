@@ -62,9 +62,7 @@
 //!   the add-to-dashboard press opens the flag React's dialog reads; the
 //!   modal layer mounts an honest pending dialog (the chart-frame ruling) —
 //!   the dashboard area's port swaps it.
-//! - **`openDashboardWindow`/`openDocsWindow` (`lib/windowManager`)**: no
-//!   second window exists in the Rune app; the docs button's press is the
-//!   documented window-manager seam (the feedback line says so).
+//! - Workflow help opens the published guide in the system browser.
 //! - **`showNativeContextMenu` + `buildWorkflowListContextMenuItems` (T646)**:
 //!   the list row's secondary press records the seam's trigger
 //!   (`workflow_context_menu`: the workflow id and the window point) — the
@@ -708,21 +706,21 @@ fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
             "workflow-reload",
             t("workflows.reload"),
             &crate::icons::ICON_REFRESH,
-            |state: &mut AppState| state.reload_workflows(),
+            |state: &mut AppState, _| state.reload_workflows(),
             k,
         ))
         .child(toolbar_icon_button(
             "workflow-create",
             t("workflows.create"),
             &crate::icons::ICON_PLUS,
-            |state: &mut AppState| state.open_workflow_edit_panel(None),
+            |state: &mut AppState, _| state.open_workflow_edit_panel(None),
             k,
         ))
         .child(toolbar_icon_button(
             "workflow-ai-create-button",
             t("workflows.aiCreate.title"),
             &crate::icons::ICON_SPARKLES,
-            |state: &mut AppState| state.open_workflow_ai_create_panel(),
+            |state: &mut AppState, _| state.open_workflow_ai_create_panel(),
             k,
         ));
     if state.workflow_dir.as_deref().is_some_and(|dir| !dir.is_empty()) {
@@ -730,7 +728,7 @@ fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
             "workflow-open-dir",
             t("workflows.openDir"),
             &crate::icons::ICON_FOLDER_OPEN,
-            |state: &mut AppState| state.open_workflow_dir(),
+            |state: &mut AppState, _| state.open_workflow_dir(),
             k,
         ));
     }
@@ -738,7 +736,7 @@ fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
         "workflow-open-docs",
         t("docs.openWorkflowHelp"),
         &ICON_BOOK_OPEN,
-        |state: &mut AppState| state.open_workflow_docs(),
+        |state: &mut AppState, tx| state.open_workflow_docs(tx),
         k,
     ))
 }
@@ -751,7 +749,7 @@ fn toolbar_icon_button(
     key: &'static str,
     tooltip: &str,
     glyph: &'static rune::Icon,
-    on_press: impl Fn(&mut AppState) + 'static,
+    on_press: impl Fn(&mut AppState, &mut rune::Tx) + 'static,
     k: &Kit,
 ) -> El {
     row()
@@ -765,7 +763,7 @@ fn toolbar_icon_button(
         .focusable(true)
         .hover(k.c.hover)
         .child(icon(glyph, TOOLBAR_ICON).color(k.c.text_muted))
-        .on_press(move |state: &mut AppState| on_press(state))
+        .on_press_tx(on_press)
 }
 
 // ── the sidebar ──────────────────────────────────────────────────────────────

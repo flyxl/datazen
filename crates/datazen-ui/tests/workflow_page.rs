@@ -655,9 +655,7 @@ fn the_context_menu_seam_records_the_row_press() {
 
 /// The mount effect's halves and the command seams: the section entry
 /// refills the list and the connections (the form's slot), the reload press
-/// runs the refetch half it owns, and the docs press's feedback line says
-/// the window-manager seam (the workflow list's own keys are the wapps
-/// pattern's `wapps_loaded` pin — here the real fill already ran).
+/// runs the refetch half it owns.
 #[test]
 fn the_mount_effect_fills_the_list_and_the_connections() {
     let mut rt = runtime();
@@ -678,16 +676,20 @@ fn the_mount_effect_fills_the_list_and_the_connections() {
     click(&mut rt, "workflow-reload");
     assert_eq!(rt.state.workflow_list.len(), 3, "the refetch ran");
 
-    // The docs press's feedback names the window-manager seam.
-    click(&mut rt, "workflow-open-docs");
-    assert!(
-        rt.state
-            .workflow_feedback
-            .contains("needs the window manager"),
-        "the docs seam said itself: {}",
-        rt.state.workflow_feedback
-    );
-    assert!(rt.find("workflow-feedback").is_some(), "the feedback line renders");
+    // Headless Rune records the external request without launching a browser.
+    use datazen_ui_api::{BuiltinLanguage, Setting};
+    for (locale, guide) in [
+        (BuiltinLanguage::English, "workflow-guide.en.md"),
+        (BuiltinLanguage::SimplifiedChinese, "workflow-guide.zh-CN.md"),
+    ] {
+        rt.state.write_ui_setting(Setting::BuiltinLanguage { locale }).unwrap();
+        rt.frame(1.0);
+        assert!(rt.take_url_requests().is_empty());
+        click(&mut rt, "workflow-open-docs");
+        assert_eq!(rt.take_url_requests(), [format!(
+            "https://github.com/flyxl/datazen/blob/main/docs/features/{guide}"
+        )]);
+    }
 }
 
 
