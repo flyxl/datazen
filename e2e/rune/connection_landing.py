@@ -228,6 +228,28 @@ class ConnectionLandingJourney:
         for suffix in ("-wal", "-shm", "-journal"):
             self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
 
+    def test_native_navigator_new_folder_returns_focus_to_real_trigger(self):
+        _, before = self._new_folder_replay_fixture()
+        opener = "navigator-new-group"
+        dialog = opener + "-dialog"
+        editing = [tap(.8, opener), {"t": 1.65, "type": "paste", "text": "Unsaved draft"}]
+
+        waiting = self.replay(editing, until=2.5)
+        self.assertEqual(self._new_folder_focused_input(waiting, dialog).get("text"), "Unsaved draft")
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+        for dismiss in (tap(2.7, dialog + "-cancel"), key(2.7, "Escape")):
+            with self.subTest(dismiss=dismiss["type"]):
+                closed = self.replay([*editing, dismiss], until=3.8)
+                self.assertFalse(visible(closed, key=dialog))
+                self.assertEqual({p: p.read_bytes() for p in before}, before)
+                self.expect_rendered(closed, key=opener)
+                self.assertTrue(
+                    any(node.get("key") == opener and node.get("focusable")
+                        and node.get("focused") and not node.get("exiting")
+                        for node in closed["elements"]),
+                    "focus must return to the real Navigator New Folder trigger",
+                )
+
     def test_native_navigator_folder_create_rename_and_cancel_keep_real_members(self):
         import json
         fixture(self.store, self.db)
