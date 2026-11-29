@@ -4615,16 +4615,15 @@ impl DesktopAdapter for LiveAdapter {
         &mut self,
         order: datazen_ui_api::types::WorkflowStepResultOrder,
     ) -> Result<(), String> {
-        // Use the current document, not the boot fallback: never overwrite
-        // an unreadable settings file to save one preference.
-        let mut document = futures_executor::block_on(self.settings.read_app_settings())
-            .map_err(|error| error.to_string())?;
-        let settings = document.as_object_mut()
-            .ok_or_else(|| "the settings document is not an object".to_owned())?;
-        settings.insert("workflowStepResultOrder".into(), serde_json::json!(order.as_str()));
-        let stored = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|error| error.to_string())?;
-        *self.settings_document.lock().expect("the settings lock") = stored;
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let mut cache = self.settings_document.lock().map_err(|_| "the settings lock")?;
+        let stored = repository.update_strict(|settings| {
+            settings.insert("workflowStepResultOrder".into(), serde_json::json!(order.as_str()));
+            Ok(())
+        }).map_err(|error| error.to_string())?;
+        *cache = stored;
         Ok(())
     }
 
