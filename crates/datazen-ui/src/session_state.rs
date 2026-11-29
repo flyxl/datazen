@@ -23,6 +23,7 @@ use rune::{
 impl AppState {
     pub fn select(&mut self, section: Section) {
         if section == Section::Settings {
+            self.navigator_connection_menu = None;
             self.close_add_to_dashboard();
             self.open_settings(None);
             return;
@@ -35,6 +36,7 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
+            self.navigator_connection_menu = None;
             self.close_add_to_dashboard();
             self.close_native_object_search();
         }
@@ -141,6 +143,7 @@ impl AppState {
     /// unwired marker is not a load failure: the memory port answers by
     /// design (see `app.rs`'s H3 note) and the page keeps its banner.
     pub fn sync_desktop_connections(&mut self) {
+        self.navigator_connection_menu = None;
         crate::views::navigator::folder_live::refresh(self);
         match self.desktop.list_connections() {
             Ok(connections) => {

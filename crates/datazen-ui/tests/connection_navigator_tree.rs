@@ -392,3 +392,90 @@ fn navigator_fits_both_window_sizes_in_both_themes() {
         }
     }
 }
+
+#[test]
+fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
+    struct NoAdapterAccess;
+    impl DesktopAdapter for NoAdapterAccess {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            panic!("Copy Name must never reread saved profiles")
+        }
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            panic!("Copy Name must not launch any adapter job or open a session")
+        }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("Copy Name must not read any table")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("Copy Name must not write any table")
+        }
+    }
+
+    let mut profiles = connections(2);
+    let displayed_name = "同名  ü";
+    for profile in &mut profiles {
+        profile.name = displayed_name.into();
+        profile.host = Some("not-the-mounted-name.invalid".into());
+    }
+    let create_runtime = || {
+        let mut rt = nav_rt((1440.0, 900.0), false, 2);
+        rt.state.desktop_connections = Some(profiles.clone());
+        settle(&mut rt);
+        // Trap app calls only after initial inventory has already mounted.
+        rt.state.desktop = Box::new(NoAdapterAccess);
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        (rt, clipboard)
+    };
+
+    let menu = "navigator-connection-context-menu";
+    let item = "navigator-connection-context-item0";
+    let open = |rt: &mut Runtime<AppState>| {
+        let (x, y) = rt.find("nav-conn-c01").expect("the chosen real row");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.settle_all();
+        settle(rt);
+        assert!(has(rt, menu));
+        assert!(has(rt, item));
+    };
+    let (mut rt, clipboard) = create_runtime();
+    assert!(has(&rt, "nav-conn-c00"), "same-name decoy must also be mounted");
+    assert!(clipboard.text().is_none());
+    open(&mut rt);
+    press_key(&mut rt, item);
+    assert_eq!(clipboard.text().as_deref().map(String::as_bytes), Some(displayed_name.as_bytes()));
+    assert!(!has(&rt, menu));
+    assert!(!rt.state.session_open());
+    assert!(rt.state.desktop_connection.is_none());
+    assert_eq!(rt.state.active, Section::Connections);
+
+    for edge in ["renamed", "removed", "ambiguous"] {
+        let (mut rt, clipboard) = create_runtime();
+        open(&mut rt);
+        let (x, y) = rt.find(item).expect("old popup position");
+        rt.pointer_down(x, y);
+        settle(&mut rt);
+        let profiles = rt.state.desktop_connections.as_mut().unwrap();
+        match edge {
+            "renamed" => profiles[1].name = "changed".into(),
+            "removed" => { profiles.remove(1); }
+            "ambiguous" => {
+                let duplicate = profiles[1].clone();
+                profiles.push(duplicate);
+            }
+            _ => unreachable!(),
+        }
+        settle(&mut rt);
+        assert!(!has(&rt, menu), "the changed inventory retires the old menu: {edge}");
+        // Release a gesture captured by the old menu, not a fresh press on a
+        // different control occupying the same coordinate.
+        rt.pointer_up(x, y);
+        settle(&mut rt);
+        assert!(clipboard.text().is_none(), "stale selection copied a name: {edge}");
+        assert!(!rt.state.session_open());
+        assert!(rt.state.desktop_connection.is_none());
+    }
+}
