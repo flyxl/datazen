@@ -922,3 +922,77 @@ fn manual_completion_from_catalog_requires_current_tab_target_and_session_genera
     assert_eq!(rt.state.sql.doc(), prefix);
     assert!(rt.state.query_result_tabs.is_empty());
 }
+
+#[test]
+fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
+    use std::{cell::RefCell, rc::Rc};
+
+    struct Recorder(Rc<RefCell<Vec<(u32, String)>>>);
+    impl DesktopAdapter for Recorder {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("Query shortcut regression does not read a database")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("Query shortcut regression does not write a database")
+        }
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            if let AdapterJob::RunQuery { generation, sql } = job {
+                self.0.borrow_mut().push((generation, sql));
+                return true;
+            }
+            false
+        }
+    }
+
+    let mut rt = runtime();
+    rt.on_key = Some(app_key);
+    rt.state.workspace.connect("local").unwrap(); // in-memory demo connection only
+    rt.state.open_query_tab("Query").unwrap();
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    rt.state.desktop = Box::new(Recorder(Rc::clone(&sent)));
+    let doc = "SELECT 1;\nSELECT 2";
+    rt.state.sql = sql_editor::SqlEditor::from_doc(doc);
+    rt.frame(0.05);
+    let primary = Mods { cmd: true, ..Mods::default() };
+
+    tap(&mut rt, "sql-editor-scroll");
+    rt.state.sql.set_main_selection(doc.len(), 10);
+    assert!(app_ime(&mut rt.state, &Ime::Preedit("未提交".into(), None), &mut Tx::default()));
+    key(&mut rt, Key::Enter, primary);
+    assert!(sent.borrow().is_empty(), "an in-progress composition must never execute");
+    assert_eq!(rt.state.sql.doc(), doc);
+    rt.state.sql.preedit("");
+    rt.state.sql.set_main_selection(doc.len(), 10);
+    key(&mut rt, Key::Enter, primary);
+    let generation = {
+        let sent = sent.borrow();
+        let [(generation, sql)] = sent.as_slice() else { panic!("exactly one editor-owned run") };
+        assert_eq!(sql, "SELECT 2", "only the selected statement reaches the adapter");
+        *generation
+    };
+    rt.state.deliver_query_result(generation, TablePage {
+        table: "synthetic result".into(),
+        columns: vec!["value".into()],
+        rows: vec![vec!["2".into()]],
+        page: 0, page_size: 1, total_rows: 1, sort: None, filter: None,
+        primary_key: Vec::new(), read_only: Some("test result".into()),
+    });
+    rt.frame(0.05);
+    rt.repeat_key(KeyEvent { key: Key::Enter, mods: primary });
+    rt.frame(0.0);
+    assert_eq!(sent.borrow().len(), 1, "holding the key cannot rerun after a result lands");
+
+    tap(&mut rt, "result-cell-0-0");
+    assert!(rt.state.result_focused, "actual result cell now owns the keyboard");
+    key(&mut rt, Key::Enter, primary);
+    assert_eq!(sent.borrow().len(), 1, "Results cannot borrow the SQL execution shortcut");
+    assert_eq!(rt.state.sql.doc(), doc, "reserved Enter cannot insert a newline");
+
+    tap(&mut rt, "sql-run");
+    assert_eq!(sent.borrow().len(), 2, "the explicit toolbar action remains available");
+}

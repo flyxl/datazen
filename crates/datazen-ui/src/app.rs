@@ -198,9 +198,13 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     return true;
                 }
             } else if old_run {
-                // Absent, unknown and explicitly restored Mod+Enter retain
-                // the existing Query command (including results focus).
-                state.run_query();
+                // Like the focused React editor and our custom execute
+                // shortcut, the default may not borrow the Query document
+                // from Results, another control, or an active composition.
+                if !tx.key_repeat() && state.owns_query_execution_shortcut(tx) {
+                    state.run_query();
+                }
+                // A reserved modified Enter is never an editor newline.
                 return true;
             }
         }
