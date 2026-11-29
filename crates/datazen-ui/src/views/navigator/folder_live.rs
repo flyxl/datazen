@@ -186,3 +186,7 @@ mod tests {
         assert!(!retire_stale(&mut state));
     }
 }
+
+#[cfg(test)]
+#[path = "native_folder_opener_tests.rs"]
+mod native_folder_opener_tests;
