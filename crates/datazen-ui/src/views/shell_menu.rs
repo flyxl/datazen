@@ -158,7 +158,13 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
             MenuBarTheme::Dark => ThemeMode::Dark,
             MenuBarTheme::System => ThemeMode::System,
         }),
-        MenuBarAction::OpenSchemaDiff => native_tool(state, NativeTool::SchemaDiff),
+        MenuBarAction::OpenSchemaDiff => {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            if crate::app::native_sync_window::open_schema_or_focus(state, tx) {
+                return;
+            }
+            open_embedded_schema_diff(state);
+        }
         MenuBarAction::OpenDataSync => {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             if crate::app::native_sync_window::open_or_focus(state, tx) {
@@ -186,6 +192,10 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
         },
         _ => {}
     }
+}
+
+pub(crate) fn open_embedded_schema_diff(state: &mut AppState) {
+    native_tool(state, NativeTool::SchemaDiff);
 }
 
 pub(crate) fn open_embedded_data_sync(state: &mut AppState) {

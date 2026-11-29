@@ -423,6 +423,8 @@ pub struct AppState {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) native_sync_window: Option<crate::app::native_sync_window::OpenWindow>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub(crate) native_schema_window: Option<crate::app::native_sync_window::OpenWindow>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) native_sync_child_lifetime: Option<crate::app::native_sync_window::Lifetime>,
     pub(crate) native_tools_backup_open: bool,
     pub transfer_left: String,
@@ -851,6 +853,8 @@ impl Default for AppState {
             native_transfer: Default::default(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             native_sync_window: None,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            native_schema_window: None,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             native_sync_child_lifetime: None,
             native_tools_backup_open: false,
