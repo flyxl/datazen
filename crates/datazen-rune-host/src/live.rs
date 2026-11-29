@@ -105,6 +105,11 @@ use datazen_ui_api::native_transfer::{
     TransferCatalog, TransferChoice, TransferSide,
 };
 
+enum WorkflowRunTarget {
+    LegacyName(String),
+    SavedId(String),
+}
+
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
     NativePrompts { epoch: u64, request: datazen_ui_api::native_prompts::NativePromptRequest },
@@ -163,7 +168,7 @@ enum HostJob {
     },
     RunWorkflow {
         generation: u32,
-        name: String,
+        target: WorkflowRunTarget,
         variables: std::collections::BTreeMap<String, serde_json::Value>,
     },
     ReadTable {
@@ -789,13 +794,13 @@ impl LiveAdapter {
                             ));
                             HostAnswer::ValueSearched { generation, hits }
                         }
-                        HostJob::RunWorkflow { generation, name, variables } => {
+                        HostJob::RunWorkflow { generation, target, variables } => {
                             let results = runtime.block_on(run_workflow_engine(
                                 &worker_workflows,
                                 &worker_repository,
                                 &worker_session,
                                 &worker_workflow_history,
-                                &name,
+                                &target,
                                 variables,
                             ));
                             HostAnswer::WorkflowRun { generation, results }
@@ -2415,7 +2420,7 @@ async fn run_workflow_engine(
     repository: &Arc<dyn ConnectionRepository>,
     session: &Arc<Mutex<LiveSession>>,
     history: &crate::workflow_run_history::FileWorkflowRunHistory,
-    name: &str,
+    target: &WorkflowRunTarget,
     mut variables: std::collections::BTreeMap<String, serde_json::Value>,
 ) -> Result<datazen_ui_api::NativeWorkflowRun, String> {
     use datazen::workflow::domain::model::StepStatus;
@@ -2423,12 +2428,26 @@ async fn run_workflow_engine(
     use datazen_ui_api::{StepStatus as UiStatus, WorkflowExecutionResult};
 
     let scope = crate::dashboards::host_scope();
-    let definition = workflows
-        .list_definitions(&scope)
-        .await
-        .into_iter()
-        .find(|definition| definition.name == name)
-        .ok_or_else(|| format!("no workflow {name}"))?;
+    let definition = match target {
+        WorkflowRunTarget::LegacyName(name) => workflows.list_definitions(&scope).await
+            .into_iter().find(|definition| definition.name == *name)
+            .ok_or_else(|| format!("no workflow {name}"))?,
+        WorkflowRunTarget::SavedId(id) => {
+            // Resolve only a unique visible record by stable ID. A hidden or
+            // duplicate ID is not a second meaning for the selected workflow.
+            use datazen::workflow::domain::model::WorkflowVisibility;
+            let store = workflows.store();
+            let mut records = store.list_workflows(&scope, WorkflowVisibility::User)?
+                .into_iter().filter(|record| record.id == *id);
+            records.next().ok_or("The selected workflow is no longer available.")?;
+            if records.next().is_some() || store.list_workflows(&scope, WorkflowVisibility::DashboardHidden)?
+                .iter().any(|other| other.id == *id) {
+                return Err("Several workflow records have that ID; no workflow was run.".into());
+            }
+            workflows.get(&scope, id).await.filter(|definition| definition.id == *id)
+                .ok_or("The selected workflow is no longer available.")?
+        }
+    };
     let connection = {
         let session = session.lock().expect("the live session lock");
         if !session.is_open() {
@@ -3402,7 +3421,10 @@ impl DesktopAdapter for LiveAdapter {
                 mode,
             },
             AdapterJob::RunWorkflow { generation, name, variables } => {
-                HostJob::RunWorkflow { generation, name, variables }
+                HostJob::RunWorkflow { generation, target: WorkflowRunTarget::LegacyName(name), variables }
+            }
+            AdapterJob::RunNativeWorkflowById { generation, workflow_id, variables } => {
+                HostJob::RunWorkflow { generation, target: WorkflowRunTarget::SavedId(workflow_id), variables }
             }
         };
         self.jobs.lock().expect("the job channel").send(job).is_ok()

@@ -488,6 +488,8 @@ pub struct AppState {
     /// T145: the open panels (React `panels`) — run, edit, history and
     /// ai-create, in open order.
     pub workflow_panels: Vec<WorkflowPanel>,
+    pub(crate) workflow_saved_panel_ids: std::collections::BTreeMap<String, String>,
+    pub(crate) workflow_pending_native_run: Option<(String, String)>,
     /// T145: the active panel id (React `activePanelId`).
     pub workflow_active_panel: Option<String>,
     /// T145: the active step index (React `activeStepIndex`) — the step the
@@ -858,6 +860,8 @@ impl Default for AppState {
             workflow_list_loading: false,
             workflow_store_error: None,
             workflow_panels: Vec::new(),
+            workflow_saved_panel_ids: Default::default(),
+            workflow_pending_native_run: None,
             workflow_active_panel: None,
             workflow_active_step: None,
             workflow_operation_error: None,

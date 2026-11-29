@@ -202,6 +202,8 @@ pub struct WorkflowVariableItem {
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowListItem {
     pub id: String,
+    /// Authoritative saved ID; the legacy row key above is only presentational.
+    pub saved_id: Option<String>,
     pub name: String,
     pub description: Option<String>,
     pub variables: Vec<WorkflowVariableItem>,
@@ -213,6 +215,7 @@ impl WorkflowListItem {
         Self {
             // The existing native editor/run/remove routes are name keyed.
             id: flow.name.clone(),
+            saved_id: Some(flow.id),
             name: flow.name,
             description: (!flow.description.is_empty()).then_some(flow.description),
             variables: flow.variables.into_iter().map(|variable| WorkflowVariableItem {
@@ -232,6 +235,7 @@ impl WorkflowListItem {
     pub fn from_workflow(flow: &datazen_ui_api::Workflow) -> Self {
         Self {
             id: flow.name.clone(),
+            saved_id: None,
             name: flow.name.clone(),
             description: None,
             variables: Vec::new(),

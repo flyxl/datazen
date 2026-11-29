@@ -51,15 +51,16 @@ impl AppState {
         if !run.result.as_ref().is_some_and(|report| report.success) {
             return;
         }
-        let run_id = self.workflow_add_dashboard.provenance.get(&run.id).cloned();
-        let Some(run_id) = run_id else {
+        let identity = self.workflow_saved_panel_ids.get(&run.id).cloned()
+            .zip(self.workflow_add_dashboard.provenance.get(&run.id).cloned());
+        let Some((workflow_id, run_id)) = identity else {
             self.workflow_add_dashboard.dialog.begin_open();
             self.fail_dashboard_attach("dashboard.nativeAttachNoCapture");
             return;
         };
         self.workflow_add_dashboard.run = Some(SuccessfulRun {
             panel_id: run.id.clone(),
-            workflow_id: run.workflow_id.clone(),
+            workflow_id,
             run_id,
         });
         self.workflow_add_dashboard.dialog.begin_open();
@@ -105,7 +106,8 @@ impl AppState {
         let captured = self.workflow_add_dashboard.run.take();
         let Some(captured) = captured.filter(|captured| {
             self.active_workflow_run_panel().is_some_and(|run| {
-                run.id == captured.panel_id && run.workflow_id == captured.workflow_id && !run.is_executing
+                run.id == captured.panel_id && !run.is_executing
+                    && self.workflow_saved_panel_ids.get(&run.id) == Some(&captured.workflow_id)
                     && self.workflow_add_dashboard.provenance.get(&run.id) == Some(&captured.run_id)
                     && run.result.as_ref().is_some_and(|report| report.success)
             })
