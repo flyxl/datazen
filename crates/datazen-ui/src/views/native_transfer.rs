@@ -559,5 +559,17 @@ fn sync_preview_view(page: El, state: &AppState, theme: tok::Theme) -> El {
     ] {
         results = results.child(label(key, format!("{caption}: {count}"), theme));
     }
+    if !preview.changed_columns.is_empty() || preview.omitted_changed_columns != 0 {
+        let mut detail = col().key("native-sync-updated-columns").w_full().gap(4.0)
+            .child(label("native-sync-updated-columns-heading", "Updated rows by changed column", theme));
+        for (index, (name, count)) in preview.changed_columns.iter().enumerate() {
+            detail = detail.child(label(&format!("native-sync-updated-column-{index}"), format!("{name}: {count}"), theme));
+        }
+        if preview.omitted_changed_columns > 0 {
+            detail = detail.child(label("native-sync-updated-columns-omitted",
+                format!("Additional changed columns not shown: {}", preview.omitted_changed_columns), theme));
+        }
+        results = results.child(detail);
+    }
     page.child(results)
 }
