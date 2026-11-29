@@ -4,11 +4,7 @@ use crate::store::saved_delete::{SavedDeleteOutcome, SavedDeleteTicket};
 use crate::FileConnectionRepository;
 use std::sync::Arc;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct DeleteOwner {
-    pub window: u64,
-    pub generation: u64,
-}
+use datazen_ui_api::native_saved_delete::{Owner as DeleteOwner, Outcome, Request};
 
 pub(crate) struct DeletePrompt {
     pub owner: DeleteOwner,
@@ -39,10 +35,10 @@ impl SavedDeleteController {
         id: &str,
         expected_name: &str,
     ) -> Result<DeletePrompt, String> {
-        if self.pending.is_some() || owner.generation <= self.generation_high_water {
+        if self.pending.is_some() || owner.generation() <= self.generation_high_water {
             return Err("The saved connection confirmation is no longer current.".into());
         }
-        self.generation_high_water = owner.generation;
+        self.generation_high_water = owner.generation();
         let ticket = self.repository
             .prepare_saved_delete(&crate::host_connection_scope(), id)
             .map_err(|e| e.to_string())?
@@ -51,6 +47,27 @@ impl SavedDeleteController {
         let prompt = DeletePrompt { owner, id: id.into(), name: ticket.name().into() };
         self.pending = Some(Pending { owner, id: id.into(), ticket });
         Ok(prompt)
+    }
+
+    pub(crate) fn run(
+        &mut self, request: Request, can_remove: impl FnOnce(&str) -> bool,
+    ) -> Outcome {
+        match request {
+            Request::Prepare { owner, id, expected_name } => {
+                if !can_remove(&id) { return Outcome::Active; }
+                match self.prepare(owner, &id, &expected_name) {
+                    Ok(prompt) => Outcome::Prompt { id: prompt.id, name: prompt.name },
+                    Err(message) => Outcome::Failed(message),
+                }
+            }
+            Request::Confirm { owner, id } => {
+                match self.confirm(owner, &id, can_remove) {
+                    Ok(SavedDeleteOutcome::Removed) => Outcome::Removed { id },
+                    Ok(SavedDeleteOutcome::Stale) => Outcome::Stale,
+                    Err(message) => Outcome::Failed(message),
+                }
+            }
+        }
     }
 
     pub(crate) fn cancel(&mut self, owner: DeleteOwner) {
@@ -92,9 +109,9 @@ mod tests {
         let original = serde_json::to_vec(&serde_json::json!({"connections": [config]})).unwrap();
         std::fs::write(&path, &original).unwrap();
         let mut controller = SavedDeleteController::new(Arc::new(FileConnectionRepository::open(&path).unwrap()));
-        let first = DeleteOwner { window: 1, generation: 1 };
-        let second = DeleteOwner { generation: 2, ..first };
-        let third = DeleteOwner { generation: 3, ..first };
+        let first = DeleteOwner::next(1).unwrap();
+        let second = DeleteOwner::next(2).unwrap();
+        let third = DeleteOwner::next(1).unwrap();
         let prompt = controller.prepare(first, "target", &name).unwrap();
         assert!(prompt.owner == first && prompt.id == "target" && prompt.name == name);
         assert_eq!(controller.confirm(second, "target", |_| panic!("wrong owner")).unwrap(), SavedDeleteOutcome::Stale);
