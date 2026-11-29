@@ -224,6 +224,32 @@ class OfflineJourneys:
         saved["logLevel"] = "debug"
         self.assertEqual(json.loads(path.read_bytes()), saved)
 
+    def test_stock_editor_font_size_slider_is_named_and_persists_keyboard_change(self):
+        path = self.root / "settings.json"
+        initial = b'{"editorFontSize":17,"ui":{"language":"en","themeMode":"light"},"keep":"sentinel"}'
+        path.write_bytes(initial)
+        slider = "settings-font-size"
+        edit = [SETTINGS, tap(1.4, "settings-nav-editor")]
+        before = self.replay(edit, until=2.2)
+        named = [node for node in before["elements"]
+                 if node.get("key") == slider and node.get("role") == "slider"
+                 and node.get("label") == "Font Size" and not node.get("exiting")]
+        self.assertEqual(len(named), 1, "the actual mounted range should have a localized name")
+        self.expect_rendered(before, text="17px", within="settings-font-size-row")
+        self.assertEqual(path.read_bytes(), initial)
+
+        changed = self.replay([*edit, tap(2.3, slider), key(3.1, "End")], until=4.0)
+        self.expect_rendered(changed, text="24px", within="settings-font-size-row")
+        self.assertTrue(any(node.get("key") == slider and node.get("focused")
+                            for node in changed["elements"]))
+        expected = json.loads(initial)
+        expected["editorFontSize"] = 24
+        self.assertEqual(json.loads(path.read_bytes()), expected)
+
+        restarted = self.replay(edit, until=2.2)
+        self.expect_rendered(restarted, text="24px", within="settings-font-size-row")
+        self.assertEqual(json.loads(path.read_bytes()), expected)
+
     def test_settings_unsupported_saved_locale_falls_back_without_rewriting_file(self):
         settings = self.root / "settings.json"
         previous = '{"ui":{"language":"fr","queryMaxRows":23},"keep":"sentinel"}'
