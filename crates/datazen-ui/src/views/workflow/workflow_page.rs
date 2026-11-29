@@ -1812,7 +1812,7 @@ fn ai_create_pane(k: &Kit) -> El {
 /// and the shared bottom action bar (its `saveTestId` slot carries React's
 /// page key `workflow-yaml-save`).
 fn owns_visual_query_step_keys(state: &AppState) -> bool {
-    state.active == Section::Workflows
+    state.active == crate::Section::Workflows
         && state.workflow_editor_mode == WorkflowEditorMode::Visual
         && matches!(state.active_workflow_panel(), Some(WorkflowPanel::Edit(_)))
         && state.workflow_confirm_request.is_none()
