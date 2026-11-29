@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use super::install::validate_pack_dir;
-use super::manifest::{validate_locale_code, LanguagePackManifest, LANGUAGE_PACK_DOMAINS};
+use super::install::{validate_pack_dir, validate_pack_dir_with};
+use super::manifest::{validate_locale_code, MANIFEST_FILE};
 use super::summary::{LanguagePackMessages, LanguagePackSummary};
 
 /// 语言包注册表（目录由宿主注入；桌面：`{appData}/language-packs`）。
@@ -98,38 +98,23 @@ impl LanguagePackManager {
     pub fn read_messages(&self, code: &str) -> Result<LanguagePackMessages, String> {
         validate_locale_code(code).map_err(|_| format!("language pack not found: {code}"))?;
         let dir = self.packs_dir.join(code);
-        let manifest_path = dir.join(super::manifest::MANIFEST_FILE);
-        if !dir.is_dir() || !manifest_path.is_file() {
+        if !dir.is_dir() || !dir.join(MANIFEST_FILE).is_file() {
             return Err(format!("language pack not found: {code}"));
         }
-        let manifest: LanguagePackManifest = serde_json::from_str(
-            &fs::read_to_string(&manifest_path).map_err(|e| format!("read manifest.json: {e}"))?,
-        )
-        .map_err(|e| format!("invalid language pack manifest: {e}"))?;
 
-        // 域文件按字母序合并、后者胜——与内置全量合并（locales/<code>/
-        // index.ts 的字母序 import 展开）对同一份源数据产出同一个生效值；
-        // 跨域重复键因此合法（如 en 的 `common.aiNotConfigured`）。
-        let mut domains: Vec<&str> = LANGUAGE_PACK_DOMAINS.to_vec();
-        domains.sort_unstable();
-        let mut messages: BTreeMap<String, String> = BTreeMap::new();
-        for domain in domains {
-            let path = dir.join(format!("{domain}.json"));
-            if !path.is_file() {
-                continue;
-            }
-            let text =
-                fs::read_to_string(&path).map_err(|e| format!("read `{domain}.json`: {e}"))?;
-            let map: BTreeMap<String, String> = serde_json::from_str(&text)
-                .map_err(|e| format!("invalid domain file `{domain}.json`: {e}"))?;
-            for (key, value) in map {
-                // 跨域重复键：字母序靠后的域胜（确定性、与内置同语义）。
-                messages.insert(key, value);
-            }
+        // Validation and collection consume the same parsed bytes. Domain paths
+        // are visited in alphabetical order, so later domains win as before.
+        let mut messages = BTreeMap::new();
+        let inspection = validate_pack_dir_with(&dir, |domain| messages.extend(domain))?;
+        if inspection.manifest.code != code {
+            return Err(format!(
+                "invalid language pack: directory code `{code}` does not match manifest code `{}`",
+                inspection.manifest.code
+            ));
         }
         Ok(LanguagePackMessages {
             code: code.to_string(),
-            label: manifest.label,
+            label: inspection.manifest.label,
             messages,
         })
     }
@@ -232,6 +217,45 @@ mod tests {
         let json = serde_json::to_value(&pack).unwrap();
         assert!(json.get("messages").is_some());
         assert_eq!(json["label"], "日本語");
+    }
+
+    #[test]
+    fn read_rejects_a_valid_manifest_under_another_code() {
+        let tmp = TempDir::new().unwrap();
+        let manager = installed_manager(&tmp, "ja", "日本語");
+        fs::rename(manager.packs_dir().join("ja"), manager.packs_dir().join("ko")).unwrap();
+
+        assert!(manager.list().is_empty());
+        let err = manager.read_messages("ko").unwrap_err();
+        assert!(err.contains("does not match manifest code"), "{err}");
+    }
+
+    #[test]
+    fn read_rejects_malformed_dictionaries_after_install() {
+        let tmp = TempDir::new().unwrap();
+        let manager = installed_manager(&tmp, "ja", "日本語");
+        let path = manager.packs_dir().join("ja/settings.json");
+
+        for invalid in ["{", r#"{"settings.language":42}"#] {
+            fs::write(&path, invalid).unwrap();
+            assert!(manager.list().is_empty());
+            let err = manager.read_messages("ja").unwrap_err();
+            assert!(err.contains("invalid domain file `settings.json`"), "{err}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_rejects_a_symlinked_dictionary() {
+        let tmp = TempDir::new().unwrap();
+        let manager = installed_manager(&tmp, "ja", "日本語");
+        let path = manager.packs_dir().join("ja/settings.json");
+        let external = tmp.path().join("external.json");
+        fs::rename(&path, &external).unwrap();
+        std::os::unix::fs::symlink(external, path).unwrap();
+
+        assert!(manager.list().is_empty());
+        assert!(manager.read_messages("ja").is_err());
     }
 
     #[test]
