@@ -1,31 +1,7 @@
-//! The mounted Schema Diff endpoint card. Reuses the live endpoint controls.
-use super::endpoint;
+//! Schema Diff-only retry ownership for the shared live endpoint picker.
 use crate::state_def::AppState;
 use datazen_ui_api::native_transfer::TransferSide;
-use rune::{col, row, tok, El};
-
-const CARD: &str = "native-schema-endpoints-card";
-const WIDE: f32 = 768.0;
-const INSET: f32 = 24.0;
-
-pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    let wide = rune::memo::layout_with(CARD, |rect| rect[2] >= WIDE).unwrap_or(false);
-    let colors = crate::ui::theme::colors(dark);
-    let source = endpoint(state, TransferSide::Source, theme);
-    let target = endpoint(state, TransferSide::Target, theme);
-    let pair = if wide {
-        row().w_full().min_w(0.0).gap(INSET)
-            .child(source.w(0.0).grow(1.0).shrink().min_w(0.0))
-            .child(target.w(0.0).grow(1.0).shrink().min_w(0.0))
-    } else {
-        col().w_full().min_w(0.0).gap(INSET)
-            .child(source.min_w(0.0))
-            .child(target.min_w(0.0))
-    };
-    col().key(CARD).w_full().min_w(0.0).padding(INSET)
-        .radius(8.0).fill(colors.surface_alt).border(1.0, colors.edge).border_layout()
-        .child(pair)
-}
+use rune::{tok, El};
 
 /// Real retry only for the current failed Schema Diff endpoint. The queued
 /// action carries the precise side, epoch and original table choice.
@@ -41,6 +17,8 @@ mod tests {
     use crate::native_transfer_state::NativeTool;
     use datazen_ui_api::ConnectionProfile;
     use rune::{Cx, Env, Runtime};
+
+    const CARD: &str = "native-schema-endpoints-card";
 
     fn mounted_view(state: &AppState, _: &mut Cx<AppState>) -> El {
         super::super::view(state, crate::ui::theme::app_theme(false), false)
