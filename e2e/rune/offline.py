@@ -189,8 +189,14 @@ class OfflineJourneys:
         self.assertEqual(path.read_bytes(), initial)
 
     def test_light_log_level_return_opens_without_saving_then_keyboard_can_choose(self):
+        self._assert_log_level_return_journey("light")
+
+    def test_dark_log_level_return_opens_without_saving_then_keyboard_can_choose(self):
+        self._assert_log_level_return_journey("dark")
+
+    def _assert_log_level_return_journey(self, theme):
         path = self.root / "settings.json"
-        initial = b'{"logLevel":"info","ui":{"language":"en","themeMode":"light"},"keep":"sentinel"}'
+        initial = b'{"logLevel":"info","ui":{"language":"en","themeMode":"%s"},"keep":"sentinel"}' % theme.encode("ascii")
         path.write_bytes(initial)
         trigger = "settings-log-level-trigger"
         popup = "settings-log-level-content"
