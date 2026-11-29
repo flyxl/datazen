@@ -143,3 +143,45 @@ fn browsing_hints_open_at_the_mark_without_opening_or_mutating_the_preference() 
         assert_eq!(fs::read(path).unwrap(), before);
     }
 }
+
+#[test]
+fn mounted_page_size_saves_against_the_latest_disk_preferences_and_restores_after_restart() {
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    let original = json!({
+        "ui": {"language": "en", "themeMode": "light", "tablePageSize": 50, "queryMaxRows": 123},
+        "otherOwner": {"revision": 1},
+    });
+    fs::write(&path, serde_json::to_vec(&original).unwrap()).unwrap();
+
+    let mut rt = runtime(profile.path(), false);
+    page(&mut rt);
+    has_value(&rt, "50 rows");
+    press(&mut rt, SELECT);
+    let menu = element(&rt, MENU);
+    let prefix = format!("{}/", menu.path);
+    let choice = rt.elements().into_iter().find(|el| !el.exiting && el.role == "option"
+        && el.path.starts_with(&prefix) && el.label.as_deref() == Some("100 rows"))
+        .expect("mounted preset option");
+
+    // Change an unrelated preference and extension data after the live
+    // adapter has loaded and the user has already opened the real picker.
+    let mut latest = original;
+    latest["ui"]["queryMaxRows"] = json!(321);
+    latest["otherOwner"] = json!({"revision": 2, "extra": [1, 2]});
+    fs::write(&path, serde_json::to_vec(&latest).unwrap()).unwrap();
+
+    press(&mut rt, &choice.path);
+    has_value(&rt, "100 rows");
+    latest["ui"]["tablePageSize"] = json!(100);
+    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), latest);
+    drop(rt);
+
+    let mut restarted = runtime(profile.path(), false);
+    page(&mut restarted);
+    has_value(&restarted, "100 rows");
+    let limit = element(&restarted, "settings-query-result-limit-trigger");
+    assert!(restarted.elements().iter().any(|el| !el.exiting
+        && el.path.starts_with(&format!("{}/", limit.path))
+        && el.text.as_deref() == Some("321 rows")));
+}

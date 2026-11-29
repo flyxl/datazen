@@ -4088,58 +4088,45 @@ impl DesktopAdapter for LiveAdapter {
         // The same validation both ports run: the rules are the product's,
         // not the store's (L1 shares them through the port).
         setting.validate()?;
-        if let datazen_ui_api::Setting::BuiltinLanguage { locale } = &setting {
-            // One explicit choice replaces the active locale, not just its
-            // fallback. Never use a cached/default document to clear a pack.
-            let repository = crate::settings::FileSettingsRepository::open(
-                &crate::settings::settings_path(&self.data_dir),
-            );
-            let mut cache = self.settings_document.lock().map_err(|_| "The language preference could not be saved.")?;
-            let mut document = repository.strict_document().map_err(|_| "The settings file could not be read.")?;
-            let ui = document.as_object_mut().ok_or("The settings file is invalid.")?
-                .entry("ui").or_insert_with(|| serde_json::json!({}))
-                .as_object_mut().ok_or("The UI settings are invalid.")?;
-            ui.insert("language".into(), serde_json::json!(locale.code()));
-            ui.remove("nativeCustomLanguage");
-            let stored = futures_executor::block_on(self.settings.save_app_settings(document))
-                .map_err(|_| "The language preference could not be saved.")?;
-            *cache = stored;
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            { self.active_custom_language = None; }
-            return Ok(());
-        }
-        let mut document = self
-            .settings_document
-            .lock()
-            .expect("the settings lock")
-            .clone();
-        let object = document.as_object_mut()
-            .ok_or_else(|| "the settings document is not an object".to_string())?;
-        match ui_write(&setting) {
-            UiWrite::AppPreference(key, value) => {
-                object.insert(key.into(), value);
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let mut cache = self.settings_document.lock()
+            .map_err(|_| "The settings cache is unavailable.")?;
+        let stored = repository.update_strict(|object| {
+            if let datazen_ui_api::Setting::BuiltinLanguage { locale } = &setting {
+                // One explicit choice replaces the active locale, not just
+                // its fallback.
+                let ui = object.entry("ui").or_insert_with(|| serde_json::json!({}))
+                    .as_object_mut().ok_or("The UI settings are invalid.")?;
+                ui.insert("language".into(), serde_json::json!(locale.code()));
+                ui.remove("nativeCustomLanguage");
+                return Ok(());
             }
-            UiWrite::Scalar(key, value) => {
-                if let Some(ui) = object.entry("ui").or_insert_with(|| serde_json::json!({})).as_object_mut() {
+            match ui_write(&setting) {
+                UiWrite::AppPreference(key, value) => {
+                    object.insert(key.into(), value);
+                }
+                UiWrite::Scalar(key, value) => {
+                    let ui = object.entry("ui").or_insert_with(|| serde_json::json!({}))
+                        .as_object_mut().ok_or("The UI settings are invalid.")?;
                     ui.insert(key.into(), value);
                 }
-            }
-            UiWrite::Layout(key, points) => {
-                let ui = object.entry("ui").or_insert_with(|| serde_json::json!({}));
-                if let Some(layout) = ui.as_object_mut()
-                    .and_then(|ui| ui.entry("layout").or_insert_with(|| serde_json::json!({})).as_object_mut())
-                {
-                    // Region keys cannot collide with scalar settings.
+                UiWrite::Layout(key, points) => {
+                    let layout = object.entry("ui").or_insert_with(|| serde_json::json!({}))
+                        .as_object_mut().ok_or("The UI settings are invalid.")?
+                        .entry("layout").or_insert_with(|| serde_json::json!({}))
+                        .as_object_mut().ok_or("The UI layout settings are invalid.")?;
                     layout.insert(key, serde_json::json!(points));
                 }
             }
+            Ok(())
+        }).map_err(|_| "The preference could not be saved.")?;
+        *cache = stored;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if matches!(setting, datazen_ui_api::Setting::BuiltinLanguage { .. }) {
+            self.active_custom_language = None;
         }
-        // Through the use case: the repository writes atomically, the
-        // service round-trips the stored snapshot. The file write is small
-        // local IO — the same class as the connection store's reads.
-        let stored = futures_executor::block_on(self.settings.save_app_settings(document.clone()))
-            .map_err(|error| error.to_string())?;
-        *self.settings_document.lock().expect("the settings lock") = stored;
         Ok(())
     }
 
