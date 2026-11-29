@@ -1811,6 +1811,17 @@ fn ai_create_pane(k: &Kit) -> El {
 /// The edit pane — React's mode tabs, the visual form or the yaml document,
 /// and the shared bottom action bar (its `saveTestId` slot carries React's
 /// page key `workflow-yaml-save`).
+fn owns_visual_query_step_keys(state: &AppState) -> bool {
+    state.active == Section::Workflows
+        && state.workflow_editor_mode == WorkflowEditorMode::Visual
+        && matches!(state.active_workflow_panel(), Some(WorkflowPanel::Edit(_)))
+        && state.workflow_confirm_request.is_none()
+        && state.workflow_context_menu.is_none()
+        && !state.workflow_add_dashboard.dialog.open
+        && !state.connection_dialog_open
+        && !state.import_dialog_open
+}
+
 fn edit_pane(
     state: &AppState,
     edit: &WorkflowEditPanel,
@@ -1864,6 +1875,7 @@ fn edit_pane(
                     )
                     .editing_id(edit.editing_id.as_deref())
                     .variant(WorkflowFormVariant::Page)
+                    .query_comment_keys(owns_visual_query_step_keys)
                     .show_action_bar(false)
                     .build_into_layer(state, dark, layer),
                 ),
@@ -2506,4 +2518,86 @@ fn step_table(step: &StepExecutionResult, statement: &StatementResult, k: &Kit) 
         .w_full().grow(1.0).min_h(0.0).min_w(0.0).pr(4.0)
         .scroll_xy()
         .child(content)
+}
+
+#[cfg(test)]
+mod query_step_comment_key_tests {
+    use super::*;
+    use crate::views::workflow_form::WorkflowStepDraft;
+    use rune::{Env, Ime, Key, KeyEvent, Mods, Runtime};
+
+    fn click_inner(rt: &mut Runtime<AppState>, key: &str) {
+        rt.settle_all();
+        rt.frame(0.0);
+        let nodes = rt.elements();
+        let frame = nodes.iter().find(|node| node.key.as_deref() == Some(key) && !node.exiting)
+            .expect("actual mounted workflow field");
+        let prefix = format!("{}/", frame.path);
+        let input = nodes.iter().find(|node| {
+            node.path.starts_with(&prefix) && node.key.as_deref() == Some("input")
+                && node.focusable && !node.inert && !node.exiting
+        }).expect("the actual editable child, not the padding wrapper");
+        let path = input.path.clone();
+        let [x, y, w, h] = input.rect;
+        rt.pointer_down(x + w * 0.5, y + h * 0.5);
+        rt.pointer_up(x + w * 0.5, y + h * 0.5);
+        rt.frame(0.0);
+        assert!(rt.elements().iter().any(|node| node.path == path && node.focused && !node.exiting));
+    }
+
+    fn command(rt: &mut Runtime<AppState>, key: char) {
+        rt.key(KeyEvent { key: Key::Command(key), mods: Mods {
+            cmd: true, ctrl: !cfg!(target_os = "macos"), logo: cfg!(target_os = "macos"),
+            ..Mods::default()
+        }});
+        rt.frame(0.0);
+    }
+
+    #[test]
+    fn mounted_visual_query_comment_keys_edit_only_the_focused_duplicate_id_and_undo() {
+        let mut state = AppState::default();
+        state.select(Section::Workflows);
+        state.open_workflow_edit_panel(None);
+        let same_sql = "  SELECT '多隆';
+    SELECT 2;";
+        state.workflow_draft.steps[0].sql = rune::TextEdit::new(same_sql);
+        let mut target = WorkflowStepDraft::query("step1");
+        target.sql = rune::TextEdit::new(same_sql);
+        state.workflow_draft.steps.push(target);
+
+        let mut rt = Runtime::new(state, crate::view, (1440.0, 1400.0), Env { system_dark: false, scale: 1.0 });
+        rt.on_key = Some(crate::app_key);
+        click_inner(&mut rt, "workflow-form-step-1-sql-input");
+        rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(same_sql.len(), 0));
+        rt.frame(0.0);
+
+        rt.ime(Ime::Preedit("未提交".into(), None));
+        rt.frame(0.0);
+        assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
+        command(&mut rt, '/');
+        assert_eq!(rt.state.workflow_draft.steps[1].sql.text, same_sql);
+        assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
+        rt.ime(Ime::Preedit(String::new(), None));
+        rt.frame(0.0);
+        rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(same_sql.len(), 0));
+        rt.frame(0.0);
+
+        command(&mut rt, '/');
+        assert_eq!(rt.state.workflow_draft.steps[0].sql.text, same_sql);
+        let edited = &rt.state.workflow_draft.steps[1].sql;
+        assert_eq!(edited.text, "  -- SELECT '多隆';
+  --   SELECT 2;");
+        assert!(edited.anchor > edited.focus, "keep the real backward selection");
+        assert!(rt.state.workflow_loading.is_none());
+        command(&mut rt, 'z');
+        let restored = &rt.state.workflow_draft.steps[1].sql;
+        assert_eq!(restored.text, same_sql);
+        assert_eq!((restored.anchor, restored.focus), (same_sql.len(), 0));
+
+        click_inner(&mut rt, "workflow-form-name");
+        command(&mut rt, '/');
+        assert_eq!(rt.state.workflow_draft.steps[0].sql.text, same_sql);
+        assert_eq!(rt.state.workflow_draft.steps[1].sql.text, same_sql);
+        assert!(rt.state.workflow_loading.is_none());
+    }
 }

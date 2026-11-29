@@ -620,6 +620,7 @@ pub struct WorkflowForm<'a, S: 'static> {
     connections: &'a [WorkflowConnectionOption],
     variant: WorkflowFormVariant,
     show_action_bar: bool,
+    query_comment_owner: Option<fn(&S) -> bool>,
     slots: WorkflowFormSlots<S>,
 }
 
@@ -635,6 +636,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             connections,
             variant: WorkflowFormVariant::Page,
             show_action_bar: true,
+            query_comment_owner: None,
             slots,
         }
     }
@@ -656,6 +658,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     /// (a sibling, T019's port) is used instead.
     pub fn show_action_bar(mut self, show: bool) -> Self {
         self.show_action_bar = show;
+        self
+    }
+
+    pub(super) fn query_comment_keys(mut self, owner: fn(&S) -> bool) -> Self {
+        self.query_comment_owner = Some(owner);
         self
     }
 
@@ -1474,23 +1481,47 @@ fn step_card<S: 'static>(
 
     // ── the query body: the h-36 SQL frame (React's `workflow-sql-editor`) ──
     if step.kind == WorkflowStepKind::Query {
+        let mut field = TextArea::new(&step.sql)
+            .placeholder("SELECT ...")
+            .rows(6)
+            .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).steps[i].sql);
+        if let Some(owner) = form.query_comment_owner.filter(|_| form.variant == WorkflowFormVariant::Page) {
+            let mount = draft.visual_mount.clone();
+            let lease = step.edit_lease.clone();
+            field = field.on_key(move |s: &mut S, ev, tx| {
+                use rune::{Chord, ChordKey, ChordMod};
+                if !Chord::new(ChordKey::Char('/')).with(ChordMod::Primary).matches_tx(ev, tx)
+                    || !owner(s)
+                {
+                    return false;
+                }
+                let draft = (slots.draft_mut)(s);
+                if !mount.same_opening(&draft.visual_mount)
+                    || !draft.steps.get(i).is_some_and(|step| {
+                        lease.same_opening(&step.edit_lease) && step.sql.focused
+                    })
+                {
+                    return false;
+                }
+                // on_key is dispatched synchronously by the actual focused
+                // child input. Observe its live range, never the render's
+                // old SQL, and refuse duplicate/moving IDs and composition.
+                if WorkflowQueryStepOwner::capture(draft, i).is_none() {
+                    return false;
+                }
+                if !tx.key_repeat() {
+                    crate::sql_editor::toggle_text_edit_line_comments(&mut draft.steps[i].sql);
+                }
+                true
+            });
+        }
         card = card.child(
             col()
                 .key(format!("{key}-sql"))
                 .w_full()
                 .h(SQL_FRAME_H)
                 .min_h(SQL_FRAME_H)
-                .child(
-                    TextArea::new(&step.sql)
-                        .placeholder("SELECT ...")
-                        .rows(6)
-                        .on_edit(move |s: &mut S| {
-                            &mut (slots.draft_mut)(s).steps[i].sql
-                        })
-                        .build(k)
-                        .key(format!("{key}-sql-input"))
-                        .h(SQL_FRAME_H),
-                ),
+                .child(field.build(k).key(format!("{key}-sql-input")).h(SQL_FRAME_H)),
         );
     }
 
@@ -1933,7 +1964,6 @@ fn trash_button<S: 'static>(
 
 /// Selection snapshot for a point-menu action on the currently mounted
 /// workflow query field. This is a pure guard; no menu is mounted by it.
-#[allow(dead_code)]
 pub(crate) struct WorkflowQueryStepOwner {
     mount: WorkflowEditLease,
     step: WorkflowEditLease,
@@ -1943,7 +1973,6 @@ pub(crate) struct WorkflowQueryStepOwner {
     focus: usize,
 }
 
-#[allow(dead_code)]
 impl WorkflowQueryStepOwner {
     pub(crate) fn capture(draft: &WorkflowDraft, row: usize) -> Option<Self> {
         let step = draft.steps.get(row)?;
