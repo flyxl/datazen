@@ -6109,13 +6109,32 @@ mod tests {
     fn scoped_query_worker_drops_retired_or_cancelled_owner_before_dispatch() {
         let root = tempfile::tempdir().unwrap();
         let mut adapter = opened_sqlite_adapter(root.path(), "readonly.sqlite", true);
-        let target = adapter.native_query_database_context().unwrap().current;
+        // Stock SQLite does not advertise the PostgreSQL database picker.
+        // This exercise uses the genuine SQLite worker and a test-owned
+        // database choice so it proves dispatch/ownership, not stock UI.
+        assert!(adapter.native_query_database_context().is_none());
+        let target = adapter.native_from_catalog_target().unwrap();
+        let db = root.path().join("readonly.sqlite");
+        let db_before = std::fs::read(&db).unwrap();
         let history = root.path().join("query-history.json");
         let before = std::fs::read(&history).ok();
         assert!(adapter.begin_job(AdapterJob::OpenConnection {
             generation: 7, id: target.connection_id.clone(),
         }));
         poll_open(&mut adapter).unwrap(); // Same profile and database, newer owner.
+        assert!(adapter.native_query_database_context().is_none());
+        assert!(!adapter.begin_native_query_at(6, "SELECT 1".into(), target.clone(), false));
+        {
+            let mut session = adapter.session.lock().unwrap();
+            assert_eq!(session.generation, 7);
+            assert!(session.read_only);
+            assert_eq!(session.connection.as_deref(), Some(target.connection_id.as_str()));
+            assert_eq!(session.database.as_deref(), Some(target.database.as_str()));
+            session.query_databases = Some(datazen_ui_api::QueryDatabaseContext {
+                current: target.clone(),
+                choices: vec![target.database.clone()],
+            });
+        }
         for (session_generation, cancelled, expected) in [
             (1, false, "The selected query session is no longer current."),
             (7, true, "The query was cancelled before execution."),
@@ -6131,6 +6150,7 @@ mod tests {
         }
         assert!(adapter.begin_native_query_at(9, "SELECT 23 AS scoped_value".into(), target, false));
         assert_eq!(poll_query(&mut adapter).unwrap().rows, vec![vec!["23".to_owned()]]);
+        assert_eq!(std::fs::read(&db).unwrap(), db_before);
     }
 
     #[test]
