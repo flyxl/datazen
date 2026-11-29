@@ -1,4 +1,4 @@
-//! Read-only Copy Name for the mounted Native connection navigator rows.
+//! Scoped New Query and read-only Copy Name for Native connection rows.
 use std::rc::Rc;
 use datazen_ui_api::ConnectionProfile;
 use rune::{El, PointerPress};
@@ -16,6 +16,7 @@ pub(crate) struct Request {
     id: String,
     shown_name: String,
     point: PointerPress,
+    query_session: Option<u32>,
     lease: Rc<()>,
 }
 
@@ -33,6 +34,26 @@ fn mounted_name<'a>(state: &'a AppState, id: &str) -> Option<&'a str> {
     name_for_id(state.desktop_connections.as_deref()?, id)
 }
 
+/// Only the existing live, current SQL worksheet can accept this menu action.
+/// A saved profile row is not a session and must not implicitly open one.
+fn query_session(state: &AppState, id: &str) -> Option<u32> {
+    if !state.has_query_shortcut_context() || state.desktop_catalog.is_none()
+        || state.desktop_connection.as_deref() != Some(id)
+        || state.connect_loading.is_some() || state.running_close_request.is_some()
+        || state.connection_dialog_open || state.import_dialog_open
+        || state.query_database_picker_tab.is_some()
+        || state.native_object_search_is_current() || state.navigator_value_search_is_current()
+        || state.active_cell_preview().is_some() || state.sql.composition().is_some()
+    {
+        return None;
+    }
+    let profile = state.desktop_connections.as_deref()?.iter().find(|profile| profile.id == id)?;
+    if !profile.engine.eq_ignore_ascii_case("postgresql") && !profile.engine.eq_ignore_ascii_case("sqlite") {
+        return None;
+    }
+    state.navigator_value_search_session_generation
+}
+
 pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile) -> El {
     if mounted_name(state, &rendered.id) != Some(rendered.name.as_str()) {
         return row;
@@ -41,6 +62,7 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile) -> E
     let rendered_connection = state.desktop_connection.clone();
     let id = rendered.id.clone();
     let shown_name = rendered.name.clone();
+    let rendered_query_session = query_session(state, &id);
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if state.active != rendered_section || state.desktop_connection != rendered_connection
             || mounted_name(state, &id) != Some(shown_name.as_str())
@@ -53,6 +75,7 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile) -> E
             id: id.clone(),
             shown_name: shown_name.clone(),
             point,
+            query_session: rendered_query_session.filter(|generation| query_session(state, &id) == Some(*generation)),
             lease: Rc::new(()),
         });
     })
@@ -79,9 +102,22 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let select_lease = request.lease.clone();
     let close_lease = request.lease.clone();
     let trigger = rune::el().key(format!("{KEY}-trigger")).size(0.0, 0.0).a11y_hidden();
-    let _ = context_menu::<AppState>(KEY, trigger, Some(request.point))
-        .min_width(160.0)
-        .item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
+    let mut menu = context_menu::<AppState>(KEY, trigger, Some(request.point)).min_width(160.0);
+    if request.query_session.is_some_and(|generation| query_session(state, &request.id) == Some(generation)) {
+        let query_lease = request.lease.clone();
+        menu = menu.item(Item::new(t("common.newQuery")).on_select(move |state| {
+            let Some(request) = consume(state, &query_lease) else { return };
+            if !current(state, &request)
+                || !request.query_session.is_some_and(|generation| query_session(state, &request.id) == Some(generation))
+            {
+                return;
+            }
+            if state.new_query_in_current_database() {
+                state.sql.focus();
+            }
+        })).separator();
+    }
+    let _ = menu.item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
             let Some(request) = consume(state, &select_lease) else { return };
             if !current(state, &request) { return; }
             tx.copy(request.shown_name);
@@ -112,7 +148,7 @@ mod tests {
     fn old_actions_cannot_consume_a_new_opening_for_the_same_profile() {
         let mut state = AppState::default();
         let request = || Request { section: Section::Connections, connection: None,
-            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, lease: Rc::new(()) };
+            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, lease: Rc::new(()) };
         let old = request();
         state.navigator_connection_menu = Some(request());
         assert!(consume(&mut state, &old.lease).is_none());

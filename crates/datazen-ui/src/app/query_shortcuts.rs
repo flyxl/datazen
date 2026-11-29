@@ -50,7 +50,7 @@ impl AppState {
         }
     }
 
-    fn new_query_in_current_database(&mut self) -> bool {
+    pub(crate) fn new_query_in_current_database(&mut self) -> bool {
         // Drivers with a single fixed database already route through the
         // current session. Where the live host has a database picker, pin the
         // current panel's database (or session default) at creation, just as

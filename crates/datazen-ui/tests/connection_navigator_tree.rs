@@ -490,3 +490,83 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         assert_disconnected(&rt);
     }
 }
+
+#[test]
+fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sql_session() {
+    struct CatalogOnly;
+    impl DesktopAdapter for CatalogOnly {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            panic!("New Query must not reread profiles or credentials")
+        }
+        fn native_query_database_context(&self) -> Option<QueryDatabaseContext> {
+            Some(QueryDatabaseContext {
+                current: NativeQueryDatabase { connection_id: "c01".into(), database: "app".into() },
+                choices: vec!["app".into(), "selected".into()],
+            })
+        }
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            panic!("New Query must not connect or execute SQL")
+        }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("New Query must not read rows")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("New Query must not write rows")
+        }
+    }
+
+    let workspace = || {
+        let mut rt = nav_rt((1440.0, 900.0), false, 2);
+        rt.state.desktop_connection = Some("c01".into());
+        rt.state.navigator_value_search_session_generation = Some(17);
+        rt.state.active = Section::Workspace;
+        let draft = rt.state.open_query_tab("Original draft").unwrap();
+        rt.state.query_database_targets.insert(draft, NativeQueryDatabase {
+            connection_id: "c01".into(), database: "selected".into(),
+        });
+        rt.state.sql = sql_editor::SqlEditor::from_doc("select 123;");
+        settle(&mut rt);
+        rt.state.desktop = Box::new(CatalogOnly);
+        (rt, draft)
+    };
+    let open = |rt: &mut Runtime<AppState>, id: &str| {
+        let (x, y) = rt.find(&format!("nav-conn-{id}")).expect("real navigator row");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.settle_all();
+        settle(rt);
+        assert!(has(rt, "navigator-connection-context-menu"));
+    };
+    let item = "navigator-connection-context-item0";
+
+    let (mut rt, draft) = workspace();
+    open(&mut rt, "c01");
+    assert_eq!(row_text(&rt, item).as_deref(), Some(t("common.newQuery")));
+    assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(draft), "secondary press itself must not open a tab");
+    press_key(&mut rt, item);
+    let tab = rt.state.tabs.selected().expect("new real Query tab");
+    assert_eq!(tab.kind, TabKind::Query);
+    assert_ne!(tab.id, draft);
+    assert_eq!(rt.state.query_database_targets.get(&tab.id),
+        Some(&NativeQueryDatabase { connection_id: "c01".into(), database: "selected".into() }));
+    assert_eq!(rt.state.sql.doc(), "");
+    assert!(rt.state.select_tab(draft));
+    assert_eq!(rt.state.sql.doc(), "select 123;");
+
+    let (mut rt, draft) = workspace();
+    open(&mut rt, "c00");
+    assert_eq!(row_text(&rt, item).as_deref(), Some(t("common.copyName")));
+    assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(draft));
+
+    let (mut rt, draft) = workspace();
+    open(&mut rt, "c01");
+    let (x, y) = rt.find(item).expect("original Query action position");
+    rt.pointer_down(x, y);
+    rt.state.navigator_value_search_session_generation = Some(18); // same profile, replacement live session
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(draft));
+    assert_eq!(rt.state.sql.doc(), "select 123;");
+}
