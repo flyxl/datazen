@@ -3023,6 +3023,37 @@ class OfflineJourneys:
         self.assertEqual(field_value(reopened, address), "127.0.0.1:5432")
         self.assertFalse(self.store.exists(), "switching and cancelling a draft must never save it")
 
+    def test_navigator_secondary_opens_exact_readonly_table_structure(self):
+        """Actual Navigator secondary action, not ER or a primary table open."""
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript("""
+                CREATE TABLE nav_structure_target(target_marker TEXT NOT NULL);
+                CREATE TABLE nav_structure_decoy(decoy_marker TEXT);
+            """)
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        immutable = {path: path.read_bytes() for path in (self.db, self.store)}
+        entry = [tap(.5, "conn-open-e2e-sqlite")]
+        target = "tree-table-nav_structure_target"
+        secondary = dict(tap(4.0, target), button="secondary")
+        menu = "navigator-table-structure-item0"
+
+        popup = self.replay([*entry, secondary], until=5.8)
+        self.expect_rendered(popup, key=target)
+        self.expect_rendered(popup, key=menu)
+        self.assertFalse(visible(popup, key="columns-list"), "secondary press only opens the menu")
+        columns = self.replay([*entry, secondary, tap(6.1, menu)], until=9.3)
+        self.expect_rendered(columns, text="target_marker", within="columns-list")
+        self.assertFalse(visible(columns, text="decoy_marker", within="columns-list"))
+        self.assertFalse(visible(columns, key="column-drafts"))
+        self.assertFalse(visible(columns, key=menu))
+        for path, original in immutable.items():
+            self.assertEqual(path.read_bytes(), original, path.name)
+        for suffix in ("-wal", "-shm", "-journal"):
+            self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
+
     def test_navigator_sqlite_disconnect_then_reopen_runs_same_saved_profile(self):
         """Stock Native route: close only the live attachment, then reopen the saved card."""
         fixture(self.store, self.db)

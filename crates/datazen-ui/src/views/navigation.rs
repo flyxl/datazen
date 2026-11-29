@@ -43,6 +43,7 @@ use crate::ui::nav::{
 };
 use crate::ui::theme::{NAV_GAP, NAV_SEARCH_H};
 pub(crate) mod connection_menu;
+pub(crate) mod object_structure;
 
 use datazen_ui_api::ConnectionProfile;
 use rune::tok::{self, type_};
@@ -499,7 +500,7 @@ pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
                 if is_view {
                     view_rows.push(row_el);
                 } else {
-                    table_rows.push(row_el);
+                    table_rows.push(object_structure::bind(state, &database.name, &schema.name, name, row_el));
                 }
             }
             if table_rows.is_empty() && view_rows.is_empty() && !(filter.is_empty() || schema_match) {

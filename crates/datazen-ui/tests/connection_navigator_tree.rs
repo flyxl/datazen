@@ -663,3 +663,60 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
     assert!(rt.state.desktop_catalog.is_some());
     assert!(!has(&rt, "sql-disconnect-pending"));
 }
+
+#[test]
+fn navigator_structure_secondary_rejects_ambiguous_catalog_and_replaced_pool() {
+    use datazen_ui_api::native_sql_close::Owner;
+    use std::{cell::RefCell, rc::Rc};
+
+    struct Port(Rc<RefCell<Owner>>);
+    impl DesktopAdapter for Port {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(connections(2)) }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> { panic!("bare read") }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("write")
+        }
+        fn native_sql_close_owner(&self) -> Option<Owner> { Some(self.0.borrow().clone()) }
+        fn begin_job(&mut self, _: AdapterJob) -> bool { panic!("stale menu dispatched a job") }
+    }
+
+    let mut rt = nav_rt((1440.0, 900.0), false, 2);
+    let owner = Rc::new(RefCell::new(Owner {
+        connection_id: "c00".into(), session_generation: 17, host_token: "original-pool".into(),
+    }));
+    rt.state.desktop = Box::new(Port(owner.clone()));
+    rt.state.active = Section::Workspace;
+    rt.state.desktop_connection = Some("c00".into());
+    rt.state.navigator_value_search_session_generation = Some(17);
+    let mut catalog = catalog();
+    catalog.databases[0].schemas[0].name = "app".into();
+    rt.state.desktop_catalog = Some(catalog.clone());
+    settle(&mut rt);
+
+    let secondary = |rt: &mut Runtime<AppState>| {
+        let (x, y) = rt.find("tree-table-users").expect("mounted relation leaf");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt);
+    };
+    let key = "navigator-table-structure-item0";
+    secondary(&mut rt);
+    assert!(has(&rt, key));
+    assert!(rt.state.tabs.selected().is_none());
+    let (x, y) = rt.find(key).expect("visible Open Structure");
+    rt.pointer_down(x, y);
+    owner.borrow_mut().host_token = "different-pool-same-generation".into();
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(!has(&rt, key));
+    assert!(rt.state.tabs.selected().is_none());
+
+    catalog.databases[0].schemas[0].views.push("users".into());
+    rt.state.desktop_catalog = Some(catalog);
+    settle(&mut rt);
+    secondary(&mut rt);
+    assert!(!has(&rt, key));
+    assert!(rt.state.tabs.selected().is_none());
+}

@@ -144,7 +144,8 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return true;
     }
-    if crate::views::er::open_table::active(state) { return true; }
+    if crate::views::er::open_table::active(state)
+        || crate::views::navigator_object_structure::active(state) { return true; }
     if query_shortcuts::new_query(state, ev, tx) || crate::views::shell_menu::shortcut(state, ev, tx) {
         return true;
     }
@@ -302,6 +303,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     { dirty |= native_sync_window::poll_open(state, tx); }
     dirty |= state.tick_global_query_history();
     dirty |= crate::views::navigator::folder_live::retire_stale(state);
+    dirty |= crate::views::navigator_object_structure::retire_stale(state);
     dirty |= state.query_copy_feedback_tick(now);
     dirty |= state.tick_native_prompts(now);
     dirty |= state.tick_workflow_retention_focus();

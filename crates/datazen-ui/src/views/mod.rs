@@ -94,6 +94,7 @@ pub mod schema_diff;
 mod modals;
 mod navigation;
 pub(crate) use navigation::connection_menu::Request as NavigatorConnectionMenuRequest;
+pub(crate) use navigation::object_structure as navigator_object_structure;
 mod settings;
 pub(crate) use settings::installed_language_packs_live::{
     retire_preview as retire_language_pack_preview, PreviewState as LanguagePackPreviewState,

@@ -122,6 +122,7 @@ pub struct AppState {
     pub filter_editor: TextEdit,
     /// Navigator/object-tree filter text (A1: value search/filter).
     pub(crate) navigator_connection_menu: Option<crate::views::NavigatorConnectionMenuRequest>,
+    pub(crate) navigator_table_structure_menu: Option<crate::views::navigator_object_structure::Request>,
     pub navigator_filter: TextEdit,
     pub(crate) native_folders: crate::views::navigator::folder_live::FolderUi,
     /// Session-only recently opened connections (most recent first). UI state
@@ -678,6 +679,7 @@ impl Default for AppState {
             filter_column: 0,
             filter_editor: TextEdit::new(String::new()),
             navigator_connection_menu: None,
+            navigator_table_structure_menu: None,
             navigator_filter: TextEdit::new(String::new()),
             native_folders: Default::default(),
             recent_connection_ids: Vec::new(),
