@@ -181,6 +181,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
         }
     }
     if active == "general" {
+        installed_language_packs_live::mount_install_review(state, dark, layer);
         shell
             .builtin_language(state.builtin_language())
             .on_select_toggle(|state, which| state.settings_content.toggle_select(which))

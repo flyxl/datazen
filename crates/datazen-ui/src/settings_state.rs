@@ -118,7 +118,7 @@ impl AppState {
     pub fn set_settings_section(&mut self, section: &str) {
         self.appearance_select = None;
         self.settings_content.close_select();
-        self.language_pack_preview = Default::default();
+        crate::views::retire_language_pack_preview(self);
         let section = parse_settings_section(section);
         self.installed_language_packs = if section == "general" && self.active == crate::types::Section::Settings {
             Some(self.desktop.read_native_installed_language_packs())

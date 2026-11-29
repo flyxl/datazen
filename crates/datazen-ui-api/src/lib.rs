@@ -2466,6 +2466,8 @@ pub trait DesktopAdapter {
         Err("Installed languages are unavailable.".into())
     }
 
+    fn supports_native_language_pack_install(&self) -> bool { false }
+
     /// Stage exactly one locally picked pack. Calling again retires the earlier
     /// review; neither reviewing nor cancelling writes to the user profile.
     fn review_native_language_pack_install(
