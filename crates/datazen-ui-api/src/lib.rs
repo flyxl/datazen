@@ -2463,7 +2463,7 @@ pub trait DesktopAdapter {
         _name: &str,
         _proxy: HttpProxyTunnelConfig,
         _password: NativeTunnelPassword,
-    ) -> Result<(), NativeTunnelStoreError> {
+    ) -> Result<types::SavedTunnelSummary, NativeTunnelStoreError> {
         Err(NativeTunnelStoreError::Unavailable)
     }
 
