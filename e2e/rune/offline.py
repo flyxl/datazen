@@ -40,6 +40,42 @@ class OfflineJourneys:
     """Mix into the native replay harness; no externally hosted service."""
 
     @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
+                         "stock reviewed language-pack installation is Linux/macOS only")
+    def test_settings_reviewed_language_pack_installs_only_on_explicit_confirmation(self):
+        import zipfile
+
+        settings = self.root / "settings.json"
+        before = b'{"ui":{"language":"en","themeMode":"light"},"untouched":"keep"}'
+        settings.write_bytes(before)
+        source = self.root / "synthetic-language.zip"
+        messages = '{"common.cancel":"キャンセル"}'.encode("utf-8")
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr("manifest.json",
+                             '{"packVersion":1,"code":"ja","label":"Japanese","version":"1.0.0"}')
+            archive.writestr("core.json", messages)
+        source_before = source.read_bytes()
+        target = self.root / "language-packs" / "ja" / "core.json"
+        picked = [SETTINGS, tap(1.5, "native-language-pack-preview-pick"),
+                  {"t": 2.2, "type": "file-dialog", "path": str(source)}]
+        review = self.replay(picked, until=3.3)
+        self.expect_rendered(review, key="native-language-pack-install-review")
+        self.expect_rendered(review, key="native-language-pack-review-name", text="Japanese")
+        self.assertFalse(target.exists(), "review never installs")
+        cancelled = self.replay([*picked, key(3.5, "Escape")], until=4.7)
+        self.assertFalse(visible(cancelled, key="native-language-pack-install-review"))
+        self.assertFalse(target.exists())
+        self.assertEqual(settings.read_bytes(), before)
+
+        installed = [*picked, tap(3.5, "native-language-pack-install-confirm")]
+        result = self.replay([*installed, tap(4.8, "native-language-sample-ja")], until=6.2)
+        self.assertFalse(visible(result, key="native-language-pack-install-review"))
+        self.expect_rendered(result, key="native-language-sample-text-cancel", text="キャンセル")
+        self.expect_rendered(result, text="Appearance", within="settings-nav-appearance")
+        self.assertEqual(target.read_bytes(), messages)
+        self.assertEqual(settings.read_bytes(), before)
+        self.assertEqual(source.read_bytes(), source_before)
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
                          "stock installed-language sample host is Linux/macOS only")
     def test_settings_installed_language_samples_translate_only_the_preview(self):
         settings = self.root / "settings.json"
