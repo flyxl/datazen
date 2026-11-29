@@ -2613,6 +2613,7 @@ mod query_step_comment_key_tests {
         #[derive(Default)]
         struct Wire {
             requests: Vec<WorkflowFormatRequest>,
+            shortcut_unavailable: bool,
             canceled: Vec<WorkflowFormatGeneration>,
             replies: VecDeque<WorkflowFormatDelivery>,
         }
@@ -2629,7 +2630,9 @@ mod query_step_comment_key_tests {
             fn native_sql_format_context(&self) -> Option<datazen_ui_api::native_sql_format::NativeSqlFormatContext> {
                 panic!("Workflow editor cannot ask for the Query formatter")
             }
-            fn workflow_format_shortcut(&self) -> Option<String> { Some("Mod-Shift-j".into()) }
+            fn workflow_format_shortcut(&self) -> Option<String> {
+                (!self.0.borrow().shortcut_unavailable).then(|| "Mod-Shift-j".into())
+            }
             fn begin_workflow_format(&mut self, request: WorkflowFormatRequest) -> Result<(), NativeSqlFormatError> {
                 self.0.borrow_mut().requests.push(request);
                 Ok(())
@@ -2690,8 +2693,16 @@ mod query_step_comment_key_tests {
             assert_eq!(request.sql, "select 2;");
             request.generation
         };
-        wire.borrow_mut().replies.push_back(WorkflowFormatDelivery { generation: first, result: Ok("SELECT\n2;".into()) });
+        {
+            let mut wire = wire.borrow_mut();
+            // LiveHost's nonblocking shortcut read can yield None while
+            // its worker holds the cached settings lock.
+            wire.shortcut_unavailable = true;
+            wire.replies.push_back(WorkflowFormatDelivery { generation: first, result: Ok("SELECT\n2;".into()) });
+        }
         rt.frame(0.05);
+        assert!(!wire.borrow().canceled.contains(&first));
+        wire.borrow_mut().shortcut_unavailable = false;
         assert_eq!(rt.state.workflow_draft.steps[0].sql.text, doc);
         let edit = &rt.state.workflow_draft.steps[1].sql;
         assert_eq!(edit.text, "select 1;\n    SELECT\n    2;\nselect 3;");
