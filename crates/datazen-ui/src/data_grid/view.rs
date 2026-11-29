@@ -269,6 +269,13 @@ fn sheet(
         |row| if paint.show_row_numbers { format!("rownum-{row}") } else { format!("grid-row-{row}") },
     );
     let viewport = col().key(scroll_key).w_full();
+    let viewport = if slot == GridSlot::Result {
+        // A cell click can move actual Rune focus here, without adding a
+        // Tab stop or changing focus/selection in table or Sync Preview grids.
+        viewport.focusable(true).tab_index(-1)
+    } else {
+        viewport
+    };
     let viewport = match fixed_height {
         Some(height) => viewport.h(height),
         None => viewport.grow(1.0).min_h(0.0),
@@ -1082,11 +1089,12 @@ fn cell(
                 }
             });
     } else if slot == GridSlot::Result {
-        box_el = box_el.on_press(move |state: &mut crate::AppState| {
+        box_el = box_el.on_press_tx(move |state: &mut crate::AppState, tx| {
             if let Some(grid) = state.result_grid.as_mut() {
                 grid.select(row_index, col_index);
+                state.result_focused = true;
+                tx.focus("result-data-grid-scroll", false);
             }
-            state.result_focused = true;
         });
     }
     box_el = paint.pin(box_el, grid, display);
