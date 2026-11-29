@@ -231,9 +231,29 @@ def run_legacy_postgres_explain_selected_database(self, primary, alternate):
                   if (n.get("key") or "").startswith("query-explain-plan-line-")]
     self.assertTrue(any(line.startswith("Update on ") and name in line for line in plan_lines))
     self.assertTrue(any(primary_key_mode in line for line in plan_lines))
+
+    # The populated tree must use the same real selected-database receipt,
+    # not parse the text or derive a new plan by re-running SQL.
+    tree = "query-explain-tree-node-pg"
+    label = f"{plan['Node Type']} · {plan['Relation Name']}"
+    self.expect_rendered(explained, key=f"{tree}-label", text=label)
+    self.expect_rendered(explained, key=f"{tree}-cost", text=f"cost {plan['Total Cost']:.2f}")
+    self.expect_rendered(explained, key=f"{tree}-rows", text=f"rows {plan['Plan Rows']}")
+    child = plan["Plans"][0]
+    child_name = next((child[key] for key in ("Relation Name", "Index Name", "Alias")
+                       if isinstance(child.get(key), str)), None)
+    child_label = f"{primary_key_mode} · {child_name}" if child_name else primary_key_mode
+    self.expect_rendered(explained, key=f"{tree}.0-label", text=child_label)
     self.assertEqual(alternate.query(snapshot).splitlines(), expected)
 
-    closed = self.replay([*actions, tap(18.2, "query-explain-close")], until=20.0)
+    collapsing = [*actions, tap(18.2, f"{tree}-row")]
+    collapsed = self.replay(collapsing, until=19.4)
+    self.expect_rendered(collapsed, key=f"{tree}-glyph-right")
+    self.assertFalse(visible(collapsed, key=f"{tree}.0-label"))
+    self.expect_rendered(collapsed, key="query-explain-plan-line-0")
+    self.assertEqual(alternate.query(snapshot).splitlines(), expected)
+
+    closed = self.replay([*collapsing, tap(20.0, "query-explain-close")], until=21.5)
     self.assertFalse(visible(closed, key="query-explain-panel"))
     self.expect_rendered(closed, text=alternate.database, within=trigger)
     self.expect_rendered(closed, text="original marker", within="result-cell-0-1")

@@ -483,6 +483,7 @@ impl AppState {
                 tab_id: tab,
                 generation,
                 outcome: None,
+                tree_overrides: Default::default(),
             });
         } else {
             self.query_action_notice("The query plan could not start.");

@@ -42,7 +42,7 @@
 //! Detail lines are keyed by index, not by `detail.key`, so two details with
 //! the same key cannot collide into duplicate element keys.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, rc::Rc};
 
 use rune::{col, el, icon, row, text, Color, El, Key, KeyEvent, ScrollSpec, TextStyle};
 use rune_kit::Kit;
@@ -93,7 +93,7 @@ pub fn toggle_node(overrides: &mut ExpandOverrides, id: impl Into<String>) {
     }
 }
 
-type ToggleFn<S> = fn(&mut S, String);
+type ToggleFn<S> = Rc<dyn Fn(&mut S, String)>;
 
 /// The explain plan tree. `read_overrides` and `toggle` locate the expansion
 /// state in the app's `S`; no expansion state is stored on this struct.
@@ -110,13 +110,13 @@ impl<S: 'static> ExplainPlanTree<S> {
     pub fn new(
         plan_tree: Option<ExplainPlanNode>,
         read_overrides: fn(&S) -> &ExpandOverrides,
-        toggle: ToggleFn<S>,
+        toggle: impl Fn(&mut S, String) + 'static,
     ) -> Self {
         Self {
             key: "explain-plan-tree".to_string(),
             plan_tree,
             read_overrides,
-            toggle,
+            toggle: Rc::new(toggle),
         }
     }
 
@@ -318,7 +318,7 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
         .child(body);
     if has_children {
         let id = node.id.clone();
-        let toggle = ctx.toggle;
+        let toggle = Rc::clone(&ctx.toggle);
         row_el = row_el
             .focusable(true)
             .hover(k.c.hover)
@@ -327,6 +327,7 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
         // Rune already routes Space on a focused row to `on_press`; Enter is
         // delivered only here, so the two paths cannot double-toggle.
         let id = node.id.clone();
+        let toggle = Rc::clone(&ctx.toggle);
         row_el = row_el.on_key(move |s: &mut S, ev: &KeyEvent, _tx: &mut rune::Tx| {
             if matches!(ev.key, Key::Enter) {
                 toggle(s, id.clone());
