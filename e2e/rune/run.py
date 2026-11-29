@@ -499,7 +499,10 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
         self.assertFalse(visible(current, key=popup))
         restarted = self.replay(routes, until=2.5)
         self.expect_rendered(restarted, text="Mod+N", within=trigger)
-        self.expect_rendered(restarted, text="Mod+Shift+F9", within="settings-keymap-kbd-formatSql")
+        # Format passes through the OS-specific shortcut display formatter;
+        # the New Query picker above intentionally uses its fixed option labels.
+        format_label = "Cmd+Shift+F9" if os.uname().sysname == "Darwin" else "Ctrl+Shift+F9"
+        self.expect_rendered(restarted, text=format_label, within="settings-keymap-kbd-formatSql")
         self.assertFalse(visible(restarted, key="settings-error"))
         self.assertEqual(config.read_bytes(), changed_bytes)
 
