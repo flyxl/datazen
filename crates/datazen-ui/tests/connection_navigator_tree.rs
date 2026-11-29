@@ -701,7 +701,7 @@ fn navigator_structure_secondary_rejects_ambiguous_catalog_and_replaced_pool() {
         rt.secondary_up(x, y);
         settle(rt);
     };
-    let key = "navigator-table-structure-item0";
+    let key = "navigator-table-structure-item1";
     secondary(&mut rt);
     assert!(has(&rt, key));
     assert!(rt.state.tabs.selected().is_none());

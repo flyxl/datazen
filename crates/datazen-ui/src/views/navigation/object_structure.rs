@@ -1,4 +1,4 @@
-//! Exact, read-only table structure action for mounted Native navigator leaves.
+//! Exact, read-only table actions for mounted Native navigator leaves.
 use std::rc::Rc;
 
 use datazen_ui_api::{native_sql_close::Owner, NativeStructureTarget};
@@ -113,22 +113,29 @@ fn consume(state: &mut AppState, lease: &Rc<()>) -> Option<Request> {
     }
 }
 
+fn open(state: &mut AppState, lease: &Rc<()>, view: TableView) {
+    let Some(request) = consume(state, lease) else { return; };
+    if !current(state, &request) { return; }
+    // Both actions use only the existing qualified bound route. It submits
+    // scoped rows and structure with the same owner; never a bare table.
+    if state.open_bound_table_tab(request.target).is_some() {
+        state.table_view = view;
+    }
+}
+
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state.navigator_table_structure_menu.as_ref() else { return; };
     if !current(state, request) { return; }
-    let select = request.lease.clone();
+    let data = request.lease.clone();
+    let structure = request.lease.clone();
     let close = request.lease.clone();
     let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
     let _ = context_menu::<AppState>(KEY, anchor, Some(request.point))
+        .item(Item::new(t("schemaTree.openTable")).on_select(move |state| {
+            open(state, &data, TableView::Data);
+        }))
         .item(Item::new(t("schemaTree.openStructure")).on_select(move |state| {
-            let Some(request) = consume(state, &select) else { return; };
-            if !current(state, &request) { return; }
-            // The existing bound tab submits its own scoped structure and
-            // row reads when opened. Enter its read-only structure subview
-            // without submitting another structure or bare-table request.
-            if state.open_bound_table_tab(request.target).is_some() {
-                state.table_view = TableView::Columns;
-            }
+            open(state, &structure, TableView::Columns);
         }))
         .on_close(move |state| { let _ = consume(state, &close); })
         .build(kit(dark), layer);

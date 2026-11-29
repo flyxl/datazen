@@ -3038,7 +3038,7 @@ class OfflineJourneys:
         entry = [tap(.5, "conn-open-e2e-sqlite")]
         target = "tree-table-nav_structure_target"
         secondary = dict(tap(4.0, target), button="secondary")
-        menu = "navigator-table-structure-item0"
+        menu = "navigator-table-structure-item1"
 
         popup = self.replay([*entry, secondary], until=5.8)
         self.expect_rendered(popup, key=target)
@@ -3049,6 +3049,39 @@ class OfflineJourneys:
         self.assertFalse(visible(columns, text="decoy_marker", within="columns-list"))
         self.assertFalse(visible(columns, key="column-drafts"))
         self.assertFalse(visible(columns, key=menu))
+        for path, original in immutable.items():
+            self.assertEqual(path.read_bytes(), original, path.name)
+        for suffix in ("-wal", "-shm", "-journal"):
+            self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
+
+    def test_navigator_secondary_open_table_reads_only_exact_sqlite_rows(self):
+        """Tauri's explicit Open Table action, on the mounted Native table menu."""
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript("""
+                CREATE TABLE nav_open_target(value TEXT);
+                INSERT INTO nav_open_target VALUES ('exact-open-row');
+                CREATE TABLE nav_open_decoy(value TEXT);
+                INSERT INTO nav_open_decoy VALUES ('not-the-open-row');
+            """)
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        immutable = {path: path.read_bytes() for path in (self.db, self.store)}
+
+        entry = [tap(.5, "conn-open-e2e-sqlite"),
+                 dict(tap(4.0, "tree-table-nav_open_target"), button="secondary")]
+        item = "navigator-table-structure-item0"
+        popup = self.replay(entry, until=5.8)
+        self.expect_rendered(popup, key=item)
+        self.assertFalse(visible(popup, text="exact-open-row", within="data-grid"))
+        opened = self.replay([*entry, tap(6.1, item)], until=9.3)
+        self.expect_rendered(opened, text="exact-open-row", within="data-grid")
+        self.assertFalse(visible(opened, text="not-the-open-row", within="data-grid"))
+        self.assertFalse(visible(opened, key=item))
+        self.assertFalse(visible(opened, key="view-fks"))
+        self.assertFalse(visible(opened, key="commit-staged"))
+        self.assertFalse(visible(opened, key="content-toolbar"))
         for path, original in immutable.items():
             self.assertEqual(path.read_bytes(), original, path.name)
         for suffix in ("-wal", "-shm", "-journal"):
