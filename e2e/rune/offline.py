@@ -56,8 +56,8 @@ class OfflineJourneys:
         owned = [SETTINGS, tap(1.8, row_id)]
         tree = self.replay(owned, until=3.2)
         self.expect_rendered(tree, key=row_id)
-        self.expect_rendered(tree, text="キャンセル", within="native-language-sample-text-cancel")
-        self.expect_rendered(tree, text="Save", within="native-language-sample-text-save")
+        self.expect_rendered(tree, key="native-language-sample-text-cancel", text="キャンセル")
+        self.expect_rendered(tree, key="native-language-sample-text-save", text="Save")
         self.expect_rendered(tree, key="native-language-sample-only")
         self.expect_rendered(tree, text="Appearance", within="settings-nav-appearance")
         other = self.replay([*owned, tap(3.5, "settings-nav-appearance")], until=4.9)
