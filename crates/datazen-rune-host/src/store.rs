@@ -14,6 +14,7 @@ mod disk;
 mod driver_metadata;
 pub mod folders;
 mod record;
+pub(crate) mod saved_delete;
 use record::StoredConnection;
 
 use async_trait::async_trait;
