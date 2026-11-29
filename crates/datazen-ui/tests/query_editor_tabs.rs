@@ -975,26 +975,58 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
         assert_eq!(sql, "SELECT 2", "only the selected statement reaches the adapter");
         *generation
     };
-    rt.state.deliver_query_result(generation, TablePage {
-        table: "synthetic result".into(),
-        columns: vec!["value".into()],
-        rows: vec![vec!["2".into()]],
-        page: 0, page_size: 1, total_rows: 1, sort: None, filter: None,
-        primary_key: Vec::new(), read_only: Some("test result".into()),
-    });
-    rt.frame(0.05);
+    let deliver = |rt: &mut Runtime<AppState>, generation| {
+        rt.state.deliver_host_job(AdapterDelivery::QueryPage {
+            generation,
+            page: Ok(TablePage {
+                table: "synthetic result".into(),
+                columns: vec!["value".into()],
+                rows: vec![vec!["2".into()]],
+                page: 0, page_size: 1, total_rows: 1, sort: None, filter: None,
+                primary_key: Vec::new(), read_only: Some("test result".into()),
+            }.into()),
+            execution_stats: None,
+            csv_source: None,
+        });
+        rt.frame(0.05);
+    };
+    deliver(&mut rt, generation);
     rt.repeat_key(KeyEvent { key: Key::Enter, mods: primary });
     rt.frame(0.0);
     assert_eq!(sent.borrow().len(), 1, "holding the key cannot rerun after a result lands");
 
     tap(&mut rt, "result-cell-0-0");
     assert!(rt.state.result_focused, "actual result cell now owns the keyboard");
+    assert!(rt.elements().iter().any(|node|
+        node.key.as_deref() == Some("result-data-grid-scroll") && node.focused && !node.exiting
+    ), "the actual Rune Result grid owns focus, not just an app flag");
     key(&mut rt, Key::Enter, primary);
     assert_eq!(sent.borrow().len(), 1, "Results cannot borrow the SQL execution shortcut");
     assert_eq!(rt.state.sql.doc(), doc, "reserved Enter cannot insert a newline");
 
+    let rerun = Mods { shift: true, ..primary };
+    rt.repeat_key(KeyEvent { key: Key::Enter, mods: rerun });
+    rt.frame(0.0);
+    key(&mut rt, Key::Enter, Mods { alt: true, ..rerun });
+    assert_eq!(sent.borrow().len(), 1, "repeat or an additional modifier cannot rerun");
+    // Runtime focus leaves the result grid; the result selection alone
+    // does not authorize the legacy chord.
+    tap(&mut rt, "sql-find-open");
+    assert!(rt.state.sql.find_input.focused);
+    key(&mut rt, Key::Enter, rerun);
+    assert_eq!(sent.borrow().len(), 1, "focused Find cannot rerun Results");
+    key(&mut rt, Key::Escape, Mods::default());
+    tap(&mut rt, "result-cell-0-0");
+    key(&mut rt, Key::Enter, rerun);
+    let second = {
+        let sent = sent.borrow();
+        assert_eq!(sent.len(), 2, "Native explicit Shift+primary Enter reruns from the focused Result grid");
+        assert_eq!(sent[1].1, "SELECT 2");
+        sent[1].0
+    };
+    deliver(&mut rt, second);
     tap(&mut rt, "sql-run");
-    assert_eq!(sent.borrow().len(), 2, "the explicit toolbar action remains available");
+    assert_eq!(sent.borrow().len(), 3, "the explicit toolbar action remains available");
 }
 
 #[test]
