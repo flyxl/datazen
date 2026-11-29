@@ -422,7 +422,25 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         // the separate Theme Pack select remain unchanged.
         let mut scheme_kit = appearance_field_kit(k);
         scheme_kit.c.layer_01 = k.c.layer_02;
-        let scheme_control = appearance_scheme_select(scheme_select, &scheme_kit, layer);
+        let mut scheme_control = appearance_scheme_select(scheme_select, &scheme_kit, layer);
+        if open_flag::<S>(&self.open_select, s).is_none() {
+            if let Some(set_open) = &self.set_open {
+                let set_open = Rc::clone(set_open);
+                // The React button opens on Return. Rune handles Space and
+                // arrows through the kit; leave the opened listbox in charge.
+                scheme_control = scheme_control.on_key(move |state: &mut S, event, tx| {
+                    if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                        || tx.focused() != Some(SCHEME_TRIGGER)
+                    {
+                        return false;
+                    }
+                    if !tx.key_repeat() {
+                        set_open(state, Some(0));
+                    }
+                    true
+                });
+            }
+        }
         section = section.child(setting_row(
             &k,
             layer,

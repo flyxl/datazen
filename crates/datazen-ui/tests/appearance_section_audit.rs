@@ -311,44 +311,47 @@ fn scheme_popup_uses_the_original_surface_alt_without_repainting_other_selects()
 fn keyboard_opens_the_appearance_field_commits_one_mode_and_returns_focus() {
     use rune::{Key, KeyEvent, Mods};
 
-    let mut scene = AuditState::scene();
-    scene.pack_adapter_enabled = false;
-    scene.theme.mode = ThemeMode::Light;
-    let mut rt = rt(scene);
-    const TRIGGER: &str = "appearance-color-scheme-select-trigger";
-    let focused = |rt: &Runtime<AuditState>| rt.elements().into_iter()
-        .find(|e| e.focused && !e.exiting).and_then(|e| e.key);
-    let key = |rt: &mut Runtime<AuditState>, key| {
-        rt.key(KeyEvent { key, mods: Mods::default() });
-        settle(rt);
-    };
+    for dark in [false, true] {
+        let mut scene = AuditState::scene();
+        scene.pack_adapter_enabled = false;
+        scene.dark = dark;
+        scene.theme.mode = ThemeMode::Light;
+        let mut rt = rt(scene);
+        const TRIGGER: &str = "appearance-color-scheme-select-trigger";
+        let focused = |rt: &Runtime<AuditState>| rt.elements().into_iter()
+            .find(|e| e.focused && !e.exiting).and_then(|e| e.key);
+        let key = |rt: &mut Runtime<AuditState>, key| {
+            rt.key(KeyEvent { key, mods: Mods::default() });
+            settle(rt);
+        };
 
-    for _ in 0..8 {
-        if focused(&rt).as_deref() == Some(TRIGGER) {
-            break;
+        for _ in 0..8 {
+            if focused(&rt).as_deref() == Some(TRIGGER) {
+                break;
+            }
+            key(&mut rt, Key::Tab);
         }
-        key(&mut rt, Key::Tab);
+        assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
+        key(&mut rt, Key::Enter);
+        assert_eq!(rt.state.open, Some(0));
+        assert!(has(&rt, "listbox"));
+        assert_eq!(focused(&rt).as_deref(), Some("option0"));
+        assert!(rt.state.mode_writes.is_empty());
+        key(&mut rt, Key::Down);
+        assert_eq!(focused(&rt).as_deref(), Some("option1"));
+        key(&mut rt, Key::Enter);
+        assert_eq!(rt.state.theme.mode, ThemeMode::Dark);
+        assert_eq!(rt.state.mode_writes, vec![ThemeMode::Dark]);
+        assert_eq!(rt.state.open, None);
+        assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
+        key(&mut rt, Key::Down);
+        assert_eq!(rt.state.open, Some(0));
+        key(&mut rt, Key::Escape);
+        assert_eq!(rt.state.open, None);
+        assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
+        assert_eq!(rt.state.mode_writes, vec![ThemeMode::Dark]);
+        assert!(rt.state.pack_writes.is_empty());
     }
-    assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
-    key(&mut rt, Key::Down);
-    assert_eq!(rt.state.open, Some(0));
-    assert!(has(&rt, "listbox"));
-    assert_eq!(focused(&rt).as_deref(), Some("option0"));
-    assert!(rt.state.mode_writes.is_empty());
-    key(&mut rt, Key::Down);
-    assert_eq!(focused(&rt).as_deref(), Some("option1"));
-    key(&mut rt, Key::Enter);
-    assert_eq!(rt.state.theme.mode, ThemeMode::Dark);
-    assert_eq!(rt.state.mode_writes, vec![ThemeMode::Dark]);
-    assert_eq!(rt.state.open, None);
-    assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
-    key(&mut rt, Key::Down);
-    assert_eq!(rt.state.open, Some(0));
-    key(&mut rt, Key::Escape);
-    assert_eq!(rt.state.open, None);
-    assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
-    assert_eq!(rt.state.mode_writes, vec![ThemeMode::Dark]);
-    assert!(rt.state.pack_writes.is_empty());
 }
 
 #[test]

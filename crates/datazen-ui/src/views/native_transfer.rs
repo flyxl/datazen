@@ -6,6 +6,8 @@ use datazen_ui_api::native_transfer::{TransferChoice, TransferSide, NATIVE_SYNC_
 use rune::tok::{self, type_};
 use rune::{col, row, text, El, ScrollSpec};
 
+mod schema_diff_endpoints;
+
 pub(super) fn button(
     key: impl Into<String>,
     label: impl Into<String>,
@@ -240,7 +242,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         return page.child(backup_section(state, theme));
     }
     match transfer.tool {
-        NativeTool::SchemaDiff => return schema_diff_view(page, state, theme),
+        NativeTool::SchemaDiff => return schema_diff_view(page, state, theme, dark),
         NativeTool::SyncPreview => return sync_preview_view(page, state, theme),
         NativeTool::Transfer => {}
     }
@@ -403,7 +405,7 @@ fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El>
     Some(label(key, format!("{source} → {target}"), theme))
 }
 
-fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme) -> El {
+fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let comparison = &state.native_transfer;
     let mut page = page
         .child(
@@ -416,8 +418,7 @@ fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme) -> El {
             "Read-only comparison of columns, named CHECK constraints and ordinary secondary indexes. No SQL is applied.",
             theme,
         ))
-        .child(endpoint(state, TransferSide::Source, theme))
-        .child(endpoint(state, TransferSide::Target, theme));
+        .child(schema_diff_endpoints::view(state, theme, dark));
     if comparison.comparing_schema {
         return page.child(label(
             "native-schema-running",

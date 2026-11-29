@@ -729,3 +729,38 @@ fn the_extension_settings_merge_by_extension_and_key() {
     );
     assert!(state.mirror.extension_values("ext-c").is_empty());
 }
+
+
+#[test]
+fn general_language_opens_with_return_without_writing() {
+    use rune::{Key, KeyEvent, Mods};
+
+    for dark in [false, true] {
+        let mut scene = AuditState::empty();
+        scene.dark = dark;
+        let mut rt = rt(scene);
+        const TRIGGER: &str = "settings-language-select-trigger";
+        let focused = |rt: &Runtime<AuditState>| rt.elements().into_iter()
+            .find(|element| element.focused && !element.exiting)
+            .and_then(|element| element.key);
+        let press_key = |rt: &mut Runtime<AuditState>, key| {
+            rt.key(KeyEvent { key, mods: Mods::default() });
+            settle(rt);
+        };
+        for _ in 0..32 {
+            if focused(&rt).as_deref() == Some(TRIGGER) {
+                break;
+            }
+            press_key(&mut rt, Key::Tab);
+        }
+        assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
+        press_key(&mut rt, Key::Enter);
+        assert_eq!(rt.state.content.open_select, Some(SettingsSelect::Language));
+        assert!(has(&rt, "settings-language-select-content"));
+        assert!(rt.state.fields.is_empty(), "opening does not persist a language");
+        press_key(&mut rt, Key::Escape);
+        assert!(rt.state.content.open_select.is_none());
+        assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
+        assert!(rt.state.fields.is_empty(), "dismissal does not persist a language");
+    }
+}
