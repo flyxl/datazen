@@ -4015,6 +4015,26 @@ impl DesktopAdapter for LiveAdapter {
         // The same validation both ports run: the rules are the product's,
         // not the store's (L1 shares them through the port).
         setting.validate()?;
+        if let datazen_ui_api::Setting::BuiltinLanguage { locale } = &setting {
+            // One explicit choice replaces the active locale, not just its
+            // fallback. Never use a cached/default document to clear a pack.
+            let repository = crate::settings::FileSettingsRepository::open(
+                &crate::settings::settings_path(&self.data_dir),
+            );
+            let mut cache = self.settings_document.lock().map_err(|_| "The language preference could not be saved.")?;
+            let mut document = repository.strict_document().map_err(|_| "The settings file could not be read.")?;
+            let ui = document.as_object_mut().ok_or("The settings file is invalid.")?
+                .entry("ui").or_insert_with(|| serde_json::json!({}))
+                .as_object_mut().ok_or("The UI settings are invalid.")?;
+            ui.insert("language".into(), serde_json::json!(locale.code()));
+            ui.remove("nativeCustomLanguage");
+            let stored = futures_executor::block_on(self.settings.save_app_settings(document))
+                .map_err(|_| "The language preference could not be saved.")?;
+            *cache = stored;
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            { self.active_custom_language = None; }
+            return Ok(());
+        }
         let mut document = self
             .settings_document
             .lock()
@@ -5684,11 +5704,60 @@ mod tests {
         assert_eq!(std::fs::read(&settings).unwrap(), stored);
         drop(live);
 
-        let active = LiveAdapter::with_data_dir(repo.clone(), profile.path())
-            .native_active_custom_language().unwrap();
+        let mut restored = LiveAdapter::with_data_dir(repo.clone(), profile.path());
+        let active = restored.native_active_custom_language().unwrap();
         assert_eq!(active.code, "ja");
         assert_eq!(active.messages.get("common.cancel").map(String::as_str), Some("キャンセル"));
-        std::fs::rename(profile.path().join("language-packs/ja"), profile.path().join("held-pack")).unwrap();
+
+        // An explicit built-in choice retires the custom preference and its
+        // effective cache in the same success path, not on invalid or failed
+        // writes. The installed language itself is never removed.
+        use datazen_ui_api::{BuiltinLanguage, Setting};
+        let choose = Setting::BuiltinLanguage { locale: BuiltinLanguage::SimplifiedChinese };
+        let pack = profile.path().join("language-packs/ja");
+        let pack_snapshot = [pack.join("manifest.json"), pack.join("core.json")]
+            .map(|file| std::fs::read(file).unwrap());
+        let assert_still_active = |host: &LiveAdapter| {
+            assert!(Arc::ptr_eq(&host.native_active_custom_language().unwrap(), &active));
+            assert!(host.read_ui_settings().unwrap().contains(
+                &Setting::BuiltinLanguage { locale: BuiltinLanguage::English },
+            ));
+        };
+        for broken in [b" ".as_slice(), br#"{"ui":false}"#.as_slice()] {
+            std::fs::write(&settings, broken).unwrap();
+            assert!(restored.write_ui_setting(choose.clone()).is_err());
+            assert_eq!(std::fs::read(&settings).unwrap(), broken);
+            assert_still_active(&restored);
+        }
+        let mut latest = serde_json::from_slice::<serde_json::Value>(&stored).unwrap();
+        latest["addedAfterAdapterLoaded"] = serde_json::json!(17);
+        let latest_bytes = serde_json::to_vec(&latest).unwrap();
+        std::fs::write(&settings, &latest_bytes).unwrap();
+        let temporary = settings.with_extension("json.tmp");
+        std::fs::create_dir(&temporary).unwrap();
+        assert!(restored.write_ui_setting(choose.clone()).is_err());
+        assert_eq!(std::fs::read(&settings).unwrap(), latest_bytes);
+        assert_still_active(&restored);
+        std::fs::remove_dir(&temporary).unwrap();
+
+        restored.write_ui_setting(choose.clone()).unwrap();
+        latest["ui"]["language"] = serde_json::json!("zh-CN");
+        latest["ui"].as_object_mut().unwrap().remove("nativeCustomLanguage");
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&std::fs::read(&settings).unwrap()).unwrap(), latest);
+        assert!(restored.native_active_custom_language().is_none());
+        assert!(restored.read_ui_settings().unwrap().contains(&choose));
+        assert_eq!([pack.join("manifest.json"), pack.join("core.json")]
+            .map(|file| std::fs::read(file).unwrap()), pack_snapshot);
+        drop(restored);
+        let chosen_after_restart = LiveAdapter::with_data_dir(repo.clone(), profile.path());
+        assert!(chosen_after_restart.native_active_custom_language().is_none());
+        assert!(chosen_after_restart.read_ui_settings().unwrap().contains(&choose));
+        drop(chosen_after_restart);
+
+        // Continue the original missing-pack fallback case with its exact
+        // synthetic preimage and without altering the installed pack.
+        std::fs::write(&settings, &stored).unwrap();
+        std::fs::rename(pack, profile.path().join("held-pack")).unwrap();
         let mut fresh = LiveAdapter::with_data_dir(repo, profile.path());
         assert!(fresh.native_active_custom_language().is_none());
         assert_eq!(std::fs::read(&settings).unwrap(), stored, "fallback does not erase preference");
