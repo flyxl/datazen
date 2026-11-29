@@ -789,6 +789,7 @@ fn the_exported_rules_pin_react_semantics() {
     let mut own = WorkflowStepDraft::command("s1");
     own.connection = Some("kiwi".to_owned());
     let ai = WorkflowStepDraft {
+        edit_lease: Default::default(),
         kind: WorkflowStepKind::Ai,
         id: TextEdit::new("s3".to_owned()),
         sql: TextEdit::new(String::new()),

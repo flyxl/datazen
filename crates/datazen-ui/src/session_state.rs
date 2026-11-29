@@ -71,6 +71,9 @@ impl AppState {
             self.fetch_wapps();
         }
         if section == Section::Workflows {
+            if entering {
+                self.workflow_draft.retire_visual_mount();
+            }
             // T145: React's page mount effect (`WorkflowPage.tsx:231-241`) —
             // the real halves run: the workflow list (`loadWorkflows`) and
             // the connections (`reloadConnections`, into the form's slot).
@@ -98,6 +101,9 @@ impl AppState {
         }
         if !self.kv_can_leave() {
             return;
+        }
+        if self.active == Section::Workflows {
+            self.workflow_draft.retire_visual_mount();
         }
         self.settings_return_section = Some(self.active);
         self.set_settings_section(subsection.unwrap_or("general"));

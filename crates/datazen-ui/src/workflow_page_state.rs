@@ -39,6 +39,7 @@ impl AppState {
         if self.workflow_active_panel == next {
             return;
         }
+        self.workflow_draft.retire_visual_mount();
         let old = self.workflow_active_panel.take();
         if let Some(id) = old.filter(|id| self.workflow_panels.iter()
             .any(|panel| matches!(panel, WorkflowPanel::Edit(edit) if edit.id == *id)))
@@ -58,6 +59,7 @@ impl AppState {
             .and_then(|id| self.workflow_edit_snapshots.remove(id))
         {
             self.workflow_draft = snapshot.draft;
+            self.workflow_draft.retire_visual_mount();
             self.workflow_yaml = snapshot.yaml;
             self.workflow_editor_mode = snapshot.mode;
         }
@@ -529,6 +531,7 @@ impl AppState {
         }
         match mode {
             WorkflowEditorMode::Yaml => {
+                self.workflow_draft.retire_visual_mount();
                 let name = self.workflow_draft.name.text.clone();
                 let steps = workflow_draft_to_steps(&self.workflow_draft);
                 self.workflow_yaml = SqlEditor::from_doc(workflow_yaml(&name, &steps));
@@ -987,5 +990,42 @@ mod context_menu_tests {
 
         state.dismiss_workflow_context_menu(&second_lease);
         assert!(state.workflow_context_menu.is_none());
+    }
+}
+
+#[cfg(test)]
+mod visual_mount_lifecycle_tests {
+    use crate::state_def::AppState;
+    use crate::types::Section;
+    use crate::views::workflow_form::WorkflowQueryStepOwner;
+
+    #[test]
+    fn visual_step_ownership_is_not_restored_on_panel_or_rail_return() {
+        let mut state = AppState::default();
+        state.select(Section::Workflows);
+        state.open_workflow_edit_panel(None);
+        let original = state.workflow_active_panel.clone().unwrap();
+        let first = WorkflowQueryStepOwner::capture(&state.workflow_draft, 0).unwrap();
+        state.open_workflow_edit_panel(Some("other"));
+        assert!(!first.owns(&state.workflow_draft));
+        state.close_edit_panel();
+        assert_eq!(state.workflow_active_panel.as_deref(), Some(original.as_str()));
+        assert!(!first.owns(&state.workflow_draft));
+
+        let rail = WorkflowQueryStepOwner::capture(&state.workflow_draft, 0).unwrap();
+        state.select(Section::Connections);
+        state.select(Section::Workflows);
+        assert!(!rail.owns(&state.workflow_draft));
+
+        let settings = WorkflowQueryStepOwner::capture(&state.workflow_draft, 0).unwrap();
+        state.open_settings(None);
+        state.leave_settings();
+        assert_eq!(state.active, Section::Workflows);
+        assert!(!settings.owns(&state.workflow_draft));
+
+        let canceled = WorkflowQueryStepOwner::capture(&state.workflow_draft, 0).unwrap();
+        state.close_edit_panel();
+        state.open_workflow_edit_panel(None);
+        assert!(!canceled.owns(&state.workflow_draft));
     }
 }

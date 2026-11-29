@@ -176,9 +176,27 @@ impl WorkflowVariableDraft {
     }
 }
 
+/// In-process identity for a workflow edit or step. Deliberately ignored
+/// by draft value equality; dispatch uses same_opening, never PartialEq.
+#[doc(hidden)]
+#[derive(Clone, Debug, Default)]
+pub struct WorkflowEditLease(std::rc::Rc<()>);
+
+impl PartialEq for WorkflowEditLease {
+    fn eq(&self, _: &Self) -> bool { true }
+}
+
+impl WorkflowEditLease {
+    pub(crate) fn same_opening(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// React's `WorkflowStepDraft`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowStepDraft {
+    #[doc(hidden)]
+    pub edit_lease: WorkflowEditLease,
     pub kind: WorkflowStepKind,
     pub id: TextEdit,
     /// The query step's SQL document — the data path the SQL engine (T243)
@@ -198,6 +216,7 @@ impl WorkflowStepDraft {
     /// React's `emptyDraft` seeds `{ type: 'query', id: 'step1', sql: '' }`.
     pub fn query(id: &str) -> Self {
         Self {
+            edit_lease: WorkflowEditLease::default(),
             kind: WorkflowStepKind::Query,
             id: TextEdit::new(id.to_owned()),
             sql: TextEdit::new(String::new()),
@@ -211,6 +230,7 @@ impl WorkflowStepDraft {
     /// React's add-step button pushes `{ type: 'command', id, command: '', input: {} }`.
     pub fn command(id: &str) -> Self {
         Self {
+            edit_lease: WorkflowEditLease::default(),
             kind: WorkflowStepKind::Command,
             id: TextEdit::new(id.to_owned()),
             sql: TextEdit::new(String::new()),
@@ -229,6 +249,7 @@ impl WorkflowStepDraft {
 /// applies React's `Number(value) || 3600`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowDraft {
+    pub(crate) visual_mount: WorkflowEditLease,
     pub id: TextEdit,
     pub name: TextEdit,
     pub description: TextEdit,
@@ -246,6 +267,7 @@ impl WorkflowDraft {
     /// React's `emptyDraft()`.
     pub fn empty() -> Self {
         Self {
+            visual_mount: WorkflowEditLease::default(),
             id: TextEdit::new(String::new()),
             name: TextEdit::new(String::new()),
             description: TextEdit::new(String::new()),
@@ -256,6 +278,10 @@ impl WorkflowDraft {
             schedule_enabled: false,
             schedule_interval: TextEdit::new("3600".to_owned()),
         }
+    }
+
+    pub(crate) fn retire_visual_mount(&mut self) {
+        self.visual_mount = WorkflowEditLease::default();
     }
 
     /// React's `Number(e.target.value) || 3600` on the interval field.
@@ -1298,6 +1324,9 @@ fn step_card<S: 'static>(
                     // React's patch: switching to command keeps the (already
                     // cleared) command and defaults the input to `{}`;
                     // switching away clears both.
+                    if next != step.kind {
+                        step.edit_lease = WorkflowEditLease::default();
+                    }
                     if next == WorkflowStepKind::Command {
                         step.kind = WorkflowStepKind::Command;
                     } else {
@@ -1900,4 +1929,104 @@ fn trash_button<S: 'static>(
         .center_y()
         .on_press(on_press)
         .child(icon(&ICON_TRASH, 14.0).color(k.c.danger.fg))
+}
+
+/// Selection snapshot for a point-menu action on the currently mounted
+/// workflow query field. This is a pure guard; no menu is mounted by it.
+#[allow(dead_code)]
+pub(crate) struct WorkflowQueryStepOwner {
+    mount: WorkflowEditLease,
+    step: WorkflowEditLease,
+    row: usize,
+    sql: String,
+    anchor: usize,
+    focus: usize,
+}
+
+#[allow(dead_code)]
+impl WorkflowQueryStepOwner {
+    pub(crate) fn capture(draft: &WorkflowDraft, row: usize) -> Option<Self> {
+        let step = draft.steps.get(row)?;
+        if step.kind != WorkflowStepKind::Query || step.sql.is_composing() {
+            return None;
+        }
+        let owner = Self {
+            mount: draft.visual_mount.clone(),
+            step: step.edit_lease.clone(),
+            row,
+            sql: step.sql.text.clone(),
+            anchor: step.sql.anchor,
+            focus: step.sql.focus,
+        };
+        owner.owns(draft).then_some(owner)
+    }
+
+    pub(crate) fn owns(&self, draft: &WorkflowDraft) -> bool {
+        if !self.mount.same_opening(&draft.visual_mount) { return false; }
+        let mut matching = draft.steps.iter().enumerate()
+            .filter(|(_, step)| self.step.same_opening(&step.edit_lease));
+        let Some((row, step)) = matching.next() else { return false; };
+        matching.next().is_none()
+            && row == self.row
+            && step.kind == WorkflowStepKind::Query
+            && !step.sql.is_composing()
+            && step.sql.text == self.sql
+            && step.sql.anchor == self.anchor
+            && step.sql.focus == self.focus
+    }
+}
+
+#[cfg(test)]
+mod query_step_owner_tests {
+    use super::*;
+
+    #[test]
+    fn ordinal_and_editable_id_alone_never_select_a_workflow_query() {
+        let mut draft = WorkflowDraft::empty();
+        draft.steps.push(WorkflowStepDraft::query("step1"));
+        let target = WorkflowQueryStepOwner::capture(&draft, 1).unwrap();
+        assert!(target.owns(&draft));
+
+        draft.steps.swap(0, 1);
+        assert!(!target.owns(&draft));
+        draft.steps.swap(0, 1);
+        let duplicate = draft.steps[1].clone();
+        draft.steps.push(duplicate);
+        assert!(!target.owns(&draft));
+        assert!(WorkflowQueryStepOwner::capture(&draft, 1).is_none());
+        draft.steps.pop();
+
+        draft.steps.remove(1);
+        draft.steps.push(WorkflowStepDraft::query("step1"));
+        assert!(!target.owns(&draft));
+    }
+
+    #[test]
+    fn mount_and_text_selection_must_still_be_exact() {
+        let mut draft = WorkflowDraft::empty();
+        draft.steps[0].sql = TextEdit::new("SELECT '多隆';");
+        let len = draft.steps[0].sql.text.len();
+        draft.steps[0].sql.set_selection(len, 0);
+        let target = WorkflowQueryStepOwner::capture(&draft, 0).unwrap();
+        draft.steps[0].sql.set_selection(0, len);
+        assert!(!target.owns(&draft), "selection direction identifies the snapshot");
+        draft.steps[0].sql.set_selection(len, 0);
+        draft.steps[0].sql.text.push(' ');
+        assert!(!target.owns(&draft));
+        draft.steps[0].sql.text.pop();
+        assert!(target.owns(&draft));
+        draft.retire_visual_mount();
+        assert!(!target.owns(&draft), "returning to an identical body is still a fresh mount");
+    }
+
+    #[test]
+    fn ime_preedit_refuses_existing_and_new_step_requests() {
+        let mut draft = WorkflowDraft::empty();
+        let old = WorkflowQueryStepOwner::capture(&draft, 0).unwrap();
+        let _ = draft.steps[0].sql.ime(&rune::Ime::Preedit("候補".into(), None));
+        assert!(draft.steps[0].sql.is_composing());
+        assert!(!old.owns(&draft));
+        assert!(WorkflowQueryStepOwner::capture(&draft, 0).is_none());
+    }
+
 }
