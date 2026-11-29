@@ -1922,11 +1922,17 @@ impl From<TablePage> for NativeQueryPage {
     }
 }
 
+/// Provenance of a value whose full text can be copied with React semantics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeCellCopyKind { Unsupported, Null, Text }
+
 /// An interactive desktop table page; legacy and query/result pages do not
 /// need a count-quality or offset-continuation channel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeTablePage {
     pub page: TablePage,
+    /// Exact row/column shape of the same driver page, or empty if unknown.
+    pub cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
     /// Driver-declared SQL types from the same scoped table read, in the exact
     /// order of `page.columns`. Empty means the adapter has no metadata;
     /// a blank entry means the driver did not declare a type for that column.
