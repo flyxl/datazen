@@ -57,6 +57,7 @@ pub fn len() -> usize {
 
 fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
     let native = match key {
+        "navigator.folder.changed" => Some(("分组已变更或无法保存。请取消并重新打开；本次修改未保存。", "Folders changed or could not be saved. Cancel and reopen this dialog. Your edit was not saved.")),
         "dashboard.nativeAttachNoCapture" => Some(("无法验证此运行的已保存历史记录，未添加组件。", "The saved history for this run could not be verified. No widget was added.")),
         "dashboard.nativeWorkflowCaptureRemoved" => Some(("关联运行已不在工作流历史记录中。", "The linked run is no longer in workflow history.")),
         "dashboard.nativeWorkflowCaptureError" => Some(("无法确认关联运行的原始结果。", "Could not verify the original result for this widget.")),

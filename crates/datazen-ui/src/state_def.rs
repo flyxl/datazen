@@ -120,6 +120,7 @@ pub struct AppState {
     pub filter_editor: TextEdit,
     /// Navigator/object-tree filter text (A1: value search/filter).
     pub navigator_filter: TextEdit,
+    pub(crate) native_folders: crate::views::navigator::folder_live::FolderUi,
     /// Session-only recently opened connections (most recent first). UI state
     /// for A1 tree hierarchy; not persisted and not part of any contract.
     pub recent_connection_ids: Vec<String>,
@@ -660,6 +661,7 @@ impl Default for AppState {
             filter_column: 0,
             filter_editor: TextEdit::new(String::new()),
             navigator_filter: TextEdit::new(String::new()),
+            native_folders: Default::default(),
             recent_connection_ids: Vec::new(),
             result_grid: None,
             result_focused: false,

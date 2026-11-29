@@ -144,6 +144,20 @@ pub fn build<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) {
+    build_report(vm, new_group_edit, rename_edit, filter_vm, on_action, confirm_dialogs, dark, layer, None)
+}
+
+pub(crate) fn build_report<S: 'static>(
+    vm: &NavigatorDialogsVm,
+    new_group_edit: Option<EditFn<S>>,
+    rename_edit: Option<EditFn<S>>,
+    filter_vm: Option<FilterFn<S>>,
+    on_action: Option<ActionFn<S>>,
+    confirm_dialogs: &[El],
+    dark: bool,
+    layer: &mut Vec<El>,
+    notice: Option<&str>,
+) {
     let k = kit(dark);
 
     if vm.new_group_open {
@@ -169,7 +183,10 @@ pub fn build<S: 'static>(
             .open(true)
             .fit()
             .width(360.0)
-            .child(field.build(dark))
+            .child(if let Some(msg) = notice {
+                rune::col().w_full().gap(4.0).child(field.build(dark))
+                    .child(rune::text(msg.to_owned()).key("navigator-folder-status").wrap())
+            } else { field.build(dark) })
             .footer(footer(
                 k,
                 &format!("{NEW_GROUP}-cancel"),
@@ -217,7 +234,10 @@ pub fn build<S: 'static>(
             .open(true)
             .fit()
             .width(360.0)
-            .child(field.build(dark))
+            .child(if let Some(msg) = notice {
+                rune::col().w_full().gap(4.0).child(field.build(dark))
+                    .child(rune::text(msg.to_owned()).key("navigator-folder-status").wrap())
+            } else { field.build(dark) })
             .footer(footer(
                 k,
                 &format!("{RENAME_GROUP}-cancel"),

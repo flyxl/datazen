@@ -130,3 +130,57 @@ class ConnectionLandingJourney:
         # Opening a writable SQLite connection can change the journal-mode
         # header; assert no logical schema or data changes after the query.
         self.assertEqual(read_fixture(), original)
+
+    def test_native_navigator_folder_create_rename_and_cancel_keep_real_members(self):
+        import json
+        fixture(self.store, self.db)
+        document = json.loads(self.store.read_bytes())
+        document["groups"] = ["old", "unrelated"]
+        document["connections"][0].update(group="old", futureField={"keep": True})
+        document["connections"].append(dict(document["connections"][0], id="other-id",
+                                            name=document["connections"][0]["name"], group="unrelated"))
+        document["connections"].append(dict(document["connections"][0], id="no-folder", group=None))
+        self.store.write_text(json.dumps(document), encoding="utf-8")
+        untouched = self.store.read_bytes()
+        db_before = self.db.read_bytes()
+
+        def row(name):
+            return "nav-folder-" + name.encode().hex()
+
+        def ask_rename(name):
+            return [dict(tap(1.0, row(name)), button="secondary"),
+                    tap(1.8, "navigator-folder-context-item1")]
+
+        initial = self.replay([], until=1.2)
+        for name in document["groups"]:
+            self.expect_rendered(initial, key=row(name))
+        for identifier in ("e2e-sqlite", "other-id", "no-folder"):
+            self.expect_rendered(initial, key=f"nav-conn-{identifier}")
+        cancel = self.replay([*ask_rename("old"),
+                              *fill(2.4, "navigator-rename-group-dialog-input", "ignored"),
+                              key(3.2, "Escape")], until=4.3)
+        self.assertFalse(visible(cancel, key="navigator-rename-group-dialog"))
+        self.assertEqual(self.store.read_bytes(), untouched)
+
+        create = self.replay([tap(.8, "navigator-new-group"),
+                              *fill(1.6, "navigator-new-group-dialog-input", " new "),
+                              tap(2.8, "navigator-new-group-dialog-ok")], until=3.8)
+        self.expect_rendered(create, key=row("new"))
+        self.expect_rendered(create, key="nav-conn-no-folder")
+        document["groups"].append("new")
+        self.assertEqual(json.loads(self.store.read_bytes()), document)
+
+        # Rename into an existing group; the old member moves but the other
+        # connection and all unknown profile fields survive.
+        renamed = self.replay([*ask_rename("old"),
+                               *fill(2.4, "navigator-rename-group-dialog-input", "new"),
+                               tap(3.6, "navigator-rename-group-dialog-ok")], until=4.6)
+        self.assertFalse(visible(renamed, key=row("old")))
+        self.expect_rendered(renamed, key=row("new"))
+        document["groups"] = ["new", "unrelated"]
+        document["connections"][0]["group"] = "new"
+        self.assertEqual(json.loads(self.store.read_bytes()), document)
+        reopened = self.replay([], until=1.3)
+        self.expect_rendered(reopened, key=row("new"))
+        self.expect_rendered(reopened, key="nav-conn-other-id")
+        self.assertEqual(self.db.read_bytes(), db_before)

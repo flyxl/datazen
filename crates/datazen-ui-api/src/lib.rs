@@ -3,6 +3,7 @@
 //! Hosts provide the [`DesktopAdapter`] implementation. The demo uses
 //! [`MemoryWorkspace`] for its in-memory data.
 
+pub mod native_connection_folders;
 mod native_saved_tunnels;
 mod native_mcp_inventory;
 pub use native_mcp_inventory::{NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport, SavedMcpClientSummary};
@@ -2383,6 +2384,9 @@ pub enum WappListError {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
+    /// Only stock hosts with a targeted, conflict-checked profile store expose folder editing.
+    fn native_connection_folders(&self) -> Option<&dyn native_connection_folders::NativeConnectionFolders> { None }
+
     /// Release version of the installed application, if this host provides one.
     /// Headless/demo and web adapters need not report a desktop app version.
     fn native_app_version(&self) -> Option<String> {
