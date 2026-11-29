@@ -128,3 +128,58 @@ fn nested_rename_click_does_not_connect_and_escape_revokes_exact_review() {
     assert_eq!(rt.state.active, Section::Connections);
     assert!(!rt.state.session_open());
 }
+
+#[test]
+fn rename_revoke_on_delayed_connect_or_owner_navigation_never_saves() {
+    fn click(rt: &mut Runtime<AppState>, key: &str) {
+        rt.settle_all();
+        rt.frame(0.0);
+        let (x, y) = rt.find(key).expect(key);
+        rt.pointer_move(x, y);
+        rt.frame(0.0);
+        let (x, y) = rt.find(key).expect(key);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(0.0);
+    }
+    let mut rt = runtime();
+    let attempts = Rc::new(Cell::new(0));
+    let revokes = Rc::new(Cell::new(0));
+    rt.state.desktop = Box::new(Port {
+        attempts: Rc::clone(&attempts),
+        revokes: Rc::clone(&revokes),
+    });
+    rt.state.desktop_connections = Some(vec![ConnectionProfile {
+        id: "rename-fixture".into(), name: "Before".into(),
+        engine: "sqlite".into(), host: None,
+    }]);
+    let trigger = "connection-rename-rename-fixture";
+    // Model the pending window before an OpenConnection reply assigns a session.
+    rt.state.connect_loading = Some(1);
+    rt.frame(0.0);
+    assert!(!rt.state.session_open());
+    assert!(rt.find(trigger).is_none());
+    rt.state.connect_loading = None;
+    rt.invalidate();
+    click(&mut rt, trigger);
+    assert!(rt.find("connection-rename-dialog").is_some());
+    rt.state.connect_loading = Some(2);
+    click(&mut rt, "connection-rename-save");
+    assert!(rt.find("connection-rename-dialog").is_none());
+    assert_eq!(revokes.get(), 1);
+
+    rt.state.connect_loading = None;
+    rt.invalidate();
+    click(&mut rt, trigger);
+    // Actual app transition used by the Settings route, not a field overwrite.
+    rt.state.open_settings(None);
+    rt.invalidate();
+    rt.frame(0.0);
+    assert_eq!(rt.state.active, Section::Settings);
+    assert!(!rt.state.session_open());
+    assert!(rt.find("connection-rename-dialog").is_none());
+    assert_eq!(revokes.get(), 2);
+    assert_eq!(attempts.get(), 0);
+}
