@@ -1,6 +1,6 @@
 use datazen_ui_api::{NativeInstalledLanguagePacksError as Error, NativeLanguagePackPreview};
-use std::rc::Rc;
-use rune::{col, text, El, FileDialogOptions, Tx};
+use std::{rc::Rc, sync::Arc};
+use rune::{col, row, text, El, FileDialogOptions, Tx};
 use rune::tok::{self, type_};
 
 use crate::{i18n::t, AppState};
@@ -19,10 +19,40 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             if rows.is_empty() {
                 body = body.child(note("settings-installed-languages-empty", "settings.languagePacks.emptyHint"));
             }
+            let supported = state.desktop.supports_native_installed_language_samples();
             for pack in rows {
-                body = body.child(text(pack.label.clone())
-                    .key(format!("settings-installed-language-{}", pack.code))
-                    .font(type_::LABEL).color(theme.text).w_full().wrap());
+                let code = pack.code.clone();
+                let label = pack.label.clone();
+                let mut item = row().w_full().gap(12.0).center_y().flex_wrap()
+                    .child(text(pack.label.clone())
+                        .key(format!("settings-installed-language-{}", pack.code))
+                        .font(type_::LABEL).color(theme.text).grow(1.0).wrap());
+                if supported {
+                    item = item.child(rune_kit::Button::new(t("settings.nativeLanguageSample"))
+                        .variant(rune_kit::ButtonVariant::Neutral)
+                        .on_press(move |s: &mut AppState| sample(s, &code, &label))
+                        .build(crate::ui::kit::kit(dark))
+                        .label(format!("{}: {}", t("settings.nativeLanguageSample"), pack.label))
+                        .key(format!("native-language-sample-{}", pack.code)));
+                }
+                body = body.child(item);
+            }
+            if let Some(result) = &state.language_pack_preview.installed_sample {
+                body = body.child(match result {
+                    Ok(pack) => {
+                        let fallback = state.builtin_language();
+                        let mut panel = col().key("native-language-sample-result").w_full().gap(6.0)
+                            .child(note("native-language-sample-only", "settings.nativeLanguageSampleOnly"))
+                            .child(text(pack.label.clone()).font(type_::LABEL).wrap());
+                        for (key, id) in [("common.cancel", "cancel"), ("common.save", "save")] {
+                            panel = panel.child(text(crate::i18n::translate_for_view(Some(pack.as_ref()), fallback, key).to_owned())
+                                .key(format!("native-language-sample-text-{id}"))
+                                .font(type_::LABEL).color(theme.text).wrap());
+                        }
+                        panel
+                    }
+                    Err(()) => note("native-language-sample-error", "settings.nativeLanguageSampleError"),
+                });
             }
         }
         Err(Error::InvalidInstalledPack) => {
@@ -41,12 +71,33 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
 
 #[derive(Default)]
 pub(crate) struct PreviewState {
+    installed_sample: Option<Result<Arc<datazen_ui_api::LanguagePackMessages>, ()>>,
     pending: Option<Rc<()>>,
     result: Option<Result<NativeLanguagePackPreview, ()>>,
 }
 
 fn general_is_active(state: &AppState) -> bool {
     state.active == crate::types::Section::Settings && state.settings_section() == "general"
+}
+
+fn sample(state: &mut AppState, code: &str, label: &str) {
+    if !general_is_active(state) || !state.desktop.supports_native_installed_language_samples()
+        || !state.installed_language_packs.as_ref().is_some_and(|rows| {
+            rows.as_ref().is_ok_and(|rows| rows.iter().any(|p| p.code == code && p.label == label))
+        })
+    {
+        return;
+    }
+    // Revalidate against this exact row. If it equals the already restored
+    // snapshot, keep the immutable Arc rather than a separate renderer copy.
+    state.language_pack_preview.installed_sample = Some(
+        state.desktop.read_native_language_pack_messages(code).ok()
+            .filter(|pack| pack.code == code && pack.label == label)
+            .map(|current| state.desktop.native_active_custom_language()
+                .filter(|active| active.as_ref() == &current)
+                .unwrap_or_else(|| Arc::new(current)))
+            .ok_or(()),
+    );
 }
 
 fn open_preview(state: &mut AppState, tx: &mut Tx) {
@@ -56,7 +107,7 @@ fn open_preview(state: &mut AppState, tx: &mut Tx) {
         return;
     }
     let generation = Rc::new(());
-    state.language_pack_preview = PreviewState { pending: Some(generation.clone()), result: None };
+    state.language_pack_preview = PreviewState { pending: Some(generation.clone()), ..Default::default() };
     let title = t("settings.nativeLanguagePackPreview").to_owned();
     let options = FileDialogOptions { title, ..Default::default() }.filter("ZIP", &["zip"]);
     tx.open_file(options, move |state: &mut AppState, picked, _| {

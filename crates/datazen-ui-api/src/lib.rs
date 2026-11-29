@@ -2444,6 +2444,8 @@ pub trait DesktopAdapter {
         false
     }
 
+    fn supports_native_installed_language_samples(&self) -> bool { false }
+
     /// Resolve an installed locale by code from this adapter's own profile.
     /// This reads a snapshot and performs no selection or profile writes.
     fn read_native_language_pack_messages(
