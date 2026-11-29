@@ -167,7 +167,7 @@ fn save(state: &mut AppState) {
     match state.desktop.save_native_http_proxy_definition(
         form.id.as_deref(), &form.name.text, proxy, password,
     ) {
-        Ok(()) => {
+        Ok(_saved) => {
             state.retire_native_tunnel_editor();
             state.refresh_native_tunnels();
         }

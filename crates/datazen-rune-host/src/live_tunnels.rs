@@ -80,7 +80,7 @@ impl NativeTunnelFile {
         proxy: HttpProxyTunnelConfig,
         password: NativeTunnelPassword,
         no_protected_connections: impl FnOnce() -> bool,
-    ) -> Result<(), Error> {
+    ) -> Result<SavedTunnelSummary, Error> {
         let name = name.trim();
         if name.is_empty() || proxy.host.trim().is_empty() || proxy.port == 0
             || proxy.connect_timeout_secs == Some(0)
@@ -147,14 +147,20 @@ impl NativeTunnelFile {
         if let Some(password) = encrypted {
             replace_optional(fields, "password", password.map(Value::String));
         }
+        // Build the response from the exact row being committed while the
+        // catalog lock is held. No post-save name lookup can pick a decoy.
+        let saved = summary(row)?;
         if index.is_none() {
+            if rows.iter().any(|row| row.get("id").and_then(Value::as_str) == Some(saved.id.as_str())) {
+                return Err(Error::Unwritable);
+            }
             rows.push(created);
         }
         let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|_| Error::Unwritable)?;
         serde_json::to_writer_pretty(temp.as_file_mut(), &rows).map_err(|_| Error::Unwritable)?;
         temp.as_file().sync_all().map_err(|_| Error::Unwritable)?;
         temp.persist(&self.path).map_err(|_| Error::Unwritable)?;
-        Ok(())
+        Ok(saved)
     }
 }
 
@@ -239,11 +245,12 @@ mod tests {
         });
         fs::write(&backend.path, serde_json::to_vec(&[&legacy]).unwrap()).unwrap();
 
-        backend.save_proxy(None, " New Proxy ", proxy(18080),
+        let created = backend.save_proxy(None, " New Proxy ", proxy(18080),
             NativeTunnelPassword::Replace("fixture proxy secret".into()), || false).unwrap();
         let summaries = backend.summaries().unwrap();
         assert_eq!(summaries.len(), 2);
-        let id = &summaries[1].id;
+        assert_eq!(created, summaries[1]);
+        let id = &created.id;
         assert_eq!(summaries[1].name, "New Proxy");
         assert_eq!(serde_json::to_value(&summaries[1]).unwrap(),
             serde_json::json!({"id":id,"name":"New Proxy","kind":"httpProxy"}));
@@ -259,7 +266,11 @@ mod tests {
         assert_eq!(saved.proxy, proxy(18080));
         assert!(saved.password_configured && saved.proxy.password.is_none());
         assert_eq!(fresh.proxy("other"), Err(Error::MissingOrUnsupported));
-        fresh.save_proxy(Some(id), "Rename", proxy(18443), NativeTunnelPassword::Keep, || false).unwrap();
+        let edited = fresh.save_proxy(Some(id), "Rename", proxy(18443), NativeTunnelPassword::Keep, || false).unwrap();
+        assert_eq!(edited.id, *id);
+        assert_eq!(edited.name, "Rename");
+        assert_eq!(edited.kind, SavedTunnelKind::HttpProxy);
+        assert_eq!(fresh.summaries().unwrap()[1], edited);
         let changed = fresh.document().unwrap();
         assert_eq!(changed[0], legacy);
         assert_eq!(changed[1]["httpProxy"]["password"], cipher);

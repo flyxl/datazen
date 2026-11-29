@@ -3152,7 +3152,7 @@ impl DesktopAdapter for LiveAdapter {
         name: &str,
         proxy: datazen_ui_api::HttpProxyTunnelConfig,
         password: datazen_ui_api::NativeTunnelPassword,
-    ) -> Result<(), datazen_ui_api::NativeTunnelStoreError> {
+    ) -> Result<datazen_ui_api::types::SavedTunnelSummary, datazen_ui_api::NativeTunnelStoreError> {
         self.tunnels.save_proxy(id, name, proxy, password, || {
             // Only create a master key for a fresh, readable catalog.
             futures_executor::block_on(self.service.list_plain(&crate::host_connection_scope()))
