@@ -2444,6 +2444,14 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// Resolve an installed locale by code from this adapter's own profile.
+    /// This reads a snapshot and performs no selection or profile writes.
+    fn read_native_language_pack_messages(
+        &self, _code: &str,
+    ) -> Result<LanguagePackMessages, NativeInstalledLanguagePacksError> {
+        Err(NativeInstalledLanguagePacksError::Unsupported)
+    }
+
     /// Stage exactly one locally picked pack. Calling again retires the earlier
     /// review; neither reviewing nor cancelling writes to the user profile.
     fn review_native_language_pack_install(
