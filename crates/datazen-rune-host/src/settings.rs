@@ -38,6 +38,11 @@ pub(crate) fn log_level(document: &serde_json::Value) -> LogLevel {
         .and_then(LogLevel::from_wire).unwrap_or(LogLevel::Info)
 }
 
+// Serialize Native settings writers in this process, including separately
+// opened repository handles. This does not coordinate independent processes
+// or make callers' existing whole-document snapshots a merge transaction.
+static APP_SETTINGS_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub struct FileSettingsRepository {
     path: PathBuf,
 }
@@ -84,6 +89,28 @@ impl FileSettingsRepository {
         }
     }
 
+    fn lock_writes() -> Result<std::sync::MutexGuard<'static, ()>, SettingsRepositoryError> {
+        APP_SETTINGS_WRITES.lock().map_err(|_| {
+            SettingsRepositoryError::BackendUnavailable("Native settings writer unavailable".into())
+        })
+    }
+
+    /// Update only owned fields on the latest valid document; no cached or
+    /// malformed snapshot can be committed by this route.
+    pub(crate) fn update_strict(
+        &self,
+        edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), &'static str>,
+    ) -> Result<serde_json::Value, SettingsRepositoryError> {
+        let _writer = Self::lock_writes()?;
+        let mut next = self.strict_document()?;
+        let object = next.as_object_mut().ok_or_else(|| {
+            SettingsRepositoryError::BackendUnavailable("The settings file is not an object".into())
+        })?;
+        edit(object).map_err(|message| SettingsRepositoryError::BackendUnavailable(message.into()))?;
+        self.persist(&next)?;
+        Ok(next)
+    }
+
     /// Write atomically: a sibling temporary file, then rename.
     fn persist(&self, document: &serde_json::Value) -> Result<(), SettingsRepositoryError> {
         let text = serde_json::to_string_pretty(document).map_err(|error| {
@@ -126,6 +153,7 @@ impl SettingsRepository for FileSettingsRepository {
         &self,
         settings: serde_json::Value,
     ) -> Result<serde_json::Value, SettingsRepositoryError> {
+        let _writer = Self::lock_writes()?;
         self.persist(&settings)?;
         Ok(settings)
     }
@@ -165,6 +193,47 @@ mod tests {
         let service = SettingsService::new(Arc::new(FileSettingsRepository::open(&path)));
         let document = futures_executor::block_on(service.read_app_settings()).unwrap();
         assert_eq!(document["ui"]["tablePageSize"], 50);
+    }
+
+    #[test]
+    fn strict_updates_merge_unrelated_fields_across_native_handles() {
+        let path = temp_path("strict-merge");
+        std::fs::write(&path, r#"{"unrelated":{"keep":true}}"#).unwrap();
+        let ready = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for (key, value) in [("editorFontSize", 14), ("logLevelFixture", 1)] {
+                let path = &path;
+                let ready = &ready;
+                scope.spawn(move || {
+                    ready.wait();
+                    FileSettingsRepository::open(path).update_strict(|root| {
+                        root.insert(key.into(), serde_json::json!(value));
+                        Ok(())
+                    }).unwrap();
+                });
+            }
+        });
+        assert_eq!(FileSettingsRepository::open(&path).strict_document().unwrap(),
+            serde_json::json!({"unrelated":{"keep":true},"editorFontSize":14,"logLevelFixture":1}));
+    }
+
+    #[test]
+    fn strict_updates_preserve_bytes_on_invalid_documents_and_write_failure() {
+        let path = temp_path("strict-failure");
+        let repository = FileSettingsRepository::open(&path);
+        for input in [" ", "[]", "{ invalid", r#"{"keep":true}"#] {
+            std::fs::write(&path, input).unwrap();
+            // The temp destination is a directory so writing a valid edit
+            // fails before replacing the authoritative file.
+            let blocker = path.with_extension("json.tmp");
+            std::fs::create_dir(&blocker).unwrap();
+            assert!(repository.update_strict(|root| {
+                root.insert("editorFontSize".into(), serde_json::json!(14));
+                Ok(())
+            }).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), input);
+            std::fs::remove_dir(blocker).unwrap();
+        }
     }
 
     #[test]
