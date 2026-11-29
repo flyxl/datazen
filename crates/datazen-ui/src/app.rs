@@ -311,6 +311,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::data_grid::field_filter::retire_stale_popup(state);
     dirty |= state.restore_query_editor_scroll(tx);
     dirty |= state.poll_native_query_format(now, tx);
+    dirty |= state.poll_workflow_format(now, tx);
     dirty |= state.poll_query_regex(now, tx);
     dirty |= state.poll_regex_marks(now, tx);
     // A captured cell might not receive Up once its virtual row or table

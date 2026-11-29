@@ -83,7 +83,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rune::{TextEdit, col, icon, row, text, El, TextStyle};
+use rune::{TextEdit, Tx, col, icon, row, text, El, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextArea};
 use serde_json::{Map, Value};
 
@@ -620,7 +620,9 @@ pub struct WorkflowForm<'a, S: 'static> {
     connections: &'a [WorkflowConnectionOption],
     variant: WorkflowFormVariant,
     show_action_bar: bool,
-    query_comment_owner: Option<fn(&S) -> bool>,
+    query_key_owner: Option<fn(&S) -> bool>,
+    query_format_key: Option<fn(&mut S, usize, &rune::KeyEvent, &mut Tx) -> bool>,
+    query_field_changed: Option<fn(&mut S, usize)>,
     slots: WorkflowFormSlots<S>,
 }
 
@@ -636,7 +638,9 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             connections,
             variant: WorkflowFormVariant::Page,
             show_action_bar: true,
-            query_comment_owner: None,
+            query_key_owner: None,
+            query_format_key: None,
+            query_field_changed: None,
             slots,
         }
     }
@@ -661,8 +665,15 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         self
     }
 
-    pub(super) fn query_comment_keys(mut self, owner: fn(&S) -> bool) -> Self {
-        self.query_comment_owner = Some(owner);
+    pub(super) fn query_keys(
+        mut self,
+        owner: fn(&S) -> bool,
+        format: fn(&mut S, usize, &rune::KeyEvent, &mut Tx) -> bool,
+        changed: fn(&mut S, usize),
+    ) -> Self {
+        self.query_key_owner = Some(owner);
+        self.query_format_key = Some(format);
+        self.query_field_changed = Some(changed);
         self
     }
 
@@ -1485,17 +1496,26 @@ fn step_card<S: 'static>(
             .placeholder("SELECT ...")
             .rows(6)
             .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).steps[i].sql);
-        if let Some(owner) = form.query_comment_owner.filter(|_| form.variant == WorkflowFormVariant::Page) {
+        if let Some(owner) = form.query_key_owner.filter(|_| form.variant == WorkflowFormVariant::Page) {
             let mount = draft.visual_mount.clone();
             let lease = step.edit_lease.clone();
+            if let Some(changed) = form.query_field_changed {
+                let edit_mount = mount.clone();
+                let edit_lease = lease.clone();
+                field = field.on_change(move |s: &mut S, _| {
+                    let draft = (slots.draft)(s);
+                    if edit_mount.same_opening(&draft.visual_mount)
+                        && draft.steps.get(i).is_some_and(|step| edit_lease.same_opening(&step.edit_lease))
+                    {
+                        changed(s, i);
+                    }
+                });
+            }
+            let format = form.query_format_key;
             field = field.on_key(move |s: &mut S, ev, tx| {
                 use rune::{Chord, ChordKey, ChordMod};
-                if !Chord::new(ChordKey::Char('/')).with(ChordMod::Primary).matches_tx(ev, tx)
-                    || !owner(s)
-                {
-                    return false;
-                }
-                let draft = (slots.draft_mut)(s);
+                if !owner(s) { return false; }
+                let draft = (slots.draft)(s);
                 if !mount.same_opening(&draft.visual_mount)
                     || !draft.steps.get(i).is_some_and(|step| {
                         lease.same_opening(&step.edit_lease) && step.sql.focused
@@ -1503,6 +1523,13 @@ fn step_card<S: 'static>(
                 {
                     return false;
                 }
+                if format.is_some_and(|format| format(s, i, ev, tx)) {
+                    return true;
+                }
+                if !Chord::new(ChordKey::Char('/')).with(ChordMod::Primary).matches_tx(ev, tx) {
+                    return false;
+                }
+                let draft = (slots.draft_mut)(s);
                 // on_key is dispatched synchronously by the actual focused
                 // child input. Observe its live range, never the render's
                 // old SQL, and refuse duplicate/moving IDs and composition.
