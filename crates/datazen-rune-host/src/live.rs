@@ -3227,6 +3227,22 @@ impl LiveAdapter {
     }
 }
 
+impl LiveAdapter {
+    fn open_readonly_migration_window_port(&self, tool: live_sync_child::Tool) -> Option<Box<dyn DesktopAdapter>> {
+        let worker = self.jobs.lock().ok()?.clone();
+        if worker.is_closed() { return None; }
+        let profiles = futures_executor::block_on(
+            self.service.list_redacted(&crate::host_connection_scope()),
+        ).ok()?.into_iter()
+            .filter(|config| config.database_type == "sqlite")
+            .map(|config| ConnectionProfile {
+                id: config.id, name: config.name, engine: config.database_type, host: None,
+            })
+            .collect();
+        Some(Box::new(live_sync_child::Port::new(worker, profiles, self.read_ui_settings().ok()?, tool)))
+    }
+}
+
 impl DesktopAdapter for LiveAdapter {
     fn native_connection_folders(&self) -> Option<&dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders> {
         self.folders.as_ref().map(|p| p as &dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders)
@@ -3547,17 +3563,11 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn open_native_sync_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
-        let worker = self.jobs.lock().ok()?.clone();
-        if worker.is_closed() { return None; }
-        let profiles = futures_executor::block_on(
-            self.service.list_redacted(&crate::host_connection_scope()),
-        ).ok()?.into_iter()
-            .filter(|config| config.database_type == "sqlite")
-            .map(|config| ConnectionProfile {
-                id: config.id, name: config.name, engine: config.database_type, host: None,
-            })
-            .collect();
-        Some(Box::new(live_sync_child::Port::new(worker, profiles, self.read_ui_settings().ok()?)))
+        self.open_readonly_migration_window_port(live_sync_child::Tool::Sync)
+    }
+
+    fn open_native_schema_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
+        self.open_readonly_migration_window_port(live_sync_child::Tool::Schema)
     }
 
     fn supports_native_cell_preview(&self) -> bool {

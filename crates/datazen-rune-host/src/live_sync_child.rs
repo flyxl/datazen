@@ -1,4 +1,4 @@
-//! A detached read-only Data Sync job lane. Never reuses the main UI reply queue or SQL session.
+//! Private, capability-bound detached read-only migration job lanes. Never reuses the main UI reply queue or SQL session.
 use super::{live_sync, live_transfer, HostJob};
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
@@ -10,10 +10,15 @@ use datazen_ui_api::{
 use std::sync::{mpsc, Arc, atomic::{AtomicBool, Ordering}};
 use tokio::sync::mpsc::UnboundedSender;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tool { Sync, Schema }
+
 enum Request {
     Catalog { epoch: u32, side: TransferSide, choice: TransferChoice },
     Table { epoch: u32, side: TransferSide, choice: TransferChoice, expected_identity: String },
     Preview { epoch: u32, request: SqliteReadComparison },
+    SchemaCatalog { epoch: u32, side: TransferSide, choice: TransferChoice, expected_file: Option<String> },
+    Compare { epoch: u32, request: SqliteReadComparison },
 }
 
 pub(super) struct Envelope {
@@ -35,6 +40,12 @@ impl Envelope {
             Request::Preview { epoch, request } => AdapterDelivery::NativeSyncPreviewed {
                 epoch, result: live_sync::preview(service, registry, request).await,
             },
+            Request::SchemaCatalog { epoch, side, choice, expected_file } => AdapterDelivery::SqliteSchemaCatalogRead {
+                epoch, side, result: live_transfer::schema_catalog(service, registry, choice, expected_file.as_deref()).await,
+            },
+            Request::Compare { epoch, request } => AdapterDelivery::NativeSchemaCompared {
+                epoch, result: live_transfer::compare_schema(service, registry, request).await,
+            },
         };
         if self.alive.load(Ordering::Acquire) { let _ = self.reply.send(result); }
     }
@@ -47,6 +58,10 @@ impl Envelope {
                 AdapterDelivery::NativeTransferRead { epoch, side, result: Err(message()) },
             Request::Preview { epoch, .. } =>
                 AdapterDelivery::NativeSyncPreviewed { epoch, result: Err(message()) },
+            Request::SchemaCatalog { epoch, side, .. } =>
+                AdapterDelivery::SqliteSchemaCatalogRead { epoch, side, result: Err(live_transfer::schema_catalog_reselect()) },
+            Request::Compare { epoch, .. } =>
+                AdapterDelivery::NativeSchemaCompared { epoch, result: Err("The Schema Diff window worker could not start.".into()) },
         };
         let _ = self.reply.send(delivery);
     }
@@ -59,12 +74,18 @@ pub(super) struct Port {
     alive: Arc<AtomicBool>,
     profiles: Vec<ConnectionProfile>,
     settings: Vec<Setting>,
+    tool: Tool,
 }
 
 impl Port {
-    pub(super) fn new(worker: UnboundedSender<HostJob>, profiles: Vec<ConnectionProfile>, settings: Vec<Setting>) -> Self {
+    pub(super) fn new(worker: UnboundedSender<HostJob>, profiles: Vec<ConnectionProfile>, settings: Vec<Setting>, tool: Tool) -> Self {
         let (reply, answers) = mpsc::channel();
-        Self { worker, reply, answers, alive: Arc::new(AtomicBool::new(true)), profiles, settings }
+        Self { worker, reply, answers, alive: Arc::new(AtomicBool::new(true)), profiles, settings, tool }
+    }
+
+    fn admits_pair(&self, response: &SqliteReadComparison) -> bool {
+        [&response.source, &response.target].iter().all(|endpoint|
+            endpoint.sql_scope.is_none() && self.admits(&endpoint.connection_id))
     }
 
     fn admits(&self, id: &str) -> bool {
@@ -90,13 +111,16 @@ impl DesktopAdapter for Port {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let request = match job {
             AdapterJob::ReadNativeTransfer { epoch, side, choice, allow_sql: false }
-                if self.admits(&choice.connection_id) => Request::Catalog { epoch, side, choice },
+                if self.tool == Tool::Sync && self.admits(&choice.connection_id) => Request::Catalog { epoch, side, choice },
             AdapterJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity }
                 if self.admits(&choice.connection_id) => Request::Table { epoch, side, choice, expected_identity },
             AdapterJob::PreviewNativeSync { epoch, request }
-                if [&request.source, &request.target].iter().all(|endpoint|
-                    endpoint.sql_scope.is_none() && self.admits(&endpoint.connection_id)) =>
-                Request::Preview { epoch, request },
+                if self.tool == Tool::Sync && self.admits_pair(&request) => Request::Preview { epoch, request },
+            AdapterJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file }
+                if self.tool == Tool::Schema && self.admits(&choice.connection_id) =>
+                Request::SchemaCatalog { epoch, side, choice, expected_file },
+            AdapterJob::CompareNativeSchema { epoch, request }
+                if self.tool == Tool::Schema && self.admits_pair(&request) => Request::Compare { epoch, request },
             _ => return false,
         };
         self.worker.send(HostJob::DetachedSync(Envelope {
@@ -117,8 +141,8 @@ mod tests {
         let fixtures = || vec![ConnectionProfile {
             id: "owned".into(), name: "Fixture".into(), engine: "sqlite".into(), host: None,
         }];
-        let mut first = Port::new(worker.clone(), fixtures(), Vec::new());
-        let mut second = Port::new(worker, fixtures(), Vec::new());
+        let mut first = Port::new(worker.clone(), fixtures(), Vec::new(), Tool::Sync);
+        let mut second = Port::new(worker, fixtures(), Vec::new(), Tool::Sync);
         let table = |id: &str| AdapterJob::ReadNamedSqliteTransferTable {
             epoch: 7, side: TransferSide::Source,
             choice: TransferChoice { connection_id: id.into(), table: Some("sample".into()) },
@@ -144,4 +168,48 @@ mod tests {
         assert!(matches!(second.poll_jobs().as_slice(),
             [AdapterDelivery::NativeTransferRead { epoch: 7, result: Err(_), .. }]));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn detached_schema_and_sync_have_disjoint_read_capabilities() {
+    use datazen_ui_api::native_transfer::TransferEndpoint;
+    let (worker, mut queue) = tokio::sync::mpsc::unbounded_channel();
+    let profiles = || vec![ConnectionProfile {
+        id: "owned".into(), name: "Fixture".into(), engine: "sqlite".into(), host: None,
+    }];
+    let mut schema = Port::new(worker.clone(), profiles(), Vec::new(), Tool::Schema);
+    let mut sync = Port::new(worker, profiles(), Vec::new(), Tool::Sync);
+    let catalog = || AdapterJob::ReadSqliteSchemaCatalog {
+        epoch: 3, side: TransferSide::Source,
+        choice: TransferChoice { connection_id: "owned".into(), table: None },
+        expected_file: Some("same-fixture-file".into()),
+    };
+    let pair = || {
+        let endpoint = || TransferEndpoint {
+            connection_id: "owned".into(), table: "fixture".into(), identity: "same-fixture-file".into(),
+            sql_scope: None,
+        };
+        SqliteReadComparison { source: endpoint(), target: endpoint() }
+    };
+    assert!(!sync.begin_job(catalog()));
+    assert!(!sync.begin_job(AdapterJob::CompareNativeSchema { epoch: 3, request: pair() }));
+    assert!(!schema.begin_job(AdapterJob::PreviewNativeSync { epoch: 3, request: pair() }));
+    assert!(!schema.begin_job(AdapterJob::ReadNativeTransfer {
+        epoch: 3, side: TransferSide::Source, allow_sql: false,
+        choice: TransferChoice { connection_id: "owned".into(), table: None },
+    }));
+    assert!(schema.begin_job(catalog()));
+    assert!(schema.begin_job(AdapterJob::CompareNativeSchema { epoch: 3, request: pair() }));
+    let HostJob::DetachedSync(catalog) = queue.try_recv().unwrap() else { panic!("wrong job lane") };
+    assert!(matches!(&catalog.request, Request::SchemaCatalog { expected_file: Some(file), .. } if file == "same-fixture-file"));
+    let HostJob::DetachedSync(compare) = queue.try_recv().unwrap() else { panic!("wrong job lane") };
+    assert!(matches!(&compare.request, Request::Compare { .. }));
+    catalog.unavailable();
+    compare.unavailable();
+    assert!(sync.poll_jobs().is_empty());
+    assert!(matches!(schema.poll_jobs().as_slice(), [
+        AdapterDelivery::SqliteSchemaCatalogRead { epoch: 3, result: Err(_), .. },
+        AdapterDelivery::NativeSchemaCompared { epoch: 3, result: Err(_) },
+    ]));
 }
