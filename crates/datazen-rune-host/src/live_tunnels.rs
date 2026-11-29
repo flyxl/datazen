@@ -29,6 +29,34 @@ pub(crate) fn require_direct_native_connection(
     Ok(())
 }
 
+/// A preflight bound to the exact persisted profile and proxy catalog row.
+/// It carries the original upstream verification authority, never secrets.
+/// Not a lease: it must not authorize connecting or rewriting a host.
+#[allow(dead_code)] // consumed by the future continuously driven opener
+pub(crate) struct SavedHttpProxyOpenPlan {
+    pub(crate) profile_id: String,
+    pub(crate) tunnel_id: String,
+    pub(crate) upstream_host: String,
+    pub(crate) upstream_port: u16,
+    pub(crate) database_tls: datazen_driver_api::SslMode,
+    pub(crate) proxy_host: String,
+    pub(crate) proxy_port: u16,
+    pub(crate) proxy_scheme: datazen_ui_api::HttpProxyScheme,
+}
+
+fn authority_host(host: &str) -> bool {
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return true;
+    }
+    let dns = host.strip_suffix('.').unwrap_or(host);
+    !dns.is_empty() && dns.len() <= 253 && dns.split('.').all(|label| {
+        !label.is_empty() && label.len() <= 63
+            && label.as_bytes()[0].is_ascii_alphanumeric()
+            && label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 pub(crate) struct NativeTunnelFile {
     path: PathBuf,
     keys: crate::secrets::KeyBackend,
@@ -83,6 +111,43 @@ impl NativeTunnelFile {
         Ok(NativeHttpProxyDefinition {
             id: s.id, name: s.name, proxy,
             password_configured: field_password(raw)?.is_some(),
+        })
+    }
+
+    #[allow(dead_code)] // the preflight cannot stand in for a transport lease
+    pub(crate) fn plan_saved_http_proxy(
+        &self, config: &datazen_driver_api::ConnectionConfig,
+    ) -> Result<SavedHttpProxyOpenPlan, Error> {
+        use datazen_driver_api::TunnelKind;
+        let tunnel_id = config.tunnel_id.as_deref().filter(|id| !id.is_empty())
+            .ok_or(Error::MissingOrUnsupported)?;
+        if config.id.is_empty()
+            || config.tunnel_kind.is_some_and(|kind| kind != TunnelKind::HttpProxy)
+            || config.http_proxy_tunnel.is_some()
+            || config.ssh_tunnel.is_some()
+            || config.websocket_tunnel.is_some()
+        {
+            return Err(Error::InvalidDefinition);
+        }
+        let upstream_host = config.host.as_deref().filter(|host| authority_host(host))
+            .ok_or(Error::InvalidDefinition)?;
+        let upstream_port = config.port.filter(|port| *port != 0).ok_or(Error::InvalidDefinition)?;
+        let definition = self.proxy(tunnel_id)?;
+        let proxy = definition.proxy;
+        if !proxy.enabled || !authority_host(&proxy.host) || proxy.port == 0
+            || proxy.connect_timeout_secs == Some(0)
+        {
+            return Err(Error::InvalidDefinition);
+        }
+        Ok(SavedHttpProxyOpenPlan {
+            profile_id: config.id.clone(),
+            tunnel_id: definition.id,
+            upstream_host: upstream_host.to_owned(),
+            upstream_port,
+            database_tls: config.ssl_mode.clone(),
+            proxy_host: proxy.host,
+            proxy_port: proxy.port,
+            proxy_scheme: proxy.scheme,
         })
     }
 
@@ -244,6 +309,31 @@ mod tests {
             username: Some("fixture-user".to_owned()), password: None,
             headers: None, connect_timeout_secs: Some(30),
         }
+    }
+
+    #[test]
+    fn saved_http_preflight_carries_exact_bound_id_and_upstream_tls_authority() {
+        let root = tempfile::tempdir().unwrap();
+        let backend = store(root.path());
+        backend.save_proxy(None, "Same label", proxy(18080), NativeTunnelPassword::Keep, || false).unwrap();
+        backend.save_proxy(None, "Same label", proxy(19090), NativeTunnelPassword::Keep, || false).unwrap();
+        let definitions = backend.summaries().unwrap();
+        let mut config = crate::store::test_support::sqlite_config("profile-fixture", None);
+        config.database_type = "postgresql".into();
+        config.tunnel_id = Some(definitions[1].id.clone());
+        config.host = Some("db.fixture.invalid".into());
+        config.port = Some(5432);
+        config.ssl_mode = datazen_driver_api::SslMode::VerifyFull;
+        let plan = backend.plan_saved_http_proxy(&config).unwrap();
+        assert_eq!(plan.profile_id, config.id);
+        assert_eq!(plan.tunnel_id, definitions[1].id);
+        assert_eq!(plan.upstream_host, "db.fixture.invalid");
+        assert_eq!(plan.upstream_port, 5432);
+        assert!(matches!(plan.database_tls, datazen_driver_api::SslMode::VerifyFull));
+        assert_eq!(plan.proxy_port, 19090);
+        assert_eq!(plan.proxy_scheme, datazen_ui_api::HttpProxyScheme::Http);
+        config.tunnel_id = Some("missing".into());
+        assert!(matches!(backend.plan_saved_http_proxy(&config), Err(Error::MissingOrUnsupported)));
     }
 
     #[test]
