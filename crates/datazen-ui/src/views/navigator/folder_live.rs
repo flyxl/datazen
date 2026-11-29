@@ -2,7 +2,7 @@
 use super::navigator_dialogs::{self, NavigatorDialogsAction as Action, NavigatorDialogsVm};
 use crate::{i18n::t, types::Section, ui::{kit::kit, menu::{context_menu, Item}}, AppState};
 use datazen_ui_api::{native_connection_folders::*, ConnectionProfile};
-use rune::{el, El, PointerPress, TextEdit};
+use rune::{el, El, PointerPress};
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -105,13 +105,10 @@ fn open(s: &mut AppState, intent: NativeFolderIntent) {
     f.token = Some(draft.token);
     f.error = false;
     f.ignore_paired_close = false;
-    f.vm = Default::default();
-    match intent {
-        NativeFolderIntent::Create => f.vm.new_group_open = true,
-        NativeFolderIntent::Rename { from } => {
-            f.vm.rename_value = TextEdit::new(from.clone()); f.vm.renaming_group = Some(from);
-        }
-    }
+    f.vm.begin_native_folder(match intent {
+        NativeFolderIntent::Create => None,
+        NativeFolderIntent::Rename { from } => Some(from),
+    });
 }
 
 fn close(s: &mut AppState) {

@@ -49,6 +49,22 @@ pub struct NavigatorDialogsVm {
     pub object_filter: ObjectFilterVm,
 }
 
+impl NavigatorDialogsVm {
+    /// Start the accepted native folder draft. Focus is requested once on
+    /// the bound edit model; the Rune-kit field shell cannot take a caret.
+    pub(super) fn begin_native_folder(&mut self, rename_from: Option<String>) {
+        *self = Self::default();
+        if let Some(name) = rename_from {
+            self.rename_value = TextEdit::new(name.clone());
+            self.rename_value.focused = true;
+            self.renaming_group = Some(name);
+        } else {
+            self.new_group_name.focused = true;
+            self.new_group_open = true;
+        }
+    }
+}
+
 /// The intents a host must apply. Text is already trimmed, as in React.
 #[allow(dead_code)] // host port; remove when the navigator host lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,3 +321,8 @@ fn rename_group_action(old: &str, new: &str) -> Option<NavigatorDialogsAction> {
         })
     }
 }
+
+
+#[cfg(test)]
+#[path = "navigator_folder_focus_tests.rs"]
+mod folder_focus_tests;

@@ -137,7 +137,10 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     AddToDashboardDialog::<AppState>::new("workflow-add-dashboard-dialog", &state.workflow_add_dashboard.dialog)
         .on_close(AppState::close_add_to_dashboard)
         .on_select(|state, id| state.workflow_add_dashboard.dialog.select(&id))
-        .on_begin_new(|state| state.workflow_add_dashboard.dialog.begin_create_new())
+        .on_begin_new(|state, epoch| {
+            state.active == Section::Workflows
+                && state.workflow_add_dashboard.dialog.begin_create_new_at(epoch)
+        })
         .on_back_existing(|state| state.workflow_add_dashboard.dialog.back_to_existing())
         .on_toggle_picker(|state| state.workflow_add_dashboard.dialog.toggle_picker())
         .on_close_picker(|state| state.workflow_add_dashboard.dialog.close_picker())
@@ -145,3 +148,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .on_confirm(AppState::confirm_dashboard_attach)
         .build(dark, layer);
 }
+
+#[cfg(test)]
+#[path = "native_attach_focus_tests.rs"]
+mod focus_tests;

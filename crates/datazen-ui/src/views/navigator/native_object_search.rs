@@ -125,6 +125,9 @@ impl AppState {
         self.native_object_search.epoch = self.native_object_search.epoch.wrapping_add(1);
         self.native_object_search.scope = Some(scope);
         self.native_object_search.query = TextEdit::default();
+        // Rune-kit mounts the editable input inside a nonfocusable shell.
+        // Request focus once through the new bound edit, not the shell.
+        self.native_object_search.query.focused = true;
         self.native_object_search.index = index;
     }
 

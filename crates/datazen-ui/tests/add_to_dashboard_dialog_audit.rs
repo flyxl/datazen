@@ -77,9 +77,12 @@ fn view(s: &AuditState, _cx: &mut Cx<AuditState>) -> El {
             s.selects.push(id.clone());
             s.dialog.select(&id);
         })
-        .on_begin_new(|s: &mut AuditState| {
+        .on_begin_new(|s: &mut AuditState, epoch| {
+            if !s.dialog.begin_create_new_at(epoch) {
+                return false;
+            }
             s.begins_new += 1;
-            s.dialog.begin_create_new();
+            true
         })
         .on_toggle_picker(|s: &mut AuditState| s.dialog.toggle_picker())
         .on_close_picker(|s: &mut AuditState| s.dialog.close_picker())
