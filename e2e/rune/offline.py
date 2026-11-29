@@ -4,6 +4,7 @@ import json
 import socket
 import sqlite3
 import sys
+import unittest
 
 from contextlib import closing
 from pathlib import Path
@@ -37,6 +38,32 @@ def fill(t, element, value):
 
 class OfflineJourneys:
     """Mix into the native replay harness; no externally hosted service."""
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
+                         "stock installed-language sample host is Linux/macOS only")
+    def test_settings_installed_language_samples_translate_only_the_preview(self):
+        settings = self.root / "settings.json"
+        settings.write_bytes(b'{"ui":{"language":"en","nativeCustomLanguage":"ja","themeMode":"light"}}')
+        pack = self.root / "language-packs" / "ja"
+        pack.mkdir(parents=True)
+        manifest = pack / "manifest.json"
+        core = pack / "core.json"
+        manifest.write_text('{"packVersion":1,"code":"ja","label":"Japanese","version":"1.0.0"}',
+                            encoding="utf-8")
+        core.write_text('{"common.cancel":"キャンセル"}', encoding="utf-8")
+        before = {file: file.read_bytes() for file in (settings, manifest, core)}
+        row_id = "native-language-sample-ja"
+        owned = [SETTINGS, tap(1.8, row_id)]
+        tree = self.replay(owned, until=3.2)
+        self.expect_rendered(tree, key=row_id)
+        self.expect_rendered(tree, text="キャンセル", within="native-language-sample-text-cancel")
+        self.expect_rendered(tree, text="Save", within="native-language-sample-text-save")
+        self.expect_rendered(tree, key="native-language-sample-only")
+        self.expect_rendered(tree, text="Appearance", within="settings-nav-appearance")
+        other = self.replay([*owned, tap(3.5, "settings-nav-appearance")], until=4.9)
+        self.assertFalse(visible(other, key="native-language-sample-result"))
+        self.expect_rendered(other, text="Appearance", within="settings-nav-appearance")
+        self.assertEqual({file: file.read_bytes() for file in before}, before)
 
     def test_settings_general_displays_the_desktop_release_version(self):
         # Independent oracle: the Tauri desktop app reads this product version;

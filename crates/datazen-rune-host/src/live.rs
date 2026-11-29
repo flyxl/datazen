@@ -3177,6 +3177,9 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn supports_native_installed_language_samples(&self) -> bool { true }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn read_native_language_pack_messages(
         &self, code: &str,
     ) -> Result<datazen_ui_api::LanguagePackMessages, datazen_ui_api::NativeInstalledLanguagePacksError> {
