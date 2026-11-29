@@ -422,6 +422,8 @@ impl HostSessionBackend {
 impl SessionBackend for HostSessionBackend {
     async fn open(&self, request: OpenResource) -> Result<OpenedResource, rc::ProviderError> {
         let config = self.config(request.connection_id.as_str()).await?;
+        crate::live_tunnels::require_direct_native_connection(&config)
+            .map_err(|error| rc::ProviderError::HostRejected(error.into()))?;
         let provider = self.provider(&config.database_type).await?;
         let descriptor = provider
             .describe_resource(&dr::DescribeResourceRequest {
