@@ -11,6 +11,7 @@
 mod credential_tests;
 mod credentials;
 mod disk;
+mod driver_metadata;
 pub mod folders;
 mod record;
 use record::StoredConnection;
