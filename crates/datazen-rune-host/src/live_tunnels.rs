@@ -16,6 +16,19 @@ use datazen_ui_api::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+/// Native does not own the local listener or session lease that makes a saved
+/// tunnel usable. A persisted reference must never be silently treated as an
+/// ordinary direct connection. Do not include the ID, endpoint or credentials
+/// in the error returned to the caller.
+pub(crate) fn require_direct_native_connection(
+    config: &datazen_driver_api::ConnectionConfig,
+) -> Result<(), &'static str> {
+    if config.tunnel_id.is_some() {
+        return Err("This connection requires a saved tunnel, which Native cannot open yet.");
+    }
+    Ok(())
+}
+
 pub(crate) struct NativeTunnelFile {
     path: PathBuf,
     keys: crate::secrets::KeyBackend,

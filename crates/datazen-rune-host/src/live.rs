@@ -1336,9 +1336,11 @@ impl LiveAdapter {
         connection: &str,
     ) -> Result<datazen_driver_api::ConnectionConfig, String> {
         let scope = crate::host_connection_scope();
-        futures_executor::block_on(self.service.get(&scope, connection))
+        let config = futures_executor::block_on(self.service.get(&scope, connection))
             .map_err(|error| error.to_string())?
-            .ok_or_else(|| format!("no connection '{connection}' in the store"))
+            .ok_or_else(|| format!("no connection '{connection}' in the store"))?;
+        crate::live_tunnels::require_direct_native_connection(&config)?;
+        Ok(config)
     }
 
     /// The table's schema from the worker-maintained cache (E3): the jobs
@@ -1381,6 +1383,7 @@ async fn open_connection(
         .await
         .map_err(|error| error.to_string())?
         .ok_or_else(|| format!("no connection '{id}' in the store"))?;
+    crate::live_tunnels::require_direct_native_connection(&config)?;
     let driver = registry
         .get(&config.database_type)
         .await
@@ -4780,6 +4783,43 @@ mod tests {
         ));
         let scope = crate::host_connection_scope();
         futures_executor::block_on(service.save(&scope, config)).unwrap();
+    }
+
+    #[test]
+    fn native_connection_open_refuses_saved_tunnel_instead_of_opening_direct() {
+        let root = tempfile::tempdir().unwrap();
+        let store_path = root.path().join("connections.json");
+        let database = root.path().join("must-not-open.sqlite");
+        let tunnels = root.path().join("tunnels.json");
+        let known = "saved-proxy-fixture";
+        std::fs::write(&tunnels, serde_json::json!([{
+            "id": known, "name": "Synthetic HTTP proxy", "kind": "httpProxy",
+            "httpProxy": {"host": "127.0.0.1", "port": 8080, "scheme": "http"}
+        }]).to_string()).unwrap();
+        let summaries = crate::live_tunnels::NativeTunnelFile::new(root.path()).summaries().unwrap();
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].id, known);
+        assert_eq!(summaries[0].kind, datazen_ui_api::SavedTunnelKind::HttpProxy);
+        for (profile, tunnel) in [("known", known), ("missing", "absent-proxy"), ("invalid", "")] {
+            let mut config = crate::store::test_support::sqlite_config(
+                profile, Some(database.to_string_lossy().into_owned()));
+            config.tunnel_id = Some(tunnel.into());
+            save_connection(&store_path, config);
+        }
+        let repository = Arc::new(FileConnectionRepository::open(&store_path).unwrap());
+        let service = ConnectionService::new(repository);
+        let registry = host_registry();
+        let session = Arc::new(Mutex::new(LiveSession::default()));
+        let schemas = Arc::new(Mutex::new(std::collections::HashMap::new()));
+        let before = std::fs::read(&store_path).unwrap();
+        for profile in ["known", "missing", "invalid"] {
+            let result = futures_executor::block_on(open_connection(
+                &service, &registry, &session, &schemas, profile, 1));
+            assert_eq!(result.unwrap_err(), "This connection requires a saved tunnel, which Native cannot open yet.");
+            assert!(!session.lock().unwrap().is_open());
+        }
+        assert!(!database.exists(), "no direct driver should have opened the file");
+        assert_eq!(std::fs::read(&store_path).unwrap(), before);
     }
 
     /// Poll the adapter until its open job answers (the worker thread runs
