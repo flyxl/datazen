@@ -272,49 +272,67 @@ impl QueryHistoryRepository for FileQueryHistory {
     }
 }
 
-/// The migration-run store (Data Sync / Transfer / Schema Diff runs, N12's
-/// domain): a JSON array of records, newest last.
+pub(crate) mod migration_run_support;
+
+/// The migration-run store reads complete committed snapshots from disk.
+/// Only writers create a sidecar; the lock is on a stable inode, not the
+/// JSON inode replaced at commit. A failed replacement never publishes a row.
 pub struct FileMigrationRuns {
     path: PathBuf,
-    state: Mutex<Vec<MigrationRunRecord>>,
 }
 
 impl FileMigrationRuns {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let runs = match std::fs::read_to_string(path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(format!("read {}: {error}", path.display())),
-            Ok(text) if text.trim().is_empty() => Vec::new(),
-            Ok(text) => serde_json::from_str(&text)
-                .map_err(|error| format!("parse {}: {error}", path.display()))?,
-        };
-        Ok(Self { path: path.to_owned(), state: Mutex::new(runs) })
+        let store = Self { path: path.to_owned() };
+        // Preserve eager validation of an existing document.
+        store.read().map_err(|error| error.to_string())?;
+        Ok(store)
     }
 
-    fn persist(&self, runs: &[MigrationRunRecord]) -> Result<(), HistoryError> {
-        let text = serde_json::to_string_pretty(runs)
-            .map_err(|error| HistoryError::new(format!("serialize the runs: {error}")))?;
-        let temp = self.path.with_extension("json.tmp");
-        std::fs::write(&temp, text).map_err(io_error)?;
-        std::fs::rename(&temp, &self.path).map_err(io_error)?;
-        Ok(())
+    fn read(&self) -> Result<Vec<MigrationRunRecord>, HistoryError> {
+        match std::fs::read_to_string(&self.path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(HistoryError::new(format!("read migration runs: {}", error.kind()))),
+            Ok(text) if text.trim().is_empty() => Ok(Vec::new()),
+            Ok(text) => serde_json::from_str(&text).map_err(|error| HistoryError::new(format!(
+                "parse migration runs at line {}, column {}", error.line(), error.column(),
+            ))),
+        }
+    }
+
+    fn replace_snapshot(
+        &self, run: &MigrationRunRecord,
+        replace: impl FnOnce(tempfile::NamedTempFile, &Path) -> std::io::Result<()>,
+    ) -> Result<(), HistoryError> {
+        let parent = self.path.parent().filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let lock = std::fs::OpenOptions::new()
+            .read(true).write(true).create(true).truncate(false)
+            .open(self.path.with_added_extension("lock")).map_err(io_error)?;
+        lock.lock().map_err(io_error)?;
+        let mut next = self.read()?;
+        match next.iter_mut().find(|existing| existing.id == run.id) {
+            Some(existing) => *existing = run.clone(),
+            None => next.push(run.clone()),
+        }
+        let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(io_error)?;
+        serde_json::to_writer_pretty(staged.as_file_mut(), &next)
+            .map_err(|_| HistoryError::new("Could not serialize the migration history."))?;
+        staged.as_file().sync_all().map_err(io_error)?;
+        replace(staged, &self.path).map_err(io_error)
     }
 }
 
 #[async_trait]
 impl MigrationRunRepository for FileMigrationRuns {
     async fn save(&self, run: &MigrationRunRecord) -> Result<(), HistoryError> {
-        let mut runs = self.state.lock().expect("the runs lock");
-        match runs.iter_mut().find(|existing| existing.id == run.id) {
-            Some(existing) => *existing = run.clone(),
-            None => runs.push(run.clone()),
-        }
-        self.persist(&runs)
+        self.replace_snapshot(run, |staged, target| {
+            staged.persist(target).map(|_| ()).map_err(|error| error.error)
+        })
     }
 
     async fn get(&self, id: &str) -> Result<Option<MigrationRunRecord>, HistoryError> {
-        let runs = self.state.lock().expect("the runs lock");
-        Ok(runs.iter().find(|run| run.id == id).cloned())
+        Ok(self.read()?.into_iter().find(|run| run.id == id))
     }
 
     async fn list(
@@ -323,41 +341,26 @@ impl MigrationRunRepository for FileMigrationRuns {
         offset: u64,
         limit: u64,
     ) -> Result<MigrationRunPage, HistoryError> {
-        let runs = self.state.lock().expect("the runs lock");
-        let matched: Vec<&MigrationRunRecord> = runs
-            .iter()
+        let mut matched: Vec<_> = self.read()?.into_iter()
             .filter(|run| {
-                filter
-                    .operation
-                    .as_deref()
-                    .map(|op| run.operation == op)
-                    .unwrap_or(true)
-                    && filter
-                        .status
-                        .as_deref()
-                        .map(|status| run.status == status)
-                        .unwrap_or(true)
-                    && filter
-                        .profile_id
-                        .as_deref()
-                        .map(|id| run.profile_id.as_deref() == Some(id))
-                        .unwrap_or(true)
-                    && filter
-                        .connection_id
-                        .as_deref()
-                        .map(|id| {
-                            run.source_connection_id.as_deref() == Some(id)
-                                || run.target_connection_id.as_deref() == Some(id)
-                        })
-                        .unwrap_or(true)
+                filter.operation.as_deref().is_none_or(|op| run.operation == op)
+                    && filter.status.as_deref().is_none_or(|status| run.status == status)
+                    && filter.profile_id.as_deref().is_none_or(|id| run.profile_id.as_deref() == Some(id))
+                    && filter.connection_id.as_deref().is_none_or(|id| {
+                        run.source_connection_id.as_deref() == Some(id)
+                            || run.target_connection_id.as_deref() == Some(id)
+                    })
             })
             .collect();
+        // Match the desktop's newest-first list without assuming RFC3339
+        // offsets are all spelled alike. An invalid legacy date sorts last.
+        matched.sort_by_cached_key(|run| std::cmp::Reverse((
+            chrono::DateTime::parse_from_rfc3339(&run.started_at).ok(), run.id.clone(),
+        )));
         let total = matched.len() as u64;
-        let items = matched
-            .into_iter()
-            .skip(offset as usize)
-            .take(limit as usize)
-            .cloned()
+        let items = matched.into_iter()
+            .skip(usize::try_from(offset).unwrap_or(usize::MAX))
+            .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .collect();
         Ok(MigrationRunPage { items, total, offset, limit })
     }
@@ -480,5 +483,97 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(by_other.total, 0, "an unrelated connection matches nothing");
+    }
+
+    fn synthetic_migration_run(id: &str) -> MigrationRunRecord {
+        let at = chrono::DateTime::parse_from_rfc3339("2026-11-29T12:00:00Z")
+            .unwrap().with_timezone(&chrono::Utc);
+        crate::history::migration_run_support::transfer_terminal_record(
+            crate::history::migration_run_support::AcceptedTransferRun {
+                id: id.into(),
+                source_connection_id: "owned-src".into(),
+                target_connection_id: "owned-dst".into(),
+                started_at: at,
+                finished_at: at + chrono::Duration::seconds(1),
+            },
+            crate::history::migration_run_support::TerminalTransfer::WorkerError {
+                write_started: false,
+            },
+        )
+    }
+
+    #[test]
+    fn migration_history_failed_replace_keeps_both_disk_and_reader_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("migration-runs.json");
+        let store = FileMigrationRuns::open(&path).unwrap();
+        let saved = synthetic_migration_run("saved");
+        let uncommitted = synthetic_migration_run("must-not-appear");
+        futures_executor::block_on(store.save(&saved)).unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        let err = store.replace_snapshot(&uncommitted, |staged, target| {
+            assert_eq!(target, path.as_path());
+            let proposed: Vec<MigrationRunRecord> =
+                serde_json::from_reader(std::fs::File::open(staged.path()).unwrap()).unwrap();
+            assert!(proposed.contains(&uncommitted));
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        });
+        assert!(err.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        futures_executor::block_on(async {
+            assert!(store.get(&uncommitted.id).await.unwrap().is_none());
+            let reopened = FileMigrationRuns::open(&path).unwrap();
+            assert_eq!(reopened.get(&saved.id).await.unwrap(), Some(saved));
+        });
+    }
+
+    #[test]
+    fn migration_history_independent_openers_do_not_drop_rows_or_duplicate_an_id() {
+        use std::sync::{Arc, Barrier};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("migration-runs.json");
+        let first = FileMigrationRuns::open(&path).unwrap();
+        let second = FileMigrationRuns::open(&path).unwrap();
+        assert!(!path.exists());
+        assert!(!path.with_added_extension("lock").exists(), "read-only open creates nothing");
+        let start = Arc::new(Barrier::new(2));
+        let child_start = start.clone();
+        std::thread::scope(|scope| {
+            let one = scope.spawn(move || {
+                child_start.wait();
+                futures_executor::block_on(first.save(&synthetic_migration_run("first"))).unwrap();
+            });
+            let two = scope.spawn(move || {
+                start.wait();
+                futures_executor::block_on(second.save(&synthetic_migration_run("second"))).unwrap();
+            });
+            one.join().unwrap();
+            two.join().unwrap();
+        });
+        let reopened = FileMigrationRuns::open(&path).unwrap();
+        let mut update = synthetic_migration_run("first");
+        update.error_summary = None;
+        futures_executor::block_on(async {
+            reopened.save(&update).await.unwrap();
+            assert_eq!(reopened.get("first").await.unwrap(), Some(update));
+            assert!(reopened.get("second").await.unwrap().is_some());
+            assert_eq!(reopened.list(&MigrationRunFilter::default(), 0, 25).await.unwrap().total, 2);
+        });
+    }
+
+    #[test]
+    fn migration_history_bad_existing_json_is_an_error_not_an_empty_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("migration-runs.json");
+        let store = FileMigrationRuns::open(&path).unwrap();
+        let corrupt = b"[{broken";
+        std::fs::write(&path, corrupt).unwrap();
+        assert!(FileMigrationRuns::open(&path).is_err());
+        futures_executor::block_on(async {
+            assert!(store.list(&MigrationRunFilter::default(), 0, 25).await.is_err());
+            assert!(store.save(&synthetic_migration_run("refused")).await.is_err());
+        });
+        assert_eq!(std::fs::read(&path).unwrap(), corrupt);
     }
 }
