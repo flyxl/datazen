@@ -11,12 +11,21 @@ pub(crate) struct SavedDeleteTicket {
     // Original serialized row, not a revealed ConnectionConfig. Never print,
     // transmit, or derive Debug/Serialize for this ticket.
     snapshot: serde_json::Value,
+    #[cfg(unix)]
+    file: std::fs::File,
 }
 
 impl SavedDeleteTicket {
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
+}
+
+#[cfg(unix)]
+fn same_file(a: &std::fs::File, b: &std::fs::File) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let (a, b) = (a.metadata()?, b.metadata()?);
+    Ok((a.dev(), a.ino()) == (b.dev(), b.ino()))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,13 +56,24 @@ fn snapshot(store: &StoreFile, index: usize) -> Result<serde_json::Value, Connec
 }
 
 impl FileConnectionRepository {
+    #[cfg(unix)]
     pub(crate) fn prepare_saved_delete(
         &self,
         scope: &ConnectionScope,
         id: &str,
     ) -> Result<Option<SavedDeleteTicket>, ConnectionRepositoryError> {
         check_scope(scope)?;
-        let store = StoreFile::read(&self.path)?;
+        let file = match std::fs::File::open(&self.path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(file_version_error(err)),
+        };
+        // Parse directly from the retained inode, not by reopening its path.
+        let store: StoreFile = serde_json::from_reader(&file).map_err(|err| {
+            ConnectionRepositoryError::BackendUnavailable(format!(
+                "parse the connection store at line {}, column {}", err.line(), err.column()
+            ))
+        })?;
         let Some(index) = unique_row(&store, id) else {
             return Ok(None);
         };
@@ -61,12 +81,16 @@ impl FileConnectionRepository {
             id: id.to_owned(),
             name: store.connections[index].config().name.clone(),
             snapshot: snapshot(&store, index)?,
+            file,
         }))
     }
 
     // The existing sidecar lock covers the check and atomic replacement.
-    // The current store format has no logical row revision: an intervening
-    // rewrite back to an exactly identical record is indistinguishable here.
+    // Retaining the file descriptor prevents inode reuse during the ticket
+    // lifetime. Any repository atomic replacement (even equal bytes) invalidates
+    // the ticket. An external in-place overwrite bypassing the sidecar lock
+    // is not a supported repository writer.
+    #[cfg(unix)]
     pub(crate) fn commit_saved_delete(
         &self,
         scope: &ConnectionScope,
@@ -74,6 +98,16 @@ impl FileConnectionRepository {
     ) -> Result<SavedDeleteOutcome, ConnectionRepositoryError> {
         check_scope(scope)?;
         self.transaction(move |store| {
+            let current = match std::fs::File::open(&self.path) {
+                Ok(file) => file,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok((SavedDeleteOutcome::Stale, false));
+                }
+                Err(err) => return Err(file_version_error(err)),
+            };
+            if !same_file(&ticket.file, &current).map_err(file_version_error)? {
+                return Ok((SavedDeleteOutcome::Stale, false));
+            }
             let Some(index) = unique_row(store, &ticket.id) else {
                 return Ok((SavedDeleteOutcome::Stale, false));
             };
@@ -86,7 +120,14 @@ impl FileConnectionRepository {
     }
 }
 
-#[cfg(test)]
+#[cfg(unix)]
+fn file_version_error(error: std::io::Error) -> ConnectionRepositoryError {
+    ConnectionRepositoryError::BackendUnavailable(format!(
+        "saved connection version I/O: {}", error.kind()
+    ))
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::store::test_support::sqlite_config;
@@ -121,6 +162,13 @@ mod tests {
         let replaced = serde_json::to_vec(&document).unwrap();
         fs::write(&path, &replaced).unwrap();
         assert_eq!(repo.commit_saved_delete(&scope, stale).unwrap(), SavedDeleteOutcome::Stale);
+        assert_eq!(fs::read(&path).unwrap(), replaced);
+
+        let same_bytes = repo.prepare_saved_delete(&scope, "target").unwrap().unwrap();
+        let same_version_content = dir.path().join("replacement.json");
+        fs::write(&same_version_content, &replaced).unwrap();
+        fs::rename(same_version_content, &path).unwrap();
+        assert_eq!(repo.commit_saved_delete(&scope, same_bytes).unwrap(), SavedDeleteOutcome::Stale);
         assert_eq!(fs::read(&path).unwrap(), replaced);
 
         let matching = repo.prepare_saved_delete(&scope, "target").unwrap().unwrap();
