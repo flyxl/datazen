@@ -114,6 +114,11 @@ enum WorkflowRunTarget {
 
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
+    SavedDelete(
+        datazen_ui_api::native_saved_delete::Request,
+        std::sync::mpsc::Sender<datazen_ui_api::native_saved_delete::Outcome>,
+    ),
+    CancelSavedDelete(datazen_ui_api::native_saved_delete::Owner),
     DetachedSync(live_sync_child::Envelope),
     NativePrompts { epoch: u64, request: datazen_ui_api::native_prompts::NativePromptRequest },
     ReadSqliteSchemaCatalog { epoch: u32, side: TransferSide, choice: TransferChoice, expected_file: Option<String> },
@@ -555,6 +560,11 @@ pub struct LiveAdapter {
     query_stops: std::collections::HashMap<u32, Arc<std::sync::atomic::AtomicBool>>,
     /// Jobs to the worker.
     jobs: Mutex<tokio::sync::mpsc::UnboundedSender<HostJob>>,
+    saved_delete_supported: bool,
+    saved_delete_reply: Option<(
+        datazen_ui_api::native_saved_delete::Owner,
+        std::sync::mpsc::Receiver<datazen_ui_api::native_saved_delete::Outcome>,
+    )>,
     sql_close: Option<(
         datazen_ui_api::native_sql_close::Request,
         std::sync::mpsc::Receiver<datazen_ui_api::native_sql_close::Outcome>,
@@ -662,7 +672,7 @@ impl LiveAdapter {
 
     fn with_repository_parts(
         repository: Arc<dyn ConnectionRepository>, data_dir: &Path,
-        _file_repository: Option<Arc<crate::FileConnectionRepository>>,
+        file_repository: Option<Arc<crate::FileConnectionRepository>>,
     ) -> Self {
         let (job_tx, mut job_rx) = tokio::sync::mpsc::unbounded_channel::<HostJob>();
         let (answer_tx, answer_rx) = std::sync::mpsc::channel::<HostAnswer>();
@@ -722,7 +732,7 @@ impl LiveAdapter {
             loaded_settings.unwrap_or_else(|_| serde_json::json!({})),
         ));
         #[cfg(feature = "native-sql-formatter")]
-        let workflow_format = _file_repository.clone().filter(|_| workflow_format_settings_valid)
+        let workflow_format = file_repository.clone().filter(|_| workflow_format_settings_valid)
             .and_then(|repository| crate::native_sql_format::workflow_port::WorkflowFormatPort::launch(
                 repository, Arc::clone(&registry), Arc::clone(&settings_document),
             ));
@@ -783,6 +793,9 @@ impl LiveAdapter {
         let worker_workflows = Arc::clone(&workflows);
         let worker_dashboard_store = Arc::clone(&dashboard_store);
         let worker_prompt_data_dir = data_dir.to_path_buf();
+        let saved_delete_supported = cfg!(unix) && file_repository.is_some();
+        #[cfg(unix)]
+        let mut saved_delete = file_repository.clone().map(crate::saved_delete_controller::SavedDeleteController::new);
         thread::Builder::new()
             .name("datazen-live-jobs".into())
             .spawn(move || {
@@ -797,6 +810,11 @@ impl LiveAdapter {
                         // instead of dying silently.
                         while let Some(job) = job_rx.blocking_recv() {
                             let answer = match job {
+                                HostJob::SavedDelete(_, reply) => {
+                                    let _ = reply.send(datazen_ui_api::native_saved_delete::Outcome::Unavailable);
+                                    continue;
+                                }
+                                HostJob::CancelSavedDelete(_) => continue,
                                 HostJob::DetachedSync(job) => {
                                     job.unavailable();
                                     continue;
@@ -940,6 +958,30 @@ impl LiveAdapter {
                 };
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     let answer = match job {
+                        HostJob::SavedDelete(request, reply) => {
+                            use datazen_ui_api::native_saved_delete::Outcome;
+                            #[cfg(unix)]
+                            let outcome = saved_delete.as_mut().map_or(Outcome::Unavailable, |controller| {
+                                // The main live attachment is owned by this FIFO; no
+                                // open/close/worker job can overtake this check and commit.
+                                controller.run(request, |id| worker_session.lock().is_ok_and(|session| {
+                                    session.connection.as_deref() != Some(id)
+                                }))
+                            });
+                            #[cfg(not(unix))]
+                            let outcome = { drop(request); Outcome::Unavailable };
+                            let _ = reply.send(outcome);
+                            continue;
+                        }
+                        HostJob::CancelSavedDelete(owner) => {
+                            #[cfg(unix)]
+                            if let Some(controller) = &mut saved_delete {
+                                controller.cancel(owner);
+                            }
+                            #[cfg(not(unix))]
+                            let _ = owner;
+                            continue;
+                        }
                         HostJob::DetachedSync(job) => {
                             runtime.block_on(job.run(&worker_service, &worker_registry));
                             continue;
@@ -1329,7 +1371,7 @@ impl LiveAdapter {
             .expect("the live job worker starts");
         Self {
             folders: None,
-            rename_repository: _file_repository,
+            rename_repository: file_repository,
             rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             language_pack_install: Default::default(),
@@ -1339,6 +1381,8 @@ impl LiveAdapter {
             file_connection_engines,
             query_stops: Default::default(),
             jobs: Mutex::new(job_tx),
+            saved_delete_supported,
+            saved_delete_reply: None,
             sql_close: None,
             answers: Mutex::new(answer_rx),
             service,
@@ -3499,6 +3543,43 @@ impl LiveAdapter {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn supports_native_saved_delete(&self) -> bool { self.saved_delete_supported }
+
+    fn begin_native_saved_delete(
+        &mut self, request: datazen_ui_api::native_saved_delete::Request,
+    ) -> Result<(), datazen_ui_api::native_saved_delete::Outcome> {
+        use datazen_ui_api::native_saved_delete::Outcome;
+        if !self.saved_delete_supported || self.saved_delete_reply.is_some() {
+            return Err(Outcome::Unavailable);
+        }
+        let owner = request.owner();
+        let (reply, receive) = std::sync::mpsc::channel();
+        self.jobs.lock().map_err(|_| Outcome::Unavailable)?
+            .send(HostJob::SavedDelete(request, reply)).map_err(|_| Outcome::Unavailable)?;
+        self.saved_delete_reply = Some((owner, receive));
+        Ok(())
+    }
+
+    fn poll_native_saved_delete(&mut self) -> Option<datazen_ui_api::native_saved_delete::Delivery> {
+        use datazen_ui_api::native_saved_delete::{Delivery, Outcome};
+        use std::sync::mpsc::TryRecvError;
+        let (owner, receive) = self.saved_delete_reply.as_ref()?;
+        let owner = *owner;
+        let outcome = match receive.try_recv() {
+            Ok(outcome) => outcome,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Outcome::Unavailable,
+        };
+        self.saved_delete_reply = None;
+        Some(Delivery { owner, outcome })
+    }
+
+    fn cancel_native_saved_delete(&mut self, owner: datazen_ui_api::native_saved_delete::Owner) {
+        if let Ok(sender) = self.jobs.lock() {
+            let _ = sender.send(HostJob::CancelSavedDelete(owner));
+        }
+    }
+
     fn native_connection_folders(&self) -> Option<&dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders> {
         self.folders.as_ref().map(|p| p as &dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders)
     }

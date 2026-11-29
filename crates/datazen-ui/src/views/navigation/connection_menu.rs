@@ -27,7 +27,7 @@ fn name_for_id<'a>(profiles: &'a [ConnectionProfile], id: &str) -> Option<&'a st
     matching.next().is_none().then_some(profile.name.as_str())
 }
 
-fn mounted_name<'a>(state: &'a AppState, id: &str) -> Option<&'a str> {
+pub(super) fn mounted_name<'a>(state: &'a AppState, id: &str) -> Option<&'a str> {
     // Only the Native inventory already retained for rendering. Never ask
     // the adapter to reread a connection (legacy credential migration may
     // occur before an apparently redacted list is returned).
@@ -114,6 +114,15 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }
             if state.new_query_in_current_database() {
                 state.sql.focus();
+            }
+        })).separator();
+    }
+    if super::saved_delete::available(state, &request.id, &request.shown_name) {
+        let delete_lease = request.lease.clone();
+        menu = menu.item(Item::new(t("common.delete")).on_select(move |state| {
+            let Some(request) = consume(state, &delete_lease) else { return };
+            if current(state, &request) {
+                super::saved_delete::start(state, &request.id, &request.shown_name);
             }
         })).separator();
     }

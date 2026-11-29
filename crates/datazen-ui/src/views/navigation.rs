@@ -44,6 +44,7 @@ use crate::ui::nav::{
 use crate::ui::theme::{NAV_GAP, NAV_SEARCH_H};
 pub(crate) mod connection_menu;
 pub(crate) mod object_structure;
+pub(crate) mod saved_delete;
 
 use datazen_ui_api::ConnectionProfile;
 use rune::tok::{self, type_};

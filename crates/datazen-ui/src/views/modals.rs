@@ -53,6 +53,8 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
                 .key("connection-rename-save"));
         }
         Some(dialog)
+    } else if let Some(delete) = super::navigation::saved_delete::dialog(state, dark) {
+        Some(delete)
     } else if state.install_wapp_open {
         // T022: the wapps install dialog — React renders it through a portal
         // to `document.body`, so the root layer hosts it exactly as it hosts
