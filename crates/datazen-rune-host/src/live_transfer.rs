@@ -102,17 +102,72 @@ pub(super) async fn catalog(
     } else {
         profile(service, &choice.connection_id).await?
     };
-    sqlite_catalog(registry, config, choice, None).await
+    sqlite_catalog(registry, &config, choice, None).await.map_err(|err| err.message().into())
 }
 
 const NAMED_FILE_CHANGED: &str = "The selected SQLite file changed. Select the connection again.";
 
-fn validate_named_file(config: &ConnectionConfig, expected: &str) -> Result<(), String> {
+fn configured_file_identity(config: &ConnectionConfig) -> Result<String, String> {
     let path = config.database.as_deref().ok_or(NAMED_FILE_CHANGED)?;
-    let actual = datazen_driver_sqlite::sqlite_existing_file_identity(std::path::Path::new(path))
-        .map_err(|_| NAMED_FILE_CHANGED)?;
+    datazen_driver_sqlite::sqlite_existing_file_identity(std::path::Path::new(path))
+        .map_err(|_| NAMED_FILE_CHANGED.into())
+}
+
+fn validate_named_file(config: &ConnectionConfig, expected: &str) -> Result<(), String> {
+    let actual = configured_file_identity(config)?;
     if actual != expected { return Err(NAMED_FILE_CHANGED.into()); }
     Ok(())
+}
+
+pub(super) fn schema_catalog_reselect() -> datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
+    datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
+        message: "Could not verify the selected SQLite file. Select the connection again.".into(),
+        retry_file: None,
+    }
+}
+
+pub(super) async fn schema_catalog(
+    service: &ConnectionService, registry: &DriverRegistry, choice: TransferChoice,
+    expected_file: Option<&str>,
+) -> Result<TransferCatalog, datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure> {
+    // One snapshot per attempt. Never refetch the bare connection ID after verification.
+    let config = profile(service, &choice.connection_id).await.map_err(|_| schema_catalog_reselect())?;
+    let file = configured_file_identity(&config).map_err(|_| schema_catalog_reselect())?;
+    if expected_file.is_some_and(|expected| expected != file.as_str()) {
+        return Err(schema_catalog_reselect());
+    }
+    match sqlite_catalog(registry, &config, choice, Some(&file)).await {
+        Ok(catalog) => Ok(catalog),
+        Err(failure) if failure.retryable() && validate_named_file(&config, &file).is_ok() => Err(datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
+            message: failure.message().into(), retry_file: Some(file),
+        }),
+        Err(SqliteCatalogFailure::MissingTable) => Err(datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
+            message: "The selected table no longer exists. Select the connection again.".into(),
+            retry_file: None,
+        }),
+        Err(_) => Err(schema_catalog_reselect()),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SqliteCatalogFailure { FileChanged, Driver, Open, Tables, MissingTable, Columns, Identity }
+
+impl SqliteCatalogFailure {
+    fn retryable(self) -> bool {
+        matches!(self, Self::Driver | Self::Open | Self::Tables | Self::Columns)
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::FileChanged => NAMED_FILE_CHANGED,
+            Self::Driver => "The SQLite driver is unavailable.",
+            Self::Open => "Could not open the SQLite file for preview.",
+            Self::Tables => "Could not read the SQLite table catalog.",
+            Self::MissingTable => "The selected table no longer exists.",
+            Self::Columns => "Could not read the SQLite column catalog.",
+            Self::Identity => "Could not verify the SQLite file identity.",
+        }
+    }
 }
 
 pub(super) async fn named_sqlite_catalog(
@@ -124,30 +179,31 @@ pub(super) async fn named_sqlite_catalog(
     }
     // Read exactly once. Never reconnect through a second bare-ID lookup.
     let config = profile(service, &choice.connection_id).await?;
-    sqlite_catalog(registry, config, choice, Some(expected)).await
+    sqlite_catalog(registry, &config, choice, Some(expected)).await.map_err(|err| err.message().into())
 }
 
 async fn sqlite_catalog(
-    registry: &DriverRegistry, mut config: ConnectionConfig, mut choice: TransferChoice,
+    registry: &DriverRegistry, config: &ConnectionConfig, mut choice: TransferChoice,
     expected: Option<&str>,
-) -> Result<TransferCatalog, String> {
+) -> Result<TransferCatalog, SqliteCatalogFailure> {
     let read_only = config.read_only;
-    config.read_only = true;
     if let Some(expected) = expected {
-        validate_named_file(&config, expected)?;
+        validate_named_file(config, expected).map_err(|_| SqliteCatalogFailure::FileChanged)?;
     }
-    let driver = driver(registry).await?;
+    let mut config = config.clone();
+    config.read_only = true;
+    let driver = driver(registry).await.map_err(|_| SqliteCatalogFailure::Driver)?;
     let handle = driver
         .connect(&config)
         .await
-        .map_err(|_| "Could not open the SQLite file for preview.")?;
+        .map_err(|_| SqliteCatalogFailure::Open)?;
     let result = async {
-        let identity = identity(driver.as_ref(), &handle).await?;
+        let identity = identity(driver.as_ref(), &handle).await.map_err(|_| SqliteCatalogFailure::Identity)?;
         if expected.is_some_and(|expected| identity != expected) {
-            return Err(NAMED_FILE_CHANGED.into());
+            return Err(SqliteCatalogFailure::FileChanged);
         }
         let tables: Vec<_> = tables(driver.as_ref(), &handle)
-            .await?
+            .await.map_err(|_| SqliteCatalogFailure::Tables)?
             .into_iter()
             .map(|table| table.name)
             .collect();
@@ -156,14 +212,14 @@ async fn sqlite_catalog(
             .as_ref()
             .is_some_and(|table| !tables.contains(table))
         {
-            return Err("The selected table no longer exists.".into());
+            return Err(SqliteCatalogFailure::MissingTable);
         }
         choice.table = choice.table.or_else(|| tables.first().cloned());
         let columns = if let Some(table) = &choice.table {
             driver
                 .get_table_schema(&handle, table, MAIN, None)
                 .await
-                .map_err(|_| "Could not read the SQLite column catalog.")?
+                .map_err(|_| SqliteCatalogFailure::Columns)?
                 .columns
                 .into_iter()
                 .map(|column| column.name)
@@ -590,6 +646,52 @@ mod tests {
     use super::*;
     use crate::live::host_registry;
     use crate::store::test_support::sqlite_config;
+
+    #[test]
+    fn schema_retry_reuses_observed_file_and_refuses_a_replaced_saved_profile() {
+        use crate::store::FileConnectionRepository;
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("schema-original.sqlite");
+        let replacement = dir.path().join("schema-replacement.sqlite");
+        let cfg = |path: &std::path::Path| sqlite_config("same-id", Some(path.to_str().unwrap().into()));
+        let service = ConnectionService::new(std::sync::Arc::new(
+            FileConnectionRepository::open(&dir.path().join("connections.json")).unwrap(),
+        ));
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let registry = host_registry();
+            let no_driver = DriverRegistry::with_factories(std::iter::empty()).unwrap();
+            let adapter = driver(&registry).await.unwrap();
+            for (path, column) in [(&original, "original_schema"), (&replacement, "replacement_schema")] {
+                std::fs::File::create(path).unwrap();
+                let handle = adapter.connect(&cfg(path)).await.unwrap();
+                adapter.execute(&handle, &format!("CREATE TABLE \"same.table\" ({column} TEXT)")).await.unwrap();
+                adapter.disconnect(handle).await.unwrap();
+            }
+            let before = [std::fs::read(&original).unwrap(), std::fs::read(&replacement).unwrap()];
+            let scope = crate::host_connection_scope();
+            let choice = TransferChoice { connection_id: "same-id".into(), table: None };
+            let missing = schema_catalog(&service, &registry, choice.clone(), None).await.unwrap_err();
+            assert_eq!(missing, schema_catalog_reselect());
+
+            service.save(&scope, cfg(&original)).await.unwrap();
+            let failed = schema_catalog(&service, &no_driver, choice.clone(), None).await.unwrap_err();
+            assert_eq!(failed.message, SqliteCatalogFailure::Driver.message());
+            let original_file = failed.retry_file.expect("a verified file can be retried");
+            let ok = schema_catalog(&service, &registry, choice.clone(), Some(&original_file)).await.unwrap();
+            assert_eq!(ok.choice.table.as_deref(), Some("same.table"));
+            assert_eq!(ok.identity, original_file);
+            assert_eq!(ok.columns, vec!["original_schema".to_owned()]);
+
+            service.save(&scope, cfg(&replacement)).await.unwrap();
+            let rejected = schema_catalog(&service, &no_driver, choice.clone(), Some(&original_file)).await.unwrap_err();
+            assert_eq!(rejected, schema_catalog_reselect(), "identity must be checked before driver lookup");
+            let reselected = schema_catalog(&service, &registry, choice, None).await.unwrap();
+            assert_ne!(reselected.identity, original_file);
+            assert_eq!(reselected.columns, vec!["replacement_schema".to_owned()]);
+            assert_eq!([std::fs::read(&original).unwrap(), std::fs::read(&replacement).unwrap()], before);
+        });
+    }
 
     #[test]
     fn named_sqlite_catalog_rejects_same_id_replacement_before_connecting() {

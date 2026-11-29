@@ -3188,6 +3188,12 @@ pub trait DesktopAdapter {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterJob {
     NativePrompts { epoch: u64, request: native_prompts::NativePromptRequest },
+    ReadSqliteSchemaCatalog {
+        epoch: u32,
+        side: native_transfer::TransferSide,
+        choice: native_transfer::TransferChoice,
+        expected_file: Option<String>,
+    },
     ReadNamedSqliteTransferTable {
         epoch: u32,
         side: native_transfer::TransferSide,
@@ -3342,6 +3348,11 @@ pub struct QueryExecutionStats {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterDelivery {
     NativePrompts { epoch: u64, result: Result<native_prompts::NativePromptView, String> },
+    SqliteSchemaCatalogRead {
+        epoch: u32,
+        side: native_transfer::TransferSide,
+        result: Result<native_transfer::TransferCatalog, native_transfer::SqliteSchemaCatalogFailure>,
+    },
     NativeTransferRead {
         epoch: u32,
         side: native_transfer::TransferSide,

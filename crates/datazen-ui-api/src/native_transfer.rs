@@ -20,6 +20,13 @@ pub struct TransferChoice {
     pub table: Option<String>,
 }
 
+/// Only a verified SQLite file can authorize repeating a failed Schema Diff read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SqliteSchemaCatalogFailure {
+    pub message: String,
+    pub retry_file: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeSqlScope {
     pub engine: String,
