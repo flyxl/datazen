@@ -560,6 +560,58 @@ steps:
         self.assertEqual(json.loads(store.read_text(encoding="utf-8")), [records[decoy]])
 
 
+    def test_workflow_context_menu_uses_saved_id_and_existing_confirmation(self):
+        workflows = self.root / "workflows.json"
+
+        def record(stable_id, title):
+            return {
+                "id": stable_id, "name": title, "description": "", "visibility": "user",
+                "definitionYaml": f"id: {stable_id}\nname: {title}\ndescription: Menu fixture\n"
+                                  "steps:\n  - type: query\n    id: preview\n    sql: SELECT 1\n",
+                "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+            }
+
+        target = record("real-stable-id", "display-target")
+        decoy = record("display-target", "Distinct title")
+        workflows.write_text(json.dumps([target, decoy]), encoding="utf-8")
+        before = workflows.read_bytes()
+        enter = [tap(.5, "rail-workflows")]
+        context = dict(tap(1.7, "workflow-display-target"), button="secondary")
+        menu = [*enter, context]
+        shown = self.replay(menu, until=2.7)
+        self.expect_rendered(shown, key="workflow-context-display-target-menu")
+        self.assertFalse(visible(shown, key="workflow-confirm-dialog"))
+        self.assertEqual(workflows.read_bytes(), before)
+
+        dismissed = self.replay([*menu, key(2.8, "Escape")], until=3.8)
+        self.assertFalse(visible(dismissed, key="workflow-context-display-target-menu"))
+        self.assertEqual(workflows.read_bytes(), before)
+
+        opened = self.replay([*menu, tap(2.8, "workflow-context-display-target-item0")], until=3.8)
+        self.expect_rendered(opened, key="workflow-tab-wf-1")
+        self.assertEqual(workflows.read_bytes(), before)
+        self.assertFalse((self.root / "workflow-run-history.json").exists())
+
+        ask = [*menu, tap(2.8, "workflow-context-display-target-item1")]
+        asked = self.replay(ask, until=3.8)
+        self.expect_rendered(asked, key="workflow-confirm-dialog-confirm")
+        self.assertEqual(workflows.read_bytes(), before)
+        canceled = self.replay([*ask, key(3.9, "Escape")], until=4.9)
+        self.assertFalse(visible(canceled, key="workflow-confirm-dialog-confirm"))
+        self.assertEqual(workflows.read_bytes(), before)
+
+        deleted = self.replay([*ask, tap(3.9, "workflow-confirm-dialog-confirm")], until=5.0)
+        self.assertFalse(visible(deleted, key="workflow-display-target"))
+        self.assertEqual([row["id"] for row in json.loads(workflows.read_bytes())], [decoy["id"]])
+        self.assertFalse((self.root / "workflow-run-history.json").exists())
+
+        workflows.write_text(json.dumps([target, decoy, record("another-id", target["name"])]),
+                             encoding="utf-8")
+        duplicate_before = workflows.read_bytes()
+        ambiguous = self.replay(menu, until=3.0)
+        self.assertFalse(visible(ambiguous, key="workflow-context-display-target-menu"))
+        self.assertEqual(workflows.read_bytes(), duplicate_before)
+
     def test_add_saved_workflow_to_real_nondefault_and_new_dashboard(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")

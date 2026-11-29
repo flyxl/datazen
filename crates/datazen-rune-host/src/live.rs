@@ -4429,19 +4429,32 @@ impl DesktopAdapter for LiveAdapter {
         if matches.next().is_some() {
             return Err("Several workflows have that name; nothing was deleted.".into());
         }
+        self.delete_visible_workflow_by_id(&selected.id)
+    }
+
+    fn delete_visible_workflow_by_id(&mut self, id: &str) -> Result<(), String> {
+        let scope = crate::dashboards::host_scope();
+        use datazen::workflow::domain::model::WorkflowVisibility;
+        let store = self.workflows.store();
+        let mut matches = store.list_workflows(&scope, WorkflowVisibility::User)?
+            .into_iter().filter(|record| record.id == id);
+        let workflow = matches.next().ok_or("The selected workflow is no longer available.")?;
+        if matches.next().is_some() || store.list_workflows(&scope, WorkflowVisibility::DashboardHidden)?
+            .iter().any(|record| record.id == id) {
+            return Err("Several workflow records have that ID; nothing was deleted.".into());
+        }
         let refs = dashboard_rules::find_workflow_refs(
             &scope,
             self.dashboard_store.as_ref(),
-            &selected.id,
-        )
-        .map_err(|_| "Dashboard references could not be checked; nothing was deleted.")?;
+            &workflow.id,
+        ).map_err(|_| "Dashboard references could not be checked; nothing was deleted.")?;
         if let Some(reference) = refs.first() {
             return Err(format!(
                 "This workflow is referenced by widget '{}' in dashboard '{}'. Remove the dashboard reference before deleting it.",
                 reference.widget_title, reference.dashboard_name,
             ));
         }
-        futures_executor::block_on(self.workflows.delete(&scope, &selected.id))
+        futures_executor::block_on(self.workflows.delete(&scope, &workflow.id))
             .map_err(|_| "The selected workflow could not be deleted.".into())
     }
 

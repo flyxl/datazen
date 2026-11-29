@@ -3044,6 +3044,12 @@ pub trait DesktopAdapter {
         Err("workflow delete needs the live host".into())
     }
 
+    /// Delete one exact saved, user-visible workflow after confirmation.
+    /// Unlike the legacy row path, this must never match a display name.
+    fn delete_visible_workflow_by_id(&mut self, _id: &str) -> Result<(), String> {
+        Err("workflow delete needs the live host".into())
+    }
+
     /// Run a workflow through the host (N13); every step reports name,
     /// success and one summary line. The default answers the fixed error;
     /// the UI falls back to the memory port.

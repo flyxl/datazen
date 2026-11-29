@@ -126,6 +126,7 @@ use crate::state_def::AppState;
 use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
+use crate::ui::menu::{self, Item};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::workflow::editor_action_bar::workflow_editor_action_bar;
 use crate::views::workflow::history_section::{HistoryListSlots, WorkflowHistoryList};
@@ -335,6 +336,7 @@ fn step_order_label(order: WorkflowStepOrder) -> &'static str {
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorkflowConfirmKind {
     DeleteWorkflow(String),
+    DeleteSavedWorkflow { row_key: String, saved_id: String },
     ClearHistory,
 }
 
@@ -347,16 +349,17 @@ pub struct WorkflowConfirmRequest {
     pub message: String,
 }
 
-/// The list row's secondary press — the native context-menu seam's trigger
-/// (T646 owns the entries builder and the native host): the workflow the
-/// press named and the window point it happened at, recorded so the builder
-/// can replay the ask when it lands.
+/// A secondary press ties the menu to the exact saved ID furnished by
+/// the host, never to an ambiguous display name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowContextMenuRequest {
     pub workflow_id: String,
-    /// The window point (`e.clientX`/`e.clientY` in React's ask).
+    pub saved_id: Option<String>,
     pub point: (f32, f32),
 }
+
+#[derive(Clone, Copy)]
+pub(crate) enum WorkflowRowMenuAction { Open, Delete, CopyName }
 
 // ── pure helpers (React's module scope) ─────────────────────────────────────
 
@@ -677,7 +680,7 @@ pub fn workflow_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(workflow_sidebar(state, k, dark, sidebar_w))
+                .child(workflow_sidebar(state, k, dark, sidebar_w, &mut layer))
                 .child(sidebar_resize)
                 .child(workflow_main(state, k, dark, &mut layer)),
         );
@@ -771,7 +774,7 @@ fn toolbar_icon_button(
 /// feedback line, the operation error banner (the `ErrorBanner` port's strip
 /// variant — its first production consumer), and the workflows list or the
 /// history list below.
-fn workflow_sidebar(state: &AppState, k: &Kit, dark: bool, width: f32) -> El {
+fn workflow_sidebar(state: &AppState, k: &Kit, dark: bool, width: f32, layer: &mut Vec<El>) -> El {
     let mut sidebar = col()
         .key("workflow-sidebar")
         .w(width)
@@ -839,7 +842,7 @@ fn workflow_sidebar(state: &AppState, k: &Kit, dark: bool, width: f32) -> El {
         )
         .build(dark)
     } else {
-        workflow_sidebar_list(state, k, dark)
+        workflow_sidebar_list(state, k, dark, layer)
     };
     sidebar.child(
         col()
@@ -933,7 +936,7 @@ fn side_tab_button(
 /// (wand glyph, name + scheduled clock + description, the hover edit/delete
 /// affordances, the secondary-press context-menu seam) and the empty
 /// sentence.
-fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool) -> El {
+fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     if state.workflow_list_loading {
         return row()
             .key("workflow-list-loading")
@@ -961,7 +964,7 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool) -> El {
         let active = active_run
             .as_ref()
             .is_some_and(|run| run.workflow_id == workflow.id);
-        list = list.child(workflow_row(workflow, active, k));
+        list = list.child(workflow_row(state, workflow, active, k, layer));
     }
     if state.workflow_list.is_empty() {
         list = list.child(
@@ -989,7 +992,7 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool) -> El {
 /// `hidden group-hover:flex` reveal is a DOM trick — the port keeps them
 /// visible, the history-section ruling). The row's secondary press records
 /// the context-menu seam's trigger.
-fn workflow_row(workflow: &WorkflowListItem, active: bool, k: &Kit) -> El {
+fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: &Kit, layer: &mut Vec<El>) -> El {
     let id = workflow.id.clone();
     let mut row_el = row()
         .key(format!("workflow-{}", workflow.id))
@@ -1019,8 +1022,6 @@ fn workflow_row(workflow: &WorkflowListItem, active: bool, k: &Kit) -> El {
             let workflow = workflow.clone();
             move |state: &mut AppState| state.select_workflow_list_item(&workflow)
         })
-        // The context-menu seam's trigger (T646 owns the entries builder and
-        // the native host): the id and the window point.
         .on_secondary_press(move |state: &mut AppState, point: PointerPress, _: &mut rune::Tx| {
             state.open_workflow_context_menu(&id, point);
         });
@@ -1068,7 +1069,7 @@ fn workflow_row(workflow: &WorkflowListItem, active: bool, k: &Kit) -> El {
     }
 
     let ink = if active { k.c.text_accent } else { k.c.text_base };
-    row_el
+    let trigger = row_el
         .child(icon(&ICON_WAND_SPARKLES, 14.0).color(ink).shrink())
         .child(body)
         .child(row_action_button(
@@ -1094,7 +1095,25 @@ fn workflow_row(workflow: &WorkflowListItem, active: bool, k: &Kit) -> El {
                 move |state: &mut AppState| state.ask_workflow_delete(&id)
             },
             k,
-        ))
+        ));
+    let request = state.workflow_context_menu.as_ref().filter(|request| {
+        request.workflow_id == workflow.id
+    });
+    let point = request.map(|request| PointerPress { x: request.point.0, y: request.point.1 });
+    let item = |label: &str, action: WorkflowRowMenuAction| {
+        let row_id = workflow.id.clone();
+        Item::<AppState>::new(label.to_owned())
+            .on_select_tx(move |state, tx| state.choose_workflow_context_action(&row_id, action, tx))
+    };
+    menu::context_menu(format!("workflow-context-{}", workflow.id), trigger, point)
+        .item(item(t("workflows.open"), WorkflowRowMenuAction::Open))
+        .item(item(t("workflows.delete"), WorkflowRowMenuAction::Delete).danger(true)
+            .disabled(request.is_none_or(|request| request.saved_id.is_none())))
+        .item(item(t("common.copyName"), WorkflowRowMenuAction::CopyName))
+        .on_close(|state: &mut AppState| state.workflow_context_menu = None)
+        .close_on_select(false)
+        .build(k, layer)
+        .w_full()
 }
 
 /// One hover affordance button (React's `p-0.5 rounded` icon buttons; React's

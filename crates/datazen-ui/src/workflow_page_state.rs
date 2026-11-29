@@ -15,7 +15,7 @@ use crate::views::workflow_page::{
     first_shown_index, parse_lite_workflow_yaml, workflow_definition_to_draft,
     workflow_draft_to_steps, WorkflowConfirmKind, WorkflowConfirmRequest, WorkflowContextMenuRequest,
     WorkflowEditPanel, WorkflowEditorMode, WorkflowHistoryPanel, WorkflowListItem, WorkflowPanel,
-    WorkflowRunPanel, WorkflowSideTab, WorkflowStepOrder,
+    WorkflowRowMenuAction, WorkflowRunPanel, WorkflowSideTab, WorkflowStepOrder,
 };
 use crate::views::workflow_yaml;
 use crate::views::WorkflowConnectionOption;
@@ -71,6 +71,7 @@ impl AppState {
     /// boundary to cross here) — the store's error slot clears with the
     /// answer, the wapps fetch's shape.
     pub fn fetch_workflow_list(&mut self) {
+        self.workflow_context_menu = None;
         self.workflow_list_loading = true;
         self.workflow_list = match self.desktop.native_workflow_list() {
             Ok(flows) => flows.into_iter().map(WorkflowListItem::from_native).collect(),
@@ -617,6 +618,24 @@ impl AppState {
                         Some(t("workflows.operationFailed").replace("{error}", &error));
                 }
             }
+            WorkflowConfirmKind::DeleteSavedWorkflow { row_key, saved_id } => {
+                let valid = self.saved_workflow_menu_target(&row_key).ok().flatten().as_deref()
+                    == Some(saved_id.as_str());
+                if !valid {
+                    self.workflow_operation_error = Some(t("workflows.operationFailed")
+                        .replace("{error}", "The selected workflow is no longer available."));
+                    return;
+                }
+                match self.desktop.delete_visible_workflow_by_id(&saved_id) {
+                    Ok(()) => {
+                        self.workflow_operation_error = None;
+                        self.workflow_deleted(&row_key);
+                    }
+                    Err(error) => self.workflow_operation_error = Some(
+                        t("workflows.operationFailed").replace("{error}", &error),
+                    ),
+                }
+            }
             WorkflowConfirmKind::ClearHistory => {
                 self.clear_workflow_history();
             }
@@ -692,6 +711,7 @@ impl AppState {
     /// React's side-tab click; entering the history tab runs the load
     /// (`useEffect`'s `sideTab === 'history'` arm — the seam's no-op).
     pub fn set_workflow_side_tab(&mut self, tab: WorkflowSideTab) {
+        self.workflow_context_menu = None;
         self.workflow_side_tab = tab;
         if tab == WorkflowSideTab::History {
             self.load_workflow_history();
@@ -778,13 +798,68 @@ impl AppState {
         }
     }
 
-    /// The list row's secondary press — the native context-menu seam's
-    /// trigger record (the workflow id and the window point; the entries
-    /// builder and the native host are T646's).
+    /// The production list still projects legacy display-name row keys.
+    /// Accept a menu only when this row maps to one current saved ID; names
+    /// are never passed to the exact-delete port or used as a substitute.
+    fn saved_workflow_menu_target(&self, row_key: &str) -> Result<Option<String>, ()> {
+        let mut visible = self.workflow_list.iter().filter(|row| row.id == row_key);
+        let row = visible.next().ok_or(())?;
+        if visible.next().is_some() {
+            return Err(());
+        }
+        match self.desktop.native_workflow_list() {
+            Ok(records) => {
+                let mut matching = records.iter().filter(|record| record.name == row.name);
+                let target = matching.next().ok_or(())?;
+                if target.id.is_empty() || matching.next().is_some()
+                    || records.iter().filter(|record| record.id == target.id).count() != 1 {
+                    return Err(());
+                }
+                Ok(Some(target.id.clone()))
+            }
+            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => Ok(None),
+            Err(_) => Err(()),
+        }
+    }
+
     pub fn open_workflow_context_menu(&mut self, workflow_id: &str, point: PointerPress) {
+        self.workflow_context_menu = None;
+        if self.active != crate::types::Section::Workflows
+            || self.workflow_side_tab != WorkflowSideTab::Workflows {
+            return;
+        }
+        let Ok(saved_id) = self.saved_workflow_menu_target(workflow_id) else { return };
         self.workflow_context_menu = Some(WorkflowContextMenuRequest {
             workflow_id: workflow_id.to_owned(),
+            saved_id,
             point: (point.x, point.y),
         });
+    }
+
+    pub(crate) fn choose_workflow_context_action(
+        &mut self, row_key: &str, action: WorkflowRowMenuAction, tx: &mut Tx,
+    ) {
+        let Some(request) = self.workflow_context_menu.take() else { return };
+        if self.active != crate::types::Section::Workflows
+            || self.workflow_side_tab != WorkflowSideTab::Workflows
+            || request.workflow_id != row_key
+            || self.saved_workflow_menu_target(row_key) != Ok(request.saved_id.clone()) {
+            return;
+        }
+        let Some(row) = self.workflow_list.iter().find(|row| row.id == row_key).cloned() else { return };
+        match action {
+            WorkflowRowMenuAction::Open => self.select_workflow_list_item(&row),
+            WorkflowRowMenuAction::CopyName => tx.copy(row.name),
+            WorkflowRowMenuAction::Delete => {
+                let Some(saved_id) = request.saved_id else { return };
+                self.ask_workflow_delete(row_key);
+                if let Some(confirm) = self.workflow_confirm_request.as_mut() {
+                    confirm.kind = WorkflowConfirmKind::DeleteSavedWorkflow {
+                        row_key: row_key.to_owned(),
+                        saved_id,
+                    };
+                }
+            }
+        }
     }
 }
