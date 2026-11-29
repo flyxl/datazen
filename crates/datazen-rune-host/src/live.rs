@@ -223,6 +223,7 @@ enum HostJob {
         stop: Arc<std::sync::atomic::AtomicBool>,
         script: bool,
         target: Option<datazen_ui_api::NativeQueryDatabase>,
+        owner: Option<ScopedQueryOwner>,
         configured_limit: Option<u32>,
     },
     ExplainQuery {
@@ -365,6 +366,20 @@ struct LiveSession {
     connection: Option<String>,
     /// The connection's read-only flag, as opened (N6's commit facts).
     read_only: bool,
+}
+
+/// An ordinary query explicitly targeted by the live editor. Carry the
+/// session generation through the worker queue, even when names repeat.
+struct ScopedQueryOwner {
+    session_generation: u32,
+}
+
+impl ScopedQueryOwner {
+    fn allows(
+        &self, session: &LiveSession, target: &datazen_ui_api::NativeQueryDatabase,
+    ) -> bool {
+        self.session_generation == session.generation && session.allows_query_database(target)
+    }
 }
 
 impl LiveSession {
@@ -949,7 +964,31 @@ impl LiveAdapter {
                             ));
                             HostAnswer::QueryExplained { generation, result }
                         }
-                        HostJob::RunQuery { generation, sql, stop, script, target, configured_limit } => {
+                        HostJob::RunQuery { generation, sql, stop, script, target, owner, configured_limit } => {
+                            if let Some(owner) = owner {
+                                use std::sync::atomic::Ordering;
+                                let error = if stop.load(Ordering::Acquire) {
+                                    Some("The query was cancelled before execution.")
+                                } else if !worker_session.lock().is_ok_and(|session| {
+                                    target.as_ref().is_some_and(|target| owner.allows(&session, target))
+                                }) {
+                                    Some("The selected query session is no longer current.")
+                                } else {
+                                    None
+                                };
+                                if let Some(error) = error {
+                                    let answer = if script {
+                                        HostAnswer::QueryScriptPages { generation, pages: Err(error.into()) }
+                                    } else {
+                                        HostAnswer::QueryPage {
+                                            generation, page: Err(error.into()), execution_stats: None, csv_source: None,
+                                        }
+                                    };
+                                    if answer_tx.send(answer).is_err() { break; }
+                                    // An unsubmitted query has no execution history or artifact.
+                                    continue;
+                                }
+                            }
                             let started = std::time::Instant::now();
                             let output = runtime.block_on(run_query_observed(
                                 &worker_runtime,
@@ -3023,12 +3062,13 @@ impl LiveAdapter {
     fn enqueue_query(
         &mut self, generation: u32, sql: String, script: bool,
         target: Option<datazen_ui_api::NativeQueryDatabase>,
+        owner: Option<ScopedQueryOwner>,
     ) -> bool {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let configured_limit = self.settings_document.lock().ok()
             .and_then(|settings| effective_native_select_limit(&settings).effective_rows);
         let job = HostJob::RunQuery {
-            generation, sql, stop: Arc::clone(&stop), script, target, configured_limit,
+            generation, sql, stop: Arc::clone(&stop), script, target, owner, configured_limit,
         };
         let sent = self.jobs.lock().is_ok_and(|jobs| jobs.send(job).is_ok());
         if sent {
@@ -3374,7 +3414,7 @@ impl DesktopAdapter for LiveAdapter {
         if !self.supports_native_query_script() {
             return false;
         }
-        self.enqueue_query(generation, sql, true, None)
+        self.enqueue_query(generation, sql, true, None, None)
     }
 
     fn native_value_search_scope(&self) -> Option<datazen_ui_api::NativeValueSearchScope> {
@@ -3420,10 +3460,14 @@ impl DesktopAdapter for LiveAdapter {
         &mut self, generation: u32, sql: String,
         target: datazen_ui_api::NativeQueryDatabase, script: bool,
     ) -> bool {
-        if !self.session.lock().is_ok_and(|session| session.allows_query_database(&target)) {
-            return false;
-        }
-        self.enqueue_query(generation, sql, script, Some(target))
+        let owner = {
+            let Ok(session) = self.session.lock() else { return false };
+            if !session.allows_query_database(&target) {
+                return false;
+            }
+            ScopedQueryOwner { session_generation: session.generation }
+        };
+        self.enqueue_query(generation, sql, script, Some(target), Some(owner))
     }
 
     fn supports_native_explain(&self) -> bool {
@@ -3559,7 +3603,7 @@ impl DesktopAdapter for LiveAdapter {
                 connection_id,
             },
             AdapterJob::RunQuery { generation, sql } => {
-                return self.enqueue_query(generation, sql, false, None);
+                return self.enqueue_query(generation, sql, false, None, None);
             }
             AdapterJob::ValueSearch {
                 generation,
@@ -6059,6 +6103,34 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("the query job never answered");
+    }
+
+    #[test]
+    fn scoped_query_worker_drops_retired_or_cancelled_owner_before_dispatch() {
+        let root = tempfile::tempdir().unwrap();
+        let mut adapter = opened_sqlite_adapter(root.path(), "readonly.sqlite", true);
+        let target = adapter.native_query_database_context().unwrap().current;
+        let history = root.path().join("query-history.json");
+        let before = std::fs::read(&history).ok();
+        assert!(adapter.begin_job(AdapterJob::OpenConnection {
+            generation: 7, id: target.connection_id.clone(),
+        }));
+        poll_open(&mut adapter).unwrap(); // Same profile and database, newer owner.
+        for (session_generation, cancelled, expected) in [
+            (1, false, "The selected query session is no longer current."),
+            (7, true, "The query was cancelled before execution."),
+        ] {
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(cancelled));
+            adapter.jobs.lock().unwrap().send(HostJob::RunQuery {
+                generation: 8, sql: "SELECT 17 AS scoped_value".into(), stop,
+                script: false, target: Some(target.clone()),
+                owner: Some(ScopedQueryOwner { session_generation }), configured_limit: None,
+            }).unwrap();
+            assert_eq!(poll_query(&mut adapter).unwrap_err(), expected);
+            assert_eq!(std::fs::read(&history).ok(), before);
+        }
+        assert!(adapter.begin_native_query_at(9, "SELECT 23 AS scoped_value".into(), target, false));
+        assert_eq!(poll_query(&mut adapter).unwrap().rows, vec![vec!["23".to_owned()]]);
     }
 
     #[test]
