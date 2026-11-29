@@ -3707,15 +3707,30 @@ impl DesktopAdapter for LiveAdapter {
         Ok((name, token))
     }
 
+    fn cancel_saved_connection_rename(&mut self, id: &str, token: &str) {
+        crate::store::connection_rename::revoke_review(&mut self.rename_review, id, token);
+    }
+
     fn rename_saved_connection(&mut self, id: &str, token: &str, name: &str) -> Result<(), String> {
         let (_, _, stamp) = self.rename_review.as_ref()
             .filter(|(target, current, _)| target == id && current == token)
             .ok_or_else(|| "The Rename request is no longer current.".to_owned())?;
-        self.rename_repository.as_ref()
+        use crate::store::connection_rename::RenameError;
+        let result = self.rename_repository.as_ref()
             .ok_or_else(|| "Connection Rename is unavailable.".to_owned())?
-            .rename_connection(id, *stamp, name).map_err(|error| error.to_string())?;
-        self.rename_review = None;
-        Ok(())
+            .rename_connection(id, *stamp, name);
+        match result {
+            Ok(changed) => {
+                if changed { self.cancel_saved_connection_rename(id, token); }
+                Ok(())
+            }
+            Err(RenameError::Rejected) => {
+                self.cancel_saved_connection_rename(id, token);
+                Err("The saved connection changed or is unavailable.".into())
+            }
+            Err(RenameError::InvalidName) => Err("Enter a valid connection name.".into()),
+            Err(RenameError::Store(error)) => Err(error.to_string()),
+        }
     }
 
     fn save_connection(&mut self, draft: &ConnectionDraft) -> Result<(), String> {
