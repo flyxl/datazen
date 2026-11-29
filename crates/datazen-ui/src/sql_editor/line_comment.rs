@@ -52,6 +52,26 @@ impl SqlEditor {
     }
 }
 
+/// Apply the same keyboard planner to Rune's bound single-selection editor.
+pub(crate) fn toggle_text_edit_line_comments(edit: &mut rune::TextEdit) -> bool {
+    if edit.is_composing() { return false; }
+    let (from, to) = edit.range();
+    let (anchor, head) = if edit.anchor > edit.focus { (to, from) } else { (from, to) };
+    let selection = Selection { main: 0, ranges: vec![Sel { anchor, head }] };
+    let (edits, adding) = plan(&edit.text, &selection);
+    if edits.is_empty() { return false; }
+    let mapped = map_selection(&selection, &edits, adding);
+    let (anchor, head) = (mapped.main().anchor, mapped.main().head);
+    edit.undo_group(|edit| {
+        for change in edits.iter().rev() {
+            edit.set_selection(change.from, change.to);
+            edit.insert(change.insert);
+        }
+        edit.set_selection(anchor, head);
+    });
+    true
+}
+
 fn logical_lines(doc: &str) -> Vec<LogicalLine> {
     let mut lines = Vec::new();
     let mut from = 0;

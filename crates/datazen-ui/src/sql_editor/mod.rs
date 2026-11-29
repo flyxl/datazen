@@ -20,6 +20,7 @@ mod highlight;
 mod input;
 mod literal_cursor;
 mod line_comment;
+pub(crate) use line_comment::toggle_text_edit_line_comments;
 mod manual_completion;
 mod model;
 mod navigation;
