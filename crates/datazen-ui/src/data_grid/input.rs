@@ -32,6 +32,9 @@ pub fn on_key(grid: &mut DataGrid, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn on_table_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.selected_bound_table().is_some() && ev.is_command('c') {
+        return true;
+    }
     if !state.grid.is_projected() {
         return on_key(&mut state.grid, ev, tx);
     }

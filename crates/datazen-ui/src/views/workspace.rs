@@ -96,11 +96,18 @@ pub fn workspace_body(
     let content = if query_selected(state) {
         query_workspace(state, theme, dark, layer)
     } else if let Some((database, schema)) = &state.er_schema {
+        super::er::open_table::mount(state, dark, layer);
         er_view(state, database, schema, theme, dark)
     } else if let Some(error) = state.table_read_error.as_ref().filter(|_| table_selected) {
         col().key("table-read-error").w_full().padding(16.0).child(
             text(error.clone()).font(type_::LABEL).color(theme.text).w_full(),
         )
+    } else if let Some(owner) = state.selected_bound_table() {
+        if state.bound_structure_is_current(owner) {
+            table_workspace(state, theme, dark, layer)
+        } else {
+            super::notice_row("bound-table-stale", t("ddl.loadFailed"), theme)
+        }
     } else if table_selected && state.grid.has_page() {
         // A retained table page is not active after its last tab is closed.
         crate::data_grid::freeze::mount_menu(state, dark, layer);
@@ -156,6 +163,7 @@ pub fn workspace_empty(theme: tok::Theme) -> El {
 /// The stock SQLite table route, not a stale page, query result, or drawer.
 pub(super) fn live_sqlite_table_page(state: &AppState) -> bool {
     if state.active != Section::Workspace
+        || state.selected_bound_table().is_some()
         || state.native_kv.is_some()
         || state.er_schema.is_some()
         || state.table_read_error.is_some()
@@ -184,7 +192,11 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .selected()
         .map(|tab| tab.title.clone())
         .unwrap_or_default();
+    let bound = state.selected_bound_table().is_some();
     let body = match state.table_view {
+        TableView::Columns | TableView::Indexes | TableView::ForeignKeys | TableView::Ddl if bound => {
+            super::bound_columns_view(state, theme)
+        }
         TableView::Data => {
             // React's DataTable scroll area inherits the parent bg-surface.
             // Give this table canvas that role without changing the status
@@ -203,7 +215,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 viewport,
                 dark,
                 live_sqlite,
-                crate::data_grid::field_filter::mount(state, dark, layer),
+                if bound { None } else { crate::data_grid::field_filter::mount(state, dark, layer) },
             )
         }
         TableView::Ddl => ddl_view(state, &title, theme),
@@ -238,6 +250,9 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
         .fill(k.c.layer_02)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     for (key, label, view) in tabs {
+        if state.selected_bound_table().is_some() && !matches!(view, TableView::Data | TableView::Columns) {
+            continue;
+        }
         let active = state.table_view == view;
         let mut tab = row().key(key).h(36.0).px(20.0).shrink().center_y()
             .role("button").label(label).checked(active).focusable(true)

@@ -55,6 +55,17 @@ impl TableNextProbe {
 
 impl AppState {
     pub fn show_table(&mut self, title: &str) -> bool {
+        if let Some(owner) = self.selected_bound_table().cloned() {
+            if title != owner.table || !self.request_bound_table(owner, self.table_page) {
+                self.grid = DataGrid::new();
+                self.grid.set_editable(false);
+                self.table_loading = None;
+                self.table_read_error = Some("The selected table session changed. Reopen the table.".into());
+                return false;
+            }
+            return true;
+        }
+
         // N1: a live host takes the read as a job and answers on its own
         // schedule. Until the delivery lands the grid keeps its previous
         // page and the footer says the read is in flight; a declined job
@@ -237,7 +248,8 @@ impl AppState {
         if let Some(sort) = sort {
             self.manual_table_sorts.insert(id, sort);
         } else {
-            self.manual_table_sorts.remove(&id);
+            self.bound_table_tabs.remove(&id);
+        self.manual_table_sorts.remove(&id);
         }
     }
 
@@ -866,6 +878,53 @@ impl AppState {
         self.structure_generation
     }
 
+    pub(crate) fn selected_bound_table(&self) -> Option<&datazen_ui_api::NativeStructureTarget> {
+        self.bound_table_tabs.get(&self.tabs.selected()?.id)
+    }
+
+    pub(crate) fn bound_structure_is_current(&self, target: &datazen_ui_api::NativeStructureTarget) -> bool {
+        self.active == Section::Workspace && self.connect_loading.is_none()
+            && self.desktop_connection.as_deref() == Some(target.connection.as_str())
+            && self.navigator_value_search_session_generation == Some(target.session)
+            && self.selected_table().as_deref() == Some(target.table.as_str())
+            && self.desktop_catalog.as_ref().is_some_and(|catalog| {
+                let mut candidates = catalog.databases.iter().flat_map(|db| {
+                    db.schemas.iter().flat_map(move |schema| schema.tables.iter().chain(&schema.views)
+                        .map(move |name| (db, schema, name)))
+                }).filter(|(_, _, name)| *name == &target.table);
+                candidates.next().is_some_and(|(db, schema, _)| db.name == target.database
+                    && schema.name == target.schema && schema.tables.contains(&target.table))
+                    && candidates.next().is_none()
+            })
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn request_bound_table(&mut self, target: datazen_ui_api::NativeStructureTarget, page: u32) -> bool {
+        if !self.bound_structure_is_current(&target) { return false; }
+        let generation = self.next_read_generation();
+        if !self.desktop.begin_job(AdapterJob::ReadBoundTable {
+            generation, target: target.clone(), page, page_size: self.table_page_size(),
+            sort: self.manual_sort_for_table(&target.table).cloned(), filter: self.filter.clone(),
+        }) { return false; }
+        self.table_read_error = None;
+        self.table_loading = Some(generation);
+        self.grid.set_editable(false);
+        self.bound_table = Some((generation, target, None));
+        true
+    }
+
+    // No UI route consumes this foundation yet. Never fall through to an unscoped read.
+    #[allow(dead_code)]
+    pub(crate) fn request_bound_structure(&mut self, target: datazen_ui_api::NativeStructureTarget) -> bool {
+        if !self.bound_structure_is_current(&target) { return false; }
+        let generation = self.next_structure_generation();
+        if !self.desktop.begin_job(AdapterJob::ReadBoundStructure { generation, target: target.clone() }) {
+            return false;
+        }
+        self.bound_structure = Some((generation, target, None));
+        true
+    }
+
     /// E1: ask for one table's structure as a job — the four reads (DDL,
     /// columns, indexes, foreign keys) travel together and land as one
     /// delivery. A host that declines the job keeps the synchronous reads:
@@ -873,6 +932,13 @@ impl AppState {
     /// process's memory port is memory-speed — the same cache fills on the
     /// spot and the render path stays adapter-free either way.
     pub fn begin_structure_read(&mut self, table: &str) {
+        if let Some(owner) = self.selected_bound_table().cloned() {
+            if table == owner.table {
+                self.request_bound_structure(owner);
+            }
+            return;
+        }
+
         let generation = self.next_structure_generation();
         let job = AdapterJob::ReadStructure {
             generation,
@@ -1168,6 +1234,23 @@ impl AppState {
             AdapterDelivery::NativeTablePage { generation, page } => {
                 self.deliver_table_page(generation, page);
             }
+            AdapterDelivery::BoundTable { generation, target, result } => {
+                if !self.bound_structure_is_current(&target) { return; }
+                if let Some((waiting, owner, slot)) = &mut self.bound_table {
+                    if *waiting == generation && *owner == target && slot.is_none() {
+                        *slot = Some(result.clone());
+                        self.deliver_table_page(generation, result);
+                    }
+                }
+            }
+            AdapterDelivery::BoundStructure { generation, target, result } => {
+                if !self.bound_structure_is_current(&target) { return; }
+                if let Some((waiting, owner, slot)) = &mut self.bound_structure {
+                    if *waiting == generation && *owner == target && slot.is_none() {
+                        *slot = Some(result);
+                    }
+                }
+            }
             AdapterDelivery::StructureRead {
                 generation,
                 table,
@@ -1354,6 +1437,12 @@ impl AppState {
     /// Any tab event lands in the workspace: the selected tab decides what the
     /// workspace shows, so the tab strip and its content stay on one page.
     pub fn sync_grid_to_selected_tab(&mut self) {
+        self.bound_structure = None;
+        let previous_bound_read = self.bound_table.take().is_some();
+        if previous_bound_read || self.selected_bound_table().is_some() {
+            self.grid = DataGrid::new();
+            self.grid.set_editable(false);
+        }
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
         if self.result_find_owner.is_some() && !self.native_result_find_open() {
@@ -1373,6 +1462,9 @@ impl AppState {
             .map(|tab| (tab.kind, tab.title.clone()));
         match selected {
             Some((TabKind::Table, title)) => {
+                if self.selected_bound_table().is_some() {
+                    self.begin_structure_read(&title);
+                }
                 self.show_table(&title);
             }
             Some((TabKind::Query, _)) | None => {}
@@ -1417,5 +1509,86 @@ impl AppState {
             let value = self.grid.cell(row, col);
             let _ = self.workspace.stage_cell(row, &column, value);
         }
+    }
+}
+
+#[cfg(test)]
+mod bound_structure_tests {
+    use super::*;
+    use datazen_ui_api::{Catalog, DatabaseNode, NativeStructureTarget, SchemaNode, TableStructure};
+
+    #[test]
+    fn bound_tab_reload_and_structure_never_fall_back_to_bare_jobs() {
+        use std::{cell::RefCell, rc::Rc};
+        use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
+
+        struct Capture(Rc<RefCell<Vec<AdapterJob>>>);
+        impl DesktopAdapter for Capture {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+            fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage, String> {
+                panic!("bound tab attempted bare synchronous read")
+            }
+            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+                panic!("fixture is read only")
+            }
+            fn begin_job(&mut self, job: AdapterJob) -> bool {
+                assert!(matches!(&job, AdapterJob::ReadBoundTable { .. } | AdapterJob::ReadBoundStructure { .. }));
+                self.0.borrow_mut().push(job);
+                true
+            }
+        }
+
+        let mut state = AppState::default();
+        let capture = Rc::new(RefCell::new(Vec::new()));
+        state.desktop = Box::new(Capture(capture.clone()));
+        state.active = Section::Workspace;
+        state.desktop_connection = Some("real".into());
+        state.navigator_value_search_session_generation = Some(11);
+        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode { name: "fixture".into(),
+            schemas: vec![SchemaNode { name: "fixture".into(), tables: vec!["shared".into()], views: vec![] }]
+        }]});
+        let target = NativeStructureTarget { connection: "real".into(), session: 11, database: "fixture".into(),
+            schema: "fixture".into(), table: "shared".into() };
+        let id = state.open_bound_table_tab(target.clone()).unwrap();
+        assert_eq!(state.tabs.selected().unwrap().id, id);
+        state.table_page = 2;
+        state.filter = Some(ColumnFilter { column: "note".into(), contains: "synthetic".into() });
+        state.reload_table_page();
+        let jobs = capture.borrow();
+        assert!(matches!(&jobs[0], AdapterJob::ReadBoundStructure { target: owner, .. } if owner == &target));
+        assert!(matches!(&jobs[1], AdapterJob::ReadBoundTable { target: owner, page: 0, .. } if owner == &target));
+        assert!(matches!(&jobs[2], AdapterJob::ReadBoundTable { target: owner, page: 2, filter: Some(filter), .. }
+            if owner == &target && filter.contains == "synthetic"));
+        drop(jobs);
+        state.navigator_value_search_session_generation = Some(12);
+        state.reload_table_page();
+        assert_eq!(capture.borrow().len(), 3);
+        assert!(!state.grid.is_editable());
+        assert!(state.table_read_error.is_some());
+    }
+
+    #[test]
+    fn bound_delivery_keeps_only_the_latest_selected_session() {
+        let mut state = AppState::default();
+        state.active = Section::Workspace;
+        state.desktop_connection = Some("second".into());
+        state.navigator_value_search_session_generation = Some(2);
+        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode { name: "fixture".into(),
+            schemas: vec![SchemaNode { name: "fixture".into(), tables: vec!["shared".into()], views: vec![] }]
+        }]});
+        state.tabs.open(TabKind::Table, "shared").unwrap();
+        let target = NativeStructureTarget { connection: "second".into(), session: 2, database: "fixture".into(),
+            schema: "fixture".into(), table: "shared".into() };
+        let old = NativeStructureTarget { connection: "first".into(), session: 1, ..target.clone() };
+        state.bound_structure = Some((8, target.clone(), None));
+        let delivery = |generation, target, sql: &str| AdapterDelivery::BoundStructure { generation, target,
+            result: Ok(TableStructure { ddl: sql.into(), ..Default::default() }) };
+        state.deliver_host_job(delivery(8, old, "wrong connection"));
+        state.deliver_host_job(delivery(7, target.clone(), "wrong generation"));
+        assert!(state.bound_structure.as_ref().unwrap().2.is_none());
+        state.deliver_host_job(delivery(8, target.clone(), "exact"));
+        state.deliver_host_job(delivery(8, target, "duplicate"));
+        assert_eq!(state.bound_structure.unwrap().2.unwrap().unwrap().ddl, "exact");
+        assert!(state.structures.is_empty());
     }
 }

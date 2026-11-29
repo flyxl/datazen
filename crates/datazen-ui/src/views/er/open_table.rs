@@ -1,0 +1,106 @@
+//! Stock ER table-node menu. Only controlled SQLite read-only targets are exposed.
+use crate::{AppState, i18n::t, types::Section, ui::{kit::kit, menu::{context_menu, Item}}};
+use datazen_ui_api::NativeStructureTarget;
+use rune::{el, El, PointerPress};
+
+#[derive(Default)]
+pub(crate) struct State {
+    nonce: u64,
+    menu: Option<(NativeStructureTarget, PointerPress)>,
+}
+impl State {
+    pub(crate) fn close(&mut self) { self.menu = None; }
+}
+
+fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<NativeStructureTarget> {
+    if s.active != Section::Workspace || s.connect_loading.is_some() || s.grid.editing
+        || s.grid.dirty_cells() != 0 || s.commit_loading.is_some() || super::super::query_selected(s)
+        || !s.er_schema.as_ref().is_some_and(|(db, sc)| db == database && sc == schema)
+        || table.trim() != table || table.is_empty() || database != schema
+    { return None; }
+    let connection = s.desktop_connection.as_ref()?;
+    let session = s.navigator_value_search_session_generation?;
+    if !s.desktop_connections.as_ref()?.iter().any(|p| &p.id == connection && p.engine == "sqlite") {
+        return None;
+    }
+    let catalog = s.desktop_catalog.as_ref()?;
+    let mut matches = catalog.databases.iter().flat_map(|db| db.schemas.iter().flat_map(move |sc|
+        sc.tables.iter().map(|name| (db, sc, name, true))
+            .chain(sc.views.iter().map(|name| (db, sc, name, false)))
+    )).filter(|(_, _, name, _)| *name == table);
+    if !matches.next().is_some_and(|(db, sc, _, table)| table && db.name == database && sc.name == schema)
+        || matches.next().is_some() { return None; }
+    Some(NativeStructureTarget { connection: connection.clone(), session,
+        database: database.into(), schema: schema.into(), table: table.into() })
+}
+pub(crate) fn bind(s: &AppState, db: &str, schema: &str, table: &str, node: El) -> El {
+    let Some(owner) = target(s, db, schema, table) else { return node; };
+    node.on_secondary_press(move |s: &mut AppState, point, _| {
+        if target(s, &owner.database, &owner.schema, &owner.table).as_ref() != Some(&owner) { return; }
+        s.er_open_menu.nonce = s.er_open_menu.nonce.wrapping_add(1);
+        s.er_open_menu.menu = Some((owner.clone(), point));
+    })
+}
+pub(crate) fn active(s: &AppState) -> bool {
+    s.er_open_menu.menu.as_ref().is_some_and(|(owner, _)|
+        target(s, &owner.database, &owner.schema, &owner.table).as_ref() == Some(owner))
+}
+pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
+    if !active(s) { return; }
+    let Some((owner, point)) = &s.er_open_menu.menu else { return; };
+    let owner = owner.clone();
+    let nonce = s.er_open_menu.nonce;
+    let _ = context_menu::<AppState>("er-open-table", el().size(0.0, 0.0).a11y_hidden(), Some(*point))
+        .item(Item::new(t("schemaTree.openTable")).on_select(move |s| {
+            if !active(s) || s.er_open_menu.nonce != nonce { return; }
+            s.open_bound_table_tab(owner.clone());
+        }))
+        .on_close(move |s| { if s.er_open_menu.nonce == nonce { s.er_open_menu.close(); } })
+        .build(kit(dark), layer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::{AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionProfile, DatabaseNode,
+        DesktopAdapter, SchemaNode, TablePage};
+    use rune::{Env, Runtime};
+
+    struct ReadOnly;
+    impl DesktopAdapter for ReadOnly {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("bare page") }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> { panic!("write") }
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            assert!(matches!(job, AdapterJob::ReadBoundTable { .. } | AdapterJob::ReadBoundStructure { .. }));
+            true
+        }
+    }
+    #[test]
+    fn mounted_er_secondary_click_opens_the_bound_read_only_tab() {
+        let mut s = AppState::default();
+        s.desktop = Box::new(ReadOnly);
+        s.active = Section::Workspace;
+        s.desktop_connection = Some("fixture".into());
+        s.navigator_value_search_session_generation = Some(7);
+        s.desktop_connections = Some(vec![ConnectionProfile { id:"fixture".into(), name:"Fixture".into(), engine:"sqlite".into(), host:None }]);
+        s.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode { name:"fixture".into(), schemas:vec![
+            SchemaNode {name:"fixture".into(),tables:vec!["shared".into()],views:vec![]}
+        ]}]});
+        s.er_schema = Some(("fixture".into(), "fixture".into()));
+        let mut rt = Runtime::new(s, crate::app::view, (1440.0,900.0), Env {system_dark:false,scale:1.0});
+        rt.frame(0.0); rt.settle_all();
+        let (x,y) = rt.find("er-title-shared").expect("mounted ER node");
+        rt.secondary_down(x,y); rt.secondary_up(x,y); rt.frame(0.0); rt.settle_all();
+        let (x,y) = rt.find("er-open-table-item0").expect("stock ER context menu");
+        rt.pointer_down(x,y); rt.pointer_up(x,y); rt.frame(0.0); rt.settle_all();
+        assert_eq!(rt.state.selected_bound_table().unwrap().table, "shared");
+        assert_eq!(rt.state.selected_bound_table().unwrap().session, 7);
+        assert!(rt.state.er_schema.is_none());
+        for key in ["view-fks", "view-ddl", "view-indexes", "commit-staged"] {
+            assert!(rt.find(key).is_none(), "{key} is unsupported for the scoped read-only tab");
+        }
+        assert!(rt.find("view-data").is_some());
+        assert!(rt.find("view-columns").is_some());
+    }
+}
