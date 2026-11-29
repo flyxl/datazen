@@ -644,14 +644,33 @@ fn workflow_context_menu_copies_and_refuses_a_stale_id() {
     assert!(rt.state.workflow_context_menu.is_none());
     assert!(rt.find("workflow-tab-wf-1").is_none());
 
-    rt.secondary_down(x, y);
-    rt.secondary_up(x, y);
-    // A stale menu that claims a real registry ID cannot act on the
-    // demo's row (and must not fall back to deleting a display name).
-    rt.state.workflow_context_menu.as_mut().unwrap().saved_id = Some("stale".into());
+    // Settle the outgoing overlay, then drive another real gesture against
+    // the currently drawn row. Rune queues the secondary-press callback;
+    // the next frame dispatches it before we may inspect its request.
     rt.settle_all();
     rt.frame(0.0);
+    assert!(rt.find("workflow-context-audit-menu").is_none());
+    let (x, y) = rt.find("workflow-audit").expect("the row after dismissal");
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(rt.find("workflow-context-audit-menu").is_some(), "real menu reopens");
+    let request = rt.state.workflow_context_menu.as_mut().expect("reopened menu request");
+    assert_eq!(request.workflow_id, "audit");
+    assert_eq!(request.point, (x, y));
+    assert!(request.saved_id.is_none(), "the demo has no saved ID");
+    // Inject a stale candidate only after the real gesture landed. The
+    // enabled Delete then has to dispatch and refuse that candidate.
+    request.saved_id = Some("stale".into());
+    rt.settle_all();
+    rt.frame(0.0);
+    let delete = rt.elements().into_iter()
+        .find(|element| element.key.as_deref() == Some("workflow-context-audit-item1"))
+        .expect("delete item");
+    assert!(delete.focusable, "exercise the actionable stale-ID handler");
     click(&mut rt, "workflow-context-audit-item1");
+    assert!(rt.state.workflow_context_menu.is_none(), "the click consumed the menu");
     assert!(rt.state.workflow_confirm_request.is_none());
     assert!(rt.find("workflow-audit").is_some());
 }
