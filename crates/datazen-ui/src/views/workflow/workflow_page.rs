@@ -2556,7 +2556,7 @@ mod query_step_comment_key_tests {
     #[test]
     fn mounted_visual_query_comment_keys_edit_only_the_focused_duplicate_id_and_undo() {
         let mut state = AppState::default();
-        state.select(Section::Workflows);
+        state.select(crate::Section::Workflows);
         state.open_workflow_edit_panel(None);
         let same_sql = "  SELECT '多隆';
     SELECT 2;";
