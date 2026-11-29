@@ -71,8 +71,8 @@ pub struct HistoryEntryVm {
     pub success: bool,
     pub database: Option<String>,
     pub schema: Option<String>,
-    pub execution_time_ms: i64,
-    pub rows_affected: Option<i64>,
+    pub execution_time_ms: u64,
+    pub rows_affected: Option<u64>,
     /// Preformatted display string (React uses `toLocaleString()`; caller provides display text).
     pub executed_at: String,
     pub sql: String,

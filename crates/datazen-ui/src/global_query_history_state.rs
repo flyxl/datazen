@@ -183,6 +183,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preserves_full_native_metric_range_and_unknown_rows() {
+        use datazen_ui_api::{GlobalQueryHistoryEntry, QueryHistoryRecord};
+
+        let mut history = GlobalQueryHistoryState::default();
+        history.vm.open = true;
+        history.vm.loading = true;
+        let epoch = history.invalidate();
+        let make_row = |id: &str, rows_affected| GlobalQueryHistoryEntry {
+            connection_id: "fixture".into(),
+            record: QueryHistoryRecord {
+                id: id.into(),
+                database: None,
+                executed_at: "2026-11-29T00:00:00Z".into(),
+                sql: "SELECT 1".into(),
+                success: true,
+                error_message: None,
+            },
+            schema: None,
+            execution_time_ms: u64::MAX,
+            rows_affected,
+        };
+        history.deliver(epoch, Ok(GlobalQueryHistoryPage {
+            entries: vec![make_row("known", Some(u64::MAX)), make_row("unknown", None)],
+            total: 2,
+        }));
+        assert_eq!(history.vm.page.entries[0].entry.execution_time_ms, u64::MAX);
+        assert_eq!(history.vm.page.entries[0].entry.rows_affected, Some(u64::MAX));
+        assert_eq!(history.vm.page.entries[1].entry.rows_affected, None);
+    }
+
+    #[test]
     fn read_cannot_land_after_filter_change_or_modal_reopen() {
         let mut history = GlobalQueryHistoryState::default();
         history.vm.open = true;
