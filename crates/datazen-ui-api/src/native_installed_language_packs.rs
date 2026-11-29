@@ -26,3 +26,20 @@ pub enum NativeLanguagePackPreviewError {
     Unreadable,
     Invalid,
 }
+
+/// A single reviewed package in the native host. No file path is accepted
+/// when confirming this receipt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeLanguagePackInstallReview {
+    pub token: String,
+    pub preview: NativeLanguagePackPreview,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeLanguagePackInstallError {
+    Unsupported,
+    Unreadable,
+    Invalid,
+    StaleReview,
+    AlreadyInstalled,
+}

@@ -56,6 +56,13 @@ mod tests {
 pub(crate) fn preview(
     picked: &Path,
 ) -> Result<datazen_ui_api::NativeLanguagePackPreview, datazen_ui_api::NativeLanguagePackPreviewError> {
+    inspect_picked(picked).map(|(summary, _)| summary)
+}
+
+#[cfg(unix)]
+fn inspect_picked(
+    picked: &Path,
+) -> Result<(datazen_ui_api::NativeLanguagePackPreview, Vec<u8>), datazen_ui_api::NativeLanguagePackPreviewError> {
     use datazen_ui_api::{NativeLanguagePackPreview, NativeLanguagePackPreviewError as E};
     use rustix::fs::{Mode, OFlags};
     use sha2::{Digest, Sha256};
@@ -86,13 +93,13 @@ pub(crate) fn preview(
     let review = datazen::language_packs::inspect_language_pack_bytes(
         &bytes, scratch.path(), ARCHIVE_LIMIT, EXPANDED_LIMIT,
     ).map_err(|_| E::Invalid)?;
-    Ok(NativeLanguagePackPreview {
+    Ok((NativeLanguagePackPreview {
         code: review.manifest.code,
         label: review.manifest.label,
         version: review.manifest.version,
         messages: review.domains.iter().map(|domain| domain.message_count).sum(),
         sha256: hash,
-    })
+    }, bytes))
 }
 
 #[cfg(all(unix, test))]
@@ -109,4 +116,138 @@ fn native_preview_requires_a_regular_selected_zip_and_never_rewrites_it() {
     assert_eq!(preview(&alias), Err(E::Unreadable));
     assert_eq!(preview(Path::new("relative.zip")), Err(E::Unreadable));
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use datazen_ui_api::{
+    NativeLanguagePackInstallError as InstallError, NativeLanguagePackInstallReview as InstallReview,
+};
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Default)]
+pub(crate) struct InstallReviewSlot {
+    pending: Option<(InstallReview, Vec<u8>, std::time::Instant)>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+impl InstallReviewSlot {
+    pub(crate) fn review(&mut self, picked: &Path) -> Result<InstallReview, InstallError> {
+        self.pending = None;
+        let (preview, bytes) = inspect_picked(picked).map_err(|error| match error {
+            datazen_ui_api::NativeLanguagePackPreviewError::Unreadable => InstallError::Unreadable,
+            _ => InstallError::Invalid,
+        })?;
+        let review = InstallReview { token: uuid::Uuid::new_v4().to_string(), preview };
+        self.pending = Some((review.clone(), bytes, std::time::Instant::now()));
+        Ok(review)
+    }
+
+    pub(crate) fn cancel(&mut self, token: &str) {
+        if self.pending.as_ref().is_some_and(|(review, _, _)| review.token == token) {
+            self.pending = None;
+        }
+    }
+
+    pub(crate) fn confirm(
+        &mut self, token: &str, profile: &Path,
+    ) -> Result<NativeInstalledLanguagePack, InstallError> {
+        if !self.pending.as_ref().is_some_and(|(review, _, _)| review.token == token) {
+            return Err(InstallError::StaleReview);
+        }
+        let (review, bytes, opened) = self.pending.take().ok_or(InstallError::StaleReview)?;
+        if opened.elapsed() > std::time::Duration::from_secs(300) {
+            return Err(InstallError::StaleReview);
+        }
+        publish_review(profile, review, &bytes)
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn publish_review(
+    profile: &Path, review: InstallReview, bytes: &[u8],
+) -> Result<NativeInstalledLanguagePack, InstallError> {
+    use rustix::{fs::{mkdirat, open, openat, renameat_with, Mode, OFlags, RenameFlags}, io::Errno};
+    let directory_flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let profile_dir = open(profile, directory_flags, Mode::empty())
+        .map_err(|_| InstallError::Unreadable)?;
+
+    // The shared installer may replace a previous install, so confine it to
+    // a fresh, private scratch directory. It never opens the original pick
+    // again, nor does it manage replacement policy for the user's catalog.
+    let scratch = tempfile::tempdir_in(profile).map_err(|_| InstallError::Unreadable)?;
+    let zip = scratch.path().join("reviewed.zip");
+    fs::write(&zip, bytes).map_err(|_| InstallError::Unreadable)?;
+    let stage = scratch.path().join("verified");
+    let validated = datazen::language_packs::install_from_zip(&zip, &stage)
+        .map_err(|_| InstallError::Invalid)?;
+    if validated.manifest.code != review.preview.code
+        || validated.manifest.label != review.preview.label
+        || validated.manifest.version != review.preview.version
+    {
+        return Err(InstallError::Invalid);
+    }
+    let code = validated.manifest.code;
+    let verified_dir = open(&stage, directory_flags, Mode::empty())
+        .map_err(|_| InstallError::Unreadable)?;
+    match mkdirat(&profile_dir, "language-packs", Mode::RUSR | Mode::WUSR | Mode::XUSR) {
+        Ok(()) | Err(Errno::EXIST) => {}
+        Err(_) => return Err(InstallError::Unreadable),
+    }
+    let packs = openat(&profile_dir, "language-packs", directory_flags, Mode::empty())
+        .map_err(|_| InstallError::Unreadable)?;
+    renameat_with(&verified_dir, code.as_str(), &packs, code.as_str(), RenameFlags::NOREPLACE)
+        .map_err(|error| if error == Errno::EXIST || error == Errno::NOTEMPTY {
+            InstallError::AlreadyInstalled
+        } else {
+            InstallError::Unreadable
+        })?;
+    Ok(NativeInstalledLanguagePack { code, label: validated.manifest.label })
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn install_uses_only_current_review_bytes_and_never_overwrites() {
+    use std::io::Write;
+    let source = tempfile::tempdir().unwrap();
+    let zip = source.path().join("pack.zip");
+    {
+        let mut writer = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        writer.start_file("manifest.json", opts).unwrap();
+        writer.write_all(br#"{"packVersion":1,"code":"ja","label":"Japanese","version":"1.0.0"}"#).unwrap();
+        writer.start_file("core.json", opts).unwrap();
+        writer.write_all(br#"{"common.ok":"OK"}"#).unwrap();
+        writer.finish().unwrap();
+    }
+    let profile = tempfile::tempdir().unwrap();
+    let mut slot = InstallReviewSlot::default();
+    let retired = slot.review(&zip).unwrap();
+    slot.cancel(&retired.token);
+    assert_eq!(slot.confirm(&retired.token, profile.path()), Err(InstallError::StaleReview));
+    assert!(!profile.path().join("language-packs").exists());
+
+    let expired = slot.review(&zip).unwrap();
+    if let Some((_, _, opened)) = slot.pending.as_mut() {
+        *opened -= std::time::Duration::from_secs(301);
+    }
+    assert_eq!(slot.confirm(&expired.token, profile.path()), Err(InstallError::StaleReview));
+    assert!(!profile.path().join("language-packs").exists());
+
+    let old = slot.review(&zip).unwrap();
+    let current = slot.review(&zip).unwrap();
+    slot.cancel(&old.token); // a late dismissal must not clear a newer review
+    assert_eq!(slot.confirm(&old.token, profile.path()), Err(InstallError::StaleReview));
+    let mut other_adapter = InstallReviewSlot::default();
+    assert_eq!(other_adapter.confirm(&current.token, profile.path()), Err(InstallError::StaleReview));
+    let duplicate = other_adapter.review(&zip).unwrap();
+    fs::write(&zip, b"replacement from after the review").unwrap();
+    let item = slot.confirm(&current.token, profile.path()).unwrap();
+    assert_eq!(item.code, "ja");
+    assert_eq!(list(profile.path()).unwrap(), vec![item]);
+    assert_eq!(slot.confirm(&current.token, profile.path()), Err(InstallError::StaleReview));
+    let core = profile.path().join("language-packs/ja/core.json");
+    let before = fs::read(core.as_path()).unwrap();
+    assert_eq!(other_adapter.confirm(&duplicate.token, profile.path()), Err(InstallError::AlreadyInstalled));
+    assert_eq!(fs::read(core).unwrap(), before);
+    assert_eq!(fs::read(&zip).unwrap(), b"replacement from after the review");
 }
