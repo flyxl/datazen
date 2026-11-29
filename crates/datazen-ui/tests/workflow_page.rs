@@ -620,30 +620,40 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
     assert!(rt.find("workflow-add-dashboard-dialog").is_none());
 }
 
-/// The context-menu seam's trigger — the row's secondary press records the
-/// workflow and the window point (the entries builder and the native host
-/// are T646's); the row's real edit/delete affordances stay the mean-while.
+/// The real anchored menu opens at the row and routes the copy action
+/// through the runtime clipboard. A stale saved-ID option cannot act.
 #[test]
-fn the_context_menu_seam_records_the_row_press() {
+fn workflow_context_menu_copies_and_refuses_a_stale_id() {
     let mut rt = runtime();
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
     let (x, y) = rt.find("workflow-audit").expect("the row");
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
+    rt.settle_all();
     rt.frame(0.0);
-    let request = rt
-        .state
-        .workflow_context_menu
-        .clone()
-        .expect("the seam's trigger record");
+    let request = rt.state.workflow_context_menu.as_ref().expect("actual anchored menu");
     assert_eq!(request.workflow_id, "audit");
-    assert_eq!(request.point, (x, y), "the window point the press happened at");
+    assert_eq!(request.point, (x, y));
+    assert!(rt.find("workflow-context-audit-menu").is_some());
+    click(&mut rt, "workflow-context-audit-item2");
+    assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("audit"));
+    assert!(rt.state.workflow_context_menu.is_none());
+    assert!(rt.find("workflow-tab-wf-1").is_none());
 
-    // The row's own affordances still exist as the mean-while actions.
-    assert!(rt.find("workflow-audit-edit").is_some());
-    assert!(rt.find("workflow-audit-delete").is_some());
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    // A stale menu that claims a real registry ID cannot act on the
+    // demo's row (and must not fall back to deleting a display name).
+    rt.state.workflow_context_menu.as_mut().unwrap().saved_id = Some("stale".into());
+    rt.settle_all();
+    rt.frame(0.0);
+    click(&mut rt, "workflow-context-audit-item1");
+    assert!(rt.state.workflow_confirm_request.is_none());
+    assert!(rt.find("workflow-audit").is_some());
 }
 
 /// The mount effect's halves and the command seams: the section entry

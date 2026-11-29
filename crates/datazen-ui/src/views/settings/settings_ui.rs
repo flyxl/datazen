@@ -157,6 +157,14 @@ pub fn toggle_row<S: 'static>(
     let mut switch = row()
         .key(format!("{}-switch", spec.key))
         .size(SWITCH_TRACK.0, SWITCH_TRACK.1)
+        // Match the React button's switch semantics, not a nameless generic
+        // clickable row. Keep disabled values discoverable without a tab stop.
+        .role("switch")
+        .label(spec.label.to_owned())
+        .checked(spec.checked)
+        .focusable(!spec.disabled)
+        .disabled(spec.disabled)
+        .focus_ring(2.0, 1.0, k.c.border_focus)
         .radius(SWITCH_TRACK.1 / 2.0)
         .fill(track)
         .pl(knob_x)
@@ -167,6 +175,7 @@ pub fn toggle_row<S: 'static>(
                 .size(SWITCH_KNOB, SWITCH_KNOB)
                 .radius(SWITCH_KNOB / 2.0)
                 .fill(Color::WHITE.alpha(alpha))
+                .a11y_hidden()
                 .center(),
         );
     if !spec.disabled {
@@ -199,6 +208,55 @@ mod tests {
         assert_eq!(SWITCH_KNOB, 14.0);
         assert_eq!(SWITCH_KNOB_X, (3.0, 18.0));
         assert_eq!(TEXT_SM, TextStyle::new(14.0, 400.0));
+    }
+
+    #[test]
+    fn light_switch_has_a_name_and_keyboard_activation_only_when_enabled() {
+        use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime};
+
+        #[derive(Default)]
+        struct State { checked: bool, writes: usize }
+        fn view(s: &State, _: &mut Cx<State>) -> El {
+            let mut layer = Vec::new();
+            let k = crate::ui::kit::kit(false);
+            let mut root = col();
+            for (key, label, disabled) in [
+                ("safe-mode", "Safe mode", false),
+                ("locked-setting", "Read only", true),
+            ] {
+                root = root.child(toggle_row(
+                    k, &mut layer,
+                    ToggleRow {
+                        key: key.into(), label, hint: None, checked: s.checked, disabled,
+                    },
+                    Rc::new(|s: &mut State, value| { s.checked = value; s.writes += 1; }),
+                ));
+            }
+            root.children(layer)
+        }
+        let mut rt = Runtime::new(State::default(), view, (480.0, 240.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        for (key, label, enabled) in [
+            ("safe-mode-switch", "Safe mode", true),
+            ("locked-setting-switch", "Read only", false),
+        ] {
+            let el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+            assert_eq!(el.role, "switch");
+            assert_eq!(el.label.as_deref(), Some(label));
+            assert_eq!(el.focusable, enabled);
+        }
+        rt.update(|_, tx| tx.focus("safe-mode-switch", true));
+        rt.frame(0.0);
+        rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+        rt.frame(0.0);
+        assert!(rt.state.checked);
+        assert_eq!(rt.state.writes, 1);
+
+        let (x, y) = rt.find("locked-setting-switch").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.state.writes, 1, "disabled switch never invokes the callback");
     }
 
     #[test]
