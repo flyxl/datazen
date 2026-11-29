@@ -420,8 +420,14 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         profile.host = Some("not-the-mounted-name.invalid".into());
     }
     let create_runtime = || {
-        let mut rt = nav_rt((1440.0, 900.0), false, 2);
-        rt.state.desktop_connections = Some(profiles.clone());
+        // Mount only the inventory. Unlike nav_rt, do not seed the catalog:
+        // a present desktop catalog is the signal for an open host session.
+        let mut state = AppState::default();
+        state.desktop_connections = Some(profiles.clone());
+        let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env {
+            system_dark: false,
+            scale: 1.0,
+        });
         settle(&mut rt);
         // Trap app calls only after initial inventory has already mounted.
         rt.state.desktop = Box::new(NoAdapterAccess);
@@ -430,6 +436,12 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         (rt, clipboard)
     };
 
+    let assert_disconnected = |rt: &Runtime<AppState>| {
+        assert!(!rt.state.session_open());
+        assert!(rt.state.desktop_connection.is_none());
+        assert!(rt.state.connect_loading.is_none());
+        assert_eq!(rt.state.active, Section::Connections);
+    };
     let menu = "navigator-connection-context-menu";
     let item = "navigator-connection-context-item0";
     let open = |rt: &mut Runtime<AppState>| {
@@ -442,18 +454,18 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         assert!(has(rt, item));
     };
     let (mut rt, clipboard) = create_runtime();
+    assert_disconnected(&rt);
     assert!(has(&rt, "nav-conn-c00"), "same-name decoy must also be mounted");
     assert!(clipboard.text().is_none());
     open(&mut rt);
     press_key(&mut rt, item);
     assert_eq!(clipboard.text().as_deref().map(String::as_bytes), Some(displayed_name.as_bytes()));
     assert!(!has(&rt, menu));
-    assert!(!rt.state.session_open());
-    assert!(rt.state.desktop_connection.is_none());
-    assert_eq!(rt.state.active, Section::Connections);
+    assert_disconnected(&rt);
 
     for edge in ["renamed", "removed", "ambiguous"] {
         let (mut rt, clipboard) = create_runtime();
+        assert_disconnected(&rt);
         open(&mut rt);
         let (x, y) = rt.find(item).expect("old popup position");
         rt.pointer_down(x, y);
@@ -475,7 +487,6 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         rt.pointer_up(x, y);
         settle(&mut rt);
         assert!(clipboard.text().is_none(), "stale selection copied a name: {edge}");
-        assert!(!rt.state.session_open());
-        assert!(rt.state.desktop_connection.is_none());
+        assert_disconnected(&rt);
     }
 }
