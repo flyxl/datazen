@@ -228,8 +228,54 @@ pub(super) fn execute_shortcut_card(state: &AppState, kit: &Kit, overlays: &mut 
         kit, "settings-execute-shortcut-row", "settings-keymap-kbd-execute",
         label, hint, field, display,
     );
-    let rows = shortcut_card_rows().child(execute).children(format_shortcut_row(state, kit, overlays));
+    let rows = shortcut_card_rows().child(execute)
+        .children(new_query_shortcut_row(state, kit, overlays))
+        .children(format_shortcut_row(state, kit, overlays));
     Some(shortcut_card(kit, shortcut_card_heading(kit), rows))
+}
+
+fn new_query_shortcut_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Option<El> {
+    use datazen_ui_api::NativeNewQueryShortcut as Binding;
+
+    let binding = state.effective_native_new_query_shortcut()?;
+    let label = t("keymap.action.newQuery");
+    let which = SettingsSelect::NewQueryShortcut;
+    let labels = ["Mod+N", "Mod+Shift+F9"];
+    let selected = match binding { Binding::ModN => labels[0], Binding::ModShiftF9 => labels[1] };
+    let current_editor = |s: &AppState| {
+        s.active == crate::types::Section::Settings && s.settings_section() == "editor"
+    };
+    let select = Select::new("settings-new-query-shortcut", &labels)
+        .values(&Binding::OPTIONS.map(Binding::wire))
+        .current(Some(selected)).label(label).width(128.0)
+        .open(state.settings_content.open_select == Some(which))
+        .on_toggle(move |s: &mut AppState| {
+            if current_editor(s) && s.desktop.native_new_query_shortcut().is_some() {
+                s.settings_content.toggle_select(which);
+            }
+        })
+        .on_close(move |s: &mut AppState| {
+            if s.settings_content.open_select == Some(which) {
+                s.settings_content.close_select();
+            }
+        })
+        .on_choose(move |s: &mut AppState, value, _| {
+            if !current_editor(s) || s.settings_content.open_select != Some(which) {
+                return;
+            }
+            s.settings_content.close_select();
+            if let Some(binding) = Binding::from_wire(value) {
+                s.settings_error = s.desktop.write_native_new_query_shortcut(binding).err();
+            }
+        });
+    let mut picker_kit = syntax_field_kit(kit);
+    picker_kit.ty.ui_compact = TextStyle::new(11.0, 400.0).lh(16.5).mono();
+    let field = editor_preference_trigger(select, &picker_kit, overlays).h(28.0).radius(4.0).pr(6.0);
+    let display = format_shortcut_for_display(binding.wire(), cfg!(target_os = "macos"));
+    Some(shortcut_action_row(
+        kit, "settings-new-query-shortcut-row", "settings-keymap-kbd-newQuery",
+        label, rune::row(), field, display,
+    ))
 }
 
 /// Keep transient edits local. Incomplete chords must not silently change a

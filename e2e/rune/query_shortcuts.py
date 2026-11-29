@@ -17,12 +17,13 @@ from tcp_sql import DisposableSql
 
 
 NEW = "test_new_query_shortcut_owns_only_the_connected_sql_context"
+CUSTOM_NEW = "test_settings_new_query_shortcut_persists_and_owns_live_worksheet"
 POSTGRES = "test_new_query_shortcut_keeps_the_active_postgres_database"
 SAVE = "test_focused_save_query_opens_favorite_without_writing_until_confirmation"
 FORMAT = "test_existing_format_shortcut_still_formats_focused_draft"
 ERROR = "test_favorite_write_error_keeps_the_form_retryable"
 SCROLL = "test_favorite_long_sql_preview_scrolls_independently_and_cancel_does_not_write"
-CASES = (NEW, POSTGRES, SAVE, FORMAT, ERROR, SCROLL)
+CASES = (NEW, CUSTOM_NEW, POSTGRES, SAVE, FORMAT, ERROR, SCROLL)
 FAVORITE = "query-favorite-dialog"
 FAVORITE_TITLE = "query-favorite-title-input"
 
@@ -100,6 +101,46 @@ class QueryShortcutJourneys(native.NativeJourneys):
             self.assert_tabs(blocked, ["tab-1", "tab-2"])
         self.assertEqual((self.store.read_bytes(), self.db.read_bytes(), settings.read_bytes()), files_before)
         self.assertFalse(list((self.root / "favorites").glob("*.sql")))
+
+    def test_settings_new_query_shortcut_persists_and_owns_live_worksheet(self):
+        settings = self.readonly_sqlite(customKeymap={"unknown": "preserve"})
+        safe_files = (self.store.read_bytes(), self.db.read_bytes())
+        trigger = "settings-new-query-shortcut-trigger"
+        route = [tap(.5, "rail-settings"), tap(1.4, "settings-nav-editor")]
+        initial = self.replay(route, until=2.4)
+        self.expect_rendered(initial, text="Mod+N", within=trigger)
+        saved = self.replay([*route, tap(2.55, trigger), tap(3.4, "option1")], until=4.5)
+        self.expect_rendered(saved, text="Mod+Shift+F9", within=trigger)
+        expected = {"ui": {"language": "en", "themeMode": "light"},
+                    "customKeymap": {"unknown": "preserve", "newQuery": "Mod-Shift-F9"}}
+        self.assertEqual(json.loads(settings.read_bytes()), expected)
+        restarted = self.replay(route, until=2.5)
+        self.expect_rendered(restarted, text="Mod+Shift+F9", within=trigger)
+        # Attempting to assign Format the same effective chord is rejected
+        # through the actual Settings input, never by mutating the fixture.
+        format_edit = "settings-keymap-input-formatSql"
+        conflict = self.replay([
+            *route, tap(2.55, format_edit), chord(3.2, "a"),
+            paste(3.85, "Mod-Shift-F9"), key(4.5, "Enter"),
+        ], until=5.5)
+        self.expect_rendered(conflict, key="settings-error")
+        self.assertEqual(json.loads(settings.read_bytes()), expected)
+
+        actions = [tap(.5, "conn-open-e2e-sqlite"), tap(3.05, "conn-toolbar-new-query"),
+                   tap(3.9, "sql-editor-scroll"), paste(4.4, "SELECT 'do not execute';"),
+                   chord(5.2, "n")]
+        old_default = self.replay(actions, until=6.05)
+        self.assert_tabs(old_default, ["tab-1"])
+        self.assertFalse(visible(old_default, key="connection-dialog"))
+        custom = {**key(6.2, "F9", cmd=True), "shift": True, "code": "F9"}
+        new_query = self.replay([*actions, custom], until=7.25)
+        self.assert_tabs(new_query, ["tab-1", "tab-2"])
+        self.assertEqual(draft(new_query), "")
+        retained = self.replay([*actions, custom, tap(7.45, "tab-1")], until=8.6)
+        self.assert_tabs(retained, ["tab-1", "tab-2"])
+        self.assertEqual(draft(retained), "SELECT 'do not execute';")
+        self.assertFalse((self.root / "query-history.json").exists())
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), safe_files)
 
     def test_new_query_shortcut_keeps_the_active_postgres_database(self):
         if self.postgres is None:

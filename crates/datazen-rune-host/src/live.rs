@@ -2786,6 +2786,17 @@ fn ui_write(setting: &datazen_ui_api::Setting) -> UiWrite {
     }
 }
 
+#[cfg(feature = "native-sql-formatter")]
+fn native_new_query_conflicts_with_format(
+    new_query: datazen_ui_api::NativeNewQueryShortcut, format: Option<&str>,
+) -> bool {
+    use datazen_ui_api::{NativeNewQueryShortcut, to_shortcut_hook_format};
+    if new_query == NativeNewQueryShortcut::ModN { return false; }
+    let new_query = rune::Chord::parse(&to_shortcut_hook_format(new_query.wire()));
+    let format = format.and_then(|wire| rune::Chord::parse(&to_shortcut_hook_format(wire)).ok());
+    matches!((new_query, format), (Ok(a), Some(b)) if a.same_keys(&b, rune::KeyPlatform::current()))
+}
+
 async fn probe_connection(
     registry: &DriverRegistry,
     config: datazen_driver_api::ConnectionConfig,
@@ -2891,6 +2902,39 @@ impl LiveAdapter {
             &crate::settings::settings_path(&self.data_dir),
         );
         let mut document = repository.document_for_shortcut_edit().map_err(|error| error.to_string())?;
+        #[cfg(feature = "native-sql-formatter")]
+        if self.native_sql_formatter.is_some() {
+            use datazen_ui_api::NativeNewQueryShortcut as Binding;
+            if action == "newQuery" {
+                let choice = binding.and_then(Binding::from_wire)
+                    .ok_or("Invalid New Query shortcut")?;
+                if native_new_query_conflicts_with_format(
+                    choice, live_sql_format::effective_shortcut(&document).as_deref(),
+                ) {
+                    return Err("Shortcut already assigned to Format SQL".into());
+                }
+            } else if action == "formatSql" {
+                // Check the current on-disk choice before saving, not a stale
+                // process snapshot. Resetting Format can also restore a chord.
+                let mut proposed = document.clone();
+                let custom = proposed.as_object_mut()
+                    .ok_or("the settings document is not an object")?
+                    .entry("customKeymap").or_insert_with(|| serde_json::json!({}))
+                    .as_object_mut().ok_or("customKeymap is not an object")?;
+                let choice = custom.get("newQuery").and_then(serde_json::Value::as_str)
+                    .and_then(Binding::from_wire).unwrap_or_default();
+                if let Some(binding) = binding {
+                    custom.insert("formatSql".into(), serde_json::json!(binding));
+                } else {
+                    custom.remove("formatSql");
+                }
+                if native_new_query_conflicts_with_format(
+                    choice, live_sql_format::effective_shortcut(&proposed).as_deref(),
+                ) {
+                    return Err("Shortcut already assigned to New Query".into());
+                }
+            }
+        }
         let object = document.as_object_mut().ok_or("the settings document is not an object")?;
         let custom = object.entry("customKeymap").or_insert_with(|| serde_json::json!({}))
             .as_object_mut().ok_or("customKeymap is not an object")?;
@@ -3756,6 +3800,18 @@ impl DesktopAdapter for LiveAdapter {
             return Err("Invalid Format SQL shortcut".into());
         }
         self.save_scoped_shortcut("formatSql", binding)
+    }
+
+    fn native_new_query_shortcut(&self) -> Option<datazen_ui_api::NativeNewQueryShortcut> {
+        let settings = self.settings_document.lock().ok()?;
+        Some(settings.get("customKeymap").and_then(|map| map.get("newQuery"))
+            .and_then(serde_json::Value::as_str)
+            .and_then(datazen_ui_api::NativeNewQueryShortcut::from_wire)
+            .unwrap_or_default())
+    }
+
+    fn write_native_new_query_shortcut(&mut self, binding: datazen_ui_api::NativeNewQueryShortcut) -> Result<(), String> {
+        self.save_scoped_shortcut("newQuery", Some(binding.wire()))
     }
 
     fn native_execute_shortcut(&self) -> Option<datazen_ui_api::NativeExecuteShortcut> {
