@@ -33,7 +33,6 @@ struct Pending {
     owner: WorkflowQueryStepOwner,
     row: usize,
     profile: String,
-    shortcut: String,
     deadline: f64,
 }
 
@@ -90,7 +89,7 @@ impl AppState {
             sql,
         }).is_ok() {
             self.workflow_format.pending = Some(Pending {
-                generation, owner, row, profile, shortcut, deadline: tx.clock() + 3.0,
+                generation, owner, row, profile, deadline: tx.clock() + 3.0,
             });
             tx.wake_after(POLL_DELAY);
         }
@@ -115,7 +114,9 @@ impl AppState {
             && draft.steps.get(pending.row).is_some_and(|step| {
                 step.sql.focused && format_profile(draft, step) == Some(pending.profile.as_str())
             })
-            && self.desktop.workflow_format_shortcut().as_deref() == Some(pending.shortcut.as_str())
+        // The shortcut belongs to command admission, not delivery. Reading
+        // it here could cancel an owned job because the host settings are
+        // temporarily locked by that job. The worker revalidates options.
     }
 
     pub(crate) fn poll_workflow_format(&mut self, now: f64, tx: &mut Tx) -> bool {
