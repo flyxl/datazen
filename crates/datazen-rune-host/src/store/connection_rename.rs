@@ -4,6 +4,21 @@ use sha2::{Digest, Sha256};
 
 pub(crate) type Stamp = [u8; 32];
 
+#[derive(Debug)]
+pub(crate) enum RenameError {
+    InvalidName,
+    Rejected,
+    Store(ConnectionRepositoryError),
+}
+
+pub(crate) fn revoke_review(
+    review: &mut Option<(String, String, Stamp)>, id: &str, token: &str,
+) {
+    if review.as_ref().is_some_and(|(owner, ticket, _)| owner == id && ticket == token) {
+        *review = None;
+    }
+}
+
 fn unavailable() -> ConnectionRepositoryError {
     ConnectionRepositoryError::BackendUnavailable("The saved connection changed or is unavailable.".into())
 }
@@ -30,19 +45,21 @@ impl FileConnectionRepository {
 
     pub(crate) fn rename_connection(
         &self, id: &str, expected: Stamp, new_name: &str,
-    ) -> Result<(), ConnectionRepositoryError> {
+    ) -> Result<bool, RenameError> {
         let name = new_name.trim();
         if name.is_empty() || name.chars().any(char::is_control) {
-            return Err(ConnectionRepositoryError::BackendUnavailable("Enter a valid connection name.".into()));
+            return Err(RenameError::InvalidName);
         }
         self.transaction(|store| {
-            let index = unique(store, id)?;
+            let Ok(index) = unique(store, id) else {
+                return Ok((Err(RenameError::Rejected), false));
+            };
             let row = &mut store.connections[index];
-            if stamp(row)? != expected { return Err(unavailable()); }
+            if stamp(row)? != expected { return Ok((Err(RenameError::Rejected), false)); }
             let changed = row.config().name != name;
             if changed { row.set_connection_name(name); }
-            Ok(((), changed))
-        })
+            Ok((Ok(changed), changed))
+        }).map_err(RenameError::Store)?
     }
 }
 
@@ -51,6 +68,16 @@ mod tests {
     use super::*;
     use crate::store::test_support::sqlite_config;
     use std::fs;
+
+    #[test]
+    fn stale_cancel_cannot_revoke_current_owner_or_token() {
+        let mut review = Some(("id".into(), "new".into(), [0; 32]));
+        revoke_review(&mut review, "id", "old");
+        revoke_review(&mut review, "other", "new");
+        assert!(review.is_some());
+        revoke_review(&mut review, "id", "new");
+        assert!(review.is_none());
+    }
 
     #[test]
     fn rename_preserves_raw_credentials_and_never_upserts_or_overwrites_stale_ids() {

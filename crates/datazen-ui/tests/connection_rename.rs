@@ -3,6 +3,7 @@ use std::{cell::Cell, rc::Rc};
 
 struct Port {
     attempts: Rc<Cell<usize>>,
+    revokes: Rc<Cell<usize>>,
 }
 impl DesktopAdapter for Port {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
@@ -19,6 +20,10 @@ impl DesktopAdapter for Port {
     fn begin_saved_connection_rename(&mut self, id: &str) -> Result<(String, String), String> {
         assert_eq!(id, "rename-fixture");
         Ok(("Before".into(), "current-review".into()))
+    }
+    fn cancel_saved_connection_rename(&mut self, id: &str, token: &str) {
+        assert_eq!((id, token), ("rename-fixture", "current-review"));
+        self.revokes.set(self.revokes.get() + 1);
     }
     fn rename_saved_connection(&mut self, id: &str, token: &str, name: &str) -> Result<(), String> {
         assert_eq!((id, token, name), ("rename-fixture", "current-review", "Before"));
@@ -48,7 +53,8 @@ fn mounted_rename_cancel_never_saves_and_failure_keeps_dialog() {
 
     let mut rt = runtime();
     let attempts = Rc::new(Cell::new(0));
-    rt.state.desktop = Box::new(Port { attempts: Rc::clone(&attempts) });
+    let revokes = Rc::new(Cell::new(0));
+    rt.state.desktop = Box::new(Port { attempts: Rc::clone(&attempts), revokes: Rc::clone(&revokes) });
     rt.state.desktop_connections = Some(vec![ConnectionProfile {
         id: "rename-fixture".into(), name: "Before".into(),
         engine: "sqlite".into(), host: None,
@@ -60,6 +66,7 @@ fn mounted_rename_cancel_never_saves_and_failure_keeps_dialog() {
     click(&mut rt, "connection-rename-cancel");
     assert!(rt.find("connection-rename-dialog").is_none());
     assert_eq!(attempts.get(), 0);
+    assert_eq!(revokes.get(), 1);
 
     click(&mut rt, "connection-rename-rename-fixture");
     click(&mut rt, "connection-rename-save");
@@ -69,4 +76,5 @@ fn mounted_rename_cancel_never_saves_and_failure_keeps_dialog() {
     assert_eq!(rt.state.desktop_connections.as_ref().unwrap()[0].name, "Before");
     click(&mut rt, "connection-rename-cancel");
     assert_eq!(attempts.get(), 1);
+    assert_eq!(revokes.get(), 2);
 }

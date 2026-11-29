@@ -90,7 +90,11 @@ impl AppState {
     }
 
     pub(crate) fn cancel_connection_rename(&mut self) {
-        self.connection_rename = None;
+        if let Some(draft) = self.connection_rename.take() {
+            if let Some(token) = draft.token.as_deref() {
+                self.desktop.cancel_saved_connection_rename(&draft.id, token);
+            }
+        }
     }
 
     pub(crate) fn save_connection_rename(&mut self) {
@@ -112,7 +116,7 @@ impl AppState {
                 if let Some(rows) = self.desktop_connections.as_mut() {
                     for row in rows.iter_mut().filter(|row| row.id == id) { row.name = name.clone(); }
                 }
-                self.connection_rename = None;
+                self.cancel_connection_rename();
             }
             Err(error) => {
                 if let Some(draft) = self.connection_rename.as_mut() { draft.error = Some(error); }
