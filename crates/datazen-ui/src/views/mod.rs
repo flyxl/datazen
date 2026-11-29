@@ -82,7 +82,7 @@ pub mod data_sync;
 // vocabulary the schema-diff commands shell (T377) re-uses.
 pub mod data_transfer;
 mod native_csv_import;
-mod native_transfer;
+pub(crate) mod native_transfer;
 mod main;
 // The windows/dashboard subtree ports (T018: AddToDashboardDialog is its
 // first); the dashboards page itself stays in dashboards_workflows.rs.

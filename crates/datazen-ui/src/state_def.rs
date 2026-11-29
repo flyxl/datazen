@@ -420,6 +420,10 @@ pub struct AppState {
     pub compare_error: Option<String>,
     /// The transfer tool's tables, pairing chips and the pairs themselves.
     pub(crate) native_transfer: crate::native_transfer_state::NativeTransferState,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub(crate) native_sync_window: Option<crate::app::native_sync_window::OpenWindow>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub(crate) native_sync_child_lifetime: Option<crate::app::native_sync_window::Lifetime>,
     pub(crate) native_tools_backup_open: bool,
     pub transfer_left: String,
     pub transfer_right: String,
@@ -845,6 +849,10 @@ impl Default for AppState {
             compare_snapshot: None,
             compare_error: None,
             native_transfer: Default::default(),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            native_sync_window: None,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            native_sync_child_lifetime: None,
             native_tools_backup_open: false,
             transfer_left: "customers".into(),
             transfer_right: "orders".into(),
