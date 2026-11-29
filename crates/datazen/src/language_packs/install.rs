@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
@@ -175,11 +175,44 @@ impl<R: Read> Read for LimitedZipReader<'_, R> {
     }
 }
 
+/// Read-only preview of app-owned immutable ZIP bytes. The caller supplies a
+/// private scratch arena, not a profile install destination. Both ceilings are
+/// local to the interactive preview; existing path/CLI semantics are unchanged.
+pub fn inspect_language_pack_bytes(
+    archive: &[u8],
+    scratch: &Path,
+    max_archive_bytes: usize,
+    max_expanded_bytes: u64,
+) -> Result<LanguagePackInspection, String> {
+    if archive.is_empty() || archive.len() > max_archive_bytes || max_expanded_bytes == 0 {
+        return Err("language pack preview exceeds the configured archive budget".into());
+    }
+    if !fs::symlink_metadata(scratch).is_ok_and(|m| m.is_dir()) {
+        return Err("language pack preview requires an owned scratch directory".into());
+    }
+    let staging = scratch.join(format!("{INSPECT_PREFIX}{}", Uuid::new_v4()));
+    fs::create_dir(&staging).map_err(|_| "could not create private language pack preview".to_owned())?;
+    let result = (|| {
+        extract_language_pack_reader(Cursor::new(archive), &staging, Some(max_expanded_bytes))?;
+        validate_pack_dir(&staging)
+    })();
+    if fs::remove_dir_all(&staging).is_err() {
+        return Err("could not clean private language pack preview".into());
+    }
+    result
+}
+
 /// 两遍安检解包。第一遍名称/配额安检（逐条目），第二遍有界写盘。
 fn extract_language_pack_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
     fs::create_dir_all(dest).map_err(|e| format!("create staging dir: {e}"))?;
     let file = File::open(zip_path).map_err(|e| format!("open language pack zip: {e}"))?;
-    let mut archive = ZipArchive::new(file).map_err(|e| format!("read language pack zip: {e}"))?;
+    extract_language_pack_reader(file, dest, None)
+}
+
+fn extract_language_pack_reader(
+    input: impl Read + Seek, dest: &Path, expanded_ceiling: Option<u64>,
+) -> Result<(), String> {
+    let mut archive = ZipArchive::new(input).map_err(|e| format!("read language pack zip: {e}"))?;
 
     let entry_count = archive.len();
     let mut seen: HashSet<String> = HashSet::new();
@@ -219,6 +252,9 @@ fn extract_language_pack_zip(zip_path: &Path, dest: &Path) -> Result<(), String>
         total_uncompressed = total_uncompressed
             .checked_add(uncompressed)
             .ok_or_else(|| zip_bomb_err("zip bomb: uncompressed size overflow"))?;
+        if expanded_ceiling.is_some_and(|max| total_uncompressed > max) {
+            return Err("language pack preview exceeds the configured expansion budget".into());
+        }
         total_compressed = total_compressed
             .checked_add(compressed)
             .ok_or_else(|| zip_bomb_err("zip bomb: compressed size overflow"))?;

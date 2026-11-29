@@ -28,6 +28,9 @@ use crate::ui::kit::kit;
 // this module carried until that swap is retired with it.
 /// The dashboards page: the widget list. An empty list has its own state.
 pub fn dashboards_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    if state.uses_exact_dashboard_route() {
+        return super::dashboard::native_selected::page(state, theme, dark);
+    }
     let k = kit(dark);
     let mut page = col().key("dashboards-page").w_full().grow(1.0).min_h(0.0).fill(k.c.page);
     let board = match state.desktop.native_dashboard_board() {

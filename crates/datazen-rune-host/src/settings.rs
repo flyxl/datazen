@@ -58,6 +58,10 @@ impl FileSettingsRepository {
         self.read_document(true)
     }
 
+    pub(crate) fn strict_document(&self) -> Result<serde_json::Value, SettingsRepositoryError> {
+        self.read_document(false)
+    }
+
     /// A shortcut edit may create a missing file, but must never replace
     /// an existing malformed (including blank) file with just that setting.
     pub(crate) fn document_for_shortcut_edit(&self) -> Result<serde_json::Value, SettingsRepositoryError> {
@@ -170,5 +174,101 @@ mod tests {
         let service = SettingsService::new(Arc::new(FileSettingsRepository::open(&path)));
         let error = futures_executor::block_on(service.read_app_settings()).unwrap_err();
         assert!(!error.to_string().is_empty(), "the failure carries a sentence");
+    }
+}
+
+/// Load only the metadata native can safely describe. This path never starts a client
+/// or reads from the startup fallback when the actual document is unreadable.
+pub(crate) fn read_mcp_client_inventory(
+    data_dir: &Path,
+) -> Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError> {
+    use datazen_ui_api::NativeMcpClientInventoryError as Error;
+    let repository = FileSettingsRepository::open(&settings_path(data_dir));
+    let value = repository.strict_document().map_err(|_| Error::UnreadableSettings)?;
+    project_mcp_client_inventory(&value)
+}
+
+fn project_mcp_client_inventory(
+    value: &serde_json::Value,
+) -> Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError> {
+    use datazen_ui_api::{NativeMcpClientInventory, NativeMcpClientInventoryError as Error,
+        NativeMcpRuntimeSupport, SavedMcpClientSummary};
+    let object = value.as_object().ok_or(Error::InvalidInventory)?;
+    let mut saved = Vec::new();
+    let mut ids = std::collections::HashSet::new();
+    if let Some(configs) = object.get("mcpClientServers") {
+        let rows = configs.as_array().ok_or(Error::InvalidInventory)?;
+        if rows.len() > 1024 { return Err(Error::InvalidInventory); }
+        for row in rows {
+            let id = row.get("id").and_then(serde_json::Value::as_str)
+                .filter(|id| !id.is_empty() && id.len() <= 128
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+                .ok_or(Error::InvalidInventory)?;
+            let name = row.get("name").and_then(serde_json::Value::as_str)
+                .filter(|name| !name.trim().is_empty() && name.len() <= 512
+                    && !name.contains("://") && !name.chars().any(char::is_control))
+                .ok_or(Error::InvalidInventory)?;
+            if !ids.insert(id) { return Err(Error::InvalidInventory); }
+            saved.push(SavedMcpClientSummary { id: id.to_owned(), display_name: name.to_owned() });
+        }
+    }
+    Ok(NativeMcpClientInventory { saved, runtime: NativeMcpRuntimeSupport::Unsupported })
+}
+
+#[cfg(test)]
+mod mcp_inventory_tests {
+    use super::*;
+    use datazen_ui_api::{NativeMcpClientInventoryError as Error, NativeMcpRuntimeSupport};
+    use serde_json::json;
+
+    #[test]
+    fn reads_real_document_without_writes_or_exposing_transport_material() {
+        let root = tempfile::tempdir().unwrap();
+        let path = settings_path(root.path());
+        let fixture = json!({"mcpClientServers": [
+            {"id":"native-check","name":"检查","enabled":true,
+             "transport":"stdio","command":"/never/expose","args":["never-expose-arg"],
+             "env":{"SECRET":"never-expose-secret"},"url":"https://never.expose.invalid"},
+            {"id":"other","name":"Other","enabled":false}
+        ]});
+        let bytes = serde_json::to_vec(&fixture).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let inventory = read_mcp_client_inventory(root.path()).unwrap();
+        assert_eq!(inventory.runtime, NativeMcpRuntimeSupport::Unsupported);
+        assert_eq!(inventory.saved[0].id, "native-check");
+        assert_eq!(inventory.saved[0].display_name, "检查");
+        assert_eq!(inventory.saved.len(), 2);
+        let safe = format!("{inventory:?}");
+        assert!(!safe.contains("expose") && !safe.contains("SECRET"));
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn distinguishes_fresh_missing_key_unreadable_and_invalid_inventory() {
+        let root = tempfile::tempdir().unwrap();
+        let path = settings_path(root.path());
+        assert!(read_mcp_client_inventory(root.path()).unwrap().saved.is_empty());
+        assert!(!path.exists());
+        std::fs::write(&path, br#"{"other":1}"#).unwrap();
+        assert!(read_mcp_client_inventory(root.path()).unwrap().saved.is_empty());
+        for bytes in [b"".as_slice(), b"invalid".as_slice()] {
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(read_mcp_client_inventory(root.path()), Err(Error::UnreadableSettings));
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+        for bad in [
+            json!([]),
+            json!({"mcpClientServers": null}),
+            json!({"mcpClientServers": [{"id":"a","name":"One"},{"id":"a","name":"Two"}]}),
+            json!({"mcpClientServers": [{"id":" ","name":"One"}]}),
+            json!({"mcpClientServers": [{"id":"one","name":"https://endpoint.invalid"}]}),
+            json!({"mcpClientServers": [{"id":"one","name":"\u{0000}"}]}),
+            json!({"mcpClientServers": [{"id":"one"}]}),
+        ] {
+            let bytes = serde_json::to_vec(&bad).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            assert_eq!(read_mcp_client_inventory(root.path()), Err(Error::InvalidInventory));
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
     }
 }

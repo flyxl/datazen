@@ -1951,3 +1951,170 @@ mod tests {
         assert_eq!(crate::DEFAULT_MONITOR_SETTINGS.run_retention_days, 30);
     }
 }
+
+/// Lossless projection of a completed native workflow's tabular final output.
+/// The view must not infer numeric fields from display strings or run a SQL
+/// step to replace failed/unsupported output.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeWorkflowDashboardTable {
+    pub columns: Vec<NativeWorkflowDashboardColumn>,
+    pub rows: Vec<Vec<serde_json::Value>>,
+    pub truncated: bool,
+}
+
+/// Preserve both ordinal and driver-declared type in the original envelope.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeWorkflowDashboardColumn {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeWorkflowDashboardOutputError {
+    /// The workflow itself did not succeed; don't expose stale or partial rows.
+    WorkflowFailed,
+    /// Plain text/custom output cannot be treated as a typed SQL result.
+    NotTabular,
+    /// The shape claims to be tabular but has inconsistent rows or metadata.
+    InvalidTable,
+    /// Object rows dropped ordinal data for at least one repeated column name.
+    AmbiguousColumns,
+}
+
+impl NativeWorkflowDashboardTable {
+    /// Accept only the workflow engine's tabular envelope (retaining JSON
+    /// scalar/null values) or an exact ordered matrix with the same metadata.
+    /// No inferred types, default cells, alternate steps or fallback runs.
+    pub fn from_completed_output(
+        success: bool,
+        final_output: &str,
+    ) -> Result<Self, NativeWorkflowDashboardOutputError> {
+        use NativeWorkflowDashboardOutputError as Error;
+        use serde_json::Value;
+        if !success {
+            return Err(Error::WorkflowFailed);
+        }
+        let envelope: Value = serde_json::from_str(final_output).map_err(|_| Error::NotTabular)?;
+        let (Some(columns), Some(rows)) = (envelope.get("columns"), envelope.get("rows")) else {
+            return Err(Error::NotTabular);
+        };
+        let columns: Vec<NativeWorkflowDashboardColumn> =
+            serde_json::from_value(columns.clone()).map_err(|_| Error::InvalidTable)?;
+        let rows = rows.as_array().ok_or(Error::InvalidTable)?;
+        if columns.is_empty() {
+            return Err(Error::NotTabular);
+        }
+        if columns.iter().any(|column| column.data_type.trim().is_empty()) {
+            return Err(Error::InvalidTable);
+        }
+        let count = match envelope.get("rows_count") {
+            Some(count) => count.as_u64().ok_or(Error::InvalidTable)?,
+            None => rows.len() as u64,
+        };
+        if count < rows.len() as u64 {
+            return Err(Error::InvalidTable);
+        }
+        let source_truncated = match envelope.get("truncated") {
+            Some(truncated) => truncated.as_bool().ok_or(Error::InvalidTable)?,
+            None => false,
+        };
+        let object_rows = rows.first().is_some_and(Value::is_object);
+        if object_rows {
+            let mut names = std::collections::HashSet::with_capacity(columns.len());
+            if !columns.iter().all(|column| names.insert(&column.name)) {
+                return Err(Error::AmbiguousColumns);
+            }
+        }
+        // Same bound as the shared Dashboard widget runner. Validate all
+        // rows before reporting success; keep only the visible result cap.
+        const MAX_DISPLAY_ROWS: usize = 500;
+        let mut cells = Vec::with_capacity(rows.len().min(MAX_DISPLAY_ROWS));
+        for (i, row) in rows.iter().enumerate() {
+            if object_rows {
+                let row = row.as_object().ok_or(Error::InvalidTable)?;
+                if row.len() != columns.len()
+                    || !columns.iter().all(|column| row.contains_key(&column.name))
+                {
+                    return Err(Error::InvalidTable);
+                }
+                if i < MAX_DISPLAY_ROWS {
+                    cells.push(columns.iter().map(|column| row[&column.name].clone()).collect());
+                }
+            } else {
+                let row = row.as_array().ok_or(Error::InvalidTable)?;
+                if row.len() != columns.len() {
+                    return Err(Error::InvalidTable);
+                }
+                if i < MAX_DISPLAY_ROWS {
+                    cells.push(row.clone());
+                }
+            }
+        }
+        Ok(Self {
+            columns,
+            truncated: source_truncated || count > cells.len() as u64,
+            rows: cells,
+        })
+    }
+}
+
+#[cfg(test)]
+mod native_workflow_dashboard_table_tests {
+    use super::{NativeWorkflowDashboardOutputError as Error, NativeWorkflowDashboardTable};
+    use serde_json::json;
+
+    #[test]
+    fn preserves_final_query_order_declared_types_null_and_numbers() {
+        let report = json!({
+            "columns": [
+                {"name":"z", "dataType":"INTEGER", "nullable":false},
+                {"name":"a", "dataType":"REAL", "nullable":false},
+                {"name":"label", "dataType":"TEXT", "nullable":true},
+                {"name":"flag", "dataType":"BOOLEAN", "nullable":true}
+            ],
+            "rows": [{"a":-2.5,"z":-9,"label":null,"flag":false}],
+            "rows_count": 1,
+            "truncated": true,
+        });
+        let table = NativeWorkflowDashboardTable::from_completed_output(true, &report.to_string()).unwrap();
+        assert_eq!(table.columns.iter().map(|column| column.name.as_str()).collect::<Vec<_>>(), ["z","a","label","flag"]);
+        assert_eq!(table.columns[0].data_type, "INTEGER");
+        assert_eq!(table.rows, vec![vec![json!(-9), json!(-2.5), json!(null), json!(false)]]);
+        assert!(table.truncated);
+    }
+
+    #[test]
+    fn refuses_ambiguous_malformed_and_failed_results_without_lossy_fallback() {
+        let columns = json!([
+            {"name":"x", "dataType":"TEXT", "nullable":true},
+            {"name":"x", "dataType":"INTEGER", "nullable":false}
+        ]);
+        let ambiguous = json!({"columns":columns,"rows":[{"x":12}]});
+        assert_eq!(NativeWorkflowDashboardTable::from_completed_output(true, &ambiguous.to_string()), Err(Error::AmbiguousColumns));
+        let matrix = json!({"columns":columns,"rows":[["001",12]]});
+        let table = NativeWorkflowDashboardTable::from_completed_output(true, &matrix.to_string()).unwrap();
+        assert_eq!(table.rows, vec![vec![json!("001"), json!(12)]]);
+        assert!(!table.truncated);
+        assert_eq!(NativeWorkflowDashboardTable::from_completed_output(false, &matrix.to_string()), Err(Error::WorkflowFailed));
+        let malformed = json!({"columns":columns,"rows":[["short"]]});
+        assert_eq!(NativeWorkflowDashboardTable::from_completed_output(true, &malformed.to_string()), Err(Error::InvalidTable));
+        assert_eq!(NativeWorkflowDashboardTable::from_completed_output(true, "plain output"), Err(Error::NotTabular));
+    }
+
+    #[test]
+    fn distinguishes_valid_empty_table_and_cap_from_missing_table() {
+        let columns = json!([{"name":"n", "dataType":"INTEGER", "nullable":false}]);
+        let empty = json!({"columns":columns,"rows":[]});
+        let table = NativeWorkflowDashboardTable::from_completed_output(true, &empty.to_string()).unwrap();
+        assert!(table.rows.is_empty());
+        assert!(!table.truncated);
+        let rows = (0..501).map(|n| json!([n])).collect::<Vec<_>>();
+        let capped = json!({"columns":columns,"rows":rows});
+        let table = NativeWorkflowDashboardTable::from_completed_output(true, &capped.to_string()).unwrap();
+        assert_eq!(table.rows.len(), 500);
+        assert_eq!(table.rows.last().unwrap(), &[json!(499)]);
+        assert!(table.truncated);
+    }
+}

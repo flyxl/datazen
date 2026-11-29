@@ -1004,6 +1004,142 @@ class OfflineJourneys:
                 "SELECT id, customer_name FROM customers ORDER BY id").fetchall(), expected)
         self.assertEqual(self.db.read_bytes(), original, "the independent restore did not touch the source")
 
+    def test_native_backup_requires_an_unchanged_source_and_explicit_picker_destination(self):
+        fixture(self.store, self.db)
+        other = self.root / "backup-source-b.sqlite"
+        typed_sql = """
+            CREATE TABLE backup_values (id INTEGER PRIMARY KEY, note TEXT, count INTEGER,
+                                        measurement REAL, payload BLOB, missing TEXT);
+        """
+        typed_rows = [(1, "O'Brien / 客户", -24, 1.25, b"\x00\xffA", None),
+                      (2, "quote ' and\nnewline", 0, -2.5, b"", ""),
+                      (3, "a very large integer", 9007199254740993, 0.5, b"x", None)]
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute(typed_sql)
+            db.executemany("INSERT INTO backup_values VALUES (?, ?, ?, ?, ?, ?)", typed_rows)
+        with closing(sqlite3.connect(other)) as db, db:
+            db.executescript("""
+                CREATE TABLE customers (id INTEGER PRIMARY KEY, customer_name TEXT NOT NULL);
+                INSERT INTO customers VALUES (99, 'second-readonly-source');
+            """)
+        original = {path: path.read_bytes() for path in (self.db, other)}
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        profiles["connections"].append({
+            "id": "backup-alt", "name": "Backup second source", "databaseType": "sqlite",
+            "database": str(other), "readOnly": True, "connectionTimeout": 8,
+        })
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": "light"},
+        }), encoding="utf-8")
+        destination = self.root / "explicitly-selected.sql"
+
+        def unchanged_sources():
+            for path, data in original.items():
+                self.assertEqual(path.read_bytes(), data, path.name)
+                for suffix in ("-wal", "-shm", "-journal"):
+                    self.assertFalse(path.with_name(path.name + suffix).exists())
+
+        def no_backup(tree):
+            self.assertFalse(visible(tree, key="backup-status"), "no host or demo job")
+            self.assertFalse(destination.exists())
+            self.assertFalse((self.root / "backups").exists(), "no implicit output directory")
+            self.assertFalse(list(self.root.rglob("*.sql")), "no file was written")
+            unchanged_sources()
+
+        has_menu = sys.platform.startswith("linux") or sys.platform == "win32"
+        if has_menu:
+            menu = self.replay([tap(.5, "menu-bar-tools-trigger")], until=1.4)
+            self.expect_rendered(menu, key="menu-bar-tools-menu")
+            entries = {e["key"] for e in menu["elements"]
+                       if (e.get("key") or "").startswith("menu-bar-tools-item")
+                       and visible(menu, text="Backup Database", within=e["key"])}
+            self.assertEqual(len(entries), 1)
+            backup_key, = entries
+        else:
+            backup_key = "native-tool-backup"
+
+        def open_backup(t):
+            trigger = "menu-bar-tools-trigger" if has_menu else "rail-tools"
+            return [tap(t, trigger), tap(t + .7, backup_key)]
+
+        disconnected = self.replay(open_backup(.5), until=2.2)
+        self.expect_rendered(disconnected, key="backup-source-unavailable")
+        self.assertFalse(visible(disconnected, key="backup-start"))
+        no_backup(disconnected)
+
+        picker = [*OPEN, *open_backup(4.5), tap(6.1, "backup-start")]
+        cancelled = self.replay([*picker, {"t": 7.0, "type": "file-dialog-cancel"}], until=8.1)
+        self.expect_rendered(cancelled, text="the backup was cancelled; nothing was written",
+                             within="backup-error")
+        no_backup(cancelled)
+
+        # Rune's actual picker allows one dialog. Hold Settings' real export
+        # picker unanswered; then opening Backup receives the genuine busy
+        # error instead of inventing an error-injection script event.
+        busy = [*OPEN, tap(4.5, "rail-settings"), tap(5.3, "settings-nav-dataBrowsing"),
+                tap(6.2, "export-start")]
+        if not has_menu:
+            busy.append(tap(7.0, "settings-back"))
+        busy.extend([*open_backup(7.8), tap(9.4, "backup-start")])
+        busy_tree = self.replay([*busy, {"t": 10.4, "type": "file-dialog-cancel"}], until=11.5)
+        self.expect_rendered(busy_tree, text="The save dialog is unavailable; nothing was written.",
+                             within="backup-error")
+        no_backup(busy_tree)
+
+        # The replay's real Runtime file-dialog callback remains pending
+        # across navigation. Open a different SQLite connection through the
+        # normal UI and verify it really returned its own row before answering.
+        switched = [*picker, tap(7.0, "rail-connections"), tap(8.0, "conn-open-backup-alt"),
+                    tap(10.4, "tree-table-customers")]
+        other_tree = self.replay(switched, until=12.0)
+        self.expect_rendered(other_tree, text="second-readonly-source")
+        stale = self.replay([
+            *switched, *open_backup(12.2),
+            {"t": 13.8, "type": "file-dialog", "path": str(destination)},
+        ], until=15.0)
+        self.expect_rendered(stale, text="The source connection changed. Choose the backup output again.",
+                             within="backup-error")
+        no_backup(stale)
+
+        finished = self.replay([
+            *picker, {"t": 7.0, "type": "file-dialog", "path": str(destination)},
+            tap(9.6, "backup-refresh"), tap(11.5, "backup-refresh"),
+        ], until=12.5)
+        self.expect_rendered(finished, text="completed · 100%", within="backup-status")
+        self.assertEqual(list(self.root.rglob("*.sql")), [destination])
+        self.assertFalse((self.root / "backups").exists())
+        unchanged_sources()
+
+        # Independent typed oracle in a brand-new in-memory database. Deny
+        # ATTACH, database mutations other than creating/filling the two
+        # fixture tables, and all disk writes. This is not the app's Restore.
+        with closing(sqlite3.connect(":memory:")) as check:
+            tables = {"customers", "backup_values"}
+
+            def fixture_only(operation, arg1, arg2, database, trigger):
+                if trigger is not None or database not in (None, "main"):
+                    return sqlite3.SQLITE_DENY
+                if operation in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_READ):
+                    allowed = arg1 in tables | {"sqlite_master"}
+                elif operation == sqlite3.SQLITE_UPDATE:
+                    allowed = arg1 == "sqlite_master"
+                elif operation == sqlite3.SQLITE_CREATE_TABLE:
+                    allowed = arg1 in tables
+                elif operation == sqlite3.SQLITE_PRAGMA:
+                    allowed = arg1 == "foreign_keys" and arg2 in ("ON", "OFF", "on", "off", "0", "1")
+                else:
+                    allowed = operation in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_TRANSACTION)
+                return sqlite3.SQLITE_OK if allowed else sqlite3.SQLITE_DENY
+
+            check.set_authorizer(fixture_only)
+            check.executescript(destination.read_text(encoding="utf-8"))
+            self.assertEqual(check.execute("SELECT * FROM backup_values ORDER BY id").fetchall(), typed_rows)
+            self.assertEqual(check.execute("SELECT * FROM customers ORDER BY id").fetchall(),
+                             [(1, "fixture-ada"), (2, "fixture-lin")])
+        unchanged_sources()
+
     def test_query_result_find_moves_between_matches(self):
         fixture(self.store, self.db)
         sql = "SELECT customer_name FROM customers ORDER BY id;"

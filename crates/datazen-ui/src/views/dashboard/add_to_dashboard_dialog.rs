@@ -108,6 +108,8 @@ pub struct AddToDashboardState {
     pub request_epoch: u64,
     pub dashboards: Vec<DashboardOptionVm>,
     pub loading: bool,
+    /// Stable translation key for a real catalog/bind failure.
+    pub error: Option<&'static str>,
     /// React's `selection` (`""` = nothing selected).
     pub selection: String,
     pub creating_new: bool,
@@ -130,6 +132,7 @@ impl AddToDashboardState {
         self.open_epoch = self.open_epoch.saturating_add(1);
         self.request_epoch = self.open_epoch;
         self.loading = true;
+        self.error = None;
         self.creating_new = false;
         self.picker_open = false;
         self.new_name = TextEdit::new(t("dashboard.defaultName").to_owned());
@@ -198,7 +201,7 @@ impl AddToDashboardState {
     /// The OK button's `disabled` expression, verbatim:
     /// `loading || (creatingNew && !newName.trim()) || (!creatingNew && !selection)`.
     pub fn can_confirm(&self) -> bool {
-        !(self.loading
+        !(self.loading || self.error.is_some()
             || (self.creating_new && self.new_name.text.trim().is_empty())
             || (!self.creating_new && self.selection.is_empty()))
     }
@@ -380,6 +383,10 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
     /// The three body branches, exactly one painted (React's `loading` /
     /// `!loading && !creatingNew` / `!loading && creatingNew` guards).
     fn body(self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> Vec<El> {
+        if let Some(error) = self.state.error {
+            return vec![text(t(error)).key(format!("{}-error", self.key))
+                .role("status").font(type_xs()).color(k.c.danger.fg).wrap()];
+        }
         if self.state.loading {
             return vec![text(t("common.loading"))
                 .key(format!("{}-loading", self.key))
@@ -394,7 +401,10 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
 
     /// The existing-dashboard picker: hint, select, create-new link.
     fn picker_branch(self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let labels: Vec<&str> = self.state.dashboards.iter().map(|d| d.name.as_str()).collect();
+        // The UI kit dispatches by label. A shared name must not dispatch
+        // another board's ID. Preserve normal labels and disambiguate only
+        // collisions against the entire current label set.
+        let labels = picker_labels(&self.state.dashboards);
         let values: Vec<&str> = self.state.dashboards.iter().map(|d| d.id.as_str()).collect();
         let current = (!self.state.selection.is_empty()).then_some(self.state.selection.as_str());
 
@@ -482,6 +492,37 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             branch = branch.child(existing_link);
         }
         branch
+    }
+}
+
+fn picker_labels(boards: &[DashboardOptionVm]) -> Vec<String> {
+    let mut used = std::collections::HashSet::with_capacity(boards.len());
+    boards.iter().map(|board| {
+        let mut label = board.name.clone();
+        if boards.iter().filter(|option| option.name == board.name).count() > 1 {
+            label = format!("{} · [{}]", board.name, board.id);
+        }
+        let base = label.clone();
+        let mut sequence = 2usize;
+        while !used.insert(label.clone()) {
+            label = format!("{base} ({sequence})");
+            sequence += 1;
+        }
+        label
+    }).collect()
+}
+
+#[cfg(test)]
+mod picker_labels_tests {
+    use super::*;
+    #[test]
+    fn duplicates_and_existing_label_collisions_still_have_distinct_dispatch() {
+        let boards = [
+            DashboardOptionVm { id: "default".into(), name: "Board".into() },
+            DashboardOptionVm { id: "ops".into(), name: "Board".into() },
+            DashboardOptionVm { id: "other".into(), name: "Board · [ops]".into() },
+        ];
+        assert_eq!(picker_labels(&boards), ["Board · [default]", "Board · [ops]", "Board · [ops] (2)"]);
     }
 }
 

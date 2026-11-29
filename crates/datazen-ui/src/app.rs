@@ -283,6 +283,9 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.deliver_host_job(delivery);
         dirty = true;
     }
+    if let Some(review) = state.desktop.poll_wapp_zip_review() {
+        dirty |= state.deliver_wapp_review(review);
+    }
     if let Some(delivery) = state.desktop.poll_wapp_list() {
         dirty |= state.deliver_wapp_list(delivery);
     }

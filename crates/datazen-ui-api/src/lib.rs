@@ -4,6 +4,10 @@
 //! [`MemoryWorkspace`] for its in-memory data.
 
 mod native_saved_tunnels;
+mod native_mcp_inventory;
+pub use native_mcp_inventory::{NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport, SavedMcpClientSummary};
+mod native_installed_language_packs;
+pub use native_installed_language_packs::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError, NativeLanguagePackPreview, NativeLanguagePackPreviewError};
 pub mod native_query_regex;
 pub mod native_sql_format;
 pub use native_saved_tunnels::{NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError};
@@ -1953,6 +1957,14 @@ pub struct ProgressSnapshot {
     pub log: Vec<String>,
 }
 
+/// Identity of the live source the backup picker was opened for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeBackupSource {
+    pub connection_id: String,
+    pub database: String,
+    pub session_generation: u32,
+}
+
 /// One job the port runs (export or backup). The memory port advances a job
 /// on every progress read; real drivers advance by themselves.
 #[derive(Clone, Debug)]
@@ -1981,6 +1993,9 @@ pub struct WorkflowStepResult {
 pub struct NativeWorkflowRun {
     pub summaries: Vec<WorkflowStepResult>,
     pub report: WorkflowExecutionResult,
+    pub workflow_id: String,
+    /// The immutable original result, if workflow history persisted it.
+    pub history_run_id: Option<String>,
 }
 
 /// One workflow: a name and its steps, in order.
@@ -2002,12 +2017,80 @@ pub struct DashboardWidget {
     pub kind: String,
 }
 
-/// Identity of the sole supported native dashboard, independent of whether
-/// it already contains reports.
+/// Identity of a persisted native dashboard, independent of whether it
+/// already contains reports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeDashboardBoard {
     pub id: String,
     pub name: String,
+}
+
+/// A read-only catalog failure is not an empty catalog or an unknown board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeDashboardCatalogError {
+    Unsupported,
+    Unavailable,
+    InvalidCatalog,
+}
+
+/// Explicit destination for binding an already saved visible workflow.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeWorkflowDashboardTarget {
+    Existing { id: String },
+    New { name: String },
+}
+
+/// Stable identities of one persisted workflow reference.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeWorkflowDashboardBinding {
+    pub board: NativeDashboardBoard,
+    pub widget_id: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeWorkflowDashboardBindError {
+    Unsupported,
+    InvalidCatalog,
+    BoardNotFound,
+    InvalidBoardName,
+    WorkflowNotFound,
+    WorkflowNotVisible,
+    WorkflowStoreUnavailable,
+    CaptureUnavailable,
+    CatalogChanged,
+    PersistFailed,
+}
+
+/// Why an exact saved dashboard widget can or cannot render in Native.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeDashboardWidgetSource {
+    SavedWorkflowTable,
+    LegacyDefaultChart { native_id: u64 },
+    MissingWorkflow,
+    UnsupportedWidget,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeDashboardWidgetIdentity {
+    pub id: String,
+    pub title: String,
+    pub workflow_id: String,
+    pub source: NativeDashboardWidgetSource,
+    pub captured_run_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeDashboardCaptureError {
+    Unavailable,
+    NoLongerRetained,
+    IdentityMismatch,
+    NotTabular,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeDashboardReadback {
+    pub board: NativeDashboardBoard,
+    pub widgets: Vec<NativeDashboardWidgetIdentity>,
 }
 
 /// One object of a structure comparison: its name and whether the target
@@ -2227,6 +2310,21 @@ pub trait QueryApi {
 /// this sentence verbatim next to the data it falls back to.
 pub const DESKTOP_NOT_IMPLEMENTED: &str = "not implemented in the desktop adapter yet";
 
+/// Display-only data: neither a package path nor an installation capability.
+pub struct ReviewedWapp {
+    pub label: String,
+    pub name: String,
+    pub version: String,
+    pub description: Option<String>,
+    pub author: Option<String>,
+    pub permissions: Vec<String>,
+}
+
+pub struct WappReviewDelivery {
+    pub epoch: u64,
+    pub preview: Option<ReviewedWapp>,
+}
+
 /// An installed Workspace App list from one adapter/profile. The view only
 /// accepts the latest requested generation.
 pub struct WappListDelivery {
@@ -2259,6 +2357,21 @@ pub trait DesktopAdapter {
     }
 
     /// Saved definitions only; does not advertise a live tunnel connection.
+    /// Read the installed metadata only. No selection or mutation capability.
+    fn read_native_installed_language_packs(&self) -> Result<Vec<NativeInstalledLanguagePack>, NativeInstalledLanguagePacksError> {
+        Err(NativeInstalledLanguagePacksError::Unsupported)
+    }
+
+    fn supports_native_language_pack_preview(&self) -> bool { false }
+
+    /// Accept only the absolute path returned by an explicit native chooser.
+    /// Preview is never authorization to install or replace a language pack.
+    fn preview_native_language_pack(
+        &self, _picked: &std::path::Path,
+    ) -> Result<NativeLanguagePackPreview, NativeLanguagePackPreviewError> {
+        Err(NativeLanguagePackPreviewError::Unsupported)
+    }
+
     fn supports_native_saved_tunnels(&self) -> bool {
         false
     }
@@ -2302,6 +2415,10 @@ pub trait DesktopAdapter {
     /// how many landed. One edit is (row, column name, new value).
     fn commit_cells(&mut self, table: &str, edits: &[(u32, String, String)])
         -> Result<u32, String>;
+
+    fn supports_wapp_zip_review(&self) -> bool { false }
+    fn begin_wapp_zip_review(&mut self, _epoch: u64, _picked: std::path::PathBuf) -> bool { false }
+    fn poll_wapp_zip_review(&mut self) -> Option<WappReviewDelivery> { None }
 
     /// A read-only installed extension list; no row actions are implied.
     fn wapp_listing_is_read_only(&self) -> bool {
@@ -2474,6 +2591,11 @@ pub trait DesktopAdapter {
     /// Persist a native console diagnosis level without changing this launch.
     fn set_native_log_level(&mut self, _level: types::LogLevel) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
+    }
+
+    /// Read saved definitions only; no process or network client is started.
+    fn read_native_mcp_client_inventory(&self) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {
+        Err(NativeMcpClientInventoryError::UnsupportedHost)
     }
 
     fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
@@ -2737,16 +2859,19 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
-    /// Start a backup of the live database through the host (N11). `path`
-    /// (T2) is the user's picked save location; `None` keeps the host's
-    /// default directory.
-    /// A live database dump is available through the native backup job port.
-    /// Does not imply database restore or backup support for every driver.
-    fn supports_native_backup(&self) -> bool {
-        false
-    }
+    /// This host has a real backup provider. This does not imply Restore or
+    /// support for the currently open driver.
+    fn supports_native_backup(&self) -> bool { false }
 
-    fn start_backup(&mut self, _path: Option<&str>) -> Result<u64, String> {
+    /// Snapshot the live source while the user chooses the output path.
+    fn native_backup_source(&self) -> Option<NativeBackupSource> { None }
+
+    /// Start only the exact still-open source and explicitly picked path.
+    fn start_native_backup(
+        &mut self,
+        _source: &NativeBackupSource,
+        _path: &std::path::Path,
+    ) -> Result<u64, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
@@ -2793,6 +2918,55 @@ pub trait DesktopAdapter {
     /// workflow or report. An existing supported board is returned unchanged.
     fn create_first_native_dashboard(&mut self, _name: &str) -> Result<NativeDashboardBoard, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    /// List identities from the actual local dashboard repository, not the
+    /// singleton report route. Empty means an available catalog with no boards.
+    fn list_native_dashboard_boards(
+        &self,
+    ) -> Result<Vec<NativeDashboardBoard>, NativeDashboardCatalogError> {
+        Err(NativeDashboardCatalogError::Unsupported)
+    }
+
+    /// Resolve an existing board by its exact persisted ID. A missing ID is
+    /// None; resolution never creates a board or falls back to a default.
+    fn resolve_native_dashboard_board(
+        &self,
+        _id: &str,
+    ) -> Result<Option<NativeDashboardBoard>, NativeDashboardCatalogError> {
+        Err(NativeDashboardCatalogError::Unsupported)
+    }
+
+    /// Persist exactly one manual Table widget referring to the saved
+    /// workflow ID, without executing it or mutating the workflow definition.
+    fn bind_native_workflow_dashboard(
+        &mut self,
+        _target: NativeWorkflowDashboardTarget,
+        _workflow_id: &str,
+        _run_id: &str,
+    ) -> Result<NativeWorkflowDashboardBinding, NativeWorkflowDashboardBindError> {
+        Err(NativeWorkflowDashboardBindError::Unsupported)
+    }
+
+    /// Resolve a real board and its widgets under the same snapshot and
+    /// exact ID. This is readback only: no jobs, defaults, or writes.
+    fn read_native_dashboard(
+        &self,
+        _id: &str,
+    ) -> Result<Option<NativeDashboardReadback>, NativeDashboardCatalogError> {
+        Err(NativeDashboardCatalogError::Unsupported)
+    }
+
+    /// Read a retained exact original run for one persisted widget. This
+    /// does not execute or substitute a newer workflow result.
+    fn read_native_dashboard_capture(
+        &self,
+        _board_id: &str,
+        _widget_id: &str,
+        _workflow_id: &str,
+        _run_id: &str,
+    ) -> Result<dashboard_types::NativeWorkflowDashboardTable, NativeDashboardCaptureError> {
+        Err(NativeDashboardCaptureError::Unavailable)
     }
 
     /// Can the native SQL report's Save bind to a currently open session?

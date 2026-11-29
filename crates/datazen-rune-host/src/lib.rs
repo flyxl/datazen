@@ -17,10 +17,12 @@ pub mod logging;
 pub mod native_sql_format;
 pub mod secrets;
 pub mod settings;
+mod installed_language_packs;
 pub mod snippets;
 pub mod store;
 pub mod tray;
 mod wapp_listing;
+mod wapp_review;
 
 pub use dashboards::{FileDashboardStore, FileWorkflowStore};
 pub use history::{FileMigrationRuns, FileQueryHistory};

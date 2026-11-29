@@ -48,6 +48,7 @@ pub mod install_language_pack_dialog;
 /// with their error strips, and the runtime connected list with its
 /// expandable tool inventories.
 pub mod mcp_client_section;
+mod mcp_client_inventory_live;
 /// `windows/settings/MemorySection.tsx` (T360, split): the AI memory
 /// administration surface — the settings card (the first-use privacy
 /// gate, auto-learn, the cloud policy), the read-only org list and
@@ -79,6 +80,7 @@ pub mod mcp_client_section_state;
 pub mod prompt_settings_section;
 pub(crate) mod prompts_live;
 pub mod language_packs_card;
+pub(crate) mod installed_language_packs_live;
 // T381: the "?" help hint (hover/focus tooltip with the 120ms close
 // grace and the focus-retention rule).
 pub mod setting_hint;
@@ -192,6 +194,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
                 col()
                     .gap(12.0)
                     .child(settings_error_row(state, theme))
+                    .child(installed_language_packs_live::view(state, theme, dark))
                     .child(favorites_section(state, theme, dark)),
             )
             .build()
@@ -212,7 +215,7 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
         "ai" => placeholder_section("ai", t("common.aiAssistant"), theme),
         "prompts" => prompts_live::view(state, dark),
         "mcpServer" => placeholder_section("mcpServer", t("settings.mcp.title"), theme),
-        "mcpClient" => placeholder_section("mcpClient", t("settings.mcpClient.title"), theme),
+        "mcpClient" => mcp_client_inventory_live::view(state, theme),
         "tunnels" if state.desktop.supports_native_saved_tunnels() => tunnels_live::view(state, dark, layer),
         "tunnels" => placeholder_section("tunnels", t("settings.tunnels.title"), theme),
         // The stock host has no driver settings contributors. Installed workspace
@@ -503,6 +506,15 @@ pub fn favorites_section(state: &AppState, theme: tok::Theme, dark: bool) -> El 
 
 /// The backup page: start, stop, and the same progress panel as exports.
 pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
+    let start = row()
+        .key("backup-start")
+        .h(24.0)
+        .px(8.0)
+        .center_y()
+        .radius(6.0)
+        .fill(theme.control_off)
+        .child(text(t("backup.startBackup")).font(type_::LABEL).color(theme.text));
+    let start = start.on_press_tx(|state: &mut AppState, tx: &mut Tx| state.begin_backup_form(tx));
     let mut section = col()
         .key("backup-section")
         .w_full()
@@ -519,21 +531,8 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
                 .h(28.0)
                 .gap(8.0)
                 .center_y()
-                .child(
-                    row()
-                        .key("backup-start")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
-                        .child(text(t("backup.startBackup")).font(type_::LABEL).color(theme.text))
-                        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-                            state.begin_backup_form(tx)
-                        }),
-                )
-                .child(
-                    row()
+                .children(state.backup_start_available().then_some(start))
+                .children(state.backup_job.is_some().then(|| row()
                         .key("backup-stop")
                         .h(24.0)
                         .px(8.0)
@@ -541,10 +540,8 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
                         .radius(6.0)
                         .fill(theme.control_off)
                         .child(text(t("common.stop")).font(type_::LABEL).color(theme.text))
-                        .on_press(|state: &mut AppState| state.stop_backup()),
-                )
-                .child(
-                    row()
+                        .on_press(|state: &mut AppState| state.stop_backup())))
+                .children(state.backup_job.is_some().then(|| row()
                         .key("backup-refresh")
                         .h(24.0)
                         .px(8.0)
@@ -552,9 +549,12 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
                         .radius(6.0)
                         .fill(theme.control_off)
                         .child(text("Refresh").font(type_::LABEL).color(theme.text))
-                        .on_press(|state: &mut AppState| state.refresh_backup_progress()),
-                ),
+                        .on_press(|state: &mut AppState| state.refresh_backup_progress()))),
         );
+    if state.current_backup_source().is_none() {
+        section = section.child(text(t("backup.unsupportedType")).key("backup-source-unavailable")
+            .font(type_::LABEL).color(theme.text_secondary));
+    }
     if let Some(error) = &state.backup_error {
         section = section.child(
             row()

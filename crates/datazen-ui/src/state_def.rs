@@ -198,7 +198,10 @@ pub struct AppState {
     /// Selected settings section (A6): grouped navigation + deep-link within
     /// the settings page. Addressable by key so a specific section can be opened.
     pub(crate) settings_content: crate::views::settings_content_state::SettingsContentState,
+    pub(crate) native_mcp_inventory: Option<Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError>>,
     pub(crate) native_tunnels: crate::views::tunnels_live::NativeTunnels,
+    pub(crate) language_pack_preview: crate::views::LanguagePackPreviewState,
+    pub(crate) installed_language_packs: Option<Result<Vec<datazen_ui_api::NativeInstalledLanguagePack>, datazen_ui_api::NativeInstalledLanguagePacksError>>,
     pub(crate) prompt_settings: crate::views::prompts_live::LivePromptSettings,
     pub(crate) appearance_select: Option<usize>,
     pub(crate) appearance_error: Option<String>,
@@ -361,6 +364,7 @@ pub struct AppState {
     /// E2: the widget-bars generation — bumped by every bars request (a
     /// dashboards open, a widget save, a manual refresh).
     pub widget_bars_generation: u32,
+    pub(crate) native_dashboard_selection: crate::views::dashboard::native_selected::Selection,
     /// E2: the loaded bars, per widget id — the bar chart's only read.
     /// Render never queries the widget's data live.
     pub widget_bars: std::collections::BTreeMap<u64, WidgetBarsState>,
@@ -378,6 +382,7 @@ pub struct AppState {
     pub import_error: Option<String>,
     pub(crate) native_csv: crate::native_csv_state::NativeCsvState,
     /// The backup job and its last snapshot.
+    pub(crate) backup_picker_open: bool,
     pub backup_job: Option<u64>,
     pub backup_snapshot: Option<ProgressSnapshot>,
     pub backup_error: Option<String>,
@@ -522,7 +527,7 @@ pub struct AppState {
     pub workflow_confirm_epoch: u64,
     /// T145: the add-to-dashboard dialog is open — the pending mount the
     /// modal layer shows (T018's dialog port swaps it).
-    pub workflow_add_dashboard_open: bool,
+    pub(crate) workflow_add_dashboard: crate::views::dashboard::native_attach::AttachState,
     /// T145: the list row's secondary press — the context-menu seam's trigger
     /// (the workflow id and the window point; the entries builder and the
     /// native host are T646's).
@@ -531,6 +536,11 @@ pub struct AppState {
     /// `savedConfig`).
     pub workflow_chart_configs:
         std::collections::BTreeMap<String, crate::components::chart::chart_canvas::ChartConfig>,
+    /// One active workflow chart's retained interaction state (panel id, step id).
+    pub(crate) workflow_chart_renderers: std::cell::RefCell<Option<(
+        (Option<String>, String),
+        crate::components::chart::renderers::NativeChartRenderers,
+    )>>,
     /// T145: the page's per-step chart flags — the expanded overlay, the split
     /// view and the export dropdown (ChartView's own state, S-owned).
     pub workflow_chart_expanded: std::collections::BTreeSet<String>,
@@ -691,7 +701,10 @@ impl Default for AppState {
             max_rows_input: TextEdit::new(String::new()),
             settings_error: None,
             settings_content: Default::default(),
+            native_mcp_inventory: None,
             native_tunnels: Default::default(),
+            language_pack_preview: Default::default(),
+            installed_language_packs: None,
             prompt_settings: Default::default(),
             appearance_select: None,
             appearance_error: None,
@@ -778,6 +791,7 @@ impl Default for AppState {
             structure_generation: 0,
             structures: std::collections::BTreeMap::new(),
             widget_bars_generation: 0,
+            native_dashboard_selection: Default::default(),
             widget_bars: std::collections::BTreeMap::new(),
             export_format_index: 0,
             export_range: TextEdit::new(String::new()),
@@ -789,6 +803,7 @@ impl Default for AppState {
             import_target: TextEdit::new(String::new()),
             import_error: None,
             native_csv: Default::default(),
+            backup_picker_open: false,
             backup_job: None,
             backup_snapshot: None,
             backup_error: None,
@@ -856,9 +871,10 @@ impl Default for AppState {
             workflow_step_order_error: None,
             workflow_confirm_request: None,
             workflow_confirm_epoch: 0,
-            workflow_add_dashboard_open: false,
+            workflow_add_dashboard: Default::default(),
             workflow_context_menu: None,
             workflow_chart_configs: std::collections::BTreeMap::new(),
+            workflow_chart_renderers: Default::default(),
             workflow_chart_expanded: std::collections::BTreeSet::new(),
             workflow_chart_split: std::collections::BTreeSet::new(),
             workflow_chart_export_open: std::collections::BTreeSet::new(),

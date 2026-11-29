@@ -296,53 +296,23 @@ impl HostJobs {
         &self,
         registry: Arc<DriverRegistry>,
         config: ConnectionConfig,
-        dir: PathBuf,
-        picked: Option<PathBuf>,
+        database: String,
+        expected_identity: String,
+        path: PathBuf,
     ) -> u64 {
-        let database = config.database.clone().unwrap_or_default();
         let first_log = format!("backup {}", config.name);
-        self.spawn(
-            registry,
-            config,
-            "backup",
-            first_log,
-            async move |driver, handle, job| {
-                job.progress(30, "connected".into())?;
-                let sqlite_backup_source = if driver.driver_type().as_str() == "sqlite" {
-                    Some(driver.physical_database_identity(handle, "main").await
-                        .ok().flatten()
-                        .ok_or_else(|| "Could not verify the SQLite backup source file.".to_owned())?)
-                } else {
-                    None
-                };
-                let dump = driver
-                    .dump_database(handle, &database, &Default::default())
-                    .await
-                    .map_err(|e| e.to_string())?;
-                job.progress(70, "dumped".into())?;
-                let path = picked.unwrap_or_else(|| {
-                    let safe: String = if database.is_empty() {
-                        "main"
-                    } else {
-                        &database
-                    }
-                    .chars()
-                    .map(|c| {
-                        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                            c
-                        } else {
-                            '-'
-                        }
-                    })
-                    .collect();
-                    dir.join(format!(
-                        "backup-{safe}-{}.sql",
-                        chrono::Utc::now().format("%Y%m%d-%H%M%S")
-                    ))
-                });
-                Ok(JobOutput { path, body: dump, sqlite_backup_source })
-            },
-        )
+        self.spawn(registry, config, "backup", first_log, async move |driver, handle, job| {
+            job.progress(30, "connected".into())?;
+            let identity = driver.physical_database_identity(handle, &database).await
+                .ok().flatten().ok_or("Could not verify the SQLite backup source file.")?;
+            if identity != expected_identity {
+                return Err("The SQLite backup source file changed. Pick the output again.".into());
+            }
+            let dump = driver.dump_database(handle, &database, &Default::default())
+                .await.map_err(|error| error.to_string())?;
+            job.progress(70, "dumped".into())?;
+            Ok(JobOutput { path, body: dump, sqlite_backup_source: Some(identity) })
+        })
     }
 }
 

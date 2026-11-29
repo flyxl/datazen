@@ -274,15 +274,24 @@ impl AppState {
     /// step view at the order's first shown step.
     pub fn set_workflow_results(&mut self, results: Vec<WorkflowStepResult>) {
         let report = WorkflowExecutionResult::from_step_results(&results);
-        self.set_workflow_report(results, report);
+        self.set_workflow_report(results, report, None);
     }
 
     pub(crate) fn set_native_workflow_report(&mut self, result: datazen_ui_api::NativeWorkflowRun) {
         let report = WorkflowExecutionResult::from_native_report(result.report);
-        self.set_workflow_report(result.summaries, report);
+        self.set_workflow_report(
+            result.summaries,
+            report,
+            result.history_run_id.map(|run_id| (result.workflow_id, run_id)),
+        );
     }
 
-    fn set_workflow_report(&mut self, results: Vec<WorkflowStepResult>, report: WorkflowExecutionResult) {
+    fn set_workflow_report(
+        &mut self,
+        results: Vec<WorkflowStepResult>,
+        report: WorkflowExecutionResult,
+        provenance: Option<(String, String)>,
+    ) {
         self.workflow_execution = Some(report);
         self.workflow_results = results;
         let order = self.workflow_step_order();
@@ -297,6 +306,10 @@ impl AppState {
                 _ => None,
             })
         {
+            let run_id = provenance.filter(|(workflow_id, _)| {
+                workflow_id == &panel.workflow_id && answer.as_ref().is_some_and(|report| report.success)
+            }).map(|(_, run_id)| run_id);
+            self.workflow_add_dashboard.set_run_provenance(panel.id.clone(), run_id);
             panel.is_executing = false;
             panel.result = answer;
             self.workflow_active_step = self.workflow_execution.as_ref().and_then(|result| {
@@ -313,6 +326,9 @@ impl AppState {
         self.workflow_execution = None;
         for panel in &mut self.workflow_panels {
             if let crate::views::workflow_page::WorkflowPanel::Run(run) = panel {
+                if run.is_executing {
+                    self.workflow_add_dashboard.forget_panel(&run.id);
+                }
                 run.is_executing = false;
             }
         }
@@ -331,6 +347,7 @@ impl AppState {
             self.workflow_step_chart.insert(step_id.to_owned());
         } else {
             self.workflow_step_chart.remove(step_id);
+            *self.workflow_chart_renderers.get_mut() = None;
         }
     }
 

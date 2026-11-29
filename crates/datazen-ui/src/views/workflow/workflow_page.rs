@@ -78,9 +78,8 @@
 //!   the chartability-relevant type slice T176 already ported
 //!   ([`column_infers_numeric`]), no recommendation rule (ChartView's own
 //!   default config covers it), and the ungrouped pass-through transform.
-//!   The renderer factory stays unwired, so the canvas keeps its honest
-//!   "renderer not ported" placeholder; the export request is the page's
-//!   feedback seam.
+//!   Native chart engines draw the resulting series; image export is still
+//!   an explicit feedback seam.
 //! - **The variables' engine binding**: the run panel's variable inputs are
 //!   real state (React's `variables` record as `TextEdit`s); the lite host
 //!   runner takes only the workflow name, so the binding is the host engine's
@@ -2277,18 +2276,36 @@ fn chart_view_mount(
     // else the first numeric column (the notify side rides the toolbar's
     // change seam — the first edit lands the derived config in the slot).
     let saved = state.workflow_chart_configs.get(&step.step_id);
-    let sync = crate::components::chart::chart_view::sync_config(
+    let mut sync = crate::components::chart::chart_view::sync_config(
         saved,
         recommendation.as_ref(),
         &fields,
     );
 
+    // The engines need the same X field the transform uses for data points.
+    if sync.config.x_axis.is_none() {
+        sync.config.x_axis = fields
+            .iter()
+            .find(|field| field.inferred_type != InferredFieldType::Numeric)
+            .or_else(|| fields.first())
+            .map(|field| field.name.clone());
+    }
+
     let step_id = step.step_id.clone();
+    let chart_key = (state.workflow_active_panel.clone(), step_id.clone());
+    let engines = {
+        let mut retained = state.workflow_chart_renderers.borrow_mut();
+        if retained.as_ref().is_none_or(|(key, _)| key != &chart_key) {
+            *retained = Some((chart_key, Default::default()));
+        }
+        retained.as_ref().map(|(_, engines)| engines.clone()).unwrap_or_default()
+    };
     let expanded = state.workflow_chart_expanded.contains(&step_id);
     let split = state.workflow_chart_split.contains(&step_id);
     let export_open = state.workflow_chart_export_open.contains(&step_id);
 
     let mut view = ChartView::<AppState>::new(&chart_result, &pipeline, &sync.config)
+        .renderer_factory(move |kind| engines.renderer(kind))
         .expanded(expanded)
         .split_view(split)
         .export_open(export_open)

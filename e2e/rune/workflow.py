@@ -560,6 +560,101 @@ steps:
         self.assertEqual(json.loads(store.read_text(encoding="utf-8")), [records[decoy]])
 
 
+    def test_add_saved_workflow_to_real_nondefault_and_new_dashboard(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
+        boards = self.root / "dashboards.json"
+        workflows = self.root / "workflows.json"
+        history = self.root / "workflow-run-history.json"
+        name = "e2e-typed-workflow-widget"
+
+        self.replay([tap(.5, "rail-dashboards"), tap(1.8, "dashboard-create-first")], until=3.0)
+        actual = json.loads(boards.read_bytes())
+        (default,) = actual["dashboards"]
+        # Exact store shape from real creation; duplicate title tests identity.
+        actual["dashboards"].append(dict(default, id="ops"))
+        boards.write_text(json.dumps(actual), encoding="utf-8")
+        before = boards.read_bytes()
+        sql = ("SELECT customer_name AS person, -id AS loss, id + 0.25 AS fraction, "
+               "NULL AS optional FROM customers ORDER BY id")
+        document = f"name: {name}\nsteps:\n  - SELECT 1 AS prior\n  - {sql}\n"
+        save_at = 4.4 + .027 * len(document) + 2
+        saved = self.replay([
+            tap(.5, "rail-workflows"), tap(1.8, "workflow-create"),
+            tap(3, "workflow-mode-yaml"), tap(3.8, "yaml-editor-scroll"),
+            key(4.1, "a", cmd=True), type_text(4.4, document),
+            tap(save_at, "workflow-yaml-save"),
+        ], until=save_at + 1.6)
+        self.expect_rendered(saved, key=f"workflow-{name}")
+        persisted = workflows.read_bytes()
+        (original,) = json.loads(persisted)
+        self.assertFalse(history.exists())
+
+        mount = [
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-workflows"),
+            tap(4.5, f"workflow-{name}"), tap(6, "workflow-execute-button"),
+            tap(9.1, "workflow-add-to-dashboard"),
+        ]
+        canceled = self.replay([*mount, tap(10.7, "workflow-add-dashboard-dialog-cancel")], until=11.7)
+        self.assertFalse(visible(canceled, key="workflow-add-dashboard-dialog"))
+        self.assertFalse(visible(canceled, key="dashboards-page"))
+        self.assertEqual(boards.read_bytes(), before)
+        self.assertEqual(len(json.loads(history.read_bytes())), 1)
+
+        attached = self.replay([
+            *mount, tap(10.5, "dashboard-target-select-trigger"), tap(11.4, "option1"),
+            tap(12.3, "add-to-dashboard-confirm"),
+        ], until=14.0)
+        self.expect_rendered(attached, key="dashboard-exact-board-ops")
+        self.expect_rendered(attached, key="dashboard-exact-output-captured")
+        for ordinal, value in enumerate(("fixture-ada", "-1", "1.25", "NULL")):
+            self.expect_rendered(attached, key=f"dashboard-exact-cell-0-{ordinal}", text=value)
+        attached_data = json.loads(boards.read_bytes())
+        (widget,) = attached_data["widgets"]
+        (capture,) = attached_data["workflow_captures"]
+        self.assertEqual(set(capture), {"boardId", "widgetId", "workflowId", "runId"})
+        self.assertEqual((capture["boardId"], capture["widgetId"], capture["workflowId"]),
+                         ("ops", widget["id"], original["id"]))
+        self.assertEqual(capture["runId"], json.loads(history.read_bytes())[-1]["id"])
+        self.assertEqual((widget["dashboardId"], widget["workflowId"]), ("ops", original["id"]))
+        self.assertEqual((widget["viewMode"], widget["refreshMode"]), ("table", "manual"))
+        self.assertEqual(workflows.read_bytes(), persisted)
+        self.assertEqual(len(json.loads(history.read_bytes())), 2, "attach must not run workflow")
+
+        after_attach, after_runs = boards.read_bytes(), history.read_bytes()
+        restored = self.replay([tap(.55, "rail-dashboards"), tap(2.0, "dashboard-exact-board-ops")], until=3.4)
+        self.expect_rendered(restored, key=f"dashboard-exact-widget-{widget['id']}")
+        self.expect_rendered(restored, key="dashboard-exact-output-captured")
+        for ordinal, value in enumerate(("fixture-ada", "-1", "1.25", "NULL")):
+            self.expect_rendered(restored, key=f"dashboard-exact-cell-0-{ordinal}", text=value)
+        self.assertEqual(boards.read_bytes(), after_attach)
+        self.assertEqual(history.read_bytes(), after_runs)
+
+        created = self.replay([
+            *mount, tap(10.5, "dashboard-target-new"), tap(12.0, "add-to-dashboard-confirm"),
+        ], until=14.0)
+        doc = json.loads(boards.read_bytes())
+        self.assertEqual(len(doc["dashboards"]), 3)
+        (new_id,) = [board["id"] for board in doc["dashboards"] if board["id"] not in ("default", "ops")]
+        self.expect_rendered(created, key=f"dashboard-exact-board-{new_id}")
+        self.expect_rendered(created, key="dashboard-exact-output-captured")
+        self.assertEqual({item["dashboardId"] for item in doc["widgets"]}, {"ops", new_id})
+        self.assertEqual({item["workflowId"] for item in doc["widgets"]}, {original["id"]})
+        self.assertEqual(workflows.read_bytes(), persisted)
+        self.assertEqual(len(json.loads(history.read_bytes())), 3)
+
+        history_rows = json.loads(history.read_bytes())
+        # The newer, same-Workflow record must never supply a stale widget
+        # when its referenced original run no longer exists.
+        retained = [run for run in history_rows if run["id"] != capture["runId"]]
+        history.write_text(json.dumps(retained), encoding="utf-8")
+        final_boards, final_history = boards.read_bytes(), history.read_bytes()
+        retired = self.replay([tap(.55, "rail-dashboards"), tap(2.0, "dashboard-exact-board-ops")], until=3.4)
+        self.expect_rendered(retired, key="dashboard-exact-output-no-longer-retained")
+        self.assertFalse(visible(retired, key="dashboard-exact-workflow-table"))
+        self.assertEqual(history.read_bytes(), final_history)
+        self.assertEqual(boards.read_bytes(), final_boards)
+
     def test_legacy_workflow_window_switches_live_steps_and_closes_run_tab(self):
         """Migrate the original workflow run-tab and step-navigation journey."""
         fixture(self.store, self.db)
@@ -1062,3 +1157,55 @@ steps:
         self.assertEqual(json.loads(registry.read_text())[0]["id"], name)
         with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as database:
             self.assertEqual(database.execute(query).fetchone(), ("edited-after-run",))
+
+    def test_live_sqlite_workflow_can_plot_and_return_to_its_result_table(self):
+        """Use the native connection and execution worker, not a seeded report."""
+        fixture(self.store, self.db)
+        name = "e2e-native-chart"
+        query = "SELECT customer_name, id FROM customers ORDER BY id"
+        definition = (f"id: {name}\nname: {name}\ndescription: ''\nsteps:\n"
+                      f"  - type: query\n    id: read_customers\n    sql: {query}\n")
+        (self.root / "workflows.json").write_text(json.dumps([{
+            "id": name, "name": name, "description": "", "visibility": "user",
+            "definitionYaml": definition, "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+        }]), encoding="utf-8")
+        history = self.root / "workflow-run-history.json"
+        self.assertFalse(history.exists())
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as database:
+            expected = database.execute(query).fetchall()
+        self.assertEqual(expected, [("fixture-ada", 1), ("fixture-lin", 2)])
+
+        run = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-workflows"),
+               tap(4.5, f"workflow-{name}"), tap(6, "workflow-execute-button")]
+
+        def expect_table(tree):
+            self.expect_rendered(tree, key="workflow-step-read_customers-status", text="✓")
+            for row, values in enumerate(expected):
+                for column, value in enumerate(values):
+                    self.expect_rendered(tree, key=f"workflow-step-table-cell-{row}-{column}",
+                                         text=str(value))
+            self.assertFalse(visible(tree, key="chart-view"))
+
+        expect_table(self.replay(run, until=9.5))
+        (record,) = json.loads(history.read_text(encoding="utf-8"))
+        self.assertEqual(record["workflowId"], name)
+        self.assertTrue(record["result"]["success"])
+        (step,) = record["result"]["steps"]
+        self.assertEqual(step["sqlExecuted"], query)
+
+        # Each replay restarts the app and actually runs the read-only query again.
+        chart = [*run, tap(9.7, "workflow-view-chart"), tap(10.8, "chart-toolbar-values")]
+        plotted = self.replay(chart, until=12)
+        self.expect_rendered(plotted, key="bar-chart-series-id", within="chart-view")
+        self.assertFalse(visible(plotted, key="chart-renderer-note-bar"))
+        self.assertFalse(visible(plotted, key="workflow-step-table"))
+        for row, (label, value) in enumerate(expected):
+            self.expect_rendered(plotted, key=f"bar-chart-xaxis-tick-{row}", text=label,
+                                 within="chart-view")
+            self.expect_rendered(plotted, text=str(value), within=f"bar-chart-values-band-{row}")
+        self.expect_rendered(plotted, key="bar-chart-hit-1", within="chart-view")
+        expect_table(self.replay([*chart, tap(12.2, "bar-chart-hit-1")], until=13.5))
+
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as database:
+            self.assertEqual(database.execute(query).fetchall(), expected)

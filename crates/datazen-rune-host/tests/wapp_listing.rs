@@ -184,8 +184,7 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
         serde_json::from_slice(&fs::read(corrupt.join("manifest.json")).unwrap()).unwrap();
     payload["apiVersion"] = json!(99);
     fs::write(corrupt.join("manifest.json"), serde_json::to_vec(&payload).unwrap()).unwrap();
-    press(&mut rt, "rail-connections");
-    press(&mut rt, "rail-wapps");
+    press(&mut rt, "extension-refresh-installed");
     until(&mut rt, "extension-page-error");
     assert_eq!(
         visible(&rt, "extension-page-error").unwrap().text.as_deref(),
@@ -205,6 +204,22 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
     until(&mut fresh, "extension-page-error");
     assert!(visible(&fresh, "extension-page-empty").is_none());
     assert!(visible(&fresh, "extension-page-count").is_none());
+}
+
+#[test]
+fn refresh_reads_registry_changes_without_leaving_extensions() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut rt = runtime(&root);
+    press(&mut rt, "rail-wapps");
+    until(&mut rt, "extension-page-empty");
+
+    let installed = fixture(&root, "test.fresh", "Fresh extension", true, false, false);
+    assert!(visible(&rt, "extension-card-test.fresh").is_none());
+    press(&mut rt, "extension-refresh-installed");
+    until(&mut rt, "extension-card-test.fresh");
+    assert!(visible(&rt, "extension-page-empty").is_none());
+    assert!(!installed.join(".enabled").exists());
 }
 
 #[test]
@@ -249,4 +264,52 @@ fn linked_invalid_or_unbounded_registry_entries_fail_closed() {
     fs::create_dir(&malformed).unwrap();
     fs::write(malformed.join("manifest.json"), b"{}").unwrap();
     assert_unreadable(&mut adapter);
+}
+
+#[test]
+fn selected_zip_is_validated_before_review_and_never_installed() {
+    use std::io::Write;
+    use zip::{write::SimpleFileOptions, ZipWriter};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let profile = root.join("profile");
+    fs::create_dir(&profile).unwrap();
+    let picked = root.join("review.zip");
+    {
+        let mut zip = ZipWriter::new(fs::File::create(&picked).unwrap());
+        for (name, data) in [
+            ("manifest.json", r#"{"id":"test.preview","name":"Synthetic review","version":"1.0.0","apiVersion":2,"entry":"index.html","contributes":{"pages":[{"id":"main","title":"Main"}]},"permissions":["storage:local"]}"#),
+            ("index.html", "<p>Fixture</p>"),
+        ] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(data.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let mut rt = runtime(&profile);
+    press(&mut rt, "rail-wapps");
+    press(&mut rt, "extension-install-button");
+    press(&mut rt, "extension-install-browse-zip");
+    rt.resolve_file_dialog(Some(picked.clone())).unwrap();
+    until(&mut rt, "extension-install-review");
+    assert_eq!(visible(&rt, "extension-install-name").unwrap().text.as_deref(), Some("Synthetic review"));
+    assert_eq!(visible(&rt, "extension-install-package-label").unwrap().text.as_deref(), Some("review.zip"));
+    assert!(visible(&rt, "extension-install-permission-storage:local").is_some());
+    assert!(!visible(&rt, "extension-install-confirm").unwrap().focusable);
+    assert!(!profile.join("wapps").exists());
+
+    for bad in [root.join("invalid.zip"), root.join("linked.zip")] {
+        if bad.ends_with("linked.zip") { symlink(&picked, &bad).unwrap(); }
+        else { fs::write(&bad, b"not a zip").unwrap(); }
+        press(&mut rt, "extension-install-back");
+        press(&mut rt, "extension-install-browse-zip");
+        rt.resolve_file_dialog(Some(bad)).unwrap();
+        until(&mut rt, "extension-install-error-text");
+        assert!(rt.state.install_wapp_preview.is_none());
+        assert!(!profile.join("wapps").exists());
+        // Return to Review with the valid fixture for the next iteration.
+        press(&mut rt, "extension-install-browse-zip");
+        rt.resolve_file_dialog(Some(picked.clone())).unwrap();
+        until(&mut rt, "extension-install-review");
+    }
 }

@@ -7,7 +7,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement};
 
 use super::settings_content_state::{SettingsContentState, SettingsSelect, RESULT_LIMIT_OPTIONS};
 use super::settings_ui::{section_title, setting_row};
-use super::{backup_section, export_section, import_section, settings_error_row};
+use super::{export_section, import_section, settings_error_row};
 use crate::constants::TABLE_PAGE_SIZE;
 use crate::i18n::t;
 use crate::state_def::AppState;
@@ -187,10 +187,8 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             message
         }
     };
-    // Export and Import keep their existing entry until their replacement
-    // paths are wired. Demo hosts without the Tools Backup destination also
-    // keep their existing backup form.
-    let mut file_tools = col()
+    // Backup has one live destination in Tools, not a demo job in Settings.
+    let file_tools = col()
         .key("settings-data-tools")
         .w_full()
         .gap(12.0)
@@ -198,9 +196,6 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
         .child(export_section(state, theme, dark))
         .child(import_section(state, theme, dark));
-    if !state.supports_tools_backup() {
-        file_tools = file_tools.child(backup_section(state, theme));
-    }
     section
         .child(file_tools)
         .child(

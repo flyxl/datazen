@@ -442,3 +442,18 @@ fn inspect_wapp_package_rejects_invalid_packages() {
     );
     assert_eq!(count_inspect_dirs(), before);
 }
+
+#[test]
+fn inspect_zip_snapshot_does_not_reopen_or_trust_the_pick_path() {
+    let _inspect_guard = inspect_tmp_lock();
+    let root = TempDir::new().unwrap();
+    let picked = root.path().join("demo.zip");
+    write_demo_zip(&picked, None);
+    let snapshot = fs::read(&picked).unwrap();
+    fs::write(&picked, b"not a zip").unwrap();
+    assert!(inspect_wapp_package(&picked).is_err());
+    let manifest = inspect_wapp_zip_snapshot(&snapshot).unwrap();
+    assert_eq!(manifest.id, "acme.demo");
+    assert!(inspect_wapp_zip_snapshot(&snapshot[..snapshot.len() / 2]).is_err());
+    assert_eq!(fs::read(&picked).unwrap(), b"not a zip");
+}

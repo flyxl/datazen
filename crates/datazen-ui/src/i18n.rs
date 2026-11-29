@@ -57,6 +57,23 @@ pub fn len() -> usize {
 
 fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
     let native = match key {
+        "dashboard.nativeAttachNoCapture" => Some(("无法验证此运行的已保存历史记录，未添加组件。", "The saved history for this run could not be verified. No widget was added.")),
+        "dashboard.nativeWorkflowCaptureRemoved" => Some(("关联运行已不在工作流历史记录中。", "The linked run is no longer in workflow history.")),
+        "dashboard.nativeWorkflowCaptureError" => Some(("无法确认关联运行的原始结果。", "Could not verify the original result for this widget.")),
+        "dashboard.nativeAttachStaleRun" => Some(("工作流运行已变化，请关闭后重新打开。", "The workflow run changed. Close this dialog and try again.")),
+        "dashboard.nativeAttachBoardChanged" => Some(("目标看板已变化，请关闭后重新打开。", "The target dashboard changed. Close this dialog and try again.")),
+        "dashboard.nativeAttachWorkflowMissing" => Some(("找不到可绑定的已保存工作流。", "The saved workflow is no longer available to attach.")),
+        "dashboard.nativeAttachSaveError" => Some(("未能保存工作流组件。", "Could not save the workflow widget.")),
+        "dashboard.nativeCatalogError" => Some(("无法读取看板清单。", "Could not read the dashboard list.")),
+        "dashboard.nativeBoardMissing" => Some(("所选看板已不存在。", "The selected dashboard no longer exists.")),
+        "dashboard.nativeNoWidget" => Some(("此看板没有组件。", "This dashboard has no widgets.")),
+        "dashboard.nativeWorkflowMissing" => Some(("找不到已关联的工作流。", "The linked workflow no longer exists.")),
+        "dashboard.nativeWorkflowNotRun" => Some(("该组件没有关联的运行结果。打开看板不会运行工作流。", "There is no linked run for this widget. Opening the dashboard does not run the workflow.")),
+        "dashboard.nativeWorkflowUnsupported" => Some(("本机看板不支持此组件。", "This widget is not supported on the native dashboard.")),
+        "dashboard.nativeWorkflowOutputError" => Some(("工作流未生成可显示的表格结果。", "The workflow did not produce a usable table.")),
+        "dashboard.nativeWorkflowCaptured" => Some(("来自添加组件时的已完成工作流运行。", "From the completed workflow run that added this widget.")),
+        "dashboard.nativeWorkflowNoRows" => Some(("结果没有数据行。", "The result returned no rows.")),
+        "dashboard.nativeWorkflowTruncated" => Some(("仅显示部分结果。", "Only part of the result is displayed.")),
         "objectSearch.native.title" => Some(("搜索当前连接的对象", "Search objects in this connection")),
         "objectSearch.native.description" => Some((
             "仅显示此连接中名称唯一的已加载表和视图。",
@@ -88,9 +105,41 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "This match would split a Unicode character. The document was not changed.",
         )),
         "query.nativeFind.addCursor" => Some(("添加光标", "Add cursor")),
+        "settings.nativeLanguagePackPreview" => Some(("检查语言包 ZIP", "Inspect language pack ZIP")),
+        "settings.nativeLanguagePackPreviewWaiting" => Some(("等待选择文件…", "Waiting for the file chooser…")),
+        "settings.nativeLanguagePackPreviewBad" => Some(("无法验证所选的语言包 ZIP。", "The selected language pack ZIP could not be verified.")),
+        "settings.nativeLanguagePackPreviewChecked" => Some(("已验证，未安装。", "Verified, not installed.")),
+        "settings.nativeInstalledLanguagePacksReadOnly" => Some((
+            "此 Rune 版本仅显示已验证的语言包，不支持启用、安装或卸载。",
+            "This Rune build lists verified installed language packs only. Activation, installation and removal are unavailable.",
+        )),
+        "settings.nativeInstalledLanguagePacksInvalid" => Some((
+            "有已安装的语言包未通过验证，未显示清单。",
+            "An installed language pack could not be verified. The inventory was not displayed.",
+        )),
+        "settings.nativeInstalledLanguagePacksUnreadable" => Some((
+            "无法读取已安装语言包目录。",
+            "Could not read the installed language packs directory.",
+        )),
         "settings.nativeLogRestartNote" => Some((
             "原生启动诊断输出到控制台。级别变更在重启后生效；有效的 RUST_LOG 会覆盖此设置。",
             "Native startup diagnostics go to the console. Restart to apply changes. A valid RUST_LOG overrides this setting.",
+        )),
+        "settings.nativeMcpClientReadOnly" => Some((
+            "此 Rune 构建只能查看已保存的 MCP 客户端配置，不能编辑或连接服务器。",
+            "This Rune build can only display saved MCP client configurations. Editing and connecting are unavailable.",
+        )),
+        "settings.nativeMcpClientInventoryUnsupported" => Some((
+            "此宿主不支持读取已保存的 MCP 客户端配置。",
+            "This host cannot read saved MCP client configurations.",
+        )),
+        "settings.nativeMcpClientInventoryUnreadable" => Some((
+            "无法读取已保存的 MCP 客户端配置。",
+            "Could not read saved MCP client configurations.",
+        )),
+        "settings.nativeMcpClientInventoryInvalid" => Some((
+            "已保存的 MCP 客户端配置无效，未显示清单。",
+            "Saved MCP client configurations are invalid. The inventory was not displayed.",
         )),
         "settings.nativeLogLevelSaveFailed" => Some((
             "无法保存日志级别，已保留原有设置。",
@@ -131,6 +180,8 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "This snippet changed while you were editing. Cancel and reopen it.",
         )),
         "settings.nativeEditorFont.system" => Some(("系统等宽字体（不可用时使用内置字体）", "System monospace (bundled fallback)")),
+        "extensions.page.nativeRefresh" => Some(("刷新已安装的扩展", "Refresh installed extensions")),
+        "extensions.page.nativeRefreshing" => Some(("正在刷新扩展…", "Refreshing extensions…")),
         "extensions.page.nativeListUnavailable" => Some((
             "当前平台无法读取本地扩展列表。",
             "Installed extensions are unavailable on this platform.",
@@ -139,6 +190,10 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "无法验证本地扩展列表。",
             "Could not verify the installed extensions.",
         )),
+        "extensions.native.pickZip" => Some(("选择要检查的扩展 ZIP 文件。", "Choose an extension ZIP to review.")),
+        "extensions.native.review" => Some(("检查扩展包…", "Review extension ZIP…")),
+        "extensions.native.reviewScope" => Some(("可检查最多 8 MiB 的 ZIP 包及其权限。不会安装或运行扩展。", "Review a ZIP up to 8 MiB and its requested permissions. Nothing is installed or run.")),
+        "extensions.native.reviewFailed" => Some(("无法安全读取或验证所选的扩展 ZIP 包。", "Could not safely read or validate the selected extension ZIP.")),
         "extensions.page.nativeReadOnly" => Some((
             "仅查看已安装的扩展。无法打开、启用、禁用、卸载或应用扩展主题。",
             "Installed extensions are read-only. Opening, enabling, disabling, uninstalling, and applying themes are unavailable.",

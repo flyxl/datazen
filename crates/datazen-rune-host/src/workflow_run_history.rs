@@ -53,7 +53,7 @@ impl FileWorkflowRunHistory {
         workflow_id: String,
         workflow_name: String,
         result: WorkflowExecutionResult,
-    ) -> Result<(), String> {
+    ) -> Result<String, String> {
         let now = chrono::Local::now();
         let new = WorkflowRunRecord {
             id: datazen::workflow::history::new_run_id(now),
@@ -97,8 +97,9 @@ impl FileWorkflowRunHistory {
         let retain = encoded.len() - 1;
         let remove = current.len().saturating_sub(retain);
         current.drain(..remove);
+        let run_id = new.id.clone();
         current.push(new);
-        Ok(())
+        Ok(run_id)
     }
 
     pub(crate) fn list(&self) -> Result<Vec<WorkflowRunListItem>, String> {
@@ -118,6 +119,23 @@ impl FileWorkflowRunHistory {
         let guard = self.rows.lock().map_err(|error| error.to_string())?;
         let rows = guard.as_ref().map_err(Clone::clone)?;
         Ok(rows.iter().find(|row| row.id == id).cloned())
+    }
+
+    /// Inspect exactly one historical row by ID for a Dashboard capture.
+    /// An ambiguous/corrupt ID cannot silently select the first row.
+    pub(crate) fn inspect_dashboard_capture<R>(
+        &self,
+        id: &str,
+        inspect: impl FnOnce(&WorkflowRunRecord) -> R,
+    ) -> Result<Option<R>, String> {
+        let guard = self.rows.lock().map_err(|error| error.to_string())?;
+        let rows = guard.as_ref().map_err(Clone::clone)?;
+        let mut matches = rows.iter().filter(|row| row.id == id);
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err("The original workflow run ID is ambiguous.".into());
+        }
+        Ok(first.map(inspect))
     }
 
     /// Remove only entries strictly older than a finite confirmed cutoff.

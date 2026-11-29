@@ -105,9 +105,44 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
         );
         panel = panel.child(label("native-transfer-selected-scope", namespace, theme));
     }
-    let current = catalog.choice.table.as_deref().unwrap_or("No tables");
+    let current = catalog.choice.table.as_deref().unwrap_or_else(|| t("schemaTree.noTables"));
     panel = panel.child(label("native-transfer-selected-table", current, theme));
-    if catalog.sql_scope.is_some() {
+    if state.native_transfer.tool != NativeTool::Transfer {
+        // Read-only modes report a concrete pair. Offer exact names from
+        // the same live catalog controlling the comparison request; do not
+        // force a blind cycle or use the default table when a name is chosen.
+        if !catalog.tables.is_empty() {
+            let mut names = col().w_full().max_h(96.0).gap(2.0)
+                .key(format!("native-compare-{prefix}-table-options"))
+                .scroll(ScrollSpec { stick_bottom: false });
+            for table in &catalog.tables {
+                let selected = catalog.choice.table.as_ref() == Some(table);
+                let choice = TransferChoice {
+                    connection_id: catalog.choice.connection_id.clone(),
+                    table: Some(table.clone()),
+                };
+                let caption = if selected { format!("✓ {table}") } else { table.clone() };
+                let row = button(
+                    format!("native-compare-{prefix}-pick-table-{table}"),
+                    caption,
+                    theme,
+                    move |state| {
+                        // Revalidate against the current loaded catalog.
+                        // A retiring view cannot pick for another profile.
+                        let same = state.native_transfer.side(side).catalog.as_ref()
+                            .is_some_and(|catalog| catalog.choice.connection_id == choice.connection_id
+                                && catalog.choice.table != choice.table
+                                && choice.table.as_ref().is_some_and(|table| catalog.tables.contains(table)));
+                        if state.native_transfer.tool != NativeTool::Transfer && same {
+                            state.choose_transfer(side, choice.clone());
+                        }
+                    },
+                );
+                names = names.child(row.w_full());
+            }
+            panel = panel.child(names);
+        }
+    } else if catalog.sql_scope.is_some() {
         let mut list = row().w_full().gap(5.0).flex_wrap();
         for table in &catalog.tables {
             let choice = TransferChoice {
@@ -353,6 +388,21 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     }
 }
 
+/// A successful read-only result is scoped to the exact catalog pair that
+/// produced it. The endpoint controller retires the result on either change.
+fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El> {
+    let profiles = state.visible_connections();
+    let name = |side: TransferSide, fallback: &str| {
+        let choice = &state.native_transfer.side(side).catalog.as_ref()?.choice;
+        let profile = profiles.iter().find(|profile| profile.id == choice.connection_id)
+            .map_or(fallback, |profile| profile.name.as_str());
+        Some(format!("{profile} / {}", choice.table.as_deref()?))
+    };
+    let source = name(TransferSide::Source, t("sync.source"))?;
+    let target = name(TransferSide::Target, t("sync.target"))?;
+    Some(label(key, format!("{source} → {target}"), theme))
+}
+
 fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme) -> El {
     let comparison = &state.native_transfer;
     let mut page = page
@@ -387,6 +437,7 @@ fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme) -> El {
     let Some(diff) = &comparison.schema_diff else {
         return page;
     };
+    let page = page.children(compared_tables(state, "native-schema-comparison-tables", theme));
     if diff.missing_on_target.is_empty()
         && diff.extra_on_target.is_empty()
         && diff.changed.is_empty()
@@ -493,7 +544,8 @@ fn sync_preview_view(page: El, state: &AppState, theme: tok::Theme) -> El {
     let Some(preview) = &sync.sync_preview else {
         return page;
     };
-    let mut results = col().key("native-sync-results").w_full().gap(4.0);
+    let mut results = col().key("native-sync-results").w_full().gap(4.0)
+        .children(compared_tables(state, "native-sync-comparison-tables", theme));
     for (key, caption, count) in [
         ("native-sync-insert", "Would insert", preview.source_only),
         ("native-sync-update", "Would update", preview.changed),

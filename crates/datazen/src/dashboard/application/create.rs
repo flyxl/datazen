@@ -234,27 +234,45 @@ pub async fn create_widget_from_workflow(
     let mut dashboard = host
         .dashboard(scope, dashboard_id)
         .map_err(CreateWidgetError::Store)?;
-    let widget_title = title.unwrap_or_else(|| record.0.clone());
-    let widget_id = Uuid::new_v4().to_string();
-
-    let widget = DashboardWidget {
-        id: widget_id,
-        title: widget_title,
-        workflow_id: workflow_id.to_string(),
+    let widget = visible_workflow_widget(
+        &dashboard,
+        workflow_id,
+        title.unwrap_or(record.0),
         view_mode,
-        chart_config: chart_config.or(Some(default_chart_config())),
-        layout: next_widget_layout(&dashboard),
-        refresh: RefreshPolicy {
-            mode: RefreshMode::Manual,
-            refresh_sec: None,
-        },
-        alert: None,
-        enabled: true,
-    };
+        chart_config,
+    );
 
     dashboard.widgets.push(widget.clone());
     host.save_dashboard(scope, dashboard.clone())
         .map_err(CreateWidgetError::Store)?;
 
     Ok(CreateWidgetResult { dashboard, widget })
+}
+
+/// Construct an already validated visible-workflow widget for a strict host
+/// that publishes the board and widget atomically. The caller must validate
+/// workflow visibility and resolve the exact saved destination before use.
+pub fn visible_workflow_widget(
+    dashboard: &Dashboard,
+    workflow_id: &str,
+    title: String,
+    view_mode: ViewMode,
+    chart_config: Option<ChartConfig>,
+) -> DashboardWidget {
+    let widget_id = Uuid::new_v4().to_string();
+
+    DashboardWidget {
+        id: widget_id,
+        title,
+        workflow_id: workflow_id.to_string(),
+        view_mode,
+        chart_config: chart_config.or(Some(default_chart_config())),
+        layout: next_widget_layout(dashboard),
+        refresh: RefreshPolicy {
+            mode: RefreshMode::Manual,
+            refresh_sec: None,
+        },
+        alert: None,
+        enabled: true,
+    }
 }

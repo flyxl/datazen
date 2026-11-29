@@ -13,7 +13,7 @@ use rune::{Env, Runtime};
 
 #[test]
 fn a_save_dialog_that_cannot_show_falls_back_to_the_default_directory() {
-    let (adapter, exports, _backups) = PathAskingAdapter::new();
+    let (adapter, exports) = PathAskingAdapter::new();
     let mut runtime = runtime();
     runtime.state.desktop = Box::new(adapter);
     runtime.frame(0.0);
@@ -211,56 +211,90 @@ fn the_import_wizard_needs_a_target_to_move_on() {
     assert!(runtime.find("import-ready").is_some(), "both steps done");
 }
 
+struct BackupAdapter {
+    source: std::rc::Rc<std::cell::RefCell<datazen_ui_api::NativeBackupSource>>,
+    started: std::rc::Rc<std::cell::RefCell<Vec<std::path::PathBuf>>>,
+    terminal: std::cell::Cell<bool>,
+}
+
+impl datazen_ui_api::DesktopAdapter for BackupAdapter {
+    fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+        Ok(vec![])
+    }
+    fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&datazen_ui_api::ColumnSort>, _: Option<&datazen_ui_api::ColumnFilter>) -> Result<datazen_ui_api::TablePage, String> {
+        Err("not part of this test port".into())
+    }
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err("not part of this test port".into())
+    }
+    fn supports_native_backup(&self) -> bool { true }
+    fn supports_native_transfer(&self) -> bool { true }
+    fn native_backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
+        Some(self.source.borrow().clone())
+    }
+    fn start_native_backup(&mut self, source: &datazen_ui_api::NativeBackupSource, path: &std::path::Path) -> Result<u64, String> {
+        if source != &*self.source.borrow() { return Err("stale source".into()); }
+        self.started.borrow_mut().push(path.into());
+        self.terminal.set(false);
+        Ok(88)
+    }
+    fn host_job_progress(&self, job: u64) -> Option<datazen_ui_api::ProgressSnapshot> {
+        (job == 88).then(|| datazen_ui_api::ProgressSnapshot {
+            job,
+            status: if self.terminal.get() { "stopped" } else { "running" }.into(),
+            percent: 40,
+            log: vec![if self.terminal.get() { "stopped by the user" } else { "dumping" }.into()],
+        })
+    }
+    fn stop_host_job(&self, _: u64) -> Result<(), String> {
+        if self.terminal.replace(true) { Err("already stopped".into()) } else { Ok(()) }
+    }
+}
+
 #[test]
-fn a_backup_page_stops_and_shows_stopped() {
+fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_path_once() {
+    let source = std::rc::Rc::new(std::cell::RefCell::new(datazen_ui_api::NativeBackupSource {
+        connection_id: "synthetic".into(), database: "main".into(), session_generation: 1,
+    }));
+    let started = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let mut runtime = runtime();
-    runtime.frame(0.0);
-    let (x, y) = runtime.find("connection-local").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(1.0);
-    let (x, y) = runtime.find("rail-settings").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(1.0);
-    runtime.state.set_settings_section("dataBrowsing");
+    runtime.state.desktop = Box::new(BackupAdapter {
+        source: source.clone(), started: started.clone(), terminal: std::cell::Cell::new(false),
+    });
+    runtime.state.desktop_connection = Some("synthetic".into());
+    runtime.state.select(Section::Tools);
     runtime.settle_all();
-    runtime.frame(0.0);
-    assert!(runtime.find("backup-section").is_some());
+    let press = |rt: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.settle_all();
+    };
+    press(&mut runtime, "native-tool-backup");
+    press(&mut runtime, "backup-start");
+    answer_save_dialog(&mut runtime, None);
+    runtime.settle_all();
+    assert!(started.borrow().is_empty());
+    assert!(runtime.state.backup_snapshot.is_none());
 
-    let (x, y) = runtime.find("backup-start").expect("start button");
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
+    press(&mut runtime, "backup-start");
+    source.borrow_mut().session_generation = 2;
     answer_save_dialog(&mut runtime, Some("/picked/backups/backup.sql"));
-    runtime.frame(1.0);
-    let snapshot = runtime.state.backup_snapshot.clone().unwrap();
-    assert_eq!(snapshot.status, "running");
+    runtime.settle_all();
+    assert!(started.borrow().is_empty(), "a stale source cannot start a write");
+    assert!(runtime.state.backup_error.as_deref().unwrap().contains("source connection changed"));
+
+    press(&mut runtime, "backup-start");
+    answer_save_dialog(&mut runtime, Some("/picked/backups/backup.sql"));
+    runtime.settle_all();
+    assert_eq!(&*started.borrow(), &[std::path::PathBuf::from("/picked/backups/backup.sql")]);
+    assert_eq!(runtime.state.backup_snapshot.as_ref().unwrap().status, "running");
+    assert!(runtime.find("backup-start").is_none(), "one running owned job at a time");
     assert!(runtime.find("backup-progress").is_some());
-    assert!(runtime.find("backup-log-1").is_some());
-
-    let (x, y) = runtime.find("backup-stop").expect("stop button");
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
-    let snapshot = runtime.state.backup_snapshot.clone().unwrap();
-    assert_eq!(
-        snapshot.status, "stopped",
-        "after stopping the status is stopped"
-    );
-    assert!(snapshot.log.last() == Some(&"stopped by the user".to_owned()));
-    assert!(
-        runtime
-            .find(&format!("backup-log-{}", snapshot.log.len() - 1))
-            .is_some(),
-        "the stop line is drawn"
-    );
-
-    // A second stop is refused and visible.
-    let (x, y) = runtime.find("backup-stop").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
-    assert!(runtime.find("backup-error").is_some());
+    press(&mut runtime, "backup-stop");
+    assert_eq!(runtime.state.backup_snapshot.as_ref().unwrap().status, "stopped");
+    press(&mut runtime, "backup-stop");
+    assert!(runtime.state.backup_error.as_deref().unwrap().contains("already stopped"));
 }
 
 #[test]
