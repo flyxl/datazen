@@ -1075,6 +1075,9 @@ impl AppState {
     pub fn deliver_host_job(&mut self, delivery: AdapterDelivery) {
         match delivery {
             AdapterDelivery::NativePrompts { epoch, result } => self.receive_native_prompts(epoch, result),
+            AdapterDelivery::SqliteSchemaCatalogRead { epoch, side, result } => {
+                self.native_transfer.schema_catalog_read_completed(epoch, side, result);
+            }
             AdapterDelivery::NativeTransferRead {
                 epoch,
                 side,

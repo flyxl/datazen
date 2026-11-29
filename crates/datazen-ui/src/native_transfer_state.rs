@@ -2,7 +2,7 @@
 use crate::state_def::AppState;
 use datazen_ui_api::native_transfer::{
     NativeSchemaDiff, NativeSyncPreview, NativeTransferRequest, SqliteReadComparison,
-    TransferCatalog, TransferChoice, TransferEndpoint, TransferSide,
+    SqliteSchemaCatalogFailure, TransferCatalog, TransferChoice, TransferEndpoint, TransferSide,
 };
 use datazen_ui_api::AdapterJob;
 
@@ -15,6 +15,8 @@ pub(crate) struct EndpointState {
     pub column: usize,
     epoch: u32,
     expected_named_identity: Option<String>,
+    schema_request: bool,
+    schema_file: Option<String>,
 }
 
 impl EndpointState {
@@ -94,12 +96,12 @@ impl NativeTransferState {
         Some((endpoint.epoch, catalog))
     }
 
-    pub(crate) fn schema_catalog_retry_owner(&self, side: TransferSide) -> Option<(u32, TransferChoice)> {
+    pub(crate) fn schema_catalog_retry_owner(&self, side: TransferSide) -> Option<(u32, TransferChoice, String)> {
         let endpoint = self.side(side);
         if self.tool != NativeTool::SchemaDiff || self.busy() || endpoint.loading || endpoint.error.is_none() {
             return None;
         }
-        Some((endpoint.epoch, endpoint.active.clone()?))
+        Some((endpoint.epoch, endpoint.active.clone()?, endpoint.schema_file.clone()?))
     }
 
     pub fn busy(&self) -> bool {
@@ -117,7 +119,7 @@ impl NativeTransferState {
         result: Result<TransferCatalog, String>,
     ) {
         let endpoint = self.side_mut(side);
-        if epoch != endpoint.epoch || !endpoint.loading {
+        if epoch != endpoint.epoch || !endpoint.loading || endpoint.schema_request {
             return;
         }
         endpoint.loading = false;
@@ -132,6 +134,36 @@ impl NativeTransferState {
                 endpoint.catalog = Some(catalog);
             }
             Err(error) => endpoint.error = Some(error),
+        }
+    }
+
+    pub fn schema_catalog_read_completed(
+        &mut self, epoch: u32, side: TransferSide,
+        result: Result<TransferCatalog, SqliteSchemaCatalogFailure>,
+    ) {
+        let endpoint = self.side_mut(side);
+        if epoch != endpoint.epoch || !endpoint.loading || !endpoint.schema_request {
+            return;
+        }
+        endpoint.loading = false;
+        endpoint.schema_request = false;
+        let expected = endpoint.schema_file.take();
+        match result {
+            Ok(catalog) if endpoint.active.as_ref().is_some_and(|choice| {
+                choice.connection_id == catalog.choice.connection_id
+                    && choice.table.as_ref().is_none_or(|table| catalog.choice.table.as_ref() == Some(table))
+            }) && !catalog.identity.is_empty() && catalog.sql_scope.is_none()
+                && expected.as_ref().is_none_or(|file| file == &catalog.identity) => {
+                endpoint.active = Some(catalog.choice.clone());
+                endpoint.catalog = Some(catalog);
+            }
+            Err(failure) if failure.retry_file.as_ref().is_none_or(|file| {
+                !file.is_empty() && expected.as_ref().is_none_or(|earlier| earlier == file)
+            }) => {
+                endpoint.schema_file = failure.retry_file;
+                endpoint.error = Some(failure.message);
+            }
+            _ => endpoint.error = Some("Could not verify the selected SQLite file. Select the connection again.".into()),
         }
     }
 
@@ -289,22 +321,22 @@ impl AppState {
         {
             return;
         }
-        self.choose_transfer_catalog(side, choice, false, Some(identity.to_owned()));
+        self.choose_transfer_catalog(side, choice, false, Some(identity.to_owned()), None);
     }
 
-    pub(crate) fn retry_schema_catalog(&mut self, side: TransferSide, lease: u32, choice: TransferChoice) {
-        if self.native_transfer.schema_catalog_retry_owner(side).as_ref() != Some(&(lease, choice.clone())) {
+    pub(crate) fn retry_schema_catalog(&mut self, side: TransferSide, lease: u32, choice: TransferChoice, file: String) {
+        if self.native_transfer.schema_catalog_retry_owner(side).as_ref() != Some(&(lease, choice.clone(), file.clone())) {
             return;
         }
-        self.choose_transfer(side, choice);
+        self.choose_transfer_catalog(side, choice, false, None, Some(file));
     }
 
     pub(crate) fn choose_transfer(&mut self, side: TransferSide, choice: TransferChoice) {
         let allow_sql = self.native_transfer.tool == NativeTool::Transfer;
-        self.choose_transfer_catalog(side, choice, allow_sql, None);
+        self.choose_transfer_catalog(side, choice, allow_sql, None, None);
     }
 
-    fn choose_transfer_catalog(&mut self, side: TransferSide, choice: TransferChoice, allow_sql: bool, expected_identity: Option<String>) {
+    fn choose_transfer_catalog(&mut self, side: TransferSide, choice: TransferChoice, allow_sql: bool, expected_identity: Option<String>, schema_file: Option<String>) {
         let state = &mut self.native_transfer;
         if state.busy() {
             return;
@@ -317,6 +349,7 @@ impl AppState {
         state.schema_error = None;
         state.sync_preview = None;
         state.sync_error = None;
+        let schema_request = state.tool == NativeTool::SchemaDiff;
         let entry = state.side_mut(side);
         let epoch = entry.epoch.wrapping_add(1);
         *entry = EndpointState {
@@ -324,15 +357,25 @@ impl AppState {
             loading: true,
             epoch,
             expected_named_identity: expected_identity.clone(),
+            schema_request,
+            schema_file: schema_file.clone(),
             ..Default::default()
         };
-        let job = if let Some(expected_identity) = expected_identity {
+        let job = if schema_request {
+            AdapterJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file: schema_file }
+        } else if let Some(expected_identity) = expected_identity {
             AdapterJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity }
         } else {
             AdapterJob::ReadNativeTransfer { epoch, side, choice, allow_sql }
         };
         if !self.desktop.begin_job(job) {
-            state.read_completed(epoch, side, Err("Cannot start the catalog read.".into()));
+            if schema_request {
+                state.schema_catalog_read_completed(epoch, side, Err(SqliteSchemaCatalogFailure {
+                    message: "Cannot start the catalog read. Select the connection again.".into(), retry_file: None,
+                }));
+            } else {
+                state.read_completed(epoch, side, Err("Cannot start the catalog read.".into()));
+            }
         }
     }
 

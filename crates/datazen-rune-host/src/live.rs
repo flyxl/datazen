@@ -113,6 +113,7 @@ enum WorkflowRunTarget {
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
     NativePrompts { epoch: u64, request: datazen_ui_api::native_prompts::NativePromptRequest },
+    ReadSqliteSchemaCatalog { epoch: u32, side: TransferSide, choice: TransferChoice, expected_file: Option<String> },
     ReadNamedSqliteTransferTable {
         epoch: u32,
         side: TransferSide,
@@ -247,6 +248,8 @@ enum HostJob {
 /// A finished job on the answer channel.
 enum HostAnswer {
     NativePrompts { epoch: u64, result: Result<datazen_ui_api::native_prompts::NativePromptView, String> },
+    SqliteSchemaCatalogRead { epoch: u32, side: TransferSide,
+        result: Result<TransferCatalog, datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure> },
     NativeTransferRead {
         epoch: u32,
         side: TransferSide,
@@ -681,6 +684,9 @@ impl LiveAdapter {
                                 HostJob::NativePrompts { epoch, .. } => HostAnswer::NativePrompts {
                                     epoch, result: Err(live_prompts::UNAVAILABLE.into()),
                                 },
+                                HostJob::ReadSqliteSchemaCatalog { epoch, side, .. } => HostAnswer::SqliteSchemaCatalogRead {
+                                    epoch, side, result: Err(live_transfer::schema_catalog_reselect()),
+                                },
                                 HostJob::ReadNamedSqliteTransferTable { epoch, side, .. }
                                 | HostJob::ReadNativeTransfer { epoch, side, .. } => HostAnswer::NativeTransferRead {
                                     epoch, side, result: Err("The transfer worker could not start.".into()),
@@ -955,6 +961,12 @@ impl LiveAdapter {
                                 &worker_history, request,
                             ));
                             HostAnswer::GlobalQueryHistoryRead { epoch, result }
+                        }
+                        HostJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file } => {
+                            let result = runtime.block_on(live_transfer::schema_catalog(
+                                &worker_service, &worker_registry, choice, expected_file.as_deref(),
+                            ));
+                            HostAnswer::SqliteSchemaCatalogRead { epoch, side, result }
                         }
                         HostJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity } => {
                             let result = runtime.block_on(live_transfer::named_sqlite_catalog(
@@ -3619,6 +3631,8 @@ impl DesktopAdapter for LiveAdapter {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let job = match job {
             AdapterJob::NativePrompts { epoch, request } => HostJob::NativePrompts { epoch, request },
+            AdapterJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file } =>
+                HostJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file },
             AdapterJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity } =>
                 HostJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity },
             AdapterJob::ReadNativeTransfer {
@@ -3751,6 +3765,9 @@ impl DesktopAdapter for LiveAdapter {
             match answer {
                 HostAnswer::NativePrompts { epoch, result } => {
                     deliveries.push(AdapterDelivery::NativePrompts { epoch, result });
+                }
+                HostAnswer::SqliteSchemaCatalogRead { epoch, side, result } => {
+                    deliveries.push(AdapterDelivery::SqliteSchemaCatalogRead { epoch, side, result });
                 }
                 HostAnswer::NativeTransferRead {
                     epoch,

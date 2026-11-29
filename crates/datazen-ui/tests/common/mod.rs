@@ -519,6 +519,7 @@ impl DesktopAdapter for JobAdapter {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let delivery = match job {
             AdapterJob::NativePrompts { .. }
+            | AdapterJob::ReadSqliteSchemaCatalog { .. }
             | AdapterJob::ReadNamedSqliteTransferTable { .. }
             | AdapterJob::ReadNativeTransfer { .. }
             | AdapterJob::ReviewNativeTransfer { .. }
