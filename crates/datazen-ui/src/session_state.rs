@@ -36,6 +36,7 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
+            self.retire_native_transfer_history();
             self.navigator_connection_menu = None;
             self.close_add_to_dashboard();
             self.close_native_object_search();
@@ -107,6 +108,7 @@ impl AppState {
         if self.active == Section::Workflows {
             self.workflow_draft.retire_visual_mount();
         }
+        self.retire_native_transfer_history();
         self.settings_return_section = Some(self.active);
         self.set_settings_section(subsection.unwrap_or("general"));
         if self.active == Section::Workspace {

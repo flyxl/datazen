@@ -7,6 +7,7 @@ use rune::tok::{self, type_};
 use rune::{col, row, text, El, ScrollSpec};
 
 mod endpoint_pair;
+mod history;
 mod named_compare_tables;
 mod schema_diff_endpoints;
 mod sqlite_transfer_tables;
@@ -214,8 +215,12 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         NativeTool::SyncPreview => return sync_preview_view(page, state, theme, dark),
         NativeTool::Transfer => {}
     }
+    let mut history = history::build(state, dark).into_iter();
+    let title = row().w_full().center_y().gap(8.0)
+        .child(text("Data Transfer").font(type_::TITLE).color(theme.text).grow(1.0))
+        .children(history.next());
     let mut page = page
-        .child(text("Data Transfer").font(type_::TITLE).color(theme.text))
+        .child(title)
         .child(label(
             "native-transfer-scope",
             "Insert into an existing table. No schema changes or overwrites.",
@@ -290,7 +295,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             |s| s.native_transfer.toggle_mapping_editor(),
         ));
     }
-    let mut layer = Vec::new();
+    let mut layer: Vec<_> = history.collect();
     if transfer.mapping.open {
         page = page.child(
             col()
@@ -350,10 +355,10 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             theme,
         ));
     }
-    if transfer.mapping.open {
-        rune_kit::root(page, layer)
-    } else {
+    if layer.is_empty() {
         page
+    } else {
+        rune_kit::root(page, layer)
     }
 }
 

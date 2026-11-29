@@ -120,6 +120,39 @@ pub(crate) fn transfer_terminal_record(
     }
 }
 
+/// Narrow persisted projection for the shipped terminal Transfer writer.
+/// Never return saved endpoint IDs, path-like identifiers, raw errors, or
+/// another tool's rows to the frame-side adapter.
+pub(crate) async fn read_native_transfer_history(
+    history: &HistoryService,
+) -> Result<Vec<datazen_ui_api::native_transfer::NativeTransferHistoryRow>, String> {
+    use datazen_ui_api::native_transfer::NativeTransferHistoryRow;
+    const INVALID: &str = "Could not read migration run history.";
+    list_first_page(history, Operation::Transfer).await?.into_iter().map(|run| {
+        if !uuid::Uuid::parse_str(&run.id).is_ok_and(|id| id.to_string() == run.id)
+            || chrono::DateTime::parse_from_rfc3339(&run.started_at).is_err()
+            || run.phase != "finished"
+            || !matches!(run.status.as_str(), "completed" | "failed" | "cancelled")
+            || !matches!(run.outcome.as_str(),
+                "success" | "unknown" | "not_started" | "committed" | "rolled_back" | "partially_applied")
+            || !matches!(run.rollback_outcome.as_str(),
+                "notRequired" | "notStarted" | "rolledBack" | "unknown" | "partiallyApplied")
+        {
+            return Err(INVALID.to_owned());
+        }
+        let summary = run.error_summary.filter(|summary| matches!(summary.as_str(),
+            "Transfer outcome could not be confirmed. Check the target before trying again."
+                | "Transfer stopped before the write began."));
+        Ok(NativeTransferHistoryRow {
+            id: run.id, status: run.status, outcome: run.outcome, phase: run.phase,
+            started_at: run.started_at, selected_count: run.selected_count,
+            committed_count: run.committed_count, failed_count: run.failed_count,
+            conflict_count: run.conflict_count, rollback_outcome: run.rollback_outcome,
+            error_summary: summary,
+        })
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
