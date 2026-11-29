@@ -9,6 +9,7 @@ pub mod database_value_search_dialog;
 pub mod global_object_search;
 pub(crate) mod native_object_search;
 pub mod navigator_dialogs;
+pub(crate) mod folder_live;
 pub mod navigator_toolbar;
 pub mod navigator_tree_row;
 pub mod tree_row_aria;

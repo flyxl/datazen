@@ -135,6 +135,7 @@ impl AppState {
     /// unwired marker is not a load failure: the memory port answers by
     /// design (see `app.rs`'s H3 note) and the page keeps its banner.
     pub fn sync_desktop_connections(&mut self) {
+        crate::views::navigator::folder_live::refresh(self);
         match self.desktop.list_connections() {
             Ok(connections) => {
                 self.desktop_connections = Some(connections);

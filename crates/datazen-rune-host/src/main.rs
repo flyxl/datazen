@@ -74,7 +74,7 @@ fn main() {
     // handle between the two. A busless desktop logs the absence and the
     // window interface continues.
     let app =
-        datazen_ui::app_with_adapter(Box::new(datazen_rune_host::LiveAdapter::with_data_dir(
+        datazen_ui::app_with_adapter(Box::new(datazen_rune_host::LiveAdapter::with_file_repository(
             repository, data_dir,
         )));
     datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(app.handle()));

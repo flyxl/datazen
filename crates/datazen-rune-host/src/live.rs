@@ -410,7 +410,10 @@ impl LiveSession {
     }
 }
 
+mod folder_port;
+
 pub struct LiveAdapter {
+    folders: Option<folder_port::FileFolderPort>,
     connection_ports: std::collections::BTreeMap<String, u16>,
     file_connection_engines: std::collections::BTreeSet<String>,
     query_stops: std::collections::HashMap<u32, Arc<std::sync::atomic::AtomicBool>>,
@@ -505,6 +508,12 @@ impl LiveAdapter {
 
     /// The same adapter with an explicit data directory: the runtime's
     /// result artifacts land under `data_dir/result-artifacts`.
+    pub fn with_file_repository(repository: Arc<crate::FileConnectionRepository>, data_dir: &Path) -> Self {
+        let mut adapter = Self::with_data_dir(repository.clone(), data_dir);
+        adapter.folders = Some(folder_port::FileFolderPort::new(repository));
+        adapter
+    }
+
     pub fn with_data_dir(repository: Arc<dyn ConnectionRepository>, data_dir: &Path) -> Self {
         let (job_tx, mut job_rx) = tokio::sync::mpsc::unbounded_channel::<HostJob>();
         let (answer_tx, answer_rx) = std::sync::mpsc::channel::<HostAnswer>();
@@ -1020,6 +1029,7 @@ impl LiveAdapter {
             })
             .expect("the live job worker starts");
         Self {
+            folders: None,
             connection_ports,
             file_connection_engines,
             query_stops: Default::default(),
@@ -2964,6 +2974,10 @@ impl LiveAdapter {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn native_connection_folders(&self) -> Option<&dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders> {
+        self.folders.as_ref().map(|p| p as &dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders)
+    }
+
     fn native_app_version(&self) -> Option<String> {
         // The release guard checks this canonical version against tauri.conf.json.
         // CARGO_PKG_VERSION here belongs to the Rune host crate, not the app.

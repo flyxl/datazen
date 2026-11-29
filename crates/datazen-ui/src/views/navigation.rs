@@ -161,6 +161,27 @@ pub fn navigator_connections_tree(state: &AppState, theme: tok::Theme, dark: boo
     }
 
     // All connections section.
+    let (groups, all) = super::navigator::folder_live::group_rows(state, all, &filter);
+    for (name, members) in groups {
+        let key = super::navigator::folder_live::row_key(&name);
+        let expanded = filtering || !state.collapsed.contains(&key);
+        let label = match name.as_str() {
+            "production" => t("newConn.groupProd"), "development" => t("newConn.groupDev"),
+            "testing" => t("newConn.groupTest"), _ => name.as_str(),
+        };
+        let target = name.clone();
+        tree = tree.child(connection_group_header(&key, label, members.len(), expanded, &key, theme)
+            .on_secondary_press(move |s: &mut AppState, p, _| super::navigator::folder_live::show_menu(s, &target, p)));
+        if expanded {
+            for c in &members {
+                let id = c.id.clone();
+                let selected = selected_conn.as_deref() == Some(c.id.as_str());
+                tree = tree.child(nav_connection_row(&format!("nav-conn-{}", c.id), &c.name, &c.engine, 1, selected, theme, dark)
+                    .role("treeitem").focusable(true).tab_index(-1).focus_selected(selected)
+                    .on_press(move |s: &mut AppState| s.open_connection(&id)));
+            }
+        }
+    }
     let all_expanded = filtering || !state.collapsed.contains(ALL_GROUP_KEY);
     tree = tree.child(connection_group_header(
         "nav-group-all",
@@ -316,6 +337,10 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .on_press(AppState::open_native_object_search)
         }),
     );
+    let title_row = if state.native_folders.view.is_some() {
+        title_row.child(nav_toolbar_button("navigator-new-group", &icons::ICON_FOLDER,
+            t("common.newGroup"), theme, super::navigator::folder_live::open_new))
+    } else { title_row };
     let toolbar = row()
         .key("navigator-toolbar")
         .w_full()

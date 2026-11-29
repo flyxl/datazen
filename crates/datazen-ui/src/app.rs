@@ -123,6 +123,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Rune routes menu focus/activation before the app fallback. Nothing
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.native_query_favorite_active()
+        || crate::views::navigator::folder_live::blocks_keys(state)
         || state.query_editor_tabs.context_point.is_some()
         || state.active_history_menu().is_some()
         || (state.active == Section::Workspace && state.native_kv.is_none()
@@ -277,6 +278,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // T144: the home's per-row copy marker carries a real deadline; when the
     // runtime wakes at expiry the label must revert on the next frame.
     let mut dirty = crate::views::home_copy_tick(state, now);
+    dirty |= crate::views::navigator::folder_live::retire_stale(state);
     dirty |= state.query_copy_feedback_tick(now);
     dirty |= state.tick_native_prompts(now);
     dirty |= state.tick_workflow_retention_focus();
