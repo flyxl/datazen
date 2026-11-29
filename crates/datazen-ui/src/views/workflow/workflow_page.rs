@@ -1811,7 +1811,7 @@ fn ai_create_pane(k: &Kit) -> El {
 /// The edit pane — React's mode tabs, the visual form or the yaml document,
 /// and the shared bottom action bar (its `saveTestId` slot carries React's
 /// page key `workflow-yaml-save`).
-fn owns_visual_query_step_keys(state: &AppState) -> bool {
+pub(super) fn owns_visual_query_step_keys(state: &AppState) -> bool {
     state.active == crate::Section::Workflows
         && state.workflow_editor_mode == WorkflowEditorMode::Visual
         && matches!(state.active_workflow_panel(), Some(WorkflowPanel::Edit(_)))
@@ -1875,7 +1875,7 @@ fn edit_pane(
                     )
                     .editing_id(edit.editing_id.as_deref())
                     .variant(WorkflowFormVariant::Page)
-                    .query_comment_keys(owns_visual_query_step_keys)
+                    .query_keys(owns_visual_query_step_keys, AppState::workflow_format_key, AppState::workflow_format_field_changed)
                     .show_action_bar(false)
                     .build_into_layer(state, dark, layer),
                 ),
@@ -2600,4 +2600,133 @@ mod query_step_comment_key_tests {
         assert_eq!(rt.state.workflow_draft.steps[1].sql.text, same_sql);
         assert!(rt.state.workflow_loading.is_none());
     }
+
+    #[test]
+    fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_reply() {
+        use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+
+        use crate::test_support::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
+        use datazen_ui_api::native_sql_format::{
+            NativeSqlFormatError, WorkflowFormatDelivery, WorkflowFormatGeneration, WorkflowFormatRequest,
+        };
+
+        #[derive(Default)]
+        struct Wire {
+            requests: Vec<WorkflowFormatRequest>,
+            canceled: Vec<WorkflowFormatGeneration>,
+            replies: VecDeque<WorkflowFormatDelivery>,
+        }
+
+        struct Adapter(Rc<RefCell<Wire>>);
+        impl DesktopAdapter for Adapter {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(Vec::new()) }
+            fn read_table_page(
+                &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            ) -> Result<TablePage, String> { panic!("Workflow Format does not read tables") }
+            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+                panic!("Workflow Format does not write tables")
+            }
+            fn native_sql_format_context(&self) -> Option<datazen_ui_api::native_sql_format::NativeSqlFormatContext> {
+                panic!("Workflow editor cannot ask for the Query formatter")
+            }
+            fn workflow_format_shortcut(&self) -> Option<String> { Some("Mod-Shift-j".into()) }
+            fn begin_workflow_format(&mut self, request: WorkflowFormatRequest) -> Result<(), NativeSqlFormatError> {
+                self.0.borrow_mut().requests.push(request);
+                Ok(())
+            }
+            fn poll_workflow_format(&mut self, _: WorkflowFormatGeneration) -> Option<WorkflowFormatDelivery> {
+                self.0.borrow_mut().replies.pop_front()
+            }
+            fn cancel_workflow_format(&mut self, generation: WorkflowFormatGeneration) {
+                self.0.borrow_mut().canceled.push(generation);
+            }
+        }
+
+        fn key(rt: &mut Runtime<AppState>, ch: char) {
+            rt.key(KeyEvent { key: Key::Command(ch), mods: Mods {
+                shift: true, cmd: true, ctrl: !cfg!(target_os = "macos"), logo: cfg!(target_os = "macos"),
+                ..Mods::default()
+            }});
+            rt.frame(0.0);
+        }
+
+        let doc = "select 1;\n    select 2;\nselect 3;";
+        let a = doc.find("select 2;").unwrap();
+        let b = a + "select 2;".len();
+        let wire = Rc::new(RefCell::new(Wire::default()));
+        let mut state = AppState::default();
+        state.select(crate::Section::Workflows);
+        state.open_workflow_edit_panel(None);
+        state.workflow_draft.connection = Some("saved-default-pg".into());
+        state.workflow_draft.steps[0].sql = rune::TextEdit::new(doc);
+        let mut target = WorkflowStepDraft::query("step1");
+        target.connection = Some("saved-explicit-mysql".into());
+        target.sql = rune::TextEdit::new(doc);
+        state.workflow_draft.steps.push(target);
+        state.desktop = Box::new(Adapter(Rc::clone(&wire)));
+
+        let mut rt = Runtime::new(state, crate::view, (1440.0, 1400.0), Env { system_dark: false, scale: 1.0 });
+        rt.on_key = Some(crate::app_key);
+        rt.poll = Some(crate::app_poll);
+        click_inner(&mut rt, "workflow-form-step-1-sql-input");
+        rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(b, a));
+        rt.frame(0.0);
+        key(&mut rt, 'f');
+        assert!(wire.borrow().requests.is_empty(), "configured key replaces default");
+        rt.ime(Ime::Preedit("未提交".into(), None));
+        rt.frame(0.0);
+        assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
+        key(&mut rt, 'j');
+        assert!(wire.borrow().requests.is_empty(), "intermediate IME input must never be submitted");
+        rt.ime(Ime::Preedit(String::new(), None));
+        rt.frame(0.0);
+        rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(b, a));
+        rt.frame(0.0);
+        key(&mut rt, 'j');
+        let first = {
+            let wire = wire.borrow();
+            let [request] = wire.requests.as_slice() else { panic!("exactly one mounted keyboard request") };
+            assert_eq!(request.saved_profile_id, "saved-explicit-mysql");
+            assert_eq!(request.sql, "select 2;");
+            request.generation
+        };
+        wire.borrow_mut().replies.push_back(WorkflowFormatDelivery { generation: first, result: Ok("SELECT\n2;".into()) });
+        rt.frame(0.05);
+        assert_eq!(rt.state.workflow_draft.steps[0].sql.text, doc);
+        let edit = &rt.state.workflow_draft.steps[1].sql;
+        assert_eq!(edit.text, "select 1;\n    SELECT\n    2;\nselect 3;");
+        assert_eq!(&edit.text[edit.anchor..edit.focus], "SELECT\n    2;");
+        command(&mut rt, 'z');
+        let edit = &rt.state.workflow_draft.steps[1].sql;
+        assert_eq!(edit.text, doc);
+        assert_eq!((edit.anchor, edit.focus), (b, a));
+
+        rt.update(|s, _| {
+            s.workflow_draft.steps[1].connection = None;
+            s.workflow_draft.steps[1].sql.set_selection(a, a);
+        });
+        rt.frame(0.0);
+        key(&mut rt, 'j');
+        let second = {
+            let wire = wire.borrow();
+            let request = &wire.requests[1];
+            assert_eq!(request.saved_profile_id, "saved-default-pg");
+            assert_eq!(request.sql, doc);
+            request.generation
+        };
+        assert_ne!(first, second);
+        // Move the actual cursor while the formatter is in flight.
+        rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(0, 0));
+        rt.frame(0.05);
+        assert!(wire.borrow().canceled.contains(&second));
+        wire.borrow_mut().replies.push_back(WorkflowFormatDelivery { generation: second, result: Ok("MUST NOT APPLY".into()) });
+        rt.frame(0.05);
+        click_inner(&mut rt, "workflow-form-name");
+        key(&mut rt, 'j');
+        assert_eq!(wire.borrow().requests.len(), 2);
+        assert_eq!(rt.state.workflow_draft.steps[0].sql.text, doc);
+        assert_eq!(rt.state.workflow_draft.steps[1].sql.text, doc);
+        assert!(rt.state.workflow_loading.is_none());
+    }
+
 }

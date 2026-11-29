@@ -42,6 +42,7 @@ pub mod step_result_utils;
 // form, the history list and the action bar as its production consumer (the
 // section swap in `views/workspace.rs` routes here).
 pub mod workflow_page;
+pub(crate) mod query_format;
 // T070: the page's edit pane (T145) is the form's production consumer.
 // T484: the richer editor draft's parking lot behind the legacy
 // WorkflowPage callback.
