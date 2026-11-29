@@ -591,8 +591,9 @@ class OfflineJourneys:
         self.assertEqual(config.read_text(encoding="utf-8"), initial)
 
         applied = self.replay([
-            SETTINGS, DATA_SETTINGS, tap(2.1, preset), tap(3.3, "option1"),
-        ], until=4.3)
+            SETTINGS, DATA_SETTINGS, tap(2.1, preset),
+            key(2.8, "Escape"), key(3.3, "Enter"), tap(4.1, "option1"),
+        ], until=5.1)
         self.expect_rendered(applied, text="50 rows", within=PAGE_SIZE)
         self.expect_rendered(applied, text="23 rows", within=RESULT_LIMIT)
         ui = json.loads(config.read_text(encoding="utf-8"))["ui"]
