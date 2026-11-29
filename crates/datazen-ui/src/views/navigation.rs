@@ -42,6 +42,8 @@ use crate::ui::nav::{
     nav_toolbar_button, search_field,
 };
 use crate::ui::theme::{NAV_GAP, NAV_SEARCH_H};
+pub(crate) mod connection_menu;
+
 use datazen_ui_api::ConnectionProfile;
 use rune::tok::{self, type_};
 use rune::{col, el, row, text, El, Key, KeyEvent, LoopSpec, ScrollSpec, Tx};
@@ -155,6 +157,7 @@ pub fn navigator_connections_tree(state: &AppState, theme: tok::Theme, dark: boo
                 .tab_index(-1)
                 .focus_selected(selected)
                 .on_press(move |state: &mut AppState| state.open_connection(&id));
+                let row_el = connection_menu::bind(row_el, state, c);
                 tree = tree.child(row_el);
             }
         }
@@ -176,9 +179,10 @@ pub fn navigator_connections_tree(state: &AppState, theme: tok::Theme, dark: boo
             for c in &members {
                 let id = c.id.clone();
                 let selected = selected_conn.as_deref() == Some(c.id.as_str());
-                tree = tree.child(nav_connection_row(&format!("nav-conn-{}", c.id), &c.name, &c.engine, 1, selected, theme, dark)
+                let row_el = nav_connection_row(&format!("nav-conn-{}", c.id), &c.name, &c.engine, 1, selected, theme, dark)
                     .role("treeitem").focusable(true).tab_index(-1).focus_selected(selected)
-                    .on_press(move |s: &mut AppState| s.open_connection(&id)));
+                    .on_press(move |s: &mut AppState| s.open_connection(&id));
+                tree = tree.child(connection_menu::bind(row_el, state, c));
             }
         }
     }
@@ -221,6 +225,7 @@ pub fn navigator_connections_tree(state: &AppState, theme: tok::Theme, dark: boo
                 .tab_index(-1)
                 .focus_selected(selected)
                 .on_press(move |state: &mut AppState| state.open_connection(&id));
+                let row_el = connection_menu::bind(row_el, state, c);
                 tree = tree.child(row_el);
             }
         }

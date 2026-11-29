@@ -93,6 +93,7 @@ pub mod onboarding;
 pub mod schema_diff;
 mod modals;
 mod navigation;
+pub(crate) use navigation::connection_menu::Request as NavigatorConnectionMenuRequest;
 mod settings;
 pub(crate) use settings::installed_language_packs_live::{
     retire_preview as retire_language_pack_preview, PreviewState as LanguagePackPreviewState,
