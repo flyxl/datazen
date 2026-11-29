@@ -7,6 +7,33 @@ from scenarios import fixture, tap, visible
 
 
 class ConnectionLandingJourney:
+    def test_connection_import_ignores_picker_answer_from_dismissed_dialog(self):
+        fixture(self.store, self.db)
+        before = (self.store.read_bytes(), self.db.read_bytes())
+        old_file = self.root / "retired-selection.tableplusconnection"
+        current_file = self.root / "current-selection.tableplusconnection"
+        # Even invalid bytes are a positive callback witness: the current
+        # modal must show the selected filename and the real parser error.
+        for path in (old_file, current_file):
+            path.write_bytes(b"synthetic non-export fixture")
+        base = [tap(.5, "import-connections"), tap(1.5, "import-choose-file")]
+        reopened = [*base, key(2.4, "Escape"), tap(3.1, "import-connections"),
+                    *fill(3.85, "import-password-input", "fresh draft"),
+                    {"t": 5, "type": "file-dialog", "path": str(old_file)}]
+        stale = self.replay(reopened, until=6.05)
+        self.expect_rendered(stale, key="import-dialog-fields")
+        self.expect_rendered(stale, key="import-password-input")
+        for selector in ("import-selected-file", "import-preview", "import-notice"):
+            self.assertFalse(visible(stale, key=selector))
+
+        current = self.replay([*reopened, tap(6.2, "import-choose-file"),
+                               {"t": 7, "type": "file-dialog", "path": str(current_file)}],
+                              until=8.2)
+        self.expect_rendered(current, key="import-selected-file", text=current_file.name)
+        self.expect_rendered(current, key="import-notice")
+        self.assertFalse(visible(current, key="import-preview"))
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), before)
+
     def test_light_shell_caption_tracks_live_sqlite_and_settings_back(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(

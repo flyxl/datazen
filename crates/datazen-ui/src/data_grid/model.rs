@@ -314,6 +314,12 @@ impl DataGrid {
         format!("r{row}c{col}")
     }
 
+    /// No generated demo fallback: metadata actions must be attached to an actual loaded cell.
+    pub(in crate::data_grid) fn has_loaded_cell(&self, row: u32, column: u32) -> bool {
+        self.source.as_ref().and_then(|rows| rows.get(row as usize))
+            .and_then(|cells| cells.get(column as usize)).is_some()
+    }
+
     pub fn column_name(&self, col: u32) -> Option<&str> {
         self.columns.get(col as usize).map(String::as_str)
     }

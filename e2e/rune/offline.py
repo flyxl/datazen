@@ -915,6 +915,50 @@ class OfflineJourneys:
         self.assertEqual(rows[0], ["id", "customer_name"])
         self.assertCountEqual([tuple(row) for row in rows[1:]], expected)
 
+    def test_export_picker_does_not_redirect_to_another_open_connection(self):
+        fixture(self.store, self.db)
+        other = self.root / "dialog-other.sqlite"
+        with closing(sqlite3.connect(other)) as db, db:
+            db.executescript("CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT);"
+                             "INSERT INTO customers VALUES(99, 'wrong-connection-sentinel');")
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        profiles["connections"].append({
+            "id": "export-alt", "name": "Second source", "databaseType": "sqlite",
+            "database": str(other), "readOnly": True, "connectionTimeout": 8,
+        })
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        sources = {path: path.read_bytes() for path in (self.db, other)}
+        output = self.root / "explicit.csv"
+        picked = [*OPEN, tap(4.4, "rail-settings"), tap(5.2, "settings-nav-dataBrowsing"),
+                  tap(6.1, "export-start")]
+        # A second real press receives the runtime's busy error. Do not
+        # write a default file while the first picker is still unanswered.
+        busy = [*picked, tap(7, "export-start")]
+        tree = self.replay(busy, until=8.5)
+        self.expect_rendered(tree, text="The save dialog is unavailable; nothing was written.",
+                             within="export-error")
+        self.assertFalse(visible(tree, key="export-job"))
+        self.assertFalse(list(self.root.rglob("*.csv")))
+        # Reenter the normal UI while the picker remains pending. The table
+        # is deliberately named "customers" in both genuinely opened stores.
+        switched = [*picked, tap(7, "rail-connections"), tap(8, "conn-open-export-alt"),
+                    tap(10.4, "tree-table-customers")]
+        self.expect_rendered(self.replay(switched, until=12), text="wrong-connection-sentinel")
+        return_to_export = [*switched, tap(12.2, "rail-settings"),
+                            tap(13, "settings-nav-dataBrowsing")]
+        tree = self.replay([*return_to_export,
+                            {"t": 14, "type": "file-dialog", "path": str(output)}], until=15.5)
+        self.expect_rendered(tree, text="The source table changed; nothing was written.",
+                             within="export-error")
+        self.assertFalse(visible(tree, key="export-job"))
+        self.assertFalse(output.exists())
+        self.assertFalse(list(self.root.rglob("*.csv")))
+        for path in (self.db, other):
+            self.assertEqual(path.read_bytes(), sources[path])
+            self.assertFalse(any(path.with_name(path.name + suffix).exists()
+                                 for suffix in ("-journal", "-wal", "-shm")))
+
     def test_json_export_preserves_sqlite_types_and_escaped_text(self):
         fixture(self.store, self.db)
         with sqlite3.connect(self.db) as db:

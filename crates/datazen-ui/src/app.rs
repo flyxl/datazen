@@ -124,6 +124,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.native_query_favorite_active()
         || state.query_editor_tabs.context_point.is_some()
+        || state.active_history_menu().is_some()
+        || (state.active == Section::Workspace && state.native_kv.is_none()
+            && state.query_editor_tabs.tab_close_menu.is_some())
         || state.query_snippet_menu_owner().is_some()
         || crate::data_grid::freeze::blocks_grid_keys(state)
         || crate::data_grid::field_filter::blocks_grid_keys(state)

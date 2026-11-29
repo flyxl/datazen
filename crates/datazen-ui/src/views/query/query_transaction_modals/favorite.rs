@@ -1,6 +1,6 @@
 //! The favorite-name dialog (React `FavoriteNameDialog`).
 
-use rune::{col, text, El, Tx};
+use rune::{col, text, El, ScrollSpec, Tx};
 use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
@@ -77,13 +77,22 @@ pub(crate) fn build_live_favorite<S: 'static>(
                 .color(k.c.text_muted),
         )
         .child(
-            text(favorite.favorite_dialog_sql.clone())
-                .key(SQL_KEY)
-                .font(k.ty.mono)
-                .color(k.c.text_muted)
+            // Cap the viewport rather than clipping the document: long SQL
+            // must remain reviewable before anything is saved.
+            col()
+                .key("query-favorite-sql-scroll")
+                .w_full()
+                .min_h(0.0)
                 .max_h(120.0)
-                .clip_soft(0.0)
-                .wrap_anywhere(),
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(
+                    text(favorite.favorite_dialog_sql.clone())
+                        .key(SQL_KEY)
+                        .w_full()
+                        .font(k.ty.mono)
+                        .color(k.c.text_muted)
+                        .wrap_anywhere(),
+                ),
         );
 
     Dialog::new(FAVORITE_KEY, t("common.addToFavorites"))

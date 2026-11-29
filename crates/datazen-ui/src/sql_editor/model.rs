@@ -217,6 +217,11 @@ impl SqlEditor {
         }
     }
 
+    pub(crate) fn is_pristine_empty(&self) -> bool {
+        self.doc.is_empty() && self.composition().is_none()
+            && self.undo_stack.is_empty() && self.redo_stack.is_empty()
+    }
+
     pub fn doc(&self) -> &str {
         &self.doc
     }

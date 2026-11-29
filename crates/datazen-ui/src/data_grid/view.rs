@@ -1021,6 +1021,11 @@ fn cell(
         .px(8.0)
         .center_y()
         .fill(fill);
+    if let Some(lease) = paint.table_header_lease.filter(|_| grid.has_loaded_cell(row_index, col_index)) {
+        box_el = box_el.on_secondary_press(move |state: &mut crate::AppState, point, _| {
+            freeze::open_cell(state, lease, row_index, display, col_index, point);
+        });
+    }
     if slot == GridSlot::Table {
         box_el = box_el
             .on_press_tx(move |state: &mut crate::AppState, tx| {
