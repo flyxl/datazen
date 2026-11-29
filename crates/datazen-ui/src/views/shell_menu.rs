@@ -198,6 +198,9 @@ pub(crate) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool
     if !in_window_menu()
         || state.connection_dialog_open
         || state.import_dialog_open
+        // The mounted search owns this window's modal layer. Do not replace
+        // its bound draft via a background File menu chord.
+        || state.native_object_search_is_current()
         || !ev.mods.cmd
         || ev.mods.alt
         || ev.mods.shift

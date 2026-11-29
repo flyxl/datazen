@@ -140,3 +140,41 @@ fn native_object_search_autofocus_accepts_text_then_escape_restores_opener() {
     assert!(rt.state.native_object_search.query.text.is_empty());
     assert!(focused(&rt, OPEN_KEY));
 }
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[test]
+fn mounted_object_search_retains_draft_against_titlebar_settings_shortcut() {
+    use crate::types::Section;
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    let mut rt = Runtime::new(live_state(), crate::app::view, (1440.0, 900.0),
+        Env { system_dark: false, scale: 1.0 });
+    rt.on_key = Some(crate::app::app_key);
+    let settle = |rt: &mut Runtime<AppState>| {
+        for _ in 0..24 { rt.frame(1.0 / 60.0); }
+    };
+    settle(&mut rt);
+    let (x, y) = rt.find(OPEN_KEY).expect("real navigator search opener");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(rt.state.native_object_search_is_current());
+    rt.paste("recent");
+    settle(&mut rt);
+    assert_eq!(rt.state.native_object_search.query.text, "recent");
+
+    let settings = || KeyEvent { key: Key::Command(','), mods: Mods { cmd: true, ..Mods::default() } };
+    rt.key(settings());
+    settle(&mut rt);
+    assert_eq!(rt.state.active, Section::Workspace);
+    assert!(rt.state.native_object_search_is_current());
+    assert_eq!(rt.state.native_object_search.query.text, "recent");
+    assert!(!rt.state.connection_dialog_open && !rt.state.import_dialog_open);
+
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    assert!(!rt.state.native_object_search_is_current());
+    rt.key(settings());
+    settle(&mut rt);
+    assert_eq!(rt.state.active, Section::Settings);
+}
