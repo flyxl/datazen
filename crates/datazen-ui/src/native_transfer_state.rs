@@ -86,10 +86,17 @@ impl NativeTransferState {
     }
 
     pub(crate) fn sqlite_transfer_catalog_lease(&self, side: TransferSide) -> Option<(u32, &TransferCatalog)> {
+        self.named_sqlite_catalog_lease(NativeTool::Transfer, side)
+    }
+
+    pub(crate) fn named_sqlite_catalog_lease(
+        &self, tool: NativeTool, side: TransferSide,
+    ) -> Option<(u32, &TransferCatalog)> {
         let endpoint = self.side(side);
         let catalog = endpoint.catalog.as_ref()?;
-        if self.tool != NativeTool::Transfer || self.busy() || endpoint.loading || endpoint.error.is_some()
-            || catalog.sql_scope.is_some() || endpoint.active.as_ref() != Some(&catalog.choice)
+        if self.tool != tool || self.busy() || endpoint.loading || endpoint.error.is_some()
+            || catalog.identity.is_empty() || catalog.sql_scope.is_some()
+            || endpoint.active.as_ref() != Some(&catalog.choice)
         {
             return None;
         }
@@ -315,13 +322,24 @@ impl AppState {
     pub(crate) fn choose_sqlite_transfer_table(
         &mut self, side: TransferSide, epoch: u32, identity: &str, choice: TransferChoice,
     ) {
-        let Some((current, catalog)) = self.native_transfer.sqlite_transfer_catalog_lease(side) else { return; };
+        self.choose_named_sqlite_table(NativeTool::Transfer, side, epoch, identity, choice);
+    }
+
+    pub(crate) fn choose_named_sqlite_table(
+        &mut self, tool: NativeTool, side: TransferSide, epoch: u32, identity: &str, choice: TransferChoice,
+    ) {
+        let Some((current, catalog)) = self.native_transfer.named_sqlite_catalog_lease(tool, side) else { return; };
         if current != epoch || catalog.identity != identity || catalog.choice.connection_id != choice.connection_id
-            || catalog.choice == choice || !choice.table.as_ref().is_some_and(|name| catalog.tables.contains(name))
+            || catalog.choice == choice
+            || !choice.table.as_ref().is_some_and(|name| !name.is_empty() && catalog.tables.contains(name))
         {
             return;
         }
-        self.choose_transfer_catalog(side, choice, false, Some(identity.to_owned()), None);
+        if tool == NativeTool::SchemaDiff {
+            self.choose_transfer_catalog(side, choice, false, None, Some(identity.to_owned()));
+        } else {
+            self.choose_transfer_catalog(side, choice, false, Some(identity.to_owned()), None);
+        }
     }
 
     pub(crate) fn retry_schema_catalog(&mut self, side: TransferSide, lease: u32, choice: TransferChoice, file: String) {
@@ -382,20 +400,15 @@ impl AppState {
     pub(crate) fn set_native_tool(&mut self, tool: NativeTool) {
         let state = &mut self.native_transfer;
         if !state.busy() && !state.source.loading && !state.target.loading && state.tool != tool {
-            if tool != NativeTool::Transfer {
-                for endpoint in [&mut state.source, &mut state.target] {
-                    if endpoint
-                        .catalog
-                        .as_ref()
-                        .is_some_and(|c| c.sql_scope.is_some())
-                    {
-                        let epoch = endpoint.epoch;
-                        *endpoint = EndpointState {
-                            epoch,
-                            ..Default::default()
-                        };
-                        state.pairs.clear();
-                    }
+            for endpoint in [&mut state.source, &mut state.target] {
+                // No catalog read is pending here. Retire callbacks from the
+                // previous surface even if we later return to the same tool.
+                endpoint.epoch = endpoint.epoch.wrapping_add(1);
+                if tool != NativeTool::Transfer
+                    && endpoint.catalog.as_ref().is_some_and(|c| c.sql_scope.is_some())
+                {
+                    *endpoint = EndpointState { epoch: endpoint.epoch, ..Default::default() };
+                    state.pairs.clear();
                 }
             }
             // An intervening transfer can change the same table pair.
