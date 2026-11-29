@@ -486,7 +486,7 @@ fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme, dark: b
     page.child(results)
 }
 
-fn sync_preview_view(page: El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub(crate) fn sync_preview_view(page: El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let sync = &state.native_transfer;
     let mut page = page
         .child(text("SQLite Data Sync Preview").font(type_::TITLE).color(theme.text))

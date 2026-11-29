@@ -159,7 +159,13 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
             MenuBarTheme::System => ThemeMode::System,
         }),
         MenuBarAction::OpenSchemaDiff => native_tool(state, NativeTool::SchemaDiff),
-        MenuBarAction::OpenDataSync => native_tool(state, NativeTool::SyncPreview),
+        MenuBarAction::OpenDataSync => {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            if crate::app::native_sync_window::open_or_focus(state, tx) {
+                return;
+            }
+            open_embedded_data_sync(state);
+        }
         MenuBarAction::OpenDataTransfer => native_tool(state, NativeTool::Transfer),
         MenuBarAction::OpenBackup { restore: false } => state.open_native_backup_tool(),
         MenuBarAction::OpenDocs => {
@@ -180,6 +186,10 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
         },
         _ => {}
     }
+}
+
+pub(crate) fn open_embedded_data_sync(state: &mut AppState) {
+    native_tool(state, NativeTool::SyncPreview);
 }
 
 fn native_tool(state: &mut AppState, tool: NativeTool) {

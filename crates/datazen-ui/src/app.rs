@@ -32,6 +32,8 @@
 
 pub(crate) mod query_favorite;
 mod query_shortcuts;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) mod native_sync_window;
 
 use crate::constants::{APP_FONTS, APP_FONT_FAMILIES};
 use crate::sql_editor;
@@ -284,6 +286,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // T144: the home's per-row copy marker carries a real deadline; when the
     // runtime wakes at expiry the label must revert on the next frame.
     let mut dirty = crate::views::home_copy_tick(state, now);
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    { dirty |= native_sync_window::poll_open(state, tx); }
     dirty |= state.tick_global_query_history();
     dirty |= crate::views::navigator::folder_live::retire_stale(state);
     dirty |= state.query_copy_feedback_tick(now);
