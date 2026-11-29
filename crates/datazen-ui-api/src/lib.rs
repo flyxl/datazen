@@ -2694,6 +2694,9 @@ pub trait DesktopAdapter {
     /// No existing adapter is implicitly shareable across two runtimes.
     fn open_native_sync_window_port(&self) -> Option<Box<dyn DesktopAdapter>> { None }
 
+    /// A new read-only Schema Diff runtime owns its own answers and lease.
+    fn open_native_schema_window_port(&self) -> Option<Box<dyn DesktopAdapter>> { None }
+
     fn supports_native_transfer(&self) -> bool {
         false
     }
