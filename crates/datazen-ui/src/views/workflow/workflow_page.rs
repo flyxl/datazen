@@ -1095,8 +1095,11 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
             &crate::icons::ICON_TRASH,
             k.c.danger.fg,
             {
-                let id = workflow.id.clone();
-                move |state: &mut AppState| state.ask_workflow_delete(&id)
+                let row_key = workflow.id.clone();
+                let saved_id = workflow.saved_id.clone();
+                move |state: &mut AppState| {
+                    state.ask_workflow_row_delete(&row_key, saved_id.as_deref())
+                }
             },
             k,
         ));
