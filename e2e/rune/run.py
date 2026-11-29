@@ -339,6 +339,86 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
             self.assertNotIn("checked", nodes[0].get("states", ()))
         self.assertEqual(json.loads(config.read_bytes()), expected)
 
+    @unittest.skipUnless(os.name == "posix", "stock replay streams markers over a POSIX pipe")
+    def test_mounted_workflow_step_order_merges_latest_disk_write_and_restarts(self):
+        import selectors
+        import time
+
+        config = self.root / "settings.json"
+        first = {"ui": {"language": "en", "themeMode": "light", "tablePageSize": 50},
+                 "workflowStepResultOrder": "desc", "otherOwner": {"revision": 1}}
+        first_bytes = json.dumps(first).encode()
+        config.write_bytes(first_bytes)
+        changed = {**first, "ui": {**first["ui"], "tablePageSize": 100},
+                   "otherOwner": {"revision": 2, "extra": [1, 2]}}
+        expected = {**changed, "workflowStepResultOrder": "asc"}
+        trigger = "settings-workflow-step-order-trigger"
+        popup = "settings-workflow-step-order-content"
+        routes = [tap(.5, "rail-settings"), tap(1.4, "settings-nav-dataBrowsing")]
+        script, tree_path = self.root / "live-input.json", self.root / "live-tree.json"
+        script.write_text(json.dumps([
+            *routes,
+            tap(2.4, trigger),
+            {"t": 3.2, "type": "mark", "name": "settings-picker-open", "key": popup},
+            tap(5.2, "option1"),
+            {"t": 6.0, "type": "mark", "name": "settings-choice-dispatched"},
+        ]), encoding="utf-8")
+        command = [str(BINARY), "--script", str(script), "--tree", str(tree_path),
+                   "--size", "1440x900", "--scale", "1", "--realtime", "--at", "6.5"]
+        marks = []
+        pending = b""
+        deadline = time.monotonic() + 30
+        with tempfile.TemporaryFile(dir=self.root) as errors, selectors.DefaultSelector() as poller:
+            child = subprocess.Popen(command, env=self.env, cwd=self.root,
+                                     stdout=subprocess.PIPE, stderr=errors)
+            try:
+                with child.stdout as output:
+                    poller.register(output, selectors.EVENT_READ)
+                    while True:
+                        wait = deadline - time.monotonic()
+                        self.assertGreater(wait, 0, "stock settings replay timed out")
+                        self.assertTrue(poller.select(wait), "stock settings marker stream stalled")
+                        data = os.read(output.fileno(), 4096)
+                        if not data:
+                            break
+                        pending += data
+                        self.assertLessEqual(len(pending), 65536, "unexpected stock marker stream")
+                        while b"\n" in pending:
+                            line, pending = pending.split(b"\n", 1)
+                            if not line.startswith(b"rune-mark "):
+                                continue
+                            fields = line.split()
+                            self.assertEqual(len(fields), 3)
+                            name = fields[1]
+                            if not marks:
+                                self.assertEqual(name, b"settings-picker-open")
+                                self.assertIsNone(child.poll(), "stock app already exited")
+                                # Prove this edit precedes the real preference save. A
+                                # late replacement also fails the final order assertion.
+                                self.assertEqual(config.read_bytes(), first_bytes)
+                                update = self.root / "peer-settings-write.json"
+                                update.write_text(json.dumps(changed), encoding="utf-8")
+                                os.replace(update, config)
+                            else:
+                                self.assertEqual(marks, [b"settings-picker-open"])
+                                self.assertEqual(name, b"settings-choice-dispatched")
+                            marks.append(name)
+                code = child.wait(timeout=max(0, deadline - time.monotonic()))
+                errors.seek(0)
+                self.assertEqual(code, 0, errors.read(8192).decode(errors="replace"))
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+
+        self.assertEqual(marks, [b"settings-picker-open", b"settings-choice-dispatched"])
+        self.assertEqual(json.loads(config.read_bytes()), expected)
+        for tree in [json.loads(tree_path.read_bytes()), self.replay(routes, until=2.5)]:
+            self.expect_rendered(tree, text="Step ascending (first step first)", within=trigger)
+            self.expect_rendered(tree, text="100 rows", within="settings-page-size-preset-trigger")
+            self.assertFalse(visible(tree, key=popup))
+        self.assertEqual(json.loads(config.read_bytes()), expected)
+
     def expect_rendered(self, tree, *, key=None, text=None, within=None):
         self.assertTrue(
             visible(tree, key=key, text=text, within=within),
