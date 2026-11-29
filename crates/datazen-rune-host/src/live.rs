@@ -1026,7 +1026,7 @@ impl LiveAdapter {
                             HostAnswer::NativeTransferReviewed { epoch, result }
                         }
                         HostJob::RunNativeTransfer { epoch, request } => {
-                            let result = runtime.block_on(live_transfer::run(&worker_service, &worker_registry, request));
+                            let result = runtime.block_on(live_transfer::run(&worker_service, &worker_registry, &worker_history, request));
                             HostAnswer::NativeTransferFinished { epoch, result }
                         }
                         HostJob::ExplainQuery { generation, sql, stop, target } => {
