@@ -34,6 +34,25 @@ class ConnectionLandingJourney:
         self.assertFalse(visible(current, key="import-preview"))
         self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), before)
 
+    def test_connection_import_primary_opens_real_picker_without_importing(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text('{"ui":{"language":"en","themeMode":"light"}}',
+                                                 encoding="utf-8")
+        before = (self.store.read_bytes(), self.db.read_bytes())
+        picked = self.root / "preview-only.tableplusconnection"
+        picked.write_bytes(b"synthetic invalid export")
+        chooser = [tap(.5, "import-connections"), tap(1.6, "import-confirm")]
+        cancelled = self.replay([*chooser, {"t": 2.5, "type": "file-dialog-cancel"}], until=3.6)
+        self.expect_rendered(cancelled, key="import-confirm")
+        self.assertFalse(visible(cancelled, key="import-selected-file"))
+        self.assertFalse(visible(cancelled, key="import-notice"))
+        preview = self.replay([*chooser, {"t": 2.5, "type": "file-dialog", "path": str(picked)}],
+                              until=3.6)
+        self.expect_rendered(preview, key="import-selected-file", text=picked.name)
+        self.expect_rendered(preview, key="import-notice")
+        self.assertFalse(visible(preview, key="import-preview"))
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), before)
+
     def test_light_shell_caption_tracks_live_sqlite_and_settings_back(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(

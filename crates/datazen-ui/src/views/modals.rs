@@ -242,10 +242,20 @@ fn import_dialog(state: &AppState, theme: tok::Theme, dark: bool) -> Dialog {
                 .key("dialog-cancel"),
         )
         .footer(
-            Button::new(t("common.importConnections"))
+            Button::new(t(if state.import_file.is_some() {
+                "connShare.importAction"
+            } else {
+                "connShare.chooseImportFile"
+            }))
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::ExtraLarge)
-                .on_press(|state: &mut AppState| state.submit_connections_import())
+                .on_press_tx(|state: &mut AppState, tx: &mut rune::Tx| {
+                    if state.import_file.is_some() {
+                        state.submit_connections_import();
+                    } else {
+                        connections::import_press(state, tx);
+                    }
+                })
                 .build(kit(dark))
                 .key("import-confirm"),
         )
