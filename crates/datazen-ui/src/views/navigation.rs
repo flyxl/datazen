@@ -344,7 +344,18 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     );
     let title_row = if state.native_folders.view.is_some() {
         title_row.child(nav_toolbar_button("navigator-new-group", &icons::ICON_FOLDER,
-            t("common.newGroup"), theme, super::navigator::folder_live::open_new))
+            t("common.newGroup"), theme, super::navigator::folder_live::open_new)
+            .role("button")
+            .focusable(true)
+            // Rune presses the focused control on Space. Match the React
+            // button's Enter as well without changing window-wide tab policy.
+            .on_key(|state: &mut AppState, event: &KeyEvent, _tx: &mut Tx| {
+                if event.key != Key::Enter || event.mods != rune::Mods::default() {
+                    return false;
+                }
+                super::navigator::folder_live::open_new(state);
+                true
+            }))
     } else { title_row };
     let toolbar = row()
         .key("navigator-toolbar")
