@@ -3304,6 +3304,24 @@ fn effective_native_select_limit(settings: &serde_json::Value) -> datazen_ui_api
 }
 
 impl LiveAdapter {
+    fn save_data_browsing_preference(
+        &mut self,
+        key: &'static str,
+        value: serde_json::Value,
+        failure: &'static str,
+    ) -> Result<(), String> {
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let mut cache = self.settings_document.lock().map_err(|_| failure.to_owned())?;
+        let stored = repository.update_strict(|document| {
+            document.insert(key.into(), value);
+            Ok(())
+        }).map_err(|_| failure.to_owned())?;
+        *cache = stored;
+        Ok(())
+    }
+
     fn save_scoped_shortcut(&mut self, action: &'static str, binding: Option<&str>) -> Result<(), String> {
         // Read the current file, not the startup snapshot and not the
         // compatibility reader that treats an existing blank file as empty.
@@ -4486,18 +4504,9 @@ impl DesktopAdapter for LiveAdapter {
         &mut self,
         order: datazen_ui_api::DefaultTableSort,
     ) -> Result<(), String> {
-        let error = || "Could not save the default table sort.".to_owned();
-        let mut cache = self.settings_document.lock().map_err(|_| error())?;
-        // Read the current file, not the boot fallback: a malformed document
-        // must not be replaced to change a single preference.
-        let mut document = futures_executor::block_on(self.settings.read_app_settings())
-            .map_err(|_| error())?;
-        let object = document.as_object_mut().ok_or_else(error)?;
-        object.insert("defaultTableSort".into(), serde_json::json!(order.as_str()));
-        let stored = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| error())?;
-        *cache = stored;
-        Ok(())
+        self.save_data_browsing_preference(
+            "defaultTableSort", serde_json::json!(order.as_str()), "Could not save the default table sort.",
+        )
     }
 
     fn read_native_select_limit(&self) -> Result<datazen_ui_api::NativeSelectLimit, String> {
@@ -4507,16 +4516,9 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn write_native_select_limit(&mut self, enabled: bool) -> Result<(), String> {
-        let error = || "Could not save the SELECT result limit.".to_owned();
-        let mut cache = self.settings_document.lock().map_err(|_| error())?;
-        let mut document = futures_executor::block_on(self.settings.read_app_settings())
-            .map_err(|_| error())?;
-        let object = document.as_object_mut().ok_or_else(error)?;
-        object.insert("limitSelectResults".into(), serde_json::Value::Bool(enabled));
-        let persisted = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| error())?;
-        *cache = persisted;
-        Ok(())
+        self.save_data_browsing_preference(
+            "limitSelectResults", serde_json::Value::Bool(enabled), "Could not save the SELECT result limit.",
+        )
     }
 
     fn read_native_auto_chart_on_query(&self) -> Result<bool, String> {
@@ -4526,16 +4528,9 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn write_native_auto_chart_on_query(&mut self, enabled: bool) -> Result<(), String> {
-        let error = || "Could not save the automatic chart setting.".to_owned();
-        let mut cache = self.settings_document.lock().map_err(|_| error())?;
-        let mut document = futures_executor::block_on(self.settings.read_app_settings())
-            .map_err(|_| error())?;
-        let object = document.as_object_mut().ok_or_else(error)?;
-        object.insert("autoChartOnQuery".into(), serde_json::Value::Bool(enabled));
-        let persisted = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| error())?;
-        *cache = persisted;
-        Ok(())
+        self.save_data_browsing_preference(
+            "autoChartOnQuery", serde_json::Value::Bool(enabled), "Could not save the automatic chart setting.",
+        )
     }
 
     fn read_native_grid_alternating_rows(&self) -> Result<bool, String> {
@@ -4545,17 +4540,9 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn write_native_grid_alternating_rows(&mut self, enabled: bool) -> Result<(), String> {
-        let error = || "Could not save alternating row backgrounds.".to_owned();
-        let mut cache = self.settings_document.lock().map_err(|_| error())?;
-        // Use the file's current document, not a potentially stale boot cache.
-        let mut document = futures_executor::block_on(self.settings.read_app_settings())
-            .map_err(|_| error())?;
-        let object = document.as_object_mut().ok_or_else(error)?;
-        object.insert("gridAlternatingRows".into(), serde_json::Value::Bool(enabled));
-        let persisted = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| error())?;
-        *cache = persisted;
-        Ok(())
+        self.save_data_browsing_preference(
+            "gridAlternatingRows", serde_json::Value::Bool(enabled), "Could not save alternating row backgrounds.",
+        )
     }
 
     fn read_native_grid_density(&self) -> Result<datazen_ui_api::types::GridDensity, String> {
@@ -4567,18 +4554,9 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn write_native_grid_density(&mut self, density: datazen_ui_api::types::GridDensity) -> Result<(), String> {
-        let error = || "Could not save the grid density setting.".to_owned();
-        let mut cache = self.settings_document.lock().map_err(|_| error())?;
-        // Persist the one wire field against the current profile. A rejected
-        // write must not change the effective row heights in the running host.
-        let mut document = futures_executor::block_on(self.settings.read_app_settings())
-            .map_err(|_| error())?;
-        let object = document.as_object_mut().ok_or_else(error)?;
-        object.insert("gridDensity".into(), serde_json::json!(density.as_str()));
-        let persisted = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| error())?;
-        *cache = persisted;
-        Ok(())
+        self.save_data_browsing_preference(
+            "gridDensity", serde_json::json!(density.as_str()), "Could not save the grid density setting.",
+        )
     }
 
     fn read_native_grid_row_numbers(&self) -> Result<bool, String> {
@@ -4589,18 +4567,9 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn write_native_grid_row_numbers(&mut self, enabled: bool) -> Result<(), String> {
-        let error = || "Could not save the grid row numbers setting.".to_owned();
-        let mut cache = self.settings_document.lock().map_err(|_| error())?;
-        // Save against the current profile and leave the cache untouched if
-        // the read/write fails. Do not replace an invalid document with defaults.
-        let mut document = futures_executor::block_on(self.settings.read_app_settings())
-            .map_err(|_| error())?;
-        let object = document.as_object_mut().ok_or_else(error)?;
-        object.insert("gridRowNumbers".into(), serde_json::Value::Bool(enabled));
-        let persisted = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| error())?;
-        *cache = persisted;
-        Ok(())
+        self.save_data_browsing_preference(
+            "gridRowNumbers", serde_json::Value::Bool(enabled), "Could not save the grid row numbers setting.",
+        )
     }
 
     fn read_native_grid_auto_hide_scrollbar(&self) -> Result<bool, String> {
@@ -4611,16 +4580,9 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn write_native_grid_auto_hide_scrollbar(&mut self, enabled: bool) -> Result<(), String> {
-        let error = || "Could not save the grid scrollbar setting.".to_owned();
-        let mut cache = self.settings_document.lock().map_err(|_| error())?;
-        let mut document = futures_executor::block_on(self.settings.read_app_settings())
-            .map_err(|_| error())?;
-        let object = document.as_object_mut().ok_or_else(error)?;
-        object.insert("gridAutoHideScrollbar".into(), serde_json::Value::Bool(enabled));
-        let persisted = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| error())?;
-        *cache = persisted;
-        Ok(())
+        self.save_data_browsing_preference(
+            "gridAutoHideScrollbar", serde_json::Value::Bool(enabled), "Could not save the grid scrollbar setting.",
+        )
     }
 
     fn read_native_row_count_mode(&self) -> Result<datazen_ui_api::types::RowCountMode, String> {
@@ -4633,18 +4595,9 @@ impl DesktopAdapter for LiveAdapter {
         &mut self,
         mode: datazen_ui_api::types::RowCountMode,
     ) -> Result<(), String> {
-        let error = || "Could not save the row count mode.".to_owned();
-        let mut cache = self.settings_document.lock().map_err(|_| error())?;
-        // Persist against the current file and fail closed on malformed
-        // JSON; the boot cache is never a replacement for user preferences.
-        let mut document = futures_executor::block_on(self.settings.read_app_settings())
-            .map_err(|_| error())?;
-        let object = document.as_object_mut().ok_or_else(error)?;
-        object.insert("rowCountMode".into(), serde_json::json!(mode.as_str()));
-        let stored = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| error())?;
-        *cache = stored;
-        Ok(())
+        self.save_data_browsing_preference(
+            "rowCountMode", serde_json::json!(mode.as_str()), "Could not save the row count mode.",
+        )
     }
 
     fn read_workflow_step_result_order(
