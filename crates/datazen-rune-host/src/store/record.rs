@@ -42,6 +42,11 @@ impl StoredConnection {
         self.config.password = Some(sealed);
     }
 
+    pub(super) fn set_connection_name(&mut self, name: &str) {
+        self.raw["name"] = name.into();
+        self.config.name = name.to_owned();
+    }
+
     pub(super) fn set_folder_name(&mut self, name: &str) {
         self.raw["group"] = Value::String(name.to_owned());
         self.config.group = Some(name.to_owned());

@@ -59,7 +59,67 @@ impl ExportPickerOwner {
     }
 }
 
+pub(crate) struct ConnectionRename {
+    id: String,
+    token: Option<String>,
+    pub(crate) name: TextEdit,
+    pub(crate) error: Option<String>,
+}
+
+impl ConnectionRename {
+    pub(crate) fn can_save(&self) -> bool { self.token.is_some() }
+}
+
 impl AppState {
+    pub(crate) fn start_connection_rename(&mut self, id: &str) {
+        if self.active != crate::Section::Connections
+            || self.connection_dialog_open || self.import_dialog_open
+            || self.connection_rename.is_some() || self.connection_is_open(id)
+            || !self.desktop.supports_connection_rename()
+            || !self.desktop_connections.as_ref().is_some_and(|rows| {
+                rows.iter().filter(|row| row.id == id).count() == 1
+            })
+        { return; }
+        let (name, token, error) = match self.desktop.begin_saved_connection_rename(id) {
+            Ok((name, token)) => (name, Some(token), None),
+            Err(error) => (String::new(), None, Some(error)),
+        };
+        self.connection_rename = Some(ConnectionRename {
+            id: id.to_owned(), token, name: TextEdit::new(name), error,
+        });
+    }
+
+    pub(crate) fn cancel_connection_rename(&mut self) {
+        self.connection_rename = None;
+    }
+
+    pub(crate) fn save_connection_rename(&mut self) {
+        let Some(draft) = self.connection_rename.as_ref() else { return };
+        let Some(token) = draft.token.as_deref() else { return };
+        let id = draft.id.clone();
+        let token = token.to_owned();
+        let name = draft.name.text.trim().to_owned();
+        let result = if name.is_empty() || name.chars().any(char::is_control) {
+            Err("Enter a valid connection name.".into())
+        } else if self.active != crate::Section::Connections || self.connection_is_open(&id) {
+            Err("The saved connection is no longer available for Rename.".into())
+        } else {
+            self.desktop.rename_saved_connection(&id, &token, &name)
+        };
+        match result {
+            Ok(()) => {
+                // Reflect only the confirmed name; a general reload can materialize credentials.
+                if let Some(rows) = self.desktop_connections.as_mut() {
+                    for row in rows.iter_mut().filter(|row| row.id == id) { row.name = name.clone(); }
+                }
+                self.connection_rename = None;
+            }
+            Err(error) => {
+                if let Some(draft) = self.connection_rename.as_mut() { draft.error = Some(error); }
+            }
+        }
+    }
+
     /// The export formats the dialog collects, in cycle order.
     pub const EXPORT_FORMATS: [&'static str; 3] = ["csv", "json", "sql"];
 

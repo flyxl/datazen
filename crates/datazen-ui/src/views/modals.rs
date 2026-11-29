@@ -30,6 +30,29 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         Some(import_dialog(state, theme, dark))
     } else if state.connection_dialog_open {
         Some(connection_dialog(state, theme, dark))
+    } else if let Some(draft) = &state.connection_rename {
+        let mut body = col().gap(8.0)
+            .child(text("Connection name"))
+            .child(crate::ui::field::TextField::new("connection-rename-name", &draft.name)
+                .height(36.0).w_full()
+                .on_edit(|state: &mut AppState| &mut state.connection_rename.as_mut()
+                    .expect("the Rename field is mounted only for its draft").name)
+                .build(dark));
+        if let Some(error) = &draft.error {
+            body = body.child(text(error.clone()).key("connection-rename-error"));
+        }
+        let mut dialog = Dialog::new("connection-rename-dialog", "Rename connection")
+            .open(true).width(480.0).fit().child(body)
+            .footer(Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
+                .on_press(AppState::cancel_connection_rename).build(kit(dark))
+                .key("connection-rename-cancel"))
+            .on_close(AppState::cancel_connection_rename);
+        if draft.can_save() {
+            dialog = dialog.footer(Button::new("Rename").variant(ButtonVariant::Contrast)
+                .on_press(AppState::save_connection_rename).build(kit(dark))
+                .key("connection-rename-save"));
+        }
+        Some(dialog)
     } else if state.install_wapp_open {
         // T022: the wapps install dialog — React renders it through a portal
         // to `document.body`, so the root layer hosts it exactly as it hosts
