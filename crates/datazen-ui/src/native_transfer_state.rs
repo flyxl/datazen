@@ -14,6 +14,7 @@ pub(crate) struct EndpointState {
     pub error: Option<String>,
     pub column: usize,
     epoch: u32,
+    expected_named_identity: Option<String>,
 }
 
 impl EndpointState {
@@ -120,7 +121,12 @@ impl NativeTransferState {
             return;
         }
         endpoint.loading = false;
+        let expected = endpoint.expected_named_identity.take();
         match result {
+            Ok(catalog) if expected.as_ref().is_some_and(|id| id != &catalog.identity)
+                || (expected.is_some() && (endpoint.active.as_ref() != Some(&catalog.choice) || catalog.sql_scope.is_some())) => {
+                endpoint.error = Some("The selected SQLite file or table changed. Select the connection again.".into());
+            }
             Ok(catalog) => {
                 endpoint.active = Some(catalog.choice.clone());
                 endpoint.catalog = Some(catalog);
@@ -283,7 +289,7 @@ impl AppState {
         {
             return;
         }
-        self.choose_transfer_catalog(side, choice, false);
+        self.choose_transfer_catalog(side, choice, false, Some(identity.to_owned()));
     }
 
     pub(crate) fn retry_schema_catalog(&mut self, side: TransferSide, lease: u32, choice: TransferChoice) {
@@ -295,10 +301,10 @@ impl AppState {
 
     pub(crate) fn choose_transfer(&mut self, side: TransferSide, choice: TransferChoice) {
         let allow_sql = self.native_transfer.tool == NativeTool::Transfer;
-        self.choose_transfer_catalog(side, choice, allow_sql);
+        self.choose_transfer_catalog(side, choice, allow_sql, None);
     }
 
-    fn choose_transfer_catalog(&mut self, side: TransferSide, choice: TransferChoice, allow_sql: bool) {
+    fn choose_transfer_catalog(&mut self, side: TransferSide, choice: TransferChoice, allow_sql: bool, expected_identity: Option<String>) {
         let state = &mut self.native_transfer;
         if state.busy() {
             return;
@@ -317,14 +323,15 @@ impl AppState {
             active: Some(choice.clone()),
             loading: true,
             epoch,
+            expected_named_identity: expected_identity.clone(),
             ..Default::default()
         };
-        if !self.desktop.begin_job(AdapterJob::ReadNativeTransfer {
-            epoch,
-            side,
-            choice,
-            allow_sql,
-        }) {
+        let job = if let Some(expected_identity) = expected_identity {
+            AdapterJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity }
+        } else {
+            AdapterJob::ReadNativeTransfer { epoch, side, choice, allow_sql }
+        };
+        if !self.desktop.begin_job(job) {
             state.read_completed(epoch, side, Err("Cannot start the catalog read.".into()));
         }
     }

@@ -36,7 +36,7 @@ mod tests {
         fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("no row reads") }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> { panic!("no writes") }
         fn begin_job(&mut self, job: AdapterJob) -> bool {
-            assert!(matches!(job, AdapterJob::ReadNativeTransfer { .. }));
+            assert!(matches!(job, AdapterJob::ReadNamedSqliteTransferTable { .. }));
             self.0.borrow_mut().push(job);
             true
         }
@@ -70,7 +70,8 @@ mod tests {
         let list = jobs.borrow();
         assert_eq!(list.len(), 1);
         let epoch = match &list[0] {
-            AdapterJob::ReadNativeTransfer { epoch, side:TransferSide::Source, choice, allow_sql: false } => {
+            AdapterJob::ReadNamedSqliteTransferTable { epoch, side:TransferSide::Source, choice, expected_identity } => {
+                assert_eq!(expected_identity, "source-file");
                 assert_eq!(choice, &desired); *epoch
             }
             _ => panic!("expected source catalog read"),
@@ -82,5 +83,12 @@ mod tests {
             Ok(catalog(desired.clone(), "source-file", &["first", "second", "third.table"])));
         assert_eq!(rt.state.native_transfer.source.active.as_ref(), Some(&desired));
         assert_eq!(rt.state.native_transfer.target.catalog.as_ref(), Some(&target_catalog));
+        let another = TransferChoice { connection_id:"source".into(), table:Some("second".into()) };
+        rt.state.choose_sqlite_transfer_table(TransferSide::Source, epoch, "source-file", another.clone());
+        assert_eq!(jobs.borrow().len(), 2);
+        rt.state.native_transfer.read_completed(epoch.wrapping_add(1), TransferSide::Source,
+            Ok(catalog(another, "replacement-file", &["second"])));
+        assert!(rt.state.native_transfer.source.catalog.is_none());
+        assert!(rt.state.native_transfer.source.error.is_some());
     }
 }
