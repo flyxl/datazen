@@ -372,7 +372,7 @@ fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El>
     Some(label(key, format!("{source} → {target}"), theme))
 }
 
-fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub(crate) fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let comparison = &state.native_transfer;
     let mut page = page
         .child(
