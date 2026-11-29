@@ -625,8 +625,31 @@ impl AppState {
     /// pending request (the wapps remove pattern; a new ask is a fresh
     /// dialog mount through the epoch).
     pub fn ask_workflow_delete(&mut self, workflow_id: &str) {
+        self.ask_workflow_delete_kind(WorkflowConfirmKind::DeleteWorkflow(workflow_id.to_owned()));
+    }
+
+    pub(crate) fn ask_workflow_row_delete(&mut self, row_key: &str, expected_id: Option<&str>) {
+        if self.active != crate::types::Section::Workflows
+            || self.workflow_side_tab != WorkflowSideTab::Workflows {
+            return;
+        }
+        match self.saved_workflow_menu_target(row_key) {
+            Ok(Some(saved_id)) if Some(saved_id.as_str()) == expected_id => {
+                self.ask_workflow_delete_kind(WorkflowConfirmKind::DeleteSavedWorkflow {
+                    row_key: row_key.to_owned(),
+                    saved_id,
+                });
+            }
+            // Only the explicitly legacy adapter may proceed by name.
+            Ok(None) if expected_id.is_none() => self.ask_workflow_delete(row_key),
+            _ => self.workflow_operation_error = Some(t("workflows.operationFailed")
+                .replace("{error}", "The selected workflow is no longer available.")),
+        }
+    }
+
+    fn ask_workflow_delete_kind(&mut self, kind: WorkflowConfirmKind) {
         self.workflow_confirm_request = Some(WorkflowConfirmRequest {
-            kind: WorkflowConfirmKind::DeleteWorkflow(workflow_id.to_owned()),
+            kind,
             title: t("workflows.delete").to_owned(),
             message: t("workflows.deleteConfirm").to_owned(),
         });
@@ -909,13 +932,10 @@ impl AppState {
             WorkflowRowMenuAction::CopyName => tx.copy(row.name),
             WorkflowRowMenuAction::Delete => {
                 let Some(saved_id) = request.saved_id else { return };
-                self.ask_workflow_delete(row_key);
-                if let Some(confirm) = self.workflow_confirm_request.as_mut() {
-                    confirm.kind = WorkflowConfirmKind::DeleteSavedWorkflow {
-                        row_key: row_key.to_owned(),
-                        saved_id,
-                    };
-                }
+                self.ask_workflow_delete_kind(WorkflowConfirmKind::DeleteSavedWorkflow {
+                    row_key: row_key.to_owned(),
+                    saved_id,
+                });
             }
         }
     }

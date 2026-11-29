@@ -612,6 +612,40 @@ steps:
         self.assertFalse(visible(ambiguous, key="workflow-context-display-target-menu"))
         self.assertEqual(workflows.read_bytes(), duplicate_before)
 
+    def test_workflow_inline_delete_uses_saved_id_and_rejects_an_ambiguous_title(self):
+        workflows = self.root / "workflows.json"
+
+        def record(stable_id, title):
+            return {
+                "id": stable_id, "name": title, "description": "", "visibility": "user",
+                "definitionYaml": f"id: {stable_id}\nname: {title}\ndescription: Inline fixture\n"
+                                  "steps:\n  - type: query\n    id: preview\n    sql: SELECT 1\n",
+                "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+            }
+
+        target = record("real-stable-id", "display-target")
+        decoy = record("display-target", "Unrelated workflow")
+        workflows.write_text(json.dumps([target, decoy]), encoding="utf-8")
+        before = workflows.read_bytes()
+        ask = [tap(.5, "rail-workflows"), tap(2.3, "workflow-display-target-delete")]
+        canceled = self.replay([*ask, tap(4, "workflow-confirm-dialog-cancel")], until=5.3)
+        self.assertFalse(visible(canceled, key="workflow-confirm-dialog"))
+        self.expect_rendered(canceled, key="workflow-display-target")
+        self.assertEqual(workflows.read_bytes(), before)
+
+        deleted = self.replay([*ask, tap(4, "workflow-confirm-dialog-confirm")], until=5.8)
+        self.assertFalse(visible(deleted, key="workflow-display-target"))
+        self.assertEqual(json.loads(workflows.read_bytes()), [decoy])
+        self.assertFalse((self.root / "workflow-run-history.json").exists())
+
+        workflows.write_text(json.dumps([target, decoy, record("another-id", target["name"])]),
+                             encoding="utf-8")
+        duplicate_before = workflows.read_bytes()
+        ambiguous = self.replay(ask, until=3.8)
+        self.assertFalse(visible(ambiguous, key="workflow-confirm-dialog"))
+        self.expect_rendered(ambiguous, key="workflow-operation-error")
+        self.assertEqual(workflows.read_bytes(), duplicate_before)
+
     def test_add_saved_workflow_to_real_nondefault_and_new_dashboard(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")

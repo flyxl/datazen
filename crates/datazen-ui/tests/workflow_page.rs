@@ -675,6 +675,69 @@ fn workflow_context_menu_copies_and_refuses_a_stale_id() {
     assert!(rt.find("workflow-audit").is_some());
 }
 
+#[test]
+fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_opens() {
+    use datazen_ui_api::{
+        ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+        WorkflowListItem as SavedRow, DESKTOP_NOT_IMPLEMENTED,
+    };
+    use std::{cell::RefCell, rc::Rc};
+
+    struct ReplacingRegistry {
+        row: Rc<RefCell<SavedRow>>,
+        delete_attempts: Rc<RefCell<Vec<String>>>,
+    }
+    impl DesktopAdapter for ReplacingRegistry {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+        fn native_workflow_list(&self) -> Result<Vec<SavedRow>, String> {
+            Ok(vec![self.row.borrow().clone()])
+        }
+        fn delete_visible_workflow(&mut self, title: &str) -> Result<(), String> {
+            self.delete_attempts.borrow_mut().push(format!("title:{title}"));
+            Err("unexpected name-based delete".into())
+        }
+        fn delete_visible_workflow_by_id(&mut self, id: &str) -> Result<(), String> {
+            self.delete_attempts.borrow_mut().push(format!("id:{id}"));
+            Err("unexpected stale delete".into())
+        }
+    }
+
+    let row = Rc::new(RefCell::new(SavedRow {
+        id: "original-saved-id".into(), name: "display-title".into(), description: String::new(),
+        variables: Vec::new(), scheduled: None,
+    }));
+    let delete_attempts = Rc::new(RefCell::new(Vec::new()));
+    let state = datazen_ui::start_shared_app_state(Some(Box::new(ReplacingRegistry {
+        row: row.clone(),
+        delete_attempts: delete_attempts.clone(),
+    })));
+    let mut rt = rune::Runtime::new(state, datazen_ui::view, (1440.0, 900.0), rune::Env {
+        system_dark: false, scale: 1.0,
+    });
+    rt.frame(0.0);
+    enter_workflows(&mut rt);
+    click(&mut rt, "workflow-display-title-delete");
+    assert!(rt.find("workflow-confirm-dialog-confirm").is_some());
+    assert!(delete_attempts.borrow().is_empty(), "opening the confirmation cannot delete");
+    // Replace the authoritative answer between the two mounted UI presses.
+    row.borrow_mut().id = "replacement-saved-id".into();
+    click(&mut rt, "workflow-confirm-dialog-confirm");
+    assert!(rt.state.workflow_confirm_request.is_none(), "consumed genuine confirmation");
+    assert!(rt.state.workflow_operation_error.is_some());
+    assert!(delete_attempts.borrow().is_empty(), "neither name nor ID deletion may be attempted");
+    assert_eq!(row.borrow().id, "replacement-saved-id");
+}
+
 /// The mount effect's halves and the command seams: the section entry
 /// refills the list and the connections (the form's slot), the reload press
 /// runs the refetch half it owns.
