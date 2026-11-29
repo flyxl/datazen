@@ -34,7 +34,10 @@ mod streaming;
 pub mod browsing;
 pub mod filter_contract;
 
-pub use command_api::execute_standard_sql_command;
+pub use command_api::{execute_standard_sql_command, sql_input_with_target};
+
+/// Internal opt-in for the Native SQLite table-read command adapter.
+pub const VERIFIED_SQL_NULLS: &str = "verifiedSqlNulls";
 pub use schema_target::{validate_schema_target, SchemaScope};
 
 // The braces below are load-bearing — do not collapse this back to `mod structure_defaults_tests;`.

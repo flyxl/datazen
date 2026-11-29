@@ -127,6 +127,12 @@ impl SqliteDriver {
     }
 
     fn decode_rows(rows: &[sqlx::sqlite::SqliteRow]) -> (Vec<ColumnInfo>, Vec<Vec<Option<Value>>>) {
+        Self::decode_rows_with_null_provenance(rows, false)
+    }
+
+    fn decode_rows_with_null_provenance(rows: &[sqlx::sqlite::SqliteRow], track: bool)
+        -> (Vec<ColumnInfo>, Vec<Vec<Option<Value>>>)
+    {
         let columns: Vec<ColumnInfo> = rows.first().map(Self::columns_of_row).unwrap_or_default();
 
         let result_rows: Vec<Vec<Option<Value>>> =
@@ -140,7 +146,7 @@ impl SqliteDriver {
                             // value for SQLite NULL. Preserve SQL nullability
                             // before checking the declared or runtime type.
                             if row.try_get_raw(i).ok()?.is_null() {
-                                return None;
+                                return track.then_some(Value::Null);
                             }
                             let type_name = col.type_info().to_string().to_uppercase();
                             match type_name.as_str() {
@@ -169,6 +175,62 @@ impl SqliteDriver {
                 .collect();
 
         (columns, result_rows)
+    }
+
+    async fn query_multi_with_null_provenance(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        limit: Option<u32>,
+        track: bool,
+    ) -> Result<MultiQueryResult, DriverError> {
+        let pools = self.pools.read().await;
+        let pool = Self::get_pool(&pools, handle)?;
+
+        let total_start = Instant::now();
+        let statements: Vec<&str> = sqlite_statement_ranges(sql)?
+            .into_iter()
+            .map(|range| sql[range].trim())
+            .collect();
+
+        let mut results = Vec::new();
+        for stmt in statements {
+            let start = Instant::now();
+            let limited_sql = if let Some(lim) = limit {
+                if stmt.to_uppercase().starts_with("SELECT")
+                    && !stmt.to_uppercase().contains("LIMIT")
+                {
+                    format!("{} LIMIT {}", stmt, lim)
+                } else {
+                    stmt.to_string()
+                }
+            } else {
+                stmt.to_string()
+            };
+
+            match sqlx::query(&limited_sql).fetch_all(pool).await {
+                Ok(rows) => {
+                    let (columns, result_rows) = Self::decode_rows_with_null_provenance(&rows, track);
+                    let truncated = limit.map_or(false, |l| result_rows.len() >= l as usize);
+                    results.push(StatementResult {
+                        sql: stmt.to_string(),
+                        columns,
+                        rows: result_rows,
+                        rows_affected: None,
+                        execution_time_ms: start.elapsed().as_millis() as u64,
+                        truncated,
+                    });
+                }
+                Err(e) => {
+                    return Err(DriverError::QueryFailed(format!("[{stmt}] {e}")));
+                }
+            }
+        }
+
+        Ok(MultiQueryResult {
+            results,
+            total_time_ms: total_start.elapsed().as_millis() as u64,
+        })
     }
 
     /// Resolve the attached-database name a metadata read targets.
@@ -571,53 +633,7 @@ impl DatabaseDriver for SqliteDriver {
         sql: &str,
         limit: Option<u32>,
     ) -> Result<MultiQueryResult, DriverError> {
-        let pools = self.pools.read().await;
-        let pool = Self::get_pool(&pools, handle)?;
-
-        let total_start = Instant::now();
-        let statements: Vec<&str> = sqlite_statement_ranges(sql)?
-            .into_iter()
-            .map(|range| sql[range].trim())
-            .collect();
-
-        let mut results = Vec::new();
-        for stmt in statements {
-            let start = Instant::now();
-            let limited_sql = if let Some(lim) = limit {
-                if stmt.to_uppercase().starts_with("SELECT")
-                    && !stmt.to_uppercase().contains("LIMIT")
-                {
-                    format!("{} LIMIT {}", stmt, lim)
-                } else {
-                    stmt.to_string()
-                }
-            } else {
-                stmt.to_string()
-            };
-
-            match sqlx::query(&limited_sql).fetch_all(pool).await {
-                Ok(rows) => {
-                    let (columns, result_rows) = Self::decode_rows(&rows);
-                    let truncated = limit.map_or(false, |l| result_rows.len() >= l as usize);
-                    results.push(StatementResult {
-                        sql: stmt.to_string(),
-                        columns,
-                        rows: result_rows,
-                        rows_affected: None,
-                        execution_time_ms: start.elapsed().as_millis() as u64,
-                        truncated,
-                    });
-                }
-                Err(e) => {
-                    return Err(DriverError::QueryFailed(format!("[{stmt}] {e}")));
-                }
-            }
-        }
-
-        Ok(MultiQueryResult {
-            results,
-            total_time_ms: total_start.elapsed().as_millis() as u64,
-        })
+        self.query_multi_with_null_provenance(handle, sql, limit, false).await
     }
 
     async fn query_stream(
@@ -918,6 +934,25 @@ impl DatabaseDriver for SqliteDriver {
         command: &str,
         input: serde_json::Value,
     ) -> Result<CommandResult, DriverError> {
+        if command == "query" && input.get(VERIFIED_SQL_NULLS).and_then(|v| v.as_bool()) == Some(true) {
+            let (sql, target) = sql_input_with_target(&input, command)?;
+            let limit = input.get("limit").and_then(|v| v.as_u64())
+                .map(|v| v.min(u32::MAX as u64) as u32);
+            let sql = self.qualified_sql(&sql, target);
+            let result = self.query_multi_with_null_provenance(handle, &sql, limit, true).await?;
+            let mut data = serde_json::to_value(&result)
+                .map_err(|_| DriverError::QueryFailed("failed to serialize query result".into()))?;
+            if let Some(items) = data.get_mut("results").and_then(serde_json::Value::as_array_mut) {
+                for (item, statement) in items.iter_mut().zip(&result.results) {
+                    let mask: Vec<Vec<bool>> = statement.rows.iter().map(|row| row.iter()
+                        .map(|cell| matches!(cell, Some(Value::Null))).collect()).collect();
+                    if mask.iter().flatten().any(|confirmed| *confirmed) {
+                        item[VERIFIED_SQL_NULLS] = serde_json::json!(mask);
+                    }
+                }
+            }
+            return Ok(CommandResult::new(data));
+        }
         match execute_standard_sql_command(self, handle, command, input.clone()).await {
             Err(DriverError::Unsupported(_)) => {}
             other => return other,
@@ -1000,6 +1035,30 @@ mod tests {
                 Some(Value::Integer(0)),
             ]]
         );
+        driver.disconnect(handle).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn native_sql_null_sidecar_is_opt_in_and_uses_original_rows() {
+        let driver = SqliteDriver::new();
+        let handle = driver.connect(&test_config(":memory:")).await.unwrap();
+        let input = serde_json::json!({
+            "sql": "SELECT 2 AS count; SELECT CAST(NULL AS TEXT), '', CAST(X'FF' AS TEXT), X'FF'"
+        });
+        let legacy = driver.execute_command(&handle, "query", input.clone()).await.unwrap().data;
+        let mut opted_in = input;
+        opted_in[VERIFIED_SQL_NULLS] = serde_json::Value::Bool(true);
+        let mut explicit = driver.execute_command(&handle, "query", opted_in).await.unwrap().data;
+        assert!(legacy["results"][1].get(VERIFIED_SQL_NULLS).is_none());
+        assert!(explicit["results"][0].get(VERIFIED_SQL_NULLS).is_none());
+        let statement = explicit["results"][1].as_object_mut().unwrap();
+        let mask = statement.remove(VERIFIED_SQL_NULLS).unwrap();
+        assert_eq!(mask, serde_json::json!([[true, false, false, false]]));
+        assert_eq!(explicit["results"][1]["rows"], serde_json::json!([[null, "", null, [255]]]));
+        for index in 0..2 {
+            assert_eq!(explicit["results"][index]["rows"], legacy["results"][index]["rows"]);
+            assert_eq!(explicit["results"][index]["columns"], legacy["results"][index]["columns"]);
+        }
         driver.disconnect(handle).await.unwrap();
     }
 

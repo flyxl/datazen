@@ -218,6 +218,9 @@ pub struct TargetBinding {
 /// 端口**不重试、不缓存、不做业务判断**；失败一律 `ApiError`。
 #[async_trait::async_trait]
 pub trait TargetCommandRunner: Send + Sync {
+    /// Only the in-process Native SQLite table runner opts into this sidecar.
+    fn accepts_verified_sql_nulls(&self) -> bool { false }
+
     /// Execute `command` with `input` under `binding`, returning every output
     /// chunk the execution published.
     async fn run(
@@ -492,6 +495,30 @@ async fn fetch_table_schema(
 fn statement_row_sets(
     outputs: Vec<Json>,
 ) -> Result<std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>>, TableReadError> {
+    statement_row_sets_with_null_provenance(outputs, false)
+}
+
+/// Restore only a complete, exact-width bitmap carried by this same statement.
+/// Never attach metadata from another chunk or accept a true bit over non-null data.
+fn restore_verified_sql_nulls(result: &Json, rows: &mut [Vec<Option<Value>>]) {
+    let field = datazen_driver_api::VERIFIED_SQL_NULLS;
+    let Some(bitmap) = result.get(field)
+        .and_then(|value| serde_json::from_value::<Vec<Vec<bool>>>(value.clone()).ok()) else { return };
+    let Some(width) = result["columns"].as_array().map(Vec::len) else { return };
+    if width == 0 || bitmap.len() != rows.len() || !bitmap.iter().zip(rows.iter()).all(|(bits, row)| {
+        bits.len() == width && row.len() == width && bits.iter().zip(row)
+            .all(|(&is_null, cell)| !is_null || cell.is_none())
+    }) { return; }
+    for (bits, row) in bitmap.into_iter().zip(rows) {
+        for (is_null, cell) in bits.into_iter().zip(row) {
+            if is_null { *cell = Some(Value::Null); }
+        }
+    }
+}
+
+fn statement_row_sets_with_null_provenance(
+    outputs: Vec<Json>, restore_nulls: bool,
+) -> Result<std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>>, TableReadError> {
     let mut statements: std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>> =
         std::collections::BTreeMap::new();
     for output in outputs {
@@ -512,10 +539,11 @@ fn statement_row_sets(
                     .cloned()
                     .unwrap_or_default();
                 for (index, result) in results.into_iter().enumerate() {
-                    let rows: Vec<Vec<Option<Value>>> =
+                    let mut rows: Vec<Vec<Option<Value>>> =
                         serde_json::from_value(result["rows"].clone()).map_err(|_| {
                             TableReadError::Validation("Invalid table result rows".into())
                         })?;
+                    if restore_nulls { restore_verified_sql_nulls(&result, &mut rows); }
                     statements.entry(index as u64).or_default().extend(rows);
                 }
             }
@@ -758,7 +786,9 @@ pub async fn read_native_table_page(
         _ => None,
     };
     let rows_at = u64::from(count_at.is_some());
-    let statements = statement_row_sets(outputs)?;
+    let statements = statement_row_sets_with_null_provenance(
+        outputs, runner.accepts_verified_sql_nulls(),
+    )?;
     let mut rows = Vec::new();
     let mut total_rows = None;
     for (index, result_rows) in &statements {
@@ -1064,6 +1094,26 @@ mod tests {
 
     fn driver() -> Arc<MockDriver> {
         MockDriver::new("postgres", MockDriverOptions::default())
+    }
+
+    #[test]
+    fn validated_sql_null_bitmap_is_local_to_the_exact_statement_and_fails_closed() {
+        let make = |mask: Json| json!({"kind": "commandResult", "data": {"results": [
+            {"columns": [{}], "rows": [[null]]},
+            {"columns": [{}, {}, {}], "rows": [[null, "", null]], "verifiedSqlNulls": mask}
+        ]}});
+        let expected = vec![None, Some(Value::String(String::new())), None];
+        let bitmap = json!([[true, false, false]]);
+        let legacy = statement_row_sets(vec![make(bitmap.clone())]).unwrap();
+        assert_eq!(legacy[&1][0], expected);
+        let with_mask = statement_row_sets_with_null_provenance(vec![make(bitmap)], true).unwrap();
+        assert_eq!(with_mask[&0][0], vec![None]);
+        assert_eq!(with_mask[&1][0], vec![Some(Value::Null), Some(Value::String(String::new())), None]);
+        for invalid in [json!([[true, false]]), json!([[true, false, false], [false, false, false]]),
+                        json!([[true, true, false]]), json!([[true, "not-a-bit", false]])] {
+            let restored = statement_row_sets_with_null_provenance(vec![make(invalid)], true).unwrap();
+            assert_eq!(restored[&1][0], expected);
+        }
     }
 
     #[test]
