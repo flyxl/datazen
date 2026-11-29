@@ -319,6 +319,7 @@ pub fn query_workspace(
     let command_stats = execution_stats.and_then(|stats| {
         stats.affected_rows.map(|count| (count, stats.elapsed_ms))
     });
+    let explain_owner = native_explain::selected_owner(state);
     let explain = native_explain::panel(state, theme, dark);
     let uses_table_result = selected_error.is_none()
         && command_stats.is_none() && explain.is_none()
@@ -328,8 +329,9 @@ pub fn query_workspace(
     let live_table = uses_table_result && selected_result.is_some() && state.desktop_connection.is_some();
     let adaptive_table = live_table || (uses_table_result && explicit_split);
     let auto_table = live_table && !explicit_split;
-    let result_body = match (selected_error, command_stats, &state.result_grid) {
-        (Some((tab, key, copied)), _, _) => {
+    let result_body = match (explain_owner.is_some(), selected_error, command_stats, &state.result_grid) {
+        (true, ..) => None,
+        (false, Some((tab, key, copied)), _, _) => {
             use crate::ui::{copyable::CopyableError, kit::kit};
             Some(col().key("result-workspace").w_full().px(8.0).py(6.0).child(
                 CopyableError::new("query-error-message", t(key))
@@ -341,7 +343,7 @@ pub fn query_workspace(
                     .build::<AppState>(kit(dark)),
             ))
         }
-        (None, Some((affected_rows, execution_time_ms)), _) => {
+        (false, None, Some((affected_rows, execution_time_ms)), _) => {
             use crate::views::result_workspace::execution_summary_card::{
                 build, ExecutionSummaryCardVm, SummaryResultVm,
             };
@@ -356,12 +358,12 @@ pub fn query_workspace(
             Some(col().key("result-workspace").w_full()
                 .child(build::<AppState>(&summary, None, None, dark)))
         }
-        (None, None, Some(grid)) => Some(result_workspace(
+        (false, None, None, Some(grid)) => Some(result_workspace(
             state, grid, theme, dark, elapsed_ms,
             execution_stats.and_then(|stats| stats.truncated_to),
             adaptive_table,
         )),
-        (None, None, None) => None,
+        (false, None, None, None) => None,
     };
 
     // A saved/user-adjusted split only applies when something actually owns
@@ -424,7 +426,7 @@ pub fn query_workspace(
         main = main
             .child(editor_split.h(6.0).fill(theme.separator.alpha(0.25)))
             .children(loading);
-        let tabs = query_result_tabs_bar(state, theme);
+        let tabs = query_result_tabs_bar(state, theme, explain_owner);
         if let Some(grid) = state.result_grid.as_ref().filter(|_| adaptive_table) {
             main = main.child(query_result_layout::table_host(
                 state, grid, dark, auto_table, tabs, result_body,
@@ -546,7 +548,17 @@ fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picke
         // t("query.explainError"); the toolbar's Explain is explain.title.
         .child(
             toolbar_button("sql-explain", t("explain.title"), theme)
-                .on_press(|s: &mut AppState| s.explain_query()),
+                .role("button")
+                .label(t("explain.title"))
+                .focusable(true)
+                .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
+                .on_press(|s: &mut AppState| {
+                    s.explain_query();
+                    if native_explain::selected_owner(s).is_some() {
+                        // The retained grid is not the visible output while Explain is active.
+                        s.result_focused = false;
+                    }
+                }),
         )
         .child(
             toolbar_button("sql-tx-begin", t("query.beginTx"), theme)
@@ -598,7 +610,9 @@ fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picke
         .child(query_library::controls(state, theme, dark))
 }
 
-fn query_result_tabs_bar(state: &AppState, theme: tok::Theme) -> El {
+fn query_result_tabs_bar(
+    state: &AppState, theme: tok::Theme, explain_owner: Option<native_explain::PlanOwner>,
+) -> El {
     let mut bar = row()
         .key("query-result-tabs")
         .w_full()
@@ -617,7 +631,7 @@ fn query_result_tabs_bar(state: &AppState, theme: tok::Theme) -> El {
     }
     for tab in &state.query_result_tabs {
         let id = tab.id;
-        let selected = state.selected_query_result == Some(id);
+        let selected = explain_owner.is_none() && state.selected_query_result == Some(id);
         let label = if tab.pinned {
             format!("📌 {}", tab.label)
         } else {
@@ -654,7 +668,14 @@ fn query_result_tabs_bar(state: &AppState, theme: tok::Theme) -> El {
                         }),
                 )
                 .on_press(move |s: &mut AppState| {
-                    let _ = s.select_query_result_tab(id);
+                    if explain_owner != native_explain::selected_owner(s) {
+                        return;
+                    }
+                    if s.select_query_result_tab(id) {
+                        if let Some(owner) = explain_owner {
+                            owner.close(s);
+                        }
+                    }
                 }),
         );
     }

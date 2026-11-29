@@ -103,6 +103,7 @@ pub struct ExplainPlanTree<S: 'static> {
     plan_tree: Option<ExplainPlanNode>,
     read_overrides: fn(&S) -> &ExpandOverrides,
     toggle: ToggleFn<S>,
+    scroll_in_parent: bool,
 }
 
 #[allow(dead_code)] // reusable component; wired by the Explain view track
@@ -117,6 +118,7 @@ impl<S: 'static> ExplainPlanTree<S> {
             plan_tree,
             read_overrides,
             toggle: Rc::new(toggle),
+            scroll_in_parent: false,
         }
     }
 
@@ -124,6 +126,12 @@ impl<S: 'static> ExplainPlanTree<S> {
     /// only if their node ids differ; ids are otherwise the identity).
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = key.into();
+        self
+    }
+
+    /// Let a bounded outer output pane own the vertical scroll.
+    pub(crate) fn scroll_in_parent(mut self) -> Self {
+        self.scroll_in_parent = true;
         self
     }
 
@@ -164,23 +172,28 @@ impl<S: 'static> ExplainPlanTree<S> {
             })
             .color(k.c.text_muted);
 
-        let scroll = col()
-            .key(format!("{}-scroll", self.key))
+        let rows = col()
             .w_full()
-            .max_h(280.0)
+            .min_w(0.0)
             .padding(8.0)
             .radius(k.radius.sm)
             .border(1.0, k.c.border_base)
             .fill(k.c.layer_01)
-            .scroll(ScrollSpec { stick_bottom: false })
             .child(render_node(&root, 0, &ctx));
+        let rows = if self.scroll_in_parent {
+            rows.key(format!("{}-rows", self.key))
+        } else {
+            rows.key(format!("{}-scroll", self.key))
+                .max_h(280.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+        };
 
         col()
             .key(self.key)
             .w_full()
             .gap(6.0)
             .child(title)
-            .child(scroll)
+            .child(rows)
     }
 }
 
