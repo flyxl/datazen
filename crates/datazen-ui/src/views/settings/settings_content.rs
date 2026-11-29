@@ -881,7 +881,23 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 f(s, SettingsField::Language(value.to_owned()));
             });
         }
-        let select_el = language_select(select, k, layer);
+        let mut select_el = language_select(select, k, layer);
+        if self.state.open_select.is_none() {
+            if let Some(toggle) = &self.on_select_toggle {
+                let toggle = Rc::clone(toggle);
+                select_el = select_el.on_key(move |state: &mut S, event, tx| {
+                    if event.key != Key::Enter || event.mods != Mods::default()
+                        || tx.focused() != Some(LANGUAGE_TRIGGER)
+                    {
+                        return false;
+                    }
+                    if !tx.key_repeat() {
+                        toggle(state, SettingsSelect::Language);
+                    }
+                    true
+                });
+            }
+        }
         body = body.child(setting_row(
             k,
             layer,
