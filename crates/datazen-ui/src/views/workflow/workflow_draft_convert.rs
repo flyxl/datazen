@@ -58,6 +58,7 @@ use datazen_ui_api::WorkflowVariable;
 /// persisted definition.
 pub fn workflow_definition_to_draft(workflow: &WorkflowDefinition) -> WorkflowDraft {
     WorkflowDraft {
+        visual_mount: Default::default(),
         id: TextEdit::new(workflow.id.clone()),
         name: TextEdit::new(workflow.name.clone()),
         description: TextEdit::new(workflow.description.clone()),
@@ -96,6 +97,7 @@ pub fn workflow_definition_to_draft(workflow: &WorkflowDefinition) -> WorkflowDr
                     | WorkflowStepType::Transform => WorkflowStepKind::Query,
                 };
                 WorkflowStepDraft {
+                    edit_lease: Default::default(),
                     kind,
                     id: TextEdit::new(s.id.clone()),
                     sql: TextEdit::new(s.sql.clone().unwrap_or_default()),
