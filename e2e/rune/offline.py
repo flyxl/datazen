@@ -1371,6 +1371,36 @@ class OfflineJourneys:
         self.assertFalse(visible(returned, key="query-result-tab-3"))
         self.assertEqual(self.db.read_bytes(), before_db)
 
+    def test_dark_editor_syntax_menu_return_opens_without_saving(self):
+        path = self.root / "settings.json"
+        initial = b'{"sqlSyntaxTheme":"default","ui":{"language":"en","themeMode":"dark"},"keep":"sentinel"}'
+        path.write_bytes(initial)
+        trigger = "settings-sql-syntax-theme-trigger"
+        menu = "settings-sql-syntax-theme-content"
+        editor = [SETTINGS, tap(1.4, "settings-nav-editor")]
+        focus = [*editor, tap(2.4, trigger), key(3.25, "Escape")]
+        closed = self.replay(focus, until=3.95)
+        self.assertFalse(visible(closed, key=menu))
+        self.assertTrue(any(node.get("key") == trigger and node.get("focused")
+                            for node in closed["elements"]))
+        self.assertEqual(path.read_bytes(), initial)
+
+        keyboard = [*focus, key(4.1, "Enter")]
+        opened = self.replay(keyboard, until=4.8)
+        self.expect_rendered(opened, key=menu)
+        self.expect_rendered(opened, text="Dracula", within="option5")
+        self.assertEqual(path.read_bytes(), initial)
+
+        chosen = self.replay([*keyboard, tap(5.0, "option5")], until=5.85)
+        self.assertFalse(visible(chosen, key=menu))
+        self.expect_rendered(chosen, text="Dracula", within=trigger)
+        expected = json.loads(initial)
+        expected["sqlSyntaxTheme"] = "dracula"
+        self.assertEqual(json.loads(path.read_bytes()), expected)
+        self.expect_rendered(self.replay(editor, until=2.3), text="Dracula", within=trigger)
+        self.assertEqual(json.loads(path.read_bytes()), expected)
+        self.assertFalse(self.db.exists())
+
     def test_settings_sql_syntax_theme_select_colors_query_and_survives_restart(self):
         fixture(self.store, self.db)
         path = self.root / "settings.json"

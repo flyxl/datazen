@@ -138,12 +138,9 @@ pub(super) fn row(state: &AppState, dark: bool, kit: &Kit, overlays: &mut Vec<El
 /// at least trigger-width option surface. Keep Rune's underlying selection,
 /// scroll, focus restoration, and dismiss scrim rather than reimplement them.
 fn theme_select_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>, open: bool) -> El {
-    if kit.dark {
-        return stock_select_trigger(select, kit, overlays);
-    }
     let mut menu = Vec::new();
     let mut trigger = stock_select_trigger(select, kit, &mut menu);
-    if open {
+    if open && !kit.dark {
         // The pinned kit appends its anchored list after the optional scrim.
         if let Some(surface) = menu.pop() {
             let surface = surface.anchored_fit(THEME_TRIGGER, rune::Side::Bottom, rune::Align::Start, 4.0);
@@ -154,9 +151,10 @@ fn theme_select_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>, open:
                 _ => surface,
             });
         }
-    } else {
-        // The reference uses a button. Rune's combobox already handles Space
-        // and Up/Down; its app-owned plain Return needs an explicit binding.
+    }
+    if !open {
+        // The reference button handles Return in either theme. Rune's
+        // closed combobox already handles Space and Up/Down.
         trigger = trigger.on_key(|state: &mut AppState, event, tx| {
             if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
                 || tx.focused() != Some(THEME_TRIGGER)
