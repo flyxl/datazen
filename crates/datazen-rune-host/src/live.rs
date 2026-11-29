@@ -95,6 +95,8 @@ mod live_query_export;
 mod live_sqlite_script;
 #[path = "live_sync.rs"]
 mod live_sync;
+#[path = "live_sync_child.rs"]
+mod live_sync_child;
 #[path = "live_transfer.rs"]
 mod live_transfer;
 #[path = "live_prompts.rs"]
@@ -112,6 +114,7 @@ enum WorkflowRunTarget {
 
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
+    DetachedSync(live_sync_child::Envelope),
     NativePrompts { epoch: u64, request: datazen_ui_api::native_prompts::NativePromptRequest },
     ReadSqliteSchemaCatalog { epoch: u32, side: TransferSide, choice: TransferChoice, expected_file: Option<String> },
     ReadNamedSqliteTransferTable {
@@ -697,6 +700,10 @@ impl LiveAdapter {
                         // instead of dying silently.
                         while let Some(job) = job_rx.blocking_recv() {
                             let answer = match job {
+                                HostJob::DetachedSync(job) => {
+                                    job.unavailable();
+                                    continue;
+                                }
                                 HostJob::NativePrompts { epoch, .. } => HostAnswer::NativePrompts {
                                     epoch, result: Err(live_prompts::UNAVAILABLE.into()),
                                 },
@@ -829,6 +836,10 @@ impl LiveAdapter {
                 };
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     let answer = match job {
+                        HostJob::DetachedSync(job) => {
+                            runtime.block_on(job.run(&worker_service, &worker_registry));
+                            continue;
+                        }
                         HostJob::NativePrompts { epoch, request } => HostAnswer::NativePrompts {
                             epoch,
                             result: runtime.block_on(live_prompts::run(&worker_prompt_data_dir, &worker_registry, request)),
@@ -3533,6 +3544,20 @@ impl DesktopAdapter for LiveAdapter {
 
     fn supports_native_transfer(&self) -> bool {
         true
+    }
+
+    fn open_native_sync_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
+        let worker = self.jobs.lock().ok()?.clone();
+        if worker.is_closed() { return None; }
+        let profiles = futures_executor::block_on(
+            self.service.list_redacted(&crate::host_connection_scope()),
+        ).ok()?.into_iter()
+            .filter(|config| config.database_type == "sqlite")
+            .map(|config| ConnectionProfile {
+                id: config.id, name: config.name, engine: config.database_type, host: None,
+            })
+            .collect();
+        Some(Box::new(live_sync_child::Port::new(worker, profiles, self.read_ui_settings().ok()?)))
     }
 
     fn supports_native_cell_preview(&self) -> bool {

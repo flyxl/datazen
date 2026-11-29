@@ -2690,6 +2690,10 @@ pub trait DesktopAdapter {
     fn cancel_native_sql_format(&mut self, _generation: u64) {}
 
     /// The live native host exposes its restricted data-only transfer tool.
+    /// A new read-only Data Sync runtime gets its own reply channel and lease.
+    /// No existing adapter is implicitly shareable across two runtimes.
+    fn open_native_sync_window_port(&self) -> Option<Box<dyn DesktopAdapter>> { None }
+
     fn supports_native_transfer(&self) -> bool {
         false
     }
