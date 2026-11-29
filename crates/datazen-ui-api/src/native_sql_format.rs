@@ -65,20 +65,25 @@ pub struct NativeSqlFormatContext {
 
 impl NativeSqlFormatContext {
     pub fn engine_options(&self) -> SqlFormatRequest {
-        let indent = sql_format_indentation(self.options.indent_style.as_str());
-        SqlFormatRequest {
-            language: self.language.wire().to_owned(),
-            keyword_case: self.options.keyword_case.as_str().to_owned(),
-            indent_style: "standard".to_owned(),
-            tab_width: indent.tab_width,
-            use_tabs: indent.use_tabs,
-            logical_operator_newline: if self.options.break_before_boolean_operators {
-                "before".to_owned()
-            } else {
-                "after".to_owned()
-            },
-            lines_between_queries: self.options.lines_between_queries,
-        }
+        engine_options_for(self.language, &self.options)
+    }
+}
+
+/// Construct the native engine request independently of a Query session.
+pub fn engine_options_for(language: NativeSqlFormatLanguage, options: &SqlFormatOptions) -> SqlFormatRequest {
+    let indent = sql_format_indentation(options.indent_style.as_str());
+    SqlFormatRequest {
+        language: language.wire().to_owned(),
+        keyword_case: options.keyword_case.as_str().to_owned(),
+        indent_style: "standard".to_owned(),
+        tab_width: indent.tab_width,
+        use_tabs: indent.use_tabs,
+        logical_operator_newline: if options.break_before_boolean_operators {
+            "before".to_owned()
+        } else {
+            "after".to_owned()
+        },
+        lines_between_queries: options.lines_between_queries,
     }
 }
 
