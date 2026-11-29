@@ -35,9 +35,8 @@
 //!   select-existing) render as pressable accent text rows: Rune has no
 //!   `:hover` pseudo-class, so the underline is a documented delta (the
 //!   accent colour and pressability carry the affordance).
-//! - `autoFocus` on the name input: the kit text field takes the caret when
-//!   it is the branch's only focusable field (there is no explicit focus
-//!   call on `TextField`; the ported dialogs behave the same way).
+//! - The explicit create branch requests the editable name through Tx; an
+//!   empty dashboard inventory requests focus on the bound TextEdit itself.
 //!
 //! ## Keys
 //!
@@ -161,7 +160,13 @@ impl AddToDashboardState {
             Some(first) => first.id.clone(),
             None => {
                 // An empty list goes straight to the create-new branch.
-                self.creating_new = true;
+                if !self.creating_new {
+                    self.creating_new = true;
+                    // This may be the first face shown, or it may replace a
+                    // loading body while the modal is already mounted. Ask
+                    // the bound input, not the decoration around it.
+                    self.new_name.focused = true;
+                }
                 String::new()
             }
         };
@@ -189,12 +194,24 @@ impl AddToDashboardState {
         self.picker_open = false;
     }
 
+    /// Only the current visible picker branch may transition to create.
+    pub fn begin_create_new_at(&mut self, expected_epoch: u64) -> bool {
+        if !self.open || self.open_epoch != expected_epoch || self.loading
+            || self.error.is_some() || self.creating_new
+        {
+            return false;
+        }
+        self.begin_create_new();
+        true
+    }
+
     /// The select-existing link: back to the picker, selection back to the
     /// first dashboard (React `setSelection(dashboards[0]!.id)`).
     pub fn back_to_existing(&mut self) {
         if let Some(first) = self.dashboards.first() {
             self.selection = first.id.clone();
             self.creating_new = false;
+            self.new_name.focused = false;
         }
     }
 
@@ -227,6 +244,8 @@ type ChooseFn<S> = Rc<dyn Fn(&mut S, String) + 'static>;
 #[allow(dead_code)] // reusable port; wired by the dashboard host track
 type ModeFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 #[allow(dead_code)] // reusable port; wired by the dashboard host track
+type BeginNewFn<S> = Rc<dyn Fn(&mut S, u64) -> bool + 'static>;
+
 type ConfirmFn<S> = Rc<dyn Fn(&mut S, AddToDashboardTarget) + 'static>;
 
 /// Builder for the dialog, generic over the app state `S` that owns the
@@ -237,7 +256,7 @@ pub struct AddToDashboardDialog<'a, S: 'static> {
     state: &'a AddToDashboardState,
     on_close: Option<CloseFn<S>>,
     on_select: Option<ChooseFn<S>>,
-    on_begin_new: Option<ModeFn<S>>,
+    on_begin_new: Option<BeginNewFn<S>>,
     on_back_existing: Option<ModeFn<S>>,
     on_toggle_picker: Option<ModeFn<S>>,
     on_close_picker: Option<ModeFn<S>>,
@@ -274,8 +293,8 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         self
     }
 
-    /// The create-new link.
-    pub fn on_begin_new(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    /// Enter create mode for the expected opening; reporting success moves focus.
+    pub fn on_begin_new(mut self, f: impl Fn(&mut S, u64) -> bool + 'static) -> Self {
         self.on_begin_new = Some(Rc::new(f));
         self
     }
@@ -441,7 +460,19 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         let mut new_link = row().key("dashboard-target-new").gap(4.0).center_y();
         if let Some(begin_new) = &self.on_begin_new {
             let begin_new = Rc::clone(begin_new);
-            new_link = new_link.on_press(move |s: &mut S| begin_new(s));
+            let epoch = self.state.open_epoch;
+            let editable = self.name_edit.is_some();
+            new_link = new_link
+                .role("button")
+                .label(t("dashboard.createNewPanel"))
+                .focusable(true)
+                .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+                    if begin_new(s, epoch) && editable {
+                        // This modal was already open; autofocus alone would
+                        // not move focus off a still-mounted footer control.
+                        tx.focus("dashboard-new-panel-name", true);
+                    }
+                });
         }
 
         col()
@@ -465,6 +496,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         if let Some(edit) = self.name_edit {
             field = edit(field);
         }
+        let field = field.build(dark);
 
         let mut existing_link = text(t("dashboard.selectExisting"))
             .key(format!("{}-select-existing", self.key))
@@ -485,7 +517,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
                     .font(TextStyle::new(12.0, 500.0)) // React text-xs font-medium
                     .color(k.c.text_base),
             )
-            .child(field.build(dark));
+            .child(field);
         // The back-link only exists while at least one dashboard was listed
         // (React `{dashboards.length > 0 && …}`).
         if !self.state.dashboards.is_empty() {
