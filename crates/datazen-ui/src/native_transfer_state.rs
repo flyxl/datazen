@@ -82,6 +82,17 @@ impl NativeTransferState {
         }
     }
 
+    pub(crate) fn sqlite_transfer_catalog_lease(&self, side: TransferSide) -> Option<(u32, &TransferCatalog)> {
+        let endpoint = self.side(side);
+        let catalog = endpoint.catalog.as_ref()?;
+        if self.tool != NativeTool::Transfer || self.busy() || endpoint.loading || endpoint.error.is_some()
+            || catalog.sql_scope.is_some() || endpoint.active.as_ref() != Some(&catalog.choice)
+        {
+            return None;
+        }
+        Some((endpoint.epoch, catalog))
+    }
+
     pub fn busy(&self) -> bool {
         self.confirming.is_some()
             || self.reviewing.is_some()
@@ -255,7 +266,24 @@ impl NativeTransferState {
 }
 
 impl AppState {
+    pub(crate) fn choose_sqlite_transfer_table(
+        &mut self, side: TransferSide, epoch: u32, identity: &str, choice: TransferChoice,
+    ) {
+        let Some((current, catalog)) = self.native_transfer.sqlite_transfer_catalog_lease(side) else { return; };
+        if current != epoch || catalog.identity != identity || catalog.choice.connection_id != choice.connection_id
+            || catalog.choice == choice || !choice.table.as_ref().is_some_and(|name| catalog.tables.contains(name))
+        {
+            return;
+        }
+        self.choose_transfer_catalog(side, choice, false);
+    }
+
     pub(crate) fn choose_transfer(&mut self, side: TransferSide, choice: TransferChoice) {
+        let allow_sql = self.native_transfer.tool == NativeTool::Transfer;
+        self.choose_transfer_catalog(side, choice, allow_sql);
+    }
+
+    fn choose_transfer_catalog(&mut self, side: TransferSide, choice: TransferChoice, allow_sql: bool) {
         let state = &mut self.native_transfer;
         if state.busy() {
             return;
@@ -280,7 +308,7 @@ impl AppState {
             epoch,
             side,
             choice,
-            allow_sql: state.tool == NativeTool::Transfer,
+            allow_sql,
         }) {
             state.read_completed(epoch, side, Err("Cannot start the catalog read.".into()));
         }

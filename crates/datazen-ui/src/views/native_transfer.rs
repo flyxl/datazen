@@ -7,6 +7,7 @@ use rune::tok::{self, type_};
 use rune::{col, row, text, El, ScrollSpec};
 
 mod schema_diff_endpoints;
+mod sqlite_transfer_tables;
 
 pub(super) fn button(
     key: impl Into<String>,
@@ -160,6 +161,7 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
         }
         panel = panel.child(list);
     } else if !catalog.tables.is_empty() {
+        panel = panel.children(sqlite_transfer_tables::mount(state, side, theme));
         let next = catalog
             .tables
             .iter()
