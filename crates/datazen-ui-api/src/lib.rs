@@ -2452,6 +2452,18 @@ pub trait DesktopAdapter {
         Err(NativeInstalledLanguagePacksError::Unsupported)
     }
 
+    /// The validated native language chosen for this profile. Views can
+    /// cheaply borrow an immutable snapshot; absence means builtin fallback.
+    fn native_active_custom_language(&self) -> Option<std::sync::Arc<LanguagePackMessages>> {
+        None
+    }
+
+    /// Select an installed locale without replacing the builtin preference.
+    /// `None` clears only the custom preference.
+    fn select_native_custom_language(&mut self, _code: Option<&str>) -> Result<(), String> {
+        Err("Installed languages are unavailable.".into())
+    }
+
     /// Stage exactly one locally picked pack. Calling again retires the earlier
     /// review; neither reviewing nor cancelling writes to the user profile.
     fn review_native_language_pack_install(
