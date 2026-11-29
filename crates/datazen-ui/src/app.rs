@@ -55,6 +55,12 @@ use rune::{App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Ime, Key, KeyEvent, 
 /// branch the router has to be able to show.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     crate::i18n::with_language(state.builtin_language(), || {
+        if state.sql_close_request.is_some() {
+            // Unmount input while the close worker owns a pristine workspace.
+            // Only a matching terminal reply can retire its catalog/state.
+            return rune::col().key("sql-disconnect-pending").w_full().h_full()
+                .center().child(rune::text("Disconnecting…"));
+        }
         crate::views::app_root(state, cx)
     })
 }
@@ -122,6 +128,7 @@ pub fn init_state() -> AppState {
 }
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.sql_close_request.is_some() { return true; }
     // Rune routes menu focus/activation before the app fallback. Nothing
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.global_query_history_active()
@@ -305,6 +312,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.deliver_host_job(delivery);
         dirty = true;
     }
+    dirty |= state.poll_navigator_sql_disconnect();
     if let Some(review) = state.desktop.poll_wapp_zip_review() {
         dirty |= state.deliver_wapp_review(review);
     }
@@ -352,6 +360,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
+    if state.sql_close_request.is_some() { return true; }
     if state.active == Section::Workflows && state.workflow_yaml_focused() {
         return crate::sql_editor::on_ime(&mut state.workflow_yaml, ev);
     }

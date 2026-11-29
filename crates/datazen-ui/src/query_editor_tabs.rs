@@ -73,6 +73,12 @@ impl AppState {
         self.query_editor_tabs.tab_close_menu = None;
     }
 
+    pub(crate) fn query_drafts_allow_sql_disconnect(&self) -> bool {
+        self.tabs.tabs().iter().all(|tab| {
+            tab.kind != TabKind::Query || self.can_context_close_query_tab(tab.id)
+        })
+    }
+
     pub(crate) fn can_context_close_query_tab(&self, id: u32) -> bool {
         if self.active != Section::Workspace || self.native_kv.is_some() || self.connect_loading.is_some()
             || !self.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query)

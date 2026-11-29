@@ -603,7 +603,7 @@ pub fn disconnect_button(state: &AppState, theme: tok::Theme) -> El {
     if !state.session_open() {
         return row().key("disconnect-absent").h(0.0);
     }
-    row()
+    let button = row()
         .key("disconnect")
         .w_full()
         .h(28.0)
@@ -613,8 +613,16 @@ pub fn disconnect_button(state: &AppState, theme: tok::Theme) -> El {
         .radius(6.0)
         .hover(theme.hover)
         .child(rune::icon(&icons::ICON_X, 14.0).color(theme.text_secondary))
-        .child(text(t("main.ctx.disconnect")).font(type_::LABEL).color(theme.text))
-        .on_press(|state: &mut AppState| state.disconnect())
+        .child(text(t("main.ctx.disconnect")).font(type_::LABEL).color(theme.text));
+    if !state.navigator_uses_native_sql_disconnect() {
+        return button.on_press(|state: &mut AppState| state.disconnect());
+    }
+    let owner = state.desktop.native_sql_close_owner();
+    let button = button.on_press(move |state: &mut AppState| state.navigator_sql_disconnect(owner.clone()));
+    if let Some(notice) = &state.sql_close_notice {
+        return col().child(button).child(text(notice.clone()).key("disconnect-notice"));
+    }
+    button
 }
 
 fn action_row(key: &str, label: &str, icon: &'static rune::Icon, theme: tok::Theme) -> El {

@@ -837,11 +837,21 @@ impl AppState {
             }
             return;
         }
-        if target.is_some() {
-            // Never execute on the fallback connection if the explicit target
-            // became stale between selection and dispatch.
+        if target.is_some() || native {
+            // A Native worker can reject an otherwise supported request
+            // (e.g. the channel closed). Never report demo execution in
+            // place of the declined live command.
             let _ = self.close_query_result_tab(tab_id);
-            self.query_action_notice("The selected query database is no longer available.");
+            if self.selected_query_result != previous_selected {
+                if let Some(prev) = previous_selected {
+                    let _ = self.select_query_result_tab(prev);
+                }
+            }
+            self.query_action_notice(if target.is_some() {
+                "The selected query database is no longer available."
+            } else {
+                "The query worker could not start the statement."
+            });
             return;
         }
         match self.workspace.execute(&sql) {

@@ -163,6 +163,10 @@ enum HostJob {
         config: datazen_driver_api::ConnectionConfig,
     },
     ReadKv(KvRead),
+    CloseSql {
+        request: datazen_ui_api::native_sql_close::Request,
+        reply: std::sync::mpsc::Sender<datazen_ui_api::native_sql_close::Outcome>,
+    },
     CloseKv {
         connection_id: String,
         session_generation: u32,
@@ -173,6 +177,7 @@ enum HostJob {
     },
     ValueSearch {
         generation: u32,
+        session: QueuedSqlAdmission,
         scope: Option<datazen_ui_api::NativeValueSearchScope>,
         value: String,
         mode: String,
@@ -180,11 +185,13 @@ enum HostJob {
     RunWorkflow {
         generation: u32,
         target: WorkflowRunTarget,
+        session: QueuedSqlAdmission,
         variables: std::collections::BTreeMap<String, serde_json::Value>,
     },
     ReadTable {
         generation: u32,
         table: String,
+        session: QueuedSqlAdmission,
         page: u32,
         page_size: u32,
         default_order: NativeTableDefaultOrder,
@@ -195,30 +202,34 @@ enum HostJob {
     /// One table's structure, four reads in one job (E1): the schema
     /// (columns, indexes, foreign keys) and the DDL, over the live session
     /// the worker owns.
-    ReadBoundTable { generation: u32, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
-    ReadBoundStructure { generation: u32, target: datazen_ui_api::NativeStructureTarget },
+    ReadBoundTable { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
+    ReadBoundStructure { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
     ReadStructure {
         generation: u32,
+        session: QueuedSqlAdmission,
         table: String,
     },
     /// One widget's chart bars (E2): the widget's query runs over the live
     /// session the worker owns.
     WidgetBars {
         generation: u32,
+        session: QueuedSqlAdmission,
         id: u64,
     },
     /// One table's inbound references (E3): the catalog scan that lists the
     /// tables referencing it, over the live session the worker owns.
     InboundRefs {
         generation: u32,
+        session: QueuedSqlAdmission,
         table: String,
     },
     CommitCells {
         generation: u32,
+        session: QueuedSqlAdmission,
         batch: datazen_ui_api::CellEditBatch,
         review: Option<datazen_ui_api::CellEditReview>,
     },
-    PreviewCells { nonce: u32, batch: datazen_ui_api::CellEditBatch },
+    PreviewCells { nonce: u32, session: QueuedSqlAdmission, batch: datazen_ui_api::CellEditBatch },
     SaveNativeQueryCsv {
         result_id: u32,
         source: NativeQueryCsvSource,
@@ -234,6 +245,7 @@ enum HostJob {
     },
     RunQuery {
         generation: u32,
+        session: QueuedSqlAdmission,
         sql: String,
         stop: Arc<std::sync::atomic::AtomicBool>,
         script: bool,
@@ -243,6 +255,7 @@ enum HostJob {
     },
     ExplainQuery {
         generation: u32,
+        session: QueuedSqlAdmission,
         sql: String,
         stop: Arc<std::sync::atomic::AtomicBool>,
         target: Option<datazen_ui_api::NativeQueryDatabase>,
@@ -393,6 +406,79 @@ struct LiveSession {
     read_only: bool,
 }
 
+/// Snapshot the SQL session at host dispatch. Include the driver handle
+/// identity as well as generation so a same-ID successor is not conflated
+/// with the original pool.
+#[derive(Debug, PartialEq, Eq)]
+struct QueuedSqlOwner {
+    connection: String,
+    generation: u32,
+    handle_id: String,
+    pool_id: String,
+}
+
+enum QueuedSqlAdmission {
+    Legacy,
+    ExactSql(Option<QueuedSqlOwner>),
+    Unavailable,
+}
+
+impl QueuedSqlAdmission {
+    fn snapshot(session: &LiveSession) -> Option<QueuedSqlOwner> {
+        if session.kv.is_some()
+            || session.driver.as_ref()?.driver_category() != datazen_driver_api::DriverCategory::Sql
+        {
+            return None;
+        }
+        let handle = session.handle.as_ref()?;
+        Some(QueuedSqlOwner {
+            connection: session.connection.clone()?,
+            generation: session.generation,
+            handle_id: handle.id.clone(),
+            pool_id: handle.pool_id.clone(),
+        })
+    }
+
+    fn capture(live: &Mutex<LiveSession>) -> Self {
+        match live.lock() {
+            Ok(session) => Self::ExactSql(Self::snapshot(&session)),
+            Err(_) => Self::Unavailable,
+        }
+    }
+
+    fn attachment_digest(&self, domain: &[u8]) -> Option<String> {
+        use sha2::{Digest, Sha256};
+
+        let Self::ExactSql(Some(owner)) = self else { return None; };
+        let mut digest = Sha256::new();
+        digest.update(domain);
+        digest.update(owner.generation.to_be_bytes());
+        for field in [&owner.connection, &owner.handle_id, &owner.pool_id] {
+            digest.update((field.len() as u64).to_be_bytes());
+            digest.update(field.as_bytes());
+        }
+        Some(format!("{:x}", digest.finalize()))
+    }
+
+    fn edit_review_prefix(&self) -> Result<String, String> {
+        // No profile, handle, or pool name leaves the worker. The existing
+        // opaque fingerprint carries only its digest and the plan digest.
+        self.attachment_digest(b"datazen-native-cell-edit-review-owner-v1")
+            .map(|digest| format!("native-review-v1:{digest}:"))
+            .ok_or_else(|| "Open the SQL connection and preview the changes again.".into())
+    }
+
+    fn allows(&self, live: &Mutex<LiveSession>) -> bool {
+        match self {
+            Self::Legacy => true,
+            Self::Unavailable => false,
+            Self::ExactSql(expected) => live
+                .lock()
+                .is_ok_and(|session| &Self::snapshot(&session) == expected),
+        }
+    }
+}
+
 /// An ordinary query explicitly targeted by the live editor. Carry the
 /// session generation through the worker queue, even when names repeat.
 struct ScopedQueryOwner {
@@ -467,6 +553,10 @@ pub struct LiveAdapter {
     query_stops: std::collections::HashMap<u32, Arc<std::sync::atomic::AtomicBool>>,
     /// Jobs to the worker.
     jobs: Mutex<tokio::sync::mpsc::UnboundedSender<HostJob>>,
+    sql_close: Option<(
+        datazen_ui_api::native_sql_close::Request,
+        std::sync::mpsc::Receiver<datazen_ui_api::native_sql_close::Outcome>,
+    )>,
     /// Answers from the worker, drained on the poll path.
     answers: Mutex<std::sync::mpsc::Receiver<HostAnswer>>,
     /// Lists redacted profiles and resolves credentials for the connection worker.
@@ -738,6 +828,10 @@ impl LiveAdapter {
                                 HostJob::CompareNativeSchema { epoch, .. } => HostAnswer::NativeSchemaCompared {
                                     epoch, result: Err("The schema comparison worker could not start.".into()),
                                 },
+                                HostJob::CloseSql { reply, .. } => {
+                                    let _ = reply.send(datazen_ui_api::native_sql_close::Outcome::Unavailable);
+                                    continue;
+                                }
                                 HostJob::CloseKv { .. } => continue,
                                 HostJob::ProbeConnection { request_id, .. } => HostAnswer::ConnectionProbed {
                                     request_id, result: Err(ConnectionProbeError::Unavailable),
@@ -761,19 +855,19 @@ impl LiveAdapter {
                                 HostJob::ReadBoundTable { generation, target, .. } => HostAnswer::BoundTable {
                                     generation, target, result: Err("The table worker could not start.".into()),
                                 },
-                                HostJob::ReadBoundStructure { generation, target } => HostAnswer::BoundStructure {
+                                HostJob::ReadBoundStructure { generation, target, .. } => HostAnswer::BoundStructure {
                                     generation, target, result: Err("The structure worker could not start.".into()),
                                 },
-                                HostJob::ReadStructure { generation, .. } => HostAnswer::Structure {
+                                HostJob::ReadStructure { generation, table, .. } => HostAnswer::Structure {
                                     generation,
-                                    table: String::new(),
+                                    table,
                                     structure: Err(format!(
                                         "the job runtime did not start: {error}"
                                     )),
                                 },
-                                HostJob::WidgetBars { generation, .. } => HostAnswer::WidgetBars {
+                                HostJob::WidgetBars { generation, id, .. } => HostAnswer::WidgetBars {
                                     generation,
-                                    id: 0,
+                                    id,
                                     bars: Err(format!("the job runtime did not start: {error}")),
                                 },
                                 HostJob::InboundRefs { generation, .. } => HostAnswer::InboundRefs {
@@ -852,6 +946,13 @@ impl LiveAdapter {
                             epoch,
                             result: runtime.block_on(live_prompts::run(&worker_prompt_data_dir, &worker_registry, request)),
                         },
+                        HostJob::CloseSql { request, reply } => {
+                            let outcome = runtime.block_on(close_owned_sqlite(
+                                &worker_session, &worker_schemas, &request.owner,
+                            ));
+                            let _ = reply.send(outcome);
+                            continue;
+                        }
                         HostJob::CloseKv { connection_id, session_generation } => {
                             runtime.block_on(native_kv::close(
                                 &worker_session, &connection_id, session_generation,
@@ -889,87 +990,128 @@ impl LiveAdapter {
                             ));
                             HostAnswer::Connection { generation, id: id_for_answer, catalog }
                         }
-                        HostJob::ValueSearch { generation, scope, value, mode } => {
-                            let hits = runtime.block_on(value_search_scan(
-                                &worker_session,
-                                scope.as_ref(),
-                                &value,
-                                &mode,
-                            ));
+                        HostJob::ValueSearch { generation, scope, value, mode, session } => {
+                            let hits = if session.allows(&worker_session) {
+                                runtime.block_on(value_search_scan(
+                                    &worker_session,
+                                    scope.as_ref(),
+                                    &value,
+                                    &mode,
+                                ))
+                            } else {
+                                Err("The SQL connection changed before value search started.".into())
+                            };
                             HostAnswer::ValueSearched { generation, hits }
                         }
-                        HostJob::RunWorkflow { generation, target, variables } => {
-                            let results = runtime.block_on(run_workflow_engine(
-                                &worker_workflows,
-                                &worker_repository,
-                                &worker_session,
-                                &worker_workflow_history,
-                                &target,
-                                variables,
-                            ));
+                        HostJob::RunWorkflow { generation, target, session, variables } => {
+                            // Live opens and these saved runs share this FIFO. Check before
+                            // resolving definitions, beginning steps or writing run history.
+                            let results = if session.allows(&worker_session) {
+                                runtime.block_on(run_workflow_engine(
+                                    &worker_workflows,
+                                    &worker_repository,
+                                    &worker_session,
+                                    &worker_workflow_history,
+                                    &target,
+                                    variables,
+                                ))
+                            } else {
+                                Err("The SQL connection changed before the workflow started. Run it again from the intended connection.".into())
+                            };
                             HostAnswer::WorkflowRun { generation, results }
                         }
                         HostJob::ReadTable {
-                            generation, table, page, page_size, default_order, count_strategy,
+                            generation, table, session, page, page_size, default_order, count_strategy,
                             sort, filter,
                         } => {
-                            let page_result = runtime.block_on(read_table(
-                                &worker_session,
-                                &worker_schemas,
-                                &table,
-                                None,
-                                page,
-                                page_size,
-                                default_order,
-                                count_strategy,
-                                sort,
-                                filter,
-                            ));
+                            let page_result = if session.allows(&worker_session) {
+                                runtime.block_on(read_table(
+                                    &worker_session,
+                                    &worker_schemas,
+                                    &table,
+                                    None,
+                                    page,
+                                    page_size,
+                                    default_order,
+                                    count_strategy,
+                                    sort,
+                                    filter,
+                                ))
+                            } else {
+                                Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
+                            };
                             HostAnswer::TablePage { generation, page: page_result }
                         }
-                        HostJob::ReadBoundTable { generation, target, page, page_size, sort, filter } => {
-                            let result = runtime.block_on(read_table(&worker_session, &worker_schemas, &target.table,
-                                Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter));
+                        HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter } => {
+                            let result = if session.allows(&worker_session) {
+                                runtime.block_on(read_table(&worker_session, &worker_schemas, &target.table,
+                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter))
+                            } else {
+                                Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
+                            };
                             HostAnswer::BoundTable { generation, target, result }
                         }
-                        HostJob::ReadBoundStructure { generation, target } => {
-                            let result = runtime.block_on(bound_structure::read(&worker_session, &target));
+                        HostJob::ReadBoundStructure { generation, session, target } => {
+                            let result = if session.allows(&worker_session) {
+                                runtime.block_on(bound_structure::read(&worker_session, &target))
+                            } else {
+                                Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
+                            };
                             HostAnswer::BoundStructure { generation, target, result }
                         }
-                        HostJob::ReadStructure { generation, table } => {
-                            let structure = runtime.block_on(read_structure(
-                                &worker_session,
-                                &worker_schemas,
-                                &table,
-                            ));
+                        HostJob::ReadStructure { generation, session, table } => {
+                            let structure = if session.allows(&worker_session) {
+                                runtime.block_on(read_structure(
+                                    &worker_session,
+                                    &worker_schemas,
+                                    &table,
+                                ))
+                            } else {
+                                Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
+                            };
                             HostAnswer::Structure { generation, table, structure }
                         }
-                        HostJob::WidgetBars { generation, id } => {
-                            let bars = runtime.block_on(widget_bars(
-                                &worker_runtime,
-                                &worker_profiles,
-                                &worker_session,
-                                &worker_workflows,
-                                &worker_dashboard_store,
-                                id,
-                            ));
+                        HostJob::WidgetBars { generation, id, session } => {
+                            let bars = if session.allows(&worker_session) {
+                                runtime.block_on(widget_bars(
+                                    &worker_runtime,
+                                    &worker_profiles,
+                                    &worker_session,
+                                    &worker_workflows,
+                                    &worker_dashboard_store,
+                                    id,
+                                ))
+                            } else {
+                                Err("The SQL connection changed before the widget could run.".into())
+                            };
                             HostAnswer::WidgetBars { generation, id, bars }
                         }
-                        HostJob::InboundRefs { generation, table } => {
-                            let refs =
-                                runtime.block_on(inbound_references(&worker_session, &table));
+                        HostJob::InboundRefs { generation, table, session } => {
+                            let refs = if session.allows(&worker_session) {
+                                runtime.block_on(inbound_references(&worker_session, &table))
+                            } else {
+                                Err("The SQL connection changed before inbound references could be read.".into())
+                            };
                             HostAnswer::InboundRefs { generation, table, refs }
                         }
-                        HostJob::CommitCells { generation, batch, review } => {
-                            let count = runtime.block_on(commit_edits(
-                                &worker_runtime, &worker_profiles, &worker_session, batch, review,
-                            ));
+                        HostJob::CommitCells { generation, session, batch, review } => {
+                            let count = if session.allows(&worker_session) {
+                                runtime.block_on(commit_edits(
+                                    &worker_runtime, &worker_profiles, &worker_session, &session, batch, review,
+                                ))
+                            } else {
+                                Err("The SQL connection changed before the changes could be saved.".into())
+                            };
                             HostAnswer::CommitCount { generation, count }
                         }
-                        HostJob::PreviewCells { nonce, batch } => {
-                            let result = runtime.block_on(preview_edit_batch(
-                                &worker_profiles, &worker_session, &batch,
-                            ));
+                        HostJob::PreviewCells { nonce, session, batch } => {
+                            let result = if session.allows(&worker_session) {
+                                runtime.block_on(preview_edit_batch(
+                                    &worker_profiles, &worker_session, &session, &batch,
+                                ))
+                            } else {
+                                Err("The SQL connection changed before the changes could be previewed.".into())
+                            };
                             HostAnswer::CellPreviewRead { nonce, result }
                         }
                         HostJob::SaveNativeQueryCsv { result_id, source, destination } => {
@@ -1041,45 +1183,49 @@ impl LiveAdapter {
                             let result = runtime.block_on(live_transfer::run(&worker_service, &worker_registry, &worker_history, request));
                             HostAnswer::NativeTransferFinished { epoch, result }
                         }
-                        HostJob::ExplainQuery { generation, sql, stop, target } => {
-                            let result = runtime.block_on(live_query_command::explain_query_observed(
-                                &worker_runtime, &worker_profiles, &worker_session, &sql,
-                                target.as_ref(), &stop,
-                                |terminal| {
-                                    let answer = if terminal {
-                                        HostAnswer::QueryTerminal { generation }
-                                    } else {
-                                        HostAnswer::QueryStopRejected { generation }
-                                    };
-                                    let _ = answer_tx.send(answer);
-                                },
-                            ));
+                        HostJob::ExplainQuery { generation, sql, stop, target, session } => {
+                            let result = if session.allows(&worker_session) {
+                                runtime.block_on(live_query_command::explain_query_observed(
+                                    &worker_runtime, &worker_profiles, &worker_session, &sql,
+                                    target.as_ref(), &stop,
+                                    |terminal| {
+                                        let answer = if terminal {
+                                            HostAnswer::QueryTerminal { generation }
+                                        } else {
+                                            HostAnswer::QueryStopRejected { generation }
+                                        };
+                                        let _ = answer_tx.send(answer);
+                                    },
+                                ))
+                            } else {
+                                Err("The SQL connection changed before the query plan started.".into())
+                            };
                             HostAnswer::QueryExplained { generation, result }
                         }
-                        HostJob::RunQuery { generation, sql, stop, script, target, owner, configured_limit } => {
-                            if let Some(owner) = owner {
-                                use std::sync::atomic::Ordering;
-                                let error = if stop.load(Ordering::Acquire) {
-                                    Some("The query was cancelled before execution.")
-                                } else if !worker_session.lock().is_ok_and(|session| {
-                                    target.as_ref().is_some_and(|target| owner.allows(&session, target))
-                                }) {
-                                    Some("The selected query session is no longer current.")
+                        HostJob::RunQuery { generation, session, sql, stop, script, target, owner, configured_limit } => {
+                            use std::sync::atomic::Ordering;
+                            let error = if stop.load(Ordering::Acquire) {
+                                Some("The query was cancelled before execution.")
+                            } else if !session.allows(&worker_session) || owner.is_some_and(|owner| {
+                                !worker_session.lock().is_ok_and(|live| {
+                                    target.as_ref().is_some_and(|target| owner.allows(&live, target))
+                                })
+                            }) {
+                                Some("The selected query session is no longer current.")
+                            } else {
+                                None
+                            };
+                            if let Some(error) = error {
+                                let answer = if script {
+                                    HostAnswer::QueryScriptPages { generation, pages: Err(error.into()) }
                                 } else {
-                                    None
+                                    HostAnswer::QueryPage {
+                                        generation, page: Err(error.into()), execution_stats: None, csv_source: None,
+                                    }
                                 };
-                                if let Some(error) = error {
-                                    let answer = if script {
-                                        HostAnswer::QueryScriptPages { generation, pages: Err(error.into()) }
-                                    } else {
-                                        HostAnswer::QueryPage {
-                                            generation, page: Err(error.into()), execution_stats: None, csv_source: None,
-                                        }
-                                    };
-                                    if answer_tx.send(answer).is_err() { break; }
-                                    // An unsubmitted query has no execution history or artifact.
-                                    continue;
-                                }
+                                if answer_tx.send(answer).is_err() { break; }
+                                // An unsubmitted query has no execution history or artifact.
+                                continue;
                             }
                             let started = std::time::Instant::now();
                             let output = runtime.block_on(run_query_observed(
@@ -1189,6 +1335,7 @@ impl LiveAdapter {
             file_connection_engines,
             query_stops: Default::default(),
             jobs: Mutex::new(job_tx),
+            sql_close: None,
             answers: Mutex::new(answer_rx),
             service,
             session,
@@ -1683,6 +1830,48 @@ async fn open_connection(
     )
     .await?;
     Ok(Catalog { databases: nodes })
+}
+
+fn sqlite_close_owner(live: &LiveSession) -> Option<datazen_ui_api::native_sql_close::Owner> {
+    if live.driver.as_ref()?.driver_type() != "sqlite" {
+        return None;
+    }
+    let owner = QueuedSqlAdmission::snapshot(live)?;
+    let connection_id = owner.connection.clone();
+    let session_generation = owner.generation;
+    let host_token = QueuedSqlAdmission::ExactSql(Some(owner)).attachment_digest(b"datazen-native-sql-close-v1")?;
+    Some(datazen_ui_api::native_sql_close::Owner { connection_id, session_generation, host_token })
+}
+
+/// This runs on the owning worker's FIFO, after earlier admitted work and
+/// before any later job can obtain the main attachment.
+async fn close_owned_sqlite(
+    live: &Mutex<LiveSession>,
+    schemas: &Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>,
+    owner: &datazen_ui_api::native_sql_close::Owner,
+) -> datazen_ui_api::native_sql_close::Outcome {
+    use datazen_ui_api::native_sql_close::Outcome;
+
+    let (driver, handle) = {
+        let Ok(mut session) = live.lock() else { return Outcome::Unavailable; };
+        if sqlite_close_owner(&session).as_ref() != Some(owner) {
+            return Outcome::Stale;
+        }
+        let previous = std::mem::take(&mut *session);
+        let (Some(driver), Some(handle)) = (previous.driver, previous.handle) else {
+            return Outcome::DetachedCleanupUnconfirmed;
+        };
+        (driver, handle)
+    };
+    let cleared = schemas.lock().is_ok_and(|mut cache| {
+        cache.clear();
+        true
+    });
+    if driver.disconnect(handle).await.is_ok() && cleared {
+        Outcome::Closed
+    } else {
+        Outcome::DetachedCleanupUnconfirmed
+    }
 }
 
 async fn replace_live_session(
@@ -2429,12 +2618,14 @@ async fn build_edit_plan(
 async fn preview_edit_batch(
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
+    owner: &QueuedSqlAdmission,
     batch: &datazen_ui_api::CellEditBatch,
 ) -> Result<datazen_ui_api::CellEditPreview, String> {
+    let prefix = owner.edit_review_prefix()?;
     let (_, facts, _, plan) = build_edit_plan(profiles, session, batch).await?;
     Ok(datazen_ui_api::CellEditPreview {
         review: datazen_ui_api::CellEditReview {
-            fingerprint: plan.fingerprint,
+            fingerprint: format!("{prefix}{}", plan.fingerprint),
             config_revision: facts.config_revision,
         },
         updates: plan.updates.into_iter()
@@ -2447,12 +2638,24 @@ async fn commit_edits(
     runtime: &Arc<RuntimeConnectionUseCases>,
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
+    owner: &QueuedSqlAdmission,
     batch: datazen_ui_api::CellEditBatch,
     review: Option<datazen_ui_api::CellEditReview>,
 ) -> Result<u32, String> {
+    // A planner can inspect the driver/catalog, so reject another review
+    // owner before resolving either. A new plan is not an old approval.
+    let checked = match review.as_ref() {
+        Some(review) => {
+            let prefix = owner.edit_review_prefix()?;
+            let plan_fingerprint = review.fingerprint.strip_prefix(prefix.as_str())
+                .ok_or("The reviewed connection changed. Preview the changes again.")?;
+            Some((plan_fingerprint, review.config_revision))
+        }
+        None => None,
+    };
     let (driver, facts, columns, plan) = build_edit_plan(profiles, session, &batch).await?;
-    if review.is_some_and(|checked| {
-        checked.fingerprint != plan.fingerprint || checked.config_revision != facts.config_revision
+    if checked.is_some_and(|(fingerprint, revision)| {
+        fingerprint != plan.fingerprint.as_str() || revision != facts.config_revision
     }) {
         return Err("The reviewed changes or connection changed. Preview again.".into());
     }
@@ -3161,12 +3364,13 @@ impl LiveAdapter {
         &mut self, generation: u32, sql: String, script: bool,
         target: Option<datazen_ui_api::NativeQueryDatabase>,
         owner: Option<ScopedQueryOwner>,
+        session: QueuedSqlAdmission,
     ) -> bool {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let configured_limit = self.settings_document.lock().ok()
             .and_then(|settings| effective_native_select_limit(&settings).effective_rows);
         let job = HostJob::RunQuery {
-            generation, sql, stop: Arc::clone(&stop), script, target, owner, configured_limit,
+            generation, session, sql, stop: Arc::clone(&stop), script, target, owner, configured_limit,
         };
         let sent = self.jobs.lock().is_ok_and(|jobs| jobs.send(job).is_ok());
         if sent {
@@ -3586,6 +3790,51 @@ impl DesktopAdapter for LiveAdapter {
         self.open_readonly_migration_window_port(live_sync_child::Tool::Schema)
     }
 
+    fn supports_native_sql_close(&self) -> bool { true }
+
+    fn native_sql_close_owner(&self) -> Option<datazen_ui_api::native_sql_close::Owner> {
+        if self.sql_close.is_some() {
+            return None;
+        }
+        let session = self.session.lock().ok()?;
+        sqlite_close_owner(&session)
+    }
+
+    fn begin_native_sql_close(
+        &mut self,
+        request: datazen_ui_api::native_sql_close::Request,
+    ) -> Result<(), datazen_ui_api::native_sql_close::Outcome> {
+        use datazen_ui_api::native_sql_close::Outcome;
+        if self.sql_close.is_some() || !self.query_stops.is_empty() {
+            return Err(Outcome::Busy);
+        }
+        if request.request_id == 0 {
+            return Err(Outcome::Unavailable);
+        }
+        if self.native_sql_close_owner().as_ref() != Some(&request.owner) {
+            return Err(Outcome::Stale);
+        }
+        let (reply, receive) = std::sync::mpsc::channel();
+        self.jobs.lock().map_err(|_| Outcome::Unavailable)?
+            .send(HostJob::CloseSql { request: request.clone(), reply })
+            .map_err(|_| Outcome::Unavailable)?;
+        self.sql_close = Some((request, receive));
+        Ok(())
+    }
+
+    fn poll_native_sql_close(&mut self) -> Option<datazen_ui_api::native_sql_close::Delivery> {
+        use datazen_ui_api::native_sql_close::{Delivery, Outcome};
+        use std::sync::mpsc::TryRecvError;
+        let (_, receive) = self.sql_close.as_ref()?;
+        let outcome = match receive.try_recv() {
+            Ok(outcome) => outcome,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Outcome::Unavailable,
+        };
+        let (request, _) = self.sql_close.take()?;
+        Some(Delivery { request, outcome })
+    }
+
     fn supports_native_cell_preview(&self) -> bool {
         true
     }
@@ -3603,10 +3852,16 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn begin_native_query_script(&mut self, generation: u32, sql: String) -> bool {
-        if !self.supports_native_query_script() {
-            return false;
-        }
-        self.enqueue_query(generation, sql, true, None, None)
+        let session = {
+            let Ok(live) = self.session.lock() else { return false; };
+            if !live.is_open() || !live.driver.as_ref().is_some_and(|driver| {
+                live_sqlite_script::ScriptDialect::linked_driver(&driver.driver_type()).is_some()
+            }) {
+                return false;
+            }
+            QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live))
+        };
+        self.enqueue_query(generation, sql, true, None, None, session)
     }
 
     fn native_value_search_scope(&self) -> Option<datazen_ui_api::NativeValueSearchScope> {
@@ -3620,11 +3875,16 @@ impl DesktopAdapter for LiveAdapter {
         value: String,
         mode: String,
     ) -> bool {
-        if self.native_value_search_scope().as_ref() != Some(&scope) {
-            return false;
-        }
+        let session = {
+            let Ok(live) = self.session.lock() else { return false; };
+            if live.value_search_scope().as_ref() != Some(&scope) {
+                return false;
+            }
+            QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live))
+        };
         self.jobs.lock().is_ok_and(|jobs| jobs.send(HostJob::ValueSearch {
             generation,
+            session,
             scope: Some(scope),
             value,
             mode,
@@ -3652,14 +3912,17 @@ impl DesktopAdapter for LiveAdapter {
         &mut self, generation: u32, sql: String,
         target: datazen_ui_api::NativeQueryDatabase, script: bool,
     ) -> bool {
-        let owner = {
-            let Ok(session) = self.session.lock() else { return false };
-            if !session.allows_query_database(&target) {
+        let (owner, session) = {
+            let Ok(live) = self.session.lock() else { return false; };
+            if !live.allows_query_database(&target) {
                 return false;
             }
-            ScopedQueryOwner { session_generation: session.generation }
+            (
+                ScopedQueryOwner { session_generation: live.generation },
+                QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live)),
+            )
         };
-        self.enqueue_query(generation, sql, script, Some(target), Some(owner))
+        self.enqueue_query(generation, sql, script, Some(target), Some(owner), session)
     }
 
     fn supports_native_explain(&self) -> bool {
@@ -3669,15 +3932,18 @@ impl DesktopAdapter for LiveAdapter {
     fn begin_native_explain(
         &mut self, generation: u32, sql: String, target: Option<datazen_ui_api::NativeQueryDatabase>,
     ) -> bool {
-        if !self.supports_native_explain()
-            || target.as_ref().is_some_and(|target| {
-                !self.session.lock().is_ok_and(|session| session.allows_query_database(target))
-            })
-        {
+        if !self.supports_native_explain() {
             return false;
         }
+        let session = {
+            let Ok(live) = self.session.lock() else { return false; };
+            if target.as_ref().is_some_and(|target| !live.allows_query_database(target)) {
+                return false;
+            }
+            QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live))
+        };
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let job = HostJob::ExplainQuery { generation, sql, stop: Arc::clone(&stop), target };
+        let job = HostJob::ExplainQuery { generation, session, sql, stop: Arc::clone(&stop), target };
         let sent = self.jobs.lock().is_ok_and(|jobs| jobs.send(job).is_ok());
         if sent {
             self.query_stops.insert(generation, stop);
@@ -3764,6 +4030,7 @@ impl DesktopAdapter for LiveAdapter {
                     .unwrap_or_default();
                 HostJob::ReadTable {
                     generation,
+                    session: QueuedSqlAdmission::capture(&self.session),
                     table,
                     page,
                     page_size,
@@ -3775,24 +4042,27 @@ impl DesktopAdapter for LiveAdapter {
             }
 
             AdapterJob::ReadBoundTable { generation, target, page, page_size, sort, filter } => {
-                HostJob::ReadBoundTable { generation, target, page, page_size, sort, filter }
+                HostJob::ReadBoundTable { session: QueuedSqlAdmission::capture(&self.session), generation, target, page, page_size, sort, filter }
             }
             AdapterJob::ReadBoundStructure { generation, target } => {
-                HostJob::ReadBoundStructure { generation, target }
+                HostJob::ReadBoundStructure { session: QueuedSqlAdmission::capture(&self.session), generation, target }
             }
             AdapterJob::ReadStructure { generation, table } => {
-                HostJob::ReadStructure { generation, table }
+                HostJob::ReadStructure { session: QueuedSqlAdmission::capture(&self.session), generation, table }
             }
-            AdapterJob::WidgetBars { generation, id } => HostJob::WidgetBars { generation, id },
+            AdapterJob::WidgetBars { generation, id } => HostJob::WidgetBars {
+                generation, id, session: QueuedSqlAdmission::capture(&self.session),
+            },
             AdapterJob::InboundRefs { generation, table } => {
-                HostJob::InboundRefs { generation, table }
+                HostJob::InboundRefs { generation, table, session: QueuedSqlAdmission::capture(&self.session) }
             }
-            AdapterJob::PreviewCells { nonce, batch } => HostJob::PreviewCells { nonce, batch },
+            AdapterJob::PreviewCells { nonce, batch } =>
+                HostJob::PreviewCells { nonce, session: QueuedSqlAdmission::capture(&self.session), batch },
             AdapterJob::CommitCells { generation, batch } => {
-                HostJob::CommitCells { generation, batch, review: None }
+                HostJob::CommitCells { generation, session: QueuedSqlAdmission::capture(&self.session), batch, review: None }
             }
             AdapterJob::CommitReviewedCells { generation, batch, review } => {
-                HostJob::CommitCells { generation, batch, review: Some(review) }
+                HostJob::CommitCells { generation, session: QueuedSqlAdmission::capture(&self.session), batch, review: Some(review) }
             }
             AdapterJob::SaveNativeQueryCsv { result_id, source, destination } =>
                 HostJob::SaveNativeQueryCsv { result_id, source, destination },
@@ -3806,7 +4076,8 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::ReadGlobalQueryHistory { epoch, request } =>
                 HostJob::ReadGlobalQueryHistory { epoch, request },
             AdapterJob::RunQuery { generation, sql } => {
-                return self.enqueue_query(generation, sql, false, None, None);
+                let session = QueuedSqlAdmission::capture(&self.session);
+                return self.enqueue_query(generation, sql, false, None, None, session);
             }
             AdapterJob::ValueSearch {
                 generation,
@@ -3814,15 +4085,17 @@ impl DesktopAdapter for LiveAdapter {
                 mode,
             } => HostJob::ValueSearch {
                 generation,
+                session: QueuedSqlAdmission::capture(&self.session),
                 scope: None,
                 value,
                 mode,
             },
             AdapterJob::RunWorkflow { generation, name, variables } => {
-                HostJob::RunWorkflow { generation, target: WorkflowRunTarget::LegacyName(name), variables }
+                HostJob::RunWorkflow { generation, target: WorkflowRunTarget::LegacyName(name), session: QueuedSqlAdmission::Legacy, variables }
             }
             AdapterJob::RunNativeWorkflowById { generation, workflow_id, variables } => {
-                HostJob::RunWorkflow { generation, target: WorkflowRunTarget::SavedId(workflow_id), variables }
+                let session = QueuedSqlAdmission::capture(&self.session);
+                HostJob::RunWorkflow { generation, target: WorkflowRunTarget::SavedId(workflow_id), session, variables }
             }
         };
         self.jobs.lock().expect("the job channel").send(job).is_ok()
@@ -4947,6 +5220,9 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn run_workflow(&mut self, name: &str) -> Result<Vec<WorkflowStepResult>, String> {
+        if self.sql_close.is_some() {
+            return Err("The SQL connection is disconnecting.".into());
+        }
         // N13: every query step runs through the execution use case — the
         // same path the editor's statements take. A step of another kind
         // reports itself as not wired; a step's failure does not stop the
@@ -5003,6 +5279,76 @@ mod tests {
     use datazen_ui_api::DesktopAdapter;
     use std::path::PathBuf;
     use std::time::Duration;
+
+    #[test]
+    fn sqlite_close_fifo_acknowledges_only_its_owned_attachment() {
+        use datazen_ui_api::native_sql_close::{Outcome, Request};
+
+        let fixtures = temp_dir("owned-sqlite-close");
+        let mut adapter = opened_adapter(&fixtures);
+        let (driver, old_handle) = {
+            let live = adapter.session.lock().unwrap();
+            (live.driver.clone().unwrap(), live.handle.clone().unwrap())
+        };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let config = sqlite_config(
+            "live", Some(fixtures.join("live.db").to_string_lossy().into_owned()),
+        );
+        let independent = rt.block_on(driver.connect(&config)).unwrap();
+
+        let request = Request { request_id: 1, owner: adapter.native_sql_close_owner().unwrap() };
+        assert_eq!(adapter.begin_native_sql_close(request.clone()), Ok(()));
+        let started = std::time::Instant::now();
+        let ack = loop {
+            if let Some(ack) = adapter.poll_native_sql_close() { break ack; }
+            assert!(started.elapsed() < Duration::from_secs(3), "close reply did not arrive");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(ack.request, request);
+        assert_eq!(ack.outcome, Outcome::Closed);
+        assert!(rt.block_on(driver.execute(&old_handle, "SELECT 1")).is_err());
+        assert!(rt.block_on(driver.execute(&independent, "SELECT 1")).is_ok());
+
+        // Same saved ID and public generation, genuinely new driver pool.
+        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 1, id: "live".into() }));
+        poll_open(&mut adapter).expect("the saved profile still reopens");
+        assert_ne!(adapter.native_sql_close_owner().unwrap(), request.owner);
+        assert_eq!(adapter.begin_native_sql_close(request.clone()), Err(Outcome::Stale));
+        let (reply, receive) = std::sync::mpsc::channel();
+        adapter.jobs.lock().unwrap().send(HostJob::CloseSql { request, reply }).unwrap();
+        assert_eq!(receive.recv_timeout(Duration::from_secs(3)).unwrap(), Outcome::Stale);
+        assert!(adapter.begin_job(AdapterJob::RunQuery { generation: 2, sql: "SELECT 23".into() }));
+        assert_eq!(poll_query(&mut adapter).unwrap().rows, vec![vec!["23".to_owned()]]);
+        assert!(rt.block_on(driver.execute(&independent, "SELECT 1")).is_ok());
+        rt.block_on(driver.disconnect(independent)).unwrap();
+    }
+
+    #[test]
+    fn saved_workflow_session_admission_rejects_the_same_profile_replacement() {
+        let registry = host_registry();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let driver = runtime.block_on(registry.get(&"sqlite".into())).unwrap();
+        // Synthetic handle identifiers; the test never connects to SQLite.
+        let session = |pool: &str| LiveSession {
+            connection: Some("fixture".into()),
+            generation: 9,
+            driver: Some(Arc::clone(&driver)),
+            handle: Some(ConnectionHandle { id: "fixed-id".into(), pool_id: pool.into() }),
+            ..LiveSession::default()
+        };
+        let live = Mutex::new(session("first"));
+        let baseline = QueuedSqlAdmission::ExactSql(
+            QueuedSqlAdmission::snapshot(&live.lock().unwrap()),
+        );
+        assert!(baseline.allows(&live));
+        *live.lock().unwrap() = session("successor");
+        assert!(!baseline.allows(&live));
+        assert!(QueuedSqlAdmission::Legacy.allows(&live));
+        assert!(!QueuedSqlAdmission::ExactSql(None).allows(&live));
+        *live.lock().unwrap() = LiveSession::default();
+        assert!(!baseline.allows(&live));
+        assert!(QueuedSqlAdmission::ExactSql(None).allows(&live));
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir =
@@ -5415,6 +5761,85 @@ mod tests {
         assert!(read(&mut adapter, 81, &first).is_err());
         assert_eq!(read(&mut adapter, 82, &second).unwrap().columns[0].name, "second_only");
         assert_eq!([std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap()], before);
+    }
+
+    #[test]
+    fn widget_fifo_reports_stale_sql_pool_before_resolving_widget() {
+        let dir = temp_dir("widget-superseded-pool");
+        let mut adapter = opened_adapter(&dir);
+        let mut owner = QueuedSqlAdmission::snapshot(&adapter.session.lock().unwrap()).unwrap();
+        owner.pool_id.push_str("-superseded");
+        adapter.jobs.lock().unwrap().send(HostJob::WidgetBars {
+            generation: 20, id: 999, session: QueuedSqlAdmission::ExactSql(Some(owner)),
+        }).unwrap();
+        for _ in 0..300 {
+            for answer in adapter.poll_jobs() {
+                if let AdapterDelivery::WidgetBarsRead { generation: 20, id: 999, bars } = answer {
+                    assert_eq!(bars.unwrap_err(), "The SQL connection changed before the widget could run.");
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("missing stale widget reply");
+    }
+
+    #[test]
+    fn remaining_read_only_fifo_routes_report_stale_pool_without_querying_it() {
+        let dir = temp_dir("read-admission-old-pool");
+        let mut adapter = opened_adapter(&dir);
+        let stale = || {
+            let mut owner = QueuedSqlAdmission::snapshot(&adapter.session.lock().unwrap()).unwrap();
+            owner.pool_id.push_str("-superseded");
+            QueuedSqlAdmission::ExactSql(Some(owner))
+        };
+        for job in [
+            HostJob::ExplainQuery {
+                generation: 20, session: stale(), sql: "SELECT 1".into(),
+                stop: Arc::new(std::sync::atomic::AtomicBool::new(false)), target: None,
+            },
+            HostJob::InboundRefs { generation: 21, session: stale(), table: "orders".into() },
+            HostJob::ValueSearch {
+                generation: 22, session: stale(), scope: None, value: "fixture".into(), mode: "contains".into(),
+            },
+        ] {
+            adapter.jobs.lock().unwrap().send(job).unwrap();
+        }
+        let mut replies = [false; 3];
+        for _ in 0..300 {
+            for answer in adapter.poll_jobs() {
+                let (i, error) = match answer {
+                    AdapterDelivery::QueryExplained { generation: 20, result } => (0, result.err()),
+                    AdapterDelivery::InboundRefsRead { generation: 21, refs, .. } => (1, refs.err()),
+                    AdapterDelivery::ValueSearched { generation: 22, hits } => (2, hits.err()),
+                    _ => continue,
+                };
+                assert!(error.unwrap().starts_with("The SQL connection changed"));
+                replies[i] = true;
+            }
+            if replies.iter().all(|received| *received) { return; }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("missing stale read replies: {replies:?}");
+    }
+
+    #[test]
+    fn structure_fifo_rejects_an_old_pool_for_the_same_profile_and_generation() {
+        let dir = temp_dir("structure-old-pool");
+        let mut adapter = opened_adapter(&dir);
+        let mut previous = QueuedSqlAdmission::snapshot(&adapter.session.lock().unwrap()).unwrap();
+        previous.pool_id.push_str("-superseded");
+        adapter.jobs.lock().unwrap().send(HostJob::ReadStructure {
+            generation: 2,
+            table: "orders".into(),
+            session: QueuedSqlAdmission::ExactSql(Some(previous)),
+        }).unwrap();
+        assert!(poll_structure(&mut adapter, "orders").unwrap_err().starts_with("The SQL connection changed"));
+        assert!(adapter.begin_job(AdapterJob::ReadStructure {
+            generation: 3,
+            table: "orders".into(),
+        }));
+        assert!(!poll_structure(&mut adapter, "orders").unwrap().columns.is_empty());
     }
 
     #[test]
@@ -6404,6 +6829,94 @@ mod tests {
     }
 
     #[test]
+    fn reviewed_edit_cannot_follow_a_reopened_same_id_sqlite_pool() {
+        let dir = temp_dir("review-owner-reopened");
+        let mut adapter = opened_adapter(&dir);
+        let batch = datazen_ui_api::CellEditBatch {
+            table: "users".into(), page: 0, page_size: 25, sort: None, filter: None,
+            rows: vec![datazen_ui_api::RowEdit {
+                index: 0, identity: vec![("id".into(), "0".into())],
+                changes: vec![("name".into(), "user-00".into(), "reviewed-name".into())],
+            }],
+        };
+        let preview = |adapter: &mut LiveAdapter, nonce| {
+            assert!(adapter.begin_job(AdapterJob::PreviewCells { nonce, batch: batch.clone() }));
+            for _ in 0..300 {
+                for answer in adapter.poll_jobs() {
+                    if let AdapterDelivery::CellPreviewRead { nonce: answered, result } = answer {
+                        assert_eq!(answered, nonce);
+                        return result.unwrap().review;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("review preview did not deliver");
+        };
+        let previous = preview(&mut adapter, 20);
+        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 1, id: "live".into() }));
+        poll_open(&mut adapter).expect("the same profile opens a different driver pool");
+        let current = preview(&mut adapter, 21);
+        // Same plan digest and profile revision, but different ownership.
+        assert_eq!(current.config_revision, previous.config_revision);
+        assert_eq!(current.fingerprint.rsplit(':').next(), previous.fingerprint.rsplit(':').next());
+        assert_ne!(current.fingerprint, previous.fingerprint);
+        assert!(adapter.begin_job(AdapterJob::CommitReviewedCells {
+            generation: 22, batch: batch.clone(), review: previous,
+        }));
+        assert_eq!(poll_commit(&mut adapter).unwrap_err(), "The reviewed connection changed. Preview the changes again.");
+        assert!(adapter.begin_job(AdapterJob::CommitReviewedCells { generation: 23, batch, review: current }));
+        assert_eq!(poll_commit(&mut adapter).unwrap(), 1);
+    }
+
+    #[test]
+    fn edit_fifo_refuses_superseded_pool_before_preview_or_either_commit_route() {
+        let dir = temp_dir("edit-admission-stale-pool");
+        let mut adapter = opened_adapter(&dir);
+        let batch = datazen_ui_api::CellEditBatch {
+            table: "users".into(), page: 0, page_size: 25, sort: None, filter: None,
+            rows: vec![datazen_ui_api::RowEdit {
+                index: 0, identity: vec![("id".into(), "0".into())],
+                changes: vec![("name".into(), "user-00".into(), "must-not-commit".into())],
+            }],
+        };
+        let stale = || {
+            let mut owner = QueuedSqlAdmission::snapshot(&adapter.session.lock().unwrap()).unwrap();
+            owner.pool_id.push_str("-superseded");
+            QueuedSqlAdmission::ExactSql(Some(owner))
+        };
+        for job in [
+            HostJob::PreviewCells { nonce: 20, session: stale(), batch: batch.clone() },
+            HostJob::CommitCells { generation: 21, session: stale(), batch: batch.clone(), review: None },
+            HostJob::CommitCells {
+                generation: 22, session: stale(), batch: batch.clone(),
+                review: Some(datazen_ui_api::CellEditReview { fingerprint: "not-the-issue".into(), config_revision: 0 }),
+            },
+        ] {
+            adapter.jobs.lock().unwrap().send(job).unwrap();
+        }
+        let mut replies = [false; 3];
+        for _ in 0..300 {
+            for answer in adapter.poll_jobs() {
+                let (i, error) = match answer {
+                    AdapterDelivery::CellPreviewRead { nonce: 20, result } => (0, result.err()),
+                    AdapterDelivery::CommitCount { generation: 21, count } => (1, count.err()),
+                    AdapterDelivery::CommitCount { generation: 22, count } => (2, count.err()),
+                    _ => continue,
+                };
+                assert!(error.unwrap().starts_with("The SQL connection changed"));
+                replies[i] = true;
+            }
+            if replies.iter().all(|received| *received) { break; }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(replies, [true; 3]);
+        assert!(adapter.begin_job(AdapterJob::ReadTable {
+            generation: 23, table: "users".into(), page: 0, page_size: 25, sort: None, filter: None,
+        }));
+        assert_eq!(poll_read(&mut adapter).unwrap().rows[0][1], "user-00");
+    }
+
+    #[test]
     fn a_commit_without_identity_is_refused() {
         let dir = temp_dir("commit-no-identity");
         let mut adapter = opened_adapter(&dir);
@@ -6485,7 +6998,8 @@ mod tests {
         ] {
             let stop = Arc::new(std::sync::atomic::AtomicBool::new(cancelled));
             adapter.jobs.lock().unwrap().send(HostJob::RunQuery {
-                generation: 8, sql: "SELECT 17 AS scoped_value".into(), stop,
+                generation: 8, session: QueuedSqlAdmission::capture(&adapter.session),
+                sql: "SELECT 17 AS scoped_value".into(), stop,
                 script: false, target: Some(target.clone()),
                 owner: Some(ScopedQueryOwner { session_generation }), configured_limit: None,
             }).unwrap();
@@ -6495,6 +7009,39 @@ mod tests {
         assert!(adapter.begin_native_query_at(9, "SELECT 23 AS scoped_value".into(), target, false));
         assert_eq!(poll_query(&mut adapter).unwrap().rows, vec![vec!["23".to_owned()]]);
         assert_eq!(std::fs::read(&db).unwrap(), db_before);
+    }
+
+    #[test]
+    fn ordinary_and_script_query_fifo_reject_stale_pool_but_accept_current_dispatch() {
+        let dir = temp_dir("query-admission-stale-pool");
+        let mut adapter = opened_adapter(&dir);
+        for (generation, script) in [(20, false), (21, true)] {
+            let mut expected = QueuedSqlAdmission::snapshot(&adapter.session.lock().unwrap()).unwrap();
+            expected.pool_id.push_str("-superseded");
+            adapter.jobs.lock().unwrap().send(HostJob::RunQuery {
+                generation, session: QueuedSqlAdmission::ExactSql(Some(expected)),
+                sql: "SELECT 17 AS wrong_session".into(),
+                stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                script, target: None, owner: None, configured_limit: None,
+            }).unwrap();
+        }
+        let mut replies = [false; 2];
+        for _ in 0..300 {
+            for answer in adapter.poll_jobs() {
+                let (i, error) = match answer {
+                    AdapterDelivery::QueryPage { generation: 20, page, csv_source: None, .. } => (0, page.err()),
+                    AdapterDelivery::QueryScriptPages { generation: 21, pages } => (1, pages.err()),
+                    _ => continue,
+                };
+                assert_eq!(error.as_deref(), Some("The selected query session is no longer current."));
+                replies[i] = true;
+            }
+            if replies.iter().all(|received| *received) { break; }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(replies, [true; 2]);
+        assert!(adapter.begin_job(AdapterJob::RunQuery { generation: 22, sql: "SELECT 23 AS current_session".into() }));
+        assert_eq!(poll_query(&mut adapter).unwrap().rows, vec![vec!["23".to_owned()]]);
     }
 
     #[test]
@@ -7801,6 +8348,7 @@ mod tests {
         // refuse too, even if the request passed the enqueue-time check.
         adapter.jobs.lock().unwrap().send(HostJob::ValueSearch {
             generation: 10,
+            session: QueuedSqlAdmission::capture(&adapter.session),
             scope: Some(scope),
             value: "user-42".into(),
             mode: "contains".into(),

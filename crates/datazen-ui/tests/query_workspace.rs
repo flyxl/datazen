@@ -532,3 +532,49 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
     assert_eq!(rt.state.sql.doc(), "SELECT '字号';\nSELECT 2;");
     assert_eq!(rt.state.sql.main_head(), 3);
 }
+
+#[test]
+fn rejected_native_run_does_not_execute_the_demo_statement() {
+    use datazen_ui_api::{
+        AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage, WorkspaceApi,
+        DESKTOP_NOT_IMPLEMENTED,
+    };
+    use std::{cell::Cell, rc::Rc};
+
+    struct ClosedWorker(Rc<Cell<u32>>);
+    impl DesktopAdapter for ClosedWorker {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+        fn supports_native_query_stop(&self) -> bool { true }
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            if matches!(job, AdapterJob::RunQuery { .. }) {
+                self.0.set(self.0.get() + 1);
+            }
+            false
+        }
+    }
+
+    let mut runtime = runtime();
+    runtime.state.workspace.connect("local").unwrap();
+    runtime.state.open_query_tab("Query").unwrap();
+    runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
+    runtime.state.run_query();
+    let previous = runtime.state.selected_query_result.expect("live demo result before worker loss");
+    let attempted = Rc::new(Cell::new(0));
+    runtime.state.desktop = Box::new(ClosedWorker(attempted.clone()));
+    runtime.state.sql = sql_editor::SqlEditor::from_doc("select 2");
+    runtime.state.run_query();
+    assert_eq!(attempted.get(), 1);
+    assert_eq!(runtime.state.selected_query_result, Some(previous));
+    assert_eq!(runtime.state.query_result_tabs.len(), 1);
+    assert_eq!(runtime.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+}

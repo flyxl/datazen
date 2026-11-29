@@ -11,6 +11,7 @@ mod native_installed_language_packs;
 pub use native_installed_language_packs::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError, NativeLanguagePackPreview, NativeLanguagePackPreviewError, NativeLanguagePackInstallReview, NativeLanguagePackInstallError};
 pub mod native_query_regex;
 pub mod native_sql_format;
+pub mod native_sql_close;
 mod native_bound_structure;
 pub use native_bound_structure::NativeStructureTarget;
 pub use native_saved_tunnels::{NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError};
@@ -2591,6 +2592,25 @@ pub trait DesktopAdapter {
         _mode: String,
     ) -> bool {
         false
+    }
+
+    /// This adapter owns the stock typed close path rather than the demo.
+    fn supports_native_sql_close(&self) -> bool { false }
+
+    /// Only exact attachments with a real close worker are advertised.
+    fn native_sql_close_owner(&self) -> Option<native_sql_close::Owner> {
+        None
+    }
+
+    fn begin_native_sql_close(
+        &mut self,
+        _request: native_sql_close::Request,
+    ) -> Result<(), native_sql_close::Outcome> {
+        Err(native_sql_close::Outcome::Unavailable)
+    }
+
+    fn poll_native_sql_close(&mut self) -> Option<native_sql_close::Delivery> {
+        None
     }
 
     /// Whether this adapter can request precise runtime query cancellation.
