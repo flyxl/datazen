@@ -1748,9 +1748,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         let mut select_el = select.build(&field, &mut select_layer)
             .h(36.0).radius(9.0).border(1.0, k.c.border_base).pl(3.0).pr(8.0);
         const TRIGGER: &str = "settings-log-level-trigger";
-        let native_light = self.native_log_level.is_some() && !self.dark;
+        let native = self.native_log_level.is_some();
         let open = self.state.open_select == Some(SettingsSelect::LogLevel);
-        if native_light && !open {
+        if native && !open {
             if let Some(toggle) = &self.on_select_toggle {
                 let toggle = Rc::clone(toggle);
                 // The original button opens on Return. Rune already handles
@@ -1768,7 +1768,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 });
             }
         }
-        if native_light && open {
+        if native && !self.dark && open {
             // Kit puts its listbox after the optional dismissal scrim. Keep
             // both and preserve their focus/choice handlers, but use the
             // reference's 4px gap and responsive minimum trigger width.
