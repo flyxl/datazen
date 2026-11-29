@@ -3023,6 +3023,45 @@ class OfflineJourneys:
         self.assertEqual(field_value(reopened, address), "127.0.0.1:5432")
         self.assertFalse(self.store.exists(), "switching and cancelling a draft must never save it")
 
+    def test_navigator_sqlite_disconnect_then_reopen_runs_same_saved_profile(self):
+        """Stock Native route: close only the live attachment, then reopen the saved card."""
+        fixture(self.store, self.db)
+        profile_document = json.loads(self.store.read_text(encoding="utf-8"))
+        profile_document["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile_document), encoding="utf-8")
+        unchanged = {path: path.read_bytes() for path in (self.store, self.db)}
+
+        opening = [tap(.5, "conn-open-e2e-sqlite")]
+        opened = self.replay(opening, until=3.1)
+        self.expect_rendered(opened, key="disconnect")
+        self.expect_rendered(opened, key="tree-table-customers")
+        self.expect_rendered(opened, text="fixture-ada", within="cell-0-1")
+
+        close_route = [*opening, tap(3.5, "disconnect")]
+        closed = self.replay(close_route, until=5.3)
+        self.assertFalse(visible(closed, key="disconnect"))
+        self.assertFalse(visible(closed, key="sql-disconnect-pending"))
+        self.assertFalse(visible(closed, key="tree-table-customers"))
+        self.expect_rendered(closed, key="nav-conn-recent-e2e-sqlite")
+
+        # The third tape performs both transitions in one Native process.
+        # Observable views/results, not elapsed time, are the assertions.
+        opened_again = self.replay([
+            *close_route, tap(5.8, "nav-conn-recent-e2e-sqlite"),
+            tap(8.1, "conn-toolbar-new-query"), tap(9.0, "sql-editor-scroll"),
+            key(9.3, "a", cmd=True),
+            type_text(9.7, "SELECT customer_name FROM customers WHERE id = 2"),
+            tap(12.5, "sql-run"),
+        ], until=15.0)
+        self.expect_rendered(opened_again, key="tree-table-customers")
+        self.expect_rendered(opened_again, key="disconnect")
+        self.expect_rendered(opened_again, text="fixture-lin", within="result-cell-0-0")
+        self.assertFalse(visible(opened_again, key="sql-disconnect-pending"))
+        for path, contents in unchanged.items():
+            self.assertEqual(path.read_bytes(), contents, path.name)
+        for suffix in ("-wal", "-shm", "-journal"):
+            self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
+
     def test_navigator_search_objects_opens_only_the_current_session_relation(self):
         """Use the actual Navigator button/portal and open a real SQLite view."""
         fixture(self.store, self.db)
