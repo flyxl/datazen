@@ -572,7 +572,7 @@ fn connection_cards(
                     ),
             )
             .on_press(move |state: &mut AppState| state.open_connection(&id));
-        if !open && state.desktop.supports_connection_rename() {
+        if !open && state.connect_loading.is_none() && state.desktop.supports_connection_rename() {
             card = card.child(rune_kit::Button::new("Rename")
                 .variant(rune_kit::ButtonVariant::Ghost)
                 .on_press(move |state: &mut AppState| state.start_connection_rename(&rename_id))
