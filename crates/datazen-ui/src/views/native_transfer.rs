@@ -7,6 +7,7 @@ use rune::tok::{self, type_};
 use rune::{col, row, text, El, ScrollSpec};
 
 mod endpoint_pair;
+mod named_compare_tables;
 mod schema_diff_endpoints;
 mod sqlite_transfer_tables;
 
@@ -109,40 +110,7 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
     let current = catalog.choice.table.as_deref().unwrap_or_else(|| t("schemaTree.noTables"));
     panel = panel.child(label("native-transfer-selected-table", current, theme));
     if state.native_transfer.tool != NativeTool::Transfer {
-        // Read-only modes report a concrete pair. Offer exact names from
-        // the same live catalog controlling the comparison request; do not
-        // force a blind cycle or use the default table when a name is chosen.
-        if !catalog.tables.is_empty() {
-            let mut names = col().w_full().max_h(96.0).gap(2.0)
-                .key(format!("native-compare-{prefix}-table-options"))
-                .scroll(ScrollSpec { stick_bottom: false });
-            for table in &catalog.tables {
-                let selected = catalog.choice.table.as_ref() == Some(table);
-                let choice = TransferChoice {
-                    connection_id: catalog.choice.connection_id.clone(),
-                    table: Some(table.clone()),
-                };
-                let caption = if selected { format!("✓ {table}") } else { table.clone() };
-                let row = button(
-                    format!("native-compare-{prefix}-pick-table-{table}"),
-                    caption,
-                    theme,
-                    move |state| {
-                        // Revalidate against the current loaded catalog.
-                        // A retiring view cannot pick for another profile.
-                        let same = state.native_transfer.side(side).catalog.as_ref()
-                            .is_some_and(|catalog| catalog.choice.connection_id == choice.connection_id
-                                && catalog.choice.table != choice.table
-                                && choice.table.as_ref().is_some_and(|table| catalog.tables.contains(table)));
-                        if state.native_transfer.tool != NativeTool::Transfer && same {
-                            state.choose_transfer(side, choice.clone());
-                        }
-                    },
-                );
-                names = names.child(row.w_full());
-            }
-            panel = panel.child(names);
-        }
+        panel = panel.children(named_compare_tables::mount(state, side, theme));
     } else if catalog.sql_scope.is_some() {
         let mut list = row().w_full().gap(5.0).flex_wrap();
         for table in &catalog.tables {
