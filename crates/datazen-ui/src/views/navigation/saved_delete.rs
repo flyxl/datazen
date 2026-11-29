@@ -1,4 +1,5 @@
 //! Saved-row Delete interaction state; never owns a repository or performs I/O.
+use std::rc::Rc;
 use datazen_ui_api::{
     native_saved_delete::{Outcome, Owner, Request},
     DesktopAdapter,
@@ -7,12 +8,13 @@ use datazen_ui_api::{
 #[derive(Default)]
 pub(crate) struct SavedDelete {
     phase: Option<Phase>,
+    inventory_revision: Rc<()>,
 }
 
 enum Phase {
     Preparing(Owner, String, String),
     Prompt(Owner, String, String),
-    Committing(Owner, String, String),
+    Committing(Owner, String, String, Rc<()>),
 }
 
 pub(crate) enum Settlement {
@@ -21,6 +23,10 @@ pub(crate) enum Settlement {
 }
 
 impl SavedDelete {
+    pub(crate) fn inventory_reloaded(&mut self) {
+        self.inventory_revision = Rc::new(());
+    }
+
     pub(crate) fn begin(
         &mut self,
         adapter: &mut dyn DesktopAdapter,
@@ -81,7 +87,7 @@ impl SavedDelete {
             self.cancel(adapter, owner);
             return Err(message(error));
         }
-        self.phase = Some(Phase::Committing(owner, id.into(), name));
+        self.phase = Some(Phase::Committing(owner, id.into(), name, Rc::clone(&self.inventory_revision)));
         Ok(())
     }
 
@@ -101,8 +107,8 @@ impl SavedDelete {
                 self.phase = Some(Phase::Prompt(owner, id, name));
                 None
             }
-            (Phase::Committing(_, target, name), Outcome::Removed { id }) if target == id =>
-                Some(Settlement::Removed(id, name)),
+            (Phase::Committing(_, target, name, revision), Outcome::Removed { id }) if target == id =>
+                Rc::ptr_eq(&revision, &self.inventory_revision).then_some(Settlement::Removed(id, name)),
             (_, error) => {
                 adapter.cancel_native_saved_delete(active);
                 Some(Settlement::Failed(message(error)))
@@ -260,12 +266,14 @@ mod tests {
         confirms: Vec<String>,
         cancels: usize,
         fail: bool,
+        next_inventory: Option<Vec<ConnectionProfile>>,
     }
 
     struct Port(Rc<RefCell<Probe>>);
     impl DesktopAdapter for Port {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-            panic!("must not reread saved profiles")
+            Ok(self.0.borrow_mut().next_inventory.take()
+                .expect("only the explicitly requested synthetic reload may list profiles"))
         }
         fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage, String> {
             panic!("must not read a table")
@@ -312,7 +320,7 @@ mod tests {
 
     #[test]
     fn mounted_saved_delete_requires_current_confirmation_and_actual_success_receipt() {
-        for scenario in ["cancel", "owner-changed", "failed", "removed"] {
+        for scenario in ["cancel", "owner-changed", "failed", "removed", "reloaded"] {
             let mut app = AppState::default();
             app.desktop_connections = Some(["decoy", "target"].map(|id| ConnectionProfile {
                 id: id.into(), name: "Same name".into(), engine: "sqlite".into(), host: None,
@@ -341,11 +349,22 @@ mod tests {
             }
             // Before an actual terminal response, neither row can disappear.
             assert_eq!(rt.state.desktop_connections.as_ref().unwrap().len(), 2);
+            if scenario == "reloaded" {
+                // A newer successful list projection can legitimately contain
+                // a replacement with the same literal ID and display name.
+                let mut rows = rt.state.desktop_connections.clone().unwrap();
+                rows[1].host = Some("synthetic-new-projection".into());
+                probe.borrow_mut().next_inventory = Some(rows);
+                rt.state.sync_desktop_connections();
+            }
             tick(&mut rt.state);
             let rows = rt.state.desktop_connections.as_ref().unwrap();
             assert!(rows.iter().any(|row| row.id == "decoy"));
             assert_eq!(rows.iter().any(|row| row.id == "target"), scenario != "removed");
-            assert_eq!(probe.borrow().confirms.iter().map(String::as_str).collect::<Vec<_>>().as_slice(), if matches!(scenario, "removed" | "failed") { &["target"] as &[&str] } else { &[] });
+            assert_eq!(probe.borrow().confirms.iter().map(String::as_str).collect::<Vec<_>>().as_slice(), if matches!(scenario, "removed" | "failed" | "reloaded") { &["target"] as &[&str] } else { &[] });
+            if scenario == "reloaded" {
+                assert_eq!(rows[1].host.as_deref(), Some("synthetic-new-projection"));
+            }
             if scenario == "failed" {
                 assert_eq!(rt.state.desktop_error.as_deref(), Some("synthetic store failure"));
             }
