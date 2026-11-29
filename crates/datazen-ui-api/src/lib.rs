@@ -2378,6 +2378,29 @@ pub enum WappListError {
     Unreadable,
 }
 
+/// Bounded choices consumed by the mounted worksheet New Query action.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NativeNewQueryShortcut {
+    #[default]
+    ModN,
+    ModShiftF9,
+}
+
+impl NativeNewQueryShortcut {
+    pub const OPTIONS: [Self; 2] = [Self::ModN, Self::ModShiftF9];
+
+    pub const fn wire(self) -> &'static str {
+        match self {
+            Self::ModN => "Mod-n",
+            Self::ModShiftF9 => "Mod-Shift-F9",
+        }
+    }
+
+    pub fn from_wire(value: &str) -> Option<Self> {
+        Self::OPTIONS.into_iter().find(|binding| binding.wire().eq_ignore_ascii_case(value.trim()))
+    }
+}
+
 /// The desktop host's seam into the shared UI. The desktop process wires it
 /// one use case at a time — H3 fills in `list_connections`, H4
 /// `read_table_page`, H5 `commit_cells` — and until a method is wired it
@@ -2668,6 +2691,14 @@ pub trait DesktopAdapter {
     }
 
     fn write_native_execute_shortcut(&mut self, _binding: NativeExecuteShortcut) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn native_new_query_shortcut(&self) -> Option<NativeNewQueryShortcut> {
+        None
+    }
+
+    fn write_native_new_query_shortcut(&mut self, _binding: NativeNewQueryShortcut) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 

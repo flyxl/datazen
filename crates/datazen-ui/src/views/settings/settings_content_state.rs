@@ -276,6 +276,7 @@ pub enum SettingsSelect {
     SyntaxTheme,
     /// The single live Execute Statement binding select.
     ExecuteShortcut,
+    NewQueryShortcut,
     /// The editor completion quote policy select.
     QuotePolicy,
     /// The editor keymap preset select.

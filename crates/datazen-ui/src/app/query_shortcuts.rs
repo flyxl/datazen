@@ -1,11 +1,10 @@
 //! Live Query actions shared by key dispatch and the footer's hints.
 
-use datazen_ui_api::{KeymapAction, TabKind};
+use datazen_ui_api::{KeymapAction, NativeNewQueryShortcut, TabKind};
 use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 
 use crate::{native_query_format::parse_format_chord, state_def::AppState, types::Section};
 
-const NEW_QUERY_BINDING: &str = "Mod-n";
 const NEW_QUERY: Chord = Chord::new(ChordKey::Char('n')).with(ChordMod::Primary);
 pub(super) const SAVE_QUERY: Chord = Chord::new(ChordKey::Char('s')).with(ChordMod::Primary);
 
@@ -14,16 +13,36 @@ impl AppState {
         self.active == Section::Workspace && self.session_open() && self.native_kv.is_none()
     }
 
+    pub(crate) fn effective_native_new_query_shortcut(&self) -> Option<NativeNewQueryShortcut> {
+        let selected = self.desktop.native_new_query_shortcut()?;
+        let Some(chord) = parse_format_chord(selected.wire()) else {
+            return Some(NativeNewQueryShortcut::ModN);
+        };
+        if selected != NativeNewQueryShortcut::ModN
+            && self.desktop.native_format_shortcut().as_deref()
+                .and_then(parse_format_chord)
+                .is_some_and(|format| chord.same_keys(&format, KeyPlatform::current()))
+        {
+            return Some(NativeNewQueryShortcut::ModN);
+        }
+        Some(selected)
+    }
+
+    fn native_new_query_chord(&self) -> Chord {
+        self.effective_native_new_query_shortcut().and_then(|binding| parse_format_chord(binding.wire()))
+            .unwrap_or(NEW_QUERY)
+    }
+
     /// Wire values the live shell can actually route. Disconnected Home
     /// intentionally cannot advertise a New Query shortcut.
     pub(crate) fn native_home_query_binding(&self, action: KeymapAction) -> Option<String> {
         match action {
-            KeymapAction::NewQuery if self.has_query_shortcut_context() => Some(NEW_QUERY_BINDING.into()),
+            KeymapAction::NewQuery if self.has_query_shortcut_context() => Some(self.effective_native_new_query_shortcut().unwrap_or_default().wire().into()),
             KeymapAction::SaveQuery if self.has_query_favorite_shortcut_context() => Some("Mod-s".into()),
             KeymapAction::FormatSql => self.desktop.native_format_shortcut().filter(|value| {
                 parse_format_chord(value).is_some_and(|chord| {
                     let platform = KeyPlatform::current();
-                    !(self.has_query_shortcut_context() && chord.same_keys(&NEW_QUERY, platform)
+                    !(self.has_query_shortcut_context() && chord.same_keys(&self.native_new_query_chord(), platform)
                         || self.has_query_favorite_shortcut_context() && chord.same_keys(&SAVE_QUERY, platform))
                 })
             }),
@@ -77,8 +96,13 @@ impl AppState {
 }
 
 pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !state.has_query_shortcut_context() || !NEW_QUERY.matches_tx(ev, tx) {
+    if !state.has_query_shortcut_context() {
         return false; // Linux/Windows retain their existing New Connection fallback.
+    }
+    if !state.native_new_query_chord().matches_tx(ev, tx) {
+        // In connected worksheets the old default must not fall through to
+        // opening New Connection, even after a different chord was saved.
+        return NEW_QUERY.matches_tx(ev, tx);
     }
     // In the SQL section, a temporarily unavailable Query command must not
     // accidentally open the File menu's different New Connection action.
