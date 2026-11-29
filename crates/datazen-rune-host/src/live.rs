@@ -4270,14 +4270,13 @@ impl DesktopAdapter for LiveAdapter {
     fn set_native_log_level(&mut self, level: datazen_ui_api::types::LogLevel) -> Result<(), String> {
         const FAILURE: &str = "Could not save the native log level; the previous setting was kept.";
         let mut cache = self.settings_document.lock().map_err(|_| FAILURE.to_owned())?;
-        // Startup may use a safe default if settings are broken. Never use
-        // that empty fallback document to overwrite an unreadable profile.
-        let mut document = crate::settings::read_log_document(&self.data_dir)
-            .map_err(|_| FAILURE.to_owned())?;
-        let object = document.as_object_mut().ok_or_else(|| FAILURE.to_owned())?;
-        object.insert("logLevel".to_owned(), serde_json::json!(level.as_str()));
-        let stored = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| FAILURE.to_owned())?;
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let stored = repository.update_strict(|object| {
+            object.insert("logLevel".to_owned(), serde_json::json!(level.as_str()));
+            Ok(())
+        }).map_err(|_| FAILURE.to_owned())?;
         *cache = stored;
         Ok(())
     }
