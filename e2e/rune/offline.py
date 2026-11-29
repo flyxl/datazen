@@ -2569,7 +2569,12 @@ class OfflineJourneys:
     def test_real_er_secondary_opens_read_only_rows_and_structure(self):
         """A real right click opens a scoped SQLite table, not the legacy browse."""
         fixture(self.store, self.db)
-        with sqlite3.connect(self.db) as db:
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        # A writable open can switch SQLite's journal mode before any ER action.
+        # Close fixture setup before taking the physical no-write baseline.
+        with closing(sqlite3.connect(self.db)) as db:
             db.executescript("""
                 CREATE TABLE er_target(target_marker TEXT NOT NULL);
                 INSERT INTO er_target VALUES ('selected-er-row');
