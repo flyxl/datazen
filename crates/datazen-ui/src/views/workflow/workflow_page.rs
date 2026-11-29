@@ -360,6 +360,8 @@ pub struct WorkflowContextMenuRequest {
     pub workflow_id: String,
     pub saved_id: Option<String>,
     pub point: (f32, f32),
+    /// Unique to this opening, including reopening the same saved row.
+    pub(crate) lease: std::rc::Rc<()>,
 }
 
 #[derive(Clone, Copy)]
@@ -1107,17 +1109,26 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
         request.workflow_id == workflow.id
     });
     let point = request.map(|request| PointerPress { x: request.point.0, y: request.point.1 });
+    let lease = request.map(|request| request.lease.clone());
     let item = |label: &str, action: WorkflowRowMenuAction| {
         let row_id = workflow.id.clone();
-        Item::<AppState>::new(label.to_owned())
-            .on_select_tx(move |state, tx| state.choose_workflow_context_action(&row_id, action, tx))
+        let select_lease = lease.clone();
+        Item::<AppState>::new(label.to_owned()).on_select_tx(move |state, tx| {
+            if let Some(lease) = &select_lease {
+                state.choose_workflow_context_action(&row_id, lease, action, tx);
+            }
+        })
     };
     menu::context_menu(format!("workflow-context-{}", workflow.id), trigger, point)
         .item(item(t("workflows.open"), WorkflowRowMenuAction::Open))
         .item(item(t("workflows.delete"), WorkflowRowMenuAction::Delete).danger(true)
             .disabled(request.is_none_or(|request| request.saved_id.is_none())))
         .item(item(t("common.copyName"), WorkflowRowMenuAction::CopyName))
-        .on_close(|state: &mut AppState| state.workflow_context_menu = None)
+        .on_close(move |state: &mut AppState| {
+            if let Some(lease) = &lease {
+                state.dismiss_workflow_context_menu(lease);
+            }
+        })
         .close_on_select(false)
         .build(k, layer)
         .w_full()

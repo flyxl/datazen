@@ -913,12 +913,25 @@ impl AppState {
             workflow_id: workflow_id.to_owned(),
             saved_id,
             point: (point.x, point.y),
+            lease: std::rc::Rc::new(()),
         });
     }
 
+    fn owns_workflow_context_menu(&self, lease: &std::rc::Rc<()>) -> bool {
+        self.workflow_context_menu.as_ref()
+            .is_some_and(|request| std::rc::Rc::ptr_eq(&request.lease, lease))
+    }
+
+    pub(crate) fn dismiss_workflow_context_menu(&mut self, lease: &std::rc::Rc<()>) {
+        if self.owns_workflow_context_menu(lease) {
+            self.workflow_context_menu = None;
+        }
+    }
+
     pub(crate) fn choose_workflow_context_action(
-        &mut self, row_key: &str, action: WorkflowRowMenuAction, tx: &mut Tx,
+        &mut self, row_key: &str, lease: &std::rc::Rc<()>, action: WorkflowRowMenuAction, tx: &mut Tx,
     ) {
+        if !self.owns_workflow_context_menu(lease) { return; }
         let Some(request) = self.workflow_context_menu.take() else { return };
         if self.active != crate::types::Section::Workflows
             || self.workflow_side_tab != WorkflowSideTab::Workflows
@@ -938,5 +951,41 @@ impl AppState {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod context_menu_tests {
+    use super::*;
+
+    #[test]
+    fn stale_close_and_delete_cannot_consume_the_reopened_saved_row_popup() {
+        let mut state = AppState::default();
+        state.active = crate::types::Section::Workflows;
+        state.workflow_side_tab = WorkflowSideTab::Workflows;
+        // A previously rendered same-row request and its successor carry the
+        // same saved identity, but distinct opening leases.
+        let request = || WorkflowContextMenuRequest {
+            workflow_id: "Same row".into(),
+            saved_id: Some("saved-id".into()),
+            point: (10.0, 20.0),
+            lease: std::rc::Rc::new(()),
+        };
+        let first = request();
+        let first_lease = first.lease.clone();
+        state.workflow_context_menu = Some(first);
+        let second = request();
+        let second_lease = second.lease.clone();
+        state.workflow_context_menu = Some(second);
+
+        state.dismiss_workflow_context_menu(&first_lease);
+        state.choose_workflow_context_action(
+            "Same row", &first_lease, WorkflowRowMenuAction::Delete, &mut Tx::default(),
+        );
+        assert!(state.owns_workflow_context_menu(&second_lease));
+        assert!(state.workflow_confirm_request.is_none());
+
+        state.dismiss_workflow_context_menu(&second_lease);
+        assert!(state.workflow_context_menu.is_none());
     }
 }
