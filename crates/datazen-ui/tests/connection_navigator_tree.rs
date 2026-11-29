@@ -570,3 +570,96 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(draft));
     assert_eq!(rt.state.sql.doc(), "select 123;");
 }
+
+#[test]
+fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() {
+    use datazen_ui_api::native_sql_close::{Delivery, Outcome, Owner, Request};
+    use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+
+    #[derive(Default)]
+    struct PortState {
+        owner: Option<Owner>,
+        requests: Vec<Request>,
+        replies: VecDeque<Delivery>,
+    }
+    struct Port(Rc<RefCell<PortState>>);
+    impl DesktopAdapter for Port {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(connections(2)) }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> { panic!("disconnect must not read table rows") }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("disconnect must not write table rows")
+        }
+        fn supports_native_sql_close(&self) -> bool { true }
+        fn native_sql_close_owner(&self) -> Option<Owner> { self.0.borrow().owner.clone() }
+        fn begin_native_sql_close(&mut self, request: Request) -> Result<(), Outcome> {
+            assert_eq!(self.0.borrow().owner.as_ref(), Some(&request.owner));
+            self.0.borrow_mut().requests.push(request);
+            Ok(())
+        }
+        fn poll_native_sql_close(&mut self) -> Option<Delivery> { self.0.borrow_mut().replies.pop_front() }
+    }
+
+    let owner = Owner { connection_id: "c00".into(), session_generation: 17, host_token: "old-pool".into() };
+    let port = Rc::new(RefCell::new(PortState { owner: Some(owner.clone()), ..PortState::default() }));
+    let mut rt = nav_rt((1440.0, 900.0), false, 2);
+    rt.state.desktop = Box::new(Port(port.clone()));
+    rt.state.active = Section::Workspace;
+    rt.state.desktop_connection = Some(owner.connection_id.clone());
+    rt.state.navigator_value_search_session_generation = Some(owner.session_generation);
+    rt.state.open_query_tab("Draft").unwrap();
+    rt.state.sql = sql_editor::SqlEditor::from_doc("select 'unsaved'");
+    settle(&mut rt);
+    press_key(&mut rt, "disconnect");
+    assert!(port.borrow().requests.is_empty(), "a dirty draft prevents dispatch");
+    assert_eq!(rt.state.sql.doc(), "select 'unsaved'");
+    assert!(has(&rt, "disconnect-notice"));
+
+    rt.state.sql = sql_editor::SqlEditor::from_doc("");
+    settle(&mut rt);
+    press_key(&mut rt, "disconnect");
+    assert_eq!(port.borrow().requests.len(), 1);
+    let request = port.borrow().requests[0].clone();
+    assert_eq!(request.owner, owner);
+    assert!(rt.state.desktop_catalog.is_some());
+    assert!(has(&rt, "sql-disconnect-pending"));
+    port.borrow_mut().replies.push_back(Delivery {
+        request: Request { request_id: request.request_id + 1, owner: owner.clone() },
+        outcome: Outcome::Closed,
+    });
+    datazen_ui::app_poll(&mut rt.state, 1.0, &mut rune::Tx::default());
+    settle(&mut rt);
+    assert!(rt.state.desktop_catalog.is_some(), "a foreign acknowledgement is ignored");
+
+    port.borrow_mut().owner = None;
+    port.borrow_mut().replies.push_back(Delivery { request: request.clone(), outcome: Outcome::Closed });
+    datazen_ui::app_poll(&mut rt.state, 2.0, &mut rune::Tx::default());
+    settle(&mut rt);
+    assert!(rt.state.desktop_catalog.is_none());
+    assert!(rt.state.desktop_connection.is_none());
+    assert!(!has(&rt, "sql-disconnect-pending"));
+    assert_eq!(rt.state.desktop_connections.as_ref().unwrap().len(), 2, "saved profiles stay visible");
+
+    let successor = Owner { host_token: "new-pool".into(), session_generation: 18, ..owner };
+    port.borrow_mut().owner = Some(successor.clone());
+    rt.state.desktop_catalog = Some(catalog());
+    rt.state.desktop_connection = Some(successor.connection_id.clone());
+    rt.state.navigator_value_search_session_generation = Some(successor.session_generation);
+    port.borrow_mut().replies.push_back(Delivery { request, outcome: Outcome::Closed });
+    datazen_ui::app_poll(&mut rt.state, 3.0, &mut rune::Tx::default());
+    settle(&mut rt);
+    assert_eq!(rt.state.desktop_connection.as_deref(), Some(successor.connection_id.as_str()));
+    assert!(rt.state.desktop_catalog.is_some(), "late old receipt cannot close a reopened workspace");
+
+    // A new physical owner can supersede a pending close through an
+    // independent host entry. Matching request ID alone cannot clear it.
+    press_key(&mut rt, "disconnect");
+    let pending_successor = port.borrow().requests[1].clone();
+    port.borrow_mut().owner = Some(Owner { host_token: "third-pool".into(), ..successor });
+    port.borrow_mut().replies.push_back(Delivery { request: pending_successor, outcome: Outcome::Closed });
+    datazen_ui::app_poll(&mut rt.state, 4.0, &mut rune::Tx::default());
+    settle(&mut rt);
+    assert!(rt.state.desktop_catalog.is_some());
+    assert!(!has(&rt, "sql-disconnect-pending"));
+}

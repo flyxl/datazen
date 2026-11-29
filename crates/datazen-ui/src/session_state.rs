@@ -204,6 +204,10 @@ impl AppState {
     /// same job path that opened it (N3); the memory port's catalog is the
     /// port's own truth and needs no ask.
     pub fn refresh_catalog(&mut self) {
+        if self.sql_close_request.is_some() {
+            return;
+        }
+        self.sql_close_notice = None;
         if let Some(id) = self.desktop_connection.clone() {
             self.close_navigator_value_search();
             self.close_native_object_search();
@@ -234,6 +238,10 @@ impl AppState {
     /// memory port's while it does not. The adapter's read is memory-speed —
     /// the host caches its document.
     pub fn open_connection(&mut self, id: &str) {
+        if self.sql_close_request.is_some() {
+            return;
+        }
+        self.sql_close_notice = None;
         if !self.kv_can_leave() {
             return;
         }
@@ -284,6 +292,106 @@ impl AppState {
             .clone()
             .unwrap_or_else(|| self.workspace.connections().to_vec())
     }
+    pub(crate) fn navigator_uses_native_sql_disconnect(&self) -> bool {
+        self.desktop.supports_native_sql_close()
+            && self.native_kv.is_none() && self.desktop_connection.as_ref().is_some_and(|id| {
+            self.desktop.native_sql_close_owner().is_some()
+                || self.visible_connections().iter().any(|row| row.id == *id && row.engine.eq_ignore_ascii_case("sqlite"))
+        })
+    }
+
+    fn sql_disconnect_idle(&self) -> bool {
+        self.connect_loading.is_none()
+            && self.query_loading.is_none()
+            && self.native_query.is_none()
+            && self.workflow_loading.is_none()
+            && self.commit_loading.is_none()
+            && self.table_loading.is_none()
+            && !self.grid.is_editing()
+            && self.grid.dirty_cells() == 0
+            && self.column_drafts.values().all(Vec::is_empty)
+            && !self.edit_preview.blocks_session_close()
+            && self.query_drafts_allow_sql_disconnect()
+    }
+
+    fn owns_sql_close_target(&self, owner: &datazen_ui_api::native_sql_close::Owner) -> bool {
+        self.native_kv.is_none()
+            && self.desktop_connection.as_deref() == Some(owner.connection_id.as_str())
+            && self.navigator_value_search_session_generation == Some(owner.session_generation)
+            && self.connect_loading.is_none()
+    }
+
+    pub(crate) fn navigator_sql_disconnect(
+        &mut self,
+        owner: Option<datazen_ui_api::native_sql_close::Owner>,
+    ) {
+        use datazen_ui_api::native_sql_close::{Outcome, Request};
+
+        if self.sql_close_request.is_some() {
+            return;
+        }
+        let Some(owner) = owner else {
+            self.sql_close_notice = Some("This SQLite connection could not be disconnected.".into());
+            return;
+        };
+        if !self.owns_sql_close_target(&owner)
+            || self.desktop.native_sql_close_owner().as_ref() != Some(&owner)
+        {
+            self.sql_close_notice = Some("The connection changed before it could be disconnected.".into());
+            return;
+        }
+        if !self.sql_disconnect_idle() {
+            self.sql_close_notice = Some("Finish running work and save or close your drafts before disconnecting.".into());
+            return;
+        }
+        let Some(request_id) = self.sql_close_request_id.checked_add(1) else {
+            self.sql_close_notice = Some("The disconnect request could not be started.".into());
+            return;
+        };
+        self.sql_close_request_id = request_id;
+        let request = Request { request_id, owner };
+        match self.desktop.begin_native_sql_close(request.clone()) {
+            Ok(()) => {
+                self.sql_close_notice = None;
+                self.sql_close_request = Some(request);
+            }
+            Err(Outcome::Busy) => self.sql_close_notice = Some("The connection is busy.".into()),
+            Err(_) => self.sql_close_notice = Some("The disconnect request could not be started.".into()),
+        }
+    }
+
+    pub(crate) fn poll_navigator_sql_disconnect(&mut self) -> bool {
+        use datazen_ui_api::native_sql_close::Outcome;
+
+        let Some(delivery) = self.desktop.poll_native_sql_close() else { return false; };
+        if self.sql_close_request.as_ref() != Some(&delivery.request) {
+            return false;
+        }
+        self.sql_close_request = None;
+        if !self.owns_sql_close_target(&delivery.request.owner)
+            || self.desktop.native_sql_close_owner().is_some_and(|current| current != delivery.request.owner)
+        {
+            return true;
+        }
+        // The host is not allowed to remove drafts. An input that somehow
+        // arrived outside the pending surface must still keep its document.
+        if !self.sql_disconnect_idle() {
+            self.sql_close_notice = Some("The session changed while disconnecting; your drafts were kept.".into());
+            return true;
+        }
+        match delivery.outcome {
+            Outcome::Closed => self.disconnect(),
+            Outcome::DetachedCleanupUnconfirmed => {
+                self.disconnect();
+                self.desktop_error = Some("The session was detached, but driver cleanup could not be confirmed.".into());
+            }
+            Outcome::Stale => self.sql_close_notice = Some("The connection changed before it could be disconnected.".into()),
+            Outcome::Busy | Outcome::Unavailable =>
+                self.sql_close_notice = Some("The host did not confirm disconnecting this session.".into()),
+        }
+        true
+    }
+
     pub fn disconnect(&mut self) {
         if !self.kv_can_leave() {
             return;

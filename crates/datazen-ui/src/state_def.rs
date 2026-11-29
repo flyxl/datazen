@@ -172,6 +172,9 @@ pub struct AppState {
     /// An open job the host accepted and has not answered yet (N3): the
     /// connections page says so until the catalog or the failure lands.
     pub connect_loading: Option<u32>,
+    pub(crate) sql_close_request: Option<datazen_ui_api::native_sql_close::Request>,
+    pub(crate) sql_close_request_id: u64,
+    pub(crate) sql_close_notice: Option<String>,
     /// The live host's catalog once its open job answered one (N3); None
     /// means the memory port's catalog is the truth (the demo path).
     pub desktop_catalog: Option<datazen_ui_api::Catalog>,
@@ -705,6 +708,9 @@ impl Default for AppState {
             query_loading: None,
             native_query: None,
             connect_loading: None,
+            sql_close_request: None,
+            sql_close_request_id: 0,
+            sql_close_notice: None,
             desktop_catalog: None,
             native_kv: None,
             native_kv_unused_input: rune::TextEdit::new(String::new()),

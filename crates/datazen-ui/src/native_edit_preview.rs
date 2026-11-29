@@ -27,6 +27,12 @@ pub(crate) struct NativeEditPreview {
     error: Option<(u32, String)>,
 }
 
+impl NativeEditPreview {
+    pub(crate) fn blocks_session_close(&self) -> bool {
+        self.pending.is_some() || self.ready.is_some() || self.committing.is_some()
+    }
+}
+
 impl AppState {
     fn matches_edit_preview(&self, request: &Request) -> bool {
         self.active == Section::Workspace
