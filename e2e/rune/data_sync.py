@@ -92,6 +92,9 @@ class DataSyncJourneys:
             ("Would insert", "Would update", "Unchanged", "Target-only (kept)"), counts,
         ):
             self.expect_rendered(tree, key=f"native-sync-{suffix}", text=f"{caption}: {count}")
+        self.expect_rendered(tree, key="native-sync-updated-column-0", text="payload: 1")
+        self.assertFalse(visible(tree, key="native-sync-updated-column-1"))
+        self.assertFalse(visible(tree, key="native-sync-updated-columns-omitted"))
         self.assertFalse(visible(tree, key="native-sync-error"))
         self.assertFalse(visible(tree, key="native-transfer-yes"))
         self.assertEqual(oracle(), counts)

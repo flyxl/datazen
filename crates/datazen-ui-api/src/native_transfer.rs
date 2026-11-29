@@ -92,6 +92,10 @@ pub struct NativeSyncPreview {
     pub changed: usize,
     pub unchanged: usize,
     pub target_only: usize,
+    /// Existing column names and the exact number of changed (updated) rows
+    /// in which each differs. This never carries values or row identities.
+    pub changed_columns: Vec<(String, usize)>,
+    pub omitted_changed_columns: usize,
 }
 
 pub const NATIVE_SYNC_ROW_LIMIT: u32 = 1000;

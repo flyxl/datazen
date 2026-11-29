@@ -144,10 +144,57 @@ async fn compare(
             "Could not compare the rows. Verify supported primary keys and small row values.".into()
         }
     })?;
+    let (changed_columns, omitted_changed_columns) =
+        changed_column_summary(result.rows.iter().filter(|row|
+            row.operation == datazen::migration::data_sync::ChangeOperation::Update)
+            .map(|row| row.changed_columns.as_slice()));
     Ok(NativeSyncPreview {
         source_only: result.insert_count(),
         changed: result.update_count(),
         unchanged: result.unchanged_row_count(),
         target_only: result.delete_count(),
+        changed_columns,
+        omitted_changed_columns,
     })
+}
+
+/// Report a small, deterministic metadata-only slice of the exact comparison.
+fn changed_column_summary<'a>(updates: impl Iterator<Item = &'a [String]>) -> (Vec<(String, usize)>, usize) {
+    const MAX_COLUMNS: usize = 24;
+    const MAX_NAME_BYTES: usize = 128;
+    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+    for row in updates {
+        let mut seen = std::collections::HashSet::new();
+        for name in row.iter().map(String::as_str) {
+            if seen.insert(name) {
+                *counts.entry(name).or_default() += 1;
+            }
+        }
+    }
+    let total = counts.len();
+    let mut visible: Vec<_> = counts.into_iter().filter(|(name, _)|
+        name.len() <= MAX_NAME_BYTES && !name.chars().any(char::is_control)
+    ).collect();
+    visible.sort_by(|(left, l), (right, r)| r.cmp(l).then_with(|| left.cmp(right)));
+    visible.truncate(MAX_COLUMNS);
+    let omitted = total - visible.len();
+    (visible.into_iter().map(|(name, count)| (name.to_owned(), count)).collect(), omitted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changed_column_metadata_counts_rows_not_occurrences_and_bounds_output() {
+        let first = vec!["note".to_owned(), "qty".to_owned(), "note".to_owned()];
+        let second = vec!["note".to_owned(), "x".repeat(129), "bad\nname".to_owned()];
+        assert_eq!(changed_column_summary([first.as_slice(), second.as_slice()].into_iter()),
+            (vec![("note".to_owned(), 2), ("qty".to_owned(), 1)], 2));
+        let many: Vec<_> = (0..27).map(|i| format!("column_{i:02}")).collect();
+        let (visible, omitted) = changed_column_summary([many.as_slice()].into_iter());
+        assert_eq!(visible.len(), 24);
+        assert_eq!(omitted, 3);
+        assert_eq!(visible[0], ("column_00".to_owned(), 1));
+    }
 }

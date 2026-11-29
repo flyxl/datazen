@@ -62,6 +62,7 @@ pub(crate) struct NativeTransferState {
     pub previewing_sync: bool,
     pub sync_error: Option<String>,
     pub sync_preview: Option<NativeSyncPreview>,
+    sync_request_owner: Option<SqliteReadComparison>,
     compare_epoch: u32,
     epoch: u32,
 }
@@ -152,6 +153,12 @@ impl NativeTransferState {
             return;
         }
         self.previewing_sync = false;
+        let owner = self.sync_request_owner.take();
+        if self.tool != NativeTool::SyncPreview || owner.is_none() || self.comparison_request().ok() != owner {
+            self.sync_preview = None;
+            self.sync_error = None;
+            return;
+        }
         match result {
             Ok(preview) => self.sync_preview = Some(preview),
             Err(error) => self.sync_error = Some(error),
@@ -349,6 +356,7 @@ impl AppState {
         };
         state.compare_epoch = state.compare_epoch.wrapping_add(1);
         state.previewing_sync = true;
+        state.sync_request_owner = Some(request.clone());
         if !self.desktop.begin_job(AdapterJob::PreviewNativeSync {
             epoch: state.compare_epoch,
             request,
