@@ -91,6 +91,21 @@ fn titlebar_view_persists_theme_and_help_requests_only_the_real_url() {
 }
 
 #[test]
+fn titlebar_view_exposes_fullscreen_as_a_selectable_native_window_command() {
+    let mut rt = runtime();
+    click(&mut rt, "menu-bar-view-trigger");
+    // Three themes then one separator, followed by the existing command.
+    let item = rt.elements().into_iter().find(|e| {
+        !e.exiting && e.key.as_deref() == Some("menu-bar-view-item4")
+    }).expect("the full screen command is visible");
+    assert!(item.focusable && !item.inert);
+    click(&mut rt, "menu-bar-view-item4");
+    assert!(!has(&rt, "menu-bar-view-menu"));
+    // Only a true native window can apply the Tx--headless checks availability
+    // and selection lifecycle but cannot claim an OS fullscreen transition.
+}
+
+#[test]
 fn file_shortcuts_use_the_same_actions_without_resetting_an_open_draft() {
     let mut rt = runtime();
     rt.on_key = Some(datazen_ui::app_key);
