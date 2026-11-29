@@ -247,7 +247,7 @@ fn landing(
     } else {
         content.child(header).child(cards)
     };
-    let content = content.child(recent_queries_card(theme))
+    let content = content.child(recent_queries_card(state, theme))
         .child(mcp_promo_bar(state, theme, dark))
         .children(super::home::shortcut_footer::resolved_shortcut_footer(
             dark, cfg!(target_os = "macos"), |action, _| match action {
@@ -641,11 +641,24 @@ fn no_match_state(theme: tok::Theme, needle: &str) -> El {
         )
 }
 
-/// Recent queries section (React RecentQueriesList). Rune host does not expose
-/// query history yet, so this renders an honest empty card while keeping layout
-/// parity and stable keys.
-fn recent_queries_card(theme: tok::Theme) -> El {
-    col()
+/// Recent queries entry. Only the native host exposes the persisted dialog;
+/// the non-data adapter retains its previous empty placeholder.
+fn recent_queries_card(state: &AppState, theme: tok::Theme) -> El {
+    let available = state.desktop.supports_global_query_history();
+    let mut view_all = row()
+        .key("connections-recent-view-all")
+        .child(react_key("view-all-history-button"))
+        .h(20.0)
+        .px(4.0)
+        .center_y()
+        .child(text(t("connWin.home.viewAll")).key("home-recent-view-all-i18n")
+            .font(type_::LABEL).color(crate::ui::theme::accent(true)));
+    if available {
+        view_all = view_all.role("button").label(t("connWin.home.viewAll"))
+            .focusable(true).focus_ring(2.0, 0.0, crate::ui::theme::accent(true))
+            .on_press(AppState::open_global_query_history);
+    }
+    let card = col()
         .key("connections-recent-queries")
         .child(react_key("home-recent-queries-section"))
         .w_full()
@@ -669,27 +682,13 @@ fn recent_queries_card(theme: tok::Theme) -> El {
                         .font(type_::LABEL)
                         .color(theme.text_secondary),
                 )
-                .child(
-                    row()
-                        .key("connections-recent-view-all")
-                        .child(react_key("view-all-history-button"))
-                        .h(20.0)
-                        .px(4.0)
-                        .center_y()
-                        .child(
-                            text("View all")
-                                .font(type_::LABEL)
-                                .color(crate::ui::theme::accent(true)),
-                        )
-                        .child(
-                            text(t("connWin.home.viewAll"))
-                                .key("home-recent-view-all-i18n")
-                                .font(type_::LABEL)
-                                .color(crate::ui::theme::accent(true)),
-                        ),
-                ),
-        )
-        .child(
+                .child(view_all),
+        );
+    if available {
+        // This slice wires persisted history in the dialog, not Home previews.
+        return card;
+    }
+    card.child(
             col()
                 .key("connections-recent-card")
                 .w_full()

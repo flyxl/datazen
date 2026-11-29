@@ -1347,6 +1347,9 @@ impl AppState {
             AdapterDelivery::QueryHistoryRead { generation, result } => {
                 self.query_history.deliver(generation, result);
             }
+            AdapterDelivery::GlobalQueryHistoryRead { epoch, result } => {
+                self.deliver_global_query_history(epoch, result);
+            }
             AdapterDelivery::QueryTerminal { generation } => {
                 self.finish_running_query(generation, true);
             }

@@ -217,6 +217,10 @@ enum HostJob {
         generation: u32,
         connection_id: String,
     },
+    ReadGlobalQueryHistory {
+        epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
+        request: datazen_ui_api::GlobalQueryHistoryRequest,
+    },
     RunQuery {
         generation: u32,
         sql: String,
@@ -326,6 +330,10 @@ enum HostAnswer {
     QueryHistoryRead {
         generation: u32,
         result: Result<QueryHistorySnapshot, String>,
+    },
+    GlobalQueryHistoryRead {
+        epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
+        result: Result<datazen_ui_api::GlobalQueryHistoryPage, String>,
     },
     QueryTerminal { generation: u32 },
     QueryStopRejected { generation: u32 },
@@ -747,6 +755,11 @@ impl LiveAdapter {
                                         generation,
                                         result: Err("The query history worker did not start.".into()),
                                     },
+                                HostJob::ReadGlobalQueryHistory { epoch, .. } =>
+                                    HostAnswer::GlobalQueryHistoryRead {
+                                        epoch,
+                                        result: Err("The query history worker did not start.".into()),
+                                    },
                                 HostJob::ExplainQuery { generation, .. } => HostAnswer::QueryExplained {
                                     generation,
                                     result: Err("The query plan could not be prepared.".into()),
@@ -929,6 +942,12 @@ impl LiveAdapter {
                                 &worker_history, &connection_id, database,
                             ));
                             HostAnswer::QueryHistoryRead { generation, result }
+                        }
+                        HostJob::ReadGlobalQueryHistory { epoch, request } => {
+                            let result = runtime.block_on(crate::history::read_global_query_history(
+                                &worker_history, request,
+                            ));
+                            HostAnswer::GlobalQueryHistoryRead { epoch, result }
                         }
                         HostJob::ReadNativeTransfer { epoch, side, choice, allow_sql } => {
                             let result = runtime.block_on(live_transfer::catalog(&worker_service, &worker_registry, choice, allow_sql));
@@ -3580,6 +3599,10 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
+    fn supports_global_query_history(&self) -> bool {
+        true
+    }
+
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let job = match job {
             AdapterJob::NativePrompts { epoch, request } => HostJob::NativePrompts { epoch, request },
@@ -3681,6 +3704,8 @@ impl DesktopAdapter for LiveAdapter {
                 generation,
                 connection_id,
             },
+            AdapterJob::ReadGlobalQueryHistory { epoch, request } =>
+                HostJob::ReadGlobalQueryHistory { epoch, request },
             AdapterJob::RunQuery { generation, sql } => {
                 return self.enqueue_query(generation, sql, false, None, None);
             }
@@ -3823,6 +3848,9 @@ impl DesktopAdapter for LiveAdapter {
                 }
                 HostAnswer::QueryHistoryRead { generation, result } => {
                     deliveries.push(AdapterDelivery::QueryHistoryRead { generation, result });
+                }
+                HostAnswer::GlobalQueryHistoryRead { epoch, result } => {
+                    deliveries.push(AdapterDelivery::GlobalQueryHistoryRead { epoch, result });
                 }
                 HostAnswer::QueryTerminal { generation } => {
                     deliveries.push(AdapterDelivery::QueryTerminal { generation });

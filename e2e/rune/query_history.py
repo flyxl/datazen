@@ -2,11 +2,69 @@
 import json
 import sqlite3
 
-from offline import fill
+from offline import fill, key
 from scenarios import fixture, query_steps, tap, visible
 
 
 class QueryHistoryJourney:
+    def test_connections_home_global_history_is_read_only_and_searches_saved_rows(self):
+        """Follow the real Connections Home entry without opening or running SQL."""
+        fixture(self.store, self.db)
+        other = self.root / "global-other.sqlite"
+        other_store = self.root / "global-other-connections.json"
+        fixture(other_store, other)
+        saved = json.loads(self.store.read_text())
+        saved["connections"].append({
+            **json.loads(other_store.read_text())["connections"][0],
+            "id": "global-other", "name": "Other history fixture",
+        })
+        self.store.write_text(json.dumps(saved), encoding="utf-8")
+        history = self.root / "query-history.json"
+        a = "SELECT 'global-marker-one';"
+        b = "SELECT 'global-marker-two';"
+        seed = {
+            "database": "main", "schema": None, "success": True,
+            "executionTimeMs": 5, "rowsAffected": 1, "errorMessage": None,
+        }
+        history.write_text(json.dumps([
+            {**seed, "id": "global-one", "connectionId": "e2e-sqlite",
+             "sql": a, "executedAt": "2026-11-29T08:00:00Z"},
+            {**seed, "id": "global-two", "connectionId": "global-other",
+             "sql": b, "executedAt": "2026-11-29T08:01:00Z"},
+        ]), encoding="utf-8")
+        protected = (history, self.store, self.db, other)
+        before = [file.read_bytes() for file in protected]
+
+        opening = [tap(.6, "connections-recent-view-all")]
+        view = self.replay(opening, until=2.8)
+        self.expect_rendered(view, key="global-query-history")
+        expect_card = lambda snapshot, ident, sql: self.expect_rendered(
+            snapshot, key=f"history-entry-card-{ident}-sql", text=sql
+        )
+        expect_card(view, "global-one", a)
+        expect_card(view, "global-two", b)
+        for control in ("global-query-history-clear", "global-query-history-export",
+                        "history-entry-card-global-one-action-open",
+                        "history-entry-card-global-one-action-delete"):
+            self.assertFalse(visible(view, key=control), control)
+
+        filtering = [*opening, *fill(3, "history-filter-bar-search-field", "global-marker-two")]
+        filtered = self.replay(filtering, until=5.0)
+        expect_card(filtered, "global-two", b)
+        self.assertFalse(visible(filtered, key="history-entry-card-global-one"))
+        dismissing = [*filtering, key(5.25, "Escape")]
+        dismissed = self.replay(dismissing, until=6.1)
+        self.assertFalse(visible(dismissed, key="global-query-history"))
+        self.expect_rendered(dismissed, key="connections-recent-view-all")
+        self.assertFalse(visible(dismissed, key="sql-editor-scroll"))
+        reopened = self.replay([*dismissing, tap(6.4, "connections-recent-view-all")], until=8.1)
+        expect_card(reopened, "global-one", a)
+        expect_card(reopened, "global-two", b)
+        self.assertEqual([file.read_bytes() for file in protected], before)
+        for database in (self.db, other):
+            for suffix in ("-journal", "-wal", "-shm"):
+                self.assertFalse(database.with_name(database.name + suffix).exists())
+
     def test_sql_history_tracks_success_failure_and_connection_across_restart(self):
         fixture(self.store, self.db)
         other = self.root / "other.sqlite"

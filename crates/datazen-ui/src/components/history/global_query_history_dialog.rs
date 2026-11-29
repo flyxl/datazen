@@ -159,6 +159,7 @@ pub struct GlobalQueryHistoryDialog<'a, S: 'static> {
     dismiss_notice: Option<CloseFn<S>>,
     page_change: Option<PageFn<S>>,
     search_edit_fn: Option<SearchFn<S>>,
+    read_only: bool,
 }
 
 #[allow(dead_code)] // reusable API; wired by the query-history host/view track
@@ -183,7 +184,14 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             dismiss_notice: None,
             page_change: None,
             search_edit_fn: None,
+            read_only: false,
         }
+    }
+
+    /// Render a first-pass history reader without unimplemented mutations.
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
     }
 
     /// Header close, Escape and outside-press all run this handler.
@@ -311,9 +319,13 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         if let Some((shown, total)) = truncation(&self.vm.page) {
             dialog = dialog.child(self.truncation_bar(k, shown, total));
         }
-        dialog = dialog.child(self.selection_bar(dark));
+        if !self.read_only {
+            dialog = dialog.child(self.selection_bar(dark));
+        }
         dialog = dialog.child(self.entry_list(dark));
-        dialog = dialog.footer(self.pagination(k));
+        if !self.read_only || self.page_change.is_some() {
+            dialog = dialog.footer(self.pagination(k));
+        }
 
         // `Dialog` mounts nothing without a dismissal handler; fall back to a
         // no-op so a host that only wants a static preview still renders.
@@ -617,6 +629,9 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
                 .selected(self.vm.selected.iter().any(|selected| selected == &id))
                 .copied(self.vm.copied_id.as_deref() == Some(id.as_str()))
                 .can_open(self.vm.can_open || self.select_query.is_some());
+            if self.read_only {
+                card = card.read_only();
+            }
             if let Some(toggle) = self.toggle_select.clone() {
                 card = card.on_toggle_select(move |s: &mut S, clicked| toggle(s, clicked));
             }

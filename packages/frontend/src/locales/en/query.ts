@@ -75,6 +75,7 @@ const pack = {
    */
   'query.historyShowingOf': 'Showing {shown} of {total} — narrow the filters to see the rest',
   'query.historyLoading': 'Loading…',
+  'query.historyLoadFailed': 'Could not read query history.',
   'query.historyClearConfirm': 'Delete all query history?',
   'query.historyClear': 'Clear all',
   'query.historyClearTitle': 'Clear query history',
