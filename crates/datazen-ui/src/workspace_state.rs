@@ -1089,6 +1089,9 @@ impl AppState {
             AdapterDelivery::NativeTransferReviewed { epoch, result } => {
                 self.native_transfer.review_completed(epoch, result);
             }
+            AdapterDelivery::NativeTransferHistoryRead { epoch, result } => {
+                self.apply_native_transfer_history(epoch, result);
+            }
             AdapterDelivery::NativeTransferFinished { epoch, result } => {
                 self.native_transfer.run_completed(epoch, result);
             }

@@ -2701,6 +2701,11 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// The confirmed native Transfer worker can expose its persisted terminal history.
+    fn supports_native_transfer_history(&self) -> bool {
+        false
+    }
+
     /// The host's persisted UI settings (N8). The default answers the fixed
     /// error, and the UI falls back to the memory port's settings — the
     /// demo path.
@@ -3228,6 +3233,7 @@ pub enum AdapterJob {
         choice: native_transfer::TransferChoice,
         allow_sql: bool,
     },
+    ReadNativeTransferHistory { epoch: u64 },
     ReviewNativeTransfer {
         epoch: u32,
         request: native_transfer::NativeTransferRequest,
@@ -3383,6 +3389,10 @@ pub enum AdapterDelivery {
     NativeTransferReviewed {
         epoch: u32,
         result: Result<String, String>,
+    },
+    NativeTransferHistoryRead {
+        epoch: u64,
+        result: Result<Vec<native_transfer::NativeTransferHistoryRow>, String>,
     },
     NativeTransferFinished {
         epoch: u32,

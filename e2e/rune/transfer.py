@@ -372,3 +372,39 @@ class TransferJourneys:
         self.assertEqual(target.read_bytes(), target_after)
         self.assertEqual(self.db.read_bytes(), source_before)
         self.assertEqual(self.store.read_bytes(), store_before)
+
+    def test_transfer_history_mounts_the_genuinely_persisted_confirmed_run_after_restart(self):
+        from offline import key
+
+        opener = [*open_tool_steps(.5, 1.0, "data-transfer"), tap(2.2, "migration-history-open")]
+        empty = self.replay(opener, until=3.8)
+        self.expect_rendered(empty, key="migration-run-empty")
+        self.assertFalse(visible(empty, key="migration-run-error"))
+        self.assertFalse((self.root / "migration-runs.json").exists())
+
+        # Invoke the existing real producer journey in this same isolated
+        # per-test root (including its restart), never insert a history row.
+        self.test_confirmed_sqlite_transfer_writes_one_terminal_history_record_and_survives_restart()
+        path = self.root / "migration-runs.json"
+        history_bytes = path.read_bytes()
+        rows = json.loads(history_bytes)
+        self.assertEqual(len(rows), 1)
+        identifier = rows[0]["id"]
+        target = self.root / "owned-transfer-history-target.sqlite"
+        before = {p: p.read_bytes() for p in (path, self.store, self.db, target)}
+        actual = self.replay([*opener, tap(4.0, f"migration-run-{identifier}")], until=5.2)
+        self.expect_rendered(actual, key=f"migration-run-status-{identifier}", text="completed · finished")
+        self.expect_rendered(actual, key=f"migration-run-count-{identifier}", text="1/1")
+        self.expect_rendered(actual, key="migration-run-detail")
+        self.assertTrue(any(node.get("key") == "migration-run-detail-outcome"
+                            and str(node.get("text", "")).endswith(": success")
+                            and not node.get("exiting")
+                            for node in actual["elements"]))
+        self.assertFalse(visible(actual, key="migration-run-reconcile"))
+        self.assertFalse(visible(actual, key="migration-run-error"))
+
+        closed = self.replay([*opener, tap(4.0, f"migration-run-{identifier}"),
+                              key(5.0, "Escape")], until=6.2)
+        self.assertFalse(visible(closed, key="migration-run-detail"))
+        self.assertFalse(visible(closed, key="migration-run-history"))
+        self.assertEqual({p: p.read_bytes() for p in before}, before)

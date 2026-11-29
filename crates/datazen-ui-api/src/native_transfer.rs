@@ -106,3 +106,18 @@ pub struct NativeSyncPreview {
 }
 
 pub const NATIVE_SYNC_ROW_LIMIT: u32 = 1000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeTransferHistoryRow {
+    pub id: String,
+    pub status: String,
+    pub outcome: String,
+    pub phase: String,
+    pub started_at: String,
+    pub selected_count: u64,
+    pub committed_count: u64,
+    pub failed_count: u64,
+    pub conflict_count: u64,
+    pub rollback_outcome: String,
+    pub error_summary: Option<String>,
+}

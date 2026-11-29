@@ -47,8 +47,19 @@ pub(crate) enum NativeTool {
     SyncPreview,
 }
 
+pub(crate) enum TransferHistoryLoad {
+    Loading,
+    Ready {
+        rows: Vec<datazen_ui_api::native_transfer::NativeTransferHistoryRow>,
+        selected: Option<String>,
+    },
+    Error,
+}
+
 #[derive(Default)]
 pub(crate) struct NativeTransferState {
+    pub(crate) history: Option<TransferHistoryLoad>,
+    pub(crate) history_epoch: u64,
     pub source: EndpointState,
     pub target: EndpointState,
     pub pairs: Vec<(String, String)>,
@@ -398,6 +409,9 @@ impl AppState {
     }
 
     pub(crate) fn set_native_tool(&mut self, tool: NativeTool) {
+        if self.native_transfer.tool != tool {
+            self.retire_native_transfer_history();
+        }
         let state = &mut self.native_transfer;
         if !state.busy() && !state.source.loading && !state.target.loading && state.tool != tool {
             for endpoint in [&mut state.source, &mut state.target] {
