@@ -307,14 +307,20 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
         ];
     }
 
+    let query = state.connection_driver_query.text.trim().to_lowercase();
+    let mut matched = false;
     for engine in engines {
+        let label = super::connections_home::engine_label(&engine);
+        if !engine.to_lowercase().contains(&query) && !label.to_lowercase().contains(&query) {
+            continue;
+        }
+        matched = true;
         let is_selected = if current.is_empty() {
             engine.eq_ignore_ascii_case("postgresql")
         } else {
             current == engine.to_ascii_lowercase()
         };
         let eng = engine.clone();
-        let label = engine.clone();
         let row_bg = if is_selected { theme.hover } else { Color::TRANSPARENT };
         list = list.child(
             row()
@@ -340,6 +346,21 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
         );
     }
 
+    if !matched {
+        list = list.child(
+            text(t("newConn.noDriversMatch"))
+                .key("new-conn-no-drivers")
+                .font(type_::LABEL)
+                .color(theme.text_secondary),
+        );
+    }
+    let search = crate::ui::field::TextField::new("new-conn-driver-search", &state.connection_driver_query)
+        .height(32.0)
+        .pad_x(8.0)
+        .placeholder(t("newConn.searchDrivers"))
+        .label(t("newConn.searchDrivers"))
+        .on_edit(|state: &mut AppState| &mut state.connection_driver_query)
+        .build(dark);
     col()
         .w(220.0)
         .h_full()
@@ -353,11 +374,7 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
                 .gap(8.0)
                 .border(1.0, theme.separator)
                 .child(text(t("newConn.selectDbType")).font(type_::LABEL).color(theme.text))
-                .child(
-                    text("从左侧选择类型")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary),
-                ),
+                .child(search),
         )
         .child(
             col()

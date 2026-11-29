@@ -1596,6 +1596,31 @@ class OfflineJourneys:
         self.expect_rendered(tree, key="connection-test")
         self.assertFalse(self.store.exists())
 
+    def test_new_connection_driver_search_filters_registry_without_changing_form(self):
+        create = tap(.5, "connections-create-first")
+        search = "new-conn-driver-search"
+        opened = [create, tap(1.4, "connection-engine-option-sqlite")]
+        filtered = [*opened, *fill(2.4, search, "  sQLi  ")]
+        tree = self.replay(filtered, until=3.8)
+        self.expect_rendered(tree, key="connection-engine-option-sqlite")
+        for other in ("postgresql", "mysql", "redis"):
+            self.assertFalse(visible(tree, key=f"connection-engine-option-{other}"))
+        self.expect_rendered(tree, key="connection-database-input", within="connection-section-file")
+
+        unmatched = [*filtered, *fill(4, search, "no-such-engine")]
+        tree = self.replay(unmatched, until=5.4)
+        self.expect_rendered(tree, key="new-conn-no-drivers")
+        self.assertFalse(visible(tree, key="connection-engine-option-sqlite"))
+        self.expect_rendered(tree, key="connection-database-input", within="connection-section-file")
+
+        closed = [*unmatched, tap(5.8, "dialog-cancel")]
+        tree = self.replay([*closed, tap(7, "connections-create-first")], until=8.3)
+        self.expect_rendered(tree, key="connection-engine-option-sqlite")
+        self.expect_rendered(tree, key="connection-engine-option-postgresql")
+        self.assertFalse(visible(tree, key="new-conn-no-drivers"))
+        self.assertFalse(self.store.exists())
+        self.assertFalse(self.db.exists())
+
     def test_connection_dialog_cancel_does_not_save_draft(self):
         actions = [tap(.5, "connections-create-first"),
                    *fill(1.4, "connection-name-input", "Unsaved draft")]

@@ -30,6 +30,7 @@ mod query_result_layout;
 mod query_history;
 mod query_library;
 mod query_snippets_menu;
+mod query_context_menu;
 pub mod wapp_icon;
 // T067: the host-side shell around a sandboxed wapp page — the lazy entry
 // resolve with its per-wapp cache, the 10s load watchdog, the reload/retry
@@ -375,6 +376,7 @@ pub fn query_workspace(
         ));
     let editor = if split && !auto_table { editor.h(editor_h).shrink() } else { editor.grow(1.0) };
 
+    query_context_menu::mount(state, dark, layer);
     query_snippets_menu::mount(state, dark, layer);
     native_query_export::dialog(state, dark, layer);
     let mut main = col()

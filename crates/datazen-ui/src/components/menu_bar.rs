@@ -347,6 +347,7 @@ pub fn next_menu_id(menus: &[MenuBarMenu], current: &str, forward: bool) -> Opti
 pub struct MenuBarState {
     /// The open menu's id; `None` = none open.
     pub open_menu: Option<String>,
+    pub open_submenu: Option<String>,
 }
 
 type ActionFn<S> = Rc<dyn Fn(&mut S)>;
@@ -361,6 +362,8 @@ type NavigateFn<S> = Rc<dyn Fn(&mut S, &str, bool)>;
 pub struct MenuBar<'a, S: 'static> {
     menus: &'a [MenuBarMenu],
     open_menu: Option<&'a str>,
+    open_submenu: Option<&'a str>,
+    on_submenu: Option<OpenFn<S>>,
     on_open: Option<OpenFn<S>>,
     on_select: Option<SelectFn<S>>,
     on_close: Option<ActionFn<S>>,
@@ -374,6 +377,8 @@ impl<'a, S: 'static> MenuBar<'a, S> {
         MenuBar {
             menus,
             open_menu,
+            open_submenu: None,
+            on_submenu: None,
             on_open: None,
             on_select: None,
             on_close: None,
@@ -386,6 +391,17 @@ impl<'a, S: 'static> MenuBar<'a, S> {
     /// host writes the open-menu id).
     pub fn on_open(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
         self.on_open = Some(Rc::new(f));
+        self
+    }
+
+    /// A parent row controls its nested popup; activating it is not a leaf action.
+    pub fn controlled_submenu(
+        mut self,
+        current: Option<&'a str>,
+        select: impl Fn(&mut S, &str) + 'static,
+    ) -> Self {
+        self.open_submenu = current;
+        self.on_submenu = Some(Rc::new(select));
         self
     }
 
@@ -563,7 +579,11 @@ impl<'a, S: 'static> MenuBar<'a, S> {
                 .iter()
                 .map(|child| self.subentry(child))
                 .collect();
-            entry = entry.submenu(children, false);
+            entry = entry.submenu(children, self.open_submenu == Some(item.id.as_str()));
+            if let Some(toggle) = self.on_submenu.clone() {
+                let id = item.id.clone();
+                entry = entry.on_select(move |s: &mut S| toggle(s, &id));
+            }
             return entry;
         }
         if let Some(select) = self.on_select.clone() {

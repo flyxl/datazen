@@ -52,6 +52,8 @@ pub(crate) struct QueryEditorTabs {
     scroll_mount: Option<u32>,
     pending_scroll: Option<[f32; 2]>,
     snippets_menu: Option<u32>,
+    pub(crate) context_point: Option<rune::PointerPress>,
+    pub(crate) context_epoch: u64,
 }
 
 impl AppState {
@@ -111,6 +113,7 @@ impl AppState {
         self.cancel_query_regex();
         self.cancel_regex_marks();
         self.query_editor_tabs.snippets_menu = None;
+        self.query_editor_tabs.context_point = None;
         self.sql.preedit("");
         self.sql.dismiss_find();
         self.sql.goto_lease = None;

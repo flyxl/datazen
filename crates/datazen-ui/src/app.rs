@@ -123,6 +123,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Rune routes menu focus/activation before the app fallback. Nothing
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.native_query_favorite_active()
+        || state.query_editor_tabs.context_point.is_some()
         || state.query_snippet_menu_owner().is_some()
         || crate::data_grid::freeze::blocks_grid_keys(state)
         || crate::data_grid::field_filter::blocks_grid_keys(state)

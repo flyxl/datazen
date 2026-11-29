@@ -286,6 +286,8 @@ pub struct AppState {
     /// T072: the generation of a remove-confirm open (`Dialog::open_epoch`);
     /// see [`Self::connection_dialog_epoch`].
     pub wapp_remove_epoch: u64,
+    /// Filters the driver list without changing the current form draft.
+    pub(crate) connection_driver_query: TextEdit,
     pub connection_name: TextEdit,
     pub connection_engine: TextEdit,
     pub(crate) connection_form_snapshots: std::collections::BTreeMap<String, crate::connections_io_state::ConnectionFormSnapshot>,
@@ -741,6 +743,7 @@ impl Default for AppState {
             wapp_action_error: None,
             wapp_remove_request: None,
             wapp_remove_epoch: 0,
+            connection_driver_query: TextEdit::new(""),
             connection_name: TextEdit::new(String::new()),
             connection_engine: TextEdit::new(String::new()),
             connection_form_snapshots: Default::default(),

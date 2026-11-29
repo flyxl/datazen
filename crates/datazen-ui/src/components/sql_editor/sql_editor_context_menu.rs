@@ -18,9 +18,8 @@
 //! - The optional-`enabled` union field stays `Option<bool>` (absent =
 //!   enabled); the builder always decides it explicitly.
 //!
-//! No production consumer yet; the workspace view wiring will call
-//! `build_sql_editor_context_menu_items` the way SqlEditor.tsx's
-//! contextmenu handler does.
+//! Both the callback-based port and the mounted Native Query canvas consume
+//! the typed SQL action specification below.
 
 use std::rc::Rc;
 
@@ -183,74 +182,54 @@ pub fn toggle_sql_line_comments(text: &str) -> String {
         .join("\n")
 }
 
-/// `buildSqlEditorContextMenuItems` — build the native context-menu items
-/// for the SQL editor. OS edit actions first; then Run / Run Selection /
-/// Format / Comment; then Add Favorite (which needs both the handler and
-/// the label, and receives the trimmed SQL only when it is non-empty).
-pub fn build_sql_editor_context_menu_items(
-    args: &BuildSqlEditorContextMenuArgs<'_>,
-) -> Vec<NativeMenuItemDef> {
-    let mod_key = format_mod_key(args.platform);
+/// Shared SQL portion of the menu. The callback port has no mutable Rune state;
+/// the native canvas dispatches these same actions against the still-owned draft.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SqlAction { Run, RunSelection, Format, Comment, AddFavorite }
+
+impl SqlAction {
+    pub(crate) const ORDER: [Self; 5] =
+        [Self::Run, Self::RunSelection, Self::Format, Self::Comment, Self::AddFavorite];
+
+    pub(crate) fn spec(self, has_sql: bool, selection: bool, modifier: &str)
+        -> (&'static str, bool, Option<String>)
+    {
+        match self {
+            Self::Run => ("run", has_sql, Some(format!("{modifier}+Enter"))),
+            Self::RunSelection => ("run-selection", selection, Some(format!("{modifier}+Enter"))),
+            Self::Format => ("format", has_sql, None),
+            Self::Comment => ("comment", has_sql || selection, Some(format!("{modifier}+/"))),
+            Self::AddFavorite => ("add-favorite", has_sql, Some(format!("{modifier}+S"))),
+        }
+    }
+}
+
+pub fn build_sql_editor_context_menu_items(args: &BuildSqlEditorContextMenuArgs<'_>) -> Vec<NativeMenuItemDef> {
     let trimmed = args.sql_text.trim();
     let mut items = native_edit_menu_items();
     items.push(NativeMenuItemDef::Separator);
-
-    if let Some(on_run) = args.handlers.on_run.clone() {
+    for cmd in SqlAction::ORDER {
+        let (label, action) = match cmd {
+            SqlAction::Run => (&args.labels.run, args.handlers.on_run.clone()),
+            SqlAction::RunSelection => (&args.labels.run_selection, args.handlers.on_run_selection.clone()),
+            SqlAction::Format => (&args.labels.format, args.handlers.on_format.clone()),
+            SqlAction::Comment => (&args.labels.comment, args.handlers.on_comment.clone()),
+            SqlAction::AddFavorite => {
+                let (Some(label), Some(on_favorite)) =
+                    (&args.labels.add_favorite, args.handlers.on_add_favorite.clone()) else { continue };
+                items.push(NativeMenuItemDef::Separator);
+                let sql = trimmed.to_owned();
+                let action: Rc<dyn Fn()> = Rc::new(move || {
+                    if !sql.is_empty() { on_favorite(&sql) }
+                });
+                (label, Some(action))
+            }
+        };
+        let Some(action) = action else { continue };
+        let (id, enabled, shortcut) = cmd.spec(!trimmed.is_empty(), args.has_selection, format_mod_key(args.platform));
         items.push(NativeMenuItemDef::Item {
-            id: "run".into(),
-            label: args.labels.run.clone(),
-            shortcut: Some(format!("{mod_key}+Enter")),
-            enabled: Some(!trimmed.is_empty()),
-            action: on_run,
+            id: id.into(), label: label.clone(), shortcut, enabled: Some(enabled), action,
         });
     }
-    if let Some(on_run_selection) = args.handlers.on_run_selection.clone() {
-        items.push(NativeMenuItemDef::Item {
-            id: "run-selection".into(),
-            label: args.labels.run_selection.clone(),
-            shortcut: Some(format!("{mod_key}+Enter")),
-            enabled: Some(args.has_selection),
-            action: on_run_selection,
-        });
-    }
-    if let Some(on_format) = args.handlers.on_format.clone() {
-        items.push(NativeMenuItemDef::Item {
-            id: "format".into(),
-            label: args.labels.format.clone(),
-            shortcut: None,
-            enabled: Some(!trimmed.is_empty()),
-            action: on_format,
-        });
-    }
-    if let Some(on_comment) = args.handlers.on_comment.clone() {
-        items.push(NativeMenuItemDef::Item {
-            id: "comment".into(),
-            label: args.labels.comment.clone(),
-            shortcut: Some(format!("{mod_key}+/")),
-            enabled: Some(!trimmed.is_empty() || args.has_selection),
-            action: on_comment,
-        });
-    }
-
-    // `if (handlers.onAddFavorite && labels.addFavorite)` — both required.
-    if let (Some(on_add_favorite), Some(label)) =
-        (args.handlers.on_add_favorite.clone(), args.labels.add_favorite.clone())
-    {
-        items.push(NativeMenuItemDef::Separator);
-        let sql = trimmed.to_string();
-        items.push(NativeMenuItemDef::Item {
-            id: "add-favorite".into(),
-            label,
-            shortcut: Some(format!("{mod_key}+S")),
-            enabled: Some(!sql.is_empty()),
-            // `() => { if (trimmed) handlers.onAddFavorite?.(trimmed); }`
-            action: Rc::new(move || {
-                if !sql.is_empty() {
-                    on_add_favorite(&sql);
-                }
-            }),
-        });
-    }
-
     items
 }

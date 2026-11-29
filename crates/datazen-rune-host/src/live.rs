@@ -2747,6 +2747,9 @@ fn ui_write(setting: &datazen_ui_api::Setting) -> UiWrite {
         datazen_ui_api::Setting::EditorFontFamily { family } => {
             UiWrite::AppPreference("editorFontFamily", serde_json::json!(family.css_family()))
         }
+        datazen_ui_api::Setting::EditorCompletionQuotePolicy { policy } => {
+            UiWrite::AppPreference("editorCompletionQuotePolicy", serde_json::json!(policy.as_wire()))
+        }
         datazen_ui_api::Setting::SqlSyntaxTheme { theme } => {
             UiWrite::AppPreference("sqlSyntaxTheme", serde_json::json!(theme.id()))
         }
@@ -3614,6 +3617,12 @@ impl DesktopAdapter for LiveAdapter {
             .and_then(datazen_ui_api::EditorFontFamily::from_css_family)
         {
             settings.push(datazen_ui_api::Setting::EditorFontFamily { family });
+        }
+        if let Some(policy) = document.get("editorCompletionQuotePolicy")
+            .and_then(serde_json::Value::as_str)
+            .and_then(datazen_ui_api::NativeEditorCompletionQuotePolicy::from_wire)
+        {
+            settings.push(datazen_ui_api::Setting::EditorCompletionQuotePolicy { policy });
         }
         if let Some(theme) = document.get("sqlSyntaxTheme")
             .and_then(|value| value.as_str())
@@ -5908,6 +5917,39 @@ mod tests {
                 serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             assert_eq!(doc, serde_json::json!({
                 "editorFontFamily": family.css_family(), "editorFontSize": 17, "keep": true,
+            }));
+            drop(app);
+            app = LiveAdapter::with_data_dir(repo.clone(), &dir);
+            assert!(app.read_ui_settings().unwrap().contains(&preference));
+        }
+    }
+
+    #[test]
+    fn editor_completion_quote_policy_round_trips_without_rewriting_legacy_values() {
+        use datazen_ui_api::{NativeEditorCompletionQuotePolicy as Policy, Setting};
+
+        let dir = temp_dir("editor-completion-quote-policy");
+        let path = dir.join("settings.json");
+        let repo = Arc::new(FileConnectionRepository::open(&dir.join("connections.json")).unwrap());
+        for old in [
+            br#"{"editorFontSize":17,"keep":true}"#.as_slice(),
+            br#"{"editorCompletionQuotePolicy":"future-unknown","editorFontSize":17,"keep":true}"#.as_slice(),
+        ] {
+            std::fs::write(&path, old).unwrap();
+            let app = LiveAdapter::with_data_dir(repo.clone(), &dir);
+            assert_eq!(app.read_ui_settings().unwrap(), vec![Setting::EditorFontSize { points: 17 }]);
+            assert_eq!(std::fs::read(&path).unwrap(), old);
+        }
+        assert_eq!(Policy::default(), Policy::Unquoted);
+        assert_eq!(Policy::from_wire("ALWAYS"), None);
+        let mut app = LiveAdapter::with_data_dir(repo.clone(), &dir);
+        for (policy, wire) in [(Policy::Always, "always"), (Policy::Both, "both"), (Policy::Unquoted, "unquoted")] {
+            let preference = Setting::EditorCompletionQuotePolicy { policy };
+            app.write_ui_setting(preference.clone()).unwrap();
+            let doc: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(doc, serde_json::json!({
+                "editorCompletionQuotePolicy": wire, "editorFontSize": 17, "keep": true,
             }));
             drop(app);
             app = LiveAdapter::with_data_dir(repo.clone(), &dir);

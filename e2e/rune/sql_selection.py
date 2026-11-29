@@ -393,7 +393,7 @@ class SqlSelectionJourneys:
         self.store.write_text(json.dumps(profile), encoding="utf-8")
         db_bytes = self.db.read_bytes()
         prefix = "SELECT customer_name FROM "
-        candidate = '"main"."customers"'
+        candidate = "main.customers"
         selected = prefix + candidate
         suffix = " ORDER BY id;"
         with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
@@ -414,6 +414,54 @@ class SqlSelectionJourneys:
         self.assertEqual([(item["success"], item["sql"].rstrip(";")) for item in history],
                          [(True, (selected + suffix).rstrip(";"))])
         self.assertEqual(self.db.read_bytes(), db_bytes)
+
+    def test_native_settings_quote_policy_controls_same_live_sqlite_worksheet(self):
+        self.sql_fixture_before()
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"ui": {"language": "en"}, "keep": 17}), encoding="utf-8")
+        before = self.db.read_bytes()
+        trigger = "settings-completion-quote-policy-trigger"
+        sql = "SELECT customer_name FROM cust"
+        ctrl_space = {"type": "key", "name": " ", "code": "Space", "base": " ", "ctrl": True}
+
+        def assert_draft(tree):
+            line = next(node for node in tree["elements"]
+                        if node.get("key") == "sql-line-0" and not node.get("exiting"))
+            text = "".join(node.get("text") or "" for node in tree["elements"]
+                           if node["path"].startswith(line["path"] + "/") and not node.get("exiting"))
+            self.assertEqual(text, sql, "showing suggestions must not edit the draft")
+            self.assertFalse(visible(tree, key="result-workspace"))
+
+        route = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
+                 {"t": 5.45, **ctrl_space}]
+        defaults = self.replay(route, until=6.0)
+        assert_draft(defaults)
+        self.expect_rendered(defaults, text="main.customers", within="sql-completion-item-0")
+        self.assertNotIn("editorCompletionQuotePolicy", json.loads(settings.read_text()))
+
+        def change(option):
+            return [*route, key(6.1, "Escape"), tap(6.7, "rail-settings"),
+                    tap(7.5, "settings-nav-editor"), tap(8.5, trigger), tap(9.4, option),
+                    tap(10.3, "settings-back"), tap(11.3, "sql-editor-scroll"),
+                    key(11.8, "End"), {"t": 12.4, **ctrl_space}]
+
+        for mode, index in [("always", "option2"), ("both", "option1")]:
+            changed = self.replay(change(index), until=13.4)
+            assert_draft(changed)
+            self.expect_rendered(changed, text='"main"."customers"', within="sql-completion-item-0")
+            self.assertEqual(visible(changed, text="main.customers", within="sql-completion-item-1"),
+                             mode == "both")
+            self.assertEqual(json.loads(settings.read_text()), {
+                "ui": {"language": "en"}, "keep": 17, "editorCompletionQuotePolicy": mode,
+            })
+        reopened = self.replay(route, until=6.0)
+        assert_draft(reopened)
+        self.expect_rendered(reopened, text='"main"."customers"', within="sql-completion-item-0")
+        self.expect_rendered(reopened, text="main.customers", within="sql-completion-item-1")
+        self.assertEqual(self.db.read_bytes(), before)
 
     def test_native_sql_editor_executes_only_exact_selection_with_literal_semicolon(self):
         original = self.sql_fixture_before()
@@ -1098,7 +1146,7 @@ class SqlSelectionJourneys:
         # explicit physical code in the script; never synthesize text to open.
         ctrl_space = {"type": "key", "name": " ", "code": "Space", "base": " ", "ctrl": True}
         prefix = "SELECT customer_name FROM "
-        candidate = '"main"."customers"'
+        candidate = "main.customers"
         route = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": prefix.rstrip()},
                  {"t": 5.35, "type": "key", "name": " ", "code": "Space"}]
 

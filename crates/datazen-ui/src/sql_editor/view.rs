@@ -129,6 +129,7 @@ pub(crate) fn panel_with_completion_scope(
         ),
         None => (sheet, None),
     };
+    let context_owner = viewport.clone();
     let panel = col()
         .key("sql-editor")
         .w_full()
@@ -162,6 +163,14 @@ pub(crate) fn panel_with_completion_scope(
                         .min_h(0.0)
                         .scroll_xy()
                         .focusable(true)
+                        .on_secondary_press(move |s: &mut crate::AppState, point: rune::PointerPress, _: &mut rune::Tx| {
+                            if context_owner.as_ref().is_some_and(|owner| owner.owns_current_query(s))
+                                && s.sql.composition().is_none()
+                            {
+                                s.query_editor_tabs.context_epoch = s.query_editor_tabs.context_epoch.wrapping_add(1);
+                                s.query_editor_tabs.context_point = Some(point);
+                            }
+                        })
                         .on_key(focused_query_canvas_key)
                         .on_scroll_offset(move |at| {
                             if let Some(scroll) = &scroll { scroll.set(at.offset); }

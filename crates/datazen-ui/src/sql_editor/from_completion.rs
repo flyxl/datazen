@@ -1,9 +1,11 @@
 //! Conservative names-only completion for a native SELECT's first FROM.
 use datazen_ui_api::{
-    BaseTableSqlGenerator, Catalog, SqlCompletionKind, infer_sql_completion_kind,
+    BaseTableSqlGenerator, Catalog, NativeEditorCompletionQuotePolicy, SqlCompletionKind,
+    infer_sql_completion_kind,
     last_bare_sql_keyword_with_offset,
 };
 
+use crate::components::sql_editor::completion::SqlCompletionDialect;
 use super::model::{COMPLETION_LIMIT, starts_with_ignore_ascii_case, word_start};
 
 pub(super) fn identifier_continuation(ch: char) -> bool {
@@ -70,6 +72,17 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
 }
 
 pub(super) fn relations(catalog: &Catalog, database: &str, prefix: &str) -> Vec<String> {
+    relations_with_policy(catalog, database, prefix, None)
+}
+
+/// Enrich only the scoped catalog source. Without a persisted policy paired
+/// with a verified active dialect, retain the existing worksheet output.
+pub(super) fn relations_with_policy(
+    catalog: &Catalog,
+    database: &str,
+    prefix: &str,
+    policy: Option<(NativeEditorCompletionQuotePolicy, &SqlCompletionDialect)>,
+) -> Vec<String> {
     let Some(node) = catalog.databases.iter().find(|db| db.name == database) else {
         return Vec::new();
     };
@@ -82,16 +95,77 @@ pub(super) fn relations(catalog: &Catalog, database: &str, prefix: &str) -> Vec<
                 .filter(move |table| starts_with_ignore_ascii_case(table, prefix))
                 .map(|table| (schema.name.as_str(), table.as_str()))
         })
-        .map(|(schema, table)| {
-            if schema.is_empty() {
-                quote.quote(table)
-            } else {
-                format!("{}.{}", quote.quote(schema), quote.quote(table))
+        .flat_map(|(schema, table)| {
+            use NativeEditorCompletionQuotePolicy::{Always, Both, Unquoted};
+
+            let qualify = |name: &dyn Fn(&str) -> String| {
+                if schema.is_empty() {
+                    name(table)
+                } else {
+                    format!("{}.{}", name(schema), name(table))
+                }
+            };
+            let Some((policy, dialect)) = policy else {
+                return [Some(qualify(&|name| quote.quote(name))), None];
+            };
+            let quoted = || qualify(&|name| dialect.quote_identifier(name));
+            let minimally_quoted = || qualify(&|name| {
+                if dialect.should_quote_identifier(name) {
+                    dialect.quote_identifier(name)
+                } else {
+                    name.to_owned()
+                }
+            });
+            match policy {
+                Always => [Some(quoted()), None],
+                Unquoted => [Some(minimally_quoted()), None],
+                Both => [Some(minimally_quoted()), Some(quoted())],
             }
         })
+        .flatten()
         .collect();
     items.sort_unstable();
     items.dedup();
     items.truncate(COMPLETION_LIMIT);
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::{DatabaseNode, SchemaNode};
+
+    #[test]
+    fn scoped_catalog_quote_policy_preserves_legacy_and_required_quotes() {
+        use NativeEditorCompletionQuotePolicy::{Always, Both, Unquoted};
+
+        let database = |name: &str, tables: &[&str]| DatabaseNode {
+            name: name.into(),
+            schemas: vec![SchemaNode {
+                name: String::new(),
+                tables: tables.iter().map(|name| (*name).to_owned()).collect(),
+                views: Vec::new(),
+            }],
+        };
+        let catalog = Catalog {
+            databases: vec![
+                database("other", &["decoy"]),
+                database("current", &["users", "select", "two words"]),
+            ],
+        };
+        let dialect = SqlCompletionDialect::for_dialect_id("sqlite");
+        let offers = |prefix, policy| {
+            relations_with_policy(&catalog, "current", prefix, Some((policy, &dialect)))
+        };
+        let legacy = relations(&catalog, "current", "us");
+        assert_eq!(legacy, ["\"users\""]);
+        assert_eq!(offers("us", Always), legacy);
+        assert_eq!(offers("us", Unquoted), ["users"]);
+        assert_eq!(offers("us", Both), ["\"users\"", "users"]);
+        for mode in [Always, Unquoted, Both] {
+            assert_eq!(offers("sel", mode), ["\"select\""]);
+            assert_eq!(offers("two", mode), ["\"two words\""]);
+            assert!(offers("dec", mode).is_empty());
+        }
+    }
 }
