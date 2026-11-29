@@ -190,3 +190,39 @@ fn normal_native_process_uses_the_profile_level_on_stderr_without_a_gui_fixture(
         assert!(!stderr.contains("Native GUI is starting"), "did not start the GUI");
     }
 }
+
+#[test]
+fn mounted_log_level_save_preserves_latest_peer_preference_and_restarts() {
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    let original = json!({"logLevel":"info","ui":{"language":"en","tablePageSize":33}});
+    fs::write(&path, serde_json::to_vec(&original).unwrap()).unwrap();
+
+    let mut rt = runtime(profile.path());
+    page(&mut rt);
+    assert_value(&rt, "Info");
+    press(&mut rt, TRIGGER);
+    let menu = rt.elements().into_iter().find(|e| !e.exiting
+        && e.key.as_deref() == Some("settings-log-level-content")).expect("select opened");
+    let choice = rt.elements().into_iter().find(|e| !e.exiting && e.role == "option"
+        && e.path.starts_with(&format!("{}/", menu.path))
+        && e.label.as_deref() == Some("Debug")).expect("real Debug option");
+
+    let mut latest = original;
+    latest["ui"]["tablePageSize"] = json!(50);
+    latest["peerExtension"] = json!({"revision":2});
+    let pending = profile.path().join("peer-write.json");
+    fs::write(&pending, serde_json::to_vec(&latest).unwrap()).unwrap();
+    fs::rename(pending, &path).unwrap();
+
+    press(&mut rt, &choice.path);
+    assert_value(&rt, "Debug");
+    latest["logLevel"] = json!("debug");
+    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), latest);
+    drop(rt);
+
+    let mut reopened = runtime(profile.path());
+    page(&mut reopened);
+    assert_value(&reopened, "Debug");
+    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), latest);
+}
