@@ -336,3 +336,42 @@ fn live_grid_density_selector_keeps_durable_choice_on_failed_save() {
     settled(&mut reopened);
     assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("selected result"));
 }
+
+#[test]
+fn mounted_striping_strict_save_refuses_blank_then_preserves_latest_peer_fields_on_restart() {
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    let initial = json!({
+        "ui": {"language":"en", "themeMode":"light", "tablePageSize":50},
+        "unrelated": {"revision":1}
+    });
+    fs::write(&path, serde_json::to_vec(&initial).unwrap()).unwrap();
+    let mut rt = open(profile.path(), false);
+    assert_switch(&rt, true);
+
+    // An existing but blank file is not permission to replace the profile.
+    let blank = b" \n";
+    fs::write(&path, blank).unwrap();
+    press(&mut rt, SWITCH);
+    assert_switch(&rt, true);
+    assert_eq!(fs::read(&path).unwrap(), blank);
+    let _ = find(&rt, "settings-error");
+
+    // A peer has restored preferences while the original Settings is open.
+    let mut latest = initial;
+    latest["ui"]["tablePageSize"] = json!(100);
+    latest["unrelated"] = json!({"revision":2,"keep":[1,2]});
+    let pending = profile.path().join("peer-write.json");
+    fs::write(&pending, serde_json::to_vec(&latest).unwrap()).unwrap();
+    fs::rename(pending, &path).unwrap();
+    press(&mut rt, SWITCH);
+    assert_switch(&rt, false);
+    latest["gridAlternatingRows"] = json!(false);
+    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), latest);
+    drop(rt);
+
+    let reopened = open(profile.path(), false);
+    assert_switch(&reopened, false);
+    assert_eq!(reopened.state.table_page_size(), 100);
+    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), latest);
+}
