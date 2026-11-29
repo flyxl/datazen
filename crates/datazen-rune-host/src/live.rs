@@ -1138,6 +1138,7 @@ impl LiveAdapter {
         let runner = SessionRunner {
             pinned: None,
             session: Arc::clone(&source_session),
+            verified_sqlite_nulls: false,
         };
         let context = crate::host_request_context().clone();
         let binding = TargetBinding {
@@ -1618,16 +1619,19 @@ impl datazen::migration::schema_diff::api::ComparisonPreviewHost for NoPreview {
 struct SessionRunner {
     session: Arc<Mutex<LiveSession>>,
     pinned: Option<(Arc<dyn DatabaseDriver>, ConnectionHandle)>,
+    verified_sqlite_nulls: bool,
 }
 
 #[async_trait::async_trait]
 impl TargetCommandRunner for SessionRunner {
+    fn accepts_verified_sql_nulls(&self) -> bool { self.pinned.is_none() && self.verified_sqlite_nulls }
+
     async fn run(
         &self,
         _context: &RequestContext,
         _binding: &TargetBinding,
         command: &str,
-        input: serde_json::Value,
+        mut input: serde_json::Value,
     ) -> Result<Vec<serde_json::Value>, ApiError> {
         let (driver, handle) = if let Some(binding) = &self.pinned {
             binding.clone()
@@ -1638,13 +1642,29 @@ impl TargetCommandRunner for SessionRunner {
                 session.handle.clone().ok_or_else(session_closed)?,
             )
         };
+        if let Some(fields) = input.as_object_mut() {
+            fields.remove(datazen_driver_api::VERIFIED_SQL_NULLS);
+            if command == "query" && self.accepts_verified_sql_nulls() && driver.driver_type() == "sqlite" {
+                fields.insert(datazen_driver_api::VERIFIED_SQL_NULLS.into(), true.into());
+            }
+        }
         let result = driver
             .execute_command(&handle, command, input)
             .await
             .map_err(|error| ApiError::new(ApiErrorCode::ServiceUnavailable, error.to_string()))?;
+        let mut data = result.data;
+        if !self.accepts_verified_sql_nulls() || driver.driver_type() != "sqlite" {
+            if let Some(items) = data.get_mut("results").and_then(serde_json::Value::as_array_mut) {
+                for item in items {
+                    if let Some(fields) = item.as_object_mut() {
+                        fields.remove(datazen_driver_api::VERIFIED_SQL_NULLS);
+                    }
+                }
+            }
+        }
         Ok(vec![serde_json::json!({
             "kind": "commandResult",
-            "data": result.data,
+            "data": data,
         })])
     }
 }
@@ -1693,6 +1713,7 @@ async fn read_table(
     let runner = SessionRunner {
         pinned: bound.map(|_| (Arc::clone(&driver), handle.clone())),
         session: Arc::clone(session),
+        verified_sqlite_nulls: bound.is_none() && driver_type == "sqlite",
     };
     let context = crate::host_request_context().clone();
     let binding = TargetBinding {

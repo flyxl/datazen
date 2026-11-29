@@ -29,12 +29,12 @@ class GridDragJourney:
         def right(at, cell):
             return {"t": at, "type": "secondary-click", "key": cell}
 
-        for cell in ("cell-0-1", "cell-1-1"):
+        for cell in ("cell-0-1", "cell-1-1", "cell-0-3"):
             tree = self.replay([*OPEN, right(5.3, cell)], until=5.9)
             self.expect_rendered(tree, text="Copy", within=menu)
             self.expect_rendered(tree, text="More actions", within=menu)
 
-        for cell in ("cell-0-2", "cell-0-3"):
+        for cell in ("cell-0-2",):
             tree = self.replay([*OPEN, right(5.3, cell)], until=5.9)
             self.expect_rendered(tree, text="More actions", within=menu)
             self.assertFalse(visible(tree, text="Copy", within=menu))

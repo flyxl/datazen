@@ -136,7 +136,7 @@ pub async fn execute_standard_sql_command<D: DatabaseDriver + ?Sized>(
 /// route the statement to the right one. Callers pass this to
 /// [`DatabaseDriver::query_multi_at`] / [`DatabaseDriver::execute_at`], which
 /// apply the rewrite *and* the routing.
-fn sql_input_with_target<'a>(
+pub fn sql_input_with_target<'a>(
     input: &'a serde_json::Value,
     command: &str,
 ) -> Result<(String, SqlTarget<'a>), DriverError> {
