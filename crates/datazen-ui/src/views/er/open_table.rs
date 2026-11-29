@@ -18,31 +18,7 @@ fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<Nat
         || !s.er_schema.as_ref().is_some_and(|(db, sc)| db == database && sc == schema)
         || table.trim() != table || table.is_empty() || database != schema
     { return None; }
-    let connection = s.desktop_connection.as_ref()?;
-    let session = s.navigator_value_search_session_generation?;
-    if !s.desktop_connections.as_ref()?.iter().any(|p| &p.id == connection && p.engine == "sqlite") {
-        return None;
-    }
-    let catalog = s.desktop_catalog.as_ref()?;
-    let mut found = false;
-    for db in &catalog.databases {
-        for candidate in &db.schemas {
-            if candidate.views.iter().any(|name| name == table) {
-                return None;
-            }
-            for name in &candidate.tables {
-                if name == table {
-                    if found || db.name != database || candidate.name != schema {
-                        return None;
-                    }
-                    found = true;
-                }
-            }
-        }
-    }
-    if !found { return None; }
-    Some(NativeStructureTarget { connection: connection.clone(), session,
-        database: database.into(), schema: schema.into(), table: table.into() })
+    crate::views::navigator_object_structure::sqlite_table_target(s, database, schema, table)
 }
 pub(crate) fn bind(s: &AppState, db: &str, schema: &str, table: &str, node: El) -> El {
     let Some(owner) = target(s, db, schema, table) else { return node; };
