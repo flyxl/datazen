@@ -263,7 +263,7 @@ fn landing(
 
 /// A1 hero: title, live counts and the engine badge cluster (React HomeHero).
 fn home_hero(
-    _state: &AppState,
+    state: &AppState,
     theme: tok::Theme,
     dark: bool,
     connections: &[ConnectionProfile],
@@ -274,7 +274,21 @@ fn home_hero(
     engines.dedup();
     let engine_count = engines.len();
     let connection_count = connections.len();
-    let group_count = 0usize; // group metadata not exposed by ConnectionProfile yet
+    // Match React's distinct nonempty group labels among saved connections,
+    // not the navigator's folder inventory (which can include empty folders).
+    let group_count = state.native_folders.view.as_ref()
+        // Never assign saved groups to fallback demo rows.
+        .filter(|_| state.desktop_connections.is_some())
+        .map_or(0, |view| {
+            use std::collections::HashSet;
+            let saved_ids: HashSet<_> = connections.iter().map(|profile| profile.id.as_str()).collect();
+            view.memberships
+                .iter()
+                .filter(|(id, group)| saved_ids.contains(id.as_str()) && !group.is_empty())
+                .map(|(_, group)| group.as_str())
+                .collect::<HashSet<_>>()
+                .len()
+        });
     let (count_text, count_spans) =
         counts_line(connection_count, group_count, engine_count, theme.text);
 
@@ -934,4 +948,72 @@ fn engine_hue(engine: &str) -> f32 {
 /// Text that stays readable on the accent fill in both appearances.
 fn on_accent() -> Color {
     palette::on_accent(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::native_connection_folders::NativeFolderView;
+    use rune::{Cx, Env, Runtime};
+
+    fn mounted_home(state: &AppState, _: &mut Cx<AppState>) -> El {
+        connections_home(state, tok::theme(false), false)
+    }
+
+    #[test]
+    fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() {
+        let profiles = [("one", "Alpha"), ("two", "Beta"), ("three", "Gamma")];
+        let mut state = AppState::default();
+        state.desktop_connections = Some(profiles.into_iter().map(|(id, name)| ConnectionProfile {
+            id: id.into(),
+            name: name.into(),
+            engine: "sqlite".into(),
+            host: None,
+        }).collect());
+        state.native_folders.view = Some(NativeFolderView {
+            names: ["old", "Old", "empty-folder"].into_iter().map(str::to_owned).collect(),
+            memberships: [("one", "old"), ("two", "old"), ("three", "Old"), ("gone", "stale")]
+                .into_iter().map(|(id, label)| (id.into(), label.into())).collect(),
+        });
+        let mut rt = Runtime::new(state, mounted_home, (1440.0, 816.0), Env {
+            system_dark: false,
+            scale: 1.0,
+        });
+        let assert_groups = |rt: &Runtime<AppState>, groups| {
+            let subtitle = rt.elements().into_iter()
+                .find(|el| el.key.as_deref() == Some("connections-home-subtitle") && !el.exiting)
+                .expect("mounted home subtitle");
+            let expected = format!(
+                "3 {} · {groups} {} · 1 {}",
+                t("connWin.home.hero.subtitleConnections"),
+                t("connWin.home.hero.subtitleGroups"),
+                t("connWin.home.hero.subtitleTypes"),
+            );
+            assert_eq!(subtitle.text.as_deref(), Some(expected.as_str()));
+        };
+        rt.frame(0.0);
+        assert_groups(&rt, 2);
+
+        let (x, y) = rt.find("home-connections-filter").expect("mounted filter");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        rt.paste("Alpha");
+        rt.frame(0.0);
+        assert_eq!(rt.state.connection_search.text, "Alpha");
+        let cards = rt.elements();
+        assert!(cards.iter().any(|el| el.key.as_deref() == Some("home-conn-card-one") && !el.exiting));
+        assert!(!cards.iter().any(|el| el.key.as_deref() == Some("home-conn-card-two") && !el.exiting));
+        assert_groups(&rt, 2);
+
+        rt.state.native_folders.view.as_mut().unwrap().memberships[2].1.clear();
+        rt.invalidate();
+        rt.frame(0.0);
+        assert_groups(&rt, 1);
+
+        rt.state.native_folders.view = None;
+        rt.invalidate();
+        rt.frame(0.0);
+        assert_groups(&rt, 0);
+    }
 }
