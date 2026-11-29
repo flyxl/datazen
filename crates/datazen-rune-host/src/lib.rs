@@ -20,6 +20,8 @@ pub mod settings;
 mod installed_language_packs;
 pub mod snippets;
 pub mod store;
+#[cfg(unix)]
+mod saved_delete_controller;
 pub mod tray;
 mod wapp_listing;
 mod wapp_review;

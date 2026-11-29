@@ -121,6 +121,7 @@ pub struct AppState {
     pub filter_column: u32,
     pub filter_editor: TextEdit,
     /// Navigator/object-tree filter text (A1: value search/filter).
+    pub(crate) navigator_saved_delete: crate::views::navigator_saved_delete::SavedDelete,
     pub(crate) navigator_connection_menu: Option<crate::views::NavigatorConnectionMenuRequest>,
     pub(crate) navigator_table_structure_menu: Option<crate::views::navigator_object_structure::Request>,
     pub navigator_filter: TextEdit,
@@ -679,6 +680,7 @@ impl Default for AppState {
             filter: None,
             filter_column: 0,
             filter_editor: TextEdit::new(String::new()),
+            navigator_saved_delete: Default::default(),
             navigator_connection_menu: None,
             navigator_table_structure_menu: None,
             navigator_filter: TextEdit::new(String::new()),

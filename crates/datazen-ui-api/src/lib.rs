@@ -12,6 +12,7 @@ pub use native_installed_language_packs::{NativeInstalledLanguagePack, NativeIns
 pub mod native_query_regex;
 pub mod native_sql_format;
 pub mod native_sql_close;
+pub mod native_saved_delete;
 mod native_bound_structure;
 pub use native_bound_structure::NativeStructureTarget;
 pub use native_saved_tunnels::{NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError};
@@ -2416,6 +2417,18 @@ impl NativeNewQueryShortcut {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
+    fn supports_native_saved_delete(&self) -> bool { false }
+
+    fn begin_native_saved_delete(
+        &mut self, _request: native_saved_delete::Request,
+    ) -> Result<(), native_saved_delete::Outcome> {
+        Err(native_saved_delete::Outcome::Unavailable)
+    }
+
+    fn poll_native_saved_delete(&mut self) -> Option<native_saved_delete::Delivery> { None }
+
+    fn cancel_native_saved_delete(&mut self, _owner: native_saved_delete::Owner) {}
+
     /// Only stock hosts with a targeted, conflict-checked profile store expose folder editing.
     fn native_connection_folders(&self) -> Option<&dyn native_connection_folders::NativeConnectionFolders> { None }
 

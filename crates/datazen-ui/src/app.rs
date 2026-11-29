@@ -129,6 +129,7 @@ pub fn init_state() -> AppState {
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if state.sql_close_request.is_some() { return true; }
+    if crate::views::navigator_saved_delete::blocks_keys(state) { return true; }
     // Rune routes menu focus/activation before the app fallback. Nothing
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.global_query_history_active()
@@ -302,6 +303,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     { dirty |= native_sync_window::poll_open(state, tx); }
     dirty |= state.tick_global_query_history();
+    dirty |= crate::views::navigator_saved_delete::tick(state);
     dirty |= crate::views::navigator::folder_live::retire_stale(state);
     dirty |= crate::views::navigator_object_structure::retire_stale(state);
     dirty |= state.query_copy_feedback_tick(now);

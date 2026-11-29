@@ -150,6 +150,7 @@ impl AppState {
         match self.desktop.list_connections() {
             Ok(connections) => {
                 self.desktop_connections = Some(connections);
+                self.navigator_saved_delete.inventory_reloaded();
                 self.desktop_error = None;
                 self.connections_load_error = None;
             }

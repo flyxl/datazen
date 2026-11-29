@@ -75,6 +75,7 @@ impl AppState {
         if self.active != crate::Section::Connections
             || self.connection_dialog_open || self.import_dialog_open
             || self.connection_rename.is_some() || self.connection_is_open(id)
+            || crate::views::navigator_saved_delete::in_flight(self)
             || !self.desktop.supports_connection_rename()
             || !self.desktop_connections.as_ref().is_some_and(|rows| {
                 rows.iter().filter(|row| row.id == id).count() == 1
@@ -105,7 +106,8 @@ impl AppState {
         let name = draft.name.text.trim().to_owned();
         let result = if name.is_empty() || name.chars().any(char::is_control) {
             Err("Enter a valid connection name.".into())
-        } else if self.active != crate::Section::Connections || self.connection_is_open(&id) {
+        } else if self.active != crate::Section::Connections || self.connection_is_open(&id)
+            || crate::views::navigator_saved_delete::in_flight(self) {
             Err("The saved connection is no longer available for Rename.".into())
         } else {
             self.desktop.rename_saved_connection(&id, &token, &name)
