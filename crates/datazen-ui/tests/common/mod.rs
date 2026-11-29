@@ -526,6 +526,7 @@ impl DesktopAdapter for JobAdapter {
             | AdapterJob::PreviewNativeSync { .. }
             | AdapterJob::CompareNativeSchema { .. }
             | AdapterJob::RunNativeTransfer { .. }
+            | AdapterJob::RunNativeWorkflowById { .. }
             | AdapterJob::ReadQueryHistory { .. }
             | AdapterJob::SaveNativeQueryCsv { .. }
             | AdapterJob::ReadKv(_)

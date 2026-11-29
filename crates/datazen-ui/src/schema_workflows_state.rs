@@ -278,37 +278,36 @@ impl AppState {
     }
 
     pub(crate) fn set_native_workflow_report(&mut self, result: datazen_ui_api::NativeWorkflowRun) {
+        let Some((panel_id, saved_id)) = self.workflow_pending_native_run.take() else {
+            return; // canceled/closed pane, never deliver to a new or legacy pane
+        };
+        if saved_id != result.workflow_id
+            || self.workflow_saved_panel_ids.get(&panel_id) != Some(&saved_id) {
+            self.clear_workflow_results();
+            self.workflow_operation_error = Some("The workflow result did not match the saved ID.".into());
+            return;
+        }
         let report = WorkflowExecutionResult::from_native_report(result.report);
-        self.set_workflow_report(
-            result.summaries,
-            report,
-            result.history_run_id.map(|run_id| (result.workflow_id, run_id)),
-        );
+        self.set_workflow_report(result.summaries, report, Some((panel_id, result.history_run_id)));
     }
 
     fn set_workflow_report(
         &mut self,
         results: Vec<WorkflowStepResult>,
         report: WorkflowExecutionResult,
-        provenance: Option<(String, String)>,
+        delivery: Option<(String, Option<String>)>,
     ) {
         self.workflow_execution = Some(report);
         self.workflow_results = results;
         let order = self.workflow_step_order();
         let answer = self.workflow_execution.clone();
-        if let Some(panel) = self
-            .workflow_panels
-            .iter_mut()
-            .find_map(|panel| match panel {
-                crate::views::workflow_page::WorkflowPanel::Run(run) if run.is_executing => {
-                    Some(run)
-                }
-                _ => None,
-            })
-        {
-            let run_id = provenance.filter(|(workflow_id, _)| {
-                workflow_id == &panel.workflow_id && answer.as_ref().is_some_and(|report| report.success)
-            }).map(|(_, run_id)| run_id);
+        if let Some(panel) = self.workflow_panels.iter_mut().find_map(|panel| match panel {
+            crate::views::workflow_page::WorkflowPanel::Run(run) if run.is_executing
+                && delivery.as_ref().is_none_or(|(panel_id, _)| panel_id == &run.id) => Some(run),
+            _ => None,
+        }) {
+            let run_id = delivery.and_then(|(_, run_id)| run_id)
+                .filter(|_| answer.as_ref().is_some_and(|report| report.success));
             self.workflow_add_dashboard.set_run_provenance(panel.id.clone(), run_id);
             panel.is_executing = false;
             panel.result = answer;
@@ -322,6 +321,7 @@ impl AppState {
     /// T145: the catch branch resets the executing panel (React's
     /// `isExecuting: false`).
     pub fn clear_workflow_results(&mut self) {
+        self.workflow_pending_native_run = None;
         self.workflow_results.clear();
         self.workflow_execution = None;
         for panel in &mut self.workflow_panels {

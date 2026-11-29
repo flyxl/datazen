@@ -618,7 +618,7 @@ steps:
         boards = self.root / "dashboards.json"
         workflows = self.root / "workflows.json"
         history = self.root / "workflow-run-history.json"
-        name = "e2e-typed-workflow-widget"
+        name = "Typed_Workflow_E2E"
 
         self.replay([tap(.5, "rail-dashboards"), tap(1.8, "dashboard-create-first")], until=3.0)
         actual = json.loads(boards.read_bytes())
@@ -638,8 +638,16 @@ steps:
             tap(save_at, "workflow-yaml-save"),
         ], until=save_at + 1.6)
         self.expect_rendered(saved, key=f"workflow-{name}")
+        (original,) = json.loads(workflows.read_bytes())
+        self.assertEqual(original["name"], name)
+        self.assertNotEqual(original["id"], name, "real native save must distinguish ID and display name")
+        # A valid stable ID matching the other workflow's displayed row key
+        # must not redirect execution, report provenance, or Dashboard binding.
+        decoy = dict(original, id=name, name="Different visible workflow",
+                     definitionYaml=f"id: {name}\nname: Different visible workflow\ndescription: Decoy\n"
+                                    "steps:\n  - type: query\n    id: decoy\n    sql: SELECT 777 AS wrong\n")
+        workflows.write_text(json.dumps([original, decoy]), encoding="utf-8")
         persisted = workflows.read_bytes()
-        (original,) = json.loads(persisted)
         self.assertFalse(history.exists())
 
         mount = [
@@ -671,7 +679,10 @@ steps:
         self.assertEqual((widget["dashboardId"], widget["workflowId"]), ("ops", original["id"]))
         self.assertEqual((widget["viewMode"], widget["refreshMode"]), ("table", "manual"))
         self.assertEqual(workflows.read_bytes(), persisted)
-        self.assertEqual(len(json.loads(history.read_bytes())), 2, "attach must not run workflow")
+        recorded = json.loads(history.read_bytes())
+        self.assertEqual(len(recorded), 2, "attach must not run workflow")
+        self.assertEqual({item["workflowId"] for item in recorded}, {original["id"]})
+        self.assertFalse(visible(attached, text="777"))
 
         after_attach, after_runs = boards.read_bytes(), history.read_bytes()
         restored = self.replay([tap(.55, "rail-dashboards"), tap(2.0, "dashboard-exact-board-ops")], until=3.4)

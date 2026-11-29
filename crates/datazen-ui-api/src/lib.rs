@@ -3165,6 +3165,12 @@ pub enum AdapterJob {
         name: String,
         variables: std::collections::BTreeMap<String, serde_json::Value>,
     },
+    /// Real native Workflow run targeting only the authoritative saved ID.
+    RunNativeWorkflowById {
+        generation: u32,
+        workflow_id: String,
+        variables: std::collections::BTreeMap<String, serde_json::Value>,
+    },
     /// Load the newest persisted query history for one open connection.
     SaveNativeQueryCsv {
         result_id: u32,

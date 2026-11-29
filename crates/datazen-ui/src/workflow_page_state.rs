@@ -73,12 +73,19 @@ impl AppState {
     pub fn fetch_workflow_list(&mut self) {
         self.workflow_context_menu = None;
         self.workflow_list_loading = true;
-        self.workflow_list = match self.desktop.native_workflow_list() {
-            Ok(flows) => flows.into_iter().map(WorkflowListItem::from_native).collect(),
-            Err(_) => self.host_workflows().iter().map(WorkflowListItem::from_workflow).collect(),
-        };
-        self.workflow_list_loading = false;
         self.workflow_store_error = None;
+        match self.desktop.native_workflow_list() {
+            Ok(flows) => self.workflow_list = flows.into_iter().map(WorkflowListItem::from_native).collect(),
+            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
+                self.workflow_list = self.host_workflows().iter().map(WorkflowListItem::from_workflow).collect();
+            }
+            Err(error) => {
+                self.workflow_list.clear();
+                self.workflow_store_error = Some(error.clone());
+                self.workflow_operation_error = Some(error);
+            }
+        }
+        self.workflow_list_loading = false;
     }
 
     /// React's `reloadConnections` (the page's `savedConnections`): the
@@ -138,12 +145,20 @@ impl AppState {
     /// cleared (`clearWorkflowResult`).
     fn open_workflow_run_panel(&mut self, workflow: &WorkflowListItem) {
         if let Some(existing) = self.workflow_panels.iter().find(|panel| {
-            matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow.id)
+            matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow.id
+                && self.workflow_saved_panel_ids.get(&run.id) == workflow.saved_id.as_ref())
         }) {
             self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
         }
         let id = self.next_workflow_panel_id("wf");
+        if let Some(saved_id) = workflow.saved_id.as_ref().filter(|id| !id.is_empty()) {
+            self.workflow_saved_panel_ids.insert(id.clone(), saved_id.clone());
+        } else if workflow.saved_id.is_some() {
+            // An invalid native identity is never converted to a demo/name job.
+            self.workflow_operation_error = Some("The selected workflow has no saved ID.".into());
+            return;
+        }
         self.workflow_panels.push(WorkflowPanel::Run(WorkflowRunPanel {
             workflow_id: workflow.id.clone(),
             workflow_name: workflow.name.clone(),
@@ -332,6 +347,11 @@ impl AppState {
         };
         let was_active = self.workflow_active_panel.as_deref() == Some(panel_id);
         let closed = self.workflow_panels.remove(index);
+        self.workflow_saved_panel_ids.remove(panel_id);
+        self.workflow_add_dashboard.forget_panel(panel_id);
+        if self.workflow_pending_native_run.as_ref().is_some_and(|(pending, _)| pending == panel_id) {
+            self.workflow_pending_native_run = None;
+        }
         if was_active {
             // React: `next[Math.min(idx, next.length - 1)].id`, else `null`.
             let neighbour = self
@@ -376,11 +396,20 @@ impl AppState {
     /// vars)`: the native job uses only this panel's declarations and inputs.
     /// Empty inputs are left to the engine's default/required handling.
     pub fn execute_active_workflow(&mut self) {
+        if self.workflow_loading.is_some() {
+            return;
+        }
         let Some(run) = self.active_workflow_run_panel() else {
             return;
         };
         let panel_id = run.id.clone();
         let workflow_id = run.workflow_id.clone();
+        let saved_id = self.workflow_saved_panel_ids.get(&panel_id).cloned();
+        if saved_id.is_none() && !matches!(self.desktop.native_workflow_list(),
+            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED) {
+            self.workflow_operation_error = Some("The selected workflow has no verified saved ID.".into());
+            return;
+        }
         let mut variables = std::collections::BTreeMap::new();
         for (definition, edit) in &run.variables {
             if edit.text.is_empty() {
@@ -409,6 +438,22 @@ impl AppState {
         // React's `clearWorkflowResult()` before the run.
         self.workflow_results.clear();
         self.workflow_execution = None;
+        if let Some(saved_id) = saved_id {
+            self.workflow_add_dashboard.forget_panel(&panel_id);
+            let generation = self.next_workflow_generation();
+            if self.desktop.begin_job(AdapterJob::RunNativeWorkflowById {
+                generation,
+                workflow_id: saved_id.clone(),
+                variables,
+            }) {
+                self.workflow_pending_native_run = Some((panel_id, saved_id));
+                self.workflow_loading = Some(generation);
+            } else {
+                self.clear_workflow_results();
+                self.workflow_operation_error = Some("Could not start the saved workflow by ID.".into());
+            }
+            return;
+        }
         self.run_workflow_by_name(&workflow_id, variables);
     }
 
@@ -653,9 +698,20 @@ impl AppState {
     /// The confirmed workflow's run panels close and the list reloads.
     pub fn workflow_deleted(&mut self, workflow_id: &str) {
         let active_id = self.workflow_active_panel.clone();
-        self.workflow_panels.retain(|panel| {
-            !matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow_id)
-        });
+        let retired: Vec<_> = self.workflow_panels.iter().filter_map(|panel| {
+            match panel {
+                WorkflowPanel::Run(run) if run.workflow_id == workflow_id => Some(run.id.clone()),
+                _ => None,
+            }
+        }).collect();
+        self.workflow_panels.retain(|panel| !retired.iter().any(|id| id == panel.id()));
+        for id in retired {
+            self.workflow_saved_panel_ids.remove(&id);
+            self.workflow_add_dashboard.forget_panel(&id);
+            if self.workflow_pending_native_run.as_ref().is_some_and(|(pending, _)| pending == &id) {
+                self.workflow_pending_native_run = None;
+            }
+        }
         if active_id
             .as_deref()
             .is_some_and(|id| self.workflow_panels.iter().all(|panel| panel.id() != id))
@@ -809,13 +865,14 @@ impl AppState {
         }
         match self.desktop.native_workflow_list() {
             Ok(records) => {
-                let mut matching = records.iter().filter(|record| record.name == row.name);
-                let target = matching.next().ok_or(())?;
-                if target.id.is_empty() || matching.next().is_some()
-                    || records.iter().filter(|record| record.id == target.id).count() != 1 {
+                let id = row.saved_id.as_ref().filter(|id| !id.is_empty()).ok_or(())?;
+                let mut exact = records.iter().filter(|record| &record.id == id);
+                let target = exact.next().ok_or(())?;
+                if target.name != row.name || exact.next().is_some()
+                    || records.iter().filter(|record| record.name == row.name).count() != 1 {
                     return Err(());
                 }
-                Ok(Some(target.id.clone()))
+                Ok(Some(id.clone()))
             }
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => Ok(None),
             Err(_) => Err(()),
