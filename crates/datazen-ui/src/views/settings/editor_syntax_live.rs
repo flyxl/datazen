@@ -81,7 +81,23 @@ pub(super) fn completion_quote_policy_row(state: &AppState, kit: &Kit, overlays:
                 state.save_editor_completion_quote_policy(policy);
             }
         });
-    let field = editor_preference_trigger(select, &editor_field_kit(kit), overlays);
+    let mut field = editor_preference_trigger(select, &editor_field_kit(kit), overlays);
+    if state.settings_content.open_select.is_none() {
+        field = field.on_key(|state: &mut AppState, event, tx| {
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                || tx.focused() != Some("settings-completion-quote-policy-trigger")
+                || state.active != crate::types::Section::Settings
+                || state.settings_section() != "editor"
+                || state.settings_content.open_select.is_some()
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                state.settings_content.toggle_select(SettingsSelect::QuotePolicy);
+            }
+            true
+        });
+    }
     setting_row(kit, overlays, "settings-completion-quote-policy-row".to_owned(), label,
         Some(t("settings.editorCompletionQuotePolicyHint")), field)
 }

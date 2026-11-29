@@ -444,7 +444,8 @@ class SqlSelectionJourneys:
 
         def change(option):
             return [*route, key(6.1, "Escape"), tap(6.7, "rail-settings"),
-                    tap(7.5, "settings-nav-editor"), tap(8.5, trigger), tap(9.4, option),
+                    tap(7.5, "settings-nav-editor"), tap(8.5, trigger),
+                    key(8.75, "Escape"), key(9.0, "Enter"), tap(9.4, option),
                     tap(10.3, "settings-back"), tap(11.3, "sql-editor-scroll"),
                     key(11.8, "End"), {"t": 12.4, **ctrl_space}]
 
