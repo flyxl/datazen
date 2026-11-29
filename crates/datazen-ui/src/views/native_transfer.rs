@@ -92,11 +92,8 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
         return panel.child(label("native-transfer-loading", "Reading catalog…", theme));
     }
     if let Some(error) = &endpoint.error {
-        return panel.child(label(
-            "native-transfer-endpoint-error",
-            error.clone(),
-            theme,
-        ));
+        let panel = panel.child(label("native-transfer-endpoint-error", error.clone(), theme));
+        return panel.children(schema_diff_endpoints::retry_action(state, side, theme));
     }
     let Some(catalog) = &endpoint.catalog else {
         return panel;

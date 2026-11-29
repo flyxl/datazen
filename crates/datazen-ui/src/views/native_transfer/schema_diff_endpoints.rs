@@ -27,6 +27,14 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .child(pair)
 }
 
+/// Real retry only for the current failed Schema Diff endpoint. The queued
+/// action carries the precise side, epoch and original table choice.
+pub(super) fn retry_action(state: &AppState, side: TransferSide, theme: tok::Theme) -> Option<El> {
+    let (epoch, choice) = state.native_transfer.schema_catalog_retry_owner(side)?;
+    Some(super::button(format!("native-schema-retry-{}", side.key()), crate::i18n::t("common.retry"), theme,
+        move |s| s.retry_schema_catalog(side, epoch, choice.clone())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,6 +64,65 @@ mod tests {
             assert!(rect(control)[2] > 0.0, "expected real existing {control}");
         }
         (rect(CARD), rect("native-transfer-source"), rect("native-transfer-target"))
+    }
+
+    #[test]
+    fn mounted_schema_diff_retries_one_current_failed_endpoint_and_ignores_stale_delivery() {
+        use datazen_ui_api::{AdapterJob, ColumnFilter, ColumnSort, DesktopAdapter, TablePage};
+        use datazen_ui_api::native_transfer::{TransferCatalog, TransferChoice};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Capture(Rc<RefCell<Vec<AdapterJob>>>);
+        impl DesktopAdapter for Capture {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+            fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("no table row reads") }
+            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> { panic!("no writes") }
+            fn begin_job(&mut self, job: AdapterJob) -> bool { self.0.borrow_mut().push(job); true }
+        }
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        let mut state = AppState::default();
+        state.desktop = Box::new(Capture(jobs.clone()));
+        state.native_transfer.tool = NativeTool::SchemaDiff;
+        let source = TransferChoice { connection_id: "source".into(), table: Some("named table".into()) };
+        let target = TransferCatalog {
+            choice: TransferChoice { connection_id: "target".into(), table: Some("target table".into()) },
+            tables: vec!["target table".into()], columns: vec!["id".into()], identity: "target-id".into(),
+            read_only: true, sql_scope: None,
+        };
+        state.native_transfer.target.catalog = Some(target.clone());
+        state.choose_transfer(TransferSide::Source, source.clone());
+        let old = match &jobs.borrow()[0] {
+            AdapterJob::ReadNativeTransfer { epoch, .. } => *epoch,
+            _ => panic!("wrong initial job"),
+        };
+        state.native_transfer.read_completed(old, TransferSide::Source, Err("owned failure".into()));
+        let mut rt = Runtime::new(state, mounted_view, (900.0, 640.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        let (x, y) = rt.find("native-schema-retry-source").expect("real Schema Diff retry control");
+        rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0); rt.settle_all();
+        assert!(rt.find("native-schema-retry-source").is_none());
+        rt.state.retry_schema_catalog(TransferSide::Source, old, source.clone());
+        let list = jobs.borrow();
+        assert_eq!(list.len(), 2);
+        let fresh = match &list[1] {
+            AdapterJob::ReadNativeTransfer { epoch, side: TransferSide::Source, choice, allow_sql: false } => {
+                assert_eq!(choice, &source); *epoch
+            }
+            _ => panic!("wrong retry scope"),
+        };
+        drop(list);
+        assert_ne!(fresh, old);
+        rt.state.native_transfer.read_completed(old, TransferSide::Source, Err("stale".into()));
+        assert!(rt.state.native_transfer.source.loading);
+        assert!(rt.state.native_transfer.source.error.is_none());
+        rt.state.native_transfer.read_completed(fresh, TransferSide::Source, Ok(TransferCatalog {
+            choice: source, tables: vec!["named table".into()], columns: vec!["id".into()],
+            identity: "source-id".into(), read_only: true, sql_scope: None,
+        }));
+        assert!(!rt.state.native_transfer.source.loading);
+        assert!(rt.state.native_transfer.source.catalog.is_some());
+        assert_eq!(rt.state.native_transfer.target.catalog.as_ref(), Some(&target));
     }
 
     #[test]
