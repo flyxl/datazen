@@ -6,6 +6,7 @@ use datazen_ui_api::{native_sql_format::NativeSqlFormatLanguage, SqlFormatReques
 
 pub(crate) use datazen_sql_formatter::Error as NativeSqlFormatError;
 pub(crate) mod worker;
+pub mod workflow;
 
 const INPUT_LIMIT: usize = datazen_sql_formatter::MAX_INPUT_BYTES;
 const OUTPUT_LIMIT: usize = datazen_sql_formatter::MAX_OUTPUT_BYTES;
