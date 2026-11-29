@@ -113,6 +113,22 @@ pub enum NativeSqlFormatError {
     Unavailable,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkflowFormatGeneration(pub u64);
+
+/// No Query session, database handle, credentials, or caller-supplied dialect.
+/// The caller must supply the explicit step profile or the saved workflow default.
+pub struct WorkflowFormatRequest {
+    pub generation: WorkflowFormatGeneration,
+    pub saved_profile_id: String,
+    pub sql: String,
+}
+
+pub struct WorkflowFormatDelivery {
+    pub generation: WorkflowFormatGeneration,
+    pub result: Result<String, NativeSqlFormatError>,
+}
+
 /// Read the same persisted root object as React without changing it. Merge
 /// missing options individually. An invalid present type is not an excuse
 /// to silently apply a different formatter configuration.

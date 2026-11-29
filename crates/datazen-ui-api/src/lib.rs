@@ -2724,6 +2724,21 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
+    /// Workflow Query's configured local Format chord. This does not consult an open Query.
+    fn workflow_format_shortcut(&self) -> Option<String> { None }
+
+    fn begin_workflow_format(
+        &mut self, _request: native_sql_format::WorkflowFormatRequest,
+    ) -> Result<(), native_sql_format::NativeSqlFormatError> {
+        Err(native_sql_format::NativeSqlFormatError::Unavailable)
+    }
+
+    fn poll_workflow_format(
+        &mut self, _expected: native_sql_format::WorkflowFormatGeneration,
+    ) -> Option<native_sql_format::WorkflowFormatDelivery> { None }
+
+    fn cancel_workflow_format(&mut self, _expected: native_sql_format::WorkflowFormatGeneration) {}
+
     /// Current Format SQL shortcut, independent of an open connection. Empty
     /// means there is no usable binding; None means no local formatter.
     fn native_format_shortcut(&self) -> Option<String> { None }

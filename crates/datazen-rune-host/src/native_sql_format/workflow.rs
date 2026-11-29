@@ -15,21 +15,9 @@ use datazen_ui_api::{
 use crate::FileConnectionRepository;
 use super::{supports_language, worker::FormatterWorker};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WorkflowFormatGeneration(pub u64);
-
-/// No Query session, database handle, credentials, or caller-supplied dialect.
-/// The caller must supply the explicit step profile or the saved workflow default.
-pub struct WorkflowFormatRequest {
-    pub generation: WorkflowFormatGeneration,
-    pub saved_profile_id: String,
-    pub sql: String,
-}
-
-pub struct WorkflowFormatDelivery {
-    pub generation: WorkflowFormatGeneration,
-    pub result: Result<String, Error>,
-}
+pub use datazen_ui_api::native_sql_format::{
+    WorkflowFormatDelivery, WorkflowFormatGeneration, WorkflowFormatRequest,
+};
 
 #[derive(PartialEq, Eq)]
 struct Admission {
