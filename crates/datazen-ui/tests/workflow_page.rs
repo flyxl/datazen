@@ -363,9 +363,8 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
 
 /// The step detail's table and chart branches — the `ChartView` wiring over
 /// the page's lean pipeline: a chartable step result renders the view
-/// toggle, the chart mode mounts the T102 container (its canvas keeps the
-/// honest renderer placeholder), and the data-point click seam flips back
-/// to the table. The table branch renders the lean table's cells.
+/// toggle, the chart mode plots the actual numeric series, and pressing
+/// a plotted row returns to the table.
 #[test]
 fn the_step_detail_table_and_chart_view_wiring() {
     let mut rt = runtime();
@@ -443,16 +442,13 @@ fn the_step_detail_table_and_chart_view_wiring() {
         rt.find("workflow-step-table").is_none(),
         "the table branch unmounted (React's conditional render)"
     );
-    // The renderer factory stays unwired: the canvas keeps its honest
-    // placeholder note.
-    assert!(
-        rt.find("chart-renderer-note-bar").is_some()
-            || rt.find("chart-renderer-note-line").is_some(),
-        "the unported renderer says itself"
-    );
+    assert!(rt.find("bar-chart-series-n").is_some(), "the numeric series is drawn");
+    let nodes = rt.elements();
+    assert!(nodes.iter().any(|node| node.text.as_deref() == Some("one")));
+    assert!(nodes.iter().any(|node| node.text.as_deref() == Some("two")));
+    assert!(rt.find("chart-renderer-note-bar").is_none());
 
-    // The table toggle flips back.
-    click(&mut rt, "workflow-view-table");
+    click(&mut rt, "bar-chart-hit-1");
     assert!(rt.find("workflow-step-table").is_some());
     assert!(rt.find("chart-view").is_none());
 }
@@ -617,13 +613,10 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
         "the list refetched (the memory port still lists it)"
     );
 
-    // The add-to-dashboard pending dialog rides the same layer.
+    // The live attach flow must not open for a closed or unsaved run.
     rt.state.open_add_to_dashboard();
     rt.settle_all();
     rt.frame(0.0);
-    assert!(rt.find("workflow-add-dashboard-dialog").is_some());
-    assert!(rt.find("workflow-add-dashboard-dialog-pending").is_some());
-    click(&mut rt, "workflow-add-dashboard-dialog-close");
     assert!(rt.find("workflow-add-dashboard-dialog").is_none());
 }
 

@@ -20,10 +20,12 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 /// else the wapps install dialog (T022), else the wapps uninstall confirm
 /// (T072; one ask at a time, the layer's one-dialog precedent), else the
 /// workflow page's confirm ask (T145, the same `useConfirmDialog` pattern)
-/// and its add-to-dashboard pending dialog. Empty mounts nothing and the
+/// and its add-to-dashboard dialog. Empty mounts nothing and the
 /// window keeps its plain layout.
 pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     let mut layer = Vec::new();
+    let attach_open = state.active == crate::types::Section::Workflows
+        && state.workflow_add_dashboard.dialog.open;
     let dialog = if state.import_dialog_open {
         Some(import_dialog(state, theme, dark))
     } else if state.connection_dialog_open {
@@ -43,12 +45,7 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         // portal pattern (the delete ask and the history-clear ask, one at a
         // time); the answers run `answer_workflow_confirm`.
         Some(workflow_confirm_dialog(state, dark))
-    } else if state.workflow_add_dashboard_open {
-        // T145: the add-to-dashboard press — the pending mount for T018's
-        // dialog (the chart-frame ruling: the modal layer shows the honest
-        // pending state, no dashboard picker is faked).
-        Some(workflow_add_dashboard_dialog(state, dark))
-    } else if state.navigator_value_search_is_current() {
+    } else if !attach_open && state.navigator_value_search_is_current() {
         super::tools_ops::navigator_value_search_dialog(state, theme, dark)
     } else {
         None
@@ -70,6 +67,8 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         } else {
             dialog.build(base, &mut layer);
         }
+    } else if attach_open {
+        super::dashboard::native_attach::mount(state, dark, &mut layer);
     } else if state.native_object_search_is_current() {
         super::navigator::native_object_search::mount(state, dark, &mut layer);
     } else {
@@ -214,41 +213,6 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         // React's `onClose` resolves the ask false (the header close and
         // Escape are the cancel answer).
         .on_close(|state: &mut AppState| state.answer_workflow_confirm(false))
-}
-
-/// The workflow page's add-to-dashboard pending dialog (T145) — React's
-/// `AddToDashboardDialog` is T018's port; until it lands the modal layer
-/// mounts the honest pending state (the chart-frame ruling): the sentence
-/// says which dialog belongs there, and Close is the flag's `onClose`.
-fn workflow_add_dashboard_dialog(state: &AppState, dark: bool) -> Dialog {
-    let k = kit(dark);
-    let _ = state;
-    Dialog::new("workflow-add-dashboard-dialog", t("workflows.addToDashboard"))
-        .open(true)
-        .width(448.0)
-        .fit()
-        .child(
-            text(
-                "the add-to-dashboard dialog is not ported yet — the dashboard area's port \
-                 (T018) will pick the dashboard here"
-                    .to_owned(),
-            )
-            .key("workflow-add-dashboard-dialog-pending")
-            .font(k.ty.body)
-            .color(k.c.text_muted)
-            .wrap()
-            .grow(1.0)
-            .min_w(0.0),
-        )
-        .footer(
-            Button::new(t("common.close"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
-                .on_press(|state: &mut AppState| state.close_add_to_dashboard())
-                .build(k)
-                .key("workflow-add-dashboard-dialog-close"),
-        )
-        .on_close(|state: &mut AppState| state.close_add_to_dashboard())
 }
 
 /// Import dialog (React ConnectionShareDialog, import/file mode layout).

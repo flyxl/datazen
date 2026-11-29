@@ -502,3 +502,26 @@ fn manifest_roundtrip_through_domain_dir() {
     validate_locale_code("ja").unwrap();
     validate_message_key("common.ok").unwrap();
 }
+
+#[test]
+fn immutable_preview_validates_owned_bytes_and_does_not_touch_profile() {
+    let root = TempDir::new().unwrap();
+    let zip = root.path().join("selected.zip");
+    let scratch = root.path().join("preview");
+    let profile = root.path().join("profile");
+    fs::create_dir(&scratch).unwrap();
+    fs::create_dir(&profile).unwrap();
+    write_demo_zip(&zip);
+    let snapshot = fs::read(&zip).unwrap();
+    fs::write(&zip, b"source replaced").unwrap();
+    let result = super::inspect_language_pack_bytes(&snapshot, &scratch, 1 << 20, 1 << 20).unwrap();
+    assert_eq!(result.manifest.code, "ja");
+    assert_eq!(result.domains.iter().map(|d| d.message_count).sum::<usize>(), 3);
+    assert!(fs::read_dir(&scratch).unwrap().next().is_none());
+    assert!(fs::read_dir(&profile).unwrap().next().is_none());
+    assert!(super::inspect_language_pack_bytes(&snapshot, &scratch, 1, 1 << 20).unwrap_err().contains("archive budget"));
+    assert!(super::inspect_language_pack_bytes(&snapshot, &scratch, 1 << 20, 1).unwrap_err().contains("expansion budget"));
+    assert!(super::inspect_language_pack_bytes(b"not an archive", &scratch, 1 << 20, 1 << 20).is_err());
+    assert!(fs::read_dir(&scratch).unwrap().next().is_none());
+    assert!(fs::read_dir(&profile).unwrap().next().is_none());
+}

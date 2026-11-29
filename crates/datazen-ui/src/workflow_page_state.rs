@@ -754,17 +754,6 @@ impl AppState {
         self.workflow_operation_error = None;
     }
 
-    /// React's add-to-dashboard press — the dialog flag the modal layer's
-    /// pending mount reads (T018's dialog port swaps it).
-    pub fn open_add_to_dashboard(&mut self) {
-        self.workflow_add_dashboard_open = true;
-    }
-
-    /// The pending dialog's close (React's `onClose`) — the flag goes.
-    pub fn close_add_to_dashboard(&mut self) {
-        self.workflow_add_dashboard_open = false;
-    }
-
     /// React's `handleOpenDir` — `settingsCommands.openWorkflowsDir` (the
     /// browser-mode catch is silent; here the seam says itself). Unreachable
     /// while the dir seam keeps the button hidden — the wired press for the

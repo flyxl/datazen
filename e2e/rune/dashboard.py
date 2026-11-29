@@ -270,7 +270,6 @@ class DashboardJourney:
         (hidden,) = json.loads(registry.read_text(encoding="utf-8"))
         self.assertEqual(widget["workflowId"], hidden["id"])
         self.assertEqual(widget["title"], title)
-        widget_id = int(widget["id"].replace("-", "")[:16], 16)
 
         # The original fixture creates a widget reference through the old
         # desktop IPC. Use the same persisted foreign key with the native
@@ -314,10 +313,13 @@ class DashboardJourney:
         self.assertEqual([item["id"] for item in json.loads(registry.read_bytes())],
                          [hidden["id"], shared])
         self.assertEqual(dashboard_file.read_bytes(), initial_dashboard)
-        restored = self.replay([*dashboard_start, tap(4.5, "widget-refresh")], until=6.5)
-        self.expect_rendered(
-            restored, text=title, within=f"widget-head-{widget_id}",
-        )
-        self.expect_rendered(restored, text="fixture-lin 2", within="dashboards-page")
+        restored = self.replay([tap(.5, "rail-dashboards")], until=2.7)
+        # This legacy chart points at a visible workflow. Retain the real
+        # reference but do not pretend its first SQL is the widget result.
+        scope = f"dashboard-exact-widget-{widget['id']}"
+        self.expect_rendered(restored, text=title, within=scope)
+        self.expect_rendered(restored, key="dashboard-exact-widget-unsupported", within=scope)
+        self.assertFalse(visible(restored, key="widget-refresh"))
+        self.assertFalse(visible(restored, text="fixture-lin 2"))
         with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as database:
             self.assertEqual(database.execute(sql).fetchall(), [("fixture-ada", 1), ("fixture-lin", 2)])

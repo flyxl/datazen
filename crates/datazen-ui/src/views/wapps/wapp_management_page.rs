@@ -118,7 +118,28 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
         .py(24.0)
         .child(page_header(state, k, dark, show_counts));
 
-    content = content.child(search_row(state, k, dark, counts).mt(16.0));
+    let search = search_row(state, k, dark, counts);
+    content = content.child(if read_only {
+        let refreshing = state.wapps_pending.is_some();
+        col()
+            .gap(8.0)
+            .mt(16.0)
+            .child(search)
+            .child(
+                Button::new(t(if refreshing {
+                    "extensions.page.nativeRefreshing"
+                } else {
+                    "extensions.page.nativeRefresh"
+                }))
+                .variant(ButtonVariant::Outline)
+                .disabled(refreshing)
+                .on_press(|state: &mut AppState| state.fetch_wapps())
+                .build(k)
+                .key("extension-refresh-installed"),
+            )
+    } else {
+        search.mt(16.0)
+    });
 
     // React: `{(actionError || storeError) && <div …>` — the page's catch
     // slot first, the store's own error when no action ran.
@@ -253,6 +274,10 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
     // WappManagementPage uses packages/ui Button with its default primary
     // md variant: 36px, 18px inline padding, 13px semibold and 9px radius.
     let shadow = Color::BLACK.alpha(26.0 / 255.0);
+    if state.desktop.wapp_listing_is_read_only() && !state.desktop.supports_wapp_zip_review() {
+        return header;
+    }
+    let action_label = t(if state.desktop.wapp_listing_is_read_only() { "extensions.native.review" } else { "extensions.page.install" });
     header = header.child(
         row()
             .key("extension-install-button")
@@ -275,7 +300,7 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
             })
             .role("button")
             .focusable(true)
-            .label(t("extensions.page.install"))
+            .label(action_label)
             .child(
                 icon(&ICON_DOWNLOAD, 16.0)
                     .key("extension-install-button-icon")
@@ -283,7 +308,7 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
                     .a11y_hidden(),
             )
             .child(
-                text(t("extensions.page.install"))
+                text(action_label)
                     .key("extension-install-button-label")
                     .font(TextStyle::new(13.0, 600.0).lh(19.5))
                     .color(k.c.submit_fg)

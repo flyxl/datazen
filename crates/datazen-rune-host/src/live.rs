@@ -349,6 +349,7 @@ struct LiveSession {
     driver: Option<Arc<dyn DatabaseDriver>>,
     handle: Option<ConnectionHandle>,
     database: Option<String>,
+    sqlite_backup_identity: Option<String>,
     query_databases: Option<datazen_ui_api::QueryDatabaseContext>,
     table_targets: LiveTableTargets,
     /// The connection id the session was opened for (N4's read context).
@@ -383,6 +384,19 @@ impl LiveSession {
         self.is_open() && self.driver.as_ref().is_some_and(|driver| {
             driver.supports_explain()
                 && driver.command_definitions().iter().any(|command| command.id == "explain")
+        })
+    }
+
+    fn backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
+        if !self.is_open() || self.sqlite_backup_identity.is_none()
+            || self.driver.as_ref()?.driver_type() != "sqlite"
+        {
+            return None;
+        }
+        Some(datazen_ui_api::NativeBackupSource {
+            connection_id: self.connection.clone()?,
+            database: self.database.clone()?,
+            session_generation: self.generation,
         })
     }
 
@@ -436,6 +450,7 @@ pub struct LiveAdapter {
     host_jobs: crate::jobs::HostJobs,
     /// The data directory exports and backups land under (N11).
     data_dir: PathBuf,
+    wapp_review: Mutex<crate::wapp_review::ReviewWorker>,
     wapp_listing: Mutex<crate::wapp_listing::WappListing>,
     tunnels: crate::live_tunnels::NativeTunnelFile,
     /// The workflow registry use case over the workflow file (N13).
@@ -1022,6 +1037,7 @@ impl LiveAdapter {
             registry: adapter_registry,
             host_jobs: jobs,
             data_dir: adapter_data_dir,
+            wapp_review: Default::default(),
             wapp_listing: Default::default(),
             tunnels: crate::live_tunnels::NativeTunnelFile::new(data_dir),
             workflows,
@@ -1078,6 +1094,7 @@ impl LiveAdapter {
                     .map_err(|error| error.to_string())?,
             ),
             database: source_config.database.clone(),
+            sqlite_backup_identity: None,
             query_databases: None,
             table_targets: Default::default(),
             connection: Some(source_connection.to_owned()),
@@ -1365,6 +1382,7 @@ async fn open_connection(
                 driver: Some(driver),
                 handle: Some(handle),
                 database: Some(format!("db{db}")),
+                sqlite_backup_identity: None,
                 query_databases: None,
                 table_targets: Default::default(),
                 connection: Some(id.to_owned()),
@@ -1449,6 +1467,11 @@ async fn open_connection(
         .filter(|name| databases.contains(name))
         .cloned()
         .or_else(|| databases.first().cloned());
+    let sqlite_backup_identity = if config.database_type == "sqlite" {
+        driver.physical_database_identity(&handle, "main").await.ok().flatten()
+    } else {
+        None
+    };
     let query_databases = if config.database_type == "postgresql"
         && config.database.as_deref().is_none_or(str::is_empty)
         && databases.len() > 1
@@ -1474,6 +1497,7 @@ async fn open_connection(
             driver: Some(driver),
             handle: Some(handle),
             database,
+            sqlite_backup_identity,
             query_databases,
             table_targets,
             connection: Some(id.to_owned()),
@@ -2476,10 +2500,15 @@ async fn run_workflow_engine(
     };
     // The SQL may already have committed. Don't turn a history write failure
     // into a retryable operation failure or run the workflow twice.
-    if let Err(error) = history.record(definition.id, definition.name, report.clone()) {
-        eprintln!("Could not record native workflow history: {error}");
-    }
-    Ok(datazen_ui_api::NativeWorkflowRun { summaries, report })
+    let workflow_id = definition.id;
+    let history_run_id = match history.record(workflow_id.clone(), definition.name, report.clone()) {
+        Ok(id) => Some(id),
+        Err(error) => {
+            eprintln!("Could not record native workflow history: {error}");
+            None
+        }
+    };
+    Ok(datazen_ui_api::NativeWorkflowRun { summaries, report, workflow_id, history_run_id })
 }
 
 async fn value_search_scan(
@@ -2924,6 +2953,22 @@ impl DesktopAdapter for LiveAdapter {
         (!release.version.trim().is_empty()).then_some(release.version)
     }
 
+    fn read_native_installed_language_packs(
+        &self,
+    ) -> Result<Vec<datazen_ui_api::NativeInstalledLanguagePack>, datazen_ui_api::NativeInstalledLanguagePacksError> {
+        crate::installed_language_packs::list(&self.data_dir)
+    }
+
+    #[cfg(unix)]
+    fn supports_native_language_pack_preview(&self) -> bool { true }
+
+    #[cfg(unix)]
+    fn preview_native_language_pack(
+        &self, picked: &std::path::Path,
+    ) -> Result<datazen_ui_api::NativeLanguagePackPreview, datazen_ui_api::NativeLanguagePackPreviewError> {
+        crate::installed_language_packs::preview(picked)
+    }
+
     fn supports_native_saved_tunnels(&self) -> bool {
         true
     }
@@ -2957,6 +3002,13 @@ impl DesktopAdapter for LiveAdapter {
         })
     }
 
+    fn supports_wapp_zip_review(&self) -> bool { cfg!(unix) }
+    fn begin_wapp_zip_review(&mut self, epoch: u64, picked: std::path::PathBuf) -> bool {
+        self.wapp_review.get_mut().ok().is_some_and(|w| w.begin(epoch, picked))
+    }
+    fn poll_wapp_zip_review(&mut self) -> Option<datazen_ui_api::WappReviewDelivery> {
+        self.wapp_review.get_mut().ok()?.poll()
+    }
     fn wapp_listing_is_read_only(&self) -> bool {
         true
     }
@@ -3496,6 +3548,12 @@ impl DesktopAdapter for LiveAdapter {
         deliveries
     }
 
+    fn read_native_mcp_client_inventory(
+        &self,
+    ) -> Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError> {
+        crate::settings::read_mcp_client_inventory(&self.data_dir)
+    }
+
     fn native_log_level(&self) -> Option<datazen_ui_api::types::LogLevel> {
         let document = self.settings_document.lock().ok()?;
         Some(crate::settings::log_level(&document))
@@ -3939,21 +3997,34 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
-    fn start_backup(&mut self, path: Option<&str>) -> Result<u64, String> {
-        let connection = {
-            let session = self.session.lock().expect("the live session lock");
-            if !session.is_open() {
-                return Err("the live session is not open".into());
-            }
-            session.connection.clone().unwrap_or_default()
-        };
-        let config = self.plain_config(&connection)?;
-        Ok(self.host_jobs.spawn_backup(
-            Arc::clone(&self.registry),
-            config,
-            self.data_dir.join("backups"),
-            path.map(std::path::PathBuf::from),
-        ))
+    fn native_backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
+        self.session.lock().ok()?.backup_source()
+    }
+
+    fn start_native_backup(
+        &mut self,
+        expected: &datazen_ui_api::NativeBackupSource,
+        path: &Path,
+    ) -> Result<u64, String> {
+        if !path.is_absolute() {
+            return Err("Choose an absolute backup destination.".into());
+        }
+        if self.native_backup_source().as_ref() != Some(expected) {
+            return Err("The source connection changed. Choose the backup output again.".into());
+        }
+        let mut config = self.plain_config(&expected.connection_id)?;
+        if config.database_type != "sqlite" {
+            return Err("The selected connection does not support native SQLite backup.".into());
+        }
+        config.read_only = true;
+        // Hold the live generation check through dispatch. The immutable file
+        // identity is checked again on the worker's own read-only handle.
+        let session = self.session.lock().map_err(|_| "The live source is unavailable.")?;
+        if session.backup_source().as_ref() != Some(expected) {
+            return Err("The source connection changed. Choose the backup output again.".into());
+        }
+        let identity = session.sqlite_backup_identity.clone().ok_or("The SQLite file identity is unavailable.")?;
+        Ok(self.host_jobs.spawn_backup(Arc::clone(&self.registry), config, "main".into(), identity, path.to_path_buf()))
     }
 
     fn host_job_progress(&self, job: u64) -> Option<ProgressSnapshot> {
@@ -3970,6 +4041,64 @@ impl DesktopAdapter for LiveAdapter {
 
     fn create_first_native_dashboard(&mut self, name: &str) -> Result<datazen_ui_api::NativeDashboardBoard, String> {
         self.dashboard_store.create_first_board(name)
+    }
+
+    fn list_native_dashboard_boards(
+        &self,
+    ) -> Result<Vec<datazen_ui_api::NativeDashboardBoard>, datazen_ui_api::NativeDashboardCatalogError> {
+        self.dashboard_store.list_native_dashboard_boards()
+    }
+
+    fn resolve_native_dashboard_board(
+        &self,
+        id: &str,
+    ) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, datazen_ui_api::NativeDashboardCatalogError> {
+        self.dashboard_store.resolve_native_dashboard_board(id)
+    }
+
+    fn bind_native_workflow_dashboard(
+        &mut self,
+        target: datazen_ui_api::NativeWorkflowDashboardTarget,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> Result<datazen_ui_api::NativeWorkflowDashboardBinding, datazen_ui_api::NativeWorkflowDashboardBindError> {
+        use datazen_ui_api::NativeWorkflowDashboardBindError as Error;
+        let retained = self.workflow_history.inspect_dashboard_capture(run_id, |record| {
+            record.workflow_id == workflow_id && record.result.success
+        }).map_err(|_| Error::CaptureUnavailable)?;
+        if retained != Some(true) {
+            return Err(Error::CaptureUnavailable);
+        }
+        self.dashboard_store.bind_visible_workflow(self.workflows.store(), target, workflow_id, Some(run_id))
+    }
+
+    fn read_native_dashboard(
+        &self,
+        id: &str,
+    ) -> Result<Option<datazen_ui_api::NativeDashboardReadback>, datazen_ui_api::NativeDashboardCatalogError> {
+        self.dashboard_store.read_native_dashboard(self.workflows.store(), id)
+    }
+
+    fn read_native_dashboard_capture(
+        &self,
+        board_id: &str,
+        widget_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> Result<datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable, datazen_ui_api::NativeDashboardCaptureError> {
+        use datazen_ui_api::NativeDashboardCaptureError as Error;
+        use datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable;
+        if !self.dashboard_store.has_exact_capture(board_id, widget_id, workflow_id, run_id)
+            .map_err(|_| Error::Unavailable)? {
+            return Err(Error::IdentityMismatch);
+        }
+        self.workflow_history.inspect_dashboard_capture(run_id, |capture| {
+            if capture.workflow_id != workflow_id || !capture.result.success {
+                return Err(Error::IdentityMismatch);
+            }
+            NativeWorkflowDashboardTable::from_completed_output(true, &capture.result.final_output)
+                .map_err(|_| Error::NotTabular)
+        }).map_err(|_| Error::Unavailable)?.ok_or(Error::NoLongerRetained)?
     }
 
     fn native_dashboard_report_session_open(&self) -> bool {
@@ -4785,6 +4914,35 @@ mod tests {
             error.contains("two columns"),
             "the sentence names it: {error}"
         );
+    }
+
+    #[test]
+    fn native_backup_requires_same_sqlite_source_and_writes_only_the_chosen_file() {
+        let dir = temp_dir("native-backup-scope");
+        let mut adapter = opened_sqlite_adapter(&dir, "input.db", true);
+        let input = dir.join("input.db");
+        let bytes = std::fs::read(&input).unwrap();
+        let output = dir.join("picked.sql");
+        let source = adapter.native_backup_source().expect("file-backed SQLite is available");
+        let stale = datazen_ui_api::NativeBackupSource {
+            session_generation: source.session_generation.wrapping_add(1),
+            ..source.clone()
+        };
+        assert!(adapter.start_native_backup(&stale, &output).is_err());
+        assert!(adapter.start_native_backup(&source, Path::new("relative.sql")).is_err());
+        assert!(!output.exists());
+        let id = adapter.start_native_backup(&source, &output).unwrap();
+        for _ in 0..200 {
+            let snapshot = adapter.host_job_progress(id).unwrap();
+            if snapshot.status != "running" {
+                assert_eq!(snapshot.status, "completed", "{:?}", snapshot.log);
+                assert!(std::fs::read_to_string(&output).unwrap().to_lowercase().contains("create table"));
+                assert_eq!(std::fs::read(&input).unwrap(), bytes);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the real backup job never completed");
     }
 
     /// Open the fixture connection through the adapter (the N3 job path) and
@@ -6151,36 +6309,17 @@ mod tests {
     }
 
     #[test]
-    fn backup_jobs_write_the_dump() {
+    fn backup_jobs_write_the_dump_to_the_chosen_path() {
         let dir = temp_dir("backup");
         let mut adapter = opened_adapter(&dir);
-
-        let job = adapter.start_backup(None).expect("the backup starts");
-        let snapshot = wait_job(&adapter, job);
-        assert_eq!(snapshot.status, "completed", "log: {:?}", snapshot.log);
-        let backups = std::fs::read_dir(dir.join("backups")).expect("the backups dir exists");
-        let dump = backups
-            .filter_map(|entry| entry.ok())
-            .find(|entry| entry.path().extension().is_some_and(|ext| ext == "sql"))
-            .expect("a backup file was written");
-        let body = std::fs::read_to_string(dump.path()).unwrap();
-        assert!(!body.is_empty(), "the backup is not empty");
-        assert!(
-            body.to_lowercase().contains("create table"),
-            "the dump carries the schema: {} bytes",
-            body.len()
-        );
-        assert!(body.contains("users"), "the dump names the table");
-
-        // T2: a picked save path wins over the default directory naming.
+        let source = adapter.native_backup_source().unwrap();
         let picked = dir.join("picked-backup.sql");
-        let job = adapter
-            .start_backup(Some(picked.to_str().unwrap()))
-            .expect("the backup starts");
+        let job = adapter.start_native_backup(&source, &picked).expect("the backup starts");
         let snapshot = wait_job(&adapter, job);
         assert_eq!(snapshot.status, "completed", "log: {:?}", snapshot.log);
-        let picked_body = std::fs::read_to_string(&picked).expect("the picked file was written");
-        assert!(!picked_body.is_empty(), "the dump lands at the picked path");
+        let body = std::fs::read_to_string(&picked).expect("the picked file was written");
+        assert!(body.to_lowercase().contains("create table") && body.contains("users"));
+        assert!(!dir.join("backups").exists(), "the worker never chooses a default");
     }
 
     #[test]
@@ -6189,6 +6328,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let source = dir.path().join("source.sql");
             let mut adapter = opened_sqlite_adapter(dir.path(), "source.sql", read_only);
+            let scope = adapter.native_backup_source().unwrap();
             let original = std::fs::read(&source).unwrap();
             let hardlink = dir.path().join("hardlink.sql");
             std::fs::hard_link(&source, &hardlink).unwrap();
@@ -6201,7 +6341,7 @@ mod tests {
                 forbidden.push(link);
             }
             for path in &forbidden {
-                let job = adapter.start_backup(Some(path.to_str().unwrap())).unwrap();
+                let job = adapter.start_native_backup(&scope, path).unwrap();
                 let failed = wait_job(&adapter, job);
                 assert_eq!(failed.status, "failed", "{path:?}: {:?}", failed.log);
                 assert!(failed.log.iter().any(|msg| msg.contains("different from the SQLite source")),
@@ -6211,7 +6351,7 @@ mod tests {
 
             let destination = dir.path().join("previous-backup.sql");
             std::fs::write(&destination, "an older dump").unwrap();
-            let job = adapter.start_backup(Some(destination.to_str().unwrap())).unwrap();
+            let job = adapter.start_native_backup(&scope, &destination).unwrap();
             let snapshot = wait_job(&adapter, job);
             assert_eq!(snapshot.status, "completed", "{:?}", snapshot.log);
             let text = std::fs::read_to_string(destination).unwrap();

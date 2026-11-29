@@ -678,7 +678,7 @@ fn an_export_without_a_range_gets_no_job() {
 
 #[test]
 fn an_export_uses_the_picked_save_path() {
-    let (adapter, exports, _backups) = PathAskingAdapter::new();
+    let (adapter, exports) = PathAskingAdapter::new();
     let mut runtime = runtime();
     runtime.state.desktop = Box::new(adapter);
     runtime.frame(0.0);
@@ -713,7 +713,7 @@ fn an_export_uses_the_picked_save_path() {
 
 #[test]
 fn a_cancelled_save_dialog_starts_no_export() {
-    let (adapter, exports, _backups) = PathAskingAdapter::new();
+    let (adapter, exports) = PathAskingAdapter::new();
     let mut runtime = runtime();
     runtime.state.desktop = Box::new(adapter);
     runtime.frame(0.0);

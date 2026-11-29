@@ -80,75 +80,85 @@ impl AppState {
         self.import_error = None;
     }
 
-    /// T2: the backup's save path is picked first; the answer in
-    /// `backup_answered` starts the job (or cancels, or falls back to the
-    /// default directory when no dialog could show).
+    pub(crate) fn current_backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
+        if self.connect_loading.is_some() || self.active != Section::Tools || !self.native_tools_backup_open {
+            return None;
+        }
+        let source = self.desktop.native_backup_source()?;
+        (self.desktop_connection.as_deref() == Some(source.connection_id.as_str())).then_some(source)
+    }
+
+    pub(crate) fn backup_start_available(&self) -> bool {
+        !self.backup_picker_open
+            && self.backup_job.is_none_or(|job| self.desktop.host_job_progress(job)
+                .is_some_and(|progress| matches!(progress.status.as_str(), "completed" | "failed" | "stopped")))
+            && self.current_backup_source().is_some()
+    }
+
+    /// Pick a path for the exact live source. Never fall back to a demo job
+    /// or a directory the user did not select.
     pub fn begin_backup_form(&mut self, tx: &mut Tx) {
+        if !self.backup_start_available() {
+            return;
+        }
+        let Some(source) = self.current_backup_source() else { return };
+        self.backup_picker_open = true;
+        self.backup_error = None;
         let options = FileDialogOptions {
             title: "Backup the live database".into(),
             file_name: Some("datazen-backup.sql".into()),
             ..Default::default()
         }
         .filter("SQL dump", &["sql"]);
-        tx.save_file(options, |state: &mut AppState, result, _| {
-            state.backup_answered(result);
+        tx.save_file(options, move |state: &mut AppState, result, _| {
+            state.backup_answered(&source, result);
         });
     }
 
-    /// The save dialog's answer for a backup (T2).
-    pub fn backup_answered(&mut self, result: FileDialogResult) {
-        let (path, notice) = match result {
-            Ok(Some(path)) => (Some(path.display().to_string()), None),
+    fn backup_answered(&mut self, source: &datazen_ui_api::NativeBackupSource, result: FileDialogResult) {
+        if !std::mem::take(&mut self.backup_picker_open) {
+            return;
+        }
+        let path = match result {
+            Ok(Some(path)) => path,
             Ok(None) => {
                 self.backup_error = Some("the backup was cancelled; nothing was written".into());
                 return;
             }
-            Err(error) => (
-                None,
-                Some(format!(
-                    "the path picker is unavailable ({error}); backing up to the default directory"
-                )),
-            ),
-        };
-        let started = self.desktop.start_backup(path.as_deref());
-        let job = match started {
-            Ok(job) => Some(job),
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => self.workspace.start_backup().ok(),
-            Err(error) => {
-                self.backup_error = Some(error);
+            Err(_) => {
+                self.backup_error = Some("The save dialog is unavailable; nothing was written.".into());
                 return;
             }
         };
-        match job {
-            Some(job) => {
-                self.backup_job = Some(job);
-                self.backup_error = notice;
-                self.backup_snapshot = self.job_progress(job);
-            }
-            None => self.backup_error = Some("the backup was not accepted".into()),
+        if self.current_backup_source().as_ref() != Some(source) {
+            self.backup_error = Some("The source connection changed. Choose the backup output again.".into());
+            return;
         }
-    }
-
-    /// Stop the backup and pull the stopped snapshot. The host's job first
-    /// (N11); the memory port's stop stays the fallback's.
-    pub fn stop_backup(&mut self) {
-        let Some(job) = self.backup_job else { return };
-        let stopped = match self.desktop.stop_host_job(job) {
-            Ok(()) => Ok(()),
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => self.workspace.stop_job(job),
-            Err(error) => Err(error),
-        };
-        match stopped {
-            Ok(()) => {
+        match self.desktop.start_native_backup(source, &path) {
+            Ok(job) => {
+                self.backup_job = Some(job);
                 self.backup_error = None;
-                self.backup_snapshot = self.job_progress(job);
+                self.backup_snapshot = self.desktop.host_job_progress(job);
             }
             Err(error) => self.backup_error = Some(error),
         }
     }
+
+    /// Only the real job associated with this Tools pane can be stopped.
+    pub fn stop_backup(&mut self) {
+        let Some(job) = self.backup_job else { return };
+        match self.desktop.stop_host_job(job) {
+            Ok(()) => {
+                self.backup_error = None;
+                self.backup_snapshot = self.desktop.host_job_progress(job);
+            }
+            Err(error) => self.backup_error = Some(error),
+        }
+    }
+
     pub fn refresh_backup_progress(&mut self) {
         if let Some(job) = self.backup_job {
-            self.backup_snapshot = self.job_progress(job);
+            self.backup_snapshot = self.desktop.host_job_progress(job);
         }
     }
     pub fn set_tool(&mut self, tool: Tool) {

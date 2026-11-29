@@ -35,6 +35,7 @@ class DataSyncJourneys:
         with closing(sqlite3.connect(self.db)) as db:
             db.executescript("""
                 CREATE TABLE a_no_pk (payload TEXT);
+                CREATE TABLE b_intervening (unused TEXT);
                 CREATE TABLE "z.items" (id INTEGER PRIMARY KEY, payload TEXT, weight INTEGER);
                 INSERT INTO "z.items" VALUES
                   (1, NULL, 11), (2, NULL, 22), (4, 'new', 44), (7, 'another new', 77),
@@ -43,6 +44,7 @@ class DataSyncJourneys:
         with closing(sqlite3.connect(target)) as db:
             db.executescript("""
                 CREATE TABLE a_no_pk (payload TEXT);
+                CREATE TABLE b_intervening (unused TEXT);
                 CREATE TABLE "z.items" (weight INTEGER, payload TEXT, id INTEGER PRIMARY KEY);
                 INSERT INTO "z.items" (id, payload, weight) VALUES
                   (1, NULL, 11), (2, '', 22), (3, 'keep 3', 33), (5, 'keep 5', 55),
@@ -79,10 +81,12 @@ class DataSyncJourneys:
         self.expect_sync_files_unchanged(originals)
 
         tree = self.replay([
-            *self.sync_steps(), tap(3.8, "native-transfer-source-table"),
-            tap(4.4, "native-transfer-target-table"), tap(5.7, "native-sync-compare"),
+            *self.sync_steps(), tap(3.8, "native-compare-source-pick-table-z.items"),
+            tap(4.4, "native-compare-target-pick-table-z.items"), tap(5.7, "native-sync-compare"),
         ], until=7.5)
         self.expect_rendered(tree, key="native-sync-scope")
+        self.expect_rendered(tree, key="native-sync-comparison-tables",
+                             text="Sync source / z.items → Sync target / z.items")
         for suffix, caption, count in zip(
             ("insert", "update", "unchanged", "target-only"),
             ("Would insert", "Would update", "Unchanged", "Target-only (kept)"), counts,

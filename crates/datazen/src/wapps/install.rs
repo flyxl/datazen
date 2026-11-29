@@ -10,7 +10,7 @@
 //! filesystem adapter and a remote adapter can drive it unchanged.
 
 use std::fs::{self, File};
-use std::io::{copy, Read};
+use std::io::{copy, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
@@ -77,24 +77,42 @@ pub fn inspect_wapp_package(package_path: &Path) -> Result<WappManifest, String>
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
 
-    let staging = std::env::temp_dir().join(format!("{INSPECT_PREFIX}{}", Uuid::new_v4()));
-    let result = (|| -> Result<WappManifest, String> {
-        if is_zip {
-            extract_wapp_zip(package_path, &staging)?;
-        } else {
-            copy_wapp_dir(package_path, &staging)?;
-        }
+    if is_zip {
+        let file = File::open(package_path).map_err(|e| e.to_string())?;
+        inspect_materialized(|staging| {
+            extract_wapp_zip_reader(file, staging, WappZipLimits::default())
+        })
+    } else {
+        inspect_materialized(|staging| copy_wapp_dir(package_path, staging))
+    }
+}
 
-        let pack_root = resolve_pack_root(&staging)?;
-        let content = fs::read_to_string(pack_root.join("manifest.json"))
-            .map_err(|e| format!("read manifest.json: {e}"))?;
-        let manifest = parse_manifest(&content)?;
-        validate_manifest(&manifest, &pack_root)?;
-        Ok(manifest)
-    })();
+/// Inspect the exact bytes held by the caller, with the same archive and
+/// manifest limits as a picked path. No archive filename is opened.
+pub fn inspect_wapp_zip_snapshot(snapshot: &[u8]) -> Result<WappManifest, String> {
+    inspect_materialized(|staging| {
+        extract_wapp_zip_reader(Cursor::new(snapshot), staging, WappZipLimits::default())
+    })
+}
 
-    let _ = fs::remove_dir_all(&staging);
-    result
+fn inspect_materialized(
+    materialize: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<WappManifest, String> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(INSPECT_PREFIX);
+    #[cfg(unix)]
+    builder.permissions(<fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700));
+    let scratch = builder
+        .tempdir()
+        .map_err(|e| format!("create private inspection directory: {e}"))?;
+    let staging = scratch.path().join("package");
+    materialize(&staging)?;
+    let pack_root = resolve_pack_root(&staging)?;
+    let content = fs::read_to_string(pack_root.join("manifest.json"))
+        .map_err(|e| format!("read manifest.json: {e}"))?;
+    let manifest = parse_manifest(&content)?;
+    validate_manifest(&manifest, &pack_root)?;
+    Ok(manifest)
 }
 
 fn staging_dir(wapps_dir: &Path) -> PathBuf {
@@ -228,9 +246,17 @@ fn extract_wapp_zip_with_limits(
     dest: &Path,
     limits: WappZipLimits,
 ) -> Result<(), String> {
-    fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let file = File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
+    extract_wapp_zip_reader(file, dest, limits)
+}
+
+fn extract_wapp_zip_reader(
+    reader: impl Read + Seek,
+    dest: &Path,
+    limits: WappZipLimits,
+) -> Result<(), String> {
+    fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    let mut archive = ZipArchive::new(reader).map_err(|e| e.to_string())?;
 
     let entry_count = archive.len();
     if entry_count > limits.max_entries {

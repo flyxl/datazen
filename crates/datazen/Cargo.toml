@@ -86,6 +86,7 @@ backup = [
 # URI 语法与路由判定）。zip-slip 防护沿用 infra::path_safety；regex 校验
 # wapp id 与清单字段；uuid 铸安装实例 id；tracing 记注册表告警。
 wapps = [
+    "dep:tempfile",
     "dep:serde_json",
     "dep:regex",
     "dep:zip",

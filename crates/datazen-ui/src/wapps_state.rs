@@ -50,7 +50,8 @@ impl AppState {
     /// `("Wapp package", ["zip"])`), `tx.open_folder` for the directory
     /// pick, whose filters do not apply.
     pub fn begin_install_wapp_pick(&mut self, kind: WappPackageKind, tx: &mut Tx) {
-        if self.install_wapp_inspecting || self.install_wapp_installing {
+        if self.install_wapp_inspecting || self.install_wapp_installing
+            || (self.desktop.wapp_listing_is_read_only() && (kind != WappPackageKind::Zip || !self.desktop.supports_wapp_zip_review())) {
             // React: `if (inspecting || installing) return;`
             return;
         }
@@ -67,8 +68,11 @@ impl AppState {
             WappPackageKind::Zip => options.filter("Wapp package", &["zip"]),
             WappPackageKind::Folder => options,
         };
-        let answer = |state: &mut AppState, result: FileDialogResult, _: &mut Tx| {
-            state.answer_install_wapp_pick(result);
+        let epoch = self.install_wapp_epoch;
+        let answer = move |state: &mut AppState, result: FileDialogResult, _: &mut Tx| {
+            if state.install_wapp_open && state.install_wapp_epoch == epoch {
+                state.answer_install_wapp_pick(result);
+            }
         };
         match kind {
             WappPackageKind::Zip => tx.open_file(options, answer),
@@ -84,6 +88,13 @@ impl AppState {
         self.install_wapp_inspecting = false;
         match result {
             Ok(None) => {}
+            Ok(Some(path)) if self.desktop.supports_wapp_zip_review() => {
+                if self.desktop.begin_wapp_zip_review(self.install_wapp_epoch, path.into()) {
+                    self.install_wapp_inspecting = true;
+                } else {
+                    self.install_wapp_inspect_failed(t("extensions.native.reviewFailed").to_owned());
+                }
+            }
             Ok(Some(_path)) => {
                 // The validate-only inspect is a host use case
                 // (`inspect_wapp_package`) that the Rune adapter does not
@@ -105,6 +116,25 @@ impl AppState {
         }
     }
 
+    pub(crate) fn deliver_wapp_review(&mut self, answer: datazen_ui_api::WappReviewDelivery) -> bool {
+        if !self.install_wapp_open || !self.install_wapp_inspecting || self.install_wapp_epoch != answer.epoch {
+            return false;
+        }
+        self.install_wapp_inspecting = false;
+        match answer.preview {
+            Some(p) => self.install_wapp_inspected(WappPackagePreview {
+                pick_token: String::new(), // review never grants installation
+                package_label: p.label,
+                manifest: crate::views::WappManifestVm {
+                    name: p.name, version: p.version, author: p.author,
+                    description: p.description, permissions: p.permissions,
+                },
+            }),
+            None => self.install_wapp_inspect_failed(t("extensions.native.reviewFailed").to_owned()),
+        }
+        true
+    }
+
     /// `handlePick`'s catch: the pick data gone, the error showing
     /// (`setPickToken(null); setPackageLabel(''); setManifest(null);
     /// setError(...)`).
@@ -115,10 +145,7 @@ impl AppState {
 
     /// The inspect answer's success transition: the review step with the
     /// preview the host answered (`handlePick`'s `setPickToken`/
-    /// `setPackageLabel`/`setManifest`/`setStep('review')`). No production
-    /// caller exists until the wapps host wiring lands; tests pin
-    /// the transition the wiring will call.
-    #[allow(dead_code)] // the wapps host wiring is the production caller
+    /// `setPackageLabel`/`setManifest`/`setStep('review')`).
     pub fn install_wapp_inspected(&mut self, preview: WappPackagePreview) {
         self.install_wapp_preview = Some(preview);
         self.install_wapp_step = InstallWappStep::Review;
@@ -132,7 +159,7 @@ impl AppState {
     /// select step with the error showing there (`backToSelect()` then
     /// `setError(...)` in the catch).
     pub fn confirm_install_wapp(&mut self) {
-        if self.install_wapp_preview.is_none() || self.install_wapp_installing {
+        if self.install_wapp_preview.as_ref().is_none_or(|p| p.pick_token.is_empty()) || self.install_wapp_installing {
             // React: `if (!pickToken || !manifest || installing) return;`
             return;
         }

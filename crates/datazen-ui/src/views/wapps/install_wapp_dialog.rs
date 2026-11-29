@@ -20,21 +20,9 @@
 //! ## Honest seams (dependencies this port does not include; each belongs to
 //! its own later task in the migration ledger)
 //!
-//! - The wapp host use cases — the validate-only inspect
-//!   (`wappCommands.inspectWappPackageWithDialog`), the install
-//!   (`installWapp`) and the wapp store's refresh — have no
-//!   `DesktopAdapter` methods yet; their wiring lands with the wapps
-//!   management page port (T073), which needs the same list/enable/remove
-//!   surface. The native picker itself is real here (`tx.open_file` with
-//!   the host's own "Wapp package"/zip filter, `tx.open_folder` for the
-//!   directory pick — the same pick the React host command performs). The
-//!   inspect/install answers land as state mutations
-//!   (`install_wapp_inspected` / `install_wapp_succeeded`) for that wiring;
-//!   until it lands, a picked path and a confirmed install run React's
-//!   error branches honestly (see `wapps_state.rs`).
-//! - The open press (`extensions.page.install`, `WappManagementPage.tsx`)
-//!   belongs to the page port (T073); `open_install_wapp_dialog` is its
-//!   call, and the root modal layer only mounts the dialog once it runs.
+//! - The native Unix review path validates a picked ZIP on a bounded
+//!   background worker. It never grants an install token. Registry mutation,
+//!   directory ingestion, and app execution are not available in this host.
 //! - The transient "已复制" feedback on the error's copy control needs the
 //!   caller's clock state (`ui/copyable.rs`'s documented contract); no
 //!   production caller carries one yet (the same residual the batch-export
@@ -122,10 +110,10 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
     let review =
         state.install_wapp_step == InstallWappStep::Review && state.install_wapp_preview.is_some();
 
-    let mut dialog = Dialog::new("install-wapp-dialog", t("extensions.install.title"))
+    let mut dialog = Dialog::new("install-wapp-dialog", t(if state.desktop.wapp_listing_is_read_only() { "extensions.native.review" } else { "extensions.install.title" }))
         .open(true)
         .open_epoch(state.install_wapp_epoch)
-        .description(t("extensions.install.description"))
+        .description(t(if state.desktop.wapp_listing_is_read_only() { "extensions.native.reviewScope" } else { "extensions.install.description" }))
         // React's panel: `w-full max-w-xl` (576pt), content-sized.
         .width(576.0)
         // React caps the body at `max-h-[70vh]`; 448 keeps that cap inside
@@ -160,7 +148,7 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
                 .control_size(ControlSize::ExtraLarge)
                 // React: `disabled={!manifest || !pickToken || installing}`.
                 .disabled(
-                    state.install_wapp_preview.is_none() || state.install_wapp_installing,
+                    state.install_wapp_preview.as_ref().is_none_or(|p| p.pick_token.is_empty()) || state.install_wapp_installing,
                 )
                 .on_press(|state: &mut AppState| state.confirm_install_wapp())
                 .build(k)
@@ -190,7 +178,7 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
     let k = kit(dark);
     let mut body = col().key("extension-install-select").w_full().gap(12.0);
     body = body.child(
-        text(t("extensions.install.pickPrompt"))
+        text(t(if state.desktop.wapp_listing_is_read_only() { "extensions.native.pickZip" } else { "extensions.install.pickPrompt" }))
             .key("extension-install-prompt")
             // React: `text-xs text-fg-secondary`.
             .font(k.ty.text_xsmall)
@@ -229,7 +217,7 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
         })
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::ExtraLarge)
-        .disabled(state.install_wapp_inspecting)
+        .disabled(state.install_wapp_inspecting || state.desktop.wapp_listing_is_read_only())
         .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
             state.begin_install_wapp_pick(WappPackageKind::Folder, tx)
         })

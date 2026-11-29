@@ -118,7 +118,11 @@ impl AppState {
     pub fn set_settings_section(&mut self, section: &str) {
         self.appearance_select = None;
         self.settings_content.close_select();
+        self.language_pack_preview = Default::default();
         let section = parse_settings_section(section);
+        self.installed_language_packs = if section == "general" && self.active == crate::types::Section::Settings {
+            Some(self.desktop.read_native_installed_language_packs())
+        } else { None };
         if section != "appearance" || self.active != crate::types::Section::Settings {
             self.appearance_error = None;
         }
@@ -136,6 +140,11 @@ impl AppState {
         if section == "tunnels" {
             self.refresh_native_tunnels();
         }
+        self.native_mcp_inventory = if section == "mcpClient" {
+            Some(self.desktop.read_native_mcp_client_inventory())
+        } else {
+            None
+        };
         self.settings_content.select_section(section);
     }
 

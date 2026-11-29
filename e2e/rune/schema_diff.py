@@ -14,6 +14,7 @@ class SchemaDiffJourney:
             source.executescript("""
                 CREATE TABLE "a.desired" (id INTEGER PRIMARY KEY, amount INTEGER, source_note TEXT);
                 INSERT INTO "a.desired" VALUES (1, 42, 'source fixture');
+                CREATE TABLE b_intervening (unused TEXT);
                 CREATE TABLE z_equal (id INTEGER PRIMARY KEY, label TEXT);
                 INSERT INTO z_equal VALUES (2, 'source matched schema');
             """)
@@ -21,6 +22,7 @@ class SchemaDiffJourney:
             dest.executescript("""
                 CREATE TABLE "a.current" (id INTEGER PRIMARY KEY, amount TEXT, target_note TEXT);
                 INSERT INTO "a.current" VALUES (11, 'keep', 'target fixture');
+                CREATE TABLE b_intervening (unused TEXT);
                 CREATE TABLE z_equal (id INTEGER PRIMARY KEY, label TEXT);
                 INSERT INTO z_equal VALUES (3, 'target matched schema');
             """)
@@ -81,6 +83,9 @@ class SchemaDiffJourney:
         rendered = self.replay(diff_steps, until=6.0)
         self.expect_rendered(rendered, key="native-schema-scope",
                              text="Read-only comparison of columns, named CHECK constraints and ordinary secondary indexes. No SQL is applied.")
+        self.expect_rendered(rendered, key="native-schema-comparison-tables",
+                             text="Schema Source / a.desired → Schema Target / a.current")
+        self.expect_rendered(rendered, key="native-compare-source-pick-table-b_intervening")
         self.expect_rendered(rendered, key="native-schema-missing-0",
                              text="Missing on target: source_note")
         self.expect_rendered(rendered, key="native-schema-extra-0",
@@ -91,10 +96,14 @@ class SchemaDiffJourney:
         self.assertFalse(visible(rendered, key="native-schema-equal"))
         expect_unchanged()
 
-        equal = self.replay([
-            *diff_steps, tap(6.4, "native-transfer-source-table"),
-            tap(7.0, "native-transfer-target-table"), tap(8.2, "native-schema-compare"),
-        ], until=10.2)
+        named = [*diff_steps, tap(6.4, "native-compare-source-pick-table-z_equal"),
+                 tap(7.0, "native-compare-target-pick-table-z_equal")]
+        changed = self.replay(named, until=7.9)
+        self.assertFalse(visible(changed, key="native-schema-comparison-tables"))
+        self.assertFalse(visible(changed, key="native-schema-results"))
+        equal = self.replay([*named, tap(8.2, "native-schema-compare")], until=10.2)
+        self.expect_rendered(equal, key="native-schema-comparison-tables",
+                             text="Schema Source / z_equal → Schema Target / z_equal")
         self.expect_rendered(equal, key="native-schema-equal", text="No differences in the compared columns, named CHECK constraints or ordinary secondary indexes.")
         self.assertFalse(visible(equal, key="native-schema-results"))
         self.assertFalse(visible(equal, key="native-transfer-yes"))

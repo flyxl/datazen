@@ -28,7 +28,7 @@ pub mod manager;
 pub mod manifest;
 pub mod summary;
 
-pub use install::{inspect_language_pack_file, install_from_zip, LanguagePackInspection};
+pub use install::{inspect_language_pack_bytes, inspect_language_pack_file, install_from_zip, LanguagePackInspection};
 pub use manager::LanguagePackManager;
 pub use manifest::{
     validate_message_key, validate_message_value, LanguagePackManifest, BUILTIN_LOCALE_CODES,

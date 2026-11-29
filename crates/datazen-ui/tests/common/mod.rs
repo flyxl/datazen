@@ -63,27 +63,22 @@ impl DesktopAdapter for SnippetHostAdapter {
     }
 }
 
-/// A host adapter that records export and backup requests (T2) and owns their job snapshots.
+/// A host adapter that records export requests (T2) and owns their job snapshots.
 pub(crate) struct PathAskingAdapter {
     pub exports: Rc<RefCell<Vec<(String, String, String, Option<String>)>>>,
-    pub backups: Rc<RefCell<Vec<Option<String>>>>,
 }
 
 impl PathAskingAdapter {
     pub fn new() -> (
         Self,
         Rc<RefCell<Vec<(String, String, String, Option<String>)>>>,
-        Rc<RefCell<Vec<Option<String>>>>,
     ) {
         let exports = Rc::new(RefCell::new(Vec::new()));
-        let backups = Rc::new(RefCell::new(Vec::new()));
         (
             Self {
                 exports: Rc::clone(&exports),
-                backups: Rc::clone(&backups),
             },
             exports,
-            backups,
         )
     }
 }
@@ -122,11 +117,6 @@ impl DesktopAdapter for PathAskingAdapter {
             path.map(str::to_owned),
         ));
         Ok(7)
-    }
-
-    fn start_backup(&mut self, path: Option<&str>) -> Result<u64, String> {
-        self.backups.borrow_mut().push(path.map(str::to_owned));
-        Ok(8)
     }
 
     fn host_job_progress(&self, job: u64) -> Option<datazen_ui_api::ProgressSnapshot> {

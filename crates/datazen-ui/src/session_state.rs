@@ -23,6 +23,7 @@ use rune::{
 impl AppState {
     pub fn select(&mut self, section: Section) {
         if section == Section::Settings {
+            self.close_add_to_dashboard();
             self.open_settings(None);
             return;
         }
@@ -34,6 +35,7 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
+            self.close_add_to_dashboard();
             self.close_native_object_search();
         }
         if self.active == Section::Workspace && section != Section::Workspace {
@@ -53,7 +55,9 @@ impl AppState {
         if section == Section::Dashboards {
             // E2: entering the dashboards page asks for every widget's
             // bars — the chart renders the cached answers only.
-            self.refresh_widget_bars();
+            if !self.uses_exact_dashboard_route() {
+                self.refresh_widget_bars();
+            }
         }
         if section == Section::Wapps
             && (!self.wapps_loaded || (entering && self.desktop.wapp_listing_is_read_only()))
@@ -101,6 +105,9 @@ impl AppState {
             self.cancel_query_editor_input();
         }
         self.active = Section::Settings;
+        if self.settings_section() == "general" {
+            self.installed_language_packs = Some(self.desktop.read_native_installed_language_packs());
+        }
     }
 
     /// Reveal the previous mode without re-running the rail's explicit entry
