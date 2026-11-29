@@ -8,7 +8,7 @@ mod native_saved_tunnels;
 mod native_mcp_inventory;
 pub use native_mcp_inventory::{NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport, SavedMcpClientSummary};
 mod native_installed_language_packs;
-pub use native_installed_language_packs::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError, NativeLanguagePackPreview, NativeLanguagePackPreviewError};
+pub use native_installed_language_packs::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError, NativeLanguagePackPreview, NativeLanguagePackPreviewError, NativeLanguagePackInstallReview, NativeLanguagePackInstallError};
 pub mod native_query_regex;
 pub mod native_sql_format;
 mod native_bound_structure;
@@ -2442,6 +2442,24 @@ pub trait DesktopAdapter {
 
     fn supports_native_saved_tunnels(&self) -> bool {
         false
+    }
+
+    /// Stage exactly one locally picked pack. Calling again retires the earlier
+    /// review; neither reviewing nor cancelling writes to the user profile.
+    fn review_native_language_pack_install(
+        &mut self, _picked: &std::path::Path,
+    ) -> Result<NativeLanguagePackInstallReview, NativeLanguagePackInstallError> {
+        Err(NativeLanguagePackInstallError::Unsupported)
+    }
+
+    fn cancel_native_language_pack_install(&mut self, _token: &str) {}
+
+    /// Install only a current opaque receipt in this adapter's own profile.
+    /// This never changes the chosen locale.
+    fn confirm_native_language_pack_install(
+        &mut self, _token: &str,
+    ) -> Result<NativeInstalledLanguagePack, NativeLanguagePackInstallError> {
+        Err(NativeLanguagePackInstallError::Unsupported)
     }
 
     fn native_saved_tunnel_summaries(

@@ -433,6 +433,8 @@ mod folder_port;
 
 pub struct LiveAdapter {
     folders: Option<folder_port::FileFolderPort>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    language_pack_install: crate::installed_language_packs::InstallReviewSlot,
     connection_ports: std::collections::BTreeMap<String, u16>,
     file_connection_engines: std::collections::BTreeSet<String>,
     query_stops: std::collections::HashMap<u32, Arc<std::sync::atomic::AtomicBool>>,
@@ -1089,6 +1091,8 @@ impl LiveAdapter {
             .expect("the live job worker starts");
         Self {
             folders: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            language_pack_install: Default::default(),
             connection_ports,
             file_connection_engines,
             query_stops: Default::default(),
@@ -3171,6 +3175,25 @@ impl DesktopAdapter for LiveAdapter {
         &self, picked: &std::path::Path,
     ) -> Result<datazen_ui_api::NativeLanguagePackPreview, datazen_ui_api::NativeLanguagePackPreviewError> {
         crate::installed_language_packs::preview(picked)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn review_native_language_pack_install(
+        &mut self, picked: &Path,
+    ) -> Result<datazen_ui_api::NativeLanguagePackInstallReview, datazen_ui_api::NativeLanguagePackInstallError> {
+        self.language_pack_install.review(picked)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn cancel_native_language_pack_install(&mut self, token: &str) {
+        self.language_pack_install.cancel(token);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn confirm_native_language_pack_install(
+        &mut self, token: &str,
+    ) -> Result<datazen_ui_api::NativeInstalledLanguagePack, datazen_ui_api::NativeLanguagePackInstallError> {
+        self.language_pack_install.confirm(token, &self.data_dir)
     }
 
     fn supports_native_saved_tunnels(&self) -> bool {
