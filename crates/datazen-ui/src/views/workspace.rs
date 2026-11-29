@@ -377,6 +377,7 @@ pub fn query_workspace(
     let editor = if split && !auto_table { editor.h(editor_h).shrink() } else { editor.grow(1.0) };
 
     query_context_menu::mount(state, dark, layer);
+    query_history::mount_menu(state, dark, layer);
     query_snippets_menu::mount(state, dark, layer);
     native_query_export::dialog(state, dark, layer);
     let mut main = col()

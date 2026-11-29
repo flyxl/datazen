@@ -167,6 +167,8 @@ pub(crate) fn panel_with_completion_scope(
                             if context_owner.as_ref().is_some_and(|owner| owner.owns_current_query(s))
                                 && s.sql.composition().is_none()
                             {
+                                s.dismiss_query_point_menus();
+                                s.set_query_snippet_menu_owner(None);
                                 s.query_editor_tabs.context_epoch = s.query_editor_tabs.context_epoch.wrapping_add(1);
                                 s.query_editor_tabs.context_point = Some(point);
                             }

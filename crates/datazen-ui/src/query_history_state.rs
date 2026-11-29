@@ -7,17 +7,49 @@ use datazen_ui_api::{AdapterJob, QueryHistorySnapshot, TabKind};
 
 #[derive(Default)]
 pub(crate) struct QueryHistoryState {
-    generation: u32,
+    pub(crate) generation: u32,
+    pub(crate) row_menu: Option<HistoryMenu>,
+    pub(crate) row_epoch: u64,
     pub pending: bool,
     pub scope: HistoryScope,
     pub search: TextEdit,
     pub result: Option<Result<QueryHistorySnapshot, String>>,
 }
 
+pub(crate) struct HistoryMenu {
+    pub(crate) owner: crate::query_editor_tabs::QueryEditorViewport,
+    pub(crate) connection: String,
+    pub(crate) generation: u32,
+    pub(crate) id: String,
+    pub(crate) point: rune::PointerPress,
+}
+
+impl AppState {
+    pub(crate) fn history_record_sql(&self, id: &str) -> Option<&str> {
+        let page = self.query_history.result.as_ref()?.as_ref().ok()?;
+        let mut rows = page.entries.iter().filter(|row| row.id == id);
+        let first = rows.next()?;
+        (!id.is_empty() && rows.next().is_none()).then_some(first.sql.as_str())
+    }
+
+    pub(crate) fn owns_history_row(&self, request: &HistoryMenu) -> bool {
+        request.owner.owns_current_query(self)
+            && self.query_sidebar_shows(QuerySidebarPanel::History)
+            && !self.query_history.pending
+            && self.query_history.generation == request.generation
+            && self.desktop_connection.as_deref() == Some(request.connection.as_str())
+            && self.history_record_sql(&request.id).is_some()
+    }
+
+    pub(crate) fn active_history_menu(&self) -> Option<&HistoryMenu> {
+        self.query_history.row_menu.as_ref().filter(|request| self.owns_history_row(request))
+    }
+}
 impl QueryHistoryState {
     pub fn reset(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.pending = false;
+        self.row_menu = None;
         self.result = None;
     }
 

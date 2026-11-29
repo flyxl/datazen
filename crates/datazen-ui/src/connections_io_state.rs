@@ -29,6 +29,36 @@ pub(crate) struct ConnectionFormSnapshot {
     username: String,
 }
 
+/// Identity of the real table visible when the user asked for a destination.
+/// A table label alone is not unique across tabs, connections or reopens.
+#[derive(PartialEq, Eq)]
+struct ExportPickerOwner {
+    connection: String,
+    session_generation: u32,
+    read_generation: u32,
+    tab: u32,
+    table: String,
+}
+
+impl ExportPickerOwner {
+    fn capture(state: &AppState) -> Option<Self> {
+        let tab = state.tabs.selected()?;
+        if tab.kind != TabKind::Table || tab.title != state.grid.table_label()
+            || !state.grid.has_page() || state.connect_loading.is_some()
+            || state.table_loading.is_some() || state.table_read_error.is_some()
+        {
+            return None;
+        }
+        Some(Self {
+            connection: state.desktop_connection.clone()?,
+            session_generation: state.navigator_value_search_session_generation?,
+            read_generation: state.read_generation,
+            tab: tab.id,
+            table: tab.title.clone(),
+        })
+    }
+}
+
 impl AppState {
     /// The export formats the dialog collects, in cycle order.
     pub const EXPORT_FORMATS: [&'static str; 3] = ["csv", "json", "sql"];
@@ -343,9 +373,19 @@ impl AppState {
     /// Ask for an export job id (N11): the host's export first, the memory
     /// port's when the host has none. A missing range gets no job.
     /// T2: the save path is picked first; the answer in `export_answered`
-    /// starts the job (or cancels, or falls back to the default directory
-    /// when no dialog could show).
+    /// starts the job only for an explicit destination and a still-current table.
     pub fn begin_export_form(&mut self, tx: &mut Tx) {
+        // An empty registry denotes the memory port. A real host must have a
+        // loaded and selected table; never manufacture its scope from a label.
+        let owner = if self.desktop.available_engines().is_empty() {
+            None
+        } else {
+            let Some(owner) = ExportPickerOwner::capture(self) else {
+                self.export_error = Some("Open a table before choosing an export destination.".into());
+                return;
+            };
+            Some(owner)
+        };
         let table = self.grid.table_label().to_owned();
         let format = self.export_format().to_owned();
         let range = self.export_range.text.trim().to_owned();
@@ -363,33 +403,45 @@ impl AppState {
             &[format.as_str()],
         );
         tx.save_file(options, move |state: &mut AppState, result, _| {
+            if matches!(&result, Ok(Some(_))) && owner.is_some()
+                && ExportPickerOwner::capture(state).as_ref() != owner.as_ref()
+            {
+                state.export_error = Some("The source table changed; nothing was written.".into());
+                return;
+            }
             state.export_answered(table, format, range, result);
         });
     }
-    pub fn export_answered(
+    fn export_answered(
         &mut self,
         table: String,
         format: String,
         range: String,
         result: FileDialogResult,
     ) {
-        let (path, notice) = match result {
-            Ok(Some(path)) => (Some(path.display().to_string()), None),
+        let path = match result {
+            Ok(Some(path)) if path.is_absolute() => path,
+            Ok(Some(_)) => {
+                self.export_error = Some("Choose an absolute export destination.".into());
+                return;
+            }
             Ok(None) => {
                 self.export_job = None;
                 self.export_error = Some("the export was cancelled; nothing was written".into());
                 return;
             }
-            Err(error) => (
-                None,
-                Some(format!(
-                    "the path picker is unavailable ({error}); exporting to the default directory"
-                )),
-            ),
+            Err(_) => {
+                // An interactive Export never implies consent to a different
+                // destination just because the platform dialog couldn't open.
+                self.export_error = Some("The save dialog is unavailable; nothing was written.".into());
+                return;
+            }
         };
-        let started = self
-            .desktop
-            .start_export(&table, &format, &range, path.as_deref());
+        let Some(path) = path.to_str() else {
+            self.export_error = Some("The export destination cannot be represented.".into());
+            return;
+        };
+        let started = self.desktop.start_export(&table, &format, &range, Some(path));
         let job = match started {
             Ok(job) => Some(job),
             Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
@@ -404,7 +456,7 @@ impl AppState {
         match job {
             Some(job) => {
                 self.export_job = Some(job);
-                self.export_error = notice;
+                self.export_error = None;
                 self.export_snapshot = self.job_progress(job);
             }
             None => {

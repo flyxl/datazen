@@ -183,6 +183,39 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
 /// control per tab. Keys `tab-strip` / `tab-{id}` / `tab-close-{id}` are
 /// kept for existing interactions and tests.
 pub fn tab_strip(state: &AppState, theme: tok::Theme) -> El {
+    tab_strip_internal(state, theme, false)
+}
+
+pub(super) fn tab_strip_with_context(
+    state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>,
+) -> El {
+    use crate::ui::{kit::kit, menu::{context_menu, Item}};
+    if let Some(menu) = state.query_editor_tabs.tab_close_menu.as_ref() {
+        let lease = menu.lease.clone();
+        let dismiss = move |s: &mut AppState| {
+            if s.query_editor_tabs.tab_close_menu.as_ref()
+                .is_some_and(|menu| std::rc::Rc::ptr_eq(&menu.lease, &lease))
+            { s.query_editor_tabs.tab_close_menu = None; }
+        };
+        let id = menu.id;
+        let run_dismiss = dismiss.clone();
+        let menu_lease = menu.lease.clone();
+        let _ = context_menu::<AppState>("connection-tab-context", rune::el().size(0., 0.).a11y_hidden(), Some(menu.point))
+            .item(Item::new(t("connWin.closeTab"))
+                .disabled(!state.can_context_close_query_tab(id))
+                .on_select(move |s: &mut AppState| {
+                    let current = s.query_editor_tabs.tab_close_menu.as_ref()
+                        .is_some_and(|menu| menu.id == id && std::rc::Rc::ptr_eq(&menu.lease, &menu_lease));
+                    run_dismiss(s);
+                    if current && s.can_context_close_query_tab(id) { s.close_tab(id); }
+                }))
+            .on_close(dismiss).close_on_select(false)
+            .build(kit(dark), layer);
+    }
+    tab_strip_internal(state, theme, true)
+}
+
+fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El {
     let mut strip = row()
         .key("tab-strip")
         .role("tablist")
@@ -239,6 +272,21 @@ pub fn tab_strip(state: &AppState, theme: tok::Theme) -> El {
                     .h(2.0)
                     .fill(underline),
             );
+        let tab_item = if context && tab.kind == TabKind::Query {
+            let session = state.query_editor_tabs.tab_session.clone();
+            tab_item.on_secondary_press(move |s: &mut AppState, point, _| {
+                if std::rc::Rc::ptr_eq(&session, &s.query_editor_tabs.tab_session)
+                    && s.active == Section::Workspace && s.native_kv.is_none()
+                    && s.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query)
+                {
+                    s.dismiss_query_point_menus();
+                    s.set_query_snippet_menu_owner(None);
+                    s.query_editor_tabs.tab_close_menu = Some(crate::query_editor_tabs::TabCloseMenu {
+                        id, point, lease: std::rc::Rc::new(()),
+                    });
+                }
+            })
+        } else { tab_item };
         strip = strip.child(tab_item);
     }
     strip

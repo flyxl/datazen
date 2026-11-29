@@ -24,21 +24,32 @@ pub fn connection_list(state: &AppState, theme: tok::Theme, dark: bool) -> El {
 
 /// T7: an Open dialog picks the export file; the host reads and parses it.
 /// The password field serves the encrypted export formats.
-pub fn import_press(_state: &mut AppState, tx: &mut Tx) {
+pub fn import_press(state: &mut AppState, tx: &mut Tx) {
+    if !state.import_dialog_open {
+        return;
+    }
+    let open_epoch = state.import_dialog_epoch;
     let options = FileDialogOptions {
         title: "Choose a connection export".into(),
         ..Default::default()
     };
-    tx.open_file(options, |state: &mut AppState, result, _| match result {
-        Ok(Some(path)) => {
-            state.begin_connections_import(&path.display().to_string());
+    tx.open_file(options, move |state: &mut AppState, result, _| {
+        // The system picker can finish after the app dismissed or reopened
+        // its modal. Never parse a stale path with the newer dialog's draft.
+        if !state.import_dialog_open || state.import_dialog_epoch != open_epoch {
+            return;
         }
-        Ok(None) => {}
-        Err(error) => {
-            state.import_preview = None;
-            state.import_notice = Some(format!(
-                "the file picker is unavailable ({error}); the import needs a file"
-            ));
+        match result {
+            Ok(Some(path)) => {
+                state.begin_connections_import(&path.display().to_string());
+            }
+            Ok(None) => {}
+            Err(error) => {
+                state.import_preview = None;
+                state.import_notice = Some(format!(
+                    "the file picker is unavailable ({error}); the import needs a file"
+                ));
+            }
         }
     });
 }

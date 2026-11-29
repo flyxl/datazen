@@ -7,7 +7,8 @@ use crate::views::query::query_sidebar_section::{
     SidebarSectionVm,
 };
 use rune::tok::{self, type_};
-use rune::{col, row, text, El, ScrollSpec};
+use rune::{col, row, text, El, ScrollSpec, Tx};
+use crate::query_history_state::HistoryMenu;
 use std::{collections::HashMap, rc::Rc};
 
 pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
@@ -141,6 +142,24 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         )
                         .child(notice(status_key, status.to_owned()))
                         .on_press(move |s: &mut AppState| s.open_history_statement(&sql));
+                    if let (Some(owner), Some(connection)) =
+                        (state.query_editor_viewport(), state.desktop_connection.clone())
+                    {
+                        let id = entry.id.clone();
+                        let generation = state.query_history.generation;
+                        card = card.on_secondary_press(move |s: &mut AppState, point, _| {
+                            let request = HistoryMenu {
+                                owner: owner.clone(), connection: connection.clone(),
+                                generation, id: id.clone(), point,
+                            };
+                            if s.owns_history_row(&request) {
+                                s.dismiss_query_point_menus();
+                                s.set_query_snippet_menu_owner(None);
+                                s.query_history.row_epoch = s.query_history.row_epoch.wrapping_add(1);
+                                s.query_history.row_menu = Some(request);
+                            }
+                        });
+                    }
                     if let Some(error) = &entry.error_message {
                         card = card.child(notice("query-history-entry-error", error.clone()));
                     }
@@ -164,5 +183,91 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             "query-history-empty",
             t("query.noHistory").to_owned(),
         )),
+    }
+}
+
+/// Look up the clicked database identity at dispatch; never use the list index or display text.
+fn select(state: &mut AppState, tx: &mut Tx, epoch: u64, copy: bool) {
+    if state.query_history.row_epoch != epoch { return }
+    let Some(request) = state.active_history_menu() else { return };
+    let Some(sql) = state.history_record_sql(&request.id).map(str::to_owned) else { return };
+    state.query_history.row_menu = None;
+    if copy {
+        tx.copy(sql);
+        return;
+    }
+    if state.sql.composition().is_some() || state.native_query_selected() || state.query_loading.is_some() {
+        return;
+    }
+    if state.sql.doc() != sql {
+        state.sql.set_main_selection(0, state.sql.doc().len());
+        if sql.is_empty() { state.sql.cut_selection(); } else { state.sql.insert(&sql); }
+    }
+    state.result_focused = false;
+    state.sql.focus();
+    tx.focus("sql-editor-scroll", false);
+}
+
+/// Rune can deliver a saved dismissal after another popup has taken ownership.
+fn dismiss(state: &mut AppState, epoch: u64) {
+    if state.query_history.row_epoch == epoch && state.active_history_menu().is_some() {
+        state.query_history.row_menu = None;
+    }
+}
+
+pub(super) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+    let Some(request) = state.active_history_menu() else { return };
+    let epoch = state.query_history.row_epoch;
+    let can_apply = state.sql.composition().is_none() && !state.native_query_selected() && state.query_loading.is_none();
+    crate::views::query::query_sidebar_section::history_row_menu(request.point, can_apply,
+        move |s, tx| select(s, tx, epoch, false), move |s, tx| select(s, tx, epoch, true),
+        move |s: &mut AppState| dismiss(s, epoch), dark, layer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::{QueryHistoryRecord, QueryHistorySnapshot, WorkspaceApi};
+    use rune::PointerPress;
+
+    #[test]
+    fn delayed_history_dismissal_cannot_close_its_successor() {
+        let mut state = AppState::default();
+        state.workspace.connect("local").unwrap();
+        state.desktop_connection = Some("history-owner".into());
+        state.open_query_tab("Query").unwrap();
+        state.select_query_sidebar(crate::types::QuerySidebarPanel::History);
+        state.query_history.pending = false;
+        state.query_history.result = Some(Ok(QueryHistorySnapshot {
+            current_database: None, total: 1,
+            entries: vec![QueryHistoryRecord {
+                id: "actual-history-id".into(), database: None,
+                executed_at: "2026-01-01T00:00:00Z".into(), sql: "SELECT 1".into(),
+                success: true, error_message: None,
+            }],
+        }));
+        let point = PointerPress { x: 10.0, y: 20.0 };
+        let owner = state.query_editor_viewport().unwrap();
+        let generation = state.query_history.generation;
+        let request = || HistoryMenu { owner: owner.clone(), generation, point,
+            connection: "history-owner".into(), id: "actual-history-id".into() };
+        state.query_history.row_epoch = 5;
+        state.query_history.row_menu = Some(request());
+        assert!(state.active_history_menu().is_some());
+        // Capture exactly the callback used by the menu at render time. The
+        // canvas consumes the old request without advancing History's epoch.
+        let delayed = |s: &mut AppState| dismiss(s, 5);
+        state.dismiss_query_point_menus();
+        state.query_editor_tabs.context_point = Some(point);
+        delayed(&mut state);
+        assert_eq!(state.query_editor_tabs.context_point, Some(point));
+
+        state.dismiss_query_point_menus();
+        state.query_history.row_epoch = 6;
+        state.query_history.row_menu = Some(request());
+        delayed(&mut state);
+        assert!(state.active_history_menu().is_some());
+        dismiss(&mut state, 6);
+        assert!(state.query_history.row_menu.is_none());
     }
 }

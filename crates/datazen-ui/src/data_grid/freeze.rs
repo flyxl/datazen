@@ -8,7 +8,7 @@ use rune::{el, El, PointerPress};
 use crate::{
     i18n::t,
     types::{Section, TableView},
-    ui::{kit::kit, menu::{context_menu, Item}},
+    ui::{kit::kit, menu::{context_menu, Entry, Item}},
     AppState,
 };
 
@@ -83,11 +83,21 @@ struct Prefix {
     count: u32,
 }
 
+// A cell action shares the table/read/projection ownership of the stock
+// header popup, but can never dispatch a header freeze or a value write.
+struct ClickedCell {
+    row: u32,
+    raw: u32,
+    name: String,
+    more_open: bool,
+}
+
 struct Menu {
     lease: HeaderLease,
     nonce: u64,
     column: u32,
     point: PointerPress,
+    cell: Option<ClickedCell>,
 }
 
 #[derive(Default)]
@@ -158,12 +168,33 @@ pub(super) fn open(state: &mut AppState, lease: HeaderLease, column: u32, point:
         return;
     }
     state.table_freeze.nonce = state.table_freeze.nonce.wrapping_add(1);
-    state.table_freeze.menu = Some(Menu { lease, nonce: state.table_freeze.nonce, column, point });
+    state.table_freeze.menu = Some(Menu { lease, nonce: state.table_freeze.nonce, column, point, cell: None });
+}
+
+pub(super) fn open_cell(
+    state: &mut AppState, lease: HeaderLease, row: u32, display: u32, raw: u32, point: PointerPress,
+) {
+    if header_lease(state) != Some(lease) || state.grid.displayed_raw(display) != Some(raw)
+        || !state.grid.has_loaded_cell(row, raw)
+    { return }
+    let Some(name) = state.grid.column_name(raw).filter(|s| !s.is_empty()).map(str::to_owned) else { return };
+    state.table_freeze.nonce = state.table_freeze.nonce.wrapping_add(1);
+    state.table_freeze.menu = Some(Menu {
+        lease, nonce: state.table_freeze.nonce, column: display, point,
+        cell: Some(ClickedCell { row, raw, name, more_open: false }),
+    });
 }
 
 fn current_menu(state: &AppState) -> Option<&Menu> {
     let menu = state.table_freeze.menu.as_ref()?;
-    (header_lease(state) == Some(menu.lease)).then_some(menu)
+    if header_lease(state) != Some(menu.lease) { return None; }
+    if let Some(cell) = &menu.cell {
+        if state.grid.displayed_raw(menu.column) != Some(cell.raw)
+            || !state.grid.has_loaded_cell(cell.row, cell.raw)
+            || state.grid.column_name(cell.raw) != Some(cell.name.as_str())
+        { return None; }
+    }
+    Some(menu)
 }
 
 pub(crate) fn blocks_grid_keys(state: &AppState) -> bool {
@@ -180,6 +211,7 @@ pub(crate) fn retire_stale_menu(state: &mut AppState) -> bool {
 
 fn apply(state: &mut AppState, nonce: u64, freeze: bool) {
     let Some(menu) = current_menu(state).filter(|menu| menu.nonce == nonce) else { return; };
+    if menu.cell.is_some() { return; }
     let tab = menu.lease.tab;
     let next_count = if freeze { menu.column + 1 } else { 0 };
     let Some(current) = frozen_columns(state) else { return; };
@@ -210,6 +242,29 @@ fn apply(state: &mut AppState, nonce: u64, freeze: bool) {
 
 pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(menu) = current_menu(state) else { return; };
+    if let Some(cell) = &menu.cell {
+        let nonce = menu.nonce;
+        let copy = Item::new(t("dataTable.copyColumnName")).on_select_tx(move |s: &mut AppState, tx| {
+            let Some(cell) = current_menu(s).filter(|m| m.nonce == nonce).and_then(|m| m.cell.as_ref()) else { return };
+            if !cell.more_open { return; }
+            // Exact name from the loaded page, never a focus coordinate, rendered label or value.
+            tx.copy(cell.name.clone());
+        });
+        let more = Item::new(t("dataTable.moreActions")).submenu(vec![Entry::item(copy)], cell.more_open)
+            .on_select(move |s: &mut AppState| {
+                if current_menu(s).is_some_and(|m| m.nonce == nonce) {
+                    if let Some(cell) = s.table_freeze.menu.as_mut().and_then(|m| m.cell.as_mut()) {
+                        cell.more_open = !cell.more_open;
+                    }
+                }
+            });
+        let _ = context_menu::<AppState>("table-cell-context", el().size(0.0, 0.0).a11y_hidden(), Some(menu.point))
+            .item(more)
+            .on_close(move |s: &mut AppState| {
+                if s.table_freeze.menu.as_ref().is_some_and(|m| m.nonce == nonce) { s.table_freeze.dismiss(); }
+            }).build(kit(dark), layer);
+        return;
+    }
     let Some(count) = frozen_columns(state) else { return; };
     let nonce = menu.nonce;
     // Use the real window overlay/menu wrapper: outside click, arrow keys,
@@ -354,4 +409,43 @@ mod tests {
         state.desktop_connections.as_mut().unwrap()[0].engine = "postgresql".into();
         assert!(header_lease(&state).is_none());
     }
+    #[test]
+    fn genuine_cell_menu_copies_clicked_raw_column_not_focused_cell_or_visible_position() {
+        use rune::{Env, Runtime};
+        let mut state = customer_table();
+        state.grid.set_displayed_columns(Some(&["first name".into(), "分数".into()]));
+        let clipboard = rune::clipboard::memory();
+        let mut rt = Runtime::new(state, crate::view, (1440.0, 900.0), Env { system_dark: false, scale: 1.0 });
+        rt.use_clipboard(&clipboard);
+        rt.frame(0.0);
+        let secondary = |rt: &mut Runtime<AppState>, key: &str| {
+            let (x,y) = rt.find(key).expect("mounted cell");
+            rt.secondary_down(x,y); rt.secondary_up(x,y); rt.settle_all(); rt.frame(0.0);
+        };
+        let click = |rt: &mut Runtime<AppState>, key: &str| {
+            let (x,y) = rt.find(key).expect("mounted menu");
+            rt.pointer_down(x,y); rt.pointer_up(x,y); rt.settle_all(); rt.frame(0.0);
+        };
+        let original = rt.state.grid.focus();
+        secondary(&mut rt,"cell-0-2");
+        click(&mut rt,"table-cell-context-item0");
+        click(&mut rt,"table-cell-context-item0-sub-item0");
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("分数"));
+        assert_eq!(rt.state.grid.focus(), original);
+        assert_eq!(rt.state.grid.dirty_cells(), 0);
+        assert_eq!(rt.state.grid.copy_tsv(), "Ana");
+        assert!(!blocks_grid_keys(&rt.state));
+        // Changed projection retires the second menu even if another name now occupies its screen position.
+        secondary(&mut rt,"cell-0-1");
+        click(&mut rt,"table-cell-context-item0");
+        rt.state.grid.set_displayed_columns(Some(&["id".into(), "分数".into()]));
+        assert!(retire_stale_menu(&mut rt.state));
+        rt.frame(0.0);
+        assert!(!blocks_grid_keys(&rt.state));
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("分数"));
+        let lease = header_lease(&rt.state).unwrap();
+        open_cell(&mut rt.state, lease, 999, 0, 0, PointerPress{x:0.,y:0.});
+        assert!(current_menu(&rt.state).is_none(), "empty tail is never a data cell");
+    }
+
 }

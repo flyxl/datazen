@@ -21,7 +21,8 @@ POSTGRES = "test_new_query_shortcut_keeps_the_active_postgres_database"
 SAVE = "test_focused_save_query_opens_favorite_without_writing_until_confirmation"
 FORMAT = "test_existing_format_shortcut_still_formats_focused_draft"
 ERROR = "test_favorite_write_error_keeps_the_form_retryable"
-CASES = (NEW, POSTGRES, SAVE, FORMAT, ERROR)
+SCROLL = "test_favorite_long_sql_preview_scrolls_independently_and_cancel_does_not_write"
+CASES = (NEW, POSTGRES, SAVE, FORMAT, ERROR, SCROLL)
 FAVORITE = "query-favorite-dialog"
 FAVORITE_TITLE = "query-favorite-title-input"
 
@@ -198,6 +199,35 @@ class QueryShortcutJourneys(native.NativeJourneys):
         self.assertEqual((self.store.read_bytes(), self.db.read_bytes(), settings.read_bytes()), inputs)
         self.assertFalse((self.root / "query-history.json").exists())
         self.assertEqual(list(favorites.glob("*.sql")), saved)
+
+    def test_favorite_long_sql_preview_scrolls_independently_and_cancel_does_not_write(self):
+        settings = self.readonly_sqlite()
+        inputs = (self.db.read_bytes(), settings.read_bytes())
+        sql = "\n".join(f"SELECT {index} AS scroll_witness;" for index in range(60))
+        modal = [tap(.5, "conn-open-e2e-sqlite"), chord(3.5, "n"), paste(4.4, sql), chord(5.4, "s")]
+        scroll = "query-favorite-sql-scroll"
+        wheel = {"t": 6.8, "type": "wheel", "key": scroll, "dy": -3200}
+        for size in ("1440x900", "960x640"):
+            with self.subTest(size=size):
+                top = self.replay(modal, until=6.5, size=size)
+                bottom = self.replay([*modal, wheel], until=8.4, size=size)
+                rect = self._settled_rect
+                viewport = rect(top, scroll)
+                self.assertAlmostEqual(viewport[3], 120, delta=1)
+                for key_name in (scroll, FAVORITE_TITLE, "query-favorite-cancel"):
+                    self.assertEqual(rect(top, key_name), rect(bottom, key_name))
+                first = node(top, "query-favorite-sql")["rect"]
+                last = node(bottom, "query-favorite-sql")["rect"]
+                self.assertGreater(first[3], viewport[3] + 120)
+                self.assertLess(last[1], first[1] - 120)
+                self.assertAlmostEqual(last[1] + last[3], viewport[1] + viewport[3], delta=2)
+                closed = self.replay([*modal, wheel, key(8.8, "Escape")], until=10, size=size)
+                self.assertFalse(visible(closed, key=FAVORITE))
+                self.assertTrue(node(closed, "sql-editor-scroll")["focused"])
+                self.assertEqual(draft(closed), sql)
+                self.assertFalse(list((self.root / "favorites").glob("*.sql")))
+                self.assertFalse((self.root / "query-history.json").exists())
+                self.assertEqual((self.db.read_bytes(), settings.read_bytes()), inputs)
 
     def test_existing_format_shortcut_still_formats_focused_draft(self):
         self.readonly_sqlite()

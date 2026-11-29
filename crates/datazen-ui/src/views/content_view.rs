@@ -136,7 +136,7 @@ pub fn build(
     }
 
     root = root.child(if state.active == crate::types::Section::Workspace && state.native_kv.is_none() {
-        super::tab_strip(state, theme)
+        super::chrome::tab_strip_with_context(state, theme, dark, layer)
     } else {
         row().key("tab-strip-absent").h(0.0)
     });

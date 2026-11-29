@@ -54,9 +54,37 @@ pub(crate) struct QueryEditorTabs {
     snippets_menu: Option<u32>,
     pub(crate) context_point: Option<rune::PointerPress>,
     pub(crate) context_epoch: u64,
+    pub(crate) tab_session: Rc<()>,
+    pub(crate) tab_close_menu: Option<TabCloseMenu>,
+}
+
+pub(crate) struct TabCloseMenu {
+    pub(crate) id: u32,
+    pub(crate) point: rune::PointerPress,
+    pub(crate) lease: Rc<()>,
 }
 
 impl AppState {
+    /// These point-anchored overlays share a single Query keyboard surface.
+    /// Clearing the old request also invalidates its delayed callbacks.
+    pub(crate) fn dismiss_query_point_menus(&mut self) {
+        self.query_editor_tabs.context_point = None;
+        self.query_history.row_menu = None;
+        self.query_editor_tabs.tab_close_menu = None;
+    }
+
+    pub(crate) fn can_context_close_query_tab(&self, id: u32) -> bool {
+        if self.active != Section::Workspace || self.native_kv.is_some() || self.connect_loading.is_some()
+            || !self.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query)
+        { return false; }
+        if self.query_editor_tabs.active == Some(id) {
+            self.sql.is_pristine_empty()
+        } else {
+            self.query_editor_tabs.parked.get(&id).is_some_and(|draft| draft.editor.is_pristine_empty())
+        }
+    }
+
+
     pub(crate) fn sync_query_editor_to_selected_tab(&mut self) {
         let next = self.tabs.selected().filter(|tab| tab.kind == TabKind::Query).map(|tab| tab.id);
         let previous = self.query_editor_tabs.active;
@@ -97,6 +125,9 @@ impl AppState {
     }
 
     pub(crate) fn discard_query_editor_tab(&mut self, tab: u32) {
+        if self.query_editor_tabs.tab_close_menu.as_ref().is_some_and(|menu| menu.id == tab) {
+            self.query_editor_tabs.tab_close_menu = None;
+        }
         self.query_editor_tabs.parked.remove(&tab);
     }
 
@@ -113,7 +144,7 @@ impl AppState {
         self.cancel_query_regex();
         self.cancel_regex_marks();
         self.query_editor_tabs.snippets_menu = None;
-        self.query_editor_tabs.context_point = None;
+        self.dismiss_query_point_menus();
         self.sql.preedit("");
         self.sql.dismiss_find();
         self.sql.goto_lease = None;
@@ -142,6 +173,7 @@ impl AppState {
     }
 
     pub(crate) fn set_query_snippet_menu_owner(&mut self, owner: Option<u32>) {
+        if owner.is_some() { self.dismiss_query_point_menus(); }
         self.query_editor_tabs.snippets_menu = owner;
     }
 

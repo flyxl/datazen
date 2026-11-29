@@ -12,7 +12,7 @@ use datazen_ui::{
 use rune::{Env, Runtime};
 
 #[test]
-fn a_save_dialog_that_cannot_show_falls_back_to_the_default_directory() {
+fn a_save_dialog_that_cannot_show_starts_no_job_and_keeps_first_picker() {
     let (adapter, exports) = PathAskingAdapter::new();
     let mut runtime = runtime();
     runtime.state.desktop = Box::new(adapter);
@@ -27,8 +27,7 @@ fn a_save_dialog_that_cannot_show_falls_back_to_the_default_directory() {
     runtime.state.export_range = rune::TextEdit::new("customers");
 
     // The first press opens the dialog; a second press while it is open
-    // is refused, and the refusal's answer falls back to the default
-    // directory with an honest notice.
+    // is refused without inventing a destination or consuming the first pick.
     let (x, y) = runtime.find("export-start").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -42,27 +41,9 @@ fn a_save_dialog_that_cannot_show_falls_back_to_the_default_directory() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     runtime.frame(0.0);
-    assert_eq!(
-        exports.borrow().as_slice(),
-        [(
-            "result".to_owned(),
-            "csv".to_owned(),
-            "customers".to_owned(),
-            None
-        )]
-        .as_slice(),
-        "the refused dialog fell back to the default directory"
-    );
-    assert!(
-        runtime
-            .state
-            .export_error
-            .as_deref()
-            .unwrap()
-            .contains("default directory"),
-        "the fallback says so: {:?}",
-        runtime.state.export_error
-    );
+    assert!(exports.borrow().is_empty(), "no output path, no adapter call");
+    assert_eq!(runtime.state.export_job, None);
+    assert!(runtime.state.export_error.as_deref().unwrap().contains("nothing was written"));
 
     // The still-open first dialog answers later with its picked path.
     runtime
@@ -70,7 +51,7 @@ fn a_save_dialog_that_cannot_show_falls_back_to_the_default_directory() {
         .unwrap();
     runtime.frame(0.0);
     assert_eq!(
-        exports.borrow()[1].3.as_deref(),
+        exports.borrow()[0].3.as_deref(),
         Some("/picked/exports/late.csv")
     );
 }

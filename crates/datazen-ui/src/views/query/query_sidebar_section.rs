@@ -332,18 +332,26 @@ fn build_history_menu<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) {
-    let menu = context_menu::<S>(HISTORY_MENU_KEY, menu_trigger(HISTORY_MENU_KEY), Some(press))
+    let apply = menu_emit(on_action, QuerySidebarAction::ApplySql(sql.to_owned()));
+    let copy = menu_emit(on_action, QuerySidebarAction::CopySql(sql.to_owned()));
+    history_row_menu(press, true, move |s, _| apply(s), move |s, _| copy(s),
+        menu_emit(on_action, QuerySidebarAction::CloseMenu), dark, layer);
+}
+
+pub(crate) fn history_row_menu<S: 'static>(
+    press: PointerPress,
+    can_apply: bool,
+    apply: impl Fn(&mut S, &mut rune::Tx) + 'static,
+    copy: impl Fn(&mut S, &mut rune::Tx) + 'static,
+    close: impl Fn(&mut S) + 'static,
+    dark: bool, layer: &mut Vec<El>,
+) {
+    let _ = context_menu::<S>(HISTORY_MENU_KEY, menu_trigger(HISTORY_MENU_KEY), Some(press))
         .min_width(180.0)
-        .item(Item::new(t("query.applySql")).on_select(menu_emit(
-            on_action,
-            QuerySidebarAction::ApplySql(sql.to_owned()),
-        )))
-        .item(Item::new(t("common.copySql")).on_select(menu_emit(
-            on_action,
-            QuerySidebarAction::CopySql(sql.to_owned()),
-        )))
-        .on_close(menu_emit(on_action, QuerySidebarAction::CloseMenu));
-    let _ = menu.build(kit(dark), layer);
+        .item(Item::new(t("query.applySql")).disabled(!can_apply).on_select_tx(apply))
+        .item(Item::new(t("common.copySql")).on_select_tx(copy))
+        .on_close(close)
+        .build(kit(dark), layer);
 }
 
 fn build_header_menu<S: 'static>(
