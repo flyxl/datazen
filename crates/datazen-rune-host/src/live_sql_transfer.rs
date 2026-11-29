@@ -6,13 +6,14 @@ use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::migration::data_transfer::metadata::load_target_character_metadata;
 use datazen::migration::data_transfer::model::{
-    ColumnMapping, Endpoint, TableExecutionOutcome, TableMappingStatus, TransferOptions,
+    ColumnMapping, Endpoint, TableMappingStatus, TransferOptions,
 };
 use datazen::migration::data_transfer::plan_store::fingerprint_schemas;
 use datazen::migration::data_transfer::structure::enrich_source_types;
 use datazen::migration::data_transfer::transfer::adapter_registry::SyncAdapterRegistry;
 use datazen::migration::data_transfer::{
-    build_preview, column_ir_types_by_source, enforce_transfer_pairing, execute_transfer_data,
+    build_preview, column_ir_types_by_source, enforce_transfer_pairing,
+    execute_transfer_data_with_write_observer,
     inspect_tables, source_schema_to_target_ir, TableInspectResult, TableMapping, TransferJob,
     TransferMode, TransferPreviewAdapters, ValueFormatter, WriteMode,
 };
@@ -535,6 +536,7 @@ pub(super) async fn run(
     service: &ConnectionService,
     registry: &DriverRegistry,
     request: NativeTransferRequest,
+    observation: &mut super::live_transfer::TransferObservation,
 ) -> Result<u64, String> {
     if request.reviewed_schema.is_none() {
         return Err("Review the transfer before inserting rows.".into());
@@ -563,7 +565,7 @@ pub(super) async fn run(
                 tgt_adapter: plan.tgt_adapter.as_ref(),
                 source_column_ir_types: &ir_types,
             };
-            let result = execute_transfer_data(
+            let result = execute_transfer_data_with_write_observer(
                 source.driver.as_ref(),
                 &sh,
                 target.driver.as_ref(),
@@ -576,24 +578,11 @@ pub(super) async fn run(
                 false,
                 None,
                 None,
+                Some(observation.write_observer()),
             )
             .await
             .map_err(|_| "Data Transfer failed before reporting a commit.")?;
-            if result.tables.len() == 1
-                && result.tables[0].outcome == Some(TableExecutionOutcome::Committed)
-                && !result.cancelled
-                && !result.partial
-            {
-                Ok(result.rows_inserted)
-            } else if result
-                .tables
-                .iter()
-                .any(|t| t.outcome == Some(TableExecutionOutcome::Unknown))
-            {
-                Err("The commit outcome is unknown. Check the target before retrying.".into())
-            } else {
-                Err("The transfer did not commit. Check the mappings and table constraints.".into())
-            }
+            observation.observe(result)
         }
         .await;
         let _ = target.driver.disconnect(th).await;

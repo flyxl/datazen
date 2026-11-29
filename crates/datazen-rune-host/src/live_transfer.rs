@@ -1,14 +1,19 @@
 //! Worker adapters for native migration tools between two SQLite files.
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
+use datazen::history::HistoryService;
+use crate::history::migration_run_support::{
+    transfer_terminal_record, AcceptedTransferRun, TerminalTransfer,
+};
 use datazen::migration::data_transfer::model::{
-    ColumnMapping, Endpoint, TableExecutionOutcome, TableMappingStatus, TransferOptions,
+    ColumnMapping, Endpoint, TableExecutionOutcome, TableMappingStatus, TransferExecutionResult, TransferOptions,
 };
 use datazen::migration::data_transfer::{
-    build_preview, enforce_transfer_pairing, execute_transfer_data, inspect_tables, TableMapping,
+    build_preview, enforce_transfer_pairing, execute_transfer_data_with_write_observer, inspect_tables, TableMapping,
     TransferJob, TransferMode, ValueFormatter, WriteMode,
 };
 use datazen::migration::schema_diff::{compare::diff_indexes, diff_table_schemas, ColumnChange};
@@ -453,13 +458,91 @@ fn describe_indexes(indexes: Vec<IndexInfo>) -> Vec<(String, String)> {
     output
 }
 
+/// Detached evidence from the existing transfer engine. The public Run reply
+/// is still the same row count or error; History observes the richer result.
+#[derive(Default)]
+pub(super) struct TransferObservation {
+    write_started: AtomicBool,
+    result: Option<TransferExecutionResult>,
+}
+
+impl TransferObservation {
+    pub(super) fn write_observer(&self) -> &AtomicBool {
+        &self.write_started
+    }
+
+    pub(super) fn observe(&mut self, result: TransferExecutionResult) -> Result<u64, String> {
+        // Keep the previously shipped result projection for both engines.
+        let reply = if result.tables.len() == 1
+            && result.tables[0].outcome == Some(TableExecutionOutcome::Committed)
+            && !result.cancelled
+            && !result.partial
+        {
+            Ok(result.rows_inserted)
+        } else if result.tables.iter()
+            .any(|table| table.outcome == Some(TableExecutionOutcome::Unknown))
+        {
+            Err("The commit outcome is unknown. Check the target before retrying.".into())
+        } else {
+            Err("The transfer did not commit. Check the mappings and table constraints.".into())
+        };
+        self.result = Some(result);
+        reply
+    }
+
+    fn terminal(&self) -> TerminalTransfer<'_> {
+        match &self.result {
+            Some(result) => TerminalTransfer::Observed(result),
+            None => TerminalTransfer::WorkerError {
+                write_started: self.write_started.load(Ordering::SeqCst),
+            },
+        }
+    }
+}
+
+async fn finish_run(
+    history: &HistoryService,
+    accepted: AcceptedTransferRun,
+    observation: &TransferObservation,
+    reply: Result<u64, String>,
+) -> Result<u64, String> {
+    let row = transfer_terminal_record(accepted, observation.terminal());
+    if history.save_migration_run(&row).await.is_err() {
+        // History persistence is independent of the existing write verdict.
+        // Do not retry the transfer, claim rollback, or log raw store errors.
+        tracing::warn!(run_id = %row.id, "Could not save terminal native transfer history");
+    }
+    reply
+}
+
+/// Called only from the confirmed Run worker arm, never its Preview, Review,
+/// or pre-confirm dismissal. UUID and endpoint IDs belong to this attempt.
 pub(super) async fn run(
     service: &ConnectionService,
     registry: &DriverRegistry,
+    history: &HistoryService,
     request: NativeTransferRequest,
 ) -> Result<u64, String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let started_at = chrono::Utc::now();
+    let source_connection_id = request.source.connection_id.clone();
+    let target_connection_id = request.target.connection_id.clone();
+    let mut observation = TransferObservation::default();
+    let reply = run_observed(service, registry, request, &mut observation).await;
+    finish_run(history, AcceptedTransferRun {
+        id, source_connection_id, target_connection_id, started_at,
+        finished_at: chrono::Utc::now(),
+    }, &observation, reply).await
+}
+
+async fn run_observed(
+    service: &ConnectionService,
+    registry: &DriverRegistry,
+    request: NativeTransferRequest,
+    observation: &mut TransferObservation,
+) -> Result<u64, String> {
     if request.source.sql_scope.is_some() || request.target.sql_scope.is_some() {
-        return super::live_sql_transfer::run(service, registry, request).await;
+        return super::live_sql_transfer::run(service, registry, request, observation).await;
     }
     if request.source.connection_id == request.target.connection_id
         || request.source.identity == request.target.identity
@@ -502,7 +585,7 @@ pub(super) async fn run(
             if identity(driver.as_ref(), &target_handle).await? != request.target.identity {
                 return Err("The target SQLite file changed. Review the transfer again.".into());
             }
-            execute(driver.as_ref(), &source_handle, &target_handle, request).await
+            execute(driver.as_ref(), &source_handle, &target_handle, request, observation).await
         }
         .await;
         let _ = driver.disconnect(target_handle).await;
@@ -518,6 +601,7 @@ async fn execute(
     source: &ConnectionHandle,
     target: &ConnectionHandle,
     request: NativeTransferRequest,
+    observation: &mut TransferObservation,
 ) -> Result<u64, String> {
     let source_tables = tables(driver, source).await?;
     let target_tables = tables(driver, target).await?;
@@ -608,7 +692,7 @@ async fn execute(
     {
         return Err("The selected SQLite transfer plan cannot execute.".into());
     }
-    let result = execute_transfer_data(
+    let result = execute_transfer_data_with_write_observer(
         driver,
         source,
         driver,
@@ -621,24 +705,11 @@ async fn execute(
         false,
         None,
         None,
+        Some(observation.write_observer()),
     )
     .await
     .map_err(|_| "SQLite Data Transfer failed before reporting a commit.")?;
-    if result.tables.len() == 1
-        && result.tables[0].outcome == Some(TableExecutionOutcome::Committed)
-        && !result.cancelled
-        && !result.partial
-    {
-        Ok(result.rows_inserted)
-    } else if result
-        .tables
-        .iter()
-        .any(|table| table.outcome == Some(TableExecutionOutcome::Unknown))
-    {
-        Err("The commit outcome is unknown. Check the target before retrying.".into())
-    } else {
-        Err("The transfer did not commit. Check the mappings and table constraints.".into())
-    }
+    observation.observe(result)
 }
 
 #[cfg(test)]
@@ -781,5 +852,104 @@ mod tests {
             );
             driver.disconnect(handle).await.unwrap();
         });
+    }
+
+    fn history_test_service(dir: &std::path::Path) -> HistoryService {
+        use crate::history::{FileMigrationRuns, FileQueryHistory};
+        HistoryService::new(
+            Arc::new(FileQueryHistory::open(&dir.join("query-history.json")).unwrap()),
+            Arc::new(FileMigrationRuns::open(&dir.join("migration-runs.json")).unwrap()),
+        )
+    }
+
+    fn fixture_accepted_transfer(id: &str) -> AcceptedTransferRun {
+        let started_at = chrono::DateTime::parse_from_rfc3339("2026-11-29T11:00:00Z")
+            .unwrap().with_timezone(&chrono::Utc);
+        AcceptedTransferRun {
+            id: id.into(),
+            source_connection_id: "owned-source".into(),
+            target_connection_id: "owned-target".into(),
+            started_at,
+            finished_at: started_at + chrono::Duration::seconds(1),
+        }
+    }
+
+    fn transfer_fixture_result(
+        table_outcome: TableExecutionOutcome, partial: bool, cancelled: bool,
+    ) -> TransferExecutionResult {
+        use datazen::migration::data_transfer::model::TableExecutionResult;
+        TransferExecutionResult {
+            tables: vec![TableExecutionResult::database(
+                "from", "to", Some(7), table_outcome, Some("do not expose raw driver data".into()),
+            )],
+            rows_inserted: 7,
+            cancelled,
+            partial,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn transfer_worker_observation_preserves_existing_committed_unknown_and_cancel_replies() {
+        let mut observer = TransferObservation::default();
+        assert_eq!(observer.observe(transfer_fixture_result(
+            TableExecutionOutcome::Committed, false, false,
+        )), Ok(7));
+        assert_eq!(observer.observe(transfer_fixture_result(
+            TableExecutionOutcome::Unknown, true, false,
+        )).unwrap_err(), "The commit outcome is unknown. Check the target before retrying.");
+        assert_eq!(observer.observe(transfer_fixture_result(
+            TableExecutionOutcome::Committed, true, true,
+        )).unwrap_err(), "The transfer did not commit. Check the mappings and table constraints.");
+        assert!(matches!(observer.terminal(), TerminalTransfer::Observed(r) if r.cancelled));
+    }
+
+    #[test]
+    fn transfer_worker_finish_persists_one_typed_attempt_including_uncertain_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("migration-runs.json");
+        let service = history_test_service(dir.path());
+        let mut observer = TransferObservation::default();
+        let reply = observer.observe(transfer_fixture_result(
+            TableExecutionOutcome::Committed, false, false,
+        ));
+        assert!(!path.exists(), "observation alone does not emit history");
+        futures_executor::block_on(async {
+            assert_eq!(finish_run(&service, fixture_accepted_transfer("completed"),
+                &observer, reply).await, Ok(7));
+            let failed = TransferObservation::default();
+            failed.write_observer().store(true, Ordering::SeqCst);
+            let expected: Result<u64, String> = Err("existing engine reply".into());
+            assert_eq!(finish_run(&service, fixture_accepted_transfer("uncertain"),
+                &failed, expected.clone()).await, expected);
+        });
+        let reopened = history_test_service(dir.path());
+        futures_executor::block_on(async {
+            let completed = reopened.get_migration_run("completed").await.unwrap().unwrap();
+            assert_eq!((completed.status.as_str(), completed.outcome.as_str()), ("completed", "success"));
+            assert_eq!((completed.selected_count, completed.committed_count), (1, 1));
+            assert!(!serde_json::to_string(&completed).unwrap().contains("raw driver"));
+            let uncertain = reopened.get_migration_run("uncertain").await.unwrap().unwrap();
+            assert_eq!((uncertain.status.as_str(), uncertain.outcome.as_str(),
+                uncertain.rollback_outcome.as_str()), ("failed", "unknown", "unknown"));
+            assert_eq!(uncertain.source_connection_id.as_deref(), Some("owned-source"));
+        });
+    }
+
+    #[test]
+    fn transfer_worker_history_write_failure_does_not_reclassify_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("migration-runs.json");
+        let service = history_test_service(dir.path());
+        let corrupt = b"[{synthetic invalid local history";
+        std::fs::write(&path, corrupt).unwrap();
+        let mut observer = TransferObservation::default();
+        let reply = observer.observe(transfer_fixture_result(
+            TableExecutionOutcome::Committed, false, false,
+        ));
+        assert_eq!(futures_executor::block_on(finish_run(
+            &service, fixture_accepted_transfer("blocked-write"), &observer, reply,
+        )), Ok(7), "a definite commit remains a definite commit");
+        assert_eq!(std::fs::read(path).unwrap(), corrupt);
     }
 }
