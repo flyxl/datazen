@@ -543,7 +543,7 @@ fn page_size_select(state: &AppState, page_size: u32, k: &Kit, overlays: &mut Ve
     labels.push(custom.to_owned());
     values.push(CUSTOM_VALUE.to_owned());
     let selected = format!("{page_size} {}", t("common.rows"));
-    Select::new("settings-page-size-preset", &labels)
+    let mut trigger = Select::new("settings-page-size-preset", &labels)
         .values(&values)
         .current(Some(&selected))
         .label(t("settings.defaultPageSize"))
@@ -587,7 +587,23 @@ fn page_size_select(state: &AppState, page_size: u32, k: &Kit, overlays: &mut Ve
         // Match the original Select's inset without changing the list
         // placement or stretching the row to imitate its scroller.
         .pl(3.0)
-        .pr(8.0)
+        .pr(8.0);
+    if state.settings_content.open_select.is_none() {
+        trigger = trigger.on_key(|state: &mut AppState, event, tx| {
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                || tx.focused() != Some(PAGE_SIZE_TRIGGER)
+                || !data_browsing_route(state)
+                || state.settings_content.open_select.is_some()
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                state.settings_content.toggle_select(SettingsSelect::PageSize);
+            }
+            true
+        });
+    }
+    trigger
 }
 
 fn data_browsing_route(state: &AppState) -> bool {
