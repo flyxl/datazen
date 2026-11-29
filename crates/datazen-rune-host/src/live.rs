@@ -544,6 +544,8 @@ mod folder_port;
 
 pub struct LiveAdapter {
     folders: Option<folder_port::FileFolderPort>,
+    rename_repository: Option<Arc<crate::FileConnectionRepository>>,
+    rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     language_pack_install: crate::installed_language_packs::InstallReviewSlot,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -720,7 +722,7 @@ impl LiveAdapter {
             loaded_settings.unwrap_or_else(|_| serde_json::json!({})),
         ));
         #[cfg(feature = "native-sql-formatter")]
-        let workflow_format = _file_repository.filter(|_| workflow_format_settings_valid)
+        let workflow_format = _file_repository.clone().filter(|_| workflow_format_settings_valid)
             .and_then(|repository| crate::native_sql_format::workflow_port::WorkflowFormatPort::launch(
                 repository, Arc::clone(&registry), Arc::clone(&settings_document),
             ));
@@ -1327,6 +1329,8 @@ impl LiveAdapter {
             .expect("the live job worker starts");
         Self {
             folders: None,
+            rename_repository: _file_repository,
+            rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             language_pack_install: Default::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -3689,6 +3693,29 @@ impl DesktopAdapter for LiveAdapter {
 
     fn connection_uses_file_path(&self, engine: &str) -> bool {
         self.file_connection_engines.contains(engine)
+    }
+
+    fn supports_connection_rename(&self) -> bool { self.rename_repository.is_some() }
+
+    fn begin_saved_connection_rename(&mut self, id: &str) -> Result<(String, String), String> {
+        self.rename_review = None;
+        let (name, stamp) = self.rename_repository.as_ref()
+            .ok_or_else(|| "Connection Rename is unavailable.".to_owned())?
+            .begin_connection_rename(id).map_err(|error| error.to_string())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        self.rename_review = Some((id.to_owned(), token.clone(), stamp));
+        Ok((name, token))
+    }
+
+    fn rename_saved_connection(&mut self, id: &str, token: &str, name: &str) -> Result<(), String> {
+        let (_, _, stamp) = self.rename_review.as_ref()
+            .filter(|(target, current, _)| target == id && current == token)
+            .ok_or_else(|| "The Rename request is no longer current.".to_owned())?;
+        self.rename_repository.as_ref()
+            .ok_or_else(|| "Connection Rename is unavailable.".to_owned())?
+            .rename_connection(id, *stamp, name).map_err(|error| error.to_string())?;
+        self.rename_review = None;
+        Ok(())
     }
 
     fn save_connection(&mut self, draft: &ConnectionDraft) -> Result<(), String> {

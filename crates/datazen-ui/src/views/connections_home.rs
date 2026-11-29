@@ -499,6 +499,7 @@ fn connection_cards(
     }
     for (index, profile) in matched.iter().take(visible_count).enumerate() {
         let id = profile.id.clone();
+        let rename_id = id.clone();
         let open = state.connection_is_open(&id);
         let mut card = row()
             .key(format!("connection-{id}"))
@@ -571,6 +572,13 @@ fn connection_cards(
                     ),
             )
             .on_press(move |state: &mut AppState| state.open_connection(&id));
+        if !open && state.desktop.supports_connection_rename() {
+            card = card.child(rune_kit::Button::new("Rename")
+                .variant(rune_kit::ButtonVariant::Ghost)
+                .on_press(move |state: &mut AppState| state.start_connection_rename(&rename_id))
+                .build(crate::ui::kit::kit(dark))
+                .key(format!("connection-rename-{}", profile.id)));
+        }
         if index > 0 {
             card = card.border_sides([1.0, 0.0, 0.0, 0.0], theme.separator);
         }

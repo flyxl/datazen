@@ -234,6 +234,7 @@ pub struct AppState {
     pub home_slot: Option<ConnectionHomeSlotVm>,
     /// The connection form dialog is open over the home.
     pub connection_dialog_open: bool,
+    pub(crate) connection_rename: Option<crate::connections_io_state::ConnectionRename>,
     /// The generation of a connection dialog open (`Dialog::open_epoch`):
     /// bumped by `open_connection_dialog`, so a reopened dialog's body starts
     /// at the top instead of at the offset it had before it closed.
@@ -748,6 +749,7 @@ impl Default for AppState {
             home_copied_until: None,
             home_slot: None,
             connection_dialog_open: false,
+            connection_rename: None,
             connection_dialog_epoch: 0,
             import_dialog_open: false,
             import_dialog_epoch: 0,

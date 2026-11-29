@@ -12,6 +12,7 @@ mod credential_tests;
 mod credentials;
 mod disk;
 mod driver_metadata;
+pub(crate) mod connection_rename;
 pub mod folders;
 mod record;
 use record::StoredConnection;

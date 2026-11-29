@@ -2946,6 +2946,16 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
+    fn supports_connection_rename(&self) -> bool { false }
+
+    fn begin_saved_connection_rename(&mut self, _id: &str) -> Result<(String, String), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn rename_saved_connection(&mut self, _id: &str, _token: &str, _name: &str) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
     fn save_connection(&mut self, _draft: &ConnectionDraft) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
