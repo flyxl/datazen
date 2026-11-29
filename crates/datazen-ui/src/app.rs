@@ -134,6 +134,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return true;
     }
+    if crate::views::er::open_table::active(state) { return true; }
     if query_shortcuts::new_query(state, ev, tx) || crate::views::shell_menu::shortcut(state, ev, tx) {
         return true;
     }

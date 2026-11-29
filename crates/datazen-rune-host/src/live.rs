@@ -184,6 +184,8 @@ enum HostJob {
     /// One table's structure, four reads in one job (E1): the schema
     /// (columns, indexes, foreign keys) and the DDL, over the live session
     /// the worker owns.
+    ReadBoundTable { generation: u32, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
+    ReadBoundStructure { generation: u32, target: datazen_ui_api::NativeStructureTarget },
     ReadStructure {
         generation: u32,
         table: String,
@@ -293,6 +295,8 @@ enum HostAnswer {
         page: Result<NativeTablePage, String>,
     },
     /// One table's four-part structure (or its failure sentence) (E1).
+    BoundTable { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<NativeTablePage, String> },
+    BoundStructure { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<TableStructure, String> },
     Structure {
         generation: u32,
         table: String,
@@ -678,6 +682,12 @@ impl LiveAdapter {
                                     generation,
                                     page: Err(format!("the job runtime did not start: {error}")),
                                 },
+                                HostJob::ReadBoundTable { generation, target, .. } => HostAnswer::BoundTable {
+                                    generation, target, result: Err("The table worker could not start.".into()),
+                                },
+                                HostJob::ReadBoundStructure { generation, target } => HostAnswer::BoundStructure {
+                                    generation, target, result: Err("The structure worker could not start.".into()),
+                                },
                                 HostJob::ReadStructure { generation, .. } => HostAnswer::Structure {
                                     generation,
                                     table: String::new(),
@@ -822,6 +832,7 @@ impl LiveAdapter {
                                 &worker_session,
                                 &worker_schemas,
                                 &table,
+                                None,
                                 page,
                                 page_size,
                                 default_order,
@@ -830,6 +841,15 @@ impl LiveAdapter {
                                 filter,
                             ));
                             HostAnswer::TablePage { generation, page: page_result }
+                        }
+                        HostJob::ReadBoundTable { generation, target, page, page_size, sort, filter } => {
+                            let result = runtime.block_on(read_table(&worker_session, &worker_schemas, &target.table,
+                                Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter));
+                            HostAnswer::BoundTable { generation, target, result }
+                        }
+                        HostJob::ReadBoundStructure { generation, target } => {
+                            let result = runtime.block_on(bound_structure::read(&worker_session, &target));
+                            HostAnswer::BoundStructure { generation, target, result }
                         }
                         HostJob::ReadStructure { generation, table } => {
                             let structure = runtime.block_on(read_structure(
@@ -1116,6 +1136,7 @@ impl LiveAdapter {
             read_only: source_config.read_only,
         }));
         let runner = SessionRunner {
+            pinned: None,
             session: Arc::clone(&source_session),
         };
         let context = crate::host_request_context().clone();
@@ -1596,6 +1617,7 @@ impl datazen::migration::schema_diff::api::ComparisonPreviewHost for NoPreview {
 /// shape the desktop and server runners publish from their runtimes.
 struct SessionRunner {
     session: Arc<Mutex<LiveSession>>,
+    pinned: Option<(Arc<dyn DatabaseDriver>, ConnectionHandle)>,
 }
 
 #[async_trait::async_trait]
@@ -1607,7 +1629,9 @@ impl TargetCommandRunner for SessionRunner {
         command: &str,
         input: serde_json::Value,
     ) -> Result<Vec<serde_json::Value>, ApiError> {
-        let (driver, handle) = {
+        let (driver, handle) = if let Some(binding) = &self.pinned {
+            binding.clone()
+        } else {
             let session = self.session.lock().expect("the live session lock");
             (
                 session.driver.clone().ok_or_else(session_closed)?,
@@ -1642,6 +1666,7 @@ async fn read_table(
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
     table: &str,
+    bound: Option<&datazen_ui_api::NativeStructureTarget>,
     page: u32,
     page_size: u32,
     default_order: NativeTableDefaultOrder,
@@ -1657,13 +1682,16 @@ async fn read_table(
         (
             session.driver.clone().expect("checked"),
             session.handle.clone().expect("checked"),
-            session.table_targets.resolve(table)?,
+            if let Some(owner) = bound {
+                bound_structure::resolve(owner, &session).ok_or("The SQLite table session changed.")?
+            } else { session.table_targets.resolve(table)? },
             session.connection.clone().unwrap_or_default(),
             session.read_only,
         )
     };
     let driver_type = driver.driver_type();
     let runner = SessionRunner {
+        pinned: bound.map(|_| (Arc::clone(&driver), handle.clone())),
         session: Arc::clone(session),
     };
     let context = crate::host_request_context().clone();
@@ -1731,7 +1759,12 @@ async fn read_table(
     .map_err(|error| error.to_string())?;
     // N10: warm the structure cache — one schema read beside the page read,
     // both local-file speed, so the structure pages answer from memory.
-    if let Ok(schema) = driver
+    if let Some(owner) = bound {
+        let session = session.lock().map_err(|_| "The SQLite table session changed.")?;
+        if bound_structure::resolve(owner, &session).as_ref() != Some(&target) {
+            return Err("The SQLite table session changed.".into());
+        }
+    } else if let Ok(schema) = driver
         .get_table_schema(&handle, table, &target.database, target.schema.as_deref())
         .await
     {
@@ -1764,7 +1797,11 @@ async fn read_table(
         .map(|column| (column.name, column.data_type))
         .unzip();
     // Keep source type provenance before the existing UI text conversion.
-    let cell_copy_kinds = read.rows.iter().map(|row| row.iter().map(native_cell_copy_kind).collect()).collect();
+    let cell_copy_kinds = if bound.is_none() {
+        read.rows.iter().map(|row| row.iter().map(native_cell_copy_kind).collect()).collect()
+    } else {
+        Vec::new()
+    };
     Ok(NativeTablePage {
         cell_copy_kinds,
         column_types,
@@ -1787,7 +1824,7 @@ async fn read_table(
             sort,
             filter,
             primary_key,
-            read_only: read_only.then(|| "Connection is read only.".to_owned()),
+            read_only: (read_only || bound.is_some()).then(|| "Connection is read only.".to_owned()),
         },
         row_count,
         bounded_offset,
@@ -1855,6 +1892,16 @@ async fn read_structure(
             schema
         }
     };
+    Ok(structure_with_ddl(driver, handle, table, target, schema).await)
+}
+
+async fn structure_with_ddl(
+    driver: Arc<dyn DatabaseDriver>,
+    handle: ConnectionHandle,
+    table: &str,
+    target: live_table_targets::TableTarget,
+    schema: datazen_driver_api::TableSchema,
+) -> TableStructure {
     // The DDL: the driver's own command renders the object's definition.
     let ddl = driver
         .execute_command(
@@ -1877,7 +1924,7 @@ async fn read_structure(
                 .map(str::to_owned)
         })
         .unwrap_or_default();
-    Ok(TableStructure {
+    TableStructure {
         ddl,
         columns: schema
             .columns
@@ -1907,7 +1954,7 @@ async fn read_structure(
                 target_columns: key.referenced_columns.clone(),
             })
             .collect(),
-    })
+    }
 }
 
 /// One widget's chart bars (E2): the widget's hidden workflow carries its
@@ -3458,6 +3505,12 @@ impl DesktopAdapter for LiveAdapter {
                 }
             }
 
+            AdapterJob::ReadBoundTable { generation, target, page, page_size, sort, filter } => {
+                HostJob::ReadBoundTable { generation, target, page, page_size, sort, filter }
+            }
+            AdapterJob::ReadBoundStructure { generation, target } => {
+                HostJob::ReadBoundStructure { generation, target }
+            }
             AdapterJob::ReadStructure { generation, table } => {
                 HostJob::ReadStructure { generation, table }
             }
@@ -3575,6 +3628,12 @@ impl DesktopAdapter for LiveAdapter {
                 }
                 HostAnswer::TablePage { generation, page } => {
                     deliveries.push(AdapterDelivery::NativeTablePage { generation, page });
+                }
+                HostAnswer::BoundTable { generation, target, result } => {
+                    deliveries.push(AdapterDelivery::BoundTable { generation, target, result });
+                }
+                HostAnswer::BoundStructure { generation, target, result } => {
+                    deliveries.push(AdapterDelivery::BoundStructure { generation, target, result });
                 }
                 HostAnswer::Structure {
                     generation,
@@ -4645,6 +4704,10 @@ mod tests {
     /// fixtures). The fixture runs inside its own current-thread tokio
     /// runtime, as the worker's jobs do.
     fn create_sqlite_file(path: &std::path::Path) {
+        create_sqlite_file_with_shared(path, None);
+    }
+
+    fn create_sqlite_file_with_shared(path: &std::path::Path, column: Option<&str>) {
         std::fs::File::create(path).expect("the empty database file is created");
         let registry = host_registry();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -4658,6 +4721,10 @@ mod tests {
                 .expect("the sqlite driver is linked into the host");
             let config = sqlite_config("fixture", Some(path.to_string_lossy().into_owned()));
             let handle = driver.connect(&config).await.expect("the fixture database opens");
+            if let Some(column) = column {
+                driver.execute(&handle, &format!("CREATE TABLE shared ({column} TEXT)")).await.unwrap();
+                driver.execute(&handle, &format!("INSERT INTO shared VALUES ('{column}')")).await.unwrap();
+            }
             driver
                 .execute(&handle, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
                 .await
@@ -4930,6 +4997,72 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("the structure job never answered");
+    }
+
+    #[test]
+    fn bound_structure_dispatch_rejects_a_superseded_sqlite_session() {
+        use datazen_ui_api::NativeStructureTarget;
+        let dir = temp_dir("bound-structure");
+        let store = dir.join("connections.json");
+        let a = dir.join("first.db");
+        let b = dir.join("second.db");
+        create_sqlite_file_with_shared(&a, Some("first_only"));
+        create_sqlite_file_with_shared(&b, Some("second_only"));
+        let before = [std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap()];
+        let mut first = sqlite_config("first", Some(a.to_string_lossy().into_owned()));
+        first.read_only = true;
+        let mut second = sqlite_config("second", Some(b.to_string_lossy().into_owned()));
+        second.read_only = true;
+        save_connection(&store, first);
+        save_connection(&store, second);
+        let mut adapter = LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&store).unwrap()), &dir);
+        let open = |adapter: &mut LiveAdapter, session, connection: &str| {
+            assert!(adapter.begin_job(AdapterJob::OpenConnection {generation: session, id: connection.into()}));
+            let catalog = poll_open(adapter).unwrap();
+            let (db, schema) = catalog.databases.iter().find_map(|db| db.schemas.iter()
+                .find(|schema| schema.tables.iter().any(|name| name == "shared")).map(|schema| (db, schema))).unwrap();
+            NativeStructureTarget { connection: connection.into(), session, database: db.name.clone(),
+                schema: schema.name.clone(), table: "shared".into() }
+        };
+        let read = |adapter: &mut LiveAdapter, generation, target: &NativeStructureTarget| {
+            assert!(adapter.begin_job(AdapterJob::ReadBoundStructure {generation, target: target.clone()}));
+            for _ in 0..300 {
+                for delivered in adapter.poll_jobs() {
+                    if let AdapterDelivery::BoundStructure {generation: got, target: owner, result} = delivered {
+                        assert_eq!(got, generation);
+                        assert_eq!(&owner, target);
+                        return result;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("bound read did not answer")
+        };
+        let read_rows = |adapter: &mut LiveAdapter, generation, target: &NativeStructureTarget| {
+            assert!(adapter.begin_job(AdapterJob::ReadBoundTable {
+                generation, target: target.clone(), page: 0, page_size: 5, sort: None, filter: None,
+            }));
+            for _ in 0..300 {
+                for delivery in adapter.poll_jobs() {
+                    if let AdapterDelivery::BoundTable {generation: got, target: owner, result} = delivery {
+                        assert_eq!(got, generation);
+                        assert_eq!(&owner, target);
+                        return result.map(|page| page.page.rows);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("bound row job did not answer")
+        };
+        let first = open(&mut adapter, 1, "first");
+        assert_eq!(read(&mut adapter, 80, &first).unwrap().columns[0].name, "first_only");
+        assert_eq!(read_rows(&mut adapter, 90, &first).unwrap(), vec![vec!["first_only".to_owned()]]);
+        let second = open(&mut adapter, 2, "second");
+        assert!(read_rows(&mut adapter, 91, &first).is_err());
+        assert_eq!(read_rows(&mut adapter, 92, &second).unwrap(), vec![vec!["second_only".to_owned()]]);
+        assert!(read(&mut adapter, 81, &first).is_err());
+        assert_eq!(read(&mut adapter, 82, &second).unwrap().columns[0].name, "second_only");
+        assert_eq!([std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap()], before);
     }
 
     #[test]
@@ -7543,3 +7676,6 @@ pub(crate) mod test_support {
         })
     }
 }
+
+#[path = "live/bound_structure.rs"]
+mod bound_structure;

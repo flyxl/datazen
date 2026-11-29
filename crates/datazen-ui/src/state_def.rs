@@ -181,6 +181,7 @@ pub struct AppState {
     pub table_view: TableView,
     /// The ER diagram's open schema, as (database, schema).
     pub er_schema: Option<(String, String)>,
+    pub(crate) er_open_menu: crate::views::er::open_table::State,
     pub er_selected: Option<String>,
     pub er_search: TextEdit,
     pub er_zoom: f32,
@@ -363,6 +364,9 @@ pub struct AppState {
     /// E1: the loaded structures, per table — the four-part answer the
     /// structure views and the outbound FK navigation read. Render
     /// functions read this map only, never the adapter.
+    pub(crate) bound_table_tabs: std::collections::BTreeMap<u32, datazen_ui_api::NativeStructureTarget>,
+    pub(crate) bound_table: Option<(u32, datazen_ui_api::NativeStructureTarget, Option<Result<datazen_ui_api::NativeTablePage, String>>)>,
+    pub(crate) bound_structure: Option<(u32, datazen_ui_api::NativeStructureTarget, Option<Result<datazen_ui_api::TableStructure, String>>)>,
     pub structures: std::collections::BTreeMap<String, StructureState>,
     /// E2: the widget-bars generation — bumped by every bars request (a
     /// dashboards open, a widget save, a manual refresh).
@@ -695,6 +699,7 @@ impl Default for AppState {
             collapsed: std::collections::BTreeSet::new(),
             table_view: TableView::Data,
             er_schema: None,
+            er_open_menu: Default::default(),
             er_selected: None,
             er_search: TextEdit::default(),
             er_zoom: 1.0,
@@ -796,6 +801,9 @@ impl Default for AppState {
             inbound_generation: 0,
             inbound_loading: None,
             structure_generation: 0,
+            bound_table_tabs: Default::default(),
+            bound_table: None,
+            bound_structure: None,
             structures: std::collections::BTreeMap::new(),
             widget_bars_generation: 0,
             native_dashboard_selection: Default::default(),

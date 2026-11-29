@@ -12,5 +12,6 @@ pub mod interaction_state;
 pub mod layout_er_graph;
 pub mod layout_layers;
 pub mod node_metrics;
+pub(crate) mod open_table;
 pub mod relation_style;
 pub mod table_node;

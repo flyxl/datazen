@@ -68,7 +68,8 @@ pub fn er_view(
         let default = ((index % 3) as f32 * 230.0, (index / 3) as f32 * 180.0);
         let (x, y) = state.er_positions.get(table).copied().unwrap_or(default);
         let selected = state.er_selected.as_deref() == Some(table.as_str());
-        world = world.child(er_box(table, columns, x, y, theme, dark, selected));
+        let node = er_box(table, columns, x, y, theme, dark, selected);
+        world = world.child(super::er::open_table::bind(state, database, schema, table, node));
     }
     if shown == 0 && !filter.is_empty() {
         world = world.child(text(t("select.noMatches")).key("er-search-no-matches")
@@ -307,6 +308,15 @@ pub fn columns_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool
         .and_then(|entry| entry.data.as_ref())
         .map(|data| data.columns.clone())
         .unwrap_or_default();
+    let mut list = read_only_column_rows(&columns, theme);
+    if let Some(sentence) = structure_notice(state, title) {
+        list = list.child(notice_row("columns-structure-notice", &sentence, theme));
+    }
+    let mut list = list.child(column_drafts_section(state, title, theme, dark));
+    list
+}
+
+fn read_only_column_rows(columns: &[datazen_ui_api::ColumnSpec], theme: tok::Theme) -> El {
     let header = |label: &str, width: f32| {
         row()
             .w(width)
@@ -348,11 +358,18 @@ pub fn columns_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool
                 .child(cell(if column.nullable { "yes" } else { "no" }, 100.0)),
         );
     }
-    if let Some(sentence) = structure_notice(state, title) {
-        list = list.child(notice_row("columns-structure-notice", &sentence, theme));
-    }
-    let mut list = list.child(column_drafts_section(state, title, theme, dark));
     list
+}
+
+/// Only the exact published structure result, never the bare-title cache.
+pub(crate) fn bound_columns_view(state: &AppState, theme: tok::Theme) -> El {
+    match state.bound_structure.as_ref().and_then(|(_, owner, result)|
+        (state.selected_bound_table() == Some(owner)).then_some(result.as_ref()).flatten()
+    ) {
+        Some(Ok(structure)) => read_only_column_rows(&structure.columns, theme),
+        Some(Err(error)) => notice_row("bound-structure-error", error, theme),
+        None => notice_row("bound-structure-loading", t("common.loading"), theme),
+    }
 }
 
 /// The drafts area under the column list: inputs, the queued drafts, separate

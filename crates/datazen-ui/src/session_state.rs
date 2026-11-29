@@ -322,6 +322,22 @@ impl AppState {
         self.fk_error = None;
         self.fk_breadcrumbs.clear();
     }
+    // Reserved for an exact, current qualified ER origin. Never call the ordinary
+    // bare-title open for this path, even when the scoped adapter declines.
+    #[allow(dead_code)]
+    pub(crate) fn open_bound_table_tab(&mut self, target: datazen_ui_api::NativeStructureTarget) -> Option<u32> {
+        if self.desktop_connection.as_deref() != Some(target.connection.as_str())
+            || self.navigator_value_search_session_generation != Some(target.session)
+            || self.connect_loading.is_some()
+            || self.grid.editing || self.grid.dirty_cells() != 0
+        { return None; }
+        let id = self.tabs.open(TabKind::Table, &target.table)?;
+        self.bound_table_tabs.insert(id, target);
+        self.table_view = TableView::Data;
+        self.sync_grid_to_selected_tab();
+        Some(id)
+    }
+
     pub fn open_table_tab(&mut self, title: &str) -> Option<u32> {
         let id = self.tabs.open(TabKind::Table, title)?;
         // E1: opening a table asks for its structure — the four views and

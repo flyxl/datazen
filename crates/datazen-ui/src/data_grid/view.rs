@@ -342,7 +342,7 @@ pub fn panel(
         .child(status_banner(state, muted, well))
         .children(pending_changes_bar(state, muted, well))
         .children(legacy_filter)
-        .child(fk_bar(state, ink, muted, well))
+        .children((state.selected_bound_table().is_none()).then(|| fk_bar(state, ink, muted, well)))
         .child(data)
         .child(footer(state, ink, muted))
 }
@@ -783,7 +783,9 @@ fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
             text(format!("{} per page · {}", grid.page_size(), table_count_text(grid)))
                 .font(label_style())
                 .color(muted),
-        )
+        );
+    if state.selected_bound_table().is_some() { return footer; }
+    footer = footer
         .child(
             row()
                 .key("commit-staged")

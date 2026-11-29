@@ -38,7 +38,8 @@ impl<'a> Owner<'a> {
     // Reads may complete while the same tab shows its Structure page. The
     // scoped projection belongs to its data, not to the active sub-view.
     pub(super) fn loaded(state: &'a AppState) -> Option<Self> {
-        if state.native_kv.is_some()
+        if state.selected_bound_table().is_some()
+            || state.native_kv.is_some()
             || state.er_schema.is_some()
             || state.table_read_error.is_some()
             || !state.grid.has_page()

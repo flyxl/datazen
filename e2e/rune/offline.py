@@ -2566,6 +2566,37 @@ class OfflineJourneys:
         self.expect_rendered(reopened, text="10", within="cell-0-2")
         self.expect_rendered(reopened, text="999", within="cell-1-2")
 
+    def test_real_er_secondary_opens_read_only_rows_and_structure(self):
+        """A real right click opens a scoped SQLite table, not the legacy browse."""
+        fixture(self.store, self.db)
+        with sqlite3.connect(self.db) as db:
+            db.executescript("""
+                CREATE TABLE er_target(target_marker TEXT NOT NULL);
+                INSERT INTO er_target VALUES ('selected-er-row');
+                CREATE TABLE er_decoy(decoy_marker TEXT);
+                INSERT INTO er_decoy VALUES ('unrelated-er-row');
+            """)
+        original = self.db.read_bytes()
+        entry = [OPEN[0], tap(3, "er-button"),
+                 dict(tap(6, "er-title-er_target"), button="secondary")]
+        popup = self.replay(entry, until=7.2)
+        self.expect_rendered(popup, key="er-open-table-item0")
+        open_target = [*entry, tap(7.5, "er-open-table-item0")]
+        rows = self.replay(open_target, until=10.5)
+        self.expect_rendered(rows, text="selected-er-row", within="data-grid")
+        self.assertFalse(visible(rows, text="unrelated-er-row"))
+        self.assertFalse(visible(rows, key="commit-staged"))
+        self.assertFalse(visible(rows, key="view-fks"))
+        self.assertFalse(visible(rows, key="content-toolbar"))
+        grid_secondary = dict(tap(10.5, "cell-0-0"), button="secondary")
+        no_legacy_menu = self.replay([*open_target, grid_secondary], until=11.5)
+        self.assertFalse(any("table-column-freeze" in n.get("key", "") for n in no_legacy_menu["elements"] if n.get("key")))
+        cols = self.replay([*open_target, tap(10.5, "view-columns")], until=13)
+        self.expect_rendered(cols, text="target_marker", within="columns-list")
+        self.assertFalse(visible(cols, text="decoy_marker", within="columns-list"))
+        self.assertFalse(visible(cols, key="column-drafts"))
+        self.assertEqual(self.db.read_bytes(), original)
+
     def test_legacy_er_opens_real_sqlite_tables_with_nonoverlapping_nodes(self):
         """Migrate ER-002, ER-003 and the node-layout part of ER-010."""
         fixture(self.store, self.db)

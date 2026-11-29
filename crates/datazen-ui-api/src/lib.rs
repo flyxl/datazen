@@ -11,6 +11,8 @@ mod native_installed_language_packs;
 pub use native_installed_language_packs::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError, NativeLanguagePackPreview, NativeLanguagePackPreviewError};
 pub mod native_query_regex;
 pub mod native_sql_format;
+mod native_bound_structure;
+pub use native_bound_structure::NativeStructureTarget;
 pub use native_saved_tunnels::{NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError};
 
 mod ai_memory_correction;
@@ -3200,6 +3202,8 @@ pub enum AdapterJob {
     /// Read one table's structure, four reads in one job (E1): the DDL,
     /// the columns, the indexes and the foreign keys, over the live
     /// session — the structure views render the cached answer only.
+    ReadBoundTable { generation: u32, target: NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
+    ReadBoundStructure { generation: u32, target: NativeStructureTarget },
     ReadStructure {
         generation: u32,
         table: String,
@@ -3347,6 +3351,8 @@ pub enum AdapterDelivery {
     /// A structure job's four-part answer (or its failure sentence) (E1).
     /// The table rides along: the cache is per table, and a delivery for a
     /// table whose entry moved to a newer generation is dropped.
+    BoundTable { generation: u32, target: NativeStructureTarget, result: Result<NativeTablePage, String> },
+    BoundStructure { generation: u32, target: NativeStructureTarget, result: Result<TableStructure, String> },
     StructureRead {
         generation: u32,
         table: String,

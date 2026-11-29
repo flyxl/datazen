@@ -593,6 +593,7 @@ impl DesktopAdapter for JobAdapter {
                     read_only: None,
                 }),
             },
+            AdapterJob::ReadBoundStructure { .. } | AdapterJob::ReadBoundTable { .. } => return false,
             AdapterJob::ReadStructure { generation, table } => {
                 let ddl = format!("CREATE TABLE {table} (job text);");
                 AdapterDelivery::StructureRead {
