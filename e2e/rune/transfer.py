@@ -278,3 +278,97 @@ class TransferJourneys:
             self.assertEqual(dest.execute("SELECT * FROM z_current ORDER BY id").fetchall(),
                              [(1, "default"), (9, "current")])
         self.assertEqual(self.db.read_bytes(), old_source)
+
+    def test_confirmed_sqlite_transfer_writes_one_terminal_history_record_and_survives_restart(self):
+        from contextlib import closing
+        from datetime import datetime, timedelta
+        from uuid import UUID
+
+        target = self.root / "owned-transfer-history-target.sqlite"
+        history = self.root / "migration-runs.json"
+        for path, table, identifier in (
+            (self.db, "incoming", 1),
+            (target, "receiving", 8),
+        ):
+            with closing(sqlite3.connect(path)) as fixture:
+                fixture.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY)")
+                fixture.execute(f"INSERT INTO {table} VALUES (?)", (identifier,))
+                fixture.commit()
+
+        source_id, target_id = "history-src", "history-target"
+        self.store.write_text(json.dumps({"connections": [
+            {"id": source_id, "name": "Owned source", "databaseType": "sqlite",
+             "database": str(self.db), "readOnly": True, "connectionTimeout": 8},
+            {"id": target_id, "name": "Owned target", "databaseType": "sqlite",
+             "database": str(target), "readOnly": False, "connectionTimeout": 8},
+        ]}), encoding="utf-8")
+        store_before = self.store.read_bytes()
+        source_before = self.db.read_bytes()
+        target_before = target.read_bytes()
+
+        review = [
+            *open_tool_steps(.5, 1.0, "data-transfer"),
+            tap(1.6, f"native-transfer-source-profile-{source_id}"),
+            tap(2.1, f"native-transfer-target-profile-{target_id}"),
+            tap(3.7, "native-transfer-map"),
+            tap(6.2, "native-transfer-review"),
+        ]
+        pending = self.replay(review, until=7.8)
+        self.expect_rendered(pending, key="native-transfer-confirm",
+                             text="From Owned source / incoming to Owned target / receiving")
+        self.expect_rendered(pending, key="native-transfer-confirm-pair-0", text="id → id")
+        self.assertFalse(history.exists(), "review is not an execution")
+        self.assertEqual(target.read_bytes(), target_before)
+
+        refused = self.replay([*review, tap(8.0, "native-transfer-no")], until=9.5)
+        self.assertFalse(visible(refused, key="native-transfer-confirm"))
+        self.assertFalse(visible(refused, key="native-transfer-success"))
+        self.assertFalse(history.exists(), "dismissing review is not a cancelled worker")
+        self.assertEqual(target.read_bytes(), target_before)
+
+        finished = self.replay([*review, tap(8.0, "native-transfer-yes")], until=10.5)
+        self.expect_rendered(finished, key="native-transfer-success", text="Inserted 1 rows.")
+        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as database:
+            self.assertEqual(database.execute("SELECT id FROM receiving ORDER BY id").fetchall(),
+                             [(1,), (8,)])
+
+        persisted = history.read_bytes()
+        records = json.loads(persisted)
+        self.assertEqual(len(records), 1, "one confirmed existing Run produces one row")
+        row = dict(records[0])
+        run_id = row.pop("id")
+        self.assertEqual(str(UUID(run_id)), run_id)
+        self.assertEqual(UUID(run_id).version, 4)
+        started = datetime.fromisoformat(row.pop("startedAt").replace("Z", "+00:00"))
+        finished_at = datetime.fromisoformat(row.pop("finishedAt").replace("Z", "+00:00"))
+        self.assertEqual((started.utcoffset(), finished_at.utcoffset()), (timedelta(0), timedelta(0)))
+        self.assertLessEqual(started, finished_at)
+        self.assertEqual(row, {
+            "operation": "dataTransfer",
+            "status": "completed",
+            "outcome": "success",
+            "phase": "finished",
+            "profileId": None,
+            "profileRevision": None,
+            "sourceConnectionId": source_id,
+            "targetConnectionId": target_id,
+            "selectedCount": 1,
+            "committedCount": 1,
+            "failedCount": 0,
+            "conflictCount": 0,
+            "cancelled": False,
+            "rollbackOutcome": "notRequired",
+            "errorSummary": None,
+        })
+        self.assertEqual(self.db.read_bytes(), source_before)
+        self.assertEqual(self.store.read_bytes(), store_before)
+        target_after = target.read_bytes()
+
+        # A new stock process opens the committed history store from the same
+        # isolated directory; no valid row is fabricated by the test or UI.
+        restarted = self.replay([], until=2.0)
+        self.expect_rendered(restarted, key="connections-home-title")
+        self.assertEqual(history.read_bytes(), persisted)
+        self.assertEqual(target.read_bytes(), target_after)
+        self.assertEqual(self.db.read_bytes(), source_before)
+        self.assertEqual(self.store.read_bytes(), store_before)
