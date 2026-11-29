@@ -942,7 +942,7 @@ class OfflineJourneys:
         self.assertFalse(list(self.root.rglob("*.csv")))
         # Reenter the normal UI while the picker remains pending. The table
         # is deliberately named "customers" in both genuinely opened stores.
-        switched = [*picked, tap(7, "rail-connections"), tap(8, "conn-open-export-alt"),
+        switched = [*picked, tap(7, "settings-back"), tap(7.55, "rail-connections"), tap(8.35, "conn-open-export-alt"),
                     tap(10.4, "tree-table-customers")]
         self.expect_rendered(self.replay(switched, until=12), text="wrong-connection-sentinel")
         return_to_export = [*switched, tap(12.2, "rail-settings"),
