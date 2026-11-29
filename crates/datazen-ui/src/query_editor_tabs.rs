@@ -245,6 +245,17 @@ impl AppState {
             && self.query_editor_matches_connection()
     }
 
+    pub(crate) fn owns_results_rerun_shortcut(&self, tx: &Tx) -> bool {
+        tx.focused() == Some("result-data-grid-scroll")
+            && self.result_focused
+            && self.selected_query_result.is_some()
+            && self.result_grid.as_ref().is_some_and(|grid| grid.has_selection())
+            && self.effective_result_view() == crate::types::ResultView::Table
+            && self.connect_loading.is_none()
+            && self.snippet_edit_owner().is_some()
+            && self.query_editor_matches_connection()
+    }
+
     pub(crate) fn owns_query_document_shortcut(&self, tx: &Tx) -> bool {
         self.active == Section::Workspace
             && self.native_kv.is_none()
