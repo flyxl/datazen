@@ -478,6 +478,8 @@ pub struct LiveAdapter {
     regex_marks: Option<live_regex::Supervisor<datazen_ui_api::native_query_regex::MarkRequest>>,
     #[cfg(feature = "native-sql-formatter")]
     native_sql_formatter: Option<live_sql_format::LiveSqlFormatter>,
+    #[cfg(feature = "native-sql-formatter")]
+    workflow_format: Option<crate::native_sql_format::workflow_port::WorkflowFormatPort>,
     /// The query history use case over the history files (N9): every executed
     /// statement lands in it, success or failure.
     history: datazen::history::HistoryService,
@@ -549,12 +551,19 @@ impl LiveAdapter {
     /// The same adapter with an explicit data directory: the runtime's
     /// result artifacts land under `data_dir/result-artifacts`.
     pub fn with_file_repository(repository: Arc<crate::FileConnectionRepository>, data_dir: &Path) -> Self {
-        let mut adapter = Self::with_data_dir(repository.clone(), data_dir);
+        let mut adapter = Self::with_repository_parts(repository.clone(), data_dir, Some(repository.clone()));
         adapter.folders = Some(folder_port::FileFolderPort::new(repository));
         adapter
     }
 
     pub fn with_data_dir(repository: Arc<dyn ConnectionRepository>, data_dir: &Path) -> Self {
+        Self::with_repository_parts(repository, data_dir, None)
+    }
+
+    fn with_repository_parts(
+        repository: Arc<dyn ConnectionRepository>, data_dir: &Path,
+        _file_repository: Option<Arc<crate::FileConnectionRepository>>,
+    ) -> Self {
         let (job_tx, mut job_rx) = tokio::sync::mpsc::unbounded_channel::<HostJob>();
         let (answer_tx, answer_rx) = std::sync::mpsc::channel::<HostAnswer>();
         let registry = Arc::new(host_registry());
@@ -607,9 +616,16 @@ impl LiveAdapter {
             // failed authoritative settings read. Normal host UI can still load.
             None
         };
+        #[cfg(feature = "native-sql-formatter")]
+        let workflow_format_settings_valid = loaded_settings.as_ref().is_ok_and(serde_json::Value::is_object);
         let settings_document = Arc::new(Mutex::new(
             loaded_settings.unwrap_or_else(|_| serde_json::json!({})),
         ));
+        #[cfg(feature = "native-sql-formatter")]
+        let workflow_format = _file_repository.filter(|_| workflow_format_settings_valid)
+            .and_then(|repository| crate::native_sql_format::workflow_port::WorkflowFormatPort::launch(
+                repository, Arc::clone(&registry), Arc::clone(&settings_document),
+            ));
         // N9: the history use case over the two history files.
         let history = datazen::history::HistoryService::new(
             Arc::new(
@@ -1158,6 +1174,8 @@ impl LiveAdapter {
             settings_document,
             #[cfg(feature = "native-sql-formatter")]
             native_sql_formatter,
+            #[cfg(feature = "native-sql-formatter")]
+            workflow_format,
             #[cfg(all(feature = "native-query-regex", target_os = "linux", target_arch = "x86_64", target_pointer_width = "64"))]
             native_regex: live_regex::Supervisor::new("query-find-supervisor"),
             #[cfg(all(feature = "native-query-regex", target_os = "linux", target_arch = "x86_64", target_pointer_width = "64"))]
@@ -4068,6 +4086,34 @@ impl DesktopAdapter for LiveAdapter {
             .map_err(|error| error.to_string())?;
         *self.settings_document.lock().expect("the settings lock") = stored;
         Ok(())
+    }
+
+    #[cfg(feature = "native-sql-formatter")]
+    fn workflow_format_shortcut(&self) -> Option<String> {
+        self.workflow_format.as_ref()?;
+        let settings = self.settings_document.try_lock().ok()?;
+        live_sql_format::effective_shortcut(&settings)
+    }
+
+    #[cfg(feature = "native-sql-formatter")]
+    fn begin_workflow_format(
+        &mut self, request: datazen_ui_api::native_sql_format::WorkflowFormatRequest,
+    ) -> Result<(), datazen_ui_api::native_sql_format::NativeSqlFormatError> {
+        self.workflow_format.as_mut()
+            .ok_or(datazen_ui_api::native_sql_format::NativeSqlFormatError::Unavailable)?
+            .begin(request)
+    }
+
+    #[cfg(feature = "native-sql-formatter")]
+    fn poll_workflow_format(
+        &mut self, expected: datazen_ui_api::native_sql_format::WorkflowFormatGeneration,
+    ) -> Option<datazen_ui_api::native_sql_format::WorkflowFormatDelivery> {
+        self.workflow_format.as_mut()?.poll(expected)
+    }
+
+    #[cfg(feature = "native-sql-formatter")]
+    fn cancel_workflow_format(&mut self, expected: datazen_ui_api::native_sql_format::WorkflowFormatGeneration) {
+        if let Some(port) = self.workflow_format.as_mut() { port.cancel(expected); }
     }
 
     #[cfg(feature = "native-sql-formatter")]
