@@ -265,8 +265,20 @@ fn extract_language_pack_zip(zip_path: &Path, dest: &Path) -> Result<(), String>
 /// 展开——包读取沿同一裁决（`manager::read_messages` 按字母序、后者胜），
 /// 安装与内置对同一份源数据产出同一个生效值。
 pub(crate) fn validate_pack_dir(dir: &Path) -> Result<LanguagePackInspection, String> {
+    validate_pack_dir_with(dir, |_| {})
+}
+
+/// Visit each domain after validating its messages. The accumulator must only
+/// be exposed to callers once the entire pack succeeds.
+pub(crate) fn validate_pack_dir_with(
+    dir: &Path,
+    mut accept_domain: impl FnMut(BTreeMap<String, String>),
+) -> Result<LanguagePackInspection, String> {
+    if !fs::symlink_metadata(dir).is_ok_and(|metadata| metadata.is_dir()) {
+        return Err("invalid language pack: expected a real pack directory".to_string());
+    }
     let manifest_path = dir.join(MANIFEST_FILE);
-    if !manifest_path.is_file() {
+    if !fs::symlink_metadata(&manifest_path).is_ok_and(|metadata| metadata.is_file()) {
         return Err("invalid language pack: missing manifest.json".to_string());
     }
     let manifest_text =
@@ -278,9 +290,9 @@ pub(crate) fn validate_pack_dir(dir: &Path) -> Result<LanguagePackInspection, St
     let mut domains: Vec<LanguagePackDomainCount> = Vec::new();
     let mut entries: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(|e| format!("read pack dir: {e}"))?
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .collect();
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("read pack dir entry: {e}"))?;
     entries.sort();
     for path in entries {
         let name = match path.file_name().and_then(|n| n.to_str()) {
@@ -290,15 +302,15 @@ pub(crate) fn validate_pack_dir(dir: &Path) -> Result<LanguagePackInspection, St
         if name == MANIFEST_FILE {
             continue;
         }
-        if !path.is_file() {
+        if !fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
             return Err(format!(
                 "invalid language pack: unexpected directory entry `{name}`"
             ));
         }
-        let stem = name.strip_suffix(".json").unwrap_or(&name);
-        if !LANGUAGE_PACK_DOMAINS.contains(&stem) {
-            return Err(format!("invalid language pack: unexpected file `{name}`"));
-        }
+        let stem = name
+            .strip_suffix(".json")
+            .filter(|stem| LANGUAGE_PACK_DOMAINS.contains(stem))
+            .ok_or_else(|| format!("invalid language pack: unexpected file `{name}`"))?;
         let text = fs::read_to_string(&path).map_err(|e| format!("read `{name}`: {e}"))?;
         let map: BTreeMap<String, String> = serde_json::from_str(&text)
             .map_err(|e| format!("invalid language pack: invalid domain file `{name}`: {e}"))?;
@@ -310,6 +322,7 @@ pub(crate) fn validate_pack_dir(dir: &Path) -> Result<LanguagePackInspection, St
             domain: stem.to_string(),
             message_count: map.len(),
         });
+        accept_domain(map);
     }
     Ok(LanguagePackInspection { manifest, domains })
 }
