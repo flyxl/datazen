@@ -319,7 +319,7 @@ pub fn query_workspace(
     let command_stats = execution_stats.and_then(|stats| {
         stats.affected_rows.map(|count| (count, stats.elapsed_ms))
     });
-    let explain = native_explain::panel(state, theme);
+    let explain = native_explain::panel(state, theme, dark);
     let uses_table_result = selected_error.is_none()
         && command_stats.is_none() && explain.is_none()
         && state.effective_result_view() == ResultView::Table && state.result_grid.is_some();

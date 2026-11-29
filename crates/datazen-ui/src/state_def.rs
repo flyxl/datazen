@@ -69,6 +69,7 @@ pub(crate) struct NativeExplainState {
     pub(crate) tab_id: u32,
     pub(crate) generation: u32,
     pub(crate) outcome: Option<Result<datazen_ui_api::ExplainResult, String>>,
+    pub(crate) tree_overrides: crate::components::query::explain_plan_tree::ExpandOverrides,
 }
 
 pub struct AppState {
