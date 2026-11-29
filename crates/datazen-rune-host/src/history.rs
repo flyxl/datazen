@@ -51,6 +51,52 @@ pub(crate) async fn read_native_query_history(
     })
 }
 
+/// Read the persisted history only; this never uses or starts a SQL session.
+pub(crate) async fn read_global_query_history(
+    history: &datazen::history::HistoryService,
+    request: datazen_ui_api::GlobalQueryHistoryRequest,
+) -> Result<datazen_ui_api::GlobalQueryHistoryPage, String> {
+    use datazen_ui_api::{
+        GlobalQueryHistoryEntry, GlobalQueryHistoryOrder, GlobalQueryHistoryPage,
+        QueryHistoryRecord,
+    };
+
+    let since = request.range_days
+        .map(|days| (chrono::Utc::now() - chrono::Duration::days(i64::from(days.min(90)))).to_rfc3339());
+    let order = match request.order {
+        GlobalQueryHistoryOrder::Recent => HistoryOrder::Recent,
+        GlobalQueryHistoryOrder::Oldest => HistoryOrder::Oldest,
+        GlobalQueryHistoryOrder::Slowest => HistoryOrder::Slowest,
+    };
+    let search = request.search.trim();
+    let page = history.query_history_page(&QueryHistoryFilter {
+        connection_id: request.connection_id.as_deref(),
+        database: request.database.as_deref(),
+        schema: request.schema.as_deref(),
+        search: (!search.is_empty()).then_some(search),
+        since: since.as_deref(),
+        order,
+        ..Default::default()
+    }).await.map_err(|_| "Could not read query history.".to_owned())?;
+    Ok(GlobalQueryHistoryPage {
+        total: page.total,
+        entries: page.entries.into_iter().map(|entry| GlobalQueryHistoryEntry {
+            connection_id: entry.connection_id,
+            schema: entry.schema,
+            execution_time_ms: entry.execution_time_ms,
+            rows_affected: entry.rows_affected,
+            record: QueryHistoryRecord {
+                id: entry.id,
+                database: history_database_name(entry.database),
+                executed_at: entry.executed_at.to_rfc3339(),
+                sql: entry.sql,
+                success: entry.success,
+                error_message: entry.error_message,
+            },
+        }).collect(),
+    })
+}
+
 fn history_database_name(database: String) -> Option<String> {
     // SQLite normally resolves to "main". Never show a path from a legacy
     // file-backed fixture or imported history as a database group label.
@@ -155,6 +201,8 @@ impl QueryHistoryRepository for FileQueryHistory {
         filter: &QueryHistoryFilter<'_>,
     ) -> Result<QueryHistoryPage, HistoryError> {
         let entries = self.state.lock().expect("the history lock");
+        let since = filter.since.and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
+        let until = filter.until.and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
         let mut matched: Vec<&QueryHistoryEntry> = entries
             .iter()
             .filter(|entry| {
@@ -174,6 +222,8 @@ impl QueryHistoryRepository for FileQueryHistory {
                         .search
                         .map(|needle| entry.sql.contains(needle))
                         .unwrap_or(true)
+                    && since.as_ref().is_none_or(|cut| entry.executed_at >= *cut)
+                    && until.as_ref().is_none_or(|cut| entry.executed_at <= *cut)
             })
             .collect();
         let total = matched.len() as u64;

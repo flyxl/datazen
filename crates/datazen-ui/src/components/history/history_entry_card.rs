@@ -91,6 +91,7 @@ pub struct HistoryEntryCard<S: 'static> {
     selected: bool,
     copied: bool,
     can_open: bool,
+    read_only: bool,
     on_toggle_select: Option<ToggleFn<S>>,
     on_action: Option<ActionFn<S>>,
     /// Called after copying SQL to clipboard + scheduling wake; receives entry id.
@@ -106,6 +107,7 @@ impl<S: 'static> HistoryEntryCard<S> {
             selected: false,
             copied: false,
             can_open: false,
+            read_only: false,
             on_toggle_select: None,
             on_action: None,
             on_copy: None,
@@ -120,6 +122,11 @@ impl<S: 'static> HistoryEntryCard<S> {
     /// Whether copy feedback (`common.copied`) is active for this entry.
     pub fn copied(mut self, copied: bool) -> Self {
         self.copied = copied;
+        self
+    }
+
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
         self
     }
 
@@ -155,6 +162,7 @@ impl<S: 'static> HistoryEntryCard<S> {
             selected,
             copied,
             can_open,
+            read_only,
             on_toggle_select,
             on_action,
             on_copy,
@@ -185,7 +193,9 @@ impl<S: 'static> HistoryEntryCard<S> {
             let tid = id.clone();
             cb = cb.on_toggle(move |s: &mut S| toggle(s, tid.clone()));
         }
-        meta = meta.child(cb.build(&k));
+        if !read_only {
+            meta = meta.child(cb.build(&k));
+        }
 
         // success/failure dot
         let dot_color = if entry.success {
@@ -277,7 +287,7 @@ impl<S: 'static> HistoryEntryCard<S> {
         // copy action (shared copyable base). Copy/feedback semantics live in
         // `CopyButton`: tx.copy + 1500ms feedback wake + caller hooks, with label/icon
         // driven by the `copied` prop. Styling/tokens come from the kit Button.
-        {
+        if !read_only {
             let sql = entry.sql.clone();
             let eid_action = id.clone();
             let eid_callback = id.clone();
@@ -299,7 +309,7 @@ impl<S: 'static> HistoryEntryCard<S> {
         }
 
         // favorite action
-        {
+        if !read_only {
             let mut btn = Button::new(t("query.historyFavorite"))
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
@@ -314,7 +324,7 @@ impl<S: 'static> HistoryEntryCard<S> {
         }
 
         // open action (conditional)
-        if can_open {
+        if can_open && !read_only {
             let mut btn = Button::new(t("query.historyOpen"))
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
@@ -329,7 +339,7 @@ impl<S: 'static> HistoryEntryCard<S> {
         }
 
         // delete action (icon-only, kit IconButton base)
-        {
+        if !read_only {
             let mut btn = IconButton::new(&ICON_TRASH)
                 .variant(IconButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
@@ -350,7 +360,7 @@ impl<S: 'static> HistoryEntryCard<S> {
             .justify_between()
             .gap(8.0)
             .child(meta)
-            .child(actions);
+            .children((!read_only).then_some(actions));
 
         // SQL block: single text element equivalent to React `<pre>` (mono, wrap-anywhere,
         // selectable), bounded by max height.

@@ -2563,6 +2563,11 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.to_string())
     }
 
+    /// Whether Connections Home may read persisted query history.
+    fn supports_global_query_history(&self) -> bool {
+        false
+    }
+
     /// Offer real work to the host. `true` = the host took the job and its
     /// answer arrives later through [`poll_jobs`](DesktopAdapter::poll_jobs);
     /// `false` = this adapter serves the synchronous methods only and the
@@ -3301,6 +3306,11 @@ pub enum AdapterJob {
         generation: u32,
         connection_id: String,
     },
+    /// Read saved history without opening/using a database session.
+    ReadGlobalQueryHistory {
+        epoch: GlobalQueryHistoryEpoch,
+        request: GlobalQueryHistoryRequest,
+    },
     /// Run one SQL statement, the job twin of the workspace's `execute`.
     RunQuery {
         generation: u32,
@@ -3428,6 +3438,10 @@ pub enum AdapterDelivery {
         generation: u32,
         result: Result<QueryHistorySnapshot, String>,
     },
+    GlobalQueryHistoryRead {
+        epoch: GlobalQueryHistoryEpoch,
+        result: Result<GlobalQueryHistoryPage, String>,
+    },
     /// A query job's result page (or its failure sentence).
     /// The submitted execution was observed in a terminal runtime state.
     QueryTerminal { generation: u32 },
@@ -3462,6 +3476,42 @@ pub enum AdapterDelivery {
         generation: u32,
         results: Result<NativeWorkflowRun, String>,
     },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GlobalQueryHistoryEpoch(pub u64);
+
+/// Read-only global history at the Connections landing page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlobalQueryHistoryRequest {
+    pub connection_id: Option<String>,
+    pub database: Option<String>,
+    pub schema: Option<String>,
+    pub search: String,
+    pub range_days: Option<u32>,
+    pub order: GlobalQueryHistoryOrder,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlobalQueryHistoryOrder {
+    Recent,
+    Oldest,
+    Slowest,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlobalQueryHistoryEntry {
+    pub connection_id: String,
+    pub record: QueryHistoryRecord,
+    pub schema: Option<String>,
+    pub execution_time_ms: u64,
+    pub rows_affected: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlobalQueryHistoryPage {
+    pub entries: Vec<GlobalQueryHistoryEntry>,
+    pub total: u64,
 }
 
 /// A connection-scoped page of the native host's persisted SQL history.

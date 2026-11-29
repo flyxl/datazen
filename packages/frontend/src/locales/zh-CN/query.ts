@@ -68,6 +68,7 @@ const pack = {
   'query.historyAllSchemas': '全部 Schema',
   'query.historyShowingOf': '显示 {total} 条中的 {shown} 条——缩小筛选范围以查看其余记录',
   'query.historyLoading': '加载中…',
+  'query.historyLoadFailed': '无法读取查询历史。',
   'query.historyClearConfirm': '删除全部查询历史？',
   'query.historyClear': '清空全部',
   'query.historyClearTitle': '清空查询历史',

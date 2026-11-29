@@ -71,6 +71,8 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         super::navigator::folder_live::mount(state, dark, &mut layer);
     } else if attach_open {
         super::dashboard::native_attach::mount(state, dark, &mut layer);
+    } else if state.global_query_history_active() {
+        crate::global_query_history_state::mount(state, dark, &mut layer);
     } else if state.native_object_search_is_current() {
         super::navigator::native_object_search::mount(state, dark, &mut layer);
     } else {

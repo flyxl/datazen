@@ -528,6 +528,7 @@ impl DesktopAdapter for JobAdapter {
             | AdapterJob::RunNativeTransfer { .. }
             | AdapterJob::RunNativeWorkflowById { .. }
             | AdapterJob::ReadQueryHistory { .. }
+            | AdapterJob::ReadGlobalQueryHistory { .. }
             | AdapterJob::SaveNativeQueryCsv { .. }
             | AdapterJob::ReadKv(_)
             | AdapterJob::CloseKv { .. } => return false,
