@@ -7,6 +7,46 @@ from scenarios import fixture, query_steps, tap, visible
 
 
 class GridDragJourney:
+    def test_sqlite_cell_copy_entry_uses_loaded_value_kind_without_writing(self):
+        """Stock headless checks placement/dispatch, not clipboard bytes."""
+        fixture(self.store, self.db)
+        with sqlite3.connect(self.db) as seed:
+            seed.execute("ALTER TABLE customers ADD COLUMN payload BLOB")
+            seed.execute("ALTER TABLE customers ADD COLUMN nullable_note TEXT")
+            seed.execute("UPDATE customers SET customer_name=?, payload=? WHERE id=1",
+                         ("  完整\tvalue\nend ", bytes([0xff, 0x00])))
+            seed.execute("UPDATE customers SET customer_name='' WHERE id=2")
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en"},
+            "rowCountMode": "exact", "defaultTableSort": "primaryKeyAsc",
+        }), encoding="utf-8")
+        db_before = self.db.read_bytes()
+        menu = "table-cell-context-menu"
+
+        def right(at, cell):
+            return {"t": at, "type": "secondary-click", "key": cell}
+
+        for cell in ("cell-0-1", "cell-1-1"):
+            tree = self.replay([*OPEN, right(5.3, cell)], until=5.9)
+            self.expect_rendered(tree, text="Copy", within=menu)
+            self.expect_rendered(tree, text="More actions", within=menu)
+
+        for cell in ("cell-0-2", "cell-0-3"):
+            tree = self.replay([*OPEN, right(5.3, cell)], until=5.9)
+            self.expect_rendered(tree, text="More actions", within=menu)
+            self.assertFalse(visible(tree, text="Copy", within=menu))
+
+        closed = self.replay([*OPEN, right(5.3, "cell-0-1"),
+                              tap(5.95, "table-cell-context-item0")], until=6.85)
+        self.assertFalse(visible(closed, key=menu))
+        self.expect_rendered(closed, key="cell-0-1")
+        self.assertEqual(self.db.read_bytes(), db_before)
+        for suffix in ("-wal", "-journal", "-shm"):
+            self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
+
     def test_table_body_tints_only_nonempty_sqlite_cells_with_declared_numeric_type(self):
         fixture(self.store, self.db)
         with sqlite3.connect(self.db) as seed:

@@ -1763,7 +1763,10 @@ async fn read_table(
         .into_iter()
         .map(|column| (column.name, column.data_type))
         .unzip();
+    // Keep source type provenance before the existing UI text conversion.
+    let cell_copy_kinds = read.rows.iter().map(|row| row.iter().map(native_cell_copy_kind).collect()).collect();
     Ok(NativeTablePage {
+        cell_copy_kinds,
         column_types,
         page: TablePage {
             table: table.to_owned(),
@@ -2040,6 +2043,16 @@ async fn inbound_references(
         }
     }
     Ok(refs)
+}
+
+fn native_cell_copy_kind(cell: &Option<Cell>) -> datazen_ui_api::NativeCellCopyKind {
+    use datazen_ui_api::NativeCellCopyKind::{Null, Text, Unsupported};
+    match cell {
+        Some(Cell::Null) => Null,
+        Some(Cell::String(_)) => Text,
+        // Missing values and binary/non-text kinds are not eligible.
+        _ => Unsupported,
+    }
 }
 
 /// One driver cell as the grid's text: null is the empty string, bytes land

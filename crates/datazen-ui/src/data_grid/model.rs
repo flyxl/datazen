@@ -2,7 +2,7 @@ mod display;
 
 use std::collections::HashMap;
 
-use datazen_ui_api::{NativeTablePage, NativeTableRowCount};
+use datazen_ui_api::{NativeCellCopyKind, NativeTablePage, NativeTableRowCount};
 use rune::TextEdit;
 
 pub const ROW_H: f32 = 28.0;
@@ -34,6 +34,7 @@ pub struct DataGrid {
     pub cols: u32,
     edits: HashMap<(u32, u32), String>,
     source: Option<Vec<Vec<String>>>,
+    cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
     columns: Vec<String>,
     column_types: Vec<String>,
     query_column_types: Vec<String>,
@@ -104,6 +105,7 @@ impl DataGrid {
             cols: COL_COUNT,
             edits: HashMap::new(),
             source: None,
+            cell_copy_kinds: Vec::new(),
             columns: Vec::new(),
             column_types: Vec::new(),
             query_column_types: Vec::new(),
@@ -320,6 +322,17 @@ impl DataGrid {
             .and_then(|cells| cells.get(column as usize)).is_some()
     }
 
+    pub(in crate::data_grid) fn copy_source_cell(&self, row: u32, col: u32) -> Option<&str> {
+        if self.edits.contains_key(&(row, col)) { return None; }
+        let raw = self.source.as_ref()?.get(row as usize)?.get(col as usize)?;
+        match self.cell_copy_kinds.get(row as usize)?.get(col as usize)? {
+            NativeCellCopyKind::Text => Some(raw.as_str()),
+            // React's explicit Copy maps SQL NULL to empty clipboard text, not "NULL".
+            NativeCellCopyKind::Null if raw.is_empty() => Some(""),
+            _ => None,
+        }
+    }
+
     pub fn column_name(&self, col: u32) -> Option<&str> {
         self.columns.get(col as usize).map(String::as_str)
     }
@@ -372,6 +385,12 @@ impl DataGrid {
 
     pub fn load_native_table_page(&mut self, read: &NativeTablePage) {
         self.load_page_with_count(&read.page, read.row_count, read.bounded_offset);
+        if read.cell_copy_kinds.len() == read.page.rows.len()
+            && read.cell_copy_kinds.iter().zip(&read.page.rows)
+                .all(|(kinds, row)| kinds.len() == row.len() && row.len() == read.page.columns.len())
+        {
+            self.cell_copy_kinds.clone_from(&read.cell_copy_kinds);
+        }
         if read.column_types.len() == self.columns.len() {
             use crate::support::cell_types::{resolve_cell_type, CellType};
             self.column_types.clone_from(&read.column_types);
@@ -392,6 +411,7 @@ impl DataGrid {
             self.editor.focused = false;
         }
         self.source = Some(page.rows.clone());
+        self.cell_copy_kinds.clear();
         self.columns = page.columns.clone();
         self.displayed = None;
         self.display_revision = self.display_revision.wrapping_add(1);

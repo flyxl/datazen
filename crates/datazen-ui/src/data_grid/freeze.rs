@@ -258,8 +258,16 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     }
                 }
             });
-        let _ = context_menu::<AppState>("table-cell-context", el().size(0.0, 0.0).a11y_hidden(), Some(menu.point))
-            .item(more)
+        let mut popup = context_menu::<AppState>("table-cell-context", el().size(0.0, 0.0).a11y_hidden(), Some(menu.point));
+        if state.grid.copy_source_cell(cell.row, cell.raw).is_some() {
+            popup = popup.item(Item::new(t("common.copy")).on_select_tx(move |s: &mut AppState, tx| {
+                let Some(cell) = current_menu(s).filter(|m| m.nonce == nonce).and_then(|m| m.cell.as_ref()) else { return };
+                if let Some(value) = s.grid.copy_source_cell(cell.row, cell.raw) {
+                    tx.copy(value);
+                }
+            }));
+        }
+        let _ = popup.item(more)
             .on_close(move |s: &mut AppState| {
                 if s.table_freeze.menu.as_ref().is_some_and(|m| m.nonce == nonce) { s.table_freeze.dismiss(); }
             }).build(kit(dark), layer);
@@ -291,6 +299,10 @@ mod tests {
     use super::*;
 
     fn customer_table() -> AppState {
+        customer_table_with_copy_data(false)
+    }
+
+    fn customer_table_with_copy_data(typed: bool) -> AppState {
         let mut state = AppState::default();
         state.active = Section::Workspace;
         state.desktop_connection = Some("profile".into());
@@ -324,7 +336,22 @@ mod tests {
             primary_key: vec!["id".into()],
             read_only: None,
         };
-        state.grid.load_page(&page);
+        if typed {
+            use datazen_ui_api::{NativeCellCopyKind::*, NativeTablePage, NativeTableRowCount};
+            let mut page = page;
+            page.rows = vec![
+                vec!["1".into(), "  完整\tvalue\nend ".into(), "".into()],
+                vec!["2".into(), "".into(), "\u{fffd}".into()],
+            ];
+            page.total_rows = 2;
+            state.grid.load_native_table_page(&NativeTablePage {
+                page, column_types: vec![], bounded_offset: false,
+                row_count: NativeTableRowCount::Exact(2),
+                cell_copy_kinds: vec![vec![Unsupported, Text, Null], vec![Unsupported, Text, Unsupported]],
+            });
+        } else {
+            state.grid.load_page(&page);
+        }
         state.grid.select(0, 1);
         state
     }
@@ -446,6 +473,32 @@ mod tests {
         let lease = header_lease(&rt.state).unwrap();
         open_cell(&mut rt.state, lease, 999, 0, 0, PointerPress{x:0.,y:0.});
         assert!(current_menu(&rt.state).is_none(), "empty tail is never a data cell");
+    }
+
+    #[test]
+    fn mounted_cell_copy_uses_exact_typed_value_and_hides_unsupported_cells() {
+        use rune::{Env, Runtime};
+        let clipboard = rune::clipboard::memory();
+        let mut rt = Runtime::new(customer_table_with_copy_data(true), crate::view,
+            (1440.0, 900.0), Env { system_dark: false, scale: 1.0 });
+        rt.use_clipboard(&clipboard);
+        rt.frame(0.0);
+        let open = |rt: &mut Runtime<AppState>, key: &str| {
+            let (x,y) = rt.find(key).expect("mounted cell");
+            rt.secondary_down(x,y); rt.secondary_up(x,y); rt.settle_all(); rt.frame(0.0);
+        };
+        for (cell, expected) in [("cell-0-1", "  完整\tvalue\nend "), ("cell-0-2", ""), ("cell-1-1", "")] {
+            open(&mut rt, cell);
+            let (x, y) = rt.find("table-cell-context-item0").unwrap();
+            rt.pointer_down(x,y); rt.pointer_up(x,y); rt.settle_all(); rt.frame(0.0);
+            assert_eq!(clipboard.text().as_deref().map(String::as_str), Some(expected));
+        }
+        assert_eq!(rt.state.grid.focus(), (0, 1), "right-click did not move the selection");
+        open(&mut rt, "cell-1-2");
+        assert!(rt.find("table-cell-context-menu").is_some(), "metadata action remains");
+        assert!(rt.find("table-cell-context-item1").is_none(), "unsupported binary is not copyable");
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some(""));
+        assert_eq!(rt.state.grid.dirty_cells(), 0);
     }
 
 }
