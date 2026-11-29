@@ -24,12 +24,23 @@ fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<Nat
         return None;
     }
     let catalog = s.desktop_catalog.as_ref()?;
-    let mut matches = catalog.databases.iter().flat_map(|db| db.schemas.iter().flat_map(move |sc|
-        sc.tables.iter().map(|name| (db, sc, name, true))
-            .chain(sc.views.iter().map(|name| (db, sc, name, false)))
-    )).filter(|(_, _, name, _)| *name == table);
-    if !matches.next().is_some_and(|(db, sc, _, table)| table && db.name == database && sc.name == schema)
-        || matches.next().is_some() { return None; }
+    let mut found = false;
+    for db in &catalog.databases {
+        for candidate in &db.schemas {
+            if candidate.views.iter().any(|name| name == table) {
+                return None;
+            }
+            for name in &candidate.tables {
+                if name == table {
+                    if found || db.name != database || candidate.name != schema {
+                        return None;
+                    }
+                    found = true;
+                }
+            }
+        }
+    }
+    if !found { return None; }
     Some(NativeStructureTarget { connection: connection.clone(), session,
         database: database.into(), schema: schema.into(), table: table.into() })
 }
