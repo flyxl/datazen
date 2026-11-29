@@ -36,6 +36,7 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
+            self.cancel_connection_rename();
             self.retire_native_transfer_history();
             self.navigator_connection_menu = None;
             self.close_add_to_dashboard();
@@ -108,6 +109,7 @@ impl AppState {
         if self.active == Section::Workflows {
             self.workflow_draft.retire_visual_mount();
         }
+        self.cancel_connection_rename();
         self.retire_native_transfer_history();
         self.settings_return_section = Some(self.active);
         self.set_settings_section(subsection.unwrap_or("general"));
@@ -145,6 +147,8 @@ impl AppState {
     /// unwired marker is not a load failure: the memory port answers by
     /// design (see `app.rs`'s H3 note) and the page keeps its banner.
     pub fn sync_desktop_connections(&mut self) {
+        // The incoming inventory supersedes the UI owner even if it reuses that ID.
+        self.cancel_connection_rename();
         self.navigator_connection_menu = None;
         crate::views::navigator::folder_live::refresh(self);
         match self.desktop.list_connections() {
@@ -245,6 +249,7 @@ impl AppState {
         if !self.kv_can_leave() {
             return;
         }
+        self.cancel_connection_rename();
         // N3: a live host opens the connection as a job — real driver IO off
         // the frame loop. Until the catalog (or the failure sentence) lands
         // the page stays put and says the connect is in flight; the memory

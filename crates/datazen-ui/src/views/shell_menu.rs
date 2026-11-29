@@ -216,6 +216,7 @@ fn native_tool(state: &mut AppState, tool: NativeTool) {
 /// Do not reset an already open connection draft.
 pub(crate) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !in_window_menu()
+        || state.connection_rename.is_some()
         || state.connection_dialog_open
         || state.import_dialog_open
         // The mounted search owns this window's modal layer. Do not replace
