@@ -201,7 +201,12 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 // Like the focused React editor and our custom execute
                 // shortcut, the default may not borrow the Query document
                 // from Results, another control, or an active composition.
-                if !tx.key_repeat() && state.owns_query_execution_shortcut(tx) {
+                // Native's explicit legacy Results rerun is a separate
+                // Shift+Mod binding, not the default editor command or Run Script.
+                let results_rerun = Chord::new(ChordKey::Enter)
+                    .with(ChordMod::Primary).with(ChordMod::Shift)
+                    .matches_tx(ev, tx) && state.owns_results_rerun_shortcut(tx);
+                if !tx.key_repeat() && (state.owns_query_execution_shortcut(tx) || results_rerun) {
                     state.run_query();
                 }
                 // A reserved modified Enter is never an editor newline.

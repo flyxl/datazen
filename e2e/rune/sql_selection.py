@@ -132,11 +132,16 @@ class SqlSelectionJourneys:
             statement = f"SELECT '{value}';"
             query = query_steps(statement)
             query[-2] = {"t": 4.8, "type": "paste", "text": statement}
-            # Mod+R is inactive even on the editor. The old app command works
-            # after a result cell took focus, with Shift as it did before.
-            ran = self.replay([*query[:-1], key(7.5, "r", cmd=True), query[-1],
-                               tap(10.3, "result-cell-0-0"),
-                               {**key(10.9, "Enter", cmd=True), "shift": True}], until=12.9)
+            # Native preserves its explicit Shift rerun extension; the plain
+            # editor shortcut cannot rerun after Results receives focus.
+            results = [*query[:-1], key(7.5, "r", cmd=True), query[-1],
+                       tap(10.3, "result-cell-0-0")]
+            blocked = self.replay([*results, key(10.9, "Enter", cmd=True)], until=12.9)
+            self.expect_rendered(blocked, text=value, within="result-cell-0-0")
+            self.assertEqual(len({node["key"] for node in blocked["elements"]
+                                  if (node.get("key") or "").startswith("query-result-tab-")
+                                  and not node.get("exiting")}), 1)
+            ran = self.replay([*results, {**key(10.9, "Enter", cmd=True), "shift": True}], until=12.9)
             self.expect_rendered(ran, text=value, within="result-cell-0-0")
             self.assertEqual(len({node["key"] for node in ran["elements"]
                                   if (node.get("key") or "").startswith("query-result-tab-")
