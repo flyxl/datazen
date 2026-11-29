@@ -93,6 +93,14 @@ impl NativeTransferState {
         Some((endpoint.epoch, catalog))
     }
 
+    pub(crate) fn schema_catalog_retry_owner(&self, side: TransferSide) -> Option<(u32, TransferChoice)> {
+        let endpoint = self.side(side);
+        if self.tool != NativeTool::SchemaDiff || self.busy() || endpoint.loading || endpoint.error.is_none() {
+            return None;
+        }
+        Some((endpoint.epoch, endpoint.active.clone()?))
+    }
+
     pub fn busy(&self) -> bool {
         self.confirming.is_some()
             || self.reviewing.is_some()
@@ -276,6 +284,13 @@ impl AppState {
             return;
         }
         self.choose_transfer_catalog(side, choice, false);
+    }
+
+    pub(crate) fn retry_schema_catalog(&mut self, side: TransferSide, lease: u32, choice: TransferChoice) {
+        if self.native_transfer.schema_catalog_retry_owner(side).as_ref() != Some(&(lease, choice.clone())) {
+            return;
+        }
+        self.choose_transfer(side, choice);
     }
 
     pub(crate) fn choose_transfer(&mut self, side: TransferSide, choice: TransferChoice) {
