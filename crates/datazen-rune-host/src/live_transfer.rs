@@ -90,10 +90,10 @@ pub(super) async fn tables(
 pub(super) async fn catalog(
     service: &ConnectionService,
     registry: &DriverRegistry,
-    mut choice: TransferChoice,
+    choice: TransferChoice,
     allow_sql: bool,
 ) -> Result<TransferCatalog, String> {
-    let mut config = if allow_sql {
+    let config = if allow_sql {
         let config = read_profile(service, &choice.connection_id).await?;
         if config.database_type != SQLITE {
             return super::live_sql_transfer::catalog(registry, config, choice).await;
@@ -102,8 +102,40 @@ pub(super) async fn catalog(
     } else {
         profile(service, &choice.connection_id).await?
     };
+    sqlite_catalog(registry, config, choice, None).await
+}
+
+const NAMED_FILE_CHANGED: &str = "The selected SQLite file changed. Select the connection again.";
+
+fn validate_named_file(config: &ConnectionConfig, expected: &str) -> Result<(), String> {
+    let path = config.database.as_deref().ok_or(NAMED_FILE_CHANGED)?;
+    let actual = datazen_driver_sqlite::sqlite_existing_file_identity(std::path::Path::new(path))
+        .map_err(|_| NAMED_FILE_CHANGED)?;
+    if actual != expected { return Err(NAMED_FILE_CHANGED.into()); }
+    Ok(())
+}
+
+pub(super) async fn named_sqlite_catalog(
+    service: &ConnectionService, registry: &DriverRegistry,
+    choice: TransferChoice, expected: &str,
+) -> Result<TransferCatalog, String> {
+    if expected.is_empty() || !choice.table.as_ref().is_some_and(|name| !name.is_empty()) {
+        return Err("Select an existing named SQLite table.".into());
+    }
+    // Read exactly once. Never reconnect through a second bare-ID lookup.
+    let config = profile(service, &choice.connection_id).await?;
+    sqlite_catalog(registry, config, choice, Some(expected)).await
+}
+
+async fn sqlite_catalog(
+    registry: &DriverRegistry, mut config: ConnectionConfig, mut choice: TransferChoice,
+    expected: Option<&str>,
+) -> Result<TransferCatalog, String> {
     let read_only = config.read_only;
     config.read_only = true;
+    if let Some(expected) = expected {
+        validate_named_file(&config, expected)?;
+    }
     let driver = driver(registry).await?;
     let handle = driver
         .connect(&config)
@@ -111,6 +143,9 @@ pub(super) async fn catalog(
         .map_err(|_| "Could not open the SQLite file for preview.")?;
     let result = async {
         let identity = identity(driver.as_ref(), &handle).await?;
+        if expected.is_some_and(|expected| identity != expected) {
+            return Err(NAMED_FILE_CHANGED.into());
+        }
         let tables: Vec<_> = tables(driver.as_ref(), &handle)
             .await?
             .into_iter()
@@ -555,6 +590,44 @@ mod tests {
     use super::*;
     use crate::live::host_registry;
     use crate::store::test_support::sqlite_config;
+
+    #[test]
+    fn named_sqlite_catalog_rejects_same_id_replacement_before_connecting() {
+        use crate::store::FileConnectionRepository;
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.sqlite");
+        let different = dir.path().join("replacement.sqlite");
+        let cfg = |path: &std::path::Path| sqlite_config("same-id", Some(path.to_str().unwrap().into()));
+        let service = ConnectionService::new(std::sync::Arc::new(
+            FileConnectionRepository::open(&dir.path().join("connections.json")).unwrap(),
+        ));
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let registry = host_registry();
+            let adapter = driver(&registry).await.unwrap();
+            for (path, column) in [(&original, "original_only"), (&different, "replacement_only")] {
+                std::fs::File::create(path).unwrap();
+                let handle = adapter.connect(&cfg(path)).await.unwrap();
+                adapter.execute(&handle, &format!("CREATE TABLE \"same.table\" ({column} TEXT)")).await.unwrap();
+                adapter.disconnect(handle).await.unwrap();
+            }
+            let bytes = [std::fs::read(&original).unwrap(), std::fs::read(&different).unwrap()];
+            let scope = crate::host_connection_scope();
+            service.save(&scope, cfg(&original)).await.unwrap();
+            let expected = datazen_driver_sqlite::sqlite_existing_file_identity(&original).unwrap();
+            let choice = TransferChoice { connection_id: "same-id".into(), table: Some("same.table".into()) };
+            let unchanged = named_sqlite_catalog(&service, &registry, choice.clone(), &expected).await.unwrap();
+            assert_eq!(unchanged.identity, expected);
+            assert_eq!(unchanged.columns, vec!["original_only".to_owned()]);
+            service.save(&scope, cfg(&different)).await.unwrap();
+            // Even with no registered driver, the expected identity error
+            // must win; no driver lookup/connect can precede this rejection.
+            let empty = DriverRegistry::with_factories(std::iter::empty()).unwrap();
+            let rejected = named_sqlite_catalog(&service, &empty, choice, &expected).await.unwrap_err();
+            assert_eq!(rejected, NAMED_FILE_CHANGED);
+            assert_eq!([std::fs::read(&original).unwrap(), std::fs::read(&different).unwrap()], bytes);
+        });
+    }
 
     #[test]
     fn a_catalog_pick_must_still_name_the_same_kind_of_base_table() {

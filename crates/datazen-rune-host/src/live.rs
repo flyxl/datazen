@@ -113,6 +113,12 @@ enum WorkflowRunTarget {
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
     NativePrompts { epoch: u64, request: datazen_ui_api::native_prompts::NativePromptRequest },
+    ReadNamedSqliteTransferTable {
+        epoch: u32,
+        side: TransferSide,
+        choice: TransferChoice,
+        expected_identity: String,
+    },
     ReadNativeTransfer {
         epoch: u32,
         side: TransferSide,
@@ -675,7 +681,8 @@ impl LiveAdapter {
                                 HostJob::NativePrompts { epoch, .. } => HostAnswer::NativePrompts {
                                     epoch, result: Err(live_prompts::UNAVAILABLE.into()),
                                 },
-                                HostJob::ReadNativeTransfer { epoch, side, .. } => HostAnswer::NativeTransferRead {
+                                HostJob::ReadNamedSqliteTransferTable { epoch, side, .. }
+                                | HostJob::ReadNativeTransfer { epoch, side, .. } => HostAnswer::NativeTransferRead {
                                     epoch, side, result: Err("The transfer worker could not start.".into()),
                                 },
                                 HostJob::ReviewNativeTransfer { epoch, .. } => HostAnswer::NativeTransferReviewed { epoch, result: Err("The transfer worker could not start.".into()) },
@@ -948,6 +955,12 @@ impl LiveAdapter {
                                 &worker_history, request,
                             ));
                             HostAnswer::GlobalQueryHistoryRead { epoch, result }
+                        }
+                        HostJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity } => {
+                            let result = runtime.block_on(live_transfer::named_sqlite_catalog(
+                                &worker_service, &worker_registry, choice, &expected_identity,
+                            ));
+                            HostAnswer::NativeTransferRead { epoch, side, result }
                         }
                         HostJob::ReadNativeTransfer { epoch, side, choice, allow_sql } => {
                             let result = runtime.block_on(live_transfer::catalog(&worker_service, &worker_registry, choice, allow_sql));
@@ -3606,6 +3619,8 @@ impl DesktopAdapter for LiveAdapter {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let job = match job {
             AdapterJob::NativePrompts { epoch, request } => HostJob::NativePrompts { epoch, request },
+            AdapterJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity } =>
+                HostJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity },
             AdapterJob::ReadNativeTransfer {
                 epoch,
                 side,

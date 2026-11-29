@@ -3188,6 +3188,12 @@ pub trait DesktopAdapter {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterJob {
     NativePrompts { epoch: u64, request: native_prompts::NativePromptRequest },
+    ReadNamedSqliteTransferTable {
+        epoch: u32,
+        side: native_transfer::TransferSide,
+        choice: native_transfer::TransferChoice,
+        expected_identity: String,
+    },
     ReadNativeTransfer {
         epoch: u32,
         side: native_transfer::TransferSide,
