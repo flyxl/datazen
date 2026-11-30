@@ -45,6 +45,7 @@ use crate::ui::theme::{NAV_GAP, NAV_SEARCH_H};
 pub(crate) mod connection_menu;
 pub(crate) mod object_structure;
 pub(crate) mod saved_delete;
+pub(crate) mod saved_object_filter;
 
 use datazen_ui_api::ConnectionProfile;
 use rune::tok::{self, type_};
@@ -452,6 +453,7 @@ fn navigator_actions(state: &AppState, theme: tok::Theme) -> El {
     actions = actions.child(refresh_button(state, theme));
     actions = actions.child(er_button(state, theme));
     actions = actions.child(disconnect_button(state, theme));
+    actions = actions.children(saved_object_filter::status(state, theme));
     actions
 }
 
@@ -460,26 +462,39 @@ fn navigator_actions(state: &AppState, theme: tok::Theme) -> El {
 /// the navigator filter.
 pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
     let catalog = state.catalog();
+    let saved = saved_object_filter::projection(state);
+    let rendered_owner = saved_object_filter::rendered_owner(state);
     let filter = state.navigator_filter.text.trim().to_lowercase();
     let mut rows: Vec<El> = Vec::new();
 
     for database in &catalog.databases {
+        if saved.is_some_and(|prefs| !datazen_ui_api::should_show_database(&database.name, prefs)) {
+            continue;
+        }
         let db_match = filter.is_empty() || database.name.to_lowercase().contains(&filter);
         let mut schema_rows: Vec<El> = Vec::new();
         let mut db_has_match = db_match;
 
         for schema in &database.schemas {
+            if saved.is_some_and(|prefs| !datazen_ui_api::should_show_schema(&schema.name, prefs)) {
+                continue;
+            }
             let schema_match = db_match || schema.name.to_lowercase().contains(&filter);
             let schema_path = format!("{}/{}", database.name, schema.name);
             let view_path = format!("{schema_path}/@views");
             let mut table_rows = Vec::new();
             let mut view_rows = Vec::new();
+            let mut saved_visible = 0;
             for (name, is_view) in schema
                 .tables
                 .iter()
                 .map(|name| (name, false))
                 .chain(schema.views.iter().map(|name| (name, true)))
             {
+                if saved.is_some_and(|prefs| !datazen_ui_api::matches_table_name_filter(name, prefs)) {
+                    continue;
+                }
+                saved_visible += 1;
                 if !filter.is_empty()
                     && !db_match
                     && !schema_match
@@ -488,6 +503,9 @@ pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
                     continue;
                 }
                 let title = name.clone();
+                let rendered_database = database.name.clone();
+                let rendered_schema = schema.name.clone();
+                let rendered_owner = rendered_owner.clone();
                 let row_el = nav_leaf_row(
                     &format!("tree-table-{name}"),
                     name,
@@ -496,7 +514,10 @@ pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
                     theme,
                 )
                 .on_press(move |state: &mut AppState| {
-                    state.open_table_tab(&title);
+                    if saved_object_filter::owns_rendered_leaf(state, rendered_owner.as_ref())
+                        && saved_object_filter::may_open_rendered_leaf(state, &rendered_database, &rendered_schema, &title) {
+                        state.open_table_tab(&title);
+                    }
                 });
                 if is_view {
                     view_rows.push(row_el);
@@ -510,7 +531,7 @@ pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
             db_has_match = true;
             let schema_key = format!("tree-schema-{}-{}", database.name, schema.name);
             let collapsed = state.collapsed.contains(&schema_path) && filter.is_empty();
-            let schema_label = format!("{} ({})", schema.name, schema.tables.len() + schema.views.len());
+            let schema_label = format!("{} ({saved_visible})", schema.name);
             let schema_row = nav_branch_row(
                 &schema_key,
                 &schema_label,
@@ -547,7 +568,9 @@ pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
         }
         let db_path = database.name.clone();
         let db_collapsed = state.collapsed.contains(&database.name) && filter.is_empty();
-        let db_label = format!("{} ({})", database.name, database.schemas.len());
+        let saved_schemas = database.schemas.iter().filter(|schema|
+            saved.is_none_or(|prefs| datazen_ui_api::should_show_schema(&schema.name, prefs))).count();
+        let db_label = format!("{} ({saved_schemas})", database.name);
         let db_row = nav_branch_row(
             &format!("tree-db-{}", database.name),
             &db_label,

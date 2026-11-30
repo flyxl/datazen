@@ -135,6 +135,7 @@ pub fn init_state() -> AppState {
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if state.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(state) { return true; }
     if crate::views::navigator_saved_delete::blocks_keys(state) { return true; }
+    if crate::views::navigator_saved_object_filter::blocks_keys(state) { return true; }
     // Rune routes menu focus/activation before the app fallback. Nothing
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.global_query_history_active()
@@ -322,6 +323,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.deliver_host_job(delivery);
         dirty = true;
     }
+    dirty |= crate::views::navigator_saved_object_filter::poll(state);
     dirty |= state.poll_navigator_sql_disconnect();
     if let Some(review) = state.desktop.poll_wapp_zip_review() {
         dirty |= state.deliver_wapp_review(review);
@@ -371,6 +373,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 
 pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
     if state.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(state) { return true; }
+    if crate::views::navigator_saved_object_filter::blocks_keys(state) { return true; }
     if state.active == Section::Workflows && state.workflow_yaml_focused() {
         return crate::sql_editor::on_ime(&mut state.workflow_yaml, ev);
     }

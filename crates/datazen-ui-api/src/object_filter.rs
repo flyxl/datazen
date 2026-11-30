@@ -59,20 +59,27 @@ pub fn is_system_database_name(name: &str) -> bool {
 }
 
 fn glob_match(text: &str, pattern: &str) -> bool {
+    // React escapes every regex operator except "*", then translates "*" to
+    // ".*" without the dotAll flag. Explicit line terminators are literals,
+    // but a star cannot consume one.
+    fn dot_matches(c: char) -> bool {
+        !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+    }
+
     let text: Vec<char> = text.chars().collect();
     let pattern: Vec<char> = pattern.chars().collect();
     let (mut text_index, mut pattern_index) = (0usize, 0usize);
     let mut star: Option<usize> = None;
     let mut retry = 0usize;
     while text_index < text.len() {
-        if pattern_index < pattern.len() && pattern[pattern_index] == text[text_index] {
-            text_index += 1;
-            pattern_index += 1;
-        } else if pattern_index < pattern.len() && pattern[pattern_index] == '*' {
+        if pattern.get(pattern_index) == Some(&'*') {
             star = Some(pattern_index);
             pattern_index += 1;
             retry = text_index;
-        } else if let Some(star_index) = star {
+        } else if pattern.get(pattern_index) == Some(&text[text_index]) {
+            text_index += 1;
+            pattern_index += 1;
+        } else if let Some(star_index) = star.filter(|_| text.get(retry).copied().is_some_and(dot_matches)) {
             pattern_index = star_index + 1;
             retry += 1;
             text_index = retry;
@@ -237,6 +244,35 @@ mod tests {
         assert!(match_name_pattern("a.b", "a.b"));
         assert!(!match_name_pattern("axb", "a.b"), "only * is a wildcard");
         assert!(match_name_pattern("abc", "***"));
+    }
+
+    #[test]
+    fn wildcard_can_consume_a_leading_literal_asterisk_in_the_name() {
+        assert!(match_name_pattern("*Users", "*"));
+        assert!(match_name_pattern("*Users", "*users"));
+        assert!(match_name_pattern("users_*2026", "users_*"));
+        assert!(!match_name_pattern("*Users", "users*"));
+    }
+
+    #[test]
+    fn anchored_wildcard_keeps_react_regex_metacharacters_literal() {
+        let pattern = r"  APP.*[?]+\^{}$()|  ";
+        assert!(match_name_pattern(r"app.data[?]+\^{}$()|", pattern));
+        assert!(!match_name_pattern(r"appXdata[?]+\^{}$()|", pattern));
+        assert!(!match_name_pattern(r"prefix-app.data[?]+\^{}$()|", pattern));
+        assert!(!match_name_pattern(r"app.data[?]+\^{}$()|suffix", pattern));
+    }
+
+    #[test]
+    fn wildcard_does_not_consume_ecmascript_line_terminators() {
+        for line_break in ['\n', '\r', '\u{2028}', '\u{2029}'] {
+            let name = format!("app{line_break}users");
+            assert!(!match_name_pattern(&name, "app*users"));
+            assert!(!match_name_pattern(&name, "*"));
+            assert!(match_name_pattern(&name, &format!("app*{line_break}users")));
+            assert!(match_name_pattern(&name, &format!("p{line_break}u")), "substring stays literal");
+        }
+        assert!(match_name_pattern("app\tusers", "app*users"), "tab is not a line terminator");
     }
 
     #[test]

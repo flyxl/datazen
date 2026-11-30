@@ -5,6 +5,11 @@ use super::{
     check_scope, ConnectionRepositoryError, ConnectionScope, FileConnectionRepository, StoreFile,
 };
 
+#[cfg(target_os = "linux")]
+mod object_filter;
+#[cfg(target_os = "linux")]
+pub(crate) use object_filter::SavedObjectFilterOutcome;
+
 pub(crate) struct SavedDeleteTicket {
     id: String,
     name: String,

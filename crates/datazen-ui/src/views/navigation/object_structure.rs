@@ -64,7 +64,8 @@ pub(crate) fn sqlite_table_target(
 fn target(
     state: &AppState, database: &str, schema: &str, table: &str,
 ) -> Option<(NativeStructureTarget, Owner)> {
-    if state.active != Section::Workspace || state.native_kv.is_some()
+    if !super::saved_object_filter::may_open_rendered_leaf(state, database, schema, table)
+        || state.active != Section::Workspace || state.native_kv.is_some()
         || state.connect_loading.is_some() || state.sql_close_request.is_some()
         || state.commit_loading.is_some() || state.grid.is_editing()
         || state.grid.dirty_cells() != 0 || state.edit_preview.blocks_session_close()

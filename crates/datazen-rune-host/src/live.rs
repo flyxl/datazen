@@ -119,6 +119,11 @@ enum HostJob {
         std::sync::mpsc::Sender<datazen_ui_api::native_saved_delete::Outcome>,
     ),
     CancelSavedDelete(datazen_ui_api::native_saved_delete::Owner),
+    #[cfg(target_os = "linux")]
+    SavedObjectFilter(
+        datazen_ui_api::native_saved_object_filter::Request,
+        std::sync::mpsc::Sender<datazen_ui_api::native_saved_object_filter::Outcome>,
+    ),
     DetachedSync(live_sync_child::Envelope),
     NativePrompts { epoch: u64, request: datazen_ui_api::native_prompts::NativePromptRequest },
     ReadSqliteSchemaCatalog { epoch: u32, side: TransferSide, choice: TransferChoice, expected_file: Option<String> },
@@ -576,6 +581,15 @@ pub struct LiveAdapter {
         datazen_ui_api::native_saved_delete::Owner,
         std::sync::mpsc::Receiver<datazen_ui_api::native_saved_delete::Outcome>,
     )>,
+    #[cfg(target_os = "linux")]
+    saved_object_filter_attachment: Arc<Mutex<Option<datazen_ui_api::native_saved_object_filter::Attachment>>>,
+    #[cfg(target_os = "linux")]
+    saved_object_filter_reply: Option<(
+        datazen_ui_api::native_saved_object_filter::Owner,
+        datazen_ui_api::native_sql_close::Owner,
+        bool,
+        std::sync::mpsc::Receiver<datazen_ui_api::native_saved_object_filter::Outcome>,
+    )>,
     sql_close: Option<(
         datazen_ui_api::native_sql_close::Request,
         std::sync::mpsc::Receiver<datazen_ui_api::native_sql_close::Outcome>,
@@ -806,6 +820,10 @@ impl LiveAdapter {
         let worker_prompt_data_dir = data_dir.to_path_buf();
         let saved_delete_supported = cfg!(unix) && file_repository.is_some();
         let connected_delete_owner = Arc::new(Mutex::new(None));
+        #[cfg(target_os = "linux")]
+        let saved_object_filter_attachment = Arc::new(Mutex::new(None));
+        #[cfg(target_os = "linux")]
+        let worker_object_filter_attachment = Arc::clone(&saved_object_filter_attachment);
         #[cfg(unix)]
         let worker_delete_owner = Arc::clone(&connected_delete_owner);
         #[cfg(unix)]
@@ -831,6 +849,11 @@ impl LiveAdapter {
                                     continue;
                                 }
                                 HostJob::CancelSavedDelete(_) => continue,
+                                #[cfg(target_os = "linux")]
+                                HostJob::SavedObjectFilter(_, reply) => {
+                                    let _ = reply.send(datazen_ui_api::native_saved_object_filter::Outcome::Unavailable);
+                                    continue;
+                                }
                                 HostJob::DetachedSync(job) => {
                                     job.unavailable();
                                     continue;
@@ -979,7 +1002,9 @@ impl LiveAdapter {
                 };
                 #[cfg(unix)]
                 let mut opened_profile: Option<(datazen_ui_api::native_sql_close::Owner,
-                    crate::store::saved_delete::SavedDeleteTicket)> = None;
+                    Arc<crate::store::saved_delete::SavedDeleteTicket>)> = None;
+                #[cfg(target_os = "linux")]
+                let mut object_filter = crate::saved_object_filter_controller::Controller::default();
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     let answer = match job {
                         HostJob::SavedDelete(request, reply) => {
@@ -1022,6 +1047,24 @@ impl LiveAdapter {
                             }
                             #[cfg(not(unix))]
                             let _ = owner;
+                            continue;
+                        }
+                        #[cfg(target_os = "linux")]
+                        HostJob::SavedObjectFilter(request, reply) => {
+                            use datazen_ui_api::native_saved_object_filter::Outcome;
+                            let (requested_owner, requested_live) = request.scope();
+                            let requested_live = requested_live.clone();
+                            let current = worker_session.lock().ok().and_then(|live| sqlite_close_owner(&live));
+                            // Secure the projection mailbox before making an authorized
+                            // write. Never commit then report a missing postimage/receipt.
+                            let outcome = match (worker_delete_repository.as_deref(), worker_object_filter_attachment.lock()) {
+                                (Some(repo), Ok(mut advertised)) => object_filter.run(
+                                    repo, &mut opened_profile, current.as_ref(), request,
+                                    |attachment| *advertised = Some(attachment),
+                                ),
+                                _ => Outcome::Unavailable,
+                            };
+                            object_filter.deliver(requested_owner, &requested_live, reply, outcome);
                             continue;
                         }
                         HostJob::DetachedSync(job) => {
@@ -1103,10 +1146,19 @@ impl LiveAdapter {
                                     let repo = worker_delete_repository.as_ref()?;
                                     let identical = repo.saved_delete_ticket_current(&crate::host_connection_scope(), &ticket).ok()?;
                                     (identical && owner.session_generation == generation
-                                        && owner.connection_id == id_for_answer).then_some((owner, ticket))
+                                        && owner.connection_id == id_for_answer).then_some((owner, Arc::new(ticket)))
                                 });
                                 if let Ok(mut advertised) = worker_delete_owner.lock() {
                                     *advertised = opened_profile.as_ref().map(|(owner, _)| owner.clone());
+                                }
+                            }
+                            #[cfg(target_os = "linux")]
+                            {
+                                let current = worker_session.lock().ok().and_then(|live| sqlite_close_owner(&live));
+                                object_filter.retire_if_changed(current.as_ref());
+                                if let Ok(mut advertised) = worker_object_filter_attachment.lock() {
+                                    *advertised = crate::saved_object_filter_controller::attachment(&opened_profile)
+                                        .filter(|attachment| Some(&attachment.live) == current.as_ref());
                                 }
                             }
                             HostAnswer::Connection { generation, id: id_for_answer, catalog }
@@ -1468,6 +1520,10 @@ impl LiveAdapter {
             connected_delete_closing: false,
             connected_delete_owner,
             saved_delete_reply: None,
+            #[cfg(target_os = "linux")]
+            saved_object_filter_attachment,
+            #[cfg(target_os = "linux")]
+            saved_object_filter_reply: None,
             sql_close: None,
             answers: Mutex::new(answer_rx),
             service,
@@ -3691,6 +3747,65 @@ impl DesktopAdapter for LiveAdapter {
         if let Ok(sender) = self.jobs.lock() {
             let _ = sender.send(HostJob::CancelSavedDelete(owner));
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn native_saved_object_filter_attachment(&self) -> Option<datazen_ui_api::native_saved_object_filter::Attachment> {
+        let live = {
+            let session = self.session.try_lock().ok()?;
+            sqlite_close_owner(&session)?
+        };
+        let advertised = self.saved_object_filter_attachment.try_lock().ok()?;
+        advertised.as_ref().filter(|attachment| attachment.live == live).cloned()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn begin_native_saved_object_filter(
+        &mut self, request: datazen_ui_api::native_saved_object_filter::Request,
+    ) -> Result<(), datazen_ui_api::native_saved_object_filter::Outcome> {
+        use datazen_ui_api::native_saved_object_filter::{Outcome, Request};
+        use std::sync::mpsc::TryRecvError;
+        let (owner, live) = request.scope();
+        let live = live.clone();
+        if self.native_saved_object_filter_attachment().as_ref().map(|attachment| &attachment.live) != Some(&live) {
+            return Err(Outcome::Stale);
+        }
+        if !matches!(&request, Request::Cancel { .. })
+            && (self.saved_delete_reply.is_some() || self.sql_close.is_some() || !self.query_stops.is_empty())
+        {
+            return Err(Outcome::Busy);
+        }
+        if let Some((previous, previous_live, non_write, receive)) = self.saved_object_filter_reply.as_ref() {
+            // The owner that starts a new Load may retire a completed old
+            // non-write reply, never a pending request or accepted Save.
+            if !matches!(&request, Request::Load { .. }) || !*non_write
+                || previous_live != &live || !owner.supersedes(*previous)
+                || matches!(receive.try_recv(), Err(TryRecvError::Empty))
+            {
+                return Err(Outcome::Busy);
+            }
+            self.saved_object_filter_reply = None;
+        }
+        let non_write = !matches!(&request, Request::Save { .. });
+        let (reply, receive) = std::sync::mpsc::channel();
+        self.jobs.try_lock().map_err(|_| Outcome::Unavailable)?
+            .send(HostJob::SavedObjectFilter(request, reply)).map_err(|_| Outcome::Unavailable)?;
+        self.saved_object_filter_reply = Some((owner, live, non_write, receive));
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn poll_native_saved_object_filter(&mut self) -> Option<datazen_ui_api::native_saved_object_filter::Delivery> {
+        use datazen_ui_api::native_saved_object_filter::{Delivery, Outcome};
+        use std::sync::mpsc::TryRecvError;
+        let (_, _, _, receive) = self.saved_object_filter_reply.as_ref()?;
+        let outcome = match receive.try_recv() {
+            Ok(outcome) => outcome,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Outcome::Unavailable,
+        };
+        let (owner, live, _, _) = self.saved_object_filter_reply.take()?;
+        Some(Delivery { owner, live, outcome })
     }
 
     fn native_connection_folders(&self) -> Option<&dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders> {
