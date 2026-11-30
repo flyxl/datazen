@@ -58,12 +58,41 @@ pub fn install_from_zip(
     }
     fs::create_dir_all(packs_dir).map_err(|e| format!("create language packs dir: {e}"))?;
 
+    #[cfg(target_os = "linux")]
+    let configured = packs_dir;
+    #[cfg(target_os = "linux")]
+    let directory = super::catalog_guard::open_catalog(configured).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    let anchor = super::catalog_guard::anchored_path(&directory).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    let packs_dir = anchor.as_path();
+
     let staging = staging_dir(packs_dir);
+    #[cfg(target_os = "linux")]
+    let stage_owner = super::catalog_guard::create_private_stage(&staging, &directory)
+        .map_err(|e| e.to_string())?;
     let result = (|| -> Result<LanguagePackInspection, String> {
         extract_language_pack_zip(zip_path, &staging)?;
-        finalize_staged_package(&staging, packs_dir)
+        // Extract and fully validate once before acquiring the live lease.
+        let inspection = validate_pack_dir(&staging)?;
+        #[cfg(target_os = "linux")]
+        let guard = super::CatalogWriteGuard::try_lock(directory.try_clone().map_err(|_| {
+            super::CatalogWriteError::Unavailable.to_string()
+        })?).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        {
+            super::catalog_guard::recheck_configured(configured, guard.directory()).map_err(|e| e.to_string())?;
+            super::catalog_guard::recheck_private_stage(&staging, &stage_owner, guard.directory())
+                .map_err(|e| e.to_string())?;
+        }
+        finalize_staged_package(&staging, packs_dir, inspection)
     })();
 
+    #[cfg(target_os = "linux")]
+    if super::catalog_guard::recheck_private_stage(&staging, &stage_owner, &directory).is_ok() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    #[cfg(not(target_os = "linux"))]
     let _ = fs::remove_dir_all(&staging);
     result
 }
@@ -366,11 +395,16 @@ pub(crate) fn validate_pack_dir_with(
 fn finalize_staged_package(
     staging: &Path,
     packs_dir: &Path,
+    inspection: LanguagePackInspection,
 ) -> Result<LanguagePackInspection, String> {
-    let inspection = validate_pack_dir(staging)?;
     let manifest = inspection.manifest.clone();
     let target = packs_dir.join(&manifest.code);
     let backup = packs_dir.join(format!("{}{BACKUP_SUFFIX}", manifest.code));
+    #[cfg(target_os = "linux")]
+    {
+        super::catalog_guard::require_managed_dir(&target).map_err(|e| e.to_string())?;
+        super::catalog_guard::require_managed_dir(&backup).map_err(|e| e.to_string())?;
+    }
 
     if target.exists() {
         let _ = fs::remove_dir_all(&backup);

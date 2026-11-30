@@ -145,8 +145,31 @@ impl LanguagePackManager {
     /// 文案；前端负责先切换活动语言（回退 en）。
     pub fn remove(&self, code: &str) -> Result<(), String> {
         validate_locale_code(code).map_err(|_| format!("language pack not found: {code}"))?;
-        let dir = self.packs_dir.join(code);
-        let backup = self.packs_dir.join(format!("{code}.old.bak"));
+        #[cfg(target_os = "linux")]
+        if fs::symlink_metadata(&self.packs_dir).is_err_and(|error|
+            error.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Err(format!("language pack not found: {code}"));
+        }
+        #[cfg(target_os = "linux")]
+        let guard = super::CatalogWriteGuard::try_lock(
+            super::catalog_guard::open_catalog(&self.packs_dir).map_err(|e| e.to_string())?
+        ).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        super::catalog_guard::recheck_configured(&self.packs_dir, guard.directory()).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        let anchor = super::catalog_guard::anchored_path(guard.directory()).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        let packs_dir = anchor.as_path();
+        #[cfg(not(target_os = "linux"))]
+        let packs_dir = self.packs_dir.as_path();
+        let dir = packs_dir.join(code);
+        let backup = packs_dir.join(format!("{code}.old.bak"));
+        #[cfg(target_os = "linux")]
+        {
+            super::catalog_guard::require_managed_dir(&dir).map_err(|e| e.to_string())?;
+            super::catalog_guard::require_managed_dir(&backup).map_err(|e| e.to_string())?;
+        }
         if !dir.exists() {
             return Err(format!("language pack not found: {code}"));
         }

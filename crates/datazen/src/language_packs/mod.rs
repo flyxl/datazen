@@ -23,6 +23,11 @@
 //! * 无内容数量上限（用户裁决 Q5）：键数、单条译文长度、包体积均不设
 //!   限制；只保留与数量无关的格式与安全校验。
 
+#[cfg(target_os = "linux")]
+mod catalog_guard;
+#[cfg(target_os = "linux")]
+pub use catalog_guard::{CatalogWriteError, CatalogWriteGuard};
+
 pub mod install;
 pub mod manager;
 pub mod manifest;
