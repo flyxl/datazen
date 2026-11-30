@@ -19,7 +19,6 @@ struct Owner {
 
 // File-picker callbacks and worker deliveries run outside the active view's
 // language scope. Keep semantic status here and translate when it is rendered.
-#[derive(Clone, Copy)]
 enum Feedback {
     Saving,
     Saved,
@@ -27,19 +26,19 @@ enum Feedback {
     Unavailable,
     PickerUnavailable,
     WorkerUnavailable,
-    SaveFailed,
+    HostError(String),
 }
 
 impl Feedback {
-    fn message(self) -> &'static str {
+    fn message(&self) -> &str {
         t(match self {
             Self::Saving => "export.exporting",
             Self::Saved => "export.success",
             Self::TooLarge => "workflow.csvTooLarge",
             Self::Unavailable => "workflow.csvUnavailable",
             Self::PickerUnavailable => "workflow.csvPickerUnavailable",
-            Self::WorkerUnavailable => "workflow.csvWorkerUnavailable",
-            Self::SaveFailed => "workflow.csvSaveFailed",
+            Self::WorkerUnavailable => return "The workflow export worker did not start.",
+            Self::HostError(error) => return error,
         })
     }
 }
@@ -121,7 +120,7 @@ pub(super) fn controls(state: &AppState, k: &Kit) -> impl Iterator<Item = El> {
                 button.on_press_tx(move |s: &mut AppState, tx| begin(s, tx, &owner))
             }
         });
-    let status = state.workflow_csv.feedback.map(|status| {
+    let status = state.workflow_csv.feedback.as_ref().map(|status| {
         text(status.message().to_owned()).role("status").key("workflow-result-export-csv-status")
             .font(k.ty.text_xsmall).color(k.c.text_muted)
     });
@@ -199,7 +198,7 @@ impl AppState {
         if self.workflow_csv.feedback.is_some() && current(self).is_some() {
             self.workflow_csv.feedback = Some(match result {
                 Ok(()) => Feedback::Saved,
-                Err(_) => Feedback::SaveFailed,
+                Err(error) => Feedback::HostError(error),
             });
         }
     }
@@ -218,13 +217,23 @@ mod localization_tests {
                    "Export completed successfully");
         assert_eq!(with_language(BuiltinLanguage::SimplifiedChinese, || delivered.message()),
                    "导出成功");
-        assert_eq!(with_language(BuiltinLanguage::English, || Feedback::SaveFailed.message()),
-                   "Could not save the result. Choose a new writable .csv file.");
-        assert_eq!(with_language(BuiltinLanguage::SimplifiedChinese, || Feedback::SaveFailed.message()),
-                   "无法保存结果。请选择新的、可写入的 .csv 文件。");
+        let worker_unavailable = Feedback::WorkerUnavailable;
+        let errors = [
+            "Choose a new .csv file.",
+            "The loaded workflow rows are too large to save as CSV.",
+            "Could not save the result. Choose a new writable .csv file.",
+            "The result export worker did not start.",
+        ];
+        for language in [BuiltinLanguage::English, BuiltinLanguage::SimplifiedChinese] {
+            assert_eq!(with_language(language, || worker_unavailable.message()),
+                       "The workflow export worker did not start.");
+            for error in errors {
+                let status = Feedback::HostError(error.to_owned());
+                assert_eq!(with_language(language, || status.message()), error);
+            }
+        }
         let failures = [
             Feedback::TooLarge, Feedback::Unavailable, Feedback::PickerUnavailable,
-            Feedback::WorkerUnavailable, Feedback::SaveFailed,
         ];
         for status in failures {
             assert_ne!(with_language(BuiltinLanguage::English, || status.message()),
