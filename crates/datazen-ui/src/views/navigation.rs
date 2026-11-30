@@ -496,11 +496,7 @@ pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
                     continue;
                 }
                 saved_visible += 1;
-                if !filter.is_empty()
-                    && !db_match
-                    && !schema_match
-                    && !name.to_lowercase().contains(&filter)
-                {
+                if !object_structure::table_text_matches(schema_match, name, &filter) {
                     continue;
                 }
                 let title = name.clone();
@@ -531,7 +527,7 @@ pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
             }
             db_has_match = true;
             let schema_key = format!("tree-schema-{}-{}", database.name, schema.name);
-            let collapsed = state.collapsed.contains(&schema_path) && filter.is_empty();
+            let collapsed = object_structure::branch_is_collapsed(state, &schema_path, &filter);
             let schema_label = format!("{} ({saved_visible})", schema.name);
             let schema_row = nav_branch_row(
                 &schema_key,
@@ -568,7 +564,7 @@ pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
             continue;
         }
         let db_path = database.name.clone();
-        let db_collapsed = state.collapsed.contains(&database.name) && filter.is_empty();
+        let db_collapsed = object_structure::branch_is_collapsed(state, &database.name, &filter);
         let saved_schemas = database.schemas.iter().filter(|schema|
             saved.is_none_or(|prefs| datazen_ui_api::should_show_schema(&schema.name, prefs))).count();
         let db_label = format!("{} ({saved_schemas})", database.name);
