@@ -131,7 +131,9 @@ mod query_history_disk;
 #[cfg(target_os = "linux")]
 pub(crate) mod query_retention_worker;
 #[cfg(target_os = "linux")]
-fn query_retention_error(error: HistoryError) -> datazen_ui_api::native_query_retention::Error {
+pub(crate) mod combined_retention_worker;
+#[cfg(target_os = "linux")]
+pub(crate) fn query_retention_error(error: HistoryError) -> datazen_ui_api::native_query_retention::Error {
     query_history_disk::retention_error(error)
 }
 #[cfg(target_os = "linux")]

@@ -261,8 +261,16 @@ fn step_custom_on_key(state: &mut AppState, epoch: u64, event: &KeyEvent) -> boo
 }
 
 pub(super) fn selected(state: &AppState) -> bool {
-    state.desktop.supports_native_query_retention()
+    state.desktop.supports_native_query_retention() && !super::combined_live::selected(state)
         && (state.settings_content.query_retention.selected || !state.desktop.supports_native_workflow_retention())
+}
+
+pub(super) fn scope_locked(state: &AppState) -> bool {
+    state.settings_content.query_retention.scope_locked()
+}
+
+pub(super) fn select_scope(state: &mut AppState, query: bool) {
+    state.settings_content.query_retention.selected = query;
 }
 
 pub(super) fn scope_switch(state: &AppState, k: &Kit, workflow_confirmation: bool) -> El {

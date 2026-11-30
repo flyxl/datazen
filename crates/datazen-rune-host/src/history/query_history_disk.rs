@@ -396,6 +396,22 @@ pub(crate) struct QueryRetentionReview {
 impl QueryRetentionReview {
     pub(crate) fn count(&self) -> u64 { self.count }
     pub(crate) fn cutoff(&self) -> Option<DateTime<Utc>> { self.cutoff }
+
+    pub(crate) fn directory_identity(&self) -> Result<(u64, u64)> {
+        let identity = metadata(&self.parent)?;
+        Ok((identity.dev(), identity.ino()))
+    }
+
+    pub(crate) fn verify_current(&self) -> Result<()> {
+        let latest = preview_retention(&self.path, self.cutoff)?;
+        if self.directory_identity()? != latest.directory_identity()?
+            || (self.digest, self.count) != (latest.digest, latest.count)
+        {
+            return Err(err(STALE));
+        }
+        Ok(())
+    }
+
 }
 
 fn candidate_digest(rows: &[Row], cutoff: Option<DateTime<Utc>>) -> ([u8; 32], u64) {

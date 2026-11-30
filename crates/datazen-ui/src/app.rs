@@ -319,6 +319,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.tick_workflow_retention_focus();
     dirty |= state.tick_query_retention_focus();
     dirty |= state.poll_query_retention();
+    dirty |= state.tick_combined_retention_focus();
+    dirty |= state.poll_combined_retention();
     // N1: the host's finished jobs land first, whatever section is showing;
     // a delivery redraws (it wrote state or cleared its marker), and stale
     // generations were dropped inside `deliver_host_job`.

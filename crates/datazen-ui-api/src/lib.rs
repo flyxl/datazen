@@ -16,6 +16,7 @@ pub mod native_saved_delete;
 pub mod native_saved_object_filter;
 pub mod native_legacy_snippets;
 pub mod native_query_retention;
+pub mod native_combined_retention;
 mod native_bound_structure;
 pub use native_bound_structure::NativeStructureTarget;
 pub use native_saved_tunnels::{NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError};
@@ -3255,6 +3256,16 @@ pub trait DesktopAdapter {
     fn clear_native_workflow_history(&mut self) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
     }
+
+    fn supports_native_combined_retention(&self) -> bool { false }
+    fn begin_native_combined_retention(
+        &mut self,
+        _owner: native_combined_retention::Owner,
+        _request: native_combined_retention::Request,
+    ) -> Result<(), native_combined_retention::Error> {
+        Err(native_combined_retention::Error::Unsupported)
+    }
+    fn poll_native_combined_retention(&mut self) -> Option<native_combined_retention::Delivery> { None }
 
     fn supports_native_query_retention(&self) -> bool { false }
     fn begin_native_query_retention(
