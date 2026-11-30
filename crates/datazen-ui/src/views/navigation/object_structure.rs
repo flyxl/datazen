@@ -178,6 +178,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if !current(state, request) { return; }
     if matches!(&request.target, Target::Database(_)) {
         let new_query = request.lease.clone();
+        let copy = request.lease.clone();
         let close = request.lease.clone();
         let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
         let _ = context_menu::<AppState>("navigator-sqlite-database", anchor, Some(request.point))
@@ -189,6 +190,13 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 if state.new_query_in_current_database() {
                     state.sql.focus();
                     tx.focus("sql-editor-scroll", tx.by_keys());
+                }
+            }))
+            .item(Item::new(t("schemaTree.copyDatabaseName")).on_select_tx(move |state, tx| {
+                let Some(request) = consume(state, &copy) else { return; };
+                if !current(state, &request) { return; }
+                if let Target::Database(database) = request.target {
+                    tx.copy(database);
                 }
             }))
             .on_close(move |state| { let _ = consume(state, &close); })
