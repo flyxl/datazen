@@ -17,12 +17,39 @@ struct Owner {
     step_id: String,
 }
 
+// File-picker callbacks and worker deliveries run outside the active view's
+// language scope. Keep semantic status here and translate when it is rendered.
+#[derive(Clone, Copy)]
+enum Feedback {
+    Saving,
+    Saved,
+    TooLarge,
+    Unavailable,
+    PickerUnavailable,
+    WorkerUnavailable,
+    SaveFailed,
+}
+
+impl Feedback {
+    fn message(self) -> &'static str {
+        t(match self {
+            Self::Saving => "export.exporting",
+            Self::Saved => "export.success",
+            Self::TooLarge => "workflow.csvTooLarge",
+            Self::Unavailable => "workflow.csvUnavailable",
+            Self::PickerUnavailable => "workflow.csvPickerUnavailable",
+            Self::WorkerUnavailable => "workflow.csvWorkerUnavailable",
+            Self::SaveFailed => "workflow.csvSaveFailed",
+        })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct WorkflowCsvState {
     sequence: u64,
     picking: Option<u64>,
     saving: Option<u64>,
-    feedback: Option<String>,
+    feedback: Option<Feedback>,
 }
 
 fn current(state: &AppState) -> Option<(Owner, &StepExecutionResult)> {
@@ -38,7 +65,7 @@ fn current(state: &AppState) -> Option<(Owner, &StepExecutionResult)> {
     Some((Owner { panel: panel.id().to_owned(), step_index, step_id: step.step_id.clone() }, step))
 }
 
-fn snapshot(step: &StepExecutionResult) -> Result<WorkflowCsvTable, String> {
+fn snapshot(step: &StepExecutionResult) -> Result<WorkflowCsvTable, Feedback> {
     struct Budget(usize);
     impl std::io::Write for Budget {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -49,15 +76,13 @@ fn snapshot(step: &StepExecutionResult) -> Result<WorkflowCsvTable, String> {
         fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
     }
 
-    const TOO_LARGE: &str = "The loaded workflow rows are too large to save as CSV.";
-    const UNAVAILABLE: &str = "The loaded workflow rows are no longer available.";
-    serde_json::to_writer(Budget(INPUT_LIMIT), &step.result).map_err(|_| TOO_LARGE)?;
-    let raw = step.result.as_ref().ok_or(UNAVAILABLE)?;
+    serde_json::to_writer(Budget(INPUT_LIMIT), &step.result).map_err(|_| Feedback::TooLarge)?;
+    let raw = step.result.as_ref().ok_or(Feedback::Unavailable)?;
     let view = raw.get("rows").filter(|slot| slot.is_object()).unwrap_or(raw);
-    let raw_rows = view.get("rows").and_then(serde_json::Value::as_array).ok_or(UNAVAILABLE)?;
+    let raw_rows = view.get("rows").and_then(serde_json::Value::as_array).ok_or(Feedback::Unavailable)?;
     let fields = extract_step_column_names(view);
     if raw_rows.len().checked_mul(fields.len()).is_none_or(|cells| cells > 262_144) {
-        return Err(TOO_LARGE.into());
+        return Err(Feedback::TooLarge);
     }
     if raw_rows.first().is_some_and(serde_json::Value::is_object) {
         // Object projection may duplicate a large cell for duplicate column
@@ -65,13 +90,13 @@ fn snapshot(step: &StepExecutionResult) -> Result<WorkflowCsvTable, String> {
         let mut budget = Budget(INPUT_LIMIT);
         for row in raw_rows.iter().filter_map(serde_json::Value::as_object) {
             for value in fields.iter().filter_map(|field| row.get(&field.name)) {
-                serde_json::to_writer(&mut budget, value).map_err(|_| TOO_LARGE)?;
+                serde_json::to_writer(&mut budget, value).map_err(|_| Feedback::TooLarge)?;
             }
         }
     }
     let statement = step_to_statement_result(step)
         .filter(|statement| !statement.columns.is_empty() && !statement.rows.is_empty())
-        .ok_or("The loaded workflow rows are no longer available.")?;
+        .ok_or(Feedback::Unavailable)?;
     let columns: Vec<_> = statement.columns.into_iter().map(|c| c.name).collect();
     let rows = statement.rows.into_iter().map(|mut row| {
         // Same column count as the rendered table: absent cells are blank
@@ -96,8 +121,8 @@ pub(super) fn controls(state: &AppState, k: &Kit) -> impl Iterator<Item = El> {
                 button.on_press_tx(move |s: &mut AppState, tx| begin(s, tx, &owner))
             }
         });
-    let status = state.workflow_csv.feedback.as_ref().map(|value| {
-        text(value.clone()).role("status").key("workflow-result-export-csv-status")
+    let status = state.workflow_csv.feedback.map(|status| {
+        text(status.message().to_owned()).role("status").key("workflow-result-export-csv-status")
             .font(k.ty.text_xsmall).color(k.c.text_muted)
     });
     button.into_iter().chain(status)
@@ -141,13 +166,13 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
                 }) {
                     // The user-confirmed picker answer is the commit point.
                     state.workflow_csv.saving = Some(id);
-                    state.workflow_csv.feedback = Some(t("export.exporting").to_owned());
+                    state.workflow_csv.feedback = Some(Feedback::Saving);
                 } else {
-                    state.workflow_csv.feedback = Some("The workflow export worker did not start.".into());
+                    state.workflow_csv.feedback = Some(Feedback::WorkerUnavailable);
                 }
             }
             Ok(None) => {}
-            Err(_) => state.workflow_csv.feedback = Some("The file picker was unavailable.".into()),
+            Err(_) => state.workflow_csv.feedback = Some(Feedback::PickerUnavailable),
         }
     });
 }
@@ -173,9 +198,37 @@ impl AppState {
         self.workflow_csv.saving = None;
         if self.workflow_csv.feedback.is_some() && current(self).is_some() {
             self.workflow_csv.feedback = Some(match result {
-                Ok(()) => t("export.success").to_owned(),
-                Err(error) => error,
+                Ok(()) => Feedback::Saved,
+                Err(_) => Feedback::SaveFailed,
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod localization_tests {
+    use super::Feedback;
+    use crate::i18n::with_language;
+    use datazen_ui_api::BuiltinLanguage;
+
+    #[test]
+    fn retained_workflow_csv_status_resolves_in_the_view_language() {
+        let delivered = Feedback::Saved;
+        assert_eq!(with_language(BuiltinLanguage::English, || delivered.message()),
+                   "Export completed successfully");
+        assert_eq!(with_language(BuiltinLanguage::SimplifiedChinese, || delivered.message()),
+                   "导出成功");
+        assert_eq!(with_language(BuiltinLanguage::English, || Feedback::SaveFailed.message()),
+                   "Could not save the result. Choose a new writable .csv file.");
+        assert_eq!(with_language(BuiltinLanguage::SimplifiedChinese, || Feedback::SaveFailed.message()),
+                   "无法保存结果。请选择新的、可写入的 .csv 文件。");
+        let failures = [
+            Feedback::TooLarge, Feedback::Unavailable, Feedback::PickerUnavailable,
+            Feedback::WorkerUnavailable, Feedback::SaveFailed,
+        ];
+        for status in failures {
+            assert_ne!(with_language(BuiltinLanguage::English, || status.message()),
+                       with_language(BuiltinLanguage::SimplifiedChinese, || status.message()));
         }
     }
 }
