@@ -44,7 +44,7 @@ use crate::views::query_selected;
 #[cfg(not(target_arch = "wasm32"))]
 use datazen_ui_api::DemoAdapter;
 use datazen_ui_api::DesktopAdapter;
-use rune::{App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Ime, Key, KeyEvent, Titlebar, Tx};
+use rune::{App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Ime, Key, KeyEvent, KeyPlatform, Titlebar, Tx};
 
 /// The app's one view entry is the root router (React `App.tsx`: `App` →
 /// `WindowContent` → `MainPage`). The router's reachable arm composes
@@ -269,7 +269,20 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // shell, modal, editor-special and execution routes above. Stock
         // typing and no-provider hosts keep the same input behavior.
         let format_before_edit = matches!(ev.key, Key::Text(_)) && !ev.mods.cmd && !ev.mods.ctrl;
-        if owns_format_shortcut && format_before_edit && state.format_query_shortcut(ev, tx) {
+        let select_line = Chord::new(ChordKey::Char('l')).with(match KeyPlatform::current() {
+            KeyPlatform::Mac => ChordMod::Ctrl,
+            _ => ChordMod::Alt,
+        });
+        let owns_select_line = owns_format_shortcut && select_line.matches_tx(ev, tx);
+        // Preserve an existing explicit Native Format assignment to this
+        // chord. Otherwise the stock select-line key must precede text input.
+        if owns_format_shortcut && (format_before_edit || owns_select_line)
+            && state.format_query_shortcut(ev, tx)
+        {
+            return true;
+        }
+        if owns_select_line && state.owns_query_document_shortcut(tx) {
+            state.sql.select_query_lines();
             return true;
         }
         let consumed = sql_editor::on_query_key(&mut state.sql, ev, tx);
