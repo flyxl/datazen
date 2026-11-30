@@ -1,10 +1,17 @@
 //! Bounded local history for completed native workflow runs.
 
 use datazen_ui_api::{WorkflowExecutionResult, WorkflowRunListItem, WorkflowRunRecord};
+#[cfg(not(target_os = "linux"))]
 use std::fs::File;
+#[cfg(not(target_os = "linux"))]
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+#[cfg(target_os = "linux")]
+mod disk;
+#[cfg(target_os = "linux")]
+pub(crate) use disk::{retention_error, WorkflowRetentionReview};
 
 const KEEP_RUNS: usize = 100;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -22,6 +29,12 @@ impl FileWorkflowRunHistory {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn read(path: &Path) -> Result<Vec<WorkflowRunRecord>, String> {
+        disk::read(path)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     fn read(path: &Path) -> Result<Vec<WorkflowRunRecord>, String> {
         let file = match File::open(path) {
             Ok(file) => file,
@@ -39,6 +52,7 @@ impl FileWorkflowRunHistory {
             .map_err(|_| "Could not read the local workflow history.".to_owned())
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn persist(&self, bytes: &[u8]) -> Result<(), String> {
         let parent = self.path.parent().ok_or("Workflow history has no parent directory.")?;
         let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
@@ -65,41 +79,52 @@ impl FileWorkflowRunHistory {
             result,
             created_at: now.to_rfc3339(),
         };
-        let mut guard = self.rows.lock().map_err(|error| error.to_string())?;
-        let current = guard.as_mut().map_err(|error| error.clone())?;
-        let newest = serde_json::to_vec(&new).map_err(|error| error.to_string())?;
-        let mut total = newest.len() as u64 + 2;
-        if total > MAX_BYTES {
-            return Err("Workflow report exceeds its history storage limit.".into());
+        #[cfg(target_os = "linux")]
+        {
+            let mut guard = self.rows.lock().map_err(|_| "Workflow history is unavailable.")?;
+            let current = guard.as_mut().map_err(|error| error.clone())?;
+            let (id, latest) = disk::record(&self.path, new)?;
+            *current = latest;
+            Ok(id)
         }
-        let mut encoded = vec![newest];
-        for entry in current.iter().rev().take(KEEP_RUNS - 1) {
-            let older = serde_json::to_vec(entry).map_err(|error| error.to_string())?;
-            let size = older.len() as u64 + 1;
-            if total + size > MAX_BYTES {
-                break;
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mut guard = self.rows.lock().map_err(|error| error.to_string())?;
+            let current = guard.as_mut().map_err(|error| error.clone())?;
+            let newest = serde_json::to_vec(&new).map_err(|error| error.to_string())?;
+            let mut total = newest.len() as u64 + 2;
+            if total > MAX_BYTES {
+                return Err("Workflow report exceeds its history storage limit.".into());
             }
-            total += size;
-            encoded.push(older);
-        }
-        // Preserve oldest-first storage; replay and clear observe the new data
-        // only after the entire bounded document has been persisted.
-        let mut bytes = Vec::with_capacity(total as usize);
-        bytes.push(b'[');
-        for (i, row) in encoded.iter().rev().enumerate() {
-            if i > 0 {
-                bytes.push(b',');
+            let mut encoded = vec![newest];
+            for entry in current.iter().rev().take(KEEP_RUNS - 1) {
+                let older = serde_json::to_vec(entry).map_err(|error| error.to_string())?;
+                let size = older.len() as u64 + 1;
+                if total + size > MAX_BYTES {
+                    break;
+                }
+                total += size;
+                encoded.push(older);
             }
-            bytes.extend_from_slice(row);
+            // Preserve oldest-first storage; replay and clear observe the new data
+            // only after the entire bounded document has been persisted.
+            let mut bytes = Vec::with_capacity(total as usize);
+            bytes.push(b'[');
+            for (i, row) in encoded.iter().rev().enumerate() {
+                if i > 0 {
+                    bytes.push(b',');
+                }
+                bytes.extend_from_slice(row);
+            }
+            bytes.push(b']');
+            self.persist(&bytes)?;
+            let retain = encoded.len() - 1;
+            let remove = current.len().saturating_sub(retain);
+            current.drain(..remove);
+            let run_id = new.id.clone();
+            current.push(new);
+            Ok(run_id)
         }
-        bytes.push(b']');
-        self.persist(&bytes)?;
-        let retain = encoded.len() - 1;
-        let remove = current.len().saturating_sub(retain);
-        current.drain(..remove);
-        let run_id = new.id.clone();
-        current.push(new);
-        Ok(run_id)
     }
 
     pub(crate) fn list(&self) -> Result<Vec<WorkflowRunListItem>, String> {
@@ -145,34 +170,81 @@ impl FileWorkflowRunHistory {
         if cutoff.with_timezone(&chrono::Utc) > chrono::Utc::now() - chrono::Duration::days(7) {
             return Err("Workflow retention must keep at least seven days.".into());
         }
-        let mut guard = self.rows.lock().map_err(|error| error.to_string())?;
-        let rows = guard.as_mut().map_err(|error| error.clone())?;
-        let mut retained = Vec::with_capacity(rows.len());
-        for row in rows.iter() {
-            let instant = chrono::DateTime::parse_from_rfc3339(&row.created_at)
-                .map_err(|_| "Invalid timestamp in local workflow history.".to_owned())?;
-            if instant >= cutoff {
-                retained.push(row);
-            }
+        #[cfg(target_os = "linux")]
+        {
+            self.retain_latest(Some(cutoff.with_timezone(&chrono::Utc)))
         }
-        let removed = rows.len() - retained.len();
-        if removed != 0 {
-            let bytes = serde_json::to_vec(&retained).map_err(|error| error.to_string())?;
-            if bytes.len() as u64 > MAX_BYTES {
-                return Err("Workflow history exceeds its storage limit.".into());
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mut guard = self.rows.lock().map_err(|error| error.to_string())?;
+            let rows = guard.as_mut().map_err(|error| error.clone())?;
+            let mut retained = Vec::with_capacity(rows.len());
+            for row in rows.iter() {
+                let instant = chrono::DateTime::parse_from_rfc3339(&row.created_at)
+                    .map_err(|_| "Invalid timestamp in local workflow history.".to_owned())?;
+                if instant >= cutoff {
+                    retained.push(row);
+                }
             }
-            self.persist(&bytes)?;
-            *rows = retained.into_iter().cloned().collect();
+            let removed = rows.len() - retained.len();
+            if removed != 0 {
+                let bytes = serde_json::to_vec(&retained).map_err(|error| error.to_string())?;
+                if bytes.len() as u64 > MAX_BYTES {
+                    return Err("Workflow history exceeds its storage limit.".into());
+                }
+                self.persist(&bytes)?;
+                *rows = retained.into_iter().cloned().collect();
+            }
+            Ok(removed)
         }
-        Ok(removed)
     }
 
     pub(crate) fn clear(&self) -> Result<(), String> {
-        let mut guard = self.rows.lock().map_err(|error| error.to_string())?;
-        let rows = guard.as_mut().map_err(|error| error.clone())?;
-        self.persist(b"[]")?;
-        rows.clear();
-        Ok(())
+        #[cfg(target_os = "linux")]
+        {
+            self.retain_latest(None).map(|_| ())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mut guard = self.rows.lock().map_err(|error| error.to_string())?;
+            let rows = guard.as_mut().map_err(|error| error.clone())?;
+            self.persist(b"[]")?;
+            rows.clear();
+            Ok(())
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn preview_retention(
+        &self,
+        cutoff: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<WorkflowRetentionReview, String> {
+        if cutoff.is_some_and(|time| time > chrono::Utc::now() - chrono::Duration::days(7)) {
+            return Err("Workflow retention must keep at least seven days.".into());
+        }
+        // Open-time Unavailable remains explicit; do not promote a recovered
+        // external file into this instance. Do not hold the cache lock for I/O.
+        self.rows.lock().map_err(|_| "Workflow history is unavailable.")?
+            .as_ref().map_err(Clone::clone)?;
+        disk::preview(&self.path, cutoff)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn commit_retention(&self, review: WorkflowRetentionReview) -> Result<usize, String> {
+        let mut guard = self.rows.lock().map_err(|_| "Workflow history is unavailable.")?;
+        let current = guard.as_mut().map_err(|error| error.clone())?;
+        let (removed, latest) = disk::commit(&self.path, review)?;
+        if let Some(latest) = latest { *current = latest; }
+        Ok(removed)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn retain_latest(&self, cutoff: Option<chrono::DateTime<chrono::Utc>>) -> Result<usize, String> {
+        let mut guard = self.rows.lock().map_err(|_| "Workflow history is unavailable.")?;
+        let current = guard.as_mut().map_err(|error| error.clone())?;
+        let (removed, latest) = disk::retain(&self.path, cutoff)?;
+        *current = latest;
+        Ok(removed)
     }
 }
 

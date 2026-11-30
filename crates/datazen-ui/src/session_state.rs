@@ -50,6 +50,7 @@ impl AppState {
         }
         if self.active == Section::Settings {
             self.retire_query_retention();
+            self.retire_combined_retention();
             self.settings_content.workflow_retention.retire();
             self.retire_native_snippet_add();
             self.retire_snippet_delete_confirmation();

@@ -20,6 +20,8 @@ const CAPTION: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 
 mod choices;
 mod query_live;
+mod combined_live;
+pub(crate) use combined_live::CombinedRetention;
 pub(crate) use query_live::QueryRetention;
 use choices::{selection, step_custom_days, Invalid, Mode, Selection};
 
@@ -56,7 +58,7 @@ impl WorkflowRetention {
 
 fn is_current(state: &AppState) -> bool {
     state.active == Section::Settings && state.settings_section() == "behavior"
-        && state.desktop.supports_native_workflow_retention() && !query_live::selected(state)
+        && state.desktop.supports_native_workflow_retention() && !query_live::selected(state) && !combined_live::selected(state)
 }
 
 fn ask(state: &mut AppState) {
@@ -178,16 +180,22 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     let body = col().key("settings-section-behavior").w_full().gap(20.0).child(title);
     let workflow_available = state.desktop.supports_native_workflow_retention();
     let query_available = state.desktop.supports_native_query_retention();
-    if !workflow_available && !query_available {
+    let combined_available = state.desktop.supports_native_combined_retention();
+    if !workflow_available && !query_available && !combined_available {
         return body.child(
             text(t("settings.nativeRetention.unavailable")).font(LABEL).color(k.c.text_muted),
         );
     }
 
     let form = &state.settings_content.workflow_retention;
-    let body = if workflow_available && query_available {
+    let body = if combined_available && (workflow_available || query_available) {
+        body.child(combined_live::scope_switch(state, k, form.pending.is_some()))
+    } else if workflow_available && query_available {
         body.child(query_live::scope_switch(state, k, form.pending.is_some()))
     } else { body };
+    if combined_live::selected(state) {
+        return body.child(combined_live::view(state, dark));
+    }
     if query_live::selected(state) {
         return body.child(query_live::view(state, dark));
     }
@@ -283,6 +291,10 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
 
 /// Mounted beside the window, not inside the scrolling Settings content.
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+    if combined_live::selected(state) {
+        combined_live::mount(state, dark, layer);
+        return;
+    }
     if query_live::selected(state) {
         query_live::mount(state, dark, layer);
         return;

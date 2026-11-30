@@ -120,6 +120,12 @@ enum HostJob {
         datazen_ui_api::native_query_retention::Request,
         crate::history::query_retention_worker::Reply,
     ),
+    #[cfg(target_os = "linux")]
+    CombinedRetention(
+        datazen_ui_api::native_combined_retention::Owner,
+        datazen_ui_api::native_combined_retention::Request,
+        crate::history::combined_retention_worker::Reply,
+    ),
     SavedDelete(
         datazen_ui_api::native_saved_delete::Request,
         std::sync::mpsc::Sender<datazen_ui_api::native_saved_delete::Outcome>,
@@ -580,6 +586,12 @@ pub struct LiveAdapter {
         bool,
         std::sync::mpsc::Receiver<crate::history::query_retention_worker::Result>,
     )>,
+    #[cfg(target_os = "linux")]
+    combined_retention_reply: Option<(
+        datazen_ui_api::native_combined_retention::Owner,
+        bool,
+        std::sync::mpsc::Receiver<crate::history::combined_retention_worker::Result>,
+    )>,
     folders: Option<folder_port::FileFolderPort>,
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
@@ -875,6 +887,11 @@ impl LiveAdapter {
                                     let _ = reply.send(Err(datazen_ui_api::native_query_retention::Error::Unavailable));
                                     continue;
                                 }
+                                #[cfg(target_os = "linux")]
+                                HostJob::CombinedRetention(_, _, reply) => {
+                                    let _ = reply.send(Err(datazen_ui_api::native_combined_retention::Error::Unavailable));
+                                    continue;
+                                }
                                 HostJob::SavedDelete(_, reply) => {
                                     let _ = reply.send(datazen_ui_api::native_saved_delete::Outcome::Unavailable);
                                     continue;
@@ -1043,11 +1060,18 @@ impl LiveAdapter {
                 let mut object_filter = crate::saved_object_filter_controller::Controller::default();
                 #[cfg(target_os = "linux")]
                 let mut query_retention = crate::history::query_retention_worker::Controller::default();
+                #[cfg(target_os = "linux")]
+                let mut combined_retention = crate::history::combined_retention_worker::Controller::default();
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     let answer = match job {
                         #[cfg(target_os = "linux")]
                         HostJob::QueryRetention(owner, request, reply) => {
                             let _ = reply.send(query_retention.handle(&worker_query_history, owner, request));
+                            continue;
+                        }
+                        #[cfg(target_os = "linux")]
+                        HostJob::CombinedRetention(owner, request, reply) => {
+                            let _ = reply.send(combined_retention.handle(&worker_query_history, &worker_workflow_history, owner, request));
                             continue;
                         }
                         HostJob::SavedDelete(request, reply) => {
@@ -1566,6 +1590,8 @@ impl LiveAdapter {
             jobs: Mutex::new(job_tx),
             #[cfg(target_os = "linux")]
             query_retention_reply: None,
+            #[cfg(target_os = "linux")]
+            combined_retention_reply: None,
             saved_delete_supported,
             connected_delete_closing: false,
             connected_delete_owner,
@@ -3762,6 +3788,22 @@ fn enqueue_query_retention(
         .map_err(|_| Error::Unavailable)
 }
 
+#[cfg(target_os = "linux")]
+fn enqueue_combined_retention(
+    jobs: &Mutex<tokio::sync::mpsc::UnboundedSender<HostJob>>,
+    owner: datazen_ui_api::native_combined_retention::Owner,
+    request: datazen_ui_api::native_combined_retention::Request,
+    reply: crate::history::combined_retention_worker::Reply,
+) -> Result<(), datazen_ui_api::native_combined_retention::Error> {
+    use datazen_ui_api::native_combined_retention::Error;
+    use std::sync::TryLockError;
+    jobs.try_lock().map_err(|error| match error {
+        TryLockError::WouldBlock => Error::Busy,
+        TryLockError::Poisoned(_) => Error::Unavailable,
+    })?.send(HostJob::CombinedRetention(owner, request, reply))
+        .map_err(|_| Error::Unavailable)
+}
+
 #[cfg(all(test, target_os = "linux"))]
 #[test]
 fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
@@ -5606,6 +5648,53 @@ impl DesktopAdapter for LiveAdapter {
         };
         let owner = *owner;
         self.query_retention_reply = None;
+        Some(Delivery { owner, result })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn supports_native_combined_retention(&self) -> bool {
+        // This LiveAdapter always constructs both local stores and the
+        // Combined worker on Linux. The worker checks both stores at review;
+        // a startup storage/runtime failure remains typed Unavailable.
+        true
+    }
+
+    #[cfg(target_os = "linux")]
+    fn begin_native_combined_retention(
+        &mut self,
+        owner: datazen_ui_api::native_combined_retention::Owner,
+        request: datazen_ui_api::native_combined_retention::Request,
+    ) -> Result<(), datazen_ui_api::native_combined_retention::Error> {
+        use datazen_ui_api::native_combined_retention::{Error, Request};
+        if !self.supports_native_combined_retention() {
+            return Err(Error::Unsupported);
+        }
+        let cancel_pending_review = matches!(&request, Request::Cancel { nonce: None });
+        match &self.combined_retention_reply {
+            Some((live, true, _)) if owner == *live && cancel_pending_review => {}
+            Some(_) => return Err(Error::Busy),
+            None if cancel_pending_review => return Err(Error::Stale),
+            None => {}
+        }
+        let review = matches!(&request, Request::Review { .. });
+        let (send, receive) = std::sync::mpsc::channel();
+        enqueue_combined_retention(&self.jobs, owner, request, send)?;
+        self.combined_retention_reply = Some((owner, review, receive));
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn poll_native_combined_retention(&mut self) -> Option<datazen_ui_api::native_combined_retention::Delivery> {
+        use datazen_ui_api::native_combined_retention::{Delivery, Error};
+        use std::sync::mpsc::TryRecvError;
+        let (owner, _, receive) = self.combined_retention_reply.as_ref()?;
+        let result = match receive.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Err(Error::Unavailable),
+        };
+        let owner = *owner;
+        self.combined_retention_reply = None;
         Some(Delivery { owner, result })
     }
 

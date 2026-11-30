@@ -135,6 +135,7 @@ impl AppState {
         }
         if section != "behavior" || self.active != crate::types::Section::Settings {
             self.retire_query_retention();
+            self.retire_combined_retention();
             self.settings_content.workflow_retention.retire();
         }
         self.retire_native_tunnel_editor();
