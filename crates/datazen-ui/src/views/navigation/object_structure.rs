@@ -26,6 +26,7 @@ pub(crate) struct Request {
 enum Target {
     Table(NativeStructureTarget),
     Database(String),
+    Schema { database: String, schema: String },
 }
 
 /// Catalog authority shared with the ER entry. It is deliberately independent
@@ -158,11 +159,39 @@ pub(super) fn bind_database(state: &AppState, database: &str, row: El) -> El {
     })
 }
 
+fn schema_owner(state: &AppState, database: &str, schema: &str) -> Option<Owner> {
+    let owner = database_owner(state, database)?;
+    if schema.trim().is_empty() || branch_is_collapsed(state, database, "")
+        || super::saved_object_filter::projection(state)
+            .is_some_and(|prefs| !datazen_ui_api::should_show_schema(schema, prefs))
+    {
+        return None;
+    }
+    let [db] = state.desktop_catalog.as_ref()?.databases.as_slice() else { return None; };
+    (db.name == database && db.schemas.iter().filter(|entry| entry.name == schema).count() == 1)
+        .then_some(owner)
+}
+
+pub(super) fn bind_schema(state: &AppState, database: &str, schema: &str, row: El) -> El {
+    let Some(owner) = schema_owner(state, database, schema) else { return row; };
+    let (database, schema) = (database.to_owned(), schema.to_owned());
+    row.on_secondary_press(move |state: &mut AppState, point, _| {
+        if schema_owner(state, &database, &schema).as_ref() != Some(&owner) { return; }
+        state.navigator_connection_menu = None;
+        state.navigator_table_structure_menu = Some(Request {
+            target: Target::Schema { database: database.clone(), schema: schema.clone() },
+            owner: owner.clone(), point, lease: Rc::new(()),
+        });
+    })
+}
+
 fn current(state: &AppState, request: &Request) -> bool {
     match &request.target {
         Target::Table(shown) => target(state, &shown.database, &shown.schema, &shown.table)
             .as_ref().is_some_and(|(target, owner)| target == shown && owner == &request.owner),
         Target::Database(database) => database_owner(state, database).as_ref() == Some(&request.owner),
+        Target::Schema { database, schema } =>
+            schema_owner(state, database, schema).as_ref() == Some(&request.owner),
     }
 }
 
@@ -230,6 +259,22 @@ fn open_table_draft(state: &mut AppState, tx: &mut Tx, lease: &Rc<()>) {
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state.navigator_table_structure_menu.as_ref() else { return; };
     if !current(state, request) { return; }
+    if matches!(&request.target, Target::Schema { .. }) {
+        let copy = request.lease.clone();
+        let close = request.lease.clone();
+        let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
+        let _ = context_menu::<AppState>("navigator-sqlite-schema", anchor, Some(request.point))
+            .item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
+                let Some(request) = consume(state, &copy) else { return; };
+                if !current(state, &request) { return; }
+                if let Target::Schema { schema, .. } = request.target {
+                    tx.copy(schema);
+                }
+            }))
+            .on_close(move |state| { let _ = consume(state, &close); })
+            .build(kit(dark), layer);
+        return;
+    }
     if matches!(&request.target, Target::Database(_)) {
         let new_query = request.lease.clone();
         let copy = request.lease.clone();
