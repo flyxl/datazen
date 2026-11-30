@@ -180,6 +180,73 @@ impl SqlEditor {
         self.keep_bracket_closers_on_main_line();
     }
 
+    /// Add a caret on each neighboring logical line while preserving existing
+    /// selections. Reuse the Native grapheme column for the horizontal goal.
+    pub(crate) fn add_query_vertical_carets(&mut self, down: bool) -> bool {
+        if self.composition().is_some() {
+            return false;
+        }
+        let doc = &self.doc;
+        let column_at = |position| {
+            let head = grapheme_edge(doc, position, false);
+            let line = line_bounds(doc, head);
+            doc[line.start..head].graphemes(true).count()
+        };
+        let mut targets: Vec<(Sel, usize)> = self.selection.ranges().iter()
+            .copied().enumerate().map(|(i, sel)| {
+                let column = self.preferred_columns.get(i).copied()
+                    .unwrap_or_else(|| column_at(sel.head));
+                (sel, column)
+            }).collect();
+        // Native pointer insertion can store ranges in gesture order.
+        targets.sort_by_key(|(range, _)| range.from());
+        let mut new_main = None;
+        for i in 0..targets.len() {
+            let (range, column) = targets[i];
+            let head = grapheme_edge(doc, range.head, false);
+            let Some(neighbor) = following_line(doc, &line_bounds(doc, head), down) else {
+                continue;
+            };
+            let at = doc[neighbor.clone()].grapheme_indices(true).nth(column)
+                .map_or(neighbor.end, |(offset, _)| neighbor.start + offset);
+            // CodeMirror deduplicates heads before normalizing overlaps.
+            if targets.iter().any(|(existing, _)| existing.head == at) {
+                continue;
+            }
+            targets.push((Sel::caret(at), column));
+            new_main = Some(at);
+        }
+        let Some(head) = new_main else { return false };
+        // Stable order matters when a new caret has the same start as an
+        // existing range. Normalize like EditorSelection.create: a later
+        // empty range can touch and join, a nonempty range must overlap.
+        targets.sort_by_key(|(range, _)| range.from());
+        let mut normalized: Vec<(Sel, usize, bool)> = Vec::with_capacity(targets.len());
+        for (next, column) in targets {
+            let main = next.head == head;
+            if let Some((last, goal, was_main)) = normalized.last_mut().filter(|(last, _, _)| {
+                next.from() < last.to() || (next.anchor == next.head && next.from() == last.to())
+            }) {
+                let from = last.from();
+                let to = last.to().max(next.to());
+                *last = if next.anchor > next.head { Sel { anchor: to, head: from } }
+                    else { Sel { anchor: from, head: to } };
+                *goal = column_at(last.head);
+                *was_main |= main;
+            } else {
+                normalized.push((next, column, main));
+            }
+        }
+        let main = normalized.iter().position(|(_, _, main)| *main)
+            .expect("the newly added caret belongs to a normalized range");
+        let (ranges, columns) = normalized.into_iter().map(|(range, column, _)| (range, column)).unzip();
+        self.selection = Selection { ranges, main };
+        self.preferred_columns = columns;
+        self.completion_close();
+        self.keep_bracket_closers_on_main_line();
+        true
+    }
+
     pub(super) fn delete_grapheme(&mut self, forward: bool) {
         if self.composition.is_some() {
             return;
