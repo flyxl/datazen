@@ -18,14 +18,23 @@ impl Owner {
     pub fn generation(self) -> u64 { self.generation }
 }
 
+use crate::native_sql_close::{Owner as LiveOwner, Outcome as CloseOutcome};
+
 pub enum Request {
     Prepare { owner: Owner, id: String, expected_name: String },
     Confirm { owner: Owner, id: String },
+    PrepareConnected { owner: Owner, id: String, expected_name: String, live: LiveOwner },
+    ConfirmConnected { owner: Owner, id: String, live: LiveOwner },
 }
 
 pub enum Outcome {
     Prompt { id: String, name: String },
     Removed { id: String },
+    ConnectedFinished {
+        live: LiveOwner,
+        close: CloseOutcome,
+        removal: Result<(), String>,
+    },
     Stale,
     Active,
     Unavailable,
@@ -39,6 +48,6 @@ pub struct Delivery {
 
 impl Request {
     pub fn owner(&self) -> Owner {
-        match self { Self::Prepare { owner, .. } | Self::Confirm { owner, .. } => *owner }
+        match self { Self::Prepare { owner, .. } | Self::Confirm { owner, .. } | Self::PrepareConnected { owner, .. } | Self::ConfirmConnected { owner, .. } => *owner }
     }
 }

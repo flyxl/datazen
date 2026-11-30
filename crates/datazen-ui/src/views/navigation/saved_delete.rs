@@ -1,5 +1,6 @@
 //! Saved-row Delete interaction state; never owns a repository or performs I/O.
 use std::rc::Rc;
+use datazen_ui_api::native_sql_close::{Owner as LiveOwner, Outcome as CloseOutcome};
 use datazen_ui_api::{
     native_saved_delete::{Outcome, Owner, Request},
     DesktopAdapter,
@@ -8,7 +9,15 @@ use datazen_ui_api::{
 #[derive(Default)]
 pub(crate) struct SavedDelete {
     phase: Option<Phase>,
+    live: Option<LiveOwner>,
+    workspace_notice: Option<WorkspaceNotice>,
     inventory_revision: Rc<()>,
+}
+
+struct WorkspaceNotice {
+    owner: LiveOwner,
+    detached: bool,
+    message: String,
 }
 
 enum Phase {
@@ -19,7 +28,8 @@ enum Phase {
 
 pub(crate) enum Settlement {
     Removed(String, String),
-    Failed(String),
+    Failed(String, Option<LiveOwner>),
+    Connected(LiveOwner, CloseOutcome, Result<(),String>, Option<(String,String)>),
 }
 
 impl SavedDelete {
@@ -33,16 +43,18 @@ impl SavedDelete {
         window: u64,
         id: &str,
         visible_name: &str,
+        live: Option<LiveOwner>,
     ) -> Result<(), String> {
         if self.phase.is_some() || id.is_empty() || !adapter.supports_native_saved_delete() {
             return Err(message(Outcome::Unavailable));
         }
         let owner = Owner::next(window).ok_or_else(|| message(Outcome::Unavailable))?;
-        adapter.begin_native_saved_delete(Request::Prepare {
-            owner,
-            id: id.into(),
-            expected_name: visible_name.into(),
-        }).map_err(message)?;
+        let request = match &live {
+            Some(live) => Request::PrepareConnected { owner, id: id.into(), expected_name: visible_name.into(), live: live.clone() },
+            None => Request::Prepare { owner, id: id.into(), expected_name: visible_name.into() },
+        };
+        adapter.begin_native_saved_delete(request).map_err(message)?;
+        self.live = live;
         self.phase = Some(Phase::Preparing(owner, id.into(), visible_name.into()));
         Ok(())
     }
@@ -58,6 +70,7 @@ impl SavedDelete {
         if matches!(self.phase, Some(Phase::Preparing(current, ..) | Phase::Prompt(current, ..)) if current == owner) {
             adapter.cancel_native_saved_delete(owner);
             self.phase = None;
+            self.live = None;
         }
     }
 
@@ -83,7 +96,11 @@ impl SavedDelete {
             return Err(message(Outcome::Stale));
         }
         let name = name.to_owned();
-        if let Err(error) = adapter.begin_native_saved_delete(Request::Confirm { owner, id: id.into() }) {
+        let request = match &self.live {
+            Some(live) => Request::ConfirmConnected { owner, id: id.into(), live: live.clone() },
+            None => Request::Confirm { owner, id: id.into() },
+        };
+        if let Err(error) = adapter.begin_native_saved_delete(request) {
             self.cancel(adapter, owner);
             return Err(message(error));
         }
@@ -107,11 +124,20 @@ impl SavedDelete {
                 self.phase = Some(Phase::Prompt(owner, id, name));
                 None
             }
-            (Phase::Committing(_, target, name, revision), Outcome::Removed { id }) if target == id =>
+            (Phase::Committing(_, target, name, revision), Outcome::Removed { id }) if target == id && self.live.is_none() =>
                 Rc::ptr_eq(&revision, &self.inventory_revision).then_some(Settlement::Removed(id, name)),
+            (Phase::Committing(_, target, name, revision), Outcome::ConnectedFinished { live, close, removal })
+                if target == live.connection_id && self.live.as_ref() == Some(&live) =>
+            {
+                self.live = None;
+                let projection = (close == CloseOutcome::Closed && removal.is_ok()
+                    && Rc::ptr_eq(&revision, &self.inventory_revision)).then_some((target, name));
+                Some(Settlement::Connected(live, close, removal, projection))
+            }
             (_, error) => {
+                let owner = self.live.take();
                 adapter.cancel_native_saved_delete(active);
-                Some(Settlement::Failed(message(error)))
+                Some(Settlement::Failed(message(error), owner))
             }
         }
     }
@@ -122,7 +148,7 @@ fn message(outcome: Outcome) -> String {
         Outcome::Active => "Close the connection before deleting its saved profile.".into(),
         Outcome::Unavailable => "Saved connection deletion is unavailable.".into(),
         Outcome::Failed(message) => message,
-        Outcome::Stale | Outcome::Prompt { .. } | Outcome::Removed { .. } =>
+        Outcome::Stale | Outcome::Prompt { .. } | Outcome::Removed { .. } | Outcome::ConnectedFinished { .. } =>
             "The saved connection confirmation is no longer current.".into(),
     }
 }
@@ -135,14 +161,8 @@ use rune::{icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 fn may_prompt(state: &AppState) -> bool {
-    // Only the main saved inventory, without any active or forming attachment
-    // or an overlapping owner. Never close a session to make Delete eligible.
-    state.active == Section::Connections
-        && !state.session_open()
-        && state.grid.dirty_cells() == 0
+    state.grid.dirty_cells() == 0
         && state.active_cell_preview().is_none()
-        && state.desktop_connection.is_none()
-        && state.desktop_catalog.is_none()
         && state.native_kv.is_none()
         && state.connect_loading.is_none()
         && state.sql_close_request.is_none()
@@ -156,12 +176,29 @@ fn may_prompt(state: &AppState) -> bool {
         && !crate::views::navigator::folder_live::blocks_keys(state)
 }
 
+pub(super) fn scope(state: &AppState, id: &str, name: &str) -> Option<Option<LiveOwner>> {
+    if !may_prompt(state) || super::connection_menu::mounted_name(state, id) != Some(name) {
+        return None;
+    }
+    if state.active == Section::Connections && !state.session_open()
+        && state.desktop_connection.is_none() && state.desktop_catalog.is_none()
+    {
+        return Some(None);
+    }
+    if !cfg!(target_os = "linux") || state.active != Section::Workspace
+        || state.desktop_catalog.is_none() || !state.sql_disconnect_idle() {
+        return None;
+    }
+    let live = state.desktop.native_connected_saved_delete_owner()?;
+    (live.connection_id == id && state.owns_sql_close_target(&live)).then_some(Some(live))
+}
+
 fn current(state: &AppState, id: &str, name: &str) -> bool {
-    may_prompt(state) && super::connection_menu::mounted_name(state, id) == Some(name)
+    scope(state, id, name).is_some_and(|live| live == state.navigator_saved_delete.live)
 }
 
 pub(crate) fn available(state: &AppState, id: &str, name: &str) -> bool {
-    current(state, id, name)
+    scope(state, id, name).is_some()
         && state.navigator_saved_delete.phase.is_none()
         && state.desktop.supports_native_saved_delete()
 }
@@ -172,9 +209,16 @@ pub(crate) fn start(state: &mut AppState, id: &str, name: &str) {
     }
     // The only registered mount is the main Connections inventory. Request
     // generations are independently allocated process-wide and never reused.
+    let Some(live) = scope(state, id, name) else { return; };
     const MAIN_INVENTORY: u64 = 1;
-    state.desktop_error = state.navigator_saved_delete
-        .begin(&mut *state.desktop, MAIN_INVENTORY, id, name).err();
+    state.navigator_saved_delete.workspace_notice = None;
+    let error = state.navigator_saved_delete
+        .begin(&mut *state.desktop, MAIN_INVENTORY, id, name, live.clone()).err();
+    if let Some(live) = live {
+        if let Some(error) = error { show_workspace_notice(state, live, false, error); }
+    } else {
+        state.desktop_error = error;
+    }
 }
 
 /// Hold the shared connection mutation slot through Preparing, Prompt and Committing.
@@ -182,11 +226,38 @@ pub(crate) fn in_flight(state: &AppState) -> bool {
     state.navigator_saved_delete.phase.is_some()
 }
 
+pub(crate) fn closing_live(state: &AppState) -> bool {
+    state.navigator_saved_delete.live.is_some()
+        && matches!(state.navigator_saved_delete.phase, Some(Phase::Committing(..)))
+}
+
 pub(crate) fn blocks_keys(state: &AppState) -> bool {
     state.navigator_saved_delete.prompt().is_some()
 }
 
+fn notice_current(state: &AppState, notice: &WorkspaceNotice) -> bool {
+    state.active == Section::Workspace && if notice.detached {
+        state.desktop_connection.is_none() && state.desktop_catalog.is_none() && state.connect_loading.is_none()
+    } else {
+        state.owns_sql_close_target(&notice.owner)
+    }
+}
+
+fn show_workspace_notice(state: &mut AppState, owner: LiveOwner, detached: bool, message: String) {
+    let notice = WorkspaceNotice { owner, detached, message };
+    if notice_current(state, &notice) {
+        state.navigator_saved_delete.workspace_notice = Some(notice);
+    }
+}
+
+pub(crate) fn workspace_notice(state: &AppState) -> Option<&str> {
+    state.navigator_saved_delete.workspace_notice.as_ref()
+        .filter(|notice| notice_current(state, notice)).map(|notice| notice.message.as_str())
+}
+
 pub(crate) fn tick(state: &mut AppState) -> bool {
+    let clear_notice = state.navigator_saved_delete.workspace_notice.is_some() && workspace_notice(state).is_none();
+    if clear_notice { state.navigator_saved_delete.workspace_notice = None; }
     let invalid = match state.navigator_saved_delete.phase.as_ref() {
         Some(Phase::Prompt(_, id, name) | Phase::Preparing(_, id, name)) =>
             !current(state, id, name),
@@ -201,19 +272,50 @@ pub(crate) fn tick(state: &mut AppState) -> bool {
         Some(Settlement::Removed(id, name)) => {
             // Don't re-list (which can migrate credentials) and never remove a
             // different visible replacement that arrived while settling.
-            if super::connection_menu::mounted_name(state, &id) == Some(name.as_str()) {
-                if let Some(rows) = &mut state.desktop_connections {
-                    rows.retain(|profile| profile.id != id);
+            remove_projection(state, &id, &name);
+            true
+        }
+        Some(Settlement::Connected(live, close, removal, projection)) => {
+            match close {
+                CloseOutcome::Closed | CloseOutcome::DetachedCleanupUnconfirmed => {
+                    // A late receipt must not reset a replacement workspace or draft.
+                    let detached = state.owns_sql_close_target(&live) && state.sql_disconnect_idle()
+                        && state.desktop.native_sql_close_owner().is_none();
+                    if detached { state.disconnect(); }
+                    if let Err(reason) = removal {
+                        let message = if close == CloseOutcome::Closed {
+                            format!("Connection closed; saved profile kept. {reason}")
+                        } else {
+                            "Session detached, but cleanup could not be confirmed. Saved profile kept.".into()
+                        };
+                        show_workspace_notice(state, live, detached, message);
+                    }
                 }
-                state.recent_connection_ids.retain(|saved_id| saved_id != &id);
+                _ => show_workspace_notice(state, live, false, "The session was not confirmed closed. Saved profile kept.".into()),
+            }
+            if let Some((id, name)) = projection {
+                remove_projection(state, &id, &name);
             }
             true
         }
-        Some(Settlement::Failed(message)) => {
-            state.desktop_error = Some(message);
+        Some(Settlement::Failed(message, live)) => {
+            if let Some(live) = live {
+                show_workspace_notice(state, live, false, message);
+            } else {
+                state.desktop_error = Some(message);
+            }
             true
         }
-        None => invalid || had_prompt != state.navigator_saved_delete.prompt().is_some(),
+        None => clear_notice || invalid || had_prompt != state.navigator_saved_delete.prompt().is_some(),
+    }
+}
+
+fn remove_projection(state: &mut AppState, id: &str, name: &str) {
+    if super::connection_menu::mounted_name(state, id) == Some(name) {
+        if let Some(rows) = &mut state.desktop_connections {
+            rows.retain(|profile| profile.id != id);
+        }
+        state.recent_connection_ids.retain(|saved_id| saved_id != id);
     }
 }
 
@@ -229,6 +331,10 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
     } else {
         format!("Delete the saved connection \"{name}\"? This cannot be undone.")
     };
+    let live = state.navigator_saved_delete.live.clone();
+    let message = if live.is_some() {
+        format!("{message} The current SQLite session will be closed first.")
+    } else { message };
     let k = kit(dark);
     let cancel = move |state: &mut AppState| {
         state.navigator_saved_delete.cancel(&mut *state.desktop, owner);
@@ -249,11 +355,16 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
         .footer(Button::new(t("common.delete")).variant(ButtonVariant::Danger)
             .control_size(ControlSize::Large)
             .on_press(move |state: &mut AppState| {
+                if !state.navigator_saved_delete.prompt().is_some_and(|(active, _, _)| active == owner) { return; }
                 let valid = current(state, &target, &displayed);
                 if let Err(error) = state.navigator_saved_delete
                     .confirm(&mut *state.desktop, owner, &target, valid)
                 {
-                    state.desktop_error = Some(error);
+                    if let Some(live) = &live {
+                        show_workspace_notice(state, live.clone(), false, error);
+                    } else {
+                        state.desktop_error = Some(error);
+                    }
                 }
             }).build(k).key("navigator-delete-saved-confirm"))
         .on_close(cancel))
@@ -293,6 +404,7 @@ mod tests {
             let owner = request.owner();
             let outcome = match request {
                 Request::Prepare { id, expected_name, .. } => Outcome::Prompt { id, name: expected_name },
+                Request::PrepareConnected { .. } | Request::ConfirmConnected { .. } => panic!("not a live fixture"),
                 Request::Confirm { id, .. } => {
                     probe.confirms.push(id.clone());
                     if probe.fail { Outcome::Failed("synthetic store failure".into()) }

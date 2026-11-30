@@ -16,6 +16,11 @@ pub(crate) struct SavedDeleteTicket {
 }
 
 impl SavedDeleteTicket {
+    #[cfg(unix)]
+    pub(crate) fn same_revision(&self, other: &Self) -> std::io::Result<bool> {
+        Ok(self.id == other.id && same_file(&self.file, &other.file)? && self.snapshot == other.snapshot)
+    }
+
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
@@ -62,12 +67,33 @@ impl FileConnectionRepository {
         scope: &ConnectionScope,
         id: &str,
     ) -> Result<Option<SavedDeleteTicket>, ConnectionRepositoryError> {
+        self.saved_delete_snapshot(scope, id, |_| Some(())).map(|pair| pair.map(|(ticket, ())| ticket))
+    }
+
+    /// Return the verbatim effective config only where ordinary repository
+    /// reads neither reveal nor migrate password material. The pair comes
+    /// from one retained descriptor and never leaves the owning host worker.
+    #[cfg(unix)]
+    pub(crate) fn sqlite_open_with_saved_revision(
+        &self, scope: &ConnectionScope, id: &str,
+    ) -> Result<Option<(SavedDeleteTicket, super::ConnectionConfig)>, ConnectionRepositoryError> {
+        self.saved_delete_snapshot(scope, id, |row| {
+            let config = row.config();
+            (config.database_type == "sqlite" && row.format().is_none()
+                && config.password.as_deref().is_none_or(str::is_empty))
+                .then(|| config.clone())
+        })
+    }
+
+    #[cfg(unix)]
+    fn saved_delete_snapshot<T>(
+        &self,
+        scope: &ConnectionScope,
+        id: &str,
+        project: impl FnOnce(&super::StoredConnection) -> Option<T>,
+    ) -> Result<Option<(SavedDeleteTicket, T)>, ConnectionRepositoryError> {
         check_scope(scope)?;
-        let file = match std::fs::File::open(&self.path) {
-            Ok(file) => file,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(err) => return Err(file_version_error(err)),
-        };
+        let Some(file) = super::disk::open_delete_store_file(&self.path)? else { return Ok(None); };
         // Parse directly from the retained inode, not by reopening its path.
         let store: StoreFile = serde_json::from_reader(&file).map_err(|err| {
             ConnectionRepositoryError::BackendUnavailable(format!(
@@ -77,12 +103,26 @@ impl FileConnectionRepository {
         let Some(index) = unique_row(&store, id) else {
             return Ok(None);
         };
-        Ok(Some(SavedDeleteTicket {
+        let Some(projected) = project(&store.connections[index]) else { return Ok(None); };
+        Ok(Some((SavedDeleteTicket {
             id: id.to_owned(),
             name: store.connections[index].config().name.clone(),
             snapshot: snapshot(&store, index)?,
             file,
-        }))
+        }, projected)))
+    }
+
+    /// A non-mutating early check. The final write still revalidates under
+    /// the existing lock, because a cooperating save can land during close.
+    #[cfg(unix)]
+    pub(crate) fn saved_delete_ticket_current(
+        &self,
+        scope: &ConnectionScope,
+        ticket: &SavedDeleteTicket,
+    ) -> Result<bool, ConnectionRepositoryError> {
+        let Some(current) = self.prepare_saved_delete(scope, &ticket.id)? else { return Ok(false); };
+        Ok(same_file(&ticket.file, &current.file).map_err(file_version_error)?
+            && ticket.snapshot == current.snapshot)
     }
 
     // The existing sidecar lock covers the check and atomic replacement.
@@ -97,26 +137,14 @@ impl FileConnectionRepository {
         ticket: SavedDeleteTicket,
     ) -> Result<SavedDeleteOutcome, ConnectionRepositoryError> {
         check_scope(scope)?;
-        self.transaction(move |store| {
-            let current = match std::fs::File::open(&self.path) {
-                Ok(file) => file,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok((SavedDeleteOutcome::Stale, false));
-                }
-                Err(err) => return Err(file_version_error(err)),
-            };
-            if !same_file(&ticket.file, &current).map_err(file_version_error)? {
-                return Ok((SavedDeleteOutcome::Stale, false));
-            }
-            let Some(index) = unique_row(store, &ticket.id) else {
-                return Ok((SavedDeleteOutcome::Stale, false));
-            };
-            if snapshot(store, index)? != ticket.snapshot {
-                return Ok((SavedDeleteOutcome::Stale, false));
-            }
+        let removed = self.transaction_existing_delete(move |file, store| {
+            if !same_file(&ticket.file, file).map_err(file_version_error)? { return Ok(false); }
+            let Some(index) = unique_row(store, &ticket.id) else { return Ok(false); };
+            if snapshot(store, index)? != ticket.snapshot { return Ok(false); }
             store.connections.remove(index);
-            Ok((SavedDeleteOutcome::Removed, true))
-        })
+            Ok(true)
+        })?;
+        Ok(if removed { SavedDeleteOutcome::Removed } else { SavedDeleteOutcome::Stale })
     }
 }
 

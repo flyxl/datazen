@@ -4,6 +4,7 @@ use crate::store::saved_delete::{SavedDeleteOutcome, SavedDeleteTicket};
 use crate::FileConnectionRepository;
 use std::sync::Arc;
 
+use datazen_ui_api::native_sql_close::{Owner as LiveOwner, Outcome as CloseOutcome};
 use datazen_ui_api::native_saved_delete::{Owner as DeleteOwner, Outcome, Request};
 
 pub(crate) struct DeletePrompt {
@@ -16,6 +17,7 @@ struct Pending {
     owner: DeleteOwner,
     id: String,
     ticket: SavedDeleteTicket,
+    live: Option<LiveOwner>,
 }
 
 pub(crate) struct SavedDeleteController {
@@ -45,7 +47,7 @@ impl SavedDeleteController {
             .filter(|ticket| ticket.name() == expected_name)
             .ok_or("The saved connection changed. Select it again before deleting.")?;
         let prompt = DeletePrompt { owner, id: id.into(), name: ticket.name().into() };
-        self.pending = Some(Pending { owner, id: id.into(), ticket });
+        self.pending = Some(Pending { owner, id: id.into(), ticket, live: None });
         Ok(prompt)
     }
 
@@ -60,6 +62,7 @@ impl SavedDeleteController {
                     Err(message) => Outcome::Failed(message),
                 }
             }
+            Request::PrepareConnected { .. } | Request::ConfirmConnected { .. } => Outcome::Unavailable,
             Request::Confirm { owner, id } => {
                 match self.confirm(owner, &id, can_remove) {
                     Ok(SavedDeleteOutcome::Removed) => Outcome::Removed { id },
@@ -68,6 +71,53 @@ impl SavedDeleteController {
                 }
             }
         }
+    }
+
+    pub(crate) fn prepare_connected(
+        &mut self, owner: DeleteOwner, id: String, name: String, live: LiveOwner, opened: &SavedDeleteTicket,
+    ) -> Outcome {
+        if live.connection_id != id { return Outcome::Stale; }
+        match self.prepare(owner, &id, &name) {
+            Ok(prompt) => {
+                let pending = self.pending.as_mut().expect("prepared ticket");
+                if !opened.same_revision(&pending.ticket).unwrap_or(false) {
+                    self.pending = None;
+                    return Outcome::Failed("The current saved profile differs from the one opened. Close and reopen it before deleting.".into());
+                }
+                pending.live = Some(live);
+                Outcome::Prompt { id: prompt.id, name: prompt.name }
+            }
+            Err(error) => Outcome::Failed(error),
+        }
+    }
+
+    pub(crate) async fn confirm_connected<F, Fut>(
+        &mut self, owner: DeleteOwner, id: String, live: LiveOwner, close: F,
+    ) -> Outcome
+    where F: FnOnce() -> Fut, Fut: std::future::Future<Output = CloseOutcome> {
+        if !self.pending.as_ref().is_some_and(|p| p.owner == owner && p.id == id
+            && p.live.as_ref() == Some(&live) && live.connection_id == id)
+        {
+            return Outcome::Stale;
+        }
+        let ticket = self.pending.take().expect("matched confirmed ticket").ticket;
+        let scope = crate::host_connection_scope();
+        match self.repository.saved_delete_ticket_current(&scope, &ticket) {
+            Ok(true) => {}
+            Ok(false) => return Outcome::Stale,
+            Err(error) => return Outcome::Failed(error.to_string()),
+        }
+        let close = close().await;
+        let removal = if close == CloseOutcome::Closed {
+            match self.repository.commit_saved_delete(&scope, ticket) {
+                Ok(SavedDeleteOutcome::Removed) => Ok(()),
+                Ok(SavedDeleteOutcome::Stale) => Err("The saved profile changed before it could be deleted.".into()),
+                Err(error) => Err(error.to_string()),
+            }
+        } else {
+            Err("The saved profile was kept because closing the session was not confirmed.".into())
+        };
+        Outcome::ConnectedFinished { live, close, removal }
     }
 
     pub(crate) fn cancel(&mut self, owner: DeleteOwner) {
@@ -82,7 +132,7 @@ impl SavedDeleteController {
         id: &str,
         can_remove: impl FnOnce(&str) -> bool,
     ) -> Result<SavedDeleteOutcome, String> {
-        if !self.pending.as_ref().is_some_and(|p| p.owner == owner && p.id == id) {
+        if !self.pending.as_ref().is_some_and(|p| p.owner == owner && p.id == id && p.live.is_none()) {
             return Ok(SavedDeleteOutcome::Stale);
         }
         let pending = self.pending.take().expect("matched current pending confirmation");
