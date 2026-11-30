@@ -145,6 +145,7 @@ pub struct GlobalQueryHistoryDialog<'a, S: 'static> {
     vm: &'a GlobalHistoryVm,
     search_edit: &'a TextEdit,
     close: Option<CloseFn<S>>,
+    focused_enter_close: bool,
     select_query: Option<IdFn<S>>,
     query: Option<QueryFn<S>>,
     filter_open: Option<FilterOpenFn<S>>,
@@ -170,6 +171,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             vm,
             search_edit,
             close: None,
+            focused_enter_close: false,
             select_query: None,
             query: None,
             filter_open: None,
@@ -191,6 +193,12 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
     /// Render a first-pass history reader without unimplemented mutations.
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
+        self
+    }
+
+    /// Match the keyboard activation of this owner's actual Close button.
+    pub(crate) fn close_on_focused_enter(mut self) -> Self {
+        self.focused_enter_close = true;
         self
     }
 
@@ -330,6 +338,9 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         // `Dialog` mounts nothing without a dismissal handler; fall back to a
         // no-op so a host that only wants a static preview still renders.
         match self.close.clone() {
+            Some(close) if self.focused_enter_close => {
+                dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, _| close(s));
+            }
             Some(close) => dialog = dialog.on_close(move |s: &mut S| close(s)),
             None => dialog = dialog.on_close(|_: &mut S| {}),
         }

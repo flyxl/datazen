@@ -95,6 +95,12 @@ impl AppState {
         history.search = TextEdit::new("");
     }
 
+    fn close_global_query_history_for(&mut self, open_epoch: u64) {
+        if self.global_query_history_active() && self.global_query_history.vm.open_epoch == open_epoch {
+            self.close_global_query_history();
+        }
+    }
+
     fn read_global_query_history(&mut self) {
         let history = &mut self.global_query_history;
         let epoch = history.invalidate();
@@ -166,9 +172,11 @@ impl AppState {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let history = &state.global_query_history;
+    let open_epoch = history.vm.open_epoch;
     GlobalQueryHistoryDialog::<AppState>::new("global-query-history", &history.vm, &history.search)
         .read_only()
-        .on_close(AppState::close_global_query_history)
+        .close_on_focused_enter()
+        .on_close(move |s| s.close_global_query_history_for(open_epoch))
         .on_query(AppState::update_global_query_history)
         .on_filter_open(|s, open| {
             let current = &mut s.global_query_history.vm.filter_open;
