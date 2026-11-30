@@ -302,6 +302,13 @@ impl SqlEditor {
         self.completion.as_ref().map(|c| c.selected).unwrap_or(0)
     }
 
+    pub(super) fn completion_detail(&self, index: usize) -> Option<&str> {
+        let completion = self.completion.as_ref()?;
+        let label = completion.items.get(index)?;
+        let entry = completion.function_applications.get(label)?;
+        (!entry.detail.is_empty()).then_some(entry.detail.as_str())
+    }
+
     pub(crate) fn completion_scope(&self) -> Option<&CompletionScope> {
         self.completion.as_ref()?.scope.as_ref()
     }
@@ -367,7 +374,7 @@ impl SqlEditor {
         {
             return false;
         }
-        let insert = function.unwrap_or(word);
+        let insert = function.map_or(word.as_str(), |entry| entry.apply.as_str());
         self.push_history();
         self.apply_change(completion.start, caret.head, insert);
         true
