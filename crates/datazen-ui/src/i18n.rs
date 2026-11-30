@@ -222,6 +222,18 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "此片段在编辑期间已更改。请取消后重新打开。",
             "This snippet changed while you were editing. Cancel and reopen it.",
         )),
+        "settings.nativeSnippet.refresh" => Some(("刷新片段列表", "Refresh snippets")),
+        "settings.nativeSnippet.busy" => Some(("片段存储繁忙，请重试。", "The snippet store is busy. Try again.")),
+        "settings.nativeSnippet.refreshRequired" => Some((
+            "此片段已更改。请刷新列表并重新查看当前片段。刷新不会覆盖草稿。",
+            "This snippet changed. Refresh the list and review the current snippet. Refreshing keeps your draft.",
+        )),
+        "settings.nativeSnippet.invalid" => Some((
+            "片段或片段存储内容无效。请检查名称是否为空或已存在，以及片段文件是否有效。",
+            "Invalid snippet or snippet store. Check for a missing or duplicate name, or an invalid snippet file.",
+        )),
+        "settings.nativeSnippet.tooLarge" => Some(("片段内容或列表过大。", "The snippet or the snippet list is too large.")),
+        "settings.nativeSnippet.unavailable" => Some(("无法访问本机片段存储。", "The local snippet store is unavailable.")),
         "settings.nativeEditorFont.system" => Some(("系统等宽字体（不可用时使用内置字体）", "System monospace (bundled fallback)")),
         "extensions.page.nativeRefresh" => Some(("刷新已安装的扩展", "Refresh installed extensions")),
         "extensions.page.nativeRefreshing" => Some(("正在刷新扩展…", "Refreshing extensions…")),
