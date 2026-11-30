@@ -178,7 +178,13 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             let selection = state.sql.selection();
             let main = selection.main();
             if selection.len() > 1 || main.anchor != main.head {
-                state.sql.set_main_caret(main.head);
+                let head = main.head;
+                // A working explicit Native Format assignment keeps its
+                // precedence when no higher-priority Escape owner took it.
+                if state.format_query_shortcut(ev, tx) {
+                    return true;
+                }
+                state.sql.set_main_caret(head);
                 tx.scroll_into_view_in("sql-editor-scroll", "sql-caret");
                 return true;
             }
