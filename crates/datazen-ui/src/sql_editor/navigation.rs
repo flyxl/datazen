@@ -41,7 +41,7 @@ pub(super) fn edit_range(doc: &str, sel: Sel) -> (usize, usize) {
 
 /// Lines expose contents but not their LF/CRLF terminators. At a line break
 /// the caret is still on the preceding line until it crosses the grapheme.
-fn line_bounds(doc: &str, at: usize) -> Range<usize> {
+pub(super) fn line_bounds(doc: &str, at: usize) -> Range<usize> {
     let at = boundary(doc, at);
     let start = doc[..at].rfind('\n').map_or(0, |i| i + 1);
     let next = doc[at..].find('\n').map(|i| at + i);
@@ -51,7 +51,7 @@ fn line_bounds(doc: &str, at: usize) -> Range<usize> {
     start..end
 }
 
-fn following_line(doc: &str, line: &Range<usize>, down: bool) -> Option<Range<usize>> {
+pub(super) fn following_line(doc: &str, line: &Range<usize>, down: bool) -> Option<Range<usize>> {
     if down {
         doc[line.end..].find('\n').map(|i| line_bounds(doc, line.end + i + 1))
     } else {

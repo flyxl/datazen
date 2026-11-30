@@ -312,6 +312,22 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         {
             state.refresh_native_from_completion();
         }
+        let delete_lines = Chord::new(ChordKey::Char('k'))
+            .with(ChordMod::Primary).with(ChordMod::Shift);
+        if !consumed && owns_format_shortcut && delete_lines.matches_tx(ev, tx)
+            && state.owns_query_document_shortcut(tx)
+        {
+            // Keep a working explicit Native Format assignment to this chord.
+            if state.format_query_shortcut(ev, tx) {
+                return true;
+            }
+            if let Some(viewport) = state.query_editor_viewport() {
+                if state.sql.delete_query_lines() {
+                    tx.scroll_into_view_in(viewport.anchor, "sql-caret");
+                }
+            }
+            return true;
+        }
         // Lower-priority stock binding: actual shell, Execute/Save and editor
         // commands above keep first refusal, as in the React Query keymap.
         // Use the focus at arrival, not one released by handling Results.
