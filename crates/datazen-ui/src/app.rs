@@ -169,6 +169,20 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if crate::views::result_workspace::native_result_find::escape_if_focused(state, ev, tx) {
             return true;
         }
+        // The mounted Find/Go-to-line controls and Results get their own
+        // Escape first. Let the ordinary editor handler dismiss an open
+        // completion before reducing the current Query's selection.
+        if ev.key == Key::Escape && ev.mods == rune::Mods::default()
+            && state.owns_query_document_shortcut(tx) && !state.sql.has_completion()
+        {
+            let selection = state.sql.selection();
+            let main = selection.main();
+            if selection.len() > 1 || main.anchor != main.head {
+                state.sql.set_main_caret(main.head);
+                tx.scroll_into_view_in("sql-editor-scroll", "sql-caret");
+                return true;
+            }
+        }
         if sql_editor::is_manual_completion_key(ev, tx) {
             // Neither the result grid nor a focused Find/modal field may
             // lend its key to the Query document, even if it was focused
