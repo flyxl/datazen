@@ -254,7 +254,15 @@ fn tile(state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, t
             };
             let capture = state.desktop.read_native_dashboard_capture(board, &widget.id, &widget.workflow_id, run_id);
             tile = match capture {
-                Ok(data) => tile.child(captured_table(&data, k)),
+                Ok(data) => {
+                    if !data.rows.is_empty() {
+                        // The React populated table lives inside a 320pt tile,
+                        // not a vertically unbounded report list.
+                        tile.h(320.0).child(captured_table(&data, k))
+                    } else {
+                        tile.child(captured_table(&data, k))
+                    }
+                }
                 Err(NativeDashboardCaptureError::NoLongerRetained) => tile.child(notice(
                     k, "dashboard-exact-output-no-longer-retained", "dashboard.nativeWorkflowCaptureRemoved", false,
                 )),
@@ -306,9 +314,16 @@ fn notice(k: &Kit, key: &str, message: &str, error: bool) -> El {
 fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
     let mut content = col().key("dashboard-exact-workflow-table").w_full().gap(4.0)
         .child(notice(k, "dashboard-exact-output-captured", "dashboard.nativeWorkflowCaptured", false));
+    let populated = !data.rows.is_empty();
+    if populated {
+        content = content.grow(1.0).min_h(0.0);
+    }
     let width = data.columns.len() as f32 * 128.0 - 8.0;
     let mut grid = col().key("dashboard-exact-data-grid").w(width).min_w(width);
     let mut headers = row().key("dashboard-exact-data-headers").gap(8.0);
+    if populated {
+        headers = headers.sticky_top(0.0).shrink().fill(k.c.layer_02);
+    }
     for (index, column) in data.columns.iter().enumerate() {
         headers = headers.child(
             col().key(format!("dashboard-exact-column-{index}")).w(120.0)
@@ -318,7 +333,8 @@ fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
     }
     grid = grid.child(headers);
     for (index, values) in data.rows.iter().enumerate() {
-        let mut cells = row().key(format!("dashboard-exact-value-row-{index}")).gap(8.0);
+        let mut cells = row().key(format!("dashboard-exact-value-row-{index}"))
+            .h(28.0).shrink().center_y().gap(8.0);
         for (ordinal, value) in values.iter().enumerate() {
             let value = match value {
                 serde_json::Value::Null => "NULL".to_owned(),
@@ -330,7 +346,12 @@ fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
         }
         grid = grid.child(cells);
     }
-    content = content.child(row().key("dashboard-exact-table-scroll").w_full().scroll_x().child(grid));
+    let viewport = col().key("dashboard-exact-table-scroll").w_full().min_w(0.0);
+    content = content.child(if populated {
+        viewport.grow(1.0).min_h(0.0).scroll_xy().child(grid)
+    } else {
+        viewport.scroll_x().child(grid)
+    });
     if data.rows.is_empty() {
         content = content.child(notice(k, "dashboard-exact-no-rows", "dashboard.nativeWorkflowNoRows", false));
     }
