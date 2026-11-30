@@ -1582,7 +1582,7 @@ fn steps_bar(state: &AppState, result: &WorkflowExecutionResult, k: &Kit) -> El 
     for index in indices {
         let Some(step) = result.steps.get(index) else { continue };
         let active = state.workflow_active_step == Some(index);
-        tabs = tabs.child(step_tab(step, index, active, k));
+        tabs = tabs.child(step_tab(step, index, active, state.workflow_active_panel.as_deref(), k));
     }
     bar.child(
         row()
@@ -1605,10 +1605,12 @@ fn step_indices(result: &WorkflowExecutionResult, order: WorkflowStepOrder) -> V
 
 /// One step tab (React's `relative flex items-center gap-1 rounded px-2 py-1
 /// text-[11px]` button; the active one accent-tinted).
-fn step_tab(step: &StepExecutionResult, index: usize, active: bool, k: &Kit) -> El {
-    let index_for_press = index;
+fn step_tab(step: &StepExecutionResult, index: usize, active: bool, owner: Option<&str>, k: &Kit) -> El {
+    let owner = owner.map(str::to_owned);
+    let step_id = step.step_id.clone();
+    let key = format!("workflow-step-{step_id}");
     let mut tab = row()
-        .key(format!("workflow-step-{}", step.step_id))
+        .key(key.clone())
         .shrink()
         .items_center()
         .gap(4.0)
@@ -1628,7 +1630,23 @@ fn step_tab(step: &StepExecutionResult, index: usize, active: bool, k: &Kit) -> 
         } else {
             k.alpha(k.c.layer_02, 0.5)
         })
-        .on_press(move |state: &mut AppState| state.set_workflow_active_step(index_for_press));
+        .on_press(move |state: &mut AppState| state.set_workflow_active_step(index))
+        .on_key(move |state: &mut AppState, event, tx| {
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                || !tx.by_keys() || tx.focused() != Some(key.as_str())
+                || state.active != crate::Section::Workflows
+                || owner.is_none() || state.workflow_active_panel != owner
+                || !state.active_workflow_panel().and_then(WorkflowPanel::execution_result)
+                    .and_then(|result| result.steps.get(index))
+                    .is_some_and(|step| step.step_id == step_id)
+            {
+                return false;
+            }
+            if !tx.key_repeat() && state.workflow_active_step != Some(index) {
+                state.set_workflow_active_step(index);
+            }
+            true
+        });
     // React's `StepStatusIcon`: the text glyphs the font pool shapes stay
     // text; ⏭/⏱ fall back to their lucide counterparts (the panel's ruling).
     tab = match step.status {
