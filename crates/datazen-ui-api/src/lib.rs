@@ -2811,6 +2811,14 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
+    /// Only show Reset for a nonempty, fully supported native default keymap.
+    fn can_reset_native_custom_shortcuts(&self) -> bool { false }
+
+    /// Atomically reset only the reviewed live shortcut overrides.
+    fn reset_native_custom_shortcuts(&mut self) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
     /// Persisted default for interactive native table reads. Unlike the
     /// demo Settings API, unsupported adapters must not fabricate a value.
     fn read_native_default_table_sort(&self) -> Result<DefaultTableSort, String> {

@@ -245,7 +245,27 @@ pub(super) fn execute_shortcut_card(state: &AppState, kit: &Kit, overlays: &mut 
     let rows = shortcut_card_rows().child(execute)
         .children(new_query_shortcut_row(state, kit, overlays))
         .children(format_shortcut_row(state, kit, overlays));
-    Some(shortcut_card(kit, shortcut_card_heading(kit), rows))
+    let mut heading = shortcut_card_heading(kit);
+    if state.desktop.can_reset_native_custom_shortcuts()
+        && state.settings_content.open_select.is_none()
+        && state.settings_content.format_binding_draft.is_none()
+    {
+        heading = heading.child(rune_kit::Button::new(t("settings.keymap.resetCustom"))
+            .variant(rune_kit::ButtonVariant::Ghost)
+            .control_size(rune_kit::ControlSize::Small)
+            .on_press(|s: &mut AppState| {
+                if s.active != crate::types::Section::Settings || s.settings_section() != "editor"
+                    || s.settings_content.open_select.is_some()
+                    || s.settings_content.format_binding_draft.is_some()
+                {
+                    return;
+                }
+                s.settings_error = s.desktop.reset_native_custom_shortcuts().err();
+            })
+            .build(kit)
+            .key("settings-keymap-reset"));
+    }
+    Some(shortcut_card(kit, heading, rows))
 }
 
 fn new_query_shortcut_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Option<El> {

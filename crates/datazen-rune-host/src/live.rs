@@ -4634,6 +4634,14 @@ impl DesktopAdapter for LiveAdapter {
         self.save_scoped_shortcut("execute", Some(binding.wire()))
     }
 
+    fn can_reset_native_custom_shortcuts(&self) -> bool {
+        self.can_reset_owned_shortcuts()
+    }
+
+    fn reset_native_custom_shortcuts(&mut self) -> Result<(), String> {
+        self.reset_owned_shortcuts()
+    }
+
     fn read_native_default_table_sort(&self) -> Result<datazen_ui_api::DefaultTableSort, String> {
         let settings = self.settings_document.lock()
             .map_err(|_| "Could not read the default table sort.".to_owned())?;
@@ -8815,3 +8823,6 @@ pub(crate) mod test_support {
 
 #[path = "live/bound_structure.rs"]
 mod bound_structure;
+
+#[path = "live/shortcut_reset.rs"]
+mod shortcut_reset;

@@ -104,6 +104,11 @@ mod query_history_state;
 mod global_query_history_state;
 mod query_editor_tabs;
 mod native_query_format;
+
+/// Whether the native keyboard consumer can parse this CodeMirror chord.
+pub fn native_format_shortcut_is_recognized(chord: &str) -> bool {
+    native_query_format::parse_format_chord(chord).is_some()
+}
 mod native_query_close;
 mod native_edit_preview;
 pub mod query_run_request_store;
