@@ -248,7 +248,7 @@ pub(super) fn execute_shortcut_card(state: &AppState, kit: &Kit, overlays: &mut 
     let mut heading = shortcut_card_heading(kit);
     if state.desktop.can_reset_native_custom_shortcuts()
         && state.settings_content.open_select.is_none()
-        && state.settings_content.format_binding_draft.is_none()
+        && !has_uncommitted_format_binding(state)
     {
         heading = heading.child(rune_kit::Button::new(t("settings.keymap.resetCustom"))
             .variant(rune_kit::ButtonVariant::Ghost)
@@ -256,16 +256,30 @@ pub(super) fn execute_shortcut_card(state: &AppState, kit: &Kit, overlays: &mut 
             .on_press(|s: &mut AppState| {
                 if s.active != crate::types::Section::Settings || s.settings_section() != "editor"
                     || s.settings_content.open_select.is_some()
-                    || s.settings_content.format_binding_draft.is_some()
+                    || has_uncommitted_format_binding(s)
                 {
                     return;
                 }
                 s.settings_error = s.desktop.reset_native_custom_shortcuts().err();
+                if s.settings_error.is_none() {
+                    // A clean field may hold a focus-created copy of the old binding.
+                    s.settings_content.format_binding_draft = None;
+                }
             })
             .build(kit)
             .key("settings-keymap-reset"));
     }
     Some(shortcut_card(kit, heading, rows))
+}
+
+// Rune synchronizes edit lenses on every focus transfer, even to another
+// control. An allocated Format draft alone is not an uncommitted edit.
+fn has_uncommitted_format_binding(state: &AppState) -> bool {
+    state.settings_content.format_binding_draft.as_ref().is_some_and(|draft| {
+        draft.is_composing() || state.desktop.native_format_shortcut().is_none_or(|binding| {
+            draft.text != format_shortcut_for_display(&binding, cfg!(target_os = "macos"))
+        })
+    })
 }
 
 fn new_query_shortcut_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Option<El> {
