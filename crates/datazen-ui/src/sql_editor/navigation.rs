@@ -135,6 +135,35 @@ impl SqlEditor {
         }
     }
 
+    /// CodeMirror's selectLine: expand to complete logical lines, including
+    /// their available terminators, without editing the document or history.
+    pub(crate) fn select_query_lines(&mut self) {
+        if self.composition().is_some() {
+            return;
+        }
+        let doc = &self.doc;
+        let mut ranges: Vec<Sel> = Vec::with_capacity(self.selection.len());
+        for selection in self.selection.ranges() {
+            let from = line_bounds(doc, selection.from()).start;
+            let mut last = line_bounds(doc, selection.to());
+            if selection.from() < selection.to() && last.start == selection.to() {
+                // A range ending at the next line's start does not touch it.
+                last = line_bounds(doc, last.start - 1);
+            }
+            let to = following_line(doc, &last, true).map_or(doc.len(), |next| next.start);
+            if let Some(previous) = ranges.last_mut().filter(|previous| previous.head >= from) {
+                previous.head = previous.head.max(to);
+            } else {
+                ranges.push(Sel { anchor: from, head: to });
+            }
+        }
+        // Like CodeMirror, output ranges are forward and the first is main.
+        self.selection = Selection { ranges, main: 0 };
+        self.preferred_columns.clear();
+        self.completion_close();
+        self.keep_bracket_closers_on_main_line();
+    }
+
     pub(super) fn delete_grapheme(&mut self, forward: bool) {
         if self.composition.is_some() {
             return;
