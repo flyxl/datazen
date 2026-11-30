@@ -2132,14 +2132,21 @@ fn step_detail_view(
                     .py(8.0)
                     .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                     .child(
-                        text(js_string(result))
-                            .key("workflow-step-ai-result-text")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted)
+                        // React caps its scroll viewport, not the retained result.
+                        col().key("workflow-step-ai-result-scroll")
                             .w_full()
+                            .min_h(0.0)
                             .max_h(240.0)
-                            .wrap_anywhere()
-                            .selectable(true),
+                            .scroll(ScrollSpec { stick_bottom: false })
+                            .child(
+                                text(js_string(result))
+                                    .key("workflow-step-ai-result-text")
+                                    .font(k.ty.text_xsmall)
+                                    .color(k.c.text_muted)
+                                    .w_full()
+                                    .wrap_anywhere()
+                                    .selectable(true),
+                            ),
                     ),
             );
         }
