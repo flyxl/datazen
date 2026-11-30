@@ -232,6 +232,20 @@ pub(crate) fn mount(s:&AppState, dark:bool, layer:&mut Vec<El>) {
                     open(s, NativeFolderIntent::Rename { from: from.clone() });
                 }
             }));
+        } else {
+            menu = menu.item(Item::new(t("common.newConnection")).on_select(move |s| {
+                if !owner_current(s) || s.native_folders.token.is_some()
+                    || !s.native_folders.menu.as_ref().is_some_and(|(target, _, active)| {
+                        *active == serial && matches!(target, MenuTarget::Ungrouped(_))
+                    })
+                {
+                    return;
+                }
+                close(s);
+                // Like Tauri's undefined group here, use the ordinary
+                // ungrouped form. Opening never creates a saved profile.
+                s.open_connection_dialog();
+            }));
         }
         let _ = menu
             .on_close(move |s| { if s.native_folders.menu.as_ref().is_some_and(|m| m.2 == serial) { close(s); } })
