@@ -1941,11 +1941,24 @@ impl From<TablePage> for NativeQueryPage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeCellCopyKind { Unsupported, Null, Text }
 
+/// Statement presentation for an accepted, scoped native filtered page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeAppliedTablePlan {
+    pub data_sql: String,
+    pub count_sql: Option<String>,
+    pub exact_count_sql: String,
+    pub count_kind: NativeTablePlanCount,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeTablePlanCount { Exact, Estimated, Unsupported }
+
 /// An interactive desktop table page; legacy and query/result pages do not
 /// need a count-quality or offset-continuation channel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeTablePage {
     pub page: TablePage,
+    pub applied_plan: Option<NativeAppliedTablePlan>,
     /// Exact row/column shape of the same driver page, or empty if unknown.
     pub cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
     /// Driver-declared SQL types from the same scoped table read, in the exact

@@ -90,6 +90,7 @@ pub struct TableReadPreviewSql {
 }
 
 type Close<S> = Rc<dyn Fn(&mut S)>;
+type CopyGuard<S> = Rc<dyn Fn(&S) -> bool>;
 type Copied<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 /// One labelled statement, in the order React pushes them.
@@ -109,6 +110,7 @@ pub struct FilterSqlPreviewDialog<'a, S: 'static> {
     copied: bool,
     on_close: Option<Close<S>>,
     on_copy: Option<Copied<S>>,
+    copy_guard: Option<CopyGuard<S>>,
 }
 
 #[allow(dead_code)] // consumer: the filter panel dialog (not wired). Remove with the builder.
@@ -122,6 +124,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             copied: false,
             on_close: None,
             on_copy: None,
+            copy_guard: None,
         }
     }
 
@@ -163,6 +166,12 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
     /// record `copied_until = tx.clock() + 1.5` here (re-timing on each press).
     pub fn on_copy_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_copy = Some(Rc::new(f));
+        self
+    }
+
+    /// Re-check preview ownership before a delayed button callback can copy.
+    pub(crate) fn copy_guard(mut self, guard: impl Fn(&S) -> bool + 'static) -> Self {
+        self.copy_guard = Some(Rc::new(guard));
         self
     }
 
@@ -309,7 +318,9 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         if has_preview {
             let composed = self.copy_all_text();
             let handler = self.on_copy.clone();
+            let guard = self.copy_guard.clone();
             copy = copy.on_press_tx(move |s: &mut S, tx: &mut Tx| {
+                if guard.as_ref().is_some_and(|guard| !guard(s)) { return; }
                 tx.copy(composed.clone());
                 tx.wake_after(Duration::from_millis(COPIED_FEEDBACK_MS));
                 if let Some(handler) = &handler {

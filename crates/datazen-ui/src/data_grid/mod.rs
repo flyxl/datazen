@@ -8,6 +8,7 @@
 //! A row that scrolls away is destroyed. The values are not.
 
 pub(crate) mod field_filter;
+pub(crate) mod filter_sql;
 pub(crate) mod freeze;
 mod input;
 mod model;

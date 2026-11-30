@@ -23,7 +23,7 @@ use datazen::shared::context::RequestContext;
 use datazen::shared::error::{ApiError, ApiErrorCode};
 use datazen::shared::id::{ConnectionId, Counter};
 use datazen::table_browsing::api::{
-    read_native_table_page, read_table_page, NativeTableDefaultOrder, TableReadRequest, TargetBinding,
+    read_native_table_page_with_plan, read_table_page, NativeTableDefaultOrder, TableReadRequest, TargetBinding,
     TargetCommandRunner,
 };
 use datazen::table_editing::change_set::{
@@ -2344,6 +2344,7 @@ async fn read_table(
             descending: sort.descending,
         }]
     });
+    let retain_applied_plan = bound.is_none() && driver_type == "sqlite" && filter.is_some();
     let filters = filter.clone().map(|filter| {
         vec![FilterCondition {
             column: filter.column,
@@ -2375,13 +2376,14 @@ async fn read_table(
         require_keyset: None,
         cursor_depth: None,
     };
-    let read = read_native_table_page(
+    let (read, applied_plan) = read_native_table_page_with_plan(
         driver.as_ref(),
         request,
         binding.revision,
         context,
         &runner,
         default_order,
+        retain_applied_plan,
     )
     .await
     .map_err(|error| error.to_string())?;
@@ -2431,6 +2433,16 @@ async fn read_table(
         Vec::new()
     };
     Ok(NativeTablePage {
+        applied_plan: applied_plan.map(|plan| datazen_ui_api::NativeAppliedTablePlan {
+            data_sql: plan.data_sql,
+            count_sql: plan.count_sql,
+            exact_count_sql: plan.exact_count_sql,
+            count_kind: match plan.count_kind {
+                datazen_driver_api::CountStrategy::Exact => datazen_ui_api::NativeTablePlanCount::Exact,
+                datazen_driver_api::CountStrategy::Estimated => datazen_ui_api::NativeTablePlanCount::Estimated,
+                datazen_driver_api::CountStrategy::Unsupported => datazen_ui_api::NativeTablePlanCount::Unsupported,
+            },
+        }),
         cell_copy_kinds,
         column_types,
         page: TablePage {

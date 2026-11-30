@@ -1240,6 +1240,7 @@ impl AppState {
             }
             AdapterDelivery::TablePage { generation, page } => {
                 let page = page.map(|page| NativeTablePage {
+                    applied_plan: None,
                     cell_copy_kinds: Vec::new(),
                     column_types: Vec::new(),
                     row_count: NativeTableRowCount::Exact(u64::from(page.total_rows)),

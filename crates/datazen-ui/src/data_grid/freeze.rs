@@ -346,6 +346,7 @@ mod tests {
             ];
             page.total_rows = 2;
             state.grid.load_native_table_page(&NativeTablePage {
+                applied_plan: None,
                 page, column_types: vec![], bounded_offset: false,
                 row_count: NativeTableRowCount::Exact(2),
                 cell_copy_kinds: vec![vec![Unsupported, Text, Null], vec![Unsupported, Text, Unsupported]],

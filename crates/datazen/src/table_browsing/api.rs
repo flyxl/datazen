@@ -658,6 +658,21 @@ pub async fn read_native_table_page(
     runner: &dyn TargetCommandRunner,
     native_default_order: NativeTableDefaultOrder,
 ) -> Result<TableDataResult, TableReadError> {
+    read_native_table_page_with_plan(driver, request, revision, context, runner, native_default_order, false)
+        .await.map(|(result, _)| result)
+}
+
+/// Optionally retain the plan assembled for this very native page read.
+/// Opening a UI preview subsequently performs no metadata or query work.
+pub async fn read_native_table_page_with_plan(
+    driver: &dyn DatabaseDriver,
+    request: TableReadRequest,
+    revision: Counter,
+    context: RequestContext,
+    runner: &dyn TargetCommandRunner,
+    native_default_order: NativeTableDefaultOrder,
+    retain_plan: bool,
+) -> Result<(TableDataResult, Option<TableReadPreviewSql>), TableReadError> {
     validate_read_context(&request.context)?;
     if request.page_size == 0 || request.page_size > 10000 {
         return Err(TableReadError::Validation("Invalid table page size".into()));
@@ -717,6 +732,22 @@ pub async fn read_native_table_page(
             skip_count: request.skip_count.unwrap_or(false),
         },
     )?;
+    let applied_plan = retain_plan.then(|| {
+        let target = datazen_driver_api::sql_target::SqlTarget::new(
+            Some(database), request.context.schema.as_deref(),
+        );
+        let qualify = |sql: &str| driver.qualified_sql(sql, target);
+        TableReadPreviewSql {
+            data_sql: qualify(&assembled.select),
+            count_sql: assembled.count_statement.as_deref().map(qualify),
+            exact_count_sql: qualify(&assembled.exact_count_statement),
+            count_kind: match assembled.count_plan {
+                CountPlan::Reuse | CountPlan::Unsupported => CountStrategy::Unsupported,
+                CountPlan::Exact => CountStrategy::Exact,
+                CountPlan::Estimated => CountStrategy::Estimated,
+            },
+        }
+    });
     let select = assembled.select;
     let mut count_plan = assembled.count_plan;
     // The count travels in the same statement batch as the rows, so a read
@@ -872,7 +903,7 @@ pub async fn read_native_table_page(
         request.page_size,
         total_rows,
     );
-    Ok(TableDataResult {
+    Ok((TableDataResult {
         columns: schema.columns,
         rows,
         total_rows,
@@ -880,7 +911,7 @@ pub async fn read_native_table_page(
         page: request.page,
         page_size: request.page_size,
         paging: Some(paging),
-    })
+    }, applied_plan))
 }
 
 /// Show the statements a table read would send, without sending them (DB-15).

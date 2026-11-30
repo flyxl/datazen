@@ -35,6 +35,9 @@ pub struct DataGrid {
     edits: HashMap<(u32, u32), String>,
     source: Option<Vec<Vec<String>>>,
     cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
+    pub(super) applied_plan: Option<(datazen_ui_api::ColumnFilter, datazen_ui_api::NativeAppliedTablePlan)>,
+    pub(super) filter_sql_menu: Option<(super::freeze::HeaderLease, u64)>,
+    pub(super) filter_sql_epoch: u64,
     columns: Vec<String>,
     column_types: Vec<String>,
     query_column_types: Vec<String>,
@@ -106,6 +109,9 @@ impl DataGrid {
             edits: HashMap::new(),
             source: None,
             cell_copy_kinds: Vec::new(),
+            applied_plan: None,
+            filter_sql_menu: None,
+            filter_sql_epoch: 0,
             columns: Vec::new(),
             column_types: Vec::new(),
             query_column_types: Vec::new(),
@@ -385,6 +391,7 @@ impl DataGrid {
 
     pub fn load_native_table_page(&mut self, read: &NativeTablePage) {
         self.load_page_with_count(&read.page, read.row_count, read.bounded_offset);
+        self.applied_plan = read.page.filter.clone().zip(read.applied_plan.clone());
         if read.cell_copy_kinds.len() == read.page.rows.len()
             && read.cell_copy_kinds.iter().zip(&read.page.rows)
                 .all(|(kinds, row)| kinds.len() == row.len() && row.len() == read.page.columns.len())
@@ -412,6 +419,8 @@ impl DataGrid {
         }
         self.source = Some(page.rows.clone());
         self.cell_copy_kinds.clear();
+        self.applied_plan = None;
+        self.filter_sql_menu = None;
         self.columns = page.columns.clone();
         self.displayed = None;
         self.display_revision = self.display_revision.wrapping_add(1);
