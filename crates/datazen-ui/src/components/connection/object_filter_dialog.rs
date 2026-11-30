@@ -18,7 +18,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, text, El, TextEdit};
+use rune::{col, text, El, TextEdit, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -101,6 +101,7 @@ pub enum ObjectFilterAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ObjectFilterAction)>;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
+type DismissFn<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 fn press<S: 'static>(f: &Option<ActionFn<S>>, a: ObjectFilterAction) -> impl Fn(&mut S) {
     let f = f.clone();
@@ -140,6 +141,7 @@ pub struct ObjectFilterDialog<'a, S: 'static> {
     error: Option<&'a str>,
     on_vm: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ObjectFilterVm>>,
     on_action: Option<ActionFn<S>>,
+    dismiss_tx: Option<DismissFn<S>>,
 }
 
 #[allow(dead_code)] // consumer: the connection navigator host (not landed).
@@ -150,6 +152,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             error: None,
             on_vm: None,
             on_action: None,
+            dismiss_tx: None,
         }
     }
 
@@ -168,6 +171,13 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
 
     pub fn on_action(mut self, f: impl Fn(&mut S, ObjectFilterAction) + 'static) -> Self {
         self.on_action = Some(Rc::new(f));
+        self
+    }
+
+    /// Stock owned modal only: X, Enter on X, Escape and footer Cancel
+    /// share a transaction so the caller can hand focus back on dismissal.
+    pub(crate) fn on_dismiss_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.dismiss_tx = Some(Rc::new(f));
         self
     }
 
@@ -258,19 +268,26 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             .children(self.error.map(|error| text(error).key("object-filter-error")
                 .font(k.ty.text_xsmall).color(k.c.text_muted).wrap()));
 
+        let no_action = None;
+        let mut cancel = footer_button(
+            &k,
+            "object-filter-cancel",
+            t("common.cancel"),
+            vm.saving,
+            if self.dismiss_tx.is_some() { &no_action } else { &self.on_action },
+            ObjectFilterAction::Close,
+        );
+        if !vm.saving {
+            if let Some(dismiss) = self.dismiss_tx.clone() {
+                cancel = cancel.on_press_tx(move |state: &mut S, tx| dismiss(state, tx));
+            }
+        }
         let mut dialog = Dialog::new("object-filter-dialog", t("common.objectFilter"))
             .open(true)
             .fit()
             .body_max_height(360.0)
             .child(body)
-            .footer(footer_button(
-                &k,
-                "object-filter-cancel",
-                t("common.cancel"),
-                vm.saving,
-                &self.on_action,
-                ObjectFilterAction::Close,
-            ))
+            .footer(cancel)
             .footer(footer_button(
                 &k,
                 "object-filter-save",
@@ -279,7 +296,9 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
                 &self.on_action,
                 ObjectFilterAction::Save(vm.trimmed_prefs()),
             ));
-        if self.on_action.is_some() {
+        if let Some(dismiss) = self.dismiss_tx {
+            dialog = dialog.on_close_tx_with_focused_enter(move |state: &mut S, tx| dismiss(state, tx));
+        } else if self.on_action.is_some() {
             let close = self.on_action.clone();
             dialog = dialog.on_close(move |s: &mut S| {
                 if let Some(cb) = &close {

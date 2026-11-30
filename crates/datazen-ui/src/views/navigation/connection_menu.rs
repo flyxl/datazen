@@ -187,12 +187,17 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             super::saved_object_filter::scope(state, &request.id, &request.shown_name).as_ref() == Some(owner))
     {
         let filter_lease = request.lease.clone();
-        menu = menu.separator().item(Item::new(t("common.objectFilter")).on_select(move |state| {
+        menu = menu.separator().item(Item::new(t("common.objectFilter")).on_select_tx(move |state, tx| {
             let Some(request) = consume(state, &filter_lease) else { return; };
             if !current(state, &request) { return; }
             let Some(owner) = request.filter_live.as_ref() else { return; };
+            let prefix = if request.from_recent { "nav-conn-recent-" } else { "nav-conn-" };
+            let focus = super::saved_object_filter::FocusOrigin {
+                row: format!("{prefix}{}", request.id),
+                ring: tx.by_keys() || tx.focus_visible(),
+            };
             super::saved_object_filter::start(state, &request.id, &request.shown_name,
-                owner, request.shown_inventory);
+                owner, request.shown_inventory, focus);
         }));
     }
     let _ = menu.on_close(move |state| { let _ = consume(state, &close_lease); })

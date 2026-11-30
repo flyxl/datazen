@@ -6,7 +6,7 @@ use datazen_ui_api::{
     native_saved_object_filter::{Attachment, BoundedPrefs, Outcome, Owner, Request},
     native_sql_close::Owner as LiveOwner,
 };
-use rune::{El, col, text};
+use rune::{El, Tx, col, text};
 
 use crate::{
     components::connection::object_filter_dialog::{ObjectFilterAction, ObjectFilterDialog,
@@ -19,12 +19,18 @@ use crate::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase { Loading, Editing, Saving, Cancelling }
 
+pub(super) struct FocusOrigin {
+    pub(super) row: String,
+    pub(super) ring: bool,
+}
+
 struct Pending {
     owner: Owner,
     live: LiveOwner,
     id: String,
     name: String,
     inventory: Rc<()>,
+    focus: FocusOrigin,
     phase: Phase,
     retired: bool,
 }
@@ -94,7 +100,10 @@ pub(crate) fn blocks_keys(state: &AppState) -> bool {
         .is_some_and(|pending| !pending.retired && matches!(pending.phase, Phase::Editing | Phase::Saving))
 }
 
-pub(super) fn start(state: &mut AppState, id: &str, name: &str, shown: &LiveOwner, inventory: Rc<()>) {
+pub(super) fn start(
+    state: &mut AppState, id: &str, name: &str, shown: &LiveOwner, inventory: Rc<()>,
+    focus: FocusOrigin,
+) {
     if !available(state) || scope(state, id, name).as_ref() != Some(shown)
         || !Rc::ptr_eq(&inventory, &state.navigator_saved_delete.inventory_revision())
     {
@@ -109,7 +118,7 @@ pub(super) fn start(state: &mut AppState, id: &str, name: &str, shown: &LiveOwne
         Ok(()) => {
             slot.pending = Some(Pending {
                 owner, live: shown.clone(), id: id.into(), name: name.into(),
-                inventory, phase: Phase::Loading, retired: false,
+                inventory, focus, phase: Phase::Loading, retired: false,
             });
             state.navigator_table_structure_menu = None;
         }
@@ -128,6 +137,22 @@ pub(crate) fn retire(state: &mut AppState) {
 fn editable(state: &AppState, owner: Owner) -> bool {
     state.navigator_saved_object_filter.pending.as_ref().is_some_and(|pending| pending.owner == owner
         && !pending.retired && pending.phase == Phase::Editing && pending_is_current(state, pending))
+}
+
+fn dismiss(state: &mut AppState, owner: Owner, tx: &mut Tx) {
+    if !editable(state, owner) { return; }
+    // The active modal trap scopes "input" to this dialog's fields. A
+    // non-dialog focus already acquired elsewhere must not be overridden.
+    let focus = state.navigator_saved_object_filter.pending.as_ref().filter(|_| {
+        state.navigator_connection_menu.is_none() && state.navigator_table_structure_menu.is_none()
+            && tx.focused().is_none_or(|key| key == "input" || key.starts_with("object-filter-"))
+    }).map(|pending| (pending.focus.row.clone(), pending.focus.ring));
+    retire(state);
+    if let Some((row, ring)) = focus {
+        // Rune applies this only after remount and only to a shown focusable
+        // node. A collapsed/filtered-away origin is not replaced by another row.
+        tx.focus(row, ring || tx.by_keys() || tx.focus_visible());
+    }
 }
 
 fn action(state: &mut AppState, owner: Owner, action: ObjectFilterAction) {
@@ -311,5 +336,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             if current { &mut slot.vm } else { &mut slot.retired_input }
         })
         .on_action(move |state, intent| action(state, owner, intent))
+        .on_dismiss_tx(move |state, tx| dismiss(state, owner, tx))
         .build(dark, layer);
 }

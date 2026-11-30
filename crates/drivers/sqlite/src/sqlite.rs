@@ -542,7 +542,7 @@ impl DatabaseDriver for SqliteDriver {
         let rows = sqlx::query(&format!(
             r#"
             SELECT name, type FROM {catalog}.sqlite_master
-            WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'
+            WHERE type IN ('table', 'view') AND substr(name, 1, 7) COLLATE NOCASE <> 'sqlite_'
             ORDER BY name
             "#
         ))
