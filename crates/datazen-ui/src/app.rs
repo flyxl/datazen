@@ -309,6 +309,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     { dirty |= native_sync_window::poll_open(state, tx); }
     dirty |= state.tick_global_query_history();
+    dirty |= state.poll_native_legacy_snippets();
     dirty |= state.retire_unmounted_workflow_csv();
     dirty |= crate::views::navigator_saved_delete::poll(state, tx);
     dirty |= crate::views::navigator::folder_live::retire_stale(state);

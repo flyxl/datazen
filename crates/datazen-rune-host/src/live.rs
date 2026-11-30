@@ -124,6 +124,12 @@ enum HostJob {
         datazen_ui_api::native_saved_object_filter::Request,
         std::sync::mpsc::Sender<datazen_ui_api::native_saved_object_filter::Outcome>,
     ),
+    #[cfg(unix)]
+    LegacySnippets(
+        datazen_ui_api::native_legacy_snippets::Request,
+        std::sync::mpsc::Sender<Result<datazen_ui_api::native_legacy_snippets::Outcome,
+            datazen_ui_api::native_legacy_snippets::Error>>,
+    ),
     DetachedSync(live_sync_child::Envelope),
     NativePrompts { epoch: u64, request: datazen_ui_api::native_prompts::NativePromptRequest },
     ReadSqliteSchemaCatalog { epoch: u32, side: TransferSide, choice: TransferChoice, expected_file: Option<String> },
@@ -590,6 +596,10 @@ pub struct LiveAdapter {
         bool,
         std::sync::mpsc::Receiver<datazen_ui_api::native_saved_object_filter::Outcome>,
     )>,
+    #[cfg(unix)]
+    legacy_snippet_reply: Option<(datazen_ui_api::native_legacy_snippets::Owner,
+        std::sync::mpsc::Receiver<Result<datazen_ui_api::native_legacy_snippets::Outcome,
+            datazen_ui_api::native_legacy_snippets::Error>>)>,
     sql_close: Option<(
         datazen_ui_api::native_sql_close::Request,
         std::sync::mpsc::Receiver<datazen_ui_api::native_sql_close::Outcome>,
@@ -794,6 +804,8 @@ impl LiveAdapter {
             crate::snippets::FileSnippets::open(&data_dir.join("snippets.json"))
                 .expect("the snippets store opens"),
         );
+        #[cfg(unix)]
+        let worker_snippets = Arc::clone(&snippets);
         // T6: the favorites' file store — a favorites root directory of
         // self-describing .sql files.
         let favorites = Arc::new(
@@ -852,6 +864,11 @@ impl LiveAdapter {
                                 #[cfg(target_os = "linux")]
                                 HostJob::SavedObjectFilter(_, reply) => {
                                     let _ = reply.send(datazen_ui_api::native_saved_object_filter::Outcome::Unavailable);
+                                    continue;
+                                }
+                                #[cfg(unix)]
+                                HostJob::LegacySnippets(_, reply) => {
+                                    let _ = reply.send(Err(datazen_ui_api::native_legacy_snippets::Error::Unavailable));
                                     continue;
                                 }
                                 HostJob::DetachedSync(job) => {
@@ -1065,6 +1082,11 @@ impl LiveAdapter {
                                 _ => Outcome::Unavailable,
                             };
                             object_filter.deliver(requested_owner, &requested_live, reply, outcome);
+                            continue;
+                        }
+                        #[cfg(unix)]
+                        HostJob::LegacySnippets(request, reply) => {
+                            let _ = reply.send(worker_snippets.run_legacy_request(request));
                             continue;
                         }
                         HostJob::DetachedSync(job) => {
@@ -1524,6 +1546,8 @@ impl LiveAdapter {
             saved_object_filter_attachment,
             #[cfg(target_os = "linux")]
             saved_object_filter_reply: None,
+            #[cfg(unix)]
+            legacy_snippet_reply: None,
             sql_close: None,
             answers: Mutex::new(answer_rx),
             service,
@@ -5282,6 +5306,40 @@ impl DesktopAdapter for LiveAdapter {
         // loop's to wait for. The references button sends the job and the
         // list renders its delivery; this synchronous path stays closed.
         Err("the inbound scan goes through the inbound job — the references button runs it".into())
+    }
+
+    #[cfg(unix)]
+    fn supports_native_legacy_snippets(&self) -> bool { true }
+
+    #[cfg(unix)]
+    fn begin_native_legacy_snippets(
+        &mut self, owner: datazen_ui_api::native_legacy_snippets::Owner,
+        request: datazen_ui_api::native_legacy_snippets::Request,
+    ) -> Result<(), datazen_ui_api::native_legacy_snippets::Error> {
+        use datazen_ui_api::native_legacy_snippets::Error;
+        if self.legacy_snippet_reply.is_some() { return Err(Error::Busy); }
+        request.validate()?;
+        let (reply, receive) = std::sync::mpsc::channel();
+        self.jobs.try_lock().map_err(|error| match error {
+            std::sync::TryLockError::WouldBlock => Error::Busy,
+            std::sync::TryLockError::Poisoned(_) => Error::Unavailable,
+        })?.send(HostJob::LegacySnippets(request, reply)).map_err(|_| Error::Unavailable)?;
+        self.legacy_snippet_reply = Some((owner, receive));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn poll_native_legacy_snippets(&mut self) -> Option<datazen_ui_api::native_legacy_snippets::Delivery> {
+        use datazen_ui_api::native_legacy_snippets::{Delivery, Error};
+        use std::sync::mpsc::TryRecvError;
+        let (_, receive) = self.legacy_snippet_reply.as_ref()?;
+        let result = match receive.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Err(Error::Unavailable),
+        };
+        let (owner, _) = self.legacy_snippet_reply.take()?;
+        Some(Delivery { owner, result })
     }
 
     fn snippets(&self) -> Result<Vec<Snippet>, String> {

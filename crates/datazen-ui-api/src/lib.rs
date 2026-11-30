@@ -14,6 +14,7 @@ pub mod native_sql_format;
 pub mod native_sql_close;
 pub mod native_saved_delete;
 pub mod native_saved_object_filter;
+pub mod native_legacy_snippets;
 mod native_bound_structure;
 pub use native_bound_structure::NativeStructureTarget;
 pub use native_saved_tunnels::{NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError};
@@ -2448,6 +2449,18 @@ pub trait DesktopAdapter {
     }
 
     fn poll_native_saved_object_filter(&mut self) -> Option<native_saved_object_filter::Delivery> { None }
+
+    /// Dedicated worker port for the formal Editor legacy snippet controls.
+    fn supports_native_legacy_snippets(&self) -> bool { false }
+
+    fn begin_native_legacy_snippets(
+        &mut self, _owner: native_legacy_snippets::Owner, _request: native_legacy_snippets::Request,
+    ) -> Result<(), native_legacy_snippets::Error> {
+        Err(native_legacy_snippets::Error::Unsupported)
+    }
+
+    fn poll_native_legacy_snippets(&mut self) -> Option<native_legacy_snippets::Delivery> { None }
+
 
     /// Only stock hosts with a targeted, conflict-checked profile store expose folder editing.
     fn native_connection_folders(&self) -> Option<&dyn native_connection_folders::NativeConnectionFolders> { None }
