@@ -197,6 +197,10 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "Mod+R 只在当前 SQL 编辑器获得焦点时执行。Mac 上的 Mod 为 Command，其他系统为 Ctrl。",
             "Mod+R works only in the focused SQL editor. Mod is Command on macOS and Ctrl elsewhere.",
         )),
+        "query.nativeExecuteShortcut.idleLinux" => Some((
+            "在 SQL 编辑器中按 {shortcut} 执行",
+            "Press {shortcut} in the SQL editor to execute",
+        )),
         "query.nativeExecuteShortcut.idleModR" => Some((
             "在 SQL 编辑器中按 Mod+R 执行",
             "Press Mod+R in the SQL editor to execute",

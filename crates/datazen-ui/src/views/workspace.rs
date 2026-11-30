@@ -450,11 +450,7 @@ pub fn query_workspace(
                 .center_y()
                 .justify_center()
                 .child(
-                    text(if state.uses_alternate_execute_shortcut() {
-                        t("query.nativeExecuteShortcut.idleModR")
-                    } else {
-                        t("query.shortcutHint")
-                    })
+                    text(query_idle_execute_hint(state.uses_alternate_execute_shortcut()))
                         .key("query-idle-hint")
                         .color(crate::ui::kit::kit(dark).c.text_muted)
                         .font(rune::TextStyle::new(12.0, 400.0)),
@@ -487,6 +483,20 @@ pub fn query_workspace(
                 QUERY_SIDEBAR_WIDTH_MIN, QUERY_SIDEBAR_WIDTH_MAX, QUERY_SIDEBAR_WIDTH_DEFAULT,
             )).child(main),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn query_idle_execute_hint(alternate: bool) -> String {
+    use rune::{Chord, ChordKey, ChordMod};
+
+    let key = if alternate { ChordKey::Char('r') } else { ChordKey::Enter };
+    let shortcut = Chord::new(key).with(ChordMod::Primary).label();
+    t("query.nativeExecuteShortcut.idleLinux").replace("{shortcut}", &shortcut)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn query_idle_execute_hint(alternate: bool) -> String {
+    t(if alternate { "query.nativeExecuteShortcut.idleModR" } else { "query.shortcutHint" }).to_owned()
 }
 
 fn toolbar_button(key: &'static str, label: &str, theme: tok::Theme) -> El {
