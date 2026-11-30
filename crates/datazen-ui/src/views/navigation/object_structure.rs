@@ -14,10 +14,15 @@ use crate::{
 const KEY: &str = "navigator-table-structure";
 
 pub(crate) struct Request {
-    target: NativeStructureTarget,
+    target: Target,
     owner: Owner,
     point: PointerPress,
     lease: Rc<()>,
+}
+
+enum Target {
+    Table(NativeStructureTarget),
+    Database(String),
 }
 
 /// Catalog authority shared with the ER entry. It is deliberately independent
@@ -83,14 +88,57 @@ pub(super) fn bind(state: &AppState, database: &str, schema: &str, table: &str, 
         }
         state.navigator_connection_menu = None;
         state.navigator_table_structure_menu = Some(Request {
-            target: shown.clone(), owner: owner.clone(), point, lease: Rc::new(()),
+            target: Target::Table(shown.clone()), owner: owner.clone(), point, lease: Rc::new(()),
+        });
+    })
+}
+
+fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
+    if database != "main" || !state.has_query_shortcut_context()
+        || !state.navigator_filter.text.trim().is_empty()
+        || state.native_kv.is_some() || state.connect_loading.is_some()
+        || state.sql_close_request.is_some() || super::saved_delete::in_flight(state)
+        || state.connection_dialog_open || state.import_dialog_open
+        || state.running_close_request.is_some() || state.query_database_picker_tab.is_some()
+        || state.native_object_search_is_current() || state.navigator_value_search_is_current()
+        || state.active_cell_preview().is_some() || state.sql.composition().is_some()
+        // The stock SQLite single-database helper must reuse the exact
+        // attachment, not infer a target from any independently selected tab.
+        || state.desktop.native_query_database_context().is_some()
+    {
+        return None;
+    }
+    let connection = state.desktop_connection.as_ref()?;
+    let session = state.navigator_value_search_session_generation?;
+    let profiles = state.desktop_connections.as_ref()?;
+    let mut matching = profiles.iter().filter(|p| &p.id == connection);
+    if !matching.next()?.engine.eq_ignore_ascii_case("sqlite") || matching.next().is_some() {
+        return None;
+    }
+    let [only] = state.desktop_catalog.as_ref()?.databases.as_slice() else { return None; };
+    if only.name != database { return None; }
+    let owner = state.desktop.native_sql_close_owner()?;
+    (&owner.connection_id == connection && owner.session_generation == session).then_some(owner)
+}
+
+pub(super) fn bind_database(state: &AppState, database: &str, row: El) -> El {
+    let Some(owner) = database_owner(state, database) else { return row; };
+    let database = database.to_owned();
+    row.on_secondary_press(move |state: &mut AppState, point, _| {
+        if database_owner(state, &database).as_ref() != Some(&owner) { return; }
+        state.navigator_connection_menu = None;
+        state.navigator_table_structure_menu = Some(Request {
+            target: Target::Database(database.clone()), owner: owner.clone(), point, lease: Rc::new(()),
         });
     })
 }
 
 fn current(state: &AppState, request: &Request) -> bool {
-    target(state, &request.target.database, &request.target.schema, &request.target.table)
-        .as_ref().is_some_and(|(target, owner)| target == &request.target && owner == &request.owner)
+    match &request.target {
+        Target::Table(shown) => target(state, &shown.database, &shown.schema, &shown.table)
+            .as_ref().is_some_and(|(target, owner)| target == shown && owner == &request.owner),
+        Target::Database(database) => database_owner(state, database).as_ref() == Some(&request.owner),
+    }
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
@@ -118,7 +166,8 @@ fn open(state: &mut AppState, lease: &Rc<()>, view: TableView) {
     if !current(state, &request) { return; }
     // Both actions use only the existing qualified bound route. It submits
     // scoped rows and structure with the same owner; never a bare table.
-    if state.open_bound_table_tab(request.target).is_some() {
+    let Target::Table(target) = request.target else { return; };
+    if state.open_bound_table_tab(target).is_some() {
         state.table_view = view;
     }
 }
@@ -126,6 +175,25 @@ fn open(state: &mut AppState, lease: &Rc<()>, view: TableView) {
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state.navigator_table_structure_menu.as_ref() else { return; };
     if !current(state, request) { return; }
+    if matches!(&request.target, Target::Database(_)) {
+        let new_query = request.lease.clone();
+        let close = request.lease.clone();
+        let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
+        let _ = context_menu::<AppState>("navigator-sqlite-database", anchor, Some(request.point))
+            .item(Item::new(t("common.newQuery")).on_select_tx(move |state, tx| {
+                let Some(request) = consume(state, &new_query) else { return; };
+                if !matches!(&request.target, Target::Database(_)) || !current(state, &request) {
+                    return;
+                }
+                if state.new_query_in_current_database() {
+                    state.sql.focus();
+                    tx.focus("sql-editor-scroll", tx.by_keys());
+                }
+            }))
+            .on_close(move |state| { let _ = consume(state, &close); })
+            .build(kit(dark), layer);
+        return;
+    }
     let data = request.lease.clone();
     let structure = request.lease.clone();
     let copy = request.lease.clone();
@@ -144,7 +212,9 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             if current(state, &request) {
                 // The same catalog/physical owner still backs this rendered
                 // row. Copy only its displayed (unqualified) table name.
-                tx.copy(request.target.table);
+                if let Target::Table(target) = request.target {
+                    tx.copy(target.table);
+                }
             }
         }))
         .on_close(move |state| { let _ = consume(state, &close); })
