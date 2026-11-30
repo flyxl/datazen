@@ -2,7 +2,7 @@
 use super::navigator_dialogs::{self, NavigatorDialogsAction as Action, NavigatorDialogsVm};
 use crate::{i18n::t, types::Section, ui::{kit::kit, menu::{context_menu, Item}}, AppState};
 use datazen_ui_api::{native_connection_folders::*, ConnectionProfile};
-use rune::{el, El, PointerPress};
+use rune::{el, El, PointerPress, Tx};
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -10,13 +10,44 @@ pub(crate) struct FolderUi {
     pub(crate) view: Option<NativeFolderView>,
     vm: NavigatorDialogsVm,
     token: Option<String>,
-    menu: Option<(String, PointerPress, u64)>,
+    menu: Option<(MenuTarget, PointerPress, u64)>,
+    ungrouped_opener: Option<UngroupedOpener>,
     serial: u64,
     owner: Option<(Section, Option<String>)>,
     error: bool,
     // Legacy composer emits Submit followed by Close unconditionally.
     // A failed submit must consume that paired close, not the user's Cancel.
     ignore_paired_close: bool,
+}
+
+const UNGROUPED_ROW: &str = "nav-group-all";
+
+enum MenuTarget {
+    Named(String),
+    Ungrouped(UngroupedOpener),
+}
+
+#[derive(Clone)]
+struct UngroupedOpener {
+    section: Section,
+    connection: Option<String>,
+    session_generation: Option<u32>,
+    inventory: Rc<()>,
+    ring: bool,
+}
+
+impl UngroupedOpener {
+    fn current(&self, state: &AppState) -> bool {
+        show_ungrouped(state) && self.section == state.active
+            && self.connection == state.desktop_connection
+            && self.session_generation == state.navigator_value_search_session_generation
+            && Rc::ptr_eq(&self.inventory, &state.navigator_saved_delete.inventory_revision())
+    }
+}
+
+fn show_ungrouped(state: &AppState) -> bool {
+    owned(state) && state.native_folders.view.is_some() && state.connect_loading.is_none()
+        && state.navigator_filter.text.trim().is_empty()
 }
 
 fn owned(state: &AppState) -> bool {
@@ -27,6 +58,11 @@ fn owned(state: &AppState) -> bool {
 fn owner_current(state: &AppState) -> bool {
     owned(state) && state.native_folders.owner.as_ref().is_some_and(|(section, connection)| {
         *section == state.active && *connection == state.desktop_connection
+    })
+    && state.native_folders.ungrouped_opener.as_ref().is_none_or(|origin| origin.current(state))
+    && state.native_folders.menu.as_ref().is_none_or(|(target, ..)| match target {
+        MenuTarget::Named(_) => true,
+        MenuTarget::Ungrouped(origin) => origin.current(state),
     })
 }
 
@@ -83,7 +119,25 @@ pub(crate) fn show_menu(state: &mut AppState, name: &str, point: PointerPress) {
         !state.native_folders.view.as_ref().is_some_and(|v| v.names.iter().any(|n| n == name)) { return; }
     state.native_folders.owner = Some((state.active, state.desktop_connection.clone()));
     state.native_folders.serial = state.native_folders.serial.wrapping_add(1);
-    state.native_folders.menu = Some((name.to_owned(), point, state.native_folders.serial));
+    state.native_folders.menu = Some((MenuTarget::Named(name.to_owned()), point, state.native_folders.serial));
+}
+
+pub(crate) fn bind_ungrouped_menu(row: El, state: &AppState) -> El {
+    if !show_ungrouped(state) { return row; }
+    let shown = UngroupedOpener {
+        section: state.active, connection: state.desktop_connection.clone(),
+        session_generation: state.navigator_value_search_session_generation,
+        inventory: state.navigator_saved_delete.inventory_revision(), ring: false,
+    };
+    row.on_secondary_press(move |state: &mut AppState, point, tx| {
+        if !shown.current(state) || state.native_folders.token.is_some() { return; }
+        let Some(serial) = state.native_folders.serial.checked_add(1) else { return; };
+        state.native_folders.serial = serial;
+        state.native_folders.owner = Some((state.active, state.desktop_connection.clone()));
+        let mut opener = shown.clone();
+        opener.ring = tx.by_keys() || tx.focus_visible();
+        state.native_folders.menu = Some((MenuTarget::Ungrouped(opener), point, serial));
+    })
 }
 
 pub(crate) fn open_new(s: &mut AppState) { open(s, NativeFolderIntent::Create) }
@@ -93,6 +147,7 @@ fn open(s: &mut AppState, intent: NativeFolderIntent) {
     if !owned(s) || s.native_folders.token.is_some() { return; }
     s.native_folders.menu = None;
     s.native_folders.owner = None;
+    s.native_folders.ungrouped_opener = None;
     let Some(port) = s.desktop.native_connection_folders() else { return };
     let Ok(draft) = port.begin(intent.clone()) else { refresh(s); return };
     if s.native_folders.view.as_ref() != Some(&draft.view) {
@@ -114,7 +169,7 @@ fn open(s: &mut AppState, intent: NativeFolderIntent) {
 fn close(s: &mut AppState) {
     let f = &mut s.native_folders;
     if let (Some(token), Some(p)) = (f.token.take(),s.desktop.native_connection_folders()) { p.cancel(&token); }
-    f.owner = None; f.menu = None;
+    f.owner = None; f.menu = None; f.ungrouped_opener = None;
     f.vm = Default::default(); f.error = false; f.ignore_paired_close = false;
 }
 
@@ -136,29 +191,63 @@ fn action(s:&mut AppState, event:Action, token:&str) {
     }
 }
 
+fn cancel_ungrouped_create(state: &mut AppState, token: &str, tx: &mut Tx) {
+    if !owner_current(state) || state.native_folders.token.as_deref() != Some(token)
+        || !state.native_folders.vm.new_group_open
+    {
+        return;
+    }
+    let Some(opener) = state.native_folders.ungrouped_opener.as_ref() else { return; };
+    let ring = opener.ring;
+    let focus_still_in_dialog = tx.focused().is_none_or(|key|
+        key == "input" || key.starts_with("navigator-new-group-dialog"));
+    close(state);
+    if focus_still_in_dialog {
+        tx.focus(UNGROUPED_ROW, ring || tx.by_keys() || tx.focus_visible());
+    }
+}
+
 pub(crate) fn mount(s:&AppState, dark:bool, layer:&mut Vec<El>) {
     if !owner_current(s) { return; }
-    if let Some((name,point,serial)) = &s.native_folders.menu {
-        let target = name.clone();
+    if let Some((target,point,serial)) = &s.native_folders.menu {
         let serial = *serial;
-        let _ = context_menu::<AppState>("navigator-folder-context", el().size(0.0,0.0).a11y_hidden(), Some(*point))
-            .item(Item::new(t("main.ctx.newGroup")).on_select(move |s| {
-                if owner_current(s) && s.native_folders.menu.as_ref().is_some_and(|m| m.2 == serial) { open_new(s); }
-            }))
-            .item(Item::new(t("main.ctx.renameGroup")).on_select(move |s| {
+        let ungrouped = match target {
+            MenuTarget::Named(_) => None,
+            MenuTarget::Ungrouped(opener) => Some(opener.clone()),
+        };
+        let create_label = if ungrouped.is_some() { t("common.newGroup") } else { t("main.ctx.newGroup") };
+        let mut menu = context_menu::<AppState>("navigator-folder-context", el().size(0.0,0.0).a11y_hidden(), Some(*point))
+            .item(Item::new(create_label).on_select(move |s| {
                 if owner_current(s) && s.native_folders.menu.as_ref().is_some_and(|m| m.2 == serial) {
-                    open(s, NativeFolderIntent::Rename { from: target.clone() });
+                    open_new(s);
+                    if s.native_folders.token.is_some() && s.native_folders.vm.new_group_open {
+                        s.native_folders.ungrouped_opener = ungrouped.clone();
+                    }
                 }
-            }))
+            }));
+        if let MenuTarget::Named(name) = target {
+            let from = name.clone();
+            menu = menu.item(Item::new(t("main.ctx.renameGroup")).on_select(move |s| {
+                if owner_current(s) && s.native_folders.menu.as_ref().is_some_and(|m| m.2 == serial) {
+                    open(s, NativeFolderIntent::Rename { from: from.clone() });
+                }
+            }));
+        }
+        let _ = menu
             .on_close(move |s| { if s.native_folders.menu.as_ref().is_some_and(|m| m.2 == serial) { close(s); } })
             .build(kit(dark),layer);
     } else if let Some(token) = &s.native_folders.token {
         let token = token.clone();
-        navigator_dialogs::build_report(&s.native_folders.vm,
+        let dismiss = s.native_folders.ungrouped_opener.as_ref().map(|_| {
+            let token = token.clone();
+            Rc::new(move |state: &mut AppState, tx: &mut Tx| cancel_ungrouped_create(state, &token, tx))
+                as navigator_dialogs::DismissTx<AppState>
+        });
+        navigator_dialogs::build_report_with_new_group_dismiss(&s.native_folders.vm,
             Some(Rc::new(|s: &mut AppState| &mut s.native_folders.vm.new_group_name)),
             Some(Rc::new(|s: &mut AppState| &mut s.native_folders.vm.rename_value)), None,
             Some(Rc::new(move |s,event| action(s,event,&token))), &[], dark, layer,
-            s.native_folders.error.then(|| t("navigator.folder.changed")));
+            s.native_folders.error.then(|| t("navigator.folder.changed")), dismiss);
     }
 }
 

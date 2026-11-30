@@ -190,14 +190,15 @@ pub fn navigator_connections_tree(state: &AppState, theme: tok::Theme, dark: boo
         }
     }
     let all_expanded = filtering || !state.collapsed.contains(ALL_GROUP_KEY);
-    tree = tree.child(connection_group_header(
+    let ungrouped = connection_group_header(
         "nav-group-all",
         t("main.ungrouped"),
         all.len(),
         all_expanded,
         ALL_GROUP_KEY,
         theme,
-    ));
+    );
+    tree = tree.child(super::navigator::folder_live::bind_ungrouped_menu(ungrouped, state));
     if all_expanded {
         if all.is_empty() {
             tree = tree.child(nav_empty_row(
