@@ -3,14 +3,14 @@ use std::rc::Rc;
 
 use datazen_ui_api::{
     build_safe_table_sql_template, native_sql_close::Owner, DatabaseRegistry,
-    NativeStructureTarget, TableContext, TableSqlActionKind,
+    NativeStructureTarget, TableContext, TableSqlActionKind, TabKind,
 };
 use rune::{El, PointerPress, Tx};
 
 use crate::{
     i18n::t,
     state_def::AppState,
-    types::{Section, TableView},
+    types::{QuerySidebarPanel, Section, TableView},
     ui::{kit::kit, menu::{context_menu, Item}},
 };
 
@@ -233,6 +233,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if matches!(&request.target, Target::Database(_)) {
         let new_query = request.lease.clone();
         let copy = request.lease.clone();
+        let history = request.lease.clone();
         let close = request.lease.clone();
         let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
         let _ = context_menu::<AppState>("navigator-sqlite-database", anchor, Some(request.point))
@@ -251,6 +252,24 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 if !current(state, &request) { return; }
                 if let Target::Database(database) = request.target {
                     tx.copy(database);
+                }
+            }))
+            .item(Item::new(t("query.historyTitle")).on_select(move |state| {
+                let Some(request) = consume(state, &history) else { return; };
+                if !matches!(&request.target, Target::Database(_)) || !current(state, &request) {
+                    return;
+                }
+                let already_query = state.tabs.selected().is_some_and(|tab| tab.kind == TabKind::Query);
+                let existing = state.tabs.tabs().iter().find(|tab| tab.kind == TabKind::Query)
+                    .map(|tab| tab.id);
+                let opened = match (already_query, existing) {
+                    (true, _) => true,
+                    (false, Some(tab)) => state.select_tab(tab),
+                    (false, None) => state.open_query_tab("Query").is_some(),
+                };
+                if opened {
+                    // This existing sidebar reads local query history only.
+                    state.select_query_sidebar(QuerySidebarPanel::History);
                 }
             }))
             .on_close(move |state| { let _ = consume(state, &close); })
