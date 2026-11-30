@@ -144,6 +144,40 @@ pub mod settings_content_state;
 // SettingRow, ToggleRow).
 pub mod settings_ui;
 
+fn owns_native_log_level(state: &AppState) -> bool {
+    state.active == Section::Settings
+        && state.settings_section() == "logging"
+        && state.desktop.native_log_level().is_some()
+}
+
+fn toggle_native_log_level_select(state: &mut AppState, which: settings_content_state::SettingsSelect) {
+    use settings_content_state::SettingsSelect;
+    if owns_native_log_level(state) && which == SettingsSelect::LogLevel
+        && state.settings_content.open_select.is_none_or(|open| open == SettingsSelect::LogLevel)
+    {
+        state.settings_content.toggle_select(which);
+    }
+}
+
+fn close_native_log_level_select(state: &mut AppState) {
+    use settings_content_state::SettingsSelect;
+    if owns_native_log_level(state) && state.settings_content.open_select == Some(SettingsSelect::LogLevel) {
+        state.settings_content.close_select();
+    }
+}
+
+fn choose_native_log_level(state: &mut AppState, field: settings_content_state::SettingsField) {
+    use settings_content_state::{SettingsField, SettingsSelect};
+    let SettingsField::LogLevel(value) = field else { return; };
+    if !owns_native_log_level(state) || state.settings_content.open_select != Some(SettingsSelect::LogLevel) {
+        return;
+    }
+    state.settings_content.close_select();
+    if let Some(level) = datazen_ui_api::types::LogLevel::from_wire(&value) {
+        state.settings_content.native_log_level_error = state.desktop.set_native_log_level(level).err();
+    }
+}
+
 /// A6: grouped settings navigation (2 groups, 12 sections) with deep-link
 /// selection by section key. Only the active section's content renders so
 /// navigation switching is observable and addressable.
@@ -166,17 +200,9 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
             });
             return shell
                 .native_log_level(level, error)
-                .on_select_toggle(|state, which| state.settings_content.toggle_select(which))
-                .on_select_close(|state| state.settings_content.close_select())
-                .on_update_field(|state, field| {
-                    if let SettingsField::LogLevel(value) = field {
-                        state.settings_content.close_select();
-                        if let Some(level) = datazen_ui_api::types::LogLevel::from_wire(&value) {
-                            state.settings_content.native_log_level_error =
-                                state.desktop.set_native_log_level(level).err();
-                        }
-                    }
-                })
+                .on_select_toggle(toggle_native_log_level_select)
+                .on_select_close(close_native_log_level_select)
+                .on_update_field(choose_native_log_level)
                 .build();
         }
     }
