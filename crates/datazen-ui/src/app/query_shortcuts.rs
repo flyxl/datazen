@@ -95,6 +95,28 @@ impl AppState {
     }
 }
 
+/// The stock Community Query canvas adds cursors with Alt+Shift+Up/Down.
+pub(super) fn add_vertical_carets(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    use rune::Key;
+    let down = match ev.key {
+        Key::Up => false,
+        Key::Down => true,
+        _ => return false,
+    };
+    let chord = Chord::new(if down { ChordKey::Down } else { ChordKey::Up })
+        .with(ChordMod::Alt).with(ChordMod::Shift);
+    if !chord.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
+        return false;
+    }
+    if let Some(viewport) = state.query_editor_viewport() {
+        if state.sql.add_query_vertical_carets(down) {
+            tx.scroll_into_view_in(viewport.anchor, "sql-caret");
+        }
+    }
+    // The stock binding prevents fallback even at the document edge.
+    true
+}
+
 pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !state.has_query_shortcut_context() {
         return false; // Linux/Windows retain their existing New Connection fallback.
