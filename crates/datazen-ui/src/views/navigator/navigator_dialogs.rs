@@ -81,6 +81,7 @@ pub enum NavigatorDialogsAction {
 type ActionFn<S> = Rc<dyn Fn(&mut S, NavigatorDialogsAction) + 'static>;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
 type FilterFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ObjectFilterVm>;
+pub(super) type DismissTx<S> = Rc<dyn Fn(&mut S, &mut rune::Tx)>;
 
 fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: NavigatorDialogsAction) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
@@ -174,6 +175,22 @@ pub(crate) fn build_report<S: 'static>(
     layer: &mut Vec<El>,
     notice: Option<&str>,
 ) {
+    build_report_with_new_group_dismiss(vm, new_group_edit, rename_edit, filter_vm,
+        on_action, confirm_dialogs, dark, layer, notice, None)
+}
+
+pub(super) fn build_report_with_new_group_dismiss<S: 'static>(
+    vm: &NavigatorDialogsVm,
+    new_group_edit: Option<EditFn<S>>,
+    rename_edit: Option<EditFn<S>>,
+    filter_vm: Option<FilterFn<S>>,
+    on_action: Option<ActionFn<S>>,
+    confirm_dialogs: &[El],
+    dark: bool,
+    layer: &mut Vec<El>,
+    notice: Option<&str>,
+    new_dismiss: Option<DismissTx<S>>,
+) {
     let k = kit(dark);
 
     if vm.new_group_open {
@@ -195,7 +212,16 @@ pub(crate) fn build_report<S: 'static>(
             .collect();
         let submit = emit_many(&on_action, submit_actions.clone());
         field = field.on_submit(move |s: &mut S, _tx: &mut rune::Tx| submit(s));
-        Dialog::new(NEW_GROUP, t("common.newGroup"))
+        let no_action = None;
+        let mut cancel = footer(
+            k, &format!("{NEW_GROUP}-cancel"), t("common.cancel"),
+            if new_dismiss.is_some() { &no_action } else { &on_action },
+            NavigatorDialogsAction::CloseNewGroup, false,
+        );
+        if let Some(dismiss) = new_dismiss.clone() {
+            cancel = cancel.on_press_tx(move |state: &mut S, tx| dismiss(state, tx));
+        }
+        let dialog = Dialog::new(NEW_GROUP, t("common.newGroup"))
             .open(true)
             .fit()
             .width(360.0)
@@ -203,14 +229,7 @@ pub(crate) fn build_report<S: 'static>(
                 rune::col().w_full().gap(4.0).child(field.build(dark))
                     .child(rune::text(msg.to_owned()).key("navigator-folder-status").wrap())
             } else { field.build(dark) })
-            .footer(footer(
-                k,
-                &format!("{NEW_GROUP}-cancel"),
-                t("common.cancel"),
-                &on_action,
-                NavigatorDialogsAction::CloseNewGroup,
-                false,
-            ))
+            .footer(cancel)
             .footer(footer_actions(
                 k,
                 &format!("{NEW_GROUP}-ok"),
@@ -221,9 +240,12 @@ pub(crate) fn build_report<S: 'static>(
                     .chain(std::iter::once(NavigatorDialogsAction::CloseNewGroup))
                     .collect(),
                 true,
-            ))
-            .on_close::<S>(emit(&on_action, NavigatorDialogsAction::CloseNewGroup))
-            .build(k, layer);
+            ));
+        if let Some(dismiss) = new_dismiss.as_ref().cloned() {
+            dialog.on_close_tx(move |state: &mut S, tx| dismiss(state, tx)).build(k, layer);
+        } else {
+            dialog.on_close::<S>(emit(&on_action, NavigatorDialogsAction::CloseNewGroup)).build(k, layer);
+        }
     }
 
     if let Some(old) = vm.renaming_group.as_ref() {
