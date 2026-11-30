@@ -204,7 +204,19 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
         .focusable(true).h(36.0).px(18.0).center().radius(k.radius.md)
         .fill(k.c.bg_accent).hover(k.c.submit_hover)
         .child(text(run).font(LABEL).color(k.c.submit_fg))
-        .on_press(ask);
+        .on_press(ask)
+        .on_key(|s: &mut AppState, event, tx| {
+            if event.key != Key::Enter || event.mods != rune::Mods::default()
+                || !tx.by_keys() || tx.focused() != Some("data-cleanup-workflow-run")
+                || !is_current(s) || s.settings_content.workflow_retention.pending.is_some()
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                ask(s);
+            }
+            true
+        });
     let title = t("settings.dataCleanup.title");
     let scope = Checkbox::new("data-cleanup-scope-workflow", form.selected)
         .label(t("settings.dataCleanup.scopeWorkflow"))

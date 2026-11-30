@@ -558,7 +558,7 @@ pub fn object_tree(state: &AppState, theme: tok::Theme) -> El {
             theme,
         )
         .on_press(move |state: &mut AppState| state.toggle_expand(&db_path));
-        rows.push(db_row);
+        rows.push(object_structure::bind_database(state, &database.name, db_row));
         if !db_collapsed {
             rows.extend(schema_rows);
         }
