@@ -386,7 +386,7 @@ fn default_table_sort_row(
         PrimaryKeyDesc => labels[1],
         Unordered => labels[2],
     };
-    let select = Select::new("settings-default-table-sort", &labels)
+    let mut select = Select::new("settings-default-table-sort", &labels)
         .values(&[PrimaryKeyAsc.as_str(), PrimaryKeyDesc.as_str(), Unordered.as_str()])
         .current(Some(current))
         .label(label)
@@ -421,6 +421,23 @@ fn default_table_sort_row(
         .border(1.0, k.c.border_base)
         .pl(3.0)
         .pr(8.0);
+    // Open the closed field on focused Return, following the existing
+    // Row Count Mode bridge. Only choosing an option writes the setting.
+    if state.settings_content.open_select.is_none() {
+        select = select.on_key(|state: &mut AppState, event, tx| {
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                || tx.focused() != Some("settings-default-table-sort-trigger")
+                || !data_browsing_route(state)
+                || state.settings_content.open_select.is_some()
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                state.settings_content.toggle_select(SettingsSelect::DefaultTableSort);
+            }
+            true
+        });
+    }
     hinted_setting_row(k, "settings-default-table-sort-row", label, t("settings.defaultTableSort.hint"), select)
 }
 
