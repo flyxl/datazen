@@ -134,9 +134,10 @@ fn is_current(state: &AppState) -> bool {
 }
 
 fn open(state: &mut AppState, id: Option<&str>) {
-    if !is_current(state) || !state.native_tunnels.loaded {
+    if !is_current(state) || !state.native_tunnels.loaded || state.native_tunnels.form.open {
         return;
     }
+    let Some(epoch) = state.native_tunnels.epoch.checked_add(1) else { return };
     state.native_tunnels.form = match id {
         None => HttpProxyEditor { open: true, ..HttpProxyEditor::default() },
         Some(id) => match state.desktop.native_http_proxy_definition(id) {
@@ -148,11 +149,21 @@ fn open(state: &mut AppState, id: Option<&str>) {
             }
         },
     };
-    state.native_tunnels.epoch = state.native_tunnels.epoch.wrapping_add(1);
+    state.native_tunnels.epoch = epoch;
 }
 
-fn save(state: &mut AppState) {
-    if !is_current(state) || !state.native_tunnels.form.open {
+fn owns_draft(state: &AppState, epoch: u64) -> bool {
+    is_current(state) && state.native_tunnels.form.open && state.native_tunnels.epoch == epoch
+}
+
+fn dismiss(state: &mut AppState, epoch: u64) {
+    if owns_draft(state, epoch) {
+        state.retire_native_tunnel_editor();
+    }
+}
+
+fn save(state: &mut AppState, epoch: u64) {
+    if !owns_draft(state, epoch) {
         return;
     }
     let form = &state.native_tunnels.form;
@@ -180,6 +191,7 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
     if !form.open {
         return;
     }
+    let epoch = state.native_tunnels.epoch;
     let mut field_overlays = Vec::new();
     let fields = HttpProxyTunnelFields::new(
         &form.value,
@@ -260,16 +272,16 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
     }
 
     Dialog::new(KEY, t(title))
-        .open(true).open_epoch(state.native_tunnels.epoch).width(540.0).fill_height().max_height(680.0)
+        .open(true).open_epoch(epoch).width(540.0).fill_height().max_height(680.0)
         .description(t("settings.tunnels.editor.description"))
-        .on_close(AppState::retire_native_tunnel_editor)
+        .on_close(move |s| dismiss(s, epoch))
         .child(body)
         .footer(row().gap(8.0).justify_end()
             .child(Button::new(t("common.cancel")).variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Small).on_press(AppState::retire_native_tunnel_editor)
+                .control_size(ControlSize::Small).on_press(move |s| dismiss(s, epoch))
                 .build(k).key("tunnel-edit-cancel"))
             .child(Button::new(t("common.save")).control_size(ControlSize::Small)
-                .disabled(form.proxy().is_none()).on_press(save).build(k).key("tunnel-edit-save")))
+                .disabled(form.proxy().is_none()).on_press(move |s| save(s, epoch)).build(k).key("tunnel-edit-save")))
         .build(k, layer);
     layer.extend(field_overlays);
 }
