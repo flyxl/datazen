@@ -227,6 +227,7 @@ fn native_table_pager_distinguishes_exact_estimated_and_unknown_counts() {
 
     let mut grid = DataGrid::new();
     let mut read = NativeTablePage {
+        applied_plan: None,
         cell_copy_kinds: Vec::new(),
         column_types: vec!["INTEGER".into()],
         page: TablePage {
@@ -299,6 +300,7 @@ fn native_table_column_types_cannot_outlive_their_page() {
 
     let mut grid = DataGrid::new();
     let mut read = NativeTablePage {
+        applied_plan: None,
         cell_copy_kinds: Vec::new(),
         page: TablePage {
             table: "first".into(),

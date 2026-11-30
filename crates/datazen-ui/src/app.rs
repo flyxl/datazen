@@ -148,6 +148,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         || state.query_snippet_menu_owner().is_some()
         || crate::data_grid::freeze::blocks_grid_keys(state)
         || crate::data_grid::field_filter::blocks_grid_keys(state)
+        || crate::data_grid::filter_sql::blocks_grid_keys(state)
     {
         return true;
     }
@@ -383,6 +384,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.retire_stale_query_favorite();
     dirty |= crate::data_grid::freeze::retire_stale_menu(state);
     dirty |= crate::data_grid::field_filter::retire_stale_popup(state);
+    dirty |= crate::data_grid::filter_sql::retire_stale(state);
     dirty |= state.restore_query_editor_scroll(tx);
     dirty |= state.poll_native_query_format(now, tx);
     dirty |= state.poll_workflow_format(now, tx);

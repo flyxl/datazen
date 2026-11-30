@@ -209,6 +209,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
             // Give this table canvas that role without changing the status
             // wells, cells, or any query/result-preview surface.
             let live_sqlite = live_sqlite_table_page(state);
+            crate::data_grid::filter_sql::mount(state, dark, layer);
             let viewport = if live_sqlite {
                 crate::ui::theme::colors(dark).surface
             } else {
