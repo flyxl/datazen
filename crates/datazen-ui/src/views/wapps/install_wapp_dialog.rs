@@ -99,11 +99,16 @@ pub struct WappPackagePreview {
     pub manifest: WappManifestVm,
 }
 
+fn chooser_current(state: &AppState, epoch: u64) -> bool {
+    state.install_wapp_open && state.install_wapp_epoch == epoch
+}
+
 /// The install dialog over the window, branch by branch. The root modal
 /// layer (`views/modals.rs::modal_layer`) mounts it while
 /// [`AppState::install_wapp_open`] is set, the way React's portal hosts it
 /// for the management page.
 pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
+    let epoch = state.install_wapp_epoch;
     let k = kit(dark);
     // React: `step === 'review' && manifest` — a review without a preview
     // falls back to the select body, exactly as the JSX condition does.
@@ -134,9 +139,18 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
                     // React: `disabled={installing}` — a back press must not
                     // drop a package mid-install.
                     .disabled(state.install_wapp_installing)
-                    .on_press(|state: &mut AppState| state.back_to_install_wapp_select())
                     .build(k)
-                    .key("extension-install-back"),
+                    .key("extension-install-back")
+                    .focus_highlight(k.c.hover)
+                    .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
+                        if chooser_current(state, epoch)
+                            && state.install_wapp_step == InstallWappStep::Review
+                            && !state.install_wapp_installing
+                        {
+                            state.back_to_install_wapp_select();
+                            tx.focus("extension-install-browse-zip", tx.by_keys());
+                        }
+                    }),
             )
             .footer(
                 Button::new(if state.install_wapp_installing {
@@ -162,19 +176,31 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
                 .control_size(ControlSize::ExtraLarge)
                 // React: `disabled={inspecting}` — the picker stays up.
                 .disabled(state.install_wapp_inspecting)
-                .on_press(|state: &mut AppState| state.close_install_wapp_dialog())
                 .build(k)
-                .key("extension-install-cancel"),
+                .key("extension-install-cancel")
+                .focus_highlight(k.c.hover)
+                .on_press(move |state: &mut AppState| {
+                    if chooser_current(state, epoch)
+                        && (state.install_wapp_step != InstallWappStep::Review
+                            || state.install_wapp_preview.is_none())
+                        && !state.install_wapp_inspecting
+                    {
+                        state.close_install_wapp_dialog();
+                    }
+                }),
         );
     }
 
-    dialog.on_close(|state: &mut AppState| state.close_install_wapp_dialog())
+    dialog.on_close(move |state: &mut AppState| {
+        if chooser_current(state, epoch) { state.close_install_wapp_dialog(); }
+    })
 }
 
 /// The select step: the prompt and the two pick buttons
 /// (`InstallWappDialog.tsx:165-195`), plus the error branch a failed pick
 /// leaves behind.
 fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
+    let epoch = state.install_wapp_epoch;
     let k = kit(dark);
     let mut body = col().key("extension-install-select").w_full().gap(12.0);
     body = body.child(
@@ -203,11 +229,17 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::ExtraLarge)
         .disabled(state.install_wapp_inspecting)
-        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-            state.begin_install_wapp_pick(WappPackageKind::Zip, tx)
-        })
         .build(k)
-        .key("extension-install-browse-zip"),
+        .key("extension-install-browse-zip")
+        .focus_highlight(k.c.hover)
+        .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
+            if chooser_current(state, epoch)
+                && (state.install_wapp_step != InstallWappStep::Review
+                    || state.install_wapp_preview.is_none())
+            {
+                state.begin_install_wapp_pick(WappPackageKind::Zip, tx);
+            }
+        }),
     );
     picks = picks.child(
         Button::new(if state.install_wapp_inspecting {
@@ -218,11 +250,17 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::ExtraLarge)
         .disabled(state.install_wapp_inspecting || state.desktop.wapp_listing_is_read_only())
-        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-            state.begin_install_wapp_pick(WappPackageKind::Folder, tx)
-        })
         .build(k)
-        .key("extension-install-browse-folder"),
+        .key("extension-install-browse-folder")
+        .focus_highlight(k.c.hover)
+        .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
+            if chooser_current(state, epoch)
+                && (state.install_wapp_step != InstallWappStep::Review
+                    || state.install_wapp_preview.is_none())
+            {
+                state.begin_install_wapp_pick(WappPackageKind::Folder, tx);
+            }
+        }),
     );
     body = body.child(picks);
     if let Some(error) = state.install_wapp_error.clone() {
