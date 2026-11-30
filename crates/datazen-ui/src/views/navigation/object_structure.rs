@@ -1,8 +1,11 @@
 //! Exact, read-only table actions for mounted Native navigator leaves.
 use std::rc::Rc;
 
-use datazen_ui_api::{native_sql_close::Owner, NativeStructureTarget};
-use rune::{El, PointerPress};
+use datazen_ui_api::{
+    build_safe_table_sql_template, native_sql_close::Owner, DatabaseRegistry,
+    NativeStructureTarget, TableContext, TableSqlActionKind,
+};
+use rune::{El, PointerPress, Tx};
 
 use crate::{
     i18n::t,
@@ -173,6 +176,36 @@ fn open(state: &mut AppState, lease: &Rc<()>, view: TableView) {
     }
 }
 
+fn table_draft_target<'a>(state: &AppState, request: &'a Request) -> Option<&'a NativeStructureTarget> {
+    let Target::Table(target) = &request.target else { return None; };
+    // Same single-database query scope as the database-row command. Do
+    // not borrow the active worksheet's independent database selection.
+    (target.schema == "main" && database_owner(state, &target.database).as_ref() == Some(&request.owner)
+        && current(state, request)).then_some(target)
+}
+
+fn open_table_draft(state: &mut AppState, tx: &mut Tx, lease: &Rc<()>) {
+    let Some(request) = consume(state, lease) else { return; };
+    let Some(target) = table_draft_target(state, &request) else { return; };
+    let context = TableContext {
+        connection_id: target.connection.clone(),
+        db_session_id: request.owner.host_token.clone(),
+        database_type: "sqlite".into(),
+        database: target.database.clone(),
+        schema: Some(target.schema.clone()),
+        table_name: target.table.clone(),
+    };
+    // SQLite uses the API's ANSI double-quote fallback. Use its shared SELECT
+    // draft builder with the exact names, not a second parser/quoting policy.
+    let Some(sql) = build_safe_table_sql_template(&context, TableSqlActionKind::Select, &DatabaseRegistry::default())
+    else { return; };
+    if state.open_query_tab("Query").is_some() {
+        state.sql = crate::sql_editor::SqlEditor::from_doc(sql);
+        state.sql.focus();
+        tx.focus("sql-editor-scroll", tx.by_keys());
+    }
+}
+
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state.navigator_table_structure_menu.as_ref() else { return; };
     if !current(state, request) { return; }
@@ -208,7 +241,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let copy = request.lease.clone();
     let close = request.lease.clone();
     let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
-    let _ = context_menu::<AppState>(KEY, anchor, Some(request.point))
+    let mut menu = context_menu::<AppState>(KEY, anchor, Some(request.point))
         .item(Item::new(t("schemaTree.openTable")).on_select(move |state| {
             open(state, &data, TableView::Data);
         }))
@@ -225,7 +258,16 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     tx.copy(target.table);
                 }
             }
-        }))
+        }));
+    // Optional actions go last to keep the existing mounted items' positional keys
+    // stable while eligibility changes under an outstanding pointer gesture.
+    if table_draft_target(state, request).is_some() {
+        let draft = request.lease.clone();
+        menu = menu.item(Item::new(t("common.newQuery")).on_select_tx(move |state, tx| {
+            open_table_draft(state, tx, &draft);
+        }));
+    }
+    let _ = menu
         .on_close(move |state| { let _ = consume(state, &close); })
         .build(kit(dark), layer);
 }
