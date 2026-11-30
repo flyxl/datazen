@@ -1103,7 +1103,7 @@ impl AppState {
                 self.apply_native_transfer_history(epoch, result);
             }
             AdapterDelivery::NativeTransferFinished { epoch, result } => {
-                self.native_transfer.run_completed(epoch, result);
+                self.finish_native_transfer_worker(epoch, result);
             }
             AdapterDelivery::NativeCsvReviewed { epoch, result } => {
                 self.csv_reviewed(epoch, result);

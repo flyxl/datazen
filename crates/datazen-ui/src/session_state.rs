@@ -42,6 +42,7 @@ impl AppState {
             self.retire_workflow_csv_picker();
             self.cancel_connection_rename();
             self.retire_native_transfer_history();
+            self.retire_native_transfer_worker_error();
             self.navigator_connection_menu = None;
             self.close_add_to_dashboard();
             self.close_native_object_search();
@@ -120,6 +121,7 @@ impl AppState {
         crate::views::navigator_saved_object_filter::retire(self);
         self.cancel_connection_rename();
         self.retire_native_transfer_history();
+        self.retire_native_transfer_worker_error();
         self.navigator_saved_delete.retire_focus_origin();
         self.settings_return_section = Some(self.active);
         self.set_settings_section(subsection.unwrap_or("general"));
