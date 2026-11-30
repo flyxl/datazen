@@ -19,8 +19,11 @@ pub(crate) fn list(profile: &Path) -> Result<Vec<NativeInstalledLanguagePack>, E
         if kind.is_symlink() { return Err(Error::InvalidInstalledPack); }
         if !kind.is_dir() { continue; }
         if rows.len() >= 128 { return Err(Error::InvalidInstalledPack); }
-        let verified = manager.read_messages(&name).map_err(|_| Error::InvalidInstalledPack)?;
-        rows.push(NativeInstalledLanguagePack { code: verified.code, label: verified.label });
+        let verified = manager.summary(&name).map_err(|_| Error::InvalidInstalledPack)?;
+        rows.push(NativeInstalledLanguagePack {
+            code: verified.code, label: verified.label, version: verified.version,
+            message_count: verified.message_count, author: verified.author,
+        });
     }
     rows.sort_by(|a, b| a.code.cmp(&b.code));
     Ok(rows)
@@ -58,12 +61,14 @@ mod tests {
         assert!(!packs.exists());
         let ja = packs.join("ja");
         fs::create_dir_all(&ja).unwrap();
-        let manifest = br#"{"packVersion":1,"code":"ja","label":"Japanese","version":"1.0.0"}"#;
+        let manifest = br#"{"packVersion":1,"code":"ja","label":"Japanese","version":"1.2.3","author":"Fixture Author"}"#;
         let core = br#"{"common.ok":"OK"}"#;
         fs::write(ja.join("manifest.json"), manifest).unwrap();
         fs::write(ja.join("core.json"), core).unwrap();
+        fs::write(ja.join("connection.json"), br#"{"common.ok":"Also OK"}"#).unwrap();
         assert_eq!(list(tmp.path()).unwrap(), vec![NativeInstalledLanguagePack {
-            code: "ja".into(), label: "Japanese".into(),
+            code: "ja".into(), label: "Japanese".into(), version: "1.2.3".into(),
+            message_count: 2, author: Some("Fixture Author".into()),
         }]);
         assert_eq!(fs::read(ja.join("manifest.json")).unwrap(), manifest.to_vec());
         assert_eq!(fs::read(ja.join("core.json")).unwrap(), core.to_vec());
@@ -211,6 +216,9 @@ fn publish_review(
     {
         return Err(InstallError::Invalid);
     }
+    let message_count = validated.domains.iter()
+        .try_fold(0usize, |total, domain| total.checked_add(domain.message_count))
+        .ok_or(InstallError::Invalid)?;
     let code = validated.manifest.code;
     let verified_dir = open(&stage, directory_flags, Mode::empty())
         .map_err(|_| InstallError::Unreadable)?;
@@ -226,7 +234,10 @@ fn publish_review(
         } else {
             InstallError::Unreadable
         })?;
-    Ok(NativeInstalledLanguagePack { code, label: validated.manifest.label })
+    Ok(NativeInstalledLanguagePack {
+        code, label: validated.manifest.label, version: validated.manifest.version,
+        message_count, author: validated.manifest.author,
+    })
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

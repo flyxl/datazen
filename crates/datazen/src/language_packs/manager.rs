@@ -90,6 +90,28 @@ impl LanguagePackManager {
         summaries
     }
 
+    /// Validate one installed pack and return metadata from that same read.
+    /// Unlike the gallery list, invalid input is returned to the caller.
+    pub fn summary(&self, code: &str) -> Result<LanguagePackSummary, String> {
+        validate_locale_code(code)?;
+        let inspection = validate_pack_dir(&self.packs_dir.join(code))?;
+        if inspection.manifest.code != code {
+            return Err("invalid language pack: directory code does not match manifest".into());
+        }
+        let message_count = inspection.domains.iter()
+            .try_fold(0usize, |total, domain| total.checked_add(domain.message_count))
+            .ok_or("invalid language pack: message count overflow")?;
+        Ok(LanguagePackSummary {
+            code: inspection.manifest.code,
+            label: inspection.manifest.label,
+            version: inspection.manifest.version,
+            author: inspection.manifest.author,
+            description: inspection.manifest.description,
+            message_count,
+            file_name: code.into(),
+        })
+    }
+
     /// 读取一个已装包的全部译文（manifest 现读取 label；域文件按字母序
     /// 合并、后者胜——与内置全量合并同语义，跨域重复键合法）。
     ///
