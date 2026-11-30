@@ -83,7 +83,7 @@ impl AppState {
         }
     }
 
-    fn handle_query_favorite_action(&mut self, epoch: u64, action: QueryTransactionModalAction) {
+    fn handle_query_favorite_action(&mut self, epoch: u64, action: QueryTransactionModalAction, tx: &mut Tx) {
         use QueryTransactionModalAction::{FavoriteCancel, FavoriteSave};
 
         // Don't let a late callback from a removed/previous modal write,
@@ -91,22 +91,37 @@ impl AppState {
         if self.native_query_favorite.epoch != epoch || !self.native_query_favorite_active() {
             return;
         }
-        match action {
-            FavoriteCancel => self.close_query_favorite(),
+        let closed = match action {
+            FavoriteCancel => true,
             FavoriteSave if can_save_favorite(&self.native_query_favorite.name.text) => {
                 let Some(draft) = self.native_query_favorite.pending.as_ref() else { return };
                 let result = self.desktop.save_favorite(
                     &draft.connection, self.native_query_favorite.name.text.trim(), &draft.sql,
                 );
                 if result.is_ok() {
-                    self.close_query_favorite();
+                    true
                 } else {
                     // The host error may contain a local path. Keep the form
                     // retryable and show a localized, non-sensitive error.
                     self.native_query_favorite.save_failed = true;
+                    false
                 }
             }
-            _ => {}
+            _ => false,
+        };
+        if !closed { return; }
+
+        // Both production openers capture an exact Query draft, and dispatch
+        // above checked its epoch, attachment, and selected viewport. Do not
+        // steal an unrelated focus that already left the live modal.
+        let restore = !self.result_focused
+            && tx.focused().is_none_or(|key| {
+                key == "input" || key.starts_with("query-favorite-")
+            });
+        self.close_query_favorite();
+        if restore {
+            self.sql.focus();
+            tx.focus("sql-editor-scroll", tx.by_keys() || tx.focus_visible());
         }
     }
 }
@@ -136,8 +151,10 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         favorite_dialog_sql: draft.sql.clone(),
     };
     let host = QueryTransactionHostPort {
-        on_action: Some(Rc::new(move |s: &mut AppState, action| s.handle_query_favorite_action(epoch, action))),
+        on_action: None,
         favorite_name_edit: Some(Rc::new(|s: &mut AppState| &mut s.native_query_favorite.name)),
     };
-    build_live_favorite(&favorite, &host, epoch, form.save_failed, dark, layer);
+    build_live_favorite(&favorite, &host, epoch, form.save_failed, dark, layer, Some(Rc::new(
+        move |s: &mut AppState, action, tx| s.handle_query_favorite_action(epoch, action, tx),
+    )));
 }
