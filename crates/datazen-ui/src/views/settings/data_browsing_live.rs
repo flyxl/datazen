@@ -445,7 +445,7 @@ fn grid_density_row(state: &AppState, density: GridDensity, k: &Kit, overlays: &
     let label = t("settings.gridDensity");
     let values = GridDensity::ALL.map(GridDensity::as_str);
     let labels = GridDensity::ALL.map(|density| t(density.label_key()));
-    let select = Select::new("settings-grid-density", &labels)
+    let mut select = Select::new("settings-grid-density", &labels)
         .values(&values)
         .current(Some(t(density.label_key())))
         .label(label)
@@ -475,6 +475,21 @@ fn grid_density_row(state: &AppState, density: GridDensity, k: &Kit, overlays: &
         .border(1.0, k.c.border_base)
         .pl(3.0)
         .pr(8.0);
+    if state.settings_content.open_select.is_none() {
+        select = select.on_key(|state: &mut AppState, event, tx| {
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                || tx.focused() != Some("settings-grid-density-trigger")
+                || !data_browsing_route(state)
+                || state.settings_content.open_select.is_some()
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                state.settings_content.toggle_select(SettingsSelect::GridDensity);
+            }
+            true
+        });
+    }
     hinted_setting_row(k, "settings-grid-density-row", label, t("settings.gridDensity.hint"), select)
 }
 
