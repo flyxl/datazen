@@ -36,6 +36,7 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
+            self.navigator_saved_delete.retire_focus_origin();
             self.retire_workflow_csv_picker();
             self.cancel_connection_rename();
             self.retire_native_transfer_history();
@@ -113,6 +114,7 @@ impl AppState {
         }
         self.cancel_connection_rename();
         self.retire_native_transfer_history();
+        self.navigator_saved_delete.retire_focus_origin();
         self.settings_return_section = Some(self.active);
         self.set_settings_section(subsection.unwrap_or("general"));
         if self.active == Section::Workspace {
@@ -259,6 +261,7 @@ impl AppState {
         // port's instant path answers when the host declines.
         self.close_navigator_value_search();
         self.close_native_object_search();
+        self.navigator_saved_delete.retire_focus_origin();
         self.record_recent_connection(id);
         let generation = self.next_read_generation();
         if self.desktop.begin_job(AdapterJob::OpenConnection {

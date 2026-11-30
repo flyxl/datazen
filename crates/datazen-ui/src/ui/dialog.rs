@@ -52,7 +52,7 @@
 //! `rail-workspace` instead of `connection-new`, and a dialog opens focused on
 //! its first control (`connection-name-input`) instead of its close button.
 
-use rune::{col, row, text, Color, El, ScrollSpec, TextStyle};
+use rune::{col, row, text, Color, El, ScrollSpec, TextStyle, Tx};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 
 /// Panel corner radius (React's `rounded-xl`).
@@ -252,6 +252,14 @@ impl Dialog {
         let button = f.clone();
         self.dismiss = Some(Box::new(move |e| e.on_press(button)));
         self.close = Some(Box::new(move |e| e.modal(true, f)));
+        self
+    }
+
+    /// Track owned focus handoff during modal dismissal.
+    pub fn on_close_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> Self {
+        let button = f.clone();
+        self.dismiss = Some(Box::new(move |e| e.on_press_tx(button)));
+        self.close = Some(Box::new(move |e| e.modal_tx(true, f)));
         self
     }
 

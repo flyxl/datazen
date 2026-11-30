@@ -19,6 +19,8 @@ pub(crate) struct Request {
     query_session: Option<u32>,
     delete_live_scope: Option<Option<datazen_ui_api::native_sql_close::Owner>>,
     lease: Rc<()>,
+    from_recent: bool,
+    shown_inventory: Rc<()>,
 }
 
 fn name_for_id<'a>(profiles: &'a [ConnectionProfile], id: &str) -> Option<&'a str> {
@@ -55,7 +57,7 @@ fn query_session(state: &AppState, id: &str) -> Option<u32> {
     state.navigator_value_search_session_generation
 }
 
-pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile) -> El {
+pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, from_recent: bool) -> El {
     if mounted_name(state, &rendered.id) != Some(rendered.name.as_str()) {
         return row;
     }
@@ -65,12 +67,14 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile) -> E
     let shown_name = rendered.name.clone();
     let rendered_query_session = query_session(state, &id);
     let rendered_delete_scope = super::saved_delete::scope(state, &id, &shown_name);
+    let shown_inventory = state.navigator_saved_delete.inventory_revision();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if state.active != rendered_section || state.desktop_connection != rendered_connection
             || mounted_name(state, &id) != Some(shown_name.as_str())
         {
             return;
         }
+        state.navigator_saved_delete.retire_focus_origin();
         state.navigator_connection_menu = Some(Request {
             section: state.active,
             connection: state.desktop_connection.clone(),
@@ -81,6 +85,8 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile) -> E
             delete_live_scope: rendered_delete_scope.clone().filter(|scope|
                 super::saved_delete::scope(state, &id, &shown_name).as_ref() == Some(scope)),
             lease: Rc::new(()),
+            from_recent,
+            shown_inventory: Rc::clone(&shown_inventory),
         });
     })
 }
@@ -128,10 +134,12 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     if delete_is_current(state, request) {
         let delete_lease = request.lease.clone();
-        menu = menu.item(Item::new(t("common.delete")).on_select(move |state| {
+        menu = menu.item(Item::new(t("common.delete")).on_select_tx(move |state, tx| {
             let Some(request) = consume(state, &delete_lease) else { return };
             if current(state, &request) && delete_is_current(state, &request) {
-                super::saved_delete::start(state, &request.id, &request.shown_name);
+                let prefix = if request.from_recent { "nav-conn-recent-" } else { "nav-conn-" };
+                super::saved_delete::start(state, &request.id, &request.shown_name, format!("{prefix}{}", request.id),
+                    tx.by_keys() || tx.focus_visible(), request.shown_inventory);
             }
         })).separator();
     }
@@ -166,7 +174,7 @@ mod tests {
     fn old_actions_cannot_consume_a_new_opening_for_the_same_profile() {
         let mut state = AppState::default();
         let request = || Request { section: Section::Connections, connection: None,
-            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, lease: Rc::new(()) };
+            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, lease: Rc::new(()), from_recent: false, shown_inventory: Rc::new(()) };
         let old = request();
         state.navigator_connection_menu = Some(request());
         assert!(consume(&mut state, &old.lease).is_none());
