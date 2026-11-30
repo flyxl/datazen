@@ -1131,6 +1131,8 @@ fn accent_text_button<S: 'static>(
     label: &str,
     on_press: impl Fn(&mut S) + 'static,
 ) -> El {
+    let on_press = std::rc::Rc::new(on_press);
+    let pointer_or_space = on_press.clone();
     row()
         .key(key)
         .role("button")
@@ -1139,7 +1141,20 @@ fn accent_text_button<S: 'static>(
         .focus_ring(2.0, 2.0, k.c.border_focus)
         .hover(k.c.hover)
         .px(2.0)
-        .on_press(on_press)
+        .on_press(move |s: &mut S| pointer_or_space(s))
+        .on_key(move |s: &mut S, event, tx| {
+            // Preserve stock Space/pointer behavior; React buttons also
+            // activate on plain Return when the button itself has focus.
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                || !tx.by_keys() || tx.focused() != Some(key)
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                on_press(s);
+            }
+            true
+        })
         .child(
             text(label.to_owned())
                 .font(label_style(k))
