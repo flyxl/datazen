@@ -98,6 +98,9 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, from
         if request.filter_live.is_some() {
             request.filter_legacy_items = Some(legacy_items(state, &request));
         }
+        // Only a newly admitted owner supersedes the older object menu.
+        // This also makes any queued item or close callback lose its lease.
+        state.navigator_table_structure_menu = None;
         state.navigator_connection_menu = Some(request);
     })
 }
