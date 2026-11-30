@@ -94,7 +94,7 @@ fn logical_lines(doc: &str) -> Vec<LogicalLine> {
 // CodeMirror tests JavaScript's /\s/ for indentation (all matches are BMP).
 // Converting the measured character count back to a byte boundary avoids
 // slicing an ideographic space or other non-ASCII indentation in half.
-fn indent_char(value: char) -> bool {
+pub(super) fn indent_char(value: char) -> bool {
     matches!(value, '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}'
         | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}'
         | '\u{205f}' | '\u{3000}' | '\u{feff}')

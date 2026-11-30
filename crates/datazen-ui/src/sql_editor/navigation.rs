@@ -11,6 +11,7 @@ pub(super) enum Motion {
     Grapheme(bool),
     Word(bool),
     LineEdge(bool),
+    SmartLineStart,
     DocumentEdge(bool),
     Vertical(bool),
 }
@@ -114,6 +115,17 @@ impl SqlEditor {
                 Motion::LineEdge(end) => {
                     let line = line_bounds(doc, head);
                     if end { line.end } else { line.start }
+                }
+                Motion::SmartLineStart => {
+                    let line = line_bounds(doc, head);
+                    // CodeMirror inspects at most 100 UTF-16 units. Every
+                    // JS whitespace character is one UTF-16 unit, and the
+                    // first non-whitespace ends the scan.
+                    let spaces: usize = doc[line.clone()].chars().take(100)
+                        .take_while(|ch| super::line_comment::indent_char(*ch))
+                        .map(char::len_utf8).sum();
+                    let indent = grapheme_edge(doc, line.start + spaces, false);
+                    if head == indent { line.start } else { indent }
                 }
                 Motion::DocumentEdge(end) => if end { doc.len() } else { 0 },
                 Motion::Vertical(down) => {
