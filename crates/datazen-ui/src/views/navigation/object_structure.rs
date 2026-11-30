@@ -128,6 +128,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if !current(state, request) { return; }
     let data = request.lease.clone();
     let structure = request.lease.clone();
+    let copy = request.lease.clone();
     let close = request.lease.clone();
     let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
     let _ = context_menu::<AppState>(KEY, anchor, Some(request.point))
@@ -136,6 +137,15 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         }))
         .item(Item::new(t("schemaTree.openStructure")).on_select(move |state| {
             open(state, &structure, TableView::Columns);
+        }))
+        .separator()
+        .item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
+            let Some(request) = consume(state, &copy) else { return; };
+            if current(state, &request) {
+                // The same catalog/physical owner still backs this rendered
+                // row. Copy only its displayed (unqualified) table name.
+                tx.copy(request.target.table);
+            }
         }))
         .on_close(move |state| { let _ = consume(state, &close); })
         .build(kit(dark), layer);
