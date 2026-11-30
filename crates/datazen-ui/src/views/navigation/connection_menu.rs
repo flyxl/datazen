@@ -19,7 +19,7 @@ pub(crate) struct Request {
     query_session: Option<u32>,
     delete_live_scope: Option<Option<datazen_ui_api::native_sql_close::Owner>>,
     filter_live: Option<datazen_ui_api::native_sql_close::Owner>,
-    filter_legacy_items: Option<(bool, bool)>,
+    shown_prefix_items: (bool, bool),
     lease: Rc<()>,
     from_recent: bool,
     shown_inventory: Rc<()>,
@@ -90,14 +90,12 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, from
                 super::saved_delete::scope(state, &id, &shown_name).as_ref() == Some(scope)),
             filter_live: rendered_filter_live.clone().filter(|owner|
                 super::saved_object_filter::scope(state, &id, &shown_name).as_ref() == Some(owner)),
-            filter_legacy_items: None,
+            shown_prefix_items: (false, false),
             lease: Rc::new(()),
             from_recent,
             shown_inventory: Rc::clone(&shown_inventory),
         };
-        if request.filter_live.is_some() {
-            request.filter_legacy_items = Some(legacy_items(state, &request));
-        }
+        request.shown_prefix_items = legacy_items(state, &request);
         // Only a newly admitted owner supersedes the older object menu.
         // This also makes any queued item or close callback lose its lease.
         state.navigator_table_structure_menu = None;
@@ -110,10 +108,9 @@ fn current(state: &AppState, request: &Request) -> bool {
         && state.active == request.section
         && state.desktop_connection == request.connection
         && mounted_name(state, &request.id) == Some(request.shown_name.as_str())
-        // Rune's pinned context-menu kit assigns positional item keys. If
-        // an older conditional prefix changes, do not remount an Object
-        // Filter opening under a different item identity.
-        && request.filter_legacy_items.is_none_or(|shown| shown == legacy_items(state, request))
+        // Positional menu keys cannot be reused for other actions while
+        // an older pointer or keyboard gesture still owns this opening.
+        && request.shown_prefix_items == legacy_items(state, request)
 }
 
 fn query_is_current(state: &AppState, request: &Request) -> bool {
@@ -132,7 +129,7 @@ fn legacy_items(state: &AppState, request: &Request) -> (bool, bool) {
 
 pub(super) fn retire_changed_filter_prefix(state: &mut AppState) -> bool {
     if state.navigator_connection_menu.as_ref().is_some_and(|request|
-        request.filter_legacy_items.is_some_and(|shown| shown != legacy_items(state, request)))
+        request.shown_prefix_items != legacy_items(state, request))
     {
         state.navigator_connection_menu = None;
         return true;
@@ -229,7 +226,7 @@ mod tests {
     fn old_actions_cannot_consume_a_new_opening_for_the_same_profile() {
         let mut state = AppState::default();
         let request = || Request { section: Section::Connections, connection: None,
-            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, filter_legacy_items: None, lease: Rc::new(()), from_recent: false, shown_inventory: Rc::new(()) };
+            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, shown_prefix_items: (false, false), lease: Rc::new(()), from_recent: false, shown_inventory: Rc::new(()) };
         let old = request();
         state.navigator_connection_menu = Some(request());
         assert!(consume(&mut state, &old.lease).is_none());
