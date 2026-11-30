@@ -64,10 +64,29 @@ pub(crate) fn sqlite_table_target(
     })
 }
 
+pub(super) fn table_text_matches(ancestor_matches: bool, table: &str, filter: &str) -> bool {
+    ancestor_matches || table.to_lowercase().contains(filter)
+}
+
+pub(super) fn branch_is_collapsed(state: &AppState, path: &str, filter: &str) -> bool {
+    filter.is_empty() && state.collapsed.contains(path)
+}
+
+/// Check the same search and collapse gates the mounted tree uses.
+fn table_row_visible(state: &AppState, database: &str, schema: &str, table: &str) -> bool {
+    let filter = state.navigator_filter.text.trim().to_lowercase();
+    let ancestor_matches = filter.is_empty() || database.to_lowercase().contains(&filter)
+        || schema.to_lowercase().contains(&filter);
+    table_text_matches(ancestor_matches, table, &filter)
+        && !branch_is_collapsed(state, database, &filter)
+        && !branch_is_collapsed(state, &format!("{database}/{schema}"), &filter)
+}
+
 fn target(
     state: &AppState, database: &str, schema: &str, table: &str,
 ) -> Option<(NativeStructureTarget, Owner)> {
-    if !super::saved_object_filter::may_open_rendered_leaf(state, database, schema, table)
+    if !table_row_visible(state, database, schema, table)
+        || !super::saved_object_filter::may_open_rendered_leaf(state, database, schema, table)
         || state.active != Section::Workspace || state.native_kv.is_some()
         || state.connect_loading.is_some() || state.sql_close_request.is_some()
         || state.commit_loading.is_some() || state.grid.is_editing()
@@ -99,6 +118,8 @@ pub(super) fn bind(state: &AppState, database: &str, schema: &str, table: &str, 
 
 fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
     if database != "main" || !state.has_query_shortcut_context()
+        || super::saved_object_filter::projection(state)
+            .is_some_and(|prefs| !datazen_ui_api::should_show_database(database, prefs))
         || !state.navigator_filter.text.trim().is_empty()
         || state.native_kv.is_some() || state.connect_loading.is_some()
         || state.sql_close_request.is_some() || super::saved_delete::in_flight(state)
