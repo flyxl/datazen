@@ -8,6 +8,7 @@ use rune::{col, row, text, El, ScrollSpec};
 
 mod endpoint_pair;
 mod history;
+mod worker_error;
 mod named_compare_tables;
 mod schema_diff_endpoints;
 mod sqlite_transfer_tables;
@@ -345,8 +346,10 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         theme,
         |s| s.review_native_transfer(),
     ));
-    if let Some(error) = &transfer.error {
-        page = page.child(label("native-transfer-error", error.clone(), theme));
+    if !worker_error::mount(state, dark, &mut layer) {
+        if let Some(error) = &transfer.error {
+            page = page.child(label("native-transfer-error", error.clone(), theme));
+        }
     }
     if let Some(rows) = transfer.inserted {
         page = page.child(label(

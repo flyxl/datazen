@@ -60,6 +60,7 @@ pub(crate) enum TransferHistoryLoad {
 pub(crate) struct NativeTransferState {
     pub(crate) history: Option<TransferHistoryLoad>,
     pub(crate) history_epoch: u64,
+    pub(crate) worker_error_epoch: Option<u32>,
     pub source: EndpointState,
     pub target: EndpointState,
     pub pairs: Vec<(String, String)>,
@@ -296,6 +297,7 @@ impl NativeTransferState {
         if self.busy() {
             return;
         }
+        self.worker_error_epoch = None;
         self.error = None;
         self.inserted = None;
         let (Some(source), Some(target)) = (self.source.endpoint(), self.target.endpoint()) else {
@@ -330,6 +332,26 @@ impl NativeTransferState {
 }
 
 impl AppState {
+    pub(crate) fn native_transfer_error_scope(&self) -> bool {
+        self.active == crate::types::Section::Tools && !self.native_tools_backup_open
+            && self.native_transfer.tool == NativeTool::Transfer
+            && self.desktop.supports_native_transfer()
+    }
+
+    pub(crate) fn retire_native_transfer_worker_error(&mut self) {
+        self.native_transfer.worker_error_epoch = None;
+    }
+
+    pub(crate) fn finish_native_transfer_worker(&mut self, epoch: u32, result: Result<u64, String>) {
+        let show_dialog = self.native_transfer_error_scope() && result.is_err();
+        let transfer = &mut self.native_transfer;
+        if transfer.running && transfer.epoch == epoch {
+            transfer.worker_error_epoch = show_dialog.then_some(epoch);
+        }
+        transfer.run_completed(epoch, result);
+    }
+
+
     pub(crate) fn choose_sqlite_transfer_table(
         &mut self, side: TransferSide, epoch: u32, identity: &str, choice: TransferChoice,
     ) {
@@ -411,6 +433,7 @@ impl AppState {
     pub(crate) fn set_native_tool(&mut self, tool: NativeTool) {
         if self.native_transfer.tool != tool {
             self.retire_native_transfer_history();
+            self.retire_native_transfer_worker_error();
         }
         let state = &mut self.native_transfer;
         if !state.busy() && !state.source.loading && !state.target.loading && state.tool != tool {
@@ -511,13 +534,15 @@ impl AppState {
         let Some(request) = state.confirming.take() else {
             return;
         };
+        state.worker_error_epoch = None;
         state.epoch = state.epoch.wrapping_add(1);
         state.running = true;
         if !self.desktop.begin_job(AdapterJob::RunNativeTransfer {
             epoch: state.epoch,
             request,
         }) {
-            state.run_completed(state.epoch, Err("Cannot start the transfer worker.".into()));
+            let epoch = state.epoch;
+            self.finish_native_transfer_worker(epoch, Err("Cannot start the transfer worker.".into()));
         }
     }
 }
