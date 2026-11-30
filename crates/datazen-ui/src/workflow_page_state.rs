@@ -41,6 +41,24 @@ impl AppState {
         }
         self.retire_workflow_csv_picker();
         self.workflow_draft.retire_visual_mount();
+        // React keeps the result detail's local chart state only while its
+        // StepDetailView is mounted. Switching directly to another result
+        // can reuse that view; a pane without retained steps cannot.
+        let had_detail = self.active_workflow_panel().and_then(WorkflowPanel::execution_result)
+            .zip(self.workflow_active_step)
+            .is_some_and(|(result, index)| result.steps.get(index).is_some());
+        let next_can_show_detail = next.as_deref()
+            .and_then(|id| self.workflow_panels.iter().find(|panel| panel.id() == id))
+            .and_then(WorkflowPanel::execution_result)
+            .is_some_and(|result| !result.steps.is_empty());
+        if had_detail && !next_can_show_detail {
+            self.workflow_step_chart.clear();
+            self.workflow_chart_configs.clear();
+            self.workflow_chart_expanded.clear();
+            self.workflow_chart_split.clear();
+            self.workflow_chart_export_open.clear();
+            *self.workflow_chart_renderers.get_mut() = None;
+        }
         let old = self.workflow_active_panel.take();
         if let Some(id) = old.filter(|id| self.workflow_panels.iter()
             .any(|panel| matches!(panel, WorkflowPanel::Edit(edit) if edit.id == *id)))
