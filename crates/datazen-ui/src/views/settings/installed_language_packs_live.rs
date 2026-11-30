@@ -6,7 +6,7 @@ use std::{rc::Rc, sync::Arc};
 use rune::{col, row, text, El, FileDialogOptions, Tx};
 use rune::tok::{self, type_};
 
-use crate::{i18n::t, AppState};
+use crate::{hooks::use_i18n::UseI18n, i18n::t, ui::badge::Badge, AppState};
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let mut body = col();
@@ -28,13 +28,28 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 body = body.child(note("settings-installed-languages-empty", "settings.languagePacks.emptyHint"));
             }
             let supported = state.desktop.supports_native_installed_language_samples();
+            let i18n = UseI18n::new();
             for pack in rows {
                 let code = pack.code.clone();
                 let label = pack.label.clone();
-                let mut item = row().w_full().gap(12.0).center_y().flex_wrap()
-                    .child(text(pack.label.clone())
-                        .key(format!("settings-installed-language-{}", pack.code))
-                        .font(type_::LABEL).color(theme.text).grow(1.0).wrap());
+                let count = i18n.t_with_params("settings.languagePacks.messageCount",
+                    &[("count", &pack.message_count.to_string())]);
+                let detail = match &pack.author {
+                    Some(author) => format!("{count} · {author}"),
+                    None => count,
+                };
+                let meta = col().gap(2.0).grow(1.0).min_w(0.0)
+                    .child(row().gap(8.0).flex_wrap().center_y()
+                        .child(text(pack.label.clone())
+                            .key(format!("settings-installed-language-{}", pack.code))
+                            .font(type_::LABEL).color(theme.text).wrap())
+                        .child(Badge::new(format!("language-pack-code-{}", pack.code),
+                            pack.code.clone()).build(dark))
+                        .child(Badge::new(format!("language-pack-version-{}", pack.code),
+                            format!("v{}", pack.version)).build(dark)))
+                    .child(text(detail).key(format!("settings-installed-language-details-{}", pack.code))
+                        .font(rune::TextStyle::new(12.0, 400.0)).color(theme.text_secondary).wrap());
+                let mut item = row().w_full().gap(12.0).center_y().flex_wrap().child(meta);
                 if supported {
                     item = item.child(rune_kit::Button::new(t("settings.nativeLanguageSample"))
                         .variant(rune_kit::ButtonVariant::Neutral)

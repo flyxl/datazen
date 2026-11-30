@@ -2,6 +2,10 @@
 pub struct NativeInstalledLanguagePack {
     pub code: String,
     pub label: String,
+    pub version: String,
+    /// The sum across domains, including valid keys repeated in different domains.
+    pub message_count: usize,
+    pub author: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
