@@ -66,7 +66,8 @@ fn on_key_with_functions(editor: &mut SqlEditor, ev: &KeyEvent, tx: &mut Tx, que
             _ => {}
         }
     }
-    if let Some(motion) = navigation(ev) {
+    let owns_query_canvas = query && tx.focused() == Some("sql-editor-scroll");
+    if let Some(motion) = navigation(ev, owns_query_canvas) {
         editor.move_caret(motion, ev.mods.shift);
         tx.scroll_into_view("sql-caret");
         return true;
@@ -107,7 +108,7 @@ fn on_key_with_functions(editor: &mut SqlEditor, ev: &KeyEvent, tx: &mut Tx, que
     }
 }
 
-fn navigation(ev: &KeyEvent) -> Option<Motion> {
+fn navigation(ev: &KeyEvent, smart_home: bool) -> Option<Motion> {
     let mods = ev.mods;
     // Mac Option / elsewhere Control moves by word horizontally; macOS
     // Command moves to a line edge. Do not take Alt+vertical or combined
@@ -137,6 +138,8 @@ fn navigation(ev: &KeyEvent) -> Option<Motion> {
         }),
         Key::Home | Key::End if !mods.alt => Some(if mods.cmd || mods.ctrl {
             Motion::DocumentEdge(ev.key == Key::End)
+        } else if smart_home && ev.key == Key::Home {
+            Motion::SmartLineStart
         } else {
             Motion::LineEdge(ev.key == Key::End)
         }),
