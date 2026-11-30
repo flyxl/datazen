@@ -116,9 +116,90 @@ fn parse_error(path: &Path, error: impl std::fmt::Display) -> HistoryError {
 pub struct FileQueryHistory {
     path: PathBuf,
     state: Mutex<Vec<QueryHistoryEntry>>,
+    #[cfg(target_os = "linux")]
+    startup: QueryHistoryStartup,
 }
 
+#[cfg(target_os = "linux")]
+enum QueryHistoryStartup {
+    Available,
+    Unavailable,
+}
+
+#[cfg(target_os = "linux")]
+mod query_history_disk;
+#[cfg(target_os = "linux")]
+pub(crate) mod query_retention_worker;
+#[cfg(target_os = "linux")]
+fn query_retention_error(error: HistoryError) -> datazen_ui_api::native_query_retention::Error {
+    query_history_disk::retention_error(error)
+}
+#[cfg(target_os = "linux")]
+pub(crate) use query_history_disk::QueryRetentionReview;
+
 impl FileQueryHistory {
+    #[cfg(target_os = "linux")]
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let entries = query_history_disk::read(path).map_err(|err| err.to_string())?;
+        Ok(Self {
+            path: path.to_owned(),
+            state: Mutex::new(entries),
+            startup: QueryHistoryStartup::Available,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn open_for_native_startup(path: &Path) -> Self {
+        Self::open(path).unwrap_or_else(|_| {
+            // Do not leak a profile path or query contents. This process never
+            // retries or writes this history; successful reopen needs a restart.
+            tracing::warn!("Query history could not be opened; history is unavailable for this run");
+            Self {
+                path: path.to_owned(),
+                state: Mutex::new(Vec::new()),
+                startup: QueryHistoryStartup::Unavailable,
+            }
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn open_for_native_startup(path: &Path) -> Self {
+        Self::open(path).expect("the query history store opens")
+    }
+
+    #[cfg(target_os = "linux")]
+    fn require_started(&self) -> Result<(), HistoryError> {
+        match self.startup {
+            QueryHistoryStartup::Available => Ok(()),
+            QueryHistoryStartup::Unavailable =>
+                Err(HistoryError::new("Query history is unavailable for this run.")),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn preview_query_retention(
+        &self,
+        cutoff: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<QueryRetentionReview, HistoryError> {
+        self.require_started()?;
+        query_history_disk::preview_retention(&self.path, cutoff)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn commit_query_retention(
+        &self,
+        review: QueryRetentionReview,
+    ) -> Result<u64, HistoryError> {
+        self.require_started()?;
+        let mut cache = self.state.lock().map_err(|_| HistoryError::new("Query history is unavailable."))?;
+        let (removed, committed) = query_history_disk::commit_retention(&self.path, review)?;
+        if let Some(committed) = committed {
+            *cache = committed;
+        }
+        Ok(removed)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     pub fn open(path: &Path) -> Result<Self, String> {
         let entries = match std::fs::read_to_string(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -130,6 +211,7 @@ impl FileQueryHistory {
         Ok(Self { path: path.to_owned(), state: Mutex::new(entries) })
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn persist(&self, entries: &[QueryHistoryEntry]) -> Result<(), HistoryError> {
         let text = serde_json::to_string_pretty(entries)
             .map_err(|error| HistoryError::new(format!("serialize the history: {error}")))?;
@@ -142,6 +224,16 @@ impl FileQueryHistory {
 
 #[async_trait]
 impl QueryHistoryRepository for FileQueryHistory {
+    #[cfg(target_os = "linux")]
+    async fn add(&self, entry: QueryHistoryEntry) -> Result<(), HistoryError> {
+        self.require_started()?;
+        let mut cache = self.state.lock().map_err(|_| HistoryError::new("Query history is unavailable."))?;
+        let (result, committed) = query_history_disk::add(&self.path, entry)?;
+        if let Some(committed) = committed { *cache = committed; }
+        Ok(result)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     async fn add(&self, mut entry: QueryHistoryEntry) -> Result<(), HistoryError> {
         let mut entries = self.state.lock().expect("the history lock");
         // Match the desktop history contract: repeat the latest statement for
@@ -176,6 +268,8 @@ impl QueryHistoryRepository for FileQueryHistory {
         database: Option<&str>,
         schema: Option<&str>,
     ) -> Result<Vec<QueryHistoryEntry>, HistoryError> {
+        #[cfg(target_os = "linux")]
+        self.require_started()?;
         let entries = self.state.lock().expect("the history lock");
         let mut matched: Vec<QueryHistoryEntry> = entries
             .iter()
@@ -200,6 +294,8 @@ impl QueryHistoryRepository for FileQueryHistory {
         &self,
         filter: &QueryHistoryFilter<'_>,
     ) -> Result<QueryHistoryPage, HistoryError> {
+        #[cfg(target_os = "linux")]
+        self.require_started()?;
         let entries = self.state.lock().expect("the history lock");
         let since = filter.since.and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
         let until = filter.until.and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
@@ -236,6 +332,34 @@ impl QueryHistoryRepository for FileQueryHistory {
         Ok(QueryHistoryPage { entries: selected, total })
     }
 
+    #[cfg(target_os = "linux")]
+    async fn delete(&self, id: &str) -> Result<u64, HistoryError> {
+        self.require_started()?;
+        let mut cache = self.state.lock().map_err(|_| HistoryError::new("Query history is unavailable."))?;
+        let (removed, committed) = query_history_disk::delete(&self.path, id)?;
+        if let Some(committed) = committed { *cache = committed; }
+        Ok(removed)
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn purge(
+        &self, scope: HistoryScope, retain_days: Option<u32>,
+    ) -> Result<u64, HistoryError> {
+        if !matches!(scope, HistoryScope::Query | HistoryScope::All) {
+            return Ok(0);
+        }
+        let cutoff = retain_days.map(|days|
+            chrono::Utc::now().checked_sub_signed(chrono::Duration::days(i64::from(days)))
+                .ok_or_else(|| HistoryError::new("Invalid query history cutoff."))
+        ).transpose()?;
+        self.require_started()?;
+        let mut cache = self.state.lock().map_err(|_| HistoryError::new("Query history is unavailable."))?;
+        let (removed, committed) = query_history_disk::purge(&self.path, cutoff)?;
+        if let Some(committed) = committed { *cache = committed; }
+        Ok(removed)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     async fn delete(&self, id: &str) -> Result<u64, HistoryError> {
         let mut entries = self.state.lock().expect("the history lock");
         let before = entries.len();
@@ -247,6 +371,7 @@ impl QueryHistoryRepository for FileQueryHistory {
         Ok(removed)
     }
 
+    #[cfg(not(target_os = "linux"))]
     async fn purge(
         &self,
         scope: HistoryScope,
@@ -393,6 +518,36 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rejected_startup_history_never_reads_as_empty_or_writes_until_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("query-history.json");
+        // A valid empty legacy document with JSON whitespace beyond the cap.
+        let oversized = [b"[]".as_slice(), &vec![b' '; 32 * 1024 * 1024]].concat();
+        for original in [oversized.as_slice(), b"[{broken".as_slice()] {
+            std::fs::write(&path, original).unwrap();
+            let history = FileQueryHistory::open_for_native_startup(&path);
+            futures_executor::block_on(async {
+                assert!(history.recent(10, None, None, None).await.is_err());
+                assert!(history.page(&QueryHistoryFilter::default()).await.is_err());
+                assert!(history.add(entry("lost", "SELECT 1", "live")).await.is_err());
+                assert!(history.delete("lost").await.is_err());
+                assert!(history.purge(HistoryScope::Query, None).await.is_err());
+                assert_eq!(std::fs::read(&path).unwrap(), original);
+                assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+
+                // A separately repaired fixture cannot silently enable stale
+                // process state. Only a fresh startup may open and use it.
+                std::fs::write(&path, b"[]").unwrap();
+                assert!(history.add(entry("still-lost", "SELECT 2", "live")).await.is_err());
+                assert_eq!(std::fs::read(&path).unwrap(), b"[]");
+                let reopened = FileQueryHistory::open_for_native_startup(&path);
+                assert!(reopened.page(&QueryHistoryFilter::default()).await.unwrap().entries.is_empty());
+            });
+        }
+    }
+
     #[test]
     fn add_then_recent_reads_the_same_entry_back() {
         let path = temp_path("round-trip");
@@ -422,7 +577,7 @@ mod tests {
         let path = temp_path("retention");
         let history = FileQueryHistory::open(&path).unwrap();
         for index in 0..(KEEP + 10) {
-            let mut tail = entry("", "SELECT 1", "live");
+            let mut tail = entry("", &format!("SELECT {index}"), "live");
             tail.id = format!("q{index:05}");
             futures_executor::block_on(history.add(tail)).unwrap();
         }

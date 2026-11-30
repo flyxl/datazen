@@ -441,6 +441,7 @@ pub struct ContributionEdit {
 /// The settings page's state.
 #[derive(Clone, PartialEq)]
 pub struct SettingsContentState {
+    pub(crate) query_retention: super::behavior_live::QueryRetention,
     pub(crate) workflow_retention: super::behavior_live::WorkflowRetention,
     /// The selected section id (normalized; unknown ids never land).
     pub active_section: &'static str,
@@ -492,6 +493,7 @@ impl Default for SettingsContentState {
     fn default() -> Self {
         Self {
             active_section: "general",
+            query_retention: Default::default(),
             workflow_retention: super::behavior_live::WorkflowRetention::default(),
             nav_space_target: None,
             initial_section: None,
