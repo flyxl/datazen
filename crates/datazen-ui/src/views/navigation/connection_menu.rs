@@ -18,6 +18,8 @@ pub(crate) struct Request {
     point: PointerPress,
     query_session: Option<u32>,
     delete_live_scope: Option<Option<datazen_ui_api::native_sql_close::Owner>>,
+    filter_live: Option<datazen_ui_api::native_sql_close::Owner>,
+    filter_legacy_items: Option<(bool, bool)>,
     lease: Rc<()>,
     from_recent: bool,
     shown_inventory: Rc<()>,
@@ -67,15 +69,17 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, from
     let shown_name = rendered.name.clone();
     let rendered_query_session = query_session(state, &id);
     let rendered_delete_scope = super::saved_delete::scope(state, &id, &shown_name);
+    let rendered_filter_live = super::saved_object_filter::scope(state, &id, &shown_name);
     let shown_inventory = state.navigator_saved_delete.inventory_revision();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if state.active != rendered_section || state.desktop_connection != rendered_connection
             || mounted_name(state, &id) != Some(shown_name.as_str())
+            || super::saved_object_filter::blocks_keys(state)
         {
             return;
         }
         state.navigator_saved_delete.retire_focus_origin();
-        state.navigator_connection_menu = Some(Request {
+        let mut request = Request {
             section: state.active,
             connection: state.desktop_connection.clone(),
             id: id.clone(),
@@ -84,10 +88,17 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, from
             query_session: rendered_query_session.filter(|generation| query_session(state, &id) == Some(*generation)),
             delete_live_scope: rendered_delete_scope.clone().filter(|scope|
                 super::saved_delete::scope(state, &id, &shown_name).as_ref() == Some(scope)),
+            filter_live: rendered_filter_live.clone().filter(|owner|
+                super::saved_object_filter::scope(state, &id, &shown_name).as_ref() == Some(owner)),
+            filter_legacy_items: None,
             lease: Rc::new(()),
             from_recent,
             shown_inventory: Rc::clone(&shown_inventory),
-        });
+        };
+        if request.filter_live.is_some() {
+            request.filter_legacy_items = Some(legacy_items(state, &request));
+        }
+        state.navigator_connection_menu = Some(request);
     })
 }
 
@@ -96,6 +107,34 @@ fn current(state: &AppState, request: &Request) -> bool {
         && state.active == request.section
         && state.desktop_connection == request.connection
         && mounted_name(state, &request.id) == Some(request.shown_name.as_str())
+        // Rune's pinned context-menu kit assigns positional item keys. If
+        // an older conditional prefix changes, do not remount an Object
+        // Filter opening under a different item identity.
+        && request.filter_legacy_items.is_none_or(|shown| shown == legacy_items(state, request))
+}
+
+fn query_is_current(state: &AppState, request: &Request) -> bool {
+    request.query_session.is_some_and(|generation| query_session(state, &request.id) == Some(generation))
+}
+
+fn delete_is_current(state: &AppState, request: &Request) -> bool {
+    request.delete_live_scope.is_some()
+        && request.delete_live_scope == super::saved_delete::scope(state, &request.id, &request.shown_name)
+        && super::saved_delete::available(state, &request.id, &request.shown_name)
+}
+
+fn legacy_items(state: &AppState, request: &Request) -> (bool, bool) {
+    (query_is_current(state, request), delete_is_current(state, request))
+}
+
+pub(super) fn retire_changed_filter_prefix(state: &mut AppState) -> bool {
+    if state.navigator_connection_menu.as_ref().is_some_and(|request|
+        request.filter_legacy_items.is_some_and(|shown| shown != legacy_items(state, request)))
+    {
+        state.navigator_connection_menu = None;
+        return true;
+    }
+    false
 }
 
 fn consume(state: &mut AppState, lease: &Rc<()>) -> Option<Request> {
@@ -113,12 +152,12 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let close_lease = request.lease.clone();
     let trigger = rune::el().key(format!("{KEY}-trigger")).size(0.0, 0.0).a11y_hidden();
     let mut menu = context_menu::<AppState>(KEY, trigger, Some(request.point)).min_width(160.0);
-    if request.query_session.is_some_and(|generation| query_session(state, &request.id) == Some(generation)) {
+    if query_is_current(state, request) {
         let query_lease = request.lease.clone();
         menu = menu.item(Item::new(t("common.newQuery")).on_select(move |state| {
             let Some(request) = consume(state, &query_lease) else { return };
             if !current(state, &request)
-                || !request.query_session.is_some_and(|generation| query_session(state, &request.id) == Some(generation))
+                || !query_is_current(state, &request)
             {
                 return;
             }
@@ -127,11 +166,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }
         })).separator();
     }
-    let delete_is_current = |state: &AppState, request: &Request| {
-        request.delete_live_scope.is_some()
-            && request.delete_live_scope == super::saved_delete::scope(state, &request.id, &request.shown_name)
-            && super::saved_delete::available(state, &request.id, &request.shown_name)
-    };
     if delete_is_current(state, request) {
         let delete_lease = request.lease.clone();
         menu = menu.item(Item::new(t("common.delete")).on_select_tx(move |state, tx| {
@@ -143,12 +177,25 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }
         })).separator();
     }
-    let _ = menu.item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
-            let Some(request) = consume(state, &select_lease) else { return };
+    menu = menu.item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
+        let Some(request) = consume(state, &select_lease) else { return };
+        if !current(state, &request) { return; }
+        tx.copy(request.shown_name);
+    }));
+    if super::saved_object_filter::available(state)
+        && request.filter_live.as_ref().is_some_and(|owner|
+            super::saved_object_filter::scope(state, &request.id, &request.shown_name).as_ref() == Some(owner))
+    {
+        let filter_lease = request.lease.clone();
+        menu = menu.separator().item(Item::new(t("common.objectFilter")).on_select(move |state| {
+            let Some(request) = consume(state, &filter_lease) else { return; };
             if !current(state, &request) { return; }
-            tx.copy(request.shown_name);
-        }))
-        .on_close(move |state| { let _ = consume(state, &close_lease); })
+            let Some(owner) = request.filter_live.as_ref() else { return; };
+            super::saved_object_filter::start(state, &request.id, &request.shown_name,
+                owner, request.shown_inventory);
+        }));
+    }
+    let _ = menu.on_close(move |state| { let _ = consume(state, &close_lease); })
         .build(kit(dark), layer);
 }
 
@@ -174,7 +221,7 @@ mod tests {
     fn old_actions_cannot_consume_a_new_opening_for_the_same_profile() {
         let mut state = AppState::default();
         let request = || Request { section: Section::Connections, connection: None,
-            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, lease: Rc::new(()), from_recent: false, shown_inventory: Rc::new(()) };
+            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, filter_legacy_items: None, lease: Rc::new(()), from_recent: false, shown_inventory: Rc::new(()) };
         let old = request();
         state.navigator_connection_menu = Some(request());
         assert!(consume(&mut state, &old.lease).is_none());

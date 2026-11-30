@@ -94,6 +94,7 @@ pub mod schema_diff;
 mod modals;
 mod navigation;
 pub(crate) use navigation::saved_delete as navigator_saved_delete;
+pub(crate) use navigation::saved_object_filter as navigator_saved_object_filter;
 pub(crate) use navigation::connection_menu::Request as NavigatorConnectionMenuRequest;
 pub(crate) use navigation::object_structure as navigator_object_structure;
 mod settings;

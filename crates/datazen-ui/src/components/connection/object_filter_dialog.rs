@@ -120,7 +120,11 @@ fn footer_button<S: 'static>(
     action: ObjectFilterAction,
 ) -> El {
     let mut button = Button::new(label)
-        .variant(ButtonVariant::Neutral)
+        .variant(if matches!(&action, ObjectFilterAction::Save(_)) {
+            ButtonVariant::Contrast
+        } else {
+            ButtonVariant::Neutral
+        })
         .control_size(ControlSize::Regular)
         .disabled(disabled);
     if !disabled {
@@ -133,6 +137,7 @@ fn footer_button<S: 'static>(
 #[allow(dead_code)] // consumer: the connection navigator host (not landed).
 pub struct ObjectFilterDialog<'a, S: 'static> {
     vm: &'a ObjectFilterVm,
+    error: Option<&'a str>,
     on_vm: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ObjectFilterVm>>,
     on_action: Option<ActionFn<S>>,
 }
@@ -142,9 +147,15 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
     pub fn new(vm: &'a ObjectFilterVm) -> Self {
         Self {
             vm,
+            error: None,
             on_vm: None,
             on_action: None,
         }
+    }
+
+    pub fn error(mut self, error: Option<&'a str>) -> Self {
+        self.error = error;
+        self
     }
 
     pub fn on_vm(
@@ -172,8 +183,9 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         }
 
         let mut toggle = Checkbox::new("object-filter-hide-system", vm.hide_system_schemas)
-            .label(t("objectFilter.hideSystemSchemas"));
-        if let Some(on_action) = &self.on_action {
+            .label(t("objectFilter.hideSystemSchemas"))
+            .disabled(vm.saving);
+        if let Some(on_action) = self.on_action.as_ref().filter(|_| !vm.saving) {
             let on_action = on_action.clone();
             let checked = vm.hide_system_schemas;
             toggle = toggle.on_toggle(move |s: &mut S| {
@@ -191,7 +203,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             .pad_x(8.0)
             .text_style(k.ty.text_xsmall)
             .placeholder(t("objectFilter.excludePlaceholder"));
-        if let Some(accessor) = &self.on_vm {
+        if let Some(accessor) = self.on_vm.as_ref().filter(|_| !vm.saving) {
             let include_acc = accessor.clone();
             let exclude_acc = accessor.clone();
             include = include
@@ -242,7 +254,9 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
                     .color(k.c.text_muted)
                     .min_w(0.0)
                     .wrap(),
-            );
+            )
+            .children(self.error.map(|error| text(error).key("object-filter-error")
+                .font(k.ty.text_xsmall).color(k.c.text_muted).wrap()));
 
         let mut dialog = Dialog::new("object-filter-dialog", t("common.objectFilter"))
             .open(true)
@@ -253,7 +267,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
                 &k,
                 "object-filter-cancel",
                 t("common.cancel"),
-                false,
+                vm.saving,
                 &self.on_action,
                 ObjectFilterAction::Close,
             ))

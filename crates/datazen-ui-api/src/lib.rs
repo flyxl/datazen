@@ -13,6 +13,7 @@ pub mod native_query_regex;
 pub mod native_sql_format;
 pub mod native_sql_close;
 pub mod native_saved_delete;
+pub mod native_saved_object_filter;
 mod native_bound_structure;
 pub use native_bound_structure::NativeStructureTarget;
 pub use native_saved_tunnels::{NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError};
@@ -2437,6 +2438,16 @@ pub trait DesktopAdapter {
     fn poll_native_saved_delete(&mut self) -> Option<native_saved_delete::Delivery> { None }
 
     fn cancel_native_saved_delete(&mut self, _owner: native_saved_delete::Owner) {}
+
+    fn native_saved_object_filter_attachment(&self) -> Option<native_saved_object_filter::Attachment> { None }
+
+    fn begin_native_saved_object_filter(
+        &mut self, _request: native_saved_object_filter::Request,
+    ) -> Result<(), native_saved_object_filter::Outcome> {
+        Err(native_saved_object_filter::Outcome::Unavailable)
+    }
+
+    fn poll_native_saved_object_filter(&mut self) -> Option<native_saved_object_filter::Delivery> { None }
 
     /// Only stock hosts with a targeted, conflict-checked profile store expose folder editing.
     fn native_connection_folders(&self) -> Option<&dyn native_connection_folders::NativeConnectionFolders> { None }

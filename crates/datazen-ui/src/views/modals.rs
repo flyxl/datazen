@@ -94,6 +94,8 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         }
     } else if super::navigator::folder_live::blocks_keys(state) {
         super::navigator::folder_live::mount(state, dark, &mut layer);
+    } else if super::navigation::saved_object_filter::blocks_keys(state) {
+        super::navigation::saved_object_filter::mount(state, dark, &mut layer);
     } else if attach_open {
         super::dashboard::native_attach::mount(state, dark, &mut layer);
     } else if state.global_query_history_active() {

@@ -36,6 +36,7 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
+            crate::views::navigator_saved_object_filter::retire(self);
             self.navigator_saved_delete.retire_focus_origin();
             self.retire_workflow_csv_picker();
             self.cancel_connection_rename();
@@ -112,6 +113,7 @@ impl AppState {
             self.retire_workflow_csv_picker();
             self.workflow_draft.retire_visual_mount();
         }
+        crate::views::navigator_saved_object_filter::retire(self);
         self.cancel_connection_rename();
         self.retire_native_transfer_history();
         self.navigator_saved_delete.retire_focus_origin();
@@ -254,6 +256,7 @@ impl AppState {
         if !self.kv_can_leave() {
             return;
         }
+        crate::views::navigator_saved_object_filter::retire(self);
         self.cancel_connection_rename();
         // N3: a live host opens the connection as a job — real driver IO off
         // the frame loop. Until the catalog (or the failure sentence) lands
@@ -407,6 +410,7 @@ impl AppState {
         if !self.kv_can_leave() {
             return;
         }
+        crate::views::navigator_saved_object_filter::retire(self);
         self.close_navigator_value_search();
         self.close_native_object_search();
         self.close_kv_workbench();
