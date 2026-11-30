@@ -807,7 +807,7 @@ fn result_limit_select(state: &AppState, rows: u32, k: &Kit, overlays: &mut Vec<
     let mut values: Vec<String> = presets.iter().map(u32::to_string).collect();
     labels.push(CustomRows::Result.copy(state.builtin_language()).0.to_owned());
     values.push(CUSTOM_VALUE.to_owned());
-    Select::new("settings-query-result-limit", &labels)
+    let field = Select::new("settings-query-result-limit", &labels)
         .values(&values)
         .current(Some(&caption(rows)))
         .label(t("settings.maxRows"))
@@ -836,5 +836,22 @@ fn result_limit_select(state: &AppState, rows: u32, k: &Kit, overlays: &mut Vec<
             }
         })
         .build(&preset_field_kit(k), overlays)
-        .h(FIELD_HEIGHT).radius(9.0).border(1.0, k.c.border_base).pl(3.0).pr(8.0)
+        .h(FIELD_HEIGHT).radius(9.0).border(1.0, k.c.border_base).pl(3.0).pr(8.0);
+    if state.settings_content.open_select.is_some() {
+        return field;
+    }
+    field.on_key(|state: &mut AppState, event, tx| {
+        if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+            || tx.focused() != Some("settings-query-result-limit-trigger")
+            || !data_browsing_route(state)
+            || state.settings_content.open_select.is_some()
+            || state.desktop.read_native_select_limit().is_ok_and(|limit| limit.effective_rows.is_none())
+        {
+            return false;
+        }
+        if !tx.key_repeat() {
+            state.settings_content.toggle_select(SettingsSelect::ResultLimit);
+        }
+        true
+    })
 }
