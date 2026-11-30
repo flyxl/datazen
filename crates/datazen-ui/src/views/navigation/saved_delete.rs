@@ -11,7 +11,15 @@ pub(crate) struct SavedDelete {
     phase: Option<Phase>,
     live: Option<LiveOwner>,
     workspace_notice: Option<WorkspaceNotice>,
+    focus_origin: Option<FocusOrigin>,
     inventory_revision: Rc<()>,
+}
+
+struct FocusOrigin {
+    inventory_revision: Rc<()>,
+    row: String,
+    section: Section,
+    ring: bool,
 }
 
 struct WorkspaceNotice {
@@ -33,6 +41,16 @@ pub(crate) enum Settlement {
 }
 
 impl SavedDelete {
+    pub(super) fn inventory_revision(&self) -> Rc<()> {
+        Rc::clone(&self.inventory_revision)
+    }
+
+    /// Superseding user navigation may continue unrelated work but loses
+    /// this confirmation's permission to move keyboard focus later.
+    pub(crate) fn retire_focus_origin(&mut self) {
+        self.focus_origin = None;
+    }
+
     pub(crate) fn inventory_reloaded(&mut self) {
         self.inventory_revision = Rc::new(());
     }
@@ -157,7 +175,7 @@ use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
 use crate::ui::{dialog::Dialog, kit::kit};
-use rune::{icon, row, text};
+use rune::{icon, row, text, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 fn may_prompt(state: &AppState) -> bool {
@@ -203,7 +221,14 @@ pub(crate) fn available(state: &AppState, id: &str, name: &str) -> bool {
         && state.desktop.supports_native_saved_delete()
 }
 
-pub(crate) fn start(state: &mut AppState, id: &str, name: &str) {
+pub(crate) fn start(
+    state: &mut AppState,
+    id: &str,
+    name: &str,
+    row: String,
+    ring: bool,
+    shown_inventory: Rc<()>,
+) {
     if !available(state, id, name) {
         return;
     }
@@ -214,6 +239,13 @@ pub(crate) fn start(state: &mut AppState, id: &str, name: &str) {
     state.navigator_saved_delete.workspace_notice = None;
     let error = state.navigator_saved_delete
         .begin(&mut *state.desktop, MAIN_INVENTORY, id, name, live.clone()).err();
+    // Focus authorization is narrower than action admission. A same-ID/name
+    // row rendered from a previous inventory is not a known focus target.
+    state.navigator_saved_delete.focus_origin = (error.is_none()
+        && Rc::ptr_eq(&shown_inventory, &state.navigator_saved_delete.inventory_revision))
+        .then_some(FocusOrigin {
+            inventory_revision: shown_inventory, row, section: state.active, ring,
+        });
     if let Some(live) = live {
         if let Some(error) = error { show_workspace_notice(state, live, false, error); }
     } else {
@@ -255,7 +287,27 @@ pub(crate) fn workspace_notice(state: &AppState) -> Option<&str> {
         .filter(|notice| notice_current(state, notice)).map(|notice| notice.message.as_str())
 }
 
-pub(crate) fn tick(state: &mut AppState) -> bool {
+// Tx focus resolves against the newly committed tree, not the inert dialog.
+fn restore_focus(state: &AppState, tx: &mut Tx, origin: FocusOrigin, tree: bool) {
+    // The confirmed removal alters the current projection in place; it
+    // does not renew this marker. A separate list reload always renews it
+    // (even if a replacement has the same ID/name), so restore nothing.
+    if !Rc::ptr_eq(&origin.inventory_revision, &state.navigator_saved_delete.inventory_revision)
+        || state.active != origin.section || !may_prompt(state) || state.navigator_connection_menu.is_some()
+        || tx.focused().is_some_and(|key| !key.starts_with("navigator-delete-saved-"))
+    {
+        return;
+    }
+    let ring = tx.by_keys() || tx.focus_visible() || origin.ring;
+    tx.focus(if tree { "navigator-connections".to_owned() } else { origin.row }, ring);
+}
+
+#[cfg(test)]
+fn tick(state: &mut AppState) -> bool { tick_inner(state, None) }
+
+pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool { tick_inner(state, Some(tx)) }
+
+fn tick_inner(state: &mut AppState, tx: Option<&mut Tx>) -> bool {
     let clear_notice = state.navigator_saved_delete.workspace_notice.is_some() && workspace_notice(state).is_none();
     if clear_notice { state.navigator_saved_delete.workspace_notice = None; }
     let invalid = match state.navigator_saved_delete.phase.as_ref() {
@@ -265,6 +317,7 @@ pub(crate) fn tick(state: &mut AppState) -> bool {
     };
     if invalid {
         state.navigator_saved_delete.cancel_unconfirmed(&mut *state.desktop);
+        state.navigator_saved_delete.focus_origin = None;
     }
     let had_prompt = state.navigator_saved_delete.prompt().is_some();
     let settlement = state.navigator_saved_delete.poll(&mut *state.desktop);
@@ -272,7 +325,13 @@ pub(crate) fn tick(state: &mut AppState) -> bool {
         Some(Settlement::Removed(id, name)) => {
             // Don't re-list (which can migrate credentials) and never remove a
             // different visible replacement that arrived while settling.
+            let same_disconnected_view = !state.session_open() && state.desktop_connection.is_none()
+                && state.connect_loading.is_none();
             remove_projection(state, &id, &name);
+            let origin = state.navigator_saved_delete.focus_origin.take();
+            if same_disconnected_view {
+                if let (Some(tx), Some(origin)) = (tx, origin) { restore_focus(state, tx, origin, true); }
+            }
             true
         }
         Some(Settlement::Connected(live, close, removal, projection)) => {
@@ -281,7 +340,12 @@ pub(crate) fn tick(state: &mut AppState) -> bool {
                     // A late receipt must not reset a replacement workspace or draft.
                     let detached = state.owns_sql_close_target(&live) && state.sql_disconnect_idle()
                         && state.desktop.native_sql_close_owner().is_none();
-                    if detached { state.disconnect(); }
+                    if detached {
+                        state.disconnect();
+                        if let (Some(tx), Some(origin)) = (tx, state.navigator_saved_delete.focus_origin.take()) {
+                            restore_focus(state, tx, origin, true);
+                        }
+                    }
                     if let Err(reason) = removal {
                         let message = if close == CloseOutcome::Closed {
                             format!("Connection closed; saved profile kept. {reason}")
@@ -293,12 +357,14 @@ pub(crate) fn tick(state: &mut AppState) -> bool {
                 }
                 _ => show_workspace_notice(state, live, false, "The session was not confirmed closed. Saved profile kept.".into()),
             }
+            state.navigator_saved_delete.focus_origin = None;
             if let Some((id, name)) = projection {
                 remove_projection(state, &id, &name);
             }
             true
         }
         Some(Settlement::Failed(message, live)) => {
+            state.navigator_saved_delete.focus_origin = None;
             if let Some(live) = live {
                 show_workspace_notice(state, live, false, message);
             } else {
@@ -326,6 +392,8 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
     }
     let target = id.to_owned();
     let displayed = name.to_owned();
+    let cancel_target = target.clone();
+    let cancel_name = displayed.clone();
     let message = if crate::i18n::has("main.ctx.confirmDeleteConnection") {
         t("main.ctx.confirmDeleteConnection").replace("{name}", name)
     } else {
@@ -336,8 +404,13 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
         format!("{message} The current SQLite session will be closed first.")
     } else { message };
     let k = kit(dark);
-    let cancel = move |state: &mut AppState| {
+    let cancel = move |state: &mut AppState, tx: &mut Tx| {
+        if !state.navigator_saved_delete.prompt().is_some_and(|(active, _, _)| active == owner) { return; }
+        let same = current(state, &cancel_target, &cancel_name);
         state.navigator_saved_delete.cancel(&mut *state.desktop, owner);
+        if let Some(origin) = state.navigator_saved_delete.focus_origin.take() {
+            if same { restore_focus(state, tx, origin, false); }
+        }
     };
     Some(Dialog::new("navigator-delete-saved-dialog", t("common.delete"))
         .open(true)
@@ -350,8 +423,8 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
             .child(text(message).key("navigator-delete-saved-message")
                 .font(k.ty.body).color(k.c.text_muted).wrap().grow(1.0).min_w(0.0)))
         .footer(Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large).on_press(cancel).build(k)
-            .key("navigator-delete-saved-cancel"))
+            .control_size(ControlSize::Large).build(k)
+            .on_press_tx(cancel.clone()).key("navigator-delete-saved-cancel"))
         .footer(Button::new(t("common.delete")).variant(ButtonVariant::Danger)
             .control_size(ControlSize::Large)
             .on_press(move |state: &mut AppState| {
@@ -367,7 +440,7 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
                     }
                 }
             }).build(k).key("navigator-delete-saved-confirm"))
-        .on_close(cancel))
+        .on_close_tx(cancel))
 }
 
 #[cfg(test)]
