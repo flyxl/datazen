@@ -2053,7 +2053,7 @@ fn step_detail_view(
         );
     }
     if has_data && chartable {
-        header = header.child(view_toggle(step, chart_mode, k));
+        header = header.child(view_toggle(state, step, chart_mode, k));
     }
     view = view.child(header);
 
@@ -2239,7 +2239,8 @@ fn step_status_mark(step: &StepExecutionResult, k: &Kit) -> El {
 
 /// The table/chart view toggle (React's `ml-auto` segmented pair, rendered
 /// only when the result is chartable).
-fn view_toggle(step: &StepExecutionResult, chart_mode: bool, k: &Kit) -> El {
+fn view_toggle(state: &AppState, step: &StepExecutionResult, chart_mode: bool, k: &Kit) -> El {
+    let owner = (state.workflow_active_panel.clone(), state.workflow_active_step);
     let step_id = step.step_id.clone();
     row()
         .key("workflow-step-view-toggle")
@@ -2257,6 +2258,7 @@ fn view_toggle(step: &StepExecutionResult, chart_mode: bool, k: &Kit) -> El {
             !chart_mode,
             false,
             step_id.clone(),
+            owner.clone(),
             k,
         ))
         .child(view_toggle_entry(
@@ -2266,6 +2268,7 @@ fn view_toggle(step: &StepExecutionResult, chart_mode: bool, k: &Kit) -> El {
             chart_mode,
             true,
             step_id,
+            owner,
             k,
         ))
 }
@@ -2279,8 +2282,10 @@ fn view_toggle_entry(
     active: bool,
     chart: bool,
     step_id: String,
+    owner: (Option<String>, Option<usize>),
     k: &Kit,
 ) -> El {
+    let keyboard_step = step_id.clone();
     let ink = if active { k.c.text_accent } else { k.c.text_faint };
     row()
         .key(key)
@@ -2307,6 +2312,25 @@ fn view_toggle_entry(
         .child(text(label.to_owned()).font(k.ty.text_xsmall).color(ink))
         .on_press(move |state: &mut AppState| {
             state.set_workflow_step_chart(&step_id, chart);
+        })
+        .on_key(move |state: &mut AppState, event, tx| {
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                || !tx.by_keys() || tx.focused() != Some(key)
+                || state.active != crate::Section::Workflows
+                || owner.0.is_none()
+                || state.workflow_active_panel != owner.0
+                || state.workflow_active_step != owner.1
+                || !state.active_workflow_panel().and_then(WorkflowPanel::execution_result)
+                    .zip(owner.1)
+                    .and_then(|(result, index)| result.steps.get(index))
+                    .is_some_and(|step| step.step_id == keyboard_step)
+            {
+                return false;
+            }
+            if !tx.key_repeat() && state.workflow_step_chart.contains(&keyboard_step) != chart {
+                state.set_workflow_step_chart(&keyboard_step, chart);
+            }
+            true
         })
 }
 
