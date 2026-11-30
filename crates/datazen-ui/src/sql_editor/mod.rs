@@ -18,6 +18,7 @@ pub(crate) mod format_draft;
 pub(crate) mod goto_line;
 mod highlight;
 mod delete_lines;
+mod indent_more;
 mod input;
 mod literal_cursor;
 mod line_comment;
