@@ -355,7 +355,11 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         if let Some(on_select) = &self.on_select {
             let id = run.id.clone();
             let action = on_select.clone();
-            row_el = row_el.on_press(move |state: &mut S| action(state, id.clone()));
+            // Match React's native button: Tab focus and both Space/Return
+            // use the same activation callback and exact persisted run ID.
+            row_el = row_el.role("button").focusable(true)
+                .focus_highlight(k.c.hover)
+                .on_press(move |state: &mut S| action(state, id.clone()));
         }
         row_el = row_el.child(
             col()
