@@ -41,7 +41,7 @@ pub(crate) enum Settlement {
 }
 
 impl SavedDelete {
-    pub(super) fn inventory_revision(&self) -> Rc<()> {
+    pub(in crate::views) fn inventory_revision(&self) -> Rc<()> {
         Rc::clone(&self.inventory_revision)
     }
 
