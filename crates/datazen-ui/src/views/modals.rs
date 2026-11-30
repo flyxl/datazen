@@ -178,6 +178,77 @@ fn engine_badge_icon(engine: &str, size: f32, dark: bool) -> El {
 /// message, Cancel resolves the ask false, Confirm resolves it true (the
 /// danger variant — the ask's warning kind), and the header close and Escape
 /// are the cancel answer.
+const WORKFLOW_CONFIRM_CANCEL: &str = "workflow-confirm-dialog-cancel";
+const WORKFLOW_CONFIRM_SUBMIT: &str = "workflow-confirm-dialog-confirm";
+
+fn is_workflow_history_clear(state: &AppState) -> bool {
+    use crate::views::workflow_page::WorkflowConfirmKind;
+
+    state.workflow_confirm_request.as_ref().is_some_and(|request| {
+        matches!(&request.kind, WorkflowConfirmKind::ClearHistory)
+    })
+}
+
+fn owns_workflow_history_clear(state: &AppState, epoch: u64) -> bool {
+    state.active == crate::types::Section::Workflows
+        && state.workflow_side_tab == crate::views::workflow_page::WorkflowSideTab::History
+        && state.workflow_confirm_epoch == epoch
+        && is_workflow_history_clear(state)
+}
+
+fn answer_workflow_history_clear(state: &mut AppState, epoch: u64, submit: bool, tx: &mut rune::Tx) {
+    if !owns_workflow_history_clear(state, epoch) {
+        return;
+    }
+    // A pointer press can also carry the focused key. Keep native restore
+    // behavior for pointer presses; only a keyboard submit asks for new focus.
+    let confirming_from_focus = tx.by_keys() && tx.focused() == Some(WORKFLOW_CONFIRM_SUBMIT);
+    state.answer_workflow_confirm(submit);
+    // Cancel and errors leave Clear in place, so Rune restores its actual
+    // opener focus. A successful clear removes that control and its rows;
+    // keep keyboard navigation on the persistent selected History tab.
+    if submit
+        && confirming_from_focus
+        && state.active == crate::types::Section::Workflows
+        && state.workflow_side_tab == crate::views::workflow_page::WorkflowSideTab::History
+        && state.workflow_operation_error.is_none()
+        && state.workflow_history_items.is_empty()
+    {
+        tx.focus("workflow-side-tab-history", tx.focus_visible());
+    }
+}
+
+fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) -> El {
+    let key = if submit { WORKFLOW_CONFIRM_SUBMIT } else { WORKFLOW_CONFIRM_CANCEL };
+    let (label, variant) = if submit {
+        (t("common.confirm"), ButtonVariant::Danger)
+    } else {
+        (t("common.cancel"), ButtonVariant::Ghost)
+    };
+    let footer = Button::new(label).variant(variant).control_size(ControlSize::Large);
+    let epoch = state.workflow_confirm_epoch;
+    if !is_workflow_history_clear(state) {
+        return footer.on_press(move |s: &mut AppState| s.answer_workflow_confirm(submit))
+            .build(k).key(key);
+    }
+    footer
+        .on_press_tx(move |s: &mut AppState, tx| answer_workflow_history_clear(s, epoch, submit, tx))
+        .build(k).key(key)
+        .on_key(move |s: &mut AppState, event, tx| {
+            if event.key != rune::Key::Enter
+                || event.mods != rune::Mods::default()
+                || tx.focused() != Some(key)
+                || !owns_workflow_history_clear(s, epoch)
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                answer_workflow_history_clear(s, epoch, submit, tx);
+            }
+            true
+        })
+}
+
 fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     // The ask is always present while the dialog is mounted (the modal layer
     // checks); a missing ask keeps an empty message out of the tree anyway.
@@ -192,7 +263,7 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         .map(|request| request.title.clone())
         .unwrap_or_else(|| t("workflows.delete").to_owned());
     let k = kit(dark);
-    Dialog::new("workflow-confirm-dialog", title)
+    let dialog = Dialog::new("workflow-confirm-dialog", title)
         .open(true)
         .open_epoch(state.workflow_confirm_epoch)
         // React's `max-w-md` on the packages/ui ConfirmDialog.
@@ -224,26 +295,18 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
                         .selectable(true),
                 ),
         )
-        .footer(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
-                .on_press(|state: &mut AppState| state.answer_workflow_confirm(false))
-                .build(k)
-                .key("workflow-confirm-dialog-cancel"),
-        )
-        .footer(
-            // React's warning kind: the confirm is the danger variant.
-            Button::new(t("common.confirm"))
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Large)
-                .on_press(|state: &mut AppState| state.answer_workflow_confirm(true))
-                .build(k)
-                .key("workflow-confirm-dialog-confirm"),
-        )
-        // React's `onClose` resolves the ask false (the header close and
-        // Escape are the cancel answer).
-        .on_close(|state: &mut AppState| state.answer_workflow_confirm(false))
+        .footer(workflow_confirm_footer(state, k, false))
+        .footer(workflow_confirm_footer(state, k, true));
+    let epoch = state.workflow_confirm_epoch;
+    if owns_workflow_history_clear(state, epoch) {
+        // Keep all three dismiss inputs on the same owned cancel path:
+        // pointer X, focused Enter on X, and the existing modal Escape.
+        dialog.on_close_tx_with_focused_enter(move |state: &mut AppState, tx| {
+            answer_workflow_history_clear(state, epoch, false, tx);
+        })
+    } else {
+        dialog.on_close(|state: &mut AppState| state.answer_workflow_confirm(false))
+    }
 }
 
 /// Import dialog (React ConnectionShareDialog, import/file mode layout).

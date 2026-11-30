@@ -415,8 +415,12 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
     Some(Dialog::new("navigator-delete-saved-dialog", t("common.delete"))
         .open(true)
         .open_epoch(owner.generation())
-        .width(448.0)
+        // Match Tauri ConfirmDialog's max-w-lg panel. The shared Dialog
+        // keeps its existing padded, centered, full-available-width shell.
+        .width(512.0)
         .fit()
+        // 70% of the stock minimum window height (640); keep a conservative
+        // body scroll cap on taller windows rather than hiding the footer.
         .body_max_height(448.0)
         .child(row().w_full().items_start().gap(12.0)
             .child(icon(&crate::icons::ICON_ALERT_TRIANGLE, 20.0).mt(2.0).color(k.c.warning.fg))

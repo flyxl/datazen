@@ -256,9 +256,41 @@ impl Dialog {
     }
 
     /// Track owned focus handoff during modal dismissal.
-    pub fn on_close_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> Self {
+    pub fn on_close_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> Self {
+        self.bind_close_tx(false, f)
+    }
+
+    /// Opt into HTML-style Enter only on this dialog's focused header Close.
+    /// Does not install a default button or change any other dialog's keys.
+    pub(crate) fn on_close_tx_with_focused_enter<S: 'static>(
+        self, f: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+    ) -> Self {
+        self.bind_close_tx(true, f)
+    }
+
+    fn bind_close_tx<S: 'static>(
+        mut self, keyboard_close: bool, f: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+    ) -> Self {
         let button = f.clone();
-        self.dismiss = Some(Box::new(move |e| e.on_press_tx(button)));
+        self.dismiss = if keyboard_close {
+            let close_key = format!("{}-close", self.key);
+            let activated = f.clone();
+            Some(Box::new(move |e| e.on_press_tx(button).on_key(move |state: &mut S, event, tx| {
+                if event.key != rune::Key::Enter
+                    || event.mods != rune::Mods::default()
+                    || !tx.by_keys()
+                    || tx.focused() != Some(close_key.as_str())
+                {
+                    return false;
+                }
+                if !tx.key_repeat() {
+                    activated(state, tx);
+                }
+                true
+            })))
+        } else {
+            Some(Box::new(move |e| e.on_press_tx(button)))
+        };
         self.close = Some(Box::new(move |e| e.modal_tx(true, f)));
         self
     }
