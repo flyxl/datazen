@@ -343,6 +343,10 @@ fn first_board_view(state: &AppState, k: &rune_kit::Kit) -> El {
 /// data; a read in flight, its failure sentence or the not-loaded hint
 /// each say themselves instead of a phantom empty chart.
 pub fn bar_chart(state: &AppState, id: u64, theme: tok::Theme) -> El {
+    bar_chart_sized(state, id, theme, 120.0)
+}
+
+pub(super) fn bar_chart_sized(state: &AppState, id: u64, theme: tok::Theme, chart_height: f32) -> El {
     let notice = match state.widget_bars.get(&id) {
         None => Some("the widget's data is not loaded — refresh the page".to_owned()),
         Some(WidgetBarsState { loading: true, .. }) => {
@@ -383,13 +387,13 @@ pub fn bar_chart(state: &AppState, id: u64, theme: tok::Theme) -> El {
     let mut chart = row()
         .key(format!("widget-chart-{id}"))
         .w_full()
-        .h(120.0)
+        .h(chart_height)
         .gap(10.0);
     for (label, value) in &bars {
         let height = if *value == 0 {
             2.0
         } else {
-            12.0 + (*value as f32 / max as f32) * 84.0
+            12.0 + (*value as f32 / max as f32) * (chart_height - 36.0)
         };
         chart = chart.child(
             col()

@@ -328,6 +328,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.deliver_host_job(delivery);
         dirty = true;
     }
+    dirty |= state.retire_invalid_exact_dashboard_chart();
     dirty |= crate::views::navigator_saved_object_filter::poll(state);
     dirty |= state.poll_navigator_sql_disconnect();
     if let Some(review) = state.desktop.poll_wapp_zip_review() {
