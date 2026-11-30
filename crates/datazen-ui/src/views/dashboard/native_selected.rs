@@ -192,8 +192,21 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     if readback.widgets.is_empty() {
         report = report.child(notice(k, "dashboard-exact-empty", "dashboard.nativeNoWidget", false));
     }
-    for widget in &readback.widgets {
-        report = report.child(tile(state, id, widget, theme, k));
+    if !readback.widgets.is_empty() {
+        // React's Dashboard uses auto-fill tracks with a 420pt goal and
+        // a 12pt gap. Use the grid's committed width inside the report
+        // padding, not the window width or sidebar width.
+        const GRID: &str = "dashboard-exact-grid";
+        const GAP: f32 = 12.0;
+        const MIN: f32 = 420.0;
+        let available = rune::memo::layout_with(GRID, |rect| rect[2])
+            .filter(|width| width.is_finite() && *width > 0.0)
+            .unwrap_or(MIN);
+        let columns = (((available + GAP) / (MIN + GAP)).floor() as usize).max(1);
+        report = report.child(
+            col().key(GRID).w_full().min_w(0.0).gap(GAP).equal_columns(columns)
+                .children(readback.widgets.iter().map(|widget| tile(state, id, widget, theme, k).min_w(0.0))),
+        );
     }
     let page = page.child(report);
     let overlay = state.native_dashboard_selection.expanded.as_ref().and_then(|chart| {
