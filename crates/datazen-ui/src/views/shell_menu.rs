@@ -151,6 +151,15 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
     )
 }
 
+// File pointer actions and their shortcuts must respect the same
+// foreground connection draft before opening another dialog.
+fn can_open_file_dialog(state: &AppState) -> bool {
+    state.connection_rename.is_none()
+        && !state.connection_dialog_open
+        && !state.import_dialog_open
+        && !state.native_object_search_is_current()
+}
+
 fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
     match route_menu_action(id) {
         MenuBarAction::SetTheme(mode) => state.save_theme_mode(match mode {
@@ -184,8 +193,8 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
             let _ = tx.open_url(REPORT_ISSUE);
         }
         MenuBarAction::EmitMenuAction(id) => match id.as_str() {
-            "new-connection" if !state.connection_dialog_open => state.open_connection_dialog(),
-            "import-connections-file" if !state.import_dialog_open => state.open_import_dialog(),
+            "new-connection" if can_open_file_dialog(state) => state.open_connection_dialog(),
+            "import-connections-file" if can_open_file_dialog(state) => state.open_import_dialog(),
             "open-settings" => state.open_settings(None),
             "workflow" => state.select(Section::Workflows),
             "dashboard" => state.select(Section::Dashboards),
@@ -217,12 +226,7 @@ fn native_tool(state: &mut AppState, tool: NativeTool) {
 /// Do not reset an already open connection draft.
 pub(crate) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !in_window_menu()
-        || state.connection_rename.is_some()
-        || state.connection_dialog_open
-        || state.import_dialog_open
-        // The mounted search owns this window's modal layer. Do not replace
-        // its bound draft via a background File menu chord.
-        || state.native_object_search_is_current()
+        || !can_open_file_dialog(state)
         || !ev.mods.cmd
         || ev.mods.alt
         || ev.mods.shift
