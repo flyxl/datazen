@@ -234,6 +234,10 @@ pub(super) fn execute_shortcut_card(state: &AppState, kit: &Kit, overlays: &mut 
     picker_kit.ty.ui_compact = TextStyle::new(11.0, 400.0).lh(16.5).mono();
     let field = editor_preference_trigger(select, &picker_kit, overlays)
         .h(28.0).radius(4.0).pr(6.0);
+    let field = shortcut_picker_return(
+        field, "settings-execute-shortcut-trigger", which,
+        |s| s.desktop.native_execute_shortcut().is_some(),
+    );
     let display = format_shortcut_for_display(binding.wire(), cfg!(target_os = "macos"));
     let hint = SettingHint::new(
         "settings-execute-shortcut-row-hint", label, t("settings.nativeExecuteShortcut.hint"),
@@ -319,11 +323,39 @@ fn new_query_shortcut_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -
     let mut picker_kit = syntax_field_kit(kit);
     picker_kit.ty.ui_compact = TextStyle::new(11.0, 400.0).lh(16.5).mono();
     let field = editor_preference_trigger(select, &picker_kit, overlays).h(28.0).radius(4.0).pr(6.0);
+    let field = shortcut_picker_return(
+        field, "settings-new-query-shortcut-trigger", which,
+        |s| s.desktop.native_new_query_shortcut().is_some(),
+    );
     let display = format_shortcut_for_display(binding.wire(), cfg!(target_os = "macos"));
     Some(shortcut_action_row(
         kit, "settings-new-query-shortcut-row", "settings-keymap-kbd-newQuery",
         label, rune::row(), field, display,
     ))
+}
+
+// Native focus does not give generic combobox presses bare Return.
+fn shortcut_picker_return(
+    field: El,
+    trigger: &'static str,
+    which: SettingsSelect,
+    enabled: fn(&AppState) -> bool,
+) -> El {
+    field.on_key(move |state: &mut AppState, event, tx| {
+        if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+            || tx.focused() != Some(trigger)
+            || state.active != crate::types::Section::Settings
+            || state.settings_section() != "editor"
+            || state.settings_content.open_select.is_some()
+            || !enabled(state)
+        {
+            return false;
+        }
+        if !tx.key_repeat() {
+            state.settings_content.toggle_select(which);
+        }
+        true
+    })
 }
 
 /// Keep transient edits local. Incomplete chords must not silently change a
