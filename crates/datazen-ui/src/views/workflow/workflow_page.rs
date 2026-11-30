@@ -1849,6 +1849,7 @@ fn edit_pane(
                     t("workflows.editor.visual"),
                     WorkflowEditorMode::Visual,
                     visual,
+                    &edit.id,
                     k,
                 ))
                 .child(mode_tab(
@@ -1856,6 +1857,7 @@ fn edit_pane(
                     t("workflows.editor.yaml"),
                     WorkflowEditorMode::Yaml,
                     !visual,
+                    &edit.id,
                     k,
                 )),
         );
@@ -1915,7 +1917,15 @@ fn edit_pane(
 
 /// One editor-mode tab (React's `rounded px-2 py-1 text-xs` buttons; the
 /// active one accent-tinted).
-fn mode_tab(key: &'static str, label: &str, mode: WorkflowEditorMode, active: bool, k: &Kit) -> El {
+fn mode_tab(
+    key: &'static str,
+    label: &str,
+    mode: WorkflowEditorMode,
+    active: bool,
+    owner: &str,
+    k: &Kit,
+) -> El {
+    let owner = owner.to_owned();
     row()
         .key(key)
         .shrink()
@@ -1942,6 +1952,21 @@ fn mode_tab(key: &'static str, label: &str, mode: WorkflowEditorMode, active: bo
                 .color(if active { k.c.text_accent } else { k.c.text_faint }),
         )
         .on_press(move |state: &mut AppState| state.set_workflow_editor_mode(mode))
+        .on_key(move |state: &mut AppState, event, tx| {
+            // Rune already presses focused buttons with Space; React's
+            // mode buttons also activate with an unmodified Return.
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                || !tx.by_keys() || tx.focused() != Some(key)
+                || state.active != crate::Section::Workflows
+                || !matches!(state.active_workflow_panel(), Some(WorkflowPanel::Edit(edit)) if edit.id == owner)
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                state.set_workflow_editor_mode(mode);
+            }
+            true
+        })
 }
 
 #[path = "result_csv.rs"]
