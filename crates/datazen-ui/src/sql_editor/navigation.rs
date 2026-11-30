@@ -142,8 +142,12 @@ impl SqlEditor {
             return;
         }
         let doc = &self.doc;
-        let mut ranges: Vec<Sel> = Vec::with_capacity(self.selection.len());
-        for selection in self.selection.ranges() {
+        // Native adds carets in gesture order; CodeMirror's source ranges
+        // are already document-ordered before adjacent lines are joined.
+        let mut source = self.selection.ranges().to_vec();
+        source.sort_unstable_by_key(|range| (range.from(), range.to()));
+        let mut ranges: Vec<Sel> = Vec::with_capacity(source.len());
+        for selection in source {
             let from = line_bounds(doc, selection.from()).start;
             let mut last = line_bounds(doc, selection.to());
             if selection.from() < selection.to() && last.start == selection.to() {
