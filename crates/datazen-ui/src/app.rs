@@ -328,6 +328,20 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             return true;
         }
+        let indent_more = Chord::new(ChordKey::Char(']')).with(ChordMod::Primary);
+        if !consumed && owns_format_shortcut && indent_more.matches_tx(ev, tx)
+            && state.owns_query_document_shortcut(tx)
+        {
+            if state.format_query_shortcut(ev, tx) {
+                return true; // keep an existing actionable explicit Format assignment
+            }
+            if let Some(viewport) = state.query_editor_viewport() {
+                if state.sql.indent_query_lines_more() {
+                    tx.scroll_into_view_in(viewport.anchor, "sql-caret");
+                }
+            }
+            return true;
+        }
         // Lower-priority stock binding: actual shell, Execute/Save and editor
         // commands above keep first refusal, as in the React Query keymap.
         // Use the focus at arrival, not one released by handling Results.
