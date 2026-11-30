@@ -561,6 +561,8 @@ pub struct LiveAdapter {
     /// Jobs to the worker.
     jobs: Mutex<tokio::sync::mpsc::UnboundedSender<HostJob>>,
     saved_delete_supported: bool,
+    connected_delete_closing: bool,
+    connected_delete_owner: Arc<Mutex<Option<datazen_ui_api::native_sql_close::Owner>>>,
     saved_delete_reply: Option<(
         datazen_ui_api::native_saved_delete::Owner,
         std::sync::mpsc::Receiver<datazen_ui_api::native_saved_delete::Outcome>,
@@ -794,6 +796,11 @@ impl LiveAdapter {
         let worker_dashboard_store = Arc::clone(&dashboard_store);
         let worker_prompt_data_dir = data_dir.to_path_buf();
         let saved_delete_supported = cfg!(unix) && file_repository.is_some();
+        let connected_delete_owner = Arc::new(Mutex::new(None));
+        #[cfg(unix)]
+        let worker_delete_owner = Arc::clone(&connected_delete_owner);
+        #[cfg(unix)]
+        let worker_delete_repository = file_repository.clone();
         #[cfg(unix)]
         let mut saved_delete = file_repository.clone().map(crate::saved_delete_controller::SavedDeleteController::new);
         thread::Builder::new()
@@ -956,6 +963,9 @@ impl LiveAdapter {
                         return;
                     }
                 };
+                #[cfg(unix)]
+                let mut opened_profile: Option<(datazen_ui_api::native_sql_close::Owner,
+                    crate::store::saved_delete::SavedDeleteTicket)> = None;
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     let answer = match job {
                         HostJob::SavedDelete(request, reply) => {
@@ -964,9 +974,27 @@ impl LiveAdapter {
                             let outcome = saved_delete.as_mut().map_or(Outcome::Unavailable, |controller| {
                                 // The main live attachment is owned by this FIFO; no
                                 // open/close/worker job can overtake this check and commit.
-                                controller.run(request, |id| worker_session.lock().is_ok_and(|session| {
-                                    session.connection.as_deref() != Some(id)
-                                }))
+                                use datazen_ui_api::native_saved_delete::Request;
+                                match request {
+                                    Request::PrepareConnected { owner, id, expected_name, live } => {
+                                        if !worker_session.lock().is_ok_and(|session| sqlite_close_owner(&session).as_ref()==Some(&live)) {
+                                            Outcome::Stale
+                                        } else if let Some((bound, opened)) = &opened_profile {
+                                            if bound != &live { Outcome::Stale }
+                                            else { controller.prepare_connected(owner, id, expected_name, live, opened) }
+                                        } else {
+                                            Outcome::Stale
+                                        }
+                                    }
+                                    Request::ConfirmConnected { owner, id, live } => {
+                                        let exact = live.clone();
+                                        runtime.block_on(controller.confirm_connected(owner, id, live,
+                                            || close_owned_sqlite(&worker_session, &worker_schemas, &exact)))
+                                    }
+                                    disconnected => controller.run(disconnected, |id| worker_session.lock().is_ok_and(|session| {
+                                        session.connection.as_deref() != Some(id)
+                                    })),
+                                }
                             });
                             #[cfg(not(unix))]
                             let outcome = { drop(request); Outcome::Unavailable };
@@ -1024,14 +1052,49 @@ impl LiveAdapter {
                         }
                         HostJob::OpenConnection { generation, id } => {
                             let id_for_answer = id.clone();
+                            #[cfg(unix)]
+                            let bound_config = if cfg!(target_os = "linux") {
+                                worker_delete_repository.as_ref().and_then(|repo| repo
+                                    .sqlite_open_with_saved_revision(&crate::host_connection_scope(), &id)
+                                    .ok().flatten())
+                            } else { None };
+                            #[cfg(unix)]
+                            let (catalog, opened) = match bound_config {
+                                Some((ticket, config)) => (
+                                    runtime.block_on(open_connection_config(
+                                        &registry, &worker_session, &worker_schemas, &id, generation, config,
+                                    )),
+                                    Some(ticket),
+                                ),
+                                // Credential-bearing, malformed or unsupported profiles
+                                // retain normal open and are never bound for connected Delete.
+                                None => (
+                                    runtime.block_on(open_connection(
+                                        &worker_service, &registry, &worker_session, &worker_schemas, &id, generation,
+                                    )),
+                                    None,
+                                ),
+                            };
+                            #[cfg(not(unix))]
                             let catalog = runtime.block_on(open_connection(
-                                &worker_service,
-                                &registry,
-                                &worker_session,
-                                &worker_schemas,
-                                &id,
-                                generation,
+                                &worker_service, &registry, &worker_session, &worker_schemas, &id, generation,
                             ));
+                            #[cfg(unix)]
+                            if catalog.is_ok() {
+                                // The handle was connected with the config read from
+                                // this very ticket. A post-open check only detects
+                                // invalidation; it does not infer provenance by path.
+                                let attachment = worker_session.lock().ok().and_then(|session| sqlite_close_owner(&session));
+                                opened_profile = opened.zip(attachment).and_then(|(ticket, owner)| {
+                                    let repo = worker_delete_repository.as_ref()?;
+                                    let identical = repo.saved_delete_ticket_current(&crate::host_connection_scope(), &ticket).ok()?;
+                                    (identical && owner.session_generation == generation
+                                        && owner.connection_id == id_for_answer).then_some((owner, ticket))
+                                });
+                                if let Ok(mut advertised) = worker_delete_owner.lock() {
+                                    *advertised = opened_profile.as_ref().map(|(owner, _)| owner.clone());
+                                }
+                            }
                             HostAnswer::Connection { generation, id: id_for_answer, catalog }
                         }
                         HostJob::ValueSearch { generation, scope, value, mode, session } => {
@@ -1382,6 +1445,8 @@ impl LiveAdapter {
             query_stops: Default::default(),
             jobs: Mutex::new(job_tx),
             saved_delete_supported,
+            connected_delete_closing: false,
+            connected_delete_owner,
             saved_delete_reply: None,
             sql_close: None,
             answers: Mutex::new(answer_rx),
@@ -1715,6 +1780,17 @@ async fn open_connection(
         .await
         .map_err(|error| error.to_string())?
         .ok_or_else(|| format!("no connection '{id}' in the store"))?;
+    open_connection_config(registry, session, schemas, id, generation, config).await
+}
+
+async fn open_connection_config(
+    registry: &DriverRegistry,
+    session: &Arc<Mutex<LiveSession>>,
+    schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
+    id: &str,
+    generation: u32,
+    config: datazen_driver_api::ConnectionConfig,
+) -> Result<Catalog, String> {
     crate::live_tunnels::require_direct_native_connection(&config)?;
     let driver = registry
         .get(&config.database_type)
@@ -3545,6 +3621,12 @@ impl LiveAdapter {
 impl DesktopAdapter for LiveAdapter {
     fn supports_native_saved_delete(&self) -> bool { self.saved_delete_supported }
 
+    fn native_connected_saved_delete_owner(&self) -> Option<datazen_ui_api::native_sql_close::Owner> {
+        let live = self.native_sql_close_owner()?;
+        let advertised = self.connected_delete_owner.lock().ok()?;
+        (advertised.as_ref() == Some(&live)).then_some(live)
+    }
+
     fn begin_native_saved_delete(
         &mut self, request: datazen_ui_api::native_saved_delete::Request,
     ) -> Result<(), datazen_ui_api::native_saved_delete::Outcome> {
@@ -3552,11 +3634,21 @@ impl DesktopAdapter for LiveAdapter {
         if !self.saved_delete_supported || self.saved_delete_reply.is_some() {
             return Err(Outcome::Unavailable);
         }
+        use datazen_ui_api::native_saved_delete::Request;
+        let closing = matches!(&request, Request::ConfirmConnected { .. });
+        if let Request::PrepareConnected { live, .. } | Request::ConfirmConnected { live, .. } = &request {
+            if !cfg!(target_os = "linux") || !self.query_stops.is_empty()
+                || self.native_connected_saved_delete_owner().as_ref() != Some(live)
+            {
+                return Err(Outcome::Stale);
+            }
+        }
         let owner = request.owner();
         let (reply, receive) = std::sync::mpsc::channel();
         self.jobs.lock().map_err(|_| Outcome::Unavailable)?
             .send(HostJob::SavedDelete(request, reply)).map_err(|_| Outcome::Unavailable)?;
         self.saved_delete_reply = Some((owner, receive));
+        self.connected_delete_closing = closing;
         Ok(())
     }
 
@@ -3571,6 +3663,7 @@ impl DesktopAdapter for LiveAdapter {
             Err(TryRecvError::Disconnected) => Outcome::Unavailable,
         };
         self.saved_delete_reply = None;
+        self.connected_delete_closing = false;
         Some(Delivery { owner, outcome })
     }
 
@@ -3951,7 +4044,7 @@ impl DesktopAdapter for LiveAdapter {
     fn supports_native_sql_close(&self) -> bool { true }
 
     fn native_sql_close_owner(&self) -> Option<datazen_ui_api::native_sql_close::Owner> {
-        if self.sql_close.is_some() {
+        if self.sql_close.is_some() || self.connected_delete_closing {
             return None;
         }
         let session = self.session.lock().ok()?;
@@ -3963,7 +4056,7 @@ impl DesktopAdapter for LiveAdapter {
         request: datazen_ui_api::native_sql_close::Request,
     ) -> Result<(), datazen_ui_api::native_sql_close::Outcome> {
         use datazen_ui_api::native_sql_close::Outcome;
-        if self.sql_close.is_some() || !self.query_stops.is_empty() {
+        if self.sql_close.is_some() || self.connected_delete_closing || !self.query_stops.is_empty() {
             return Err(Outcome::Busy);
         }
         if request.request_id == 0 {
@@ -5319,7 +5412,7 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn run_workflow(&mut self, name: &str) -> Result<Vec<WorkflowStepResult>, String> {
-        if self.sql_close.is_some() {
+        if self.sql_close.is_some() || self.connected_delete_closing {
             return Err("The SQL connection is disconnecting.".into());
         }
         // N13: every query step runs through the execution use case — the

@@ -54,16 +54,79 @@ impl FileConnectionRepository {
         let mut store = StoreFile::read(&self.path)?;
         let (value, changed) = change(&mut store)?;
         if changed {
-            let mut temp = NamedTempFile::new_in(parent).map_err(io_error)?;
-            serde_json::to_writer_pretty(temp.as_file_mut(), &store).map_err(|_| {
-                ConnectionRepositoryError::BackendUnavailable(
-                    "could not write the connection store".into(),
-                )
-            })?;
-            temp.as_file().sync_all().map_err(io_error)?;
-            temp.persist(&self.path)
-                .map_err(|error| io_error(error.error))?;
+            self.persist_store(parent, &store, || Ok(true))?;
         }
         Ok(value)
     }
+
+    fn persist_store(
+        &self, parent: &Path, store: &StoreFile,
+        still_current: impl FnOnce() -> Result<bool, ConnectionRepositoryError>,
+    ) -> Result<bool, ConnectionRepositoryError> {
+        let mut temp = NamedTempFile::new_in(parent).map_err(io_error)?;
+        serde_json::to_writer_pretty(temp.as_file_mut(), store).map_err(|_| {
+            ConnectionRepositoryError::BackendUnavailable(
+                "could not write the connection store".into(),
+            )
+        })?;
+        temp.as_file().sync_all().map_err(io_error)?;
+        if !still_current()? {
+            return Ok(false);
+        }
+        temp.persist(&self.path).map_err(|error| io_error(error.error))?;
+        Ok(true)
+    }
+
+    /// Guarded deletion only: read and pass the same exact descriptor to the
+    /// caller while holding the same sidecar used by all repository writers.
+    /// The path recheck detects observed replacement before rename. This is
+    /// not a compare-and-rename against writers that bypass the sidecar.
+    #[cfg(unix)]
+    pub(super) fn transaction_existing_delete(
+        &self,
+        change: impl FnOnce(&std::fs::File, &mut StoreFile) -> Result<bool, ConnectionRepositoryError>,
+    ) -> Result<bool, ConnectionRepositoryError> {
+        use rustix::fs::{open, Mode, OFlags};
+        use std::os::unix::fs::MetadataExt;
+
+        let parent = self.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let lock = match open(self.path.with_added_extension("lock"),
+            OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR)
+        {
+            Ok(fd) => std::fs::File::from(fd),
+            Err(error) if error == rustix::io::Errno::NOENT => return Ok(false),
+            Err(error) => return Err(io_error(error.into())),
+        };
+        if !lock.metadata().map_err(io_error)?.is_file() { return Ok(false); }
+        lock.lock().map_err(io_error)?;
+        let Some(file) = open_delete_store_file(&self.path)? else { return Ok(false); };
+        let mut store = serde_json::from_reader(&file).map_err(|error| {
+            ConnectionRepositoryError::BackendUnavailable(format!(
+                "parse the connection store at line {}, column {}", error.line(), error.column()
+            ))
+        })?;
+        if !change(&file, &mut store)? { return Ok(false); }
+        let original = file.metadata().map_err(io_error)?;
+        self.persist_store(parent, &store, || {
+            let Some(current) = open_delete_store_file(&self.path)? else { return Ok(false); };
+            let current = current.metadata().map_err(io_error)?;
+            Ok((current.dev(), current.ino()) == (original.dev(), original.ino()))
+        })
+    }
+}
+
+#[cfg(unix)]
+pub(super) fn open_delete_store_file(path: &Path) -> Result<Option<std::fs::File>, ConnectionRepositoryError> {
+    use rustix::fs::{open, Mode, OFlags};
+    use std::os::unix::fs::MetadataExt;
+    let fd = match open(path, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()) {
+        Ok(fd) => fd,
+        Err(error) if error == rustix::io::Errno::NOENT || error == rustix::io::Errno::LOOP => return Ok(None),
+        Err(error) => return Err(io_error(error.into())),
+    };
+    let file = std::fs::File::from(fd);
+    let metadata = file.metadata().map_err(io_error)?;
+    if !metadata.is_file() || metadata.nlink() != 1 { return Ok(None); }
+    Ok(Some(file))
 }

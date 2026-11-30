@@ -209,7 +209,7 @@ impl AppState {
     /// same job path that opened it (N3); the memory port's catalog is the
     /// port's own truth and needs no ask.
     pub fn refresh_catalog(&mut self) {
-        if self.sql_close_request.is_some() {
+        if self.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(self) {
             return;
         }
         self.sql_close_notice = None;
@@ -243,7 +243,7 @@ impl AppState {
     /// memory port's while it does not. The adapter's read is memory-speed —
     /// the host caches its document.
     pub fn open_connection(&mut self, id: &str) {
-        if self.sql_close_request.is_some() {
+        if self.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(self) {
             return;
         }
         self.sql_close_notice = None;
@@ -306,7 +306,7 @@ impl AppState {
         })
     }
 
-    fn sql_disconnect_idle(&self) -> bool {
+    pub(crate) fn sql_disconnect_idle(&self) -> bool {
         self.connect_loading.is_none()
             && self.query_loading.is_none()
             && self.native_query.is_none()
@@ -320,7 +320,7 @@ impl AppState {
             && self.query_drafts_allow_sql_disconnect()
     }
 
-    fn owns_sql_close_target(&self, owner: &datazen_ui_api::native_sql_close::Owner) -> bool {
+    pub(crate) fn owns_sql_close_target(&self, owner: &datazen_ui_api::native_sql_close::Owner) -> bool {
         self.native_kv.is_none()
             && self.desktop_connection.as_deref() == Some(owner.connection_id.as_str())
             && self.navigator_value_search_session_generation == Some(owner.session_generation)
@@ -333,7 +333,7 @@ impl AppState {
     ) {
         use datazen_ui_api::native_sql_close::{Outcome, Request};
 
-        if self.sql_close_request.is_some() {
+        if self.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(self) {
             return;
         }
         let Some(owner) = owner else {

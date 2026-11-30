@@ -2419,6 +2419,8 @@ impl NativeNewQueryShortcut {
 pub trait DesktopAdapter {
     fn supports_native_saved_delete(&self) -> bool { false }
 
+    fn native_connected_saved_delete_owner(&self) -> Option<native_sql_close::Owner> { None }
+
     fn begin_native_saved_delete(
         &mut self, _request: native_saved_delete::Request,
     ) -> Result<(), native_saved_delete::Outcome> {

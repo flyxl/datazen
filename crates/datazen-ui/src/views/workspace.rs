@@ -115,6 +115,13 @@ pub fn workspace_body(
     } else {
         workspace_empty(theme)
     };
+    let content = if let Some(notice) = super::navigator_saved_delete::workspace_notice(state) {
+        col().key("workspace-saved-delete-feedback").w_full().h_full()
+            .child(super::notice_row("workspace-saved-delete-notice", notice, theme))
+            .child(col().grow(1.0).min_h(0.0).w_full().child(content))
+    } else {
+        content
+    };
     if !state.ai_chat_open {
         return content;
     }
