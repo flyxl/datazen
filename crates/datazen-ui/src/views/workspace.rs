@@ -537,6 +537,66 @@ fn build_query_database_picker(
     Some(select.build(kit(dark), layer))
 }
 
+/// The toolbar owns a command press, not the format operation. Keep the
+/// same editor owner and dispatch path as a pointer/context Format action.
+fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    const KEY: &str = "sql-format";
+
+    fn ready(state: &AppState) -> bool {
+        state.query_loading.is_none()
+            && !state.native_query_selected()
+            && state.sql.composition().is_none()
+            && !state.sql.doc().trim().is_empty()
+    }
+
+    let label = t("query.format");
+    let owner = state
+        .query_editor_viewport()
+        .filter(|owner| owner.owns_current_query(state) && ready(state));
+    // Only show a valid current native binding. The existing collision policy
+    // already excludes keys owned by New Query / Save Query.
+    let hint = owner.as_ref().and_then(|_| {
+        let live = state.desktop.native_sql_format_context()?.shortcut?;
+        let binding = state.native_home_query_binding(datazen_ui_api::KeymapAction::FormatSql)?;
+        if live != binding {
+            return None;
+        }
+        let chord = crate::native_query_format::parse_format_chord(&live)?.label();
+        Some(format!("{label} ({chord})"))
+    });
+
+    let button = toolbar_button(KEY, label, theme)
+        .role("button")
+        .label(label)
+        .help(hint.as_deref().unwrap_or(label));
+    let Some(owner) = owner else {
+        return button.disabled(true).layer_opacity(0.5);
+    };
+    let pointer_owner = owner.clone();
+    button
+        .focusable(true)
+        .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
+        .on_press_tx(move |s: &mut AppState, tx| {
+            if pointer_owner.owns_current_query(s) && ready(s) {
+                s.format_query(tx);
+            }
+        })
+        .on_key(move |s: &mut AppState, event, tx| {
+            // Rune already routes Space to the focused button's press. Only
+            // add Enter here; returning true also stops the editor's newline.
+            if event.key != rune::Key::Enter
+                || event.mods != rune::Mods::default()
+                || tx.focused() != Some(KEY)
+            {
+                return false;
+            }
+            if !tx.key_repeat() && owner.owns_current_query(s) && ready(s) {
+                s.format_query(tx);
+            }
+            true
+        })
+}
+
 fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Option<El>) -> El {
     let mut bar = row()
         .key("query-toolbar-content")
@@ -557,10 +617,8 @@ fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picke
                 .on_press(|s: &mut AppState| s.cancel_query()),
         );
     }
-    bar = bar.children(database_picker).child(
-            toolbar_button("sql-format", t("query.format"), theme)
-                .on_press_tx(|s: &mut AppState, tx| s.format_query(tx)),
-        )
+    bar = bar.children(database_picker)
+        .child(query_format_toolbar_button(state, theme, dark))
         // React's query error panel has a separate AI action,
         // t("query.explainError"); the toolbar's Explain is explain.title.
         .child(
