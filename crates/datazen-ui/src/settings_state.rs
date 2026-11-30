@@ -134,6 +134,7 @@ impl AppState {
             self.retire_snippet_delete_confirmation();
         }
         if section != "behavior" || self.active != crate::types::Section::Settings {
+            self.retire_query_retention();
             self.settings_content.workflow_retention.retire();
         }
         self.retire_native_tunnel_editor();

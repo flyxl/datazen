@@ -114,6 +114,12 @@ enum WorkflowRunTarget {
 
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
+    #[cfg(target_os = "linux")]
+    QueryRetention(
+        datazen_ui_api::native_query_retention::Owner,
+        datazen_ui_api::native_query_retention::Request,
+        crate::history::query_retention_worker::Reply,
+    ),
     SavedDelete(
         datazen_ui_api::native_saved_delete::Request,
         std::sync::mpsc::Sender<datazen_ui_api::native_saved_delete::Outcome>,
@@ -568,6 +574,12 @@ impl LiveSession {
 mod folder_port;
 
 pub struct LiveAdapter {
+    #[cfg(target_os = "linux")]
+    query_retention_reply: Option<(
+        datazen_ui_api::native_query_retention::Owner,
+        bool,
+        std::sync::mpsc::Receiver<crate::history::query_retention_worker::Result>,
+    )>,
     folders: Option<folder_port::FileFolderPort>,
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
@@ -772,11 +784,13 @@ impl LiveAdapter {
                 repository, Arc::clone(&registry), Arc::clone(&settings_document),
             ));
         // N9: the history use case over the two history files.
+        let query_history = Arc::new(crate::history::FileQueryHistory::open_for_native_startup(
+            &data_dir.join("query-history.json"),
+        ));
+        #[cfg(target_os = "linux")]
+        let worker_query_history = Arc::clone(&query_history);
         let history = datazen::history::HistoryService::new(
-            Arc::new(
-                crate::history::FileQueryHistory::open(&data_dir.join("query-history.json"))
-                    .expect("the query history store opens"),
-            ),
+            query_history,
             Arc::new(
                 crate::history::FileMigrationRuns::open(&data_dir.join("migration-runs.json"))
                     .expect("the migration run store opens"),
@@ -856,6 +870,11 @@ impl LiveAdapter {
                         // instead of dying silently.
                         while let Some(job) = job_rx.blocking_recv() {
                             let answer = match job {
+                                #[cfg(target_os = "linux")]
+                                HostJob::QueryRetention(_, _, reply) => {
+                                    let _ = reply.send(Err(datazen_ui_api::native_query_retention::Error::Unavailable));
+                                    continue;
+                                }
                                 HostJob::SavedDelete(_, reply) => {
                                     let _ = reply.send(datazen_ui_api::native_saved_delete::Outcome::Unavailable);
                                     continue;
@@ -1022,8 +1041,15 @@ impl LiveAdapter {
                     Arc<crate::store::saved_delete::SavedDeleteTicket>)> = None;
                 #[cfg(target_os = "linux")]
                 let mut object_filter = crate::saved_object_filter_controller::Controller::default();
+                #[cfg(target_os = "linux")]
+                let mut query_retention = crate::history::query_retention_worker::Controller::default();
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     let answer = match job {
+                        #[cfg(target_os = "linux")]
+                        HostJob::QueryRetention(owner, request, reply) => {
+                            let _ = reply.send(query_retention.handle(&worker_query_history, owner, request));
+                            continue;
+                        }
                         HostJob::SavedDelete(request, reply) => {
                             use datazen_ui_api::native_saved_delete::Outcome;
                             #[cfg(unix)]
@@ -1538,6 +1564,8 @@ impl LiveAdapter {
             file_connection_engines,
             query_stops: Default::default(),
             jobs: Mutex::new(job_tx),
+            #[cfg(target_os = "linux")]
+            query_retention_reply: None,
             saved_delete_supported,
             connected_delete_closing: false,
             connected_delete_owner,
@@ -3718,6 +3746,47 @@ impl LiveAdapter {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn enqueue_query_retention(
+    jobs: &Mutex<tokio::sync::mpsc::UnboundedSender<HostJob>>,
+    owner: datazen_ui_api::native_query_retention::Owner,
+    request: datazen_ui_api::native_query_retention::Request,
+    reply: crate::history::query_retention_worker::Reply,
+) -> Result<(), datazen_ui_api::native_query_retention::Error> {
+    use datazen_ui_api::native_query_retention::Error;
+    use std::sync::TryLockError;
+    jobs.try_lock().map_err(|error| match error {
+        TryLockError::WouldBlock => Error::Busy,
+        TryLockError::Poisoned(_) => Error::Unavailable,
+    })?.send(HostJob::QueryRetention(owner, request, reply))
+        .map_err(|_| Error::Unavailable)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
+    use datazen_ui_api::native_query_retention::{Error, Nonce, Owner, Request};
+    let (jobs, mut inbox) = tokio::sync::mpsc::unbounded_channel();
+    let jobs = Mutex::new(jobs);
+    let owner = Owner { settings_epoch: 3, operation_serial: 9 };
+    let cancel = Request::Cancel { nonce: Some(Nonce::from_host_bytes([5; 16])) };
+    let guard = jobs.lock().unwrap();
+    let (reply, _) = std::sync::mpsc::channel();
+    assert_eq!(enqueue_query_retention(&jobs, owner, cancel.clone(), reply), Err(Error::Busy));
+    assert!(matches!(inbox.try_recv(), Err(tokio::sync::mpsc::error::TryRecvError::Empty)));
+    drop(guard);
+    let (reply, _receive) = std::sync::mpsc::channel();
+    assert_eq!(enqueue_query_retention(&jobs, owner, cancel.clone(), reply), Ok(()));
+    let Ok(HostJob::QueryRetention(queued_owner, queued_request, _)) = inbox.try_recv()
+        else { panic!("the retried cancellation should be queued once"); };
+    assert_eq!(queued_owner, owner);
+    assert_eq!(queued_request, cancel);
+    assert!(matches!(inbox.try_recv(), Err(tokio::sync::mpsc::error::TryRecvError::Empty)));
+    drop(inbox);
+    let (reply, _receive) = std::sync::mpsc::channel();
+    assert_eq!(enqueue_query_retention(&jobs, owner, cancel, reply), Err(Error::Unavailable));
+}
+
 impl DesktopAdapter for LiveAdapter {
     fn supports_native_saved_delete(&self) -> bool { self.saved_delete_supported }
 
@@ -5492,6 +5561,52 @@ impl DesktopAdapter for LiveAdapter {
 
     fn clear_native_workflow_history(&mut self) -> Result<(), String> {
         self.workflow_history.clear()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn supports_native_query_retention(&self) -> bool {
+        // This adapter always constructs the Linux repository and actor. An
+        // unreadable history or a failed actor is a typed error, not fallback.
+        true
+    }
+
+    #[cfg(target_os = "linux")]
+    fn begin_native_query_retention(
+        &mut self,
+        owner: datazen_ui_api::native_query_retention::Owner,
+        request: datazen_ui_api::native_query_retention::Request,
+    ) -> Result<(), datazen_ui_api::native_query_retention::Error> {
+        use datazen_ui_api::native_query_retention::{Error, Request};
+        if !self.supports_native_query_retention() {
+            return Err(Error::Unsupported);
+        }
+        let cancel_pending_review = matches!(&request, Request::Cancel { nonce: None });
+        match &self.query_retention_reply {
+            Some((live, true, _)) if owner == *live && cancel_pending_review => {}
+            Some(_) => return Err(Error::Busy),
+            None if cancel_pending_review => return Err(Error::Stale),
+            None => {}
+        }
+        let review = matches!(&request, Request::Review { .. });
+        let (send, receive) = std::sync::mpsc::channel();
+        enqueue_query_retention(&self.jobs, owner, request, send)?;
+        self.query_retention_reply = Some((owner, review, receive));
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn poll_native_query_retention(&mut self) -> Option<datazen_ui_api::native_query_retention::Delivery> {
+        use datazen_ui_api::native_query_retention::{Delivery, Error};
+        use std::sync::mpsc::TryRecvError;
+        let (owner, _, receive) = self.query_retention_reply.as_ref()?;
+        let result = match receive.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Err(Error::Unavailable),
+        };
+        let owner = *owner;
+        self.query_retention_reply = None;
+        Some(Delivery { owner, result })
     }
 
     fn supports_native_workflow_retention(&self) -> bool {

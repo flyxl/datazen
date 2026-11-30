@@ -15,6 +15,7 @@ pub mod native_sql_close;
 pub mod native_saved_delete;
 pub mod native_saved_object_filter;
 pub mod native_legacy_snippets;
+pub mod native_query_retention;
 mod native_bound_structure;
 pub use native_bound_structure::NativeStructureTarget;
 pub use native_saved_tunnels::{NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError};
@@ -3254,6 +3255,16 @@ pub trait DesktopAdapter {
     fn clear_native_workflow_history(&mut self) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
     }
+
+    fn supports_native_query_retention(&self) -> bool { false }
+    fn begin_native_query_retention(
+        &mut self,
+        _owner: native_query_retention::Owner,
+        _request: native_query_retention::Request,
+    ) -> Result<(), native_query_retention::Error> {
+        Err(native_query_retention::Error::Unsupported)
+    }
+    fn poll_native_query_retention(&mut self) -> Option<native_query_retention::Delivery> { None }
 
     /// Capability for a finite, confirmed cutoff on local workflow run history.
     fn supports_native_workflow_retention(&self) -> bool {
