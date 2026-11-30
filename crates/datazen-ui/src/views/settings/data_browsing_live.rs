@@ -308,7 +308,7 @@ fn row_count_mode_row(
         Estimated => labels[2],
         DoNotCount => labels[3],
     };
-    let select = Select::new("settings-row-count-mode", &labels)
+    let mut select = Select::new("settings-row-count-mode", &labels)
         .values(&[Auto.as_str(), Exact.as_str(), Estimated.as_str(), DoNotCount.as_str()])
         .current(Some(current))
         .label(label)
@@ -341,6 +341,23 @@ fn row_count_mode_row(
         .border(1.0, k.c.border_base)
         .pl(3.0)
         .pr(8.0);
+    // The reference closed selector opens on Return as well as the
+    // inherited Space/arrow keys. Only choosing an option saves a mode.
+    if state.settings_content.open_select.is_none() {
+        select = select.on_key(|state: &mut AppState, event, tx| {
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                || tx.focused() != Some("settings-row-count-mode-trigger")
+                || !data_browsing_route(state)
+                || state.settings_content.open_select.is_some()
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                state.settings_content.toggle_select(SettingsSelect::RowCountMode);
+            }
+            true
+        });
+    }
     setting_row(
         k,
         overlays,

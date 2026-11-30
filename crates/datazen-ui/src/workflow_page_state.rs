@@ -39,6 +39,7 @@ impl AppState {
         if self.workflow_active_panel == next {
             return;
         }
+        self.retire_workflow_csv_picker();
         self.workflow_draft.retire_visual_mount();
         let old = self.workflow_active_panel.take();
         if let Some(id) = old.filter(|id| self.workflow_panels.iter()
@@ -278,6 +279,7 @@ impl AppState {
     /// entry this build holds (the success flag and the total time — no step
     /// detail; the full entry is the history use case's seam).
     pub fn open_workflow_history_detail(&mut self, history_id: &str, name: &str) {
+        self.retire_workflow_csv_picker();
         if let Some(existing) = self
             .workflow_panels
             .iter()
@@ -382,6 +384,7 @@ impl AppState {
     /// React's panel-tab click — the panel becomes the active one and the
     /// step view re-seeds at the result's first shown step.
     pub fn select_workflow_panel(&mut self, panel_id: &str) {
+        self.retire_workflow_csv_picker();
         self.activate_workflow_panel(Some(panel_id.to_owned()));
         self.workflow_variable_select = None;
         self.workflow_active_step = self
@@ -398,6 +401,7 @@ impl AppState {
     /// vars)`: the native job uses only this panel's declarations and inputs.
     /// Empty inputs are left to the engine's default/required handling.
     pub fn execute_active_workflow(&mut self) {
+        self.retire_workflow_csv_picker();
         if self.workflow_loading.is_some() {
             return;
         }
@@ -848,6 +852,7 @@ impl AppState {
 
     /// React's step-tab click (`setActiveStepIndex(i)`).
     pub fn set_workflow_active_step(&mut self, index: usize) {
+        self.retire_workflow_csv_picker();
         self.workflow_active_step = Some(index);
     }
 

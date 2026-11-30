@@ -1388,6 +1388,9 @@ impl AppState {
                 self.deliver_query_script(generation, pages);
                 self.refresh_query_history_if_open();
             }
+            AdapterDelivery::WorkflowCsvSaved { export_id, result } => {
+                self.finish_workflow_csv(export_id, result);
+            }
             AdapterDelivery::NativeQueryCsvSaved { result_id, result } => {
                 if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| tab.id == result_id) {
                     use crate::state_def::NativeQueryCsvStatus;

@@ -1944,6 +1944,9 @@ fn mode_tab(key: &'static str, label: &str, mode: WorkflowEditorMode, active: bo
         .on_press(move |state: &mut AppState| state.set_workflow_editor_mode(mode))
 }
 
+#[path = "result_csv.rs"]
+pub(crate) mod result_csv;
+
 // ── the step detail view ─────────────────────────────────────────────────────
 
 /// React's `StepDetailView` — the header (id, type, status, connection, time,
@@ -2156,6 +2159,9 @@ fn step_detail_view(
             view = view.child(chart_view_mount(state, step, statement, dark, layer));
         }
     } else if let Some(statement) = statement.as_ref().filter(|_| has_data) {
+        for control in result_csv::controls(state, k) {
+            view = view.child(control);
+        }
         view = view.child(step_table(step, statement, k));
     } else if step.step_type.as_deref() == Some("query") && step_error.is_none() {
         view = view.child(

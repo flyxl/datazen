@@ -235,6 +235,11 @@ enum HostJob {
         review: Option<datazen_ui_api::CellEditReview>,
     },
     PreviewCells { nonce: u32, session: QueuedSqlAdmission, batch: datazen_ui_api::CellEditBatch },
+    SaveWorkflowCsv {
+        export_id: u64,
+        table: datazen_ui_api::WorkflowCsvTable,
+        destination: std::path::PathBuf,
+    },
     SaveNativeQueryCsv {
         result_id: u32,
         source: NativeQueryCsvSource,
@@ -377,6 +382,10 @@ enum HostAnswer {
         page: Result<NativeQueryPage, String>,
         execution_stats: Option<QueryExecutionStats>,
         csv_source: Option<NativeQueryCsvSource>,
+    },
+    WorkflowCsvSaved {
+        export_id: u64,
+        result: Result<(), String>,
     },
     NativeQueryCsvSaved {
         result_id: u32,
@@ -910,6 +919,11 @@ impl LiveAdapter {
                                     nonce,
                                     result: Err("The preview worker did not start.".into()),
                                 },
+                                HostJob::SaveWorkflowCsv { export_id, .. } =>
+                                    HostAnswer::WorkflowCsvSaved {
+                                        export_id,
+                                        result: Err("The result export worker did not start.".into()),
+                                    },
                                 HostJob::SaveNativeQueryCsv { result_id, .. } =>
                                     HostAnswer::NativeQueryCsvSaved {
                                         result_id,
@@ -1220,6 +1234,12 @@ impl LiveAdapter {
                                 Err("The SQL connection changed before the changes could be previewed.".into())
                             };
                             HostAnswer::CellPreviewRead { nonce, result }
+                        }
+                        HostJob::SaveWorkflowCsv { export_id, table, destination } => {
+                            let result = live_query_export::save_workflow_rows(
+                                &table.columns, table.rows, &destination,
+                            );
+                            HostAnswer::WorkflowCsvSaved { export_id, result }
                         }
                         HostJob::SaveNativeQueryCsv { result_id, source, destination } => {
                             let result = runtime.block_on(live_query_export::save(
@@ -4214,6 +4234,8 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
+    fn supports_workflow_csv(&self) -> bool { true }
+
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let job = match job {
             AdapterJob::NativePrompts { epoch, request } => HostJob::NativePrompts { epoch, request },
@@ -4315,6 +4337,8 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::CommitReviewedCells { generation, batch, review } => {
                 HostJob::CommitCells { generation, session: QueuedSqlAdmission::capture(&self.session), batch, review: Some(review) }
             }
+            AdapterJob::SaveWorkflowCsv { export_id, table, destination } =>
+                HostJob::SaveWorkflowCsv { export_id, table, destination },
             AdapterJob::SaveNativeQueryCsv { result_id, source, destination } =>
                 HostJob::SaveNativeQueryCsv { result_id, source, destination },
             AdapterJob::ReadQueryHistory {
@@ -4498,6 +4522,9 @@ impl DesktopAdapter for LiveAdapter {
                 HostAnswer::QueryPage { generation, page, execution_stats, csv_source } => {
                     self.query_stops.remove(&generation);
                     deliveries.push(AdapterDelivery::QueryPage { generation, page, execution_stats, csv_source });
+                }
+                HostAnswer::WorkflowCsvSaved { export_id, result } => {
+                    deliveries.push(AdapterDelivery::WorkflowCsvSaved { export_id, result });
                 }
                 HostAnswer::NativeQueryCsvSaved { result_id, result } => {
                     deliveries.push(AdapterDelivery::NativeQueryCsvSaved { result_id, result });

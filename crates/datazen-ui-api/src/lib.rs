@@ -1801,6 +1801,13 @@ pub struct ConnectionProfile {
     pub host: Option<String>,
 }
 
+/// Exact displayed loaded rows of a retained Workflow statement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkflowCsvTable {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<serde_json::Value>>,
+}
+
 /// A successful, retained native query result. It refers to existing published
 /// data; saving this result must not reconnect or run its SQL again.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2583,6 +2590,9 @@ pub trait DesktopAdapter {
     fn supports_global_query_history(&self) -> bool {
         false
     }
+
+    /// Whether the host can save a picker-approved retained Workflow snapshot.
+    fn supports_workflow_csv(&self) -> bool { false }
 
     /// Offer real work to the host. `true` = the host took the job and its
     /// answer arrives later through [`poll_jobs`](DesktopAdapter::poll_jobs);
@@ -3391,12 +3401,18 @@ pub enum AdapterJob {
         workflow_id: String,
         variables: std::collections::BTreeMap<String, serde_json::Value>,
     },
-    /// Load the newest persisted query history for one open connection.
+    /// Save only the already-loaded rows, never rerun the Workflow.
+    SaveWorkflowCsv {
+        export_id: u64,
+        table: WorkflowCsvTable,
+        destination: std::path::PathBuf,
+    },
     SaveNativeQueryCsv {
         result_id: u32,
         source: NativeQueryCsvSource,
         destination: std::path::PathBuf,
     },
+    /// Load the newest persisted query history for one open connection.
     ReadQueryHistory {
         generation: u32,
         connection_id: String,
@@ -3556,6 +3572,10 @@ pub enum AdapterDelivery {
         page: Result<NativeQueryPage, String>,
         execution_stats: Option<QueryExecutionStats>,
         csv_source: Option<NativeQueryCsvSource>,
+    },
+    WorkflowCsvSaved {
+        export_id: u64,
+        result: Result<(), String>,
     },
     NativeQueryCsvSaved {
         result_id: u32,

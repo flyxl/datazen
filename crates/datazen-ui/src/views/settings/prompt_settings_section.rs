@@ -423,7 +423,25 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
                 f(s, value.to_owned());
             });
         }
-        let select_el = super::editor_syntax_live::stock_select_trigger(select, &k, layer);
+        let mut select_el = super::editor_syntax_live::stock_select_trigger(select, &k, layer);
+        // The stock combobox handles Space and Up/Down; the reference
+        // closed Select also opens with Return. Leave list activation to Rune.
+        if !self.busy && !state.open_driver_select {
+            if let Some(toggle) = self.on_toggle_driver_select.as_ref() {
+                let toggle = Rc::clone(toggle);
+                select_el = select_el.on_key(move |s: &mut S, event, tx| {
+                    if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                        || tx.focused() != Some("prompt-settings-driver-trigger")
+                    {
+                        return false;
+                    }
+                    if !tx.key_repeat() {
+                        toggle(s);
+                    }
+                    true
+                });
+            }
+        }
         body = body.child(setting_row(
             &k,
             layer,
