@@ -2357,6 +2357,7 @@ dependencies = [
  "rusqlite",
  "russh",
  "rust_xlsxwriter",
+ "rustix 1.1.4",
  "serde",
  "serde_json",
  "serde_norway",

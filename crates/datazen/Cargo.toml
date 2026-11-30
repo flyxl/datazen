@@ -452,6 +452,9 @@ serde_yaml = { workspace = true, optional = true }
 # workflow feature：上下文模板 {{var}} 解析；ai feature：脱敏正则。
 regex = { workspace = true, optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [dev-dependencies]
 syn = { version = "2", features = ["full", "parsing", "visit"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }

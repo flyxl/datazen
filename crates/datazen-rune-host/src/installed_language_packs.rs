@@ -228,7 +228,17 @@ fn publish_review(
     }
     let packs = openat(&profile_dir, "language-packs", directory_flags, Mode::empty())
         .map_err(|_| InstallError::Unreadable)?;
-    renameat_with(&verified_dir, code.as_str(), &packs, code.as_str(), RenameFlags::NOREPLACE)
+    // The staged shared install above owns a different private directory.
+    // Join the live mutation protocol only at the final no-clobber rename,
+    // and use the exact same open directory descriptor under that guard.
+    #[cfg(target_os = "linux")]
+    let catalog_guard = datazen::language_packs::CatalogWriteGuard::try_lock(fs::File::from(packs))
+        .map_err(|_| InstallError::Unreadable)?;
+    #[cfg(target_os = "linux")]
+    let destination = catalog_guard.directory();
+    #[cfg(not(target_os = "linux"))]
+    let destination = &packs;
+    renameat_with(&verified_dir, code.as_str(), destination, code.as_str(), RenameFlags::NOREPLACE)
         .map_err(|error| if error == Errno::EXIST || error == Errno::NOTEMPTY {
             InstallError::AlreadyInstalled
         } else {
@@ -268,6 +278,27 @@ fn install_uses_only_current_review_bytes_and_never_overwrites() {
     }
     assert_eq!(slot.confirm(&expired.token, profile.path()), Err(InstallError::StaleReview));
     assert!(!profile.path().join("language-packs").exists());
+
+    #[cfg(target_os = "linux")]
+    {
+        use datazen::language_packs::CatalogWriteGuard;
+        let catalog = profile.path().join("language-packs");
+        fs::create_dir(&catalog).unwrap();
+        let sibling = catalog.join("unmanaged-sentinel");
+        fs::write(&sibling, b"peer bytes").unwrap();
+        let competing_guard = CatalogWriteGuard::try_lock(fs::File::open(&catalog).unwrap())
+            .unwrap_or_else(|_| panic!("first live catalog guard must succeed"));
+        let mut attempt = InstallReviewSlot::default();
+        let blocked = attempt.review(&zip).unwrap();
+        assert_eq!(attempt.confirm(&blocked.token, profile.path()), Err(InstallError::Unreadable));
+        assert_eq!(attempt.confirm(&blocked.token, profile.path()), Err(InstallError::StaleReview));
+        assert!(!catalog.join("ja").exists(), "a competing live guard prevents publication");
+        assert_eq!(fs::read(&sibling).unwrap(), b"peer bytes");
+        assert_eq!(fs::read_dir(profile.path()).unwrap().count(), 1, "private staging is cleaned");
+        drop(competing_guard);
+        // The regular confirmation below takes a new review after release;
+        // the straight-line success and duplicate no-clobber remain tested.
+    }
 
     let old = slot.review(&zip).unwrap();
     let current = slot.review(&zip).unwrap();
