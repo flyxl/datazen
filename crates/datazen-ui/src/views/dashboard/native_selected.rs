@@ -4,7 +4,7 @@ use datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable;
 use datazen_ui_api::{
     NativeDashboardCaptureError, NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune::{col, row, text, El, ScrollSpec, tok};
+use rune::{col, row, text, El, ScrollSpec, Tx, tok};
 use rune_kit::{Button, ButtonVariant, Kit};
 
 use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
@@ -12,6 +12,40 @@ use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
 #[derive(Default)]
 pub(crate) struct Selection {
     board: Option<String>,
+    expanded: Option<ExpandedChart>,
+    expand_serial: u64,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct ExpandedChart {
+    board: String,
+    widget: String,
+    workflow: String,
+    native_id: u64,
+    generation: u32,
+    serial: u64,
+    opener_ring: bool,
+}
+
+const CHART_COLLAPSE: &str = "dashboard-exact-chart-collapse";
+
+impl ExpandedChart {
+    fn matches_widget(&self, board: &str, widget: &NativeDashboardWidgetIdentity) -> bool {
+        self.board == board && self.widget == widget.id && self.workflow == widget.workflow_id
+            && widget.source == (NativeDashboardWidgetSource::LegacyDefaultChart { native_id: self.native_id })
+    }
+
+    fn has_current_bars(&self, state: &AppState) -> bool {
+        ready_generation(state, self.native_id) == Some(self.generation)
+    }
+}
+
+fn ready_generation(state: &AppState, id: u64) -> Option<u32> {
+    let cache = state.widget_bars.get(&id)?;
+    if cache.loading || cache.error.is_some() || cache.bars.is_none() {
+        return None;
+    }
+    Some(cache.generation)
 }
 
 impl AppState {
@@ -36,8 +70,70 @@ impl AppState {
     }
 
     pub(crate) fn select_exact_dashboard(&mut self, id: &str) {
+        self.retire_exact_dashboard_chart();
         self.native_dashboard_selection.board = Some(id.to_owned());
         self.select(Section::Dashboards);
+    }
+
+    pub(crate) fn retire_exact_dashboard_chart(&mut self) {
+        let selection = &mut self.native_dashboard_selection;
+        selection.expanded = None;
+        selection.expand_serial = selection.expand_serial.saturating_add(1);
+    }
+
+    fn exact_dashboard_chart_is_current(&self, request: &ExpandedChart) -> bool {
+        if self.active != Section::Dashboards || !request.has_current_bars(self) {
+            return false;
+        }
+        // Mirror the actual page's list admission as well as exact readback;
+        // a list failure hides the entire board even if an old ID still resolves.
+        let Ok(boards) = self.desktop.list_native_dashboard_boards() else { return false };
+        let current = self.native_dashboard_selection.board.as_deref()
+            .or_else(|| boards.first().map(|board| board.id.as_str()));
+        if current != Some(request.board.as_str()) || !boards.iter().any(|b| b.id == request.board) {
+            return false;
+        }
+        let Ok(Some(readback)) = self.desktop.read_native_dashboard(&request.board) else { return false };
+        readback.board.id == request.board
+            && readback.widgets.iter().any(|widget| request.matches_widget(&readback.board.id, widget))
+    }
+
+    // No new wake source. This cheap early return is the entire cost when
+    // collapsed; the stock adapter's readback uses live in-memory snapshots.
+    pub(crate) fn retire_invalid_exact_dashboard_chart(&mut self) -> bool {
+        let Some(chart) = &self.native_dashboard_selection.expanded else { return false };
+        if self.exact_dashboard_chart_is_current(chart) { return false; }
+        self.retire_exact_dashboard_chart();
+        true
+    }
+
+    fn expand_exact_dashboard_chart(&mut self, mut request: ExpandedChart, tx: &mut Tx) {
+        if self.native_dashboard_selection.expand_serial != request.serial
+            || !self.exact_dashboard_chart_is_current(&request)
+        {
+            return;
+        }
+        let Some(serial) = request.serial.checked_add(1) else { return };
+        request.serial = serial;
+        request.opener_ring = tx.by_keys() || tx.focus_visible();
+        self.native_dashboard_selection.expand_serial = serial;
+        self.native_dashboard_selection.expanded = Some(request);
+    }
+
+    fn collapse_exact_dashboard_chart(&mut self, serial: u64, tx: &mut Tx) {
+        if self.active != Section::Dashboards { return; }
+        let Some(chart) = self.native_dashboard_selection.expanded.as_ref()
+            .filter(|chart| chart.serial == serial) else { return };
+        let opener = format!("dashboard-exact-chart-expand-{}", chart.native_id);
+        let focus = tx.focused().is_none_or(|key| key == CHART_COLLAPSE || key == opener.as_str())
+            && self.exact_dashboard_chart_is_current(chart);
+        let ring = chart.opener_ring || tx.by_keys() || tx.focus_visible();
+        self.retire_exact_dashboard_chart();
+        if focus {
+            // Requests only this canonical opener if it is still shown and
+            // focusable in the post-close frame; no neighboring tile fallback.
+            tx.focus(opener, ring);
+        }
     }
 
     fn refresh_exact_legacy_chart(&mut self, board: &str, widget_id: &str, chart_id: u64) {
@@ -99,7 +195,38 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     for widget in &readback.widgets {
         report = report.child(tile(state, id, widget, theme, k));
     }
-    page.child(report)
+    let page = page.child(report);
+    let overlay = state.native_dashboard_selection.expanded.as_ref().and_then(|chart| {
+        if !chart.has_current_bars(state) { return None; }
+        let widget = readback.widgets.iter().find(|widget| chart.matches_widget(id, widget))?;
+        Some(expanded_chart(state, chart, &widget.title, theme, k))
+    });
+    page.children(overlay)
+}
+
+fn expanded_chart(state: &AppState, chart: &ExpandedChart, title: &str, theme: tok::Theme, k: &Kit) -> El {
+    let serial = chart.serial;
+    let label = t("dashboard.collapse");
+    let body = if state.widget_bars.get(&chart.native_id).and_then(|cache| cache.bars.as_ref())
+        .is_some_and(Vec::is_empty)
+    {
+        text(t("dashboard.emptyResult")).font(k.ty.body).color(k.c.text_muted)
+    } else {
+        super::super::dashboards_workflows::bar_chart_sized(state, chart.native_id, theme, 400.0)
+    };
+    col().key(format!("dashboard-exact-chart-expanded-{serial}"))
+        .absolute(0.0, 0.0).w_full().h_full().min_h(0.0)
+        .fill(k.c.page).role("dialog").label(title.to_owned())
+        .modal_tx(false, move |s: &mut AppState, tx| s.collapse_exact_dashboard_chart(serial, tx))
+        .child(row().w_full().shrink().gap(8.0).px(16.0).py(8.0).center_y().justify_between()
+            .border(1.0, k.c.border_base)
+            .child(text(title.to_owned()).font(k.ty.body).color(k.c.text_base).truncate())
+            .child(Button::new(label).variant(ButtonVariant::Ghost)
+                .on_press_tx(move |s: &mut AppState, tx| s.collapse_exact_dashboard_chart(serial, tx))
+                .build(k).key(CHART_COLLAPSE)))
+        .child(col().key("dashboard-exact-chart-expanded-content").w_full().grow(1.0)
+            .min_h(0.0).padding(16.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(body))
 }
 
 fn tile(state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, theme: tok::Theme, k: &Kit) -> El {
@@ -130,13 +257,23 @@ fn tile(state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, t
             // Preserve the old bars if already cached. An explicit request
             // only touches this exact legacy hidden-SQL widget; route entry
             // and Workflow attachment never issue any such request.
-            let board = board.to_owned();
+            let refresh_board = board.to_owned();
             let widget_id = widget.id.clone();
-            tile = tile.child(
-                Button::new(t("dashboard.refreshWidget")).variant(ButtonVariant::Ghost)
-                    .on_press(move |state: &mut AppState| state.refresh_exact_legacy_chart(&board, &widget_id, native_id))
-                    .build(k).key(format!("dashboard-exact-chart-refresh-{native_id}")),
-            ).child(super::super::dashboards_workflows::bar_chart(state, native_id, theme));
+            let mut actions = row().key(format!("dashboard-exact-chart-actions-{native_id}")).gap(8.0)
+                .child(Button::new(t("dashboard.refreshWidget")).variant(ButtonVariant::Ghost)
+                    .on_press(move |state: &mut AppState| state.refresh_exact_legacy_chart(&refresh_board, &widget_id, native_id))
+                    .build(k).key(format!("dashboard-exact-chart-refresh-{native_id}")));
+            if let Some(generation) = ready_generation(state, native_id) {
+                let request = ExpandedChart {
+                    board: board.to_owned(), widget: widget.id.clone(), workflow: widget.workflow_id.clone(),
+                    native_id, generation, serial: state.native_dashboard_selection.expand_serial,
+                    opener_ring: false,
+                };
+                actions = actions.child(Button::new(t("dashboard.expand")).variant(ButtonVariant::Ghost)
+                    .on_press_tx(move |s: &mut AppState, tx| s.expand_exact_dashboard_chart(request.clone(), tx))
+                    .build(k).key(format!("dashboard-exact-chart-expand-{native_id}")));
+            }
+            tile = tile.child(actions).child(super::super::dashboards_workflows::bar_chart(state, native_id, theme));
         }
         NativeDashboardWidgetSource::MissingWorkflow => {
             tile = tile.child(notice(k, "dashboard-exact-workflow-missing", "dashboard.nativeWorkflowMissing", true));
