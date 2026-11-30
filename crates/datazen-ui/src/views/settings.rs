@@ -238,6 +238,25 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
         .child(body)
 }
 
+const NATIVE_SCHEME_LISTBOX: usize = 0;
+
+fn owns_appearance_settings(state: &AppState) -> bool {
+    state.active == Section::Settings && state.settings_section() == "appearance"
+}
+
+fn set_native_appearance_listbox(state: &mut AppState, open: Option<usize>) {
+    if owns_appearance_settings(state) && open.is_none_or(|slot| slot == NATIVE_SCHEME_LISTBOX) {
+        state.appearance_select = open;
+    }
+}
+
+fn choose_native_scheme(state: &mut AppState, mode: appearance_section::ThemeMode) {
+    if owns_appearance_settings(state) && state.appearance_select == Some(NATIVE_SCHEME_LISTBOX) {
+        state.appearance_select = None;
+        state.save_theme_mode(mode);
+    }
+}
+
 fn appearance_section(state: &AppState, dark: bool) -> El {
     use appearance_section::{AppearanceSection, ThemeMode, ThemePreference};
 
@@ -247,10 +266,10 @@ fn appearance_section(state: &AppState, dark: bool) -> El {
         .supported_modes(&ThemeMode::MODES)
         .show_theme_packs(false)
         .error(state.appearance_error.as_deref())
-        .on_mode_change(|state: &mut AppState, mode| state.save_theme_mode(mode))
+        .on_mode_change(choose_native_scheme)
         .listbox(
             |state| state.appearance_select,
-            |state, value| state.appearance_select = value,
+            set_native_appearance_listbox,
         )
         .build(state, dark, &mut overlays);
 
