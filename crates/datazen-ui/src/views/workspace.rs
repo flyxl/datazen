@@ -561,8 +561,19 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
         if live != binding {
             return None;
         }
-        let chord = crate::native_query_format::parse_format_chord(&live)?.label();
-        Some(format!("{label} ({chord})"))
+        let chord = crate::native_query_format::parse_format_chord(&live)?;
+        // The focused editor takes Enter for editing or execution before
+        // Format dispatch. When active, the alternate Execute chord takes
+        // priority as well; do not advertise either as a Format binding.
+        let alternate_execute = rune::Chord::new(rune::ChordKey::Char('r'))
+            .with(rune::ChordMod::Primary);
+        if chord.key() == rune::ChordKey::Enter
+            || (state.uses_alternate_execute_shortcut()
+                && chord.same_keys(&alternate_execute, rune::KeyPlatform::current()))
+        {
+            return None;
+        }
+        Some(format!("{label} ({})", chord.label()))
     });
 
     let button = toolbar_button(KEY, label, theme)
