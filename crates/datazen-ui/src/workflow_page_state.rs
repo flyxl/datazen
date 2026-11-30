@@ -867,15 +867,13 @@ impl AppState {
                 .to_owned();
     }
 
-    /// Open the same localized workflow guide linked from the public manual.
+    /// Open the localized official manual at the Workflow section, as Tauri does.
     pub fn open_workflow_docs(&mut self, tx: &mut rune::Tx) {
-        let url = match self.builtin_language() {
-            datazen_ui_api::BuiltinLanguage::English =>
-                "https://github.com/flyxl/datazen/blob/main/docs/features/workflow-guide.en.md",
-            datazen_ui_api::BuiltinLanguage::SimplifiedChinese =>
-                "https://github.com/flyxl/datazen/blob/main/docs/features/workflow-guide.zh-CN.md",
-        };
-        if let Err(error) = tx.open_url(url) {
+        let url = datazen_ui_api::build_docs_url(
+            self.builtin_language().code(),
+            Some(datazen_ui_api::DocsSectionId::Workflows.as_str()),
+        );
+        if let Err(error) = tx.open_url(&url) {
             self.workflow_feedback = format!("Error: {error}");
         }
     }
