@@ -246,25 +246,38 @@ fn completion_list(
 ) -> El {
     let bg = palette::editor_bg(dark);
     let sel_bg = palette::editor_selection_bg(dark);
+    let detailed = (0..editor.completion_items().len()).any(|index| editor.completion_detail(index).is_some());
     let mut list = col()
         .key("sql-completion")
-        .w(if editor.completion_scope().is_some() { 360.0 } else { 170.0 })
+        .w(if editor.completion_scope().is_some() || detailed { 360.0 } else { 170.0 })
         .radius(6.0)
         .fill(bg);
     for (index, item) in editor.completion_items().iter().enumerate() {
         let selected = index == editor.completion_selected();
         let scope = editor.completion_scope().cloned();
         let label = item.clone();
+        let mut option = row()
+            .key(format!("sql-completion-item-{index}"))
+            .w_full()
+            .h(row_height)
+            .px(8.0)
+            .gap(8.0)
+            .center_y()
+            .fill(if selected { sel_bg } else { bg })
+            .child(text(item.clone()).font(TextStyle::new(size, 400.0)).color(ink));
+        if let Some(detail) = editor.completion_detail(index) {
+            option = option.help(detail.to_owned()).child(
+                text(detail.to_owned())
+                    .key(format!("sql-completion-detail-{index}"))
+                    .font(TextStyle::new((size - 1.0).max(10.0), 400.0))
+                    .color(ink.alpha(0.75))
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .truncate(),
+            );
+        }
         list = list.child(
-            row()
-                .key(format!("sql-completion-item-{index}"))
-                .w_full()
-                .h(row_height)
-                .px(8.0)
-                .center_y()
-                .fill(if selected { sel_bg } else { bg })
-                .child(text(item.clone()).font(TextStyle::new(size, 400.0)).color(ink))
-                .on_press(move |state: &mut crate::AppState| {
+            option.on_press(move |state: &mut crate::AppState| {
                     if state.catalog_completion_current()
                         && state.sql.completion_scope() == scope.as_ref()
                         && state.sql.completion_items().get(index) == Some(&label)

@@ -2,23 +2,23 @@
 //! driver additions and schema/semantic sources are not part of this source.
 use std::collections::BTreeMap;
 
-use datazen_ui_api::{build_function_completions, last_bare_sql_keyword};
+use datazen_ui_api::{FunctionCompletion, build_function_completions, last_bare_sql_keyword};
 
 use super::model::starts_with_ignore_ascii_case;
 
-pub(super) type FunctionApplications = BTreeMap<String, String>;
+pub(super) type FunctionApplications = BTreeMap<String, FunctionCompletion>;
 
 pub(super) fn applications(doc: &str, start: usize, prefix: &str) -> FunctionApplications {
     if !plain_select_expression(doc, start, prefix) {
         return FunctionApplications::new();
     }
 
-    // Reuse the React-port registry's common entries and exact label/apply
-    // pairs. There is no live Native driver-function registry here yet.
+    // Keep the existing common registry's label, apply text, and detail.
+    // There is no live Native driver-function registry here yet.
     build_function_completions(None, &Vec::new())
         .into_iter()
         .filter(|entry| starts_with_ignore_ascii_case(&entry.label, prefix))
-        .map(|entry| (entry.label, entry.apply))
+        .map(|entry| (entry.label.clone(), entry))
         .collect()
 }
 
