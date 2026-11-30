@@ -36,6 +36,7 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
+            self.retire_workflow_csv_picker();
             self.cancel_connection_rename();
             self.retire_native_transfer_history();
             self.navigator_connection_menu = None;
@@ -107,6 +108,7 @@ impl AppState {
             return;
         }
         if self.active == Section::Workflows {
+            self.retire_workflow_csv_picker();
             self.workflow_draft.retire_visual_mount();
         }
         self.cancel_connection_rename();

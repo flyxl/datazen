@@ -2601,3 +2601,100 @@ fn the_confirm_dialogs_escape_resolves_the_ask_cancel() {
         "the workflow stays"
     );
 }
+
+#[test]
+fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
+    use datazen_ui_api::{AdapterDelivery, AdapterJob, DesktopAdapter};
+    use std::{cell::RefCell, rc::Rc};
+
+    #[derive(Default)]
+    struct Captured {
+        jobs: Vec<AdapterJob>,
+        answers: Vec<AdapterDelivery>,
+    }
+    struct ExportRecorder(Rc<RefCell<Captured>>);
+    impl DesktopAdapter for ExportRecorder {
+        fn supports_workflow_csv(&self) -> bool { true }
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            assert!(matches!(&job, AdapterJob::SaveWorkflowCsv { .. }), "no SQL or Query export");
+            self.0.borrow_mut().jobs.push(job);
+            true
+        }
+        fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
+            std::mem::take(&mut self.0.borrow_mut().answers)
+        }
+    }
+
+    let mut rt = runtime();
+    rt.frame(0.0);
+    enter_workflows(&mut rt);
+    let captured = Rc::new(RefCell::new(Captured::default()));
+    rt.state.desktop = Box::new(ExportRecorder(captured.clone()));
+    let step = |id: &str, name: &str| StepExecutionResult {
+        step_id: id.into(),
+        step_type: Some("query".into()),
+        status: WorkflowStepStatus::Success,
+        result: Some(json!({
+            "columns": [{"name":"label"}, {"name":"n"}, {"name":"empty"}],
+            "rows": [{"label":name, "n":null, "empty":""}, {"label":"second", "n":2}]
+        })),
+        execution_time_ms: 4,
+        error: None,
+        connection_name: None,
+        sql_executed: None,
+    };
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
+        id: "wf-export".into(), workflow_id: "fixture".into(), workflow_name: "Fixture".into(),
+        started_at: String::new(), is_executing: false, variables: Vec::new(),
+        result: Some(WorkflowExecutionResult {
+            success:true, final_output:String::new(), total_time_ms:8, error:None,
+            steps:vec![step("one", "测,试"), step("another", "not the original")],
+        }),
+    })];
+    rt.state.workflow_active_panel = Some("wf-export".into());
+    rt.state.set_workflow_active_step(0);
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(rt.find("workflow-step-table").is_some());
+    let pick = |rt: &mut rune::Runtime<datazen_ui::AppState>| {
+        click(rt, "workflow-result-export-csv");
+        let (kind, options) = rt.file_dialog().expect("actual mounted native picker request");
+        assert_eq!(kind, rune::FileDialogKind::Save);
+        assert_eq!(options.file_name.as_deref(), Some("workflow_result.csv"));
+    };
+    pick(&mut rt);
+    rt.resolve_file_dialog(None).unwrap();
+    rt.frame(1.0);
+    assert!(captured.borrow().jobs.is_empty(), "cancel never reaches writer");
+
+    let target = std::env::temp_dir().join("workflow-result-recorded-only.csv");
+    pick(&mut rt);
+    click(&mut rt, "workflow-step-another");
+    click(&mut rt, "workflow-step-one");
+    rt.resolve_file_dialog(Some(target.clone())).unwrap();
+    rt.frame(1.0);
+    assert!(captured.borrow().jobs.is_empty(), "step roundtrip cannot revive old picker");
+
+    pick(&mut rt);
+    let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() else { panic!("fixture") };
+    run.result.as_mut().unwrap().steps[0] = step("one", "changed same ID");
+    rt.resolve_file_dialog(Some(target.clone())).unwrap();
+    rt.frame(1.0);
+    assert!(captured.borrow().jobs.is_empty(), "same owner IDs cannot export changed payload");
+
+    pick(&mut rt);
+    rt.resolve_file_dialog(Some(target.clone())).unwrap();
+    rt.frame(1.0);
+    let job = captured.borrow_mut().jobs.pop().expect("one approved writer request");
+    let AdapterJob::SaveWorkflowCsv { export_id, table, destination } = job else { unreachable!() };
+    assert_eq!(destination, target);
+    assert_eq!(table.columns, ["label", "n", "empty"]);
+    assert_eq!(table.rows, vec![
+        vec![json!("changed same ID"), json!(null), json!("")],
+        vec![json!("second"), json!(2), json!(null)],
+    ]);
+    captured.borrow_mut().answers.push(AdapterDelivery::WorkflowCsvSaved { export_id, result: Ok(()) });
+    rt.frame(1.0);
+    assert!(rt.find("workflow-result-export-csv-status").is_some());
+    assert!(captured.borrow().jobs.is_empty());
+}

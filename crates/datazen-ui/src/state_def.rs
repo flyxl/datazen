@@ -515,6 +515,7 @@ pub struct AppState {
     pub(crate) workflow_pending_native_run: Option<(String, String)>,
     /// T145: the active panel id (React `activePanelId`).
     pub workflow_active_panel: Option<String>,
+    pub(crate) workflow_csv: crate::views::workflow_page::result_csv::WorkflowCsvState,
     /// T145: the active step index (React `activeStepIndex`) — the step the
     /// detail view shows within the active panel's result.
     pub workflow_active_step: Option<usize>,
@@ -907,6 +908,7 @@ impl Default for AppState {
             workflow_saved_panel_ids: Default::default(),
             workflow_pending_native_run: None,
             workflow_active_panel: None,
+            workflow_csv: Default::default(),
             workflow_active_step: None,
             workflow_operation_error: None,
             workflow_feedback: String::new(),

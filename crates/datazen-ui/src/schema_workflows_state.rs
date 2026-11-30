@@ -299,6 +299,7 @@ impl AppState {
         report: WorkflowExecutionResult,
         delivery: Option<(String, Option<String>)>,
     ) {
+        self.retire_workflow_csv_picker();
         self.workflow_execution = Some(report);
         self.workflow_results = results;
         let order = self.workflow_step_order();
@@ -323,6 +324,7 @@ impl AppState {
     /// T145: the catch branch resets the executing panel (React's
     /// `isExecuting: false`).
     pub fn clear_workflow_results(&mut self) {
+        self.retire_workflow_csv_picker();
         self.workflow_pending_native_run = None;
         self.workflow_results.clear();
         self.workflow_execution = None;
@@ -345,6 +347,7 @@ impl AppState {
 
     /// T019: the execution-result panel's per-row table/chart view state.
     pub fn set_workflow_step_chart(&mut self, step_id: &str, chart: bool) {
+        self.retire_workflow_csv_picker();
         if chart {
             self.workflow_step_chart.insert(step_id.to_owned());
         } else {
