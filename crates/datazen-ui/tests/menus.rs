@@ -514,6 +514,100 @@ fn submenu_item_selection_runs_handler_and_close_on_select() {
     );
 }
 
+#[derive(Default)]
+struct HoverMenu {
+    open: bool,
+    first: bool,
+    second: bool,
+    nested: bool,
+    picked: bool,
+}
+
+fn hover_menu(state: &HoverMenu, _: &mut rune::Cx<HoverMenu>) -> El {
+    use datazen_ui::ui::menu::Entry;
+
+    let mut layer = Vec::new();
+    let nested = Item::new("Details")
+        .submenu(
+            vec![Entry::item(Item::new("Select").on_select(|s: &mut HoverMenu| s.picked = true))],
+            state.nested,
+        )
+        .on_submenu_change(|s, open| s.nested = open);
+    let first = Item::<HoverMenu>::new("Server")
+        .submenu(vec![Entry::item(nested)], state.first)
+        .on_submenu_change(|s, open| {
+            s.first = open;
+            if !open {
+                s.nested = false;
+            }
+        });
+    let second = Item::<HoverMenu>::new("Organize")
+        .submenu(vec![Entry::item(Item::new("Pin"))], state.second)
+        .on_submenu_change(|s, open| s.second = open);
+    let point = state.open.then_some(PointerPress { x: 100.0, y: 100.0 });
+    let trigger = context_menu("hover-menu", row().size(40.0, 24.0), point)
+        .item(first)
+        .item(second)
+        .item(Item::new("Copy"))
+        .on_close(|s: &mut HoverMenu| s.open = false)
+        .build(kit(true), &mut layer);
+    col().w_full().h_full().child(trigger).children(layer)
+}
+
+#[test]
+fn hovering_submenus_preserves_the_path_and_switches_between_siblings() {
+    let state = HoverMenu { open: true, ..Default::default() };
+    let mut rt = Runtime::new(state, hover_menu, (960.0, 640.0), env());
+    rt.frame(0.0);
+    let hover = |rt: &mut Runtime<HoverMenu>, key| {
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+    };
+    assert!(!rt.state.first);
+    hover(&mut rt, "hover-menu-item0");
+    assert!(rt.state.first);
+    hover(&mut rt, "hover-menu-item0-sub-item0");
+    assert!(rt.state.first && rt.state.nested);
+    hover(&mut rt, "hover-menu-item0-sub-item0-sub-item0");
+    assert!(rt.state.first && rt.state.nested);
+
+    hover(&mut rt, "hover-menu-item1");
+    assert!(!rt.state.first && rt.state.second);
+    hover(&mut rt, "hover-menu-item2");
+    assert!(!rt.state.second);
+
+    hover(&mut rt, "hover-menu-item0");
+    hover(&mut rt, "hover-menu-item0-sub-item0");
+    let (x, y) = rt.find("hover-menu-item0-sub-item0-sub-item0").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.picked && !rt.state.open);
+}
+
+#[test]
+fn keyboard_can_enter_nested_submenus_and_activate_a_leaf() {
+    let state = HoverMenu { open: true, ..Default::default() };
+    let mut rt = Runtime::new(state, hover_menu, (960.0, 640.0), env());
+    rt.frame(0.0);
+    let press = |rt: &mut Runtime<HoverMenu>, key| {
+        rt.key(rune::KeyEvent { key, mods: rune::Mods::default() });
+        rt.frame(1.0 / 60.0);
+    };
+    let focused = |rt: &Runtime<HoverMenu>, key| {
+        rt.elements().iter().any(|node| node.focused && node.key.as_deref() == Some(key))
+    };
+    press(&mut rt, rune::Key::Home);
+    assert!(focused(&rt, "hover-menu-item0"));
+    press(&mut rt, rune::Key::Enter);
+    assert!(focused(&rt, "hover-menu-item0-sub-item0"));
+    press(&mut rt, rune::Key::Enter);
+    assert!(focused(&rt, "hover-menu-item0-sub-item0-sub-item0"));
+    press(&mut rt, rune::Key::Enter);
+    assert!(rt.state.picked && !rt.state.open);
+}
+
 #[test]
 fn menu_item_capabilities_are_reflected_in_tree() {
     #[derive(Default)]

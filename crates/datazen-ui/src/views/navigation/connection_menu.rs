@@ -294,12 +294,14 @@ fn server_menu(
     Item::new(t("main.ctx.server"))
         .lead(rune::el().key("navigator-server-submenu").size(0.0, 0.0).a11y_hidden())
         .submenu(entries, request.server_open)
-        .on_select(move |state| {
+        .on_submenu_change(move |state, open| {
             if let Some(request) = state.navigator_connection_menu.as_mut()
                 .filter(|request| Rc::ptr_eq(&request.lease, &lease))
             {
-                request.server_open = !request.server_open;
-                request.manage_open = false;
+                request.server_open = open;
+                if open {
+                    request.manage_open = false;
+                }
             }
         })
 }
@@ -357,12 +359,14 @@ fn manage_menu(request: &Request, snapshot: &NativeFolderView, pinned: bool) -> 
     Item::new(t("main.ctx.organize"))
         .lead(rune::icon(&crate::icons::ICON_SETTINGS, 14.0).key("navigator-manage-connection").a11y_hidden())
         .submenu(children, request.manage_open)
-        .on_select(move |state| {
+        .on_submenu_change(move |state, open| {
             if let Some(request) = state.navigator_connection_menu.as_mut()
                 .filter(|r| Rc::ptr_eq(&r.lease, &manage_lease))
             {
-                request.manage_open = !request.manage_open;
-                request.server_open = false;
+                request.manage_open = open;
+                if open {
+                    request.server_open = false;
+                }
             }
         })
 }
