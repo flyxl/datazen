@@ -1067,6 +1067,37 @@ fn the_panel_paints_exactly_the_kit_overlay_layers() {
 }
 
 #[test]
+fn dialog_header_and_footer_paint_only_their_inside_separators() {
+    let mut runtime = runtime();
+    runtime.frame(0.0);
+    press(&mut runtime, "connection-new");
+    runtime.settle_all();
+    runtime.frame(0.0);
+
+    for (key, sides) in [
+        ("connection-dialog-header", [0.0, 0.0, 1.0, 0.0]),
+        ("connection-dialog-footer", [1.0, 0.0, 0.0, 0.0]),
+    ] {
+        let bounds = rect(&runtime, key);
+        let painted_borders: Vec<_> = runtime
+            .instances
+            .iter()
+            .filter(|instance| {
+                instance.border[3] > 0.0
+                    && instance.params[0] == 1.0
+                    && instance
+                        .rect
+                        .iter()
+                        .zip(bounds)
+                        .all(|(&pixel, point)| (pixel - point).abs() <= 1.0)
+            })
+            .map(|instance| instance.uv)
+            .collect();
+        assert_eq!(painted_borders, [sides], "{key} paints one divider");
+    }
+}
+
+#[test]
 fn an_open_dialog_keeps_typed_fields_across_an_epoch_rebuild() {
     let mut runtime = runtime();
     runtime.frame(0.0);

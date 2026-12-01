@@ -340,7 +340,7 @@ impl Dialog {
             .w_full()
             .px(self.header_pad.0)
             .py(self.header_pad.1)
-            .border(1.0, k.c.border_muted)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
             .child(title)
             .child(dismiss);
         let header = if self.description.is_some() { header.items_start() } else { header.items_center() };
@@ -387,7 +387,7 @@ impl Dialog {
                     .center_y()
                     .justify_end()
                     .gap(8.0)
-                    .border(1.0, k.c.border_muted)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
                     .children(self.footer),
             );
         }
