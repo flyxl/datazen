@@ -2360,6 +2360,10 @@ async fn read_table(
         }]
     });
     let retain_applied_plan = bound.is_none() && driver_type == "sqlite" && filter.is_some();
+    // R39 binary provenance is only the ordinary read-only SQLite Table,
+    // not new qualified/bound or Navigator value-search routes.
+    let allow_binary_preview = bound.is_none() && value_search.is_none()
+        && read_only && driver_type == "sqlite";
     let filters = if let Some(search) = value_search {
         Some(navigator_values::filters(search))
     } else { filter.clone().map(|filter| {
@@ -2445,7 +2449,7 @@ async fn read_table(
         .unzip();
     // Keep source type provenance before the existing UI text conversion.
     let cell_copy_kinds = if bound.is_none() {
-        read.rows.iter().map(|row| row.iter().map(native_cell_copy_kind).collect()).collect()
+        native_cell_presentation(&read.rows, allow_binary_preview)
     } else {
         Vec::new()
     };
@@ -2754,13 +2758,78 @@ async fn inbound_references(
     Ok(refs)
 }
 
-fn native_cell_copy_kind(cell: &Option<Cell>) -> datazen_ui_api::NativeCellCopyKind {
-    use datazen_ui_api::NativeCellCopyKind::{Null, Text, Unsupported};
-    match cell {
+fn native_cell_presentation(
+    rows: &[Vec<Option<Cell>>], allow_binary: bool,
+) -> Vec<Vec<datazen_ui_api::NativeCellCopyKind>> {
+    use datazen_ui_api::{
+        NativeCellCopyKind::{BinaryPreview, Null, Scalar, Text, Unsupported},
+        NATIVE_BINARY_PREVIEW_CELL_BYTES, NATIVE_BINARY_PREVIEW_PAGE_BYTES,
+        NATIVE_BINARY_PREVIEW_PAGE_CELLS,
+    };
+    let mut bytes_left = NATIVE_BINARY_PREVIEW_PAGE_BYTES;
+    let mut cells_left = NATIVE_BINARY_PREVIEW_PAGE_CELLS;
+    rows.iter().map(|row| row.iter().map(|cell| match cell {
         Some(Cell::Null) => Null,
         Some(Cell::String(_)) => Text,
-        // Missing values and binary/non-text kinds are not eligible.
+        Some(Cell::Integer(_) | Cell::Bool(_)) => Scalar,
+        Some(Cell::Float(value)) if value.is_finite() => Scalar,
+        // SQLite's query decoder emits array-shaped Value only for actual
+        // BLOB on this ordinary verified path, not for JSON-like text.
+        Some(Cell::Bytes(bytes)) if allow_binary && cells_left > 0
+            && bytes.len() <= NATIVE_BINARY_PREVIEW_CELL_BYTES && bytes.len() <= bytes_left =>
+        {
+            cells_left -= 1;
+            bytes_left -= bytes.len();
+            BinaryPreview(Arc::from(bytes.as_slice()))
+        }
         _ => Unsupported,
+    }).collect()).collect()
+}
+
+#[cfg(test)]
+mod native_binary_preview_tests {
+    use super::{Cell, native_cell_presentation};
+    use datazen_ui_api::{
+        NativeCellCopyKind::{BinaryPreview, Null, Text, Unsupported},
+        NATIVE_BINARY_PREVIEW_CELL_BYTES as CAP,
+        NATIVE_BINARY_PREVIEW_PAGE_BYTES as PAGE,
+        NATIVE_BINARY_PREVIEW_PAGE_CELLS as CELLS,
+    };
+
+    #[test]
+    fn only_genuine_finite_scalars_get_scalar_display_provenance() {
+        let rows = vec![vec![Some(Cell::Integer(1)), Some(Cell::Bool(false)),
+            Some(Cell::Float(1.25)), Some(Cell::Float(f64::NAN)),
+            Some(Cell::String("1".into())), Some(Cell::Json(serde_json::json!(1)))]];
+        use datazen_ui_api::NativeCellCopyKind::Scalar;
+        assert_eq!(native_cell_presentation(&rows, false)[0],
+            [Scalar, Scalar, Scalar, Unsupported, Text, Unsupported]);
+    }
+
+    #[test]
+    fn bounded_page_preserves_only_exact_whole_operating_bytes() {
+        let rows = vec![vec![
+            Some(Cell::Bytes(vec![0x00, 0x80, 0xff])),
+            Some(Cell::Bytes(Vec::new())), Some(Cell::Null),
+            Some(Cell::String("[0,128,255]".into())), None,
+            Some(Cell::Json(serde_json::json!([0,128,255]))),
+            Some(Cell::Bytes(vec![0; CAP + 1])),
+        ]];
+        let kinds = native_cell_presentation(&rows, true);
+        assert!(matches!(&kinds[0][0], BinaryPreview(v) if v.as_ref() == &[0, 128, 255]));
+        assert!(matches!(&kinds[0][1], BinaryPreview(v) if v.is_empty()));
+        assert_eq!(&kinds[0][2..], &[Null, Text, Unsupported, Unsupported, Unsupported]);
+        let disabled = native_cell_presentation(&rows, false);
+        assert_eq!(&disabled[0][..4], &[Unsupported, Unsupported, Null, Text]);
+
+        let full = vec![vec![Some(Cell::Bytes(vec![3; CAP])); PAGE/CAP + 1]];
+        let kinds = native_cell_presentation(&full, true);
+        assert_eq!(kinds[0].iter().filter(|k| matches!(k, BinaryPreview(_))).count(), PAGE/CAP);
+        assert_eq!(kinds[0].last(), Some(&Unsupported));
+        let many = vec![vec![Some(Cell::Bytes(vec![])); CELLS + 1]];
+        let kinds = native_cell_presentation(&many, true);
+        assert_eq!(kinds[0].iter().filter(|k| matches!(k, BinaryPreview(_))).count(), CELLS);
+        assert_eq!(kinds[0].last(), Some(&Unsupported));
     }
 }
 
@@ -4432,6 +4501,16 @@ impl DesktopAdapter for LiveAdapter {
         let (request, _) = self.sql_close.take()?;
         Some(Delivery { request, outcome })
     }
+
+    #[cfg(target_os = "linux")]
+    fn begin_owned_binary_file_save(
+        &mut self, destination: std::path::PathBuf, bytes: Vec<u8>,
+    ) -> Result<std::sync::mpsc::Receiver<datazen_ui_api::NativeBinaryFileSaveOutcome>, String> {
+        crate::binary_file_save::start(destination, bytes)
+            .map_err(|_| "Could not start saving the selected value.".to_owned())
+    }
+
+    fn supports_owned_binary_file_save(&self) -> bool { cfg!(target_os = "linux") }
 
     fn supports_native_cell_preview(&self) -> bool {
         true

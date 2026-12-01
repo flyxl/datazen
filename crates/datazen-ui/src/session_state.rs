@@ -240,6 +240,7 @@ impl AppState {
         let _ = self.workspace.catalog();
     }
     pub fn set_table_view(&mut self, view: TableView) {
+        self.table_detail.dismiss();
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
         self.table_view = view;
@@ -421,6 +422,7 @@ impl AppState {
         self.close_native_object_search();
         self.close_kv_workbench();
         self.workspace.disconnect();
+        self.table_detail.dismiss();
         self.table_freeze.clear_session();
         self.table_field_filter.clear_session();
         crate::views::navigator::native_objects::clear(self);

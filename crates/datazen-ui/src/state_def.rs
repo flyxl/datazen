@@ -113,6 +113,7 @@ pub struct AppState {
     /// In-memory user-selected sort, scoped to a table tab in this session.
     /// No entry means use the existing unsorted/default driver path.
     pub(crate) manual_table_sorts: std::collections::BTreeMap<u32, ColumnSort>,
+    pub(crate) table_detail: crate::data_grid::detail::TableDetail,
     pub(crate) table_freeze: crate::data_grid::freeze::TableFreeze,
     pub(crate) table_field_filter: crate::data_grid::field_filter::TableFieldFilter,
     /// The filter the table page is opened with.
@@ -686,6 +687,7 @@ impl Default for AppState {
             query_database_targets: Default::default(),
             table_page: 0,
             manual_table_sorts: Default::default(),
+            table_detail: Default::default(),
             table_freeze: Default::default(),
             table_field_filter: Default::default(),
             filter: None,

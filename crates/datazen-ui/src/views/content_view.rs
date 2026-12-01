@@ -184,6 +184,9 @@ pub fn build(
             );
     }
     main = main.child(panes);
+    if let Some(detail) = crate::data_grid::detail::mount(state, dark, layer) {
+        main = main.child(detail);
+    }
 
     if vm.show_drawers() {
         // T245: the drawer host is the real `ContentViewDrawers` port. The VM

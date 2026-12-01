@@ -276,6 +276,14 @@ fn sheet(
     } else {
         viewport
     };
+    let viewport = if let Some(lease) = paint.table_header_lease.filter(|_| slot == GridSlot::Table) {
+        viewport.focusable(true).tab_index(-1)
+            .on_key(move |state: &mut crate::AppState, ev, tx| {
+                super::detail::owns_grid_space(state, lease, ev, tx) && crate::app_key(state, ev, tx)
+            })
+    } else {
+        viewport
+    };
     let viewport = match fixed_height {
         Some(height) => viewport.h(height),
         None => viewport.grow(1.0).min_h(0.0),
@@ -332,9 +340,15 @@ pub fn panel(
     let (panel, legacy_filter) = if live_sqlite { (panel.child(filter), None) } else { (panel, Some(filter)) };
     let status = text(status).font(label_style()).color(muted).key("data-grid-status");
     let status = if let Some(trigger) = field_filter_trigger {
-        row().key("table-grid-selection-bar").w_full().min_w(0.0).center_y()
-            .child(status.grow(1.0).min_w(0.0))
-            .child(trigger)
+        let mut row = row().key("table-grid-selection-bar").w_full().min_w(0.0).center_y();
+        let mut status = status.grow(1.0).min_w(0.0);
+        if super::detail::is_open(state) {
+            // Keep the real Field Filter hit target separate at narrow
+            // widths while the owned Detail consumes a fixed 288pt.
+            row = row.gap(8.0);
+            status = status.truncate();
+        }
+        row.child(status).child(trigger)
     } else {
         status
     };
@@ -1043,17 +1057,35 @@ fn cell(
         .center_y()
         .fill(fill);
     if let Some(lease) = paint.table_header_lease.filter(|_| grid.has_loaded_cell(row_index, col_index)) {
-        box_el = box_el.on_secondary_press(move |state: &mut crate::AppState, point, _| {
-            freeze::open_cell(state, lease, row_index, display, col_index, point);
+        box_el = box_el.on_secondary_press(move |state: &mut crate::AppState, point, tx| {
+            freeze::open_cell(state, lease, row_index, display, col_index, point, tx.focused() == Some("data-grid-scroll"));
         });
     }
     if slot == GridSlot::Table {
+        let middle = paint.table_header_lease
+            .filter(|_| super::quick_look::may_have_middle(grid, row_index, col_index))
+            .map(|lease| (lease, grid.detail_row_owner()));
+        if middle.is_some() {
+            box_el = box_el.pointer_buttons([rune::PointerButton::Middle]);
+        }
         box_el = box_el
             .on_press_tx(move |state: &mut crate::AppState, tx| {
+                if tx.button() != rune::PointerButton::Primary { return; }
                 state.grid.click_cell(row_index, col_index, tx.mods().shift);
+                if let Some(lease) = paint.table_header_lease {
+                    super::detail::focus_grid_from_cell(state, lease, row_index, col_index, tx);
+                }
             })
             .on_drag(move |state: &mut crate::AppState, drag, tx| {
-                use rune::Phase;
+                use rune::{Phase, PointerButton};
+                if tx.button() != PointerButton::Primary {
+                    if tx.button() == PointerButton::Middle && drag.phase == Phase::Down && !drag.cancelled() {
+                        if let Some((lease, selection)) = middle {
+                            super::detail::open_grid_middle(state, lease, row_index, display, col_index, selection, tx);
+                        }
+                    }
+                    return;
+                }
                 if drag.phase == Phase::Down {
                     // A disappearing virtualized press has no cell callback.
                     // Do not let its saved selection be reused by a new drag.
