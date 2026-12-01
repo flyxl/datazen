@@ -426,6 +426,9 @@ impl AppState {
         crate::views::navigator::native_objects::clear(self);
         self.tabs = Tabs::new();
         self.bound_table_tabs.clear();
+        self.bound_value_filters.clear();
+        self.navigator_search_database = None;
+        self.navigator_relation_action = None;
         self.bound_table = None;
         self.bound_structure = None;
         self.reset_query_editor_tabs();
@@ -468,6 +471,14 @@ impl AppState {
     }
     // Keep the full identity on the tab for scoped Navigator and ER reads.
     pub(crate) fn open_bound_table_tab(&mut self, target: datazen_ui_api::NativeStructureTarget) -> Option<u32> {
+        self.open_bound_table_tab_with_value_filter(target, None)
+    }
+
+    pub(crate) fn open_bound_table_tab_with_value_filter(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+        filter: Option<datazen_ui_api::native_navigator_objects::ValuePredicate>,
+    ) -> Option<u32> {
         if self.desktop_connection.as_deref() != Some(target.connection.as_str())
             || self.navigator_value_search_session_generation != Some(target.session)
             || self.connect_loading.is_some()
@@ -475,6 +486,9 @@ impl AppState {
         { return None; }
         let id = self.tabs.open(TabKind::Table, &target.table)?;
         self.bound_table_tabs.insert(id, target);
+        if let Some(filter) = filter {
+            self.bound_value_filters.insert(id, filter);
+        }
         self.table_view = TableView::Data;
         self.sync_grid_to_selected_tab();
         Some(id)
@@ -493,6 +507,7 @@ impl AppState {
         });
         for id in retired {
             self.tabs.close(id);
+            self.bound_value_filters.remove(&id);
         }
         self.bound_table = None;
         self.bound_structure = None;

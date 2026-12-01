@@ -402,6 +402,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::views::navigator_saved_object_filter::poll(state);
     dirty |= state.poll_navigator_sql_disconnect();
     dirty |= crate::views::navigator::native_objects::poll(state);
+    dirty |= crate::views::navigator_object_structure::poll(state, tx);
+    dirty |= crate::views::navigator::native_value_search::poll(state, tx);
     if crate::views::navigator::native_objects::has_pending(state) {
         tx.wake_after(std::time::Duration::from_millis(25));
     }

@@ -9,15 +9,16 @@ use datazen_ui_api::native_navigator_objects::{
 };
 use datazen_ui_api::ObjectKind;
 
-use super::{LiveSession, QueuedSqlAdmission, QueuedSqlOwner};
+use super::{bound_structure, navigator_values, LiveSession, QueuedSqlAdmission, QueuedSqlOwner};
 
 pub(super) const UNAVAILABLE: &str = "The Navigator worker is unavailable.";
 const CHANGED: &str = "The connection changed before the Navigator request could run.";
-const OBJECT_KINDS: [ObjectKind; 4] = [
+const OBJECT_KINDS: [ObjectKind; 5] = [
     ObjectKind::Function,
     ObjectKind::Procedure,
     ObjectKind::Trigger,
     ObjectKind::Sequence,
+    ObjectKind::Type,
 ];
 
 fn driver_kind(kind: ObjectKind) -> DriverKind {
@@ -79,10 +80,12 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
         generation: session.generation,
         attachment_token,
         engine: driver.driver_type(),
+        quote_char: driver.quote_char(),
         default_database: session.database.clone(),
         object_kinds,
         object_databases,
         database_counts,
+        relation_reads: batch_export,
         batch_export,
         server_status,
         process_list,
@@ -109,6 +112,11 @@ fn owner_for_request(
     let allowed = match &request.operation {
         Operation::List { database, kind } => owns_objects(database, *kind),
         Operation::Definition(target) => owns_objects(&target.database, target.object.kind),
+        Operation::RelationSchema(target)
+        | Operation::RelationDdl(target)
+        | Operation::SearchValues { target, .. } => {
+            attachment.relation_reads && bound_structure::resolve(target, &session).is_some()
+        }
         Operation::DatabaseCounts => attachment.database_counts,
         Operation::ServerStatus => attachment.server_status,
         Operation::ProcessList => attachment.process_list,
@@ -203,6 +211,93 @@ pub(super) async fn read(session: &Mutex<LiveSession>, request: Request) -> Resu
                 .ok_or("The database object no longer has a definition.")?;
             Ok(Reply::Definition(ddl.to_owned()))
         }
+        Operation::RelationSchema(target) => {
+            let relation = {
+                let live = session.lock().map_err(|_| CHANGED)?;
+                bound_structure::resolve(&target, &live).ok_or(CHANGED)?
+            };
+            let schema = driver
+                .get_table_schema(
+                    &handle,
+                    &target.table,
+                    &relation.database,
+                    relation.schema.as_deref(),
+                )
+                .await
+                .map_err(|_| "The selected relation's metadata could not be read.")?;
+            ensure_current(session, &request.attachment, &target)?;
+            let columns = schema
+                .columns
+                .into_iter()
+                .map(|column| datazen_ui_api::types::ColumnSchema {
+                    name: column.name,
+                    data_type: column.data_type,
+                    nullable: column.nullable,
+                    default_value: column.default_value,
+                    is_primary_key: Some(column.is_primary_key),
+                    is_auto_increment: Some(column.is_auto_increment),
+                    comment: column.comment,
+                })
+                .collect();
+            Ok(Reply::RelationSchema(datazen_ui_api::TableSchema {
+                table_name: target.table,
+                columns,
+                primary_keys: schema.primary_keys,
+                ..Default::default()
+            }))
+        }
+        Operation::RelationDdl(target) => {
+            let (relation, kind) = {
+                let live = session.lock().map_err(|_| CHANGED)?;
+                let relation = bound_structure::resolve(&target, &live).ok_or(CHANGED)?;
+                let kind = if bound_structure::is_view(&target, &live) {
+                    "view"
+                } else {
+                    "table"
+                };
+                (relation, kind)
+            };
+            let mut input = json!({
+                "kind": kind, "name": target.table, "database": relation.database,
+            });
+            if let Some(schema) = relation.schema {
+                input["schema"] = json!(schema);
+            }
+            let result = read_command("get_object_ddl", input).await?;
+            ensure_current(session, &request.attachment, &target)?;
+            let ddl = result["ddl"]
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or("The selected relation has no definition.")?;
+            Ok(Reply::Definition(ddl.to_owned()))
+        }
+        Operation::SearchValues {
+            target,
+            mode,
+            value,
+            cell_types,
+        } => {
+            let relation = {
+                let live = session.lock().map_err(|_| CHANGED)?;
+                let relation = bound_structure::resolve(&target, &live).ok_or(CHANGED)?;
+                if bound_structure::is_view(&target, &live) {
+                    return Err(CHANGED.into());
+                }
+                relation
+            };
+            let result = navigator_values::search(
+                driver.as_ref(),
+                &handle,
+                &target.table,
+                &relation,
+                mode,
+                &value,
+                &cell_types,
+            )
+            .await?;
+            ensure_current(session, &request.attachment, &target)?;
+            Ok(result)
+        }
         Operation::DatabaseCounts => {
             let result = read_command("db_sizes", json!({})).await?;
             let rows = result
@@ -239,5 +334,20 @@ pub(super) async fn read(session: &Mutex<LiveSession>, request: Request) -> Resu
             }
             Ok(Reply::ProcessTerminated)
         }
+    }
+}
+
+fn ensure_current(
+    session: &Mutex<LiveSession>,
+    expected: &Attachment,
+    target: &datazen_ui_api::NativeStructureTarget,
+) -> Result<(), String> {
+    let live = session.lock().map_err(|_| CHANGED)?;
+    if attachment(&live).as_ref() == Some(expected)
+        && bound_structure::resolve(target, &live).is_some()
+    {
+        Ok(())
+    } else {
+        Err(CHANGED.into())
     }
 }

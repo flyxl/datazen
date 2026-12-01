@@ -11,6 +11,10 @@ use datazen_driver_api::schema_objects::{sql_string, ObjectKind};
 pub struct PostgresSchemaObjectSql;
 
 impl SchemaObjectSql for PostgresSchemaObjectSql {
+    fn supports_cross_database_objects(&self) -> bool {
+        true
+    }
+
     fn list_objects_sql(&self, kind: ObjectKind) -> Option<String> {
         match kind {
             ObjectKind::Function => Some(

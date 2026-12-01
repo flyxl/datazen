@@ -57,7 +57,7 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
             on_collapse_all: Some(recorder(a.clone(), "collapse-all")),
             on_refresh: Some(recorder(a.clone(), "refresh")),
             on_collapse_sidebar: Some(recorder(a.clone(), "collapse-sidebar")),
-            on_search_values: Some(recorder(a, "search-values")),
+            on_search_values: Some({ let press = recorder(a, "search-values"); Rc::new(move |s, _| press(s)) }),
         }
     } else {
         NavigatorToolbarHostPort::<Scene>::default()

@@ -16,14 +16,24 @@ use crate::{
 
 use crate::views::navigator::native_batch_export::{self as batch, Scope as BatchScope};
 
+mod relation_actions;
+pub(crate) use relation_actions::{poll, PendingAction};
+
 const KEY: &str = "navigator-table-structure";
 
 pub(crate) struct Request {
     target: Target,
-    owner: Owner,
+    owner: Authority,
     point: PointerPress,
     lease: Rc<()>,
     opener: String,
+    sql_open: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Authority {
+    Live(String),
+    Sqlite(Owner),
 }
 
 enum Target {
@@ -92,7 +102,7 @@ fn table_row_visible(state: &AppState, database: &str, schema: &str, table: &str
 
 fn target(
     state: &AppState, database: &str, schema: &str, table: &str,
-) -> Option<(NativeStructureTarget, Owner)> {
+) -> Option<(NativeStructureTarget, Authority)> {
     if !table_row_visible(state, database, schema, table)
         || !super::saved_object_filter::may_open_rendered_leaf(state, database, schema, table)
         || state.active != Section::Workspace || state.native_kv.is_some()
@@ -103,10 +113,21 @@ fn target(
     {
         return None;
     }
+    if let Some(attachment) = state.navigator_objects.current(state).filter(|owner| owner.relation_reads) {
+        let target = NativeStructureTarget {
+            connection: attachment.connection.clone(),
+            session: attachment.generation,
+            database: database.to_owned(),
+            schema: schema.to_owned(),
+            table: table.to_owned(),
+        };
+        return target.is_present_in(state.desktop_catalog.as_ref()?)
+            .then(|| (target, Authority::Live(attachment.attachment_token.clone())));
+    }
     let target = sqlite_table_target(state, database, schema, table)?;
     let owner = state.desktop.native_sql_close_owner()?;
     (owner.connection_id == target.connection && owner.session_generation == target.session)
-        .then_some((target, owner))
+        .then_some((target, Authority::Sqlite(owner)))
 }
 
 pub(crate) fn bind(state: &AppState, database: &str, schema: &str, table: &str, row: El, opener: &str) -> El {
@@ -124,7 +145,7 @@ pub(crate) fn bind(state: &AppState, database: &str, schema: &str, table: &str, 
         }
         state.navigator_connection_menu = None;
         state.navigator_table_structure_menu = Some(Request {
-            target: Target::Table(shown.clone()), owner: owner.clone(), point, lease: Rc::new(()), opener: opener.clone(),
+            target: Target::Table(shown.clone()), owner: owner.clone(), point, lease: Rc::new(()), opener: opener.clone(), sql_open: false,
         });
     })
 }
@@ -169,7 +190,7 @@ pub(crate) fn bind_database(state: &AppState, database: &str, row: El, opener: &
         if database_owner(state, &database).as_ref() != Some(&owner) { return; }
         state.navigator_connection_menu = None;
         state.navigator_table_structure_menu = Some(Request {
-            target: Target::Database(database.clone()), owner: owner.clone(), point, lease: Rc::new(()), opener: opener.clone(),
+            target: Target::Database(database.clone()), owner: Authority::Sqlite(owner.clone()), point, lease: Rc::new(()), opener: opener.clone(), sql_open: false,
         });
     })
 }
@@ -200,7 +221,7 @@ pub(crate) fn bind_schema(state: &AppState, database: &str, schema: &str, row: E
         state.navigator_connection_menu = None;
         state.navigator_table_structure_menu = Some(Request {
             target: Target::Schema { database: database.clone(), schema: schema.clone() },
-            owner: owner.clone(), point, lease: Rc::new(()), opener: opener.clone(),
+            owner: Authority::Sqlite(owner.clone()), point, lease: Rc::new(()), opener: opener.clone(), sql_open: false,
         });
     })
 }
@@ -209,9 +230,9 @@ fn current(state: &AppState, request: &Request) -> bool {
     match &request.target {
         Target::Table(shown) => target(state, &shown.database, &shown.schema, &shown.table)
             .as_ref().is_some_and(|(target, owner)| target == shown && owner == &request.owner),
-        Target::Database(database) => database_owner(state, database).as_ref() == Some(&request.owner),
+        Target::Database(database) => database_owner(state, database).map(Authority::Sqlite).as_ref() == Some(&request.owner),
         Target::Schema { database, schema } =>
-            schema_owner(state, database, schema).as_ref() == Some(&request.owner),
+            schema_owner(state, database, schema).map(Authority::Sqlite).as_ref() == Some(&request.owner),
     }
 }
 
@@ -241,25 +262,30 @@ fn open(state: &mut AppState, lease: &Rc<()>, view: TableView) {
     // Both actions use only the existing qualified bound route. It submits
     // scoped rows and structure with the same owner; never a bare table.
     let Target::Table(target) = request.target else { return; };
+    state.navigator_relation_action = None;
+    let database = target.database.clone();
     if state.open_bound_table_tab(target).is_some() {
+        state.set_navigator_search_database(&database);
         state.table_view = view;
     }
 }
 
 fn table_draft_target<'a>(state: &AppState, request: &'a Request) -> Option<&'a NativeStructureTarget> {
     let Target::Table(target) = &request.target else { return None; };
+    let Authority::Sqlite(owner) = &request.owner else { return None; };
     // Same single-database query scope as the database-row command. Do
     // not borrow the active worksheet's independent database selection.
-    (target.schema == "main" && database_owner(state, &target.database).as_ref() == Some(&request.owner)
+    (target.schema == "main" && database_owner(state, &target.database).as_ref() == Some(owner)
         && current(state, request)).then_some(target)
 }
 
 fn open_table_draft(state: &mut AppState, tx: &mut Tx, lease: &Rc<()>) {
     let Some(request) = consume(state, lease) else { return; };
     let Some(target) = table_draft_target(state, &request) else { return; };
+    let Authority::Sqlite(owner) = &request.owner else { return; };
     let context = TableContext {
         connection_id: target.connection.clone(),
-        db_session_id: request.owner.host_token.clone(),
+        db_session_id: owner.host_token.clone(),
         database_type: "sqlite".into(),
         database: target.database.clone(),
         schema: Some(target.schema.clone()),
@@ -377,18 +403,28 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         }))
         .item(Item::new(t("schemaTree.openStructure")).on_select(move |state| {
             open(state, &structure, TableView::Columns);
-        }))
-        .separator()
-        .item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
+        }));
+    if matches!(request.owner, Authority::Live(_)) {
+        for item in relation_actions::query_items(state, request) {
+            menu = menu.item(item);
+        }
+    } else {
+        menu = menu.separator();
+    }
+    menu = menu.item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
             let Some(request) = consume(state, &copy) else { return; };
             if current(state, &request) {
                 // The same catalog/physical owner still backs this rendered
                 // row. Copy only its displayed (unqualified) table name.
                 if let Target::Table(target) = request.target {
+                    state.navigator_relation_action = None;
                     tx.copy(target.table);
                 }
             }
         }));
+    if matches!(request.owner, Authority::Live(_)) {
+        menu = menu.item(relation_actions::copy_ddl_item(request));
+    }
     // Optional actions go last to keep the existing mounted items' positional keys
     // stable while eligibility changes under an outstanding pointer gesture.
     if table_draft_target(state, request).is_some() {

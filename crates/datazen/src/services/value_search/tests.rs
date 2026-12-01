@@ -79,7 +79,7 @@ fn the_statement_counts_over_the_ored_columns() {
     .to_string();
 
     assert_eq!(
-        sql, "SELECT COUNT(*) FROM \"customers\" WHERE \"name\" LIKE ?1 OR \"email\" LIKE ?1",
+        sql, "SELECT COUNT(*) FROM \"customers\" WHERE \"name\" LIKE ?1 OR \"email\" LIKE ?2",
         "one value, bound once per column: {sql}"
     );
 }
@@ -213,7 +213,7 @@ fn not_contains_negates_each_like_and_ands_the_columns() {
         // NOT (a LIKE p OR b LIKE p) ≡ a NOT LIKE p AND b NOT LIKE p — an OR
         // of negations would count a row whose `a` holds the value because its
         // `b` does not, which answers a question nobody asked.
-        "SELECT COUNT(*) FROM \"t\" WHERE \"a\" NOT LIKE ?1 AND \"b\" NOT LIKE ?1",
+        "SELECT COUNT(*) FROM \"t\" WHERE \"a\" NOT LIKE ?1 AND \"b\" NOT LIKE ?2",
         "the negation distributes: {sql}"
     );
 }

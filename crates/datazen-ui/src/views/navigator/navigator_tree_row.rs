@@ -10,7 +10,7 @@ use rune_kit::Kit;
 use crate::i18n::t;
 use crate::icons::{
     ICON_BRACES, ICON_HASH, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_EYE, ICON_FOLDER,
-    ICON_FOLDER_OPEN, ICON_PLUS, ICON_TABLE_2, ICON_X, ICON_ZAP,
+    ICON_FOLDER_OPEN, ICON_PLUS, ICON_SHAPES, ICON_TABLE_2, ICON_X, ICON_ZAP,
 };
 use crate::ui::kit::kit;
 
@@ -713,6 +713,7 @@ fn relation_icon(category: &str, k: &Kit) -> (&'static rune::Icon, rune::Color) 
         "procedure" => (&ICON_BRACES, rune::color::hex("#34d399").unwrap_or(k.c.success.fg)),
         "sequence" => (&ICON_HASH, rune::color::hex("#22d3ee").unwrap_or(k.c.info.fg)),
         "trigger" => (&ICON_ZAP, rune::color::hex("#fbbf24").unwrap_or(k.c.warning.fg)),
+        "type" => (&ICON_SHAPES, rune::color::hex("#f472b6").unwrap_or(k.c.info.fg)),
         _ => (&ICON_TABLE_2, k.c.text_accent),
     }
 }

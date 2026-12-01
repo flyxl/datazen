@@ -77,7 +77,7 @@ pub struct NavigatorToolbarHostPort<S> {
     pub on_import: Option<Press<S>>,
     pub on_refresh: Option<Press<S>>,
     pub on_collapse_sidebar: Option<Press<S>>,
-    pub on_search_values: Option<Press<S>>,
+    pub on_search_values: Option<Rc<dyn Fn(&mut S, &mut rune::Tx)>>,
 }
 
 impl<S> Default for NavigatorToolbarHostPort<S> {
@@ -327,12 +327,20 @@ fn build_rows<S: 'static>(
                 ),
         );
     if let Some(press) = host.on_search_values.clone() {
-        search_row = search_row.child(tool_button::<S>(
+        let button = tool_button::<S>(
             SEARCH_VALUES_KEY,
             t("valueSearch.toolbarEntry"),
             &ICON_TEXT_SEARCH,
-            Some(press),
+            None,
             dark,
+        ).on_press_tx({
+            let press = press.clone();
+            move |state: &mut S, tx: &mut rune::Tx| press(state, tx)
+        });
+        search_row = search_row.child(crate::ui::dialog::focused_enter(
+            button,
+            SEARCH_VALUES_KEY.to_owned(),
+            move |state: &mut S, tx: &mut rune::Tx| press(state, tx),
         ));
     }
     layer.push(

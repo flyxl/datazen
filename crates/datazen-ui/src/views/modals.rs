@@ -70,8 +70,6 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         // portal pattern (the delete ask and the history-clear ask, one at a
         // time); the answers run `answer_workflow_confirm`.
         Some(workflow_confirm_dialog(state, dark))
-    } else if !attach_open && state.navigator_value_search_is_current() {
-        super::tools_ops::navigator_value_search_dialog(state, theme, dark)
     } else {
         None
     };
@@ -100,6 +98,8 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         super::navigation::saved_object_filter::mount(state, dark, &mut layer);
     } else if attach_open {
         super::dashboard::native_attach::mount(state, dark, &mut layer);
+    } else if state.navigator_value_search_is_current() {
+        super::navigator::native_value_search::mount(state, dark, &mut layer);
     } else if state.global_query_history_active() {
         crate::global_query_history_state::mount(state, dark, &mut layer);
     } else if state.native_object_search_is_current() {

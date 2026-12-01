@@ -248,8 +248,7 @@ impl AppState {
         if let Some(sort) = sort {
             self.manual_table_sorts.insert(id, sort);
         } else {
-            self.bound_table_tabs.remove(&id);
-        self.manual_table_sorts.remove(&id);
+            self.manual_table_sorts.remove(&id);
         }
     }
 
@@ -288,6 +287,9 @@ impl AppState {
 
     /// The filter bar's Enter: read the editor, target the chosen column, return to page 1.
     pub fn apply_filter(&mut self) {
+        if let Some(tab) = self.tabs.selected() {
+            self.bound_value_filters.remove(&tab.id);
+        }
         let column = self.grid.column_name(self.filter_column).map(str::to_owned);
         let text = self.filter_editor.text.trim().to_owned();
         self.filter = match (column, text.is_empty()) {
@@ -893,6 +895,18 @@ impl AppState {
         self.bound_table_tabs.get(&self.tabs.selected()?.id)
     }
 
+    pub(crate) fn selected_bound_value_filter(&self) -> Option<&datazen_ui_api::native_navigator_objects::ValuePredicate> {
+        self.bound_value_filters.get(&self.tabs.selected()?.id)
+    }
+
+    pub(crate) fn clear_bound_value_filter(&mut self) {
+        if let Some(tab) = self.tabs.selected() {
+            self.bound_value_filters.remove(&tab.id);
+            self.table_page = 0;
+            self.reload_table_page();
+        }
+    }
+
     pub(crate) fn bound_structure_is_current(&self, target: &datazen_ui_api::NativeStructureTarget) -> bool {
         self.active == Section::Workspace && self.connect_loading.is_none()
             && self.desktop_connection.as_deref() == Some(target.connection.as_str())
@@ -908,6 +922,7 @@ impl AppState {
         if !self.desktop.begin_job(AdapterJob::ReadBoundTable {
             generation, target: target.clone(), page, page_size: self.table_page_size(),
             sort: self.manual_sort_for_table(&target.table).cloned(), filter: self.filter.clone(),
+            value_search: self.selected_bound_value_filter().cloned(),
         }) { return false; }
         self.table_read_error = None;
         self.table_loading = Some(generation);
@@ -1214,12 +1229,6 @@ impl AppState {
                 {
                     return;
                 }
-                if self.navigator_value_search_scope.is_some()
-                    && !self.navigator_value_search_is_current()
-                {
-                    self.close_navigator_value_search();
-                    return;
-                }
                 self.value_search_loading = None;
                 match hits {
                     Ok(hits) => {
@@ -1502,6 +1511,8 @@ impl AppState {
         }
         crate::views::navigator::native_objects::close_tab(self, id);
         crate::views::navigator::native_monitor::close_tab(self, id);
+        self.bound_table_tabs.remove(&id);
+        self.bound_value_filters.remove(&id);
         self.manual_table_sorts.remove(&id);
         self.table_freeze.drop_tab(id);
         self.table_field_filter.drop_tab(id);

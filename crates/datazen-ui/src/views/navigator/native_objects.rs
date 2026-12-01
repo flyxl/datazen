@@ -57,7 +57,7 @@ enum MenuAction {
 }
 
 impl NavigatorObjects {
-    pub(super) fn current(&self, state: &AppState) -> Option<&Attachment> {
+    pub(crate) fn current(&self, state: &AppState) -> Option<&Attachment> {
         let attachment = self.attachment.as_ref()?;
         (state.desktop_connection.as_deref() == Some(&attachment.connection)
             && state.navigator_value_search_session_generation == Some(attachment.generation)
@@ -78,7 +78,7 @@ impl NavigatorObjects {
     }
 }
 
-pub(super) fn begin(state: &mut AppState, operation: Operation) -> Result<Pending, String> {
+pub(crate) fn begin(state: &mut AppState, operation: Operation) -> Result<Pending, String> {
     let attachment = state
         .navigator_objects
         .current(state)
@@ -118,7 +118,10 @@ pub(crate) fn attach(state: &mut AppState, catalog: &Catalog) {
         return;
     }
     refresh_counts(state);
-    for database in &catalog.databases {
+    if let Some(database) = state.navigator_objects.attachment.as_ref()
+        .and_then(|owner| owner.default_database.as_ref())
+        .and_then(|name| catalog.databases.iter().find(|database| &database.name == name))
+    {
         refresh(state, &database.name, SchemaKind::Trigger);
     }
 }
@@ -161,7 +164,7 @@ fn refresh(state: &mut AppState, database: &str, kind: SchemaKind) {
     }
 }
 
-pub(super) fn receive(pending: &Pending) -> Option<Result<Reply, String>> {
+pub(crate) fn receive(pending: &Pending) -> Option<Result<Reply, String>> {
     match pending.try_recv() {
         Ok(value) => Some(value),
         Err(TryRecvError::Empty) => None,
@@ -374,8 +377,8 @@ fn refresh_definition(state: &mut AppState, id: u32, target: ObjectTarget) {
 }
 
 pub(super) fn open(state: &mut AppState, attachment: &Attachment, target: ObjectTarget) {
-    // React sequence leaves disclose and copy their names, with no definition tab.
-    if target.object.kind == SchemaKind::Sequence
+    // These React Navigator leaves expose their names through the context menu.
+    if matches!(target.object.kind, SchemaKind::Sequence | SchemaKind::Type)
         || state.navigator_objects.current(state) != Some(attachment)
         || !state.navigator_objects.valid_target(&target)
         || state.desktop.native_navigator_objects_attachment().as_ref() != Some(attachment)

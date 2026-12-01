@@ -56,15 +56,29 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 43,
-    "unverified": 88,
+    "partial": 42,
+    "unverified": 87,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 7,
     "not_applicable": 6,
-    "passed": 3
+    "passed": 5
   },
   "scopedEvidence": {
+    "mac-navigator-readonly-types-values-20261201": {
+      "reactSourceCommit": "e9acbc37a93672f0d0ebf043786c92fdb4ac4f67",
+      "nativeSourceTreeBeforeTaskUpdate": "b58835e19c33b3c1d14cd869dafde74740e3e1b1",
+      "nativeBinarySha256": "13357801bc5240b5bd86690a9d61117678b0f44e887f73edf3ed0e2935e754b6",
+      "comparisonNativeBinarySha256": "7f54d30c660805802d1a4d9e98fa061579406fb132597b008b774a2ffa6232f2",
+      "comparisonArchiveSha256": "7fec8c4acc741b9a046ad532cfc3a827e8060f383eefa51b4ba6f1b65bebc8b1",
+      "environment": "macOS arm64，英文，1x，960×640 和 1440×900，亮暗。React Chromium 挂载实际组件和匹配目录，Rune 连接隔离的 PostgreSQL 与 MySQL。验收截图后的源码调整只改变同一 SVG 字符串的 Rust 转义写法。",
+      "layout": "24 组并排图核对只读菜单、悬停子菜单、Types 展开与菜单、值搜索空态和完成态。Types 分组和叶节点使用相同粉色 Shapes。960×640 时完成态双方均为 576×490，Rune 的扫描说明和输入内容完整可见。Rune 保留既有导出入口，React 参照还有一个空标签 ER 菜单行。",
+      "behavior": {
+        "DB.navigator": "PostgreSQL 和 MySQL 均从默认 A 库的连接操作 B 库同名表，核对 Data、Structure、生成 SQL、新建查询、复制名称和真实 DDL。五项 SQL 草稿只打开编辑器。PostgreSQL 验证悬停与键盘进入子菜单、带库和 Schema 的查询、ENUM／DOMAIN／复合类型以及只有类型的 Schema。两库的独立源数据检查保持原样。MySQL 验证有数据库 UPDATE 权限的账号仍被只读宿主拒绝。",
+        "R16": "从实际工具栏打开，已连接时出现。真实 PostgreSQL 核对所选库和指定 Schema 的扫描、选择表、无命中、定位新标签只保留匹配行、复用已打开的同目标标签。权限拒绝的表与有命中的表分别呈现。用服务器语句日志核对暂停、恢复和取消，暂停及取消期间不提交后续表，恢复后每个剩余表扫描一次。键盘可关闭下拉框和弹窗并恢复焦点。MySQL 验证切库后命中范围。"
+      },
+      "tests": "99 条定向 UI 测试、1 条宿主会话测试、10 条检索服务测试、15 条 PostgreSQL 目录测试及 7 条 Rune 实机回归通过。图标仓库额外检查的两项失败在基线和当前分支一致。"
+    },
     "mac-navigator-export-closeout-d916c825": {
       "nativeCommit": "d916c82508af7db318ae01e64315a180d31b5195",
       "nativeBinarySha256": "6b358936436d86fa4ee952ee1e0910383d96d4f7158ea382dc3cdff14f49d761",
@@ -11407,8 +11421,8 @@
         "windows/connection/ConnectionNavigatorTree.tsx"
       ],
       "scope": "required",
-      "light": "partial",
-      "dark": "after_light",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
         "mac-workflow-navigator-3cab25cc-published",
         "linux-2cb6d14-stock-navigator-sqlite-disconnect-reopen-published",
@@ -11418,9 +11432,10 @@
         "linux-aa3b319-navigator-sqlite-literal-reserved-prefix",
         "linux-d15af06-navigator-sqlite-literal-reserved-prefix-replay",
         "mac-navigator-production-ports-e3b99f25",
-        "mac-navigator-export-closeout-d916c825"
+        "mac-navigator-export-closeout-d916c825",
+        "mac-navigator-readonly-types-values-20261201"
       ],
-      "notes": "Linux SQLite 已实测连接树展开、断开重开和 main 右键打开并聚焦空白查询。aa3b319 与 d15 验证保留合法近前缀表和视图，隐藏内部 sqlite_，并覆盖只读 SQLite。840c457 恢复本地 SQLite 查询历史，d392243 接通 schema 复制名称并更新陈旧回调保护。macOS 已验证 Redis 各库键数、函数／存储过程／序列和监控入口。d916c825 补验亮暗窄窗、200px 侧栏、PostgreSQL 与 MySQL 跨库／Schema 隔离和只读限制。同名表使用只读检查标签。整项继续开放，Rune 的只读 PostgreSQL 表右键菜单缺少 React 的打开表、打开结构、生成 SQL、新建查询、复制名称和复制 DDL。树上的 PostgreSQL Types 和数据库值搜索入口也仍有差异。"
+      "notes": "已累积验证 SQLite 的展开、过滤、断开重开和只读，Redis 各库键数，函数／存储过程／序列和监控，以及 PostgreSQL／MySQL 的跨库与 Schema 隔离。前轮验证 200px 侧栏和亮暗窄窗。本轮补齐并验收只读表的打开表、打开结构、生成 SQL、新建查询、复制名称和复制 DDL，以及 PostgreSQL Types 和数据库值搜索入口。"
     },
     {
       "id": "DB.table-data",
@@ -12785,7 +12800,7 @@
       "area": "navigator",
       "kind": "app-dialog",
       "title": "Search database values",
-      "entry": "Database context > Search database values",
+      "entry": "Navigator toolbar > Search values in this database",
       "acceptance": [
         "从实际父入口打开，核对锚点/位置、区域与控件的顺序、按钮分组及窄窗行为。",
         "测试对应的准备/正常/错误或权限状态；键盘、提交或退出、Cancel 无副作用及焦点恢复。"
@@ -12795,12 +12810,13 @@
         "windows/connection/navigator/DatabaseValueSearchDialog.tsx:237"
       ],
       "scope": "required",
-      "light": "unverified",
-      "dark": "after_light",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
-        "2f47d44-r16-value-search-real-toolbar-entrance-layout-gap"
+        "2f47d44-r16-value-search-real-toolbar-entrance-layout-gap",
+        "mac-navigator-readonly-types-values-20261201"
       ],
-      "notes": "Capability-gated with actual target 两尺寸真实 Navigator 工具栏入口（并非数据库右键）：未连接不显示，连接隔离只读空 SQLite 后可打开，空值 Search 禁用，Escape 回焦且不写入。Native 弹框 576×132 对 React 576×238；缺表范围、类型选项、成本和空表说明。只进行了连接元数据读取，没有执行值扫描、业务 SQL 或 Locate；未验收其他驱动及深色。"
+      "notes": "亮暗两尺寸均通过完整弹窗的工具栏入口、单库扫描、指定表范围、结果定位和键盘回焦。PostgreSQL 实测有命中、无命中、权限拒绝分组及暂停、恢复、取消。MySQL 实测切库后的命中隔离，SQLite 验证过期会话拒绝。"
     },
     {
       "id": "R17",

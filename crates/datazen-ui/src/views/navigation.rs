@@ -35,7 +35,7 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             })),
             on_collapse_sidebar: Some(Rc::new(|state| state.navigator_hidden = true)),
             on_search_values: state.available_navigator_value_search().map(|_| {
-                Rc::new(AppState::open_navigator_value_search) as Rc<dyn Fn(&mut AppState)>
+                Rc::new(super::navigator::native_value_search::open) as Rc<dyn Fn(&mut AppState, &mut rune::Tx)>
             }),
             ..Default::default()
         },

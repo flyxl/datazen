@@ -3,11 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use rune::TextEdit;
-
+use rune::{TextEdit, Tx};
 
 /// React `ValueSearchMode` + its i18n label key.
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueSearchMode {
     Contains,
@@ -58,7 +56,6 @@ pub const MODES: [ValueSearchMode; 5] = [
 ];
 
 /// React `ValueSearchTypeScope`.
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TypeScope {
     Text,
@@ -129,7 +126,6 @@ pub fn cell_types_for_scope(scope: TypeScope) -> BTreeSet<&'static str> {
 }
 
 /// React `Scope`.
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchScope {
     All,
@@ -137,7 +133,6 @@ pub enum SearchScope {
 }
 
 /// React `ValueSearchStatus`.
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SearchStatus {
     #[default]
@@ -160,7 +155,6 @@ impl SearchStatus {
     }
 }
 
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchTarget {
     pub table: String,
@@ -176,7 +170,6 @@ pub fn target_key(target: &SearchTarget) -> String {
     }
 }
 
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Debug)]
 pub struct TableVm {
     pub name: String,
@@ -195,7 +188,6 @@ pub fn value_search_targets(tables: &[TableVm]) -> Vec<SearchTarget> {
         .collect()
 }
 
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchResult {
     pub table: String,
@@ -206,7 +198,6 @@ pub struct SearchResult {
     pub reason: String,
 }
 
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SearchProgress {
     pub status: SearchStatus,
@@ -234,7 +225,6 @@ pub fn rank_tables(results: &[SearchResult], limit: usize) -> Vec<SearchResult> 
 }
 
 /// What a locate click asks the host for: the scan's own question.
-#[allow(dead_code)] // host port; consumer: the navigator host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocateIntent {
     pub table: String,
@@ -246,7 +236,6 @@ pub struct LocateIntent {
 }
 
 /// A host-executed scan request (the driver + IPC live in the host).
-#[allow(dead_code)] // host port; consumer: the navigator host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRequest {
     pub db_session_id: String,
@@ -257,9 +246,8 @@ pub struct StartRequest {
     pub cell_types: BTreeSet<&'static str>,
 }
 
-#[allow(dead_code)] // host port; consumer: the navigator host (not wired).
 pub struct ValueSearchHostPort<S> {
-    pub on_close: Option<Rc<dyn Fn(&mut S) + 'static>>,
+    pub on_close: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
     pub on_start: Option<Rc<dyn Fn(&mut S, StartRequest) + 'static>>,
     pub on_pause: Option<Rc<dyn Fn(&mut S) + 'static>>,
     pub on_resume: Option<Rc<dyn Fn(&mut S) + 'static>>,
@@ -269,6 +257,7 @@ pub struct ValueSearchHostPort<S> {
     pub on_scope: Option<Rc<dyn Fn(&mut S, SearchScope) + 'static>>,
     pub on_type_scope: Option<Rc<dyn Fn(&mut S, TypeScope) + 'static>>,
     pub on_toggle_target: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
+    pub on_toggle_summary: Option<Rc<dyn Fn(&mut S, bool) + 'static>>,
     pub value_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
     pub picker_filter_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
     pub select_open: Option<Rc<dyn for<'b> Fn(&'b mut S, &str) -> &'b mut bool + 'static>>,
@@ -287,6 +276,7 @@ impl<S> Default for ValueSearchHostPort<S> {
             on_scope: None,
             on_type_scope: None,
             on_toggle_target: None,
+            on_toggle_summary: None,
             value_edit: None,
             picker_filter_edit: None,
             select_open: None,
@@ -295,7 +285,6 @@ impl<S> Default for ValueSearchHostPort<S> {
 }
 
 /// The dialog's observable state (React's `useState` values).
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Debug)]
 pub struct ValueSearchVm {
     pub open: bool,
@@ -313,6 +302,8 @@ pub struct ValueSearchVm {
     /// The question the last run actually asked (never the editable input).
     pub last_run: Option<(String, ValueSearchMode)>,
     pub select_open_values: BTreeMap<String, bool>,
+    pub zero_expanded: bool,
+    pub errors_expanded: bool,
 }
 
 impl Default for ValueSearchVm {
@@ -332,6 +323,8 @@ impl Default for ValueSearchVm {
             progress: None,
             last_run: None,
             select_open_values: BTreeMap::new(),
+            zero_expanded: false,
+            errors_expanded: false,
         }
     }
 }

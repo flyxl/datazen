@@ -74,6 +74,7 @@ pub(crate) fn host_registry() -> DriverRegistry {
 
 #[path = "live/navigator_objects.rs"]
 mod navigator_objects;
+mod navigator_values;
 #[path = "live/navigator_batch_export.rs"]
 mod navigator_batch_export;
 #[path = "live_table_targets.rs"]
@@ -215,7 +216,6 @@ enum HostJob {
     ValueSearch {
         generation: u32,
         session: QueuedSqlAdmission,
-        scope: Option<datazen_ui_api::NativeValueSearchScope>,
         value: String,
         mode: String,
     },
@@ -239,7 +239,7 @@ enum HostJob {
     /// One table's structure, four reads in one job (E1): the schema
     /// (columns, indexes, foreign keys) and the DDL, over the live session
     /// the worker owns.
-    ReadBoundTable { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
+    ReadBoundTable { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
     ReadStructure {
         generation: u32,
@@ -545,19 +545,6 @@ impl LiveSession {
             self.connection.as_deref() == Some(target.connection_id.as_str())
                 && target.connection_id == context.current.connection_id
                 && context.choices.contains(&target.database)
-        })
-    }
-
-    fn value_search_scope(&self) -> Option<datazen_ui_api::NativeValueSearchScope> {
-        // Only advertise the stock SQLite path exercised by the native scan.
-        // Do not imply the same catalog/filter scope on other driver types.
-        if !self.is_open() || self.driver.as_ref()?.driver_type() != "sqlite" {
-            return None;
-        }
-        Some(datazen_ui_api::NativeValueSearchScope {
-            connection_id: self.connection.clone()?,
-            database: self.database.clone()?,
-            session_generation: self.generation,
         })
     }
 
@@ -1262,11 +1249,10 @@ impl LiveAdapter {
                             }
                             HostAnswer::Connection { generation, id: id_for_answer, catalog }
                         }
-                        HostJob::ValueSearch { generation, scope, value, mode, session } => {
+                        HostJob::ValueSearch { generation, value, mode, session } => {
                             let hits = if session.allows(&worker_session) {
                                 runtime.block_on(value_search_scan(
                                     &worker_session,
-                                    scope.as_ref(),
                                     &value,
                                     &mode,
                                 ))
@@ -1308,16 +1294,17 @@ impl LiveAdapter {
                                     count_strategy,
                                     sort,
                                     filter,
+                                    None,
                                 ))
                             } else {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
                             HostAnswer::TablePage { generation, page: page_result }
                         }
-                        HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter } => {
+                        HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter, value_search } => {
                             let result = if session.allows(&worker_session) {
                                 runtime.block_on(read_table(&worker_session, &worker_schemas, &target.table,
-                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter))
+                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, value_search))
                             } else {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
@@ -2103,10 +2090,8 @@ async fn open_connection_config(
     } else {
         None
     };
-    let query_databases = if config.database_type == "postgresql"
-        && config.database.as_deref().is_none_or(str::is_empty)
-        && databases.len() > 1
-    {
+    let query_databases = if databases.len() > 1 && driver.schema_object_sql()
+        .is_some_and(|provider| provider.supports_cross_database_objects()) {
         database.as_ref().map(|current| datazen_ui_api::QueryDatabaseContext {
             current: datazen_ui_api::NativeQueryDatabase {
                 connection_id: id.to_owned(),
@@ -2329,6 +2314,7 @@ async fn read_table(
     count_strategy: Option<datazen_driver_api::CountStrategy>,
     sort: Option<ColumnSort>,
     filter: Option<ColumnFilter>,
+    value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate>,
 ) -> Result<NativeTablePage, String> {
     let (driver, handle, target, connection, read_only) = {
         let session = session.lock().expect("the live session lock");
@@ -2374,14 +2360,16 @@ async fn read_table(
         }]
     });
     let retain_applied_plan = bound.is_none() && driver_type == "sqlite" && filter.is_some();
-    let filters = filter.clone().map(|filter| {
+    let filters = if let Some(search) = value_search {
+        Some(navigator_values::filters(search))
+    } else { filter.clone().map(|filter| {
         vec![FilterCondition {
             column: filter.column,
             operator: FilterOperator::Contains,
             value: Cell::String(filter.contains),
             connector: None,
         }]
-    });
+    }) };
     let request = TableReadRequest {
         manual_handle: None,
         context: RowChangeTableContext {
@@ -3290,7 +3278,6 @@ async fn run_workflow_engine(
 
 async fn value_search_scan(
     session: &Arc<Mutex<LiveSession>>,
-    scope: Option<&datazen_ui_api::NativeValueSearchScope>,
     value: &str,
     mode: &str,
 ) -> Result<Vec<ValueSearchHit>, String> {
@@ -3301,9 +3288,6 @@ async fn value_search_scan(
         let session = session.lock().expect("the live session lock");
         if !session.is_open() {
             return Err("the live session is not open".into());
-        }
-        if scope.is_some_and(|scope| session.value_search_scope().as_ref() != Some(scope)) {
-            return Err("The navigator search session is no longer open.".into());
         }
         let database = session.database.clone().unwrap_or_else(|| "main".into());
         (
@@ -4027,7 +4011,7 @@ impl DesktopAdapter for LiveAdapter {
         &mut self, request: datazen_ui_api::native_navigator_objects::Request,
     ) -> Result<datazen_ui_api::native_navigator_objects::Pending, String> {
         if self.native_navigator_objects_attachment().as_ref() != Some(&request.attachment) {
-            return Err("The connection changed before the trigger metadata could be read.".into());
+            return Err("The connection changed before the Navigator request could run.".into());
         }
         let (sender, receiver) = std::sync::mpsc::channel();
         self.jobs.get_mut().map_err(|_| navigator_objects::UNAVAILABLE.to_owned())?
@@ -4478,33 +4462,6 @@ impl DesktopAdapter for LiveAdapter {
         self.enqueue_query(generation, sql, true, None, None, session)
     }
 
-    fn native_value_search_scope(&self) -> Option<datazen_ui_api::NativeValueSearchScope> {
-        self.session.lock().ok()?.value_search_scope()
-    }
-
-    fn begin_scoped_value_search(
-        &mut self,
-        generation: u32,
-        scope: datazen_ui_api::NativeValueSearchScope,
-        value: String,
-        mode: String,
-    ) -> bool {
-        let session = {
-            let Ok(live) = self.session.lock() else { return false; };
-            if live.value_search_scope().as_ref() != Some(&scope) {
-                return false;
-            }
-            QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live))
-        };
-        self.jobs.lock().is_ok_and(|jobs| jobs.send(HostJob::ValueSearch {
-            generation,
-            session,
-            scope: Some(scope),
-            value,
-            mode,
-        }).is_ok())
-    }
-
     fn native_query_database_context(&self) -> Option<datazen_ui_api::QueryDatabaseContext> {
         self.session.lock().ok()?.query_databases.clone()
     }
@@ -4657,8 +4614,8 @@ impl DesktopAdapter for LiveAdapter {
                 }
             }
 
-            AdapterJob::ReadBoundTable { generation, target, page, page_size, sort, filter } => {
-                HostJob::ReadBoundTable { session: QueuedSqlAdmission::capture(&self.session), generation, target, page, page_size, sort, filter }
+            AdapterJob::ReadBoundTable { generation, target, page, page_size, sort, filter, value_search } => {
+                HostJob::ReadBoundTable { session: QueuedSqlAdmission::capture(&self.session), generation, target, page, page_size, sort, filter, value_search }
             }
             AdapterJob::ReadBoundStructure { generation, target } => {
                 HostJob::ReadBoundStructure { session: QueuedSqlAdmission::capture(&self.session), generation, target }
@@ -4704,7 +4661,6 @@ impl DesktopAdapter for LiveAdapter {
             } => HostJob::ValueSearch {
                 generation,
                 session: QueuedSqlAdmission::capture(&self.session),
-                scope: None,
                 value,
                 mode,
             },
@@ -6427,7 +6383,7 @@ mod tests {
         };
         let read_rows = |adapter: &mut LiveAdapter, generation, target: &NativeStructureTarget| {
             assert!(adapter.begin_job(AdapterJob::ReadBoundTable {
-                generation, target: target.clone(), page: 0, page_size: 5, sort: None, filter: None,
+                generation, target: target.clone(), page: 0, page_size: 5, sort: None, filter: None, value_search: None,
             }));
             for _ in 0..300 {
                 for delivery in adapter.poll_jobs() {
@@ -6489,7 +6445,7 @@ mod tests {
             },
             HostJob::InboundRefs { generation: 21, session: stale(), table: "orders".into() },
             HostJob::ValueSearch {
-                generation: 22, session: stale(), scope: None, value: "fixture".into(), mode: "contains".into(),
+                generation: 22, session: stale(), value: "fixture".into(), mode: "contains".into(),
             },
         ] {
             adapter.jobs.lock().unwrap().send(job).unwrap();
@@ -9014,44 +8970,38 @@ mod tests {
     fn scoped_navigator_search_accepts_current_sqlite_and_denies_old_session() {
         let dir = temp_dir("navigator-value-search");
         let mut adapter = opened_adapter(&dir);
-        let scope = adapter.native_value_search_scope().expect("current SQLite scope");
-        assert_eq!(scope.connection_id, "live");
-        assert_eq!(scope.session_generation, 1);
-        assert!(adapter.begin_scoped_value_search(
-            7, scope.clone(), "user-42".into(), "contains".into(),
-        ));
-        let hits = poll_value_search(&mut adapter, 7).expect("scoped scan answers");
-        assert!(hits.iter().any(|hit| hit.table == "users"
-            && hit.column == "name" && hit.matches == 1));
+        use datazen_ui_api::native_navigator_objects::{Operation, Reply, Request, ValueMatch};
+        let attachment = adapter.native_navigator_objects_attachment().expect("current SQLite attachment");
+        let request = || Request {
+            attachment: attachment.clone(),
+            operation: Operation::SearchValues {
+                target: datazen_ui_api::NativeStructureTarget {
+                    connection: "live".into(),
+                    session: 1,
+                    database: "main".into(),
+                    schema: "main".into(),
+                    table: "users".into(),
+                },
+                mode: ValueMatch::Contains,
+                value: "user-42".into(),
+                cell_types: ["text"].into_iter().collect(),
+            },
+        };
+        let pending = adapter.begin_native_navigator_objects(request()).unwrap();
+        let answer = pending.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        assert!(matches!(answer, Reply::ValueMatches { count: 1, columns } if columns.iter().any(|column| column == "name")));
 
         assert!(adapter.begin_job(AdapterJob::OpenConnection {
             generation: 8,
             id: "live".into(),
         }));
         poll_open(&mut adapter).expect("the same profile opens a new session");
-        assert!(!adapter.begin_scoped_value_search(
-            9, scope.clone(), "user-42".into(), "contains".into(),
-        ));
-        // Simulate the worker receiving a job enqueued just before another
-        // connection job replaced its session: the execution guard must
-        // refuse too, even if the request passed the enqueue-time check.
-        adapter.jobs.lock().unwrap().send(HostJob::ValueSearch {
-            generation: 10,
-            session: QueuedSqlAdmission::capture(&adapter.session),
-            scope: Some(scope),
-            value: "user-42".into(),
-            mode: "contains".into(),
-        }).unwrap();
-        for _ in 0..300 {
-            for delivery in adapter.poll_jobs() {
-                if let AdapterDelivery::ValueSearched { generation: 10, hits } = delivery {
-                    assert!(hits.is_err(), "a stale request must not scan a replacement session");
-                    return;
-                }
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("no stale-scope rejection delivered");
+        assert!(adapter.begin_native_navigator_objects(request()).is_err());
+
+        // A queued action is checked again against the actual worker session.
+        let (reply, pending) = std::sync::mpsc::channel();
+        adapter.jobs.lock().unwrap().send(HostJob::NavigatorObjects(request(), reply)).unwrap();
+        assert!(pending.recv_timeout(Duration::from_secs(5)).unwrap().is_err());
     }
 
     #[test]

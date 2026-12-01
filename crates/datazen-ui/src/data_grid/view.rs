@@ -689,7 +689,16 @@ fn filter_bar(
         .key("grid-filter-count")
         .font(label_style())
         .color(muted);
-    let bar = row().key("grid-filter").w_full().gap(8.0).center_y();
+    let mut bar = row().key("grid-filter").w_full().gap(8.0).center_y();
+    if let Some(filter) = state.selected_bound_value_filter() {
+        let label = format!("{} · {}", t("valueSearch.title"), filter.value);
+        bar = bar.child(row().key("value-search-clear-locate")
+            .role("button").label(t("common.clear"))
+            .help(label.clone()).focusable(true).h(24.0).px(8.0)
+            .max_w(220.0).center_y().radius(6.0).fill(well)
+            .child(text(label).font(label_style()).truncate())
+            .on_press(|state: &mut crate::AppState| state.clear_bound_value_filter()));
+    }
     if live_sqlite {
         let k = crate::ui::kit::kit(dark);
         let contains = t("filter.contains");

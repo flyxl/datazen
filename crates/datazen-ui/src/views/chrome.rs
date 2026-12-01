@@ -368,9 +368,8 @@ pub(super) fn content_status_bar_with_live_table_paint(
     // The first catalog item need not be the database the user opened.
     let current_database = state.query_database_selection()
         .map(|(_, context)| context.current.database)
-        .or_else(|| state.desktop.native_value_search_scope()
-            .filter(|scope| state.desktop_connection.as_deref() == Some(&scope.connection_id[..]))
-            .map(|scope| scope.database));
+        .or_else(|| state.selected_bound_table().map(|target| target.database.clone()))
+        .or_else(|| state.available_navigator_value_search().map(|scope| scope.database));
 
     let mut table_name: Option<String> = None;
     let mut column_count = 0u64;
