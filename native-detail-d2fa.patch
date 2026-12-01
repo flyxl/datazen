@@ -1,0 +1,1337 @@
+diff --git a/crates/datazen-ui/src/app.rs b/crates/datazen-ui/src/app.rs
+index cba524a7c8a3d247a1ebb7e35a4605bf648a8ff4..188caf831dd0bc576494896f9ac6b9bd250d505d 100644
+--- a/crates/datazen-ui/src/app.rs
++++ b/crates/datazen-ui/src/app.rs
+@@ -413,6 +413,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+     dirty = state.sync_ai_write_proposals() || dirty;
+     dirty |= state.retire_invalid_query_snippet_menu();
+     dirty |= state.retire_stale_query_favorite();
++    dirty |= crate::data_grid::detail::poll(state, tx);
+     dirty |= crate::data_grid::freeze::retire_stale_menu(state);
+     dirty |= crate::data_grid::field_filter::retire_stale_popup(state);
+     dirty |= crate::data_grid::filter_sql::retire_stale(state);
+diff --git a/crates/datazen-ui/src/components/data_table/detail_panel.rs b/crates/datazen-ui/src/components/data_table/detail_panel.rs
+index 424af1ad802e1716daddfd6d6cc91d84810c3944..50ccc6553eac49d2a045b247b273db700f5aaca4 100644
+--- a/crates/datazen-ui/src/components/data_table/detail_panel.rs
++++ b/crates/datazen-ui/src/components/data_table/detail_panel.rs
+@@ -407,6 +407,25 @@ struct FieldRowInputs<'a> {
+     on_commit: bool,
+ }
+ 
++/// Proven transport alternatives, not inferred from painted grid strings.
++pub(crate) enum OwnedValue<'a> {
++    Text(&'a str),
++    Null,
++    Unavailable,
++}
++
++pub(crate) fn owned_quick_look_key(epoch: u64, row: u32, row_revision: u64, visibility: u64, raw: u32) -> String {
++    format!("detail-owned-field-{raw}-quick-look-{epoch}-{row}-{row_revision}-{visibility}")
++}
++
++pub(crate) struct OwnedField<'a> {
++    pub raw: u32,
++    pub name: &'a str,
++    pub declared_type: Option<&'a str>,
++    pub value: OwnedValue<'a>,
++    pub quick_look: bool,
++}
++
+ /// The drawer, one per grid. Callers wire the per-frame data (row, columns,
+ /// selection) plus the host callbacks; [`build`](DetailPanel::build) paints
+ /// the aside and, when the presentation dialog is open, its layer element.
+@@ -415,6 +434,12 @@ pub struct DetailPanel<'a, S> {
+     open: bool,
+     columns: &'a [Column],
+     row: Option<&'a Value>,
++    owned_fields: Option<Option<&'a [OwnedField<'a>]>>,
++    search_epoch: Option<u64>,
++    owned_row: Option<(u32, u64, u64)>,
++    search_changed: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
++    search_clear: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
++    owned_quick_look: Option<Rc<dyn Fn(&mut S, u32, &mut Tx)>>,
+     row_index: Option<usize>,
+     editable: bool,
+     selected_rows: usize,
+@@ -438,6 +463,12 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
+             open: false,
+             columns: &[],
+             row: None,
++            owned_fields: None,
++            search_epoch: None,
++            owned_row: None,
++            search_changed: None,
++            search_clear: None,
++            owned_quick_look: None,
+             row_index: None,
+             editable: false,
+             selected_rows: 0,
+@@ -474,6 +505,29 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
+         self
+     }
+ 
++    /// Dedicated read-only Table input. None means no selected row and
++    /// never falls through to the legacy missing-field-as-NULL path.
++    pub(crate) fn owned_read_only(mut self, row: Option<&'a [OwnedField<'a>]>, search_epoch: u64) -> Self {
++        self.owned_fields = Some(row);
++        self.search_epoch = Some(search_epoch);
++        self
++    }
++
++    pub(crate) fn on_owned_quick_look(mut self, row: u32, row_revision: u64, visibility: u64, f: impl Fn(&mut S, u32, &mut Tx) + 'static) -> Self {
++        self.owned_row = Some((row, row_revision, visibility));
++        self.owned_quick_look = Some(Rc::new(f));
++        self
++    }
++
++    pub(crate) fn on_owned_search(
++        mut self, change: impl Fn(&mut S, &mut Tx) + 'static,
++        clear: impl Fn(&mut S, &mut Tx) + 'static,
++    ) -> Self {
++        self.search_changed = Some(Rc::new(change));
++        self.search_clear = Some(Rc::new(clear));
++        self
++    }
++
+     /// React `rowIndex` — the row the edits commit to.
+     pub fn row_index(mut self, row_index: Option<usize>) -> Self {
+         self.row_index = row_index;
+@@ -584,25 +638,45 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
+             .key("detail-panel")
+             .w(ASIDE_W)
+             .h_full()
+-            .shrink()
+             .fill(k.c.layer_01)
+             .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
+             .child(self.header(&k, multi));
+ 
+-        let body = match self.row {
+-            // React's null row: the centered no-selection line, and nothing
+-            // else (no search box either — it lives inside the non-null arm).
+-            None => col().key("detail-panel-empty-row").grow(1.0).items_center().child(
+-                text(t("detail.noSelection").to_owned())
+-                    .key("detail-panel-no-selection")
+-                    .font(k.ty.text_xsmall)
+-                    .color(k.c.text_muted),
+-            ),
+-            Some(row) => {
+-                let mut body = col().key("detail-panel-body").grow(1.0);
+-                body = body.child(self.search_row(&k));
+-                body = body.child(self.field_list(&k, row, dark));
+-                body
++        // The mounted Table Detail is a fixed-width peer of the grid.
++        // Preserve the old sizing for the generic renderer.
++        aside = if self.owned_fields.is_some() {
++            aside.min_w(ASIDE_W).max_w(ASIDE_W)
++        } else {
++            aside.shrink()
++        };
++
++        let body = if let Some(fields) = self.owned_fields {
++            if let Some(fields) = fields {
++                col().key("detail-panel-body").grow(1.0).min_h(0.0)
++                    .child(self.search_row(&k))
++                    .child(self.owned_field_list(&k, fields, dark))
++            } else {
++                col().key("detail-panel-empty-row").grow(1.0).items_center().child(
++                    text(t("detail.noSelection")).key("detail-panel-no-selection")
++                        .font(k.ty.text_xsmall).color(k.c.text_muted),
++                )
++            }
++        } else {
++            match self.row {
++                // React's null row: the centered no-selection line, and nothing
++                // else (no search box either — it lives inside the non-null arm).
++                None => col().key("detail-panel-empty-row").grow(1.0).items_center().child(
++                    text(t("detail.noSelection").to_owned())
++                        .key("detail-panel-no-selection")
++                        .font(k.ty.text_xsmall)
++                        .color(k.c.text_muted),
++                ),
++                Some(row) => {
++                    let mut body = col().key("detail-panel-body").grow(1.0);
++                    body = body.child(self.search_row(&k));
++                    body = body.child(self.field_list(&k, row, dark));
++                    body
++                }
+             }
+         };
+         aside = aside.child(body);
+@@ -671,6 +745,12 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
+         header
+     }
+ 
++    fn search_key(&self, control: &str) -> String {
++        let mut key = format!("detail-panel-search-{control}");
++        if let Some(epoch) = self.search_epoch { key.push_str(&format!("-{epoch}")); }
++        key
++    }
++
+     /// The search row: the leading search glyph, the mono query input and,
+     /// while a query is typed, the trailing clear button.
+     fn search_row(&self, k: &Kit) -> El {
+@@ -691,7 +771,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
+         // field grows instead of taking the full width — the clear button
+         // keeps its space at the row's end instead of being squeezed out.
+         let mut input = text_input(&state.query, k.ty.mono)
+-            .key("detail-panel-search-input")
++            .key(self.search_key("input"))
+             .grow(1.0)
+             .min_w(0.0)
+             .min_h(INPUT_H)
+@@ -704,13 +784,17 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
+             let host = Rc::clone(host);
+             input = input.on_edit(rune::edit_access(move |s: &mut S| &mut host(s).query));
+         }
++        if let Some(change) = self.search_changed.as_ref() {
++            let change = Rc::clone(change);
++            input = input.on_input_change(move |s: &mut S, tx| change(s, tx));
++        }
+         search = search.child(input);
+ 
+         // The clear button mounts only while a query is typed
+         // (`{query && (<button …>)}`).
+         if !state.query.text.is_empty() {
+             let mut clear = row()
+-                .key("detail-panel-search-clear")
++                .key(self.search_key("clear"))
+                 .shrink()
+                 .items_center()
+                 .radius(k.radius.sm)
+@@ -720,7 +804,10 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
+                 .hover(k.c.surface_raised)
+                 .help(t("detail.clearSearch").to_owned())
+                 .child(icon(&ICON_X, CLEAR_ICON).key("detail-panel-search-clear-icon").color(k.c.text_muted));
+-            if let Some(host) = &self.host {
++            if let Some(clear_owned) = self.search_clear.as_ref() {
++                let clear_owned = Rc::clone(clear_owned);
++                clear = clear.on_press_tx(move |s: &mut S, tx| clear_owned(s, tx));
++            } else if let Some(host) = &self.host {
+                 let host = Rc::clone(host);
+                 clear = clear.on_press(move |s: &mut S| {
+                     // React's `setQuery('')`: the whole text, not just the
+@@ -733,6 +820,62 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
+         search
+     }
+ 
++    fn owned_field_list(&self, k: &Kit, fields: &[OwnedField<'_>], dark: bool) -> El {
++        let needle = self.state.query_text().trim().to_lowercase();
++        let mut list = col().key("detail-panel-fields").grow(1.0).min_h(0.0)
++            .scroll(ScrollSpec { stick_bottom: false });
++        let mut matched = false;
++        for field in fields.iter().filter(|field| field.name.to_lowercase().contains(&needle)) {
++            matched = true;
++            let id = format!("detail-owned-field-{}", field.raw);
++            let mut labels = row().key(format!("{id}-label")).items_center()
++                .justify_between().gap(FIELD_GAP).pb(FIELD_LABEL_GAP)
++                .child(text(field.name.to_owned()).key(format!("{id}-name"))
++                    .font(k.ty.text_xsmall_medium).color(k.c.text_muted).truncate());
++            if let Some(ty) = field.declared_type {
++                labels = labels.child(text(ty.to_owned()).key(format!("{id}-type"))
++                    .font(k.ty.text_xsmall.mono()).color(data_type_color(Some(ty), None, dark)).truncate());
++            }
++            if let (Some(open), Some(epoch), Some((owner_row, row_revision, visibility))) = (
++                self.owned_quick_look.as_ref().filter(|_| field.quick_look), self.search_epoch, self.owned_row,
++            ) {
++                let raw = field.raw;
++                let key = owned_quick_look_key(epoch, owner_row, row_revision, visibility, raw);
++                let key_for_enter = key.clone();
++                let press = Rc::clone(open);
++                let enter = Rc::clone(open);
++                labels = labels.child(row().key(key).shrink().items_center().justify_center()
++                    .size(28.0, 28.0).radius(k.radius.sm).role("button")
++                    .label(t("detail.quickLook")).help(t("detail.quickLook"))
++                    .focusable(true).focus_ring(2.0, 2.0, k.c.border_focus).hover(k.c.surface_raised)
++                    .child(icon(&ICON_MAXIMIZE_2, FIELD_ICON).color(k.c.text_muted).a11y_hidden())
++                    .on_press_tx(move |state: &mut S, tx| press(state, raw, tx))
++                    .on_key(move |state: &mut S, ev, tx| {
++                        if ev.key != Key::Enter || ev.mods != rune::Mods::default()
++                            || !tx.by_keys() || tx.focused() != Some(key_for_enter.as_str()) { return false; }
++                        if !tx.key_repeat() { enter(state, raw, tx); }
++                        true
++                    }));
++            }
++            let (body, ink, font, kind) = match &field.value {
++                OwnedValue::Text(raw) => (*raw, k.c.text_base, k.ty.mono, "text"),
++                OwnedValue::Null => ("NULL", k.c.text_muted, k.ty.mono.italic(), "null"),
++                OwnedValue::Unavailable => (t("detail.nativeValueUnavailable"), k.c.text_muted, k.ty.mono.italic(), "unavailable"),
++            };
++            list = list.child(col().key(id.clone())
++                .border_sides([0.0, 0.0, 1.0, 0.0], k.alpha(k.c.border_base, 0.5))
++                .px(FIELD_PAD_X).py(FIELD_PAD_Y)
++                .child(labels)
++                .child(text(body.to_owned()).key(format!("{id}-{kind}"))
++                    .font(font).color(ink).max_h(PRE_MAX_H).wrap().wrap_anywhere()));
++        }
++        if !matched {
++            list = list.child(text(t("detail.noColumnsFound")).key("detail-panel-no-columns-text")
++                .font(k.ty.text_xsmall).color(k.c.text_muted));
++        }
++        list
++    }
++
+     /// The scrollable field list: the no-columns-found line, or one field
+     /// row per visible column.
+     fn field_list(&self, k: &Kit, row: &Value, dark: bool) -> El {
+diff --git a/crates/datazen-ui/src/data_grid/detail.rs b/crates/datazen-ui/src/data_grid/detail.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..cfd0ae5655834e08d42e40ef592dee89124b0664
+--- /dev/null
++++ b/crates/datazen-ui/src/data_grid/detail.rs
+@@ -0,0 +1,509 @@
++//! Read-only Detail for the ordinary, leased SQLite Table Data pane.
++use rune::{El, Tx};
++
++use super::freeze::{header_lease, open_detail_quick_look, plain_quick_look_value, HeaderLease};
++use crate::{components::data_table::detail_panel::{DetailPanel, DetailPanelState, OwnedField}, AppState};
++
++#[derive(Default)]
++pub(crate) struct TableDetail {
++    lease: Option<HeaderLease>,
++    panel: DetailPanelState,
++    epoch: u64,
++    visibility: u64,
++    detached_input: DetailPanelState,
++}
++
++impl TableDetail {
++    pub(crate) fn dismiss(&mut self) {
++        self.lease = None;
++        self.panel = DetailPanelState::default();
++        self.detached_input = DetailPanelState::default();
++    }
++}
++
++fn eligible(state: &AppState) -> Option<HeaderLease> {
++    state.grid.has_detail_provenance().then(|| header_lease(state)).flatten()
++}
++
++pub(crate) fn available(state: &AppState) -> bool { eligible(state).is_some() }
++
++pub(crate) fn is_open(state: &AppState) -> bool {
++    state.table_detail.lease.is_some() && state.table_detail.lease == eligible(state)
++}
++
++pub(crate) fn toggle_for(state: &AppState) -> Option<impl Fn(&mut AppState, &mut Tx) + 'static> {
++    let lease = eligible(state)?;
++    Some(move |state: &mut AppState, tx: &mut Tx| {
++        if activate_toggle(state, lease) && tx.focused().is_some_and(|key| key.starts_with("detail-panel-")) {
++            tx.focus("content-toolbar-detail-toggle", tx.by_keys() || tx.focus_visible());
++        }
++    })
++}
++
++// Returns true when closing, so a focused drawer control can return
++// to the retained toolbar button without taking unrelated focus.
++fn activate_toggle(state: &mut AppState, lease: HeaderLease) -> bool {
++    if eligible(state) != Some(lease) { return false; }
++    if is_open(state) {
++        state.table_detail.dismiss();
++        return true;
++    }
++    state.table_detail.epoch = state.table_detail.epoch.checked_add(1).expect("finite Detail opens");
++    state.table_detail.lease = Some(lease);
++    state.table_detail.panel = DetailPanelState::default();
++    false
++}
++
++/// React uses noneditable Space. Admit only Rune's explicitly leased
++/// physical Table viewport rather than guessing whether arbitrary focus edits.
++pub(super) fn toggle_from_grid_space(state: &mut AppState, ev: &rune::KeyEvent, tx: &Tx) -> bool {
++    if !tx.by_keys() || ev.mods != rune::Mods::default()
++        || !matches!(&ev.key, rune::Key::Text(key) if key == " ") || state.grid.editing
++    {
++        return false;
++    }
++    let Some(lease) = eligible(state) else { return false; };
++    if !super::freeze::owns_focused_keyboard_grid(state, lease, tx) {
++        return false;
++    }
++    if !tx.key_repeat() {
++        activate_toggle(state, lease);
++    }
++    true
++}
++
++fn retire(state: &mut AppState) -> bool {
++    if state.table_detail.lease.is_some() && !is_open(state) {
++        state.table_detail.dismiss();
++        return true;
++    }
++    false
++}
++
++fn stale_search_focus(state: &AppState, key: &str) -> bool {
++    let epoch = key.strip_prefix("detail-panel-search-input-")
++        .or_else(|| key.strip_prefix("detail-panel-search-clear-"))
++        .and_then(|epoch| epoch.parse::<u64>().ok());
++    epoch.is_some_and(|epoch| !is_open(state) || epoch != state.table_detail.epoch)
++}
++
++pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
++    let retired = retire(state);
++    if tx.focused().is_some_and(|key| stale_search_focus(state, key)) {
++        // This exact edit target no longer exists. Do not focus a different
++        // tab or a successor drawer; normal explicit toolbar close handles
++        // returning to its same live opener separately.
++        tx.blur();
++    }
++    super::freeze::retire_stale_detail_modal(state, tx) || retired
++}
++
++fn owns_search(state: &AppState, lease: HeaderLease, epoch: u64) -> bool {
++    state.table_detail.epoch == epoch && state.table_detail.lease == Some(lease)
++        && eligible(state) == Some(lease)
++}
++
++fn search_committed(state: &mut AppState, lease: HeaderLease, epoch: u64) {
++    if owns_search(state, lease, epoch) {
++        state.table_detail.visibility = state.table_detail.visibility.checked_add(1)
++            .expect("finite committed Detail search changes");
++    }
++}
++
++fn clear_search(state: &mut AppState, lease: HeaderLease, epoch: u64) {
++    if owns_search(state, lease, epoch) && !state.table_detail.panel.query_text().is_empty() {
++        state.table_detail.panel.query = rune::TextEdit::new(String::new());
++        search_committed(state, lease, epoch);
++    }
++}
++
++fn panel_for(state: &mut AppState, lease: HeaderLease, epoch: u64) -> &mut DetailPanelState {
++    if owns_search(state, lease, epoch)
++    {
++        &mut state.table_detail.panel
++    } else {
++        // Rune edit_access is a total accessor, even for pending IME/edit
++        // actions. Give a stale input/clear an ephemeral, non-rendered sink.
++        state.table_detail.detached_input = DetailPanelState::default();
++        &mut state.table_detail.detached_input
++    }
++}
++
++fn visible_field(state: &AppState, raw: u32) -> bool {
++    let needle = state.table_detail.panel.query_text().trim().to_lowercase();
++    state.grid.column_name(raw).is_some_and(|name| name.to_lowercase().contains(&needle))
++}
++
++pub(super) fn owns_quick_look_field(
++    state: &AppState, drawer: u64, row: u32, row_revision: u64, visibility: u64, raw: u32,
++) -> bool {
++    is_open(state) && drawer == state.table_detail.epoch
++        && visibility == state.table_detail.visibility
++        && state.grid.detail_row_owner() == Some((row, row_revision)) && visible_field(state, raw)
++}
++
++fn selected_fields(state: &AppState, row: u32) -> Option<Vec<OwnedField<'_>>> {
++    let grid = &state.grid;
++    let mut has_loaded_cell = false;
++    let mut fields = Vec::new();
++    // React Detail reads the delivered schema, not the grid's display projection.
++    for raw in 0..grid.cols {
++        has_loaded_cell |= grid.has_loaded_cell(row, raw);
++        fields.push(OwnedField { raw, name: grid.column_name(raw)?, declared_type: grid.column_type(raw),
++            value: grid.detail_value(row, raw),
++            // Keep Quick Look on its existing visible-grid ownership path.
++            quick_look: grid.displayed_index(raw).is_some() && visible_field(state, raw)
++                && plain_quick_look_value(grid, row, raw).is_some() });
++    }
++    has_loaded_cell.then_some(fields)
++}
++
++struct FieldAction {
++    row: u32,
++    row_revision: u64,
++    visibility: u64,
++    display: u32,
++    raw: u32,
++    value: String,
++    declared_type: String,
++}
++
++fn request(
++    state: &mut AppState, drawer: u64, lease: HeaderLease, field: &FieldAction, tx: &mut Tx,
++) {
++    if eligible(state) != Some(lease)
++        || !owns_quick_look_field(state, drawer, field.row, field.row_revision, field.visibility, field.raw)
++        || state.grid.displayed_raw(field.display) != Some(field.raw)
++        || plain_quick_look_value(&state.grid, field.row, field.raw)
++            != Some((field.declared_type.as_str(), field.value.as_str()))
++    {
++        return;
++    }
++    open_detail_quick_look(state, lease, field.row, field.display, field.raw, drawer, field.row_revision, field.visibility, tx);
++}
++
++pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> {
++    if !is_open(state) { return None; }
++    let lease = state.table_detail.lease?;
++    let instance = state.table_detail.epoch;
++    let owner = state.grid.detail_row_owner();
++    let visibility = state.table_detail.visibility;
++    let fields = owner.and_then(|(row, _)| selected_fields(state, row));
++    let mut panel = DetailPanel::<AppState>::new(&state.table_detail.panel)
++        .open(true)
++        .owned_read_only(fields.as_deref(), instance)
++        .host(move |state| panel_for(state, lease, instance))
++        .on_owned_search(
++            move |state, _| search_committed(state, lease, instance),
++            move |state, _| clear_search(state, lease, instance),
++        );
++    if let (Some((row, row_revision)), Some(fields)) = (owner, fields.as_ref()) {
++        // A rendered control carries today's bytes and raw position, not
++        // the current selection opportunistically looked up after a press.
++        let actions: Vec<_> = fields.iter().filter_map(|field| {
++            if !field.quick_look { return None; }
++            let display = state.grid.displayed_index(field.raw)?;
++            let (ty, value) = plain_quick_look_value(&state.grid, row, field.raw)?;
++            Some(FieldAction { row, row_revision, visibility, display, raw: field.raw,
++                declared_type: ty.to_owned(), value: value.to_owned() })
++        }).collect();
++        if !actions.is_empty() {
++            panel = panel.on_owned_quick_look(row, row_revision, visibility, move |s: &mut AppState, raw, tx| {
++                if let Some(field) = actions.iter().find(|field| field.raw == raw) {
++                    request(s, instance, lease, field, tx);
++                }
++            });
++        }
++    }
++    panel.build(dark, layer)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::types::{Section, TableView};
++    use datazen_ui_api::{AdapterDelivery, Catalog, ConnectionProfile, DatabaseNode,
++        NativeCellCopyKind::{Null, Text, Unsupported}, NativeTablePage, NativeTableRowCount,
++        SchemaNode, TabKind, TablePage};
++    use rune::{Env, Runtime};
++
++    const EXACT: &str = "  first 真实\nsecond نهاية  ";
++
++    fn delivered_table() -> AppState { delivered_table_with(EXACT) }
++
++    fn delivered_table_with(memo: &str) -> AppState {
++        let mut s = AppState::default();
++        s.active = Section::Workspace;
++        s.desktop_connection = Some("detail-fixture".into());
++        s.navigator_value_search_session_generation = Some(2);
++        s.desktop_connections = Some(vec![ConnectionProfile {
++            id: "detail-fixture".into(), name: "Owned fixture".into(), engine: "sqlite".into(), host: None,
++        }]);
++        s.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode {
++            name: "fixture".into(), schemas: vec![SchemaNode {name: "main".into(),
++                tables: vec!["sample".into()], views: vec![]}],
++        }]});
++        s.tabs.open(TabKind::Table, "sample").unwrap();
++        let generation = s.next_read_generation();
++        s.deliver_host_job(AdapterDelivery::NativeTablePage {
++            generation,
++            page: Ok(NativeTablePage {
++                page: TablePage {table: "sample".into(),
++                    columns: ["memo","empty","nil","opaque"].map(str::to_owned).to_vec(),
++                    rows: vec![[memo,"","","lossy-wire"].map(str::to_owned).to_vec(),
++                        ["decoy","different","","other-opaque"].map(str::to_owned).to_vec()],
++                    page: 0, page_size: 25, total_rows: 2, sort: None, filter: None,
++                    primary_key: vec![], read_only: Some("fixture".into()),
++                },
++                column_types: ["TEXT","TEXT","TEXT","BLOB"].map(str::to_owned).to_vec(),
++                cell_copy_kinds: vec![vec![Text,Text,Null,Unsupported];2],
++                row_count: NativeTableRowCount::Exact(2), bounded_offset: false, applied_plan: None,
++            }),
++        });
++        s
++    }
++
++    fn tap(rt: &mut Runtime<AppState>, key: &str) {
++        let (x,y) = rt.find(key).expect("mounted control");
++        rt.pointer_down(x,y); rt.pointer_up(x,y); rt.settle_all(); rt.frame(0.0);
++    }
++
++    #[test]
++    fn real_table_detail_toggle_reuses_panel_and_displays_exact_typed_selected_row() {
++        let mut rt = Runtime::new(delivered_table(), crate::view, (960.0,640.0),
++            Env {system_dark: false, scale:1.0});
++        rt.frame(0.0);
++        let toggle = "content-toolbar-detail-toggle";
++        tap(&mut rt, "cell-0-0");
++        let origin = |rt: &Runtime<AppState>| rt.elements().into_iter()
++            .find(|n| n.key.as_deref() == Some("content-view-main") && !n.exiting).unwrap().rect;
++        let original = origin(&rt);
++        tap(&mut rt, toggle);
++        assert_eq!(origin(&rt), original, "drawer must not add outer inset or gap");
++        let tree = rt.elements();
++        let aside = tree.iter().find(|n| n.key.as_deref() == Some("detail-panel") && !n.exiting).unwrap();
++        let panes = tree.iter().find(|n| n.key.as_deref() == Some("content-view-panes") && !n.exiting).unwrap();
++        assert!(panes.rect[2] > 0.0 && (aside.rect[2] - 288.0).abs() < 1.0);
++        assert!((panes.rect[0] + panes.rect[2] - aside.rect[0]).abs() < 1.0);
++        let value = |key: &str| tree.iter()
++            .find(|n| n.key.as_deref() == Some(key) && !n.exiting).unwrap().text.as_deref();
++        assert_eq!(value("detail-owned-field-0-text"), Some(EXACT));
++        assert_eq!(value("detail-owned-field-1-text"), Some(""));
++        assert_eq!(value("detail-owned-field-2-null"), Some("NULL"));
++        assert!(value("detail-owned-field-3-unavailable").is_some());
++        assert!(!tree.iter().any(|n| n.text.as_deref() == Some("lossy-wire") && n.path.starts_with(aside.path.as_str())));
++        assert!(!tree.iter().any(|n| n.key.as_deref().is_some_and(|v| v.contains("quick-look"))));
++
++        tap(&mut rt, "cell-1-0");
++        assert!(rt.elements().iter().any(|n| n.key.as_deref() == Some("detail-owned-field-0-text")
++            && n.text.as_deref() == Some("decoy") && !n.exiting));
++        tap(&mut rt, toggle);
++        assert!(rt.find("detail-panel").is_none());
++        assert_eq!(rt.state.grid.focus(), (1,0));
++        assert_eq!(rt.state.grid.dirty_cells(), 0);
++    }
++
++    #[test]
++    fn owned_detail_field_opens_same_readonly_dialog_and_restores_its_focus() {
++        use crate::components::data_table::detail_panel::owned_quick_look_key;
++        use rune::{Key, KeyEvent, Mods};
++        let exact = format!(" 真实 \n{} نهاية ", "word ".repeat(36));
++        let mut rt = Runtime::new(delivered_table_with(&exact), crate::view, (960.0,640.0),
++            Env {system_dark: false, scale:1.0});
++        rt.frame(0.0);
++        tap(&mut rt, "cell-0-0");
++        tap(&mut rt, "content-toolbar-detail-toggle");
++        let epoch = rt.state.table_detail.epoch;
++        let row_revision = rt.state.grid.detail_row_owner().unwrap().1;
++        let visibility = rt.state.table_detail.visibility;
++        let field = owned_quick_look_key(epoch, 0, row_revision, visibility, 0);
++        assert!(rt.find(&owned_quick_look_key(epoch, 0, row_revision, visibility, 1)).is_none());
++        assert!(rt.find(&owned_quick_look_key(epoch, 0, row_revision, visibility, 3)).is_none());
++        tap(&mut rt, &field);
++        assert!(rt.elements().iter().any(|n| !n.exiting
++            && n.key.as_deref() == Some("table-cell-quick-look-content")
++            && n.text.as_deref() == Some(exact.as_str())
++            && !n.path.contains("/detail-panel/")));
++        assert!(rt.find("table-cell-context-menu").is_none());
++        rt.key(KeyEvent {key: Key::Escape, mods: Mods::default()});
++        rt.settle_all(); rt.frame(0.0);
++        assert!(rt.find("table-cell-quick-look").is_none());
++        assert!(rt.elements().iter().any(|n| n.focused && !n.exiting
++            && n.key.as_deref() == Some(field.as_str())));
++        assert_eq!(rt.state.grid.focus(), (0,0));
++        assert_eq!(rt.state.grid.dirty_cells(), 0);
++
++        tap(&mut rt, &field);
++        assert!(rt.find("table-cell-quick-look").is_some());
++        // An owner change by the app retires the visible modal before it can
++        // reparent to a different selected row; stale snapshot can't return.
++        rt.state.grid.select(1,0);
++        // No intermediate poll, frame or render: restored row and exact
++        // same bytes cannot make the old field key/modal owner live again.
++        rt.state.grid.select(0,0);
++        let new_revision = rt.state.grid.detail_row_owner().unwrap().1;
++        assert!(new_revision > row_revision);
++        assert!(!owns_quick_look_field(&rt.state, epoch, 0, row_revision, visibility, 0));
++        assert!(super::super::freeze::retire_stale_menu(&mut rt.state));
++        rt.settle_all(); rt.frame(0.0);
++        assert!(rt.find("table-cell-quick-look").is_none());
++        assert!(rt.find(&field).is_none());
++        let new_key = owned_quick_look_key(epoch, 0, new_revision, visibility, 0);
++        assert!(rt.find(&new_key).is_some());
++        rt.state.grid.nudge(0, 1, false);
++        assert_eq!(rt.state.grid.detail_row_owner(), Some((0, new_revision)),
++            "same logical row column movement does not churn the Detail owner");
++        assert_eq!(rt.state.grid.dirty_cells(), 0);
++    }
++
++    #[test]
++    fn committed_rune_search_aba_rekeys_fields_before_poll_and_clear_retires_old_key() {
++        use crate::components::data_table::detail_panel::owned_quick_look_key;
++        use rune::{Ime, Key, KeyEvent, Mods};
++        let memo = "document ".repeat(24);
++        let mut rt = Runtime::new(delivered_table_with(&memo), crate::view, (960.0,640.0),
++            Env {system_dark: false, scale:1.0});
++        rt.frame(0.0); // deliberately no app poll during the ABA test
++        tap(&mut rt, "cell-0-0");
++        tap(&mut rt, "content-toolbar-detail-toggle");
++        let epoch = rt.state.table_detail.epoch;
++        let row_revision = rt.state.grid.detail_row_owner().unwrap().1;
++        let start = rt.state.table_detail.visibility;
++        let key = |visibility| owned_quick_look_key(epoch, 0, row_revision, visibility, 0);
++        let search = format!("detail-panel-search-input-{epoch}");
++        let clear = format!("detail-panel-search-clear-{epoch}");
++        assert!(rt.find(&key(start)).is_some());
++        tap(&mut rt, &search);
++        assert!(rt.elements().iter().any(|el| !el.exiting && el.focused
++            && el.key.as_deref() == Some(search.as_str())));
++        rt.ime(Ime::Preedit("界".into(), None));
++        rt.frame(0.0);
++        assert_eq!(rt.state.table_detail.panel.query_text(), "");
++        assert_eq!(rt.state.table_detail.visibility, start, "preedit does not filter committed text");
++
++        // Two actual editor events in one queue, with no intervening tag
++        // sampling/poll. The final empty text equals the original.
++        rt.ime(Ime::Commit("界".into()));
++        rt.key(KeyEvent {key: Key::Backspace, mods: Mods::default()});
++        rt.settle_all(); rt.frame(0.0);
++        assert_eq!(rt.state.table_detail.panel.query_text(), "");
++        assert_eq!(rt.state.table_detail.visibility, start + 2);
++        assert!(rt.find(&key(start)).is_none() && rt.find(&key(start + 2)).is_some());
++        assert!(!owns_quick_look_field(&rt.state, epoch, 0, row_revision, start, 0));
++
++        rt.ime(Ime::Commit("not a matching field".into()));
++        rt.frame(0.0);
++        assert_eq!(rt.state.table_detail.visibility, start + 3);
++        assert!(rt.find(&key(start + 3)).is_none());
++        tap(&mut rt, &clear);
++        assert_eq!(rt.state.table_detail.panel.query_text(), "");
++        assert_eq!(rt.state.table_detail.visibility, start + 4);
++        assert!(rt.find(&key(start + 2)).is_none() && rt.find(&key(start + 4)).is_some());
++
++        tap(&mut rt, &key(start + 4));
++        assert!(rt.elements().iter().any(|el| el.focused && !el.exiting
++            && el.key.as_deref() == Some("table-cell-quick-look-close")));
++        rt.state.grid.select(1,0);
++        rt.poll = Some(crate::app_poll);
++        rt.settle_all(); rt.frame(0.0);
++        assert!(rt.find("table-cell-quick-look").is_none());
++        assert!(!rt.elements().iter().any(|el| el.focused && el.key.as_deref().is_some_and(|key|
++            key.starts_with("table-cell-quick-look-") || key == owned_quick_look_key(epoch, 0, row_revision, start + 4, 0))));
++    }
++
++    #[test]
++    fn stale_detail_search_and_clear_cannot_write_same_page_successor() {
++        let mut s = delivered_table();
++        let lease = eligible(&s).unwrap();
++        activate_toggle(&mut s, lease);
++        let old = s.table_detail.epoch;
++        panel_for(&mut s, lease, old).query.insert("memo");
++        assert_eq!(s.table_detail.panel.query_text(), "memo");
++        assert!(!stale_search_focus(&s, &format!("detail-panel-search-input-{old}")));
++        assert!(activate_toggle(&mut s, lease));
++        assert!(stale_search_focus(&s, &format!("detail-panel-search-input-{old}")));
++        activate_toggle(&mut s, lease);
++        let next = s.table_detail.epoch;
++        assert_ne!(old, next);
++        panel_for(&mut s, lease, next).query.insert("active");
++        panel_for(&mut s, lease, old).query.insert("retired queued input or IME");
++        panel_for(&mut s, lease, old).query = rune::TextEdit::new(String::new());
++        let visibility = s.table_detail.visibility;
++        search_committed(&mut s, lease, old);
++        clear_search(&mut s, lease, old);
++        assert_eq!(s.table_detail.visibility, visibility);
++        assert_eq!(s.table_detail.panel.query_text(), "active");
++        assert!(stale_search_focus(&s, &format!("detail-panel-search-clear-{old}")));
++        assert!(!stale_search_focus(&s, &format!("detail-panel-search-input-{next}")));
++        assert!(!stale_search_focus(&s, "data-grid-scroll"));
++    }
++
++    #[test]
++    fn detail_fields_use_source_schema_order_even_when_grid_hides_columns() {
++        let mut s = delivered_table();
++        assert!(s.grid.set_displayed_columns(Some(&["opaque".into(), "empty".into()])));
++        s.grid.select(0, 1);
++        let fields = selected_fields(&s, 0).expect("real delivered Detail fields");
++        assert_eq!(fields.iter().map(|f| f.name).collect::<Vec<_>>(),
++            ["memo", "empty", "nil", "opaque"]);
++        assert!(matches!(&fields[0].value,
++            crate::components::data_table::detail_panel::OwnedValue::Text(value) if *value == EXACT));
++        assert!(!fields[0].quick_look, "a hidden grid column gets no action");
++        assert_eq!(s.grid.displayed_index(1), Some(0));
++        assert_eq!(s.grid.displayed_index(0), None);
++    }
++
++    #[test]
++    fn owned_grid_space_toggles_detail_without_stealing_search_or_repeating() {
++        use rune::{Key, KeyEvent, Mods};
++        let mut rt = Runtime::new(delivered_table(), crate::view, (960.0, 640.0),
++            Env { system_dark: false, scale: 1.0 });
++        rt.on_key = Some(crate::app_key);
++        rt.frame(0.0);
++        let space = || KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() };
++        rt.key(space());
++        rt.frame(0.0);
++        assert!(!is_open(&rt.state), "no implicit grid owner");
++        tap(&mut rt, "cell-0-0");
++        rt.key(space());
++        rt.frame(0.0);
++        assert!(rt.find("detail-panel").is_some());
++        rt.repeat_key(space());
++        rt.frame(0.0);
++        assert!(is_open(&rt.state), "held Space does not toggle again");
++
++        let search = format!("detail-panel-search-input-{}", rt.state.table_detail.epoch);
++        tap(&mut rt, &search);
++        rt.key(space());
++        rt.frame(0.0);
++        assert_eq!(rt.state.table_detail.panel.query_text(), " ");
++        assert!(is_open(&rt.state));
++
++        tap(&mut rt, "cell-0-0");
++        rt.key(space());
++        rt.settle_all(); rt.frame(0.0);
++        assert!(rt.find("detail-panel").is_none());
++        assert_eq!(rt.state.grid.dirty_cells(), 0);
++    }
++
++    #[test]
++    fn table_detail_cannot_reopen_from_retired_projection_read_or_view() {
++        let mut s = delivered_table();
++        s.grid.select(0,0);
++        let old = header_lease(&s).unwrap();
++        activate_toggle(&mut s, old);
++        assert!(is_open(&s));
++        s.grid.set_displayed_columns(Some(&["memo".into()]));
++        assert!(retire(&mut s));
++        activate_toggle(&mut s, old);
++        assert!(!is_open(&s));
++        let latest = header_lease(&s).unwrap();
++        activate_toggle(&mut s, latest);
++        assert!(is_open(&s));
++        s.next_read_generation();
++        activate_toggle(&mut s, latest);
++        assert!(!is_open(&s));
++        s.set_table_view(TableView::Columns);
++        assert!(!available(&s));
++    }
++}
+diff --git a/crates/datazen-ui/src/data_grid/freeze.rs b/crates/datazen-ui/src/data_grid/freeze.rs
+index c60467c6c329da22bf4cc634205f6d9bb0aadfb5..b50ac20275cffa8778a5097172bd7d2a23d59620 100644
+--- a/crates/datazen-ui/src/data_grid/freeze.rs
++++ b/crates/datazen-ui/src/data_grid/freeze.rs
+@@ -121,6 +121,7 @@ struct QuickLook {
+     value: String,
+     return_focus: Option<(String, bool)>,
+     structured: Option<StructuredView>,
++    detail_drawer: Option<(u64, u64, u64)>,
+ }
+ 
+ struct StructuredView {
+@@ -138,12 +139,14 @@ pub(crate) struct TableFreeze {
+     menu: Option<Menu>,
+     quick_look: Option<QuickLook>,
+     keyboard_grid_lease: Option<HeaderLease>,
++    detail_focus_retired: bool,
+     nonce: u64,
+ }
+ 
+ impl TableFreeze {
+     pub(crate) fn dismiss(&mut self) {
+         self.menu = None;
++        self.detail_focus_retired |= self.quick_look.as_ref().is_some_and(|look| look.detail_drawer.is_some());
+         self.quick_look = None;
+         self.keyboard_grid_lease = None;
+     }
+@@ -333,11 +336,15 @@ fn quick_look_value(grid: &super::DataGrid, row: u32, raw: u32) -> Option<(&str,
+ 
+ // Avoid parse-on-paint for every virtualized cell. The middle-button route
+ // stays plain-text-only; structured TEXT has real context and keyboard entry.
+-pub(super) fn has_plain_quick_look_value(grid: &super::DataGrid, row: u32, raw: u32) -> bool {
+-    attested_text(grid, row, raw).is_some_and(|(_, value)|
++pub(super) fn plain_quick_look_value(grid: &super::DataGrid, row: u32, raw: u32) -> Option<(&str, &str)> {
++    attested_text(grid, row, raw).filter(|(_, value)|
+         !looks_structured(value) && value.chars().take(121).count() > 120)
+ }
+ 
++pub(super) fn has_plain_quick_look_value(grid: &super::DataGrid, row: u32, raw: u32) -> bool {
++    plain_quick_look_value(grid, row, raw).is_some()
++}
++
+ fn menu_has_quick_look_value(grid: &super::DataGrid, row: u32, raw: u32) -> bool {
+     has_plain_quick_look_value(grid, row, raw)
+         || attested_text(grid, row, raw).is_some_and(|(_, value)| admits_structure(value))
+@@ -345,7 +352,10 @@ fn menu_has_quick_look_value(grid: &super::DataGrid, row: u32, raw: u32) -> bool
+ 
+ fn current_quick_look(state: &AppState) -> Option<&QuickLook> {
+     let look = state.table_freeze.quick_look.as_ref()?;
+-    if header_lease(state) != Some(look.lease)
++    if look.detail_drawer.is_some_and(|(drawer, row_revision, visibility)| {
++        !super::detail::owns_quick_look_field(state, drawer, look.row, row_revision, visibility, look.raw)
++            || plain_quick_look_value(&state.grid, look.row, look.raw).is_none()
++    }) || header_lease(state) != Some(look.lease)
+         || state.grid.displayed_raw(look.display) != Some(look.raw)
+         || state.grid.column_name(look.raw) != Some(look.column.as_str())
+         || attested_text(&state.grid, look.row, look.raw)
+@@ -380,6 +390,7 @@ fn capture_quick_look(
+     Some(QuickLook {
+         lease, nonce, row, display, raw, column: column.to_owned(),
+         declared_type: declared_type.to_owned(), value: value.to_owned(), return_focus,
++        detail_drawer: None,
+         structured: match kind {
+             ContentKind::Plain => None,
+             ContentKind::Structured(parsed) => Some(StructuredView {
+@@ -401,6 +412,10 @@ pub(super) fn focus_keyboard_grid(state: &mut AppState, lease: HeaderLease, row:
+     }
+ }
+ 
++pub(super) fn owns_focused_keyboard_grid(state: &AppState, lease: HeaderLease, tx: &Tx) -> bool {
++    tx.focused() == Some(TABLE_VIEWPORT) && state.table_freeze.keyboard_grid_lease == Some(lease)
++}
++
+ pub(super) fn keyboard_quick_look(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+     let chord = Chord::new(ChordKey::Char('l')).with(ChordMod::Primary).with(ChordMod::Shift);
+     if tx.focused() != Some(TABLE_VIEWPORT) || !chord.matches_tx(ev, tx)
+@@ -439,6 +454,39 @@ pub(super) fn middle_quick_look(
+     state.table_freeze.quick_look = Some(look);
+ }
+ 
++pub(super) fn open_detail_quick_look(
++    state: &mut AppState, lease: HeaderLease, row: u32, display: u32, raw: u32,
++    drawer: u64, row_revision: u64, visibility: u64, tx: &Tx,
++) {
++    if current_menu(state).is_some() || current_quick_look(state).is_some()
++        || !super::detail::owns_quick_look_field(state, drawer, row, row_revision, visibility, raw)
++        || plain_quick_look_value(&state.grid, row, raw).is_none()
++    { return; }
++    let nonce = state.table_freeze.nonce.wrapping_add(1);
++    let key = crate::components::data_table::detail_panel::owned_quick_look_key(drawer, row, row_revision, visibility, raw);
++    let origin = Some((key, tx.by_keys() || tx.focus_visible()));
++    let Some(mut look) = capture_quick_look(state, lease, nonce, row, display, raw, origin) else { return; };
++    look.detail_drawer = Some((drawer, row_revision, visibility));
++    state.table_freeze.nonce = nonce;
++    state.table_freeze.quick_look = Some(look);
++}
++
++pub(super) fn retire_stale_detail_modal(state: &mut AppState, tx: &mut Tx) -> bool {
++    let previously_retired = std::mem::take(&mut state.table_freeze.detail_focus_retired);
++    let stale = state.table_freeze.quick_look.as_ref().is_some_and(|look| look.detail_drawer.is_some())
++        && current_quick_look(state).is_none();
++    if stale { state.table_freeze.quick_look = None; }
++    // The scope must still have no successor in this single modal slot.
++    // Release only its retired close/cancel focus, never a host anchor or
++    // another live dialog. Rune can reconcile to a still-live saved path.
++    if (stale || previously_retired) && state.table_freeze.quick_look.is_none()
++        && matches!(tx.focused(), Some("table-cell-quick-look-close" | "table-cell-quick-look-cancel"))
++    {
++        tx.blur();
++    }
++    stale
++}
++
+ fn close_quick_look(state: &mut AppState, nonce: u64, tx: &mut Tx) {
+     let Some(look) = current_quick_look(state).filter(|look| look.nonce == nonce) else { return; };
+     let focus = look.return_focus.clone();
+diff --git a/crates/datazen-ui/src/data_grid/input.rs b/crates/datazen-ui/src/data_grid/input.rs
+index 7071cc01db06e4d330639940450398e7dcb32584..d613659de0c7a38104d836d80ad939d25f4c9962 100644
+--- a/crates/datazen-ui/src/data_grid/input.rs
++++ b/crates/datazen-ui/src/data_grid/input.rs
+@@ -35,6 +35,9 @@ pub(crate) fn on_table_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut
+     if super::freeze::keyboard_quick_look(state, ev, tx) {
+         return true;
+     }
++    if super::detail::toggle_from_grid_space(state, ev, tx) {
++        return true;
++    }
+     if state.selected_bound_table().is_some() && ev.is_command('c') {
+         return true;
+     }
+diff --git a/crates/datazen-ui/src/data_grid/mod.rs b/crates/datazen-ui/src/data_grid/mod.rs
+index 5330ede9b5d05e166df1496ca6079dd40819c316..edb1a7088dc79de752529d395b788fbf59986e8b 100644
+--- a/crates/datazen-ui/src/data_grid/mod.rs
++++ b/crates/datazen-ui/src/data_grid/mod.rs
+@@ -7,6 +7,7 @@
+ //! Cell text, the selection rectangle and the editor live on the grid, not on the row element.
+ //! A row that scrolls away is destroyed. The values are not.
+ 
++pub(crate) mod detail;
+ pub(crate) mod field_filter;
+ pub(crate) mod filter_sql;
+ pub(crate) mod freeze;
+diff --git a/crates/datazen-ui/src/data_grid/model.rs b/crates/datazen-ui/src/data_grid/model.rs
+index cd2027e4596d90242e3a1d69c64c03369a9cf4c6..e2eda36f42149fef3a19de5ff55e94488eeba36a 100644
+--- a/crates/datazen-ui/src/data_grid/model.rs
++++ b/crates/datazen-ui/src/data_grid/model.rs
+@@ -49,6 +49,7 @@ pub struct DataGrid {
+     pub anchor: (u32, u32),
+     pub focus: (u32, u32),
+     selection: Selection,
++    detail_row_revision: u64,
+     drag_selection: Option<DragSelection>,
+     pub editing: bool,
+     editable: bool,
+@@ -122,6 +123,7 @@ impl DataGrid {
+             anchor: (0, 0),
+             focus: (0, 0),
+             selection: Selection::Cells,
++            detail_row_revision: 0,
+             drag_selection: None,
+             editing: false,
+             editable: true,
+@@ -334,6 +336,23 @@ impl DataGrid {
+             .and_then(|cells| cells.get(column as usize)).is_some()
+     }
+ 
++    pub(super) fn has_detail_provenance(&self) -> bool {
++        self.cell_copy_kinds.iter().any(|row| !row.is_empty())
++    }
++
++    pub(super) fn detail_value(&self, row: u32, col: u32) -> crate::components::data_table::detail_panel::OwnedValue<'_> {
++        use crate::components::data_table::detail_panel::OwnedValue;
++        if self.edits.contains_key(&(row, col)) { return OwnedValue::Unavailable; }
++        let value = self.source.as_ref().and_then(|rows| rows.get(row as usize))
++            .and_then(|cells| cells.get(col as usize));
++        let kind = self.cell_copy_kinds.get(row as usize).and_then(|cells| cells.get(col as usize));
++        match (kind, value) {
++            (Some(NativeCellCopyKind::Text), Some(value)) => OwnedValue::Text(value),
++            (Some(NativeCellCopyKind::Null), Some(value)) if value.is_empty() => OwnedValue::Null,
++            _ => OwnedValue::Unavailable,
++        }
++    }
++
+     pub(in crate::data_grid) fn copy_source_cell(&self, row: u32, col: u32) -> Option<&str> {
+         if self.edits.contains_key(&(row, col)) { return None; }
+         let raw = self.source.as_ref()?.get(row as usize)?.get(col as usize)?;
+@@ -459,6 +478,29 @@ impl DataGrid {
+         self.clear_find();
+     }
+ 
++    // The Detail owner depends on the logical row, not the selected column.
++    // The separate HeaderLease already covers the page and column projection.
++    fn detail_owner_row(&self) -> Option<u32> {
++        match self.selection {
++            Selection::None => None,
++            Selection::Row(row) => Some(row),
++            Selection::Cells if self.anchor.0 == self.focus.0 => Some(self.focus.0),
++            Selection::Cells => None,
++        }.filter(|row| *row < self.rows)
++    }
++
++    fn mark_detail_owner_change(&mut self, before: Option<u32>) {
++        if before != self.detail_owner_row() {
++            self.detail_row_revision = self.detail_row_revision.checked_add(1)
++                .expect("finite cell selection changes");
++        }
++    }
++
++    pub(super) fn detail_row_owner(&self) -> Option<(u32, u64)> {
++        if !self.has_selection() { return None; }
++        self.detail_owner_row().map(|row| (row, self.detail_row_revision))
++    }
++
+     pub fn select(&mut self, row: u32, col: u32) {
+         if self.is_projected() && self.displayed_index(col).is_none() {
+             return;
+@@ -469,6 +511,7 @@ impl DataGrid {
+         }
+         let row = row.min(self.rows.saturating_sub(1));
+         let col = col.min(self.cols.saturating_sub(1));
++        let before = self.detail_owner_row();
+         self.anchor = (row, col);
+         self.focus = (row, col);
+         self.selection = if self.rows > 0 && self.cols > 0 {
+@@ -476,6 +519,7 @@ impl DataGrid {
+         } else {
+             Selection::None
+         };
++        self.mark_detail_owner_change(before);
+     }
+ 
+     /// Extend an existing cell range from its original anchor. A row
+@@ -487,7 +531,9 @@ impl DataGrid {
+             self.select(row, col);
+             return;
+         }
++        let before = self.detail_owner_row();
+         self.focus = (row, col);
++        self.mark_detail_owner_change(before);
+     }
+ 
+     /// Only a real drag (not a click or an inline edit) takes ownership of the
+@@ -511,16 +557,20 @@ impl DataGrid {
+ 
+     pub(super) fn extend_cell_drag(&mut self, row: u32, col: u32) {
+         if self.drag_selection.is_some() && row < self.rows && self.displayed_index(col).is_some() {
++            let before = self.detail_owner_row();
+             self.focus = (row, col);
++            self.mark_detail_owner_change(before);
+         }
+     }
+ 
+     pub(super) fn finish_cell_drag(&mut self, cancelled: bool) {
+         if let Some(saved) = self.drag_selection.take() {
+             if cancelled {
++                let before = self.detail_owner_row();
+                 self.selection = saved.selection;
+                 self.anchor = saved.anchor;
+                 self.focus = saved.focus;
++                self.mark_detail_owner_change(before);
+             }
+         }
+     }
+@@ -549,7 +599,9 @@ impl DataGrid {
+             self.commit_edit();
+         }
+         self.drag_selection = None;
++        let before = self.detail_owner_row();
+         self.selection = Selection::Row(row);
++        self.mark_detail_owner_change(before);
+     }
+ 
+     pub fn selected_row(&self) -> Option<u32> {
+@@ -566,8 +618,10 @@ impl DataGrid {
+ 
+     pub fn clear_selection(&mut self) {
+         self.drag_selection = None;
++        let before = self.detail_owner_row();
+         self.selection = Selection::None;
+         self.anchor = self.focus;
++        self.mark_detail_owner_change(before);
+     }
+ 
+     pub fn begin_edit(&mut self) {
+@@ -579,7 +633,9 @@ impl DataGrid {
+         if self.editing {
+             self.commit_edit();
+         }
++        let before = self.detail_owner_row();
+         self.selection = Selection::Cells;
++        self.mark_detail_owner_change(before);
+         self.editor = TextEdit::new(self.cell(self.focus.0, self.focus.1));
+         self.editor.focused = true;
+         self.editing = true;
+@@ -778,11 +834,13 @@ impl DataGrid {
+         let position = self.displayed_index(self.focus.1).unwrap_or(0);
+         let next = (position as i32 + dc).clamp(0, count as i32 - 1) as u32;
+         let Some(c) = self.displayed_raw(next) else { return; };
++        let before = self.detail_owner_row();
+         self.focus = (r, c);
+         if !extend || self.selection != Selection::Cells {
+             self.anchor = (r, c);
+         }
+         self.selection = Selection::Cells;
++        self.mark_detail_owner_change(before);
+         if !self.is_projected() {
+             self.reveal_focus();
+         }
+@@ -917,9 +975,11 @@ impl DataGrid {
+ 
+     fn focus_find_hit(&mut self) {
+         if let Some((r, c)) = self.current_find_hit() {
++            let before = self.detail_owner_row();
+             self.anchor = (r, c);
+             self.focus = (r, c);
+             self.selection = Selection::Cells;
++            self.mark_detail_owner_change(before);
+             self.reveal_focus();
+         }
+     }
+diff --git a/crates/datazen-ui/src/data_grid/model/display.rs b/crates/datazen-ui/src/data_grid/model/display.rs
+index c7869916dab13b65d2c7b812f235f1123a69f28d..8c8e7486aaf1e641da30d02f52ad7e676989c4e8 100644
+--- a/crates/datazen-ui/src/data_grid/model/display.rs
++++ b/crates/datazen-ui/src/data_grid/model/display.rs
+@@ -14,7 +14,7 @@ impl DataGrid {
+         }
+     }
+ 
+-    pub(super) fn displayed_index(&self, raw: u32) -> Option<u32> {
++    pub(in crate::data_grid) fn displayed_index(&self, raw: u32) -> Option<u32> {
+         match &self.displayed {
+             Some(columns) => columns.binary_search(&raw).ok().map(|index| index as u32),
+             None => (raw < self.cols).then_some(raw),
+diff --git a/crates/datazen-ui/src/data_grid/view.rs b/crates/datazen-ui/src/data_grid/view.rs
+index 70611d4b93d986ad98f59fc222bf453a5a2880d4..f4915ab867065b48151d91d6545ee4155f85e24b 100644
+--- a/crates/datazen-ui/src/data_grid/view.rs
++++ b/crates/datazen-ui/src/data_grid/view.rs
+@@ -276,6 +276,22 @@ fn sheet(
+     } else {
+         viewport
+     };
++    let viewport = if let Some(lease) = paint.table_header_lease.filter(|_| slot == GridSlot::Table) {
++        // Rune's focused-control Space handling precedes the app fallback even
++        // on a grid with no press action. Keep the app's existing priority gates.
++        viewport.on_key(move |state: &mut crate::AppState, ev, tx| {
++            if ev.mods == rune::Mods::default()
++                && matches!(&ev.key, rune::Key::Text(key) if key == " ")
++                && freeze::owns_focused_keyboard_grid(state, lease, tx)
++            {
++                crate::app_key(state, ev, tx)
++            } else {
++                false
++            }
++        })
++    } else {
++        viewport
++    };
+     let viewport = match fixed_height {
+         Some(height) => viewport.h(height),
+         None => viewport.grow(1.0).min_h(0.0),
+diff --git a/crates/datazen-ui/src/i18n.rs b/crates/datazen-ui/src/i18n.rs
+index 323e0d878545566de4c183b79347331389263bab..a0e34d60eae2e6ba1ef21c0345670fa915603747 100644
+--- a/crates/datazen-ui/src/i18n.rs
++++ b/crates/datazen-ui/src/i18n.rs
+@@ -228,6 +228,7 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
+         "settings.nativeCombinedRetention.none" => Some(("查询和工作流历史中均无符合条件的记录。", "No query or workflow history matches this cleanup.")),
+         "settings.nativeCombinedRetention.busy" => Some(("历史存储繁忙，请重新审核。", "A history store is busy. Review again.")),
+         "settings.nativeCombinedRetention.stale" => Some(("历史已更改，请重新审核。", "History changed. Review cleanup again.")),
++        "detail.nativeValueUnavailable" => Some(("此值暂不可查看。", "Value unavailable in this viewer.")),
+         "settings.nativeCombinedRetention.unavailable" => Some(("无法确认清理结果。请先查看当前历史记录。", "Could not confirm the cleanup result. Check the current history before trying again.")),
+         "settings.nativeCombinedRetention.delete" => Some(("删除已审核的历史", "Delete reviewed history")),
+         "settings.nativeCombinedRetention.confirmBefore" => Some(("永久删除 UTC {cutoff} 之前的本机历史：查询 {query} 条，工作流 {workflow} 条？两项可能只成功一项。数据库和工作流定义不受影响。", "Permanently delete local history older than UTC {cutoff}: {query} query entries and {workflow} workflow runs? The two stores may complete independently. Databases and workflow definitions are unchanged.")),
+diff --git a/crates/datazen-ui/src/session_state.rs b/crates/datazen-ui/src/session_state.rs
+index ac58c86c63175bd92885347d53a75aeacdfa47fd..025c57c48707af38ccc556154072615d0a2da871 100644
+--- a/crates/datazen-ui/src/session_state.rs
++++ b/crates/datazen-ui/src/session_state.rs
+@@ -247,6 +247,7 @@ impl AppState {
+         let _ = self.workspace.catalog();
+     }
+     pub fn set_table_view(&mut self, view: TableView) {
++        self.table_detail.dismiss();
+         self.table_freeze.dismiss();
+         self.table_field_filter.dismiss();
+         self.table_view = view;
+@@ -432,6 +433,7 @@ impl AppState {
+         self.close_native_object_search();
+         self.close_kv_workbench();
+         self.workspace.disconnect();
++        self.table_detail.dismiss();
+         self.table_freeze.clear_session();
+         self.table_field_filter.clear_session();
+         self.tabs = Tabs::new();
+diff --git a/crates/datazen-ui/src/state_def.rs b/crates/datazen-ui/src/state_def.rs
+index e54e496ea6fd8e8e0ad37d6f4f7054cd49ff1ec7..552bb7855e304b256dc3d6780f91972aeeb51f8b 100644
+--- a/crates/datazen-ui/src/state_def.rs
++++ b/crates/datazen-ui/src/state_def.rs
+@@ -115,6 +115,7 @@ pub struct AppState {
+     /// In-memory user-selected sort, scoped to a table tab in this session.
+     /// No entry means use the existing unsorted/default driver path.
+     pub(crate) manual_table_sorts: std::collections::BTreeMap<u32, ColumnSort>,
++    pub(crate) table_detail: crate::data_grid::detail::TableDetail,
+     pub(crate) table_freeze: crate::data_grid::freeze::TableFreeze,
+     pub(crate) table_field_filter: crate::data_grid::field_filter::TableFieldFilter,
+     /// The filter the table page is opened with.
+@@ -685,6 +686,7 @@ impl Default for AppState {
+             query_database_targets: Default::default(),
+             table_page: 0,
+             manual_table_sorts: Default::default(),
++            table_detail: Default::default(),
+             table_freeze: Default::default(),
+             table_field_filter: Default::default(),
+             filter: None,
+diff --git a/crates/datazen-ui/src/views/chrome.rs b/crates/datazen-ui/src/views/chrome.rs
+index cedec83c672a72988bdc5f0eeedcecb74edf2655..c77dfdee6cb2625d6c162267214af7b9ec34e4fb 100644
+--- a/crates/datazen-ui/src/views/chrome.rs
++++ b/crates/datazen-ui/src/views/chrome.rs
+@@ -153,6 +153,8 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
+     let show_new_query = state.active == Section::Workspace;
+     let vm = ContentToolbarVm {
+         show_new_query,
++        detail_panel_applicable: crate::data_grid::detail::available(state),
++        detail_open: crate::data_grid::detail::is_open(state),
+         // T009-S7's workspace AI toggle: React's `ContentToolbar` shows it on
+         // a relational panel (there is no KV relay in this build), so it lives
+         // in the same workspace-only action cluster as New Query. The open
+@@ -182,6 +184,9 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
+         });
+         toolbar = toolbar.on_ai_chat(|state: &mut AppState| state.toggle_ai_chat());
+     }
++    if let Some(toggle) = crate::data_grid::detail::toggle_for(state) {
++        toolbar = toolbar.on_detail_tx(toggle);
++    }
+     toolbar.build(theme)
+ }
+ 
+diff --git a/crates/datazen-ui/src/views/content_toolbar.rs b/crates/datazen-ui/src/views/content_toolbar.rs
+index bfa3a8e90f391b99622d48e5dd4514bc16a0f93e..f934d02690f7e1bfc0c9883cdecb7fb6cac0ccd2 100644
+--- a/crates/datazen-ui/src/views/content_toolbar.rs
++++ b/crates/datazen-ui/src/views/content_toolbar.rs
+@@ -22,11 +22,11 @@
+ use std::rc::Rc;
+ 
+ use rune::tok::{self, type_};
+-use rune::{col, icon, row, text, El};
++use rune::{col, icon, row, text, El, Tx};
+ 
+ use crate::i18n::t;
+ use crate::icons::{
+-    ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN, ICON_PLUS,
++    ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PANEL_RIGHT_CLOSE, ICON_PANEL_RIGHT_OPEN, ICON_PLUS,
+     ICON_SETTINGS, ICON_SPARKLES, ICON_TABLE, ICON_TERMINAL, ICON_WORKFLOWS,
+ };
+ 
+@@ -152,6 +152,7 @@ struct Actions<S> {
+     docs: Option<Action<S>>,
+     ai_chat: Option<Action<S>>,
+     detail: Option<Action<S>>,
++    detail_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
+ }
+ 
+ impl<S> Default for Actions<S> {
+@@ -166,6 +167,7 @@ impl<S> Default for Actions<S> {
+             docs: None,
+             ai_chat: None,
+             detail: None,
++            detail_tx: None,
+         }
+     }
+ }
+@@ -222,6 +224,10 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
+         self.actions.detail = Some(Rc::new(f));
+         self
+     }
++    pub(crate) fn on_detail_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
++        self.actions.detail_tx = Some(Rc::new(f));
++        self
++    }
+ 
+     pub fn build(self, theme: tok::Theme) -> El {
+         let vm = self.vm;
+@@ -381,21 +387,25 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
+             } else {
+                 t("detail.show")
+             };
+-            bar = bar.child(button(
++            let mut toggle = button(
+                 &theme,
+                 "content-toolbar-detail-toggle",
+                 None,
+                 detail_title,
+                 detail_title,
+                 if vm.detail_open {
+-                    &ICON_PANEL_LEFT_CLOSE
++                    &ICON_PANEL_RIGHT_CLOSE
+                 } else {
+-                    &ICON_PANEL_LEFT_OPEN
++                    &ICON_PANEL_RIGHT_OPEN
+                 },
+                 true,
+                 vm.detail_open,
+                 &self.actions.detail,
+-            ));
++            );
++            if let Some(action) = self.actions.detail_tx.clone() {
++                toggle = toggle.on_press_tx(move |s: &mut S, tx| action(s,tx));
++            }
++            bar = bar.child(toggle);
+         }
+         bar
+     }
+diff --git a/crates/datazen-ui/src/views/content_view.rs b/crates/datazen-ui/src/views/content_view.rs
+index 54cbd273a3dd128bc2aa4b6cede5e416869fba24..a203b54c6d46f9941c878b933d18fc89e2507378 100644
+--- a/crates/datazen-ui/src/views/content_view.rs
++++ b/crates/datazen-ui/src/views/content_view.rs
+@@ -173,6 +173,12 @@ pub fn build(
+             );
+     }
+     main = main.child(panes);
++    // A live Table Detail aside is a peer of the horizontal grid viewport,
++    // not the generic DrawerState. Keep the connection page flush and use
++    // its existing root overlay layer (this first split opens no modal).
++    if let Some(detail) = crate::data_grid::detail::mount(state, dark, layer) {
++        main = main.child(detail);
++    }
+ 
+     if vm.show_drawers() {
+         // T245: the drawer host is the real `ContentViewDrawers` port. The VM
+diff --git a/crates/datazen-ui/src/workspace_state.rs b/crates/datazen-ui/src/workspace_state.rs
+index ae098f9db2aba2f2ec25d2b5181ec2ea90fc9dd3..5070fede50ff157f886959f5e56828900ad78ce0 100644
+--- a/crates/datazen-ui/src/workspace_state.rs
++++ b/crates/datazen-ui/src/workspace_state.rs
+@@ -936,6 +936,7 @@ impl AppState {
+     /// a fresh open, a page turn, a reload — starts one, so a delivery from
+     /// a read the state has moved past is dropped (N1, plan invariant 3).
+     pub fn next_read_generation(&mut self) -> u32 {
++        self.table_detail.dismiss();
+         self.table_freeze.dismiss();
+         self.table_field_filter.dismiss();
+         self.table_next_probe = None;
+@@ -1549,6 +1550,7 @@ impl AppState {
+     /// Any tab event lands in the workspace: the selected tab decides what the
+     /// workspace shows, so the tab strip and its content stay on one page.
+     pub fn sync_grid_to_selected_tab(&mut self) {
++        self.table_detail.dismiss();
+         self.query_chart_preview.retire();
+         self.retire_stale_native_query_attestation();
+         self.bound_structure = None;
