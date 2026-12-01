@@ -1,0 +1,503 @@
+diff --git a/crates/datazen-rune-host/src/history.rs b/crates/datazen-rune-host/src/history.rs
+index 720845b15b9467cedfb7cb20c8897cccad9f0139..54d3a0f1fa9c3552ecff3bd2d7a1bbdc6a91ce38 100644
+--- a/crates/datazen-rune-host/src/history.rs
++++ b/crates/datazen-rune-host/src/history.rs
+@@ -734,3 +734,6 @@ mod tests {
+         assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+     }
+ }
++
++// Dormant pure terminal projection; no execution or persistence wiring.
++mod schema_compare_terminal;
+diff --git a/crates/datazen-rune-host/src/history/schema_compare_terminal.rs b/crates/datazen-rune-host/src/history/schema_compare_terminal.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..280887cb8479a2306884c5260a63d8820b5c3e24
+--- /dev/null
++++ b/crates/datazen-rune-host/src/history/schema_compare_terminal.rs
+@@ -0,0 +1,486 @@
++//! Native Schema Compare deploy terminal projection. Not an admission, execution,
++//! persistence, or recovery adapter. Only a future trusted host may supply receipts.
++#![allow(dead_code)] // No live Schema Compare deploy producer.
++
++use datazen::history::MigrationRunRecord;
++use datazen::migration::schema_diff::{DeployStatus, SchemaDiffDeployResult};
++
++/// Stable owner assigned by the actual host, not read from UI-selected state.
++/// Job generation is a nonzero, per-window admitted attempt identity.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(super) struct DeployOwner {
++    pub window_generation: u64,
++    pub job_generation: u64,
++}
++
++#[derive(Debug)]
++pub(super) struct AcceptedDeploy {
++    pub owner: DeployOwner,
++    pub run_id: uuid::Uuid,
++    pub reviewed_plan_id: String,
++    pub selection_revision: u64,
++    pub reviewed_plan_sha256: [u8; 32],
++    pub target_binding_sha256: [u8; 32],
++    pub reviewed_statement_count: usize,
++    pub started_at: chrono::DateTime<chrono::Utc>,
++}
++
++// Intentionally unavailable to sibling modules. The real future worker must
++// be the only constructor, inside this trust boundary; there is no production
++// constructor or fake transport in the current slice.
++pub(super) struct WorkerReceipt {
++    accepted: AcceptedDeploy,
++    finished_at: chrono::DateTime<chrono::Utc>,
++    cancellation: Cancellation,
++    terminal: TerminalDeploy,
++}
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Cancellation {
++    None,
++    // A request alone is not proof the executor observed it.
++    RequestedOnly,
++    ObservedAtExecutorBoundary,
++}
++
++enum TerminalDeploy {
++    BeforeWrite,
++    Unverified,
++    // Raw executor result, never the reconstructed JobDetails UI projection.
++    Executor(SchemaDiffDeployResult),
++}
++
++#[derive(Default)]
++pub(super) struct TerminalSlot(Option<AcceptedDeploy>);
++
++impl TerminalSlot {
++    pub(super) fn arm(&mut self, admitted: AcceptedDeploy) -> bool {
++        if self.0.is_some() || !valid_identity(&admitted) { return false; }
++        self.0 = Some(admitted);
++        true
++    }
++
++    /// Invalid/cross-owner delivery leaves the live slot untouched. A valid
++    /// delivery consumes it, including a validated reviewed zero-work result.
++    /// Durable idempotency across processes is explicitly external.
++    pub(super) fn deliver(
++        &mut self, current: DeployOwner, receipt: WorkerReceipt,
++    ) -> Option<Delivery> {
++        let live = self.0.as_ref()?;
++        if current != live.owner || !same_admission(live, &receipt.accepted) {
++            return None;
++        }
++        let result = project(receipt)?;
++        self.0.take();
++        Some(result)
++    }
++
++    pub(super) fn retire(&mut self) { self.0 = None; }
++}
++
++pub(super) enum Delivery {
++    NoExecution,
++    History(MigrationRunRecord),
++}
++
++fn valid_identity(a: &AcceptedDeploy) -> bool {
++    a.owner.window_generation != 0 && a.owner.job_generation != 0
++        && !a.run_id.is_nil() && !a.reviewed_plan_id.trim().is_empty()
++        && a.reviewed_plan_sha256 != [0; 32] && a.target_binding_sha256 != [0; 32]
++}
++
++fn same_admission(a: &AcceptedDeploy, b: &AcceptedDeploy) -> bool {
++    a.owner == b.owner && a.run_id == b.run_id
++        && a.reviewed_plan_id == b.reviewed_plan_id && a.selection_revision == b.selection_revision
++        && a.reviewed_plan_sha256 == b.reviewed_plan_sha256
++        && a.target_binding_sha256 == b.target_binding_sha256
++        && a.reviewed_statement_count == b.reviewed_statement_count && a.started_at == b.started_at
++}
++
++fn project(receipt: WorkerReceipt) -> Option<Delivery> {
++    let WorkerReceipt { accepted, finished_at, cancellation, terminal } = receipt;
++    if finished_at < accepted.started_at { return None; }
++    let observed = cancellation == Cancellation::ObservedAtExecutorBoundary;
++    if accepted.reviewed_statement_count == 0 {
++        // Only a structurally exact empty executor return proves the core's
++        // zero-work early return; neither a guard error nor lost receipt does.
++        return match terminal {
++            TerminalDeploy::Executor(r) if r.status == DeployStatus::Committed
++                && r.statement_count == 0 && r.executed_count == 0
++                && r.errors.is_empty() && r.statement_results.is_empty() && !observed =>
++                Some(Delivery::NoExecution),
++            _ => None,
++        };
++    }
++    let selected_count = u64::try_from(accepted.reviewed_statement_count).ok()?;
++    let (status, outcome, rollback, committed_count, failed_count, cancelled, summary) =
++        match &terminal {
++            TerminalDeploy::BeforeWrite if !observed =>
++                ("failed", "not_started", "notStarted", 0, 0, false,
++                 Some("Schema Compare stopped before the write began.")),
++            TerminalDeploy::Unverified if !observed =>
++                ("failed", "unknown", "unknown", 0, 0, false,
++                 Some("Schema Compare outcome could not be confirmed. Check the target before trying again.")),
++            TerminalDeploy::Executor(result) => {
++                if result.statement_count != accepted.reviewed_statement_count
++                    || result.statement_results.len() > result.statement_count
++                    || !result.statement_results.iter().enumerate().all(|(i, row)| row.index == i) {
++                    return None;
++                }
++                let ok = result.statement_results.iter().filter(|row| row.ok).count();
++                let failed = u64::try_from(result.statement_results.len() - ok).ok()?;
++                if observed && (failed != 0 || ok >= result.statement_count) {
++                    // stop_on_error=true; an observed cancel happens before an
++                    // unattempted next statement, never after a failed row.
++                    return None;
++                }
++                let progress = u64::try_from(ok).ok()?;
++                match result.status {
++                    DeployStatus::Committed if !observed && result.executed_count == ok
++                        && ok == result.statement_count && result.errors.is_empty() =>
++                        ("completed", "success", "notRequired", progress, 0, false, None),
++                    DeployStatus::RolledBack if !observed && result.executed_count == 0 =>
++                        ("failed", "rolled_back", "rolledBack", 0, failed, false, None),
++                    // Mixed in this executor is non-transactional confirmed progress;
++                    // the status alone does not distinguish cancellation from error.
++                    DeployStatus::Mixed if result.executed_count == ok
++                        && ok > 0 && ok < result.statement_count =>
++                        (if observed { "cancelled" } else { "failed" }, "partially_applied", "partiallyApplied", progress, failed, observed, None),
++                    // A failed call is not proof of rollback. Empty row results
++                    // may also be BEGIN or a guard failure, not a failed statement.
++                    DeployStatus::Failed if !observed && result.executed_count == 0 && ok == 0 =>
++                        ("failed", "unknown", "unknown", 0, failed, false, None),
++                    DeployStatus::Unknown if result.executed_count == ok =>
++                        (if observed { "cancelled" } else { "failed" }, "unknown", "unknown", 0, failed, observed,
++                         Some("Schema Compare outcome could not be confirmed. Check the target before trying again.")),
++                    // Cancelled has zero committed rows. With a successful
++                    // prior statement, the raw executor only returns this status
++                    // after a confirmed transactional rollback.
++                    DeployStatus::Cancelled if observed && result.executed_count == 0 && failed == 0 => {
++                        if ok > 0 {
++                            ("cancelled", "rolled_back", "rolledBack", 0, 0, true, None)
++                        } else {
++                            ("cancelled", "not_started", "notStarted", 0, 0, true, None)
++                        }
++                    }
++                    _ => return None,
++                }
++            }
++            _ => return None,
++        };
++    Some(Delivery::History(MigrationRunRecord {
++        id: accepted.run_id.to_string(),
++        operation: "schemaDiff".into(),
++        status: status.into(),
++        outcome: outcome.into(),
++        phase: "finished".into(),
++        profile_id: None,
++        profile_revision: None,
++        source_connection_id: None,
++        target_connection_id: None,
++        started_at: accepted.started_at.to_rfc3339(),
++        finished_at: Some(finished_at.to_rfc3339()),
++        selected_count,
++        committed_count,
++        failed_count,
++        conflict_count: 0,
++        cancelled,
++        rollback_outcome: rollback.into(),
++        error_summary: summary.map(str::to_owned),
++    }))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use datazen::migration::schema_diff::StatementExecResult;
++    const OWNER: DeployOwner = DeployOwner { window_generation: 2, job_generation: 3 };
++    fn accepted() -> AcceptedDeploy {
++        AcceptedDeploy {
++            owner: OWNER, run_id: uuid::Uuid::from_u128(1),
++            reviewed_plan_id: "owned-review".into(), selection_revision: 4,
++            reviewed_plan_sha256: [8; 32], target_binding_sha256: [9; 32],
++            reviewed_statement_count: 2,
++            started_at: chrono::DateTime::from_timestamp(100, 0).unwrap(),
++        }
++    }
++    fn result(status: DeployStatus, executed: usize, oks: &[bool]) -> SchemaDiffDeployResult {
++        SchemaDiffDeployResult {
++            status, executed_count: executed, statement_count: 2,
++            errors: Vec::new(),
++            statement_results: oks.iter().enumerate().map(|(index, &ok)| StatementExecResult {
++                index, sql: "RAW_STATEMENT_MARKER".into(), ok,
++                error: (!ok).then(|| "RAW_DRIVER_ERROR_MARKER".into()),
++            }).collect(),
++        }
++    }
++    fn receipt(terminal: TerminalDeploy, cancellation: Cancellation) -> WorkerReceipt {
++        WorkerReceipt { accepted: accepted(), finished_at: chrono::DateTime::from_timestamp(101, 0).unwrap(), terminal, cancellation }
++    }
++    #[test]
++    fn exact_owner_plan_and_target_are_one_shot() {
++        let mut slot = TerminalSlot::default();
++        assert!(slot.arm(accepted()));
++        assert!(!slot.arm(accepted()));
++        let completed = || receipt(TerminalDeploy::Executor(result(DeployStatus::Committed, 2, &[true, true])), Cancellation::None);
++        assert!(slot.deliver(DeployOwner { job_generation: 4, ..OWNER }, completed()).is_none());
++        let mut wrong = completed();
++        wrong.accepted.reviewed_plan_sha256 = [7; 32];
++        assert!(slot.deliver(OWNER, wrong).is_none());
++        let mut wrong = completed();
++        wrong.accepted.selection_revision += 1;
++        assert!(slot.deliver(OWNER, wrong).is_none());
++        let mut wrong = completed();
++        wrong.accepted.target_binding_sha256 = [7; 32];
++        assert!(slot.deliver(OWNER, wrong).is_none());
++        assert!(matches!(slot.deliver(OWNER, completed()), Some(Delivery::History(_))));
++        assert!(slot.deliver(OWNER, completed()).is_none());
++        assert!(slot.arm(accepted()));
++        slot.retire();
++        assert!(slot.deliver(OWNER, completed()).is_none());
++    }
++
++    #[test]
++    fn observed_cancel_is_not_request_and_does_not_erase_effects() {
++        use DeployStatus::*;
++        for (status, count, rows, cancel, expected) in [
++            (Mixed, 1, &[true][..], Cancellation::RequestedOnly, ("failed", "partially_applied", 1, false)),
++            (Mixed, 1, &[true][..], Cancellation::ObservedAtExecutorBoundary, ("cancelled", "partially_applied", 1, true)),
++            (Unknown, 1, &[true][..], Cancellation::ObservedAtExecutorBoundary, ("cancelled", "unknown", 0, true)),
++            (RolledBack, 0, &[true, false][..], Cancellation::None, ("failed", "rolled_back", 0, false)),
++            (Cancelled, 0, &[true][..], Cancellation::ObservedAtExecutorBoundary, ("cancelled", "rolled_back", 0, true)),
++        ] {
++            let r = project(receipt(TerminalDeploy::Executor(result(status, count, rows)), cancel));
++            let Some(Delivery::History(r)) = r else { panic!("missing history") };
++            assert_eq!((r.status.as_str(), r.outcome.as_str(), r.committed_count, r.cancelled), expected);
++            assert!(!serde_json::to_string(&r).unwrap().contains("RAW_"));
++        }
++        assert!(project(receipt(TerminalDeploy::Executor(result(Unknown, 2, &[true,true])), Cancellation::ObservedAtExecutorBoundary)).is_none());
++        assert!(project(receipt(TerminalDeploy::Executor(result(Cancelled, 0, &[])), Cancellation::RequestedOnly)).is_none());
++        assert!(project(receipt(TerminalDeploy::Executor(result(Committed, 2, &[])), Cancellation::None)).is_none());
++    }
++
++    #[test]
++    fn exact_zero_work_consumes_without_archiving_or_implying_execution() {
++        let mut empty = accepted();
++        empty.reviewed_statement_count = 0;
++        let mut slot = TerminalSlot::default();
++        assert!(slot.arm(empty));
++        let zero = |status| {
++            let mut raw = result(status, 0, &[]);
++            raw.statement_count = 0;
++            let mut r = receipt(TerminalDeploy::Executor(raw), Cancellation::None);
++            r.accepted.reviewed_statement_count = 0;
++            r
++        };
++        assert!(slot.deliver(OWNER, zero(DeployStatus::Unknown)).is_none());
++        assert!(matches!(slot.deliver(OWNER, zero(DeployStatus::Committed)), Some(Delivery::NoExecution)));
++        assert!(slot.deliver(OWNER, zero(DeployStatus::Committed)).is_none());
++    }
++}
++
++// Private next boundary: binds an actual frozen plan to the owner's trusted
++// target snapshot before issuing a detached observation lease. This does not
++// consume a plan or authorize apply.
++mod admission {
++    use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
++    use datazen::migration::schema_diff::job::plan::StoredPlan;
++    use sha2::{Digest, Sha256};
++    use super::{AcceptedDeploy, DeployOwner};
++
++    // Private constructor by design: a future host-side resolver must capture
++    // and authenticate these facts. Never use values from a UI payload.
++    struct TargetSnapshot<'a> {
++        connection: &'a str,
++        database: Option<&'a str>,
++        schema: Option<&'a str>,
++        capability_hash: &'a str,
++        endpoint_evidence: &'a [String],
++        schema_fingerprint: &'a str,
++        read_only: bool,
++    }
++
++    fn bind(
++        plan: &StoredPlan, expected_plan_id: &str, expected_revision: u64,
++        target: &TargetSnapshot<'_>, owner: DeployOwner, run_id: uuid::Uuid,
++        now: chrono::DateTime<chrono::Utc>,
++    ) -> Option<AcceptedDeploy> {
++        let m = &plan.meta;
++        m.validate_versions().ok()?;
++        let expires = chrono::DateTime::parse_from_rfc3339(m.expires_at.as_str()).ok()?;
++        let created = chrono::DateTime::parse_from_rfc3339(m.created_at.as_str()).ok()?;
++        if now < created || now > expires || expected_plan_id.trim().is_empty()
++            || m.plan_id != expected_plan_id || m.selection_revision != expected_revision
++            || target.read_only || target.connection.trim().is_empty()
++            || target.connection != m.target_connection_id.as_str()
++            || target.database != m.target_database.as_deref()
++            || target.schema != m.target_schema.as_deref()
++            || target.capability_hash.trim().is_empty()
++            || target.capability_hash != m.capability_snapshot_hash.as_str()
++            || target.schema_fingerprint.trim().is_empty()
++            || target.schema_fingerprint != m.schema_fingerprint.as_str()
++            || target.endpoint_evidence.is_empty() || target.endpoint_evidence != m.endpoint_evidence.as_slice()
++        {
++            return None;
++        }
++        // Same plan serialization/hash as Tauri apply_payload; derive it from
++        // the owned artifact, never accept a client-provided digest.
++        let bytes = serde_json::to_vec(&plan.plan).ok()?;
++        let reviewed_plan_sha256 = Sha256::digest(bytes).into();
++        // Domain-separated typed tuple distinguishes absent vs empty and
++        // avoids delimiter collisions. Strict ordered evidence is fail-closed.
++        let target_binding_sha256 = fingerprint(target)?;
++        let accepted = AcceptedDeploy {
++            owner, run_id, reviewed_plan_id: m.plan_id.clone(),
++            selection_revision: m.selection_revision, reviewed_plan_sha256,
++            target_binding_sha256, reviewed_statement_count: plan.plan.statements.len(), started_at: now,
++        };
++        super::valid_identity(&accepted).then_some(accepted)
++    }
++
++    fn fingerprint(t: &TargetSnapshot<'_>) -> Option<[u8; 32]> {
++        let input = serde_json::to_vec(&(
++            "datazen.native.schema-compare.target.v1", t.connection, t.database,
++            t.schema, t.capability_hash, t.endpoint_evidence, t.schema_fingerprint,
++        )).ok()?;
++        Some(Sha256::digest(input).into())
++    }
++
++    // The admitted slot owns the only live lease; a detached Future can
++    // finish after a window retires without keeping the window alive.
++    #[derive(Default)]
++    struct AwaitSlot(Option<Arc<AtomicBool>>);
++    struct Pending(Arc<AtomicBool>);
++    struct Ready<T>(Arc<AtomicBool>, T);
++
++    impl AwaitSlot {
++        fn open(&mut self) -> Option<Pending> {
++            if self.0.is_some() { return None; }
++            let identity = Arc::new(AtomicBool::new(true));
++            self.0 = Some(Arc::clone(&identity));
++            Some(Pending(identity))
++        }
++        fn retire(&mut self) {
++            if let Some(lease) = self.0.take() {
++                lease.store(false, Ordering::Release);
++            }
++        }
++        fn take<T>(&mut self, ready: Ready<T>) -> Option<T> {
++            if !self.0.as_ref().is_some_and(|l| Arc::ptr_eq(l, &ready.0))
++                || !ready.0.load(Ordering::Acquire) { return None; }
++            self.retire();
++            Some(ready.1)
++        }
++    }
++
++    impl Drop for AwaitSlot {
++        fn drop(&mut self) { self.retire(); }
++    }
++
++    impl Pending {
++        // Only for future read/inspection evidence, not mutation. Acceptance
++        // must still call take on the live owner after await and bind the
++        // trusted snapshot. Dropping a lease cannot undo an awaited action.
++        async fn observe<T>(self, read: FutureRead<T>) -> Option<Ready<T>> {
++            if !self.0.load(Ordering::Acquire) { return None; }
++            let observed = read.0.await;
++            self.0.load(Ordering::Acquire).then_some(Ready(self.0, observed))
++        }
++    }
++
++    // A private wrapper prevents a generic "run deploy" callback surface.
++    struct FutureRead<T>(std::pin::Pin<Box<dyn Future<Output = T>>>);
++
++    #[cfg(test)]
++    mod tests {
++        use super::*;
++
++        #[test]
++        fn owned_frozen_plan_binding_rejects_stale_revision_target_expiry_and_read_only() {
++            use datazen::{migration::schema_diff::{RollbackCompleteness, SchemaDiffPlan,
++                job::{RecoveryPolicy, SchemaDiffFrozenPlan}}, shared::id::Timestamp};
++            let mut plan = StoredPlan {
++                meta: SchemaDiffFrozenPlan {
++                    plan_id:"review".into(), plan_version:1, handler_version:1, checkpoint_version:1,
++                    selection_revision:3, created_at:Timestamp::new("2026-01-01T00:00:00Z"),
++                    expires_at:Timestamp::new("2026-01-01T01:00:00Z"),
++                    source_connection_id:"source".into(), target_connection_id:"target".into(),
++                    source_database:None, target_database:None, source_schema:None, target_schema:None,
++                    endpoint_evidence:vec!["toy-target-evidence".into()],
++                    capability_snapshot_hash:"capability".into(), schema_fingerprint:"before".into(),
++                    mapping_fingerprint:"mapping".into(), consistency:"tableSnapshot".into(),
++                    transaction_scope:"task".into(), recovery_policy:RecoveryPolicy::ReadOnlyVerify,
++                    body_artifact_ids:vec![], body_digests:vec![], confirmed_actions:vec![],
++                },
++                plan: SchemaDiffPlan {
++                    plan_id:Some("review".into()), table:"table".into(), tables:vec![],
++                    source_dialect:"sqlite".into(), target_dialect:"sqlite".into(), same_dialect:true,
++                    statements:vec![], warnings:vec![], requirements:vec![],
++                    rollback_completeness:RollbackCompleteness{complete:true,missing:vec![]},
++                    type_suggestions:vec![], expected_target_schemas:vec![],
++                }, body_digest:String::new(),
++            };
++            let evidence = plan.meta.endpoint_evidence.clone();
++            let target = TargetSnapshot { connection:"target", database:None, schema:None,
++                capability_hash:"capability", endpoint_evidence:&evidence, schema_fingerprint:"before", read_only:false };
++            let time = |s:&str| chrono::DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&chrono::Utc);
++            let now = time("2026-01-01T00:30:00Z");
++            let owner = DeployOwner { window_generation:2,job_generation:3 };
++            let id = uuid::Uuid::from_u128(11);
++            let a = bind(&plan, "review", 3, &target, owner, id, now).unwrap();
++            assert_eq!(a.reviewed_statement_count, 0);
++            assert!(bind(&plan, "review", 2, &target, owner, id, now).is_none());
++            assert!(bind(&plan, "other", 3, &target, owner, id, now).is_none());
++            assert!(bind(&plan, "review", 3, &target, owner, id, time("2026-01-01T01:01:00Z")).is_none());
++            assert!(bind(&plan, "review", 3, &TargetSnapshot { read_only:true, ..target }, owner, id, now).is_none());
++            assert!(bind(&plan, "review", 3, &TargetSnapshot { schema:Some("peer"), ..target }, owner, id, now).is_none());
++            plan.plan.table = "peer-table".into();
++            let b = bind(&plan, "review", 3, &target, owner, id, now).unwrap();
++            assert_ne!(a.reviewed_plan_sha256, b.reviewed_plan_sha256);
++        }
++
++        #[test]
++        fn target_fingerprints_bind_namespace_and_ordered_evidence() {
++            let facts = vec!["endpoint-a".into(), "object-one".into()];
++            let a = TargetSnapshot { connection:"owned-target", database:None, schema:Some("public"),
++                capability_hash:"test-revision", endpoint_evidence:&facts, schema_fingerprint:"test-before",
++                read_only:false };
++            let other_database = TargetSnapshot { database:Some(""), ..a };
++            let other_schema = TargetSnapshot { schema:Some("peer"), ..a };
++            let swapped = vec![facts[1].clone(), facts[0].clone()];
++            let other_evidence = TargetSnapshot { endpoint_evidence:&swapped, ..a };
++            let pin = fingerprint(&a).unwrap();
++            assert_ne!(Some(pin), fingerprint(&other_database));
++            assert_ne!(Some(pin), fingerprint(&other_schema));
++            assert_ne!(Some(pin), fingerprint(&other_evidence));
++        }
++
++        #[test]
++        fn retirement_during_await_and_after_ready_rejects_without_retiring_new_slot() {
++            use std::{cell::{Cell, RefCell}, rc::Rc, task::Poll};
++            let slot = Rc::new(RefCell::new(AwaitSlot::default()));
++            let pending = slot.borrow_mut().open().unwrap();
++            let state = Rc::clone(&slot);
++            let replacement = Rc::new(RefCell::new(None));
++            let save = Rc::clone(&replacement);
++            let polled = Cell::new(false);
++            let crossing = std::future::poll_fn(move |cx| {
++                if !polled.replace(true) {
++                    state.borrow_mut().retire();
++                    *save.borrow_mut() = state.borrow_mut().open();
++                    cx.waker().wake_by_ref();
++                    Poll::Pending
++                } else { Poll::Ready(17) }
++            });
++            assert!(futures_executor::block_on(pending.observe(FutureRead(Box::pin(crossing)))).is_none());
++            let current = replacement.borrow_mut().take().unwrap();
++            let ready = futures_executor::block_on(current.observe(FutureRead(Box::pin(async { 18 })))).unwrap();
++            slot.borrow_mut().retire();
++            let newest = slot.borrow_mut().open().unwrap();
++            assert!(slot.borrow_mut().take(ready).is_none());
++            let ready = futures_executor::block_on(newest.observe(FutureRead(Box::pin(async { 19 })))).unwrap();
++            assert_eq!(slot.borrow_mut().take(ready), Some(19));
++            assert!(slot.borrow_mut().open().is_some());
++        }
++    }
++}

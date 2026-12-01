@@ -1,0 +1,393 @@
+diff --git a/crates/datazen-ui/src/views/ai_chat.rs b/crates/datazen-ui/src/views/ai_chat.rs
+index 5b9f1cf70dece4a929378467cbbfa0321c9b6802..e70ae37814800661d3afa8a50bf404380f4fe76e 100644
+--- a/crates/datazen-ui/src/views/ai_chat.rs
++++ b/crates/datazen-ui/src/views/ai_chat.rs
+@@ -120,12 +120,17 @@ pub(crate) struct AiWorkflowRead {
+     feedback: Option<String>,
+ }
+ 
++type DetailChartEngines = Rc<std::cell::RefCell<std::collections::BTreeMap<
++    usize, crate::components::chart::renderers::NativeChartRenderers,
++>>>;
++
+ struct AiWorkflowDetail {
+     id: String,
+     lease: Rc<()>,
+     result: WorkflowExecutionResult,
+     expanded: BTreeSet<String>,
+     chart: BTreeSet<String>,
++    chart_engines: DetailChartEngines,
+ }
+ 
+ fn ai_detail(state: &AppState) -> &AiWorkflowDetail {
+@@ -245,6 +250,7 @@ impl AppState {
+                             result: WorkflowExecutionResult::from_native_report(record.result),
+                             expanded: BTreeSet::new(),
+                             chart: BTreeSet::new(),
++                            chart_engines: DetailChartEngines::default(),
+                         });
+                         if tx.by_keys() {
+                             tx.focus("ai-workflow-history-back", tx.focus_visible());
+@@ -277,11 +283,14 @@ fn compact_workflow_content(state: &AppState, dark: bool) -> Option<El> {
+     let detail = read.detail.as_ref().filter(|_| read.tab == AiWorkflowTab::History).map(|detail| {
+         let owner = Rc::clone(&read.lease);
+         let report = Rc::clone(&detail.lease);
++        let engines = Rc::clone(&detail.chart_engines);
+         WorkflowExecutionResultPanel::new(&detail.result, StepUiSlots {
+             expanded: |state| &ai_detail(state).expanded,
+             toggle: toggle_detail_step,
+             chart: |state| &ai_detail(state).chart,
+             set_chart: set_detail_chart,
++        }).with_chart_renderers(move |index| {
++            engines.borrow_mut().entry(index).or_default().clone()
+         }).with_owner_guard(move |state| {
+             state.ai_workflow_live() && state.ai_workflow_read.as_ref().is_some_and(|read|
+                 read.tab == AiWorkflowTab::History
+diff --git a/crates/datazen-ui/src/views/workflow/execution_result_panel.rs b/crates/datazen-ui/src/views/workflow/execution_result_panel.rs
+index f7be8332f8689f7bdc4d9d089001d0738fd4b75a..d14c02d3f0a4c919041415b0ec7643eff28e6956 100644
+--- a/crates/datazen-ui/src/views/workflow/execution_result_panel.rs
++++ b/crates/datazen-ui/src/views/workflow/execution_result_panel.rs
+@@ -20,18 +20,13 @@
+ //!
+ //! React keeps three `useState`s per row (expanded, viewMode, chartConfig).
+ //! Rune stores the two boolean ones in the host's state `S` as sets keyed by
+-//! step id ([`StepUiSlots`]); the chart config belongs to `ChartView` and
+-//! waits for T104 with it.
++//! step id ([`StepUiSlots`]); the chart derives a read-only configuration from the current result.
+ //!
+ //! # Deliberate boundaries
+ //!
+-//! - **Chart mode**: React embeds `ChartView` (T104, not ported). The ported
+-//!   facilities (T008's `ChartCanvas`) cannot faithfully replicate it —
+-//!   `ChartView`'s field inference and default chart config are exactly the
+-//!   unported part — so the chart frame keeps React's geometry (260pt tall,
+-//!   bordered, with the >1000-row sampling warning) and says the chart view
+-//!   is not ported instead of drawing a phantom chart. T104 落地后接通（届时
+-//!   以 `step_to_statement_preview` 的产物喂 `ChartView`）.
++//! - **Chart mode**: embeds the existing real native ChartView with the
++//!   retained workflow pipeline. This read-only consumer exposes neither
++//!   configuration/export nor an unowned expanded overlay.
+ //! - **⏭ / ⏱ status marks**: React draws them as text glyphs; the app font
+ //!   pool (Inter, Noto Sans SC, IBM Plex Mono) has no cmap entry for either,
+ //!   so they render as their lucide counterparts (`skip-forward`, `clock`)
+@@ -58,7 +53,7 @@
+ //! | step error | `<prefix>-step-<i>-error` |
+ //! | data / row count | `<prefix>-step-<i>-data`, `-rows-count`, `-data-body` |
+ //! | view toggle | `<prefix>-step-<i>-view-toggle`, `-view-table`, `-view-chart` |
+-//! | chart frame | `<prefix>-step-<i>-chart`, `-sampled-warning`, `-chart-pending` |
++//! | chart frame | `<prefix>-step-<i>-chart`, `-sampled-warning` |
+ //! | table preview | `<prefix>-step-<i>-table`, `-table-head`, `-table-col-<j>`, `-table-row-<r>`, `-table-cell-<r>-<j>` (on the cell's text — a keyed container never carries text), `-table-more` |
+ //! | AI result | `<prefix>-step-<i>-ai-result` |
+ 
+@@ -72,6 +67,10 @@ use super::step_result_utils::{
+     is_chartable_preview, js_string, step_to_statement_preview, StatementPreview,
+     StepExecutionResult, WorkflowExecutionResult, WorkflowStepStatus,
+ };
++use super::workflow_page::WorkflowChartPipeline;
++use crate::components::chart::chart_canvas::InferredFieldType;
++use crate::components::chart::chart_view::{self, ChartPipeline, ChartView, StatementCell};
++use crate::components::chart::renderers::NativeChartRenderers;
+ use crate::i18n::t;
+ use crate::icons::{
+     ICON_ALERT_TRIANGLE, ICON_BAR_CHART_3, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CLOCK,
+@@ -102,6 +101,7 @@ type DetailGuard<S> = Rc<dyn Fn(&S) -> bool>;
+ struct DetailSlots<S: 'static> {
+     ui: StepUiSlots<S>,
+     guard: Option<DetailGuard<S>>,
++    chart_renderers: Option<Rc<dyn Fn(usize) -> NativeChartRenderers>>,
+ }
+ 
+ /// The execution-result panel. `result` is the run to show; `slots` locates
+@@ -117,7 +117,7 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
+         Self {
+             key: "workflow-execution-result".to_owned(),
+             result,
+-            slots: DetailSlots { ui: slots, guard: None },
++            slots: DetailSlots { ui: slots, guard: None, chart_renderers: None },
+         }
+     }
+ 
+@@ -127,12 +127,21 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
+         self
+     }
+ 
++    /// Keep each step's chart engine scoped to this mounted report.
++    pub(crate) fn with_chart_renderers(
++        mut self, renderers: impl Fn(usize) -> NativeChartRenderers + 'static,
++    ) -> Self {
++        self.slots.chart_renderers = Some(Rc::new(renderers));
++        self
++    }
++
+     /// Builds the panel for one appearance.
+     pub fn build(self, s: &S, dark: bool) -> El {
+         let k = kit(dark);
+         let ctx = RenderCtx {
+             k,
+             prefix: &self.key,
++            dark,
+             f10: TextStyle {
+                 size: 10.0,
+                 line_height: 13.0,
+@@ -191,6 +200,7 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
+ struct RenderCtx<'a> {
+     k: &'a Kit,
+     prefix: &'a str,
++    dark: bool,
+     f10: TextStyle,
+     f11: TextStyle,
+     mono11: TextStyle,
+@@ -540,7 +550,7 @@ fn data_section<S: 'static>(
+ ) -> El {
+     let k = ctx.k;
+     let chartable = is_chartable_preview(preview);
+-    let chart_mode = (slots.ui.chart)(s).contains(&step.step_id);
++    let chart_mode = chartable && (slots.ui.chart)(s).contains(&step.step_id);
+ 
+     let mut head = row()
+         .key(ctx.step(index, "-data"))
+@@ -562,7 +572,7 @@ fn data_section<S: 'static>(
+             .child(view_toggle(step, index, !chart_mode, slots, ctx));
+     }
+     let view = if chart_mode {
+-        chart_frame(index, preview, ctx)
++        chart_frame::<S>(index, preview, slots, ctx)
+     } else {
+         table_preview(index, preview, ctx)
+     };
+@@ -659,10 +669,11 @@ fn view_toggle<S: 'static>(
+         ))
+ }
+ 
+-/// The chart frame: React's fixed 260pt bordered box with the sampling
+-/// warning over `ChartView`. T104 落地后接通（the placeholder says so until
+-/// the real chart view exists）.
+-fn chart_frame(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> El {
++/// The fixed 260pt read-only ChartView over the very same rows as Table.
++fn chart_frame<S: 'static>(
++    index: usize, preview: &StatementPreview, slots: &DetailSlots<S>, ctx: &RenderCtx,
++) -> El {
++    use serde_json::Value;
+     let k = ctx.k;
+     let mut frame = col()
+         .key(ctx.step(index, "-chart"))
+@@ -702,26 +713,36 @@ fn chart_frame(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> El
+                 ),
+         );
+     }
+-    // ChartView (T104) is not ported and T008's canvas cannot stand in for
+-    // it (see the module docs): the frame says what is missing.
+-    frame.child(
+-        col()
+-            .key(ctx.step(index, "-chart-pending"))
+-            .w_full()
+-            .min_h(0.0)
+-            .grow(1.0)
+-            .center()
+-            .child(
+-                text(
+-                    "chart view is not ported yet — T104 will render the statement result here"
+-                        .to_owned(),
+-                )
+-                .key(ctx.step(index, "-chart-pending-text"))
+-                .font(ctx.f10)
+-                .color(k.c.text_faint)
+-                .wrap(),
+-            ),
+-    )
++    let result = chart_view::StatementResult {
++        columns: preview.columns.iter().map(|column| chart_view::ColumnInfo {
++            name: column.name.clone(),
++            data_type: column.data_type.as_deref().unwrap_or("text").to_owned(),
++        }).collect(),
++        rows: preview.rows.iter().map(|row| row.iter().map(|cell| match cell.as_ref() {
++            Some(Value::Number(number)) => number.as_f64().map_or(StatementCell::Null, StatementCell::Number),
++            Some(Value::String(value)) => StatementCell::Text(value.clone()),
++            Some(Value::Bool(value)) => StatementCell::Bool(*value),
++            Some(Value::Object(_) | Value::Array(_)) => StatementCell::NonScalar,
++            _ => StatementCell::Null,
++        }).collect()).collect(),
++    };
++    let pipeline = WorkflowChartPipeline;
++    let fields = pipeline.infer_fields(&result);
++    let recommendation = pipeline.recommend(&fields, result.rows.len());
++    let mut config = chart_view::sync_config(None, recommendation.as_ref(), &fields).config;
++    if config.x_axis.is_none() {
++        config.x_axis = fields.iter().find(|field| field.inferred_type != InferredFieldType::Numeric)
++            .or_else(|| fields.first()).map(|field| field.name.clone());
++    }
++    let engines = slots.chart_renderers.as_ref().map_or_else(
++        NativeChartRenderers::default, |renderers| renderers(index),
++    );
++    let mut unused_layer = Vec::new();
++    let chart = ChartView::<S>::new(&result, &pipeline, &config)
++        .read_only_preview(move |kind| engines.renderer(kind))
++        .build(ctx.dark, &mut unused_layer);
++    debug_assert!(unused_layer.is_empty(), "read-only result charts have no portal callbacks");
++    frame.child(chart)
+ }
+ 
+ /// The table preview: header row, the first 20 rows and the `... N more`
+diff --git a/crates/datazen-ui/src/views/workflow/workflow_page.rs b/crates/datazen-ui/src/views/workflow/workflow_page.rs
+index 88c0cfedbbe87fed222e3b0e94febad2594066c2..38c0f80174a75e4de6e9803874fddaed76b643cc 100644
+--- a/crates/datazen-ui/src/views/workflow/workflow_page.rs
++++ b/crates/datazen-ui/src/views/workflow/workflow_page.rs
+@@ -508,7 +508,7 @@ use crate::components::chart::chart_view::{
+ /// `recommendChart` returns null); the transform is the ungrouped
+ /// pass-through (one point per row, the x text and the configured y numbers —
+ /// the grouping/pivot/aggregation fold is T079's).
+-struct WorkflowChartPipeline;
++pub(super) struct WorkflowChartPipeline;
+ 
+ impl ChartPipeline for WorkflowChartPipeline {
+     fn infer_fields(&self, result: &ChartStatementResult) -> Vec<ChartField> {
+diff --git a/crates/datazen-ui/tests/workflow_execution_panel.rs b/crates/datazen-ui/tests/workflow_execution_panel.rs
+index f8f851fa0c0e710747e483876cf4e30a38d1cf4d..78d4a067a646f5e39117033fdd4592fa70837c71 100644
+--- a/crates/datazen-ui/tests/workflow_execution_panel.rs
++++ b/crates/datazen-ui/tests/workflow_execution_panel.rs
+@@ -21,6 +21,7 @@ const PREFIX: &str = "workflow-execution-result";
+ /// The probe's own state: the run to show plus the two interaction sets.
+ #[derive(Default)]
+ struct PanelState {
++    archive_owner: u64,
+     result: Option<WorkflowExecutionResult>,
+     expanded: BTreeSet<String>,
+     chart: BTreeSet<String>,
+@@ -545,31 +546,8 @@ fn the_view_toggle_exists_only_for_chartable_results() {
+     assert!(has_key(&rt, &format!("{PREFIX}-step-0-table")));
+     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-chart")));
+ 
+-    // Pressing the chart entry flips to the chart frame (T104's honest
+-    // placeholder inside React's 260pt geometry).
+-    let (dbg_x, dbg_y) = rt.find(&format!("{PREFIX}-step-0-view-chart")).unwrap();
+-    eprintln!("DBG chart entry at ({dbg_x},{dbg_y})");
+-    for e in rt.elements() {
+-        if e.opacity < 0.9 {
+-            eprintln!("DBG dim: key={:?} opacity={} rect={:?}", e.key, e.opacity, e.rect);
+-        }
+-    }
+-    rt.frame(0.5);
+-    eprintln!("DBG after settle: entry opacity={}", rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&format!("{PREFIX}-step-0-view-chart"))).unwrap().opacity);
+-    for probe in [dbg_x - 10.0, dbg_x, dbg_x + 10.0] {
+-        if let Some(picked) = rt.element_at(probe, dbg_y) {
+-            eprintln!("DBG element_at({probe:.0},{dbg_y}) picks path={:?} key={:?}", picked.path(), picked.key());
+-        } else {
+-            eprintln!("DBG element_at({probe:.0},{dbg_y}) picks nothing");
+-        }
+-    }
++    // Pressing the chart entry mounts a real read-only chart.
+     click(&mut rt, &format!("{PREFIX}-step-0-view-chart"));
+-    eprintln!("DBG chart set: {:?}", rt.state.chart);
+-    for e in rt.elements() {
+-        if e.key.as_deref().is_some_and(|k| k.contains("chart") || k.contains("table")) {
+-            eprintln!("DBG key={:?} exiting={}", e.key, e.exiting);
+-        }
+-    }
+     assert!(has_key(&rt, &format!("{PREFIX}-step-0-chart")));
+     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-table")));
+     let chart = element(&rt, &format!("{PREFIX}-step-0-chart"));
+@@ -578,7 +556,13 @@ fn the_view_toggle_exists_only_for_chartable_results() {
+         "the chart frame is 260pt tall: {:?}",
+         chart.rect
+     );
+-    assert!(has_key(&rt, &format!("{PREFIX}-step-0-chart-pending")));
++    assert!(!has_key(&rt, &format!("{PREFIX}-step-0-chart-pending")));
++    assert!(has_key(&rt, "chart-canvas"));
++    assert!(has_key(&rt, "bar-chart"));
++    for unsupported in ["chart-toolbar", "chart-view-axis-slot", "chart-view-expand",
++                        "chart-export-menu"] {
++        assert!(!has_key(&rt, unsupported), "{unsupported} is not a read-only action");
++    }
+     assert!(
+         rt.state.chart.contains("data"),
+         "the chart slot wrote the view mode into the host's state"
+@@ -610,6 +594,58 @@ fn the_view_toggle_exists_only_for_chartable_results() {
+     assert!(!has_key(&none, &format!("{PREFIX}-step-0-data")));
+ }
+ 
++#[test]
++fn same_runtime_archived_chart_replaces_rows_and_rejects_retired_press() {
++    fn archived_view(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
++        let Some(result) = &state.result else { return col(); };
++        let owner = state.archive_owner;
++        col().w_full().h_full().padding(16.0).child(
++            WorkflowExecutionResultPanel::<PanelState>::new(result, slots())
++                .with_owner_guard(move |live| live.archive_owner == owner)
++                .build(state, true),
++        )
++    }
++
++    let archive_a = run(vec![data_step(json!([
++        {"label":"archive-A-east", "amount":2}, {"label":"archive-A-west", "amount":5},
++    ]), None)]);
++    let archive_b = run(vec![data_step(json!([
++        {"label":"archive-B-north", "amount":7}, {"label":"archive-B-south", "amount":11},
++    ]), None)]);
++    assert_eq!(archive_a.steps[0].step_id, archive_b.steps[0].step_id);
++    let chart_labels = |rt: &Runtime<PanelState>| -> BTreeSet<String> {
++        rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref()
++            .is_some_and(|key| key.starts_with("pie-chart-legend-name-")))
++            .filter_map(|e| e.text).collect()
++    };
++    let labels_a = BTreeSet::from(["archive-A-east".to_owned(), "archive-A-west".to_owned()]);
++    let labels_b = BTreeSet::from(["archive-B-north".to_owned(), "archive-B-south".to_owned()]);
++    let mut rt = Runtime::new(PanelState { result: Some(archive_a), archive_owner: 1,
++        ..PanelState::default() }, archived_view, (960.0, 640.0),
++        Env { system_dark: true, scale: 1.0 });
++    rt.frame(0.0);
++    click(&mut rt, &format!("{PREFIX}-step-0-row"));
++    click(&mut rt, &format!("{PREFIX}-step-0-view-chart"));
++    assert_eq!(chart_labels(&rt), labels_a);
++
++    let table = format!("{PREFIX}-step-0-view-table");
++    let (x, y) = rt.find(&table).expect("real archived-A Table action");
++    rt.pointer_down(x, y);
++    rt.pointer_up(x, y); // queue A's action, do not reconcile that action yet
++    rt.state.archive_owner = 2;
++    rt.state.result = Some(archive_b);
++    rt.invalidate(); // rebuild after dispatching the queued input
++    rt.frame(0.0); // dispatch A's old closure against B's current owner
++    rt.settle_all();
++    rt.frame(0.0);
++
++    assert!(rt.state.chart.contains("data"), "retired A may not change B's binding");
++    assert_eq!(chart_labels(&rt), labels_b, "no A labels may survive on B");
++    click(&mut rt, &table); // same real control, now with B's handler
++    assert!(!rt.state.chart.contains("data"));
++    assert!(has_key(&rt, &format!("{PREFIX}-step-0-table")));
++}
++
+ #[test]
+ fn the_chart_frame_warns_when_more_than_a_thousand_rows() {
+     let rows: Vec<serde_json::Value> = (0..1001).map(|i| json!({ "a": i })).collect();
+@@ -862,3 +898,30 @@ fn closing_the_run_panel_clears_the_panel_state() {
+     assert!(rt.state.workflow_step_expanded.is_empty());
+     assert!(rt.state.workflow_step_chart.is_empty());
+ }
++
++#[test]
++fn read_only_chart_uses_only_the_current_reports_rows_for_the_same_step_id() {
++    for (label, peer, value) in [("A_ROW", "B_ROW", 12), ("B_ROW", "A_ROW", 80)] {
++        let rows = json!([
++            {"category": label, "quantity": value},
++            {"category": "COMMON_ROW", "quantity": 2},
++        ]);
++        let columns = json!([
++            {"name": "category", "dataType": "TEXT"},
++            {"name": "quantity", "dataType": "INTEGER"},
++        ]);
++        let mut rt = probe(run(vec![data_step(rows, Some(columns))]));
++        click(&mut rt, &format!("{PREFIX}-step-0-row"));
++        click(&mut rt, &format!("{PREFIX}-step-0-view-chart"));
++        assert!(has_key(&rt, "pie-chart"));
++        let labels: Vec<_> = rt.elements().into_iter()
++            .filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("pie-chart-legend-name-")))
++            .filter_map(|e| e.text).collect();
++        assert!(labels.iter().any(|text| text == label));
++        assert!(labels.iter().any(|text| text == "COMMON_ROW"));
++        assert!(!labels.iter().any(|text| text == peer));
++        click(&mut rt, &format!("{PREFIX}-step-0-view-table"));
++        assert!(!has_key(&rt, "pie-chart"));
++        assert!(has_key(&rt, &format!("{PREFIX}-step-0-table")));
++    }
++}

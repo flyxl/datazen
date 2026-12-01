@@ -1,0 +1,129 @@
+diff --git a/crates/datazen-rune-host/src/live.rs b/crates/datazen-rune-host/src/live.rs
+index 9731156b2470f71dc480e48d222abf8aa44671ec..66ccbfd4a61e01fb7dbd42a1a054744c0671e9dc 100644
+--- a/crates/datazen-rune-host/src/live.rs
++++ b/crates/datazen-rune-host/src/live.rs
+@@ -3578,6 +3578,9 @@ fn ui_write(setting: &datazen_ui_api::Setting) -> UiWrite {
+         datazen_ui_api::Setting::EditorCompletionQuotePolicy { policy } => {
+             UiWrite::AppPreference("editorCompletionQuotePolicy", serde_json::json!(policy.as_wire()))
+         }
++        datazen_ui_api::Setting::EditorCompletionIncludeTablePrefix { enabled } => {
++            UiWrite::AppPreference("editorCompletionIncludeTablePrefix", serde_json::json!(enabled))
++        }
+         datazen_ui_api::Setting::SqlSyntaxTheme { theme } => {
+             UiWrite::AppPreference("sqlSyntaxTheme", serde_json::json!(theme.id()))
+         }
+@@ -5044,6 +5047,11 @@ impl DesktopAdapter for LiveAdapter {
+         {
+             settings.push(datazen_ui_api::Setting::EditorCompletionQuotePolicy { policy });
+         }
++        if let Some(enabled) = document.get("editorCompletionIncludeTablePrefix")
++            .and_then(serde_json::Value::as_bool)
++        {
++            settings.push(datazen_ui_api::Setting::EditorCompletionIncludeTablePrefix { enabled });
++        }
+         if let Some(theme) = document.get("sqlSyntaxTheme")
+             .and_then(|value| value.as_str())
+             .and_then(datazen_ui_api::SqlSyntaxTheme::from_id)
+@@ -8023,6 +8031,43 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn editor_completion_prefix_strict_save_keeps_unowned_keys_and_reopens_false() {
++        use datazen_ui_api::Setting;
++        let dir = temp_dir("editor-completion-prefix");
++        let path = dir.join("settings.json");
++        let repo = Arc::new(FileConnectionRepository::open(&dir.join("connections.json")).unwrap());
++        let absent = br#"{"editorFontSize":17,"completionIncludeTablePrefix":true,"editor":{"completionIncludeTablePrefix":true}}"#;
++        let malformed = br#"{"editorFontSize":17,"editorCompletionIncludeTablePrefix":"false","keep":7}"#;
++        for old in [absent.as_slice(), malformed.as_slice()] {
++            std::fs::write(&path, old).unwrap();
++            let app = LiveAdapter::with_data_dir(repo.clone(), &dir);
++            assert_eq!(app.read_ui_settings().unwrap(), vec![Setting::EditorFontSize { points: 17 }]);
++            assert_eq!(std::fs::read(&path).unwrap(), old);
++        }
++
++        std::fs::write(&path, absent).unwrap();
++        let mut app = LiveAdapter::with_data_dir(repo.clone(), &dir);
++        let mut latest: serde_json::Value = serde_json::from_slice(absent).unwrap();
++        latest["newUnrelatedKey"] = serde_json::json!([1, 2]);
++        std::fs::write(&path, latest.to_string()).unwrap();
++        let off = Setting::EditorCompletionIncludeTablePrefix { enabled: false };
++        app.write_ui_setting(off.clone()).unwrap();
++        latest["editorCompletionIncludeTablePrefix"] = serde_json::json!(false);
++        let saved = std::fs::read(&path).unwrap();
++        assert_eq!(serde_json::from_slice::<serde_json::Value>(&saved).unwrap(), latest);
++
++        let collision = path.with_extension("json.tmp");
++        std::fs::create_dir(&collision).unwrap();
++        assert!(app.write_ui_setting(Setting::EditorCompletionIncludeTablePrefix { enabled: true }).is_err());
++        assert_eq!(std::fs::read(&path).unwrap(), saved);
++        assert!(app.read_ui_settings().unwrap().contains(&off));
++        drop(app);
++        let fresh = LiveAdapter::with_data_dir(repo, &dir);
++        assert!(fresh.read_ui_settings().unwrap().contains(&off));
++        std::fs::remove_dir(collision).unwrap();
++    }
++
+     #[test]
+     fn sql_syntax_theme_uses_the_flat_compatible_slot_and_recovers_from_unknown() {
+         use datazen_ui_api::{Setting, SqlSyntaxTheme};
+diff --git a/crates/datazen-ui-api/src/lib.rs b/crates/datazen-ui-api/src/lib.rs
+index d63af6047553c286c345c72a37279ca217854ea3..4eec43e8faae34bf25bceb00c4faee7e79e70a60 100644
+--- a/crates/datazen-ui-api/src/lib.rs
++++ b/crates/datazen-ui-api/src/lib.rs
+@@ -2254,6 +2254,7 @@ pub enum Setting {
+     EditorCompletionQuotePolicy {
+         policy: NativeEditorCompletionQuotePolicy,
+     },
++    EditorCompletionIncludeTablePrefix { enabled: bool },
+     TablePageSize {
+         rows: u32,
+     },
+@@ -2303,7 +2304,8 @@ impl Setting {
+         match self {
+             Setting::Theme { .. } | Setting::BuiltinLanguage { .. }
+             | Setting::SqlSyntaxTheme { .. } | Setting::EditorFontFamily { .. }
+-            | Setting::EditorCompletionQuotePolicy { .. } => Ok(()),
++            | Setting::EditorCompletionQuotePolicy { .. }
++            | Setting::EditorCompletionIncludeTablePrefix { .. } => Ok(()),
+             Setting::ThemeMode { mode }
+                 if matches!(mode.as_str(), "light" | "dark" | "system") =>
+             {
+@@ -4101,6 +4103,7 @@ fn setting_kind(setting: &Setting) -> u8 {
+         Setting::SqlSyntaxTheme { .. } => 6,
+         Setting::EditorFontFamily { .. } => 7,
+         Setting::EditorCompletionQuotePolicy { .. } => 8,
++        Setting::EditorCompletionIncludeTablePrefix { .. } => 9,
+     }
+ }
+ 
+diff --git a/crates/datazen-ui/src/settings_state.rs b/crates/datazen-ui/src/settings_state.rs
+index b05dbc49e3e10d39686e977ff3c51df213baffc9..5d895348ef3741875a0de30f0775e3d2dfb7c0f5 100644
+--- a/crates/datazen-ui/src/settings_state.rs
++++ b/crates/datazen-ui/src/settings_state.rs
+@@ -157,6 +157,24 @@ impl AppState {
+         }
+     }
+ 
++    /// Read the acknowledged Native setting. Missing/unknown values default to
++    /// enabled without writing or consulting unrelated import/export aliases.
++    pub fn editor_completion_include_table_prefix(&self) -> bool {
++        self.desktop.read_ui_settings().ok().into_iter().flatten().find_map(|setting| match setting {
++            Setting::EditorCompletionIncludeTablePrefix { enabled } => Some(enabled),
++            _ => None,
++        }).unwrap_or(true)
++    }
++
++    /// Future Editor control: only its active owner may request a change.
++    /// Unsupported DesktopAdapter must fail, not quietly write to memory.
++    pub fn save_editor_completion_include_table_prefix(&mut self, enabled: bool) -> Result<(), String> {
++        if self.active != crate::types::Section::Settings || self.settings_section() != "editor" {
++            return Err("The Editor settings are no longer active.".into());
++        }
++        self.desktop.write_ui_setting(Setting::EditorCompletionIncludeTablePrefix { enabled })
++    }
++
+     /// A missing or unsupported stored locale keeps the pre-migration UI language.
+     pub fn builtin_language(&self) -> datazen_ui_api::BuiltinLanguage {
+         self.ui_settings()

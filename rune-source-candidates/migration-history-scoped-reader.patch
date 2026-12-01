@@ -1,0 +1,352 @@
+diff --git a/crates/datazen-rune-host/src/history/migration_run_support.rs b/crates/datazen-rune-host/src/history/migration_run_support.rs
+index f20957e716ef233eeb62f8755314f3898063dd71..60460027508eba46fc94bd62f457e49a5d422e89 100644
+--- a/crates/datazen-rune-host/src/history/migration_run_support.rs
++++ b/crates/datazen-rune-host/src/history/migration_run_support.rs
+@@ -153,6 +153,111 @@ pub(crate) async fn read_native_transfer_history(
+     }).collect()
+ }
+ 
++/// Dormant operation-scoped reader for future real auxiliary window delivery.
++/// No new worker route or dialog. Only terminal records with expected facts;
++/// generic pending/unknown-shaped rows must not become friendly success.
++#[allow(dead_code)]
++pub(crate) async fn read_owned_migration_history(
++    history: &HistoryService, request: datazen_ui_api::native_migration_history::Request,
++) -> Result<Vec<datazen_ui_api::native_migration_history::Row>, datazen_ui_api::native_migration_history::Unavailable> {
++    use datazen_ui_api::native_migration_history::{Operation as Owned, Row, Unavailable};
++    let operation = match request.owner.operation {
++        Owned::DataSync => Operation::Sync,
++        Owned::SchemaCompare => Operation::SchemaDiff,
++    };
++    if request.owner.window_instance == 0 || request.opening == 0 { return Err(Unavailable); }
++    let page = list_first_page(history, operation).await.map_err(|_| Unavailable)?;
++    let mut ids = std::collections::HashSet::new();
++    page.into_iter().map(|r| {
++        if !uuid::Uuid::parse_str(&r.id).is_ok_and(|id| id.to_string() == r.id)
++            || !ids.insert(r.id.clone())
++            || r.operation != request.owner.operation.storage_key()
++            || chrono::DateTime::parse_from_rfc3339(&r.started_at).is_err()
++            || r.finished_at.as_deref().is_none_or(|v| chrono::DateTime::parse_from_rfc3339(v).is_err())
++            || r.phase != "finished"
++        { return Err(Unavailable); }
++        let status = match (r.status.as_str(), r.cancelled) {
++            ("completed", false) => "completed", ("failed", false) => "failed",
++            ("cancelled", true) => "cancelled", _ => return Err(Unavailable),
++        };
++        let (outcome, rollback) = match request.owner.operation {
++            Owned::DataSync => {
++                let facts = match (r.outcome.as_str(), r.rollback_outcome.as_str()) {
++                    ("committed", "notRequired") => ("committed", "notRequired"),
++                    ("not_started", "notRequired") => ("not_started", "notRequired"),
++                    ("partially_applied", "partial") => ("partially_applied", "partial"),
++                    ("rolled_back", "completed") => ("rolled_back", "completed"),
++                    ("unknown", "unknown") => ("unknown", "unknown"),
++                    _ => return Err(Unavailable),
++                };
++                if status != "cancelled" && (status == "completed") != (facts.0 == "committed") {
++                    return Err(Unavailable);
++                }
++                facts
++            }
++            Owned::SchemaCompare => {
++                let Some(facts) = schema_compare_history_facts(&r, status)? else {
++                    return Ok(None); // Legacy zero-work record, not a deploy.
++                };
++                return Ok(Some(Row {
++                    id: r.id, status, outcome: facts.outcome, rollback: facts.rollback,
++                    started_at: r.started_at, selected_count: r.selected_count,
++                    committed_count: facts.committed, failed_count: facts.failed, conflict_count: 0,
++                }));
++            }
++        };
++        Ok(Some(Row { id: r.id, status, outcome, rollback, started_at: r.started_at,
++            selected_count: r.selected_count, committed_count: r.committed_count,
++            failed_count: r.failed_count, conflict_count: r.conflict_count }))
++    }).collect::<Result<Vec<_>, Unavailable>>()
++       .map(|rows| rows.into_iter().flatten().collect())
++}
++
++#[derive(Debug, PartialEq, Eq)]
++struct SchemaHistoryFacts {
++    outcome: &'static str,
++    rollback: &'static str,
++    committed: u64,
++    failed: u64,
++}
++
++// Schema Diff only. Tauri's generic failed/cancelled aliases collapse several
++// distinct raw outcomes; old executed/error counts are not terminal evidence.
++fn schema_compare_history_facts(
++    row: &MigrationRunRecord, status: &str,
++) -> Result<Option<SchemaHistoryFacts>, datazen_ui_api::native_migration_history::Unavailable> {
++    use datazen_ui_api::native_migration_history::Unavailable;
++    let n = row.selected_count;
++    let c = row.committed_count;
++    let f = row.failed_count;
++    let valid_counts = c.checked_add(f).is_some_and(|v| v <= n);
++    if row.conflict_count != 0 { return Err(Unavailable); }
++    let (outcome, rollback, committed, failed) =
++        match (status, row.outcome.as_str(), row.rollback_outcome.as_str()) {
++            ("completed", "success", "notRequired") if c == n && f == 0 => {
++                if n == 0 { return Ok(None); }
++                ("success", "notRequired", c, 0)
++            }
++            ("failed", "failed", "completed") if c == 0 && n > 0 =>
++                ("rolled_back", "rolledBack", 0, 0),
++            ("failed", "failed", "unknown" | "notRequired") if c <= n =>
++                ("unknown", "unknown", 0, 0),
++            ("cancelled", "cancelled", "notRequired") if c == 0 && n > 0 =>
++                ("unknown", "unknown", 0, 0),
++            ("failed" | "cancelled", "unknown", "unknown") if n > 0 && valid_counts && c == 0 =>
++                ("unknown", "unknown", 0, f),
++            ("failed" | "cancelled", "rolled_back", "rolledBack") if n > 0 && valid_counts && c == 0 =>
++                ("rolled_back", "rolledBack", 0, f),
++            ("failed" | "cancelled", "not_started", "notStarted") if n > 0 && c == 0 && f == 0 =>
++                ("not_started", "notStarted", 0, 0),
++            ("failed" | "cancelled", "partially_applied", "partiallyApplied")
++                if valid_counts && c > 0 && c < n =>
++                ("partially_applied", "partiallyApplied", c, f),
++            _ => return Err(Unavailable),
++        };
++    Ok(Some(SchemaHistoryFacts { outcome, rollback, committed, failed }))
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -216,6 +321,51 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn owned_history_reads_real_file_and_refuses_nonterminal_or_cross_operation_rows() {
++        use datazen_ui_api::native_migration_history::{Operation as Owned, Owner, Request, Unavailable};
++        let dir = tempfile::tempdir().unwrap();
++        let query_path = dir.path().join("query-history.json");
++        let run_path = dir.path().join("migration-runs.json");
++        let store = Arc::new(FileMigrationRuns::open(&run_path).unwrap());
++        let service = HistoryService::new(
++            Arc::new(FileQueryHistory::open(&query_path).unwrap()), store.clone(),
++        );
++        let req = |operation| Request { owner: Owner { operation, window_instance: 1 }, opening: 1 };
++        block_on(async {
++            let sync_id = "00000000-0000-4000-8000-000000000001";
++            let compare_id = "00000000-0000-4000-8000-000000000002";
++            let mut sync = transfer_terminal_record(accepted(sync_id),
++                TerminalTransfer::WorkerError { write_started: false });
++            sync.operation = "dataSync".into();
++            sync.rollback_outcome = "notRequired".into();
++            sync.error_summary = Some("DO_NOT_EXPOSE".into());
++            let mut compare = sync.clone();
++            compare.id = compare_id.into();
++            compare.operation = "schemaDiff".into();
++            compare.outcome = "failed".into();
++            store.save(&sync).await.unwrap();
++            store.save(&compare).await.unwrap();
++            let before = std::fs::read(&run_path).unwrap();
++            let sync_rows = read_owned_migration_history(&service, req(Owned::DataSync)).await.unwrap();
++            assert_eq!(sync_rows.len(), 1);
++            assert_eq!((sync_rows[0].id.as_str(), sync_rows[0].outcome), (sync_id, "not_started"));
++            let compare_rows = read_owned_migration_history(&service, req(Owned::SchemaCompare)).await.unwrap();
++            assert_eq!(compare_rows.len(), 1);
++            assert_eq!((compare_rows[0].id.as_str(), compare_rows[0].outcome), (compare_id, "failed"));
++            assert_eq!(std::fs::read(&run_path).unwrap(), before);
++            assert!(!query_path.exists());
++
++            sync.phase = "execute".into();
++            sync.finished_at = None;
++            store.save(&sync).await.unwrap();
++            let before = std::fs::read(&run_path).unwrap();
++            assert_eq!(read_owned_migration_history(&service, req(Owned::DataSync)).await, Err(Unavailable));
++            assert_eq!(read_owned_migration_history(&service, req(Owned::SchemaCompare)).await.unwrap().len(), 1);
++            assert_eq!(std::fs::read(&run_path).unwrap(), before);
++        });
++    }
++
+     #[test]
+     fn migration_history_projection_filters_one_operation_before_newest_page() {
+         let dir = tempfile::tempdir().unwrap();
+@@ -252,3 +402,46 @@ mod tests {
+         });
+     }
+ }
++
++#[cfg(test)]
++mod schema_history_compat_tests {
++    use super::*;
++
++    fn archived(status: &str, outcome: &str, rollback: &str, counts: [u64;3]) -> MigrationRunRecord {
++        // Same unversioned camelCase envelope written by Tauri and Native.
++        serde_json::from_value(serde_json::json!({
++            "id":"00000000-0000-4000-8000-000000000001","operation":"schemaDiff",
++            "status":status,"outcome":outcome,"phase":"finished",
++            "profileId":null,"profileRevision":null,"sourceConnectionId":null,"targetConnectionId":null,
++            "startedAt":"2026-11-29T10:00:01+00:00","finishedAt":"2026-11-29T10:01:01+00:00",
++            "selectedCount":counts[0],"committedCount":counts[1],"failedCount":counts[2],"conflictCount":0,
++            "cancelled":status=="cancelled","rollbackOutcome":rollback,"errorSummary":"private marker"
++        })).unwrap()
++    }
++
++    #[test]
++    fn schema_compare_legacy_aliases_cannot_claim_completion_or_committed_counts() {
++        for (status, outcome, rollback, counts, expected) in [
++            ("completed","success","notRequired",[2,2,0],Some(("success","notRequired",2,0))),
++            ("completed","success","notRequired",[0,0,0],None),
++            ("failed","failed","unknown",[2,1,2],Some(("unknown","unknown",0,0))),
++            ("failed","failed","notRequired",[2,0,1],Some(("unknown","unknown",0,0))),
++            ("failed","failed","completed",[2,0,1],Some(("rolled_back","rolledBack",0,0))),
++            ("cancelled","cancelled","notRequired",[2,0,1],Some(("unknown","unknown",0,0))),
++            ("cancelled","partially_applied","partiallyApplied",[2,1,0],Some(("partially_applied","partiallyApplied",1,0))),
++            ("failed","not_started","notStarted",[2,0,0],Some(("not_started","notStarted",0,0))),
++        ] {
++            let v=schema_compare_history_facts(&archived(status,outcome,rollback,counts),status).unwrap();
++            assert_eq!(v.map(|f|(f.outcome,f.rollback,f.committed,f.failed)),expected);
++        }
++        for (status,outcome,rollback,counts) in [
++            ("completed","success","unknown",[2,2,0]),
++            ("completed","success","notRequired",[2,1,0]),
++            ("failed","success","notRequired",[2,2,0]),
++            ("failed","unknown","typo",[2,0,0]),
++            ("failed","partially_applied","partiallyApplied",[2,1,2]),
++        ] {
++            assert!(schema_compare_history_facts(&archived(status,outcome,rollback,counts),status).is_err());
++        }
++    }
++}
+diff --git a/crates/datazen-ui-api/src/lib.rs b/crates/datazen-ui-api/src/lib.rs
+index d63af6047553c286c345c72a37279ca217854ea3..f4d70278a8125a6f9e92609e79d3e33878fd6b17 100644
+--- a/crates/datazen-ui-api/src/lib.rs
++++ b/crates/datazen-ui-api/src/lib.rs
+@@ -182,6 +182,8 @@ pub mod native_csv_import;
+ pub mod native_prompts;
+ pub mod native_kv;
+ pub mod native_transfer;
++#[doc(hidden)]
++pub mod native_migration_history;
+ mod object_browser_context_menu;
+ mod object_filter;
+ mod panel_context_path;
+diff --git a/crates/datazen-ui-api/src/native_migration_history.rs b/crates/datazen-ui-api/src/native_migration_history.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..01daee51f1e22ca297a21dce3e76276ef527ad2d
+--- /dev/null
++++ b/crates/datazen-ui-api/src/native_migration_history.rs
+@@ -0,0 +1,118 @@
++//! Dormant read contract for auxiliary Native migration windows, not a Run or write API.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Operation { DataSync, SchemaCompare }
++
++impl Operation {
++    pub const fn storage_key(self) -> &'static str {
++        match self { Self::DataSync => "dataSync", Self::SchemaCompare => "schemaDiff" }
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Owner {
++    // Must be allocated freshly by the actual owned-window host, never reused
++    // on reconnect/reopen. Operation is part of the delivery identity.
++    pub window_instance: u64,
++    pub operation: Operation,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Request {
++    pub owner: Owner,
++    pub opening: u64,
++}
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Row {
++    pub id: String,
++    pub status: &'static str,
++    pub outcome: &'static str,
++    pub rollback: &'static str,
++    pub started_at: String,
++    pub selected_count: u64,
++    pub committed_count: u64,
++    pub failed_count: u64,
++    pub conflict_count: u64,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Unavailable;
++
++#[derive(Debug, PartialEq, Eq)]
++pub enum Load {
++    Loading,
++    Ready { rows: Vec<Row>, selected: Option<String> },
++    Error,
++}
++
++#[derive(Default)]
++pub struct Slot {
++    serial: u64,
++    value: Option<(Request, Load)>,
++}
++
++impl Slot {
++    pub fn retire(&mut self) { self.value = None; }
++
++    pub fn open(&mut self, owner: Owner) -> Option<Request> {
++        if self.value.is_some() || owner.window_instance == 0 { return None; }
++        self.serial = self.serial.checked_add(1)?;
++        let request = Request { owner, opening: self.serial };
++        self.value = Some((request, Load::Loading));
++        Some(request)
++    }
++
++    pub fn load_for(&self, owner: Owner) -> Option<&Load> {
++        let (request, load) = self.value.as_ref()?;
++        (request.owner == owner).then_some(load)
++    }
++
++    pub fn deliver(&mut self, current: Owner, request: Request, result: Result<Vec<Row>, Unavailable>) -> bool {
++        let Some((live, load)) = self.value.as_mut() else { return false; };
++        if *live != request || request.owner != current || !matches!(load, Load::Loading) {
++            return false;
++        }
++        *load = match result {
++            Ok(rows) => Load::Ready { rows, selected: None },
++            Err(_) => Load::Error,
++        };
++        true
++    }
++
++    pub fn select(&mut self, current: Owner, request: Request, id: &str) -> bool {
++        let Some((live, Load::Ready { rows, selected })) = self.value.as_mut() else { return false; };
++        if *live != request || current != request.owner
++            || rows.iter().filter(|row| row.id == id).count() != 1 { return false; }
++        *selected = Some(id.to_owned());
++        true
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn migration_history_results_cannot_cross_operation_window_or_opening() {
++        let sync = Owner { window_instance: 11, operation: Operation::DataSync };
++        let compare = Owner { operation: Operation::SchemaCompare, ..sync };
++        let reopened_window = Owner { window_instance: 12, ..sync };
++        let mut slot = Slot::default();
++        let first = slot.open(sync).unwrap();
++        assert!(!slot.deliver(compare, first, Ok(vec![])));
++        assert!(!slot.deliver(reopened_window, first, Ok(vec![])));
++        slot.retire();
++        assert!(!slot.deliver(sync, first, Ok(vec![])));
++        let second = slot.open(sync).unwrap();
++        assert!(!slot.deliver(sync, first, Ok(vec![])));
++        assert_eq!(slot.load_for(sync), Some(&Load::Loading));
++        assert!(slot.deliver(sync, second, Err(Unavailable)));
++        assert!(!slot.deliver(sync, second, Ok(vec![])));
++        assert_eq!(slot.load_for(sync), Some(&Load::Error));
++        assert_eq!(slot.load_for(compare), None);
++        slot.retire();
++        let third = slot.open(compare).unwrap();
++        assert!(slot.deliver(compare, third, Ok(vec![])));
++        assert_eq!(slot.load_for(compare), Some(&Load::Ready { rows: vec![], selected: None }));
++    }
++}

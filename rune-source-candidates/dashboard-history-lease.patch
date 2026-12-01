@@ -1,0 +1,184 @@
+diff --git a/crates/datazen-ui/src/views/dashboard/native_selected.rs b/crates/datazen-ui/src/views/dashboard/native_selected.rs
+index 94d9575dee29f46ce69749e33baf110b6883942b..4e4c36635520e17b6f878a936425d6d2bedb8e8c 100644
+--- a/crates/datazen-ui/src/views/dashboard/native_selected.rs
++++ b/crates/datazen-ui/src/views/dashboard/native_selected.rs
+@@ -360,3 +360,5 @@ fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
+     }
+     content
+ }
++
++mod history_lease;
+diff --git a/crates/datazen-ui/src/views/dashboard/native_selected/history_lease.rs b/crates/datazen-ui/src/views/dashboard/native_selected/history_lease.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b31385927e72d4191ebef4afd1a4f7ca3869ca8
+--- /dev/null
++++ b/crates/datazen-ui/src/views/dashboard/native_selected/history_lease.rs
+@@ -0,0 +1,168 @@
++//! Dormant delivery guard. This does not make widget/board IDs into read
++//! authority or treat a Workflow capture as a Dashboard widget run.
++#![allow(dead_code)]
++use datazen_ui_api::NativeDashboardWidgetIdentity;
++
++#[derive(Clone, PartialEq, Eq)]
++struct Owner {
++    board: String,
++    widget: NativeDashboardWidgetIdentity,
++}
++
++#[derive(Clone, PartialEq, Eq)]
++enum Read {
++    Index,
++    Detail(String),
++}
++
++#[derive(Clone, PartialEq, Eq)]
++struct Request {
++    serial: u64,
++    owner: Owner,
++    read: Read,
++}
++
++/// One instance per actual Dashboard view owner. The caller must retire on
++/// navigation, board/widget rebind, drawer close, or unavailable readback.
++/// Never transfer it between views or synthesize a live owner from a reply.
++#[derive(Default)]
++struct Lease {
++    serial: u64,
++    open: Option<Open>,
++}
++
++struct Open {
++    owner: Owner,
++    pending: Option<Request>,
++    indexed: Vec<String>,
++}
++
++impl Lease {
++    fn retire(&mut self) {
++        self.open = None;
++    }
++
++    fn begin(&mut self, owner: Owner) -> Option<Request> {
++        self.retire();
++        if owner.board.trim().is_empty() || owner.widget.id.trim().is_empty() {
++            return None;
++        }
++        self.serial = self.serial.checked_add(1)?;
++        let request = Request { serial: self.serial, owner: owner.clone(), read: Read::Index };
++        self.open = Some(Open { owner, pending: Some(request.clone()), indexed: Vec::new() });
++        Some(request)
++    }
++
++    fn current(&mut self, live: Option<&Owner>) -> Option<&mut Open> {
++        if self.open.as_ref().map(|slot| &slot.owner) != live {
++            self.retire();
++        }
++        self.open.as_mut()
++    }
++
++    fn accept_index(&mut self, live: Option<&Owner>, request: &Request, ids: Vec<String>) -> bool {
++        let Some(slot) = self.current(live) else { return false; };
++        if slot.pending.as_ref() != Some(request) || request.read != Read::Index {
++            return false;
++        }
++        // Bound against the existing drawer's HISTORY_LIMIT and refuse
++        // malformed identities rather than turning them into empty history.
++        let unique: std::collections::BTreeSet<_> = ids.iter().map(String::as_str).collect();
++        if ids.len() > super::super::run_history_drawer::HISTORY_LIMIT
++            || unique.len() != ids.len() || ids.iter().any(|id| id.trim().is_empty())
++        {
++            self.retire();
++            return false;
++        }
++        slot.pending = None;
++        slot.indexed = ids;
++        true
++    }
++
++    fn select(&mut self, live: Option<&Owner>, run: &str) -> Option<Request> {
++        let slot = self.current(live)?;
++        if !slot.indexed.iter().any(|id| id == run) {
++            return None;
++        }
++        let owner = slot.owner.clone();
++        let Some(serial) = self.serial.checked_add(1) else { self.retire(); return None; };
++        self.serial = serial;
++        let request = Request { serial, owner, read: Read::Detail(run.to_owned()) };
++        self.open.as_mut()?.pending = Some(request.clone());
++        Some(request)
++    }
++
++    /// Boundary for either authorized success or error, never a data lookup.
++    /// A success must separately match the real returned run identity before
++    /// handing its data to the reusable drawer.
++    fn finish_detail(&mut self, live: Option<&Owner>, request: &Request, returned_run: &str) -> bool {
++        let Some(slot) = self.current(live) else { return false; };
++        if slot.pending.as_ref() != Some(request)
++            || !matches!(&request.read, Read::Detail(id) if id == returned_run)
++        {
++            return false;
++        }
++        slot.pending = None;
++        true
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use datazen_ui_api::NativeDashboardWidgetSource;
++
++    fn owner(board: &str) -> Owner {
++        Owner {
++            board: board.into(),
++            widget: NativeDashboardWidgetIdentity {
++                id: "same-widget".into(), title: "A".into(), workflow_id: "wf".into(),
++                source: NativeDashboardWidgetSource::LegacyDefaultChart { native_id: 1 },
++                captured_run_id: None,
++            },
++        }
++    }
++
++    #[test]
++    fn cannot_deliver_old_index_after_board_switch_or_same_drawer_reopen() {
++        let a = owner("a");
++        let b = owner("b");
++        let mut lease = Lease::default();
++        let old = lease.begin(a.clone()).unwrap();
++        assert!(!lease.accept_index(Some(&b), &old, vec!["r".into()]));
++        assert!(!lease.accept_index(Some(&a), &old, vec!["r".into()]));
++        let new = lease.begin(a.clone()).unwrap();
++        assert!(!lease.accept_index(Some(&a), &old, vec!["r".into()]));
++        assert!(lease.accept_index(Some(&a), &new, vec!["r".into()]));
++        assert!(!lease.accept_index(Some(&a), &new, Vec::new()));
++    }
++
++    #[test]
++    fn rejects_unindexed_wrong_run_late_duplicate_and_changed_live_widget() {
++        let a = owner("a");
++        let mut lease = Lease::default();
++        let index = lease.begin(a.clone()).unwrap();
++        assert!(lease.accept_index(Some(&a), &index, vec!["r1".into(), "r2".into()]));
++        assert!(lease.select(Some(&a), "foreign").is_none());
++        let first = lease.select(Some(&a), "r1").unwrap();
++        let second = lease.select(Some(&a), "r2").unwrap();
++        assert!(!lease.finish_detail(Some(&a), &first, "r1"));
++        assert!(!lease.finish_detail(Some(&a), &second, "r1"));
++        assert!(lease.finish_detail(Some(&a), &second, "r2"));
++        assert!(!lease.finish_detail(Some(&a), &second, "r2"));
++        let third = lease.select(Some(&a), "r1").unwrap();
++        let mut changed = a.clone();
++        changed.widget.workflow_id = "different-workflow".into();
++        assert!(!lease.finish_detail(Some(&changed), &third, "r1"));
++        assert!(lease.select(Some(&a), "r1").is_none());
++    }
++
++    #[test]
++    fn malformed_index_never_admits_detail() {
++        let a = owner("a");
++        let mut lease = Lease::default();
++        let index = lease.begin(a.clone()).unwrap();
++        assert!(!lease.accept_index(Some(&a), &index, vec!["r".into(), "r".into()]));
++        assert!(lease.select(Some(&a), "r").is_none());
++    }
++}

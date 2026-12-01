@@ -1,0 +1,100 @@
+diff --git a/crates/datazen-ui/src/components/sql_editor/completion/schema_completion.rs b/crates/datazen-ui/src/components/sql_editor/completion/schema_completion.rs
+index 09ba339100047721177a2009e60fd34e5f2d8c80..498b369b664b1b5d1c15e090a28982403d6557af 100644
+--- a/crates/datazen-ui/src/components/sql_editor/completion/schema_completion.rs
++++ b/crates/datazen-ui/src/components/sql_editor/completion/schema_completion.rs
+@@ -246,6 +246,55 @@ fn relation_kind_text(kind: EditorRelationKind) -> &'static str {
+ /*  Column completions from one relation                                      */
+ /* -------------------------------------------------------------------------- */
+ 
++/// The parser/owner must prove this replacement context before requesting
++/// insertion. A qualified range covers only the column, never the existing dot.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum OwnedColumnSite {
++    Projection,
++    AfterVerifiedQualifier,
++    Unsupported,
++}
++
++/// Build insertion candidates from one verified scope binding. Owner tokens
++/// belong to the caller (e.g. session + draft + revision + statement + binding).
++/// This function neither resolves aliases nor authorizes a document edit.
++pub fn owned_column_candidates<Owner: Eq>(
++    issued_owner: &Owner,
++    current_owner: &Owner,
++    site: OwnedColumnSite,
++    verified_relation_key: &str,
++    relation: &EditorRelationMetadata,
++    alias: Option<&SqlIdentifierSegment>,
++    include_table_prefix: bool,
++    dialect: &SqlCompletionDialect,
++    quote_policy: CompletionQuotePolicy,
++) -> Vec<SchemaCompletionItem> {
++    if issued_owner != current_owner || site == OwnedColumnSite::Unsupported
++        || verified_relation_key.is_empty() || verified_relation_key != relation.key.as_str()
++    {
++        return Vec::new();
++    }
++
++    // Use a parsed, decoded identifier segment, never a SQL fragment.
++    let qualifier = alias.unwrap_or(&relation.identity.name);
++    if qualifier.name.is_empty() || qualifier.name.chars().any(char::is_control) {
++        return Vec::new();
++    }
++    let prefix = if site != OwnedColumnSite::Projection || !include_table_prefix {
++        String::new()
++    } else if qualifier.quoted {
++        dialect.quote_identifier(&qualifier.name)
++    } else {
++        let folded = dialect.fold_unquoted_identifier(&qualifier.name);
++        if dialect.should_quote_identifier(&folded) {
++            dialect.quote_identifier(&folded)
++        } else {
++            folded
++        }
++    };
++    column_completions_from_relation(relation, &prefix, dialect, quote_policy)
++}
++
+ /// Build column completions from a single relation's metadata.
+ ///
+ /// Quoting policies:
+diff --git a/crates/datazen-ui/tests/schema_completion.rs b/crates/datazen-ui/tests/schema_completion.rs
+index bc3f815938faf889284ba8481cffdc44e96504b8..34c5642ce1adb860ce02d839683577adb9fa48d5 100644
+--- a/crates/datazen-ui/tests/schema_completion.rs
++++ b/crates/datazen-ui/tests/schema_completion.rs
+@@ -1229,3 +1229,35 @@ fn produce_projection_falls_back_when_visible_bindings_resolve_to_nothing() {
+     let labels: Vec<&str> = out.iter().map(|c| c.label.as_str()).collect();
+     assert_eq!(labels, vec!["id"], "the all-columns fallback still runs");
+ }
++
++#[test]
++fn owned_projection_insertions_keep_equal_column_names_distinct_until_apply() {
++    use sc::OwnedColumnSite::*;
++    let dialect = sc::SqlCompletionDialect::for_dialect_id("postgresql");
++    let a = rel("accounts", &["private"], &[("id", "int", false, false)]);
++    let b = rel("purchases", &["other"], &[("id", "int", false, false)]);
++    let alias_a = SqlIdentifierSegment::new("a", false);
++    let alias_b = SqlIdentifierSegment::new("B", false);
++    let owner_a = ("session", 13u64, 7u64, 0usize, 0usize);
++    let owner_b = ("session", 13u64, 7u64, 0usize, 1usize);
++    let get = |issued: &_, current: &_, site, key: &str, metadata: &_, alias: &_, prefix| {
++        sc::owned_column_candidates(issued, current, site, key, metadata, Some(alias),
++            prefix, &dialect, CompletionQuotePolicy::Unquoted)
++            .into_iter().filter_map(|item| item.apply).collect::<Vec<_>>()
++    };
++    assert_eq!(get(&owner_a, &owner_a, Projection, &a.key, &a, &alias_a, true), ["a.id"]);
++    assert_eq!(get(&owner_b, &owner_b, Projection, &b.key, &b, &alias_b, true), ["b.id"]);
++    assert_eq!(get(&owner_a, &owner_a, Projection, &a.key, &a, &alias_a, false), ["id"]);
++    assert_eq!(get(&owner_a, &owner_a, AfterVerifiedQualifier, &a.key, &a, &alias_a, true), ["id"]);
++    assert!(get(&owner_a, &owner_b, Projection, &a.key, &a, &alias_a, true).is_empty());
++    assert!(get(&owner_a, &owner_a, Projection, &a.key, &b, &alias_b, true).is_empty());
++    assert!(get(&owner_a, &owner_a, Unsupported, &a.key, &a, &alias_a, true).is_empty());
++
++    let quoted = rel("accounts", &["private"], &[("two words", "text", false, false),
++                                                 ("say\"hi", "text", false, false)]);
++    let quoted_alias = SqlIdentifierSegment::new("spaced.alias", true);
++    assert_eq!(get(&owner_a, &owner_a, Projection, &quoted.key, &quoted, &quoted_alias, true),
++               ["\"spaced.alias\".\"two words\"", "\"spaced.alias\".\"say\"\"hi\""]);
++    assert_eq!(get(&owner_a, &owner_a, AfterVerifiedQualifier, &quoted.key, &quoted, &quoted_alias, true),
++               ["\"two words\"", "\"say\"\"hi\""]);
++}
