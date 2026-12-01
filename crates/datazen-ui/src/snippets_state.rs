@@ -43,6 +43,7 @@ pub(crate) struct NativeSnippetAdd {
     pub(crate) sql: TextEdit,
     pub(crate) description: TextEdit,
     pub(crate) open_help: Option<&'static str>,
+    pub(crate) template_height: Option<f32>,
     pub(crate) error: Option<String>,
     pub(crate) may_refresh_after_error: bool,
     legacy: LegacyUi,

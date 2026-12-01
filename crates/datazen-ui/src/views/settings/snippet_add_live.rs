@@ -9,6 +9,8 @@ use crate::icons::{ICON_CODE_2, ICON_PENCIL, ICON_PLUS, ICON_TRASH};
 use crate::state_def::AppState;
 use crate::ui::{dialog::Dialog, field::TextField, kit::kit, tooltip::Tooltip};
 
+const TEMPLATE_MIN_HEIGHT: f32 = 118.0;
+const TEMPLATE_MAX_HEIGHT: f32 = 320.0;
 const CAPTION: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 
 pub(super) fn section(state: &AppState, k: &Kit) -> El {
@@ -182,11 +184,13 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
             prefix_help,
         )
     };
+    let height = if owned { draft.template_height.unwrap_or(TEMPLATE_MIN_HEIGHT) } else { TEMPLATE_MIN_HEIGHT };
     let input = text_input(&draft.sql, CAPTION.mono())
-        .key("snippet-sql-input").label(sql).w_full().h(118.0)
+        .key("snippet-sql-input").label(sql).w_full().h(height)
         .px(12.0).py(8.0).radius(radius).fill(k.c.surface_base)
         .border(1.0, k.c.border_base).color(k.c.text_base)
         .caret(k.c.text_base, k.selection());
+    let input = if owned { input.placeholder(t("query.snippets.templatePlaceholder"), k.c.text_faint) } else { input };
     let input = if writing {
         input.disabled(true)
     } else {
@@ -212,6 +216,11 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 .on_edit(|s: &mut AppState| &mut s.native_snippet_add.description)
                 .build(dark)));
     }
+    let input = if owned {
+        col().key("snippet-template-resizable").w_full().min_w(0.0)
+            .child(input)
+            .child(template_resize_grip(epoch, height, writing, k))
+    } else { input };
     body = body.child(field(sql, input, template_help));
 
     let cancel = t("common.cancel");
@@ -247,6 +256,72 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     }
     dialog.footer(cancel_button).footer(save_button).build(&panel, layer);
     layer.extend(hints);
+}
+
+fn template_resize_height(start: f32, dy: f32) -> f32 {
+    if dy.is_finite() {
+        (start + dy).clamp(TEMPLATE_MIN_HEIGHT, TEMPLATE_MAX_HEIGHT)
+    } else {
+        start
+    }
+}
+
+fn template_resize_grip(epoch: u64, height: f32, writing: bool, k: &Kit) -> El {
+    const KEY: &str = "snippet-template-resize";
+    let current = move |s: &AppState| s.on_editor_settings() && s.native_snippet_add.open
+        && s.native_snippet_add.epoch == epoch && s.supports_async_snippets()
+        && !s.native_snippet_write_pending();
+    let grip = row().key(KEY).pin(None, None, Some(2.0), Some(2.0)).size(18.0, 18.0)
+        .role("separator").label(t("settings.nativeSnippet.resizeTemplate"))
+        .a11y_value(format!("{height:.0} px"))
+        .center().child(text("◢").font(CAPTION).color(k.c.text_muted));
+    if writing { return grip; }
+    grip.focusable(true).focus_ring(2.0, 2.0, k.c.border_focus)
+        .cursor(rune::Cursor::ResizeRow)
+        .on_drag(move |s: &mut AppState, drag, _| {
+            if !current(s) { return; }
+            let draft = &mut s.native_snippet_add;
+            match drag.phase {
+                rune::Phase::Down => {
+                    drag.data = draft.template_height.unwrap_or(TEMPLATE_MIN_HEIGHT);
+                }
+                rune::Phase::Move => {
+                    draft.template_height = Some(template_resize_height(drag.data, drag.dy));
+                }
+                rune::Phase::Up => {
+                    let dy = if drag.cancelled() { 0.0 } else { drag.dy };
+                    draft.template_height = Some(template_resize_height(drag.data, dy));
+                }
+            }
+        })
+        .on_key(move |s: &mut AppState, event, tx| {
+            if !current(s) || tx.focused() != Some(KEY) || event.mods != rune::Mods::default() {
+                return false;
+            }
+            let draft = &mut s.native_snippet_add;
+            let start = draft.template_height.unwrap_or(TEMPLATE_MIN_HEIGHT);
+            draft.template_height = Some(match event.key {
+                rune::Key::Up => template_resize_height(start, -8.0),
+                rune::Key::Down => template_resize_height(start, 8.0),
+                rune::Key::Home => TEMPLATE_MIN_HEIGHT,
+                rune::Key::End => TEMPLATE_MAX_HEIGHT,
+                _ => return false,
+            });
+            true
+        })
+}
+
+#[cfg(test)]
+mod template_resize_tests {
+    use super::*;
+
+    #[test]
+    fn size_is_bounded_and_nonfinite_gestures_preserve_draft() {
+        assert_eq!(template_resize_height(118.0, -5.0), 118.0);
+        assert_eq!(template_resize_height(118.0, 24.0), 142.0);
+        assert_eq!(template_resize_height(240.0, 200.0), 320.0);
+        assert_eq!(template_resize_height(192.0, f32::NAN), 192.0);
+    }
 }
 
 // Local to Add/Edit. A stale hover/key from a retired draft cannot affect the
