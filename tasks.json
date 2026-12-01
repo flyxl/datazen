@@ -56,15 +56,29 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 44,
+    "partial": 43,
     "unverified": 88,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 7,
     "not_applicable": 6,
-    "passed": 2
+    "passed": 3
   },
   "scopedEvidence": {
+    "mac-navigator-export-closeout-d916c825": {
+      "nativeCommit": "d916c82508af7db318ae01e64315a180d31b5195",
+      "nativeBinarySha256": "6b358936436d86fa4ee952ee1e0910383d96d4f7158ea382dc3cdff14f49d761",
+      "reactSourceCommit": "c738685b884b4e4fdaa944aad5242d5ff3f5d430",
+      "comparisonArchiveSha256": "51d1908a0482aabe3dd06ee2b88026f2b0b5adf8a00cd9dde5fa8654ab616e5f",
+      "environment": "macOS arm64，960×640、1152×768、1440×900，1x，英文亮暗。React Chromium 挂载实际组件和匹配目录。Rune 连接独立的 PostgreSQL、MySQL 和 SQLite 实例。R35、刷新、重连及只读菜单截图使用最终构建，其余 Navigator 版面使用同一变更的前一构建。",
+      "layout": "40 组并排截图。Navigator 窄窗下的 200px 侧栏容纳七个工具按钮。R35 核对了控件顺序、长表列表及表单独立滚动、固定底部按钮、格式弹层和权限错误状态。格式列表的宽度及原生控件外观仍有差异。",
+      "behavior": {
+        "DB.navigator": "真实 PostgreSQL 两库两 Schema，验证四个同名表各自的数据、DDL、标签切换及刷新，断开重连后不复用旧作用域。真实 MySQL 两库同名表切换并返回原表。只读表隐藏网格写入和结构编辑入口，尝试编辑后夹具数据保持不变。",
+        "R35": "从工具栏和数据库树入口实测 13 次导出，覆盖三种内容与两种容器的六种组合及全部八种数据格式。执行导出的 SQLite SQL 并独立读取 XLSX、Parquet。实测 PostgreSQL 同名表隔离、SELECT 与 DDL 权限拒绝、目的地拒绝写入、取消在途导出、错误重试及保留原文件。Tab、Shift+Tab、Esc、Enter、方向键与格式选择在对照中检查，成功、取消、失败后核对焦点。"
+      },
+      "tests": "121 条定向 Rune UI 测试、1 条宿主过期会话测试、4 条 PostgreSQL 和 SQLite 仓库实机 E2E 通过。",
+      "scope": "R35 亮暗通过。DB.navigator 的窄窗、跨库与 Schema 隔离、只读写入限制已验证。只读 PostgreSQL 表的右键操作与 React 仍有差异，Types 和数据库值搜索入口也仍可见差异。"
+    },
     "mac-navigator-production-ports-e3b99f25": {
       "nativeCommit": "e3b99f25b370144d45690203ab29a8dde2f713d3",
       "reactSourceCommit": "65e69d01de373b9c0b97bf9c0e8bbeafdea7890a",
@@ -11403,9 +11417,10 @@
         "linux-5c44140-navigator-sqlite-main-pointer-new-query",
         "linux-aa3b319-navigator-sqlite-literal-reserved-prefix",
         "linux-d15af06-navigator-sqlite-literal-reserved-prefix-replay",
-        "mac-navigator-production-ports-e3b99f25"
+        "mac-navigator-production-ports-e3b99f25",
+        "mac-navigator-export-closeout-d916c825"
       ],
-      "notes": "Linux SQLite 已实测连接树展开、断开重开，以及 main 右键打开并聚焦空白查询；aa3b319 验证只隐藏内部 sqlite_ 前缀、保留合法近前缀表和视图。d15 同一冻结 ELF 又以一棵实际只读 SQLite 树复验相同边界，已展开 Views；未创建查询或写入夹具。跨库／schema、其他驱动和树的完整布局仍未验收。 [开发进度，非验收] 840c457：恢复本地 SQLite 查询历史入口；d392243：更新连接菜单陈旧回调保护，接通真实 schema 复制名称。复制 DDL 不在其中。 macOS 本轮验证 Redis 各库键数、函数／存储过程／序列和监控入口，并记录亮暗对照图。整棵树的布局、驱动覆盖及跨库／schema 隔离仍待完整验收。"
+      "notes": "Linux SQLite 已实测连接树展开、断开重开和 main 右键打开并聚焦空白查询。aa3b319 与 d15 验证保留合法近前缀表和视图，隐藏内部 sqlite_，并覆盖只读 SQLite。840c457 恢复本地 SQLite 查询历史，d392243 接通 schema 复制名称并更新陈旧回调保护。macOS 已验证 Redis 各库键数、函数／存储过程／序列和监控入口。d916c825 补验亮暗窄窗、200px 侧栏、PostgreSQL 与 MySQL 跨库／Schema 隔离和只读限制。同名表使用只读检查标签。整项继续开放，Rune 的只读 PostgreSQL 表右键菜单缺少 React 的打开表、打开结构、生成 SQL、新建查询、复制名称和复制 DDL。树上的 PostgreSQL Types 和数据库值搜索入口也仍有差异。"
     },
     {
       "id": "DB.table-data",
@@ -13178,12 +13193,13 @@
         "windows/connection/BatchExportDialog.tsx:264"
       ],
       "scope": "required",
-      "light": "partial",
-      "dark": "after_light",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
-        "mac-navigator-production-ports-e3b99f25"
+        "mac-navigator-production-ports-e3b99f25",
+        "mac-navigator-export-closeout-d916c825"
       ],
-      "notes": "macOS 已核对亮暗对照，实测 SQLite 两表 CSV 和 DDL ZIP，以及取消保存选择后重试。窄窗、其他输出模式、权限、错误、键盘和回焦仍待完整验收。"
+      "notes": "macOS 亮暗验收通过，30 组并排图覆盖窄窗与溢出、格式选择、取消保存和错误状态。正式端口覆盖三种内容、单文件与 ZIP、全部八种格式、跨库和 Schema 隔离。权限拒绝、取消和发布失败保留原目标文件。实测键盘焦点循环、格式选择、重新提交，以及关闭后返回实际工具栏按钮或树节点。"
     },
     {
       "id": "R36",
