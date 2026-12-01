@@ -16,7 +16,7 @@
 #![allow(dead_code)]
 
 use rune::{El, Tx};
-use rune_kit::{Kit, Select as KitSelect, SelectAppearance};
+use rune_kit::{Kit, Placement, Select as KitSelect, SelectAppearance};
 
 /// What the app's handlers configure on the kit select. `build` consumes the wrapper, so the
 /// handlers are folded in last, once the static configuration is in place.
@@ -34,6 +34,7 @@ pub struct Select {
     placeholder: Option<String>,
     label: Option<String>,
     width: Option<f32>,
+    placement: Option<Placement>,
     open: bool,
     disabled: bool,
     toggled: bool,
@@ -52,6 +53,7 @@ impl Select {
             placeholder: None,
             label: None,
             width: None,
+            placement: None,
             open: false,
             disabled: false,
             toggled: false,
@@ -89,6 +91,11 @@ impl Select {
     /// A fixed width; without it the field fills its parent.
     pub fn width(mut self, width: f32) -> Select {
         self.width = Some(width);
+        self
+    }
+
+    pub(crate) fn placement(mut self, placement: Placement) -> Select {
+        self.placement = Some(placement);
         self
     }
 
@@ -150,6 +157,9 @@ impl Select {
             .appearance(SelectAppearance::Field)
             .open(self.open)
             .disabled(self.disabled);
+        if let Some(placement) = self.placement {
+            kit = kit.placement(placement);
+        }
         if let Some(current) = self.current.as_deref() {
             kit = kit.current(Some(current));
         }

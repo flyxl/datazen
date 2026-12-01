@@ -275,19 +275,7 @@ impl Dialog {
         self.dismiss = if keyboard_close {
             let close_key = format!("{}-close", self.key);
             let activated = f.clone();
-            Some(Box::new(move |e| e.on_press_tx(button).on_key(move |state: &mut S, event, tx| {
-                if event.key != rune::Key::Enter
-                    || event.mods != rune::Mods::default()
-                    || !tx.by_keys()
-                    || tx.focused() != Some(close_key.as_str())
-                {
-                    return false;
-                }
-                if !tx.key_repeat() {
-                    activated(state, tx);
-                }
-                true
-            })))
+            Some(Box::new(move |e| focused_enter(e.on_press_tx(button), close_key, activated)))
         } else {
             Some(Box::new(move |e| e.on_press_tx(button)))
         };
@@ -460,4 +448,23 @@ impl Dialog {
                 .child(panel),
         );
     }
+}
+
+/// Give a focused dialog or toolbar button HTML-style Return activation.
+pub(crate) fn focused_enter<S: 'static>(
+    el: El, key: String, action: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    el.on_key(move |state: &mut S, event, tx| {
+        if event.key != rune::Key::Enter
+            || event.mods != rune::Mods::default()
+            || !tx.by_keys()
+            || tx.focused() != Some(key.as_str())
+        {
+            return false;
+        }
+        if !tx.key_repeat() {
+            action(state, tx);
+        }
+        true
+    })
 }

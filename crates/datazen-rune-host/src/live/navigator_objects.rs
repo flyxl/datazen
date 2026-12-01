@@ -79,6 +79,7 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
         generation: session.generation,
         attachment_token,
         engine: driver.driver_type(),
+        default_database: session.database.clone(),
         object_kinds,
         object_databases,
         database_counts,

@@ -53,6 +53,7 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
         generation: 7,
         attachment_token: "current-pool".into(),
         engine: "sqlite".into(),
+        default_database: Some("main".into()),
         object_kinds: vec![SchemaKind::Trigger],
         object_databases: vec!["main".into()],
         database_counts: false,

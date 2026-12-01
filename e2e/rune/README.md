@@ -38,9 +38,8 @@ any other database or marker before mutating anything. Each journey creates
 and removes only its own randomized tables or schema. This verifies connection,
 catalog/browse, SQL result, and committed inline edit against the selected
 server and compares persisted rows using an independent CLI process.
-PostgreSQL verifies a non-default schema and safe refusal of same-name
-relations when the UI only carries a bare table name. Explicitly selecting one
-homonymous relation across namespaces remains separate work.
+PostgreSQL verifies non-default schemas and read-only Navigator tabs that
+retain the exact schema when a table name appears in multiple namespaces.
 Both engines verify ordered columns/types/nullability, all indexes with
 column order and uniqueness, and an ordered composite FK from actual server
 metadata. MySQL also compares the complete rendered table DDL against

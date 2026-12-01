@@ -185,7 +185,7 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
         toolbar = toolbar.on_ai_chat(|state: &mut AppState| state.toggle_ai_chat());
     }
     toolbar = toolbar.on_er_diagram(AppState::open_er)
-        .on_batch_export(super::navigator::native_batch_export::open_toolbar);
+        .on_batch_export_tx(super::navigator::native_batch_export::open_toolbar);
     toolbar.build(theme).children(state.native_object_search_is_available().then(|| {
         crate::ui::nav::nav_toolbar_button(
             super::navigator::native_object_search::OPEN_KEY,

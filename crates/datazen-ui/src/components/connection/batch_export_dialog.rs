@@ -216,6 +216,7 @@ impl BatchExportVm {
 }
 
 pub type CloseFn<S> = Rc<dyn Fn(&mut S) + 'static>;
+type CloseTxFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 pub type TableFn<S> = Rc<dyn Fn(&mut S, String) + 'static>;
 pub type ModeFn<S> = Rc<dyn Fn(&mut S, BatchExportMode) + 'static>;
 pub type FormatFn<S> = Rc<dyn Fn(&mut S, DataFormat) + 'static>;
@@ -228,7 +229,7 @@ pub type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 pub struct BatchExportDialog<'a, S: 'static> {
     key: &'a str,
     vm: &'a BatchExportVm,
-    close: Option<CloseFn<S>>,
+    close: Option<CloseTxFn<S>>,
     toggle_table: Option<TableFn<S>>,
     select_all: Option<CloseFn<S>>,
     clear_all: Option<CloseFn<S>>,
@@ -265,7 +266,11 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
 
     /// Header close / Escape / footer cancel. Suppressed while exporting, like
     /// React's `onClose={exporting ? () => undefined : onClose}`.
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_close(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_close_tx(move |state, _| f(state))
+    }
+
+    pub(crate) fn on_close_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.close = Some(Rc::new(f));
         self
     }
@@ -352,12 +357,14 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             BatchExportStatus::Success | BatchExportStatus::Aborted
         );
 
+        let body_limit = rune::memo::window_layout(&format!("{key}-layer"))
+            .map_or(448.0, |[_, _, _, height]| (height * 0.7).min((height - 136.0).max(0.0)));
         let mut dialog = Dialog::new(key, t("batchExport.title"))
             .open(true)
             .open_epoch(vm.open_epoch)
             .width(512.0)
             .fit()
-            .body_max_height(408.0)
+            .body_max_height(body_limit)
             .header_pad((18.0, 14.0))
             .body_pad((18.0, 14.0))
             .footer_pad((16.0, 10.0))
@@ -366,38 +373,47 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         for footer in self.footer(k, settled, exporting) {
             dialog = dialog.footer(footer);
         }
-        for child in self.body(k, dark, settled, exporting, layer) {
+        let mut popovers = Vec::new();
+        for child in self.body(k, dark, settled, exporting, &mut popovers) {
             dialog = dialog.child(child);
         }
 
         // While exporting, Escape/press-outside must not dismiss (React's guard).
         let close = self.close.clone();
-        dialog = dialog.on_close(move |s: &mut S| {
+        dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, tx| {
             if !exporting {
                 if let Some(close) = &close {
-                    close(s);
+                    close(s, tx);
                 }
             }
         });
         // `Dialog` also uses the same handler for its header close button, so
         // the guard covers React's three dismissal paths at once.
         dialog.build(k, layer);
+        layer.extend(popovers);
     }
 
     // ---- footer ---------------------------------------------------------------
 
     fn footer(&self, k: &Kit, settled: bool, exporting: bool) -> Vec<El> {
+        use crate::ui::dialog::focused_enter;
+
         let key = self.key;
         let vm = self.vm;
 
         if settled {
-            let mut close = Button::new(t("common.close"))
+            let button_key = format!("{key}-footer-close");
+            let close = Button::new(t("common.close"))
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular);
-            if let Some(cb) = self.close.clone() {
-                close = close.on_press(move |s: &mut S| cb(s));
-            }
-            return vec![close.build(k).key(format!("{key}-footer-close"))];
+            let close = close.build(k).key(button_key.clone());
+            return vec![match self.close.clone() {
+                Some(cb) => {
+                    let press = cb.clone();
+                    focused_enter(close.on_press_tx(move |s, tx| press(s, tx)), button_key, move |s, tx| cb(s, tx))
+                }
+                None => close,
+            }];
         }
 
         let mut buttons = Vec::new();
@@ -418,25 +434,33 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             buttons.push(cancel.build(k).key(format!("{key}-footer-cancel-export")));
         }
 
-        let mut cancel = Button::new(t("common.cancel"))
+        let cancel_key = format!("{key}-footer-cancel");
+        let cancel = Button::new(t("common.cancel"))
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Regular)
-            .disabled(exporting);
-        if let Some(cb) = self.close.clone() {
-            cancel = cancel.on_press(move |s: &mut S| cb(s));
-        }
-        buttons.push(cancel.build(k).key(format!("{key}-footer-cancel")));
+            .disabled(exporting)
+            .build(k).key(cancel_key.clone());
+        buttons.push(match self.close.clone().filter(|_| !exporting) {
+            Some(cb) => {
+                let press = cb.clone();
+                focused_enter(cancel.on_press_tx(move |s, tx| press(s, tx)), cancel_key, move |s, tx| cb(s, tx))
+            }
+            None => cancel,
+        });
 
         let label = if exporting {
             t("batchExport.exporting")
         } else {
             t("batchExport.export")
         };
-        let mut export = Button::new(label)
+        let export_key = format!("{key}-footer-export");
+        let disabled = exporting || vm.locked() || vm.selected.is_empty();
+        let export = Button::new(label)
             .variant(ButtonVariant::Contrast)
             .control_size(ControlSize::Regular)
-            .disabled(exporting || vm.locked() || vm.selected.is_empty());
-        if let Some(cb) = self.export.clone() {
+            .disabled(disabled)
+            .build(k).key(export_key.clone());
+        buttons.push(if let Some(cb) = self.export.clone().filter(|_| !disabled) {
             let request = ExportRequest {
                 selected_tables: vm
                     .tables
@@ -448,9 +472,13 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                 data_format: vm.data_format,
                 output_mode: vm.output_mode,
             };
-            export = export.on_press_tx(move |s: &mut S, tx| cb(s, request.clone(), tx));
-        }
-        buttons.push(export.build(k).key(format!("{key}-footer-export")));
+            let press = cb.clone();
+            let click_request = request.clone();
+            focused_enter(export.on_press_tx(move |s, tx| press(s, click_request.clone(), tx)),
+                export_key, move |s, tx| cb(s, request.clone(), tx))
+        } else {
+            export
+        });
         buttons
     }
 

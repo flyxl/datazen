@@ -22,7 +22,7 @@
 use std::rc::Rc;
 
 use rune::tok::{self, type_};
-use rune::{col, icon, row, text, El};
+use rune::{col, icon, row, text, El, Tx};
 
 use crate::i18n::t;
 use crate::icons::{
@@ -140,6 +140,7 @@ impl ContentToolbarVm {
 }
 
 type Action<S> = Rc<dyn Fn(&mut S)>;
+type ActionTx<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 #[allow(dead_code)] // callback bundle; wired by chrome::content_toolbar
 struct Actions<S> {
@@ -148,7 +149,7 @@ struct Actions<S> {
     er_diagram: Option<Action<S>>,
     objects: Option<Action<S>>,
     privileges: Option<Action<S>>,
-    batch_export: Option<Action<S>>,
+    batch_export: Option<ActionTx<S>>,
     docs: Option<Action<S>>,
     ai_chat: Option<Action<S>>,
     detail: Option<Action<S>>,
@@ -206,7 +207,10 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
         self.actions.privileges = Some(Rc::new(f));
         self
     }
-    pub fn on_batch_export(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_batch_export(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_batch_export_tx(move |state, _| f(state))
+    }
+    pub(crate) fn on_batch_export_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.actions.batch_export = Some(Rc::new(f));
         self
     }
@@ -322,7 +326,7 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
             ));
         }
         if vm.show_batch_export && vm.show_new_query {
-            bar = bar.child(button(
+            let mut export = button::<S>(
                 &theme,
                 "conn-toolbar-export",
                 None,
@@ -331,8 +335,17 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 &ICON_DOWNLOAD,
                 vm.compact,
                 false,
-                &self.actions.batch_export,
-            ));
+                &None,
+            );
+            if let Some(action) = self.actions.batch_export {
+                let press = action.clone();
+                export = crate::ui::dialog::focused_enter(
+                    export.on_press_tx(move |state: &mut S, tx| press(state, tx)),
+                    "conn-toolbar-export".into(),
+                    move |state, tx| action(state, tx),
+                );
+            }
+            bar = bar.child(export);
         }
 
         if !vm.has_context_bar {

@@ -123,7 +123,7 @@ pub fn build(
 
     let plain_home = super::connection_page::plain_connections_home(state, vm);
     // 48pt toolbar: React omits it entirely on a KV panel.
-    if plain_home || (state.active == crate::types::Section::Workspace && state.selected_bound_table().is_some()) {
+    if plain_home {
         root = root.child(row().key("content-toolbar-absent").h(0.0));
     } else if state.native_kv.is_some() && state.active == crate::types::Section::Workspace {
         root = root.child(row().key("content-toolbar-absent").h(0.0));

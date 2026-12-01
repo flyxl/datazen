@@ -58,6 +58,12 @@ impl Work {
             Ok(()) => Outcome::Saved,
             Err(ExportError::Cancelled) => Outcome::Aborted,
             Err(ExportError::Validation(error)) => Outcome::Failed(error),
+            Err(ExportError::Io(error)) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                Outcome::Failed("Permission was denied for the selected export destination.".into())
+            }
+            Err(ExportError::Io(_)) => {
+                Outcome::Failed("Could not write the selected export destination.".into())
+            }
             Err(_) => Outcome::Failed("The selected tables could not be exported.".into()),
         };
         let _ = self.reply.send(outcome);
@@ -117,14 +123,18 @@ impl Work {
                     )
                     .await
                     .map_err(|_| invalid("Could not read a selected object's definition."))?;
-                table.ddl = Some(
-                    ddl.data
-                        .get("ddl")
-                        .and_then(serde_json::Value::as_str)
-                        .filter(|ddl| !ddl.trim().is_empty())
-                        .ok_or_else(|| invalid("A selected object has no definition."))?
-                        .to_owned(),
-                );
+                let mut ddl = ddl
+                    .data
+                    .get("ddl")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|ddl| !ddl.trim().is_empty())
+                    .ok_or_else(|| invalid("A selected object has no definition."))?
+                    .trim_end()
+                    .to_owned();
+                if !ddl.ends_with(';') {
+                    ddl.push(';');
+                }
+                table.ddl = Some(ddl);
             }
             if export_request.mode != export::ExportMode::StructureOnly
                 && export_request.data_format == export::DataFormat::SqlUpdate

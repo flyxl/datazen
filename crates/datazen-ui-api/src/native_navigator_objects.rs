@@ -12,6 +12,7 @@ pub struct Attachment {
     pub generation: u32,
     pub attachment_token: String,
     pub engine: String,
+    pub default_database: Option<String>,
     pub object_kinds: Vec<ObjectKind>,
     pub object_databases: Vec<String>,
     pub database_counts: bool,

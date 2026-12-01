@@ -188,8 +188,7 @@ fn build_rows<S: 'static>(
     let mut buttons = row()
         .key("navigator-toolbar-buttons")
         .gap(2.0)
-        .center_y()
-        .shrink();
+        .center_y();
     if let Some(press) = host.on_export.clone() {
         buttons = buttons.child(tool_button::<S>(
             "navigator-export",
@@ -252,7 +251,6 @@ fn build_rows<S: 'static>(
         .key("navigator-title-row-content")
         .w_full()
         .h(TITLE_ROW_HEIGHT - 1.0)
-        .gap(8.0)
         .center_y()
         .justify_between()
         .px(8.0)
@@ -261,8 +259,8 @@ fn build_rows<S: 'static>(
                 .key(title_key)
                 .font(rune::TextStyle::new(13.0, 600.0).lh(18.0))
                 .color(palette.fg)
-                .truncate()
-                .min_w(0.0),
+                .shrink()
+                .truncate(),
         )
         .child(buttons);
     layer.push(

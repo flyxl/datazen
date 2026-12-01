@@ -19,6 +19,8 @@ use crate::ui::{
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
+const DIALOG_KEY: &str = "batch-export-dialog";
+const TOOLBAR_OPENER: &str = "conn-toolbar-export";
 
 #[derive(Clone)]
 pub(crate) struct Scope {
@@ -36,6 +38,8 @@ pub(crate) struct NativeBatchExport {
     job: Option<Job>,
     menu: Option<Menu>,
     epoch: u64,
+    opener: Option<(String, bool)>,
+    keyboard_submit: bool,
 }
 
 struct Menu {
@@ -43,6 +47,7 @@ struct Menu {
     scope: Scope,
     owner: Attachment,
     lease: Rc<()>,
+    opener: String,
 }
 
 fn owner(state: &AppState) -> Option<Attachment> {
@@ -110,7 +115,7 @@ pub(crate) fn available(state: &AppState, scope: &Scope) -> bool {
 }
 
 fn toolbar_scope(state: &AppState) -> Option<Scope> {
-    owner(state)?;
+    let owner = owner(state)?;
     let catalog = state.desktop_catalog.as_ref()?;
     if let Some(target) = state.selected_bound_table() {
         return Some(Scope {
@@ -119,25 +124,27 @@ fn toolbar_scope(state: &AppState) -> Option<Scope> {
             table: Some(target.table.clone()),
         });
     }
+    if let Some(table) = state.selected_table() {
+        let mut paths = super::port_host::relation_paths(catalog, &table);
+        let (database, schema) = paths.next()?;
+        if paths.next().is_some() {
+            return None;
+        }
+        return Some(Scope {
+            database: database.to_owned(),
+            schema: Some(schema.to_owned()),
+            table: Some(table.clone()),
+        });
+    }
     let database = state
-        .desktop
-        .native_query_database_context()
-        .map(|ctx| ctx.current.database)
-        .or_else(|| {
-            catalog
-                .databases
-                .first()
-                .map(|database| database.name.clone())
-        })?;
-    let table = state
-        .tabs
-        .selected()
-        .filter(|tab| tab.kind == datazen_ui_api::TabKind::Table)
-        .map(|tab| tab.title.clone());
+        .query_database_target()
+        .filter(|target| target.connection_id == owner.connection)
+        .map(|target| target.database)
+        .or(owner.default_database)?;
     Some(Scope {
         database,
         schema: None,
-        table,
+        table: None,
     })
 }
 
@@ -145,13 +152,13 @@ pub(crate) fn toolbar_available(state: &AppState) -> bool {
     toolbar_scope(state).is_some_and(|scope| available(state, &scope))
 }
 
-pub(crate) fn open_toolbar(state: &mut AppState) {
+pub(crate) fn open_toolbar(state: &mut AppState, tx: &mut Tx) {
     if let Some(scope) = toolbar_scope(state) {
-        open(state, scope);
+        open(state, scope, TOOLBAR_OPENER, tx);
     }
 }
 
-pub(crate) fn open(state: &mut AppState, scope: Scope) {
+pub(crate) fn open(state: &mut AppState, scope: Scope, opener: &str, tx: &mut Tx) {
     if active(state) {
         return;
     }
@@ -202,8 +209,11 @@ pub(crate) fn open(state: &mut AppState, scope: Scope) {
     export.vm.reset_on_open();
     export.owner = Some(owner);
     export.menu = None;
+    let ring = tx.by_keys() || tx.focus_visible();
+    export.opener = Some((opener.to_owned(), ring));
     state.navigator_connection_menu = None;
     state.navigator_table_structure_menu = None;
+    tx.focus(format!("{DIALOG_KEY}-close"), ring);
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
@@ -222,13 +232,14 @@ pub(crate) fn clear(state: &mut AppState) {
     };
 }
 
-pub(crate) fn bind(state: &AppState, row: El, scope: Scope) -> El {
+pub(crate) fn bind(state: &AppState, row: El, scope: Scope, opener: &str) -> El {
     if !available(state, &scope) {
         return row;
     }
     let Some(shown) = owner(state) else {
         return row;
     };
+    let opener = opener.to_owned();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if owner(state).as_ref() == Some(&shown) && available(state, &scope) {
             state.navigator_connection_menu = None;
@@ -238,6 +249,7 @@ pub(crate) fn bind(state: &AppState, row: El, scope: Scope) -> El {
                 scope: scope.clone(),
                 owner: shown.clone(),
                 lease: Rc::new(()),
+                opener: opener.clone(),
             });
         }
     })
@@ -258,20 +270,22 @@ fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let close = menu.lease.clone();
     let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
     let _ = context_menu::<AppState>("navigator-batch-export-menu", anchor, Some(menu.point))
-        .item(Item::<AppState>::new(menu_label()).on_select(move |state| {
-            if state
-                .native_batch_export
-                .menu
-                .as_ref()
-                .is_some_and(|menu| Rc::ptr_eq(&menu.lease, &choose))
-            {
-                if let Some(menu) = state.native_batch_export.menu.take() {
-                    if owner(state).as_ref() == Some(&menu.owner) {
-                        open(state, menu.scope);
+        .item(
+            Item::<AppState>::new(menu_label()).on_select_tx(move |state, tx| {
+                if state
+                    .native_batch_export
+                    .menu
+                    .as_ref()
+                    .is_some_and(|menu| Rc::ptr_eq(&menu.lease, &choose))
+                {
+                    if let Some(menu) = state.native_batch_export.menu.take() {
+                        if owner(state).as_ref() == Some(&menu.owner) {
+                            open(state, menu.scope, &menu.opener, tx);
+                        }
                     }
                 }
-            }
-        }))
+            }),
+        )
         .on_close(move |state| {
             if state
                 .native_batch_export
@@ -336,6 +350,7 @@ fn submit(state: &mut AppState, request: ExportRequest, tx: &mut Tx) {
     };
     let export = &mut state.native_batch_export;
     let epoch = export.epoch;
+    export.keyboard_submit = tx.by_keys() || tx.focus_visible();
     export.selected_names = request.selected_tables;
     export.vm.status = BatchExportStatus::Exporting;
     export.vm.error = None;
@@ -364,10 +379,12 @@ fn picked(state: &mut AppState, epoch: u64, spec: Spec, result: FileDialogResult
         Ok(None) => {
             form(state).status = BatchExportStatus::Form;
             form(state).progress = None;
+            focus_export(state, tx);
             return;
         }
         Err(_) => {
             form_error(state, t("common.exportFailed").to_owned());
+            focus_export(state, tx);
             return;
         }
     };
@@ -379,7 +396,25 @@ fn picked(state: &mut AppState, epoch: u64, spec: Spec, result: FileDialogResult
             state.native_batch_export.job = Some(job);
             tx.wake_after(POLL_INTERVAL);
         }
-        Err(error) => form_error(state, error),
+        Err(error) => {
+            form_error(state, error);
+            focus_export(state, tx);
+        }
+    }
+}
+
+fn focus_export(state: &AppState, tx: &mut Tx) {
+    tx.focus(
+        format!("{DIALOG_KEY}-footer-export"),
+        state.native_batch_export.keyboard_submit,
+    );
+}
+
+fn close(state: &mut AppState, tx: &mut Tx) {
+    let opener = state.native_batch_export.opener.take();
+    clear(state);
+    if let Some((key, ring)) = opener {
+        tx.return_focus(key, ring || tx.by_keys() || tx.focus_visible());
     }
 }
 
@@ -432,15 +467,20 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             export.vm.status = BatchExportStatus::Aborted;
             export.vm.partial_deleted = true;
         }
-        Outcome::Failed(error) => form_error(state, error),
+        Outcome::Failed(error) => {
+            form_error(state, error);
+            focus_export(state, tx);
+            return true;
+        }
     }
+    tx.focus(format!("{DIALOG_KEY}-footer-close"), export.keyboard_submit);
     true
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     mount_menu(state, dark, layer);
-    BatchExportDialog::new("batch-export-dialog", &state.native_batch_export.vm)
-        .on_close(clear)
+    BatchExportDialog::new(DIALOG_KEY, &state.native_batch_export.vm)
+        .on_close_tx(close)
         .on_toggle_table(|state, table| {
             let vm = form(state);
             if vm.selected.contains(&table) {
@@ -460,7 +500,10 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             vm.data_format = format;
             vm.format_open = false;
         })
-        .on_format_open(|state| form(state).format_open = true)
+        .on_format_open(|state| {
+            let vm = form(state);
+            vm.format_open = !vm.format_open;
+        })
         .on_format_close(|state| form(state).format_open = false)
         .on_output_mode(|state, output| form(state).output_mode = output)
         .on_export_tx(submit)

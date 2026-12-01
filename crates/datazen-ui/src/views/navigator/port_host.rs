@@ -318,6 +318,31 @@ fn expand_connection(state: &mut AppState, id: &str, section: &str, toggle: bool
     }
 }
 
+pub(super) fn relation_paths<'a>(catalog: &'a datazen_ui_api::Catalog, table: &'a str)
+    -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
+    catalog.databases.iter().flat_map(move |db| {
+        db.schemas.iter().flat_map(move |schema| {
+            schema.tables.iter().chain(&schema.views)
+                .filter(move |name| name.as_str() == table)
+                .map(move |_| (db.name.as_str(), schema.name.as_str()))
+        })
+    })
+}
+
+fn open_relation(state: &mut AppState, database: String, schema: &str, table: String) {
+    let ambiguous = state.desktop_catalog.as_ref().is_some_and(|catalog|
+        relation_paths(catalog, &table).nth(1).is_some());
+    if !ambiguous {
+        state.open_table_tab(&table);
+        return;
+    }
+    let Some(connection) = state.desktop_connection.clone() else { return };
+    let Some(session) = state.navigator_value_search_session_generation else { return };
+    state.open_bound_table_tab(datazen_ui_api::NativeStructureTarget {
+        connection, session, database, schema: schema.to_owned(), table,
+    });
+}
+
 pub(crate) fn collapse_all(state: &mut AppState) {
     native_objects::collapse_all(state);
     let profiles = state.visible_connections();
@@ -363,6 +388,7 @@ fn row_key(row: &NavigatorRow) -> Option<String> {
 
 fn bind_context(
     el: El,
+    key: Option<&str>,
     state: &AppState,
     row: &NavigatorRow,
     profiles: &[ConnectionProfile],
@@ -390,12 +416,12 @@ fn bind_context(
                 el
             }
         }
-        NavigatorRow::Db { db_name, .. } => object_structure::bind_database(state, db_name, el),
+        NavigatorRow::Db { db_name, .. } => object_structure::bind_database(state, db_name, el, key.unwrap_or_default()),
         NavigatorRow::Schema {
             db_name,
             schema_name,
             ..
-        } => object_structure::bind_schema(state, db_name, schema_name, el),
+        } => object_structure::bind_schema(state, db_name, schema_name, el, key.unwrap_or_default()),
         NavigatorRow::Table {
             item,
             db_name,
@@ -407,11 +433,12 @@ fn bind_context(
             item.schema.as_deref().unwrap_or_default(),
             &item.name,
             el,
+            key.unwrap_or_default(),
         ),
         NavigatorRow::Table { item, db_name, cat_id: "views", .. } => {
             super::native_batch_export::bind(state, el, super::native_batch_export::Scope {
                 database: db_name.clone(), schema: item.schema.clone(), table: Some(item.name.clone()),
-            })
+            }, key.unwrap_or_default())
         }
         _ => el,
     }
@@ -561,7 +588,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                             state, &database, schema, &name,
                         )
                     {
-                        state.open_table_tab(&name);
+                        open_relation(state, database, schema, name);
                     }
                 }
                 RowAction::SelectKvDb {
@@ -594,20 +621,22 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                 .is_some_and(|kv| kv.navigator_database_is_selected(db_name));
         }
         let mut el = navigator_tree_row(&vm, dark, &host);
-        if let Some(key) = row_key(row) {
+        let key = row_key(row).map(|key| {
             let count = emitted_keys.entry(key.clone()).or_insert(0);
             *count += 1;
-            let key = if *count == 1 {
+            if *count == 1 {
                 key
             } else {
                 format!("{key}-{}", *count)
-            };
+            }
+        });
+        if let Some(key) = &key {
             el = el.key(key);
         }
         if let Some(targets) = &drag_targets {
             el = targets.bind(el, index);
         }
-        tree = tree.child(bind_context(el, state, row, &profiles));
+        tree = tree.child(bind_context(el, key.as_deref(), state, row, &profiles));
     }
     tree
 }
