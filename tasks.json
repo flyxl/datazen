@@ -56,8 +56,8 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 43,
-    "unverified": 89,
+    "partial": 44,
+    "unverified": 88,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 7,
@@ -65,6 +65,19 @@
     "passed": 2
   },
   "scopedEvidence": {
+    "mac-navigator-production-ports-e3b99f25": {
+      "nativeCommit": "e3b99f25b370144d45690203ab29a8dde2f713d3",
+      "reactSourceCommit": "65e69d01de373b9c0b97bf9c0e8bbeafdea7890a",
+      "nativeBinarySha256": "17cb9b082b1e3758dccaf8a864dd6631c693ebe1080393a1423c1b06d82f8c4f",
+      "environment": "macOS arm64，1440×900、1x、en、Light 与 Dark。React Chromium 挂载实际组件并提供同一夹具的数据。Rune 调试构建通过正式端口连接临时 Redis、PostgreSQL、MySQL、SQLite。",
+      "comparisonArchiveSha256": "c07f1e9bd3c9fb655e9cd58e055e5348c918db74f5ece00bd5b9861d7fc1985c",
+      "layout": "16 组并排截图覆盖 Redis 各库计数、PG 对象树、函数与过程定义、Server 子菜单、进程列表、服务器状态和批量导出。原生控件间距有差异。",
+      "behavior": {
+        "DB.navigator": "Redis 2/1/0/0 且可切换 DB。PostgreSQL 列出两条同名重载、过程和序列，验证函数及过程定义。MySQL 验证函数及过程定义和监控读取。PostgreSQL 手动刷新、5 秒轮询，以及取消终止和确认终止仅影响目标进程。通过连接导出、固定、排序和 SQLite 触发器回归。",
+        "R35": "从实际内容工具栏或 Navigator 的 SQLite 数据库右键菜单打开，勾选两张表。两种主题均验证取消系统保存选择后可重试，实际 ZIP 中两份 CSV 和两份 DDL 与夹具一致。"
+      },
+      "scope": "本轮接线验收。Navigator 的完整驱动矩阵、窄窗布局及批量导出的权限、错误、键盘和回焦仍待完整验收。"
+    },
     "titlebar": {
       "nativeCommit": "720fad9b9174b7760fed6c2e3d84879b14c04b2a",
       "summarySha256": "c3de84facec6c3e86c595ecf63ba393ad1fb002cdfb1a803844654268e581556",
@@ -11389,9 +11402,10 @@
         "linux-a0a61c0-stock-navigator-sqlite-data-structure-published",
         "linux-5c44140-navigator-sqlite-main-pointer-new-query",
         "linux-aa3b319-navigator-sqlite-literal-reserved-prefix",
-        "linux-d15af06-navigator-sqlite-literal-reserved-prefix-replay"
+        "linux-d15af06-navigator-sqlite-literal-reserved-prefix-replay",
+        "mac-navigator-production-ports-e3b99f25"
       ],
-      "notes": "Linux SQLite 已实测连接树展开、断开重开，以及 main 右键打开并聚焦空白查询；aa3b319 验证只隐藏内部 sqlite_ 前缀、保留合法近前缀表和视图。d15 同一冻结 ELF 又以一棵实际只读 SQLite 树复验相同边界，已展开 Views；未创建查询或写入夹具。跨库／schema、其他驱动和树的完整布局仍未验收。 [开发进度，非验收] 840c457：恢复本地 SQLite 查询历史入口；d392243：更新连接菜单陈旧回调保护，接通真实 schema 复制名称。复制 DDL 不在其中。"
+      "notes": "Linux SQLite 已实测连接树展开、断开重开，以及 main 右键打开并聚焦空白查询；aa3b319 验证只隐藏内部 sqlite_ 前缀、保留合法近前缀表和视图。d15 同一冻结 ELF 又以一棵实际只读 SQLite 树复验相同边界，已展开 Views；未创建查询或写入夹具。跨库／schema、其他驱动和树的完整布局仍未验收。 [开发进度，非验收] 840c457：恢复本地 SQLite 查询历史入口；d392243：更新连接菜单陈旧回调保护，接通真实 schema 复制名称。复制 DDL 不在其中。 macOS 本轮验证 Redis 各库键数、函数／存储过程／序列和监控入口，并记录亮暗对照图。整棵树的布局、驱动覆盖及跨库／schema 隔离仍待完整验收。"
     },
     {
       "id": "DB.table-data",
@@ -13164,10 +13178,12 @@
         "windows/connection/BatchExportDialog.tsx:264"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "partial",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted"
+      "evidence": [
+        "mac-navigator-production-ports-e3b99f25"
+      ],
+      "notes": "macOS 已核对亮暗对照，实测 SQLite 两表 CSV 和 DDL ZIP，以及取消保存选择后重试。窄窗、其他输出模式、权限、错误、键盘和回焦仍待完整验收。"
     },
     {
       "id": "R36",
