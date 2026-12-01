@@ -2,6 +2,7 @@
 use super::{query_retention_error, FileQueryHistory, QueryRetentionReview};
 use crate::workflow_run_history::{retention_error, FileWorkflowRunHistory, WorkflowRetentionReview};
 use datazen_ui_api::native_combined_retention::{Choice, Error, Nonce, Outcome, Owner, Request, ScopeResult};
+use datazen_ui_api::native_query_retention::Surface;
 use std::time::{Duration, Instant};
 
 pub(crate) type Result = std::result::Result<Outcome, Error>;
@@ -36,6 +37,7 @@ impl Controller {
         &mut self, query: &FileQueryHistory, workflow: &FileWorkflowRunHistory,
         owner: Owner, request: Request,
     ) -> Result {
+        if owner.surface != Surface::Settings { return Err(Error::Invalid); }
         if self.ticket.as_ref().is_some_and(|ticket| ticket.started.elapsed() >= LIFETIME) {
             self.ticket = None;
         }
@@ -43,7 +45,7 @@ impl Controller {
             Request::Review { choice } => {
                 if self.ticket.is_some() { return Err(Error::Busy); }
                 let cutoff = match choice {
-                    Choice::Days(days @ 7..=365) => Some(
+                    Choice::Days(days @ 1..=365) => Some(
                         chrono::Utc::now().checked_sub_signed(chrono::Duration::days(i64::from(days)))
                             .ok_or(Error::Invalid)?,
                     ),
@@ -129,8 +131,11 @@ mod tests {
         fs::write(&flow_path, fixture).unwrap();
         let workflow = FileWorkflowRunHistory::open(&flow_path);
         let old_query = fs::read(&query_path).unwrap();
-        let owner = Owner { settings_epoch: 1, operation_serial: 4 };
+        let owner = Owner { surface: Surface::Settings, epoch: 1, operation_serial: 4 };
         let mut controller = Controller::default();
+        let wrong_surface = Owner { surface: Surface::GlobalHistory, ..owner };
+        assert_eq!(controller.handle(&query, &workflow, wrong_surface,
+            Request::Review { choice: Choice::ClearAll }), Err(Error::Invalid));
         let review = |controller: &mut Controller| match controller.handle(
             &query, &workflow, owner, Request::Review { choice: Choice::ClearAll },
         ).unwrap() {

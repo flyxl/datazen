@@ -12,17 +12,19 @@ use std::sync::Mutex;
 struct SnippetRow {
     name: String,
     sql: String,
+    #[serde(default, rename = "datazenSnippetSettingsV1", skip_serializing_if = "Option::is_none")]
+    metadata: Option<datazen_ui_api::SnippetMetadata>,
 }
 
 impl From<SnippetRow> for datazen_ui_api::Snippet {
     fn from(row: SnippetRow) -> Self {
-        Self { name: row.name, sql: row.sql }
+        Self { name: row.name, sql: row.sql, metadata: row.metadata }
     }
 }
 
 impl From<&datazen_ui_api::Snippet> for SnippetRow {
     fn from(snippet: &datazen_ui_api::Snippet) -> Self {
-        Self { name: snippet.name.clone(), sql: snippet.sql.clone() }
+        Self { name: snippet.name.clone(), sql: snippet.sql.clone(), metadata: snippet.metadata.clone() }
     }
 }
 
@@ -88,7 +90,7 @@ impl FileSnippets {
             if next.iter().any(|snippet| snippet.name == name) {
                 return Err(format!("a snippet named {name} already exists"));
             }
-            next.push(datazen_ui_api::Snippet { name: name.to_owned(), sql: sql.to_owned() });
+            next.push(datazen_ui_api::Snippet { name: name.to_owned(), sql: sql.to_owned(), metadata: None, });
             Ok(())
         })
     }
@@ -312,6 +314,8 @@ mod latest {
         start: usize,
         bytes: Vec<u8>,
         sql: std::ops::Range<usize>,
+        name: std::ops::Range<usize>,
+        metadata: Option<std::ops::Range<usize>>,
     }
 
     // This indexes ranges only after the independent strict JSON validator
@@ -377,18 +381,24 @@ mod latest {
             self.peek();
             let start = self.at;
             self.take(b'{')?;
-            let mut sql = None;
+            let (mut sql, mut name, mut metadata) = (None, None, None);
             while self.peek() != Some(b'}') {
                 let span = self.string()?;
                 let key: String = serde_json::from_slice(&self.bytes[span]).map_err(|_| INVALID)?;
                 self.take(b':')?;
                 let span = self.value()?;
-                if key == "sql" { sql = Some((span.start - start)..(span.end - start)); }
+                let relative = (span.start - start)..(span.end - start);
+                match key.as_str() {
+                    "sql" => sql = Some(relative),
+                    "name" => name = Some(relative),
+                    "datazenSnippetSettingsV1" => metadata = Some(relative),
+                    _ => {}
+                }
                 if self.peek() != Some(b',') { break; }
                 self.take(b',')?;
             }
             self.take(b'}')?;
-            Ok(StoredRow { start, bytes: self.bytes[start..self.at].to_vec(), sql: sql.ok_or(INVALID)? })
+            Ok(StoredRow { start, bytes: self.bytes[start..self.at].to_vec(), sql: sql.ok_or(INVALID)?, name: name.ok_or(INVALID)?, metadata })
         }
     }
 
@@ -446,6 +456,7 @@ mod latest {
         Add { name: &'a str, sql: &'a str },
         Edit { expected: &'a Snippet, sql: &'a str },
         Delete { expected: &'a Snippet },
+        SaveSettings { expected: Option<&'a Snippet>, prefix: &'a str, sql: &'a str, description: &'a str },
     }
 
     fn identity(m: &Metadata) -> (u64, u64, i64, i64, i64, i64, u64) {
@@ -467,10 +478,16 @@ mod latest {
 
     fn rows(values: &[Value]) -> Result<Vec<Snippet>, String> {
         let mut names = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
         values.iter().map(|value| {
             let row: SnippetRow = serde_json::from_value(value.clone()).map_err(|_| INVALID)?;
             if row.name.trim().is_empty() || !names.insert(row.name.clone()) {
                 return Err(INVALID.into());
+            }
+            if let Some(meta) = row.metadata.as_ref() {
+                if uuid::Uuid::parse_str(&meta.id).is_err() || !ids.insert(meta.id.clone()) {
+                    return Err(INVALID.into());
+                }
             }
             Ok(row.into())
         }).collect()
@@ -551,6 +568,8 @@ mod latest {
                 Request::Add { name, sql } => Mutation::Add { name, sql },
                 Request::Edit { expected, sql } => Mutation::Edit { expected, sql },
                 Request::Delete { expected } => Mutation::Delete { expected },
+                Request::AddSettings { prefix, sql, description } => Mutation::SaveSettings { expected: None, prefix, sql, description },
+                Request::EditSettings { expected, prefix, sql, description } => Mutation::SaveSettings { expected: Some(expected), prefix, sql, description },
             };
             let (changed, rows) = self.mutate_latest(change).map_err(worker_error)?;
             Ok(if changed { Outcome::Applied(rows) } else { Outcome::Unchanged(rows) })
@@ -571,9 +590,9 @@ mod latest {
                     if current.iter().any(|row| row.name == name) {
                         return Err(DUPLICATE.into());
                     }
-                    let row = Snippet { name: name.into(), sql: sql.into() };
+                    let row = Snippet { name: name.into(), sql: sql.into(), metadata: None, };
                     let bytes = serde_json::to_vec(&SnippetRow::from(&row)).map_err(|_| IO)?;
-                    stored.push(StoredRow { start: 0, bytes, sql: 0..0 });
+                    stored.push(StoredRow { start: 0, bytes, sql: 0..0, name: 0..0, metadata: None });
                     next.push(row);
                     true
                 }
@@ -588,6 +607,54 @@ mod latest {
                         raw.splice(start..end, replacement).for_each(drop);
                         write_original = true;
                         next[pos].sql = sql.into();
+                        true
+                    }
+                }
+                Mutation::SaveSettings { expected, prefix, sql, description } => {
+                    let pos = expected
+                        .map(|expected| current.iter().position(|row| row == expected).ok_or(STALE))
+                        .transpose()?;
+                    if expected.map(|r| r.name.as_str()) != Some(prefix) && current.iter().enumerate().any(|(i, row)| {
+                        Some(i) != pos && row.name.eq_ignore_ascii_case(prefix)
+                    }) {
+                        return Err(DUPLICATE.into());
+                    }
+                    let description = if description.is_empty() { prefix } else { description };
+                    let metadata = datazen_ui_api::SnippetMetadata {
+                        id: expected.and_then(|row| row.metadata.as_ref()).map(|m| m.id.clone())
+                            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                        description: description.to_owned(),
+                    };
+                    let new = Snippet { name: prefix.into(), sql: sql.into(), metadata: Some(metadata) };
+                    if expected == Some(&new) { false }
+                    else if let Some(pos) = pos {
+                        let row = &stored[pos];
+                        let mut replacements = vec![
+                            (row.name.clone(), serde_json::to_vec(prefix).map_err(|_| IO)?),
+                            (row.sql.clone(), serde_json::to_vec(sql).map_err(|_| IO)?),
+                        ];
+                        let meta_bytes = serde_json::to_vec(&new.metadata).map_err(|_| IO)?;
+                        if let Some(range) = row.metadata.as_ref() {
+                            replacements.push((range.clone(), meta_bytes));
+                        } else {
+                            let mut member = b",\"datazenSnippetSettingsV1\":".to_vec();
+                            member.extend(meta_bytes);
+                            let at = row.bytes.len().checked_sub(1).ok_or(INVALID)?;
+                            replacements.push((at..at, member));
+                        }
+                        replacements.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+                        for (range, replacement) in replacements {
+                            let absolute = (row.start + range.start)..(row.start + range.end);
+                            if raw.get(absolute.clone()).is_none() { return Err(INVALID.into()); }
+                            raw.splice(absolute, replacement).for_each(drop);
+                        }
+                        write_original = true;
+                        next[pos] = new;
+                        true
+                    } else {
+                        let bytes = serde_json::to_vec(&SnippetRow::from(&new)).map_err(|_| IO)?;
+                        stored.push(StoredRow { start: 0, bytes, sql: 0..0, name: 0..0, metadata: None });
+                        next.push(new);
                         true
                     }
                 }
@@ -655,6 +722,38 @@ mod latest {
             *self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = next.clone();
             Ok((true, next))
         }
+    }
+
+    #[test]
+    #[cfg(test)]
+    fn settings_snippet_legacy_upgrade_preserves_opaque_members_and_rejects_stale_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("snippets.json");
+        let raw = br#"[ { "name": "Old prefix", "sql": "SELECT 1;", "future": {"number": 1.250} }, {"name":"Other","sql":"SELECT 2;","opaque":42} ]"#;
+        std::fs::write(&path, raw).unwrap();
+        let store = FileSnippets::open(&path).unwrap();
+        let legacy = store.list()[0].clone();
+        let edit = |expected, prefix: &str, description: &str| Request::EditSettings {
+            expected, prefix: prefix.into(), sql: "SELECT 3;".into(), description: description.into(),
+        };
+        assert_eq!(store.run_legacy_request(edit(legacy.clone(), "OTHER", "Collision")), Err(Error::Invalid));
+        assert_eq!(std::fs::read(&path).unwrap(), raw);
+        assert!(matches!(store.run_legacy_request(edit(legacy.clone(), "Renamed", "Genuine description")), Ok(Outcome::Applied(_))));
+        let updated = std::fs::read_to_string(&path).unwrap();
+        assert!(updated.contains(r#""future": {"number": 1.250}"#));
+        assert!(updated.contains(r#"{"name":"Other","sql":"SELECT 2;","opaque":42}"#));
+        assert_eq!(store.run_legacy_request(edit(legacy, "Collision", "Stale")), Err(Error::Stale));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), updated);
+        let reopened = FileSnippets::open(&path).unwrap();
+        let original = reopened.list()[0].clone();
+        let stable_id = original.metadata.as_ref().unwrap().id.clone();
+        assert_eq!(original.metadata.as_ref().unwrap().description, "Genuine description");
+        assert!(matches!(reopened.run_legacy_request(edit(original, "RenamedAgain", "Updated description")), Ok(Outcome::Applied(_))));
+        let now = reopened.list()[0].clone();
+        assert_eq!(now.metadata.as_ref().unwrap().id, stable_id);
+        assert_eq!(now.metadata.as_ref().unwrap().description, "Updated description");
+        assert!(matches!(reopened.run_legacy_request(Request::Delete { expected: now }), Ok(Outcome::Applied(_))));
+        assert_eq!(reopened.list()[0].name, "Other");
     }
 
     #[cfg(test)]
@@ -773,7 +872,7 @@ mod latest {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("snippets.json");
         let store = FileSnippets::open(&path).unwrap();
-        let row = Snippet { name: "saved".into(), sql: "SELECT 1;".into() };
+        let row = Snippet { name: "saved".into(), sql: "SELECT 1;".into(), metadata: None, };
         assert_eq!(store.run_legacy_request(Request::Refresh), Ok(Outcome::Refreshed(vec![])));
         assert_eq!(store.run_legacy_request(Request::Add { name: row.name.clone(), sql: row.sql.clone() }),
                    Ok(Outcome::Applied(vec![row.clone()])));
@@ -782,7 +881,7 @@ mod latest {
         drop(held);
         assert_eq!(store.run_legacy_request(Request::Edit { expected: row.clone(), sql: row.sql.clone() }),
                    Ok(Outcome::Unchanged(vec![row.clone()])));
-        let stale = Snippet { name: row.name.clone(), sql: "wrong revision".into() };
+        let stale = Snippet { name: row.name.clone(), sql: "wrong revision".into(), metadata: None, };
         assert_eq!(store.run_legacy_request(Request::Delete { expected: stale }), Err(Error::Stale));
         assert_eq!(store.run_legacy_request(Request::Delete { expected: row }), Ok(Outcome::Applied(vec![])));
     }

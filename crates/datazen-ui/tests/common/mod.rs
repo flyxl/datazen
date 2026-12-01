@@ -42,7 +42,7 @@ impl DesktopAdapter for SnippetHostAdapter {
         }
         self.snippets.push(datazen_ui_api::Snippet {
             name: name.to_owned(),
-            sql: sql.to_owned(),
+            sql: sql.to_owned(), metadata: None,
         });
         Ok(())
     }

@@ -65,9 +65,10 @@ fn ask(state: &mut AppState) {
     if !is_current(state) {
         return;
     }
+    let requested = combined_live::workflow_scope_requested(state);
     let form = &mut state.settings_content.workflow_retention;
     if form.pending.is_some() { return; }
-    let plan = match selection(form.selected, form.mode, &form.custom_days.text) {
+    let plan = match selection(requested && form.selected, form.mode, &form.custom_days.text) {
         Ok(Selection::Finite(days)) => Plan::Before((Utc::now() - Duration::days(i64::from(days)))
             .to_rfc3339_opts(SecondsFormat::Secs, true)),
         Ok(Selection::ClearAll) => Plan::ClearAll,
@@ -188,16 +189,19 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     }
 
     let form = &state.settings_content.workflow_retention;
-    let body = if combined_available && (workflow_available || query_available) {
-        body.child(combined_live::scope_switch(state, k, form.pending.is_some()))
-    } else if workflow_available && query_available {
+    let has_combined_scope_picker = combined_live::has_combined_scope_picker(state);
+    let scope_row = has_combined_scope_picker.then(|| setting_row(
+        k, &mut hints, "data-cleanup-shared-scope".into(), t("settings.dataCleanup.scope"), None,
+        combined_live::scope_switch(state, k, form.pending.is_some()),
+    ));
+    let body = if !has_combined_scope_picker && workflow_available && query_available {
         body.child(query_live::scope_switch(state, k, form.pending.is_some()))
     } else { body };
     if combined_live::selected(state) {
-        return body.child(combined_live::view(state, dark));
+        return body.child(combined_live::view(state, dark, scope_row)).children(hints);
     }
     if query_live::selected(state) {
-        return body.child(query_live::view(state, dark));
+        return body.child(query_live::view(state, dark, scope_row)).children(hints);
     }
     let mut choices = row().w_full().gap(8.0).flex_wrap();
     for (days, key) in PRESETS {
@@ -285,7 +289,8 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
             .child(text(title).font(TextStyle::new(14.0, 500.0).lh(20.0)).color(k.c.text_base))
             .child(SettingHint::new("data-cleanup-title-hint", title, t("settings.nativeRetention.scope"))
                 .build(k, &mut hints)))
-        .child(scope).child(retention).child(choices).child(custom_row).child(clear).child(result_row);
+        .children(scope_row.or_else(|| (!has_combined_scope_picker).then_some(scope)))
+        .child(retention).child(choices).child(custom_row).child(clear).child(result_row);
     body.child(card).children(hints)
 }
 
