@@ -174,6 +174,7 @@ pub(crate) fn mount_reset_confirmation(state: &AppState, dark: bool, layer: &mut
     let epoch = ui.epoch;
     let request = ui.editor.confirm.pending_id;
     ConfirmDialogHost::<AppState>::new(&ui.editor.confirm)
+        .settings_warning_style()
         .on_resolved(move |state, ok| state.answer_native_prompt_reset(epoch, request, ok))
         .build(dark, layer);
 }

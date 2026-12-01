@@ -65,13 +65,15 @@ pub(crate) fn build_live_favorite<S: 'static>(
     live_action: Option<LiveAction<S>>,
 ) {
     let mut modal_kit = (*kit(dark)).clone();
-    // These overrides apply only to the favorite modal. Keep the existing
-    // dark palette for its later dedicated visual pass.
-    if !dark {
-        let colors = crate::ui::theme::colors(false);
-        modal_kit.c.bg_base = colors.surface_alt;
-        modal_kit.c.bg_icon_button_contrast = colors.accent;
-        modal_kit.c.submit_fg = colors.on_accent;
+    // Match the favorite dialog's React semantic surface and primary CTA
+    // without changing the palette of neighboring dialogs.
+    let colors = crate::ui::theme::colors(dark);
+    modal_kit.c.bg_base = colors.surface_alt;
+    modal_kit.c.bg_icon_button_contrast = colors.accent;
+    modal_kit.c.submit_fg = colors.on_accent;
+    if dark {
+        modal_kit.c.submit_hover = colors.accent_hover;
+        modal_kit.c.submit_highlight = colors.accent.alpha(0.0);
     }
     let k = &modal_kit;
     let mut field = TextField::new(TITLE_INPUT_KEY, &favorite.favorite_name)
@@ -132,7 +134,7 @@ pub(crate) fn build_live_favorite<S: 'static>(
                 .min_h(0.0)
                 .max_h(120.0)
                 .radius(6.0)
-                .fill(k.c.layer_02)
+                .fill(if dark { colors.surface_alt } else { k.c.layer_02 })
                 .border(1.0, k.c.border_base)
                 .padding(9.0)
                 .scroll(ScrollSpec { stick_bottom: false })
@@ -150,21 +152,18 @@ pub(crate) fn build_live_favorite<S: 'static>(
             .control_size(ControlSize::Large)
             .disabled(disabled)
             .on_press(emit(host, action));
-        if !dark {
-            let label = label.to_owned();
-            // Match React's h-7 px-3 text-xs with its shared semibold label.
-            // Keep natural localized widths, the Kit's 28pt height and its actions.
-            button = button.label_with(move |_, ink| {
-                text(label).key("label").font(rune::TextStyle::new(12.0, 600.0).lh(16.0)).color(ink)
-            });
-        }
-        let button = button.build(k).key(key);
-        if dark { button } else { button.px(12.0) }
+        let label = label.to_owned();
+        // React uses the same compact semibold footer controls in both themes.
+        // Keep natural localized widths and the Kit's 28pt control height.
+        button = button.label_with(move |_, ink| {
+            text(label).key("label").font(rune::TextStyle::new(12.0, 600.0).lh(16.0)).color(ink)
+        });
+        button.build(k).key(key).px(12.0)
     };
     let mut cancel = footer_button(t("common.cancel"), ButtonVariant::GhostMuted, false,
         Action::FavoriteCancel, CANCEL_KEY);
     let mut save = footer_button(t("common.save"),
-        if dark { ButtonVariant::Contrast } else { ButtonVariant::Submit },
+        ButtonVariant::Submit,
         disabled, Action::FavoriteSave, SAVE_KEY);
     if let Some(live_cancel) = live_action.clone() {
         cancel = cancel.on_press_tx(move |s: &mut S, tx| live_cancel(s, Action::FavoriteCancel, tx));
