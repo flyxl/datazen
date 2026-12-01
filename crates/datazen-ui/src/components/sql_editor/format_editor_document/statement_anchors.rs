@@ -1,5 +1,5 @@
 //! The statement ranges/cursor lookup from the React extension point,
-//! projected to the fields used by formatting. Not an execution splitter.
+//! shared by formatting anchors and the read-only context preview. Not an execution splitter.
 use std::ops::Range;
 
 const LF: u16 = 10;
@@ -34,6 +34,33 @@ pub(super) fn map_cursor_by_statement(original: &str, formatted: &str, cursor: u
         statement_ranges(&target, &scan.ends).get(index).map(|statement| statement.content.start)
     });
     byte_at_utf16_floor(formatted, anchor.unwrap_or(cursor))
+}
+
+/// The same physical statement used by the React context menu, retaining
+/// its delimiter and remarks. If the existing scanner cannot frame it
+/// unambiguously, do not fall back to saving a different or whole draft.
+pub(crate) fn context_statement_text(text: &str, byte: usize) -> Option<&str> {
+    let cursor = text.get(..byte)?.encode_utf16().count();
+    if text.as_bytes().contains(&0) {
+        return None;
+    }
+    let source: Vec<_> = text.encode_utf16().collect();
+    if degraded(&source) {
+        return None;
+    }
+    let scan = scan_boundaries(&source, Some(cursor));
+    if scan.uncertain {
+        return None;
+    }
+    let ranges = statement_ranges(&source, &scan.ends);
+    let index = statement_ordinal(&source, cursor, &scan, &ranges)?;
+    let physical = ranges.get(index)?.physical.clone();
+    if !has_executable_code(&source[physical.clone()]) {
+        return None;
+    }
+    let from = byte_at_utf16_floor(text, physical.start);
+    let to = byte_at_utf16_floor(text, physical.end);
+    text.get(from..to)
 }
 
 fn byte_at_utf16_floor(text: &str, offset: usize) -> usize {
@@ -138,6 +165,10 @@ fn statement_ranges(source: &[u16], ends: &[usize]) -> Vec<Statement> {
 fn statement_at_cursor(source: &[u16], cursor: usize) -> Option<usize> {
     let scan = scan_boundaries(source, Some(cursor));
     let ranges = statement_ranges(source, &scan.ends);
+    statement_ordinal(source, cursor, &scan, &ranges)
+}
+
+fn statement_ordinal(source: &[u16], cursor: usize, scan: &Scan, ranges: &[Statement]) -> Option<usize> {
     let mut valid = ranges.iter().enumerate().filter(|(_, range)| !range.content.is_empty()).peekable();
     let first = valid.peek()?.0;
     let mut left = None;
@@ -168,25 +199,30 @@ fn end_block(source: &[u16], body_start: usize) -> Option<usize> {
         .map(|offset| body_start + offset + 2)
 }
 
-fn end_quote(source: &[u16], mut pos: usize, close: u16, doubled_with: Option<u16>) -> usize {
+fn end_quote(source: &[u16], pos: usize, close: u16, doubled_with: Option<u16>) -> usize {
+    closed_quote(source, pos, close, doubled_with).unwrap_or(source.len())
+}
+
+fn closed_quote(source: &[u16], mut pos: usize, close: u16, doubled_with: Option<u16>) -> Option<usize> {
     while pos < source.len() {
         if source[pos] == close {
             if doubled_with.is_some_and(|second| source.get(pos + 1) == Some(&second)) {
                 pos += 2;
                 continue;
             }
-            return pos + 1;
+            return Some(pos + 1);
         }
         pos += 1;
     }
-    pos
+    None
 }
 
-fn end_dollar(source: &[u16], from: usize) -> Option<usize> {
+fn dollar_tag_end(source: &[u16], from: usize) -> Option<usize> {
     let tag_end = from + 1 + source[from + 1..].iter().take_while(|&&unit| ascii_word(unit)).count();
-    if source.get(tag_end) != Some(&DOLLAR) {
-        return None;
-    }
+    (source.get(tag_end) == Some(&DOLLAR)).then_some(tag_end)
+}
+
+fn end_dollar(source: &[u16], from: usize, tag_end: usize) -> Option<usize> {
     let tag = &source[from..=tag_end];
     source[tag_end + 1..].windows(tag.len()).position(|window| window == tag)
         .map(|found| tag_end + 1 + found + tag.len())
@@ -222,6 +258,9 @@ fn other_break(source: &[u16], i: usize) -> bool {
 struct Scan {
     ends: Vec<usize>,
     on_comment: bool,
+    // The context preview may decline partial/ambiguous framing. Formatting
+    // keeps its existing permissive anchor behavior and ignores this flag.
+    uncertain: bool,
 }
 
 fn scan_boundaries(source: &[u16], cursor: Option<usize>) -> Scan {
@@ -231,13 +270,22 @@ fn scan_boundaries(source: &[u16], cursor: Option<usize>) -> Scan {
     while i < source.len() {
         if let Some(end) = comment_end(source, i, true) {
             scan.on_comment |= cursor.is_some_and(|at| (i..end).contains(&at));
+            if source[i] == SLASH && source.get(i + 1) == Some(&STAR)
+                && source.get(end.saturating_sub(2)..end) != Some(&[STAR, SLASH][..])
+            {
+                scan.uncertain = true;
+            }
             i = end;
             continue;
         }
         match source[i] {
-            quote @ (SINGLE | DOUBLE) => i = end_quote(source, i + 1, quote, Some(quote)),
-            BACKTICK => i = end_quote(source, i + 1, BACKTICK, None),
-            LEFT_BRACKET => i = end_quote(source, i + 1, RIGHT_BRACKET, Some(RIGHT_BRACKET)),
+            opening @ (SINGLE | DOUBLE | BACKTICK | LEFT_BRACKET) => {
+                let close = if opening == LEFT_BRACKET { RIGHT_BRACKET } else { opening };
+                let doubled = (opening != BACKTICK).then_some(close);
+                let end = closed_quote(source, i + 1, close, doubled);
+                scan.uncertain |= end.is_none();
+                i = end.unwrap_or(source.len());
+            }
             SEMICOLON if depth == 0 => {
                 i += 1;
                 scan.ends.push(i);
@@ -247,15 +295,19 @@ fn scan_boundaries(source: &[u16], cursor: Option<usize>) -> Scan {
                 i += 1;
             }
             RIGHT_PAREN => {
+                scan.uncertain |= depth == 0;
                 depth = depth.saturating_sub(1);
                 i += 1;
             }
             unit if unit == COMMA || unit == SEMICOLON || layout_whitespace(unit) => i += 1,
             unit => {
                 if unit == DOLLAR {
-                    if let Some(end) = end_dollar(source, i) {
-                        i = end;
-                        continue;
+                    if let Some(tag_end) = dollar_tag_end(source, i) {
+                        if let Some(end) = end_dollar(source, i, tag_end) {
+                            i = end;
+                            continue;
+                        }
+                        scan.uncertain = true;
                     }
                 }
                 // '$' does not break an ordinary run in scanner.ts, and an
@@ -267,6 +319,7 @@ fn scan_boundaries(source: &[u16], cursor: Option<usize>) -> Scan {
             }
         }
     }
+    scan.uncertain |= depth != 0;
     scan
 }
 

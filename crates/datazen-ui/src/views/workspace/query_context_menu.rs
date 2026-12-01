@@ -23,7 +23,8 @@ fn current(state: &AppState, owner: &QueryEditorViewport, epoch: u64) -> bool {
 
 fn activate(state: &mut AppState, tx: &mut Tx, owner: &QueryEditorViewport, epoch: u64, cmd: Command) {
     if !current(state, owner, epoch) { return }
-    state.query_editor_tabs.context_point = None;
+    let favorite = state.query_editor_tabs.context_favorite.take();
+    state.close_query_document_context();
     state.result_focused = false;
     state.sql.focus();
     tx.focus("sql-editor-scroll", false);
@@ -37,8 +38,11 @@ fn activate(state: &mut AppState, tx: &mut Tx, owner: &QueryEditorViewport, epoc
         Command::Sql(SqlAction::Run | SqlAction::RunSelection) => state.run_query(),
         Command::Sql(SqlAction::Format) => state.format_query(tx),
         Command::Sql(SqlAction::Comment) => { state.sql.toggle_query_line_comments(); }
-        Command::Sql(SqlAction::AddFavorite) if state.has_query_favorite_shortcut_context() => state.open_query_favorite(),
-        Command::Sql(SqlAction::AddFavorite) => {}
+        Command::Sql(SqlAction::AddFavorite) => {
+            if let Some(draft) = favorite {
+                state.open_captured_query_favorite(draft);
+            }
+        }
     }
 }
 
@@ -90,6 +94,8 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         let unavailable = match cmd {
             SqlAction::Run | SqlAction::RunSelection => busy,
             SqlAction::Format => busy || state.desktop.native_sql_format_context().is_none(),
+            SqlAction::AddFavorite => !state.query_editor_tabs.context_favorite.as_ref()
+                .is_some_and(|draft| draft.still_current(state)),
             _ => false,
         };
         let mut row = item(label, Command::Sql(cmd), !enabled || unavailable);
@@ -97,6 +103,6 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         menu = menu.item(row);
     }
     let _ = menu.on_close(move |s: &mut AppState| {
-        if current(s, &owner, epoch) { s.query_editor_tabs.context_point = None; }
+        if current(s, &owner, epoch) { s.close_query_document_context(); }
     }).close_on_select(false).build(kit(dark), layer);
 }

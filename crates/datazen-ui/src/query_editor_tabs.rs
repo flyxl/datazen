@@ -53,6 +53,7 @@ pub(crate) struct QueryEditorTabs {
     pending_scroll: Option<[f32; 2]>,
     snippets_menu: Option<u32>,
     pub(crate) context_point: Option<rune::PointerPress>,
+    pub(crate) context_favorite: Option<crate::app::query_favorite::FavoriteDraft>,
     pub(crate) context_epoch: u64,
     pub(crate) tab_session: Rc<()>,
     pub(crate) tab_close_menu: Option<TabCloseMenu>,
@@ -68,9 +69,22 @@ impl AppState {
     /// These point-anchored overlays share a single Query keyboard surface.
     /// Clearing the old request also invalidates its delayed callbacks.
     pub(crate) fn dismiss_query_point_menus(&mut self) {
-        self.query_editor_tabs.context_point = None;
+        self.close_query_document_context();
         self.query_history.row_menu = None;
         self.query_editor_tabs.tab_close_menu = None;
+    }
+
+    pub(crate) fn open_query_document_context(&mut self, point: rune::PointerPress) {
+        self.dismiss_query_point_menus();
+        self.set_query_snippet_menu_owner(None);
+        self.query_editor_tabs.context_favorite = self.capture_query_context_favorite();
+        self.query_editor_tabs.context_epoch = self.query_editor_tabs.context_epoch.wrapping_add(1);
+        self.query_editor_tabs.context_point = Some(point);
+    }
+
+    pub(crate) fn close_query_document_context(&mut self) {
+        self.query_editor_tabs.context_point = None;
+        self.query_editor_tabs.context_favorite = None;
     }
 
     pub(crate) fn query_drafts_allow_sql_disconnect(&self) -> bool {

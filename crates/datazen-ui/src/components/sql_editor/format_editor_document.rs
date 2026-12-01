@@ -35,6 +35,7 @@ use datazen_ui_api::native_sql_format::trim_like_react;
 
 mod statement_anchors;
 use self::statement_anchors::map_cursor_by_statement;
+pub(crate) use self::statement_anchors::context_statement_text;
 
 /// React `SqlFormatOptions` (the four configurable knobs;
 /// `SettingsSqlFormatOptions` on the wire).

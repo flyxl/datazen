@@ -22,7 +22,7 @@ pub(crate) struct NativeQueryFavorite {
     save_failed: bool,
 }
 
-struct FavoriteDraft {
+pub(crate) struct FavoriteDraft {
     owner: QueryEditorViewport,
     connection: String,
     session_generation: u32,
@@ -30,7 +30,7 @@ struct FavoriteDraft {
 }
 
 impl FavoriteDraft {
-    fn still_current(&self, state: &AppState) -> bool {
+    pub(crate) fn still_current(&self, state: &AppState) -> bool {
         self.owner.owns_current_query(state)
             && state.desktop_connection.as_deref() == Some(self.connection.as_str())
             && state.navigator_value_search_session_generation == Some(self.session_generation)
@@ -63,18 +63,47 @@ impl AppState {
         self.native_query_favorite.save_failed = false;
     }
 
-    pub(crate) fn open_query_favorite(&mut self) {
-        let sql = self.sql.doc().trim();
+    fn favorite_draft(&self, sql: &str) -> Option<FavoriteDraft> {
         if sql.is_empty() || self.native_query_favorite.pending.is_some() {
-            return;
+            return None;
         }
-        let (Some(owner), Some(connection), Some(session_generation)) = (
-            self.query_editor_viewport(),
-            self.desktop_connection.clone(),
-            self.navigator_value_search_session_generation,
-        ) else { return };
-        let draft = FavoriteDraft { owner, connection, session_generation, sql: sql.to_owned() };
-        if draft.still_current(self) {
+        let draft = FavoriteDraft {
+            owner: self.query_editor_viewport()?,
+            connection: self.desktop_connection.clone()?,
+            session_generation: self.navigator_value_search_session_generation?,
+            sql: sql.to_owned(),
+        };
+        draft.still_current(self).then_some(draft)
+    }
+
+    pub(crate) fn open_query_favorite(&mut self) {
+        // The existing Mod+S route intentionally captures the whole draft.
+        if let Some(draft) = self.favorite_draft(self.sql.doc().trim()) {
+            self.open_captured_query_favorite(draft);
+        }
+    }
+
+    /// Right-click snapshots its own SQL and connection, before the menu can
+    /// receive focus or outlive its original caret/worksheet.
+    pub(crate) fn capture_query_context_favorite(&self) -> Option<FavoriteDraft> {
+        use crate::components::sql_editor::format_editor_document::context_statement_text;
+        use datazen_ui_api::native_sql_format::trim_like_react;
+
+        if !self.has_query_favorite_shortcut_context() || self.sql.composition().is_some() {
+            return None;
+        }
+        let doc = self.sql.doc();
+        let main = self.sql.selection().main();
+        let sql = if main.from() < main.to() {
+            doc.get(main.from()..main.to())?
+        } else {
+            context_statement_text(doc, main.head)?
+        };
+        self.favorite_draft(trim_like_react(sql))
+    }
+
+    pub(crate) fn open_captured_query_favorite(&mut self, draft: FavoriteDraft) {
+        if self.native_query_favorite.pending.is_none() && draft.still_current(self) {
             self.native_query_favorite.name = TextEdit::default();
             self.native_query_favorite.name.focused = true;
             self.native_query_favorite.epoch = self.native_query_favorite.epoch.wrapping_add(1);
