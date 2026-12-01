@@ -25,7 +25,7 @@ impl DesktopAdapter for Fixture {
 }
 impl NativeConnectionFolders for Fixture {
     fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError> {
-        Ok(NativeFolderView { names: Vec::new(), memberships: Vec::new() })
+        Ok(NativeFolderView { names: Vec::new(), memberships: Vec::new(), navigator: None })
     }
     fn begin(&self, intent: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError> {
         assert_eq!(intent, NativeFolderIntent::Create);

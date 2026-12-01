@@ -17,7 +17,7 @@ use rune::{Env, Runtime};
 
         let mut runtime = runtime();
         runtime.frame(0.0);
-        assert!(runtime.find("disconnect").is_none());
+        assert!(runtime.find("navigator-disconnect").is_none());
         let (x, y) = runtime.find("connection-local").expect("connection");
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
@@ -25,8 +25,14 @@ use rune::{Env, Runtime};
         runtime.state.open_table_tab("customers").unwrap();
         assert!(runtime.state.grid.is_editable());
 
+        runtime.state.desktop_connections = Some(runtime.state.visible_connections());
+        runtime.invalidate();
         runtime.frame(1.0);
-        let (x, y) = runtime.find("disconnect").expect("disconnect");
+        let (x, y) = runtime.find("nav-conn-recent-local").expect("live connection");
+        runtime.secondary_down(x, y);
+        runtime.secondary_up(x, y);
+        runtime.frame(1.0);
+        let (x, y) = runtime.find("navigator-disconnect").expect("disconnect menu action");
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
         runtime.frame(0.0);

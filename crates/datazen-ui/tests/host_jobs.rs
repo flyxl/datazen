@@ -385,9 +385,17 @@ use rune::{Env, Runtime};
             "the memory port's demo tables are not the live tree"
         );
 
-        // The disconnect button shows for a live session (the memory port's
-        // session never opened), and disconnecting takes the catalog with it.
-        let (x, y) = runtime.find("disconnect").expect("the disconnect button shows");
+        // Disconnect is scoped to the live saved connection's context menu.
+        runtime.state.desktop_connections = Some(runtime.state.visible_connections());
+        runtime.invalidate();
+        runtime.frame(0.0);
+        runtime.settle_all();
+        let (x, y) = runtime.find("nav-conn-recent-local").expect("live connection row");
+        runtime.secondary_down(x, y);
+        runtime.secondary_up(x, y);
+        runtime.frame(0.0);
+        runtime.settle_all();
+        let (x, y) = runtime.find("navigator-disconnect").expect("the live menu offers Disconnect");
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
         runtime.frame(0.0);
@@ -717,8 +725,8 @@ use rune::{Env, Runtime};
         assert!(keys.iter().any(|k| k == "navigator-connections"), "connections tree: {keys:?}");
         assert!(keys.iter().any(|k| k == "object-tree"), "object tree in navigator: {keys:?}");
         assert!(
-            keys.iter().any(|k| k == "open-query"),
-            "workspace action in navigator: {keys:?}"
+            !keys.iter().any(|k| k == "navigator-actions"),
+            "workspace actions stay outside the Navigator: {keys:?}"
         );
         assert!(
             keys.iter().any(|k| k.starts_with("splitter:") && k.contains(NAVIGATOR_WIDTH_KEY)),
@@ -738,7 +746,7 @@ use rune::{Env, Runtime};
     #[test]
     fn navigator_filter_filters_object_tree_nodes() {
         // A1 (tree): navigator exposes a filter input and the object tree
-        // narrows to matching nodes while showing a clear empty state.
+        // narrows to matching nodes.
         let mut rt = runtime();
         rt.frame(0.0);
         assert!(
@@ -775,8 +783,8 @@ use rune::{Env, Runtime};
         rt.invalidate();
         rt.frame(0.0);
         assert!(
-            rt.elements().iter().any(|e| e.key.as_deref() == Some("object-tree-empty")),
-            "no-matches empty state shown"
+            !rt.elements().iter().any(|e| e.key.as_deref() == Some("tree-db-app")),
+            "an unmatched query has no catalog rows"
         );
     }
 
@@ -792,12 +800,9 @@ use rune::{Env, Runtime};
             keys.iter().any(|k| k == "navigator-connections"),
             "connections tree present: {keys:?}"
         );
-        assert!(keys.iter().any(|k| k == "nav-group-recent"), "recent group: {keys:?}");
+        assert!(!keys.iter().any(|k| k == "nav-group-recent"), "Recent needs history: {keys:?}");
         assert!(keys.iter().any(|k| k == "nav-group-all"), "all group: {keys:?}");
-        assert!(
-            keys.iter().any(|k| k == "nav-group-recent-empty"),
-            "recent empty before opens: {keys:?}"
-        );
+
 
         let visible = rt.state.visible_connections();
         assert!(!visible.is_empty(), "default connections available");
@@ -826,10 +831,10 @@ use rune::{Env, Runtime};
         rt.state.navigator_filter = rune::TextEdit::new("zzznomatch-conn".to_owned());
         rt.invalidate();
         rt.frame(0.0);
-        let keys: Vec<String> = rt.elements().iter().filter_map(|e| e.key.clone()).collect();
+        let keys: Vec<String> = rt.elements().iter().filter(|element| !element.exiting).filter_map(|e| e.key.clone()).collect();
         assert!(
-            keys.iter().any(|k| k == "nav-group-all-empty"),
-            "all-connections filtered empty: {keys:?}"
+            !keys.iter().any(|k| k.starts_with("nav-conn-")),
+            "an unmatched query has no connection rows: {keys:?}"
         );
     }
 

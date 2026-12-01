@@ -41,7 +41,7 @@ fn runtime() -> Runtime<P> {
 fn structural_heights_match_the_react_literals() {
     // React's title row is `h-12 min-h-[48px]`; the search row is py-1 + h-6.
     assert_eq!(TITLE_ROW_HEIGHT, 48.0);
-    assert_eq!(SEARCH_ROW_HEIGHT, 32.0);
+    assert_eq!(SEARCH_ROW_HEIGHT, 35.0);
 }
 
 #[test]

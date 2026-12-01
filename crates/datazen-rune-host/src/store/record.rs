@@ -52,6 +52,22 @@ impl StoredConnection {
         self.config.group = Some(name.to_owned());
     }
 
+    pub(super) fn set_navigator_group(&mut self, group: Option<&str>) {
+        if let Some(group) = group {
+            self.set_folder_name(group);
+        } else {
+            if let Some(raw) = self.raw.as_object_mut() {
+                raw.remove("group");
+            }
+            self.config.group = None;
+        }
+    }
+
+    pub(super) fn set_pinned(&mut self, pinned: bool) {
+        self.raw["pinned"] = pinned.into();
+        self.config.pinned = pinned;
+    }
+
     pub(super) fn set_last_connected_at(&mut self, timestamp: String) {
         self.raw["lastConnectedAt"] = Value::String(timestamp.clone());
         self.config.last_connected_at = Some(timestamp);

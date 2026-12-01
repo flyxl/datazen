@@ -72,6 +72,8 @@ pub(crate) fn host_registry() -> DriverRegistry {
     .expect("the basic driver factories admit at construction")
 }
 
+#[path = "live/navigator_objects.rs"]
+mod navigator_objects;
 #[path = "live_table_targets.rs"]
 mod live_table_targets;
 #[path = "native_kv.rs"]
@@ -141,6 +143,10 @@ enum HostJob {
         datazen_ui_api::native_legacy_snippets::Request,
         std::sync::mpsc::Sender<Result<datazen_ui_api::native_legacy_snippets::Outcome,
             datazen_ui_api::native_legacy_snippets::Error>>,
+    ),
+    NavigatorObjects(
+        datazen_ui_api::native_navigator_objects::Request,
+        std::sync::mpsc::Sender<Result<datazen_ui_api::native_navigator_objects::Reply, String>>,
     ),
     DetachedSync(live_sync_child::Envelope),
     NativePrompts { epoch: u64, request: datazen_ui_api::native_prompts::NativePromptRequest },
@@ -578,6 +584,7 @@ impl LiveSession {
 }
 
 mod folder_port;
+mod connection_share_export;
 
 pub struct LiveAdapter {
     #[cfg(target_os = "linux")]
@@ -593,6 +600,7 @@ pub struct LiveAdapter {
         std::sync::mpsc::Receiver<crate::history::combined_retention_worker::Result>,
     )>,
     folders: Option<folder_port::FileFolderPort>,
+    connection_share_export: connection_share_export::Worker,
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -631,7 +639,7 @@ pub struct LiveAdapter {
     /// Answers from the worker, drained on the poll path.
     answers: Mutex<std::sync::mpsc::Receiver<HostAnswer>>,
     /// Lists redacted profiles and resolves credentials for the connection worker.
-    service: ConnectionService,
+    service: Arc<ConnectionService>,
     /// The shared live session.
     session: Arc<Mutex<LiveSession>>,
     /// The host's execution runtime (N5): the use cases the commit, query
@@ -764,7 +772,7 @@ impl LiveAdapter {
         let adapter_data_dir = data_dir.to_path_buf();
         // The use case is stateless over the repository: the adapter and the
         // worker each hold their own service over the one store.
-        let service = ConnectionService::new(repository.clone());
+        let service = Arc::new(ConnectionService::new(repository.clone()));
         // N8: the settings use case over the settings file, with the
         // document cached for memory-speed reads.
         let settings_repository = Arc::new(crate::settings::FileSettingsRepository::open(
@@ -905,6 +913,10 @@ impl LiveAdapter {
                                 #[cfg(unix)]
                                 HostJob::LegacySnippets(_, reply) => {
                                     let _ = reply.send(Err(datazen_ui_api::native_legacy_snippets::Error::Unavailable));
+                                    continue;
+                                }
+                                HostJob::NavigatorObjects(_, reply) => {
+                                    let _ = reply.send(Err(navigator_objects::UNAVAILABLE.into()));
                                     continue;
                                 }
                                 HostJob::DetachedSync(job) => {
@@ -1137,6 +1149,10 @@ impl LiveAdapter {
                         #[cfg(unix)]
                         HostJob::LegacySnippets(request, reply) => {
                             let _ = reply.send(worker_snippets.run_legacy_request(request));
+                            continue;
+                        }
+                        HostJob::NavigatorObjects(request, reply) => {
+                            let _ = reply.send(runtime.block_on(navigator_objects::read(&worker_session, request)));
                             continue;
                         }
                         HostJob::DetachedSync(job) => {
@@ -1578,6 +1594,7 @@ impl LiveAdapter {
             .expect("the live job worker starts");
         Self {
             folders: None,
+            connection_share_export: Default::default(),
             rename_repository: file_repository,
             rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -3953,6 +3970,36 @@ impl DesktopAdapter for LiveAdapter {
         };
         let (owner, live, _, _) = self.saved_object_filter_reply.take()?;
         Some(Delivery { owner, live, outcome })
+    }
+
+    fn supports_native_connection_export(&self) -> bool { true }
+
+    fn begin_native_connection_export(
+        &mut self, request: datazen_ui_api::native_connection_export::Request,
+    ) -> Result<(), datazen_ui_api::native_connection_export::Failure> {
+        self.connection_share_export.begin(&self.sync_runtime, Arc::clone(&self.service), request)
+    }
+
+    fn poll_native_connection_export(&mut self) -> Option<datazen_ui_api::native_connection_export::Delivery> {
+        self.connection_share_export.poll()
+    }
+
+    fn native_navigator_objects_attachment(&self) -> Option<datazen_ui_api::native_navigator_objects::Attachment> {
+        let session = self.session.lock().ok()?;
+        navigator_objects::attachment(&session)
+    }
+
+    fn begin_native_navigator_objects(
+        &mut self, request: datazen_ui_api::native_navigator_objects::Request,
+    ) -> Result<datazen_ui_api::native_navigator_objects::Pending, String> {
+        if self.native_navigator_objects_attachment().as_ref() != Some(&request.attachment) {
+            return Err("The connection changed before the trigger metadata could be read.".into());
+        }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.jobs.get_mut().map_err(|_| navigator_objects::UNAVAILABLE.to_owned())?
+            .send(HostJob::NavigatorObjects(request, sender))
+            .map_err(|_| navigator_objects::UNAVAILABLE.to_owned())?;
+        Ok(receiver)
     }
 
     fn native_connection_folders(&self) -> Option<&dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders> {

@@ -150,7 +150,9 @@ fn open(s: &mut AppState, intent: NativeFolderIntent) {
     s.native_folders.ungrouped_opener = None;
     let Some(port) = s.desktop.native_connection_folders() else { return };
     let Ok(draft) = port.begin(intent.clone()) else { refresh(s); return };
-    if s.native_folders.view.as_ref() != Some(&draft.view) {
+    if !s.native_folders.view.as_ref().is_some_and(|view| {
+        view.names == draft.view.names && view.memberships == draft.view.memberships
+    }) {
         port.cancel(&draft.token);
         s.native_folders.view = Some(draft.view);
         return;

@@ -17,14 +17,20 @@ impl FileFolderPort {
         self.repository.folder_snapshot(&host_connection_scope()).map_err(|_| NativeFolderError::Unavailable)
     }
 
-    fn view(snapshot: &FolderSnapshot) -> NativeFolderView {
-        NativeFolderView { names: snapshot.names(), memberships: snapshot.memberships().to_vec() }
-    }
 }
 
 impl NativeConnectionFolders for FileFolderPort {
     fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError> {
-        Ok(Self::view(&self.read()?))
+        Ok(self.read()?.view())
+    }
+
+    fn edit_navigator(
+        &self,
+        expected: &NativeFolderView,
+        edit: &NativeNavigatorEdit,
+    ) -> Result<NativeFolderOutcome, NativeFolderError> {
+        self.repository.edit_navigator(&host_connection_scope(), expected, edit)
+            .map_err(|_| NativeFolderError::Unavailable)
     }
 
     fn begin(&self, intent: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError> {
@@ -35,7 +41,7 @@ impl NativeConnectionFolders for FileFolderPort {
             if !snapshot.names().contains(from) { return Err(NativeFolderError::MissingSource); }
         }
         let token = uuid::Uuid::new_v4().to_string();
-        let draft = NativeFolderDraft { token: token.clone(), view: Self::view(&snapshot) };
+        let draft = NativeFolderDraft { token: token.clone(), view: snapshot.view() };
         *active = Some((token, snapshot, intent));
         Ok(draft)
     }

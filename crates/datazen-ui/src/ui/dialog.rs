@@ -339,8 +339,11 @@ impl Dialog {
         if let Some(description) = self.description.clone() {
             title = title.child(
                 text(description)
-                    .font(k.ty.ui.lh(18.0))
-                    .color(k.c.text_muted),
+                    .w_full()
+                    .min_w(0.0)
+                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                    .color(k.c.text_muted)
+                    .wrap(),
             );
         }
 
@@ -349,10 +352,10 @@ impl Dialog {
             .w_full()
             .px(self.header_pad.0)
             .py(self.header_pad.1)
-            .items_center()
             .border(1.0, k.c.border_muted)
             .child(title)
             .child(dismiss);
+        let header = if self.description.is_some() { header.items_start() } else { header.items_center() };
 
         // A panel with a height of its own bounds the body, which grows into
         // the leftover and scrolls. A fitted panel is as tall as its content,

@@ -15,13 +15,6 @@
 //! can be layered on when a shared pulse animator lands (removal stage for
 //! that gap). No icon is drawn: React's pip is a CSS span, not a lucide glyph.
 //!
-//! ## Consumer / removal stage
-//!
-//! No production host mounts the pip yet. The connection-tree host will call
-//! [`render_status_dot`] from its row builder with its own active-connection
-//! slice; until then every reusable item carries a per-item `#[allow(dead_code)]`
-//! with this removal stage.
-
 use rune::{el, Color, El};
 
 use crate::i18n::t;
@@ -95,6 +88,14 @@ pub fn render_status_dot(
         .iter()
         .find(|(id, _)| id == connection_id)
         .map_or(ConnectionStatus::Idle, |(_, status)| *status);
+    render_connection_status(connection_id, status, dark)
+}
+
+pub(super) fn render_connection_status(
+    connection_id: &str,
+    status: ConnectionStatus,
+    dark: bool,
+) -> Option<El> {
     let key = status.aria_key()?;
     let color = status.fill(dark)?;
     let title = t(key);

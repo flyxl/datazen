@@ -423,6 +423,7 @@ impl AppState {
         self.workspace.disconnect();
         self.table_freeze.clear_session();
         self.table_field_filter.clear_session();
+        crate::views::navigator::native_objects::clear(self);
         self.tabs = Tabs::new();
         self.reset_query_editor_tabs();
         self.query_database_picker_tab = None;

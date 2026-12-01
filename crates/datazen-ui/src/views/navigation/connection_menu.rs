@@ -1,12 +1,12 @@
 //! Scoped New Query and read-only Copy Name for Native connection rows.
 use std::rc::Rc;
-use datazen_ui_api::ConnectionProfile;
+use datazen_ui_api::{ConnectionProfile, native_connection_folders::{NativeFolderView, NativeNavigatorEdit}};
 use rune::{El, PointerPress};
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
 use crate::ui::kit::kit;
-use crate::ui::menu::{context_menu, Item};
+use crate::ui::menu::{context_menu, Entry, Item};
 
 const KEY: &str = "navigator-connection-context";
 
@@ -19,10 +19,33 @@ pub(crate) struct Request {
     query_session: Option<u32>,
     delete_live_scope: Option<Option<datazen_ui_api::native_sql_close::Owner>>,
     filter_live: Option<datazen_ui_api::native_sql_close::Owner>,
+    disconnect: Option<DisconnectTarget>,
     shown_prefix_items: (bool, bool),
     lease: Rc<()>,
-    from_recent: bool,
+    origin_key: String,
+    pinned: Option<(NativeFolderView, bool)>,
+    manage_open: bool,
     shown_inventory: Rc<()>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct DisconnectTarget {
+    generation: Option<u32>,
+    native_owner: Option<datazen_ui_api::native_sql_close::Owner>,
+    native_close: bool,
+}
+
+fn disconnect_target(state: &AppState, id: &str) -> Option<DisconnectTarget> {
+    if !state.connection_is_open(id) || !state.session_open() || state.connect_loading.is_some() {
+        return None;
+    }
+    let native_close = state.navigator_uses_native_sql_disconnect();
+    let native_owner = native_close.then(|| state.desktop.native_sql_close_owner()).flatten();
+    Some(DisconnectTarget {
+        generation: state.navigator_value_search_session_generation,
+        native_owner,
+        native_close,
+    })
 }
 
 fn name_for_id<'a>(profiles: &'a [ConnectionProfile], id: &str) -> Option<&'a str> {
@@ -59,7 +82,7 @@ fn query_session(state: &AppState, id: &str) -> Option<u32> {
     state.navigator_value_search_session_generation
 }
 
-pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, from_recent: bool) -> El {
+pub(crate) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, origin_key: String) -> El {
     if mounted_name(state, &rendered.id) != Some(rendered.name.as_str()) {
         return row;
     }
@@ -69,7 +92,12 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, from
     let shown_name = rendered.name.clone();
     let rendered_query_session = query_session(state, &id);
     let rendered_delete_scope = super::saved_delete::scope(state, &id, &shown_name);
+    let rendered_disconnect = disconnect_target(state, &id);
     let rendered_filter_live = super::saved_object_filter::scope(state, &id, &shown_name);
+    let pinned = state.native_folders.view.as_ref().and_then(|view| {
+        let pinned = view.navigator.as_ref()?.iter().find(|entry| entry.id == id)?.pinned;
+        Some((view.clone(), pinned))
+    });
     let shown_inventory = state.navigator_saved_delete.inventory_revision();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if state.active != rendered_section || state.desktop_connection != rendered_connection
@@ -90,9 +118,12 @@ pub(super) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, from
                 super::saved_delete::scope(state, &id, &shown_name).as_ref() == Some(scope)),
             filter_live: rendered_filter_live.clone().filter(|owner|
                 super::saved_object_filter::scope(state, &id, &shown_name).as_ref() == Some(owner)),
+            disconnect: rendered_disconnect.clone().filter(|target| disconnect_target(state, &id).as_ref() == Some(target)),
             shown_prefix_items: (false, false),
             lease: Rc::new(()),
-            from_recent,
+            origin_key: origin_key.clone(),
+            pinned: pinned.clone(),
+            manage_open: false,
             shown_inventory: Rc::clone(&shown_inventory),
         };
         request.shown_prefix_items = legacy_items(state, &request);
@@ -171,8 +202,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         menu = menu.item(Item::new(t("common.delete")).on_select_tx(move |state, tx| {
             let Some(request) = consume(state, &delete_lease) else { return };
             if current(state, &request) && delete_is_current(state, &request) {
-                let prefix = if request.from_recent { "nav-conn-recent-" } else { "nav-conn-" };
-                super::saved_delete::start(state, &request.id, &request.shown_name, format!("{prefix}{}", request.id),
+                super::saved_delete::start(state, &request.id, &request.shown_name, request.origin_key,
                     tx.by_keys() || tx.focus_visible(), request.shown_inventory);
             }
         })).separator();
@@ -191,17 +221,102 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             let Some(request) = consume(state, &filter_lease) else { return; };
             if !current(state, &request) { return; }
             let Some(owner) = request.filter_live.as_ref() else { return; };
-            let prefix = if request.from_recent { "nav-conn-recent-" } else { "nav-conn-" };
             let focus = super::saved_object_filter::FocusOrigin {
-                row: format!("{prefix}{}", request.id),
+                row: request.origin_key,
                 ring: tx.by_keys() || tx.focus_visible(),
             };
             super::saved_object_filter::start(state, &request.id, &request.shown_name,
                 owner, request.shown_inventory, focus);
         }));
     }
+    if let Some(target) = request.disconnect.as_ref().filter(|target| {
+        disconnect_target(state, &request.id).as_ref() == Some(*target)
+    }) {
+        let target = target.clone();
+        let disconnect_lease = request.lease.clone();
+        menu = menu.separator().item(Item::new(t("main.ctx.disconnect"))
+            .lead(rune::icon(&crate::icons::ICON_X, 14.0).key("navigator-disconnect").a11y_hidden())
+            .on_select(move |state| {
+                let Some(request) = consume(state, &disconnect_lease) else { return; };
+                if !current(state, &request)
+                    || disconnect_target(state, &request.id).as_ref() != Some(&target)
+                {
+                    return;
+                }
+                if target.native_close {
+                    state.navigator_sql_disconnect(target.native_owner.clone());
+                } else {
+                    state.disconnect();
+                }
+            }));
+    }
+    if let Some((snapshot, pinned)) = &request.pinned {
+        menu = menu.separator().item(manage_menu(request, snapshot, *pinned));
+    }
     let _ = menu.on_close(move |state| { let _ = consume(state, &close_lease); })
         .build(kit(dark), layer);
+}
+
+enum ManageAction {
+    Pin,
+    Move(Option<String>),
+}
+
+fn apply_manage(state: &mut AppState, lease: &Rc<()>, action: &ManageAction) {
+    let Some(request) = consume(state, lease) else { return };
+    if !request.manage_open || !current(state, &request)
+        || !Rc::ptr_eq(&request.shown_inventory, &state.navigator_saved_delete.inventory_revision())
+    {
+        return;
+    }
+    let Some((snapshot, pinned)) = request.pinned else { return };
+    let id = request.id;
+    let edit = match action {
+        ManageAction::Pin => NativeNavigatorEdit::Pin { id, pinned: !pinned },
+        ManageAction::Move(group) => NativeNavigatorEdit::Move { id, group: group.clone(), ordered_ids: None },
+    };
+    crate::views::navigator::order_live::apply(state, &snapshot, &edit);
+}
+
+fn manage_menu(request: &Request, snapshot: &NativeFolderView, pinned: bool) -> Item<AppState> {
+    use crate::views::navigator::build_flat_rows::deps::groups::format_group_label;
+    let (label, icon, key) = if pinned {
+        ("main.ctx.unpinConnection", &crate::icons::ICON_PIN_OFF, "navigator-unpin-connection")
+    } else {
+        ("main.ctx.pinConnection", &crate::icons::ICON_PIN, "navigator-pin-connection")
+    };
+    let lease = request.lease.clone();
+    let pin = Item::new(t(label))
+        .lead(rune::icon(icon, 14.0).key(key).a11y_hidden())
+        .on_select(move |state| apply_manage(state, &lease, &ManageAction::Pin));
+    let mut children = vec![Entry::item(pin)];
+    let group = snapshot.memberships.iter().find(|(id, _)| *id == request.id)
+        .map(|(_, group)| group.as_str());
+    for target in snapshot.names.iter().filter(|target| Some(target.as_str()) != group) {
+        let action = ManageAction::Move(Some(target.clone()));
+        let lease = request.lease.clone();
+        children.push(Entry::item(Item::new(format_group_label(target))
+            .on_select(move |state| apply_manage(state, &lease, &action))));
+    }
+    if group.is_some() {
+        let lease = request.lease.clone();
+        children.push(Entry::item(Item::new(t("main.ctx.removeFromGroup"))
+            .on_select(move |state| apply_manage(state, &lease, &ManageAction::Move(None)))));
+    }
+    if children.len() > 1 {
+        children.insert(1, Entry::separator());
+    }
+    let manage_lease = request.lease.clone();
+    Item::new(t("main.ctx.organize"))
+        .lead(rune::icon(&crate::icons::ICON_SETTINGS, 14.0).key("navigator-manage-connection").a11y_hidden())
+        .submenu(children, request.manage_open)
+        .on_select(move |state| {
+            if let Some(request) = state.navigator_connection_menu.as_mut()
+                .filter(|r| Rc::ptr_eq(&r.lease, &manage_lease))
+            {
+                request.manage_open = !request.manage_open;
+            }
+        })
 }
 
 #[cfg(test)]
@@ -226,7 +341,7 @@ mod tests {
     fn old_actions_cannot_consume_a_new_opening_for_the_same_profile() {
         let mut state = AppState::default();
         let request = || Request { section: Section::Connections, connection: None,
-            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, shown_prefix_items: (false, false), lease: Rc::new(()), from_recent: false, shown_inventory: Rc::new(()) };
+            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, disconnect: None, shown_prefix_items: (false, false), lease: Rc::new(()), origin_key: "nav-conn-same".into(), pinned: None, manage_open: false, shown_inventory: Rc::new(()) };
         let old = request();
         state.navigator_connection_menu = Some(request());
         assert!(consume(&mut state, &old.lease).is_none());

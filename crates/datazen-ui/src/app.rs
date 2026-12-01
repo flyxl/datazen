@@ -139,6 +139,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Rune routes menu focus/activation before the app fallback. Nothing
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.global_query_history_active()
+        || crate::views::navigator::connection_export_live::active(state)
         || state.native_query_favorite_active()
         || crate::views::navigator::folder_live::blocks_keys(state)
         || state.query_editor_tabs.context_point.is_some()
@@ -376,6 +377,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     { dirty |= native_sync_window::poll_open(state, tx); }
     dirty |= state.tick_global_query_history();
     dirty |= state.poll_native_legacy_snippets();
+    dirty |= crate::views::navigator::connection_export_live::poll(state, now, tx);
     dirty |= state.retire_unmounted_workflow_csv();
     dirty |= crate::views::navigator_saved_delete::poll(state, tx);
     dirty |= crate::views::navigator::folder_live::retire_stale(state);
@@ -397,6 +399,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.retire_invalid_exact_dashboard_chart();
     dirty |= crate::views::navigator_saved_object_filter::poll(state);
     dirty |= state.poll_navigator_sql_disconnect();
+    dirty |= crate::views::navigator::native_objects::poll(state);
     if let Some(review) = state.desktop.poll_wapp_zip_review() {
         dirty |= state.deliver_wapp_review(review);
     }
@@ -445,6 +448,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
+    if crate::views::navigator::connection_export_live::active(state) { return true; }
     if state.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(state) { return true; }
     if crate::views::navigator_saved_object_filter::blocks_keys(state) { return true; }
     if state.active == Section::Workflows && state.workflow_yaml_focused() {

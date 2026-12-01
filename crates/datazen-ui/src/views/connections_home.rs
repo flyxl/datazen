@@ -979,6 +979,7 @@ mod tests {
             host: None,
         }).collect());
         state.native_folders.view = Some(NativeFolderView {
+            navigator: None,
             names: ["old", "Old", "empty-folder"].into_iter().map(str::to_owned).collect(),
             memberships: [("one", "old"), ("two", "old"), ("three", "Old"), ("gone", "stale")]
                 .into_iter().map(|(id, label)| (id.into(), label.into())).collect(),

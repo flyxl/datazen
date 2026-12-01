@@ -1,15 +1,29 @@
 //! Connection folders use exact, case-sensitive names in the shared store.
 //! A dialog keeps its opening snapshot; Cancel never calls the mutator.
 use super::{check_scope, ConnectionRepositoryError, ConnectionScope, FileConnectionRepository, StoreFile};
+use datazen_ui_api::native_connection_folders::{NativeFolderView, NativeNavigatorEntry};
+
+mod navigator;
 
 /// Only the folder projection is compared: changing credentials, colors or
 /// timestamps while a dialog is open cannot be lost nor spuriously veto it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct FolderSnapshot {
     store_path: std::path::PathBuf,
     explicit: Option<Vec<String>>,
     memberships: Vec<(String, String)>,
+    navigator: Vec<NativeNavigatorEntry>,
 }
+
+impl PartialEq for FolderSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        self.store_path == other.store_path
+            && self.explicit == other.explicit
+            && self.memberships == other.memberships
+    }
+}
+
+impl Eq for FolderSnapshot {}
 
 impl FolderSnapshot {
     fn from_store(path: &std::path::Path, s: &StoreFile) -> Self {
@@ -20,6 +34,15 @@ impl FolderSnapshot {
                 let c = row.config();
                 Some((c.id.clone(), c.group.clone()?))
             }).collect(),
+            navigator: s.connections.iter().map(|row| {
+                let c = row.config();
+                NativeNavigatorEntry {
+                    id: c.id.clone(),
+                    group: c.group.clone().filter(|group| !group.is_empty()),
+                    pinned: c.pinned,
+                    last_connected_at: c.last_connected_at.clone(),
+                }
+            }).collect(),
         }
     }
 
@@ -29,6 +52,14 @@ impl FolderSnapshot {
             if !names.contains(name) { names.push(name.clone()); }
         }
         names
+    }
+
+    pub(crate) fn view(&self) -> NativeFolderView {
+        NativeFolderView {
+            names: self.names(),
+            memberships: self.memberships.clone(),
+            navigator: Some(self.navigator.clone()),
+        }
     }
 
     pub fn memberships(&self) -> &[(String, String)] { &self.memberships }

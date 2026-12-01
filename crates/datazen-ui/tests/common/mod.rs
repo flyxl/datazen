@@ -522,6 +522,7 @@ impl DesktopAdapter for JobAdapter {
             | AdapterJob::ReadSqliteSchemaCatalog { .. }
             | AdapterJob::ReadNamedSqliteTransferTable { .. }
             | AdapterJob::ReadNativeTransfer { .. }
+            | AdapterJob::ReadNativeTransferHistory { .. }
             | AdapterJob::ReviewNativeTransfer { .. }
             | AdapterJob::ReviewNativeCsv { .. }
             | AdapterJob::AppendNativeCsv { .. }

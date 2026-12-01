@@ -588,9 +588,9 @@ T001–T252 是非测试 `.tsx`（页面与组件），T253 起是它们依赖�
 - [ ] T569 · lib · 0.30d · lib/panelContextPath.ts
 - [x] T570 · windows/connection · 1.30d · windows/connection/navigator/buildFlatRows.ts · split
 - [ ] T571 · lib · 0.90d · lib/pathPicker.ts
-- [ ] T572 · windows/connection · 0.80d · windows/connection/navigator/treeRowAria.ts windows/connection/navigator/types.ts
+- [x] T572 · windows/connection · 0.80d · windows/connection/navigator/treeRowAria.ts windows/connection/navigator/types.ts
 - [ ] T573 · lib · 0.60d · lib/processListResult.ts lib/productFeatures.ts
-- [ ] T574 · windows/connection · 0.90d · windows/connection/navigator/useConnectionDrag.ts
+- [x] T574 · windows/connection · 0.90d · windows/connection/navigator/useConnectionDrag.ts
 - [ ] T575 · lib · 0.80d · lib/queryContextPath.ts
 - [x] T576 · windows/connection · 0.90d · windows/connection/navigator/useKvDbCounts.ts
 - [ ] T577 · lib · 0.90d · lib/queryExecutionViewModel.ts

@@ -123,6 +123,12 @@ fn a11y(rt: &Runtime<AppState>) -> (Option<String>, bool) {
 fn audit_left_right_keys_toggle_groups_independently() {
     let mut rt = rt_at((1440.0, 816.0), true, 6);
 
+    rt.state.record_recent_connection("c00");
+    for _ in 0..4 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
     // Click focuses AND presses, so Recent is collapsed after this.
     click(&mut rt, "nav-group-recent");
     assert_eq!(by_key(&rt, "nav-group-recent").expanded, Some(false));
@@ -204,7 +210,7 @@ fn audit_all_contract_keys_are_present() {
 
     for key in [
         "navigator-connections-title",
-        "open-query",
+        "navigator-new-connection",
         "navigator-filter-input",
         "navigator-connections",
         "nav-group-recent",

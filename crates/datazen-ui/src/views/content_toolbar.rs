@@ -27,7 +27,7 @@ use rune::{col, icon, row, text, El};
 use crate::i18n::t;
 use crate::icons::{
     ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN, ICON_PLUS,
-    ICON_SETTINGS, ICON_SPARKLES, ICON_TABLE, ICON_TERMINAL, ICON_WORKFLOWS,
+    ICON_SETTINGS, ICON_SPARKLES, ICON_TABLE, ICON_TERMINAL,
 };
 
 /// React `ToolbarShell` band height (`h-12 min-h-[48px]`).
@@ -290,7 +290,7 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 None,
                 t("common.erDiagram"),
                 t("common.erDiagram"),
-                &ICON_WORKFLOWS,
+                &crate::icons::ICON_GIT_FORK,
                 vm.compact,
                 false,
                 &self.actions.er_diagram,

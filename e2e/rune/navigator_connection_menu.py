@@ -1,6 +1,7 @@
 """Native mounted Navigator connection menu, stock headless, no OS clipboard."""
 import argparse
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -23,22 +24,26 @@ class NavigatorConnectionMenuJourney(native.NativeJourneys):
         before = self.store.read_bytes()
         db = self.db.read_bytes()
         menu = "navigator-connection-context"
-        item = f"{menu}-item0"
         for row in ("nav-conn-e2e-sqlite", "nav-conn-same-name-decoy"):
             entry = [{"t": 1.5, "type": "secondary-click", "key": row}]
             popup = self.replay(entry, until=2.4)
             self.expect_rendered(popup, key=row)
+            self.expect_rendered(popup, within=f"{menu}-menu", text="Copy Name")
+            label = next(
+                node for node in popup["elements"]
+                if node.get("text") == "Copy Name" and f"/{menu}-menu/" in node["path"]
+            )
+            item = re.search(rf"/({menu}-item\d+)/", label["path"]).group(1)
             self.expect_rendered(popup, key=item)
-            self.expect_rendered(popup, within=item, text="Copy Name")
-            self.assertFalse(visible(popup, key=f"{menu}-item1"))
+            self.expect_rendered(popup, key="navigator-manage-connection")
             self.assertFalse(visible(popup, key="conn-toolbar-new-query"))
-            self.assertFalse(visible(popup, key="tree-refresh"))
+            self.expect_rendered(popup, key="tree-refresh")
             for event in (tap(2.7, item), key(2.7, "Escape")):
                 closed = self.replay([*entry, event], until=3.7)
                 self.expect_rendered(closed, key=row)
                 self.assertFalse(visible(closed, key=item))
                 self.assertFalse(visible(closed, key="conn-toolbar-new-query"))
-                self.assertFalse(visible(closed, key="tree-refresh"))
+                self.expect_rendered(closed, key="tree-refresh")
         self.assertEqual(self.store.read_bytes(), before)
         self.assertEqual(self.db.read_bytes(), db)
         self.assertFalse((self.root / "query-history.json").exists())

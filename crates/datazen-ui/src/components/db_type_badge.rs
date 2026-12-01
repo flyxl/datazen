@@ -190,3 +190,44 @@ impl DbTypeBadge {
             )
     }
 }
+
+// Stock React uses the driver SVG at 18pt in the Navigator. Share those assets
+// directly and keep the existing badge component as the fallback for other drivers.
+pub(crate) fn navigator_badge(database_type: &str, id: &str, dark: bool) -> El {
+    static SQLITE: rune::Icon = rune::Icon {
+        name: "db.sqlite",
+        view: 24.0,
+        body: include_str!("../../../drivers/sqlite/ui/icons/sqlite.svg"),
+    };
+    static POSTGRES: rune::Icon = rune::Icon {
+        name: "db.postgresql",
+        view: 24.0,
+        body: include_str!("../../../drivers/postgres/ui/icons/postgresql.svg"),
+    };
+    static MYSQL: rune::Icon = rune::Icon {
+        name: "db.mysql",
+        view: 24.0,
+        body: include_str!("../../../drivers/mysql/ui/icons/mysql.svg"),
+    };
+    static MARIADB: rune::Icon = rune::Icon {
+        name: "db.mariadb",
+        view: 24.0,
+        body: include_str!("../../../drivers/mysql/ui/icons/mariadb.svg"),
+    };
+    static REDIS: rune::Icon = rune::Icon {
+        name: "db.redis",
+        view: 24.0,
+        body: include_str!("../../../drivers/redis/ui/icons/redis.svg"),
+    };
+    let engine = database_type.to_ascii_lowercase();
+    let glyph = match engine.as_str() {
+        "sqlite" => &SQLITE,
+        "postgresql" => &POSTGRES,
+        "mysql" => &MYSQL,
+        "mariadb" => &MARIADB,
+        "redis" => &REDIS,
+        _ => return DbTypeBadge::new(engine).key(format!("conn-engine-{id}")).size(18.0).build(dark),
+    };
+    row().key(format!("conn-engine-{id}")).size(18.0, 18.0).shrink().clip_rounded(8.0)
+        .child(rune::icon(glyph, 18.0)).a11y_hidden()
+}

@@ -57,6 +57,7 @@ fn settle(rt: &mut Runtime<AppState>) {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
     }
+    rt.settle_all();
 }
 
 fn element(rt: &Runtime<AppState>, key: &str) -> ElementInfo {
@@ -122,6 +123,8 @@ fn a11y_cursor(rt: &Runtime<AppState>) -> (Option<String>, Option<String>) {
 fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
     let mut rt = nav_rt((1440.0, 816.0), true, 6);
 
+    rt.state.record_recent_connection("c00");
+    settle(&mut rt);
     let recent = element(&rt, "nav-group-recent");
     let all = element(&rt, "nav-group-all");
     assert_eq!(recent.expanded, Some(true), "Recent starts expanded");
@@ -144,22 +147,21 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(&mut rt);
-    rt.key(KeyEvent { key: Key::Left, mods: Mods::default() });
-    settle(&mut rt);
-    assert_eq!(element(&rt, "nav-group-recent").expanded, Some(false), "Left collapsed Recent");
+    assert_eq!(element(&rt, "nav-group-recent").expanded, Some(false));
     rt.key(KeyEvent { key: Key::Right, mods: Mods::default() });
     settle(&mut rt);
     assert_eq!(element(&rt, "nav-group-recent").expanded, Some(true), "Right expanded Recent");
+    rt.key(KeyEvent { key: Key::Left, mods: Mods::default() });
+    settle(&mut rt);
+    assert_eq!(element(&rt, "nav-group-recent").expanded, Some(false), "Left collapsed Recent");
 
-    // A non-empty filter forces both groups open, even after an explicit
-    // collapse — this is React's `filtering || expanded` behaviour.
-    press_key(&mut rt, "nav-group-recent");
+    // Search flattens the groups, including explicitly collapsed groups.
     press_key(&mut rt, "nav-group-all");
     assert_eq!(element(&rt, "nav-group-all").expanded, Some(false));
-    rt.state.navigator_filter = rune::TextEdit::new("c03".to_owned());
+    rt.state.navigator_filter = rune::TextEdit::new("Local 03".to_owned());
     settle(&mut rt);
-    assert_eq!(element(&rt, "nav-group-recent").expanded, Some(true), "filter auto-expands Recent");
-    assert_eq!(element(&rt, "nav-group-all").expanded, Some(true), "filter auto-expands All");
+    assert!(!has(&rt, "nav-group-recent"));
+    assert!(!has(&rt, "nav-group-all"));
     assert!(has(&rt, "nav-conn-c03"), "the match is visible despite the earlier collapse");
 }
 
@@ -168,12 +170,12 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn filter_narrows_connection_rows_and_shows_per_group_empty_states() {
+fn filter_flattens_and_narrows_connection_rows() {
     let mut rt = nav_rt((1440.0, 816.0), true, 8);
 
     assert!(has(&rt, "navigator-filter-input"), "the keyed input survives the port");
     assert!(has(&rt, "navigator-connection-search-input"), "React testid key added on the wrapper");
-    assert!(has(&rt, "nav-group-recent-empty"), "Recent is empty before any open");
+    assert!(!has(&rt, "nav-group-recent"), "React omits a Recent section with no history");
 
     // By name.
     rt.state.navigator_filter = rune::TextEdit::new("Local 05".to_owned());
@@ -189,26 +191,23 @@ fn filter_narrows_connection_rows_and_shows_per_group_empty_states() {
     assert!(has(&rt, "nav-conn-c01"), "engine match stays");
     assert!(!has(&rt, "nav-conn-c00"), "SQLite row filtered out");
 
-    // By id.
+    // The locator searches profile text (name, engine and host), so raw IDs
+    // are not a match unless the same text appears in one of those fields.
     rt.state.navigator_filter = rune::TextEdit::new("c07".to_owned());
     settle(&mut rt);
-    assert!(has(&rt, "nav-conn-c07"));
+    assert!(!has(&rt, "nav-conn-c07"));
 
-    // No match: both groups stay expanded and show their own empty row with
-    // the no-match translation, not a silent blank area.
+    // React's ranked search yields no rows for an unmatched query.
     rt.state.navigator_filter = rune::TextEdit::new("zzz-no-match".to_owned());
     settle(&mut rt);
-    let no_match = t("select.noMatches");
-    assert_eq!(row_text(&rt, "nav-group-all-empty").as_deref(), Some(no_match), "All empty text");
-    assert_eq!(row_text(&rt, "nav-group-recent-empty").as_deref(), Some(no_match), "Recent empty text");
-    assert!(!has(&rt, "nav-conn-c00"), "no rows survive the filter");
+    assert!(!has(&rt, "nav-group-all"));
+    assert!(!has(&rt, "nav-conn-c00"));
 
-    // Clearing restores the no-connections sentence for the never-populated
-    // Recent section, while All is populated again.
+    // Clearing the filter restores grouping and the full inventory.
     rt.state.navigator_filter = rune::TextEdit::new(String::new());
     settle(&mut rt);
-    assert_eq!(row_text(&rt, "nav-group-recent-empty").as_deref(), Some(t("main.noConnections")));
-    assert!(!has(&rt, "nav-group-all-empty"), "All has rows again");
+    assert!(has(&rt, "nav-group-all"));
+    assert!(has(&rt, "nav-conn-c00"));
 }
 
 // ---------------------------------------------------------------------------
@@ -233,16 +232,24 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
         "pressing a row records it as recent"
     );
 
-    // Down moves focus to the next row; Enter presses it. Space presses too.
-    rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
-    settle(&mut rt);
-    let focused = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .map(|e| e.key.unwrap_or_default())
-        .unwrap_or_default();
-    assert_eq!(focused, "nav-conn-c01", "Down roves to the next connection row: {focused}");
+    // The flat tree follows the expanded connection into its catalog before
+    // traversing the next profile and allows keyboard selection there.
+    let focused = |rt: &Runtime<AppState>| {
+        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
+    };
+    let down = |rt: &mut Runtime<AppState>| {
+        rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+        settle(rt);
+    };
+    down(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("tree-db-app"));
+    for _ in 0..12 {
+        if focused(&rt).as_deref() == Some("nav-conn-c01") {
+            break;
+        }
+        down(&mut rt);
+    }
+    assert_eq!(focused(&rt).as_deref(), Some("nav-conn-c01"));
     rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     settle(&mut rt);
     assert_eq!(
@@ -250,8 +257,13 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
         Some("c01"),
         "Enter presses the focused row"
     );
-    rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
-    settle(&mut rt);
+    for _ in 0..12 {
+        if focused(&rt).as_deref() == Some("nav-conn-c02") {
+            break;
+        }
+        down(&mut rt);
+    }
+    assert_eq!(focused(&rt).as_deref(), Some("nav-conn-c02"));
     rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
     settle(&mut rt);
     assert_eq!(
@@ -310,7 +322,7 @@ fn every_named_target_is_hittable_at_its_key_position() {
 
     let targets = [
         "navigator-connections-title",
-        "open-query",
+        "navigator-new-connection",
         "navigator-filter-input",
         "nav-group-recent",
         "nav-group-all",
@@ -611,14 +623,23 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
     rt.state.open_query_tab("Draft").unwrap();
     rt.state.sql = sql_editor::SqlEditor::from_doc("select 'unsaved'");
     settle(&mut rt);
-    press_key(&mut rt, "disconnect");
+    assert!(!has(&rt, "navigator-actions"));
+    assert!(!has(&rt, "navigator-disconnect"));
+    let disconnect = |rt: &mut Runtime<AppState>| {
+        let (x, y) = rt.find("nav-conn-c00").expect("mounted live connection");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt);
+        press_key(rt, "navigator-disconnect");
+    };
+    disconnect(&mut rt);
     assert!(port.borrow().requests.is_empty(), "a dirty draft prevents dispatch");
     assert_eq!(rt.state.sql.doc(), "select 'unsaved'");
     assert!(has(&rt, "disconnect-notice"));
 
     rt.state.sql = sql_editor::SqlEditor::from_doc("");
     settle(&mut rt);
-    press_key(&mut rt, "disconnect");
+    disconnect(&mut rt);
     assert_eq!(port.borrow().requests.len(), 1);
     let request = port.borrow().requests[0].clone();
     assert_eq!(request.owner, owner);
@@ -654,7 +675,7 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
 
     // A new physical owner can supersede a pending close through an
     // independent host entry. Matching request ID alone cannot clear it.
-    press_key(&mut rt, "disconnect");
+    disconnect(&mut rt);
     let pending_successor = port.borrow().requests[1].clone();
     port.borrow_mut().owner = Some(Owner { host_token: "third-pool".into(), ..successor });
     port.borrow_mut().replies.push_back(Delivery { request: pending_successor, outcome: Outcome::Closed });

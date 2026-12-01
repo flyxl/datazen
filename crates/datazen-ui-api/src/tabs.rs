@@ -1,10 +1,11 @@
-//! Workspace tabs. A tab is either a table or a query. Titles may repeat.
+//! Workspace tabs for tables, queries, and database objects. Titles may repeat.
 //! Empty titles are rejected. Ids start at 1 and are never reused.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabKind {
     Table,
     Query,
+    Object,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -246,12 +246,6 @@ pub fn editor_caret_fill(main: bool, dark: bool) -> Color {
     }
 }
 
-/// Amber folder icon used in navigator section headers.
-pub fn folder_icon(_dark: bool) -> Color {
-    // kit 无对应 token: amber folder glyph
-    rune::oklcha(0.78, 0.15, 80.0, 1.0)
-}
-
 /// Splitter drag handle fill.
 pub fn splitter_drag_fill(_dark: bool) -> Color {
     // kit 无对应 token: neutral drag handle with alpha

@@ -153,6 +153,7 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
     let show_new_query = state.active == Section::Workspace;
     let vm = ContentToolbarVm {
         show_new_query,
+        show_er_diagram: state.session_open() && state.native_kv.is_none(),
         // T009-S7's workspace AI toggle: React's `ContentToolbar` shows it on
         // a relational panel (there is no KV relay in this build), so it lives
         // in the same workspace-only action cluster as New Query. The open
@@ -182,7 +183,16 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
         });
         toolbar = toolbar.on_ai_chat(|state: &mut AppState| state.toggle_ai_chat());
     }
-    toolbar.build(theme)
+    toolbar = toolbar.on_er_diagram(AppState::open_er);
+    toolbar.build(theme).children(state.native_object_search_is_available().then(|| {
+        crate::ui::nav::nav_toolbar_button(
+            super::navigator::native_object_search::OPEN_KEY,
+            &crate::icons::ICON_SEARCH,
+            t("objectSearch.native.title"),
+            theme,
+            AppState::open_native_object_search,
+        )
+    }))
 }
 
 /// The session object tree: databases, schemas and tables from the port's

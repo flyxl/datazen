@@ -9,6 +9,17 @@
 use crate::types::Section;
 
 // Lucide-semantic icons (24x24, stroke outline, currentColor).
+pub static ICON_PIN: rune::Icon = rune::Icon {
+    name: "pin",
+    view: 24.0,
+    body: r#"<path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5a3 3 0 0 1-2 2.8 2 2 0 0 0-1 1.8V15h14v-1.4a2 2 0 0 0-1-1.8A3 3 0 0 1 16 9ZM12 15v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+pub static ICON_PIN_OFF: rune::Icon = rune::Icon {
+    name: "pin-off",
+    view: 24.0,
+    body: r#"<path d="M12 17v5M15.34 15H5v-1.4a2 2 0 0 1 1-1.8A3 3 0 0 0 8 9V7.66M9.34 2H17a1 1 0 0 1 0 2h-1v5a3 3 0 0 0 2 2.8 2 2 0 0 1 1 1.8V15M2 2l20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 pub static ICON_CONNECTIONS: rune::Icon = rune::Icon {
     name: "database",
     view: 24.0,
@@ -131,6 +142,16 @@ pub static ICON_FOLDER: rune::Icon = rune::Icon {
     name: "folder",
     view: 24.0,
     body: "<path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\"/>",
+};
+pub static ICON_FOLDER_PLUS: rune::Icon = rune::Icon {
+    name: "folder-plus",
+    view: 24.0,
+    body: "<path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Zm-8-10v6m-3-3h6\"/>",
+};
+pub static ICON_CHEVRONS_DOWN_UP: rune::Icon = rune::Icon {
+    name: "chevrons-down-up",
+    view: 24.0,
+    body: "<path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"m7 20 5-5 5 5M7 4l5 5 5-5\"/>",
 };
 pub static ICON_FOLDER_OPEN: rune::Icon = rune::Icon {
     name: "folder-open",

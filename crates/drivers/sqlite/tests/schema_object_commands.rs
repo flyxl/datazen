@@ -75,7 +75,7 @@ async fn list_objects_and_get_ddl_for_sqlite_trigger() {
         "sqlite",
         &handle,
         "list_objects",
-        json!({ "kind": ObjectKind::Trigger.as_str() }),
+        json!({ "kind": ObjectKind::Trigger.as_str(), "database": "main" }),
     )
     .await
     .unwrap();
@@ -88,7 +88,7 @@ async fn list_objects_and_get_ddl_for_sqlite_trigger() {
         "sqlite",
         &handle,
         "get_object_ddl",
-        json!({ "kind": "trigger", "name": "trg" }),
+        json!({ "kind": "trigger", "name": "trg", "database": "main", "targetName": "t" }),
     )
     .await
     .unwrap();
@@ -97,6 +97,17 @@ async fn list_objects_and_get_ddl_for_sqlite_trigger() {
         .unwrap()
         .to_ascii_uppercase()
         .contains("CREATE TRIGGER"));
+
+    let wrong_relation = execute_schema_object_command(
+        &driver,
+        "sqlite",
+        &handle,
+        "get_object_ddl",
+        json!({ "kind": "trigger", "name": "trg", "database": "main", "targetName": "other" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(wrong_relation.to_string().contains("not found"));
 
     let empty = execute_schema_object_command(
         &driver,

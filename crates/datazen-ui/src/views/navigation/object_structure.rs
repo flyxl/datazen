@@ -78,9 +78,13 @@ fn table_row_visible(state: &AppState, database: &str, schema: &str, table: &str
     let filter = state.navigator_filter.text.trim().to_lowercase();
     let ancestor_matches = filter.is_empty() || database.to_lowercase().contains(&filter)
         || schema.to_lowercase().contains(&filter);
+    let Some(connection) = &state.desktop_connection else { return false; };
+    let database_key = format!("{connection}::{database}");
+    let schema_key = format!("{database_key}::{schema}");
     table_text_matches(ancestor_matches, table, &filter)
-        && !branch_is_collapsed(state, database, &filter)
-        && !branch_is_collapsed(state, &format!("{database}/{schema}"), &filter)
+        && !branch_is_collapsed(state, &database_key, &filter)
+        && !branch_is_collapsed(state, &schema_key, &filter)
+        && !branch_is_collapsed(state, &format!("{schema_key}::tables"), &filter)
 }
 
 fn target(
@@ -102,7 +106,7 @@ fn target(
         .then_some((target, owner))
 }
 
-pub(super) fn bind(state: &AppState, database: &str, schema: &str, table: &str, row: El) -> El {
+pub(crate) fn bind(state: &AppState, database: &str, schema: &str, table: &str, row: El) -> El {
     let Some((shown, owner)) = target(state, database, schema, table) else { return row; };
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if target(state, &shown.database, &shown.schema, &shown.table)
@@ -147,7 +151,7 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
     (&owner.connection_id == connection && owner.session_generation == session).then_some(owner)
 }
 
-pub(super) fn bind_database(state: &AppState, database: &str, row: El) -> El {
+pub(crate) fn bind_database(state: &AppState, database: &str, row: El) -> El {
     let Some(owner) = database_owner(state, database) else { return row; };
     let database = database.to_owned();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
@@ -161,7 +165,7 @@ pub(super) fn bind_database(state: &AppState, database: &str, row: El) -> El {
 
 fn schema_owner(state: &AppState, database: &str, schema: &str) -> Option<Owner> {
     let owner = database_owner(state, database)?;
-    if schema.trim().is_empty() || branch_is_collapsed(state, database, "")
+    if schema.trim().is_empty() || branch_is_collapsed(state, &format!("{}::{database}", owner.connection_id), "")
         || super::saved_object_filter::projection(state)
             .is_some_and(|prefs| !datazen_ui_api::should_show_schema(schema, prefs))
     {
@@ -172,7 +176,7 @@ fn schema_owner(state: &AppState, database: &str, schema: &str) -> Option<Owner>
         .then_some(owner)
 }
 
-pub(super) fn bind_schema(state: &AppState, database: &str, schema: &str, row: El) -> El {
+pub(crate) fn bind_schema(state: &AppState, database: &str, schema: &str, row: El) -> El {
     let Some(owner) = schema_owner(state, database, schema) else { return row; };
     let (database, schema) = (database.to_owned(), schema.to_owned());
     row.on_secondary_press(move |state: &mut AppState, point, _| {

@@ -119,6 +119,15 @@ pub(crate) struct KvWorkbench {
 }
 
 impl KvWorkbench {
+    pub(crate) fn navigator_databases(&self) -> impl Iterator<Item = String> + '_ {
+        self.databases.iter().map(|index| format!("db{index}"))
+    }
+
+    pub(crate) fn navigator_database_is_selected(&self, name: &str) -> bool {
+        self.db_index.is_some_and(|index| name == format!("db{index}"))
+    }
+
+
     pub(crate) fn new(
         driver: NativeKvDriver,
         connection_id: String,
@@ -387,7 +396,7 @@ impl AppState {
         }
     }
 
-    fn kv_choose_db(&mut self, db: u32) {
+    pub(crate) fn kv_choose_db(&mut self, db: u32) {
         if !self.kv_can_leave() || self.connect_loading.is_some() {
             return;
         }

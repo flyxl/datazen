@@ -1,7 +1,7 @@
 //! T470 independent audit: `NavigatorTreeRow` vs React + its ARIA test.
 //!
 //! Probes branches the coder's suite does not: Space activation, the KV-db
-//! click, the object/namespace context menu, the connection chevron's event
+//! click, object/namespace activation, the connection chevron's event
 //! isolation, the db-open ARIA label, and rect-based indent at both windows in
 //! both palettes. Observations come from the runtime tree and host events.
 
@@ -11,8 +11,7 @@ use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::navigator::navigator_tree_row::{
-    navigator_tree_row, ContextMenuTarget, RowAction, RowConnectionStatus, RowKind, RowVm,
-    TreeRowHostPort,
+    navigator_tree_row, RowAction, RowConnectionStatus, RowKind, RowVm, TreeRowHostPort,
 };
 
 #[derive(Clone)]
@@ -81,6 +80,7 @@ fn section_toggles_on_space_and_enter_exactly_once() {
     // emit ToggleGroup and mask a missing key handler.
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
     rt.frame(0.0);
+    assert!(element(&rt, "nav-tree-section-pinned").focused, "Tab focuses the section");
     rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     rt.frame(0.0);
     assert_eq!(
@@ -148,11 +148,10 @@ fn db_open_pip_announces_the_aria_label() {
     );
 }
 
-/// React requests an object context menu from `onContextMenu` (right click).
-/// A primary press is a separate action (openObject for routines); it must not
-/// be the only way to reach the context menu.
+/// The host owns secondary menus. The row itself emits selection only on a
+/// primary press, so opening a menu cannot also open the object.
 #[test]
-fn object_right_click_requests_context_menu() {
+fn object_selection_requires_primary_press() {
     let mut rt = runtime(
         RowKind::Object {
             name: "fn_calc".into(),
@@ -163,17 +162,14 @@ fn object_right_click_requests_context_menu() {
         (1440.0, 816.0),
     );
     right_click(&mut rt, "nav-tree-object-fn_calc");
-    assert!(
-        rt.state.events.iter().any(|a| matches!(a, RowAction::ContextMenu(ContextMenuTarget::Object(n)) if n == "fn_calc")),
-        "right-clicking an object must request its context menu; events {:?}",
-        rt.state.events
-    );
+    assert!(rt.state.events.is_empty(), "secondary press leaves the object closed");
+    click(&mut rt, "nav-tree-object-fn_calc");
+    assert_eq!(rt.state.events, [RowAction::SelectObject]);
 }
 
-/// A namespace leaf's React `onContextMenu` also requests a context menu
-/// (object for routines, table otherwise). Right-click must not be a no-op.
+/// Secondary press never selects the table represented by a namespace leaf.
 #[test]
-fn namespace_leaf_right_click_requests_context_menu() {
+fn namespace_leaf_selection_requires_primary_press() {
     let mut rt = runtime(
         RowKind::NamespaceNode {
             name: "tbl".into(),
@@ -187,10 +183,15 @@ fn namespace_leaf_right_click_requests_context_menu() {
         (1440.0, 816.0),
     );
     right_click(&mut rt, "nav-tree-namespace-leaf-tbl");
-    assert!(
-        rt.state.events.iter().any(|a| matches!(a, RowAction::ContextMenu(_))),
-        "right-clicking a namespace leaf must request a context menu; events {:?}",
-        rt.state.events
+    assert!(rt.state.events.is_empty(), "secondary press leaves the table closed");
+    click(&mut rt, "nav-tree-namespace-leaf-tbl");
+    assert_eq!(
+        rt.state.events,
+        [RowAction::SelectTable {
+            name: "tbl".into(),
+            schema: None,
+            database: "db1".into(),
+        }],
     );
 }
 
@@ -216,21 +217,19 @@ fn chevron_press_does_not_also_select_the_connection() {
         true,
         (1440.0, 816.0),
     );
-    click(&mut rt, "nav-conn-toggle-c1");
-    assert!(
-        rt.state.events.iter().any(|a| matches!(a, RowAction::ToggleConnection { .. })),
-        "chevron must toggle the connection; events {:?}",
-        rt.state.events
-    );
-    assert!(
-        !rt.state.events.iter().any(|a| matches!(a, RowAction::SelectConnection(_))),
-        "chevron press must not also select the row (React stopPropagation); events {:?}",
-        rt.state.events
+    click(&mut rt, "nav-conn-toggle-team-a-c1");
+    assert_eq!(
+        rt.state.events,
+        [RowAction::ToggleConnection {
+            connection_id: "c1".into(),
+            section_group: "team-a".into(),
+        }],
+        "the chevron toggles its source row exactly once",
     );
 }
 
 /// Rect-based geometry: `paddingLeft` insets the row's children, so the laid
-/// out label's rect must move 12pt per depth while the row height stays 24pt,
+/// out label's rect must move 16pt per depth while the row height stays 28pt,
 /// at both windows in both palettes. These read rects, not the indent helper.
 #[test]
 fn rect_indent_and_height_hold_at_both_sizes_and_palettes() {
@@ -257,8 +256,8 @@ fn rect_indent_and_height_hold_at_both_sizes_and_palettes() {
                 rt.frame(0.0);
                 let row_rect = element(&rt, "nav-tree-table-users").rect;
                 assert!(
-                    (row_rect[3] - 24.0).abs() < 0.5,
-                    "row height 24pt at {size:?} dark={dark}: {row_rect:?}"
+                    (row_rect[3] - 28.0).abs() < 0.5,
+                    "row height 28pt at {size:?} dark={dark}: {row_rect:?}"
                 );
                 assert!(
                     row_rect[0] + row_rect[2] <= size.0 + 0.5,
@@ -272,8 +271,8 @@ fn rect_indent_and_height_hold_at_both_sizes_and_palettes() {
                     .rect[0];
                 if let Some(previous) = prev_x {
                     assert!(
-                        (label_x - previous - 12.0).abs() < 0.5,
-                        "depth {depth} label must shift 12pt from the previous depth at {size:?} dark={dark}: {previous} -> {label_x}"
+                        (label_x - previous - 16.0).abs() < 0.5,
+                        "depth {depth} label must shift 16pt from the previous depth at {size:?} dark={dark}: {previous} -> {label_x}"
                     );
                 }
                 prev_x = Some(label_x);
