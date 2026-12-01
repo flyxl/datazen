@@ -13,6 +13,10 @@ use crate::sqlite::SqliteDriver;
 pub struct SqliteSchemaObjectSql;
 
 impl SchemaObjectSql for SqliteSchemaObjectSql {
+    fn supports_cross_database_objects(&self) -> bool {
+        true
+    }
+
     fn list_objects_sql(&self, kind: ObjectKind) -> Option<String> {
         match kind {
             ObjectKind::View => Some(

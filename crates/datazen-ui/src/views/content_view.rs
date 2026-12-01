@@ -165,7 +165,8 @@ pub fn build(
         // threaded here: `page_body` appends the workspace's select listboxes
         // to it, and the page mounts the layer exactly once at its root.
         .child(
-            super::navigator::native_objects::view(state, dark)
+            super::navigator::native_monitor::view(state, dark)
+                .or_else(|| super::navigator::native_objects::view(state, dark))
                 .unwrap_or_else(|| super::page_body(state, theme, dark, layer)),
         );
 

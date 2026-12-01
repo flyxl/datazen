@@ -31,6 +31,12 @@ pub trait SchemaObjectSql: Send + Sync {
     /// such objects.
     fn list_objects_sql(&self, kind: ObjectKind) -> Option<String>;
 
+    /// Whether a database argument scopes reads independently of the handle's
+    /// current database (such as attached catalogs or information_schema).
+    fn supports_cross_database_objects(&self) -> bool {
+        false
+    }
+
     /// List-query SQL for one object kind in a specific database.
     ///
     /// The default replaces the `DATABASE()` placeholder for dialects that

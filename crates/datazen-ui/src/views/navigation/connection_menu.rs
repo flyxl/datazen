@@ -7,6 +7,7 @@ use crate::state_def::AppState;
 use crate::types::Section;
 use crate::ui::kit::kit;
 use crate::ui::menu::{context_menu, Entry, Item};
+use crate::views::navigator::native_monitor::{self, MonitorKind};
 
 const KEY: &str = "navigator-connection-context";
 
@@ -25,6 +26,8 @@ pub(crate) struct Request {
     origin_key: String,
     pinned: Option<(NativeFolderView, bool)>,
     manage_open: bool,
+    server_open: bool,
+    server_scope: Option<datazen_ui_api::native_navigator_objects::Attachment>,
     shown_inventory: Rc<()>,
 }
 
@@ -93,6 +96,7 @@ pub(crate) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, orig
     let rendered_query_session = query_session(state, &id);
     let rendered_delete_scope = super::saved_delete::scope(state, &id, &shown_name);
     let rendered_disconnect = disconnect_target(state, &id);
+    let rendered_server_scope = native_monitor::scope(state, &id);
     let rendered_filter_live = super::saved_object_filter::scope(state, &id, &shown_name);
     let pinned = state.native_folders.view.as_ref().and_then(|view| {
         let pinned = view.navigator.as_ref()?.iter().find(|entry| entry.id == id)?.pinned;
@@ -124,6 +128,10 @@ pub(crate) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, orig
             origin_key: origin_key.clone(),
             pinned: pinned.clone(),
             manage_open: false,
+            server_open: false,
+            server_scope: rendered_server_scope.clone().filter(|scope| {
+                native_monitor::scope(state, &id).as_ref() == Some(scope)
+            }),
             shown_inventory: Rc::clone(&shown_inventory),
         };
         request.shown_prefix_items = legacy_items(state, &request);
@@ -229,6 +237,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 owner, request.shown_inventory, focus);
         }));
     }
+    if let Some(owner) = request.server_scope.as_ref().filter(|owner| {
+        native_monitor::scope(state, &request.id).as_ref() == Some(*owner)
+    }) {
+        menu = menu.separator().item(server_menu(request, owner));
+    }
     if let Some(target) = request.disconnect.as_ref().filter(|target| {
         disconnect_target(state, &request.id).as_ref() == Some(*target)
     }) {
@@ -255,6 +268,40 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     let _ = menu.on_close(move |state| { let _ = consume(state, &close_lease); })
         .build(kit(dark), layer);
+}
+
+fn server_menu(
+    request: &Request,
+    owner: &datazen_ui_api::native_navigator_objects::Attachment,
+) -> Item<AppState> {
+    let entries = [(MonitorKind::Processes, "common.processList", "navigator-process-list"),
+        (MonitorKind::Status, "common.serverStatus", "navigator-server-status")]
+        .into_iter()
+        .filter(|(kind, _, _)| kind.supported(owner))
+        .map(|(kind, label, key)| {
+            let lease = request.lease.clone();
+            let owner = owner.clone();
+            Entry::item(Item::new(t(label))
+                .lead(rune::el().key(key).size(0.0, 0.0).a11y_hidden())
+                .on_select(move |state| {
+                    let Some(request) = consume(state, &lease) else { return };
+                    if request.server_open && current(state, &request) {
+                        native_monitor::open(state, &owner, &request.shown_name, kind);
+                    }
+                }))
+        }).collect();
+    let lease = request.lease.clone();
+    Item::new(t("main.ctx.server"))
+        .lead(rune::el().key("navigator-server-submenu").size(0.0, 0.0).a11y_hidden())
+        .submenu(entries, request.server_open)
+        .on_select(move |state| {
+            if let Some(request) = state.navigator_connection_menu.as_mut()
+                .filter(|request| Rc::ptr_eq(&request.lease, &lease))
+            {
+                request.server_open = !request.server_open;
+                request.manage_open = false;
+            }
+        })
 }
 
 enum ManageAction {
@@ -315,6 +362,7 @@ fn manage_menu(request: &Request, snapshot: &NativeFolderView, pinned: bool) -> 
                 .filter(|r| Rc::ptr_eq(&r.lease, &manage_lease))
             {
                 request.manage_open = !request.manage_open;
+                request.server_open = false;
             }
         })
 }
@@ -341,7 +389,7 @@ mod tests {
     fn old_actions_cannot_consume_a_new_opening_for_the_same_profile() {
         let mut state = AppState::default();
         let request = || Request { section: Section::Connections, connection: None,
-            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, disconnect: None, shown_prefix_items: (false, false), lease: Rc::new(()), origin_key: "nav-conn-same".into(), pinned: None, manage_open: false, shown_inventory: Rc::new(()) };
+            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, disconnect: None, shown_prefix_items: (false, false), lease: Rc::new(()), origin_key: "nav-conn-same".into(), pinned: None, manage_open: false, server_open: false, server_scope: None, shown_inventory: Rc::new(()) };
         let old = request();
         state.navigator_connection_menu = Some(request());
         assert!(consume(&mut state, &old.lease).is_none());

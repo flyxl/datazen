@@ -77,7 +77,7 @@ impl TableSqlActionKind {
 
 /// The object kinds `openObject` opens: React's
 /// `'function' | 'procedure' | 'trigger' | 'sequence' | 'type'` literals.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ObjectKind {
     Function,
     Procedure,
@@ -87,6 +87,17 @@ pub enum ObjectKind {
 }
 
 impl ObjectKind {
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "function" => Some(Self::Function),
+            "procedure" => Some(Self::Procedure),
+            "trigger" => Some(Self::Trigger),
+            "sequence" => Some(Self::Sequence),
+            "type" => Some(Self::Type),
+            _ => None,
+        }
+    }
+
     /// The literal React (and its tests) knows this object by.
     pub fn as_str(self) -> &'static str {
         match self {

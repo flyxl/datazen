@@ -4,6 +4,7 @@
 //! [`MemoryWorkspace`] for its in-memory data.
 
 pub mod native_navigator_objects;
+pub mod native_batch_export;
 pub mod native_connection_folders;
 pub mod native_connection_export;
 mod native_saved_tunnels;
@@ -2454,6 +2455,18 @@ pub trait DesktopAdapter {
     fn poll_native_connection_export(&mut self) -> Option<native_connection_export::Delivery> { None }
 
     fn supports_native_saved_delete(&self) -> bool { false }
+
+    fn native_batch_export_destination(
+        &self, _spec: &native_batch_export::Spec,
+    ) -> Result<native_batch_export::Destination, String> {
+        Err("Batch export is unavailable.".into())
+    }
+
+    fn begin_native_batch_export(
+        &mut self, _request: native_batch_export::Request,
+    ) -> Result<native_batch_export::Job, String> {
+        Err("Batch export is unavailable.".into())
+    }
 
     fn native_navigator_objects_attachment(&self) -> Option<native_navigator_objects::Attachment> {
         None

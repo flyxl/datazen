@@ -142,6 +142,7 @@ fn object_row(
             kind: "function".to_owned(),
             schema: None,
             name: "fn_calc".to_owned(),
+            ..Default::default()
         },
         cat_id,
         connection_id: connection_id.to_owned(),

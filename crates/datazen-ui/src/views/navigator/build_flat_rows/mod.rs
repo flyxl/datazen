@@ -71,6 +71,8 @@ pub struct BuildFlatRowsParams {
     pub db_tables_map: BTreeMap<String, Vec<TableInfo>>,
     /// Per-`${dbSessionId}::${dbName}` load failures, for the error row.
     pub db_errors: BTreeMap<String, String>,
+    /// Database scopes the native session can resolve for object commands.
+    pub native_object_databases: Option<HashSet<String>>,
     pub db_objects_map: BTreeMap<String, Vec<DatabaseObject>>,
     pub loading_dbs: HashSet<String>,
     /// Per-session set of databases with an open backend resource.
@@ -150,6 +152,11 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
 
             let meta = params.db_registry.get(db_type);
             for cat in get_categories_for_driver(meta) {
+                if !matches!(cat.id, "tables" | "views")
+                    && params.native_object_databases.as_ref().is_some_and(|databases| !databases.contains(db_name))
+                {
+                    continue;
+                }
                 let cat_key = match schema_name {
                     Some(schema) => format!("{connection_id}::{db_name}::{schema}::{}", cat.id),
                     None => format!("{connection_id}::{db_name}::{}", cat.id),

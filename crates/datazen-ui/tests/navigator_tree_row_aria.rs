@@ -176,6 +176,7 @@ fn variants() -> Vec<NavigatorRow> {
                 kind: "function".to_owned(),
                 schema: None,
                 name: "fn_calc".to_owned(),
+                ..Default::default()
             },
             cat_id: "routines",
             connection_id: "c1".to_owned(),

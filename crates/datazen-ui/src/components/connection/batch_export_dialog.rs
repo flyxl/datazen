@@ -64,95 +64,7 @@ pub enum BatchExportStatus {
     Aborted,
 }
 
-/// React's `BatchExportMode` union.
-#[allow(dead_code)] // VM surface
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum BatchExportMode {
-    StructureOnly,
-    DataOnly,
-    #[default]
-    DataAndStructure,
-}
-
-#[allow(dead_code)] // VM surface
-impl BatchExportMode {
-    /// The i18n key React uses for this mode's radio label.
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::StructureOnly => "common.structureOnly",
-            Self::DataOnly => "common.dataOnly",
-            Self::DataAndStructure => "batchExport.modeDataAndStructure",
-        }
-    }
-}
-
-/// React's `BatchExportDataFormat` union, in the order of `DATA_FORMAT_OPTIONS`.
-#[allow(dead_code)] // VM surface
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum DataFormat {
-    #[default]
-    Csv,
-    Tsv,
-    Json,
-    Markdown,
-    Xlsx,
-    Parquet,
-    SqlInsert,
-    SqlUpdate,
-}
-
-#[allow(dead_code)] // VM surface
-impl DataFormat {
-    /// The stored value behind the option (React's `option.value`).
-    pub fn value(self) -> &'static str {
-        match self {
-            Self::Csv => "csv",
-            Self::Tsv => "tsv",
-            Self::Json => "json",
-            Self::Markdown => "markdown",
-            Self::Xlsx => "xlsx",
-            Self::Parquet => "parquet",
-            Self::SqlInsert => "sql_insert",
-            Self::SqlUpdate => "sql_update",
-        }
-    }
-
-    /// The visible label behind the option (React's `option.label`).
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Csv => "CSV",
-            Self::Tsv => "TSV",
-            Self::Json => "JSON",
-            Self::Markdown => "Markdown",
-            Self::Xlsx => "Excel (XLSX)",
-            Self::Parquet => "Parquet",
-            Self::SqlInsert => "SQL INSERT",
-            Self::SqlUpdate => "SQL UPDATE",
-        }
-    }
-
-    pub fn from_value(value: &str) -> Self {
-        match value {
-            "tsv" => Self::Tsv,
-            "json" => Self::Json,
-            "markdown" => Self::Markdown,
-            "xlsx" => Self::Xlsx,
-            "parquet" => Self::Parquet,
-            "sql_insert" => Self::SqlInsert,
-            "sql_update" => Self::SqlUpdate,
-            _ => Self::Csv,
-        }
-    }
-}
-
-/// React's `BatchExportOutputMode` union.
-#[allow(dead_code)] // VM surface
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum OutputMode {
-    #[default]
-    Single,
-    Zip,
-}
+pub use datazen_ui_api::native_batch_export::{BatchExportMode, DataFormat, OutputMode};
 
 /// React's `DataExportCapability`: batch export is only allowed for `full_table`.
 #[allow(dead_code)] // VM surface
@@ -308,7 +220,7 @@ pub type TableFn<S> = Rc<dyn Fn(&mut S, String) + 'static>;
 pub type ModeFn<S> = Rc<dyn Fn(&mut S, BatchExportMode) + 'static>;
 pub type FormatFn<S> = Rc<dyn Fn(&mut S, DataFormat) + 'static>;
 pub type OutputFn<S> = Rc<dyn Fn(&mut S, OutputMode) + 'static>;
-pub type ExportFn<S> = Rc<dyn Fn(&mut S, ExportRequest) + 'static>;
+pub type ExportFn<S> = Rc<dyn Fn(&mut S, ExportRequest, &mut Tx) + 'static>;
 pub type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
 /// Builder for the dialog, generic over the app state `S` that owns the VM.
@@ -401,7 +313,11 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
 
     /// The export action. This is the only place a batch export is requested;
     /// the host runs the job and writes `status`/`progress`/`error` back to the VM.
-    pub fn on_export(mut self, f: impl Fn(&mut S, ExportRequest) + 'static) -> Self {
+    pub fn on_export(self, f: impl Fn(&mut S, ExportRequest) + 'static) -> Self {
+        self.on_export_tx(move |state, request, _| f(state, request))
+    }
+
+    pub(crate) fn on_export_tx(mut self, f: impl Fn(&mut S, ExportRequest, &mut Tx) + 'static) -> Self {
         self.export = Some(Rc::new(f));
         self
     }
@@ -424,7 +340,10 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         if !self.vm.open {
             return;
         }
-        let k = kit(dark);
+        let mut palette = kit(dark).clone();
+        palette.c.bg_contrast = palette.c.bg_accent;
+        palette.c.bg_base = palette.c.layer_02;
+        let k = &palette;
         let key = self.key;
         let vm = self.vm;
         let exporting = vm.status == BatchExportStatus::Exporting;
@@ -529,7 +448,7 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                 data_format: vm.data_format,
                 output_mode: vm.output_mode,
             };
-            export = export.on_press(move |s: &mut S| cb(s, request.clone()));
+            export = export.on_press_tx(move |s: &mut S, tx| cb(s, request.clone(), tx));
         }
         buttons.push(export.build(k).key(format!("{key}-footer-export")));
         buttons

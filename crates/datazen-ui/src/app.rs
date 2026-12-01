@@ -140,6 +140,8 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.global_query_history_active()
         || crate::views::navigator::connection_export_live::active(state)
+        || crate::views::navigator::native_monitor::confirmation_active(state)
+        || crate::views::navigator::native_batch_export::active(state)
         || state.native_query_favorite_active()
         || crate::views::navigator::folder_live::blocks_keys(state)
         || state.query_editor_tabs.context_point.is_some()
@@ -400,6 +402,11 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::views::navigator_saved_object_filter::poll(state);
     dirty |= state.poll_navigator_sql_disconnect();
     dirty |= crate::views::navigator::native_objects::poll(state);
+    if crate::views::navigator::native_objects::has_pending(state) {
+        tx.wake_after(std::time::Duration::from_millis(25));
+    }
+    dirty |= crate::views::navigator::native_monitor::poll(state, now, tx);
+    dirty |= crate::views::navigator::native_batch_export::poll(state, tx);
     if let Some(review) = state.desktop.poll_wapp_zip_review() {
         dirty |= state.deliver_wapp_review(review);
     }

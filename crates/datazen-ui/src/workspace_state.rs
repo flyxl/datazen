@@ -1508,6 +1508,7 @@ impl AppState {
             return false;
         }
         crate::views::navigator::native_objects::close_tab(self, id);
+        crate::views::navigator::native_monitor::close_tab(self, id);
         self.manual_table_sorts.remove(&id);
         self.table_freeze.drop_tab(id);
         self.table_field_filter.drop_tab(id);

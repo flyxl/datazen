@@ -40,7 +40,11 @@ impl<S: 'static> TableSelection<'_, S> {
             .child(
                 text(t("common.selectAll"))
                     .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent),
+                    .color(if vm.tables.is_empty() || vm.all_selected() {
+                        k.alpha(k.c.text_accent, 0.45)
+                    } else {
+                        k.c.text_accent
+                    }),
             )
             .disabled(vm.tables.is_empty() || vm.all_selected());
         if let Some(cb) = self.select_all {
@@ -55,7 +59,7 @@ impl<S: 'static> TableSelection<'_, S> {
             .child(
                 text(t("batchExport.clearAll"))
                     .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent),
+                    .color(if vm.selected.is_empty() { k.alpha(k.c.text_accent, 0.45) } else { k.c.text_accent }),
             )
             .disabled(vm.selected.is_empty());
         if let Some(cb) = self.clear_all {
