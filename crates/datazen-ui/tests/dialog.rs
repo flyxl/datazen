@@ -680,37 +680,48 @@ fn tab_and_shift_tab_wrap_inside_the_dialog() {
         Some("connection-dialog-close"),
         "the dialog opens with focus on its first tab stop"
     );
-    let mut order = vec![focused_key(&runtime)];
-    for _ in 0..12 {
+    let panel_path = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("connection-dialog"))
+        .expect("the dialog is mounted")
+        .path;
+    let child_prefix = format!("{panel_path}/");
+    let mut order = Vec::new();
+    let mut wrapped = false;
+    for _ in 0..64 {
         runtime.key(KeyEvent {
             key: Key::Tab,
             mods: Mods::default(),
         });
         runtime.frame(0.0);
-        order.push(focused_key(&runtime));
-    }
-    for key in order.iter().flatten() {
+        let focused = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.focused)
+            .expect("Tab leaves a focused control");
         assert!(
-            !key.starts_with("connection-list") && !key.starts_with("rail-"),
-            "focus never escapes the dialog: {key}"
+            focused.path.starts_with(&child_prefix),
+            "focus never escapes the dialog: {}",
+            focused.path
         );
+        if focused.key.as_deref() == Some("connection-dialog-close") {
+            wrapped = true;
+            break;
+        }
+        order.push(focused.key);
     }
-    assert_eq!(
-        order.last().and_then(|key| key.clone()),
-        Some("connection-save".to_owned()),
-        "twelve tabs land on the last control: {order:?}"
+    assert!(wrapped, "forward Tab wraps to Close: {order:?}");
+    let keys: Vec<_> = order.iter().map(Option::as_deref).collect();
+    assert!(
+        keys.ends_with(&[
+            Some("connection-test"),
+            Some("dialog-cancel"),
+            Some("connection-save"),
+        ]),
+        "the footer ends with Test, Cancel, and Save: {keys:?}"
     );
 
-    runtime.key(KeyEvent {
-        key: Key::Tab,
-        mods: Mods::default(),
-    });
-    runtime.frame(0.0);
-    assert_eq!(
-        focused_key(&runtime).as_deref(),
-        Some("connection-dialog-close"),
-        "tab past the last control wraps to the close control"
-    );
     runtime.key(KeyEvent {
         key: Key::Tab,
         mods: Mods {
@@ -807,37 +818,32 @@ fn a_long_title_stays_on_one_line_and_clears_the_close_control() {
 }
 
 #[test]
-fn five_tabs_reach_the_new_connection_trigger_and_escape_returns_there() {
+fn navigator_new_connection_opens_with_enter_and_escape_returns_focus() {
     let mut runtime = runtime();
     runtime.frame(0.0);
-    for _ in 0..5 {
-        runtime.key(KeyEvent {
-            key: Key::Tab,
-            mods: Mods::default(),
-        });
-        runtime.frame(0.0);
-    }
-    assert_eq!(
-        focused_key(&runtime),
-        Some("connection-new".to_string()),
-        "five tabs reach the new-connection trigger"
-    );
+    let trigger = "navigator-new-connection";
+    tab_to(&mut runtime, trigger);
     runtime.key(KeyEvent {
-        key: Key::Text(" ".to_string()),
+        key: Key::Enter,
         mods: Mods::default(),
     });
     runtime.frame(0.0);
     runtime.frame(0.0);
     assert!(
         runtime.state.connection_dialog_open,
-        "space opens the dialog"
+        "Enter opens the dialog from the Navigator toolbar"
     );
     assert!(runtime.find("connection-dialog-layer").is_some());
+    assert_eq!(
+        focused_key(&runtime).as_deref(),
+        Some("connection-dialog-close"),
+        "the dialog takes focus from the toolbar"
+    );
     escape(&mut runtime);
     assert_eq!(
-        focused_key(&runtime),
-        Some("connection-new".to_string()),
-        "escape returns focus to the trigger"
+        focused_key(&runtime).as_deref(),
+        Some(trigger),
+        "Escape returns focus to the Navigator toolbar trigger"
     );
     assert!(runtime.find("connection-dialog-layer").is_none());
     assert!(runtime.find("connection-dialog").is_none());
@@ -1049,21 +1055,31 @@ fn twenty_opens_do_not_accumulate_dialog_elements() {
 
 #[test]
 fn the_panel_paints_exactly_the_kit_overlay_layers() {
-    let kit = datazen_ui::ui::kit::kit(true);
-    let overlay = kit.elevation.overlay.clone();
-    let mut runtime = runtime();
-    runtime.frame(0.0);
-    press(&mut runtime, "connection-new");
-    runtime.frame(0.0);
-    let pose = runtime
-        .presented_pose("connection-dialog")
-        .expect("the panel has presented visuals");
-    assert_eq!(
-        pose.shadows(),
-        overlay.as_slice(),
-        "the panel paints the kit's overlay elevation, not a hand-rolled shadow"
-    );
-    assert_eq!(pose.shadows().len(), 2, "the overlay is a drop plus a ring");
+    for dark in [false, true] {
+        let kit = datazen_ui::ui::kit::kit(dark);
+        let overlay: Vec<_> = kit.shadow_layers(&kit.elevation.overlay).collect();
+        let mut runtime = Runtime::new(
+            AppState::default(),
+            view,
+            (1440.0, 900.0),
+            Env {
+                system_dark: dark,
+                scale: 1.0,
+            },
+        );
+        runtime.frame(0.0);
+        press(&mut runtime, "connection-new");
+        runtime.frame(0.0);
+        let pose = runtime
+            .presented_pose("connection-dialog")
+            .expect("the panel has presented visuals");
+        assert_eq!(
+            pose.shadows(),
+            overlay.as_slice(),
+            "the panel paints the theme's resolved overlay elevation (dark={dark})"
+        );
+        assert_eq!(pose.shadows().len(), 2, "the overlay is a drop plus a ring");
+    }
 }
 
 #[test]
