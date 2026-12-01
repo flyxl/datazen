@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use rune::{col, text, El, ScrollSpec, Tx};
-use rune_kit::ButtonVariant;
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
 use crate::ui::dialog::Dialog;
@@ -11,7 +11,7 @@ use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 
 use super::{
-    can_save_favorite, emit, footer_button, FavoriteNameDialogVm, QueryTransactionHostPort,
+    can_save_favorite, emit, FavoriteNameDialogVm, QueryTransactionHostPort,
     QueryTransactionModalAction as Action,
 };
 
@@ -22,6 +22,26 @@ pub const CANCEL_KEY: &str = "query-favorite-cancel";
 pub const SAVE_KEY: &str = "query-favorite-save";
 
 pub(crate) type LiveAction<S> = Rc<dyn Fn(&mut S, Action, &mut Tx)>;
+
+/// The React preview is CSS white-space: normal, not a SQL transform.
+/// Only this paint value collapses ordinary whitespace. The stock owner still
+/// saves the exact draft bytes and accessibility receives the original text.
+fn preview_paint(sql: &str) -> String {
+    let mut painted = String::with_capacity(sql.len());
+    let mut pending_space = false;
+    for ch in sql.chars() {
+        if matches!(ch, ' ' | '\t' | '\r' | '\n' | '\x0c') {
+            pending_space = !painted.is_empty();
+        } else {
+            if pending_space {
+                painted.push(' ');
+                pending_space = false;
+            }
+            painted.push(ch);
+        }
+    }
+    painted
+}
 
 /// React: title input (`data-testid="query-favorite-title-input"`) with
 /// Enter-to-save, a read-only SQL block, ghost cancel and a Save button that is
@@ -44,7 +64,16 @@ pub(crate) fn build_live_favorite<S: 'static>(
     layer: &mut Vec<El>,
     live_action: Option<LiveAction<S>>,
 ) {
-    let k = kit(dark);
+    let mut modal_kit = (*kit(dark)).clone();
+    // These overrides apply only to the favorite modal. Keep the existing
+    // dark palette for its later dedicated visual pass.
+    if !dark {
+        let colors = crate::ui::theme::colors(false);
+        modal_kit.c.bg_base = colors.surface_alt;
+        modal_kit.c.bg_icon_button_contrast = colors.accent;
+        modal_kit.c.submit_fg = colors.on_accent;
+    }
+    let k = &modal_kit;
     let mut field = TextField::new(TITLE_INPUT_KEY, &favorite.favorite_name)
         .height(32.0)
         .placeholder(t("query.favoriteTitlePlaceholder"));
@@ -65,52 +94,78 @@ pub(crate) fn build_live_favorite<S: 'static>(
             });
     }
     let disabled = !can_save_favorite(favorite.favorite_name.text.as_str());
+    let mut field = field.build(dark);
+    if !dark {
+        // The bound input owns focus inside this row. Paint the field edge,
+        // not an unconditional outline or a new focusable control.
+        field = field
+            .radius(4.0)
+            .border(1.0, k.c.border_base)
+            .focus_within_ring(1.0, -1.0, k.c.border_focus);
+    }
 
     let body = col()
         .key("query-favorite-dialog-body")
         .w_full()
         .min_w(0.0)
-        .gap(10.0)
-        .child(
-            text(t("query.favoriteTitle"))
+        .gap(8.0)
+        .child(col().w_full().gap(4.0)
+            .child(text(t("query.favoriteTitle"))
                 .key("query-favorite-title-label")
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
-        .child(field.build(dark))
-        .children(save_failed.then(|| text(t("common.operationFailed"))
-            .key("query-favorite-save-error").color(k.c.danger.fg).wrap()))
-        .child(
-            text("SQL")
+                .h(16.0)
+                .font(k.ty.text_small.lh(16.0))
+                .color(k.c.text_muted))
+            .child(field)
+            .children(save_failed.then(|| text(t("common.operationFailed"))
+                .key("query-favorite-save-error").color(k.c.danger.fg).wrap())))
+        .child(col().w_full().min_w(0.0).gap(4.0)
+            .child(text("SQL")
                 .key("query-favorite-sql-label")
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
-        .child(
-            // Cap the viewport rather than clipping the document: long SQL
-            // must remain reviewable before anything is saved.
-            col()
+                .h(16.0)
+                .font(k.ty.text_small.lh(16.0))
+                .color(k.c.text_muted))
+            // Cap only the scrolling SQL region. The full content is still
+            // readable; a long preview must not move the input or footer.
+            .child(col()
                 .key("query-favorite-sql-scroll")
                 .w_full()
                 .min_h(0.0)
                 .max_h(120.0)
+                .radius(6.0)
+                .fill(k.c.layer_02)
+                .border(1.0, k.c.border_base)
+                .padding(9.0)
                 .scroll(ScrollSpec { stick_bottom: false })
-                .child(
-                    text(favorite.favorite_dialog_sql.clone())
-                        .key(SQL_KEY)
-                        .w_full()
-                        .font(k.ty.mono)
-                        .color(k.c.text_muted)
-                        .wrap_anywhere(),
-                ),
-        );
+                .child(text(preview_paint(&favorite.favorite_dialog_sql))
+                    .key(SQL_KEY)
+                    .label(favorite.favorite_dialog_sql.clone())
+                    .w_full()
+                    .font(k.ty.mono.lh(16.0))
+                    .color(k.c.text_muted)
+                    .wrap_anywhere())));
 
-    let mut cancel = footer_button(
-        CANCEL_KEY, "common.cancel", ButtonVariant::Ghost, false, host, Action::FavoriteCancel, k,
-    );
-    let mut save = footer_button(
-        SAVE_KEY, "common.save", ButtonVariant::Contrast, disabled, host, Action::FavoriteSave, k,
-    );
+    let footer_button = |label: &str, variant, disabled, action, key| {
+        let mut button = Button::new(label)
+            .variant(variant)
+            .control_size(ControlSize::Large)
+            .disabled(disabled)
+            .on_press(emit(host, action));
+        if !dark {
+            let label = label.to_owned();
+            // Match React's h-7 px-3 text-xs with its shared semibold label.
+            // Keep natural localized widths, the Kit's 28pt height and its actions.
+            button = button.label_with(move |_, ink| {
+                text(label).key("label").font(rune::TextStyle::new(12.0, 600.0).lh(16.0)).color(ink)
+            });
+        }
+        let button = button.build(k).key(key);
+        if dark { button } else { button.px(12.0) }
+    };
+    let mut cancel = footer_button(t("common.cancel"), ButtonVariant::GhostMuted, false,
+        Action::FavoriteCancel, CANCEL_KEY);
+    let mut save = footer_button(t("common.save"),
+        if dark { ButtonVariant::Contrast } else { ButtonVariant::Submit },
+        disabled, Action::FavoriteSave, SAVE_KEY);
     if let Some(live_cancel) = live_action.clone() {
         cancel = cancel.on_press_tx(move |s: &mut S, tx| live_cancel(s, Action::FavoriteCancel, tx));
     }
@@ -124,6 +179,10 @@ pub(crate) fn build_live_favorite<S: 'static>(
         .open_epoch(epoch)
         .fit()
         .width(448.0)
+        .header_pad((21.0, 17.5))
+        .body_pad((21.0, 16.0))
+        .footer_pad((21.0, 12.0))
+        .footer_height(55.0)
         .body_max_height(280.0)
         .child(body)
         .footer(cancel)
@@ -132,5 +191,19 @@ pub(crate) fn build_live_favorite<S: 'static>(
         dialog.on_close_tx(move |s: &mut S, tx| live_close(s, Action::FavoriteCancel, tx)).build(k, layer);
     } else {
         dialog.on_close(emit(host, Action::FavoriteCancel)).build(k, layer);
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::preview_paint;
+
+    #[test]
+    fn favorite_paint_collapses_ascii_spacing_not_the_original_label_or_unicode() {
+        let raw = "  SELECT 'first',\r\n\t'別の行' AS second;  ";
+        assert_eq!(preview_paint(raw), "SELECT 'first', '別の行' AS second;");
+        assert_eq!(raw, "  SELECT 'first',\r\n\t'別の行' AS second;  ");
+        assert_eq!(preview_paint("a\u{00a0}b  c"), "a\u{00a0}b c");
     }
 }

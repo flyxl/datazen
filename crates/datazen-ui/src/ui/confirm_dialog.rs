@@ -37,7 +37,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use crate::i18n::t;
 use crate::icons::ICON_ALERT_TRIANGLE;
 use crate::ui::copyable::CopyButton;
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{focused_enter, Dialog};
 
 /// React `kind?: 'warning' | 'info'` (default `warning`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -83,6 +83,7 @@ pub struct ConfirmDialog<'a, S: 'static> {
     confirm_label: Option<&'a str>,
     cancel_label: Option<&'a str>,
     copied: bool,
+    settings_warning_style: bool,
     on_confirm: Option<ConfirmFn<S>>,
     on_cancel: Option<ConfirmFn<S>>,
 }
@@ -103,6 +104,7 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             confirm_label: None,
             cancel_label: None,
             copied: false,
+            settings_warning_style: false,
             on_confirm: None,
             on_cancel: None,
         }
@@ -150,6 +152,12 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         self
     }
 
+    /// Desktop-equivalent warning composition for the formal Settings callers.
+    pub(crate) fn settings_warning_style(mut self) -> Self {
+        self.settings_warning_style = true;
+        self
+    }
+
     /// The confirm action (footer OK).
     pub fn on_confirm(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_confirm = Some(Rc::new(f));
@@ -165,11 +173,23 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
     /// Paint the modal into `layer` (React `max-w-lg` = 512px = 384pt).
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
         let k = crate::ui::kit::kit(dark);
+        let settings_style = self.settings_warning_style && self.kind == ConfirmKind::Warning;
+        let mut settings_paint = (*k).clone();
+        if settings_style {
+            settings_paint.c.bg_base = k.c.layer_02;
+        }
+        let panel_kit = if settings_style { &settings_paint } else { k };
         let mut dialog = Dialog::new(self.key, self.title)
             .open(true)
             .width(384.0) // React max-w-lg
             .fit()
-            .body_pad((15.0, 12.0)); // the panel's px-5 py-4
+            .body_pad((15.0, 12.0)); // Preserve legacy callers' existing metrics.
+        if settings_style {
+            dialog = dialog.width(512.0)
+                .header_pad((20.0, 17.5))
+                .body_pad((20.0, 16.0))
+                .footer_height(57.0);
+        }
 
         // Footer: ghost cancel + danger/submit confirm (React h-8 px-3 text-xs).
         let mut cancel = Button::new(self.cancel_label.unwrap_or_else(|| t("common.cancel")))
@@ -179,7 +199,17 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             let on_cancel = Rc::clone(on_cancel);
             cancel = cancel.on_press(move |s: &mut S| on_cancel(s));
         }
-        dialog = dialog.footer(cancel.build(k).key("confirm-dialog-cancel"));
+        let cancel = if settings_style {
+            settings_footer_button(cancel, self.cancel_label.unwrap_or_else(|| t("common.cancel")), k)
+        } else {
+            cancel.build(k)
+        };
+        let cancel_key = "confirm-dialog-cancel";
+        let mut cancel = cancel.key(cancel_key);
+        if let Some(action) = self.on_cancel.clone().filter(|_| settings_style) {
+            cancel = focused_enter(cancel, cancel_key.to_owned(), move |state: &mut S, _| action(state));
+        }
+        dialog = dialog.footer(cancel);
 
         let mut confirm = Button::new(self.confirm_label.unwrap_or_else(|| t("common.confirm")))
             .variant(match self.kind {
@@ -191,40 +221,65 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             let on_confirm = Rc::clone(on_confirm);
             confirm = confirm.on_press(move |s: &mut S| on_confirm(s));
         }
-        dialog = dialog.footer(confirm.build(k).key("confirm-dialog-ok"));
+        let confirm = if settings_style {
+            let mut danger = (*k).clone();
+            danger.c.bg_button_neutral = k.c.danger.fg;
+            danger.c.danger.fg = k.c.submit_fg;
+            danger.c.hover = rune::Color::BLACK.alpha(0.10);
+            danger.c.pressed = rune::Color::BLACK.alpha(0.16);
+            danger.elevation.button_neutral.clear();
+            settings_footer_button(confirm, self.confirm_label.unwrap_or_else(|| t("common.confirm")), &danger)
+        } else {
+            confirm.build(k)
+        };
+        let confirm_key = "confirm-dialog-ok";
+        let mut confirm = confirm.key(confirm_key);
+        if let Some(action) = self.on_confirm.clone().filter(|_| settings_style) {
+            confirm = focused_enter(confirm, confirm_key.to_owned(), move |state: &mut S, _| action(state));
+        }
+        dialog = dialog.footer(confirm);
 
-        dialog = dialog.child(self.body(k, dark));
+        dialog = dialog.child(self.body(k, dark, settings_style));
 
         let on_cancel = self.on_cancel.clone();
-        dialog = dialog.on_close(move |s: &mut S| {
+        let dismiss = move |s: &mut S| {
             if let Some(on_cancel) = &on_cancel {
                 on_cancel(s);
             }
-        });
-        dialog.build(k, layer);
+        };
+        dialog = if settings_style && self.on_cancel.is_some() {
+            dialog.on_close_tx_with_focused_enter(move |s: &mut S, _| dismiss(s))
+        } else {
+            dialog.on_close(dismiss)
+        };
+        dialog.build(panel_kit, layer);
     }
 
     /// The message block and the optional code preview (React space-y-3).
-    fn body(&self, k: &Kit, dark: bool) -> El {
+    fn body(&self, k: &Kit, dark: bool, settings_style: bool) -> El {
         let mut body = col().key(format!("{}-body", self.key)).w_full().gap(12.0);
 
         // Message row: warning glyph + message (+ badge); description below.
         let mut text_col = col().key(format!("{}-message", self.key)).gap(4.0).w_full();
         let mut message_row = row().key(format!("{}-message-row", self.key)).gap(8.0).center_y();
-        if self.kind == ConfirmKind::Warning {
-            message_row = message_row.child(
-                icon(&ICON_ALERT_TRIANGLE, 15.0) // React h-5 w-5
-                    .color(k.c.warning.fg),
-            );
+        if settings_style {
+            message_row = message_row.gap(12.0).items_start();
         }
-        message_row = message_row.child(
-            text(self.message.to_owned())
-                // React's `<p>{message}</p>`: keyed so the message is observable
-                // (the surrounding `-message` column is a group without text).
-                .key(format!("{}-message-text", self.key))
-                .font(type_sm())
-                .color(k.c.text_muted),
-        );
+        if self.kind == ConfirmKind::Warning {
+            let glyph = icon(&ICON_ALERT_TRIANGLE, if settings_style { 20.0 } else { 15.0 })
+                .color(k.c.warning.fg);
+            message_row = message_row.child(if settings_style { glyph.mt(2.0) } else { glyph });
+        }
+        let message = text(self.message.to_owned())
+            // Keep the message itself addressable in the accessibility tree.
+            .key(format!("{}-message-text", self.key))
+            .font(if settings_style { TextStyle::new(14.0, 400.0).lh(20.0) } else { type_sm() })
+            .color(k.c.text_muted);
+        message_row = message_row.child(if settings_style {
+            message.grow(1.0).min_w(0.0).wrap()
+        } else {
+            message
+        });
         if let Some(badge) = self.badge {
             message_row = message_row.child(
                 text(badge.to_owned())
@@ -306,6 +361,13 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
                     ),
             )
     }
+}
+
+fn settings_footer_button(button: Button, label: &str, k: &Kit) -> El {
+    let label = label.to_owned();
+    button.label_with(move |_, ink| {
+        text(label).key("label").font(TextStyle::new(12.0, 500.0).lh(16.0)).color(ink)
+    }).build(k).h(32.0).px(12.0).radius(6.0)
 }
 
 /// React `text-sm` (14px → 10.5pt).

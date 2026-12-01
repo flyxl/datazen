@@ -121,13 +121,19 @@ type ResolvedFn<S> = Rc<dyn Fn(&mut S, bool) + 'static>;
 pub struct ConfirmDialogHost<'a, S: 'static> {
     state: &'a ConfirmDialogState,
     on_resolved: Option<ResolvedFn<S>>,
+    settings_warning_style: bool,
 }
 
 #[allow(dead_code)] // reusable port; wired by the host track that owns confirmations
 impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
     /// Paint the pending request (nothing while none is pending).
     pub fn new(state: &'a ConfirmDialogState) -> Self {
-        Self { state, on_resolved: None }
+        Self { state, on_resolved: None, settings_warning_style: false }
+    }
+
+    pub(crate) fn settings_warning_style(mut self) -> Self {
+        self.settings_warning_style = true;
+        self
     }
 
     /// The host's resolution hook: called with the request's result once
@@ -151,6 +157,9 @@ impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
         let mut dialog = ConfirmDialog::<S>::new("confirm-dialog", &options.title, &options.message)
             .kind(options.kind)
             .copied(self.state.copied);
+        if self.settings_warning_style {
+            dialog = dialog.settings_warning_style();
+        }
         if let Some(badge) = &options.badge {
             dialog = dialog.badge(badge);
         }

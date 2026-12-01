@@ -70,6 +70,7 @@ pub(crate) fn mount_snippet_delete_confirmation(state: &AppState, dark: bool, la
     }
     let id = pending.confirm.pending_id;
     ConfirmDialogHost::<AppState>::new(&pending.confirm)
+        .settings_warning_style()
         .on_resolved(move |state, result| state.answer_snippet_delete(id, result))
         .build(dark, layer);
 }
