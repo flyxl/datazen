@@ -259,6 +259,7 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "settings.nativeRetention.cleared" => Some(("已清除本机工作流运行记录。", "Local workflow run history cleared.")),
         "settings.nativeRetention.confirm" => Some(("永久清理 UTC {cutoff} 之前的本机工作流运行记录？将保留该时刻及之后的记录。查询历史与工作流定义不会更改。", "Permanently delete local workflow runs older than {cutoff} (UTC)? Runs at or after the cutoff stay. Query history and workflow definitions are not changed.")),
         "settings.nativeRetention.delete" => Some(("删除较早的记录", "Delete older runs")),
+        "settings.nativeSnippet.resizeTemplate" => Some(("调整 SQL 模板高度", "Resize SQL template")),
         "settings.nativeSnippet.name" => Some(("片段名称", "Snippet name")),
         "settings.nativeSnippet.editStale" => Some((
             "此片段在编辑期间已更改。请取消后重新打开。",
