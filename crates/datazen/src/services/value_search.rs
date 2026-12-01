@@ -182,7 +182,7 @@ pub(crate) fn build_search_statement(
 
     // The bound-parameter vocabulary is the driver's own; a driver without one
     // keeps the value inline — the same ladder the foreign-key probe climbs.
-    let placeholders = dialect.parameter_placeholder(1, Some("text")).ok();
+    let bound = dialect.parameter_placeholder(1, Some("text")).is_ok();
 
     let escape_clause = match (
         dialect.like_pattern_escape(),
@@ -196,7 +196,12 @@ pub(crate) fn build_search_statement(
     let mut params: Vec<Value> = Vec::with_capacity(columns.len());
     for column in columns {
         let name = quote(column);
-        let condition = match (mode, placeholders.as_ref()) {
+        let placeholder = if bound {
+            Some(dialect.parameter_placeholder(params.len() + 1, Some("text"))?)
+        } else {
+            None
+        };
+        let condition = match (mode, placeholder) {
             (SearchMode::Exact, Some(placeholder)) => {
                 params.push(Value::String(value.to_string()));
                 format!("{name} = {placeholder}")
@@ -253,10 +258,7 @@ pub(crate) fn build_search_statement(
         quote(table),
         conditions.join(joiner)
     );
-    Ok(match placeholders {
-        Some(_) => SearchStatement::Bound { sql, params },
-        None => SearchStatement::Inlined { sql },
-    })
+    Ok(if bound { SearchStatement::Bound { sql, params } } else { SearchStatement::Inlined { sql } })
 }
 
 /// Run one table's value search.

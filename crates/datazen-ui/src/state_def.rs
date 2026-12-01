@@ -125,6 +125,7 @@ pub struct AppState {
     pub(crate) navigator_saved_object_filter: crate::views::navigator_saved_object_filter::Slot,
     pub(crate) navigator_connection_menu: Option<crate::views::NavigatorConnectionMenuRequest>,
     pub(crate) navigator_table_structure_menu: Option<crate::views::navigator_object_structure::Request>,
+    pub(crate) navigator_relation_action: Option<crate::views::navigator_object_structure::PendingAction>,
     pub navigator_filter: TextEdit,
     pub(crate) navigator_order_drag: crate::views::navigator::order_live::DragState,
     pub(crate) navigator_hidden: bool,
@@ -354,8 +355,8 @@ pub struct AppState {
     /// the job; the hits list is the scan's answer.
     pub navigator_value_search_session_generation: Option<u32>,
     pub(crate) native_object_search: crate::views::navigator::native_object_search::SearchState,
-    pub navigator_value_search_scope: Option<datazen_ui_api::NativeValueSearchScope>,
-    pub navigator_value_search_epoch: u64,
+    pub(crate) native_value_search: crate::views::navigator::native_value_search::NativeValueSearch,
+    pub(crate) navigator_search_database: Option<(u32, String)>,
     pub value_search_value: TextEdit,
     pub value_search_mode: u32,
     pub value_search_generation: u32,
@@ -365,7 +366,6 @@ pub struct AppState {
     /// The value the loaded hits answered, so a locate filters by what was
     /// searched, not by whatever the input holds since.
     pub value_search_query: String,
-    pub value_search_query_contains: bool,
     /// T5: the loaded table's inbound references (None until asked for).
     pub inbound_refs: Option<Vec<datazen_ui_api::InboundRef>>,
     pub fk_error: Option<String>,
@@ -384,6 +384,7 @@ pub struct AppState {
     /// structure views and the outbound FK navigation read. Render
     /// functions read this map only, never the adapter.
     pub(crate) bound_table_tabs: std::collections::BTreeMap<u32, datazen_ui_api::NativeStructureTarget>,
+    pub(crate) bound_value_filters: std::collections::BTreeMap<u32, datazen_ui_api::native_navigator_objects::ValuePredicate>,
     pub(crate) bound_table: Option<(u32, datazen_ui_api::NativeStructureTarget, Option<Result<datazen_ui_api::NativeTablePage, String>>)>,
     pub(crate) bound_structure: Option<(u32, datazen_ui_api::NativeStructureTarget, Option<Result<datazen_ui_api::TableStructure, String>>)>,
     pub structures: std::collections::BTreeMap<String, StructureState>,
@@ -694,6 +695,7 @@ impl Default for AppState {
             navigator_saved_object_filter: Default::default(),
             navigator_connection_menu: None,
             navigator_table_structure_menu: None,
+            navigator_relation_action: None,
             navigator_filter: TextEdit::new(String::new()),
             navigator_order_drag: Default::default(),
             navigator_hidden: false,
@@ -829,8 +831,8 @@ impl Default for AppState {
             import_notice: None,
             navigator_value_search_session_generation: None,
             native_object_search: Default::default(),
-            navigator_value_search_scope: None,
-            navigator_value_search_epoch: 0,
+            native_value_search: Default::default(),
+            navigator_search_database: None,
             value_search_value: TextEdit::new(String::new()),
             value_search_mode: 0,
             value_search_generation: 0,
@@ -838,7 +840,6 @@ impl Default for AppState {
             value_search_error: None,
             value_search_hits: Vec::new(),
             value_search_query: String::new(),
-            value_search_query_contains: false,
             inbound_refs: None,
             fk_error: None,
             fk_breadcrumbs: Vec::new(),
@@ -846,6 +847,7 @@ impl Default for AppState {
             inbound_loading: None,
             structure_generation: 0,
             bound_table_tabs: Default::default(),
+            bound_value_filters: Default::default(),
             bound_table: None,
             bound_structure: None,
             structures: std::collections::BTreeMap::new(),

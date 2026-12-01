@@ -69,6 +69,8 @@ pub struct BuildFlatRowsParams {
     pub active_connection_id: Option<String>,
     pub schemas: HashMap<String, SchemaStateSnapshot>,
     pub db_tables_map: BTreeMap<String, Vec<TableInfo>>,
+    /// Names from the live catalog, including namespaces that have no tables.
+    pub db_schema_names: BTreeMap<String, Vec<String>>,
     /// Per-`${dbSessionId}::${dbName}` load failures, for the error row.
     pub db_errors: BTreeMap<String, String>,
     /// Database scopes the native session can resolve for object commands.
@@ -566,7 +568,7 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
                             continue;
                         }
                     }
-                    let db_schema_names: Vec<String> = {
+                    let db_schema_names = params.db_schema_names.get(&table_key).cloned().unwrap_or_else(|| {
                         let mut seen_schemas: Vec<String> = Vec::new();
                         for item in &all_items {
                             if let Some(schema) = item.schema.as_deref() {
@@ -576,7 +578,7 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
                             }
                         }
                         seen_schemas
-                    };
+                    });
                     let mut schema_groups = group_by_schema(&all_items, &db_schema_names);
                     if let Some(groups) = &schema_groups {
                         if groups.len() == 1 && groups.contains_key(&db_name) {

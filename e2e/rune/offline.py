@@ -3079,9 +3079,11 @@ class OfflineJourneys:
         self.expect_rendered(opened, text="exact-open-row", within="data-grid")
         self.assertFalse(visible(opened, text="not-the-open-row", within="data-grid"))
         self.assertFalse(visible(opened, key=item))
-        self.assertFalse(visible(opened, key="view-fks"))
+        self.expect_rendered(opened, key="view-fks")
+        self.expect_rendered(opened, key="conn-toolbar-export")
         self.assertFalse(visible(opened, key="commit-staged"))
-        self.assertFalse(visible(opened, key="content-toolbar"))
+        self.assertFalse(visible(opened, key="rollback-staged"))
+        self.assertFalse(visible(opened, key="column-drafts"))
         for path, original in immutable.items():
             self.assertEqual(path.read_bytes(), original, path.name)
         for suffix in ("-wal", "-shm", "-journal"):

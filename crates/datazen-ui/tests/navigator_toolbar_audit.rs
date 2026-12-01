@@ -24,7 +24,7 @@ fn view(p: &P, _cx: &mut Cx<P>) -> El {
     let b = p.actions.clone();
     let host = NavigatorToolbarHostPort {
         on_refresh: Some(Rc::new(move |_s: &mut P| a.borrow_mut().push("refresh"))),
-        on_search_values: Some(Rc::new(move |_s: &mut P| b.borrow_mut().push("search-values"))),
+        on_search_values: Some(Rc::new(move |_s: &mut P, _| b.borrow_mut().push("search-values"))),
         ..Default::default()
     };
     let vm = NavigatorToolbarVm { search_query: rune::TextEdit::new(p.query.text.clone()) };

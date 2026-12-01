@@ -62,7 +62,7 @@ fn probe() -> Probe {
 fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
     let host = datazen_ui::views::navigator::database_value_search_dialog::ValueSearchHostPort {
-        on_close: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Close))),
+        on_close: Some(Rc::new(|st: &mut Probe, _| st.events.push(Event::Close))),
         on_start: Some(Rc::new(|st: &mut Probe, req: StartRequest| st.events.push(Event::Start(req)))),
         on_pause: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Pause))),
         on_resume: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Resume))),
@@ -72,6 +72,7 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         on_scope: Some(Rc::new(|st: &mut Probe, scope| st.events.push(Event::Scope(scope)))),
         on_type_scope: Some(Rc::new(|st: &mut Probe, scope| st.events.push(Event::Type(scope)))),
         on_toggle_target: Some(Rc::new(|st: &mut Probe, key| st.events.push(Event::Toggle(key)))),
+        on_toggle_summary: None,
         value_edit: Some(Rc::new(|st: &mut Probe| &mut st.vm.value)),
         picker_filter_edit: Some(Rc::new(|st: &mut Probe| &mut st.vm.picker_filter)),
         select_open: Some(Rc::new(|st: &mut Probe, key: &str| {
@@ -292,15 +293,26 @@ fn dialog_fits_both_windows_in_both_palettes() {
                 elapsed_ms: Some(1000),
                 current: None,
             });
-            let rt = runtime(p, size);
+            let mut rt = runtime(p, size);
+            let panel = element(&rt, DIALOG_KEY).rect;
+            assert!(panel[1] >= 0.0 && panel[1] + panel[3] <= size.1);
+            let body = element(&rt, "database-value-search-dialog-body").rect;
+            assert!(body[1] >= panel[1] && body[1] + body[3] <= panel[1] + panel[3] + 0.5);
             let outside: Vec<String> = rt.elements().iter()
                 .filter(|e| {
-                    let r = e.rect;
+                    let r = e.visible;
+                    if r[2] <= 0.0 || r[3] <= 0.0 { return false; }
                     r[0] < -0.5 || r[1] < -0.5 || r[0] + r[2] > size.0 + 0.5 || r[1] + r[3] > size.1 + 0.5
                 })
-                .map(|e| format!("{} {:?}", e.key.as_deref().unwrap_or(&e.path), e.rect))
+                .map(|e| format!("{} {:?}", e.key.as_deref().unwrap_or(&e.path), e.visible))
                 .collect();
             assert!(outside.is_empty(), "dark={dark} {size:?}: {} nodes outside: {outside:?}", outside.len());
+            let key = "value-search-zero-hits-summary";
+            if element(&rt, key).visible[3] < 1.0 {
+                rt.wheel(body[0] + body[2] - 4.0, body[1] + 20.0, -800.0);
+                rt.frame(1.0);
+                assert!(element(&rt, key).visible[3] >= 10.0, "the last row must be reachable by scrolling");
+            }
         }
     }
 }

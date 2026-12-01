@@ -1832,8 +1832,7 @@ pub struct NativeQueryDatabase {
     pub database: String,
 }
 
-/// Identity of the database actually opened by the navigator, not a selected
-/// query tab's optional database target.
+/// The Navigator's selected database and its live session generation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeValueSearchScope {
     pub connection_id: String,
@@ -2678,22 +2677,6 @@ pub trait DesktopAdapter {
         false
     }
 
-    /// The mounted navigator's supported current database-scan scope.
-    fn native_value_search_scope(&self) -> Option<NativeValueSearchScope> {
-        None
-    }
-
-    /// Start a scan only if this exact opened session is still live.
-    fn begin_scoped_value_search(
-        &mut self,
-        _generation: u32,
-        _scope: NativeValueSearchScope,
-        _value: String,
-        _mode: String,
-    ) -> bool {
-        false
-    }
-
     /// This adapter owns the stock typed close path rather than the demo.
     fn supports_native_sql_close(&self) -> bool { false }
 
@@ -3449,7 +3432,7 @@ pub enum AdapterJob {
     /// Read one table's structure, four reads in one job (E1): the DDL,
     /// the columns, the indexes and the foreign keys, over the live
     /// session — the structure views render the cached answer only.
-    ReadBoundTable { generation: u32, target: NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
+    ReadBoundTable { generation: u32, target: NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, value_search: Option<native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, target: NativeStructureTarget },
     ReadStructure {
         generation: u32,

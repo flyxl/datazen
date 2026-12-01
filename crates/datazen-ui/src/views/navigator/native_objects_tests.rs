@@ -57,6 +57,8 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
         object_kinds: vec![SchemaKind::Trigger],
         object_databases: vec!["main".into()],
         database_counts: false,
+        relation_reads: true,
+        quote_char: '"',
         batch_export: true,
         server_status: false,
         process_list: false,

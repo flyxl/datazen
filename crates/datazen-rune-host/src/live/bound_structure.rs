@@ -17,6 +17,10 @@ pub(super) fn resolve(
     })
 }
 
+pub(super) fn is_view(target: &Target, session: &LiveSession) -> bool {
+    resolve_relation(target, session).is_some_and(|relation| relation.is_view)
+}
+
 fn resolve_relation<'a>(
     target: &Target,
     session: &'a LiveSession,

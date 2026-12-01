@@ -229,6 +229,8 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
         for namespace in database.schemas.iter().filter(|namespace| {
             saved.is_none_or(|prefs| datazen_ui_api::should_show_schema(&namespace.name, prefs))
         }) {
+            params.db_schema_names.entry(format!("{key}::{db_name}")).or_default()
+                .push(namespace.name.clone());
             let schema_key = format!("{db_key}::{}", namespace.name);
             if !state.collapsed.contains(&schema_key) {
                 params.expanded_schemas.insert(schema_key.clone());
@@ -553,6 +555,9 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                     connection_id,
                     db_name,
                 } => {
+                    if state.desktop_connection.as_deref() == Some(&connection_id) {
+                        state.set_navigator_search_database(&db_name);
+                    }
                     state.toggle_expand(&format!("{connection_id}::{db_name}"));
                 }
                 RowAction::ToggleCategory { key, .. } => {
@@ -588,6 +593,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                             state, &database, schema, &name,
                         )
                     {
+                        state.set_navigator_search_database(&database);
                         open_relation(state, database, schema, name);
                     }
                 }
