@@ -267,6 +267,13 @@ pub fn er_box(
 
 /// A table tab shows the view switcher above either the data grid or the DDL.
 pub fn structure_notice(state: &AppState, table: &str) -> Option<String> {
+    if state.selected_bound_table().is_some() {
+        return match bound_structure_result(state) {
+            Some(Ok(_)) => None,
+            Some(Err(error)) => Some(error.clone()),
+            None => Some(t("common.loading").to_owned()),
+        };
+    }
     match state.structures.get(table) {
         None => {
             Some("the table's structure is not loaded — switch the view or reopen the table".into())
@@ -312,8 +319,8 @@ pub fn columns_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool
     if let Some(sentence) = structure_notice(state, title) {
         list = list.child(notice_row("columns-structure-notice", &sentence, theme));
     }
-    let mut list = list.child(column_drafts_section(state, title, theme, dark));
-    list
+    list.children((state.grid.read_only_reason().is_none())
+        .then(|| column_drafts_section(state, title, theme, dark)))
 }
 
 fn read_only_column_rows(columns: &[datazen_ui_api::ColumnSpec], theme: tok::Theme) -> El {
@@ -361,11 +368,22 @@ fn read_only_column_rows(columns: &[datazen_ui_api::ColumnSpec], theme: tok::The
     list
 }
 
+fn bound_structure_result(state: &AppState) -> Option<&Result<datazen_ui_api::TableStructure, String>> {
+    state.bound_structure.as_ref().and_then(|(_, owner, result)|
+        (state.selected_bound_table() == Some(owner)).then_some(result.as_ref()).flatten()
+    )
+}
+
+fn table_structure<'a>(state: &'a AppState, title: &str) -> Option<&'a datazen_ui_api::TableStructure> {
+    if state.selected_bound_table().is_some() {
+        return bound_structure_result(state)?.as_ref().ok();
+    }
+    state.structures.get(title)?.data.as_ref()
+}
+
 /// Only the exact published structure result, never the bare-title cache.
 pub(crate) fn bound_columns_view(state: &AppState, theme: tok::Theme) -> El {
-    match state.bound_structure.as_ref().and_then(|(_, owner, result)|
-        (state.selected_bound_table() == Some(owner)).then_some(result.as_ref()).flatten()
-    ) {
+    match bound_structure_result(state) {
         Some(Ok(structure)) => read_only_column_rows(&structure.columns, theme),
         Some(Err(error)) => notice_row("bound-structure-error", error, theme),
         None => notice_row("bound-structure-loading", t("common.loading"), theme),
@@ -478,11 +496,8 @@ pub fn column_drafts_section(state: &AppState, title: &str, theme: tok::Theme, d
 /// The index list: name, columns in index order, uniqueness.
 pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme) -> El {
     // E1: the cache is the only read — the job's indexes segment renders.
-    let indexes = state
-        .structures
-        .get(title)
-        .and_then(|entry| entry.data.as_ref())
-        .map(|data| data.indexes.clone())
+    let indexes = table_structure(state, title)
+        .map(|data| data.indexes.as_slice())
         .unwrap_or_default();
     let header = |label: &str, width: f32| {
         row()
@@ -533,11 +548,8 @@ pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme) -> El {
 pub fn foreign_keys_view(state: &AppState, title: &str, theme: tok::Theme) -> El {
     // E1: the cache is the only read — the job's foreign-key segment
     // renders.
-    let keys = state
-        .structures
-        .get(title)
-        .and_then(|entry| entry.data.as_ref())
-        .map(|data| data.foreign_keys.clone())
+    let keys = table_structure(state, title)
+        .map(|data| data.foreign_keys.as_slice())
         .unwrap_or_default();
     let header = |label: &str, width: f32| {
         row()
@@ -607,10 +619,7 @@ pub fn ddl_view(state: &AppState, title: &str, theme: tok::Theme) -> El {
                     .color(theme.text_secondary),
             );
     }
-    let ddl = state
-        .structures
-        .get(title)
-        .and_then(|entry| entry.data.as_ref())
+    let ddl = table_structure(state, title)
         .map(|data| data.ddl.clone())
         .filter(|ddl| !ddl.is_empty());
     match ddl {

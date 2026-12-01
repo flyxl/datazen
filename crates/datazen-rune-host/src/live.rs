@@ -2339,7 +2339,7 @@ async fn read_table(
             session.driver.clone().expect("checked"),
             session.handle.clone().expect("checked"),
             if let Some(owner) = bound {
-                bound_structure::resolve(owner, &session).ok_or("The SQLite table session changed.")?
+                bound_structure::resolve(owner, &session).ok_or(bound_structure::STALE)?
             } else { session.table_targets.resolve(table)? },
             session.connection.clone().unwrap_or_default(),
             session.read_only,
@@ -2419,9 +2419,9 @@ async fn read_table(
     // N10: warm the structure cache — one schema read beside the page read,
     // both local-file speed, so the structure pages answer from memory.
     if let Some(owner) = bound {
-        let session = session.lock().map_err(|_| "The SQLite table session changed.")?;
+        let session = session.lock().map_err(|_| bound_structure::STALE)?;
         if bound_structure::resolve(owner, &session).as_ref() != Some(&target) {
-            return Err("The SQLite table session changed.".into());
+            return Err(bound_structure::STALE.into());
         }
     } else if let Ok(schema) = driver
         .get_table_schema(&handle, table, &target.database, target.schema.as_deref())
@@ -2493,7 +2493,11 @@ async fn read_table(
             sort,
             filter,
             primary_key,
-            read_only: (read_only || bound.is_some()).then(|| "Connection is read only.".to_owned()),
+            read_only: if read_only {
+                Some("Connection is read only.".to_owned())
+            } else {
+                bound.map(|_| "This qualified table is open for read-only inspection.".to_owned())
+            },
         },
         row_count,
         bounded_offset,
@@ -2561,7 +2565,7 @@ async fn read_structure(
             schema
         }
     };
-    Ok(structure_with_ddl(driver, handle, table, target, schema).await)
+    Ok(structure_with_ddl(driver, handle, table, target, schema, "table").await)
 }
 
 async fn structure_with_ddl(
@@ -2570,6 +2574,7 @@ async fn structure_with_ddl(
     table: &str,
     target: live_table_targets::TableTarget,
     schema: datazen_driver_api::TableSchema,
+    kind: &str,
 ) -> TableStructure {
     // The DDL: the driver's own command renders the object's definition.
     let ddl = driver
@@ -2577,7 +2582,7 @@ async fn structure_with_ddl(
             &handle,
             "get_object_ddl",
             serde_json::json!({
-                "kind": "table",
+                "kind": kind,
                 "name": table,
                 "database": target.database,
                 "schema": target.schema,

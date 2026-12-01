@@ -82,6 +82,6 @@ cargo build --release -p datazen-rune-host
 - **工作流引擎**（T8 后）：宿主实现 `WorkflowHost` 四方法，`WorkflowExecutor` 经作业通道真跑 query/command（query 与 list_tables/get_schema/describe_table 目录读）/condition/foreach/merge/transform 步；AI 步如实报"未配置"；命令按引擎 deadline 拒绝过期。计划文档里"进程执行"的说法已更正为引擎的真实词汇（七类读工具）。grants/plan guard/资源块与部件运行历史仍属引擎侧后续任务。
 - **WAPPS 管理与 Onboarding 向导**：永久留在 React（第一阶段 C4 结论）。
 - **真机端到端冒烟**（E6 环境差距）：postgres/mysql 的真实服务浏览、编辑和查询仍待补验；Redis 真服务覆盖范围与尚存限制以 Redis E2E 文档为准。
-- **postgres 非默认 schema 的 schema.table 寻址**：离线验证无法覆盖真 postgres 目录，真机验证若暴露问题另立任务修，不预写未验代码。
+- **同名表的限定范围读取**：Navigator 按所选数据库和 Schema 打开同名表的只读标签，刷新目录会重新核对并保留仍存在的目标。PostgreSQL 与 MySQL 实例已验证同名表没有串读。普通表保留原有编辑入口。
 - **隧道与 SSL 细节**：连接表单先提供直连最小集（`ConnectionConfig` 字段已有落点）；SSH/HTTP 隧道是独立域（tunnel）。
 - **D 系列工具页 UI 接活宿主**（N12 的 `sync_table`/`compare_table` 尚无 UI 接线）：与驱动接入正交，另立任务。

@@ -792,7 +792,9 @@ fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
                 .font(label_style())
                 .color(muted),
         );
-    if state.selected_bound_table().is_some() { return footer; }
+    if state.selected_bound_table().is_some() || grid.read_only_reason().is_some() {
+        return footer;
+    }
     footer = footer
         .child(
             row()

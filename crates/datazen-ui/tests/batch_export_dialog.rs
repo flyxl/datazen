@@ -333,6 +333,26 @@ fn choosing_a_format_opens_the_select_and_reports_the_stored_value() {
 }
 
 #[test]
+fn narrow_format_list_supports_keyboard_selection_and_its_own_escape() {
+    let mut rt = runtime(Scene::default(), (960.0, 640.0));
+    let trigger = format!("{KEY}-format-field-trigger");
+    press(&mut rt, &trigger);
+    for key in [Key::End, Key::Enter] {
+        rt.key(KeyEvent { key, mods: Mods::default() });
+        rt.frame(0.0);
+        rt.frame(0.0);
+    }
+    assert_eq!(rt.state.formats, [DataFormat::SqlUpdate]);
+    assert!(element(&rt, &trigger).focused);
+
+    press(&mut rt, &trigger);
+    escape(&mut rt);
+    assert_eq!(rt.state.closes, 0);
+    assert!(!rt.state.vm.format_open);
+    assert!(element(&rt, &trigger).focused);
+}
+
+#[test]
 fn web_offers_only_csv_and_structure_only_hides_the_format_block() {
     let mut web = Scene::default();
     web.vm.is_desktop = false;

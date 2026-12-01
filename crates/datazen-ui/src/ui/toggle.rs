@@ -252,6 +252,7 @@ pub struct RadioGroup {
     description: Option<String>,
     disabled: bool,
     items: Vec<RadioItem>,
+    spacing: (f32, f32),
 }
 
 impl RadioGroup {
@@ -262,6 +263,7 @@ impl RadioGroup {
             description: None,
             disabled: false,
             items: Vec::new(),
+            spacing: (8.0, 12.0),
         }
     }
 
@@ -285,13 +287,18 @@ impl RadioGroup {
         self
     }
 
+    pub(crate) fn spacing(mut self, label: f32, options: f32) -> Self {
+        self.spacing = (label, options);
+        self
+    }
+
     pub fn build(self, k: &Kit) -> El {
         let c = &k.c;
         let mut root = col()
             .key(&self.key)
             .role("radiogroup")
             .focus_group()
-            .gap(8.0);
+            .gap(self.spacing.0);
         if let Some(label) = self.label.as_deref() {
             root = root.label(label).child(
                 text(label)
@@ -311,7 +318,7 @@ impl RadioGroup {
             );
         }
         let n = self.items.len();
-        let mut items = col().key("items").gap(12.0);
+        let mut items = col().key("items").gap(self.spacing.1);
         for (i, item) in self.items.into_iter().enumerate() {
             items = items.child(
                 item.into_kit(self.disabled)

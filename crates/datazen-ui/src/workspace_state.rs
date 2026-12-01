@@ -700,7 +700,7 @@ impl AppState {
         self.sql.request_completion_with_policy(scope.zip(self.desktop_catalog.as_ref()), policy);
     }
 
-    fn query_database_target(&self) -> Option<datazen_ui_api::NativeQueryDatabase> {
+    pub(crate) fn query_database_target(&self) -> Option<datazen_ui_api::NativeQueryDatabase> {
         let tab = self.tabs.selected().filter(|tab| tab.kind == TabKind::Query)?;
         // Preserve a previous explicit choice until session replacement clears
         // it. If it is stale the worker must reject, not choose a fallback.
@@ -897,16 +897,8 @@ impl AppState {
         self.active == Section::Workspace && self.connect_loading.is_none()
             && self.desktop_connection.as_deref() == Some(target.connection.as_str())
             && self.navigator_value_search_session_generation == Some(target.session)
-            && self.selected_table().as_deref() == Some(target.table.as_str())
-            && self.desktop_catalog.as_ref().is_some_and(|catalog| {
-                let mut candidates = catalog.databases.iter().flat_map(|db| {
-                    db.schemas.iter().flat_map(move |schema| schema.tables.iter().chain(&schema.views)
-                        .map(move |name| (db, schema, name)))
-                }).filter(|(_, _, name)| *name == &target.table);
-                candidates.next().is_some_and(|(db, schema, _)| db.name == target.database
-                    && schema.name == target.schema && schema.tables.contains(&target.table))
-                    && candidates.next().is_none()
-            })
+            && self.selected_bound_table() == Some(target)
+            && self.desktop_catalog.as_ref().is_some_and(|catalog| target.is_present_in(catalog))
     }
 
     #[allow(dead_code)]
@@ -924,8 +916,6 @@ impl AppState {
         true
     }
 
-    // No UI route consumes this foundation yet. Never fall through to an unscoped read.
-    #[allow(dead_code)]
     pub(crate) fn request_bound_structure(&mut self, target: datazen_ui_api::NativeStructureTarget) -> bool {
         if !self.bound_structure_is_current(&target) { return false; }
         let generation = self.next_structure_generation();
@@ -1181,6 +1171,7 @@ impl AppState {
                         self.query_database_picker_tab = None;
                         self.query_plan = None;
                         self.cancel_query_editor_input();
+                        self.rebind_scoped_table_tabs(&id, generation, &catalog);
                         self.desktop_catalog = Some(catalog.clone());
                         self.desktop_connection = Some(id);
                         self.navigator_value_search_session_generation = Some(generation);
@@ -1204,7 +1195,9 @@ impl AppState {
                             .first()
                             .and_then(|database| database.schemas.first())
                             .and_then(|schema| schema.tables.first().cloned());
-                        if let Some(table) = first {
+                        if self.selected_bound_table().is_some() {
+                            self.sync_grid_to_selected_tab();
+                        } else if let Some(table) = first {
                             self.show_table(&table);
                         }
                     }

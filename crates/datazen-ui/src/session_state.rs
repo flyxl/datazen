@@ -425,6 +425,9 @@ impl AppState {
         self.table_field_filter.clear_session();
         crate::views::navigator::native_objects::clear(self);
         self.tabs = Tabs::new();
+        self.bound_table_tabs.clear();
+        self.bound_table = None;
+        self.bound_structure = None;
         self.reset_query_editor_tabs();
         self.query_database_picker_tab = None;
         self.query_database_targets.clear();
@@ -463,9 +466,7 @@ impl AppState {
         self.fk_error = None;
         self.fk_breadcrumbs.clear();
     }
-    // Reserved for an exact, current qualified ER origin. Never call the ordinary
-    // bare-title open for this path, even when the scoped adapter declines.
-    #[allow(dead_code)]
+    // Keep the full identity on the tab for scoped Navigator and ER reads.
     pub(crate) fn open_bound_table_tab(&mut self, target: datazen_ui_api::NativeStructureTarget) -> Option<u32> {
         if self.desktop_connection.as_deref() != Some(target.connection.as_str())
             || self.navigator_value_search_session_generation != Some(target.session)
@@ -477,6 +478,24 @@ impl AppState {
         self.table_view = TableView::Data;
         self.sync_grid_to_selected_tab();
         Some(id)
+    }
+
+    pub(crate) fn rebind_scoped_table_tabs(&mut self, connection: &str, session: u32, catalog: &datazen_ui_api::Catalog) {
+        let mut retired = Vec::new();
+        self.bound_table_tabs.retain(|id, target| {
+            if target.connection == connection && target.is_present_in(catalog) {
+                target.session = session;
+                true
+            } else {
+                retired.push(*id);
+                false
+            }
+        });
+        for id in retired {
+            self.tabs.close(id);
+        }
+        self.bound_table = None;
+        self.bound_structure = None;
     }
 
     pub fn open_table_tab(&mut self, title: &str) -> Option<u32> {

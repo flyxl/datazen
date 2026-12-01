@@ -201,7 +201,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .unwrap_or_default();
     let bound = state.selected_bound_table().is_some();
     let body = match state.table_view {
-        TableView::Columns | TableView::Indexes | TableView::ForeignKeys | TableView::Ddl if bound => {
+        TableView::Columns if bound => {
             super::bound_columns_view(state, theme)
         }
         TableView::Data => {
@@ -258,9 +258,6 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
         .fill(k.c.layer_02)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     for (key, label, view) in tabs {
-        if state.selected_bound_table().is_some() && !matches!(view, TableView::Data | TableView::Columns) {
-            continue;
-        }
         let active = state.table_view == view;
         let mut tab = row().key(key).h(36.0).px(20.0).shrink().center_y()
             .role("button").label(label).checked(active).focusable(true)

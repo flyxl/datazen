@@ -235,18 +235,22 @@ class TcpMetadataJourneys:
                          [index + ";"], "the primary-key index must not be emitted twice")
         self.assertEqual(oracle(), original)
 
-        # The current navigator addresses rows by bare name. When that key
-        # becomes ambiguous, it must not display the public table's DDL.
+        # Both tree rows must retain their qualified identities after a
+        # same-name relation appears in a different schema.
         decoy = f"public.{ident(table)}"
         database.query(f"CREATE TABLE {decoy} (decoy_only integer); INSERT INTO {decoy} VALUES (42);")
         self.addCleanup(database.query, f"DROP TABLE {decoy};")
-        refused = self.replay(actions[:2], until=6.5)
-        self.expect_rendered(refused, text="This table name is ambiguous across namespaces.",
-                             within="table-read-error")
-        # Refusal happens before a readable table workspace or DDL tab exists.
-        self.assertFalse(visible(refused, key="view-ddl"))
-        self.assertFalse(visible(refused, key="table-ddl"))
-        self.assertFalse(visible(refused, text="decoy_only"))
+        def definition_lines(tree):
+            container = next(node["path"] for node in tree["elements"] if node.get("key") == "table-ddl")
+            return [node["text"].strip() for node in tree["elements"]
+                    if node.get("text") and node["path"].startswith(container + "/")]
+
+        scoped = self.replay(actions, until=8.1)
+        self.expect_rendered(scoped, text=f"CREATE TABLE {relation} (", within="table-ddl")
+        self.assertNotIn("decoy_only integer", definition_lines(scoped))
+        public = self.replay([actions[0], tap(4, f"tree-table-{table}-2"), actions[2]], until=8.1)
+        self.expect_rendered(public, text=f"CREATE TABLE {decoy} (", within="table-ddl")
+        self.assertIn("decoy_only integer", definition_lines(public))
         self.assertEqual(oracle(), original)
         self.assertEqual(database.query(f"SELECT decoy_only FROM {decoy};"), "42")
 

@@ -23,6 +23,7 @@ pub(crate) struct Request {
     owner: Owner,
     point: PointerPress,
     lease: Rc<()>,
+    opener: String,
 }
 
 enum Target {
@@ -108,12 +109,13 @@ fn target(
         .then_some((target, owner))
 }
 
-pub(crate) fn bind(state: &AppState, database: &str, schema: &str, table: &str, row: El) -> El {
+pub(crate) fn bind(state: &AppState, database: &str, schema: &str, table: &str, row: El, opener: &str) -> El {
     let Some((shown, owner)) = target(state, database, schema, table) else {
         return batch::bind(state, row, BatchScope {
             database: database.to_owned(), schema: Some(schema.to_owned()), table: Some(table.to_owned()),
-        });
+        }, opener);
     };
+    let opener = opener.to_owned();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if target(state, &shown.database, &shown.schema, &shown.table)
             .as_ref().is_none_or(|(current, lease)| current != &shown || lease != &owner)
@@ -122,7 +124,7 @@ pub(crate) fn bind(state: &AppState, database: &str, schema: &str, table: &str, 
         }
         state.navigator_connection_menu = None;
         state.navigator_table_structure_menu = Some(Request {
-            target: Target::Table(shown.clone()), owner: owner.clone(), point, lease: Rc::new(()),
+            target: Target::Table(shown.clone()), owner: owner.clone(), point, lease: Rc::new(()), opener: opener.clone(),
         });
     })
 }
@@ -157,16 +159,17 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
     (&owner.connection_id == connection && owner.session_generation == session).then_some(owner)
 }
 
-pub(crate) fn bind_database(state: &AppState, database: &str, row: El) -> El {
+pub(crate) fn bind_database(state: &AppState, database: &str, row: El, opener: &str) -> El {
     let Some(owner) = database_owner(state, database) else {
-        return batch::bind(state, row, BatchScope { database: database.to_owned(), schema: None, table: None });
+        return batch::bind(state, row, BatchScope { database: database.to_owned(), schema: None, table: None }, opener);
     };
     let database = database.to_owned();
+    let opener = opener.to_owned();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if database_owner(state, &database).as_ref() != Some(&owner) { return; }
         state.navigator_connection_menu = None;
         state.navigator_table_structure_menu = Some(Request {
-            target: Target::Database(database.clone()), owner: owner.clone(), point, lease: Rc::new(()),
+            target: Target::Database(database.clone()), owner: owner.clone(), point, lease: Rc::new(()), opener: opener.clone(),
         });
     })
 }
@@ -184,19 +187,20 @@ fn schema_owner(state: &AppState, database: &str, schema: &str) -> Option<Owner>
         .then_some(owner)
 }
 
-pub(crate) fn bind_schema(state: &AppState, database: &str, schema: &str, row: El) -> El {
+pub(crate) fn bind_schema(state: &AppState, database: &str, schema: &str, row: El, opener: &str) -> El {
     let Some(owner) = schema_owner(state, database, schema) else {
         return batch::bind(state, row, BatchScope {
             database: database.to_owned(), schema: Some(schema.to_owned()), table: None,
-        });
+        }, opener);
     };
     let (database, schema) = (database.to_owned(), schema.to_owned());
+    let opener = opener.to_owned();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if schema_owner(state, &database, &schema).as_ref() != Some(&owner) { return; }
         state.navigator_connection_menu = None;
         state.navigator_table_structure_menu = Some(Request {
             target: Target::Schema { database: database.clone(), schema: schema.clone() },
-            owner: owner.clone(), point, lease: Rc::new(()),
+            owner: owner.clone(), point, lease: Rc::new(()), opener: opener.clone(),
         });
     })
 }
@@ -284,9 +288,9 @@ fn batch_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
         return None;
     }
     let lease = request.lease.clone();
-    Some(Item::new(batch::menu_label()).on_select(move |state| {
-        if consume(state, &lease).is_some_and(|request| current(state, &request)) {
-            batch::open(state, scope.clone());
+    Some(Item::new(batch::menu_label()).on_select_tx(move |state, tx| {
+        if let Some(request) = consume(state, &lease).filter(|request| current(state, request)) {
+            batch::open(state, scope.clone(), &request.opener, tx);
         }
     }))
 }

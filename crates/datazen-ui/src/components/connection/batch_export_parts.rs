@@ -7,7 +7,7 @@
 //! limit; the dialog owns the data model and passes its VM plus callbacks in.
 
 use rune::{col, row, text, El, ScrollSpec, Tx};
-use rune_kit::Kit;
+use rune_kit::{Kit, Placement};
 
 use super::batch_export_dialog::{
     BatchExportMode, BatchExportVm, CloseFn, DataFormat, FormatFn, ModeFn, OutputFn, OutputMode,
@@ -139,7 +139,8 @@ impl<S: 'static> ModeOptions<'_, S> {
             BatchExportMode::DataOnly,
             BatchExportMode::DataAndStructure,
         ];
-        let mut group = RadioGroup::new(format!("{key}-mode-group")).label(t("batchExport.mode"));
+        let mut group = RadioGroup::new(format!("{key}-mode-group"))
+            .label(t("batchExport.mode")).spacing(6.0, 7.0);
         for mode in modes {
             let mut item = RadioItem::new(t(mode.label_key()), mode == self.vm.mode);
             if let Some(cb) = self.mode.clone() {
@@ -183,12 +184,27 @@ impl<S: 'static> FormatSelector<'_, S> {
         let labels: Vec<&str> = formats.iter().map(|f| f.label()).collect();
         let values: Vec<&str> = formats.iter().map(|f| f.value()).collect();
 
-        let mut select = Select::new(format!("{key}-format-field"), &labels)
+        let field_key = format!("{key}-format-field");
+        let mut select = Select::new(&field_key, &labels)
             .values(&values)
             .current(Some(vm.data_format.label()))
             .label(t("batchExport.format"))
             .open(vm.format_open)
             .disabled(vm.format_disabled());
+        if vm.format_open {
+            let window = rune::memo::window_layout(&format!("{key}-layer"));
+            let trigger = rune::memo::window_layout(&format!("{field_key}-trigger"));
+            if let Some(([_, top, _, height], [_, y, _, h])) = window.zip(trigger) {
+                let below = top + height - y - h;
+                let intended_height = (formats.len() as f32 * 34.0 + 8.0).min(240.0);
+                let placement = if below < intended_height && y - top > below {
+                    Placement::TopStart
+                } else {
+                    Placement::BottomStart
+                };
+                select = select.placement(placement);
+            }
+        }
         if let Some(cb) = self.format_open.clone() {
             select = select.on_toggle(move |s: &mut S| cb(s));
         }
@@ -243,6 +259,7 @@ impl<S: 'static> OutputOptions<'_, S> {
         }
         RadioGroup::new(format!("{key}-output-group"))
             .label(t("batchExport.output"))
+            .spacing(6.0, 7.0)
             .item(single)
             .item(zip)
             .build(k)
