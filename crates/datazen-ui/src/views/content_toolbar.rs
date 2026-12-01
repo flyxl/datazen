@@ -27,7 +27,7 @@ use rune::{col, icon, row, text, El, Tx};
 use crate::i18n::t;
 use crate::icons::{
     ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN, ICON_PLUS,
-    ICON_SETTINGS, ICON_SPARKLES, ICON_TABLE, ICON_TERMINAL,
+    ICON_PANEL_RIGHT_CLOSE, ICON_PANEL_RIGHT_OPEN, ICON_SETTINGS, ICON_SPARKLES, ICON_TABLE, ICON_TERMINAL,
 };
 
 /// React `ToolbarShell` band height (`h-12 min-h-[48px]`).
@@ -153,6 +153,7 @@ struct Actions<S> {
     docs: Option<Action<S>>,
     ai_chat: Option<Action<S>>,
     detail: Option<Action<S>>,
+    detail_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
 }
 
 impl<S> Default for Actions<S> {
@@ -167,6 +168,7 @@ impl<S> Default for Actions<S> {
             docs: None,
             ai_chat: None,
             detail: None,
+            detail_tx: None,
         }
     }
 }
@@ -224,6 +226,11 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
     }
     pub fn on_detail(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.actions.detail = Some(Rc::new(f));
+        self
+    }
+
+    pub(crate) fn on_detail_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.actions.detail_tx = Some(Rc::new(f));
         self
     }
 
@@ -394,21 +401,26 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
             } else {
                 t("detail.show")
             };
-            bar = bar.child(button(
+            let mut toggle = button(
                 &theme,
                 "content-toolbar-detail-toggle",
                 None,
                 detail_title,
                 detail_title,
-                if vm.detail_open {
-                    &ICON_PANEL_LEFT_CLOSE
-                } else {
-                    &ICON_PANEL_LEFT_OPEN
+                match (self.actions.detail_tx.is_some(), vm.detail_open) {
+                    (true, true) => &ICON_PANEL_RIGHT_CLOSE,
+                    (true, false) => &ICON_PANEL_RIGHT_OPEN,
+                    (false, true) => &ICON_PANEL_LEFT_CLOSE,
+                    (false, false) => &ICON_PANEL_LEFT_OPEN,
                 },
                 true,
                 vm.detail_open,
                 &self.actions.detail,
-            ));
+            );
+            if let Some(action) = self.actions.detail_tx.clone() {
+                toggle = toggle.on_press_tx(move |state: &mut S, tx| action(state, tx));
+            }
+            bar = bar.child(toggle);
         }
         bar
     }

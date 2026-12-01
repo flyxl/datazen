@@ -876,6 +876,7 @@ impl AppState {
     /// a fresh open, a page turn, a reload — starts one, so a delivery from
     /// a read the state has moved past is dropped (N1, plan invariant 3).
     pub fn next_read_generation(&mut self) -> u32 {
+        self.table_detail.dismiss();
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
         self.table_next_probe = None;
@@ -1470,6 +1471,7 @@ impl AppState {
             self.grid = DataGrid::new();
             self.grid.set_editable(false);
         }
+        self.table_detail.dismiss();
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
         if self.result_find_owner.is_some() && !self.native_result_find_open() {

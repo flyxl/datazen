@@ -14,7 +14,7 @@ impl DataGrid {
         }
     }
 
-    pub(super) fn displayed_index(&self, raw: u32) -> Option<u32> {
+    pub(in crate::data_grid) fn displayed_index(&self, raw: u32) -> Option<u32> {
         match &self.displayed {
             Some(columns) => columns.binary_search(&raw).ok().map(|index| index as u32),
             None => (raw < self.cols).then_some(raw),

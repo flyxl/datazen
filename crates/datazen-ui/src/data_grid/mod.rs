@@ -7,11 +7,17 @@
 //! Cell text, the selection rectangle and the editor live on the grid, not on the row element.
 //! A row that scrolls away is destroyed. The values are not.
 
+#[cfg(target_os = "linux")]
+mod binary_save;
+pub(crate) mod detail;
 pub(crate) mod field_filter;
 pub(crate) mod filter_sql;
 pub(crate) mod freeze;
 mod input;
 mod model;
+mod quick_look;
+mod quick_look_binary;
+mod quick_look_structured;
 mod scrollbars;
 mod view;
 

@@ -1939,9 +1939,22 @@ impl From<TablePage> for NativeQueryPage {
     }
 }
 
-/// Provenance of a value whose full text can be copied with React semantics.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeCellCopyKind { Unsupported, Null, Text }
+/// Local native page presentation provenance. Only Null and Text are
+/// clipboard-eligible; BinaryPreview carries authenticated original bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeCellCopyKind {
+    Unsupported,
+    Null,
+    Text,
+    /// Typed delivered number/boolean, display only, never clipboard/edit.
+    Scalar,
+    BinaryPreview(std::sync::Arc<[u8]>),
+}
+
+// Bounds on the sparse, non-serialized preview payload, not on table reads.
+pub const NATIVE_BINARY_PREVIEW_CELL_BYTES: usize = 4 * 1024;
+pub const NATIVE_BINARY_PREVIEW_PAGE_BYTES: usize = 64 * 1024;
+pub const NATIVE_BINARY_PREVIEW_PAGE_CELLS: usize = 64;
 
 /// Statement presentation for an accepted, scoped native filtered page.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2431,6 +2444,24 @@ impl NativeNewQueryShortcut {
     }
 }
 
+/// Validate the actual POSIX picker spelling before Path components can
+/// normalize a trailing slash or '/.'. The chosen leaf must not be rewritten.
+#[cfg(target_os = "linux")]
+pub fn is_owned_binary_picker_destination(path: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Some(rest) = path.as_os_str().as_bytes().strip_prefix(b"/") else { return false; };
+    rest.split(|byte| *byte == b'/').all(|part|
+        !part.is_empty() && part != b"." && part != b".." && !part.contains(&0))
+}
+
+/// Outcome of one explicitly chosen bounded binary export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeBinaryFileSaveOutcome {
+    Saved,
+    NotPublished,
+    PublishedDurabilityUnknown,
+}
+
 /// The desktop host's seam into the shared UI. The desktop process wires it
 /// one use case at a time — H3 fills in `list_connections`, H4
 /// `read_table_page`, H5 `commit_cells` — and until a method is wired it
@@ -2443,6 +2474,14 @@ impl NativeNewQueryShortcut {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
+    fn begin_owned_binary_file_save(
+        &mut self, _destination: std::path::PathBuf, _bytes: Vec<u8>,
+    ) -> Result<std::sync::mpsc::Receiver<NativeBinaryFileSaveOutcome>, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn supports_owned_binary_file_save(&self) -> bool { false }
+
     fn supports_native_connection_export(&self) -> bool { false }
 
     fn begin_native_connection_export(

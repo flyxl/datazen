@@ -163,6 +163,8 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
         // defaults, which silently dropped the toggle the AI panel tests pin.
         show_ai: show_new_query,
         ai_chat_open: state.ai_chat_open,
+        detail_panel_applicable: crate::data_grid::detail::available(state),
+        detail_open: crate::data_grid::detail::is_open(state),
         new_query_label,
         new_query_aria,
         title: state.active.label().to_owned(),
@@ -186,6 +188,9 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
     }
     toolbar = toolbar.on_er_diagram(AppState::open_er)
         .on_batch_export_tx(super::navigator::native_batch_export::open_toolbar);
+    if let Some(toggle) = crate::data_grid::detail::toggle_for(state) {
+        toolbar = toolbar.on_detail_tx(toggle);
+    }
     toolbar.build(theme).children(state.native_object_search_is_available().then(|| {
         crate::ui::nav::nav_toolbar_button(
             super::navigator::native_object_search::OPEN_KEY,

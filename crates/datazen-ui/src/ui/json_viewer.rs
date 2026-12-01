@@ -52,7 +52,7 @@
 // No `views/` caller uses this yet; it is a reusable base for later migration tasks.
 #![allow(dead_code)]
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, rc::Rc};
 
 use rune::{col, row, text, El};
 use rune_kit::Kit;
@@ -114,6 +114,7 @@ pub struct JsonViewer {
     height: Option<f32>,
     on_mode: Option<ModeBind>,
     on_toggle: Option<ToggleBind>,
+    validated_value: Option<Rc<Value>>,
 }
 
 impl JsonViewer {
@@ -128,6 +129,7 @@ impl JsonViewer {
             height: None,
             on_mode: None,
             on_toggle: None,
+            validated_value: None,
         }
     }
 
@@ -185,9 +187,19 @@ impl JsonViewer {
         self
     }
 
+    // This consumer exposes three live modes only, no selectable text
+    // or built-in selection-copy path, and collision-free opaque tree keys.
+    pub(crate) fn restricted_read_only(mut self, validated: Rc<Value>) -> Self {
+        self.validated_value = Some(validated);
+        self
+    }
+
     pub fn build(self, dark: bool) -> El {
         let k = crate::ui::kit::kit(dark);
-        let parsed = serde_json::from_str::<Value>(&self.text);
+        let parsed = match &self.validated_value {
+            Some(value) => Ok(Rc::clone(value)),
+            None => serde_json::from_str::<Value>(&self.text).map(Rc::new),
+        };
         let (value, parse_error) = match parsed {
             Ok(v) => (Some(v), None),
             Err(e) => (None, Some(e.to_string())),
@@ -196,7 +208,8 @@ impl JsonViewer {
         let available_modes: Vec<JsonDisplayMode> = if parse_error.is_some() {
             vec![JsonDisplayMode::Raw]
         } else {
-            JsonDisplayMode::ALL.to_vec()
+            JsonDisplayMode::ALL.iter().copied().filter(|mode|
+                self.validated_value.is_none() || *mode != JsonDisplayMode::Minify).collect()
         };
         let active_mode = if available_modes.contains(&self.mode) {
             self.mode
@@ -234,7 +247,7 @@ impl JsonViewer {
                     self.build_text_body(k, &pretty)
                 }
                 JsonDisplayMode::Minify => {
-                    let min = serde_json::to_string(&val).unwrap_or_else(|_| self.text.clone());
+                    let min = serde_json::to_string(val.as_ref()).unwrap_or_else(|_| self.text.clone());
                     self.build_text_body(k, &min)
                 }
             };
@@ -300,7 +313,7 @@ impl JsonViewer {
                 text(content.to_owned())
                     .font(k.ty.mono)
                     .color(k.c.text_base)
-                    .selectable(true)
+                    .selectable(self.validated_value.is_none())
                     .wrap_anywhere(),
             )
     }
@@ -399,7 +412,13 @@ impl JsonViewer {
                 Value::Object(map) => {
                     let mut c = children;
                     for (kname, item) in map.iter() {
-                        let child_path = format!("{path}.{kname}");
+                        let child_path = if self.validated_value.is_some() {
+                            // Distinguish literal dotted/bracket/slash names from nested paths.
+                            let component: String = kname.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+                            format!("{path}.~{component}")
+                        } else {
+                            format!("{path}.{kname}")
+                        };
                         c = c.child(self.build_tree_node(k, &child_path, Some(kname), item, depth + 1));
                     }
                     c

@@ -416,3 +416,44 @@ fn field_filter_projects_geometry_navigation_and_copy_but_not_raw_edits_or_pk() 
     assert_eq!(grid.focus(), (0, 2), "native arrows skip hidden raw columns");
     assert_eq!(grid.commit_batch().unwrap(), original_batch);
 }
+
+#[test]
+fn quick_look_plain_staging_cannot_cross_row_or_projection_and_only_updates_local_batch() {
+    use datazen_ui_api::{NativeCellCopyKind::{Text, Unsupported}, NativeTablePage, NativeTableRowCount, TablePage};
+    let mut grid = DataGrid::new();
+    grid.load_native_table_page(&NativeTablePage {
+        page: TablePage {
+            table: "customers".into(), columns: vec!["id".into(), "memo".into()],
+            rows: vec![vec!["1".into(), "prior".into()], vec!["2".into(), "other".into()]],
+            page: 0, page_size: 25, total_rows: 2, sort: None, filter: None,
+            primary_key: vec!["id".into()], read_only: None,
+        },
+        column_types: vec!["INTEGER".into(), "TEXT".into()],
+        bounded_offset: false, applied_plan: None, row_count: NativeTableRowCount::Exact(2),
+        cell_copy_kinds: vec![vec![Unsupported, Text], vec![Unsupported, Text]],
+    });
+    grid.select(0, 1);
+    let (row, original_revision) = grid.detail_row_owner().unwrap();
+    assert!(grid.stage_owned_quick_look_text(row, original_revision, 1, "memo", "prior", "prior".into()));
+    for candidate in ["{not-json", "contains\0nul"] {
+        assert!(!grid.stage_owned_quick_look_text(row, original_revision, 1, "memo", "prior", candidate.into()));
+    }
+    grid.select(1, 1);
+    assert!(!grid.stage_owned_quick_look_text(row, original_revision, 1, "memo", "prior", "stale".into()));
+    grid.set_displayed_columns(Some(&["id".into()]));
+    assert!(!grid.stage_owned_quick_look_text(row, original_revision, 1, "memo", "prior", "hidden".into()));
+    assert!(grid.commit_batch().is_none());
+    grid.set_displayed_columns(None);
+    grid.select(0, 1);
+    let (_, current_revision) = grid.detail_row_owner().unwrap();
+    grid.set_editable(false);
+    assert!(!grid.stage_owned_quick_look_text(row, current_revision, 1, "memo", "prior", "readonly".into()));
+    grid.set_editable(true);
+    assert!(grid.stage_owned_quick_look_text(row, current_revision, 1, "memo", "prior", "  staged\n ".into()));
+    assert!(!grid.stage_owned_quick_look_text(row, current_revision, 1, "memo", "prior", "replay".into()));
+    assert_eq!(grid.focus(), (0, 1));
+    assert_eq!(grid.original(0, 1), "prior");
+    let batch = grid.commit_batch().expect("same local Grid commit batch, not sent");
+    assert_eq!(batch.rows[0].identity, [("id".to_owned(), "1".to_owned())]);
+    assert_eq!(batch.rows[0].changes, [("memo".to_owned(), "prior".to_owned(), "  staged\n ".to_owned())]);
+}

@@ -32,6 +32,8 @@ pub fn on_key(grid: &mut DataGrid, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn on_table_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if super::detail::toggle_from_grid_space(state, ev, tx)
+        || super::detail::grid_shortcut(state, ev, tx) { return true; }
     if state.selected_bound_table().is_some() && ev.is_command('c') {
         return true;
     }

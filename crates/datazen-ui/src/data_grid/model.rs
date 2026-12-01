@@ -49,6 +49,7 @@ pub struct DataGrid {
     pub anchor: (u32, u32),
     pub focus: (u32, u32),
     selection: Selection,
+    detail_row_revision: u64,
     drag_selection: Option<DragSelection>,
     pub editing: bool,
     editable: bool,
@@ -122,6 +123,7 @@ impl DataGrid {
             anchor: (0, 0),
             focus: (0, 0),
             selection: Selection::Cells,
+            detail_row_revision: 0,
             drag_selection: None,
             editing: false,
             editable: true,
@@ -328,6 +330,61 @@ impl DataGrid {
             .and_then(|cells| cells.get(column as usize)).is_some()
     }
 
+    pub(super) fn has_detail_provenance(&self) -> bool {
+        self.cell_copy_kinds.iter().any(|row| !row.is_empty())
+    }
+
+    pub(super) fn detail_value(&self, row: u32, col: u32) -> crate::components::data_table::detail_panel::OwnedValue<'_> {
+        use crate::components::data_table::detail_panel::OwnedValue;
+        let value = self.source.as_ref().and_then(|rows| rows.get(row as usize))
+            .and_then(|cells| cells.get(col as usize));
+        let kind = self.cell_copy_kinds.get(row as usize).and_then(|cells| cells.get(col as usize));
+        if let Some(draft) = self.edits.get(&(row, col)) {
+            // An editable table's selected native TEXT may display the local
+            // draft, but it must not masquerade as loaded/copyable content.
+            return if self.detail_row_owner().is_some_and(|(current, _)| current == row)
+                && self.editable && self.read_only.is_none()
+                && value.is_some() && matches!(kind, Some(NativeCellCopyKind::Text))
+                && self.column_type(col).is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
+                && draft.len() <= 16 * 1024 && !draft.contains('\0')
+            {
+                OwnedValue::StagedText(draft)
+            } else {
+                OwnedValue::Unavailable
+            };
+        }
+        match (kind, value) {
+            (Some(NativeCellCopyKind::Text), Some(value)) => OwnedValue::Text(value),
+            (Some(NativeCellCopyKind::Scalar), Some(value)) => OwnedValue::Scalar(value),
+            (Some(NativeCellCopyKind::BinaryPreview(bytes)), Some(_))
+                if self.column_type(col).is_some_and(|ty| ty.eq_ignore_ascii_case("BLOB"))
+                    && bytes.len() <= datazen_ui_api::NATIVE_BINARY_PREVIEW_CELL_BYTES
+                => OwnedValue::BinarySize(bytes.len()),
+            (Some(NativeCellCopyKind::Null), Some(value)) if value.is_empty() => OwnedValue::Null,
+            _ => OwnedValue::Unavailable,
+        }
+    }
+
+    /// Only original bytes on a claimed selected row/visible raw column;
+    /// no fallback to the grid's display conversion or clipboard channel.
+    pub(super) fn detail_binary(&self, row: u32, revision: u64, raw: u32) -> Option<&[u8]> {
+        if self.detail_row_owner() != Some((row, revision)) { return None; }
+        self.grid_binary(row, raw)
+    }
+
+    // Grid Middle has its own clicked-cell generation proof; this accessor
+    // intentionally does not substitute or move the Detail selection.
+    pub(super) fn grid_binary(&self, row: u32, raw: u32) -> Option<&[u8]> {
+        if self.displayed_index(raw).is_none()
+            || self.edits.contains_key(&(row, raw))
+            || self.read_only_reason().is_none() || !self.has_loaded_cell(row, raw)
+            || !self.column_type(raw).is_some_and(|ty| ty.eq_ignore_ascii_case("BLOB"))
+        { return None; }
+        let NativeCellCopyKind::BinaryPreview(bytes) =
+            self.cell_copy_kinds.get(row as usize)?.get(raw as usize)? else { return None; };
+        (bytes.len() <= datazen_ui_api::NATIVE_BINARY_PREVIEW_CELL_BYTES).then_some(bytes.as_ref())
+    }
+
     pub(in crate::data_grid) fn copy_source_cell(&self, row: u32, col: u32) -> Option<&str> {
         if self.edits.contains_key(&(row, col)) { return None; }
         let raw = self.source.as_ref()?.get(row as usize)?.get(col as usize)?;
@@ -453,6 +510,29 @@ impl DataGrid {
         self.clear_find();
     }
 
+    // The Detail owner depends on the logical row, not the selected column.
+    // The separate HeaderLease already covers the page and column projection.
+    fn detail_owner_row(&self) -> Option<u32> {
+        match self.selection {
+            Selection::None => None,
+            Selection::Row(row) => Some(row),
+            Selection::Cells if self.anchor.0 == self.focus.0 => Some(self.focus.0),
+            Selection::Cells => None,
+        }.filter(|row| *row < self.rows)
+    }
+
+    fn mark_detail_owner_change(&mut self, before: Option<u32>) {
+        if before != self.detail_owner_row() {
+            self.detail_row_revision = self.detail_row_revision.checked_add(1)
+                .expect("finite cell selection changes");
+        }
+    }
+
+    pub(super) fn detail_row_owner(&self) -> Option<(u32, u64)> {
+        if !self.has_selection() { return None; }
+        self.detail_owner_row().map(|row| (row, self.detail_row_revision))
+    }
+
     pub fn select(&mut self, row: u32, col: u32) {
         if self.is_projected() && self.displayed_index(col).is_none() {
             return;
@@ -463,6 +543,7 @@ impl DataGrid {
         }
         let row = row.min(self.rows.saturating_sub(1));
         let col = col.min(self.cols.saturating_sub(1));
+        let before = self.detail_owner_row();
         self.anchor = (row, col);
         self.focus = (row, col);
         self.selection = if self.rows > 0 && self.cols > 0 {
@@ -470,6 +551,7 @@ impl DataGrid {
         } else {
             Selection::None
         };
+        self.mark_detail_owner_change(before);
     }
 
     /// Extend an existing cell range from its original anchor. A row
@@ -481,7 +563,9 @@ impl DataGrid {
             self.select(row, col);
             return;
         }
+        let before = self.detail_owner_row();
         self.focus = (row, col);
+        self.mark_detail_owner_change(before);
     }
 
     /// Only a real drag (not a click or an inline edit) takes ownership of the
@@ -505,16 +589,20 @@ impl DataGrid {
 
     pub(super) fn extend_cell_drag(&mut self, row: u32, col: u32) {
         if self.drag_selection.is_some() && row < self.rows && self.displayed_index(col).is_some() {
+            let before = self.detail_owner_row();
             self.focus = (row, col);
+            self.mark_detail_owner_change(before);
         }
     }
 
     pub(super) fn finish_cell_drag(&mut self, cancelled: bool) {
         if let Some(saved) = self.drag_selection.take() {
             if cancelled {
+                let before = self.detail_owner_row();
                 self.selection = saved.selection;
                 self.anchor = saved.anchor;
                 self.focus = saved.focus;
+                self.mark_detail_owner_change(before);
             }
         }
     }
@@ -543,7 +631,9 @@ impl DataGrid {
             self.commit_edit();
         }
         self.drag_selection = None;
+        let before = self.detail_owner_row();
         self.selection = Selection::Row(row);
+        self.mark_detail_owner_change(before);
     }
 
     pub fn selected_row(&self) -> Option<u32> {
@@ -560,8 +650,10 @@ impl DataGrid {
 
     pub fn clear_selection(&mut self) {
         self.drag_selection = None;
+        let before = self.detail_owner_row();
         self.selection = Selection::None;
         self.anchor = self.focus;
+        self.mark_detail_owner_change(before);
     }
 
     pub fn begin_edit(&mut self) {
@@ -573,7 +665,9 @@ impl DataGrid {
         if self.editing {
             self.commit_edit();
         }
+        let before = self.detail_owner_row();
         self.selection = Selection::Cells;
+        self.mark_detail_owner_change(before);
         self.editor = TextEdit::new(self.cell(self.focus.0, self.focus.1));
         self.editor.focused = true;
         self.editing = true;
@@ -589,11 +683,50 @@ impl DataGrid {
         if !self.editing {
             return;
         }
-        self.edits.insert(self.focus, self.editor.text.clone());
+        self.stage_local_text(self.focus, self.editor.text.clone());
         self.editing = false;
         // The editor element is about to unmount; an editor that keeps the IME
         // focus eats Command keys that belong to the grid (copy, select-all).
         self.editor.focused = false;
+    }
+
+    fn stage_local_text(&mut self, cell: (u32, u32), value: String) {
+        self.edits.insert(cell, value);
+    }
+
+    /// Existing local draft path only. The modal independently proves the
+    /// live Table lease and ticket before calling this focused staging seam.
+    pub(super) fn can_stage_owned_text(
+        &self, row: u32, row_revision: u64, raw: u32,
+        expected_column: &str, expected_source: &str, replacement: &str,
+    ) -> bool {
+        const MAX_BYTES: usize = 16 * 1024;
+        let plain = |value: &str| {
+            value.len() <= MAX_BYTES && !value.contains('\0')
+                && !matches!(value.trim_start().as_bytes().first(), Some(b'{' | b'['))
+        };
+        self.editable && self.read_only.is_none() && !self.editing
+            && self.detail_row_owner() == Some((row, row_revision))
+            && self.displayed_index(raw).is_some() && !self.pk.is_empty()
+            && self.column_name(raw) == Some(expected_column)
+            && !self.is_primary_key(expected_column)
+            && self.column_type(raw).is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
+            && plain(expected_source) && plain(replacement)
+            && matches!(self.detail_value(row, raw),
+                crate::components::data_table::detail_panel::OwnedValue::Text(text) if text == expected_source)
+    }
+
+    pub(super) fn stage_owned_quick_look_text(
+        &mut self, row: u32, row_revision: u64, raw: u32,
+        expected_column: &str, expected_source: &str, replacement: String,
+    ) -> bool {
+        if !self.can_stage_owned_text(row, row_revision, raw, expected_column, expected_source, &replacement) {
+            return false;
+        }
+        if replacement != expected_source {
+            self.stage_local_text((row, raw), replacement);
+        }
+        true
     }
 
     /// The loaded page's value at a cell, or the POC fallback when no page is loaded.
@@ -772,11 +905,13 @@ impl DataGrid {
         let position = self.displayed_index(self.focus.1).unwrap_or(0);
         let next = (position as i32 + dc).clamp(0, count as i32 - 1) as u32;
         let Some(c) = self.displayed_raw(next) else { return; };
+        let before = self.detail_owner_row();
         self.focus = (r, c);
         if !extend || self.selection != Selection::Cells {
             self.anchor = (r, c);
         }
         self.selection = Selection::Cells;
+        self.mark_detail_owner_change(before);
         if !self.is_projected() {
             self.reveal_focus();
         }
@@ -911,9 +1046,11 @@ impl DataGrid {
 
     fn focus_find_hit(&mut self) {
         if let Some((r, c)) = self.current_find_hit() {
+            let before = self.detail_owner_row();
             self.anchor = (r, c);
             self.focus = (r, c);
             self.selection = Selection::Cells;
+            self.mark_detail_owner_change(before);
             self.reveal_focus();
         }
     }

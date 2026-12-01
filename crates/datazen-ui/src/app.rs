@@ -133,6 +133,7 @@ pub fn init_state() -> AppState {
 }
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if crate::data_grid::detail::blocks_grid_keys(state) { return true; }
     if state.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(state) { return true; }
     if crate::views::navigator_saved_delete::blocks_keys(state) { return true; }
     if crate::views::navigator_saved_object_filter::blocks_keys(state) { return true; }
@@ -424,6 +425,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty = state.sync_ai_write_proposals() || dirty;
     dirty |= state.retire_invalid_query_snippet_menu();
     dirty |= state.retire_stale_query_favorite();
+    dirty |= crate::data_grid::detail::poll(state, tx);
     dirty |= crate::data_grid::freeze::retire_stale_menu(state);
     dirty |= crate::data_grid::field_filter::retire_stale_popup(state);
     dirty |= crate::data_grid::filter_sql::retire_stale(state);

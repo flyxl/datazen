@@ -9,6 +9,8 @@ pub mod dashboards;
 pub mod favorites;
 pub mod history;
 mod workflow_run_history;
+#[cfg(target_os = "linux")]
+mod binary_file_save;
 pub mod jobs;
 pub mod live;
 mod live_tunnels;
