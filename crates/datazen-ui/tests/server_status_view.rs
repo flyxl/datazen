@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{col, Cx, El, Env, Runtime};
+use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::server_status_view::{
@@ -78,6 +78,7 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
             ServerStatusAction::ToggleAutoRefreshOptions => {
                 state.vm.auto_refresh_open = !state.vm.auto_refresh_open;
             }
+            ServerStatusAction::CloseAutoRefreshOptions => state.vm.auto_refresh_open = false,
             ServerStatusAction::SelectTab(tab) => state.vm.view_tab = *tab,
             _ => {}
         }
@@ -136,7 +137,9 @@ fn formatting_helpers_match_react() {
     assert_eq!(format_rate(0.34), "0.34");
     assert_eq!(format_rate(12.3), "12.3");
     assert_eq!(format_rate(1500.0), "1.5K");
-    assert_eq!(format_clock(1_700_000_000_000), "22:13:20");
+    let local_time = chrono::DateTime::from_timestamp(1_700_000_000, 0)
+        .unwrap().with_timezone(&chrono::Local);
+    assert_eq!(format_clock(1_700_000_000_000), local_time.format("%H:%M:%S").to_string());
     assert_eq!(number_from(&status_value_str("0.34")), Some(0.34));
     assert_eq!(number_from(&status_value_str("")), None);
     assert_eq!(number_from(&StatusValue::Bool(true)), None);
@@ -179,6 +182,28 @@ fn chart_cards_render_from_backing_series_only() {
     assert!(has_key(&rt, "server-status-chart-transactions"));
     assert!(has_key(&rt, "server-status-chart-netTraffic"));
     assert!(!has_key(&rt, "server-status-chart-commands"));
+}
+
+#[test]
+fn status_charts_use_two_columns_without_squeezing_later_cards() {
+    let mut vm = ready();
+    for key in ["qps", "sessionTotal", "netIn"] {
+        vm.history.insert(key.to_owned(), series(1000, &[1.0, 2.0]));
+    }
+    let rt = runtime(scene(vm, true), DESIGN);
+    let elements = rt.elements();
+    let rect = |key: &str| {
+        elements.iter().find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}")).rect
+    };
+    let first = rect("server-status-chart-transactions");
+    let second = rect("server-status-chart-sessionsState");
+    let third = rect("server-status-chart-netTraffic");
+
+    assert!(first[2] > 400.0, "charts must be readable: {first:?}");
+    assert!((first[2] - second[2]).abs() < 1.0);
+    assert!((first[1] - second[1]).abs() < 1.0);
+    assert!(third[1] >= first[1] + first[3], "third chart wraps to a new row");
 }
 
 #[test]
@@ -229,10 +254,18 @@ fn refresh_and_auto_refresh_route_through_the_host() {
     let mut rt = runtime(scene(ready(), true), DESIGN);
     click(&mut rt, "server-status-auto-refresh-trigger");
     assert_eq!(*rt.state.actions.borrow(), [ServerStatusAction::ToggleAutoRefreshOptions]);
-    assert!(has_key(&rt, "server-status-auto-refresh-menu"));
-    click(&mut rt, "server-status-auto-refresh-10000");
+    assert!(has_key(&rt, "server-status-auto-refresh-content"));
+    click(&mut rt, "option2");
     assert_eq!(rt.state.actions.borrow().last(), Some(&ServerStatusAction::SetAutoRefresh(10000)));
     assert_eq!(rt.state.vm.auto_refresh, 10000);
+    assert!(!has_key(&rt, "server-status-auto-refresh-content"));
+
+    click(&mut rt, "server-status-auto-refresh-trigger");
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.actions.borrow().last(), Some(&ServerStatusAction::CloseAutoRefreshOptions));
+    assert_eq!(rt.state.vm.auto_refresh, 10000);
+    assert!(!has_key(&rt, "server-status-auto-refresh-content"));
 }
 
 #[test]
@@ -289,6 +322,9 @@ fn geometry_fits_both_sizes_in_both_themes() {
     for size in [MIN, DESIGN] {
         for dark in [true, false] {
             let mut vm = ready();
+            vm.status.as_mut().unwrap().insert("version".to_owned(), status_value_str(
+                "PostgreSQL 17.9 (Homebrew) on aarch64-apple-darwin24.6.0, compiled by Apple clang version 17.0.0 (clang-1700.6.3.2), 64-bit",
+            ));
             vm.history.insert("qps".to_owned(), series(1000, &[1.0, 2.0, 3.0]));
             vm.history.insert("netIn".to_owned(), series(1000, &[10.0, 20.0]));
             vm.history.insert("netOut".to_owned(), series(1000, &[5.0, 6.0]));

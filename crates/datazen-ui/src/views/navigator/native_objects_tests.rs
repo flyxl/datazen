@@ -47,12 +47,19 @@ impl DesktopAdapter for Adapter {
     }
 }
 
-fn fixture() -> (AppState, Rc<RefCell<Worker>>, Trigger) {
+fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
     let attachment = Attachment {
         connection: "local".into(),
         generation: 7,
         attachment_token: "current-pool".into(),
         engine: "sqlite".into(),
+        object_kinds: vec![SchemaKind::Trigger],
+        object_databases: vec!["main".into()],
+        database_counts: false,
+        batch_export: true,
+        server_status: false,
+        process_list: false,
+        terminate_process: false,
     };
     let worker = Rc::new(RefCell::new(Worker {
         attachment,
@@ -75,7 +82,9 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, Trigger) {
     };
     state.desktop_catalog = Some(catalog.clone());
     attach(&mut state, &catalog);
-    let trigger = Trigger {
+    let trigger = SchemaObject {
+        kind: SchemaKind::Trigger,
+        signature: None,
         name: "customers_audit".into(),
         schema: None,
         target_schema: None,
@@ -88,7 +97,9 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, Trigger) {
 fn trigger_snapshot_keeps_the_branch_closed_and_definition_targets_the_catalog() {
     let (mut state, worker, trigger) = fixture();
     let (list, sender) = worker.borrow_mut().pending.pop_front().unwrap();
-    assert!(matches!(list.operation, Operation::List { database } if database == "main"));
+    assert!(
+        matches!(list.operation, Operation::List { database, kind: SchemaKind::Trigger } if database == "main")
+    );
     sender
         .send(Ok(Reply::Objects(vec![trigger.clone()])))
         .unwrap();
@@ -103,14 +114,14 @@ fn trigger_snapshot_keeps_the_branch_closed_and_definition_targets_the_catalog()
     );
     assert_eq!(params.db_objects_map[key][0].name, "customers_audit");
     assert!(!params.expanded_cats.contains(key));
-    toggle(&mut state, key, "main");
+    toggle(&mut state, key, "main", SchemaKind::Trigger);
     populate(&state, "local", &catalog, &mut params);
     assert!(params.expanded_cats.contains(key));
 
     let attachment = worker.borrow().attachment.clone();
-    let target = TriggerTarget {
+    let target = ObjectTarget {
         database: "main".into(),
-        trigger,
+        object: trigger,
     };
     open(&mut state, &attachment, target.clone());
     let id = state.tabs.selected().unwrap().id;
@@ -142,13 +153,13 @@ fn completed_work_and_rendered_rows_cannot_cross_attachment_boundaries() {
         .unwrap();
     worker.borrow_mut().attachment.attachment_token = "replacement-pool".into();
     assert!(poll(&mut state));
-    assert!(state.navigator_objects.triggers.is_empty());
+    assert!(state.navigator_objects.objects.is_empty());
     open(
         &mut state,
         &attachment,
-        TriggerTarget {
+        ObjectTarget {
             database: "main".into(),
-            trigger,
+            object: trigger,
         },
     );
     assert!(state.tabs.selected().is_none());

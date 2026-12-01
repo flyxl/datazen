@@ -53,12 +53,15 @@ pub struct TableInfo {
     pub table_type: TableType,
 }
 
-/// React `DatabaseObject` (the read set: kind, schema, name).
-#[derive(Clone, Debug, PartialEq)]
+/// React `DatabaseObject`, including the identity of overloaded routines and triggers.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DatabaseObject {
     pub kind: String,
     pub schema: Option<String>,
     pub name: String,
+    pub signature: Option<String>,
+    pub target_schema: Option<String>,
+    pub target_name: Option<String>,
 }
 
 /// React `ConnectionConfig`, restricted to the builder's read set.

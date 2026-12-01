@@ -26,7 +26,7 @@ fn tbl(name: &str) -> TableInfo {
 }
 
 fn obj(name: &str) -> DatabaseObject {
-    DatabaseObject { kind: "function".to_owned(), schema: None, name: name.to_owned() }
+    DatabaseObject { kind: "function".to_owned(), schema: None, name: name.to_owned(), ..DatabaseObject::default() }
 }
 
 fn connected(session: &str) -> ActiveEntrySnapshot {

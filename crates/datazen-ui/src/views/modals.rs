@@ -108,6 +108,8 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         super::navigation::connection_menu::mount(state, dark, &mut layer);
         super::navigation::object_structure::mount(state, dark, &mut layer);
         super::navigator::native_objects::mount_menu(state, dark, &mut layer);
+        super::navigator::native_monitor::mount(state, dark, &mut layer);
+        super::navigator::native_batch_export::mount(state, dark, &mut layer);
         crate::app::query_favorite::mount(state, dark, &mut layer);
         // Prompt cards scroll inside Settings; the reset dialog must not.
         crate::views::prompts_live::mount_reset_confirmation(state, dark, &mut layer);

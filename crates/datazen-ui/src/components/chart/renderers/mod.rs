@@ -15,6 +15,8 @@ pub mod line_chart_renderer;
 pub mod pie_chart_renderer;
 pub mod scatter_chart_renderer;
 
+use std::rc::Rc;
+
 use super::chart_canvas::{ChartRenderer, ChartType};
 
 /// Keep each engine's interaction state across immediate-mode view rebuilds.
@@ -28,6 +30,13 @@ pub(crate) struct NativeChartRenderers {
 }
 
 impl NativeChartRenderers {
+    pub(crate) fn with_local_clock(mut self) -> Self {
+        let clock = Rc::new(crate::support::chart_format::format_epoch_ms);
+        self.area = self.area.format_epoch_ms(clock.clone());
+        self.line = self.line.format_epoch_ms(clock);
+        self
+    }
+
     pub(crate) fn renderer<S: 'static>(&self, kind: ChartType) -> Box<dyn ChartRenderer<S>> {
         match kind {
             ChartType::Area => Box::new(self.area.clone()),

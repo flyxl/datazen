@@ -14,6 +14,8 @@ use crate::{
     ui::{kit::kit, menu::{context_menu, Item}},
 };
 
+use crate::views::navigator::native_batch_export::{self as batch, Scope as BatchScope};
+
 const KEY: &str = "navigator-table-structure";
 
 pub(crate) struct Request {
@@ -107,7 +109,11 @@ fn target(
 }
 
 pub(crate) fn bind(state: &AppState, database: &str, schema: &str, table: &str, row: El) -> El {
-    let Some((shown, owner)) = target(state, database, schema, table) else { return row; };
+    let Some((shown, owner)) = target(state, database, schema, table) else {
+        return batch::bind(state, row, BatchScope {
+            database: database.to_owned(), schema: Some(schema.to_owned()), table: Some(table.to_owned()),
+        });
+    };
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if target(state, &shown.database, &shown.schema, &shown.table)
             .as_ref().is_none_or(|(current, lease)| current != &shown || lease != &owner)
@@ -152,7 +158,9 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
 }
 
 pub(crate) fn bind_database(state: &AppState, database: &str, row: El) -> El {
-    let Some(owner) = database_owner(state, database) else { return row; };
+    let Some(owner) = database_owner(state, database) else {
+        return batch::bind(state, row, BatchScope { database: database.to_owned(), schema: None, table: None });
+    };
     let database = database.to_owned();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if database_owner(state, &database).as_ref() != Some(&owner) { return; }
@@ -177,7 +185,11 @@ fn schema_owner(state: &AppState, database: &str, schema: &str) -> Option<Owner>
 }
 
 pub(crate) fn bind_schema(state: &AppState, database: &str, schema: &str, row: El) -> El {
-    let Some(owner) = schema_owner(state, database, schema) else { return row; };
+    let Some(owner) = schema_owner(state, database, schema) else {
+        return batch::bind(state, row, BatchScope {
+            database: database.to_owned(), schema: Some(schema.to_owned()), table: None,
+        });
+    };
     let (database, schema) = (database.to_owned(), schema.to_owned());
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if schema_owner(state, &database, &schema).as_ref() != Some(&owner) { return; }
@@ -260,6 +272,25 @@ fn open_table_draft(state: &mut AppState, tx: &mut Tx, lease: &Rc<()>) {
     }
 }
 
+fn batch_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
+    let scope = match &request.target {
+        Target::Database(database) => BatchScope { database: database.clone(), schema: None, table: None },
+        Target::Schema { database, schema } => BatchScope { database: database.clone(), schema: Some(schema.clone()), table: None },
+        Target::Table(target) => BatchScope {
+            database: target.database.clone(), schema: Some(target.schema.clone()), table: Some(target.table.clone()),
+        },
+    };
+    if !batch::available(state, &scope) {
+        return None;
+    }
+    let lease = request.lease.clone();
+    Some(Item::new(batch::menu_label()).on_select(move |state| {
+        if consume(state, &lease).is_some_and(|request| current(state, &request)) {
+            batch::open(state, scope.clone());
+        }
+    }))
+}
+
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state.navigator_table_structure_menu.as_ref() else { return; };
     if !current(state, request) { return; }
@@ -267,15 +298,18 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         let copy = request.lease.clone();
         let close = request.lease.clone();
         let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
-        let _ = context_menu::<AppState>("navigator-sqlite-schema", anchor, Some(request.point))
+        let mut menu = context_menu::<AppState>("navigator-sqlite-schema", anchor, Some(request.point))
             .item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
                 let Some(request) = consume(state, &copy) else { return; };
                 if !current(state, &request) { return; }
                 if let Target::Schema { schema, .. } = request.target {
                     tx.copy(schema);
                 }
-            }))
-            .on_close(move |state| { let _ = consume(state, &close); })
+            }));
+        if let Some(item) = batch_item(state, request) {
+            menu = menu.item(item);
+        }
+        let _ = menu.on_close(move |state| { let _ = consume(state, &close); })
             .build(kit(dark), layer);
         return;
     }
@@ -285,7 +319,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         let history = request.lease.clone();
         let close = request.lease.clone();
         let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
-        let _ = context_menu::<AppState>("navigator-sqlite-database", anchor, Some(request.point))
+        let mut menu = context_menu::<AppState>("navigator-sqlite-database", anchor, Some(request.point))
             .item(Item::new(t("common.newQuery")).on_select_tx(move |state, tx| {
                 let Some(request) = consume(state, &new_query) else { return; };
                 if !matches!(&request.target, Target::Database(_)) || !current(state, &request) {
@@ -320,8 +354,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     // This existing sidebar reads local query history only.
                     state.select_query_sidebar(QuerySidebarPanel::History);
                 }
-            }))
-            .on_close(move |state| { let _ = consume(state, &close); })
+            }));
+        if let Some(item) = batch_item(state, request) {
+            menu = menu.item(item);
+        }
+        let _ = menu.on_close(move |state| { let _ = consume(state, &close); })
             .build(kit(dark), layer);
         return;
     }
@@ -355,6 +392,9 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         menu = menu.item(Item::new(t("common.newQuery")).on_select_tx(move |state, tx| {
             open_table_draft(state, tx, &draft);
         }));
+    }
+    if let Some(item) = batch_item(state, request) {
+        menu = menu.item(item);
     }
     let _ = menu
         .on_close(move |state| { let _ = consume(state, &close); })

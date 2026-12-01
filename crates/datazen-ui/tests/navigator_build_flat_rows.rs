@@ -40,6 +40,7 @@ fn obj(kind: &str, name: &str) -> DatabaseObject {
         kind: kind.to_owned(),
         schema: None,
         name: name.to_owned(),
+        ..Default::default()
     }
 }
 

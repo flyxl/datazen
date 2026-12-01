@@ -353,7 +353,7 @@ fn row_key(row: &NavigatorRow) -> Option<String> {
         } => format!("tree-schema-{db_name}-{schema_name}"),
         NavigatorRow::Category { key, .. } => format!("tree-category-{key}"),
         NavigatorRow::Table { item, .. } => format!("tree-table-{}", item.name),
-        NavigatorRow::Object { obj, cat_id: "trigger", .. } => format!("tree-trigger-{}", obj.name),
+        NavigatorRow::Object { obj, cat_id, .. } => format!("tree-{cat_id}-{}", obj.name),
         NavigatorRow::EmptyGroup { group_name, .. } if group_name.is_empty() => {
             "nav-group-all-empty".into()
         }
@@ -368,8 +368,9 @@ fn bind_context(
     profiles: &[ConnectionProfile],
 ) -> El {
     match row {
-        NavigatorRow::Category { cat_id: "trigger", .. }
-        | NavigatorRow::Object { cat_id: "trigger", .. } => {
+        NavigatorRow::Category { cat_id, .. } | NavigatorRow::Object { cat_id, .. }
+            if datazen_ui_api::ObjectKind::from_id(cat_id).is_some() =>
+        {
             native_objects::bind_context(el, state, row)
         }
         NavigatorRow::Group { group_name, .. } if group_name.is_empty() => {
@@ -407,6 +408,11 @@ fn bind_context(
             &item.name,
             el,
         ),
+        NavigatorRow::Table { item, db_name, cat_id: "views", .. } => {
+            super::native_batch_export::bind(state, el, super::native_batch_export::Scope {
+                database: db_name.clone(), schema: item.schema.clone(), table: Some(item.name.clone()),
+            })
+        }
         _ => el,
     }
 }
@@ -491,9 +497,10 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         let owner = saved_object_filter::rendered_owner(state);
         let connection = params.active_connection_id.clone();
         let generation = state.navigator_value_search_session_generation;
-        let trigger = native_objects::target(state, row);
-        let trigger_database = match row {
-            NavigatorRow::Category { cat_id: "trigger", db_name, .. } => Some(db_name.clone()),
+        let object = native_objects::target(state, row);
+        let object_category = match row {
+            NavigatorRow::Category { cat_id, db_name, .. } => datazen_ui_api::ObjectKind::from_id(cat_id)
+                .map(|kind| (db_name.clone(), kind)),
             _ => None,
         };
         let host = TreeRowHostPort {
@@ -521,18 +528,19 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                 } => {
                     state.toggle_expand(&format!("{connection_id}::{db_name}"));
                 }
-                RowAction::ToggleCategory { key, cat_id } if cat_id == "trigger" => {
-                    if let Some(database) = &trigger_database {
-                        native_objects::toggle(state, &key, database);
+                RowAction::ToggleCategory { key, .. } => {
+                    if let Some((database, kind)) = &object_category {
+                        native_objects::toggle(state, &key, database, *kind);
+                    } else {
+                        state.toggle_expand(&key);
                     }
                 }
                 RowAction::SelectObject => {
-                    if let Some((attachment, target)) = &trigger {
+                    if let Some((attachment, target)) = &object {
                         native_objects::open(state, attachment, target.clone());
                     }
                 }
                 RowAction::ToggleSchema(key)
-                | RowAction::ToggleCategory { key, .. }
                 | RowAction::ToggleNamespace(key) => state.toggle_expand(&key),
                 RowAction::SelectTable {
                     name,
@@ -575,9 +583,11 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         if let RowKind::KvDb {
             db_name,
             is_selected,
+            count,
             ..
         } = &mut vm.kind
         {
+            *count = state.navigator_objects.count(state, db_name);
             *is_selected = state
                 .native_kv
                 .as_ref()

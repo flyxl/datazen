@@ -9,6 +9,8 @@ pub(crate) mod connection_export_live;
 pub mod database_value_search_dialog;
 pub mod global_object_search;
 pub(crate) mod native_objects;
+pub(crate) mod native_monitor;
+pub(crate) mod native_batch_export;
 pub(crate) mod native_object_search;
 pub mod navigator_dialogs;
 pub(crate) mod folder_live;

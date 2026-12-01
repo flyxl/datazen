@@ -96,15 +96,10 @@ pub fn format_value(key: &str, value: &StatusValue) -> String {
     value.display()
 }
 
-/// React `formatClock(ts)`: `HH:mm:ss` from wall-clock ms (UTC, the port's
-/// deterministic stand-in for the browser's local timezone).
+/// React `formatClock(ts)`: `HH:mm:ss` in the user's local timezone.
 #[allow(dead_code)] // pure helper; consumed by the header and tests.
 pub fn format_clock(ts: i64) -> String {
-    let secs = ts.max(0) / 1000;
-    let hour = (secs / 3600) % 24;
-    let minute = (secs / 60) % 60;
-    let second = secs % 60;
-    format!("{hour:02}:{minute:02}:{second:02}")
+    crate::support::chart_format::format_epoch_ms(ts as f64)
 }
 
 /// React `latestSeriesValue`: last point of a series, or null.

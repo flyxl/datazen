@@ -9,7 +9,7 @@ use rune_kit::Kit;
 
 use crate::i18n::t;
 use crate::icons::{
-    ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_EYE, ICON_FOLDER,
+    ICON_BRACES, ICON_HASH, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_EYE, ICON_FOLDER,
     ICON_FOLDER_OPEN, ICON_PLUS, ICON_TABLE_2, ICON_X, ICON_ZAP,
 };
 use crate::ui::kit::kit;
@@ -516,7 +516,7 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
                         .min_w(0.0)
                         .truncate(),
                 );
-            if let Some(on_action) = host.on_action.clone() {
+            if let Some(on_action) = host.on_action.clone().filter(|_| cat_id != "sequence") {
                 el = el.on_press(move |s: &mut S| on_action(s, RowAction::SelectObject));
             }
             el
@@ -529,22 +529,18 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
             ..
         } => {
             let key = format!("nav-tree-kv-{db_name}");
-            let fill = if *is_selected {
-                palette.surface_raised
-            } else {
-                hover_fill
-            };
-            let mut el = tree_item(&key, vm, db_name, fill, dark)
+            let mut el = tree_item(&key, vm, db_name, hover_fill, dark)
                 .focus_selected(*is_selected)
                 .child(marker("schema-tree-node"))
                 .child(
                     icon(&ICON_CONNECTIONS, 14.0)
-                        .color(k.c.success.fg)
+                        .color(rune::color::hex("#2dd4bf").unwrap_or(k.c.success.fg))
                         .a11y_hidden(),
                 )
                 .child(
                     text(db_name.clone())
                         .font(body)
+                        .grow(1.0)
                         .color(palette.fg_secondary)
                         .min_w(0.0)
                         .truncate(),
@@ -553,8 +549,9 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
                 el = el.child(
                     text(format!("({count})"))
                         .key(format!("kv-db-count-{db_name}"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
+                        .font(small)
+                        .shrink()
+                        .color(palette.fg_muted),
                 );
             }
             if let Some(on_action) = host.on_action.clone() {
@@ -712,6 +709,9 @@ fn db_name_from_segments(key: &str) -> String {
 fn relation_icon(category: &str, k: &Kit) -> (&'static rune::Icon, rune::Color) {
     match category {
         "views" => (&ICON_EYE, rune::color::hex("#c084fc").unwrap_or(k.c.info.fg)),
+        "function" => (&ICON_BRACES, rune::color::hex("#fb923c").unwrap_or(k.c.warning.fg)),
+        "procedure" => (&ICON_BRACES, rune::color::hex("#34d399").unwrap_or(k.c.success.fg)),
+        "sequence" => (&ICON_HASH, rune::color::hex("#22d3ee").unwrap_or(k.c.info.fg)),
         "trigger" => (&ICON_ZAP, rune::color::hex("#fbbf24").unwrap_or(k.c.warning.fg)),
         _ => (&ICON_TABLE_2, k.c.text_accent),
     }

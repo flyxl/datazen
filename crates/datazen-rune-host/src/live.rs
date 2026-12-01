@@ -74,6 +74,8 @@ pub(crate) fn host_registry() -> DriverRegistry {
 
 #[path = "live/navigator_objects.rs"]
 mod navigator_objects;
+#[path = "live/navigator_batch_export.rs"]
+mod navigator_batch_export;
 #[path = "live_table_targets.rs"]
 mod live_table_targets;
 #[path = "native_kv.rs"]
@@ -144,6 +146,7 @@ enum HostJob {
         std::sync::mpsc::Sender<Result<datazen_ui_api::native_legacy_snippets::Outcome,
             datazen_ui_api::native_legacy_snippets::Error>>,
     ),
+    NavigatorBatchExport(navigator_batch_export::Work),
     NavigatorObjects(
         datazen_ui_api::native_navigator_objects::Request,
         std::sync::mpsc::Sender<Result<datazen_ui_api::native_navigator_objects::Reply, String>>,
@@ -915,6 +918,10 @@ impl LiveAdapter {
                                     let _ = reply.send(Err(datazen_ui_api::native_legacy_snippets::Error::Unavailable));
                                     continue;
                                 }
+                                HostJob::NavigatorBatchExport(work) => {
+                                    work.unavailable();
+                                    continue;
+                                }
                                 HostJob::NavigatorObjects(_, reply) => {
                                     let _ = reply.send(Err(navigator_objects::UNAVAILABLE.into()));
                                     continue;
@@ -1149,6 +1156,10 @@ impl LiveAdapter {
                         #[cfg(unix)]
                         HostJob::LegacySnippets(request, reply) => {
                             let _ = reply.send(worker_snippets.run_legacy_request(request));
+                            continue;
+                        }
+                        HostJob::NavigatorBatchExport(work) => {
+                            runtime.block_on(work.run(&worker_session));
                             continue;
                         }
                         HostJob::NavigatorObjects(request, reply) => {
@@ -2068,6 +2079,7 @@ async fn open_connection_config(
                         TableType::Table | TableType::SystemTable => &mut node.tables,
                     };
                     names.push(table.name.clone());
+                    table_targets.remember_export_relation(database, &node.name, table);
                 }
                 node
             })
@@ -3982,6 +3994,23 @@ impl DesktopAdapter for LiveAdapter {
 
     fn poll_native_connection_export(&mut self) -> Option<datazen_ui_api::native_connection_export::Delivery> {
         self.connection_share_export.poll()
+    }
+
+    fn native_batch_export_destination(
+        &self, spec: &datazen_ui_api::native_batch_export::Spec,
+    ) -> Result<datazen_ui_api::native_batch_export::Destination, String> {
+        navigator_batch_export::destination(&self.session, spec)
+    }
+
+    fn begin_native_batch_export(
+        &mut self, request: datazen_ui_api::native_batch_export::Request,
+    ) -> Result<datazen_ui_api::native_batch_export::Job, String> {
+        navigator_batch_export::destination(&self.session, &request.spec)?;
+        let (work, job) = navigator_batch_export::Work::new(request);
+        self.jobs.get_mut().map_err(|_| navigator_batch_export::UNAVAILABLE.to_owned())?
+            .send(HostJob::NavigatorBatchExport(work))
+            .map_err(|_| navigator_batch_export::UNAVAILABLE.to_owned())?;
+        Ok(job)
     }
 
     fn native_navigator_objects_attachment(&self) -> Option<datazen_ui_api::native_navigator_objects::Attachment> {

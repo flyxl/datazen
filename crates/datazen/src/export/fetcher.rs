@@ -403,6 +403,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn archive_entry_names_keep_the_format_and_cannot_leave_staging() {
+        let request = request(
+            ExportMode::DataOnly,
+            DataFormat::Csv,
+            vec![
+                table_item("../events", TableDataSource::Table),
+                table_item("_events", TableDataSource::Table),
+                table_item("events", TableDataSource::Table),
+                table_item("events", TableDataSource::Table),
+            ],
+        );
+        let (plans, zip) = prepare_export(&request).unwrap();
+        assert!(zip);
+        assert_eq!(
+            plans.iter().map(FilePlan::filename).collect::<Vec<_>>(),
+            ["_events.csv", "_events.1.csv", "events.csv", "events.1.csv"]
+        );
+    }
+
     fn temp_file(name: &str) -> std::path::PathBuf {
         let dir =
             std::env::temp_dir().join(format!("datazen-export-test-{}", uuid::Uuid::new_v4()));

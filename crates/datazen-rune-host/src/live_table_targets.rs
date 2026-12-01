@@ -4,6 +4,7 @@
 //! Preserve the namespace supplied by the live driver's catalog, and refuse
 //! an ambiguous name rather than reading/writing whichever table is first.
 use std::collections::{hash_map::Entry, HashMap};
+use datazen_ui_api::native_batch_export::Relation;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct TableTarget {
@@ -14,6 +15,13 @@ pub(super) struct TableTarget {
 #[derive(Default)]
 pub(super) struct LiveTableTargets {
     by_name: HashMap<String, Option<TableTarget>>,
+    export: HashMap<String, HashMap<Relation, ExportRelation>>,
+}
+
+#[derive(Clone)]
+pub(super) struct ExportRelation {
+    pub physical_schema: Option<String>,
+    pub is_view: bool,
 }
 
 impl LiveTableTargets {
@@ -35,6 +43,20 @@ impl LiveTableTargets {
                 }
             }
         }
+    }
+
+    pub fn remember_export_relation(
+        &mut self, database: &str, schema: &str, table: &datazen_driver_api::TableInfo,
+    ) {
+        let relation = Relation { schema: schema.to_owned(), name: table.name.clone() };
+        self.export.entry(database.to_owned()).or_default().insert(relation, ExportRelation {
+            physical_schema: table.schema.clone(),
+            is_view: matches!(table.table_type, datazen_driver_api::TableType::View | datazen_driver_api::TableType::MaterializedView),
+        });
+    }
+
+    pub fn export_relation(&self, database: &str, relation: &Relation) -> Option<&ExportRelation> {
+        self.export.get(database)?.get(relation)
     }
 
     pub fn resolve(&self, table: &str) -> Result<TableTarget, String> {

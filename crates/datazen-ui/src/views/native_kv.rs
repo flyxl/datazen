@@ -527,6 +527,18 @@ impl AppState {
     }
 
     pub(crate) fn receive_kv(&mut self, request: KvRead, result: Result<KvReply, String>) {
+        use datazen_ui_api::native_kv::{KvReadKind, KvTool};
+        let affects_counts = result.is_ok()
+            && self.desktop_connection.as_ref() == Some(&request.connection_id)
+            && self.navigator_value_search_session_generation == Some(request.session_generation)
+            && matches!(request.kind, KvReadKind::Tool(
+                KvTool::Import { .. } | KvTool::CreateString { .. } | KvTool::RenameKey { .. }
+                | KvTool::DeleteKey { .. } | KvTool::DeleteMarked { .. }
+                | KvTool::Console(_) | KvTool::ConsoleBatch(_)
+            ));
+        if affects_counts {
+            crate::views::navigator::native_objects::refresh_counts(self);
+        }
         if let Some(workbench) = &mut self.native_kv {
             if let Some(refresh) = workbench.receive(request, result) {
                 self.dispatch_kv(refresh);

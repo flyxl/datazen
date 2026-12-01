@@ -13,32 +13,20 @@
 //! `server-status-last-updated`, `server-dashboard-refresh` and the three
 //! `server-view-tab-*` handles are React's test ids, kept verbatim (the tab
 //! strip uses the `Tabs` base with key `server-view`). The `server-status-*`
-//! keys name Rune-side handles for cards, charts and table rows until the host
-//! mounts the real engine-backed views.
-//!
-//! ## Documented deviations
-//!
-//! * `ChartCanvas` (recharts) is a separate engine; chart cards show the legend
-//!   and a point-count marker instead of a drawn plot.
-//! * `rune-kit` has no Activity/Users/Gauge glyphs; registered stand-ins carry
-//!   the same semantic roles.
-//!
-//! ## Consumer / removal stage
-//!
-//! No production host mounts this view yet; the connection-page host owns the
-//! VM, runs the snapshot command and maps actions to its state. Until then every
-//! reusable item carries a per-item `#[allow(dead_code)]` with this stage.
+//! keys name Rune-side handles for cards, charts and table rows. Navigator owns
+//! the snapshot and polling, and supplies the stateful Rune chart renderers.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El};
+use rune::{col, icon, row, text, El, ScrollSpec};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
-use crate::icons::{ICON_CLOCK, ICON_LOADER2, ICON_REFRESH};
+use crate::icons::{ICON_CLOCK, ICON_GAUGE, ICON_LOADER2, ICON_REFRESH};
 use crate::ui::copyable::CopyableError;
 use crate::ui::kit::kit;
+use crate::ui::select::Select;
 use crate::ui::tabs::{TabItem, Tabs};
 
 mod format;
@@ -190,6 +178,7 @@ pub enum ServerStatusAction {
     Refresh { db_session_id: String },
     SetAutoRefresh(u64),
     ToggleAutoRefreshOptions,
+    CloseAutoRefreshOptions,
     SelectTab(ViewTab),
 }
 
@@ -209,6 +198,15 @@ fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: ServerStatusAction)
 pub fn build<S: 'static>(
     vm: &ServerStatusVm,
     on_action: Option<ActionFn<S>>,
+    dark: bool,
+) -> El {
+    build_with_charts(vm, on_action, &BTreeMap::new(), dark)
+}
+
+pub(crate) fn build_with_charts<S: 'static>(
+    vm: &ServerStatusVm,
+    on_action: Option<ActionFn<S>>,
+    charts: &BTreeMap<&'static str, crate::components::chart::renderers::NativeChartRenderers>,
     dark: bool,
 ) -> El {
     // The three guard bodies are mutually exclusive, matching React's order.
@@ -236,18 +234,21 @@ pub fn build<S: 'static>(
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(icon(&ICON_REFRESH, 16.0).color(k.c.text_accent))
+        .child(icon(&ICON_GAUGE, 16.0).color(k.c.success.fg).a11y_hidden())
         .child(text(t("serverStatus.dashboardTitle")).font(k.ty.text_small).color(k.c.text_base));
     if !vm.connection_name.is_empty() {
         header = header.child(
-            row().key("server-status-connection").px(6.0).py(2.0).fill(k.c.layer_02).radius(4.0)
-                .child(text(vm.connection_name.clone()).font(k.ty.text_xsmall).color(k.c.text_base)),
+            row().key("server-status-connection").max_w(180.0).shrink().px(6.0).py(2.0)
+                .fill(k.c.layer_02).radius(4.0).help(vm.connection_name.clone())
+                .child(text(vm.connection_name.clone()).font(k.ty.text_xsmall).color(k.c.text_base).shrink().truncate()),
         );
     }
     if let Some(version) = status.get("version").filter(|v| !v.is_absent()) {
+        let version = version.display();
         header = header.child(
-            row().key("server-status-version").px(6.0).py(2.0).fill(k.c.layer_02).radius(4.0)
-                .child(text(version.display()).font(k.ty.text_xsmall).color(k.c.text_muted)),
+            row().key("server-status-version").max_w(560.0).shrink().px(6.0).py(2.0)
+                .fill(k.c.layer_02).radius(4.0).help(version.clone())
+                .child(text(version).font(k.ty.text_xsmall).color(k.c.text_muted).shrink().truncate()),
         );
     }
     header = header.child(row().grow(1.0));
@@ -258,37 +259,10 @@ pub fn build<S: 'static>(
                 .child(text(format_clock(updated)).font(k.ty.text_xsmall).color(k.c.text_muted)),
         );
     }
-    header = header.child(auto_refresh_trigger(vm, &on_action, dark));
+    let mut layer = Vec::new();
+    header = header.child(auto_refresh_select(vm, &on_action, dark, &mut layer));
     header = header.child(refresh_button(vm, &on_action, dark));
     root = root.child(header);
-
-    // The dropdown is a Rune-only stand-in for the native Select; mounting it
-    // beside the header (not inside it) keeps the 46pt header strip intact.
-    if vm.auto_refresh_open {
-        let mut menu = row()
-            .key("server-status-auto-refresh-menu")
-            .role("menu")
-            .w_full()
-            .h(24.0)
-            .gap(4.0)
-            .center_y()
-            .justify_end()
-            .px(14.0);
-        for (value, key) in AUTO_REFRESH_OPTIONS {
-            menu = menu.child(
-                row()
-                    .key(format!("server-status-auto-refresh-{value}"))
-                    .role("menuitem")
-                    .focusable(true)
-                    .px(6.0)
-                    .h(22.0)
-                    .center_y()
-                    .child(text(t(key).to_owned()).font(k.ty.text_xsmall).color(k.c.text_base))
-                    .on_press(emit(&on_action, ServerStatusAction::SetAutoRefresh(value))),
-            );
-        }
-        root = root.child(menu);
-    }
 
     // ── Tabs (bar-only, same three test ids) ────────────────────────────────
     let items = vec![
@@ -309,39 +283,51 @@ pub fn build<S: 'static>(
 
     // ── Active body ─────────────────────────────────────────────────────────
     let body = match vm.view_tab {
-        ViewTab::Dashboard => build_dashboard(vm, dark),
+        ViewTab::Dashboard => build_dashboard::<S>(vm, charts, dark),
         ViewTab::Variables => variables(vm, dark),
         ViewTab::Details => details(vm, dark),
     };
     root.child(
-        row().key("server-status-body").w_full().grow(1.0).min_h(0.0).padding(14.0).child(body),
-    )
+        col().key("server-status-body").w_full().grow(1.0).min_h(0.0).padding(14.0)
+            .scroll(ScrollSpec { stick_bottom: false }).child(body),
+    ).children(layer)
 }
 
-fn auto_refresh_trigger<S: 'static>(
+fn auto_refresh_select<S: 'static>(
     vm: &ServerStatusVm,
     on_action: &Option<ActionFn<S>>,
     dark: bool,
+    layer: &mut Vec<El>,
 ) -> El {
     let k = kit(dark);
+    let options = AUTO_REFRESH_OPTIONS.map(|(_, key)| t(key));
+    let values = AUTO_REFRESH_OPTIONS.map(|(value, _)| value.to_string());
+    let label = t("serverStatus.autoRefresh");
     let current = AUTO_REFRESH_OPTIONS
         .iter()
         .find(|(value, _)| *value == vm.auto_refresh)
-        .map(|(_, key)| t(key))
-        .unwrap_or("");
+        .map(|(_, key)| t(key));
+    let mut select = Select::new("server-status-auto-refresh", &options)
+        .values(&values)
+        .current(current)
+        .label(label)
+        .width(80.0)
+        .open(vm.auto_refresh_open)
+        .disabled(on_action.is_none())
+        .on_toggle(emit(on_action, ServerStatusAction::ToggleAutoRefreshOptions))
+        .on_close(emit(on_action, ServerStatusAction::CloseAutoRefreshOptions));
+    if let Some(on_action) = on_action.clone() {
+        select = select.on_choose(move |state: &mut S, value, _| {
+            if let Ok(value) = value.parse() {
+                on_action(state, ServerStatusAction::SetAutoRefresh(value));
+            }
+        });
+    }
     row()
-        .key("server-status-auto-refresh-trigger")
-        .w(64.0)
-        .h(24.0)
-        .px(6.0)
+        .gap(6.0)
         .center_y()
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_base)
-        .radius(4.0)
-        .focusable(true)
-        .child(text(t("serverStatus.autoRefresh")).font(k.ty.text_xsmall).color(k.c.text_muted))
-        .child(text(current.to_owned()).font(k.ty.text_xsmall).color(k.c.text_base))
-        .on_press(emit(on_action, ServerStatusAction::ToggleAutoRefreshOptions))
+        .child(text(label).font(k.ty.text_xsmall).color(k.c.text_muted).a11y_hidden())
+        .child(select.build(k, layer))
 }
 
 fn refresh_button<S: 'static>(

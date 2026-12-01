@@ -377,7 +377,7 @@ pub fn build_file_plans(request: &ExportTablesRequest) -> Result<Vec<FilePlan<'_
     let mut seen = HashSet::new();
     let mut plans = Vec::new();
     for table in &request.tables {
-        let base = table.table_name.clone();
+        let base = format::export_file_stem(&table.table_name);
         match request.mode {
             ExportMode::StructureOnly => {
                 plans.push(FilePlan::Ddl {
@@ -387,7 +387,7 @@ pub fn build_file_plans(request: &ExportTablesRequest) -> Result<Vec<FilePlan<'_
             }
             ExportMode::DataOnly => {
                 plans.push(FilePlan::Data {
-                    filename: format!("{base}.{}", request.data_format.extension()),
+                    filename: unique_filename(&mut seen, format!("{base}.{}", request.data_format.extension())),
                     table,
                     format: request.data_format,
                     ddl_prefix: None,
@@ -414,7 +414,7 @@ pub fn build_file_plans(request: &ExportTablesRequest) -> Result<Vec<FilePlan<'_
                         text: ddl_for_structure(table)?,
                     });
                     plans.push(FilePlan::Data {
-                        filename: format!("{base}.{}", request.data_format.extension()),
+                        filename: unique_filename(&mut seen, format!("{base}.{}", request.data_format.extension())),
                         table,
                         format: request.data_format,
                         ddl_prefix: None,
@@ -434,19 +434,25 @@ pub fn prepare_export(
     if plans.is_empty() {
         return Err(CommandError::Validation("no tables selected".into()));
     }
-    let use_zip = matches!(request.output_mode, OutputMode::Zip)
-        || (plans.len() > 1 && !plans.iter().all(|plan| plan.filename().ends_with(".sql")));
-    Ok((plans, use_zip))
+    Ok((plans, export_uses_zip(request)))
+}
+
+/// Container needed for the selected formats, before loading table definitions.
+pub fn export_uses_zip(request: &ExportTablesRequest) -> bool {
+    request.output_mode == OutputMode::Zip
+        || (request.mode != ExportMode::StructureOnly
+            && request.data_format.extension() != "sql"
+            && (request.mode == ExportMode::DataAndStructure || request.tables.len() > 1))
 }
 
 pub fn unique_filename(seen: &mut HashSet<String>, name: String) -> String {
     if seen.insert(name.clone()) {
         return name;
     }
-    let stem = name.trim_end_matches(".sql");
+    let (stem, suffix) = name.rsplit_once('.').unwrap_or((&name, ""));
     let mut n = 1;
     loop {
-        let candidate = format!("{stem}.{n}.sql");
+        let candidate = if suffix.is_empty() { format!("{stem}.{n}") } else { format!("{stem}.{n}.{suffix}") };
         if seen.insert(candidate.clone()) {
             return candidate;
         }

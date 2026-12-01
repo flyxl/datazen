@@ -3,9 +3,9 @@ use std::rc::Rc;
 use std::sync::mpsc::TryRecvError;
 
 use datazen_ui_api::native_navigator_objects::{
-    Attachment, Operation, Pending, Reply, Request, Trigger, TriggerTarget,
+    Attachment, ObjectTarget, Operation, Pending, Reply, Request, SchemaObject,
 };
-use datazen_ui_api::{Catalog, TabKind};
+use datazen_ui_api::{Catalog, ObjectKind as SchemaKind, TabKind};
 use rune::{col, El, PointerPress};
 
 use super::build_flat_rows::{inputs::DatabaseObject, BuildFlatRowsParams};
@@ -21,21 +21,23 @@ use crate::views::database_object_view::{
     self, DatabaseObjectVm, ObjectAction, ObjectIdentity, ObjectKind,
 };
 
-const CATEGORY: &str = "trigger";
-const WORKER_STOPPED: &str = "The trigger metadata worker is unavailable.";
+const WORKER_STOPPED: &str = "The Navigator worker is unavailable.";
 
 #[derive(Default)]
 pub(crate) struct NavigatorObjects {
     attachment: Option<Attachment>,
-    triggers: HashMap<String, Vec<Trigger>>,
-    lists_pending: HashMap<String, Pending>,
+    objects: HashMap<(String, SchemaKind), Vec<SchemaObject>>,
+    lists_pending: HashMap<(String, SchemaKind), Pending>,
+    counts: BTreeMap<u32, usize>,
+    counts_pending: Option<Pending>,
+    counts_refresh_requested: bool,
     expanded: HashSet<String>,
-    tabs: BTreeMap<u32, TriggerTab>,
+    tabs: BTreeMap<u32, ObjectTab>,
     menu: Option<MenuRequest>,
 }
 
-struct TriggerTab {
-    target: TriggerTarget,
+struct ObjectTab {
+    target: ObjectTarget,
     vm: DatabaseObjectVm,
     pending: Option<Pending>,
 }
@@ -50,12 +52,12 @@ struct MenuRequest {
 
 #[derive(Clone)]
 enum MenuAction {
-    Copy(TriggerTarget),
-    Refresh(String),
+    Copy(ObjectTarget),
+    Refresh(String, SchemaKind),
 }
 
 impl NavigatorObjects {
-    fn current(&self, state: &AppState) -> Option<&Attachment> {
+    pub(super) fn current(&self, state: &AppState) -> Option<&Attachment> {
         let attachment = self.attachment.as_ref()?;
         (state.desktop_connection.as_deref() == Some(&attachment.connection)
             && state.navigator_value_search_session_generation == Some(attachment.generation)
@@ -63,41 +65,44 @@ impl NavigatorObjects {
         .then_some(attachment)
     }
 
-    fn valid_target(&self, target: &TriggerTarget) -> bool {
-        self.triggers
-            .get(&target.database)
-            .is_some_and(|triggers| triggers.contains(&target.trigger))
+    fn valid_target(&self, target: &ObjectTarget) -> bool {
+        self.objects
+            .get(&(target.database.clone(), target.object.kind))
+            .is_some_and(|objects| objects.contains(&target.object))
     }
 
-    fn matching_target(
-        &self,
-        database: &str,
-        name: &str,
-        schema: Option<&str>,
-    ) -> Option<TriggerTarget> {
-        let mut matches = self
-            .triggers
-            .get(database)?
-            .iter()
-            .filter(|trigger| trigger.name == name && schema == trigger.schema.as_deref());
-        let trigger = matches.next()?;
-        matches.next().is_none().then(|| TriggerTarget {
-            database: database.to_owned(),
-            trigger: trigger.clone(),
-        })
+    pub(super) fn count(&self, state: &AppState, database: &str) -> Option<usize> {
+        self.current(state)?;
+        let index = database.strip_prefix("db")?.parse().ok()?;
+        self.counts.get(&index).copied()
     }
 }
 
-fn begin(state: &mut AppState, operation: Operation) -> Result<Pending, String> {
+pub(super) fn begin(state: &mut AppState, operation: Operation) -> Result<Pending, String> {
     let attachment = state
         .navigator_objects
         .current(state)
-        .ok_or("The connection changed before the trigger metadata could be read.")?
+        .ok_or("The connection changed before the Navigator request could run.")?
         .clone();
     state.desktop.begin_native_navigator_objects(Request {
         attachment,
         operation,
     })
+}
+
+pub(crate) fn refresh_counts(state: &mut AppState) {
+    if !state
+        .navigator_objects
+        .current(state)
+        .is_some_and(|attachment| attachment.database_counts)
+    {
+        return;
+    }
+    if state.navigator_objects.counts_pending.is_some() {
+        state.navigator_objects.counts_refresh_requested = true;
+        return;
+    }
+    state.navigator_objects.counts_pending = begin(state, Operation::DatabaseCounts).ok();
 }
 
 pub(crate) fn attach(state: &mut AppState, catalog: &Catalog) {
@@ -112,12 +117,15 @@ pub(crate) fn attach(state: &mut AppState, catalog: &Catalog) {
     if state.navigator_objects.attachment.is_none() {
         return;
     }
+    refresh_counts(state);
     for database in &catalog.databases {
-        refresh(state, &database.name);
+        refresh(state, &database.name, SchemaKind::Trigger);
     }
 }
 
 pub(crate) fn clear(state: &mut AppState) {
+    super::native_monitor::clear(state);
+    super::native_batch_export::clear(state);
     let ids: Vec<_> = state.navigator_objects.tabs.keys().copied().collect();
     state.navigator_objects = NavigatorObjects::default();
     for id in ids {
@@ -129,12 +137,16 @@ pub(crate) fn close_tab(state: &mut AppState, id: u32) {
     state.navigator_objects.tabs.remove(&id);
 }
 
-fn refresh(state: &mut AppState, database: &str) {
-    if state.navigator_objects.lists_pending.contains_key(database)
-        || state
-            .desktop_catalog
-            .as_ref()
-            .is_none_or(|catalog| !catalog.databases.iter().any(|db| db.name == database))
+fn refresh(state: &mut AppState, database: &str, kind: SchemaKind) {
+    let key = (database.to_owned(), kind);
+    if state.navigator_objects.lists_pending.contains_key(&key)
+        || !state
+            .navigator_objects
+            .current(state)
+            .is_some_and(|attachment| {
+                attachment.object_kinds.contains(&kind)
+                    && attachment.object_databases.iter().any(|db| db == database)
+            })
     {
         return;
     }
@@ -142,16 +154,14 @@ fn refresh(state: &mut AppState, database: &str) {
         state,
         Operation::List {
             database: database.to_owned(),
+            kind,
         },
     ) {
-        state
-            .navigator_objects
-            .lists_pending
-            .insert(database.to_owned(), pending);
+        state.navigator_objects.lists_pending.insert(key, pending);
     }
 }
 
-fn receive(pending: &Pending) -> Option<Result<Reply, String>> {
+pub(super) fn receive(pending: &Pending) -> Option<Result<Reply, String>> {
     match pending.try_recv() {
         Ok(value) => Some(value),
         Err(TryRecvError::Empty) => None,
@@ -159,17 +169,18 @@ fn receive(pending: &Pending) -> Option<Result<Reply, String>> {
     }
 }
 
+pub(crate) fn has_pending(state: &AppState) -> bool {
+    let navigator = &state.navigator_objects;
+    navigator.counts_pending.is_some()
+        || !navigator.lists_pending.is_empty()
+        || navigator.tabs.values().any(|tab| tab.pending.is_some())
+}
+
 pub(crate) fn poll(state: &mut AppState) -> bool {
     let Some(attachment) = state.navigator_objects.current(state).cloned() else {
         return false;
     };
-    let has_pending = !state.navigator_objects.lists_pending.is_empty()
-        || state
-            .navigator_objects
-            .tabs
-            .values()
-            .any(|tab| tab.pending.is_some());
-    if !has_pending {
+    if !has_pending(state) {
         return false;
     }
     // The worker verifies the handle before running. Recheck the current
@@ -180,17 +191,26 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
     }
     let NavigatorObjects {
         lists_pending,
-        triggers,
+        objects,
+        counts,
+        counts_pending,
         tabs,
         ..
     } = &mut state.navigator_objects;
     let mut changed = false;
-    lists_pending.retain(|database, request| {
+    if let Some(answer) = counts_pending.as_ref().and_then(receive) {
+        *counts_pending = None;
+        if let Ok(Reply::DatabaseCounts(updated)) = answer {
+            *counts = updated;
+            changed = true;
+        }
+    }
+    lists_pending.retain(|key, request| {
         let Some(reply) = receive(request) else {
             return true;
         };
-        if let Ok(Reply::Objects(objects)) = reply {
-            triggers.insert(database.clone(), objects);
+        if let Ok(Reply::Objects(loaded)) = reply {
+            objects.insert(key.clone(), loaded);
             changed = true;
         }
         false
@@ -202,9 +222,14 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
         tab.pending = None;
         tab.vm.state.apply_ddl(answer.and_then(|reply| match reply {
             Reply::Definition(ddl) => Ok(ddl),
-            Reply::Objects(_) => Err(WORKER_STOPPED.into()),
+            _ => Err(WORKER_STOPPED.into()),
         }));
         changed = true;
+    }
+    if state.navigator_objects.counts_pending.is_none()
+        && std::mem::take(&mut state.navigator_objects.counts_refresh_requested)
+    {
+        refresh_counts(state);
     }
     changed
 }
@@ -215,77 +240,98 @@ pub(super) fn populate(
     catalog: &Catalog,
     params: &mut BuildFlatRowsParams,
 ) -> Vec<String> {
-    if state
+    let Some(attachment) = state
         .navigator_objects
         .current(state)
-        .is_none_or(|attachment| attachment.connection != id)
-    {
+        .filter(|attachment| attachment.connection == id)
+    else {
         return Vec::new();
-    }
-    let saved = super::super::navigation::saved_object_filter::projection(state);
-    let visible = |trigger: &&Trigger| {
-        saved.is_none_or(|prefs| datazen_ui_api::matches_table_name_filter(&trigger.name, prefs))
     };
-    let to_item = |trigger: &Trigger| DatabaseObject {
-        kind: CATEGORY.into(),
-        name: trigger.name.clone(),
-        schema: trigger.schema.clone(),
+    params.native_object_databases = Some(attachment.object_databases.iter().cloned().collect());
+    let saved = super::super::navigation::saved_object_filter::projection(state);
+    let visible = |object: &&SchemaObject| {
+        saved.is_none_or(|prefs| datazen_ui_api::matches_table_name_filter(&object.name, prefs))
+    };
+    let to_item = |object: &SchemaObject| DatabaseObject {
+        kind: object.kind.as_str().to_owned(),
+        name: object.name.clone(),
+        schema: object.schema.clone(),
+        signature: object.signature.clone(),
+        target_schema: object.target_schema.clone(),
+        target_name: object.target_name.clone(),
     };
     for database in &catalog.databases {
         if saved.is_some_and(|prefs| !datazen_ui_api::should_show_database(&database.name, prefs)) {
             continue;
         }
-        let key = format!("{id}::{}", database.name);
-        let Some(triggers) = state.navigator_objects.triggers.get(&database.name) else {
-            continue;
-        };
-        params.db_objects_map.insert(
-            format!("{key}::{CATEGORY}"),
-            triggers.iter().filter(visible).map(to_item).collect(),
-        );
-        for schema in &database.schemas {
-            if saved.is_some_and(|prefs| !datazen_ui_api::should_show_schema(&schema.name, prefs)) {
+        for kind in &attachment.object_kinds {
+            let Some(objects) = state
+                .navigator_objects
+                .objects
+                .get(&(database.name.clone(), *kind))
+            else {
                 continue;
+            };
+            let key = format!("{id}::{}", database.name);
+            let category = kind.as_str();
+            params.db_objects_map.insert(
+                format!("{key}::{category}"),
+                objects.iter().filter(visible).map(to_item).collect(),
+            );
+            for schema in &database.schemas {
+                if saved
+                    .is_some_and(|prefs| !datazen_ui_api::should_show_schema(&schema.name, prefs))
+                {
+                    continue;
+                }
+                let key = format!("{key}::{}::{category}", schema.name);
+                let items = objects
+                    .iter()
+                    .filter(|object| {
+                        object
+                            .schema
+                            .as_deref()
+                            .is_none_or(|name| name == schema.name)
+                    })
+                    .filter(visible)
+                    .map(to_item)
+                    .collect();
+                params.db_objects_map.insert(key, items);
             }
-            let key = format!("{key}::{}::{CATEGORY}", schema.name);
-            let items = triggers
-                .iter()
-                .filter(|trigger| {
-                    trigger
-                        .schema
-                        .as_deref()
-                        .is_none_or(|name| name == schema.name)
-                })
-                .filter(visible)
-                .map(to_item)
-                .collect();
-            params.db_objects_map.insert(key, items);
         }
     }
     params
         .expanded_cats
         .extend(state.navigator_objects.expanded.iter().cloned());
-    vec![CATEGORY.to_owned()]
+    attachment
+        .object_kinds
+        .iter()
+        .map(|kind| kind.as_str().to_owned())
+        .collect()
 }
 
 pub(super) fn collapse_all(state: &mut AppState) {
     state.navigator_objects.expanded.clear();
 }
 
-pub(super) fn toggle(state: &mut AppState, key: &str, database: &str) {
+pub(super) fn toggle(state: &mut AppState, key: &str, database: &str, kind: SchemaKind) {
     if state.navigator_objects.expanded.remove(key) {
         return;
     }
     state.navigator_objects.expanded.insert(key.to_owned());
-    if !state.navigator_objects.triggers.contains_key(database) {
-        refresh(state, database);
+    if !state
+        .navigator_objects
+        .objects
+        .contains_key(&(database.to_owned(), kind))
+    {
+        refresh(state, database, kind);
     }
 }
 
-pub(super) fn target(state: &AppState, row: &NavigatorRow) -> Option<(Attachment, TriggerTarget)> {
+pub(super) fn target(state: &AppState, row: &NavigatorRow) -> Option<(Attachment, ObjectTarget)> {
     let NavigatorRow::Object {
         obj,
-        cat_id: "trigger",
+        cat_id,
         db_name,
         connection_id,
         ..
@@ -293,18 +339,29 @@ pub(super) fn target(state: &AppState, row: &NavigatorRow) -> Option<(Attachment
     else {
         return None;
     };
+    let kind = SchemaKind::from_id(cat_id)?;
     let attachment = state.navigator_objects.current(state)?;
     if attachment.connection != *connection_id {
         return None;
     }
-    let target =
-        state
-            .navigator_objects
-            .matching_target(db_name, &obj.name, obj.schema.as_deref())?;
-    Some((attachment.clone(), target))
+    let target = ObjectTarget {
+        database: db_name.clone(),
+        object: SchemaObject {
+            kind,
+            name: obj.name.clone(),
+            schema: obj.schema.clone(),
+            signature: obj.signature.clone(),
+            target_schema: obj.target_schema.clone(),
+            target_name: obj.target_name.clone(),
+        },
+    };
+    state
+        .navigator_objects
+        .valid_target(&target)
+        .then(|| (attachment.clone(), target))
 }
 
-fn refresh_definition(state: &mut AppState, id: u32, target: TriggerTarget) {
+fn refresh_definition(state: &mut AppState, id: u32, target: ObjectTarget) {
     let pending = begin(state, Operation::Definition(target));
     let Some(tab) = state.navigator_objects.tabs.get_mut(&id) else {
         return;
@@ -316,8 +373,10 @@ fn refresh_definition(state: &mut AppState, id: u32, target: TriggerTarget) {
     }
 }
 
-pub(super) fn open(state: &mut AppState, attachment: &Attachment, target: TriggerTarget) {
-    if state.navigator_objects.current(state) != Some(attachment)
+pub(super) fn open(state: &mut AppState, attachment: &Attachment, target: ObjectTarget) {
+    // React sequence leaves disclose and copy their names, with no definition tab.
+    if target.object.kind == SchemaKind::Sequence
+        || state.navigator_objects.current(state) != Some(attachment)
         || !state.navigator_objects.valid_target(&target)
         || state.desktop.native_navigator_objects_attachment().as_ref() != Some(attachment)
     {
@@ -332,24 +391,30 @@ pub(super) fn open(state: &mut AppState, attachment: &Attachment, target: Trigge
         state.select_tab(id);
         return;
     }
-    let Some(id) = state.tabs.open(TabKind::Object, &target.trigger.name) else {
+    let Some(id) = state.tabs.open(TabKind::Object, &target.object.name) else {
         return;
     };
     let identity = ObjectIdentity {
         db_session_id: attachment.attachment_token.clone(),
         database_type: Some(attachment.engine.clone()),
         database: target.database.clone(),
-        kind: ObjectKind::Trigger,
-        name: target.trigger.name.clone(),
-        object_schema: target.trigger.schema.clone(),
-        object_signature: None,
-        object_target_schema: target.trigger.target_schema.clone(),
-        object_target_name: target.trigger.target_name.clone(),
+        kind: match target.object.kind {
+            SchemaKind::Function => ObjectKind::Function,
+            SchemaKind::Procedure => ObjectKind::Procedure,
+            SchemaKind::Trigger => ObjectKind::Trigger,
+            SchemaKind::Sequence => ObjectKind::Sequence,
+            SchemaKind::Type => ObjectKind::Type,
+        },
+        name: target.object.name.clone(),
+        object_schema: target.object.schema.clone(),
+        object_signature: target.object.signature.clone(),
+        object_target_schema: target.object.target_schema.clone(),
+        object_target_name: target.object.target_name.clone(),
     };
     state.select_tab(id);
     state.navigator_objects.tabs.insert(
         id,
-        TriggerTab {
+        ObjectTab {
             target: target.clone(),
             vm: DatabaseObjectVm {
                 identity,
@@ -399,14 +464,12 @@ pub(super) fn bind_context(el: El, state: &AppState, row: &NavigatorRow) -> El {
         return el;
     };
     let action = match row {
-        NavigatorRow::Object {
-            cat_id: "trigger", ..
-        } => target(state, row).map(|(_, target)| MenuAction::Copy(target)),
+        NavigatorRow::Object { .. } => {
+            target(state, row).map(|(_, target)| MenuAction::Copy(target))
+        }
         NavigatorRow::Category {
-            cat_id: "trigger",
-            db_name,
-            ..
-        } => Some(MenuAction::Refresh(db_name.clone())),
+            cat_id, db_name, ..
+        } => SchemaKind::from_id(cat_id).map(|kind| MenuAction::Refresh(db_name.clone(), kind)),
         _ => None,
     };
     let Some(action) = action else {
@@ -447,10 +510,15 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let dismiss = menu.lease.clone();
     let text_key = match &menu.action {
         MenuAction::Copy(_) => "common.copyName",
-        MenuAction::Refresh(_) => "connWin.refresh",
+        MenuAction::Refresh(..) => "connWin.refresh",
     };
     let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
-    let _ = context_menu::<AppState>("navigator-trigger-context", anchor, Some(menu.point))
+    let kind = match &menu.action {
+        MenuAction::Copy(target) => target.object.kind,
+        MenuAction::Refresh(_, kind) => *kind,
+    };
+    let key = format!("navigator-{}-context", kind.as_str());
+    let _ = context_menu::<AppState>(&key, anchor, Some(menu.point))
         .item(Item::new(t(text_key)).on_select_tx(move |state, tx| {
             let Some(menu) = consume_menu(state, &action) else {
                 return;
@@ -460,9 +528,9 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }
             match menu.action {
                 MenuAction::Copy(target) if state.navigator_objects.valid_target(&target) => {
-                    tx.copy(target.trigger.name)
+                    tx.copy(target.object.name)
                 }
-                MenuAction::Refresh(database) => refresh(state, &database),
+                MenuAction::Refresh(database, kind) => refresh(state, &database, kind),
                 _ => {}
             }
         }))

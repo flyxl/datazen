@@ -19,6 +19,19 @@ pub fn fmt_ident(name: &str, db_type: Option<&str>) -> String {
 const CSV_BYTES_PREFIX: &str = "datazen:bytes:hex:";
 const CSV_TEXT_PREFIX: &str = "datazen:text:";
 
+/// Turn a relation name into one safe path component inside an export ZIP.
+pub(super) fn export_file_stem(name: &str) -> String {
+    let stem: String = name.chars().map(|c| {
+        if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+            '_'
+        } else {
+            c
+        }
+    }).collect();
+    let stem = stem.trim_matches(['.', ' ']);
+    if stem.is_empty() { "table".to_owned() } else { stem.to_owned() }
+}
+
 pub fn bytes_to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

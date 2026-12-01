@@ -9,23 +9,8 @@
 //! [`ProcessListViewVm`] snapshot the host feeds back. No fake IPC, promise or
 //! thread. The kill *confirmation* is host-owned in React too (`useConfirmDialog`).
 //!
-//! ## Documented deviations
-//!
-//! * `rune_kit` has no Skull glyph; the kill button uses the registry `ICON_X`
-//!   (terminate). Refresh uses the exact `ICON_REFRESH` counterpart.
-//! * The Rune `DataTable` base takes sort as an input but does not make its
-//!   header cells pressable. A minimal keyed sort strip carries the same exact
-//!   localized column titles and emits `Sort`; remove it when the table base
-//!   gains an `on_sort` port.
-//! * React's kill button executes `kill_process` with `force: true` after the
-//!   confirm; the host owns that command and the refresh that follows.
-//!
-//! ## Consumer / removal stage
-//!
-//! No production host mounts this view yet. The connection-page host will own
-//! the VM and translate the four actions into its driver commands; until then
-//! every reusable item carries a per-item `#[allow(dead_code)]` with this
-//! removal stage.
+//! Navigator owns the live snapshot, confirmation and subsequent refresh.
+//! The standalone view exposes the keyed sort strip for the Rune table base.
 
 use std::rc::Rc;
 
@@ -33,7 +18,7 @@ use rune::{col, row, text, El, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, SortDir};
 
 use crate::i18n::t;
-use crate::icons::{ICON_LOADER2, ICON_REFRESH, ICON_X};
+use crate::icons::{ICON_LOADER2, ICON_REFRESH, ICON_SKULL};
 use crate::ui::copyable::CopyableError;
 use crate::ui::kit::kit;
 use crate::ui::table::{CellValue, Column, DataTable, Row};
@@ -229,6 +214,25 @@ pub fn build<S: 'static>(
     on_action: Option<ActionFn<S>>,
     dark: bool,
 ) -> El {
+    build_panel(vm, on_action, true, true, dark)
+}
+
+pub(crate) fn build_live<S: 'static>(
+    vm: &ProcessListViewVm,
+    on_action: Option<ActionFn<S>>,
+    can_terminate: bool,
+    dark: bool,
+) -> El {
+    build_panel(vm, on_action, can_terminate, false, dark)
+}
+
+fn build_panel<S: 'static>(
+    vm: &ProcessListViewVm,
+    on_action: Option<ActionFn<S>>,
+    can_terminate: bool,
+    show_sort_controls: bool,
+    dark: bool,
+) -> El {
     let k = kit(dark);
     let result = vm.result.clone().unwrap_or_default();
     let columns = result.columns();
@@ -273,8 +277,8 @@ pub fn build<S: 'static>(
     let mut kill = Button::new(t("processList.kill"))
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
-        .icon(if vm.killing { &ICON_LOADER2 } else { &ICON_X })
-        .disabled(!vm.can_kill());
+        .icon(if vm.killing { &ICON_LOADER2 } else { &ICON_SKULL })
+        .disabled(!can_terminate || vm.loading || !vm.can_kill());
     if let (Some(callback), Some(action)) = (on_action.clone(), kill_action) {
         kill = kill.on_press(move |s: &mut S| callback(s, action.clone()));
     }
@@ -307,7 +311,7 @@ pub fn build<S: 'static>(
     if !vm.error.is_empty() {
         body = body.child(CopyableError::new("process-list-error", vm.error.clone()).build::<S>(k));
     }
-    if !columns.is_empty() {
+    if show_sort_controls && !columns.is_empty() {
         let mut sort_strip = row().key("process-sort-strip").w_full().gap(6.0).flex_wrap().center_y();
         for (index, column) in columns.iter().enumerate() {
             sort_strip = sort_strip.child(
