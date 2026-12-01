@@ -2,11 +2,12 @@
 //! scoped outcomes; receipt can be partial, and nothing retries Confirm.
 use chrono::{DateTime, Utc};
 use datazen_ui_api::native_combined_retention::{Choice, Error, Nonce, Outcome, Owner, Request, ScopeResult};
+use datazen_ui_api::native_query_retention::Surface;
 use rune::{col, row, text, El, Key, KeyEvent, Mods, TextEdit};
 use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::{control, setting_row, Dialog, AppState, Section, CAPTION, LABEL, PRESETS};
-use crate::{i18n::t, ui::{field::TextField, kit::kit}};
+use crate::{i18n::t, ui::{field::TextField, kit::kit, toggle::Checkbox}};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode { Days(u16), Custom, ClearAll }
@@ -41,6 +42,7 @@ impl From<ScopeResult> for StoreResult {
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct CombinedRetention {
+    explicit_workflow_scope: bool,
     selected: bool,
     mode: Mode,
     custom: TextEdit,
@@ -55,7 +57,7 @@ pub(crate) struct CombinedRetention {
 impl Default for CombinedRetention {
     fn default() -> Self {
         Self {
-            selected: false, mode: Mode::Days(30), custom: TextEdit::new("30"),
+            explicit_workflow_scope: false, selected: false, mode: Mode::Days(30), custom: TextEdit::new("30"),
             epoch: 0, serial: 0, in_flight: None, preview: None, deferred_cancel: None, feedback: None,
         }
     }
@@ -75,7 +77,7 @@ impl CombinedRetention {
     fn custom_value(&self) -> Option<u16> {
         let text = self.custom.text.trim();
         if !text.bytes().all(|c| c.is_ascii_digit()) { return None; }
-        text.parse::<u16>().ok().filter(|days| (7..=365).contains(days))
+        text.parse::<u16>().ok().filter(|days| (1..=365).contains(days))
     }
 }
 
@@ -165,7 +167,7 @@ impl AppState {
         if !form.in_flight.as_ref().is_some_and(|flight| flight.owner == delivery.owner) { return changed; }
         let flight = form.in_flight.take().expect("matched exact receipt");
         let visible = is_current(self)
-            && flight.owner.settings_epoch == self.settings_content.combined_retention.epoch;
+            && flight.owner.surface == Surface::Settings && flight.owner.epoch == self.settings_content.combined_retention.epoch;
         let form = &mut self.settings_content.combined_retention;
         match (flight.phase, delivery.result) {
             (Phase::Review { finite }, Ok(Outcome::Reviewed { nonce, cutoff_utc, query_count, workflow_count })) => {
@@ -219,7 +221,7 @@ fn ask(state: &mut AppState, epoch: u64) {
     };
     form.serial = serial;
     form.feedback = None;
-    let owner = Owner { settings_epoch: epoch, operation_serial: serial };
+    let owner = Owner { surface: Surface::Settings, epoch, operation_serial: serial };
     let finite = matches!(&choice, Choice::Days(_));
     state.dispatch_combined_retention(owner, Phase::Review { finite }, Request::Review { choice }, true);
 }
@@ -227,7 +229,7 @@ fn ask(state: &mut AppState, epoch: u64) {
 fn answer(state: &mut AppState, owner: Owner, yes: bool) {
     if !is_current(state) { return; }
     let form = &mut state.settings_content.combined_retention;
-    if form.epoch != owner.settings_epoch || form.in_flight.is_some()
+    if owner.surface != Surface::Settings || form.epoch != owner.epoch || form.in_flight.is_some()
         || !form.preview.as_ref().is_some_and(|preview| preview.owner == owner)
     {
         return;
@@ -261,7 +263,7 @@ fn step_custom_on_key(state: &mut AppState, epoch: u64, event: &KeyEvent) -> boo
     let form = &mut state.settings_content.combined_retention;
     if form.epoch != epoch || form.locked() || form.custom.is_composing() { return false; }
     let Some(days) = form.custom_value() else { return false; };
-    let stepped = if increment { (days + 1).min(365) } else { (days - 1).max(7) };
+    let stepped = if increment { (days + 1).min(365) } else { (days - 1).max(1) };
     let value = stepped.to_string();
     if form.custom.text != value {
         let len = form.custom.text.len();
@@ -282,52 +284,61 @@ pub(super) fn selected(state: &AppState) -> bool {
 }
 
 
-#[derive(Clone, Copy, PartialEq)]
-enum Scope { Workflow, Query, Both }
+pub(super) fn has_combined_scope_picker(state: &AppState) -> bool {
+    state.desktop.supports_native_combined_retention()
+        && (state.desktop.supports_native_query_retention() || state.desktop.supports_native_workflow_retention())
+}
+
+pub(super) fn workflow_scope_requested(state: &AppState) -> bool {
+    !has_combined_scope_picker(state) || state.settings_content.combined_retention.explicit_workflow_scope
+}
 
 pub(super) fn scope_switch(state: &AppState, k: &Kit, workflow_confirmation: bool) -> El {
     let form = &state.settings_content.combined_retention;
     let epoch = form.epoch;
-    let selected_scope = if selected(state) { Scope::Both }
-        else if super::query_live::selected(state) { Scope::Query }
-        else { Scope::Workflow };
-    let locked = form.scope_locked() || workflow_confirmation || super::query_live::scope_locked(state);
-    let choice = |scope, label, key| rune_kit::RadioItem::new(label, selected_scope == scope)
-        .disabled(locked)
-        .on_select(move |s: &mut AppState| {
-            let available = match scope {
-                Scope::Both => s.desktop.supports_native_combined_retention(),
-                Scope::Query => s.desktop.supports_native_query_retention(),
-                Scope::Workflow => s.desktop.supports_native_workflow_retention(),
-            };
+    let query = selected(state) || super::query_live::selected(state);
+    let workflow = selected(state) || form.explicit_workflow_scope;
+    let locked = form.locked() || workflow_confirmation || super::query_live::scope_locked(state);
+    let checkbox = |is_query, label, key, checked| {
+        let checkbox = Checkbox::new(key, checked).label(label);
+        if locked {
+            return checkbox.build(k);
+        }
+        checkbox.on_toggle(move |s: &mut AppState| {
             if s.active != Section::Settings || s.settings_section() != "behavior"
-                || !s.desktop.supports_native_combined_retention() || !available || selected_scope == scope
+                || !has_combined_scope_picker(s)
                 || s.settings_content.combined_retention.epoch != epoch
-                || s.settings_content.combined_retention.scope_locked()
+                || s.settings_content.combined_retention.locked()
                 || super::query_live::scope_locked(s)
                 || s.settings_content.workflow_retention.pending.is_some()
+            {
+                return;
+            }
+            let (query, workflow) = if is_query { (!query, workflow) } else { (query, !workflow) };
+            if (query && !s.desktop.supports_native_query_retention())
+                || (workflow && !s.desktop.supports_native_workflow_retention())
             {
                 return;
             }
             s.retire_combined_retention();
             s.retire_query_retention();
             s.settings_content.workflow_retention.retire();
-            s.settings_content.combined_retention.selected = scope == Scope::Both;
-            super::query_live::select_scope(s, scope == Scope::Query);
-        })
-        .build(k).key(key);
-    let mut row = row().key("data-cleanup-scope-picker").w_full().gap(12.0).flex_wrap();
-    if state.desktop.supports_native_workflow_retention() {
-        row = row.child(choice(Scope::Workflow, t("settings.dataCleanup.scopeWorkflow"), "data-cleanup-choose-workflow"));
-    }
+            s.settings_content.combined_retention.selected = query && workflow;
+            s.settings_content.combined_retention.explicit_workflow_scope = workflow && !query;
+            super::query_live::select_scope(s, query && !workflow);
+        }).build(k)
+    };
+    let mut choices = col().key("data-cleanup-scope-picker").w_full().gap(8.0);
     if state.desktop.supports_native_query_retention() {
-        row = row.child(choice(Scope::Query, t("settings.dataCleanup.scopeQuery"), "data-cleanup-choose-query"));
+        choices = choices.child(checkbox(true, t("settings.dataCleanup.scopeQuery"), "data-cleanup-scope-query", query));
     }
-    row.child(choice(Scope::Both, t("settings.nativeCombinedRetention.both"), "data-cleanup-choose-both"))
+    if state.desktop.supports_native_workflow_retention() {
+        choices = choices.child(checkbox(false, t("settings.dataCleanup.scopeWorkflow"), "data-cleanup-scope-workflow", workflow));
+    }
+    choices
 }
 
-
-pub(super) fn view(state: &AppState, dark: bool) -> El {
+pub(super) fn view(state: &AppState, dark: bool, scope_row: Option<El>) -> El {
     let k = kit(dark);
     let mut hints = Vec::new();
     let form = &state.settings_content.combined_retention;
@@ -372,7 +383,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
             })
             .build(k).key("data-cleanup-both-retry-cancel"));
     }
-    let feedback = if let Some(flight) = form.in_flight.as_ref().filter(|f| f.owner.settings_epoch == epoch) {
+    let feedback = if let Some(flight) = form.in_flight.as_ref().filter(|f| f.owner.surface == Surface::Settings && f.owner.epoch == epoch) {
         let key = match flight.phase {
             Phase::Review { .. } => "settings.nativeCombinedRetention.reviewing",
             Phase::Confirm => "settings.nativeCombinedRetention.removing",
@@ -417,6 +428,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     col().key("data-cleanup-both-section").w_full().gap(16.0).padding(17.0)
         .radius(k.radius.md).border(1.0, k.c.border_base).fill(k.c.surface_weak)
         .child(text(t("settings.nativeCombinedRetention.scope")).font(LABEL).color(k.c.text_base))
+        .children(scope_row)
         .child(presets).child(custom).child(clear).child(result)
         .children(results).children(hints)
 }

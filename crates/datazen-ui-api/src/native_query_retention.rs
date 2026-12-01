@@ -1,7 +1,11 @@
 //! Owner-tagged, fail-closed native Query history retention protocol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface { Settings, GlobalHistory }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owner {
-    pub settings_epoch: u64,
+    pub surface: Surface,
+    pub epoch: u64,
     pub operation_serial: u64,
 }
 

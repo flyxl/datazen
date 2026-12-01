@@ -98,10 +98,13 @@ pub struct GlobalHistoryVm {
     pub page: HistoryPageVm,
     pub loading: bool,
     pub error: Option<String>,
+    /// Deferred locale key for native async errors.
+    pub error_key: Option<&'static str>,
     pub selected: Vec<String>,
     /// The row whose copy feedback is currently visible.
     pub copied_id: Option<String>,
     pub notice: Option<String>,
+    pub notice_key: Option<&'static str>,
     pub confirm_clear: bool,
     pub filter_open: HistoryFilterOpen,
     pub connections: Vec<HistoryConnectionOption>,
@@ -118,9 +121,11 @@ impl Default for GlobalHistoryVm {
             page: HistoryPageVm::default(),
             loading: false,
             error: None,
+            error_key: None,
             selected: Vec::new(),
             copied_id: None,
             notice: None,
+            notice_key: None,
             confirm_clear: false,
             filter_open: HistoryFilterOpen::None,
             connections: Vec::new(),
@@ -155,12 +160,13 @@ pub struct GlobalQueryHistoryDialog<'a, S: 'static> {
     copy: Option<CopyFn<S>>,
     export: Option<CloseFn<S>>,
     clear: Option<CloseFn<S>>,
-    confirm_clear: Option<CloseFn<S>>,
-    cancel_clear: Option<CloseFn<S>>,
+    confirm_clear: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
+    cancel_clear: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
     dismiss_notice: Option<CloseFn<S>>,
     page_change: Option<PageFn<S>>,
     search_edit_fn: Option<SearchFn<S>>,
     read_only: bool,
+    compact_connections_panel: bool,
 }
 
 #[allow(dead_code)] // reusable API; wired by the query-history host/view track
@@ -187,12 +193,20 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             page_change: None,
             search_edit_fn: None,
             read_only: false,
+            compact_connections_panel: false,
         }
     }
 
     /// Render a first-pass history reader without unimplemented mutations.
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
+        self
+    }
+
+    /// Connections Home uses the compact reader while retaining the
+    /// viewport-bounded scrolling body for long lists and narrow windows.
+    pub(crate) fn compact_connections_panel(mut self) -> Self {
+        self.compact_connections_panel = true;
         self
     }
 
@@ -268,12 +282,20 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
     }
 
     /// The confirmed clear-history load/delete callback.
-    pub fn on_confirm_clear(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_confirm_clear(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_confirm_clear_tx(move |s, _| f(s))
+    }
+
+    pub fn on_confirm_clear_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.confirm_clear = Some(Rc::new(f));
         self
     }
 
-    pub fn on_cancel_clear(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_cancel_clear(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_cancel_clear_tx(move |s, _| f(s))
+    }
+
+    pub fn on_cancel_clear_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.cancel_clear = Some(Rc::new(f));
         self
     }
@@ -314,14 +336,14 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .open_epoch(self.vm.open_epoch)
             .width(768.0)
             .fill_height()
-            .max_height(720.0)
+            .max_height(if self.compact_connections_panel { 511.0 } else { 720.0 })
             .header_pad((20.0, 14.0))
             .body_pad((20.0, 16.0))
             .footer_pad((16.0, 8.0))
             .footer_height(48.0)
             .child(filter_bar);
 
-        if let Some(notice) = self.vm.notice.as_deref() {
+        if let Some(notice) = self.vm.notice_key.map(t).or(self.vm.notice.as_deref()) {
             dialog = dialog.child(self.notice_bar(k, notice));
         }
         if let Some((shown, total)) = truncation(&self.vm.page) {
@@ -329,6 +351,8 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         }
         if !self.read_only {
             dialog = dialog.child(self.selection_bar(dark));
+        } else if self.clear.is_some() || self.vm.confirm_clear {
+            dialog = dialog.child(row().w_full().justify_end().child(self.clear_controls(k)));
         }
         dialog = dialog.child(self.entry_list(dark));
         if !self.read_only || self.page_change.is_some() {
@@ -505,18 +529,37 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             export = export.on_press(move |s: &mut S| handler(s));
         }
 
-        let clear_area = if self.vm.confirm_clear {
+        row()
+            .key(format!("{key}-selection-bar"))
+            .w_full()
+            .min_w(0.0)
+            .items_center()
+            .gap(8.0)
+            .child(select_all.build(k).key(format!("{key}-select-all")))
+            .child(export.build(k).key(format!("{key}-export")))
+            .child(
+                row()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .justify_end()
+                    .child(self.clear_controls(k)),
+            )
+    }
+
+    fn clear_controls(&self, k: &Kit) -> El {
+        let key = self.key;
+        if self.vm.confirm_clear {
             let mut confirm = Button::new(t("query.historyConfirm"))
                 .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Small);
+                .control_size(ControlSize::Small).disabled(self.confirm_clear.is_none());
             if let Some(handler) = self.confirm_clear.clone() {
-                confirm = confirm.on_press(move |s: &mut S| handler(s));
+                confirm = confirm.on_press_tx(move |s: &mut S, tx| handler(s, tx));
             }
             let mut cancel = Button::new(t("query.historyCancel"))
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small);
             if let Some(handler) = self.cancel_clear.clone() {
-                cancel = cancel.on_press(move |s: &mut S| handler(s));
+                cancel = cancel.on_press_tx(move |s: &mut S, tx| handler(s, tx));
             }
             row()
                 .key(format!("{key}-clear-confirm-row"))
@@ -540,23 +583,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
                 clear = clear.on_press(move |s: &mut S| handler(s));
             }
             clear.build(k).key(format!("{key}-clear"))
-        };
-
-        row()
-            .key(format!("{key}-selection-bar"))
-            .w_full()
-            .min_w(0.0)
-            .items_center()
-            .gap(8.0)
-            .child(select_all.build(k).key(format!("{key}-select-all")))
-            .child(export.build(k).key(format!("{key}-export")))
-            .child(
-                row()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .justify_end()
-                    .child(clear_area),
-            )
+        }
     }
 
     fn entry_list(&self, dark: bool) -> El {
@@ -572,11 +599,11 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .max_h(360.0)
             .scroll(rune::ScrollSpec { stick_bottom: false });
 
-        if let Some(error) = self.vm.error.clone() {
+        if let Some(error) = self.vm.error_key.map(t).or(self.vm.error.as_deref()) {
             let message = if error.is_empty() {
                 t("common.error").to_owned()
             } else {
-                error
+                error.to_owned()
             };
             return col()
                 .key(format!("{key}-list"))

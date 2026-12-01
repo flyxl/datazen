@@ -2151,11 +2151,20 @@ pub struct CompareObject {
     pub present_on_target: bool,
 }
 
+/// Metadata for snippets edited through the native Settings form.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnippetMetadata {
+    pub id: String,
+    pub description: String,
+}
+
 /// One saved SQL snippet.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snippet {
     pub name: String,
     pub sql: String,
+    pub metadata: Option<SnippetMetadata>,
 }
 
 /// Editor slider bounds and the stored React default.
@@ -3346,7 +3355,9 @@ pub trait DesktopAdapter {
     ) -> Result<(), native_query_retention::Error> {
         Err(native_query_retention::Error::Unsupported)
     }
-    fn poll_native_query_retention(&mut self) -> Option<native_query_retention::Delivery> { None }
+    fn supports_global_query_history_clear(&self) -> bool { false }
+    fn poll_native_query_retention(&mut self, _surface: native_query_retention::Surface)
+        -> Option<native_query_retention::Delivery> { None }
 
     /// Capability for a finite, confirmed cutoff on local workflow run history.
     fn supports_native_workflow_retention(&self) -> bool {
@@ -4335,7 +4346,7 @@ impl WorkspaceApi for MemoryWorkspace {
         }
         self.snippets.push(Snippet {
             name: name.to_owned(),
-            sql: sql.to_owned(),
+            sql: sql.to_owned(), metadata: None,
         });
         Ok(())
     }

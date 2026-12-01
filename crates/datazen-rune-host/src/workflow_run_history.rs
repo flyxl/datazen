@@ -167,8 +167,8 @@ impl FileWorkflowRunHistory {
     pub(crate) fn retain_before(&self, cutoff: &str) -> Result<usize, String> {
         let cutoff = chrono::DateTime::parse_from_rfc3339(cutoff)
             .map_err(|_| "Invalid workflow history cutoff.".to_owned())?;
-        if cutoff.with_timezone(&chrono::Utc) > chrono::Utc::now() - chrono::Duration::days(7) {
-            return Err("Workflow retention must keep at least seven days.".into());
+        if cutoff.with_timezone(&chrono::Utc) > chrono::Utc::now() - chrono::Duration::days(1) {
+            return Err("Workflow retention must keep at least one day.".into());
         }
         #[cfg(target_os = "linux")]
         {
@@ -219,8 +219,8 @@ impl FileWorkflowRunHistory {
         &self,
         cutoff: Option<chrono::DateTime<chrono::Utc>>,
     ) -> Result<WorkflowRetentionReview, String> {
-        if cutoff.is_some_and(|time| time > chrono::Utc::now() - chrono::Duration::days(7)) {
-            return Err("Workflow retention must keep at least seven days.".into());
+        if cutoff.is_some_and(|time| time > chrono::Utc::now() - chrono::Duration::days(1)) {
+            return Err("Workflow retention must keep at least one day.".into());
         }
         // Open-time Unavailable remains explicit; do not promote a recovered
         // external file into this instance. Do not hold the cache lock for I/O.
@@ -268,6 +268,34 @@ mod retention_tests {
 
     const CUTOFF: &str = "2020-04-01T00:00:00Z";
     const TIMES: &[&str] = &["2020-04-01T07:59:59+08:00", "2020-04-01T08:00:00+08:00", "2020-04-01T08:00:01+08:00"];
+
+    #[test]
+    fn one_day_finite_retention_is_allowed_but_less_than_one_day_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workflow-run-history.json");
+        let original = seed(&path, TIMES);
+        let store = FileWorkflowRunHistory::open(&path);
+        let now = chrono::Utc::now();
+        let one_day = now - chrono::Duration::days(1);
+        let too_recent = now - chrono::Duration::hours(23);
+        assert!(store.retain_before(&too_recent.to_rfc3339()).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(store.retain_before(&one_day.to_rfc3339()).unwrap(), TIMES.len());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn one_day_preview_is_read_only_and_less_than_one_day_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workflow-run-history.json");
+        let original = seed(&path, TIMES);
+        let store = FileWorkflowRunHistory::open(&path);
+        let now = chrono::Utc::now();
+        assert!(store.preview_retention(Some(now - chrono::Duration::hours(23))).is_err());
+        let reviewed = store.preview_retention(Some(now - chrono::Duration::days(1))).unwrap();
+        assert_eq!(reviewed.count(), TIMES.len());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
 
     #[test]
     fn finite_retention_keeps_the_exact_boundary_and_newer_runs_after_reopen() {

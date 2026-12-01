@@ -1,7 +1,7 @@
 //! Confirmed, Query-only cleanup. Neither an absent host nor a failed
 //! admission may fall through to Workflow or the legacy HistoryScope::All.
 use chrono::{DateTime, Utc};
-use datazen_ui_api::native_query_retention::{Choice, Error, Nonce, Outcome, Owner, Request};
+use datazen_ui_api::native_query_retention::{Choice, Error, Nonce, Outcome, Owner, Request, Surface};
 use rune::{col, row, text, El, Key, KeyEvent, Mods, TextEdit};
 use rune_kit::{Button, ButtonVariant, Kit};
 
@@ -147,12 +147,12 @@ impl AppState {
         let retry_cancel = is_current(self) && self.settings_content.query_retention.deferred_cancel
             .as_ref().is_some_and(|cancel| cancel.one_retry);
         let changed = retry_cancel && self.send_cancel(false);
-        let Some(delivery) = self.desktop.poll_native_query_retention() else { return changed; };
+        let Some(delivery) = self.desktop.poll_native_query_retention(Surface::Settings) else { return changed; };
         let form = &mut self.settings_content.query_retention;
         if !form.in_flight.as_ref().is_some_and(|flight| flight.owner == delivery.owner) { return changed; }
         let flight = form.in_flight.take().expect("matched exact receipt");
         let visible = is_current(self)
-            && flight.owner.settings_epoch == self.settings_content.query_retention.epoch;
+            && flight.owner.epoch == self.settings_content.query_retention.epoch;
         let form = &mut self.settings_content.query_retention;
         match (flight.phase, delivery.result) {
             (Phase::Review { finite }, Ok(Outcome::Reviewed { nonce, cutoff_utc, count })) => {
@@ -206,7 +206,7 @@ fn ask(state: &mut AppState, epoch: u64) {
     };
     form.serial = serial;
     form.feedback = None;
-    let owner = Owner { settings_epoch: epoch, operation_serial: serial };
+    let owner = Owner { surface: Surface::Settings, epoch, operation_serial: serial };
     let finite = matches!(&choice, Choice::Days(_));
     state.dispatch_query_retention(owner, Phase::Review { finite }, Request::Review { choice }, true);
 }
@@ -214,7 +214,7 @@ fn ask(state: &mut AppState, epoch: u64) {
 fn answer(state: &mut AppState, owner: Owner, yes: bool) {
     if !is_current(state) { return; }
     let form = &mut state.settings_content.query_retention;
-    if form.epoch != owner.settings_epoch || form.in_flight.is_some()
+    if form.epoch != owner.epoch || form.in_flight.is_some()
         || !form.preview.as_ref().is_some_and(|preview| preview.owner == owner)
     {
         return;
@@ -299,7 +299,7 @@ pub(super) fn scope_switch(state: &AppState, k: &Kit, workflow_confirmation: boo
         .child(choice(true, t("settings.dataCleanup.scopeQuery"), "data-cleanup-choose-query"))
 }
 
-pub(super) fn view(state: &AppState, dark: bool) -> El {
+pub(super) fn view(state: &AppState, dark: bool, scope_row: Option<El>) -> El {
     let k = kit(dark);
     let mut hints = Vec::new();
     let form = &state.settings_content.query_retention;
@@ -344,7 +344,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
             })
             .build(k).key("data-cleanup-query-retry-cancel"));
     }
-    let feedback = if let Some(flight) = form.in_flight.as_ref().filter(|f| f.owner.settings_epoch == epoch) {
+    let feedback = if let Some(flight) = form.in_flight.as_ref().filter(|f| f.owner.epoch == epoch) {
         let key = match flight.phase {
             Phase::Review { .. } => "settings.nativeQueryRetention.reviewing",
             Phase::Confirm { .. } => "settings.nativeQueryRetention.removing",
@@ -372,6 +372,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     col().key("data-cleanup-query-section").w_full().gap(16.0).padding(17.0)
         .radius(k.radius.md).border(1.0, k.c.border_base).fill(k.c.surface_weak)
         .child(text(t("settings.nativeQueryRetention.scope")).font(LABEL).color(k.c.text_base))
+        .children(scope_row)
         .child(presets).child(custom).child(clear).child(result).children(hints)
 }
 

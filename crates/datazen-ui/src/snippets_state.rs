@@ -41,6 +41,8 @@ pub(crate) struct NativeSnippetAdd {
     pub(crate) name: TextEdit,
     pub(crate) edit_target: Option<datazen_ui_api::Snippet>,
     pub(crate) sql: TextEdit,
+    pub(crate) description: TextEdit,
+    pub(crate) open_help: Option<&'static str>,
     pub(crate) error: Option<String>,
     pub(crate) may_refresh_after_error: bool,
     legacy: LegacyUi,
@@ -252,6 +254,8 @@ impl AppState {
         if let Some(target) = target {
             draft.name = TextEdit::new(target.name.clone());
             draft.sql = TextEdit::new(target.sql.clone());
+            draft.description = TextEdit::new(target.metadata.as_ref()
+                .map(|metadata| metadata.description.clone()).unwrap_or_default());
             draft.edit_target = Some(target);
         }
         self.snippet_error = None;
@@ -284,12 +288,30 @@ impl AppState {
         let name = draft.name.text.trim().to_owned();
         let sql = draft.sql.text.trim().to_owned();
         let target = draft.edit_target.clone();
-        let unchanged = target.as_ref().is_some_and(|target| target.sql == draft.sql.text);
+        let description = draft.description.text.trim().to_owned();
+        let unchanged = target.as_ref().is_some_and(|target| target.sql == draft.sql.text
+            && target.name == draft.name.text && target.metadata.as_ref().map(|m| m.description.as_str()).unwrap_or("") == draft.description.text);
         if self.supports_async_snippets() {
             self.native_snippet_add.may_refresh_after_error = false;
             if sql.is_empty() {
                 self.native_snippet_add.error = Some(crate::i18n::with_language(
                     self.builtin_language(), || t("query.snippets.templateRequired"),
+                ).to_owned());
+                return;
+            }
+            let keep_legacy_prefix = target.as_ref().is_some_and(|row| row.name == name);
+            if !keep_legacy_prefix && !datazen_ui_api::native_legacy_snippets::valid_settings_prefix(&name) {
+                self.native_snippet_add.error = Some(crate::i18n::with_language(
+                    self.builtin_language(), || t("query.snippets.prefixInvalid"),
+                ).to_owned());
+                return;
+            }
+            if !keep_legacy_prefix
+                && crate::components::sql_editor::snippets::builtin_sql_snippets()
+                    .iter().any(|row| row.prefix.eq_ignore_ascii_case(&name))
+            {
+                self.native_snippet_add.error = Some(crate::i18n::with_language(
+                    self.builtin_language(), || t("query.snippets.prefixDuplicate"),
                 ).to_owned());
                 return;
             }
@@ -302,12 +324,9 @@ impl AppState {
                     self.retire_native_snippet_add();
                     return;
                 }
-                Request::Edit { expected, sql }
-            } else if name.is_empty() {
-                self.show_legacy_snippet_error(LegacyIntent::SaveDraft, Error::Invalid);
-                return;
+                Request::EditSettings { expected, prefix: name, sql, description }
             } else {
-                Request::Add { name, sql }
+                Request::AddSettings { prefix: name, sql, description }
             };
             self.native_snippet_add.error = None;
             self.begin_legacy_snippets(LegacyIntent::SaveDraft, request);
@@ -526,7 +545,7 @@ mod snippet_delete_confirmation_tests {
         let owner = {
             let observed = probe.borrow();
             assert_eq!(observed.calls.len(), 1);
-            assert_eq!(observed.calls[0].1, Request::Edit { expected: original.clone(), sql: "my draft".into() });
+            assert_eq!(observed.calls[0].1, Request::EditSettings { expected: original.clone(), prefix: original.name.clone(), sql: "my draft".into(), description: String::new() });
             observed.calls[0].0
         };
         probe.borrow_mut().delivery = Some(Delivery { owner, result: Err(Error::Stale) });

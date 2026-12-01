@@ -579,7 +579,7 @@ fn the_snippets_panel_reads_and_writes_the_host_store_first() {
     runtime.state.desktop = Box::new(SnippetHostAdapter {
         snippets: vec![datazen_ui_api::Snippet {
             name: "host snippet".into(),
-            sql: "SELECT 1".into(),
+            sql: "SELECT 1".into(), metadata: None,
         }],
         fail_next_save: true,
     });
@@ -616,7 +616,7 @@ fn the_snippets_panel_reads_and_writes_the_host_store_first() {
     assert!(runtime.find("snippet-edit-dialog").is_none());
     assert_eq!(runtime.state.host_snippets()[1], datazen_ui_api::Snippet {
         name: "from the form".into(),
-        sql: "SELECT 2".into(),
+        sql: "SELECT 2".into(), metadata: None,
     });
     assert!(
         runtime.find("snippet-row-1").is_some(),

@@ -2,12 +2,12 @@
 //! Existing names are identity keys. Description, Rename, Builtin and Import/Export
 //! do not mount here until the Native-backed capabilities are available.
 use rune::{col, icon, row, text, text_input, El, TextStyle};
-use rune_kit::Kit;
+use rune_kit::{Kit, Placement};
 
 use crate::i18n::t;
 use crate::icons::{ICON_CODE_2, ICON_PENCIL, ICON_PLUS, ICON_TRASH};
 use crate::state_def::AppState;
-use crate::ui::{dialog::Dialog, field::TextField, kit::kit};
+use crate::ui::{dialog::Dialog, field::TextField, kit::kit, tooltip::Tooltip};
 
 const CAPTION: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 
@@ -85,21 +85,23 @@ pub(super) fn section(state: &AppState, k: &Kit) -> El {
                     if s.native_snippet_add.epoch == epoch { s.request_snippet_delete(&delete_target); }
                 })
             };
+            let description = snippet.metadata.as_ref().map(|m| {
+                text(m.description.clone()).font(caption).color(k.c.text_muted)
+                    .key(format!("snippet-description-{index}")).w_full().min_w(0.0).truncate()
+            });
+            let mut content = col().grow(1.0).min_w(0.0).gap(2.0)
+                .child(row().gap(6.0).center_y().min_w(0.0)
+                    .child(text(snippet.name.clone()).font(CAPTION.mono()).color(k.c.text_base)
+                        .min_w(0.0).shrink().truncate())
+                    .child(row().radius(k.radius.sm).px(6.0).fill(k.alpha(k.c.bg_accent, 0.12))
+                        .child(text(custom).font(TextStyle::new(10.0, 500.0).lh(15.0)).color(k.c.text_accent))));
+            if let Some(description) = description { content = content.child(description); }
+            content = content.child(text(summary).font(caption.mono()).color(k.c.text_faint)
+                .key(format!("snippet-summary-{index}")).w_full().min_w(0.0).truncate());
             list = list.child(
                 row().key(format!("snippet-row-{index}")).w_full().px(11.0).py(10.0)
                     .gap(12.0).center_y().justify_between().hover(k.c.surface_hover)
-                    .child(
-                        col().grow(1.0).min_w(0.0).gap(2.0)
-                            .child(row().gap(6.0).center_y().min_w(0.0)
-                                .child(text(snippet.name.clone()).font(CAPTION.mono()).color(k.c.text_base)
-                                    .min_w(0.0).shrink().truncate())
-                                .child(row().radius(k.radius.sm).px(6.0).fill(k.alpha(k.c.bg_accent, 0.12))
-                                    .child(text(custom).font(TextStyle::new(10.0, 500.0).lh(15.0)).color(k.c.text_accent))))
-                            .child(
-                                text(summary).font(caption.mono()).color(k.c.text_faint)
-                                    .key(format!("snippet-summary-{index}")).w_full().min_w(0.0).truncate(),
-                            ),
-                    )
+                    .child(content)
                     .child(
                         row().gap(4.0).min_w(60.0).center_y()
                             .child(edit_button).child(delete_button),
@@ -133,14 +135,23 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     let mut panel = k.clone();
     panel.c.bg_base = k.c.surface_weak; // React dialog's bg-surface-alt
     let radius = if dark { 10.0 } else { 9.0 };
-    let name = t("settings.nativeSnippet.name");
+    let owned = state.supports_async_snippets();
+    let name = if owned { t("query.snippets.prefix") } else { t("settings.nativeSnippet.name") };
     let sql = t("query.snippets.template");
-    let field = |label: &str, editor: El| {
-        col().w_full().gap(6.0)
-            .child(text(format!("{label} *")).font(CAPTION).color(k.c.text_muted))
-            .child(editor)
+    let field = |label: &str, editor: El, help: Option<El>| {
+        let marker = text(format!("{label} *")).font(CAPTION).color(k.c.text_muted);
+        let label_row = if let Some(help) = help {
+            row().gap(4.0).center_y().child(marker).child(help)
+        } else { marker };
+        col().w_full().gap(6.0).child(label_row).child(editor)
     };
+    let mut hints = Vec::new();
+    let prefix_help = owned.then(|| snippet_help(state, k, epoch, "snippet-prefix-help", name,
+        t("query.snippets.prefixHint").to_owned(), &mut hints));
+    let template_help = owned.then(|| snippet_help(state, k, epoch, "snippet-template-help", sql,
+        format!("{}\n{}", t("query.snippets.syntaxGuideTitle"), t("query.snippets.syntaxGuide")), &mut hints));
     let mut body = col().gap(16.0).w_full();
+    if owned { body = body.pt(10.0).pb(8.0); }
     if let Some(error) = &draft.error {
         body = body.child(
             text(error.clone()).key("snippet-add-error").w_full().wrap()
@@ -151,7 +162,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         body = body.child(text(t("common.loading")).key("snippet-draft-pending")
             .role("status").font(CAPTION).color(k.c.text_muted));
     }
-    let name_field = if draft.edit_target.is_some() {
+    let name_field = if !owned && draft.edit_target.is_some() {
         // This is an identity label, not a disabled/misleading Rename input.
         col().w_full().gap(6.0)
             .child(text(name).font(CAPTION).color(k.c.text_muted))
@@ -162,12 +173,13 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         field(
             name,
             TextField::new("snippet-name-input", &draft.name)
-                .height(36.0).label(name).placeholder(name).pad_x(12.0)
+                .height(36.0).label(name).placeholder(if owned { t("query.snippets.prefixPlaceholder") } else { name }).pad_x(12.0)
                 .text_style(TextStyle::new(14.0, 400.0).lh(20.0))
                 .radius(radius).fill(k.c.surface_base).border(1.0, k.c.border_base)
                 .disabled(writing)
                 .on_edit(|s: &mut AppState| &mut s.native_snippet_add.name)
                 .build(dark),
+            prefix_help,
         )
     };
     let input = text_input(&draft.sql, CAPTION.mono())
@@ -187,18 +199,33 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 }
             })
     };
-    body = body.child(name_field).child(field(sql, input));
+    body = body.child(name_field);
+    if owned {
+        let description = t("query.snippets.description");
+        body = body.child(col().w_full().gap(6.0)
+            .child(text(description).font(CAPTION).color(k.c.text_muted))
+            .child(TextField::new("snippet-description-input", &draft.description)
+                .height(36.0).label(description).placeholder(t("query.snippets.descriptionPlaceholder")).pad_x(12.0)
+                .text_style(TextStyle::new(14.0, 400.0).lh(20.0))
+                .radius(radius).fill(k.c.surface_base).border(1.0, k.c.border_base)
+                .disabled(writing)
+                .on_edit(|s: &mut AppState| &mut s.native_snippet_add.description)
+                .build(dark)));
+    }
+    body = body.child(field(sql, input, template_help));
 
     let cancel = t("common.cancel");
     let save = t("common.save");
     let title = if draft.edit_target.is_some() { t("query.snippets.edit") } else { t("query.snippets.add") };
     let cancel_button = button(k, "snippet-cancel", cancel, false)
         .child(text(cancel).font(CAPTION).color(k.c.text_muted));
+    let cancel_button = if owned { cancel_button.h(36.0).px(18.0) } else { cancel_button };
     let cancel_button = if writing { cancel_button.disabled(true) } else {
         cancel_button.on_press(move |s: &mut AppState| s.close_native_snippet_add(epoch))
     };
     let save_button = button(k, "snippet-save", save, true)
         .child(text(save).font(CAPTION).color(k.c.submit_fg));
+    let save_button = if owned { save_button.h(36.0).px(18.0) } else { save_button };
     let save_button = if busy { save_button.disabled(true) } else {
         save_button.on_press(move |s: &mut AppState| s.submit_native_snippet_add(epoch))
     };
@@ -206,6 +233,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         .open(true).open_epoch(epoch).width(576.0).fit().body_max_height(360.0)
         .header_pad((21.0, 16.0)).body_pad((21.0, 16.0)).footer_pad((21.0, 12.0))
         .child(body);
+    if owned { dialog = dialog.footer_height(60.0); }
     if !writing {
         dialog = dialog.on_close(move |s: &mut AppState| s.close_native_snippet_add(epoch));
     }
@@ -218,6 +246,52 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         });
     }
     dialog.footer(cancel_button).footer(save_button).build(&panel, layer);
+    layer.extend(hints);
+}
+
+// Local to Add/Edit. A stale hover/key from a retired draft cannot affect the
+// next draft or invoke Save/Delete. Tooltip anchors after the modal in layer order.
+fn snippet_help(
+    state: &AppState, k: &Kit, epoch: u64, key: &'static str, label: &str,
+    hint: String, layer: &mut Vec<El>,
+) -> El {
+    let current = move |s: &AppState| s.on_editor_settings()
+        && s.native_snippet_add.open && s.native_snippet_add.epoch == epoch;
+    let toggle = move |s: &mut AppState| {
+        if current(s) {
+            let draft = &mut s.native_snippet_add;
+            draft.open_help = (draft.open_help != Some(key)).then_some(key);
+        }
+    };
+    let trigger = row().key(key).role("button").label(label).focusable(true)
+        .size(16.0, 16.0).center().radius(8.0).border(1.0, k.c.border_base)
+        .focus_ring(2.0, 2.0, k.c.border_focus)
+        .child(text("?").font(CAPTION).color(k.c.text_muted))
+        .on_press(toggle)
+        .on_hover_change(move |s: &mut AppState, inside, tx| {
+            if !current(s) { return; }
+            if inside {
+                s.native_snippet_add.open_help = Some(key);
+            } else if tx.focused() != Some(key) && s.native_snippet_add.open_help == Some(key) {
+                s.native_snippet_add.open_help = None;
+            }
+        })
+        .on_key(move |s: &mut AppState, event, tx| {
+            if !current(s) || tx.focused() != Some(key) || event.mods != rune::Mods::default() {
+                return false;
+            }
+            match event.key {
+                rune::Key::Enter => { if !tx.key_repeat() { toggle(s); } true }
+                rune::Key::Escape if s.native_snippet_add.open_help == Some(key) => {
+                    s.native_snippet_add.open_help = None;
+                    true
+                }
+                _ => false,
+            }
+        });
+    Tooltip::new(format!("{key}-tooltip")).trigger(trigger).label(label)
+        .text(hint).placement(Placement::Top)
+        .open(state.native_snippet_add.open_help == Some(key)).build(k, layer)
 }
 
 fn button(k: &Kit, key: &str, label: &str, primary: bool) -> El {

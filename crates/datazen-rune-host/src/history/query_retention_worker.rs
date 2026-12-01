@@ -1,6 +1,6 @@
 //! Local Linux Query history cleanup. Only the host worker owns review data.
 use super::{FileQueryHistory, QueryRetentionReview};
-use datazen_ui_api::native_query_retention::{Choice, Error, Nonce, Outcome, Owner, Request};
+use datazen_ui_api::native_query_retention::{Choice, Error, Nonce, Outcome, Owner, Request, Surface};
 use std::time::{Duration, Instant};
 
 pub(crate) type Result = std::result::Result<Outcome, Error>;
@@ -26,6 +26,7 @@ impl Controller {
         }
         match request {
             Request::Review { choice } => {
+                if owner.surface == Surface::GlobalHistory && choice != Choice::ClearAll { return Err(Error::Invalid); }
                 if self.ticket.is_some() { return Err(Error::Busy); }
                 let cutoff = match choice {
                     Choice::Days(days @ 1..=365) => Some(chrono::Utc::now()
@@ -72,13 +73,34 @@ mod tests {
     use datazen::history::{QueryHistoryEntry, QueryHistoryRepository};
 
     #[test]
+    fn global_scope_cannot_request_days_or_steal_a_settings_review() {
+        let scratch = tempfile::tempdir().unwrap();
+        let path = scratch.path().join("query-history.json");
+        std::fs::write(&path, b"[]").unwrap();
+        let history = FileQueryHistory::open(&path).unwrap();
+        let mut controller = Controller::default();
+        let settings = Owner { surface: Surface::Settings, epoch: 7, operation_serial: 1 };
+        let global = Owner { surface: Surface::GlobalHistory, ..settings };
+        assert_eq!(controller.handle(&history, global, Request::Review { choice: Choice::Days(7) }), Err(Error::Invalid));
+        let nonce = Nonce::from_host_bytes([1; 16]);
+        let review = history.preview_query_retention(None).unwrap();
+        controller.ticket = Some(Ticket { owner: settings, nonce: nonce.clone(), reviewed_at: Instant::now(), review });
+        assert_eq!(controller.handle(&history, global, Request::Confirm { nonce: nonce.clone() }), Err(Error::Stale));
+        assert_eq!(controller.handle(&history, global, Request::Cancel { nonce: Some(nonce.clone()) }), Err(Error::Stale));
+        assert_eq!(controller.handle(&history, global, Request::Review { choice: Choice::ClearAll }), Err(Error::Busy));
+        assert!(matches!(controller.handle(&history, settings, Request::Cancel { nonce: Some(nonce) }), Ok(Outcome::Canceled)));
+        assert_eq!(std::fs::read(&path).unwrap(), b"[]");
+        assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn invalid_day_bounds_do_not_review_or_mutate_the_owned_history() {
         let scratch = tempfile::tempdir().unwrap();
         let path = scratch.path().join("query-history.json");
         let original = b"[]";
         std::fs::write(&path, original).unwrap();
         let history = FileQueryHistory::open(&path).unwrap();
-        let owner = Owner { settings_epoch: 1, operation_serial: 1 };
+        let owner = Owner { surface: Surface::Settings, epoch: 1, operation_serial: 1 };
         let mut controller = Controller::default();
         for days in [0, 366] {
             assert_eq!(controller.handle(&history, owner, Request::Review { choice: Choice::Days(days) }),
@@ -104,8 +126,8 @@ mod tests {
             execution_time_ms: 0, rows_affected: None, success: true, error_message: None,
         })).unwrap();
         let original = std::fs::read(&path).unwrap();
-        let owner = Owner { settings_epoch: 1, operation_serial: 2 };
-        let other = Owner { settings_epoch: 2, ..owner };
+        let owner = Owner { surface: Surface::Settings, epoch: 1, operation_serial: 2 };
+        let other = Owner { epoch: 2, ..owner };
         let review = Request::Review { choice: Choice::ClearAll };
         let mut controller = Controller::default();
         let Ok(Outcome::Reviewed { nonce: Some(nonce), cutoff_utc: None, count: 1 }) =

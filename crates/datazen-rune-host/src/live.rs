@@ -3909,7 +3909,7 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
     use datazen_ui_api::native_query_retention::{Error, Nonce, Owner, Request};
     let (jobs, mut inbox) = tokio::sync::mpsc::unbounded_channel();
     let jobs = Mutex::new(jobs);
-    let owner = Owner { settings_epoch: 3, operation_serial: 9 };
+    let owner = Owner { surface: datazen_ui_api::native_query_retention::Surface::Settings, epoch: 3, operation_serial: 9 };
     let cancel = Request::Cancel { nonce: Some(Nonce::from_host_bytes([5; 16])) };
     let guard = jobs.lock().unwrap();
     let (reply, _) = std::sync::mpsc::channel();
@@ -5746,8 +5746,9 @@ impl DesktopAdapter for LiveAdapter {
         owner: datazen_ui_api::native_query_retention::Owner,
         request: datazen_ui_api::native_query_retention::Request,
     ) -> Result<(), datazen_ui_api::native_query_retention::Error> {
-        use datazen_ui_api::native_query_retention::{Error, Request};
-        if !self.supports_native_query_retention() {
+        use datazen_ui_api::native_query_retention::{Error, Request, Surface};
+        if !self.supports_native_query_retention()
+            || (owner.surface == Surface::GlobalHistory && !self.supports_global_query_history_clear()) {
             return Err(Error::Unsupported);
         }
         let cancel_pending_review = matches!(&request, Request::Cancel { nonce: None });
@@ -5765,10 +5766,17 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     #[cfg(target_os = "linux")]
-    fn poll_native_query_retention(&mut self) -> Option<datazen_ui_api::native_query_retention::Delivery> {
+    fn supports_global_query_history_clear(&self) -> bool {
+        self.supports_global_query_history()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn poll_native_query_retention(&mut self, surface: datazen_ui_api::native_query_retention::Surface)
+        -> Option<datazen_ui_api::native_query_retention::Delivery> {
         use datazen_ui_api::native_query_retention::{Delivery, Error};
         use std::sync::mpsc::TryRecvError;
         let (owner, _, receive) = self.query_retention_reply.as_ref()?;
+        if owner.surface != surface { return None; }
         let result = match receive.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return None,

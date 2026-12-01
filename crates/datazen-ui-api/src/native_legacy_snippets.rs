@@ -14,6 +14,8 @@ pub enum Request {
     Add { name: String, sql: String },
     Edit { expected: Snippet, sql: String },
     Delete { expected: Snippet },
+    AddSettings { prefix: String, sql: String, description: String },
+    EditSettings { expected: Snippet, prefix: String, sql: String, description: String },
 }
 
 const MAX_DOCUMENT_BYTES: usize = 8 * 1024 * 1024;
@@ -31,6 +33,16 @@ impl Request {
             }
             Ok(())
         }
+        fn settings(prefix: &str, sql: &str, description: &str, old: Option<&str>) -> Result<(), Error> {
+            fields(prefix, sql, false)?;
+            if prefix != prefix.trim() || (old != Some(prefix) && !valid_settings_prefix(prefix)) {
+                return Err(Error::Invalid);
+            }
+            if prefix.len().saturating_add(sql.len()).saturating_add(description.len()) > MAX_DOCUMENT_BYTES {
+                return Err(Error::TooLarge);
+            }
+            Ok(())
+        }
         match self {
             Self::Refresh => Ok(()),
             Self::Add { name, sql } => fields(name, sql, false),
@@ -40,6 +52,12 @@ impl Request {
                 fields(&expected.name, sql, false)
             }
             Self::Delete { expected } => fields(&expected.name, &expected.sql, true),
+            Self::AddSettings { prefix, sql, description } => settings(prefix, sql, description, None),
+            Self::EditSettings { expected, prefix, sql, description } => {
+                fields(&expected.name, &expected.sql, true)?;
+                settings(prefix, sql, description, Some(&expected.name))
+            }
+
         }
     }
 }
@@ -58,4 +76,10 @@ pub enum Outcome {
 pub struct Delivery {
     pub owner: Owner,
     pub result: Result<Outcome, Error>,
+}
+
+pub fn valid_settings_prefix(value: &str) -> bool {
+    let mut bytes = value.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'*'))
 }
