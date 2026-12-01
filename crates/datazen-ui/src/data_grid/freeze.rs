@@ -252,10 +252,10 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             tx.copy(cell.name.clone());
         });
         let more = Item::new(t("dataTable.moreActions")).submenu(vec![Entry::item(copy)], cell.more_open)
-            .on_select(move |s: &mut AppState| {
+            .on_submenu_change(move |s: &mut AppState, open| {
                 if current_menu(s).is_some_and(|m| m.nonce == nonce) {
                     if let Some(cell) = s.table_freeze.menu.as_mut().and_then(|m| m.cell.as_mut()) {
-                        cell.more_open = !cell.more_open;
+                        cell.more_open = open;
                     }
                 }
             });

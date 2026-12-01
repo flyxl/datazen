@@ -33,6 +33,7 @@ pub enum Entry<S: 'static> {
 
 type SelectFn<S> = Box<dyn Fn(&mut S) + 'static>;
 type SelectTxFn<S> = Box<dyn Fn(&mut S, &mut Tx) + 'static>;
+type SubmenuFn<S> = Rc<dyn Fn(&mut S, bool) + 'static>;
 
 /// A menu item or submenu trigger.
 pub struct Item<S: 'static> {
@@ -48,6 +49,7 @@ pub struct Item<S: 'static> {
     state: Option<State>,
     disabled: bool,
     on_select: Option<SelectTxFn<S>>,
+    on_submenu_change: Option<SubmenuFn<S>>,
 }
 
 impl<S: 'static> Item<S> {
@@ -65,6 +67,7 @@ impl<S: 'static> Item<S> {
             state: None,
             disabled: false,
             on_select: None,
+            on_submenu_change: None,
         }
     }
 
@@ -109,6 +112,12 @@ impl<S: 'static> Item<S> {
         self
     }
 
+    /// Update this submenu's open state on hover, press or keyboard activation.
+    pub fn on_submenu_change(mut self, change: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_submenu_change = Some(Rc::new(change));
+        self
+    }
+
     pub fn state(mut self, state: State) -> Self {
         self.state = Some(state);
         self
@@ -129,7 +138,7 @@ impl<S: 'static> Item<S> {
         self
     }
 
-    fn into_kit(self, close: Option<Rc<dyn Fn(&mut S)>>) -> rune_kit::MenuItem {
+    fn into_kit(self, key: String, close: Option<Rc<dyn Fn(&mut S)>>) -> rune_kit::MenuItem {
         let Item {
             label,
             icon,
@@ -143,6 +152,7 @@ impl<S: 'static> Item<S> {
             state,
             disabled,
             on_select,
+            on_submenu_change,
         } = self;
 
         let is_leaf = submenu.is_none();
@@ -172,7 +182,10 @@ impl<S: 'static> Item<S> {
         if let Some((entries, open)) = submenu {
             let kit_entries = entries
                 .into_iter()
-                .map(|entry| entry.into_kit(close.clone()))
+                .enumerate()
+                .map(|(index, entry)| {
+                    entry.into_kit(format!("{key}-sub-item{index}"), close.clone())
+                })
                 .collect();
             mi = mi.submenu(kit_entries, open);
         }
@@ -181,7 +194,15 @@ impl<S: 'static> Item<S> {
         }
         mi = mi.disabled(disabled);
 
-        if let Some(f) = on_select {
+        if let Some(change) = on_submenu_change.filter(|_| !is_leaf) {
+            let submenu_key = format!("{key}-sub-menu");
+            mi = mi.on_select_tx(move |s: &mut S, tx| {
+                change(s, true);
+                if tx.by_keys() {
+                    tx.focus(submenu_key.clone(), true);
+                }
+            });
+        } else if let Some(f) = on_select {
             if is_leaf {
                 if let Some(close) = close {
                     mi = mi.on_select_tx(move |s: &mut S, tx| {
@@ -213,9 +234,9 @@ impl<S: 'static> Entry<S> {
         Entry::Label(label.into())
     }
 
-    fn into_kit(self, close: Option<Rc<dyn Fn(&mut S)>>) -> rune_kit::MenuEntry {
+    fn into_kit(self, key: String, close: Option<Rc<dyn Fn(&mut S)>>) -> rune_kit::MenuEntry {
         match self {
-            Entry::Item(item) => rune_kit::MenuEntry::item(item.into_kit(close)),
+            Entry::Item(item) => rune_kit::MenuEntry::item(item.into_kit(key, close)),
             Entry::Separator => rune_kit::MenuEntry::Separator,
             Entry::Label(label) => rune_kit::MenuEntry::Label(label),
         }
@@ -350,19 +371,27 @@ impl<S: 'static> Menu<S> {
             context,
         } = self;
 
+        let mut hover_targets = Vec::new();
+        if open {
+            submenu_hover_targets(&key, &entries, &mut hover_targets);
+        }
         let close_rc = on_close.map(|f| Rc::new(f) as Rc<dyn Fn(&mut S)>);
-        let close_for_items = if close_on_select { close_rc.clone() } else { None };
+        let close_for_items = if close_on_select {
+            close_rc.clone()
+        } else {
+            None
+        };
 
         let mut menu = if context {
             let point = at.map(|(x, y)| PointerPress { x, y });
             let trigger = trigger.unwrap_or_else(|| rune::row());
-            let mut m = rune_kit::context_menu(key, trigger, point);
+            let mut m = rune_kit::context_menu(&key, trigger, point);
             if open && point.is_none() {
                 m = m.open(true);
             }
             m
         } else {
-            let mut m = rune_kit::Menu::new(key);
+            let mut m = rune_kit::Menu::new(&key);
             if let Some(trigger) = trigger {
                 m = m.trigger(trigger);
             }
@@ -392,15 +421,79 @@ impl<S: 'static> Menu<S> {
             menu = menu.on_close(move |s: &mut S| close(s));
         }
 
-        for entry in entries {
-            menu = match entry.into_kit(close_for_items.clone()) {
+        for (index, entry) in entries.into_iter().enumerate() {
+            menu = match entry.into_kit(format!("{key}-item{index}"), close_for_items.clone()) {
                 rune_kit::MenuEntry::Item(item) => menu.item(*item),
                 rune_kit::MenuEntry::Separator => menu.separator(),
                 rune_kit::MenuEntry::Label(label) => menu.group_label(label),
             };
         }
 
-        menu.build(k, layer)
+        let trigger = menu.build(k, layer);
+        layer.extend(hover_targets);
+        trigger
+    }
+}
+
+fn submenu_hover_targets<S: 'static>(key: &str, entries: &[Entry<S>], layer: &mut Vec<El>) {
+    let items = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| match entry {
+            Entry::Item(item) => Some((index, item)),
+            _ => None,
+        });
+    let submenus = Rc::new(
+        items
+            .clone()
+            .filter_map(|(index, item)| {
+                item.submenu.as_ref()?;
+                Some((index, item.on_submenu_change.clone()?))
+            })
+            .collect::<Vec<_>>(),
+    );
+    let bounds = (!submenus.is_empty())
+        .then(|| rune::memo::window_layout(&format!("{key}-menu")))
+        .flatten();
+    for (index, item) in items {
+        let item_key = format!("{key}-item{index}");
+        if let Some((entries, true)) = &item.submenu {
+            submenu_hover_targets(&format!("{item_key}-sub"), entries, layer);
+        }
+        let Some([left, top, width, height]) = bounds else {
+            continue;
+        };
+        let Some([x, y, w, h]) = rune::memo::window_layout(&item_key) else {
+            continue;
+        };
+        let (x0, y0) = (x.max(left), y.max(top));
+        let (x1, y1) = ((x + w).min(left + width), (y + h).min(top + height));
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let active = (!item.disabled && item.state != Some(State::Disabled)).then_some(index);
+        let submenus = submenus.clone();
+        // Rune Kit owns the menu rows. Observe their visible bounds without taking presses or focus.
+        layer.push(
+            rune::el()
+                .key(format!("{item_key}-hover"))
+                .absolute(x0, y0)
+                .size(x1 - x0, y1 - y0)
+                .a11y_hidden()
+                .on_hover_change(move |state: &mut S, inside, tx| {
+                    if !inside {
+                        tx.live_only();
+                        return;
+                    }
+                    // Close siblings before opening the hovered item, including for hosts with one open id.
+                    for (_, change) in submenus.iter().filter(|(i, _)| Some(*i) != active) {
+                        change(state, false);
+                    }
+                    if let Some((_, change)) = submenus.iter().find(|(i, _)| Some(*i) == active) {
+                        change(state, true);
+                    }
+                }),
+        );
     }
 }
 

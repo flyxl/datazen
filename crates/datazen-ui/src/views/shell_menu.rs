@@ -131,9 +131,12 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
     let entries = menus(state);
     host.child(
         MenuBar::new(&entries, state.titlebar_menu.open_menu.as_deref())
-            .controlled_submenu(state.titlebar_menu.open_submenu.as_deref(), |state: &mut AppState, id| {
-                let expanded = state.titlebar_menu.open_submenu.as_deref() == Some(id);
-                state.titlebar_menu.open_submenu = (!expanded).then(|| id.to_owned());
+            .controlled_submenu(state.titlebar_menu.open_submenu.as_deref(), |state: &mut AppState, id, open| {
+                if open {
+                    state.titlebar_menu.open_submenu = Some(id.to_owned());
+                } else if state.titlebar_menu.open_submenu.as_deref() == Some(id) {
+                    state.titlebar_menu.open_submenu = None;
+                }
             })
             .on_open(open)
             .on_hover(open)
