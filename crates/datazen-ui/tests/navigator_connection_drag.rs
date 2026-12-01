@@ -474,3 +474,96 @@ fn the_container_may_clear_a_target_it_never_saw_set() {
     m.set_group_drop_target(None);
     assert!(m.group_drop_target().is_none());
 }
+
+#[test]
+fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
+    use datazen_ui::test_support::*;
+    use datazen_ui_api::native_connection_folders::*;
+    use std::{cell::RefCell, rc::Rc};
+
+    struct Host {
+        view: NativeFolderView,
+        edits: Rc<RefCell<Vec<NativeNavigatorEdit>>>,
+    }
+
+    impl NativeConnectionFolders for Host {
+        fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError> { Ok(self.view.clone()) }
+        fn begin(&self, _: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError> {
+            Err(NativeFolderError::Unavailable)
+        }
+        fn cancel(&self, _: &str) {}
+        fn submit(&self, _: &str, _: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
+            Err(NativeFolderError::Unavailable)
+        }
+        fn edit_navigator(&self, expected: &NativeFolderView, edit: &NativeNavigatorEdit)
+            -> Result<NativeFolderOutcome, NativeFolderError> {
+            assert_eq!(&self.view, expected);
+            self.edits.borrow_mut().push(edit.clone());
+            Ok(NativeFolderOutcome::Unchanged)
+        }
+    }
+
+    impl DesktopAdapter for Host {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(conns().into_iter().map(|row| ConnectionProfile {
+                id: row.id, name: row.name, engine: "sqlite".into(), host: None,
+            }).collect())
+        }
+        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>) -> Result<TablePage, String> {
+            panic!("Navigator pin/reorder must not open a connection")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("Navigator pin/reorder must not write rows")
+        }
+        fn native_connection_folders(&self) -> Option<&dyn NativeConnectionFolders> { Some(self) }
+    }
+
+    let edits = Rc::new(RefCell::new(Vec::new()));
+    let view_snapshot = NativeFolderView {
+        names: vec!["team-a".into(), "team-b".into()],
+        memberships: conns().iter().filter_map(|row| Some((row.id.clone(), row.group.clone()?))).collect(),
+        navigator: Some(conns().into_iter().map(|row| NativeNavigatorEntry {
+            id: row.id, group: row.group, pinned: false, last_connected_at: None,
+        }).collect()),
+    };
+    let mut state = AppState::default();
+    state.desktop = Box::new(Host { view: view_snapshot, edits: edits.clone() });
+    state.sync_desktop_connections();
+    let mut rt = Runtime::new(state, view, (1200.0, 800.0), Env { system_dark: false, scale: 1.0 });
+    let settle = |rt: &mut Runtime<AppState>| {
+        for _ in 0..6 { rt.frame(1.0 / 60.0); }
+        rt.settle_all();
+    };
+    settle(&mut rt);
+    let (x, y) = rt.find("nav-conn-c2").expect("source");
+    let (tx, ty) = rt.find("nav-conn-c1").expect("target");
+    rt.pointer_down(x, y);
+    settle(&mut rt);
+    rt.pointer_move(tx, ty - 5.0);
+    settle(&mut rt);
+    assert!(rt.find("nav-conn-drop-before").is_some());
+    assert!(rt.find("datazen-drag-ghost").is_some());
+    rt.pointer_up(tx, ty - 5.0);
+    settle(&mut rt);
+    assert_eq!(edits.borrow().as_slice(), [NativeNavigatorEdit::Move {
+        id: "c2".into(), group: Some("team-a".into()),
+        ordered_ids: Some(["c2", "c1", "c3", "c4"].into_iter().map(str::to_owned).collect()),
+    }]);
+    assert!(rt.find("nav-conn-drop-before").is_none());
+    assert!(rt.find("datazen-drag-ghost").is_none());
+
+    let (x, y) = rt.find("nav-conn-c2").expect("source for menu");
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(&mut rt);
+    let click = |rt: &mut Runtime<AppState>, key| {
+        let (x, y) = rt.find(key).expect(key);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(rt);
+    };
+    click(&mut rt, "navigator-manage-connection");
+    click(&mut rt, "navigator-pin-connection");
+    assert_eq!(edits.borrow().last(), Some(&NativeNavigatorEdit::Pin { id: "c2".into(), pinned: true }));
+}

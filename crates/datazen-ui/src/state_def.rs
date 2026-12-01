@@ -126,6 +126,11 @@ pub struct AppState {
     pub(crate) navigator_connection_menu: Option<crate::views::NavigatorConnectionMenuRequest>,
     pub(crate) navigator_table_structure_menu: Option<crate::views::navigator_object_structure::Request>,
     pub navigator_filter: TextEdit,
+    pub(crate) navigator_order_drag: crate::views::navigator::order_live::DragState,
+    pub(crate) navigator_hidden: bool,
+    pub(crate) navigator_revealed_row: Option<String>,
+    pub(crate) navigator_objects: crate::views::navigator::native_objects::NavigatorObjects,
+    pub(crate) navigator_connection_branch: Option<(String, String)>,
     pub(crate) native_folders: crate::views::navigator::folder_live::FolderUi,
     /// Session-only recently opened connections (most recent first). UI state
     /// for A1 tree hierarchy; not persisted and not part of any contract.
@@ -243,6 +248,7 @@ pub struct AppState {
     pub connection_dialog_epoch: u64,
     /// The import dialog (the React share dialog's import mode) is open.
     pub import_dialog_open: bool,
+    pub(crate) navigator_connection_export: crate::views::navigator::connection_export_live::Slot,
     /// The generation of an import dialog open; see
     /// [`Self::connection_dialog_epoch`].
     pub import_dialog_epoch: u64,
@@ -687,6 +693,11 @@ impl Default for AppState {
             navigator_connection_menu: None,
             navigator_table_structure_menu: None,
             navigator_filter: TextEdit::new(String::new()),
+            navigator_order_drag: Default::default(),
+            navigator_hidden: false,
+            navigator_revealed_row: None,
+            navigator_objects: Default::default(),
+            navigator_connection_branch: None,
             native_folders: Default::default(),
             recent_connection_ids: Vec::new(),
             result_grid: None,
@@ -757,6 +768,7 @@ impl Default for AppState {
             connection_rename: None,
             connection_dialog_epoch: 0,
             import_dialog_open: false,
+            navigator_connection_export: Default::default(),
             import_dialog_epoch: 0,
             import_file: None,
             install_wapp_open: false,

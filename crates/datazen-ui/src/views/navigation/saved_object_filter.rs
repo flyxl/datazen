@@ -287,28 +287,28 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
     changed | super::connection_menu::retire_changed_filter_prefix(state)
 }
 
-pub(super) fn projection(state: &AppState) -> Option<&ObjectFilterPrefs> {
+pub(crate) fn projection(state: &AppState) -> Option<&ObjectFilterPrefs> {
     let projected = state.navigator_saved_object_filter.projection.as_ref()?;
     exact_attachment(state, &projected.live).then_some(projected.prefs.prefs())
 }
 
-pub(super) fn rendered_owner(state: &AppState) -> Option<LiveOwner> {
+pub(crate) fn rendered_owner(state: &AppState) -> Option<LiveOwner> {
     let stored = state.navigator_saved_object_filter.projection.as_ref()?;
     exact_attachment(state, &stored.live).then(|| stored.live.clone())
 }
 
-pub(super) fn may_open_rendered_leaf(state: &AppState, database: &str, schema: &str, name: &str) -> bool {
+pub(crate) fn may_open_rendered_leaf(state: &AppState, database: &str, schema: &str, name: &str) -> bool {
     !blocks_keys(state) && projection(state).is_none_or(|prefs|
         datazen_ui_api::should_show_database(database, prefs)
         && datazen_ui_api::should_show_schema(schema, prefs)
         && datazen_ui_api::matches_table_name_filter(name, prefs))
 }
 
-pub(super) fn owns_rendered_leaf(state: &AppState, rendered: Option<&LiveOwner>) -> bool {
+pub(crate) fn owns_rendered_leaf(state: &AppState, rendered: Option<&LiveOwner>) -> bool {
     rendered.is_none_or(|owner| exact_attachment(state, owner))
 }
 
-pub(super) fn status(state: &AppState, theme: rune::tok::Theme) -> Option<El> {
+pub(crate) fn status(state: &AppState, theme: rune::tok::Theme) -> Option<El> {
     let slot = &state.navigator_saved_object_filter;
     let message = if slot.pending.as_ref().is_some_and(|pending| !pending.retired
         && pending.phase == Phase::Loading && pending_is_current(state, pending))

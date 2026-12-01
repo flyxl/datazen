@@ -91,7 +91,16 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         // Rune splits that workspace between the landing and the live tabs.
         let mut body = body.child(rail_view(state, dark));
         if matches!(state.active, Section::Connections | Section::Workspace) {
-            body = body
+            if state.navigator_hidden {
+                body = body.child(crate::ui::nav::nav_toolbar_button(
+                    "navigator-show-sidebar",
+                    &crate::icons::ICON_PANEL_LEFT_OPEN,
+                    crate::i18n::t("connWin.expandSidebar"),
+                    theme,
+                    |state| state.navigator_hidden = false,
+                ));
+            } else {
+                body = body
                 .child(navigator_panel(state, theme, dark))
                 .child(splitter::splitter_handle(
                     state,
@@ -101,6 +110,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                     NAVIGATOR_WIDTH_MAX,
                     NAVIGATOR_WIDTH_DEFAULT,
                 ));
+            }
         }
         // These React modes mount their page directly, outside the database
         // ContentView. Each existing Rune page owns its own controls and
@@ -169,6 +179,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(titlebar)
                 .child(body),
         )
+        .children(crate::views::navigator::order_live::ghost(state, dark))
         .children(layer)
 }
 

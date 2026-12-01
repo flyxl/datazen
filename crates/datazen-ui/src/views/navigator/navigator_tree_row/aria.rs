@@ -16,32 +16,9 @@ pub const CONNECTION_CHILD_DEPTH: usize = 2;
 pub const PINNED_GROUP_KEY: &str = "__pinned__";
 pub const RECENT_GROUP_KEY: &str = "__recent__";
 
-/// Connection states the row renders (React `ConnectionEntry['status']`).
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RowConnectionStatus {
-    #[default]
-    Idle,
-    Connecting,
-    Connected,
-    Error,
-}
-
-/// The kinds of context menu a row can request.
-#[allow(dead_code)] // host port; consumer: the navigator host (not wired).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ContextMenuTarget {
-    Group(String),
-    Connection(String),
-    Database { db_name: String, connection_id: String },
-    Schema { schema_name: String, db_name: String, connection_id: String },
-    Table { name: String, schema: Option<String> },
-    Category { key: String, cat_id: String },
-    Object(String),
-}
+pub use crate::views::navigator::tree_status_dot::ConnectionStatus as RowConnectionStatus;
 
 /// The 13 React `UnifiedRow` variants. Depth/level live in [`RowVm`].
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowKind {
     Section { section: String, display_name: String, count: usize, expanded: bool },
@@ -72,7 +49,6 @@ pub enum RowKind {
     NoConnections,
 }
 
-#[allow(dead_code)] // view VM; consumer: the navigator host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowVm {
     pub kind: RowKind,

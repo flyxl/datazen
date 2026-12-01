@@ -378,9 +378,10 @@ fn a_query_tab_keeps_the_editor_above_an_empty_result() {
     use rune::{Key, KeyEvent, Mods};
 
     let mut runtime = runtime();
+    runtime.state.select(Section::Workspace);
     runtime.on_key = Some(app_key);
     runtime.frame(0.0);
-    let (x, y) = runtime.find("open-query").expect("new query");
+    let (x, y) = runtime.find("conn-toolbar-new-query").expect("new query");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
@@ -410,8 +411,9 @@ fn a_query_tab_keeps_the_editor_above_an_empty_result() {
 #[test]
 fn a_query_tab_stays_in_the_workspace_and_off_the_connections_page() {
     let mut runtime = runtime();
+    runtime.state.select(Section::Workspace);
     runtime.frame(0.0);
-    let (x, y) = runtime.find("open-query").expect("new query");
+    let (x, y) = runtime.find("conn-toolbar-new-query").expect("new query");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);

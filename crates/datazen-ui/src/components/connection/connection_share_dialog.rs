@@ -16,8 +16,6 @@
 //!   port lands and drive it from the host.
 //! - **T103 `ConnectionImportFields`** → [`build_import_fields`] paints the same
 //!   React testids; remove the function and call the real port when it lands.
-//! - **`lib/connectionShareError.ts`** → [`translate_connection_share_error`] /
-//!   [`ipc_connection_share_error`]; remove when that `lib` port lands.
 //!
 //! ## Keys
 //! `connection-share-dialog` (+ Dialog's `-title`/`-body`/`-footer`/`-close`),
@@ -29,6 +27,7 @@
 //! `connection-import-error`.
 use std::rc::Rc;
 use chrono::{Datelike, Utc};
+use datazen_ui_api::{import_file_password_policy, ImportPasswordPolicy, ShareErrorSource};
 use rune::{col, row, text, El, TextEdit};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use crate::i18n::t;
@@ -116,97 +115,24 @@ pub fn export_filename(date_ymd: &str) -> String {
     format!("datazen-connections-{date_ymd}.datazenconnection")
 }
 
-/// Substitute React's `{name}` placeholders in a translated string.
-fn fill(key: &str, pairs: &[(&str, &str)]) -> String {
-    let mut out = t(key).to_owned();
-    for (name, value) in pairs { out = out.replace(&format!("{{{name}}}"), value); }
-    out
+fn translate_share_text(key: &str, params: &[(&str, String)]) -> String {
+    let mut message = t(key).to_owned();
+    for (name, value) in params {
+        message = message.replace(&format!("{{{name}}}"), value);
+    }
+    message
 }
 
-// ---- local stand-in for lib/connectionShareError.ts (T346 companion) -------
-
-const FORMAT_LABELS: [&str; 3] = ["DataZen", "TablePlus", "Encrypted connection"];
-
-fn extract_format_label(message: &str) -> Option<&'static str> { FORMAT_LABELS.into_iter().find(|label| message.contains(label)) }
-
-/// Mirror of React `translateConnectionShareError`, including its branch order:
-/// exact table first, then the format-parameterised patterns, then the two
-/// prefixes, then the trimmed raw string.
-#[allow(dead_code)] // local stand-in; removed when lib/connectionShareError.ts lands
 pub fn translate_connection_share_error(message: &str, fallback: &str) -> String {
-    let trimmed = message.trim();
-    if trimmed.is_empty() {
-        return fallback.to_owned();
-    }
-
-    let exact = match trimmed {
-        "Password is required" => Some("connShare.error.passwordRequired"),
-        "Password is required for encrypted connection import" => Some("connShare.error.encryptedImportPasswordRequired"),
-        "Password is required for DBX encrypted import" => Some("connShare.error.dbxEncryptedPasswordRequired"),
-        "Password is required for DataZen encrypted import" => Some("connShare.error.datazenEncryptedPasswordRequired"),
-        "Password is required for DataZen import" => Some("connShare.error.datazenPasswordRequired"),
-        "Import file is not valid UTF-8 text (for DataZen use .datazenconnection)" => Some("connShare.error.invalidUtf8"),
-        "Unrecognized connection import format" => Some("connShare.error.unrecognizedFormat"),
-        "No connection files to import" => Some("connShare.error.noFiles"),
-        "Decryption failed: wrong password" => Some("connShare.error.decryptionWrongPassword"),
-        "Invalid import file: missing 'connections' field" => Some("connShare.error.missingConnectionsField"),
-        "missing connections" => Some("connShare.error.missingConnections"),
-        "DBX decryption failed: wrong passphrase" => Some("connShare.error.dbxWrongPassphrase"),
-        "DBX import: missing connections array" => Some("connShare.error.dbxMissingConnections"),
-        _ => None,
-    };
-    if let Some(key) = exact {
-        return t(key).to_owned();
-    }
-
-    if let Some(format) = extract_format_label(trimmed) {
-        let f = [("format", format)];
-        if trimmed == format!("Password is required for {format} import") {
-            return fill("connShare.error.formatPasswordRequired", &f);
-        }
-        if trimmed == format!("Invalid {format} file: too short") {
-            return fill("connShare.error.invalidFileTooShort", &f);
-        }
-        if trimmed == format!("Invalid {format} file: expected password-based encryption") {
-            return fill("connShare.error.invalidFileEncryptionType", &f);
-        }
-        if trimmed.starts_with(&format!("Invalid {format} file: unsupported RNCryptor version")) {
-            return fill("connShare.error.invalidFileRncryptorVersion", &f);
-        }
-        if trimmed.starts_with(&format!("{format} decryption failed: wrong password or corrupt file"))
-            && trimmed.contains("Legacy DataZen")
-        {
-            return fill("connShare.error.decryptionFailedLegacyHint", &f);
-        }
-        if trimmed == format!("{format} decryption failed: wrong password or corrupt file") {
-            return fill("connShare.error.decryptionFailed", &f);
-        }
-        if trimmed.starts_with(&format!("Invalid {format} JSON after decrypt:")) {
-            return fill("connShare.error.invalidJsonAfterDecrypt", &f);
-        }
-        if trimmed.starts_with(&format!("{format} payload is not UTF-8:")) {
-            return fill("connShare.error.payloadNotUtf8", &f);
-        }
-    }
-
-    if trimmed.starts_with("Failed to read ") {
-        return t("connShare.error.readFailed").to_owned();
-    }
-    if trimmed.starts_with("Unknown import source: ") {
-        return t("connShare.error.unknownImportSource").to_owned();
-    }
-    trimmed.to_owned()
+    datazen_ui_api::translate_connection_share_error(message, &translate_share_text, fallback)
 }
 
-/// Mirror of React `ipcConnectionShareError`: the host hands over the raw IPC
-/// message (already unwrapped from a string or an `Error`); blank → fallback.
-#[allow(dead_code)] // local stand-in; removed when lib/connectionShareError.ts lands
 pub fn ipc_connection_share_error(raw: &str, fallback: &str) -> String {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return fallback.to_owned();
-    }
-    translate_connection_share_error(raw, fallback)
+    datazen_ui_api::ipc_connection_share_error(
+        ShareErrorSource::String(raw),
+        &translate_share_text,
+        fallback,
+    )
 }
 
 fn push_error(slot: &mut String, raw: &str, fallback: &str, out: &mut Vec<ShareOutput>) {
@@ -215,17 +141,9 @@ fn push_error(slot: &mut String, raw: &str, fallback: &str, out: &mut Vec<ShareO
     out.push(ShareOutput::Error(mapped));
 }
 
-/// Local stand-in for `importFilePasswordPolicy` (T103's companion `lib` task).
-#[allow(dead_code)] // local stand-in; removed when lib/importConnectionFile.ts lands
+/// Whether the selected connection file format requires a password.
 pub fn import_password_required(path: &str) -> bool {
-    let base = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    let Some((_, ext)) = base.rsplit_once('.') else {
-        return false;
-    };
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "datazenconnection" | "datazenconnections" | "tableplusconnection"
-    )
+    import_file_password_policy(path) == ImportPasswordPolicy::Required
 }
 
 // ---- state machine ---------------------------------------------------------
@@ -412,7 +330,7 @@ impl ShareState {
             return t("common.exportConnections").to_owned();
         }
         match self.source.app_label() {
-            Some(label) => fill("connShare.importFromAppTitle", &[("app", label)]),
+            Some(label) => t("connShare.importFromAppTitle").replace("{app}", label),
             None => t("common.importConnections").to_owned(),
         }
     }
@@ -485,7 +403,7 @@ pub enum ShareOutput {
 }
 
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
-type ActionFn<S> = Rc<dyn Fn(&mut S, ShareAction) + 'static>;
+type ActionFn<S> = Rc<dyn Fn(&mut S, ShareAction, &mut rune::Tx) + 'static>;
 
 /// Builder for the ported dialog. `S` owns the [`ShareState`] and the text edits
 /// the fields bind to; the widget never owns a file or an IPC call.
@@ -529,7 +447,11 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
         self
     }
 
-    pub fn on_action(mut self, f: impl Fn(&mut S, ShareAction) + 'static) -> Self {
+    pub fn on_action(self, f: impl Fn(&mut S, ShareAction) + 'static) -> Self {
+        self.on_action_tx(move |state, action, _| f(state, action))
+    }
+
+    pub(crate) fn on_action_tx(mut self, f: impl Fn(&mut S, ShareAction, &mut rune::Tx) + 'static) -> Self {
         self.on_action = Some(Rc::new(f));
         self
     }
@@ -542,14 +464,25 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
             .clone()
             .unwrap_or_else(|| utc_date_ymd());
         let (cancel_disabled, primary_disabled) = state.footer_disabled();
+        let exporting = state.mode == ShareMode::Export;
+        let export_kit = exporting.then(|| {
+            let colors = crate::ui::theme::colors(dark);
+            let mut export_kit = k.clone();
+            export_kit.c.bg_base = colors.surface_alt;
+            export_kit.c.text_muted = colors.fg_muted;
+            export_kit.c.bg_icon_button_contrast = colors.accent;
+            export_kit.c.submit_highlight = rune::Color::TRANSPARENT;
+            export_kit
+        });
+        let dialog_kit = export_kit.as_ref().unwrap_or(k);
 
         let mut dialog = Dialog::new(ROOT_KEY, state.title())
             .open(state.open)
             .width(state.width())
             .fit()
             .body_max_height(360.0);
-        if state.mode == ShareMode::Export {
-            dialog = dialog.description(t("connShare.exportHint"));
+        if exporting {
+            dialog = dialog.description(t("connShare.exportHint")).footer_height(62.0);
         }
 
         let body = if state.mode == ShareMode::Export {
@@ -559,32 +492,35 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
         };
         dialog = dialog.child(body);
 
+        let size = if exporting { rune_kit::ControlSize::ExtraLarge } else { rune_kit::ControlSize::Regular };
         let mut cancel = Button::new(t("common.cancel"))
             .variant(ButtonVariant::Neutral)
+            .control_size(size)
             .disabled(cancel_disabled);
         if let Some(on_action) = self.on_action.clone() {
-            cancel = cancel.on_press(move |s: &mut S| on_action(s, ShareAction::Close));
+            cancel = cancel.on_press_tx(move |s: &mut S, tx| on_action(s, ShareAction::Close, tx));
         }
         dialog = dialog.footer(cancel.build(k).key(format!("{ROOT_KEY}-cancel")));
 
         let mut primary = Button::new(state.primary_label())
-            .variant(ButtonVariant::Contrast)
+            .variant(if exporting { ButtonVariant::Submit } else { ButtonVariant::Contrast })
+            .control_size(size)
             .disabled(primary_disabled);
         if let Some(on_action) = self.on_action.clone() {
             if state.mode == ShareMode::Export {
-                primary = primary.on_press(move |s: &mut S| {
-                    on_action(s, ShareAction::ExportSubmit { date: date.clone() })
+                primary = primary.on_press_tx(move |s: &mut S, tx| {
+                    on_action(s, ShareAction::ExportSubmit { date: date.clone() }, tx)
                 });
             } else {
-                primary = primary.on_press(move |s: &mut S| on_action(s, ShareAction::ImportSubmit));
+                primary = primary.on_press_tx(move |s: &mut S, tx| on_action(s, ShareAction::ImportSubmit, tx));
             }
         }
-        dialog = dialog.footer(primary.build(k).key(format!("{ROOT_KEY}-primary")));
+        dialog = dialog.footer(primary.build(dialog_kit).key(format!("{ROOT_KEY}-primary")));
 
         if let Some(on_action) = self.on_action.clone() {
-            dialog = dialog.on_close(move |s: &mut S| on_action(s, ShareAction::Close));
+            dialog = dialog.on_close_tx(move |s: &mut S, tx| on_action(s, ShareAction::Close, tx));
         }
-        dialog.build(k, layer);
+        dialog.build(dialog_kit, layer);
     }
 }
 
@@ -599,7 +535,7 @@ fn secure_field<S: 'static>(
     accessor: Option<EditFn<S>>,
 ) -> El {
     let mut input = rune_kit::TextInput::new(edit)
-        .height(36.0)
+        .height(40.0)
         .secure()
         .label(t(label))
         .disabled(disabled);
@@ -608,7 +544,7 @@ fn secure_field<S: 'static>(
             input = input.on_edit(move |s: &mut S| accessor(s));
         }
     }
-    input.build(k).key(key)
+    input.build(k).key(key).w_full().min_w(0.0)
 }
 
 /// Export body: password, confirm, local-error banner (React's three children).
@@ -640,10 +576,12 @@ fn build_export_body<S: 'static>(
         .w_full()
         .min_w(0.0)
         .gap(12.0)
-        .child(field_label(k, "connShare.password", format!("{ROOT_KEY}-password-label")))
-        .child(password)
-        .child(field_label(k, "connShare.confirmPassword", format!("{ROOT_KEY}-confirm-password-label")))
-        .child(confirm);
+        .child(col().w_full().gap(4.0)
+            .child(field_label(k, "connShare.password", format!("{ROOT_KEY}-password-label")))
+            .child(password))
+        .child(col().w_full().gap(4.0)
+            .child(field_label(k, "connShare.confirmPassword", format!("{ROOT_KEY}-confirm-password-label")))
+            .child(confirm));
     if !state.local_error.is_empty() {
         body = body.child(
             text(state.local_error.clone())
@@ -732,8 +670,8 @@ fn build_import_fields<S: 'static>(
             .disabled(imp.busy());
             if let Some(on_action) = owner.on_action.clone() {
                 let source = state.source;
-                button = button.on_press(move |s: &mut S| {
-                    on_action(s, ShareAction::BrowsePath { source, kind })
+                button = button.on_press_tx(move |s: &mut S, tx| {
+                    on_action(s, ShareAction::BrowsePath { source, kind }, tx)
                 });
             }
             button

@@ -246,7 +246,7 @@ impl SqliteDriver {
     /// `SELECT name FROM "<path>/test.db".sqlite_master`, which fails with
     /// "no such table" and leaves the schema tree unloadable. A path can never
     /// be an attached alias, so it is rejected here rather than interpolated.
-    fn effective_database(database: &str) -> &str {
+    pub(super) fn effective_database(database: &str) -> &str {
         let database = database.trim();
         if database.is_empty() || Self::looks_like_filesystem_path(database) {
             "main"

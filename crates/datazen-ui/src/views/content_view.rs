@@ -135,6 +135,13 @@ pub fn build(
         root = root.child(super::content_toolbar(state, theme));
     }
 
+    root = root
+        .children(state.sql_close_notice.as_ref().map(|notice| {
+            text(notice.clone()).key("disconnect-notice").font(type_::LABEL)
+                .color(theme.text_secondary)
+        }))
+        .children(super::navigation::saved_object_filter::status(state, theme));
+
     root = root.child(if state.active == crate::types::Section::Workspace && state.native_kv.is_none() {
         super::chrome::tab_strip_with_context(state, theme, dark, layer)
     } else {
@@ -157,7 +164,10 @@ pub fn build(
         // The single window overlay layer is owned by `connection_page` and
         // threaded here: `page_body` appends the workspace's select listboxes
         // to it, and the page mounts the layer exactly once at its root.
-        .child(super::page_body(state, theme, dark, layer));
+        .child(
+            super::navigator::native_objects::view(state, dark)
+                .unwrap_or_else(|| super::page_body(state, theme, dark, layer)),
+        );
 
     if vm.split_secondary {
         panes = panes

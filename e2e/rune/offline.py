@@ -1693,7 +1693,7 @@ class OfflineJourneys:
         self.expect_rendered(tree, key="nav-conn-sandbox-local")
         self.assertFalse(visible(tree, key="nav-conn-e2e-sqlite"))
         tree = self.replay([*search, *fill(2.2, "navigator-filter-input", "no-match")], until=4)
-        self.expect_rendered(tree, key="nav-group-all-empty")
+        self.assertFalse(visible(tree, key="nav-group-all"))
         self.assertFalse(visible(tree, key="nav-conn-sandbox-local"))
         self.assertEqual(json.loads(self.store.read_text()), store)
 
@@ -2515,10 +2515,10 @@ class OfflineJourneys:
             expected = [name for (name,) in db.execute(
                 "SELECT name FROM sqlite_schema WHERE type = 'view' ORDER BY name"
             )]
-        category = "tree-views-main-main"
+        category = "tree-category-e2e-sqlite::main::main::views"
         collapsed = [OPEN[0], tap(3, category)]
         initial = self.replay(collapsed, until=4.2)
-        self.expect_rendered(initial, text="视图 (2)", within=category)
+        self.expect_rendered(initial, text="视图", within=category)
         self.expect_rendered(initial, key="tree-table-posts")
         for name in expected:
             self.assertFalse(visible(initial, key=f"tree-table-{name}"))
@@ -2530,7 +2530,7 @@ class OfflineJourneys:
 
         filtered = [*collapsed, *fill(4.5, "navigator-filter-input", "published")]
         narrowed = self.replay(filtered, until=6.1)
-        self.expect_rendered(narrowed, text="视图 (1)", within=category)
+        self.expect_rendered(narrowed, text="视图", within=category)
         self.expect_rendered(narrowed, key="tree-table-published_posts")
         self.assertFalse(visible(narrowed, key="tree-table-draft_posts"))
         self.assertFalse(visible(narrowed, key="tree-table-posts"))
@@ -2708,7 +2708,7 @@ class OfflineJourneys:
                 INSERT INTO er_decoy VALUES ('unrelated-er-row');
             """)
         original = self.db.read_bytes()
-        entry = [OPEN[0], tap(3, "er-button"),
+        entry = [OPEN[0], tap(3, "content-toolbar-er-diagram-button"),
                  dict(tap(6, "er-title-er_target"), button="secondary")]
         popup = self.replay(entry, until=7.2)
         self.expect_rendered(popup, key="er-open-table-item0")
@@ -2743,10 +2743,10 @@ class OfflineJourneys:
             }
         connect = [OPEN[0]]
         connected = self.replay(connect, until=2.5)
-        self.expect_rendered(connected, key="er-button")
+        self.expect_rendered(connected, key="content-toolbar-er-diagram-button")
         self.assertFalse(visible(connected, key="er-canvas"))
 
-        show = [*connect, tap(3.0, "er-button")]
+        show = [*connect, tap(3.0, "content-toolbar-er-diagram-button")]
         diagram = self.replay(show, until=6.5)
         self.expect_rendered(diagram, key="er-page")
         self.expect_rendered(diagram, key="er-canvas")
@@ -2788,7 +2788,7 @@ class OfflineJourneys:
         self.assertEqual([(part[2], part[3], part[4]) for part in parts],
                          [("warehouse", "region", "region"), ("warehouse", "code", "code")])
 
-        opened = [OPEN[0], tap(3, "er-button")]
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
         stats = self.replay(opened, until=6)
         self.expect_rendered(stats, key="er-table-count", text=f"{len(tables)} 张表",
                              within="er-diagram-stats")
@@ -2827,7 +2827,7 @@ class OfflineJourneys:
             """)]
         self.assertEqual(matches, ["pg_inventory", "pg_receipts"])
         search = "er-diagram-search"
-        opened = [OPEN[0], tap(3, "er-button")]
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
         filtered = [*opened, *fill(5, search, "PG_")]
         view = self.replay(filtered, until=6.7)
         for name in matches:
@@ -2858,7 +2858,7 @@ class OfflineJourneys:
             names = [name for (name,) in db.execute(
                 "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name"
             )]
-        opened = [OPEN[0], tap(3, "er-button")]
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
 
         def bounds(tree):
             result = {}
@@ -2888,7 +2888,7 @@ class OfflineJourneys:
     def test_legacy_er_zoom_controls_scale_real_nodes_not_toolbar(self):
         """Migrate er-diagram.ts ER-005, proving the canvas really zooms."""
         fixture(self.store, self.db)
-        opened = [OPEN[0], tap(3.0, "er-button")]
+        opened = [OPEN[0], tap(3.0, "content-toolbar-er-diagram-button")]
 
         def geometry(tree, label):
             self.expect_rendered(tree, key=label)
@@ -3097,13 +3097,17 @@ class OfflineJourneys:
 
         opening = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "tree-table-customers")]
         opened = self.replay(opening, until=5.0)
-        self.expect_rendered(opened, key="disconnect")
+        self.assertFalse(visible(opened, key="navigator-actions"))
         self.expect_rendered(opened, key="tree-table-customers")
         self.expect_rendered(opened, text="fixture-ada", within="cell-0-1")
 
-        close_route = [*opening, tap(5.5, "disconnect")]
+        close_route = [
+            *opening,
+            dict(tap(5.5, "nav-conn-recent-e2e-sqlite"), button="secondary"),
+            tap(6.0, "navigator-disconnect"),
+        ]
         closed = self.replay(close_route, until=7.3)
-        self.assertFalse(visible(closed, key="disconnect"))
+        self.assertFalse(visible(closed, key="navigator-disconnect"))
         self.assertFalse(visible(closed, key="sql-disconnect-pending"))
         self.assertFalse(visible(closed, key="tree-table-customers"))
         self.expect_rendered(closed, key="nav-conn-recent-e2e-sqlite")
@@ -3118,7 +3122,7 @@ class OfflineJourneys:
             tap(14.5, "sql-run"),
         ], until=17.0)
         self.expect_rendered(opened_again, key="tree-table-customers")
-        self.expect_rendered(opened_again, key="disconnect")
+        self.assertFalse(visible(opened_again, key="navigator-actions"))
         self.expect_rendered(opened_again, text="fixture-lin", within="result-cell-0-0")
         self.assertFalse(visible(opened_again, key="sql-disconnect-pending"))
         for path, contents in unchanged.items():
@@ -3127,7 +3131,7 @@ class OfflineJourneys:
             self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
 
     def test_navigator_search_objects_opens_only_the_current_session_relation(self):
-        """Use the actual Navigator button/portal and open a real SQLite view."""
+        """Use the workspace object-search button and open a real SQLite view."""
         fixture(self.store, self.db)
         with sqlite3.connect(self.db) as db:
             db.execute("CREATE VIEW recent_customers AS SELECT customer_name FROM customers WHERE id=2")
@@ -3170,8 +3174,11 @@ class OfflineJourneys:
         self.assertFalse(visible(opened_view, key=modal))
         self.expect_rendered(opened_view, text="fixture-lin", within="cell-0-0")
 
-        escaped = self.replay([*first, tap(4.4, field), key(4.9, "Escape"),
-                               tap(5.8, "disconnect")], until=7.2)
+        escaped = self.replay([
+            *first, tap(4.4, field), key(4.9, "Escape"),
+            dict(tap(5.8, "nav-conn-recent-e2e-sqlite"), button="secondary"),
+            tap(6.3, "navigator-disconnect"),
+        ], until=7.8)
         self.assertFalse(visible(escaped, key=modal))
         self.assertFalse(visible(escaped, key=opener))
         other = self.replay([tap(.5, "conn-open-e2e-other"), tap(3.5, opener)], until=5.0)

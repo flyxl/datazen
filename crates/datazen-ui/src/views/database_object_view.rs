@@ -167,6 +167,27 @@ pub fn build<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) {
+    build_view(identity, state, on_action, false, dark, layer)
+}
+
+pub(crate) fn build_read_only<S: 'static>(
+    identity: &ObjectIdentity,
+    state: &ObjectViewState,
+    on_action: ActionFn<S>,
+    dark: bool,
+    layer: &mut Vec<El>,
+) {
+    build_view(identity, state, Some(on_action), true, dark, layer);
+}
+
+fn build_view<S: 'static>(
+    identity: &ObjectIdentity,
+    state: &ObjectViewState,
+    on_action: Option<ActionFn<S>>,
+    read_only: bool,
+    dark: bool,
+    layer: &mut Vec<El>,
+) {
     let k = kit(dark);
     let mut root = col().key("db-object-view").w_full().h_full().min_w(0.0).min_h(0.0).gap(0.0);
 
@@ -189,7 +210,7 @@ pub fn build<S: 'static>(
         .icon(&ICON_PLAY)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Small)
-        .disabled(state.execute_disabled())
+        .disabled(read_only || state.execute_disabled())
         .build(k)
         .key("db-object-execute")
         .on_press({

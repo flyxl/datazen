@@ -8,22 +8,8 @@
 //! outputs into host actions: close the dialog, show a success/error
 //! `ResultMessageDialog`, and refresh the connection list after an import.
 //!
-//! # Immediate-mode adaptation
-//!
-//! There is no zustand store and no promise here. The host owns the state and
-//! the caller stages IPC through the T137 action/event seam — this module does
-//! no fake IPC. [`ShareHostPort`] is the injected host port for the one real
-//! host action (re-fetch connections and groups after a successful import);
-//! the host that mounts this component implements it.
-//!
-//! ## Local stand-ins (removal stages)
-//!
-//! - `ResultMessageDialog` has no Rune port yet; [`MessageDialogState`] and the
-//!   two footer buttons here mirror its React keys. Remove them when the
-//!   `packages/ui` port lands and compose it instead.
-//! - `lib/connectionShareError.ts::formatConnectionImportSuccess` is mirrored
-//!   by [`format_import_success`]; remove when that `lib` port lands.
-//! - [`ShareHostPort`] is only needed until `MainPage` wires a real host port.
+//! The Navigator mounts this host and delivers action results asynchronously.
+//! [`ShareHostPort`] refreshes the connection inventory after an import.
 //!
 //! ## Keys
 //!
@@ -51,7 +37,6 @@ const COPIED_FEEDBACK_MS: u64 = 1500;
 const MESSAGE_ROOT: &str = "result-message-dialog";
 
 /// `ResultMessageDialog`'s `kind`.
-#[allow(dead_code)] // local stand-in; remove when the ResultMessageDialog port lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageKind {
     Error,
@@ -65,7 +50,6 @@ impl Default for MessageKind {
 }
 
 /// The three React `useState` values of `ResultMessageDialog`.
-#[allow(dead_code)] // local stand-in; remove when the ResultMessageDialog port lands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MessageDialogState {
     pub open: bool,
@@ -75,7 +59,6 @@ pub struct MessageDialogState {
 
 /// React's `fetchConnections()` + `fetchGroups()` after a successful import.
 /// The host that mounts this component injects the implementation.
-#[allow(dead_code)] // host port; remove when MainPage wires the real refresh.
 pub trait ShareHostPort {
     fn refresh_connections(&mut self);
 }
@@ -90,7 +73,6 @@ fn fill(key: &str, pairs: &[(&str, &str)]) -> String {
 }
 
 /// Mirror of `formatConnectionImportSuccess`.
-#[allow(dead_code)] // local stand-in; remove when lib/connectionShareError.ts lands.
 pub fn format_import_success(result: &ImportResult) -> String {
     let imported = result.imported.to_string();
     let overwritten = result.overwritten.to_string();
@@ -119,7 +101,6 @@ pub fn format_import_success(result: &ImportResult) -> String {
 }
 
 /// Mirror of `t('connShare.exportSuccess', { count })`.
-#[allow(dead_code)] // local stand-in; remove when lib/connectionShareError.ts lands.
 pub fn format_export_success(count: u64) -> String {
     let count = count.to_string();
     fill("connShare.exportSuccess", &[("count", &count)])
@@ -127,7 +108,6 @@ pub fn format_export_success(count: u64) -> String {
 
 /// The state this host owns: the share store's three values (carried by T137's
 /// [`ShareState`]) plus the result-message dialog's three values.
-#[allow(dead_code)] // consumer: MainPage host wiring (not landed); remove when it lands.
 #[derive(Clone, Debug)]
 pub struct ConnectionShareDialogHost {
     pub share: ShareState,
@@ -140,7 +120,6 @@ impl Default for ConnectionShareDialogHost {
     }
 }
 
-#[allow(dead_code)] // consumer: MainPage host wiring (not landed); remove when it lands.
 impl ConnectionShareDialogHost {
     pub fn new() -> Self {
         Self {
@@ -218,13 +197,12 @@ impl ConnectionShareDialogHost {
 }
 
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut rune::TextEdit + 'static>;
-type ActionFn<S> = Rc<dyn Fn(&mut S, ShareAction) + 'static>;
+type ActionFn<S> = Rc<dyn Fn(&mut S, ShareAction, &mut Tx) + 'static>;
 type VoidFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
 /// View builder: the host value plus the state accessors and callbacks the
 /// mounted dialogs need (Rune has no component-local state).
-#[allow(dead_code)] // consumer: MainPage host wiring (not landed); remove when it lands.
 pub struct HostView<'a, S: 'static> {
     host: &'a ConnectionShareDialogHost,
     password: EditFn<S>,
@@ -237,7 +215,6 @@ pub struct HostView<'a, S: 'static> {
     on_copy: Option<CopyFn<S>>,
 }
 
-#[allow(dead_code)] // consumer: MainPage host wiring (not landed); remove when it lands.
 impl<'a, S: 'static> HostView<'a, S> {
     pub fn new(
         host: &'a ConnectionShareDialogHost,
@@ -264,7 +241,11 @@ impl<'a, S: 'static> HostView<'a, S> {
         self
     }
 
-    pub fn on_action(mut self, f: impl Fn(&mut S, ShareAction) + 'static) -> Self {
+    pub fn on_action(self, f: impl Fn(&mut S, ShareAction) + 'static) -> Self {
+        self.on_action_tx(move |state, action, _| f(state, action))
+    }
+
+    pub(crate) fn on_action_tx(mut self, f: impl Fn(&mut S, ShareAction, &mut Tx) + 'static) -> Self {
         self.on_action = Some(Rc::new(f));
         self
     }
@@ -290,7 +271,7 @@ impl<'a, S: 'static> HostView<'a, S> {
             move |s: &mut S| (&*self.import_path)(s),
         );
         if let Some(on_action) = self.on_action.clone() {
-            share_dialog = share_dialog.on_action(move |s: &mut S, action| on_action(s, action));
+            share_dialog = share_dialog.on_action_tx(move |s: &mut S, action, tx| on_action(s, action, tx));
         }
         share_dialog.build(dark, layer);
 

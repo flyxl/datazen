@@ -62,7 +62,6 @@ pub struct GroupDropTarget {
 ///   (the drag is over us but the drop is refused: recent/pinned).
 /// * [`DragFeedback::Ignore`] — neither call (a foreign drag passes through
 ///   untouched, so the SQL editor's drop handler still sees it).
-#[allow(dead_code)] // drag port; consumer: the navigator tree host (not wired).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragFeedback {
     AllowMove,
@@ -81,7 +80,6 @@ pub struct DragConnectionSnapshot {
 }
 
 /// Every side effect a drag transition can ask the host for.
-#[allow(dead_code)] // drag port; consumer: the navigator tree host (not wired).
 #[derive(Clone, Debug, PartialEq)]
 pub enum DragEffect {
     /// `dataTransfer.setData('text/plain' + 'application/datazen-connection')`
@@ -106,7 +104,6 @@ pub enum DragEffect {
 
 /// The drag state machine. One per navigator tree; the host owns it and
 /// feeds it the events its rows forward.
-#[allow(dead_code)] // drag port; consumer: the navigator tree host (not wired).
 #[derive(Default)]
 pub struct ConnectionDragMachine {
     drag_conn_id: Option<String>,

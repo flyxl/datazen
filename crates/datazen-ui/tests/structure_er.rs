@@ -52,7 +52,7 @@ fn the_er_page_draws_the_current_schema_and_collapses_wide_tables() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
 
-    let (x, y) = runtime.find("er-button").expect("er button");
+    let (x, y) = runtime.find("content-toolbar-er-diagram-button").expect("er button");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
@@ -78,7 +78,7 @@ fn the_er_page_draws_the_current_schema_and_collapses_wide_tables() {
     runtime.state.open_table_tab("catalog").unwrap();
     runtime.settle_all();
     runtime.frame(0.0);
-    let (x, y) = runtime.find("er-button").unwrap();
+    let (x, y) = runtime.find("content-toolbar-er-diagram-button").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
@@ -103,7 +103,7 @@ fn er_boxes_drag_and_the_position_survives_rerenders() {
     runtime.frame(1.0);
     runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
-    let (x, y) = runtime.find("er-button").unwrap();
+    let (x, y) = runtime.find("content-toolbar-er-diagram-button").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);

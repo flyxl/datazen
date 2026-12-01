@@ -7,6 +7,8 @@
 use datazen_driver_api::schema_object_sql::{ObjectDdlRequest, SchemaObjectSql};
 use datazen_driver_api::schema_objects::{quote_ident, sql_string, ObjectKind};
 
+use crate::sqlite::SqliteDriver;
+
 /// SqliteSchemaObjectSql's dialect SQL provider.
 pub struct SqliteSchemaObjectSql;
 
@@ -18,13 +20,32 @@ impl SchemaObjectSql for SqliteSchemaObjectSql {
              WHERE type = 'view' ORDER BY name"
                     .into(),
             ),
-            ObjectKind::Trigger => Some(
-                "SELECT NULL AS schema, name, NULL AS target_schema, tbl_name AS target_name \
-                 FROM sqlite_master WHERE type = 'trigger' ORDER BY name"
-                    .into(),
-            ),
+            ObjectKind::Trigger => self.list_objects_sql_for_database(kind, None),
             _ => None,
         }
+    }
+
+    fn list_objects_sql_for_database(
+        &self,
+        kind: ObjectKind,
+        database: Option<&str>,
+    ) -> Option<String> {
+        if kind != ObjectKind::Trigger {
+            return self.list_objects_sql(kind);
+        }
+        let catalog = trigger_catalog(database);
+        Some(format!(
+            "SELECT NULL AS schema, name, NULL AS target_schema, tbl_name AS target_name \
+             FROM {catalog} WHERE type = 'trigger' ORDER BY name"
+        ))
+    }
+
+    fn ddl_schema_scope<'a>(
+        &self,
+        schema: Option<&'a str>,
+        database: Option<&'a str>,
+    ) -> Option<&'a str> {
+        database.or(schema)
     }
 
     fn object_ddl_sql(&self, request: &ObjectDdlRequest<'_>) -> Option<String> {
@@ -32,22 +53,9 @@ impl SchemaObjectSql for SqliteSchemaObjectSql {
             kind,
             name,
             schema,
-            signature,
-            target_schema,
             target_name,
+            ..
         } = *request;
-        let _ = (signature, target_schema, target_name);
-        let ident = quote_ident("sqlite", name);
-        let schema_ident = schema
-            .filter(|s| !s.is_empty())
-            .map(|s| quote_ident("sqlite", s));
-        let qualified = match &schema_ident {
-            Some(s) => format!("{s}.{ident}"),
-            None => ident.clone(),
-        };
-        // Some families qualify the name in their DDL, others build their
-        // own quoted target; the value stays available for the former.
-        let _ = &qualified;
         match kind {
         ObjectKind::Table => Some(format!(
             "SELECT sql AS ddl FROM sqlite_master WHERE type = 'table' AND name = {}",
@@ -65,10 +73,18 @@ impl SchemaObjectSql for SqliteSchemaObjectSql {
              FROM view_source",
             sql_string(name),
         )),
-        ObjectKind::Trigger => Some(format!(
-            "SELECT sql AS ddl FROM sqlite_master WHERE type = 'trigger' AND name = {}",
-            sql_string(name),
-        )),
+            ObjectKind::Trigger => {
+                let catalog = trigger_catalog(schema);
+                let name = sql_string(name);
+                let mut sql = format!(
+                    "SELECT sql AS ddl FROM {catalog} WHERE type = 'trigger' AND name = {name}"
+                );
+                if let Some(target) = target_name {
+                    sql.push_str(" AND tbl_name = ");
+                    sql.push_str(&sql_string(target));
+                }
+                Some(sql)
+            }
             _ => None,
         }
     }
@@ -76,4 +92,9 @@ impl SchemaObjectSql for SqliteSchemaObjectSql {
     fn list_privileges_sql(&self) -> Option<String> {
         None
     }
+}
+
+fn trigger_catalog(database: Option<&str>) -> String {
+    let database = SqliteDriver::effective_database(database.unwrap_or_default());
+    format!("{}.sqlite_master", quote_ident("sqlite", database))
 }

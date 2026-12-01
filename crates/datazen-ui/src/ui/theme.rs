@@ -1,4 +1,4 @@
-//! Visual tokens and layout metrics for navigator and toolbar primitives.
+//! Application color and theme tokens.
 
 use rune::tok;
 use rune::Color;
@@ -114,41 +114,4 @@ pub(crate) fn accent(dark: bool) -> Color {
 /// differently; keep the sRGB result for this fixed backdrop.
 pub(crate) fn settings_selected_fill(dark: bool) -> Color {
     rgb(if dark { 0x172c3b } else { 0xd9edf9 })
-}
-
-pub const NAV_ROW_H: f32 = 28.0;
-pub const NAV_SEARCH_H: f32 = 28.0;
-pub const NAV_GAP: f32 = 2.0;
-pub const NAV_INDENT: f32 = 16.0;
-pub const NAV_RADIUS: f32 = 6.0;
-pub const NAV_ICON: f32 = 14.0;
-pub const NAV_CHEVRON: f32 = 14.0;
-
-#[derive(Clone, Copy)]
-pub struct NavPalette {
-    pub bg: Color,
-    pub hover: Color,
-    pub selected: Color,
-    pub text: Color,
-    pub text_muted: Color,
-    pub text_faint: Color,
-    pub border: Color,
-    pub icon: Color,
-    pub icon_muted: Color,
-    pub accent: Color,
-}
-
-pub fn nav_palette(theme: tok::Theme, dark: bool) -> NavPalette {
-    NavPalette {
-        bg: theme.bg,
-        hover: theme.hover,
-        selected: accent(dark).alpha(0.18),
-        text: theme.text,
-        text_muted: theme.text_secondary,
-        text_faint: theme.text_secondary.alpha(if dark { 0.7 } else { 0.8 }),
-        border: theme.card_border,
-        icon: theme.text,
-        icon_muted: theme.text_secondary,
-        accent: accent(dark),
-    }
 }

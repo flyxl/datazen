@@ -1184,6 +1184,7 @@ impl AppState {
                         self.desktop_catalog = Some(catalog.clone());
                         self.desktop_connection = Some(id);
                         self.navigator_value_search_session_generation = Some(generation);
+                        crate::views::navigator::native_objects::attach(self, &catalog);
                         self.grid = DataGrid::new();
                         self.grid.set_editable(false);
                         self.table_read_error = None;
@@ -1491,7 +1492,7 @@ impl AppState {
                 }
                 self.show_table(&title);
             }
-            Some((TabKind::Query, _)) | None => {}
+            Some((TabKind::Query | TabKind::Object, _)) | None => {}
         }
     }
     pub fn close_tab(&mut self, id: u32) -> bool {
@@ -1506,6 +1507,7 @@ impl AppState {
         if !self.tabs.close(id) {
             return false;
         }
+        crate::views::navigator::native_objects::close_tab(self, id);
         self.manual_table_sorts.remove(&id);
         self.table_freeze.drop_tab(id);
         self.table_field_filter.drop_tab(id);

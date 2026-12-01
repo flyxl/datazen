@@ -3,7 +3,9 @@
 //! Hosts provide the [`DesktopAdapter`] implementation. The demo uses
 //! [`MemoryWorkspace`] for its in-memory data.
 
+pub mod native_navigator_objects;
 pub mod native_connection_folders;
+pub mod native_connection_export;
 mod native_saved_tunnels;
 mod native_mcp_inventory;
 pub use native_mcp_inventory::{NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport, SavedMcpClientSummary};
@@ -2441,7 +2443,28 @@ impl NativeNewQueryShortcut {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
+    fn supports_native_connection_export(&self) -> bool { false }
+
+    fn begin_native_connection_export(
+        &mut self, _request: native_connection_export::Request,
+    ) -> Result<(), native_connection_export::Failure> {
+        Err(native_connection_export::Failure::Unavailable)
+    }
+
+    fn poll_native_connection_export(&mut self) -> Option<native_connection_export::Delivery> { None }
+
     fn supports_native_saved_delete(&self) -> bool { false }
+
+    fn native_navigator_objects_attachment(&self) -> Option<native_navigator_objects::Attachment> {
+        None
+    }
+
+    fn begin_native_navigator_objects(
+        &mut self, _request: native_navigator_objects::Request,
+    ) -> Result<native_navigator_objects::Pending, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
 
     fn native_connected_saved_delete_owner(&self) -> Option<native_sql_close::Owner> { None }
 
