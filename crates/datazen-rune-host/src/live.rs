@@ -4713,6 +4713,30 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn supports_native_er_export(&self) -> bool { true }
+
+    fn save_native_er_export(
+        &mut self,
+        attachment: &datazen_ui_api::native_navigator_objects::Attachment,
+        format: datazen_ui_api::NativeErExportFormat,
+        destination: &std::path::Path,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        const FAILED: &str = "Could not save the ER diagram.";
+        if !format.allows_destination(destination) || !format.allows_bytes(bytes) {
+            return Err(FAILED.into());
+        }
+        let session = self.session.lock().map_err(|_| FAILED.to_owned())?;
+        if navigator_objects::attachment(&session).as_ref() != Some(attachment) {
+            return Err(FAILED.into());
+        }
+        // Keep the attachment stable across the actual atomic no-clobber
+        // commit. The caller is the same UI event that rechecked the graph.
+        let saved = crate::jobs::save_new_bytes(destination, bytes).map_err(|_| FAILED.to_owned());
+        drop(session);
+        saved
+    }
+
     fn supports_native_saved_delete(&self) -> bool {
         self.saved_delete_supported
     }

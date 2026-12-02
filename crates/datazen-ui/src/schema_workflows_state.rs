@@ -85,6 +85,8 @@ impl AppState {
     /// else the first.
     pub fn open_er(&mut self) {
         self.er_open_menu.close();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.er_native_export.clear();
         let catalog = self.catalog();
         let Some(database) = catalog.databases.first() else {
             return;
@@ -127,6 +129,8 @@ impl AppState {
     }
     pub fn close_er(&mut self) {
         self.er_open_menu.close();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.er_native_export.clear();
         self.er_schema = None;
         self.er_selected = None;
         self.er_search.clear();

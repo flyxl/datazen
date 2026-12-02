@@ -2565,6 +2565,32 @@ pub enum NativeBinaryFileSaveOutcome {
     PublishedDurabilityUnknown,
 }
 
+/// The file suffix is part of the confirmed local ER export intent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeErExportFormat {
+    Svg,
+    Png,
+}
+impl NativeErExportFormat {
+    pub fn extension(self) -> &'static str {
+        match self { Self::Svg => "svg", Self::Png => "png" }
+    }
+
+    pub fn allows_destination(self, path: &std::path::Path) -> bool {
+        path.is_absolute() && path.extension().and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(self.extension()))
+    }
+
+    pub fn allows_bytes(self, body: &[u8]) -> bool {
+        match self {
+            Self::Svg => body.len() <= 2 * 1024 * 1024
+                && body.starts_with(b"<svg xmlns=\"http://www.w3.org/2000/svg\"")
+                && body.ends_with(b"</svg>"),
+            Self::Png => body.len() <= 36 * 1024 * 1024 && body.starts_with(b"\x89PNG\r\n\x1a\n"),
+        }
+    }
+}
+
 /// The desktop host's seam into the shared UI. The desktop process wires it
 /// one use case at a time — H3 fills in `list_connections`, H4
 /// `read_table_page`, H5 `commit_cells` — and until a method is wired it
@@ -2577,6 +2603,20 @@ pub enum NativeBinaryFileSaveOutcome {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
+    fn supports_native_er_export(&self) -> bool { false }
+
+    /// The caller must recheck the mounted ER snapshot after a user-selected
+    /// picker destination. Native rechecks the live attachment in the writer.
+    fn save_native_er_export(
+        &mut self,
+        _attachment: &native_navigator_objects::Attachment,
+        _format: NativeErExportFormat,
+        _destination: &std::path::Path,
+        _bytes: &[u8],
+    ) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
     fn begin_owned_binary_file_save(
         &mut self,
         _destination: std::path::PathBuf,
