@@ -1,9 +1,9 @@
-//! Preview the accepted SQLite table read, never an editable draft.
+//! Preview a fresh SQLite read using the accepted table shape, never an editable draft.
 use crate::{
     components::filter::filter_sql_preview_dialog::{CountStrategy, FilterSqlPreviewDialog, TableReadPreviewSql},
     components::filter_editor::preview_sql_button, state_def::AppState,
 };
-use datazen_ui_api::{NativeAppliedTablePlan, NativeTablePlanCount};
+use datazen_ui_api::{AdapterJob, NativeAppliedTablePlan, NativeTablePlanCount};
 use rune::El;
 use std::rc::Rc;
 use super::freeze::{header_lease, HeaderLease};
@@ -84,16 +84,33 @@ pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
         let Some(lease) = lease else { return };
         if !owned(s).is_some_and(|(current, _)| current == lease) { return; }
         s.grid.filter_sql_copied_until = None;
-        s.grid.filter_sql_epoch = s.grid.filter_sql_epoch.wrapping_add(1);
-        s.grid.filter_sql_menu = Some((lease, s.grid.filter_sql_epoch));
+        s.filter_sql_request_id = s.filter_sql_request_id.wrapping_add(1);
+        let epoch = s.filter_sql_request_id;
+        let table = s.grid.table_label().to_owned();
+        let sort = s.manual_sort_for_table(&table).cloned();
+        let request = AdapterJob::PreviewTableRead { epoch, table, page: s.table_page,
+            page_size: s.table_page_size(), sort, filter: s.filter.clone() };
+        s.grid.filter_sql_menu = Some((lease, epoch));
+        s.grid.filter_sql_result = match s.desktop.begin_job(request) {
+            true => None, // loading, never substitute the preceding read
+            false => Some(Err(crate::i18n::t("tableData.loadFailed").into())),
+        };
     })))
+}
+
+pub(crate) fn deliver(s: &mut AppState, epoch: u64, result: Result<NativeAppliedTablePlan, String>) {
+    let Some((lease, active)) = s.grid.filter_sql_menu else { return; };
+    if s.grid.filter_sql_result.is_none() && active == epoch && alive(s, lease, epoch) {
+        s.grid.filter_sql_result = Some(result);
+    }
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some((lease, epoch)) = state.grid.filter_sql_menu else { return };
     if !alive(state, lease, epoch) { return; }
-    let Some((_, plan)) = owned(state) else { return };
-    let preview = TableReadPreviewSql {
+    let result = state.grid.filter_sql_result.as_ref();
+    let error = result.and_then(|r| r.as_ref().err()).map(String::as_str);
+    let preview = result.and_then(|r| r.as_ref().ok()).map(|plan| TableReadPreviewSql {
         data_sql: plan.data_sql.clone(),
         count_sql: plan.count_sql.clone(),
         exact_count_sql: plan.exact_count_sql.clone(),
@@ -102,11 +119,12 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             NativeTablePlanCount::Estimated => CountStrategy::Estimated,
             NativeTablePlanCount::Unsupported => CountStrategy::Unsupported,
         },
-    };
+    });
     FilterSqlPreviewDialog::<AppState>::new()
         .open(true)
         .open_epoch(epoch)
-        .preview(Some(&preview))
+        .preview(preview.as_ref())
+        .error(error)
         .copied(state.grid.filter_sql_copied_until.is_some())
         .on_copy_tx(move |s, tx| {
             if alive(s, lease, epoch) {
@@ -116,6 +134,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .copy_guard(move |s| alive(s, lease, epoch))
         .on_close_tx(move |s, tx| {
             if alive(s, lease, epoch) {
+                s.grid.filter_sql_result = None;
                 s.grid.filter_sql_menu = None;
                 tx.focus("filter-preview-sql", tx.by_keys());
             }

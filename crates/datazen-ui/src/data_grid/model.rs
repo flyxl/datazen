@@ -42,7 +42,7 @@ pub struct DataGrid {
     pub(super) filter_panel_owner: Option<(u32, u32)>,
     pub(super) filter_sql_owner: Option<(u32, u32, u32)>,
     pub(super) filter_sql_menu: Option<(super::freeze::HeaderLease, u64)>,
-    pub(super) filter_sql_epoch: u64,
+    pub(super) filter_sql_result: Option<Result<datazen_ui_api::NativeAppliedTablePlan, String>>,
     pub(super) filter_sql_copied_until: Option<f64>,
     columns: Vec<String>,
     column_types: Vec<String>,
@@ -123,7 +123,7 @@ impl DataGrid {
             filter_panel_owner: None,
             filter_sql_owner: None,
             filter_sql_menu: None,
-            filter_sql_epoch: 0,
+            filter_sql_result: None,
             filter_sql_copied_until: None,
             columns: Vec::new(),
             column_types: Vec::new(),
@@ -491,6 +491,7 @@ impl DataGrid {
         self.applied_plan = None;
         self.filter_sql_owner = None;
         self.filter_sql_menu = None;
+        self.filter_sql_result = None;
         self.columns = page.columns.clone();
         self.displayed = None;
         self.display_revision = self.display_revision.wrapping_add(1);

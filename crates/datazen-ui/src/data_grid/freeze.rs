@@ -374,6 +374,20 @@ mod tests {
         use datazen_ui_api::{AdapterDelivery, ColumnFilter, NativeAppliedTablePlan, NativeTablePage,
             NativeTablePlanCount, NativeTableRowCount};
         use rune::{Env, Key, KeyEvent, Mods, Runtime};
+        struct PreviewOnly;
+        impl datazen_ui_api::DesktopAdapter for PreviewOnly {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+            fn read_table_page(&mut self, _: &str, _: u32, _: u32,
+                _: Option<&datazen_ui_api::ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage,String> {
+                panic!("preview must not read data")
+            }
+            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32,String> {
+                panic!("preview must not write data")
+            }
+            fn begin_job(&mut self, job: datazen_ui_api::AdapterJob) -> bool {
+                matches!(job, datazen_ui_api::AdapterJob::PreviewTableRead { .. })
+            }
+        }
         fn deliver(s: &mut AppState, value: Option<&str>, data_sql: &str) {
             let filter = value.map(|v| ColumnFilter { column: "id".into(), contains: v.into() });
             s.filter = filter.clone();
@@ -399,6 +413,7 @@ mod tests {
         }
         for (dark, size) in [(false, (1440.0, 900.0)), (true, (960.0, 640.0))] {
             let mut s = customer_table();
+            s.desktop = Box::new(PreviewOnly);
             let unfiltered = "SELECT id FROM customers LIMIT 25";
             let a = "SELECT id FROM customers WHERE id LIKE '%甲%'";
             let b = "SELECT id FROM customers WHERE id LIKE '%乙%'";
@@ -415,6 +430,16 @@ mod tests {
                 rt.state.grid.filter_panel_value.text = "未提交".into();
                 rt.frame(0.0);
                 click(&mut rt, "filter-preview-sql");
+                assert!(rt.find("filter-sql-preview-loading").is_some());
+                let epoch = rt.state.filter_sql_request_id;
+                rt.state.deliver_host_job(AdapterDelivery::TableReadPreview { epoch: epoch - 1,
+                    result: Err("stale result".into()) });
+                assert!(rt.state.grid.filter_sql_result.is_none());
+                rt.state.deliver_host_job(AdapterDelivery::TableReadPreview { epoch, result: Ok(
+                    NativeAppliedTablePlan { data_sql: sql.into(), count_sql: None,
+                        exact_count_sql: "SELECT COUNT(*) FROM customers".into(),
+                        count_kind: NativeTablePlanCount::Exact }) });
+                rt.frame(0.0);
                 assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("filter-sql-preview-data-text")
                     && e.text.as_deref() == Some(sql)));
                 click(&mut rt, "filter-sql-preview-copy");
@@ -428,6 +453,11 @@ mod tests {
                     && e.key.as_deref() == Some("filter-preview-sql")));
             }
             click(&mut rt, "filter-preview-sql");
+            let epoch = rt.state.filter_sql_request_id;
+            rt.state.deliver_host_job(AdapterDelivery::TableReadPreview { epoch,
+                result: Err("synthetic schema unavailable".into()) });
+            rt.frame(0.0);
+            assert!(rt.find("filter-sql-preview-error").is_some());
             rt.state.read_generation += 1; // a sort/page reload superseded this snapshot
             assert!(super::super::filter_sql::retire_stale(&mut rt.state, 0.0));
             rt.frame(0.0);

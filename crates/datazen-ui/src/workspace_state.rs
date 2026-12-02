@@ -1245,6 +1245,9 @@ impl AppState {
                     }
                 }
             }
+            AdapterDelivery::TableReadPreview { epoch, result } => {
+                crate::data_grid::filter_sql::deliver(self, epoch, result);
+            }
             AdapterDelivery::TablePage { generation, page } => {
                 let page = page.map(|page| NativeTablePage {
                     applied_plan: None,

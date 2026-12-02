@@ -927,6 +927,20 @@ pub async fn preview_table_read(
     context: RequestContext,
     runner: &dyn TargetCommandRunner,
 ) -> Result<TableReadPreviewSql, TableReadError> {
+    preview_table_read_with_order(driver, request, revision, context, runner, NativeTableDefaultOrder::Driver).await
+}
+
+/// Assemble the next read using the native table's default ordering policy.
+/// Obtains current schema through the existing metadata path, but never runs
+/// the generated data or count statements.
+pub async fn preview_table_read_with_order(
+    driver: &dyn DatabaseDriver,
+    request: TableReadPreviewRequest,
+    revision: Counter,
+    context: RequestContext,
+    runner: &dyn TargetCommandRunner,
+    native_default_order: NativeTableDefaultOrder,
+) -> Result<TableReadPreviewSql, TableReadError> {
     validate_read_context(&request.context)?;
     if request.page_size == 0 || request.page_size > 10000 {
         return Err(TableReadError::Validation("Invalid table page size".into()));
@@ -965,7 +979,7 @@ pub async fn preview_table_read(
         raw_where,
         count_strategy: request.count_strategy,
         default_order_columns: request.default_order_columns.as_deref(),
-        native_default_order: NativeTableDefaultOrder::Driver,
+        native_default_order,
         after_key: request.after_key.as_deref(),
         require_keyset: request.require_keyset.unwrap_or(false),
         cursor_depth: request.cursor_depth.unwrap_or(0),
