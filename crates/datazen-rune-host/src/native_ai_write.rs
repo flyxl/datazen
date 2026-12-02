@@ -27,7 +27,6 @@ use datazen_ui_api::{
     },
     NativeQueryDatabase,
 };
-use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -38,8 +37,10 @@ use super::{
     permits_review,
 };
 use crate::{
-    ai_profiles::NativeAiProfileStore, backend::HostProfiles,
+    ai_profiles::NativeAiProfileStore,
+    backend::{profile_review::fingerprint, HostProfiles, HostSessionBackend},
     native_approval_bridge::ApprovalBridge,
+    settings::{settings_path, FileSettingsRepository},
 };
 
 const MAX_PENDING: usize = 32;
@@ -69,7 +70,7 @@ pub(super) struct ReviewHost {
     session: Arc<Mutex<LiveSession>>,
     runtime: Arc<RuntimeConnectionUseCases>,
     profiles: Arc<HostProfiles>,
-    settings: Arc<Mutex<serde_json::Value>>,
+    execution_backend: Arc<HostSessionBackend>,
     store: WriteProposalStore,
     pending: Mutex<HashMap<String, Pending>>,
     applying: AtomicBool,
@@ -84,7 +85,7 @@ impl ReviewHost {
         session: Arc<Mutex<LiveSession>>,
         runtime: Arc<RuntimeConnectionUseCases>,
         profiles: Arc<HostProfiles>,
-        settings: Arc<Mutex<serde_json::Value>>,
+        execution_backend: Arc<HostSessionBackend>,
     ) -> Self {
         Self {
             data_dir,
@@ -94,7 +95,7 @@ impl ReviewHost {
             session,
             runtime,
             profiles,
-            settings,
+            execution_backend,
             store: WriteProposalStore::new(),
             pending: Mutex::new(HashMap::new()),
             applying: AtomicBool::new(false),
@@ -169,7 +170,7 @@ impl ReviewHost {
                 turn: turn.into(),
                 model_id: model_id.into(),
                 target: target.clone(),
-                profile_digest: profile_digest(&config)?,
+                profile_digest: fingerprint(&config).map_err(|_| ApprovalError)?,
                 revision: self.profiles.revision_of(&target.database.connection_id),
                 expires_at: DateTime::parse_from_rfc3339(&proposal.expires_at)
                     .map_err(|_| ApprovalError)?
@@ -300,6 +301,13 @@ impl ReviewHost {
             .get(&request.token)
             .cloned()
             .ok_or(ApprovalError)?;
+        // The runtime resolves a fresh profile for resource acquisition and
+        // again for command dispatch. Bind those reads to the reviewed profile.
+        let _profile = self
+            .execution_backend
+            .profile_review
+            .pin(&record.target.database.connection_id, record.profile_digest)
+            .map_err(|_| ApprovalError)?;
         let verified = self.verify_apply(&request, &record).await;
         if verified.is_err() {
             let _ = self.audit(&request.token, &record, "rejected", None);
@@ -383,7 +391,7 @@ impl ReviewHost {
             return Err(ApprovalError);
         }
         let config = self.profile(&record.target).await?;
-        if profile_digest(&config)? != record.profile_digest
+        if fingerprint(&config).map_err(|_| ApprovalError)? != record.profile_digest
             || self.profiles.revision_of(&request.connection_id) != record.revision
             || !self.still_attached(&record.target)
         {
@@ -431,10 +439,13 @@ impl ReviewHost {
     }
 
     fn safe_mode(&self) -> Result<bool, ApprovalError> {
-        self.settings
-            .lock()
-            .map(|settings| native_safe_mode(&settings))
-            .map_err(|_| ApprovalError)
+        let settings = FileSettingsRepository::open(&settings_path(&self.data_dir))
+            .strict_document()
+            .map_err(|_| ApprovalError)?;
+        if !settings.is_object() {
+            return Err(ApprovalError);
+        }
+        Ok(native_safe_mode(&settings))
     }
 
     fn audit(
@@ -483,11 +494,4 @@ fn safe_identity(value: &str) -> bool {
         && !value
             .chars()
             .any(|ch| ch.is_control() || matches!(ch, '/' | '\\'))
-}
-
-fn profile_digest(
-    config: &datazen_driver_api::ConnectionConfig,
-) -> Result<[u8; 32], ApprovalError> {
-    let config = serde_json::to_vec(config).map_err(|_| ApprovalError)?;
-    Ok(Sha256::digest(config).into())
 }

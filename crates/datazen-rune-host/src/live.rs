@@ -804,6 +804,7 @@ pub struct LiveAdapter {
     /// The host's execution runtime (N5): the use cases the commit, query
     /// and sync paths run through. Exposed for the job flows that follow.
     runtime: Arc<RuntimeConnectionUseCases>,
+    execution_backend: Arc<crate::backend::HostSessionBackend>,
     /// The settings use case over the settings file (N8), with the document
     /// cached in memory — reads are memory-speed, writes go through.
     settings: datazen::settings::application::SettingsService,
@@ -957,7 +958,7 @@ impl LiveAdapter {
         });
         // N5: the execution runtime over the three host parts, sharing the
         // one repository with the adapter's connection use case.
-        let (runtime, _backend, profiles) = crate::backend::assemble_runtime(
+        let (runtime, execution_backend, profiles) = crate::backend::assemble_runtime(
             Arc::clone(&registry),
             Arc::clone(&repository),
             data_dir,
@@ -2010,6 +2011,7 @@ impl LiveAdapter {
             service,
             session,
             runtime,
+            execution_backend,
             settings,
             settings_document,
             #[cfg(feature = "native-sql-formatter")]
@@ -4771,7 +4773,7 @@ impl DesktopAdapter for LiveAdapter {
             self.native_ai_chat = native_ai_chat::NativeAiChat::new(
                 self.data_dir.clone(), self.ai_profiles.clone(), self.approvals.clone(), self.service.clone(),
                 self.session.clone(), self.runtime.clone(), self.profiles.clone(),
-                self.settings_document.clone(),
+                self.execution_backend.clone(),
             ).ok();
         }
         self.native_ai_chat.as_mut()?.begin(request)
