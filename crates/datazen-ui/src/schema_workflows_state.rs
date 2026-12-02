@@ -115,6 +115,7 @@ impl AppState {
             self.er_zoom = 1.0;
             self.er_pan = (0.0, 0.0);
             self.er_positions.clear();
+            self.er_collapsed_overrides.clear();
             self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
             self.er_graph_interaction.reset();
             self.er_auto_fit_pending = true;
@@ -134,6 +135,7 @@ impl AppState {
         self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
         self.er_graph_interaction.reset();
         self.er_auto_fit_pending = false;
+        self.er_collapsed_overrides.clear();
     }
 
     /// The selected table tab's title, if any.

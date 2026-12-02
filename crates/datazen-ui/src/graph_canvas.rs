@@ -104,10 +104,18 @@ pub struct GraphDecorations {
     pub column_count: bool,
     pub read_only_ports: bool,
     pub relationship_label_tone: Option<Color>,
+    pub relation_caption_help: HashMap<String,String>,
+    pub collapse: Option<GraphCollapseStyle>,
     /// Size from the canvas's actual last draw; omitted for consumers without viewport decoration.
     pub viewport_size: Option<[f32; 2]>,
     pub dots: Option<Color>,
     pub minimap: Option<GraphMinimapStyle>,
+}
+
+#[derive(Clone)]
+pub struct GraphCollapseStyle {
+    pub expand: String,
+    pub collapse: String,
 }
 
 #[derive(Clone)]
@@ -127,6 +135,7 @@ pub struct GraphBadge {
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphAction {
     Select{node:String}, ToggleColumn{anchor:GraphAnchor}, RemoveNode{node:String},
+    ToggleCollapse{node:String},
     ActivateAnchor{anchor:GraphAnchor}, SelectEdge{edge:String}, Link{from:GraphAnchor,to:GraphAnchor},
     Move{node:String,position:GraphPoint}, Viewport{viewport:GraphViewport}, Measure{size:[f32;2]},
     MeasureCanvas{rect:[f32;4]}, MeasureAnchor{anchor:GraphAnchor,rect:[f32;4]},
@@ -383,26 +392,34 @@ pub fn render_decorated_graph<S:'static>(
         let end=points[points.len()-1];let prior=points[points.len()-2];
         let sign=if end[0]>prior[0]{1.0}else{-1.0};let [x,y]=[end[0]-min_x,end[1]-min_y];
         let shape=shape.fill(vec![[x,y],[x-sign*7.0,y-3.5],[x-sign*7.0,y+3.5]],ink);
-        world=world.child(canvas(shape).key(format!("{prefix}-edge-{}",edge.id)).absolute(min_x,min_y)
-            .size(max_x-min_x,max_y-min_y).a11y_hidden());
+        let caption_help=decor.relation_caption_help.get(&edge.id);
+        let mut path=canvas(shape).key(format!("{prefix}-edge-{}",edge.id)).absolute(min_x,min_y)
+            .size(max_x-min_x,max_y-min_y).a11y_hidden();
+        if !edge.selectable {
+            if let Some(help)=caption_help { path=path.help(help.clone()); }
+        }
+        world=world.child(path);
         if edge.label.is_some()||edge.selectable {
             let label=edge.label.as_deref().unwrap_or(&edge.id);
-            let Some(bounds @ label_placement::Rect(x,y,w,h))=
-                label_placement::place(label,&points,&card_bounds,&chip_bounds) else { continue; };
+            let static_tone=decor.relationship_label_tone.filter(|_|!edge.selectable);
+            let static_font=rune::tok::TextStyle::new(10.0,400.0);
+            let bounds=if static_tone.is_some(){
+                let shaped_width=rune::text::measure(label,&[],static_font,None).0;
+                label_placement::place_read_only(shaped_width,&points,&card_bounds,&chip_bounds)
+            }else{label_placement::place(label,&points,&card_bounds,&chip_bounds)};
+            let Some(bounds @ label_placement::Rect(x,y,w,h))=bounds else{continue;};
             chip_bounds.push(bounds);
-            let mut title=text(label.to_owned()).w(w-8.0).truncate();
-            if !edge.selectable {
-                if let Some(tone)=decor.relationship_label_tone{
-                    title=title.key(format!("{prefix}-relation-caption-{}",edge.id))
-                        .font(rune::tok::TextStyle::new(10.0,400.0)).color(tone);
-                }else{
-                    title=title.font(type_::LABEL).color(palette.text);
-                }
-            }else{
-                title=title.font(type_::LABEL).color(palette.text);
-            }
+            let title=if let Some(tone)=static_tone {
+                text(label.to_owned()).key(format!("{prefix}-relation-caption-{}",edge.id))
+                    .font(static_font).color(tone)
+            } else {
+                text(label.to_owned()).w(w-8.0).truncate().font(type_::LABEL).color(palette.text)
+            };
             let mut chip=row().absolute(x,y).size(w,h).px(4.0).center_y().radius(3.0)
                 .fill(palette.background).child(title);
+            if !edge.selectable {
+                if let Some(help)=caption_help { chip=chip.help(help.clone()); }
+            }
             if edge.selectable {
                 let emit_event=port.event.clone();let id=edge.id.clone();
                 let key=format!("{prefix}-edge-label-{}",edge.id);
@@ -416,8 +433,21 @@ pub fn render_decorated_graph<S:'static>(
     }
     for n in &view.nodes {
         let id=n.id.clone();let select=id.clone();let h=port.event.clone();
-        let mut header=row().h(m.header).w_full().px(8.0).center_y().gap(4.0)
-            .child(text(n.title.clone()).key(format!("{prefix}-title-{id}")).font(type_::TITLE).color(palette.text).grow(1.0).truncate());
+        let mut header=row().h(m.header).w_full().px(8.0).center_y().gap(4.0);
+        if let Some(style)=decor.collapse.as_ref().filter(|_|!n.columns.is_empty()){
+            let action_id=id.clone();let handler=port.event.clone();
+            let key=format!("{prefix}-collapse-{id}");
+            let expanded=n.summary.is_none();
+            let label=if expanded{&style.collapse}else{&style.expand};
+            let toggle=move |s:&mut S,tx:&mut Tx|emit(&handler,s,tx,owner,GraphAction::ToggleCollapse{node:action_id.clone()});
+            let button=row().key(key.clone()).role("button").label(format!("{} · {}",label,n.title))
+                .help(label.clone()).focusable(true).checked(expanded).size(18.0,m.header-6.0)
+                .center().focus_ring(2.0,1.0,palette.accent)
+                .child(text(if expanded{"⌄"}else{"›"}).font(type_::LABEL).color(palette.muted))
+                .on_press_tx(toggle.clone());
+            header=header.child(crate::ui::dialog::focused_enter(button,key,toggle));
+        }
+        header=header.child(text(n.title.clone()).key(format!("{prefix}-title-{id}")).font(type_::TITLE).color(palette.text).grow(1.0).truncate());
         if let Some(fill) = decor.heading_fill {
             header = header.radius(6.0).fill(fill);
         }
@@ -501,7 +531,7 @@ pub fn render_decorated_graph<S:'static>(
         for n in &view.nodes {
             let id=&n.id;
             let left=n.position.x;let right=left+m.width;
-            let centre=n.position.y+n.height_with(m)*0.5;
+            let centre=n.position.y+if n.summary.is_some(){m.header*0.5}else{n.height_with(m)*0.5};
             // These are the mirrored node-level fallback marks, like React.
             world=world.child(dot(id,"node","left",left,centre,3.2))
                 .child(dot(id,"node","right",right,centre,3.2));

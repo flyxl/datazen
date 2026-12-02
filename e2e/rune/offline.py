@@ -2820,6 +2820,20 @@ class OfflineJourneys:
         self.assertGreater(geometry(stats, "er-viewport-controls")[1],
                            geometry(stats, "er-diagram-search")[1] + 450)
 
+        # True measured caption, not merely an untruncated string in the tree.
+        label_w = geometry(stats, "er-relation-caption-inventory-0")[2]
+        canvas_scale = geometry(stats, "er-diagram-world")[2] / geometry(stats, "er-canvas")[2]
+        self.assertGreater(label_w / canvas_scale, 46)
+        collapse = tap(6.2, "er-collapse-inventory")
+        collapsed = self.replay([*opened, collapse], until=7.8)
+        self.expect_rendered(collapsed, key="er-collapsed-inventory", within="er-box-inventory")
+        self.expect_rendered(collapsed, key=edge_key, within="er-canvas")
+        self.assertFalse(visible(collapsed, key="er-port-inventory-1-right"))
+        self.assertLess(geometry(collapsed, "er-box-inventory")[3], geometry(stats, "er-box-inventory")[3])
+        expanded = self.replay([*opened, collapse, tap(7.9, "er-collapse-inventory")], until=9)
+        self.expect_rendered(expanded, key="er-port-inventory-1-right", within="er-canvas")
+        self.expect_rendered(expanded, key=edge_key, within="er-canvas")
+
         drag = {**tap(6.2, "er-title-inventory"), "type": "drag", "dx": 45, "dy": 110, "dur": .7}
         moved = self.replay([*opened, drag], until=8.1)
         self.expect_rendered(moved, key=edge_key, within="er-canvas")

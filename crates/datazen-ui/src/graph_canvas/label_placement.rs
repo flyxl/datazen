@@ -31,6 +31,28 @@ fn ideal_width(label: &str) -> f32 {
     (budget + 12.0).clamp(MIN_WIDTH, MAX_WIDTH)
 }
 
+/// Read-only captions use the actual shaped text width. Unlike selectable
+/// chips, they must not cap/truncate a full caption when the corridor fits it.
+pub(super) fn place_read_only(
+    shaped_width: f32, route: &[[f32; 2]], cards: &[Rect], chips: &[Rect],
+) -> Option<Rect> {
+    let a = route.first()?;
+    let b = route.last()?;
+    if !shaped_width.is_finite() || shaped_width <= 0.0
+        || [a[0], a[1], b[0], b[1]].iter().any(|n| !n.is_finite()) { return None; }
+    let w = shaped_width.ceil() + 10.0;
+    let h = 16.0;
+    if (b[0]-a[0]).abs() < w+2.0*CLEARANCE { return None; }
+    let [cx,cy] = [(a[0]+b[0])*0.5, (a[1]+b[1])*0.5];
+    for y in [cy,cy-h,cy+h] {
+        let rect=Rect(cx-w*0.5,y-h*0.5,w,h);
+        if rect.valid() && cards.iter().chain(chips).all(|r| r.valid() && rect.separated(*r)) {
+            return Some(rect);
+        }
+    }
+    None
+}
+
 pub(super) fn place(
     label: &str,
     route: &[[f32; 2]],
@@ -96,6 +118,14 @@ pub(super) fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_static_caption_uses_full_shaped_width_in_the_real_corridor() {
+        let route=[[260.0,240.0],[315.0,240.0],[315.0,228.0],[370.0,228.0]];
+        let cards=[Rect(0.0,168.0,260.0,110.0),Rect(370.0,180.0,260.0,86.0)];
+        assert_eq!(place_read_only(62.0,&route,&cards,&[]),Some(Rect(279.0,226.0,72.0,16.0)));
+        assert!(place_read_only(104.0,&route,&cards,&[]).is_none());
+    }
 
     #[test]
     fn two_composite_edges_fit_wholly_between_cards_and_stack() {
