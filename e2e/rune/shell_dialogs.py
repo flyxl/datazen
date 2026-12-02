@@ -1,6 +1,8 @@
 """Shell dialogs through the stock Native application and a disposable SQLite file."""
 
 import json
+import sqlite3
+from contextlib import closing
 
 from offline import key
 from scenarios import fixture, query_steps, tap, visible
@@ -9,6 +11,10 @@ from scenarios import fixture, query_steps, tap, visible
 class ShellDialogJourneys:
     def set_shell_fixture(self, theme):
         fixture(self.store, self.db)
+        # The live SQLite driver puts writable profiles in WAL mode at open.
+        # Capture the physical baseline after this one-time header change.
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
         (self.root / "settings.json").write_text(
             json.dumps({"ui": {"language": "en", "themeMode": theme}}), encoding="utf-8",
         )
@@ -36,7 +42,7 @@ class ShellDialogJourneys:
         self.expect_rendered(shown, key=dialog)
         self.expect_rendered(shown, key="result-message-text", within=dialog)
         self.assertFalse(visible(shown, key="query-loading"))
-        self.assertFalse(visible(shown, key="tab-3"), "Mod-N is held by the modal")
+        self.assertFalse(visible(shown, key="tab-2"), "Mod-N is held by the modal")
         self.assert_shell_focused(shown, f"{dialog}-close")
         message = next(n["text"] for n in shown["elements"] if n.get("key") == "result-message-text")
         self.assertIn("The SQLite statement is not complete.", message)
@@ -68,7 +74,7 @@ class ShellDialogJourneys:
 
         shown = self.replay(opened, until=11.1, size="960x640")
         self.expect_rendered(shown, key=dialog)
-        self.expect_rendered(shown, key="running-close-dialog-code-text", text=sql, within=dialog)
+        self.expect_rendered(shown, key="running-close-dialog-code-text", text=sql.removesuffix(";"), within=dialog)
         self.expect_rendered(shown, key="confirm-dialog-cancel", within=dialog)
         self.expect_rendered(shown, key="confirm-dialog-ok", within=dialog)
         self.assert_shell_focused(shown, f"{dialog}-close")
@@ -77,7 +83,7 @@ class ShellDialogJourneys:
             *opened, key(11.3, "n", cmd=True), key(11.75, "Escape"),
         ], until=12.6, size="960x640")
         self.assertFalse(visible(declined, key=dialog))
-        self.assertFalse(visible(declined, key="tab-3"), "the covered worksheet ignored Mod-N")
+        self.assertFalse(visible(declined, key="tab-2"), "the covered worksheet ignored Mod-N")
         self.expect_rendered(declined, key="query-loading")
         self.assert_shell_focused(declined, editor)
 
