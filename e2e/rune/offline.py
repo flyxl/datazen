@@ -2862,13 +2862,35 @@ class OfflineJourneys:
 
     def test_legacy_er_export_uses_owned_native_picker_and_no_clobber(self):
         """Open the live SQLite ER toolbar; only the OS answer is scripted."""
+        import math
+        import struct
+        import zlib
+        import xml.etree.ElementTree as xml
+
         fixture(self.store, self.db)
+        saved_profile = json.loads(self.store.read_text(encoding="utf-8"))
+        saved_profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(saved_profile), encoding="utf-8")
         with sqlite3.connect(self.db) as db:
             db.executescript("""
                 CREATE TABLE "仓库" (code TEXT PRIMARY KEY);
                 CREATE TABLE inventory(code TEXT REFERENCES "仓库"(code));
             """)
+        original_db = self.db.read_bytes()
         opened = [OPEN[0], tap(3.0, "content-toolbar-er-diagram-button")]
+        def capture(actions, until):
+            return self.replay(actions, until=until, size="960x640")
+        def rect(scene, key_name):
+            return next(item["rect"] for item in scene["elements"]
+                        if item.get("key") == key_name and not item.get("exiting"))
+        def focused(scene, key_name):
+            self.assertTrue(any(item.get("key") == key_name and item.get("focused")
+                                and not item.get("exiting") for item in scene["elements"]))
+        def disjoint(left, right):
+            x, y, w, h = left
+            a, b, r, d = right
+            return x+w <= a or a+r <= x or y+h <= b or b+d <= y
+
         svg_path = self.root / "synthetic-owned-er.svg"
         png_path = self.root / "synthetic-owned-er.png"
         stale_path = self.root / "synthetic-stale-er.svg"
@@ -2876,34 +2898,89 @@ class OfflineJourneys:
         original_path.write_bytes(b"do not replace")
         svg_picker = [*opened, tap(6.7, "er-export-svg")]
 
-        cancel = self.replay([*svg_picker, {"t": 7.5, "type": "file-dialog-cancel"}], until=8.6)
+        keyboard = [*opened, tap(6.4, "er-diagram-search"), key(6.7, "Tab"), key(7.0, "Tab")]
+        focused(capture(keyboard, until=7.2), "er-export-svg")
+        cancel = capture([*keyboard, key(7.3, "Enter"),
+                          {"t": 7.9, "type": "file-dialog-cancel"}], until=8.8)
+        focused(cancel, "er-export-svg")
         for name in ("svg", "png"):
             self.expect_rendered(cancel, key=f"er-export-{name}", within="er-diagram-stats")
+        search_rect, stats_rect, canvas_rect = (rect(cancel, item) for item in
+            ("er-diagram-search", "er-diagram-stats", "er-canvas"))
+        self.assertTrue(disjoint(search_rect, stats_rect), "search cannot cover top-right controls")
+        buttons = [rect(cancel, item) for item in ("er-export-png", "er-export-svg", "er-close")]
+        for x, y, w, h in buttons:
+            self.assertGreater(w, 12)
+            self.assertGreater(h, 12)
+            for bounds in (stats_rect, canvas_rect):
+                a,b,r,d = bounds
+                self.assertTrue(a <= x <= x+w <= a+r+.5 and b <= y <= y+h <= b+d+.5)
+        self.assertTrue(all(disjoint(a,b) for a,b in zip(buttons,buttons[1:])))
         self.assertFalse(visible(cancel, key="er-export-status"))
         self.assertFalse(svg_path.exists() or png_path.exists())
 
-        closed = self.replay([*svg_picker, tap(7.2, "er-close"),
+        closed = capture([*svg_picker, tap(7.2, "er-close"),
                               {"t": 8.0, "type": "file-dialog", "path": str(stale_path)}], until=9.6)
         self.assertFalse(visible(closed, key="er-page"))
         self.assertFalse(stale_path.exists(), "closed diagram must never save through a stale picker")
 
-        occupied = self.replay([*svg_picker, {"t": 7.5, "type": "file-dialog",
+        occupied = capture([*svg_picker, {"t": 7.5, "type": "file-dialog",
                                 "path": str(original_path)}], until=9.4)
         self.expect_rendered(occupied, key="er-export-failed", within="er-export-status")
         self.assertFalse(visible(occupied, key="er-export-status", within="er-diagram-stats"))
+        self.assertTrue(disjoint(rect(occupied, "er-export-status"), rect(occupied, "er-diagram-stats")))
         self.assertEqual(original_path.read_bytes(), b"do not replace")
 
-        saved = self.replay([*svg_picker, {"t": 7.5, "type": "file-dialog",
+        # A successful write proves keyboard Enter opened the same actual picker.
+        saved = capture([*keyboard, key(7.3, "Enter"), {"t": 7.9, "type": "file-dialog",
                              "path": str(svg_path)}], until=9.4)
         self.expect_rendered(saved, key="er-export-saved", within="er-export-status")
         self.assertIn(b'fill="#1a1a2e"', svg_path.read_bytes())
         self.assertIn(b"<path transform=", svg_path.read_bytes())
         self.assertNotIn(b"<text ", svg_path.read_bytes())
+        focused(saved, "er-export-svg")
 
-        saved_png = self.replay([*opened, tap(6.7, "er-export-png"),
+        saved_png = capture([*opened, tap(6.7, "er-export-png"),
                                  {"t": 7.5, "type": "file-dialog", "path": str(png_path)}], until=9.4)
         self.expect_rendered(saved_png, key="er-export-saved", within="er-export-status")
-        self.assertTrue(png_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+        focused(saved_png, "er-export-png")
+        png = png_path.read_bytes()
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(png[12:16], b"IHDR")
+        width, height, depth, color, compression, filter_method, interlace = struct.unpack(">IIBBBBB", png[16:29])
+        self.assertEqual((depth, color, compression, filter_method, interlace), (8, 6, 0, 0, 0))
+        self.assertEqual((width, height), tuple(math.ceil(v) for v in rect(saved_png, "er-canvas")[2:]))
+        svg = xml.fromstring(svg_path.read_bytes())
+        self.assertEqual((width, height), (int(svg.attrib["width"]), int(svg.attrib["height"])))
+        compressed = bytearray()
+        pos = 8
+        while pos + 12 <= len(png):
+            length = struct.unpack_from(">I", png, pos)[0]
+            typ = png[pos+4:pos+8]
+            if typ == b"IDAT":
+                compressed.extend(png[pos+8:pos+8+length])
+            if typ == b"IEND":
+                break
+            pos += length + 12
+        self.assertEqual(typ, b"IEND")
+        raw = zlib.decompress(compressed)
+        stride = width * 4 + 1
+        self.assertEqual(len(raw), stride * height)
+        # The first decoded pixel has no neighbours under any PNG filter.
+        self.assertEqual(raw[1:5], bytes((26,26,46,255)))
+        # All scan lines of a flat RGBA raster have one of these five
+        # filter-specific forms. A differing scan line proves foreground paint.
+        bg = bytes((26,26,46,255))
+        flat_first = {0:bg*width, 1:bg+bytes((width-1)*4), 2:bg*width,
+                      3:bg+bytes(channel - channel//2 for channel in bg)*(width-1),
+                      4:bg+bytes((width-1)*4)}
+        flat_next = {0:bg*width, 1:bg+bytes((width-1)*4), 2:bytes(width*4),
+                     3:bytes(channel - channel//2 for channel in bg)+bytes((width-1)*4),
+                     4:bytes(width*4)}
+        self.assertTrue(any(raw[y*stride+1:(y+1)*stride] !=
+                            (flat_first if y == 0 else flat_next)[raw[y*stride]]
+                            for y in range(height)), "PNG has no foreground")
+        self.assertEqual(self.db.read_bytes(), original_db)
 
     def test_legacy_er_statistics_count_one_declared_relationship_for_composite_fk(self):
         """Migrate er-diagram.ts ER-006 with real SQLite catalog metadata."""

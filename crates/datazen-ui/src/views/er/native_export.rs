@@ -105,11 +105,15 @@ pub(crate) fn controls(s: &AppState, graph: &GraphView, palette: GraphPalette,
             .child(icon(&crate::icons::ICON_DOWNLOAD, 13.0).color(theme.text).a11y_hidden())
             .child(text(short).font(tok::type_::LABEL).color(theme.text));
         if !s.er_native_export.choosing {
-            element = element.focusable(true).on_press_tx(move |s: &mut AppState, tx| {
+            let activate = move |s: &mut AppState, tx: &mut Tx| {
                 if !s.er_native_export.choosing && snap.current(s) {
                     choose(s, tx, snap.clone(), format, key, title);
                 }
-            });
+            };
+            element = crate::ui::dialog::focused_enter(
+                element.focusable(true).focus_highlight(theme.control_off).on_press_tx(activate.clone()),
+                key.to_owned(), activate,
+            );
         }
         element
     };
