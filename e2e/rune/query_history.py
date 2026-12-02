@@ -10,6 +10,9 @@ class QueryHistoryJourney:
     def test_select_snippet_typed_prefix_and_placeholder_navigation(self):
         """Public Query canvas: typed SELECT fragment, editing, backward stops."""
         fixture(self.store, self.db)
+        # This fixture pins the legacy selection keys. The formal Linux
+        # package companion directly tests both wrap settings and paints.
+        (self.root / "settings.json").write_text(json.dumps({"editorSoftWrap": False}))
         start = query_steps("sel*")[:-1]
         tab = lambda at, shift=False: {**key(at, "Tab"), "shift": shift}
         opened = [*start, tab(5.6)]
