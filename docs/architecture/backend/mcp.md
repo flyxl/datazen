@@ -159,7 +159,31 @@ MCP client 配置（Claude Desktop / Cursor 等支持 Streamable HTTP 的客户�
 
 **逐次审批与审计（T19）：** 非只读 SQL、非只读 Workflow、非只读 Redis/桥接调用在 tool body 执行前走 `McpApprovalPort`：Allow once / Deny / 5 分钟超时 / Stop 取消。审批预览只展示经过脱敏的 SQL/参数摘要，不能借预览把凭据带出。审计追加到 App data 下的 `mcp-audit.jsonl`，字段为 who/when/connection/tool/rowCount/decision/requestId，不写 SQL、参数或凭据；查询命令 `mcp_list_audit_log`。审计写失败只 `warn` 并广播 `mcp:audit-error`，不阻断工具调用。批量为每条已执行语句写一行审计，未执行语句也保留 denied/skipped 记录。
 
-Rune 主窗口的审批浮层经 `DesktopAdapter::native_approval_port` 接收脱敏预览，并按请求 ID 返回一次性决定。MCP Server 的 HTTP/stdio 与审批 broker 当前仍由 Tauri 宿主提供。
+**Rune Native 的 Streamable HTTP**
+
+Rune 以进程内审批 broker 将入站请求送到主窗口。当前提供 `query` 工具，接收 `connection_id` 和 `sql`，在保存的连接上执行一条 `INSERT`、`UPDATE` 或 `DELETE`。它采用无状态 Streamable HTTP JSON 响应。每次执行前都需要主窗口的一次性批准，接口只返回请求 ID 和行数。Tauri 的 stdio、工具目录和有状态会话见上文。
+
+1. 在 Native 数据目录的 `settings.json` 中合并以下字段，将示例连接 ID 改为已保存连接的 ID。目录由 `DATAZEN_NATIVE_CONNECTIONS` 的父目录决定，默认是 `${XDG_DATA_HOME:-$HOME/.local/share}/datazen-native`。
+
+   ```json
+   {
+     "mcpHttpEnabled": true,
+     "mcpHttpPort": 0,
+     "mcpAllowedConnectionIds": ["saved-connection-id"],
+     "mcpPermissionMode": "safe_write"
+   }
+   ```
+
+2. 运行 `datazen-native --generate-mcp-token` 并将输出加入 MCP 客户端的 `Authorization: Bearer <token>` 请求头。命令生成随机 token，只在本次调用输出明文，数据目录中只保存哈希于 `mcp-http-token.json`。再次运行会生成替换 token，下次启动 Native 后生效。
+3. 启动 `datazen-native`。配置端口为 `0` 时进程启动日志显示实际端口，客户端使用 `http://127.0.0.1:<port>/mcp`。修改启用状态、端口或 token 后重启 Native。Listener 默认关闭，且仅绑定 IPv4 回环地址。
+
+空连接列表拒绝所有调用。`mcpAllowedDatabases`、`mcpAllowedNamespaces`、`mcpDisabledTools`、连接只读标记及应用 Safe Mode 仍生效。SQLite 的库作用域用 `main`，审批中不展示文件绝对路径。`read_only` 下不会公开该写入工具。设置或保存的连接在等待期间变化时，请求须重新提交。拒绝、退出审批和五分钟超时均不提交 SQL；每次批准绑定同一个原始请求和连接快照。`mcp-audit.jsonl` 记录审批决定和执行回执，不保存 SQL、数据库路径或凭据。
+
+用正式 Native 可执行文件验证本机回环请求和主窗口交互：
+
+```bash
+python3 e2e/rune/mcp_approval.py --bin <datazen-native>
+```
 
 **Data Sync (not exposed via MCP in V1):** GUI Data Sync (`compare_data_sync` / `apply_data_sync` / `execute_data_sync`) is intentionally **not** registered as MCP tools. Row-level sync apply is high-risk write; compare would require runtime `dbSessionId` pairs and table mapping context. External agents should use read-only schema tools (`list_tables`, `get_schema`) plus the GUI or future dedicated APIs if added. Any future MCP exposure must reuse the same permission model: compare-only tools allowed in `read_only`; apply/execute tools blocked by default (`mcpDisabledTools`) and must honor target connection `read_only` gates.
 
