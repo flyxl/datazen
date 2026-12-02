@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-any-column-') as d:
         inp, tree, screen = (out/f'{name}.{suffix}' for suffix in ['script.json','tree.json','png'])
         inp.write_text(json.dumps(script))
         runtime = subprocess.run([str(exe),'--script',str(inp),'--tree',str(tree),'--snap',str(screen),
-            '--theme',args.theme,'--size','1440x900' if args.theme=='light' else '960x640',
+            '--theme',args.theme,'--size','1440x900' if args.theme=='light' else '960x760',
             '--at',str(stop),'--fps','15','--realtime'],env=env,cwd=root,capture_output=True,text=True,timeout=150)
         (out/f'{name}.log').write_text(runtime.stdout+runtime.stderr)
         assert runtime.returncode==0,(name,runtime.stderr)
