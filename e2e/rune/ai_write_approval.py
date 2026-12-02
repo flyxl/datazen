@@ -82,9 +82,10 @@ class AiWriteApprovalJourney(native.NativeJourneys):
             *fill(5.2, "ai-profile-form-model", "fixture"),
             tap(6.0, "ai-profile-form-tab-safety"),
             tap(6.7, "ai-profile-form-preset-enterprise_balanced"),
-            tap(7.4, "ai-profile-save"),
+            tap(7.4, "ai-profile-form-tab-basic"),
+            tap(8.1, "ai-profile-save"),
         ]
-        saved = self.replay(profile, until=8.25)
+        saved = self.replay(profile, until=9.0)
         self.expect_rendered(saved, key="ai-models-list")
         self.assertNotIn(b"fixture-model-key", (self.root / "ai/profiles.enc").read_bytes())
 
