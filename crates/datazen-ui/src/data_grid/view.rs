@@ -845,7 +845,7 @@ fn filter_bar(
             let column_button = picker(state, owner, Picker::Column(None), layer, k);
             let field = TextField::new("filter-condition-value", &state.grid.filter_panel_value)
                 .on_edit(|s: &mut crate::AppState| &mut s.grid.filter_panel_value)
-                .on_submit(move |s: &mut crate::AppState, _| super::filter_sql::apply_panel(s, owner))
+                .on_submit(move |s: &mut crate::AppState, tx| super::filter_sql::finish_row_edit(s, owner, 0, tx))
                 .height(28.0).grow().pad_x(8.0).radius(4.0).border(1.0, k.c.border_base)
                 .label(format!("{column}: {}", super::filter_sql::operator_label(state.grid.filter_panel_operator))).build(dark);
             let operator = picker(state, owner, Picker::Operator(None), layer, k);
@@ -925,7 +925,7 @@ fn filter_bar(
                 let value = TextField::new(&format!("filter-condition-value-{i}"), &extra.value)
                     .on_edit(move |s: &mut crate::AppState| s.grid.filter_extra.get_mut(i)
                         .map(|r| &mut r.value).unwrap_or(&mut s.grid.filter_panel_value))
-                    .on_submit(move |s: &mut crate::AppState, _| super::filter_sql::apply_panel(s, owner))
+                    .on_submit(move |s: &mut crate::AppState, tx| super::filter_sql::finish_row_edit(s, owner, i+1, tx))
                     .height(28.0).grow().border(1.0,k.c.border_base).label(label).build(dark);
                 let remove = Button::new(t("common.remove")).variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
                     .disabled(vm.loading)
