@@ -154,20 +154,7 @@ fn main_titlebar(
     label: String,
     layer: &mut Vec<El>,
 ) -> El {
-    let c = crate::ui::theme::colors(dark);
-    let (left_pad, right_pad) = crate::views::shell_menu::titlebar_padding(cx.chrome_insets());
-    row()
-        .key("datazen-titlebar")
-        .window_drag()
-        .w_full()
-        .h(TITLEBAR_HEIGHT)
-        .center_y()
-        .pl(left_pad)
-        .pr(right_pad)
-        .fill(c.titlebar)
-        .child(crate::views::shell_menu::titlebar_menu(state, dark, layer))
-        .child(crate::views::shell_menu::titlebar_label(label, c.titlebar_fg))
-        .child(crate::views::theme_toggle_slot(state, dark, layer))
+    crate::views::shell_menu::titlebar(state, dark, cx.chrome_insets(), label, None, layer)
 }
 
 /// React's `main-load-error` (`MainPage.tsx:120-128`): the centered danger

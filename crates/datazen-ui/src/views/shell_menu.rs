@@ -1,6 +1,6 @@
 //! Live Windows/Linux titlebar menus and the macOS system Tools menu.
 
-use rune::{row, text, ChromeInsets, Color, El, Key, KeyEvent, TextStyle, Tx};
+use rune::{row, text, ChromeInsets, El, Key, KeyEvent, TextStyle, Tx};
 
 use crate::components::menu_bar::{
     build_menus, next_menu_id, route_menu_action, MenuBar, MenuBarAction, MenuBarItem,
@@ -18,51 +18,72 @@ pub(crate) use macos::install_tools;
 
 const REPORT_ISSUE: &str = "https://github.com/flyxl/datazen/issues/new";
 
-/// Match the original chrome's padding while respecting the real platform
-/// buttons. In Linux, captions are in the OS frame rather than our client
-/// area; do not reserve the React web-caption width or draw duplicate buttons.
-pub(super) fn titlebar_padding(insets: ChromeInsets) -> (f32, f32) {
-    let right = if insets.trailing > 0.0 {
+const TITLEBAR_HEIGHT: f32 = 40.0;
+const TITLEBAR_LEFT: &str = "rune-titlebar-left";
+
+/// Keep both control groups at their native edges. The caption gets a
+/// symmetric lane bounded by the larger of the two occupied edges.
+pub(super) fn titlebar(
+    state: &AppState,
+    dark: bool,
+    insets: ChromeInsets,
+    label: String,
+    leading_control: Option<El>,
+    layer: &mut Vec<El>,
+) -> El {
+    let colors = crate::ui::theme::colors(dark);
+    let left_pad = insets.leading + 12.0;
+    let right_pad = if insets.trailing > 0.0 {
         insets.trailing + 2.0
     } else if cfg!(target_os = "macos") {
         14.0
     } else {
         12.0
     };
-    (insets.leading + 12.0, right)
-}
+    let left = row()
+        .key(TITLEBAR_LEFT)
+        .center_y()
+        .gap(4.0)
+        .children(leading_control)
+        .child(titlebar_menu(state, dark, layer));
+    let toggle = super::theme_toggle_slot(state, dark, layer);
 
-/// The React Windows/Linux chrome reserves 140pt on the right for its
-/// absolutely positioned web captions. Keep the real native controls where
-/// the platform put them and give only the title's strip the missing reserve.
-pub(super) fn titlebar_reference_reserve(right_pad: f32) -> El {
-    let missing = if cfg!(any(target_os = "windows", target_os = "linux")) {
-        (140.0 - right_pad).max(0.0)
-    } else {
-        // macOS already takes its leading traffic-light inset from the host
-        // (zero in fullscreen) and uses the original 14pt trailing padding.
-        0.0
-    };
-    row().key("titlebar-reference-reserve").w(missing).min_w(0.0).shrink()
-}
-
-/// The remaining strip centers the title between the actual left and right
-/// controls. Keep the label independently addressable for shell tooling.
-pub(super) fn titlebar_label(label: impl Into<String>, ink: Color) -> El {
-    row()
+    // Layout reads invalidate this view when the locale or Back button
+    // changes the measured controls. Reserve room for the menu on the
+    // initial frame before its intrinsic size has been measured.
+    let left_width = rune::memo::layout_with(TITLEBAR_LEFT, |rect| rect[2])
+        .unwrap_or(if in_window_menu() { 320.0 } else { 32.0 });
+    let right_width =
+        rune::memo::layout_with("datazen-theme-toggle", |rect| rect[2]).unwrap_or(32.0);
+    let safe_inset = (left_pad + left_width).max(right_pad + right_width);
+    let title = row()
         .key("datazen-titlebar-title")
-        .grow(1.0)
+        .pin(Some(safe_inset), Some(0.0), Some(safe_inset), Some(0.0))
         .min_w(0.0)
         .center()
         .child(
-            text(label.into())
+            text(label)
                 .key("datazen-titlebar-label")
                 .font(TextStyle::new(12.0, 500.0).lh(18.0))
                 .min_w(0.0)
                 .shrink()
                 .truncate()
-                .color(ink),
-        )
+                .color(colors.titlebar_fg),
+        );
+
+    row()
+        .key("datazen-titlebar")
+        .window_drag()
+        .w_full()
+        .h(TITLEBAR_HEIGHT)
+        .center_y()
+        .justify_between()
+        .pl(left_pad)
+        .pr(right_pad)
+        .fill(colors.titlebar)
+        .child(title)
+        .child(left)
+        .child(toggle)
 }
 
 pub(super) fn in_window_menu() -> bool {
