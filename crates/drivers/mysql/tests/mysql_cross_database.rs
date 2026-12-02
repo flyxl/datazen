@@ -733,3 +733,119 @@ async fn read_snapshot_is_repeatable_read_only_and_releases_after_commit() {
         "later snapshot must observe the committed update"
     );
 }
+
+/// Explicitly opt in against two pre-existing dedicated fixture databases
+/// on a local disposable Oracle MySQL 8.0.30+ server. No real user data.
+#[tokio::test]
+#[ignore = "requires a disposable local MySQL server and two dz_fixture_ databases"]
+async fn native_er_catalog_retains_exact_200_tables_and_cross_database_fk_order() {
+    let cfg = load_mysql_config().expect("set local TEST_MYSQL_* fixture environment");
+    assert!(matches!(cfg.host.as_str(), "127.0.0.1" | "::1"));
+    let safe_database = |name: &str| name.starts_with("dz_fixture_") && name.len() <= 64
+        && name.bytes().all(|v| v.is_ascii_alphanumeric() || v == b'_');
+    assert!(safe_database(&cfg.database_a) && safe_database(&cfg.database_b));
+    assert_ne!(cfg.database_a, cfg.database_b);
+    let driver = MysqlDriver::new(false);
+    let seed = driver.connect(&connection_config(&cfg)).await.expect("local synthetic SQL fixture");
+    let qa = |db: &str, table: &str| format!("{}.{}", driver.quote_ident(db), driver.quote_ident(table));
+    let nonce = fresh_probe_name();
+    let parent = format!("{nonce}_target");
+    let child = format!("{nonce}_000");
+    let target = qa(&cfg.database_b, &parent);
+    let mut created = Vec::new();
+    let outcome: Result<(), DriverError> = async {
+        driver.query(&seed, &format!("CREATE TABLE {target} (a INT NOT NULL, b INT NOT NULL, PRIMARY KEY (b, a)) ENGINE=InnoDB")).await?;
+        created.push(target.clone());
+        let decoy = qa(&cfg.database_b, &child);
+        driver.query(&seed, &format!("CREATE TABLE {decoy} (decoy_only INT) ENGINE=InnoDB")).await?;
+        created.push(decoy);
+        let tables: Vec<_> = (0..200).rev().map(|i| format!("{nonce}_{i:03}")).collect();
+        for name in &tables {
+            let local = qa(&cfg.database_a, name);
+            let ddl = if name == &child {
+                format!("CREATE TABLE {local} (`child.0` INT NOT NULL, cx INT NOT NULL, hid INT INVISIBLE, PRIMARY KEY(cx,`child.0`), FOREIGN KEY (`child.0`,cx) REFERENCES {target}(b,a)) ENGINE=InnoDB")
+            } else {
+                format!("CREATE TABLE {local} (id INT PRIMARY KEY) ENGINE=InnoDB")
+            };
+            driver.query(&seed, &ddl).await?;
+            created.push(local);
+        }
+        let mut readonly = connection_config(&cfg);
+        readonly.id = "mysql-er-catalog-local-readonly".into();
+        readonly.read_only = true;
+        let handle = driver.connect(&readonly).await?;
+        let observed = driver.read_er_catalog(&handle, &cfg.database_a, None, &tables).await;
+        let missing = driver.read_er_catalog(&handle, &cfg.database_a, None, &[parent.clone()]).await;
+        let current = driver.query(&handle, "SELECT DATABASE()").await;
+        driver.disconnect(handle).await?;
+        let observed = observed?;
+        let keep = |ok: bool| if ok { Ok(()) } else { Err(DriverError::QueryFailed("ER fixture assertion failed".into())) };
+        keep(observed.len() == 200 && observed.iter().all(|row| row.relation.database == cfg.database_a && row.relation.schema.is_none()))?;
+        let row = &observed[0];
+        keep(row.relation.table == child)?;
+        keep(row.columns.iter().map(|c| c.name.as_str()).eq(["child.0", "cx"]))?;
+        keep(row.primary_keys == ["cx", "child.0"])?;
+        keep(row.foreign_keys.len() == 1)?;
+        let fk = &row.foreign_keys[0];
+        keep(fk.target.database == cfg.database_b && fk.target.table == parent && fk.target.schema.is_none())?;
+        keep(fk.columns == ["child.0", "cx"] && fk.target_columns == [Some("b".to_owned()), Some("a".to_owned())])?;
+        keep(missing.is_err())?;
+        let current = current?;
+        keep(matches!(current.rows[0][0].as_ref(), Some(Value::String(db)) if db == &cfg.database_b))?;
+        Ok(())
+    }.await;
+    for name in created.iter().rev() {
+        driver.query(&seed, &format!("DROP TABLE {name}")).await.expect("clean only test-created fixture table");
+    }
+    driver.disconnect(seed).await.expect("close fixture handle");
+    outcome.expect("read-only exact scoped MySQL ER catalog metadata");
+}
+
+/// Seed these two ordinary tables in the dedicated local fixture databases
+/// before explicitly selecting this test:
+/// - A.er_scope_child(leading INT, trailing INT, parent_id INT) declares
+///   FOREIGN KEY(parent_id) REFERENCES B.er_scope_parent(id).
+/// - B.er_scope_parent(id INT PRIMARY KEY).
+/// - COLUMN account has SELECT(leading) on the child, and nothing broader.
+/// - SOURCE account has SELECT on the whole child, and nothing on the parent.
+/// The test neither grants privileges nor seeds data; it demands actual
+/// low-privilege SQL connections and cannot succeed via skipped assertions.
+#[tokio::test]
+#[ignore = "requires explicit local synthetic column-only and source-only accounts"]
+async fn native_er_catalog_refuses_incomplete_column_and_fk_target_visibility() {
+    let cfg = load_mysql_config().expect("set local TEST_MYSQL_* fixture environment");
+    assert!(matches!(cfg.host.as_str(), "127.0.0.1" | "::1"));
+    let safe_database = |name: &str| name.starts_with("dz_fixture_") && name.len() <= 64
+        && name.bytes().all(|v| v.is_ascii_alphanumeric() || v == b'_');
+    assert!(safe_database(&cfg.database_a) && safe_database(&cfg.database_b));
+    assert_ne!(cfg.database_a, cfg.database_b);
+    let driver = MysqlDriver::new(false);
+    let child = "er_scope_child".to_owned();
+    let parent = "er_scope_parent";
+    for (mode, expected_columns) in [
+        ("COLUMN", &["leading"][..]),
+        ("SOURCE", &["leading", "trailing", "parent_id"][..]),
+    ] {
+        let mut authority = connection_config(&cfg);
+        authority.id = format!("mysql-er-local-visibility-{mode}");
+        authority.database = Some(cfg.database_a.clone());
+        authority.read_only = true;
+        authority.username = Some(env_var(&format!("TEST_MYSQL_ER_{mode}_USER")).expect("explicit fixture account"));
+        authority.password = Some(std::env::var(format!("TEST_MYSQL_ER_{mode}_PASSWORD")).expect("explicit fixture password"));
+        let handle = driver.connect(&authority).await.expect("connect own local fixture account");
+        let raw = driver.get_all_columns(&handle, &cfg.database_a, None).await;
+        let target_objects = driver.get_tables(&handle, &cfg.database_b, None).await;
+        let outcome = driver.read_er_catalog(&handle, &cfg.database_a, None, std::slice::from_ref(&child)).await;
+        driver.disconnect(handle).await.expect("close fixture connection");
+        let raw = raw.expect("fixture column visibility available");
+        assert!(raw[&child].0.iter().map(|c| c.name.as_str()).eq(expected_columns.iter().copied()));
+        if let Ok(tables) = target_objects {
+            assert!(tables.iter().all(|table| table.name != parent));
+        }
+        let Err(DriverError::QueryFailed(message)) = outcome else {
+            panic!("incomplete data must produce an access error, not a partial graph or unsupported version")
+        };
+        assert!(message.starts_with("Full SELECT visibility"));
+        assert!(!message.contains(parent));
+    }
+}
