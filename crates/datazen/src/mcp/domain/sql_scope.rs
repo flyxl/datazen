@@ -109,7 +109,9 @@ impl SqlScopeDialect {
     /// comment forms that the parser treats as whitespace.
     pub fn verify_single_mutation(self, sql: &str) -> Result<(), &'static str> {
         let invalid = "The MCP query tool accepts one INSERT, UPDATE, or DELETE.";
-        if self == Self::MySql && (sql.contains("/*!") || sql.to_ascii_lowercase().contains("/*m!")) {
+        if self == Self::MySql
+            && (sql.contains("/*!") || sql.to_ascii_lowercase().contains("/*m!"))
+        {
             return Err(invalid);
         }
         let statements = self.parse(sql).map_err(|_| invalid)?;
@@ -171,7 +173,13 @@ pub fn validate_sql_scope(
     allowed_namespaces: &[String],
 ) -> Result<SqlScopeTargets, String> {
     validate_scope(
-        sql, dialect, default_database, default_namespace, allowed_databases, allowed_namespaces, true,
+        sql,
+        dialect,
+        default_database,
+        default_namespace,
+        allowed_databases,
+        allowed_namespaces,
+        true,
     )
 }
 
@@ -187,7 +195,13 @@ pub fn validate_mutation_scope(
     allowed_namespaces: &[String],
 ) -> Result<SqlScopeTargets, String> {
     validate_scope(
-        sql, dialect, default_database, default_namespace, allowed_databases, allowed_namespaces, false,
+        sql,
+        dialect,
+        default_database,
+        default_namespace,
+        allowed_databases,
+        allowed_namespaces,
+        false,
     )
 }
 
@@ -208,7 +222,11 @@ fn validate_scope(
         );
     }
     let targets = collect_sql_targets(
-        sql, dialect, default_database, default_namespace, skip_cte_aliases,
+        sql,
+        dialect,
+        default_database,
+        default_namespace,
+        skip_cte_aliases,
     )?;
     if !allowed_databases.is_empty() && targets.databases.is_empty() {
         return Err(
@@ -608,11 +626,10 @@ fn insert_relation_target(
     match dialect.family() {
         ScopeFamily::Database => {
             let database = match parts.as_slice() {
-                [] => default_database.ok_or_else(|| {
+                [] | [_] => default_database.ok_or_else(|| {
                     "MCP SQL scope: the actual default database is unknown; refusing unqualified SQL"
                         .to_string()
                 })?,
-                [database] => database.as_str(),
                 _ => parts
                     .get(parts.len().saturating_sub(2))
                     .map(String::as_str)
@@ -622,8 +639,7 @@ fn insert_relation_target(
         }
         ScopeFamily::Namespace => {
             let (database, namespace) = match parts.as_slice() {
-                [] => (default_database, default_namespace),
-                [namespace] => (default_database, Some(namespace.as_str())),
+                [] | [_] => (default_database, default_namespace),
                 [namespace, ..] if parts.len() == 2 => (default_database, Some(namespace.as_str())),
                 [database, namespace, ..] if parts.len() == 3 => {
                     (Some(database.as_str()), Some(namespace.as_str()))
@@ -708,9 +724,32 @@ mod tests {
     }
 
     #[test]
+    fn unqualified_mutations_use_actual_saved_defaults() {
+        let sql = "UPDATE customers SET customer_name = 'fixture' WHERE id = 1";
+        let sqlite = validate_mutation_scope(
+            sql, SqlScopeDialect::Sqlite, Some("main"), None, &dbs(&["main"]), &[],
+        )
+        .expect("an unqualified SQLite table uses the saved main database");
+        assert_eq!(sqlite.database_label().as_deref(), Some("main"));
+
+        let postgres = validate_sql_scope(
+            sql, SqlScopeDialect::PostgreSql, Some("db"), Some("warehouse"),
+            &dbs(&["db"]), &dbs(&["warehouse"]),
+        )
+        .expect("an unqualified PostgreSQL table uses the actual namespace");
+        assert_eq!(postgres.namespace_label().as_deref(), Some("warehouse"));
+        assert!(validate_sql_scope(
+            sql, SqlScopeDialect::PostgreSql, Some("db"), Some("outside"),
+            &dbs(&["db"]), &dbs(&["customers"]),
+        )
+        .is_err());
+    }
+
+    #[test]
     fn mutation_scope_never_hides_a_physical_target_behind_a_same_named_cte() {
         let sql = "INSERT INTO destination WITH destination AS (SELECT id FROM allowed.source) SELECT id FROM destination";
-        assert!(validate_mutation_scope(
+        assert!(SqlScopeDialect::PostgreSql.verify_single_mutation(sql).is_ok());
+        let error = validate_mutation_scope(
             sql,
             SqlScopeDialect::PostgreSql,
             Some("db"),
@@ -718,7 +757,8 @@ mod tests {
             &dbs(&["db"]),
             &dbs(&["allowed"]),
         )
-        .is_err());
+        .unwrap_err();
+        assert!(error.contains("actual default schema is unknown"));
     }
 
     #[test]
