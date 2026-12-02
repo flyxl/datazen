@@ -371,19 +371,36 @@ pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
     Some(preview_sql_button(dark, lease.is_none(), Rc::new(move |s: &mut AppState| {
         let Some(lease) = lease else { return };
         if !owned(s).is_some_and(|(current, _)| current == lease) { return; }
-        enqueue_preview(s, lease, None);
+        enqueue_preview(s, lease, None, PreviewOpener::Structured);
     })))
 }
 
-pub(super) fn preview_raw(s: &mut AppState, owner: (u32,u32), value: String) {
+#[derive(Clone, Copy, Debug)]
+pub(super) enum PreviewOpener {
+    Structured,
+    RawInput,
+    RawButton,
+}
+
+impl PreviewOpener {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Structured => "filter-preview-sql",
+            Self::RawInput => "raw-where-input",
+            Self::RawButton => "raw-where-preview",
+        }
+    }
+}
+
+pub(super) fn preview_raw(s: &mut AppState, owner: (u32,u32), value: String, opener: PreviewOpener) {
     use crate::components::filter_editor::FilterPanelMode;
     if panel_owner(s) != Some(owner) || s.grid.filter_mode != FilterPanelMode::RawSql { return; }
     let Some((lease, _)) = owned(s) else { return; };
     let value = value.trim().to_owned();
-    if !value.is_empty() { enqueue_preview(s, lease, Some(value)); }
+    if !value.is_empty() { enqueue_preview(s, lease, Some(value), opener); }
 }
 
-fn enqueue_preview(s: &mut AppState, lease: HeaderLease, raw_preview: Option<String>) {
+fn enqueue_preview(s: &mut AppState, lease: HeaderLease, raw_preview: Option<String>, opener: PreviewOpener) {
     let raw = raw_preview.is_some();
     s.grid.filter_sql_copied_until = None;
     s.filter_sql_request_id = s.filter_sql_request_id.wrapping_add(1);
@@ -394,7 +411,7 @@ fn enqueue_preview(s: &mut AppState, lease: HeaderLease, raw_preview: Option<Str
         page_size: s.table_page_size(), sort, filter: if raw { None } else { s.filter.clone() },
         structured: if raw { vec![] } else { s.effective_structured_filter() }, raw_preview };
     s.grid.filter_sql_menu = Some((lease, epoch));
-    s.grid.filter_sql_preview_raw = raw;
+    s.grid.filter_sql_preview_opener = opener;
     s.grid.filter_sql_result = match s.desktop.begin_job(request) {
         true => None, // loading, never substitute the preceding read
         false => Some(Err(crate::i18n::t("tableData.loadFailed").into())),
@@ -423,7 +440,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             NativeTablePlanCount::Unsupported => CountStrategy::Unsupported,
         },
     });
-    let opener = if state.grid.filter_sql_preview_raw { "raw-where-preview" } else { "filter-preview-sql" };
+    let opener = state.grid.filter_sql_preview_opener.key();
     FilterSqlPreviewDialog::<AppState>::new()
         .open(true)
         .open_epoch(epoch)
