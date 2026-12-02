@@ -12,7 +12,7 @@ impl State {
     pub(crate) fn close(&mut self) { self.menu = None; }
 }
 
-fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<NativeStructureTarget> {
+pub(crate) fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<NativeStructureTarget> {
     if s.active != Section::Workspace || s.connect_loading.is_some() || s.grid.editing
         || s.grid.dirty_cells() != 0 || s.commit_loading.is_some() || super::super::query_selected(s)
         || !s.er_schema.as_ref().is_some_and(|(db, sc)| db == database && sc == schema)
@@ -22,6 +22,9 @@ fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<Nat
 }
 pub(crate) fn bind(s: &AppState, db: &str, schema: &str, table: &str, node: El) -> El {
     let Some(owner) = target(s, db, schema, table) else { return node; };
+    bind_target(owner, node)
+}
+pub(crate) fn bind_target(owner: NativeStructureTarget, node: El) -> El {
     node.on_secondary_press(move |s: &mut AppState, point, _| {
         if target(s, &owner.database, &owner.schema, &owner.table).as_ref() != Some(&owner) { return; }
         s.er_open_menu.nonce = s.er_open_menu.nonce.wrapping_add(1);

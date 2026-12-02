@@ -20,249 +20,153 @@ use rune::{col, row, text, Color, Cx, El};
 use crate::ui::palette;
 use rune::{FileDialogOptions, TextEdit, Tx};
 
-pub fn er_view(
-    state: &AppState,
-    database: &str,
-    schema: &str,
-    theme: tok::Theme,
-    dark: bool,
-) -> El {
+use crate::graph_canvas::{
+    GraphAction, GraphAnchor, GraphColumn, GraphEdge, GraphNode, GraphPalette, GraphPoint,
+    GraphPort, GraphView, GraphViewport, CARD_WIDTH, render_graph,
+};
+use std::rc::Rc;
+
+fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize, String) {
     let catalog = state.catalog();
-    let tables: Vec<String> = catalog
-        .databases
-        .iter()
-        .find(|db| db.name == database)
+    let tables = catalog.databases.iter().find(|db| db.name == database)
         .and_then(|db| db.schemas.iter().find(|node| node.name == schema))
-        .map(|node| node.tables.clone())
-        .unwrap_or_default();
+        .map(|node| node.tables.as_slice()).unwrap_or_default();
     let filter = state.er_search.text.trim().to_lowercase();
-    let mut shown = 0;
     let mut declared = 0;
     let mut loading = false;
     let mut unavailable = false;
-    let mut world = col()
-        .key("er-diagram-world")
-        .origin(0.0, 0.0)
-        .scale(state.er_zoom)
-        .w_full()
-        .h_full();
+    let mut nodes = Vec::with_capacity(tables.len());
+    let mut y: f32 = 0.0;
+    let mut row_height: f32 = 0.0;
     for (index, table) in tables.iter().enumerate() {
-        // E1: the ER boxes read the structure cache only — the open asked
-        // for every table of the schema, and a box whose read has not
-        // landed says so instead of drawing a phantom empty table.
+        if index > 0 && index % 3 == 0 {
+            y += row_height.max(180.0);
+            row_height = 0.0;
+        }
         let entry = state.structures.get(table);
         let data = entry.and_then(|entry| entry.data.as_ref());
-        if let Some(data) = data {
-            // One catalog constraint is one relation, even for several columns.
-            declared += data.foreign_keys.len();
-        } else if entry.is_some_and(|entry| entry.error.is_some()) {
-            unavailable = true;
-        } else {
-            loading = true;
-        }
-        let columns = data.map(|data| data.columns.as_slice());
-        if !filter.is_empty() && !table.to_lowercase().contains(&filter) {
-            continue;
-        }
-        shown += 1;
-        let default = ((index % 3) as f32 * 230.0, (index / 3) as f32 * 180.0);
+        if let Some(data) = data { declared += data.foreign_keys.len(); }
+        else if entry.is_some_and(|entry| entry.error.is_some()) { unavailable = true; }
+        else { loading = true; }
+        let columns: Vec<_> = data.map(|data| data.columns.iter().map(|column| GraphColumn {
+            id: column.name.clone(), label: column.name.clone(), kind: Some(column.sql_type.clone()),
+            checked: None, linkable: false,
+        }).collect()).unwrap_or_default();
+        let summary = if data.is_none() { Some(t("erDiagram.loading").to_owned()) }
+            else if columns.len() > 12 { Some(format!("{} columns", columns.len())) } else { None };
+        let default = ((index % 3) as f32 * (CARD_WIDTH + 30.0), y);
         let (x, y) = state.er_positions.get(table).copied().unwrap_or(default);
-        let selected = state.er_selected.as_deref() == Some(table.as_str());
-        let node = er_box(table, columns, x, y, theme, dark, selected);
-        world = world.child(super::er::open_table::bind(state, database, schema, table, node));
+        let node = GraphNode {
+            id: table.clone(), title: table.clone(), position: GraphPoint { x, y }, columns, summary,
+            selected: state.er_selected.as_deref() == Some(table.as_str()), removable: false,
+        };
+        row_height = row_height.max(node.height() + 25.0);
+        if filter.is_empty() || table.to_lowercase().contains(&filter) { nodes.push(node); }
     }
-    if shown == 0 && !filter.is_empty() {
-        world = world.child(text(t("select.noMatches")).key("er-search-no-matches")
-            .font(type_::LABEL).color(theme.text_secondary));
-    }
-    let canvas = col()
-        .key("er-canvas")
-        .w_full()
-        .h(420.0)
-        .radius(8.0)
-        .fill(theme.control_off)
-        .clip_soft(0.0)
-        .child(world);
-    let relationship_count = if unavailable {
-        t("erDiagram.relationCountUnavailable").to_owned()
-    } else if loading {
-        t("erDiagram.loading").to_owned()
-    } else {
-        t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string())
-    };
-    let stats = row()
-        .key("er-diagram-stats")
-        .w_full()
-        .gap(10.0)
-        .child(text(t("erDiagram.tableCount").replace("{count}", &tables.len().to_string()))
-            .key("er-table-count").font(type_::LABEL).color(theme.text_secondary))
-        .child(text(relationship_count).key("er-relationship-count")
-            .font(type_::LABEL).color(theme.text_secondary));
-    col()
-        .key("er-page")
-        .w_full()
-        .gap(8.0)
-        .child(
-            row()
-                .key("er-toolbar")
-                .w_full()
-                .h(28.0)
-                .gap(8.0)
-                .center_y()
-                .child(
-                    text(format!("ER · {database}/{schema}"))
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary),
-                )
-                .child(TextField::new("er-diagram-search", &state.er_search)
-                    .label(t("erDiagram.searchTables"))
-                    .placeholder(t("erDiagram.searchTables"))
-                    .width(190.0)
-                    .on_edit(|state: &mut AppState| &mut state.er_search)
-                    .build(dark))
-                .child(er_zoom_button(true, theme))
-                .child(er_zoom_button(false, theme))
-                .child(
-                    row()
-                        .key("er-diagram-relayout")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
-                        .role("button")
-                        .focusable(true)
-                        .label(t("erDiagram.relayout"))
-                        .child(text(t("erDiagram.relayout")).font(type_::LABEL).color(theme.text))
-                        .on_press(|state: &mut AppState| {
-                            state.er_drag = None;
-                            state.er_positions.clear();
-                        }),
-                )
-                .child(
-                    row()
-                        .key("er-close")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
-                        .child(text(t("common.close")).font(type_::LABEL).color(theme.text))
-                        .on_press(|state: &mut AppState| state.close_er()),
-                ),
-        )
-        .child(stats)
-        .child(canvas)
-}
-
-fn er_zoom_button(zoom_in: bool, theme: tok::Theme) -> El {
-    let (key, label) = if zoom_in {
-        ("er-diagram-zoom-in", t("erDiagram.zoomIn"))
-    } else {
-        ("er-diagram-zoom-out", t("erDiagram.zoomOut"))
-    };
-    row()
-        .key(key)
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(6.0)
-        .fill(theme.control_off)
-        .role("button")
-        .focusable(true)
-        .label(label)
-        .child(text(label).font(type_::LABEL).color(theme.text))
-        .on_press(move |state: &mut AppState| {
-            state.er_zoom = super::er::er_diagram_view::step_zoom(state.er_zoom, zoom_in);
-        })
-}
-
-/// One table box. Collapsed boxes show the column count instead of every
-/// column; a box whose structure read has not landed says so (E1).
-pub fn er_box(
-    table: &str,
-    columns: Option<&[datazen_ui_api::ColumnSpec]>,
-    x: f32,
-    y: f32,
-    theme: tok::Theme,
-    dark: bool,
-    selected: bool,
-) -> El {
-    let collapsed = columns.is_some_and(|columns| columns.len() > 12);
-    let table = table.to_owned();
-    let drag_table = table.clone();
-    let select_table = table.clone();
-    let box_fill = palette::er_box_fill(dark);
-    let mut class_box = col()
-        .key(format!("er-box-{table}"))
-        .absolute(x, y)
-        .w(200.0)
-        .radius(8.0)
-        .fill(box_fill)
-        .border(1.0, if selected { crate::ui::theme::accent(dark) } else { Color::TRANSPARENT })
-        .role("button")
-        .label(table.clone())
-        .checked(selected)
-        .focusable(true)
-        .on_press(move |state: &mut AppState| state.er_selected = Some(select_table.clone()))
-        .px(8.0)
-        .py(6.0)
-        .gap(2.0)
-        .child(
-            text(table.to_owned())
-                .key(format!("er-title-{table}"))
-                .font(type_::TITLE)
-                .color(theme.text),
-        )
-        .on_drag(
-            move |state: &mut AppState, drag: &mut rune::Drag, _: &mut Tx| match drag.phase {
-                rune::Phase::Down => {
-                    state.er_drag = Some((drag_table.clone(), (x, y)));
-                }
-                rune::Phase::Move => {
-                    if let Some((dragged, (start_x, start_y))) = &state.er_drag {
-                        if *dragged == drag_table {
-                            state.er_positions.insert(
-                                drag_table.clone(),
-                                ((start_x + drag.dx / state.er_zoom).max(0.0),
-                                 (start_y + drag.dy / state.er_zoom).max(0.0)),
-                            );
-                        }
-                    }
-                }
-                rune::Phase::Up => {
-                    state.er_drag = None;
-                }
-            },
-        );
-    if collapsed {
-        class_box = class_box.child(
-            text(format!(
-                "{} columns",
-                columns.map_or(0, |columns| columns.len())
-            ))
-            .key(format!("er-collapsed-{table}"))
-            .font(type_::LABEL)
-            .color(theme.text_secondary),
-        );
-    } else if let Some(columns) = columns {
-        for (index, column) in columns.iter().enumerate() {
-            class_box = class_box.child(
-                text(column.name.clone())
-                    .key(format!("er-col-{table}-{index}"))
-                    .font(type_::LABEL)
-                    .color(theme.text_secondary),
-            );
+    let mut edges = Vec::new();
+    for source in &nodes {
+        let Some(data) = state.structures.get(&source.id).and_then(|entry| entry.data.as_ref()) else { continue; };
+        for (index, fk) in data.foreign_keys.iter().enumerate() {
+            let Some(target) = nodes.iter().find(|node| node.id == fk.target_table
+                || fk.target_table.strip_prefix(schema).and_then(|suffix| suffix.strip_prefix('.')) == Some(node.id.as_str()))
+            else { continue; };
+            // A composite FK retains one edge. Anchor to its first actual
+            // pairing; do not fabricate lines when either named endpoint is absent.
+            let Some((from, to)) = fk.columns.first().zip(fk.target_columns.first()) else { continue; };
+            if !source.columns.iter().any(|col| col.id == *from) || !target.columns.iter().any(|col| col.id == *to) { continue; }
+            edges.push(GraphEdge {
+                id: format!("{}-{index}", source.id),
+                from: GraphAnchor { node: source.id.clone(), column: Some(from.clone()) },
+                to: GraphAnchor { node: target.id.clone(), column: Some(to.clone()) },
+                label: None, selectable: false, selected: false,
+            });
         }
-    } else {
-        class_box = class_box.child(
-            text("structure not loaded")
-                .key(format!("er-pending-{table}"))
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
-        );
     }
-    class_box
+    let relationship_count = if unavailable { t("erDiagram.relationCountUnavailable").to_owned() }
+        else if loading { t("erDiagram.loading").to_owned() }
+        else { t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string()) };
+    let graph = GraphView {
+        owner: state.er_graph_epoch, key_prefix: "er".into(),
+        viewport: GraphViewport { pan_x: state.er_pan.0, pan_y: state.er_pan.1, zoom: state.er_zoom },
+        nodes, edges, armed: None,
+    };
+    (graph, tables.len(), relationship_count)
+}
+
+fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
+    state.er_pan = (viewport.pan_x, viewport.pan_y);
+    state.er_zoom = viewport.zoom;
+}
+
+pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme, dark: bool) -> El {
+    let (graph, table_count, relationship_count) = er_graph(state, database, schema);
+    let no_matches = graph.nodes.is_empty() && !state.er_search.text.trim().is_empty();
+    let table_names: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
+    let actions = Rc::new(move |s: &mut AppState, event, _: &mut Tx| {
+        if s.active != Section::Workspace || s.er_schema.is_none() || super::query_selected(s) { return; }
+        let Some(action) = s.er_graph_interaction.reduce(s.er_graph_epoch, event) else { return; };
+        match action {
+            GraphAction::Move { node, position } if table_names.contains(&node) => {
+                s.er_positions.insert(node, (position.x.max(0.0), position.y.max(0.0)));
+            }
+            GraphAction::Select { node } if table_names.contains(&node) => s.er_selected = Some(node),
+            GraphAction::Viewport { viewport } => apply_er_viewport(s, viewport),
+            _ => {}
+        }
+    });
+    // Borrow-free renderer binder: build the existing exact SQLite menu
+    // handler while the current AppState is available. The callback rechecks it.
+    let decorations: Rc<std::collections::BTreeMap<String, datazen_ui_api::NativeStructureTarget>> =
+        Rc::new(graph.nodes.iter().filter_map(|n| super::er::open_table::target(state, database, schema, &n.id)
+            .map(|target| (n.id.clone(), target))).collect());
+    let decorate = Rc::new(move |id: &str, card: El| match decorations.get(id) {
+        Some(target) => super::er::open_table::bind_target(target.clone(), card), None => card,
+    });
+    let canvas = render_graph(&graph, GraphPalette {
+        background: theme.control_off, card: palette::er_box_fill(dark), text: theme.text,
+        muted: theme.text_secondary, accent: crate::ui::theme::accent(dark),
+    }, GraphPort { event: actions, decorate_node: Some(decorate) }).h(420.0).radius(8.0);
+    let fit_nodes = graph.nodes;
+    let fit_owner = state.er_graph_epoch;
+    col().key("er-page").w_full().gap(8.0)
+        .child(row().key("er-toolbar").w_full().h(28.0).gap(8.0).center_y()
+            .child(text(format!("ER · {database}/{schema}")).font(type_::LABEL).color(theme.text_secondary))
+            .child(TextField::new("er-diagram-search", &state.er_search)
+                .label(t("erDiagram.searchTables")).placeholder(t("erDiagram.searchTables")).width(190.0)
+                .on_edit(|state: &mut AppState| &mut state.er_search).build(dark))
+            .child(er_button("er-diagram-zoom-in", t("erDiagram.zoomIn"), theme, |s| {
+                let view = GraphViewport { pan_x:s.er_pan.0, pan_y:s.er_pan.1, zoom:s.er_zoom };
+                apply_er_viewport(s, view.zoom_at(1.2, 0.0, 0.0));
+            }))
+            .child(er_button("er-diagram-zoom-out", t("erDiagram.zoomOut"), theme, |s| {
+                let view = GraphViewport { pan_x:s.er_pan.0, pan_y:s.er_pan.1, zoom:s.er_zoom };
+                apply_er_viewport(s, view.zoom_at(1.0/1.2, 0.0, 0.0));
+            }))
+            .child(er_button("er-diagram-fit-view", t("erDiagram.fitView"), theme, move |s| {
+                if s.er_graph_epoch == fit_owner {
+                    let viewport = s.er_graph_interaction.fit(&fit_nodes);
+                    apply_er_viewport(s, viewport);
+                }
+            }))
+            .child(er_button("er-diagram-relayout", t("erDiagram.relayout"), theme, |s| {
+                s.er_positions.clear();
+                // Invalidate old routed pointer callbacks without losing fit size.
+                s.er_graph_epoch = s.er_graph_epoch.wrapping_add(1);
+            }))
+            .child(er_button("er-close", t("common.close"), theme, AppState::close_er)))
+        .child(row().key("er-diagram-stats").w_full().gap(10.0)
+            .child(text(t("erDiagram.tableCount").replace("{count}", &table_count.to_string()))
+                .key("er-table-count").font(type_::LABEL).color(theme.text_secondary))
+            .child(text(relationship_count).key("er-relationship-count")
+                .font(type_::LABEL).color(theme.text_secondary)))
+        .child(if no_matches { canvas.child(text(t("select.noMatches")).key("er-search-no-matches")
+            .font(type_::LABEL).color(theme.text_secondary)) } else { canvas })
+}
+
+fn er_button(key: &str, label: &str, theme: tok::Theme, press: impl Fn(&mut AppState) + 'static) -> El {
+    row().key(key.to_owned()).h(24.0).px(8.0).center_y().radius(6.0).fill(theme.control_off)
+        .role("button").focusable(true).label(label.to_owned())
+        .child(text(label.to_owned()).font(type_::LABEL).color(theme.text)).on_press(press)
 }
 
 /// A table tab shows the view switcher above either the data grid or the DDL.

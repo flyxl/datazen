@@ -448,7 +448,6 @@ impl AppState {
         self.collapsed.clear();
         self.close_er();
         self.er_positions.clear();
-        self.er_drag = None;
         // N1: a read the disconnect invalidates must not land later, and no
         // loading marker outlives the session it belonged to. N3: the live
         // catalog belongs to the session too.
