@@ -343,58 +343,67 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         if !self.state.open {
             return;
         }
-        let k = kit(dark);
+        let mut panel = kit(dark).clone();
+        panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
         let mut dialog = Dialog::new(self.key, t("dashboard.addToDashboard"))
             .open(true)
             .open_epoch(self.state.open_epoch)
-            .width(432.0) // the React panel's max-w-xl
             .fit()
-            .body_max_height(448.0) // 70vh at the 640pt minimum window
-            .body_pad((15.0, 12.0)); // the React panel's px-5 py-4
+            .body_max_height(448.0); // 70vh at the 640pt minimum window
 
-        dialog = dialog.footer(self.cancel_button(&k));
-        dialog = dialog.footer(self.confirm_button(&k));
+        dialog = dialog.footer(self.cancel_button(&panel));
+        dialog = dialog.footer(self.confirm_button(&panel));
         // `on_close` leaves `self` before the consuming `body` call.
         let close = self.on_close.clone();
-        for child in self.body(&k, dark, layer) {
+        for child in self.body(&panel, dark, layer) {
             dialog = dialog.child(child);
         }
 
-        dialog = dialog.on_close(move |s: &mut S| {
+        dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, _| {
             if let Some(close) = &close {
                 close(s);
             }
         });
-        dialog.build(k, layer);
+        dialog.build(&panel, layer);
     }
 
     // ---- footer ---------------------------------------------------------------
 
     fn cancel_button(&self, k: &Kit) -> El {
-        let mut cancel = Button::new(t("common.cancel"))
+        let key = format!("{}-cancel", self.key);
+        let button = Button::new(t("common.cancel"))
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Large); // React h-8
         if let Some(close) = &self.on_close {
-            let close = Rc::clone(close);
-            cancel = cancel.on_press(move |s: &mut S| close(s));
+            let press = Rc::clone(close);
+            let enter = Rc::clone(close);
+            return crate::ui::dialog::focused_enter(
+                button.on_press(move |s: &mut S| press(s)).build(k).key(key.clone()),
+                key,
+                move |s, _| enter(s),
+            );
         }
-        cancel.build(k).key(format!("{}-cancel", self.key))
+        button.build(k).key(key)
     }
 
     fn confirm_button(&self, k: &Kit) -> El {
-        let disabled = !self.state.can_confirm();
-        let mut confirm = Button::new(t("common.ok"))
+        const KEY: &str = "add-to-dashboard-confirm";
+        let button = Button::new(t("common.ok"))
             .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Large) // React h-8 px-3 text-xs
-            .disabled(disabled);
-        if !disabled {
-            if let Some(confirm_cb) = &self.on_confirm {
-                let confirm_cb = Rc::clone(confirm_cb);
-                let payload = self.state.confirm();
-                confirm = confirm.on_press(move |s: &mut S| confirm_cb(s, payload.clone()));
-            }
+            .control_size(ControlSize::Large);
+        if let Some(confirm) = self.on_confirm.as_ref().filter(|_| self.state.can_confirm()) {
+            let payload = self.state.confirm();
+            let submit = {
+                let confirm = Rc::clone(confirm);
+                move |s: &mut S| confirm(s, payload.clone())
+            };
+            return crate::ui::dialog::focused_enter(
+                button.on_press(submit.clone()).build(k).key(KEY),
+                KEY.to_owned(),
+                move |s, _| submit(s),
+            );
         }
-        confirm.build(k).key("add-to-dashboard-confirm")
+        button.disabled(true).build(k).key(KEY)
     }
 
     // ---- body -----------------------------------------------------------------
@@ -431,7 +440,6 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             .values(&values)
             .current(current)
             .placeholder(t("dashboard.selectPanel"))
-            .width(288.0)
             .open(self.state.picker_open);
         // The kit's contract: an enabled select must be able to open. The
         // host owns the flag; a host that wires no callback simply keeps the
@@ -462,17 +470,17 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             let begin_new = Rc::clone(begin_new);
             let epoch = self.state.open_epoch;
             let editable = self.name_edit.is_some();
-            new_link = new_link
-                .role("button")
-                .label(t("dashboard.createNewPanel"))
-                .focusable(true)
-                .on_press_tx(move |s: &mut S, tx: &mut Tx| {
-                    if begin_new(s, epoch) && editable {
-                        // This modal was already open; autofocus alone would
-                        // not move focus off a still-mounted footer control.
-                        tx.focus("dashboard-new-panel-name", true);
-                    }
-                });
+            let activate = move |s: &mut S, tx: &mut Tx| {
+                if begin_new(s, epoch) && editable {
+                    tx.focus("dashboard-new-panel-name", true);
+                }
+            };
+            new_link = crate::ui::dialog::focused_enter(
+                new_link.role("button").label(t("dashboard.createNewPanel"))
+                    .focusable(true).on_press_tx(activate.clone()),
+                "dashboard-target-new".to_owned(),
+                activate,
+            );
         }
 
         col()
@@ -498,13 +506,19 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         }
         let field = field.build(dark);
 
+        let key = format!("{}-select-existing", self.key);
         let mut existing_link = text(t("dashboard.selectExisting"))
-            .key(format!("{}-select-existing", self.key))
+            .key(key.clone())
             .font(type_xs())
             .color(k.c.text_accent);
         if let Some(back) = &self.on_back_existing {
-            let back = Rc::clone(back);
-            existing_link = existing_link.on_press(move |s: &mut S| back(s));
+            let press = Rc::clone(back);
+            let enter = Rc::clone(back);
+            existing_link = crate::ui::dialog::focused_enter(
+                existing_link.role("button").focusable(true).on_press(move |s: &mut S| press(s)),
+                key,
+                move |s, _| enter(s),
+            );
         }
 
         let mut branch = col()
