@@ -2,7 +2,9 @@
 use super::{live_sync, live_transfer, HostJob};
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
-use datazen_ui_api::native_transfer::{SqliteReadComparison, TransferChoice, TransferSide};
+use datazen::history::HistoryService;
+use crate::history::migration_run_support::{read_native_migration_history, READ_ERROR};
+use datazen_ui_api::native_transfer::{MigrationOperation, SqliteReadComparison, TransferChoice, TransferSide};
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
     Setting, TablePage, DESKTOP_NOT_IMPLEMENTED,
@@ -13,7 +15,17 @@ use tokio::sync::mpsc::UnboundedSender;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tool { Sync, Schema }
 
+impl Tool {
+    fn operation(self) -> MigrationOperation {
+        match self {
+            Self::Sync => MigrationOperation::DataSync,
+            Self::Schema => MigrationOperation::SchemaDiff,
+        }
+    }
+}
+
 enum Request {
+    History { epoch: u64, operation: MigrationOperation },
     Catalog { epoch: u32, side: TransferSide, choice: TransferChoice },
     Table { epoch: u32, side: TransferSide, choice: TransferChoice, expected_identity: String },
     Preview { epoch: u32, request: SqliteReadComparison },
@@ -28,9 +40,14 @@ pub(super) struct Envelope {
 }
 
 impl Envelope {
-    pub(super) async fn run(self, service: &ConnectionService, registry: &DriverRegistry) {
+    pub(super) async fn run(
+        self, service: &ConnectionService, registry: &DriverRegistry, history: &HistoryService,
+    ) {
         if !self.alive.load(Ordering::Acquire) { return; }
         let result = match self.request {
+            Request::History { epoch, operation } => AdapterDelivery::NativeMigrationHistoryRead {
+                epoch, operation, result: read_native_migration_history(history, operation).await,
+            },
             Request::Catalog { epoch, side, choice } => AdapterDelivery::NativeTransferRead {
                 epoch, side, result: live_transfer::catalog(service, registry, choice, false).await,
             },
@@ -54,6 +71,9 @@ impl Envelope {
         if !self.alive.load(Ordering::Acquire) { return; }
         let message = || "The Data Sync window worker could not start.".to_owned();
         let delivery = match self.request {
+            Request::History { epoch, operation } => AdapterDelivery::NativeMigrationHistoryRead {
+                epoch, operation, result: Err(READ_ERROR.into()),
+            },
             Request::Catalog { epoch, side, .. } | Request::Table { epoch, side, .. } =>
                 AdapterDelivery::NativeTransferRead { epoch, side, result: Err(message()) },
             Request::Preview { epoch, .. } =>
@@ -101,6 +121,7 @@ impl DesktopAdapter for Port {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(self.profiles.clone()) }
     fn read_ui_settings(&self) -> Result<Vec<Setting>, String> { Ok(self.settings.clone()) }
     fn supports_native_transfer(&self) -> bool { true }
+    fn supports_native_migration_history(&self) -> bool { true }
     fn read_table_page(
         &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
     ) -> Result<TablePage, String> { Err(DESKTOP_NOT_IMPLEMENTED.into()) }
@@ -110,6 +131,8 @@ impl DesktopAdapter for Port {
 
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let request = match job {
+            AdapterJob::ReadNativeMigrationHistory { epoch, operation }
+                if operation == self.tool.operation() => Request::History { epoch, operation },
             AdapterJob::ReadNativeTransfer { epoch, side, choice, allow_sql: false }
                 if self.tool == Tool::Sync && self.admits(&choice.connection_id) => Request::Catalog { epoch, side, choice },
             AdapterJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity }
@@ -168,6 +191,31 @@ mod tests {
         assert!(matches!(second.poll_jobs().as_slice(),
             [AdapterDelivery::NativeTransferRead { epoch: 7, result: Err(_), .. }]));
     }
+
+    #[test]
+    fn detached_migration_history_accepts_only_its_own_operation_and_returns_only_to_origin() {
+        let (worker, mut queue) = tokio::sync::mpsc::unbounded_channel();
+        let mut sync = Port::new(worker.clone(), Vec::new(), Vec::new(), Tool::Sync);
+        let mut schema = Port::new(worker, Vec::new(), Vec::new(), Tool::Schema);
+        let read = |operation| AdapterJob::ReadNativeMigrationHistory { epoch: 3, operation };
+        assert!(!sync.begin_job(read(MigrationOperation::SchemaDiff)));
+        assert!(!schema.begin_job(read(MigrationOperation::DataTransfer)));
+        assert!(schema.begin_job(read(MigrationOperation::SchemaDiff)));
+        assert!(sync.begin_job(read(MigrationOperation::DataSync)));
+        let HostJob::DetachedSync(schema_read) = queue.try_recv().unwrap() else { panic!("wrong job lane") };
+        let HostJob::DetachedSync(sync_read) = queue.try_recv().unwrap() else { panic!("wrong job lane") };
+        schema_read.unavailable();
+        assert!(sync.poll_jobs().is_empty());
+        sync_read.unavailable();
+        for (port, operation) in [(&mut schema, MigrationOperation::SchemaDiff), (&mut sync, MigrationOperation::DataSync)] {
+            assert!(matches!(
+                port.poll_jobs().as_slice(),
+                [AdapterDelivery::NativeMigrationHistoryRead { epoch: 3, operation: delivered, result: Err(error) }]
+                    if *delivered == operation && error == READ_ERROR
+            ));
+        }
+    }
+
 }
 
 #[cfg(test)]

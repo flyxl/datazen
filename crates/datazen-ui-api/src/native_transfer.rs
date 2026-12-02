@@ -107,12 +107,33 @@ pub struct NativeSyncPreview {
 
 pub const NATIVE_SYNC_ROW_LIMIT: u32 = 1000;
 
+/// Operation scopes used by the persisted migration run history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MigrationOperation {
+    SchemaDiff,
+    DataSync,
+    DataTransfer,
+}
+
+impl MigrationOperation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SchemaDiff => "schemaDiff",
+            Self::DataSync => "dataSync",
+            Self::DataTransfer => "dataTransfer",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NativeTransferHistoryRow {
+pub struct NativeMigrationHistoryRow {
     pub id: String,
     pub status: String,
     pub outcome: String,
     pub phase: String,
+    pub profile_id: Option<String>,
+    pub profile_revision: Option<String>,
     pub started_at: String,
     pub selected_count: u64,
     pub committed_count: u64,

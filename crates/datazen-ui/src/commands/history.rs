@@ -39,15 +39,7 @@ pub enum HistoryPurgeScope {
     All,
 }
 
-/// `MigrationOperation`: the three migration operations that share the
-/// v12 run history.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MigrationOperation {
-    SchemaDiff,
-    DataSync,
-    DataTransfer,
-}
+pub use datazen_ui_api::native_transfer::MigrationOperation;
 
 /// `MigrationRunStatus`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

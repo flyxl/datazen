@@ -2905,8 +2905,8 @@ pub trait DesktopAdapter {
         false
     }
 
-    /// The confirmed native Transfer worker can expose its persisted terminal history.
-    fn supports_native_transfer_history(&self) -> bool {
+    /// The host supports operation-scoped reads of persisted migration run history.
+    fn supports_native_migration_history(&self) -> bool {
         false
     }
 
@@ -3495,7 +3495,7 @@ pub enum AdapterJob {
         choice: native_transfer::TransferChoice,
         allow_sql: bool,
     },
-    ReadNativeTransferHistory { epoch: u64 },
+    ReadNativeMigrationHistory { epoch: u64, operation: native_transfer::MigrationOperation },
     ReviewNativeTransfer {
         epoch: u32,
         request: native_transfer::NativeTransferRequest,
@@ -3669,9 +3669,10 @@ pub enum AdapterDelivery {
         epoch: u32,
         result: Result<String, String>,
     },
-    NativeTransferHistoryRead {
+    NativeMigrationHistoryRead {
         epoch: u64,
-        result: Result<Vec<native_transfer::NativeTransferHistoryRow>, String>,
+        operation: native_transfer::MigrationOperation,
+        result: Result<Vec<native_transfer::NativeMigrationHistoryRow>, String>,
     },
     NativeTransferFinished {
         epoch: u32,

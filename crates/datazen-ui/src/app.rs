@@ -420,6 +420,9 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.deliver_host_job(delivery);
         dirty = true;
     }
+    if matches!(state.native_transfer.history, Some(crate::native_transfer_state::MigrationHistoryLoad::Loading)) {
+        tx.wake_after(std::time::Duration::from_millis(40));
+    }
     dirty |= crate::views::native_table_import::poll(state, tx);
     dirty |= state.retire_invalid_exact_dashboard_chart();
     dirty |= crate::views::navigator_saved_object_filter::poll(state);

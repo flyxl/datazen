@@ -36,7 +36,7 @@ impl AppState {
             if self.active == Section::Tools {
                 // Opening Backup never calls set_native_tool: that would
                 // replace transfer/diff mode and could discard its draft.
-                self.retire_native_transfer_history();
+                self.retire_native_migration_history();
                 self.retire_native_transfer_worker_error();
                 self.native_tools_backup_open = true;
             }

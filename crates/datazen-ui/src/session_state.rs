@@ -41,7 +41,7 @@ impl AppState {
             self.navigator_saved_delete.retire_focus_origin();
             self.retire_workflow_csv_picker();
             self.cancel_connection_rename();
-            self.retire_native_transfer_history();
+            self.retire_native_migration_history();
             self.retire_native_transfer_worker_error();
             self.navigator_connection_menu = None;
             self.close_add_to_dashboard();
@@ -120,7 +120,7 @@ impl AppState {
         }
         crate::views::navigator_saved_object_filter::retire(self);
         self.cancel_connection_rename();
-        self.retire_native_transfer_history();
+        self.retire_native_migration_history();
         self.retire_native_transfer_worker_error();
         self.navigator_saved_delete.retire_focus_origin();
         self.settings_return_section = Some(self.active);

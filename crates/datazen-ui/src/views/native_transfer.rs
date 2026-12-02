@@ -212,14 +212,11 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         return page.child(backup_section(state, theme));
     }
     match transfer.tool {
-        NativeTool::SchemaDiff => return schema_diff_view(page, state, theme, dark),
-        NativeTool::SyncPreview => return sync_preview_view(page, state, theme, dark),
+        NativeTool::SchemaDiff => return schema_diff_view(page, state, theme, dark, None),
+        NativeTool::SyncPreview => return sync_preview_view(page, state, theme, dark, None),
         NativeTool::Transfer => {}
     }
-    let mut history = history::build(state, dark).into_iter();
-    let title = row().w_full().center_y().gap(8.0)
-        .child(text("Data Transfer").font(type_::TITLE).color(theme.text).grow(1.0))
-        .children(history.next());
+    let (title, mut layer) = history::header(state, theme, dark, t("common.dataTransfer"), None);
     let mut page = page
         .child(title)
         .child(label(
@@ -296,7 +293,6 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             |s| s.native_transfer.toggle_mapping_editor(),
         ));
     }
-    let mut layer: Vec<_> = history.collect();
     if transfer.mapping.open {
         page = page.child(
             col()
@@ -358,11 +354,8 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             theme,
         ));
     }
-    if layer.is_empty() {
-        page
-    } else {
-        rune_kit::root(page, layer)
-    }
+    // Keep the trigger's element path stable while the modal mounts and unmounts.
+    rune_kit::root(page, layer)
 }
 
 /// A successful read-only result is scoped to the exact catalog pair that
@@ -380,14 +373,16 @@ fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El>
     Some(label(key, format!("{source} → {target}"), theme))
 }
 
-pub(crate) fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub(crate) fn schema_diff_view(
+    page: El, state: &AppState, theme: tok::Theme, dark: bool, viewport_height: Option<f32>,
+) -> El {
+    let (title, layer) = history::header(state, theme, dark, t("common.schemaDiff"), viewport_height);
+    rune_kit::root(schema_diff_content(page.child(title), state, theme, dark), layer)
+}
+
+fn schema_diff_content(page: El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let comparison = &state.native_transfer;
     let mut page = page
-        .child(
-            text("SQLite Schema Diff")
-                .font(type_::TITLE)
-                .color(theme.text),
-        )
         .child(label(
             "native-schema-scope",
             "Read-only comparison of columns, named CHECK constraints and ordinary secondary indexes. No SQL is applied.",
@@ -494,10 +489,16 @@ pub(crate) fn schema_diff_view(page: rune::El, state: &AppState, theme: tok::The
     page.child(results)
 }
 
-pub(crate) fn sync_preview_view(page: El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub(crate) fn sync_preview_view(
+    page: El, state: &AppState, theme: tok::Theme, dark: bool, viewport_height: Option<f32>,
+) -> El {
+    let (title, layer) = history::header(state, theme, dark, t("common.dataSyncTitle"), viewport_height);
+    rune_kit::root(sync_preview_content(page.child(title), state, theme, dark), layer)
+}
+
+fn sync_preview_content(page: El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let sync = &state.native_transfer;
     let mut page = page
-        .child(text("SQLite Data Sync Preview").font(type_::TITLE).color(theme.text))
         .child(label(
             "native-sync-scope",
             format!("Read-only preview. Matching columns and primary keys required; up to {NATIVE_SYNC_ROW_LIMIT} rows per table."),
