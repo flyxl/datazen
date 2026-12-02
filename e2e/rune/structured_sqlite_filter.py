@@ -14,7 +14,9 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--binary', required=True, type=Path)
 p.add_argument('--out', required=True, type=Path)
 p.add_argument('--theme', choices=['light', 'dark'], required=True)
-p.add_argument('--global-logic', action='store_true')
+mode = p.add_mutually_exclusive_group()
+mode.add_argument('--global-logic', action='store_true')
+mode.add_argument('--first-remove', action='store_true')
 args = p.parse_args()
 exe = args.binary.resolve(strict=True)
 out = args.out.resolve()
@@ -60,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
     def key(at, name):
         return {'t':at,'type':'key','name':name,'cmd':False}
     column_picker = 'filter-condition-column'
-    if not args.global_logic:
+    if not args.global_logic and not args.first_remove:
         pointer_open = base + [tap(4.78,column_picker+'-trigger')]
         dismissed = capture('picker-escape-focus',pointer_open+[esc(5.25)],5.8)
         assert not visible(dismissed,key=column_picker+'-content')
@@ -76,6 +78,46 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
         tap(6.6,'filter-condition-column-0-trigger'),tap(6.9,'option2'),
         tap(7.2,'filter-condition-operator-0-trigger'),tap(7.5,'option2'),
         tap(7.8,'filter-condition-value-0'),type_text(8.1,'10'),tap(8.5,'filter-apply')]
+    if args.first_remove:
+        sql_key, data_key = 'filter-preview-sql', 'filter-sql-preview-data-text'
+        first_chips = setup+[tap(9.25,'filter-add'),tap(9.6,'filter-condition-operator-1-trigger'),
+            tap(9.9,'option2'),tap(10.25,'filter-condition-value-1'),type_text(10.5,'3'),
+            tap(10.9,'filter-logic-or')]
+        chips = capture('draft-chips',first_chips,11.15)
+        assert visible(chips,key='filter-chip-0-edit') and visible(chips,key='filter-chip-1-edit')
+        assert visible(chips,text='status = open',within='filter-chip-0-edit')
+        assert visible(chips,text='amount ≥ 10',within='filter-chip-1-edit')
+        grid(chips,['alpha17'])
+        one_override = first_chips+[tap(11.45,'filter-condition-or-0')]
+        inherited_promoted = capture('first-promoted-inherited',one_override+[tap(11.7,'filter-chip-0-remove')],12.25)
+        assert nodes(inherited_promoted,'filter-logic-or')[0]['focusable']
+        assert not visible(inherited_promoted,key='filter-connector-reset')
+        applied = one_override+[tap(11.7,'filter-condition-and-1'),tap(12,'filter-apply')]
+        before = ['delta91','alpha17','beta05']
+        grid(capture('mixed-in-effect',applied,12.8),before)
+        old_sql = text_at(capture('original-mixed-preview',applied+[tap(12.95,sql_key)],13.55),data_key)
+        removed = applied+[tap(12.95,'filter-chip-0-remove')]
+        dirty = capture('draft-head-removed',removed,13.45)
+        grid(dirty,before)
+        assert visible(dirty,text='amount ≥ 10',within='filter-chip-0-edit')
+        assert not visible(dirty,key='filter-condition-connector-1')
+        assert not nodes(dirty,'filter-logic-or')[0]['focusable']
+        hidden = capture('applied-summary-stays-applied',removed+[tap(13.6,'filter-collapse')],14.15)
+        assert visible(hidden,text='status = open OR amount ≥ 10 AND id ≥ 3',within='filter-summary-toggle')
+        still_applied = text_at(capture('draft-removal-preview',removed+[tap(13.6,sql_key)],14.15),data_key)
+        assert still_applied == old_sql
+        applied_removal = removed+[tap(13.6,'filter-apply')]
+        grid(capture('head-removal-applied',applied_removal,14.35),['beta05'])
+        after = text_at(capture('head-removal-preview',applied_removal+[tap(14.55,sql_key)],15.15),data_key)
+        cleared = capture('clear-all',applied_removal+[tap(14.55,'filter-clear')],15.15)
+        grid(cleared,['delta91','alpha17','beta05','charlie21'])
+        assert visible(cleared,key='filter-no-active') and not visible(cleared,key='filter-chip-0-edit')
+        with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as oracle:
+            assert [r[0] for r in oracle.execute(old_sql)] == [1,2,3], old_sql
+            assert [r[0] for r in oracle.execute(after)] == [3], after
+        receipt.update(originalSql=old_sql,promotedSql=after)
+        (out/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+        raise SystemExit(0)
     if args.global_logic:
         sql_key, data_key = 'filter-preview-sql', 'filter-sql-preview-data-text'
         all_rows = ['delta91','alpha17','beta05','charlie21']
