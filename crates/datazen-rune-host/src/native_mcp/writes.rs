@@ -19,7 +19,7 @@ use datazen::mcp::{
 use datazen_driver_api::ConnectionConfig;
 use datazen_ui_api::native_approvals::ApprovalEvent;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, Content, Implementation, ListToolsResult,
+    CallToolRequestParams, CallToolResult, ContentBlock, Implementation, ListToolsResult,
     PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool,
 };
 use rmcp::service::RequestContext;
@@ -410,7 +410,7 @@ impl ServerHandler for WriteTool {
             }
             Err(message) => {
                 self.audit(&request_id, "rejected", None).await;
-                Ok(CallToolResult::error(vec![Content::text(message)]))
+                Ok(CallToolResult::error(vec![ContentBlock::text(message)]))
             }
         }
     }
