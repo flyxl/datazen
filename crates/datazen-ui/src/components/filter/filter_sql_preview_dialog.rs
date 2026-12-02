@@ -39,7 +39,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{col, text, El, ScrollSpec, Tx};
+use rune::{col, row, text, El, ScrollSpec, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
@@ -57,6 +57,8 @@ const ROOT_KEY: &str = "filter-sql-preview-dialog";
 const PRE_MAX_HEIGHT: f32 = 192.0;
 /// Body cap keeps three statement blocks scrollable inside a 960×640 window.
 const BODY_MAX_HEIGHT: f32 = 360.0;
+/// React’s pending region adds 2rem on each side vertically (`py-8`).
+const LOADING_PAD_Y: f32 = 32.0;
 
 /// `CountStrategy` from `packages/backend-client` (`datazen_driver_api` owns the
 /// Rust kernel form, which `datazen-ui` does not depend on).
@@ -289,10 +291,18 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         }
         if !has_preview && !has_error {
             body = body.child(
-                text(t("filter.previewSqlLoading"))
-                    .key("filter-sql-preview-loading")
-                    .font(k.ty.small)
-                    .color(k.c.text_muted),
+                row()
+                    .key("filter-sql-preview-loading-region")
+                    .w_full()
+                    .min_w(0.0)
+                    .py(LOADING_PAD_Y)
+                    .center()
+                    .child(
+                        text(t("filter.previewSqlLoading"))
+                            .key("filter-sql-preview-loading")
+                            .font(k.ty.small)
+                            .color(k.c.text_muted),
+                    ),
             );
         }
         dialog = dialog.child(body);

@@ -538,6 +538,10 @@ mod tests {
             let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
             rt.pointer_down(x, y); rt.pointer_up(x, y); rt.settle_all(); rt.frame(0.0);
         }
+        fn visible_rect(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {
+            rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}")).rect
+        }
         for (dark, size) in [(false, (1440.0, 900.0)), (true, (960.0, 640.0))] {
             let mut s = customer_table();
             s.desktop = Box::new(PreviewOnly);
@@ -557,7 +561,15 @@ mod tests {
                 rt.state.grid.filter_panel_value.text = "未提交".into();
                 rt.invalidate(); rt.frame(0.0);
                 click(&mut rt, "filter-preview-sql");
-                assert!(rt.find("filter-sql-preview-loading").is_some());
+                let [x, y, w, h] = visible_rect(&rt, "filter-sql-preview-loading-region");
+                let [tx, ty, tw, th] = visible_rect(&rt, "filter-sql-preview-loading");
+                let [body_x, _, body_w, _] = visible_rect(&rt, "filter-sql-preview-statements");
+                assert!(w > 300.0 && (x - body_x).abs() <= 1.0 && (w - body_w).abs() <= 1.0);
+                assert!((x + w / 2.0 - (tx + tw / 2.0)).abs() <= 1.0, "centered pending text");
+                assert!(ty - y >= 31.0 && y + h - (ty + th) >= 31.0, "32px above and below");
+                let before = clip.text();
+                click(&mut rt, "filter-sql-preview-copy");
+                assert_eq!(clip.text(), before, "pending Copy cannot change clipboard");
                 let epoch = rt.state.filter_sql_request_id;
                 rt.state.deliver_host_job(AdapterDelivery::TableReadPreview { epoch: epoch - 1,
                     result: Err("stale result".into()) });
@@ -567,6 +579,8 @@ mod tests {
                         exact_count_sql: "SELECT COUNT(*) FROM customers".into(),
                         count_kind: NativeTablePlanCount::Exact }) });
                 rt.invalidate(); rt.frame(0.0);
+                assert!(rt.elements().iter().all(|e| e.exiting
+                    || e.key.as_deref() != Some("filter-sql-preview-loading-region")));
                 assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("filter-sql-preview-data-text")
                     && e.text.as_deref() == Some(sql)));
                 click(&mut rt, "filter-sql-preview-copy");
@@ -585,6 +599,11 @@ mod tests {
                 result: Err("synthetic schema unavailable".into()) });
             rt.invalidate(); rt.frame(0.0);
             assert!(rt.find("filter-sql-preview-error").is_some());
+            assert!(rt.elements().iter().all(|e| e.exiting
+                || e.key.as_deref() != Some("filter-sql-preview-loading-region")));
+            let before = clip.text();
+            click(&mut rt, "filter-sql-preview-copy");
+            assert_eq!(clip.text(), before, "failed Copy cannot change clipboard");
             rt.state.read_generation += 1; // a sort/page reload superseded this snapshot
             assert!(super::super::filter_sql::retire_stale(&mut rt.state, 0.0));
             rt.invalidate(); rt.frame(0.0);
