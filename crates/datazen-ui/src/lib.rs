@@ -118,6 +118,8 @@ mod native_app_archive;
 mod shell_feedback;
 #[cfg(target_os = "macos")]
 mod native_window_close;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod native_system_close;
 mod native_result_message;
 pub mod query_run_request_store;
 // T421: the schema request tracker (schemaRequestTracker.ts).

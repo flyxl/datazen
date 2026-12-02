@@ -76,6 +76,10 @@ resvg = { version = "=0.45.1", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"
 
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+# The workspace Winit patch exposes the pre-close handler for Rune's main window.
+winit = { version = "=0.30.13", default-features = false }
+
 [dev-dependencies]
 # T043-S1: `futures::executor::block_on` drives the exporter's async
 # `plan_export` in tests (the UI crate is otherwise synchronous).
