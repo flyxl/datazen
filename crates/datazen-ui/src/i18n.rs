@@ -111,6 +111,7 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "workflow.csvUnavailable" => Some(("已加载的工作流结果已不可用。", "The loaded workflow rows are no longer available.")),
         "workflow.csvPickerUnavailable" => Some(("无法打开文件选择器。", "The file picker was unavailable.")),
         "ai.nativeChatUnavailable" => Some(("此版本尚未接入 AI 对话。", "AI chat is unavailable in this build.")),
+        "ai.nativeChatFailed" => Some(("AI 请求失败，请检查模型配置后重试。", "The AI request failed. Check the model profile and try again.")),
         "settings.ai.nativeModelReadFailed" => Some(("无法读取模型配置。", "Could not read the model profiles.")),
         "settings.ai.nativeModelSaveFailed" => Some(("无法保存模型配置。", "Could not save the model profiles.")),
         "settings.ai.nativeModelInvalid" => Some(("请输入有效的模型信息。", "Enter a valid model.")),
