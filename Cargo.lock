@@ -2836,6 +2836,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "datazen-sql",
+ "datazen-er-layout",
  "datazen-ui-api",
  "futures",
  "iana-time-zone",

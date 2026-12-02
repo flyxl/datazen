@@ -2,8 +2,8 @@
 //! or the initial orthogonal routes. Inferred edges can use this same graph
 //! input once their catalog/interaction owners are independently wired.
 use crate::graph_canvas::{GraphAnchor, GraphEdge, GraphMetrics, GraphNode, GraphPoint, graph_anchor_offset};
-use datazen_er_layout::{Direction, Edge, Endpoint, Graph, Node, Options, Port, PortSide};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use datazen_er_layout::{Direction, Edge, Endpoint, Graph, Layout, LayoutError, Node, Options, Port, PortSide};
+use std::{cell::RefCell, collections::{BTreeMap, HashMap, HashSet}, rc::Rc};
 
 pub(crate) type Routes = HashMap<String, Vec<[f32; 2]>>;
 
@@ -56,24 +56,47 @@ fn profile() -> Options {
         layer_spacing: 110.0, component_spacing: 40.0, margin: 24.0 }
 }
 
+/// One exact, bounded layout receipt per mounted ER graph. Presentation
+/// repaint/hover/drag/camera changes never recompute ranks or routes. The key
+/// includes graph epoch, dimensions, exact owned ports/edges, but not pins.
+#[derive(Default)]
+pub(crate) struct LayoutCache {
+    entry: RefCell<Option<(u64, Graph, Result<Rc<Layout>, LayoutError>)>>,
+}
+impl LayoutCache {
+    fn solve(&self, epoch: u64, graph: Graph) -> Result<Rc<Layout>, LayoutError> {
+        let mut entry = self.entry.borrow_mut();
+        if let Some((last_epoch, last_graph, layout)) = &*entry {
+            if *last_epoch == epoch && *last_graph == graph {
+                return layout.clone();
+            }
+        }
+        let layout = datazen_er_layout::layout(&graph, &profile()).map(Rc::new);
+        *entry = Some((epoch, graph, layout.clone()));
+        layout
+    }
+
+    pub(crate) fn clear(&self) { self.entry.borrow_mut().take(); }
+}
+
 pub(crate) fn place(
     nodes: &mut [GraphNode], edges: &[GraphEdge], m: GraphMetrics,
-    pins: &BTreeMap<String, (f32, f32)>,
+    pins: &BTreeMap<String, (f32, f32)>, cache: &LayoutCache, epoch: u64,
 ) -> Result<Routes, ()> {
     let input = graph_input(nodes, edges, m)?;
     let indices: HashMap<_, _> = nodes.iter().enumerate()
         .map(|(i, n)| (n.id.as_str(), i)).collect();
-    let layout = datazen_er_layout::layout(&input, &profile()).map_err(|_| ())?;
-    let positions: HashMap<_, _> = layout.nodes.into_iter()
-        .map(|n| (n.id, [n.x as f32, n.y as f32])).collect();
+    let layout = cache.solve(epoch, input).map_err(|_| ())?;
+    let positions: HashMap<_, _> = layout.nodes.iter()
+        .map(|n| (n.id.as_str(), [n.x as f32, n.y as f32])).collect();
     if positions.len() != nodes.len() || layout.edges.len() != edges.len()
         || positions.values().flatten().any(|v| !v.is_finite())
         || pins.values().any(|(x, y)| !x.is_finite() || !y.is_finite()) { return Err(()); }
-    let mut by_id: HashMap<_, _> = layout.edges.into_iter().map(|route| (route.id, route.points))
+    let mut by_id: HashMap<_, _> = layout.edges.iter().map(|route| (route.id.as_str(), &route.points))
         .collect();
     let mut routes = Routes::with_capacity(edges.len());
     for edge in edges {
-        let mut points: Vec<_> = by_id.remove(&edge.id).ok_or(())?.into_iter()
+        let mut points: Vec<_> = by_id.remove(edge.id.as_str()).ok_or(())?.iter()
             .map(|p| [p.x as f32, p.y as f32]).collect();
         if points.iter().flatten().any(|v| !v.is_finite()) { return Err(()); }
         points.dedup();
@@ -99,7 +122,7 @@ pub(crate) fn place(
     }
     drop(indices);
     for node in nodes {
-        let [x, y] = positions.get(&node.id).copied().ok_or(())?;
+        let [x, y] = positions.get(node.id.as_str()).copied().ok_or(())?;
         let (x, y) = pins.get(&node.id).copied().unwrap_or((x, y));
         node.position = GraphPoint { x, y };
     }
@@ -133,6 +156,25 @@ fn reanchor(points: &mut Vec<[f32; 2]>, from: [f32; 2], to: [f32; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graph_receipt_reuses_exact_layout_but_not_new_shape_or_owner() {
+        let cache = LayoutCache::default();
+        let mut input = Graph {
+            nodes: vec![Node { id: "a".into(), width: 100.0, height: 50.0, ports: vec![] }],
+            edges: vec![],
+        };
+        let first = cache.solve(11, input.clone()).unwrap();
+        assert!(Rc::ptr_eq(&first, &cache.solve(11, input.clone()).unwrap()));
+        let new_owner = cache.solve(12, input.clone()).unwrap();
+        assert!(!Rc::ptr_eq(&first, &new_owner));
+        input.nodes[0].height += 24.0;
+        let after_collapse = cache.solve(12, input.clone()).unwrap();
+        assert!(!Rc::ptr_eq(&new_owner, &after_collapse));
+        assert_eq!(after_collapse.nodes[0].height, 74.0);
+        cache.clear();
+        assert!(!Rc::ptr_eq(&after_collapse, &cache.solve(12, input).unwrap()));
+    }
 
     #[test]
     fn native_packet_matches_the_shared_declared_composite_fixture() {
@@ -186,7 +228,7 @@ mod tests {
             "nodeSpacing": options.node_spacing, "layerSpacing": options.layer_spacing,
             "componentSpacing": options.component_spacing, "margin": options.margin,
         }), expected["options"]);
-        let routes = place(&mut nodes, &edges, m, &BTreeMap::new()).unwrap();
+        let routes = place(&mut nodes, &edges, m, &BTreeMap::new(), &LayoutCache::default(), 0).unwrap();
         let route = &routes["inventory-0"];
         assert_eq!(route.first(), Some(&[nodes[0].position.x + 260., nodes[0].position.y + 72.]));
         assert_eq!(route.last(), Some(&[nodes[1].position.x, nodes[1].position.y + 31.]));

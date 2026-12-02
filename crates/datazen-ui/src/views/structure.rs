@@ -99,12 +99,16 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
             });
         }
     }
-    let placed = super::er::mounted_layered::place(&mut nodes, &edges, ER_METRICS, &state.er_positions);
-    let layout_unavailable = placed.is_err();
-    let routes = placed.unwrap_or_default();
-    if layout_unavailable {
-        // Do not substitute the old grid/router or make unsupported geometry
-        // look like a valid ER graph. Keep the toolbar and catalog count.
+    // Don't repeatedly solve partially loaded diagrams. Once all catalog
+    // reads resolve, use the same exact cache for every presentation repaint.
+    let placed = (!loading && !unavailable).then(|| super::er::mounted_layered::place(
+        &mut nodes, &edges, ER_METRICS, &state.er_positions, &state.er_layered_cache, state.er_graph_epoch,
+    ));
+    let layout_unavailable = placed.as_ref().is_some_and(Result::is_err);
+    let routes = placed.and_then(Result::ok).unwrap_or_default();
+    if loading || unavailable || layout_unavailable {
+        // Keep status/table count, but do not present a partial diagram or
+        // silently switch algorithms. Readiness requires all actual nodes.
         nodes.clear();
         edges.clear();
     }
@@ -128,7 +132,7 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
         viewport: GraphViewport { pan_x: state.er_pan.0, pan_y: state.er_pan.1, zoom: state.er_zoom },
         nodes, edges, armed: None, link_preview: None,
     };
-    (graph, tables.len(), relationship_count, !loading && !layout_unavailable && !tables.is_empty(),
+    (graph, tables.len(), relationship_count, !loading && !unavailable && !layout_unavailable && !tables.is_empty(),
         caption_columns.into_iter().map(|(id,columns)|(id,columns.join(", "))).collect(), routes)
 }
 
