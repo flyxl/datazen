@@ -13851,6 +13851,7 @@
         "selector dashboard-delete-confirm"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -13871,6 +13872,7 @@
         "selector widget-delete-confirm"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -14395,6 +14397,7 @@
         "windows/data-transfer/TransferExecuteConfirmDialog.tsx:29"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -14415,6 +14418,7 @@
         "selector data-transfer-error"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -14435,6 +14439,7 @@
         "windows/schema-diff/SchemaDiffSavedSetupDialogs.tsx:25"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -14454,6 +14459,7 @@
         "windows/schema-diff/SchemaDiffSavedSetupDialogs.tsx:64"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -14474,6 +14480,7 @@
         "windows/data-sync/DataSyncDialogs.tsx:43"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -14493,6 +14500,7 @@
         "windows/data-sync/DataSyncDialogs.tsx:56"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -14513,6 +14521,7 @@
         "selector data-sync-explain-result"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -14533,6 +14542,7 @@
         "selector data-sync-execute-confirm-dialog"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
