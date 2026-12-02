@@ -69,7 +69,7 @@ pub(super) async fn read(
         let read_us = read_ended.duration_since(read_started).as_micros();
         let project_us = read_ended.elapsed().as_micros();
         let mut stderr = std::io::stderr().lock();
-        let prefix = format_args!("datazen-er-timing phase=host_ready epoch={epoch} tables={tables} queue_us={queue_us} read_us={read_us} project_us={project_us}");
+        let prefix = format!("datazen-er-timing phase=host_ready epoch={epoch} tables={tables} queue_us={queue_us} read_us={read_us} project_us={project_us}");
         let _ = match wall_us {
             Some(wall_us) => writeln!(stderr, "{prefix} wall_us={wall_us}"),
             None => writeln!(stderr, "{prefix}"),

@@ -108,9 +108,9 @@ def timing(trace, open_ms, expected_nodes, expected_cols, expected_edges, end_ms
 class TraceWallObserver:
     """Stamp real monotonic wall observations of flushed Rune trace records.
 
-    This is an upper bound on submission: stock Rune writes trace just after
-    submitting a frame, and its BufWriter/poll can delay visibility. It is not
-    GPU presentation latency or virtual-frame time.
+    Stock Rune writes trace after submitting a frame. Both the click marker
+    and trace can independently be delayed by buffering/polling, so report
+    the observed marker-to-trace interval, not an upper bound or GPU latency.
     """
     def __init__(self, root, expected_nodes, expected_columns, expected_edges):
         self.root = root
@@ -122,6 +122,7 @@ class TraceWallObserver:
         self.shown = set()
         self.mark = {}
         self.complete = {}
+        self.closed_frame_ms = None
 
     def records(self, name):
         if name not in self.streams:
@@ -167,7 +168,10 @@ class TraceWallObserver:
                 if key is not None:
                     self.shown.discard(key)
             phase = "warm" if "warm" in self.mark and frame["t"] >= self.mark["warm"][1] else "cold"
-            if phase not in self.complete and self.shown == self.expected and frame["t"] >= self.mark[phase][1]:
+            if phase == "cold" and "cold" in self.complete and not self.shown and self.closed_frame_ms is None:
+                self.closed_frame_ms = frame["t"]
+            genuine_mount = phase == "cold" or self.closed_frame_ms is not None
+            if genuine_mount and phase not in self.complete and self.shown == self.expected and frame["t"] >= self.mark[phase][1]:
                 self.complete[phase] = {"ms": round((time.monotonic() - self.mark[phase][0]) * 1000, 1),
                                         "observedVirtualFrameMs": frame["t"],
                                         "clickObservedWallUs": self.mark[phase][2],
@@ -176,7 +180,10 @@ class TraceWallObserver:
     def finish(self):
         try:
             self.poll()
-            return dict(self.complete)
+            observed = dict(self.complete)
+            if "warm" in observed:
+                observed["warm"]["priorSceneFullyGoneVirtualMs"] = self.closed_frame_ms
+            return observed
         finally:
             for stream in self.streams.values():
                 stream.close()
@@ -377,7 +384,7 @@ if __name__ == "__main__":
     cli.add_argument("--theme", choices=("light", "dark"), default="light")
     cli.add_argument("--fps", type=int, default=15)
     cli.add_argument("--timeout", type=float, default=120)
-    cli.add_argument("--cold-settle", type=float, default=5, help="seconds from first click before closing/snapshot")
+    cli.add_argument("--cold-settle", type=float, default=11, help="seconds from first click before closing/snapshot")
     cli.add_argument("--interactions", action="store_true")
     cli.add_argument("--phase-timing", action="store_true", help="require opt-in bulk metadata instrumentation")
     cli.add_argument("--warm", action="store_true", help="reopen ER in the same real Native process and session")
