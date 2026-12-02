@@ -292,12 +292,18 @@ impl<S: 'static> HistoryEntryCard<S> {
             if let Some(cb) = on_copy {
                 let label = if copied { "query.historyCopied" } else { "query.historyCopy" };
                 let row_id = id.clone();
-                actions = actions.child(Button::new(t(label))
+                let control_key = format!("{root_key}-action-copy");
+                let cb = Rc::new(cb);
+                let press = cb.clone();
+                let press_id = row_id.clone();
+                let button = Button::new(t(label))
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small)
                     .help(t("query.historyCopyTitle"))
-                    .on_press_tx(move |s: &mut S, tx| cb(s, row_id.clone(), tx))
-                    .build(&k).key(format!("{root_key}-action-copy")));
+                    .on_press_tx(move |s: &mut S, tx| press(s, press_id.clone(), tx))
+                    .build(&k).key(control_key.clone());
+                actions = actions.child(crate::ui::dialog::focused_enter(button, control_key,
+                    move |s: &mut S, tx| cb(s, row_id.clone(), tx)));
             }
         } else {
             let sql = entry.sql.clone();
@@ -332,7 +338,16 @@ impl<S: 'static> HistoryEntryCard<S> {
                 let eid = id.clone();
                 btn = btn.on_press(move |s: &mut S| act(s, HistoryEntryAction::Favorite, eid.clone()));
             }
-            actions = actions.child(btn.build(&k).key(format!("{root_key}-action-favorite")));
+            let control_key = format!("{root_key}-action-favorite");
+            let mut button = btn.build(&k).key(control_key.clone());
+            if read_only {
+                if let Some(act) = on_action.clone() {
+                    let row_id = id.clone();
+                    button = crate::ui::dialog::focused_enter(button, control_key,
+                        move |s: &mut S, _| act(s, HistoryEntryAction::Favorite, row_id.clone()));
+                }
+            }
+            actions = actions.child(button);
         }
 
         // open action (conditional)
@@ -347,7 +362,16 @@ impl<S: 'static> HistoryEntryCard<S> {
                 let eid = id.clone();
                 btn = btn.on_press(move |s: &mut S| act(s, HistoryEntryAction::Open, eid.clone()));
             }
-            actions = actions.child(btn.build(&k).key(format!("{root_key}-action-open")));
+            let control_key = format!("{root_key}-action-open");
+            let mut button = btn.build(&k).key(control_key.clone());
+            if read_only {
+                if let Some(act) = on_action.clone() {
+                    let row_id = id.clone();
+                    button = crate::ui::dialog::focused_enter(button, control_key,
+                        move |s: &mut S, _| act(s, HistoryEntryAction::Open, row_id.clone()));
+                }
+            }
+            actions = actions.child(button);
         }
 
         // delete action (icon-only, kit IconButton base)
@@ -362,7 +386,16 @@ impl<S: 'static> HistoryEntryCard<S> {
                 let eid = id.clone();
                 btn = btn.on_press(move |s: &mut S| act(s, HistoryEntryAction::Delete, eid.clone()));
             }
-            actions = actions.child(btn.build(&k).key(format!("{root_key}-action-delete")));
+            let control_key = format!("{root_key}-action-delete");
+            let mut button = btn.build(&k).key(control_key.clone());
+            if read_only {
+                if let Some(act) = on_action.clone() {
+                    let row_id = id.clone();
+                    button = crate::ui::dialog::focused_enter(button, control_key,
+                        move |s: &mut S, _| act(s, HistoryEntryAction::Delete, row_id.clone()));
+                }
+            }
+            actions = actions.child(button);
         }
 
         let header = row()
