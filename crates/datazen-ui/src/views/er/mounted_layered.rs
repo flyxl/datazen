@@ -1,24 +1,11 @@
 //! Mounted ER adapter. It owns UI metrics and pin overrides, not layer order
 //! or the initial orthogonal routes. Inferred edges can use this same graph
 //! input once their catalog/interaction owners are independently wired.
-use crate::graph_canvas::{GraphAnchor, GraphEdge, GraphMetrics, GraphNode, GraphPoint};
+use crate::graph_canvas::{GraphEdge, GraphMetrics, GraphNode, GraphPoint, graph_anchor_offset};
 use datazen_er_layout::{Direction, Edge, Endpoint, Graph, Node, Options, Port, PortSide};
 use std::collections::{BTreeMap, HashMap};
 
 pub(crate) type Routes = HashMap<String, Vec<[f32; 2]>>;
-
-fn row_offset(node: &GraphNode, anchor: &GraphAnchor, m: GraphMetrics) -> Option<f64> {
-    let offset = match anchor.column.as_deref() {
-        None => m.header * 0.5,
-        Some(name) => {
-            let mut rows = node.columns.iter().enumerate().filter(|(_, c)| c.id == name);
-            let (i, _) = rows.next()?;
-            if rows.next().is_some() { return None; }
-            if node.summary.is_some() { m.header * 0.5 } else { m.header + m.row * (i as f32 + 0.5) }
-        }
-    };
-    Some(f64::from(offset))
-}
 
 pub(crate) fn place(
     nodes: &mut [GraphNode], edges: &[GraphEdge], m: GraphMetrics,
@@ -39,9 +26,9 @@ pub(crate) fn place(
         let source = format!("out:{}", edge.id);
         let target = format!("in:{}", edge.id);
         input.nodes[a].ports.push(Port { id: source.clone(), side: PortSide::Right,
-            offset: row_offset(&nodes[a], &edge.from, m).ok_or(())? });
+            offset: graph_anchor_offset(&nodes[a], &edge.from, m).ok_or(())?.into() });
         input.nodes[b].ports.push(Port { id: target.clone(), side: PortSide::Left,
-            offset: row_offset(&nodes[b], &edge.to, m).ok_or(())? });
+            offset: graph_anchor_offset(&nodes[b], &edge.to, m).ok_or(())?.into() });
         input.edges.push(Edge {
             id: edge.id.clone(),
             source: Endpoint { node: edge.from.node.clone(), port: Some(source) },
@@ -54,7 +41,9 @@ pub(crate) fn place(
     let layout = datazen_er_layout::layout(&input, &options).map_err(|_| ())?;
     let positions: HashMap<_, _> = layout.nodes.into_iter()
         .map(|n| (n.id, [n.x as f32, n.y as f32])).collect();
-    if positions.len() != nodes.len() || layout.edges.len() != edges.len() { return Err(()); }
+    if positions.len() != nodes.len() || layout.edges.len() != edges.len()
+        || positions.values().flatten().any(|v| !v.is_finite())
+        || pins.values().any(|(x, y)| !x.is_finite() || !y.is_finite()) { return Err(()); }
     let mut by_id: HashMap<_, _> = layout.edges.into_iter().map(|route| (route.id, route.points))
         .collect();
     let mut routes = Routes::with_capacity(edges.len());
@@ -69,11 +58,21 @@ pub(crate) fn place(
             let (px, py) = pins.get(endpoint).copied().unwrap_or((x, y));
             Ok::<_, ()>([px - x, py - y])
         };
+        let endpoint = |anchor: &crate::graph_canvas::GraphAnchor, is_source: bool| {
+            let [x, y] = positions.get(&anchor.node).copied().ok_or(())?;
+            let i = *indices.get(anchor.node.as_str()).ok_or(())?;
+            let offset = graph_anchor_offset(&nodes[i], anchor, m).ok_or(())?;
+            Ok::<_, ()>([x + if is_source { m.width } else { 0.0 }, y + offset])
+        };
+        let near = |p: [f32;2], q: [f32;2]| (p[0]-q[0]).abs() < 0.05 && (p[1]-q[1]).abs() < 0.05;
+        if !near(points[0], endpoint(&edge.from, true)?)
+            || !near(points[points.len() - 1], endpoint(&edge.to, false)?) { return Err(()); }
         let from = delta(&edge.from.node)?;
         let to = delta(&edge.to.node)?;
         reanchor(&mut points, from, to);
         routes.insert(edge.id.clone(), points);
     }
+    drop(indices);
     for node in nodes {
         let [x, y] = positions.get(&node.id).copied().ok_or(())?;
         let (x, y) = pins.get(&node.id).copied().unwrap_or((x, y));
