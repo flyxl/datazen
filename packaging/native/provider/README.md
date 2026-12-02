@@ -9,9 +9,10 @@ and can be disabled persistently. Non-Linux builds and stock development builds
 without the feature preserve the existing unwrapped behavior.
 
 The patch reconstructs provider tree
-`b363dc0d7c1babd4a4b55c7ef8094f2e9ed02e45`, matching the trace-free review
-revision `9de3df28e0af39cbbc7984a85f37185c3d6bb49c` (review identity, not a
-dependency fetch requirement). The upstream MIT license, © Anomaly 2026, is
+`7e875f70b6459af116024529fd84d047ec2ca33d`: the trace-free review revision
+`9de3df28e0af39cbbc7984a85f37185c3d6bb49c` plus restoration of the stock
+debug-only guard on handler diagnostics for the normal optimized package.
+Neither review identity is a remote fetch requirement. The upstream MIT license, © Anomaly 2026, is
 retained unmodified in the submodule. Patch/license digests and both provider
 states are pinned by `packaging/native/prepare-rune-soft-wrap.sh`.
 

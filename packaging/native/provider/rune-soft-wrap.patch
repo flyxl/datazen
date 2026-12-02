@@ -985,7 +985,7 @@ index c31eb5a00e81de16803b9c47626b11ce230bd789..ddaf670354a53f005824b93b2ed2424d
              self.drop_scroll_holds();
          }
 diff --git a/crates/rune/src/runtime/input/action.rs b/crates/rune/src/runtime/input/action.rs
-index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..3f1a33b68cc29c88f269a0444f57be7505945e11 100644
+index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..9f99f4ca3604e507da1683f046d2145229a143c6 100644
 --- a/crates/rune/src/runtime/input/action.rs
 +++ b/crates/rune/src/runtime/input/action.rs
 @@ -10,7 +10,7 @@ pub(super) enum Action {
@@ -1055,18 +1055,17 @@ index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..3f1a33b68cc29c88f269a0444f57be75
      tx.paste |= one.paste;
      tx.clipboard_reads.extend(one.clipboard_reads);
      if let Some(one) = one.trace {
-@@ -258,7 +272,9 @@ pub(super) fn order_drag_ends(queue: ActionQueue, ended: Vec<(String, crate::Dra
+@@ -258,6 +272,9 @@ pub(super) fn order_drag_ends(queue: ActionQueue, ended: Vec<(String, crate::Dra
  impl<S: 'static> Runtime<S> {
      /// Runs `action`'s handlers; debug builds warn when they block the main thread.
      pub(super) fn run_action(&mut self, action: Action, tx: &mut Tx) -> bool {
--        #[cfg(debug_assertions)]
 +        if self.pending_wrap_scroll.is_some() && action.interrupts_wrap_scroll() {
 +            self.pending_wrap_scroll = None;
 +        }
+         #[cfg(debug_assertions)]
          let (name, path, at) = (handler_name(&action), stall_path(&action).map(str::to_owned), self.handler_location(&action));
          let stall = crate::tooling::perf_warn::Stall::start();
-         let timed = self.interaction_note(&action).map(|note| (note, crate::time::Instant::now()));
-@@ -283,7 +299,7 @@ impl<S: 'static> Runtime<S> {
+@@ -283,7 +300,7 @@ impl<S: 'static> Runtime<S> {
          match action {
              Action::Hover(p) => sites(p)?.hover,
              Action::HoverChange(p, _) => sites(p)?.hover_change,
@@ -1075,7 +1074,7 @@ index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..3f1a33b68cc29c88f269a0444f57be75
              Action::Layout(p, _) => sites(p)?.layout,
              Action::DrawnLayout(p, ..) => sites(p)?.drawn_layout,
              Action::VisibleRows(p, _) => sites(p)?.visible_rows,
-@@ -339,7 +355,20 @@ impl<S: 'static> Runtime<S> {
+@@ -339,7 +356,20 @@ impl<S: 'static> Runtime<S> {
                  f(states!(self), &mut one);
                  true
              }
@@ -1097,7 +1096,7 @@ index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..3f1a33b68cc29c88f269a0444f57be75
                  let Some(f) = self.node(&path).and_then(|n| n.handlers.on_pointer_move.clone()) else { return false };
                  f(states!(self), point, &mut one);
                  true
-@@ -368,8 +397,11 @@ impl<S: 'static> Runtime<S> {
+@@ -368,8 +398,11 @@ impl<S: 'static> Runtime<S> {
                  f(states!(self), rect);
                  true
              }
@@ -1110,7 +1109,7 @@ index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..3f1a33b68cc29c88f269a0444f57be75
                  f(states!(self), rect, &mut one);
                  true
              }
-@@ -419,8 +451,55 @@ impl<S: 'static> Runtime<S> {
+@@ -419,8 +452,55 @@ impl<S: 'static> Runtime<S> {
                  f(states!(self), point, &mut one);
                  true
              }
