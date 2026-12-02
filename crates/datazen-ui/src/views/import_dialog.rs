@@ -565,13 +565,14 @@ pub fn build<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let close = emit(&on_action, ImportAction::Close);
-    build_with_close(vm, on_action, vm_edit, move |state, _| close(state), dark, layer);
+    build_with_close(vm, on_action, vm_edit, None, move |state, _| close(state), dark, layer);
 }
 
 pub(crate) fn build_with_close<S: 'static>(
     vm: &ImportDialogVm,
     on_action: Option<ImportActionFn<S>>,
     vm_edit: Option<ImportVmFn<S>>,
+    target_field: Option<El>,
     close: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
     dark: bool,
     layer: &mut Vec<El>,
@@ -596,6 +597,7 @@ pub(crate) fn build_with_close<S: 'static>(
             .is_some_and(|plan| !mapping_is_executable(plan));
 
     let config_actions = if phase == WizardPhase::Running { None } else { on_action.clone() };
+    let mut popovers = Vec::new();
     let mut body = col()
         .key(format!("{ROOT}-wizard"))
         .w_full()
@@ -603,7 +605,7 @@ pub(crate) fn build_with_close<S: 'static>(
         .px(20.0)
         .py(16.0)
         .gap(if phase == WizardPhase::Done { 14.0 } else { 16.0 })
-        .child(steps::build_file_and_format(vm, &config_actions, dark, layer));
+        .child(steps::build_file_and_format(vm, &config_actions, dark, &mut popovers));
     if needs_mapping {
         body = body.child(
             text(t("import.needsMapping"))
@@ -632,7 +634,9 @@ pub(crate) fn build_with_close<S: 'static>(
 
     if let Some(parsed) = &vm.parsed {
         if !parsed.columns.is_empty() {
-            body = body.child(steps::build_target_and_mapping(vm, &config_actions, &vm_edit, dark, layer));
+            body = body.child(steps::build_target_and_mapping(
+                vm, &config_actions, &vm_edit, target_field, dark, &mut popovers,
+            ));
         }
         if !parsed.rows.is_empty() {
             body = body.child(preview::build_preview(vm, dark));
@@ -734,4 +738,6 @@ pub(crate) fn build_with_close<S: 'static>(
         }
     }
     dialog.on_close_tx_with_focused_enter::<S>(dismiss).build(&dialog_kit, layer);
+    // Rune resolves anchors against preceding elements in the render tree.
+    layer.extend(popovers);
 }

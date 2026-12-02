@@ -328,6 +328,7 @@ pub fn build_target_and_mapping<S: 'static>(
     vm: &ImportDialogVm,
     on_action: &Option<ImportActionFn<S>>,
     vm_edit: &Option<ImportVmFn<S>>,
+    target_field: Option<El>,
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
@@ -345,7 +346,7 @@ pub fn build_target_and_mapping<S: 'static>(
         .w_full()
         .min_w(0.0)
         .gap(8.0)
-        .child(build_target_controls(vm, on_action, vm_edit, dark, layer));
+        .child(build_target_controls(vm, on_action, vm_edit, target_field, dark, layer));
 
     if vm.targets.loading {
         section = section.child(
@@ -450,6 +451,7 @@ fn build_target_controls<S: 'static>(
     vm: &ImportDialogVm,
     on_action: &Option<ImportActionFn<S>>,
     vm_edit: &Option<ImportVmFn<S>>,
+    target_field: Option<El>,
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
@@ -461,7 +463,7 @@ fn build_target_controls<S: 'static>(
         .center_y();
     row = row.child(labelled(
         t("import.targetTable"),
-        {
+        target_field.unwrap_or_else(|| {
             if vm.table_options.is_empty() {
                 let mut field =
                     TextField::new(format!("{ROOT}-target-table"), &vm.target_table_edit)
@@ -501,7 +503,7 @@ fn build_target_controls<S: 'static>(
                 )
                 .label(current_label)
             }
-        },
+        }),
         dark,
     ));
     let modes = strings(&["auto", "name", "position"]);

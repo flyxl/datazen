@@ -56,15 +56,28 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 44,
+    "partial": 43,
     "unverified": 85,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 7,
     "not_applicable": 6,
-    "passed": 5
+    "passed": 6
   },
   "scopedEvidence": {
+    "mac-table-import-ui-acceptance-20261202": {
+      "nativeBaseCommit": "09e060fb1a29bc100b4d96318a111f5474ec2b81",
+      "nativeBinarySha256": "d434e8df9a1c8da0bea2bf419c13d1f37d5d7d38098a1085449d7ed93e9ba04c",
+      "reactSourceCommit": "09e060fb1a29bc100b4d96318a111f5474ec2b81",
+      "comparisonArchiveSha256": "ff6135e58c218c6e48e8f2e36f69f57b892b49e963ffd61822bf84bf6251b5f6",
+      "environment": "macOS arm64，英文，1×，1440×900 和 960×640，亮暗。Rune 从实际网格进入，React Chromium 使用实际 ImportDialog 和相同的两张表及 JSON 文件。Rune 构建工作区含本次提交之外的并行改动。",
+      "layout": "8 组并排图核对目标表过滤和选择、预览列宽及固定底部按钮。Rune 按内容分配列宽，搜索框保留原生下拉层形式。所有视口和主题核对下拉层与实际目标表字段相邻。",
+      "behavior": {
+        "R36": "输入过滤至唯一目标。Esc 只关闭下拉并回焦，方向键重新展开，Enter 选择；列映射随目标刷新。实测只有显式所选表被写入。复核 CSV／JSON／XLSX、手动映射、提交模式、只读限制与取消回焦。"
+      },
+      "tests": "6 条正式入口原生回归与 22 条定向 UI 测试通过。",
+      "scope": "按用户确认的 UI 验收范围关账，使用现有导入能力验证实际交互。检查过参考与当前 React 的挂载路径，数据库节点和 Navigator 空白区的旧导入回调没有可达触发器。驱动适配由各驱动的能力验收负责。"
+    },
     "mac-sqlite-grid-import-formats-mapping-execution-20261202": {
       "nativeBaseCommit": "a8c5faee854e8057bf2e536737868af34fdb4f3c",
       "nativeBinarySha256": "9f13c03955b97c61f2edd31cbc27c8281e96ab62511ae96fccf01b235dbd1591",
@@ -13283,13 +13296,14 @@
         "windows/connection/ImportDialog.tsx:394"
       ],
       "scope": "required",
-      "light": "partial",
-      "dark": "after_light",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
         "mac-navigator-sqlite-csv-20261202",
-        "mac-sqlite-grid-import-formats-mapping-execution-20261202"
+        "mac-sqlite-grid-import-formats-mapping-execution-20261202",
+        "mac-table-import-ui-acceptance-20261202"
       ],
-      "notes": "SQLite 正式 Navigator 表入口和表数据网格已接 CSV、JSON、XLSX；手动列映射、事务／逐批提交、停止／跳过、取消与回焦在亮暗和窄窗范围验收。其他数据库、数据库节点及 Navigator 空白区入口继续开放。"
+      "notes": "R36 的 UI 亮暗验收通过。正式表入口和表数据网格覆盖 CSV、JSON、XLSX，目标表搜索、手动列映射、执行模式、只读限制、取消和键盘回焦已实测。"
     },
     {
       "id": "R37",

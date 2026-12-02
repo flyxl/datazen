@@ -6,7 +6,8 @@ use datazen_ui_api::{
     AdapterJob, CsvParseOptions, ImportColumnPair, ImportCommitMode, ImportEmptyFieldPolicy,
     ImportErrorStrategy, ImportFinalStatus, NativeStructureTarget,
 };
-use rune::{El, FileDialogOptions, Tx};
+use rune::{El, FileDialogOptions, Key, Mods, Tx};
+use rune_kit::{Combobox, ComboboxEvent, ComboboxOption, ComboboxState};
 
 use super::import_dialog::{
     self, CellValue, Delimiter, EmptyUnquotedAs, ImportAction, ImportDialogVm, ImportParseResult,
@@ -18,6 +19,7 @@ use crate::{i18n::t, types::Section, AppState};
 #[derive(Default)]
 pub(crate) struct TableImport {
     open: Option<Open>,
+    target_search: ComboboxState,
 }
 
 struct Open {
@@ -120,6 +122,7 @@ fn close(state: &mut AppState, tx: &mut Tx) {
         return;
     }
     if let Some(draft) = state.table_csv_import.open.take() {
+        state.table_csv_import.target_search.close();
         tx.instant();
         tx.return_focus(draft.opener, tx.by_keys() || tx.focus_visible());
     }
@@ -555,6 +558,71 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     }
                 }),
         );
-        import_dialog::build_with_close(&draft.vm, Some(Rc::new(action)), None, close, dark, layer);
+        let mut target_popover = Vec::new();
+        let target = draft
+            .vm
+            .parsed
+            .as_ref()
+            .filter(|parsed| !parsed.columns.is_empty())
+            .map(|_| target_field(state, &draft.vm, dark, &mut target_popover));
+        import_dialog::build_with_close(
+            &draft.vm,
+            Some(Rc::new(action)),
+            None,
+            target,
+            close,
+            dark,
+            layer,
+        );
+        layer.extend(target_popover);
     }
+}
+
+fn target_field(state: &AppState, vm: &ImportDialogVm, dark: bool, layer: &mut Vec<El>) -> El {
+    let key = format!("{ROOT}-target-table");
+    let tables: Vec<_> = vm
+        .table_options
+        .iter()
+        .map(|table| ComboboxOption::new(&table.value, &table.label))
+        .collect();
+    let disabled = vm.phase == WizardPhase::Running;
+    let k = crate::ui::kit::kit(dark);
+    let field = Combobox::new(
+        &key,
+        &state.table_csv_import.target_search,
+        &tables,
+        |state: &mut AppState| &mut state.table_csv_import.target_search,
+    )
+    .current(Some(&vm.target_table))
+    .label(t("import.targetTable"))
+    .search_placeholder(t("common.search"))
+    .empty_message(t("objectSearch.noResults"))
+    .width(224.0)
+    .max_height(240.0)
+    .disabled(disabled)
+    .on_choose(|state, value, _| action(state, ImportAction::SetTargetTable(value.into())))
+    .build(k, layer);
+    if disabled {
+        return field;
+    }
+    let current = vm.target_table.clone();
+    let trigger = format!("{key}-value-trigger");
+    field.on_key(move |state: &mut AppState, event, tx| {
+        if !matches!(event.key, Key::Enter | Key::Down | Key::Up)
+            || event.mods != Mods::default()
+            || tx.focused() != Some(trigger.as_str())
+        {
+            return false;
+        }
+        if !tx.key_repeat() && !state.table_csv_import.target_search.is_open() {
+            state
+                .table_csv_import
+                .target_search
+                .step(ComboboxEvent::Toggle {
+                    current: Some(&current),
+                });
+            tx.scroll_into_view(format!("{key}-option-{current}"));
+        }
+        true
+    })
 }

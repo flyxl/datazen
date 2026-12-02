@@ -28,17 +28,40 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
         .replace("{total}", &vm.row_count().to_string());
 
     let width = rune::memo::layout_size("import-preview").map_or(728.0, |[width, _]| width);
-    let mut table = col().w(width.max(parsed.columns.len() as f32 * 76.0));
+    let body_font = k.ty.text_xsmall.mono();
+    let widths: Vec<_> = parsed
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let heading = rune::text::measure(name, &[], k.ty.text_xsmall_medium, None).0;
+            let cells = parsed
+                .rows
+                .iter()
+                .take(count)
+                .filter_map(|row| row.get(index))
+                .map(|cell| {
+                    rune::text::measure(&cell.display(), &[], body_font, None)
+                        .0
+                        .min(192.0)
+                })
+                .fold(0.0, f32::max);
+            // The preview stretches to the container and gives wider cells a
+            // larger share, like the React table's intrinsic column sizing.
+            (heading.max(cells) + 17.0).max(32.0)
+        })
+        .collect();
+    let mut table = col().w(width.max(widths.iter().sum()));
     let mut header = row()
         .key(format!("{ROOT}-preview-header"))
         .w_full()
         .h(28.0)
         .fill(k.c.layer_02)
         .sticky_top(0.0);
-    for column in &parsed.columns {
+    for (column, &width) in parsed.columns.iter().zip(&widths) {
         header = header.child(
             row()
-                .grow(1.0)
+                .grow(width)
                 .min_w(0.0)
                 .px(8.0)
                 .center_y()
@@ -63,7 +86,7 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
             } else {
                 k.c.surface_weak
             });
-        for c in 0..parsed.columns.len() {
+        for (c, &width) in widths.iter().enumerate() {
             let cell = values.get(c).cloned().unwrap_or(super::CellValue::Null);
             let content = if cell.is_null() {
                 rich("NULL", vec![Span::new(0, 4).italic()])
@@ -73,11 +96,15 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
             .key(format!("{ROOT}-preview-cell-{r}-{c}"))
             .w_full()
             .truncate()
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_weak);
+            .font(body_font)
+            .color(if cell.is_null() {
+                k.c.text_faint
+            } else {
+                k.c.text_weak
+            });
             body = body.child(
                 row()
-                    .grow(1.0)
+                    .grow(width)
                     .min_w(0.0)
                     .px(8.0)
                     .center_y()
