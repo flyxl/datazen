@@ -428,7 +428,7 @@ mod tests {
                 if filter.is_some() { deliver(&mut rt.state, filter, sql); }
                 // A pending text edit must not leak into the accepted SQL.
                 rt.state.grid.filter_panel_value.text = "未提交".into();
-                rt.frame(0.0);
+                rt.invalidate(); rt.frame(0.0);
                 click(&mut rt, "filter-preview-sql");
                 assert!(rt.find("filter-sql-preview-loading").is_some());
                 let epoch = rt.state.filter_sql_request_id;
@@ -439,7 +439,7 @@ mod tests {
                     NativeAppliedTablePlan { data_sql: sql.into(), count_sql: None,
                         exact_count_sql: "SELECT COUNT(*) FROM customers".into(),
                         count_kind: NativeTablePlanCount::Exact }) });
-                rt.frame(0.0);
+                rt.invalidate(); rt.frame(0.0);
                 assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("filter-sql-preview-data-text")
                     && e.text.as_deref() == Some(sql)));
                 click(&mut rt, "filter-sql-preview-copy");
@@ -456,11 +456,11 @@ mod tests {
             let epoch = rt.state.filter_sql_request_id;
             rt.state.deliver_host_job(AdapterDelivery::TableReadPreview { epoch,
                 result: Err("synthetic schema unavailable".into()) });
-            rt.frame(0.0);
+            rt.invalidate(); rt.frame(0.0);
             assert!(rt.find("filter-sql-preview-error").is_some());
             rt.state.read_generation += 1; // a sort/page reload superseded this snapshot
             assert!(super::super::filter_sql::retire_stale(&mut rt.state, 0.0));
-            rt.frame(0.0);
+            rt.invalidate(); rt.frame(0.0);
             click(&mut rt, "filter-preview-sql");
             assert!(!super::super::filter_sql::blocks_grid_keys(&rt.state));
             assert!(rt.state.grid.filter_sql_menu.is_none());
