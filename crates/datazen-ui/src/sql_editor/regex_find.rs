@@ -93,7 +93,7 @@ impl AppState {
                     None => Ok(false),
                 });
             match result {
-                Ok(true)=>{ super::find_dock::reveal_selection(&self.sql,tx); true },
+                Ok(true)=>{ super::find_dock::reveal_selection(self,tx); true },
                 Ok(false)=>false,Err(e)=>{self.sql.regex_error=Some(e);true}
             }
         } else {

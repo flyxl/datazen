@@ -20,9 +20,9 @@ fn next_occurrence_expands_then_wraps_from_the_rightmost_and_keeps_main() {
     let revision = editor.document_revision;
     assert_eq!(editor.select_next_query_occurrence(), Some(SelectionAdvance::ExpandedWords));
     assert_shape(&editor, &[(17,20)], 0);
-    assert_eq!(editor.select_next_query_occurrence(), Some(SelectionAdvance::Added(secondary_caret_key(3))));
+    assert_eq!(editor.select_next_query_occurrence(), Some(SelectionAdvance::Added(3)));
     assert_shape(&editor, &[(0,3), (17,20)], 1);
-    assert_eq!(editor.select_next_query_occurrence(), Some(SelectionAdvance::Added(secondary_caret_key(11))));
+    assert_eq!(editor.select_next_query_occurrence(), Some(SelectionAdvance::Added(11)));
     assert_shape(&editor, &[(0,3), (8,11), (17,20)], 2);
     assert_eq!(editor.select_next_query_occurrence(), None);
     assert_eq!(editor.doc(), raw);
@@ -41,14 +41,14 @@ fn next_occurrence_expands_then_wraps_from_the_rightmost_and_keeps_main() {
 fn next_occurrence_preserves_direction_and_normalizes_overlap_without_moving_main() {
     let mut editor = SqlEditor::from_doc("cat CAT cat xcat cat");
     editor.set_main_selection(11, 8);
-    assert_eq!(editor.select_next_query_occurrence(), Some(SelectionAdvance::Added(secondary_caret_key(20))));
+    assert_eq!(editor.select_next_query_occurrence(), Some(SelectionAdvance::Added(20)));
     assert_shape(&editor, &[(11,8), (17,20)], 0);
-    assert_eq!(editor.select_next_query_occurrence(), Some(SelectionAdvance::Added(secondary_caret_key(3))));
+    assert_eq!(editor.select_next_query_occurrence(), Some(SelectionAdvance::Added(3)));
     assert_shape(&editor, &[(0,3), (11,8), (17,20)], 1);
 
     let mut overlap = SqlEditor::from_doc("banana....ana");
     select(&mut overlap, &[(6,3),(10,13)], 0);
-    assert_eq!(overlap.select_next_query_occurrence(), Some(SelectionAdvance::Added("sql-line-0".to_owned())));
+    assert_eq!(overlap.select_next_query_occurrence(), Some(SelectionAdvance::Added(4)));
     assert_shape(&overlap, &[(6,1),(10,13)], 0);
 }
 

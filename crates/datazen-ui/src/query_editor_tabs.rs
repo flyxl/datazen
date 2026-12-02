@@ -360,14 +360,17 @@ impl AppState {
             return false;
         }
         self.query_editor_tabs.scroll_mount = mounted;
-        if let Some(tab) = mounted {
+        if let Some(viewport) = self.query_editor_viewport().filter(|_| mounted.is_some()) {
             // Defer the actual move until Rune commits the selected viewport.
             // Target a unique child: a queued click may switch tabs again after
             // poll but before commit; then a stale request must match nothing.
             let offset = self.query_editor_tabs.pending_scroll.take()
                 .unwrap_or_else(|| self.query_editor_tabs.scroll.get());
             self.query_editor_tabs.scroll.set(offset);
-            tx.scroll_to_instant(scroll_anchor(tab), offset[0], offset[1]);
+            if self.native_editor_soft_wrap_policy() != Some(true) {
+                tx.scroll_to_x(viewport.horizontal_scroll_key(), offset[0]);
+            }
+            tx.scroll_to_y(viewport.anchor, offset[1]);
             return true;
         }
         false
@@ -395,7 +398,7 @@ impl AppState {
     }
 
     pub(crate) fn owns_query_execution_shortcut(&self, tx: &Tx) -> bool {
-        tx.focused() == Some("sql-editor-scroll")
+        crate::sql_editor::query_canvas_focused(tx)
             && self.sql.focused()
             && !self.result_focused
             && self.connect_loading.is_none()
@@ -417,7 +420,7 @@ impl AppState {
     pub(crate) fn owns_query_document_shortcut(&self, tx: &Tx) -> bool {
         self.active == Section::Workspace
             && self.native_kv.is_none()
-            && tx.focused() == Some("sql-editor-scroll")
+            && crate::sql_editor::query_canvas_focused(tx)
             && self.sql.focused()
             && self.sql.composition().is_none()
             && !self.result_focused

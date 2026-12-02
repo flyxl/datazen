@@ -235,6 +235,10 @@ impl SqlEditor {
         &self.document.text
     }
 
+    pub(crate) fn revision(&self) -> u64 {
+        self.document_revision
+    }
+
     pub fn selection(&self) -> &Selection {
         &self.selection
     }
@@ -254,7 +258,7 @@ impl SqlEditor {
     /// T1: delete every non-empty range in one history step. All-caret
     /// selections are a no-op, so a plain Command-X never bites.
     pub fn cut_selection(&mut self) {
-        if self.composition.is_some()
+        if self.composition().is_some()
             || self
                 .selection
                 .ranges
@@ -402,7 +406,7 @@ impl SqlEditor {
         let caret = self.selection.main();
         if caret.anchor != caret.head
             || ((completion.scope.is_some() || function.is_some()) && self.selection.len() != 1)
-            || self.composition.is_some()
+            || self.composition().is_some()
             || self.document.text.get(completion.start..caret.head) != Some(completion.prefix.as_str())
             || (function.is_some()
                 && !function_completion::plain_select_expression(
@@ -444,7 +448,7 @@ impl SqlEditor {
             .map(|keyword| (*keyword).to_owned())
             .collect();
         let function_applications = if query && self.selection.len() == 1
-            && caret.anchor == head && self.composition.is_none()
+            && caret.anchor == head && self.composition().is_none()
         {
             function_completion::applications(&self.document.text, start, prefix)
         } else {
@@ -489,7 +493,7 @@ impl SqlEditor {
         policy: Option<CatalogQuotePolicy<'_>>,
     ) {
         let caret = self.selection.main();
-        if self.selection.len() != 1 || caret.anchor != caret.head || self.composition.is_some() {
+        if self.selection.len() != 1 || caret.anchor != caret.head || self.composition().is_some() {
             return;
         }
         let Some((start, prefix)) = super::from_completion::from_prefix(&self.document.text, caret.head, false) else {
@@ -508,7 +512,7 @@ impl SqlEditor {
         policy: Option<CatalogQuotePolicy<'_>>,
     ) {
         let caret = self.selection.main();
-        if self.selection.len() != 1 || caret.anchor != caret.head || self.composition.is_some() {
+        if self.selection.len() != 1 || caret.anchor != caret.head || self.composition().is_some() {
             return;
         }
         if let Some((start, prefix)) = super::from_completion::from_prefix(&self.document.text, caret.head, true) {
@@ -587,7 +591,7 @@ impl SqlEditor {
     /// Same insertion at every range (`changeByRange`). A composition owns the caret, so
     /// typing does not also go into the document.
     pub fn insert(&mut self, text: &str) {
-        if self.composition.is_some() || text.is_empty() {
+        if self.composition().is_some() || text.is_empty() {
             return;
         }
         self.push_history();
@@ -687,7 +691,7 @@ impl SqlEditor {
     /// Blank selected ranges do not supply a SQL execution target.
     pub(crate) fn has_query_execution_selection(&self) -> bool {
         self.selection.ranges().iter().any(|range| {
-            !self.doc[range.from()..range.to()].trim().is_empty()
+            !self.document.text[range.from()..range.to()].trim().is_empty()
         })
     }
 
@@ -930,7 +934,7 @@ impl SqlEditor {
             Ime::Preedit(text, ..) => self.preedit(text),
             Ime::Commit(text) => self.commit(text),
             Ime::Select(range) => {
-                if self.composition.is_none()
+                if self.composition().is_none()
                     && range.start <= range.end
                     && self.document.text.is_char_boundary(range.start)
                     && self.document.text.is_char_boundary(range.end)

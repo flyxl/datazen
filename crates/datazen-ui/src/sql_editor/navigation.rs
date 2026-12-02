@@ -248,7 +248,7 @@ impl SqlEditor {
     }
 
     pub(super) fn delete_grapheme(&mut self, forward: bool) {
-        if self.composition.is_some() {
+        if self.composition().is_some() {
             return;
         }
         let doc = &self.document.text;

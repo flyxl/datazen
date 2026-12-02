@@ -16,9 +16,11 @@ The shell has interactive navigation for Connections, SQL Editor, Data Browser, 
 
 Rune is included as a Git submodule at vendor/rune and pinned to:
 
-2e4999f67064dd351e504bbdaaf71f0b601e2114
+f80b6982dee46f375e208f601c5f97de2000d3cb
 
-The submodule includes Rune's patched vendor/wgpu-hal source. DataZen applies that exact patch source at the workspace root because Cargo does not inherit patch.crates-io from a dependency's workspace.
+Query tabs use Rune Kit's `CodeEditor`. Each tab retains its own SQL document, selection, undo history, and scroll position. The editor uses the stored soft-wrap preference on native desktop.
+
+DataZen mirrors Rune's vendored Cargo patches at the workspace root because Cargo does not inherit `patch.crates-io` from a dependency's workspace.
 
 After cloning DataZen:
 
