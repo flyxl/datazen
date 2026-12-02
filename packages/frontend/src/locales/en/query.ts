@@ -112,7 +112,7 @@ const pack = {
   'query.session.closeTabActiveExecutionTitle': 'Close a tab with a running query?',
   'query.session.closeWindowActiveExecution': 'A query is still running. Stop it and close this window?',
   'query.session.closeWindowActiveExecutionTitle': 'Close the window with a running query?',
-  'query.session.closeWindowStopFailed': 'The query could not be stopped. The window is still open.',
+  'query.session.closeWindowStopFailed': 'The query could not be stopped.',
   'query.session.closeTabActiveExecutionConfirm': 'Stop and close',
   'query.session.closeTabActiveExecutionMany':
     'This tab has {count} running queries. Close it anyway?',
