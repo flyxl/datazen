@@ -13,6 +13,7 @@ use crate::{
 use rune::{App, AppHandle, AppSpec, Cx, El, Titlebar, Tx, WindowHandle, WindowSpec};
 
 const POLL: Duration = Duration::from_millis(40);
+const MINIMUM_CLIENT_SIZE: (f32, f32) = (880.0, 600.0);
 
 #[derive(Clone, Copy)]
 enum Tool {
@@ -28,19 +29,19 @@ impl Tool {
                 "data-sync-singleton",
                 "common.dataSyncTitle",
                 (1000.0, 700.0),
-                (600.0, 480.0),
+                MINIMUM_CLIENT_SIZE,
             ),
             Self::Schema => (
                 "schema-diff-singleton",
                 "win.schemaDiff",
                 (900.0, 640.0),
-                (560.0, 420.0),
+                MINIMUM_CLIENT_SIZE,
             ),
             Self::Transfer => (
                 "data-transfer-singleton",
                 "common.dataTransfer",
                 (1000.0, 720.0),
-                (640.0, 480.0),
+                MINIMUM_CLIENT_SIZE,
             ),
         }
     }
@@ -319,6 +320,20 @@ mod tests {
     }
 
     #[test]
+    fn detached_migration_windows_share_client_minimum_and_keep_default_sizes() {
+        for (tool, expected_default) in [
+            (Tool::Transfer, (1000.0, 720.0)),
+            (Tool::Sync, (1000.0, 700.0)),
+            (Tool::Schema, (900.0, 640.0)),
+        ] {
+            let (_, _, default_size, minimum) = tool.config();
+            assert_eq!(default_size, expected_default);
+            assert_eq!(minimum, (880.0, 600.0));
+            assert!(default_size.0 >= minimum.0 && default_size.1 >= minimum.1);
+        }
+    }
+
+    #[test]
     fn detached_sync_mounts_the_current_preview_and_keeps_embedded_fallback() {
         let mut state = AppState::default();
         state.desktop = Box::new(EmbeddedOnly);
@@ -331,7 +346,8 @@ mod tests {
             NativeTool::SyncPreview
         ));
 
-        for size in [(1000.0, 700.0), (600.0, 480.0)] {
+        let (_, _, wide, minimum) = Tool::Sync.config();
+        for size in [wide, minimum] {
             let mut child = AppState::default();
             child.desktop = Box::new(EmbeddedOnly);
             child.active = Section::Tools;
@@ -366,7 +382,6 @@ mod tests {
         assert_eq!(key, "schema-diff-singleton");
         assert_ne!(key, Tool::Sync.config().0);
         assert_eq!(wide, (900.0, 640.0));
-        assert_eq!(minimum, (560.0, 420.0));
         for size in [wide, minimum] {
             let mut child = AppState::default();
             child.desktop = Box::new(EmbeddedOnly);
@@ -404,7 +419,6 @@ mod tests {
         assert_ne!(key, Tool::Sync.config().0);
         assert_ne!(key, Tool::Schema.config().0);
         assert_eq!(wide, (1000.0, 720.0));
-        assert_eq!(minimum, (640.0, 480.0));
         for (size, dark) in [(wide, false), (minimum, true)] {
             let mut child = AppState::default();
             child.desktop = Box::new(EmbeddedOnly);
