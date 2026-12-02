@@ -26,8 +26,8 @@
 //! | module scope: `const windowKind = getWindowKind()` + `mark('windowKind resolved')` (`App.tsx:54-55`) | seam: kind resolution is T644's; with one window there is nothing to resolve. |
 //! | `<ErrorBoundary>` (`App.tsx:98`) | seam (T064): rune builds `El` trees before the frame — `vendor/rune` exposes no render-crash boundary a view could be wrapped in, so the wrapper layer has no native counterpart to compose. The React boundary's own chrome (`WindowChromeSlot`, `common.error` panel) belongs to T064. |
 //! | `<WebContextMenuHost />` (`App.tsx:102`) | seam (T098): the global portal that renders `stores/contextMenuStore`'s menu. Rune's context menus are owned by their call sites through `ui/menu.rs`'s `context_menu`; no call site is ported yet, so the host has nothing to render. |
-//! | `<McpApprovalHost />` (`App.tsx:103`) | seam (T171): the cross-window `mcp:approval-requested` queue — Rune is single-window with no event bus (`lib/crossWindowBus.ts` is T437), so the queue's source does not exist yet. |
-//! | `<AiWriteProposalHost />` (`App.tsx:104`) | seam (T012): the `ai:write-proposal-requested` queue, same single-window/no-bus boundary as the MCP host. |
+//! | `<McpApprovalHost />` (`App.tsx:103`) | App-level overlay supplied by the authenticated host’s approval port. |
+//! | `<AiWriteProposalHost />` (`App.tsx:104`) | App-level overlay supplied by the authenticated host’s approval port. |
 //! | the four `install*` selection installers (`App.tsx:84-95`) | no native counterpart — see below. |
 //!
 //! ## The four text-selection installers have no native counterpart

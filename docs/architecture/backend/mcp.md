@@ -159,6 +159,8 @@ MCP client 配置（Claude Desktop / Cursor 等支持 Streamable HTTP 的客户�
 
 **逐次审批与审计（T19）：** 非只读 SQL、非只读 Workflow、非只读 Redis/桥接调用在 tool body 执行前走 `McpApprovalPort`：Allow once / Deny / 5 分钟超时 / Stop 取消。审批预览只展示经过脱敏的 SQL/参数摘要，不能借预览把凭据带出。审计追加到 App data 下的 `mcp-audit.jsonl`，字段为 who/when/connection/tool/rowCount/decision/requestId，不写 SQL、参数或凭据；查询命令 `mcp_list_audit_log`。审计写失败只 `warn` 并广播 `mcp:audit-error`，不阻断工具调用。批量为每条已执行语句写一行审计，未执行语句也保留 denied/skipped 记录。
 
+Rune 主窗口的审批浮层经 `DesktopAdapter::native_approval_port` 接收脱敏预览，并按请求 ID 返回一次性决定。MCP Server 的 HTTP/stdio 与审批 broker 当前仍由 Tauri 宿主提供。
+
 **Data Sync (not exposed via MCP in V1):** GUI Data Sync (`compare_data_sync` / `apply_data_sync` / `execute_data_sync`) is intentionally **not** registered as MCP tools. Row-level sync apply is high-risk write; compare would require runtime `dbSessionId` pairs and table mapping context. External agents should use read-only schema tools (`list_tables`, `get_schema`) plus the GUI or future dedicated APIs if added. Any future MCP exposure must reuse the same permission model: compare-only tools allowed in `read_only`; apply/execute tools blocked by default (`mcpDisabledTools`) and must honor target connection `read_only` gates.
 
 `search_tables` is `list_tables` 的补充：当数据库表数量很大（>500）时，LLM 优先使用 `search_tables` 按关键字搜索匹配的表，而不是列出全部表名。

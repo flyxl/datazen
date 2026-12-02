@@ -91,6 +91,7 @@ pub struct Dialog {
     sidebar: Option<El>,
     body: Vec<El>,
     body_scrollbar: Option<Box<dyn FnOnce(El, &Kit) -> El>>,
+    body_keyboard_scroll: Option<Box<dyn FnOnce(El) -> El>>,
     footer: Vec<El>,
     /// The header close control's handler.
     dismiss: Option<Box<dyn FnOnce(El) -> El>>,
@@ -120,6 +121,7 @@ impl Dialog {
             sidebar: None,
             body: Vec::new(),
             body_scrollbar: None,
+            body_keyboard_scroll: None,
             footer: Vec::new(),
             dismiss: None,
             close: None,
@@ -250,6 +252,12 @@ impl Dialog {
         self
     }
 
+    pub(crate) fn body_keyboard_scroll<S: 'static>(mut self, label: &'static str) -> Self {
+        let key = format!("{}-body", self.key);
+        self.body_keyboard_scroll = Some(Box::new(move |body| keyboard_scroll::<S>(body, key, label)));
+        self
+    }
+
     /// A footer child (one button per call); buttons sit right aligned.
     pub fn footer(mut self, child: El) -> Self {
         self.footer.push(child);
@@ -263,6 +271,12 @@ impl Dialog {
         let button = f.clone();
         self.dismiss = Some(Box::new(move |e| e.on_press(button)));
         self.close = Some(Box::new(move |e| e.modal(true, f)));
+        self
+    }
+
+    /// Trap focus and handle Escape without adding a header close control.
+    pub(crate) fn on_escape_only<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.close = Some(Box::new(move |e| e.modal(false, f)));
         self
     }
 
@@ -302,16 +316,15 @@ impl Dialog {
             return;
         };
 
-        let mut dismiss = IconButton::new(k.glyph.close)
-            .variant(IconButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .label("Close")
-            .build(k)
-            .key(format!("{}-close", self.key));
-        if let Some(handle) = self.dismiss {
-            dismiss = handle(dismiss);
-        }
-        dismiss = dismiss.size(24.0, 24.0).mt(-2.0).mr(-2.0);
+        let dismiss = self.dismiss.map(|handle| {
+            let button = IconButton::new(k.glyph.close)
+                .variant(IconButtonVariant::Ghost)
+                .control_size(ControlSize::Regular)
+                .label("Close")
+                .build(k)
+                .key(format!("{}-close", self.key));
+            handle(button).size(24.0, 24.0).mt(-2.0).mr(-2.0)
+        });
 
         let title_font = match self.description {
             Some(_) => TextStyle {
@@ -353,7 +366,7 @@ impl Dialog {
             .py(self.header_pad.1)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
             .child(title)
-            .child(dismiss);
+            .children(dismiss);
         let header = if self.description.is_some() { header.items_start() } else { header.items_center() };
 
         // A panel with a height of its own bounds the body, which grows into
@@ -374,6 +387,9 @@ impl Dialog {
             body = body.grow(1.0).min_h(0.0);
         } else if let Some(max) = self.body_max_height {
             body = body.max_h(max);
+        }
+        if let Some(keyboard_scroll) = self.body_keyboard_scroll {
+            body = keyboard_scroll(body);
         }
         if let Some(scrollbar) = self.body_scrollbar {
             body = scrollbar(body, k);
@@ -481,4 +497,25 @@ pub(crate) fn focused_enter<S: 'static>(
         }
         true
     })
+}
+
+/// A scroll region whose own focused keyboard actions cannot page a sibling or the workspace.
+pub(crate) fn keyboard_scroll<S: 'static>(viewport: El, key: String, label: &'static str) -> El {
+    use rune::Key::{End, Home, PageDown, PageUp};
+
+    viewport.role("region").label(label).focusable(true).on_key(
+        move |_state: &mut S, event, tx| {
+            if event.mods != rune::Mods::default() || tx.focused() != Some(key.as_str()) {
+                return false;
+            }
+            match event.key {
+                PageUp => tx.scroll_page(key.clone(), -1),
+                PageDown => tx.scroll_page(key.clone(), 1),
+                Home => tx.scroll_to_y(key.clone(), 0.0),
+                End => tx.scroll_to_bottom_instant(key.clone()),
+                _ => return false,
+            }
+            true
+        },
+    )
 }
