@@ -17,9 +17,13 @@ fn settle(rt: &mut Runtime<AppState>) {
 }
 
 fn assert_title_is_centered(rt: &Runtime<AppState>) {
-    let [slot_x, _, slot_w, _] = rect(rt, "datazen-titlebar-title");
-    let [label_x, _, label_w, _] = rect(rt, "datazen-titlebar-label");
-    assert!((slot_x + slot_w * 0.5 - label_x - label_w * 0.5).abs() < 1.0);
+    let [window_x, _, window_width, _] = rect(rt, "datazen-titlebar");
+    let [left_x, _, left_width, _] = rect(rt, "rune-titlebar-left");
+    let [right_x, _, _, _] = rect(rt, "datazen-theme-toggle");
+    let [label_x, _, label_width, _] = rect(rt, "datazen-titlebar-label");
+    assert!((window_x + window_width * 0.5 - label_x - label_width * 0.5).abs() < 1.0);
+    assert!(label_x >= left_x + left_width - 0.5);
+    assert!(label_x + label_width <= right_x + 0.5);
 }
 
 #[test]
@@ -64,6 +68,35 @@ fn settings_shows_its_original_localized_title_and_leading_back_button() {
         .expect("Settings title");
     assert_eq!(title.text.as_deref(), Some(datazen_ui::i18n::t("win.settings")));
     assert_title_is_centered(&rt);
+}
+
+#[test]
+fn narrow_scaled_window_keeps_settings_chrome_clear_and_back_reachable() {
+    for dark in [false, true] {
+        let mut rt = Runtime::new(
+            AppState::default(),
+            view,
+            (960.0, 640.0),
+            Env { system_dark: dark, scale: 2.0 },
+        );
+        let mut insets = rune::ChromeInsets::default();
+        insets.leading = 66.0;
+        insets.height = 40.0;
+        rt.set_chrome_insets(insets);
+        rt.state.open_settings(None);
+        settle(&mut rt);
+        assert_title_is_centered(&rt);
+
+        rt.window_focus(false);
+        settle(&mut rt);
+        rt.window_focus(true);
+        let (x, y) = rt.find("settings-back").expect("Back stays reachable");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(&mut rt);
+        assert_eq!(rt.state.active, Section::Connections);
+        assert_title_is_centered(&rt);
+    }
 }
 
 // ConnectionPage's Back button uses surface tokens, not the menu's titlebar inks.

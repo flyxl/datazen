@@ -53,10 +53,6 @@ use datazen_ui_api::WorkspaceApi;
 use rune::tok::{self, type_};
 use rune::{col, row, text, Cx, El};
 
-/// Title band height, matching the native `Titlebar` chrome and the old
-/// `app::TITLEBAR_HEIGHT`. The port owns its own geometry now.
-const TITLEBAR_HEIGHT: f32 = 40.0;
-
 /// The connection page: Rune's root view. See the module docs for the compose
 /// map and the honest host-contract adaptations.
 pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -340,50 +336,28 @@ fn connection_titlebar(
     layer: &mut Vec<El>,
 ) -> El {
     let c = crate::ui::theme::colors(dark);
-    let (left_pad, right_pad) = super::shell_menu::titlebar_padding(chrome);
-    let mut left = row()
-        .key("rune-titlebar-left")
-        .gap(4.0)
-        .center_y();
-
-    // React shows the back arrow only on the settings view. Rune's settings is
-    // a Section, so the same control appears when that Section is active.
-    if state.active == Section::Settings {
-        left = left.child(
-            row()
-                .key("settings-back")
-                .h(28.0)
-                .w(28.0)
-                .center()
-                .radius(if dark { 10.0 } else { 9.0 })
-                .hover(c.surface_raised)
-                .hover_group()
-                .role("button")
-                .label(t("common.back"))
-                .focusable(true)
-                .on_press(AppState::leave_settings)
-                .child(
-                    rune::icon(&crate::icons::ICON_ARROW_LEFT, 16.0)
-                        .key("settings-back-icon")
-                        .color(c.fg_secondary)
-                        .group_color(c.fg),
-                ),
-        );
-    }
-    left = left.child(super::shell_menu::titlebar_menu(state, dark, layer));
-
-
-    row()
-        .key("datazen-titlebar")
-        .window_drag()
-        .w_full()
-        .h(TITLEBAR_HEIGHT)
-        .center_y()
-        .pl(left_pad)
-        .pr(right_pad)
-        .fill(c.titlebar)
-        .child(left)
-        .child(super::shell_menu::titlebar_label(connection_caption(state), c.titlebar_fg))
-        .child(super::shell_menu::titlebar_reference_reserve(right_pad))
-        .child(theme_toggle_slot(state, dark, layer))
+    let back = (state.active == Section::Settings).then(|| {
+        row()
+            .key("settings-back")
+            .h(28.0)
+            .w(28.0)
+            .center()
+            .radius(if dark { 10.0 } else { 9.0 })
+            .hover(c.surface_raised)
+            .hover_group()
+            .role("button")
+            .label(t("common.back"))
+            .focusable(true)
+            .on_press_tx(|state: &mut AppState, tx| {
+                state.leave_settings();
+                tx.focus("rail-settings", tx.by_keys());
+            })
+            .child(
+                rune::icon(&crate::icons::ICON_ARROW_LEFT, 16.0)
+                    .key("settings-back-icon")
+                    .color(c.fg_secondary)
+                    .group_color(c.fg),
+            )
+    });
+    super::shell_menu::titlebar(state, dark, chrome, connection_caption(state), back, layer)
 }

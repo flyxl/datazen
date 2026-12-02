@@ -215,41 +215,41 @@ pub fn tab_strip(state: &AppState, theme: tok::Theme) -> El {
 pub(super) fn tab_strip_with_context(
     state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>,
 ) -> El {
-    use crate::ui::{kit::kit, menu::{context_menu, Item}};
-    if let Some(menu) = state.query_editor_tabs.tab_close_menu.as_ref() {
-        let lease = menu.lease.clone();
-        let dismiss = move |s: &mut AppState| {
-            if s.query_editor_tabs.tab_close_menu.as_ref()
-                .is_some_and(|menu| std::rc::Rc::ptr_eq(&menu.lease, &lease))
-            { s.query_editor_tabs.tab_close_menu = None; }
-        };
-        let id = menu.id;
-        let run_dismiss = dismiss.clone();
-        let menu_lease = menu.lease.clone();
-        let _ = context_menu::<AppState>("connection-tab-context", rune::el().size(0., 0.).a11y_hidden(), Some(menu.point))
-            .item(Item::new(t("connWin.closeTab"))
-                .disabled(!state.can_context_close_query_tab(id))
-                .on_select(move |s: &mut AppState| {
-                    let current = s.query_editor_tabs.tab_close_menu.as_ref()
-                        .is_some_and(|menu| menu.id == id && std::rc::Rc::ptr_eq(&menu.lease, &menu_lease));
-                    run_dismiss(s);
-                    if current && s.can_context_close_query_tab(id) { s.close_tab(id); }
-                }))
-            .on_close(dismiss).close_on_select(false)
-            .build(kit(dark), layer);
-    }
+    tab_context::mount(state, dark, layer);
     tab_strip_internal(state, theme, true)
 }
 
+mod tab_context;
+
+const TAB_STRIP: &str = "tab-strip";
+
 fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El {
+    use std::{cell::Cell, rc::Rc};
+    use rune::{Key, KeyEvent, Mods, ScrollPos};
+
+    let position = Rc::new(Cell::new(ScrollPos::default()));
+    let watch = position.clone();
     let mut strip = row()
-        .key("tab-strip")
+        .key(TAB_STRIP)
         .role("tablist")
-        .focus_group()
+        .label(t("panel.tabListLabel"))
         .w_full()
+        .min_w(0.0)
         .h(48.0)
+        .shrink()
         .center_y()
-        .fill(theme.bg);
+        .fill(theme.bg)
+        .scroll_x()
+        .on_scroll_offset(move |at| watch.set(at))
+        .on_wheel(move |_: &mut AppState, wheel, tx| {
+            let at = position.get();
+            if at.max[0] <= 0.0 || wheel.dy.abs() <= wheel.dx.abs() {
+                return false;
+            }
+            tx.live_only();
+            tx.scroll_to_x(TAB_STRIP, at.offset[0] - wheel.dy);
+            true
+        });
     for tab in state.tabs.tabs() {
         let id = tab.id;
         let selected = state.tabs.selected().is_some_and(|open| open.id == id);
@@ -263,6 +263,9 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
             .role("tab")
             .label(tab.title.clone())
             .focusable(true)
+            .tab_index(if selected { 0 } else { -1 })
+            .focus_selected(selected)
+            .help(tab.title.clone())
             .h(48.0)
             .px(12.0)
             .gap(8.0)
@@ -272,11 +275,36 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
             } else {
                 theme.bg
             })
-            .on_press(move |state: &mut AppState| {
-                state.select_tab(id);
+            .on_press_tx(move |state: &mut AppState, tx| {
+                activate_tab(state, id, tx);
+            })
+            .on_key(move |state: &mut AppState, event: &KeyEvent, tx| {
+                if event.mods != Mods::default() {
+                    return false;
+                }
+                let ids = state.tabs.tabs();
+                let Some(index) = ids.iter().position(|tab| tab.id == id) else {
+                    return false;
+                };
+                let next = match event.key {
+                    Key::Right => (index + 1) % ids.len(),
+                    Key::Left => (index + ids.len() - 1) % ids.len(),
+                    Key::Home => 0,
+                    Key::End => ids.len() - 1,
+                    _ => return false,
+                };
+                let next_id = ids[next].id;
+                activate_tab(state, next_id, tx);
+                true
             })
             .children(super::navigator::native_monitor::tab_icon(state, id))
-            .child(text(tab.title.clone()).font(type_::LABEL).color(theme.text))
+            .child(
+                text(tab.title.clone())
+                    .font(type_::LABEL)
+                    .color(theme.text)
+                    .max_w(240.0)
+                    .truncate(),
+            )
             .child(
                 row()
                     .key(format!("tab-close-{id}"))
@@ -284,11 +312,14 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
                     .h(20.0)
                     .center()
                     .radius(4.0)
-                    .label(format!("Close {}", tab.title))
+                    .label(t("panel.closeTab").replace("{title}", &tab.title))
+                    .role("button")
                     .focusable(true)
                     .child(text("×").font(type_::LABEL).color(theme.text_secondary))
-                    .on_press(move |state: &mut AppState| {
-                        state.close_tab(id);
+                    .on_press_tx(move |state: &mut AppState, tx| {
+                        if state.close_tab(id) {
+                            focus_after_tab_close(state, tx);
+                        }
                     }),
             )
             .child(
@@ -299,24 +330,33 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
                     .h(2.0)
                     .fill(underline),
             );
-        let tab_item = if context && tab.kind == TabKind::Query {
-            let session = state.query_editor_tabs.tab_session.clone();
-            tab_item.on_secondary_press(move |s: &mut AppState, point, _| {
-                if std::rc::Rc::ptr_eq(&session, &s.query_editor_tabs.tab_session)
-                    && s.active == Section::Workspace && s.native_kv.is_none()
-                    && s.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query)
-                {
-                    s.dismiss_query_point_menus();
-                    s.set_query_snippet_menu_owner(None);
-                    s.query_editor_tabs.tab_close_menu = Some(crate::query_editor_tabs::TabCloseMenu {
-                        id, point, lease: std::rc::Rc::new(()),
-                    });
-                }
-            })
-        } else { tab_item };
-        strip = strip.child(tab_item);
+        strip = strip.child(if context {
+            tab_context::trigger(tab_item, state, id)
+        } else {
+            tab_item
+        });
     }
     strip
+}
+
+fn activate_tab(state: &mut AppState, id: u32, tx: &mut Tx) {
+    if state.tabs.selected().is_some_and(|tab| tab.id == id) || state.select_tab(id) {
+        focus_tab(id, tx);
+    }
+}
+
+fn focus_tab(id: u32, tx: &mut Tx) {
+    let key = format!("tab-{id}");
+    tx.scroll_into_view_in(TAB_STRIP, &key);
+    tx.focus(key, tx.by_keys());
+}
+
+fn focus_after_tab_close(state: &AppState, tx: &mut Tx) {
+    if let Some(tab) = state.tabs.selected() {
+        focus_tab(tab.id, tx);
+    } else {
+        tx.focus("conn-toolbar-new-query", tx.by_keys());
+    }
 }
 
 /// The titlebar's theme toggle: React `ThemeToggle` in the chrome slot's

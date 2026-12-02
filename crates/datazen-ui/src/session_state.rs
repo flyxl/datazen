@@ -602,6 +602,8 @@ impl AppState {
             self.running_close_sql_copied_until = None;
             if allowed {
                 self.stop_confirmed_tab(&request);
+            } else {
+                self.discard_running_close_batch(&request);
             }
             self.running_close_outcome = Some((request, allowed));
         }

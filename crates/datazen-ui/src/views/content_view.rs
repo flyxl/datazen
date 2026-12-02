@@ -145,11 +145,16 @@ pub fn build(
         }))
         .children(super::navigation::saved_object_filter::status(state, theme));
 
-    root = root.child(if state.active == crate::types::Section::Workspace && state.native_kv.is_none() {
-        super::chrome::tab_strip_with_context(state, theme, dark, layer)
-    } else {
-        row().key("tab-strip-absent").h(0.0)
-    });
+    root = root.child(
+        if state.active == crate::types::Section::Workspace
+            && state.native_kv.is_none()
+            && !state.tabs.tabs().is_empty()
+        {
+            super::chrome::tab_strip_with_context(state, theme, dark, layer)
+        } else {
+            row().key("tab-strip-absent").size(0.0, 0.0)
+        },
+    );
 
     let mut main = row()
         .key("content-view-main")
