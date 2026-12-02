@@ -1756,15 +1756,18 @@ impl AppState {
     /// workspace shows, so the tab strip and its content stay on one page.
     pub fn sync_grid_to_selected_tab(&mut self) {
         self.bound_structure = None;
-        let previous_bound_read = self.bound_table.take().is_some();
-        let bound = self.selected_bound_table().is_some();
-        if bound && !self.table_view.supported_by_bound_table() {
+        self.bound_table = None;
+        if self.selected_bound_table().is_some() && !self.table_view.supported_by_bound_table() {
             self.table_view = crate::types::TableView::Data;
         }
-        if previous_bound_read || bound {
-            self.grid = DataGrid::new();
-            self.grid.set_editable(false);
+        // The live grid belongs to the displaced tab, even if its table has
+        // the same display name. A new tab owns no rows until its read lands.
+        if self.table_loading.take().is_some() {
+            self.next_read_generation();
         }
+        self.table_read_error = None;
+        self.grid = DataGrid::new();
+        self.grid.set_editable(false);
         self.table_detail.dismiss();
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
@@ -1849,6 +1852,33 @@ mod bound_structure_tests {
     use datazen_ui_api::{
         Catalog, DatabaseNode, NativeStructureTarget, SchemaNode, TableStructure,
     };
+
+    #[test]
+    fn old_loading_or_error_is_discarded_when_a_tab_changes() {
+        let mut state = AppState::default();
+        state.workspace.connect("local").unwrap();
+        let table = state.open_table_tab("customers").unwrap();
+        assert!(state.grid.has_page());
+        let old_read = state.read_generation;
+
+        state.table_loading = Some(old_read);
+        state.table_read_error = Some("Old table error".into());
+        state.open_query_tab("Independent query").unwrap();
+        assert!(state.table_loading.is_none());
+        assert!(state.table_read_error.is_none());
+        assert!(!state.grid.has_page());
+
+        state.deliver_host_job(AdapterDelivery::TablePage {
+            generation: old_read,
+            page: Err("Late table failure".into()),
+        });
+        assert!(state.table_read_error.is_none());
+        assert!(!state.grid.has_page());
+
+        assert!(state.select_tab(table));
+        assert!(state.grid.has_page());
+        assert_eq!(state.grid.table_label(), "customers");
+    }
 
     #[test]
     fn bound_tab_reload_and_structure_never_fall_back_to_bare_jobs() {
