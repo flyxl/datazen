@@ -2,10 +2,11 @@ use datazen_ui_api::{
     AggregationType as ApiAggregation, ChartConfig as ApiConfig, ChartSortBy as ApiSort,
     ChartType as ApiChartType, NativeDashboardQueryChart,
 };
-use rune::El;
+use rune::{col, El};
 
 use crate::components::chart::{
     chart_canvas::{AggregationType, ChartCanvas, ChartConfig, ChartSort, ChartType},
+    chart_empty_state::{ChartEmptyReason, ChartEmptyState},
     chart_view::{render_config, ColumnInfo, StatementCell, StatementResult, MAX_CHART_ROWS},
     renderers::NativeChartRenderers,
     transform::transform_data,
@@ -111,6 +112,10 @@ fn render_vm(config: &ApiConfig) -> ChartConfig {
 }
 
 pub(super) fn mount(chart: &NativeDashboardQueryChart, dark: bool) -> El {
+    if chart.table.rows.is_empty() {
+        return col().key("dashboard-exact-query-chart").w_full().h(270.0)
+            .child(ChartEmptyState::new(ChartEmptyReason::NoData).build(dark));
+    }
     let config = render_vm(&chart.config);
     let result = StatementResult {
         columns: chart

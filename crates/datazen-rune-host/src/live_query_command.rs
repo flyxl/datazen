@@ -214,7 +214,7 @@ pub(super) async fn close_result_session(
         .await;
 }
 
-async fn capture(
+pub(super) async fn capture(
     runtime: &RuntimeConnectionUseCases,
     execution: &datazen::shared::id::ExecutionId,
     stop: &std::sync::atomic::AtomicBool,

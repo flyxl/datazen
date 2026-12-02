@@ -79,6 +79,7 @@ pub struct AppState {
     pub active: Section,
     pub(crate) settings_return_section: Option<Section>,
     pub sql: SqlEditor,
+    pub(crate) query_alias_columns: crate::sql_editor::alias_columns::Controller,
     pub(crate) query_regex: crate::sql_editor::regex_find::Controller,
     pub(crate) workflow_format: crate::views::query_format::WorkflowFormatState,
     pub(crate) native_query_format: crate::native_query_format::NativeQueryFormat,
@@ -121,6 +122,8 @@ pub struct AppState {
     pub(crate) table_field_filter: crate::data_grid::field_filter::TableFieldFilter,
     /// The filter the table page is opened with.
     pub filter: Option<ColumnFilter>,
+    pub(crate) structured_logic: datazen_ui_api::FilterConnector,
+    pub(crate) structured_filter: Vec<datazen_ui_api::FilterCondition>,
     /// The column the filter bar targets, as an index into the loaded page.
     pub filter_column: u32,
     pub filter_editor: TextEdit,
@@ -452,11 +455,15 @@ pub struct AppState {
     pub compare_error: Option<String>,
     /// The transfer tool's tables, pairing chips and the pairs themselves.
     pub(crate) native_transfer: crate::native_transfer_state::NativeTransferState,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    pub(crate) migration_window_opener: Option<rune::AppHandle<AppState>>,
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     pub(crate) native_sync_window: Option<crate::app::native_sync_window::OpenWindow>,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     pub(crate) native_schema_window: Option<crate::app::native_sync_window::OpenWindow>,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    pub(crate) native_transfer_window: Option<crate::app::native_sync_window::OpenWindow>,
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     pub(crate) native_sync_child_lifetime: Option<crate::app::native_sync_window::Lifetime>,
     pub(crate) native_tools_backup_open: bool,
     pub transfer_left: String,
@@ -639,6 +646,7 @@ pub struct AppState {
     /// are both empty, and the live connection id re-keys it through
     /// `ensure_session` once a connection opens.
     pub ai_chat_panel: AiChatPanelState,
+    pub(crate) native_ai_profiles: crate::views::native_ai_profiles::NativeAiSettings,
     pub(crate) ai_workflow_history: crate::views::compact_history::CompactHistory,
     /// T009-S7: the host-owned stand-in for
     /// `settingsConfig.memory.enabled` (React `lib/aiMemorySettings.ts`:
@@ -710,6 +718,8 @@ impl Default for AppState {
             filter_column: 0,
             filter_editor: TextEdit::new(String::new()),
             filter_sql_request_id: 0,
+            structured_filter: Vec::new(),
+            structured_logic: datazen_ui_api::FilterConnector::And,
             navigator_saved_delete: Default::default(),
             navigator_saved_object_filter: Default::default(),
             navigator_connection_menu: None,
@@ -738,6 +748,7 @@ impl Default for AppState {
             query_sidebar_open: false,
             query_history: Default::default(),
             global_query_history: Default::default(),
+            query_alias_columns: Default::default(),
             query_regex: Default::default(),
             workflow_format: Default::default(),
             native_query_format: Default::default(),
@@ -911,11 +922,15 @@ impl Default for AppState {
             compare_snapshot: None,
             compare_error: None,
             native_transfer: Default::default(),
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            migration_window_opener: None,
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             native_sync_window: None,
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             native_schema_window: None,
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            native_transfer_window: None,
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             native_sync_child_lifetime: None,
             native_tools_backup_open: false,
             transfer_left: "customers".into(),
@@ -983,6 +998,7 @@ impl Default for AppState {
             running_close_sql_copied: false,
             ai_chat_open: false,
             ai_chat_panel: AiChatPanelState::new(String::new()),
+            native_ai_profiles: Default::default(),
             ai_workflow_history: Default::default(),
             ai_memory_enabled: false,
             ai_pending_draft: None,

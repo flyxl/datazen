@@ -1,5 +1,5 @@
 //! Worker adapters for native migration tools between two SQLite files.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -10,11 +10,7 @@ use crate::history::migration_run_support::{
     transfer_terminal_record, AcceptedTransferRun, TerminalTransfer,
 };
 use datazen::migration::data_transfer::model::{
-    ColumnMapping, Endpoint, TableExecutionOutcome, TableMappingStatus, TransferExecutionResult, TransferOptions,
-};
-use datazen::migration::data_transfer::{
-    build_preview, enforce_transfer_pairing, execute_transfer_data_with_write_observer, inspect_tables, TableMapping,
-    TransferJob, TransferMode, ValueFormatter, WriteMode,
+    TableExecutionOutcome, TransferExecutionResult,
 };
 use datazen::migration::schema_diff::{compare::diff_indexes, diff_table_schemas, ColumnChange};
 use datazen_driver_api::{
@@ -22,9 +18,12 @@ use datazen_driver_api::{
     TableType,
 };
 use datazen_ui_api::native_transfer::{
-    NativeNamedDefinitionDiff, NativeSchemaDiff, NativeSchemaObjects, NativeTransferRequest,
+    NativeNamedDefinitionDiff, NativeSchemaDiff, NativeSchemaObjects, NativeTransferRequest, NativeTransferReview,
     SqliteReadComparison, TransferCatalog, TransferChoice, TransferEndpoint,
 };
+
+#[path = "live_transfer/sqlite_db.rs"]
+mod sqlite_db;
 
 const MAIN: &str = "main";
 const SQLITE: &str = "sqlite";
@@ -110,6 +109,38 @@ pub(super) async fn catalog(
     sqlite_catalog(registry, &config, choice, None).await.map_err(|err| err.message().into())
 }
 
+pub(super) fn transfer_column_types(
+    driver: &dyn DatabaseDriver,
+    table: &TableSchema,
+) -> Vec<datazen_ui_api::native_transfer::TransferColumnType> {
+    use datazen::migration::data_transfer::{
+        structure::inferred_create_native_type, transfer::adapter_registry::SyncAdapterRegistry,
+    };
+    use datazen_ui_api::native_transfer::TransferColumnType;
+    let adapters = SyncAdapterRegistry::new();
+    let source_type = driver.driver_type();
+    let source = adapters.ensure_type(&source_type).ok()
+        .and_then(|_| adapters.get_source(&source_type));
+    let targets: Vec<_> = ["sqlite", "postgresql", "mysql"].into_iter().filter_map(|engine| {
+        let engine = engine.to_owned();
+        adapters.ensure_type(&engine).ok()?;
+        Some((engine.clone(), adapters.get_target(&engine)?))
+    }).collect();
+    table.columns.iter().map(|column| {
+        let suggested_targets = source.as_ref().map(|source| {
+            let ir = source.column_to_ir(column, None);
+            targets.iter().map(|(engine, target)| {
+                (engine.clone(), inferred_create_native_type(&ir, target.as_ref()))
+            }).collect()
+        }).unwrap_or_default();
+        TransferColumnType {
+            column: column.name.clone(),
+            source_native_type: column.data_type.clone(),
+            suggested_targets,
+        }
+    }).collect()
+}
+
 const NAMED_FILE_CHANGED: &str = "The selected SQLite file changed. Select the connection again.";
 
 fn configured_file_identity(config: &ConnectionConfig) -> Result<String, String> {
@@ -118,7 +149,7 @@ fn configured_file_identity(config: &ConnectionConfig) -> Result<String, String>
         .map_err(|_| NAMED_FILE_CHANGED.into())
 }
 
-fn validate_named_file(config: &ConnectionConfig, expected: &str) -> Result<(), String> {
+pub(super) fn validate_named_file(config: &ConnectionConfig, expected: &str) -> Result<(), String> {
     let actual = configured_file_identity(config)?;
     if actual != expected { return Err(NAMED_FILE_CHANGED.into()); }
     Ok(())
@@ -187,6 +218,18 @@ pub(super) async fn named_sqlite_catalog(
     sqlite_catalog(registry, &config, choice, Some(expected)).await.map_err(|err| err.message().into())
 }
 
+pub(super) async fn sync_recovery_catalog(
+    registry: &DriverRegistry,
+    config: &ConnectionConfig,
+    choice: TransferChoice,
+) -> Result<TransferCatalog, String> {
+    let config = validate_sqlite(config.clone())?;
+    let identity = configured_file_identity(&config)?;
+    sqlite_catalog(registry, &config, choice, Some(&identity))
+        .await
+        .map_err(|error| error.message().into())
+}
+
 async fn sqlite_catalog(
     registry: &DriverRegistry, config: &ConnectionConfig, mut choice: TransferChoice,
     expected: Option<&str>,
@@ -220,22 +263,21 @@ async fn sqlite_catalog(
             return Err(SqliteCatalogFailure::MissingTable);
         }
         choice.table = choice.table.or_else(|| tables.first().cloned());
-        let columns = if let Some(table) = &choice.table {
-            driver
-                .get_table_schema(&handle, table, MAIN, None)
-                .await
-                .map_err(|_| SqliteCatalogFailure::Columns)?
-                .columns
-                .into_iter()
-                .map(|column| column.name)
-                .collect()
+        let (columns, column_types, primary_keys) = if let Some(table) = &choice.table {
+            let schema = driver.get_table_schema(&handle, table, MAIN, None).await
+                .map_err(|_| SqliteCatalogFailure::Columns)?;
+            let keys = schema.effective_primary_keys();
+            let types = transfer_column_types(driver.as_ref(), &schema);
+            (schema.columns.into_iter().map(|column| column.name).collect(), types, keys)
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new(), Vec::new())
         };
         Ok(TransferCatalog {
             choice,
             tables,
             columns,
+            column_types,
+            primary_keys,
             identity,
             read_only,
             sql_scope: None,
@@ -340,7 +382,7 @@ pub(super) async fn compare_schema(
     .await
 }
 
-fn schema_diff(
+pub(super) fn schema_diff(
     driver: &dyn DatabaseDriver,
     mut source: TableSchema,
     mut target: TableSchema,
@@ -535,6 +577,23 @@ pub(super) async fn run(
     }, &observation, reply).await
 }
 
+pub(super) fn fingerprint(plan: &impl serde::Serialize) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let frozen = serde_json::to_vec(plan).map_err(|_| "Could not freeze the transfer preview.")?;
+    Ok(format!("{:x}", Sha256::digest(frozen)))
+}
+
+pub(super) async fn review(
+    service: &ConnectionService,
+    registry: &DriverRegistry,
+    request: NativeTransferRequest,
+) -> Result<NativeTransferReview, String> {
+    if request.source.sql_scope.is_some() || request.target.sql_scope.is_some() {
+        return super::live_sql_transfer::review(service, registry, request).await;
+    }
+    sqlite_db::review(service, registry, &request).await
+}
+
 async fn run_observed(
     service: &ConnectionService,
     registry: &DriverRegistry,
@@ -549,6 +608,7 @@ async fn run_observed(
     {
         return Err("Select two different SQLite files.".into());
     }
+    let options = super::live_sql_transfer::database_options(request.options)?;
     let target = profile(service, &request.target.connection_id).await?;
     if target.read_only {
         return Err("The target is read-only.".into());
@@ -569,13 +629,19 @@ async fn run_observed(
             .connect(&check)
             .await
             .map_err(|_| "Could not reopen the target SQLite file.")?;
-        let target_identity = identity(driver.as_ref(), &preview).await;
+        let preflight: Result<(), String> = async {
+            if identity(driver.as_ref(), &source_handle).await? != request.source.identity
+                || identity(driver.as_ref(), &preview).await? != request.target.identity
+            {
+                return Err("The selected SQLite file changed. Review the transfer again.".into());
+            }
+            if request.reviewed_schema.is_some() || request.source_selection.has_selection() {
+                sqlite_db::verify(driver.as_ref(), &source_handle, &preview, &request, options.clone()).await?;
+            }
+            Ok(())
+        }.await;
         let _ = driver.disconnect(preview).await;
-        if identity(driver.as_ref(), &source_handle).await? != request.source.identity
-            || target_identity? != request.target.identity
-        {
-            return Err("The selected SQLite file changed. Review the transfer again.".into());
-        }
+        preflight?;
 
         let target_handle = driver
             .connect(&target)
@@ -585,7 +651,15 @@ async fn run_observed(
             if identity(driver.as_ref(), &target_handle).await? != request.target.identity {
                 return Err("The target SQLite file changed. Review the transfer again.".into());
             }
-            execute(driver.as_ref(), &source_handle, &target_handle, request, observation).await
+            sqlite_db::execute(
+                driver.as_ref(),
+                &source_handle,
+                &target_handle,
+                request,
+                options,
+                observation,
+            )
+            .await
         }
         .await;
         let _ = driver.disconnect(target_handle).await;
@@ -596,121 +670,10 @@ async fn run_observed(
     result
 }
 
-async fn execute(
-    driver: &dyn DatabaseDriver,
-    source: &ConnectionHandle,
-    target: &ConnectionHandle,
-    request: NativeTransferRequest,
-    observation: &mut TransferObservation,
-) -> Result<u64, String> {
-    let source_tables = tables(driver, source).await?;
-    let target_tables = tables(driver, target).await?;
-    if !source_tables
-        .iter()
-        .any(|table| table.name == request.source.table)
-        || !target_tables
-            .iter()
-            .any(|table| table.name == request.target.table)
-    {
-        return Err("Both selected tables must still exist.".into());
-    }
-    let source_schema = driver
-        .get_table_schema(source, &request.source.table, MAIN, None)
-        .await
-        .map_err(|_| "Could not read the source table structure.")?;
-    let target_schema = driver
-        .get_table_schema(target, &request.target.table, MAIN, None)
-        .await
-        .map_err(|_| "Could not read the target table structure.")?;
-    let mut seen_source = HashSet::new();
-    let mut seen_target = HashSet::new();
-    if request.columns.is_empty()
-        || request.columns.iter().any(|(left, right)| {
-            !seen_source.insert(left)
-                || !seen_target.insert(right)
-                || !source_schema
-                    .columns
-                    .iter()
-                    .any(|column| &column.name == left)
-                || !target_schema
-                    .columns
-                    .iter()
-                    .any(|column| &column.name == right)
-        })
-    {
-        return Err("Review the column mappings before transfer.".into());
-    }
 
-    let mut mapping = TableMapping::auto(request.source.table.clone());
-    mapping.target_table = request.target.table.clone();
-    mapping.column_mappings = request
-        .columns
-        .into_iter()
-        .map(|(source_column, target_column)| ColumnMapping {
-            source_column,
-            target_column,
-            skip: false,
-            target_native_type: None,
-        })
-        .collect();
-    let job = TransferJob {
-        source: Endpoint {
-            db_session_id: source.id.clone(),
-            database: MAIN.into(),
-            schema: None,
-        },
-        target: Some(Endpoint {
-            db_session_id: target.id.clone(),
-            database: MAIN.into(),
-            schema: None,
-        }),
-        sql_file_target: None,
-        mode: TransferMode::Data,
-        write_mode: WriteMode::Insert,
-        tables: vec![mapping],
-        options: TransferOptions::default(),
-    };
-    let source_schemas = HashMap::from([(request.source.table, source_schema)]);
-    let target_schemas = HashMap::from([(request.target.table, target_schema)]);
-    let inspected = inspect_tables(
-        &source_tables,
-        &target_tables,
-        &job.tables,
-        &source_schemas,
-        &target_schemas,
-        job.mode,
-        &HashMap::new(),
-    );
-    let pairing = enforce_transfer_pairing(SQLITE, SQLITE)
-        .map_err(|_| "The SQLite transfer pairing is unavailable.")?;
-    let plan = build_preview(&job, &inspected, &pairing, &source_schemas, true, None)
-        .map_err(|_| "Could not validate the SQLite transfer plan.")?;
-    if !plan.can_execute
-        || !inspected
-            .iter()
-            .any(|table| table.enabled && table.status == TableMappingStatus::Matched)
-    {
-        return Err("The selected SQLite transfer plan cannot execute.".into());
-    }
-    let result = execute_transfer_data_with_write_observer(
-        driver,
-        source,
-        driver,
-        target,
-        &job,
-        &inspected,
-        &source_schemas,
-        &ValueFormatter::SameFamily,
-        None,
-        false,
-        None,
-        None,
-        Some(observation.write_observer()),
-    )
-    .await
-    .map_err(|_| "SQLite Data Transfer failed before reporting a commit.")?;
-    observation.observe(result)
-}
+#[cfg(test)]
+#[path = "live_transfer/sqlite_scope_tests.rs"]
+mod sqlite_scope_tests;
 
 #[cfg(test)]
 mod tests {

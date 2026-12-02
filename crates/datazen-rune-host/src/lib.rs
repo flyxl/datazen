@@ -4,6 +4,7 @@
 //! world. This host injects [`LiveAdapter`], which runs the native use cases
 //! against the file repositories and the driver registry.
 
+mod ai_profiles;
 pub mod backend;
 pub mod dashboards;
 pub mod favorites;

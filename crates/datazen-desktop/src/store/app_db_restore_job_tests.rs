@@ -57,7 +57,7 @@ fn definition(id: &str) -> JobDefinition {
     }
 }
 fn repository(path: &std::path::Path) -> SqliteJobRepository {
-    SqliteJobRepository::new(
+    super::jobs::repository(
         AppDb::open(path).unwrap(),
         Arc::new(SharedClock::at("2026-10-18T00:00:00Z")),
         300,

@@ -2700,6 +2700,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "datazen-local-jobs"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "datazen",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "datazen-regex-worker"
 version = "0.1.0"
 dependencies = [
@@ -2722,11 +2734,13 @@ dependencies = [
  "datazen-driver-postgres",
  "datazen-driver-redis",
  "datazen-driver-sqlite",
+ "datazen-local-jobs",
  "datazen-regex-worker",
  "datazen-sql-formatter",
  "datazen-ui",
  "datazen-ui-api",
  "encoding_rs",
+ "fd-lock",
  "futures-executor",
  "keyring",
  "rand 0.8.7",
@@ -2738,6 +2752,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
  "uuid",
@@ -2866,6 +2881,7 @@ dependencies = [
  "datazen-driver-vector",
  "datazen-driver-victoriametrics",
  "datazen-infra",
+ "datazen-local-jobs",
  "dirs",
  "futures-util",
  "hmac 0.12.1",

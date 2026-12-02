@@ -220,6 +220,8 @@ pub struct FilterEditor<'a, S: 'static> {
     apply_error: Option<&'a str>,
     mode: FilterPanelMode,
     raw_where_supported: bool,
+    raw_preview_only: bool,
+    on_submit_raw_preview: Option<Rc<dyn Fn(&mut S, String)>>,
     any_column_skipped_count: usize,
     any_column_searchable_count: usize,
     applied_raw_where: Option<&'a str>,
@@ -266,6 +268,8 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             apply_error: None,
             mode: FilterPanelMode::Structured,
             raw_where_supported: false,
+            raw_preview_only: false,
+            on_submit_raw_preview: None,
             any_column_skipped_count: 0,
             any_column_searchable_count: 0,
             applied_raw_where: None,
@@ -345,6 +349,17 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
 
     pub fn raw_where_supported(mut self, supported: bool) -> Self {
         self.raw_where_supported = supported;
+        self
+    }
+
+    pub(crate) fn raw_preview_only(mut self) -> Self {
+        self.raw_where_supported = true;
+        self.raw_preview_only = true;
+        self
+    }
+
+    pub(crate) fn on_submit_raw_preview(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
+        self.on_submit_raw_preview = Some(Rc::new(f));
         self
     }
 
@@ -586,7 +601,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         }
         root = root.child(self.header_row(dark));
         if self.open {
-            root = root.child(body.unwrap_or_else(|| self.open_body(dark)));
+            root = root.child(match body {
+                Some(body) if self.mode_row_visible() => col().w_full().child(self.mode_row(dark)).child(body),
+                Some(body) => body,
+                None => self.open_body(dark),
+            });
         }
         Some(root)
     }
@@ -822,8 +841,16 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             input = input.disabled(true);
         }
         if let Some(host) = &self.host {
-            let host = Rc::clone(host);
-            input = input.on_edit(move |s: &mut S| &mut host(s).any_column_edit);
+            let editing = Rc::clone(host);
+            input = input.on_edit(move |s: &mut S| &mut editing(s).any_column_edit);
+            if let Some(apply) = self.on_apply_any_column.clone() {
+                let submitting = Rc::clone(host);
+                let loading = self.loading;
+                input = input.on_submit(move |s: &mut S, _| {
+                    let value = submitting(s).any_column_edit.text.clone();
+                    if !loading && !value.trim().is_empty() { apply(s, value); }
+                });
+            }
         }
         field = field.child(input.build(dark));
         let can_apply = !self.state_or_default().any_column_edit.text.trim().is_empty() && !self.loading;
@@ -879,8 +906,18 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             input = input.disabled(true);
         }
         if let Some(host) = &self.host {
-            let host = Rc::clone(host);
-            input = input.on_edit(move |s: &mut S| &mut host(s).raw_where_edit);
+            let editing = Rc::clone(host);
+            input = input.on_edit(move |s: &mut S| &mut editing(s).raw_where_edit);
+            if self.raw_preview_only {
+                if let Some(preview) = self.on_submit_raw_preview.clone() {
+                    let submitting = Rc::clone(host);
+                    let loading = self.loading;
+                    input = input.on_submit(move |s: &mut S, _| {
+                        let value = submitting(s).raw_where_edit.text.clone();
+                        if !loading && !value.trim().is_empty() { preview(s, value); }
+                    });
+                }
+            }
         }
         field = field.child(input.build(dark));
         let can_apply = !self.state_or_default().raw_where_edit.text.trim().is_empty() && !self.loading;
@@ -895,18 +932,26 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                 on_apply(s, value);
             }) as Rc<dyn Fn(&mut S)>
         });
-        field = field.child(small_ghost_button(
-            "raw-where-apply",
-            None,
-            t("filter.apply"),
-            !can_apply,
-            raw_apply,
-        ));
+        let apply = if self.raw_preview_only {
+            let button = small_ghost_button::<S>("raw-where-preview", None,
+                t("filter.previewSqlTitle"), !can_apply, raw_apply.clone())
+                .focusable(can_apply).focus_highlight(k.c.hover);
+            if let Some(press) = raw_apply.filter(|_| can_apply) {
+                crate::ui::dialog::focused_enter(button, "raw-where-preview".into(), move |s, _| press(s))
+            } else {
+                button
+            }
+        } else {
+            small_ghost_button("raw-where-apply", None, t("filter.apply"), !can_apply, raw_apply)
+        };
+        field = field.child(apply);
         pane = pane.child(field);
-        let hint = match self.raw_where_context {
+        let hint = if self.raw_preview_only {
+            t("filter.rawPreviewOnly").to_string()
+        } else { match self.raw_where_context {
             Some(context) => t("filter.rawQueryContext").replacen("{context}", context, 1),
             None => t("filter.rawHint").to_string(),
-        };
+        }};
         pane = pane.child(
             text(hint)
                 .key("raw-where-hint")

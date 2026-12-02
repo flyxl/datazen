@@ -396,10 +396,6 @@ impl DataSyncHandler {
                     }
                 }
             }
-            if cancelled {
-                let _ = executor.rollback().await;
-                return Err(ApplyFailure::cancelled(boundaries, committed_rows));
-            }
             if unknown {
                 let _ = executor.discard().await;
                 return Err(ApplyFailure::unknown(
@@ -416,6 +412,20 @@ impl DataSyncHandler {
                     boundaries,
                     committed_rows,
                 ));
+            }
+            // Cancellation may arrive while the final write is in flight.
+            // Stop before committing that batch and report an unconfirmed
+            // rollback as unknown instead of claiming the changes reverted.
+            if cancelled || cancel.is_cancelled() {
+                if executor.rollback().await.is_err() {
+                    let _ = executor.discard().await;
+                    return Err(ApplyFailure::unknown(
+                        boundaries,
+                        committed_rows,
+                        batch.blocks.len() as u64,
+                    ));
+                }
+                return Err(ApplyFailure::cancelled(boundaries, committed_rows));
             }
             // commit
             match executor.commit().await {

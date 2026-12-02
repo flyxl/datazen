@@ -113,7 +113,7 @@ struct SeedRow<'a> {
 /// 造一个「v4 库 + 若干旧组织的行」。
 async fn seed_v4_database(dir: &Path, rows: &[SeedRow<'_>]) {
     let db = AppDb::open(dir).expect("seed database opens");
-    let repo = SqliteJobRepository::new(db.clone(), clock(), 30);
+    let repo = super::jobs::repository(db.clone(), clock(), 30);
     for row in rows {
         repo.accept(
             row.ctx,
@@ -228,7 +228,7 @@ async fn v5_migration_moves_legacy_organization_rows_to_the_canonical_value() {
     );
 
     // 规范 ctx 列举得到这一行（列举按 org **且** principal 过滤）。
-    let repo = SqliteJobRepository::new(db, clock(), 30);
+    let repo = super::jobs::repository(db, clock(), 30);
     let ctx = canonical_context();
     let listed = repo
         .list(
@@ -297,7 +297,7 @@ async fn a_clashing_consumed_plan_id_does_not_break_startup() {
     );
 
     // 应用仍然可用：规范 ctx 读得到规范行。
-    let repo = SqliteJobRepository::new(db, clock(), 30);
+    let repo = super::jobs::repository(db, clock(), 30);
     let listed = repo
         .list(
             &canonical,
@@ -341,7 +341,7 @@ async fn v5_migration_leaves_the_principal_dimension_untouched() {
         "迁移只动组织维度：主体必须逐字不变"
     );
     // 主体没动 ⇒ 迁移后的行仍能被**同一主体**的 ctx 读到。
-    let repo = SqliteJobRepository::new(db, clock(), 30);
+    let repo = super::jobs::repository(db, clock(), 30);
     let ctx = canonical_context();
     let listed = repo
         .list(

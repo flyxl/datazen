@@ -114,7 +114,7 @@ pub async fn run_deploy_with_executor(
         }
         match executor.exec(&stmt.sql).await {
             Ok(()) => {
-                tracing::info!(index, sql = %stmt.sql, "deploy statement OK");
+                tracing::info!(index, "deploy statement OK");
                 ok_count += 1;
                 results.push(StatementExecResult {
                     index,
@@ -125,7 +125,7 @@ pub async fn run_deploy_with_executor(
             }
             Err(e) => {
                 failed = true;
-                tracing::warn!(index, sql = %stmt.sql, error = %e, "deploy statement failed");
+                tracing::warn!(index, "deploy statement failed");
                 errors.push(format!("[{index}] {}: {e}", stmt.summary));
                 results.push(StatementExecResult {
                     index,
@@ -226,6 +226,29 @@ pub async fn execute_schema_diff_deploy_at(
     cancelled: Option<std::sync::Arc<AtomicBool>>,
     target: SqlTarget<'_>,
 ) -> SchemaDiffDeployResult {
+    execute_schema_diff_deploy_with_verification(
+        driver,
+        handle,
+        plan,
+        opts,
+        cancelled,
+        target,
+        async || Ok(()),
+    )
+    .await
+}
+
+/// Run host-specific review checks after opening the target transaction, before
+/// the first DDL statement. The verifier reads through the same target handle.
+pub async fn execute_schema_diff_deploy_with_verification(
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    plan: &SchemaDiffPlan,
+    opts: DeployOptions,
+    cancelled: Option<std::sync::Arc<AtomicBool>>,
+    target: SqlTarget<'_>,
+    verify: impl AsyncFnOnce() -> Result<(), String>,
+) -> SchemaDiffDeployResult {
     // Migration-private decisions (atomicity and the two validations) are read
     // through the narrow SchemaMigration contract; execution stays on the
     // driver's resource lifecycle.
@@ -276,36 +299,42 @@ pub async fn execute_schema_diff_deploy_at(
         None
     };
 
-    if plan
-        .statements
-        .iter()
-        .any(|statement| statement.requires_transaction)
-    {
-        let validation = migration
-            .validate_schema_migration_plan(handle, target, &plan.expected_target_schemas)
-            .await;
-        if let Err(error) = validation {
-            let mut errors = vec![format!(
-                "Reviewed target schema changed or could not be validated: {error}"
-            )];
-            let status = match tx_scope.take() {
-                Some(scope) => match scope.rollback().await {
-                    Ok(()) => DeployStatus::RolledBack,
-                    Err(rollback_error) => {
-                        errors.push(format!("ROLLBACK failed: {rollback_error}"));
-                        DeployStatus::Unknown
-                    }
-                },
-                None => DeployStatus::Failed,
-            };
-            return SchemaDiffDeployResult {
-                status,
-                executed_count: 0,
-                statement_count: n,
-                errors,
-                statement_results: vec![],
-            };
+    let verification = async {
+        verify().await?;
+        if plan
+            .statements
+            .iter()
+            .any(|statement| statement.requires_transaction)
+        {
+            migration
+                .validate_schema_migration_plan(handle, target, &plan.expected_target_schemas)
+                .await
+                .map_err(|error| {
+                    format!("Reviewed target schema changed or could not be validated: {error}")
+                })?;
         }
+        Ok::<(), String>(())
+    }
+    .await;
+    if let Err(error) = verification {
+        let mut errors = vec![error];
+        let status = match tx_scope.take() {
+            Some(scope) => match scope.rollback().await {
+                Ok(()) => DeployStatus::RolledBack,
+                Err(rollback_error) => {
+                    errors.push(format!("ROLLBACK failed: {rollback_error}"));
+                    DeployStatus::Unknown
+                }
+            },
+            None => DeployStatus::Failed,
+        };
+        return SchemaDiffDeployResult {
+            status,
+            executed_count: 0,
+            statement_count: n,
+            errors,
+            statement_results: vec![],
+        };
     }
 
     let mut results = Vec::new();
@@ -357,7 +386,7 @@ pub async fn execute_schema_diff_deploy_at(
 
         match exec_result {
             Ok(()) => {
-                tracing::info!(index, sql = %stmt.sql, "deploy statement OK");
+                tracing::info!(index, "deploy statement OK");
                 ok_count += 1;
                 results.push(StatementExecResult {
                     index,
@@ -368,7 +397,7 @@ pub async fn execute_schema_diff_deploy_at(
             }
             Err(e) => {
                 failed = true;
-                tracing::warn!(index, sql = %stmt.sql, error = %e, "deploy statement failed");
+                tracing::warn!(index, "deploy statement failed");
                 errors.push(format!("[{index}] {}: {e}", stmt.summary));
                 results.push(StatementExecResult {
                     index,

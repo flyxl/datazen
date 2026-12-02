@@ -232,6 +232,7 @@ pub struct AiSettingsSection<'a, S: 'static> {
     strict_egress: Option<bool>,
     /// Caller-computed from the saved deadline; the view reads no clock.
     context_dir_saved: bool,
+    models_only: bool,
     /// The prebuilt content sections (each lands with its own task):
     /// AiContextSettings (T015), Skills (T408), Memory (T360) — rendered
     /// only while `settings_config` is present, and ToolBridge (T198) —
@@ -270,6 +271,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             config_error: None,
             strict_egress: None,
             context_dir_saved: false,
+            models_only: false,
             context_settings: None,
             skills_section: None,
             memory_section: None,
@@ -298,6 +300,12 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
     /// `isConfigured` — the header badge's text.
     pub fn is_configured(mut self, configured: bool) -> Self {
         self.is_configured = configured;
+        self
+    }
+
+    /// Render the model profile controls without unrelated settings ports.
+    pub(crate) fn models_only(mut self) -> Self {
+        self.models_only = true;
         self
     }
 
@@ -458,6 +466,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
 
         let mut section = col().key(key.to_owned()).w_full().gap(24.0);
 
+        if !self.models_only {
         // React's first SectionTitle is t('context.openDir') — verbatim,
         // odd as a directory-setting title.
         section = section.child(section_title(
@@ -540,6 +549,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
         if let Some(bridge) = self.tool_bridge_section {
             section = section.child(bridge);
         }
+        }
 
         // The models header: title + hint, the configured badge, the add
         // button.
@@ -575,7 +585,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 .w_full()
                 .gap(12.0)
                 .center_y()
-                .child(header_title)
+                .child(header_title.w(0.0).min_w(0.0).grow(1.0))
                 .child(badge)
                 .child(add_button.build(&k).key("add-ai-model-button")),
         );
@@ -657,6 +667,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
         }
 
         // The global strict-egress safeguard (checked = `!== false`).
+        if !self.models_only {
         let checked = self.strict_egress != Some(false);
         let mut egress = Checkbox::new(format!("{key}-egress"), checked)
             .label(t("settings.ai.strictEgress"))
@@ -666,6 +677,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             egress = egress.on_toggle(move |s: &mut S| on_toggle(s, !checked));
         }
         section = section.child(egress.build(&k));
+        }
 
         // The model-profile dialog (the layer, only while open — React's
         // `{dialogOpen && <ModelProfileDialog …/>}`).

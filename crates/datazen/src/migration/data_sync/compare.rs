@@ -12,6 +12,12 @@ use super::model::{optional_values_equal, Row, RowChange, SyncOptions, TableResu
 
 #[async_trait]
 pub trait RowPageSource: Send {
+    /// Limit the shared merge to this many distinct ordered keys. A per-side
+    /// row cap alone cannot distinguish absence from an unread counterpart.
+    fn comparison_key_limit(&self) -> Option<u64> {
+        None
+    }
+
     async fn next_page(
         &mut self,
         after_key: Option<&[Value]>,
@@ -353,8 +359,15 @@ where
     K: RowChangeSink,
 {
     options.validate()?;
-    let mut src_page = source.next_page(None, options.batch_size).await?;
-    let mut tgt_page = target.next_page(None, options.batch_size).await?;
+    let mut keys_remaining = source
+        .comparison_key_limit()
+        .into_iter()
+        .chain(target.comparison_key_limit())
+        .min();
+    let batch_size = keys_remaining
+        .map_or(options.batch_size, |limit| limit.min(u64::from(options.batch_size)) as u32);
+    let mut src_page = source.next_page(None, batch_size).await?;
+    let mut tgt_page = target.next_page(None, batch_size).await?;
     validate_page_with_source(source, &src_page, pk_indexes, column_names, None)?;
     validate_page_with_source(target, &tgt_page, pk_indexes, column_names, None)?;
     let mut unchanged_count = 0;
@@ -375,20 +388,26 @@ where
         {
             return Err(DataSyncError::cancelled("compare cancelled"));
         }
+        if keys_remaining == Some(0) {
+            break;
+        }
         if i >= src_page.len() && !src_page.is_empty() {
             let after = extract_key(&src_page[src_page.len() - 1], pk_indexes)?;
-            src_page = source.next_page(Some(&after), options.batch_size).await?;
+            src_page = source.next_page(Some(&after), batch_size).await?;
             validate_page_with_source(source, &src_page, pk_indexes, column_names, Some(&after))?;
             i = 0;
         }
         if j >= tgt_page.len() && !tgt_page.is_empty() {
             let after = extract_key(&tgt_page[tgt_page.len() - 1], pk_indexes)?;
-            tgt_page = target.next_page(Some(&after), options.batch_size).await?;
+            tgt_page = target.next_page(Some(&after), batch_size).await?;
             validate_page_with_source(target, &tgt_page, pk_indexes, column_names, Some(&after))?;
             j = 0;
         }
         if src_page.is_empty() && tgt_page.is_empty() {
             break;
+        }
+        if let Some(remaining) = &mut keys_remaining {
+            *remaining -= 1;
         }
         if src_page.is_empty() {
             let key = extract_key(&tgt_page[j], pk_indexes)?;

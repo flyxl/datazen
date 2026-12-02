@@ -48,6 +48,8 @@ pub mod sql_builder;
 pub use sql_builder::SetColumnValue;
 pub mod sql_dump;
 pub mod sql_target;
+pub mod transfer_column_type;
+pub mod transfer_create_ddl;
 pub mod sqlite_structure;
 pub mod sync;
 mod sync_taxonomy;

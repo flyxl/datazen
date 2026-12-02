@@ -3,15 +3,26 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use datazen::connection::{application::ConnectionService, domain::NamespaceTarget};
+use datazen::execution::application::requests::{CommandCall, ExecuteAtTargetRequest};
+use datazen::execution::{ExecutionTarget, IdempotentOperation};
+use datazen::shared::id::{ConnectionId, Counter};
+use datazen::workflow::{WorkflowStep, WorkflowVisibility};
+use sha2::{Digest, Sha256};
+
 use datazen::execution::{application::ConnectionUseCases as _, ExecutionState};
 use datazen::shared::id::ExecutionId;
 use datazen_ui_api::{
-    ChartConfig, NativeDashboardCaptureError, NativeDashboardQueryChart, NativeQueryArtifact,
+    ChartConfig, NativeDashboardCaptureError, NativeDashboardQueryChart,
+    NativeDashboardQueryRefresh, NativeQueryArtifact,
     NativeWorkflowDashboardBindError, NativeWorkflowDashboardBinding,
     NativeWorkflowDashboardTarget,
 };
 
-use super::{live_query_export, LiveAdapter};
+use super::{
+    live_query_command, live_query_export, live_sqlite_script::{ResultPages, ScriptDialect},
+    LiveAdapter, RuntimeConnectionUseCases, WorkflowRegistry,
+};
 
 const MAX_QUERY_SOURCES: usize = 48;
 const MAX_QUERY_TEXT_BYTES: usize = 128 * 1024;
@@ -20,6 +31,7 @@ const READ_INTERVAL: Duration = Duration::from_secs(5);
 
 type ChartResult = Result<Arc<NativeDashboardQueryChart>, NativeDashboardCaptureError>;
 struct CachedChart {
+    artifact_id: String,
     updated: Instant,
     chart: ChartResult,
 }
@@ -87,11 +99,12 @@ impl LiveAdapter {
         }
         let provenance = execution.provenance.ok_or(Error::CaptureUnavailable)?;
         let connection = provenance.connection_id.as_str();
-        if self.profiles.revision_of(connection) != provenance.config_revision.get()
-            || self.plain_config(connection).is_err()
-        {
+        let profile = self.plain_config(connection).map_err(|_| Error::CaptureUnavailable)?;
+        if self.profiles.revision_of(connection) != provenance.config_revision.get() {
             return Err(Error::CaptureUnavailable);
         }
+        let database = provenance.requested_target.namespace.database;
+        let binding = refresh_binding(&profile, database.as_deref(), &sql);
         self.sync_runtime
             .block_on(live_query_export::retained_table(
                 &self.runtime,
@@ -107,7 +120,8 @@ impl LiveAdapter {
             &sql,
             title,
             config,
-            provenance.requested_target.namespace.database,
+            database,
+            binding,
         )
     }
 
@@ -125,7 +139,7 @@ impl LiveAdapter {
             .map_err(|_| NativeDashboardCaptureError::Unavailable)?;
         if let Some(entry) = cache
             .get(widget)
-            .filter(|entry| entry.updated.elapsed() < READ_INTERVAL)
+            .filter(|entry| entry.artifact_id == source.artifact_id && entry.updated.elapsed() < READ_INTERVAL)
         {
             return entry.chart.clone();
         }
@@ -137,17 +151,140 @@ impl LiveAdapter {
                 CHART_ROWS,
             ))
             .map(|table| Arc::new(NativeDashboardQueryChart { config, table }))
-            .map_err(|_| NativeDashboardCaptureError::NoLongerRetained);
+            .map_err(capture_error);
         if cache.len() >= MAX_QUERY_SOURCES && !cache.contains_key(widget) {
             cache.clear();
         }
         cache.insert(
             widget.to_owned(),
             CachedChart {
+                artifact_id: source.artifact_id,
                 updated: Instant::now(),
                 chart: chart.clone(),
             },
         );
         chart
+    }
+}
+
+
+fn capture_error(error: live_query_export::RetainedTableError) -> NativeDashboardCaptureError {
+    use live_query_export::RetainedTableError;
+    match error {
+        RetainedTableError::Missing => NativeDashboardCaptureError::NoLongerRetained,
+        RetainedTableError::Denied => NativeDashboardCaptureError::PermissionDenied,
+        RetainedTableError::Invalid | RetainedTableError::TooLarge => NativeDashboardCaptureError::Unavailable,
+    }
+}
+
+// Fingerprint the exact read recipe and profile endpoint. Credentials,
+// cosmetic preferences and transient revision counters never enter this seal.
+fn refresh_binding(
+    profile: &datazen_driver_api::ConnectionConfig,
+    database: Option<&str>,
+    sql: &str,
+) -> String {
+    let identity = serde_json::json!([
+        profile.id, profile.database_type, profile.host, profile.port, profile.database,
+        profile.schema, profile.username, profile.ssl_mode, database, sql,
+    ]);
+    format!("{:x}", Sha256::digest(identity.to_string().as_bytes()))
+}
+
+async fn refresh_profile(
+    service: &ConnectionService,
+    connection: &str,
+) -> Result<datazen_driver_api::ConnectionConfig, NativeDashboardCaptureError> {
+    use NativeDashboardCaptureError as Error;
+    let profile = service.get(&crate::host_connection_scope(), connection).await
+        .map_err(|_| Error::Unavailable)?
+        .ok_or(Error::PermissionDenied)?;
+    crate::live_tunnels::require_direct_native_connection(&profile)
+        .map_err(|_| Error::PermissionDenied)?;
+    Ok(profile)
+}
+
+pub(super) async fn refresh(
+    runtime: &Arc<RuntimeConnectionUseCases>,
+    profiles: &crate::backend::HostProfiles,
+    service: &ConnectionService,
+    workflows: &WorkflowRegistry,
+    dashboards: &crate::dashboards::FileDashboardStore,
+    request: &NativeDashboardQueryRefresh,
+) -> Result<(), NativeDashboardCaptureError> {
+    use NativeDashboardCaptureError as Error;
+    let record = dashboards.query_refresh_record(request)?;
+    let scope = crate::dashboards::host_scope();
+    let recipe = workflows.get(&scope, &request.workflow_id).await
+        .ok_or(Error::IdentityMismatch)?;
+    if recipe.visibility != WorkflowVisibility::DashboardHidden || !recipe.blocks.is_empty() {
+        return Err(Error::PermissionDenied);
+    }
+    let [WorkflowStep::Query { sql, connection: None, database: None, .. }] = recipe.steps.as_slice()
+        else { return Err(Error::PermissionDenied); };
+    let connection = recipe.connection.as_deref().ok_or(Error::PermissionDenied)?;
+    let revision = Counter::new(profiles.revision_of(connection));
+    let profile = refresh_profile(service, connection).await?;
+    let binding = refresh_binding(&profile, recipe.database.as_deref(), sql);
+    if record.binding.as_ref().is_some_and(|expected| expected != &binding)
+        || !ScriptDialect::linked_driver(&profile.database_type)
+            .is_some_and(|dialect| dialect.is_single_read_select(sql))
+    {
+        return Err(Error::PermissionDenied);
+    }
+    let context = crate::host_request_context();
+    let token = runtime.issue_submission_token(context, IdempotentOperation::ExecuteAtTarget, None)
+        .await.map_err(query_error)?;
+    let target = ExecutionTarget::new(
+        ConnectionId::new(connection),
+        NamespaceTarget::new(recipe.database.clone(), None, None, Vec::new()),
+    );
+    let receipt = runtime.execute_at_target(context, ExecuteAtTargetRequest {
+        target,
+        expected_config_revision: revision,
+        call: CommandCall {
+            command: "query".into(),
+            input: serde_json::json!({"sql": sql}),
+        },
+        idempotency_key: token.idempotency_key,
+    }).await.map_err(query_error)?;
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let mut pages = ResultPages::new(1, false, None, false);
+    let artifact = live_query_command::capture(
+        runtime, &receipt.execution_id, &stop, |_| {}, |output| pages.push(output),
+    ).await.map_err(|_| Error::Unavailable)?
+        .ok_or(Error::Unavailable)?;
+    let page = pages.finish().map_err(|_| Error::Unavailable)?.into_iter().next()
+        .ok_or(Error::Unavailable)?.page.page;
+    let source = NativeQueryArtifact {
+        execution_id: artifact.execution_id,
+        artifact_id: artifact.artifact_id,
+        statement_index: 0,
+        columns: page.columns,
+        row_count: page.total_rows,
+        writable_keys: Vec::new(),
+    };
+    live_query_export::retained_table(runtime, &source, CHART_ROWS)
+        .await.map_err(capture_error)?;
+    let profile = refresh_profile(service, connection).await?;
+    if profiles.revision_of(connection) != revision.get()
+        || refresh_binding(&profile, recipe.database.as_deref(), sql) != binding
+        || !workflows.get(&scope, &request.workflow_id).await.is_some_and(|current| {
+            current.visibility == recipe.visibility && current.blocks.is_empty()
+                && current.connection == recipe.connection && current.database == recipe.database
+                && current.steps == recipe.steps
+        })
+    {
+        return Err(Error::PermissionDenied);
+    }
+    dashboards.update_query_refresh(request, &record, source, binding)
+}
+
+fn query_error(error: datazen::shared::error::ApiError) -> NativeDashboardCaptureError {
+    use datazen::shared::error::ApiErrorCode;
+    match error.code {
+        ApiErrorCode::PermissionDenied | ApiErrorCode::NotFound |
+        ApiErrorCode::ConfigRevisionMismatch => NativeDashboardCaptureError::PermissionDenied,
+        _ => NativeDashboardCaptureError::Unavailable,
     }
 }

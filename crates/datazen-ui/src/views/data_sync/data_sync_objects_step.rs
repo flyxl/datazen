@@ -56,6 +56,7 @@ pub struct DataSyncObjectsStep<S: 'static> {
     on_update_source_filter:
         Option<Rc<dyn Fn(&mut S, String, Option<StructuredSourceFilter>)>>,
     on_toggle_filter_editor: Option<Rc<dyn Fn(&mut S, String)>>,
+    scope_editor: Option<Rc<dyn Fn(&str) -> Option<El>>>,
 }
 
 impl<S: 'static> DataSyncObjectsStep<S> {
@@ -74,6 +75,7 @@ impl<S: 'static> DataSyncObjectsStep<S> {
             on_open_data_transfer: None,
             on_update_source_filter: None,
             on_toggle_filter_editor: None,
+            scope_editor: None,
         }
     }
 
@@ -113,6 +115,11 @@ impl<S: 'static> DataSyncObjectsStep<S> {
     /// The mapping panel's expand toggle — passed through.
     pub fn on_toggle_filter_editor(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_toggle_filter_editor = Some(Rc::new(f));
+        self
+    }
+
+    pub(crate) fn scope_editor(mut self, render: impl Fn(&str) -> Option<El> + 'static) -> Self {
+        self.scope_editor = Some(Rc::new(render));
         self
     }
 
@@ -174,6 +181,9 @@ impl<S: 'static> DataSyncObjectsStep<S> {
         }
         if let Some(callback) = self.on_toggle_filter_editor.clone() {
             panel = panel.on_toggle_filter_editor(move |s, table| callback(s, table));
+        }
+        if let Some(editor) = self.scope_editor.clone() {
+            panel = panel.scope_editor(editor);
         }
         panel.build(self.dark)
     }

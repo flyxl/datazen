@@ -16,6 +16,32 @@ const UNAVAILABLE: &str = "The retained query result is no longer available.";
 const TOO_LARGE: &str = "This retained query result is too large to export.";
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RetainedTableError {
+    Missing,
+    Denied,
+    Invalid,
+    TooLarge,
+}
+
+impl RetainedTableError {
+    fn read(error: datazen::shared::error::ApiError) -> Self {
+        use datazen::shared::error::ApiErrorCode;
+        match error.code {
+            ApiErrorCode::NotFound => Self::Missing,
+            ApiErrorCode::PermissionDenied => Self::Denied,
+            _ => Self::Invalid,
+        }
+    }
+
+    fn export_message(self) -> &'static str {
+        match self {
+            Self::TooLarge => TOO_LARGE,
+            _ => UNAVAILABLE,
+        }
+    }
+}
+
 pub(super) async fn save(
     runtime: &RuntimeConnectionUseCases,
     request: NativeQueryExportRequest,
@@ -48,7 +74,8 @@ pub(super) async fn save(
     {
         return Err(UNAVAILABLE.into());
     }
-    let mut rows = retained_table(runtime, &source, source.row_count as usize).await?.rows;
+    let mut rows = retained_table(runtime, &source, source.row_count as usize)
+        .await.map_err(RetainedTableError::export_message)?.rows;
     for edit in committed {
         let Some(column) = source.columns.iter().position(|name| name == &edit.column) else {
             return Err(UNAVAILABLE.into());
@@ -92,7 +119,7 @@ pub(super) async fn retained_table(
     runtime: &RuntimeConnectionUseCases,
     source: &datazen_ui_api::NativeQueryArtifact,
     max_rows: usize,
-) -> Result<datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable, String> {
+) -> Result<datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable, RetainedTableError> {
     use datazen_ui_api::dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable};
 
     let context = crate::host_request_context();
@@ -100,16 +127,17 @@ pub(super) async fn retained_table(
     let first = runtime
         .read_artifact_chunk(context, artifact_id.clone(), Counter::ZERO)
         .await
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(RetainedTableError::read)?;
     if !first.complete || first.published_chunk_count.get() == 0 {
-        return Err(UNAVAILABLE.into());
+        return Err(RetainedTableError::Invalid);
     }
     if first.published_byte_length.get() > MAX_BYTES {
-        return Err(TOO_LARGE.into());
+        return Err(RetainedTableError::TooLarge);
     }
     let mut columns = None;
     let mut rows = Vec::new();
     let mut row_count = 0;
+    let mut observed_rows = false;
     for index in 0..first.published_chunk_count.get() {
         let chunk = if index == 0 {
             first.clone()
@@ -117,10 +145,10 @@ pub(super) async fn retained_table(
             runtime
                 .read_artifact_chunk(context, artifact_id.clone(), Counter::new(index))
                 .await
-                .map_err(|_| UNAVAILABLE)?
+                .map_err(RetainedTableError::read)?
         };
         if !chunk.complete || chunk.source.execution_id.as_str() != source.execution_id {
-            return Err(UNAVAILABLE.into());
+            return Err(RetainedTableError::Invalid);
         }
         if chunk.source.statement_index != source.statement_index {
             continue;
@@ -129,14 +157,14 @@ pub(super) async fn retained_table(
             continue;
         };
         if output["kind"] == "statementMetadata" {
-            let header = output["columns"].as_array().ok_or(UNAVAILABLE)?;
+            let header = output["columns"].as_array().ok_or(RetainedTableError::Invalid)?;
             if header.len() != source.columns.len()
                 || !header
                     .iter()
                     .zip(&source.columns)
                     .all(|(column, name)| column["name"].as_str() == Some(name.as_str()))
             {
-                return Err(UNAVAILABLE.into());
+                return Err(RetainedTableError::Invalid);
             }
             columns = Some(header.iter().zip(&source.columns).map(|(field, name)| {
                 NativeWorkflowDashboardColumn {
@@ -147,15 +175,16 @@ pub(super) async fn retained_table(
             }).collect());
         } else if let Ok(chunk) = serde_json::from_value::<ResultChunk>(output) {
             if chunk.statement_index != source.statement_index as usize {
-                return Err(UNAVAILABLE.into());
+                return Err(RetainedTableError::Invalid);
             }
+            observed_rows = true;
             for row in chunk.rows {
                 if row.len() != source.columns.len() {
-                    return Err(UNAVAILABLE.into());
+                    return Err(RetainedTableError::Invalid);
                 }
                 row_count += 1;
                 if row_count > source.row_count as usize {
-                    return Err(UNAVAILABLE.into());
+                    return Err(RetainedTableError::Invalid);
                 }
                 if rows.len() == max_rows {
                     continue;
@@ -168,16 +197,24 @@ pub(super) async fn retained_table(
                                 .map(|cell| cell.unwrap_or_default())
                         })
                         .collect::<Result<Vec<_>, _>>()
-                        .map_err(|_| UNAVAILABLE)?,
+                        .map_err(|_| RetainedTableError::Invalid)?,
                 );
             }
         }
     }
     if row_count != source.row_count as usize {
-        return Err(UNAVAILABLE.into());
+        return Err(RetainedTableError::Invalid);
     }
+    let columns = match columns {
+        Some(columns) => columns,
+        // A completed SQLite SELECT can publish a row batch with no rows
+        // and no column metadata. Accept only that exact observed empty
+        // result; an absent/mismatched batch must still fail closed.
+        None if source.row_count == 0 && source.columns.is_empty() && observed_rows => Vec::new(),
+        None => return Err(RetainedTableError::Invalid),
+    };
     Ok(NativeWorkflowDashboardTable {
-        columns: columns.ok_or(UNAVAILABLE)?,
+        columns,
         rows,
         truncated: row_count > max_rows,
     })

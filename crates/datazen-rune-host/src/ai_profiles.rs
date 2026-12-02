@@ -1,0 +1,293 @@
+//! Encrypted native model profiles. UI reads receive no stored API keys.
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{ErrorKind, Read, Write},
+    path::{Path, PathBuf},
+};
+
+use datazen::connection_import::{decrypt_field, encrypt_field};
+use datazen_ui_api::{
+    is_local_cli_provider,
+    native_ai_profiles::{NativeAiProfileEdit, NativeAiProfileError as Error, NativeAiProfiles},
+    AiMemorySettings, AiModelProfile, AiSettingsConfig,
+};
+
+use crate::secrets::{load_ai_profile_key, resolve_key_backend, KeyBackend};
+
+const PROFILE_LIMIT: usize = 128;
+const FILE_SIZE_LIMIT: u64 = 1024 * 1024;
+
+pub(crate) struct NativeAiProfileStore {
+    dir: PathBuf,
+    key_backend: KeyBackend,
+}
+
+impl NativeAiProfileStore {
+    pub(crate) fn new(data_dir: &Path) -> Self {
+        Self {
+            dir: data_dir.join("ai"),
+            key_backend: resolve_key_backend(),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.dir.join("profiles.enc")
+    }
+
+    fn read(&self) -> Result<Option<(AiSettingsConfig, [u8; 32])>, Error> {
+        let file = match File::open(self.path()) {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(Error::Unreadable),
+        };
+        let mut encrypted = String::new();
+        file.take(FILE_SIZE_LIMIT + 1)
+            .read_to_string(&mut encrypted)
+            .map_err(|_| Error::Unreadable)?;
+        if encrypted.len() as u64 > FILE_SIZE_LIMIT {
+            return Err(Error::Unreadable);
+        }
+        let key = load_ai_profile_key(&self.dir, self.key_backend, false)
+            .map_err(|_| Error::Unreadable)?;
+        let value = decrypt_field(&encrypted, &key).map_err(|_| Error::Unreadable)?;
+        let settings: AiSettingsConfig =
+            serde_json::from_str(&value).map_err(|_| Error::Unreadable)?;
+        let mut ids = std::collections::HashSet::new();
+        if settings.profiles.len() > PROFILE_LIMIT
+            || !settings
+                .profiles
+                .iter()
+                .all(|profile| valid_profile(profile) && ids.insert(&profile.id))
+            || (!settings.profiles.is_empty()
+                && !settings
+                    .profiles
+                    .iter()
+                    .any(|p| p.id == settings.active_profile_id))
+        {
+            return Err(Error::Unreadable);
+        }
+        Ok(Some((settings, key)))
+    }
+
+    pub(crate) fn profiles(&self) -> NativeAiProfiles {
+        let settings = self
+            .read()?
+            .map(|(settings, _)| settings)
+            .unwrap_or_else(empty);
+        Ok(redacted(settings))
+    }
+
+    pub(crate) fn active_provider(&self) -> Result<Option<datazen::ai::AiProviderConfig>, Error> {
+        let Some((settings, _)) = self.read()? else {
+            return Ok(None);
+        };
+        let Some(profile) = settings
+            .profiles
+            .into_iter()
+            .find(|profile| profile.id == settings.active_profile_id)
+        else {
+            return Ok(None);
+        };
+        let wire = serde_json::to_value(profile).map_err(|_| Error::Unreadable)?;
+        serde_json::from_value(wire)
+            .map(Some)
+            .map_err(|_| Error::Unreadable)
+    }
+
+    pub(crate) fn edit(&self, edit: NativeAiProfileEdit) -> NativeAiProfiles {
+        fs::create_dir_all(&self.dir).map_err(|_| Error::Unwritable)?;
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.dir.join("profiles.lock"))
+            .map_err(|_| Error::Unwritable)?;
+        lock.try_lock().map_err(|_| Error::Unwritable)?;
+        let (mut settings, old_key) = match self.read()? {
+            Some((settings, key)) => (settings, Some(key)),
+            None => (empty(), None),
+        };
+        apply_edit(&mut settings, edit)?;
+        let key = match old_key {
+            Some(key) => key,
+            None => load_ai_profile_key(&self.dir, self.key_backend, true)
+                .map_err(|_| Error::Unwritable)?,
+        };
+        let value = serde_json::to_string(&settings).map_err(|_| Error::Invalid)?;
+        let encrypted = encrypt_field(&value, &key).map_err(|_| Error::Unwritable)?;
+        if encrypted.len() as u64 > FILE_SIZE_LIMIT {
+            return Err(Error::Invalid);
+        }
+        let mut staged =
+            tempfile::NamedTempFile::new_in(&self.dir).map_err(|_| Error::Unwritable)?;
+        staged
+            .write_all(encrypted.as_bytes())
+            .map_err(|_| Error::Unwritable)?;
+        staged.as_file().sync_all().map_err(|_| Error::Unwritable)?;
+        staged.persist(self.path()).map_err(|_| Error::Unwritable)?;
+        Ok(redacted(settings))
+    }
+}
+
+fn empty() -> AiSettingsConfig {
+    AiSettingsConfig {
+        active_profile_id: String::new(),
+        profiles: Vec::new(),
+        global_instructions: String::new(),
+        prompt_templates: Vec::new(),
+        memory: AiMemorySettings::default(),
+        skills: None,
+    }
+}
+
+fn valid_profile(profile: &AiModelProfile) -> bool {
+    !profile.id.trim().is_empty()
+        && !profile.name.trim().is_empty()
+        && (!profile.model.trim().is_empty()
+            || is_local_cli_provider(profile.provider_type.as_str()))
+}
+
+fn redacted(mut settings: AiSettingsConfig) -> AiSettingsConfig {
+    for profile in &mut settings.profiles {
+        profile.api_key = None;
+    }
+    settings
+}
+
+fn apply_edit(settings: &mut AiSettingsConfig, edit: NativeAiProfileEdit) -> Result<(), Error> {
+    let mut new_default = None;
+    let new_id = || uuid::Uuid::new_v4().to_string();
+    let profiles = &mut settings.profiles;
+    match edit {
+        NativeAiProfileEdit::Save {
+            mut profile,
+            existing_id,
+        } => {
+            profile.name = profile.name.trim().to_owned();
+            profile.model = profile.model.trim().to_owned();
+            profile.id = existing_id.clone().unwrap_or_else(new_id);
+            if !valid_profile(&profile) {
+                return Err(Error::Invalid);
+            }
+            if profile.is_default == Some(true) {
+                new_default = Some(profile.id.clone());
+            }
+            if let Some(id) = existing_id {
+                let current = profiles
+                    .iter_mut()
+                    .find(|row| row.id == id)
+                    .ok_or(Error::Stale)?;
+                // A blank password field retains the previous key only for
+                // the same provider and endpoint.
+                if profile.api_key.is_none()
+                    && profile.provider_type == current.provider_type
+                    && profile.endpoint == current.endpoint
+                {
+                    profile.api_key = current.api_key.take();
+                }
+                *current = profile;
+            } else {
+                if profiles.len() >= PROFILE_LIMIT {
+                    return Err(Error::Invalid);
+                }
+                profiles.push(profile);
+            }
+        }
+        NativeAiProfileEdit::Duplicate(id) => {
+            if profiles.len() >= PROFILE_LIMIT {
+                return Err(Error::Invalid);
+            }
+            let mut copy = profiles
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(Error::Stale)?
+                .clone();
+            copy.id = new_id();
+            copy.name.push_str(" (Copy)");
+            copy.is_default = Some(false);
+            profiles.push(copy);
+        }
+        NativeAiProfileEdit::SetDefault(id) => {
+            if !profiles.iter().any(|row| row.id == id) {
+                return Err(Error::Stale);
+            }
+            new_default = Some(id);
+        }
+        NativeAiProfileEdit::Delete(id) => {
+            let index = profiles
+                .iter()
+                .position(|row| row.id == id)
+                .ok_or(Error::Stale)?;
+            profiles.remove(index);
+        }
+    }
+    if let Some(id) = new_default {
+        for profile in &mut *profiles {
+            profile.is_default = Some(profile.id == id);
+        }
+        settings.active_profile_id = id;
+    } else if !profiles
+        .iter()
+        .any(|row| row.id == settings.active_profile_id)
+    {
+        settings.active_profile_id = profiles
+            .first()
+            .map(|row| row.id.clone())
+            .unwrap_or_default();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encrypted_profile_settings_redact_and_fail_closed_without_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = NativeAiProfileStore {
+            dir: dir.path().to_owned(),
+            key_backend: KeyBackend::File,
+        };
+        let profile: AiModelProfile = serde_json::from_value(serde_json::json!({
+            "id": "", "name": "Fixture model", "model": "fixture", "providerType": "open_ai",
+            "apiKey": "fixture-secret", "safetyGate": {
+                "redactCredentials": true, "dataEgressLevel": "strict", "maxSampleRows": 0,
+                "dbToolPolicy": "disabled", "mcpToolPolicy": "disabled", "requireSqlConfirm": true,
+                "maxContextBytes": 1024, "maxToolRounds": 1, "maxToolTokens": 1024,
+                "maxToolResultBytes": 1024, "maxToolDurationSecs": 30, "apiRetries": 0
+            }
+        }))
+        .unwrap();
+        assert!(store.profiles().unwrap().profiles.is_empty());
+        assert!(!store.path().exists());
+        let saved = store
+            .edit(NativeAiProfileEdit::Save {
+                profile,
+                existing_id: None,
+            })
+            .unwrap();
+        assert!(saved.profiles[0].api_key.is_none());
+        assert!(!saved.active_profile_id.is_empty());
+        let saved_bytes = fs::read(store.path()).unwrap();
+        let saved_text = std::str::from_utf8(&saved_bytes).unwrap();
+        assert!(!saved_text.contains("fixture-secret"));
+        assert!(!saved_text.contains("Fixture model"));
+        assert_eq!(store.profiles().unwrap(), saved);
+        assert_eq!(
+            store.read().unwrap().unwrap().0.profiles[0]
+                .api_key
+                .as_deref(),
+            Some("fixture-secret")
+        );
+        fs::remove_file(dir.path().join(".key")).unwrap();
+        assert_eq!(store.profiles(), Err(Error::Unreadable));
+        assert_eq!(
+            store.edit(NativeAiProfileEdit::Delete(saved.active_profile_id)),
+            Err(Error::Unreadable)
+        );
+        assert_eq!(fs::read(store.path()).unwrap(), saved_bytes);
+        assert!(!dir.path().join(".key").exists());
+    }
+}

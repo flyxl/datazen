@@ -70,6 +70,7 @@ export const LAYERS = Object.freeze([
   // inventing a layer that no boundary rule covers.
   { id: 'host', path: 'crates/datazen-cli', kind: 'rust' },
   { id: 'host', path: 'crates/datazen-rune-host', kind: 'rust' },
+  { id: 'host', path: 'crates/datazen-local-jobs', kind: 'rust' },
   { id: 'modules', path: 'crates/datazen', kind: 'rust' },
   { id: 'infra', path: 'crates/datazen-infra', kind: 'rust' },
   { id: 'server', path: 'crates/datazen-server', kind: 'rust' },

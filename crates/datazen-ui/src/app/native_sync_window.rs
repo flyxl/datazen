@@ -1,26 +1,47 @@
-//! Stock Linux/Windows read-only migration tool singletons; the existing embedded view remains the fallback.
+//! Stock migration tool singletons; the embedded view remains the fallback.
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use rune::{col, App, AppHandle, AppSpec, Cx, El, ScrollSpec, Tx, WindowHandle, WindowSpec};
+use crate::views::native_transfer::wizard;
 use crate::{
     constants::{APP_FONTS, APP_FONT_FAMILIES},
     i18n::{t, with_language},
-    native_transfer_state::{MigrationHistoryLoad, NativeTool},
+    native_transfer_state::NativeTool,
     state_def::AppState,
     types::Section,
     views::appearance_section::ThemeMode,
 };
+use rune::{App, AppHandle, AppSpec, Cx, El, Titlebar, Tx, WindowHandle, WindowSpec};
 
 const POLL: Duration = Duration::from_millis(40);
 
 #[derive(Clone, Copy)]
-enum Tool { Sync, Schema }
+enum Tool {
+    Sync,
+    Schema,
+    Transfer,
+}
 
 impl Tool {
     fn config(self) -> (&'static str, &'static str, (f32, f32), (f32, f32)) {
         match self {
-            Self::Sync => ("data-sync-singleton", "common.dataSyncTitle", (1000.0, 700.0), (600.0, 480.0)),
-            Self::Schema => ("schema-diff-singleton", "win.schemaDiff", (900.0, 640.0), (560.0, 420.0)),
+            Self::Sync => (
+                "data-sync-singleton",
+                "common.dataSyncTitle",
+                (1000.0, 700.0),
+                (600.0, 480.0),
+            ),
+            Self::Schema => (
+                "schema-diff-singleton",
+                "win.schemaDiff",
+                (900.0, 640.0),
+                (560.0, 420.0),
+            ),
+            Self::Transfer => (
+                "data-transfer-singleton",
+                "common.dataTransfer",
+                (1000.0, 720.0),
+                (640.0, 480.0),
+            ),
         }
     }
 
@@ -28,16 +49,26 @@ impl Tool {
         match self {
             Self::Sync => &mut parent.native_sync_window,
             Self::Schema => &mut parent.native_schema_window,
+            Self::Transfer => &mut parent.native_transfer_window,
         }
     }
 
     fn body(self) -> NativeTool {
-        match self { Self::Sync => NativeTool::SyncPreview, Self::Schema => NativeTool::SchemaDiff }
+        match self {
+            Self::Sync => NativeTool::SyncPreview,
+            Self::Schema => NativeTool::SchemaDiff,
+            Self::Transfer => NativeTool::Transfer,
+        }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Life { Opening, Open, Failed, Closed }
+enum Life {
+    Opening,
+    Open,
+    Failed,
+    Closed,
+}
 
 pub(crate) struct OpenWindow {
     handle: WindowHandle,
@@ -46,11 +77,14 @@ pub(crate) struct OpenWindow {
     origin: Section,
 }
 
-pub(crate) struct Lifetime(Rc<Cell<Life>>);
+pub(crate) struct Lifetime {
+    life: Rc<Cell<Life>>,
+    opener: Option<AppHandle<AppState>>,
+}
 
 impl Drop for Lifetime {
     fn drop(&mut self) {
-        self.0.set(match self.0.get() {
+        self.life.set(match self.life.get() {
             Life::Opening => Life::Failed,
             Life::Open => Life::Closed,
             other => other,
@@ -67,24 +101,39 @@ pub(crate) fn open_schema_or_focus(parent: &mut AppState, tx: &mut Tx) -> bool {
     open_tool(parent, tx, Tool::Schema)
 }
 
+pub(crate) fn open_transfer_or_focus(parent: &mut AppState, tx: &mut Tx) -> bool {
+    open_tool(parent, tx, Tool::Transfer)
+}
+
 fn open_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
-    if rune::is_headless() || !parent.desktop.supports_native_transfer() { return false; }
+    if rune::is_headless() || !parent.desktop.supports_native_transfer() {
+        return false;
+    }
     if let Some(window) = tool.slot(parent).as_ref() {
         match window.life.get() {
             Life::Opening => return true,
-            Life::Open => { window.handle.open(); return true; }
+            Life::Open => {
+                window.handle.open();
+                return true;
+            }
             Life::Failed | Life::Closed => {}
         }
     }
     let port = match tool {
         Tool::Sync => parent.desktop.open_native_sync_window_port(),
         Tool::Schema => parent.desktop.open_native_schema_window_port(),
+        Tool::Transfer => parent.desktop.open_native_transfer_window_port(),
     };
-    let Some(port) = port else { return false; };
+    let Some(port) = port else {
+        return false;
+    };
     let (key, title_key, size, minimum) = tool.config();
     let title = with_language(parent.builtin_language(), || t(title_key));
     let life = Rc::new(Cell::new(Life::Opening));
-    let guard = Lifetime(life.clone());
+    let guard = Lifetime {
+        life: life.clone(),
+        opener: parent.migration_window_opener.clone(),
+    };
     let ready = life.clone();
     let app = App::new(AppSpec {
         min_size: Some(minimum),
@@ -93,6 +142,7 @@ fn open_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
         poll: Some(poll_child),
         ..AppSpec::new(title, size, AppState::default, view)
     })
+    .titlebar(Titlebar::new(wizard::TITLEBAR_HEIGHT))
     .init(move || {
         // Keep the lifetime in the child AppState, so startup cancellation
         // and native teardown are visible even if on_close has no chance to run.
@@ -102,35 +152,58 @@ fn open_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
         state.active = Section::Tools;
         state.set_native_tool(tool.body());
         state.sync_desktop_connections();
+        state.list_migration_profiles();
         state
     })
-    .on_close(|state, _| {
-        if let Some(lifetime) = state.native_sync_child_lifetime.take() {
-            lifetime.0.set(Life::Closed);
+    .on_quit(|state, _| {
+        if let Some(lifetime) = &mut state.native_sync_child_lifetime {
+            lifetime.opener = None;
         }
-        // Explicitly retire the typed port/lease; queued work cannot outlive
-        // this window's answer channel, even if the runtime is retained briefly.
+    })
+    .on_close(|state, _| {
+        // Retire the port before returning focus to the opener.
         state.desktop = Box::new(datazen_ui_api::UnimplementedAdapter);
+        if let Some(lifetime) = state.native_sync_child_lifetime.take() {
+            let previous = lifetime.life.replace(Life::Closed);
+            if previous == Life::Open {
+                if let Some(opener) = &lifetime.opener {
+                    opener.focus();
+                }
+            }
+        }
     });
 
     let app_handle = app.handle();
-    let handle = rune::open_window(WindowSpec::from_app(key, app)
-        .on_created(|window| window.center())
-        .on_ready(move |_| {
-            if ready.get() == Life::Opening { ready.set(Life::Open); }
-        }));
+    let handle = rune::open_window(
+        WindowSpec::from_app(key, app)
+            .on_created(|window| window.center())
+            .on_ready(move |_| {
+                if ready.get() == Life::Opening {
+                    ready.set(Life::Open);
+                }
+            }),
+    );
     let origin = parent.active;
-    *tool.slot(parent) = Some(OpenWindow { handle, app: app_handle, life, origin });
+    *tool.slot(parent) = Some(OpenWindow {
+        handle,
+        app: app_handle,
+        life,
+        origin,
+    });
     tx.wake_after(POLL);
     true
 }
 
 pub(crate) fn poll_open(parent: &mut AppState, tx: &mut Tx) -> bool {
-    poll_tool(parent, tx, Tool::Sync) | poll_tool(parent, tx, Tool::Schema)
+    poll_tool(parent, tx, Tool::Sync)
+        | poll_tool(parent, tx, Tool::Schema)
+        | poll_tool(parent, tx, Tool::Transfer)
 }
 
 fn poll_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
-    let Some(window) = tool.slot(parent).as_ref() else { return false; };
+    let Some(window) = tool.slot(parent).as_ref() else {
+        return false;
+    };
     if window.life.get() == Life::Opening {
         if window.app.window_error().is_some() {
             window.life.set(Life::Failed);
@@ -151,6 +224,7 @@ fn poll_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
                 match tool {
                     Tool::Sync => crate::views::shell_menu::open_embedded_data_sync(parent),
                     Tool::Schema => crate::views::shell_menu::open_embedded_schema_diff(parent),
+                    Tool::Transfer => crate::views::shell_menu::open_embedded_data_transfer(parent),
                 }
                 return true;
             }
@@ -164,10 +238,29 @@ fn poll_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
 fn poll_child(state: &mut AppState, _: f64, tx: &mut Tx) -> bool {
     let deliveries = state.desktop.poll_jobs();
     let dirty = !deliveries.is_empty();
-    for delivery in deliveries { state.deliver_host_job(delivery); }
-    let sync = &state.native_transfer;
-    if sync.previewing_sync || sync.comparing_schema || sync.source.loading || sync.target.loading
-        || matches!(sync.history, Some(MigrationHistoryLoad::Loading))
+    for delivery in deliveries {
+        state.deliver_host_job(delivery);
+    }
+    state.restore_migration_profile_focus(tx);
+    state.restore_schema_config_focus(tx);
+    state.restore_transfer_mapping_focus(tx);
+    state.restore_database_transfer_focus(tx);
+    let transfer = &state.native_transfer;
+    if transfer.previewing_sync
+        || transfer.comparing_schema
+        || transfer.source.loading
+        || transfer.target.loading
+        || transfer.migration_history_pending()
+        || transfer.reviewing.is_some()
+        || transfer.running
+        || transfer.database_transfer.busy()
+        || transfer.sql_file.busy()
+        || transfer.profiles.busy()
+        || transfer.schema_deployment.busy()
+        || transfer.schema_objects.busy()
+        || transfer.schema_config.exporting()
+        || transfer.formal_sync.busy()
+        || transfer.sync_explanation.pending()
     {
         tx.wake_after(POLL);
     }
@@ -181,34 +274,44 @@ fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             ThemeMode::Dark => true,
             ThemeMode::System => cx.system_dark(),
         };
-        let theme = crate::ui::theme::app_theme(dark);
-        let schema = state.native_transfer.tool == NativeTool::SchemaDiff;
-        let root = if schema { "native-schema-diff-window" } else { "native-data-sync-window" };
-        let page = col().key(root).w_full().h_full().min_h(0.0)
-            .gap(9.0).padding(10.0).fill(theme.bg)
-            .scroll(ScrollSpec { stick_bottom: false });
-        let viewport_height = cx.layout_with(root, |rect| rect[3]);
-        if schema {
-            crate::views::native_transfer::schema_diff_view(page, state, theme, dark, viewport_height)
-        } else {
-            crate::views::native_transfer::sync_preview_view(page, state, theme, dark, viewport_height)
-        }
+        let tool = state.native_transfer.tool;
+        let root = match tool {
+            NativeTool::SchemaDiff => "native-schema-diff-window",
+            NativeTool::SyncPreview => "native-data-sync-window",
+            NativeTool::Transfer => "native-data-transfer-window",
+        };
+        let viewport = cx.layout_with(root, |rect| rect);
+        wizard::view(state, root, viewport, cx.chrome_insets(), dark)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Env, Runtime};
     use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
+    use rune::{Env, Runtime};
 
     struct EmbeddedOnly;
     impl DesktopAdapter for EmbeddedOnly {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(Vec::new()) }
-        fn supports_native_transfer(&self) -> bool { true }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+        fn supports_native_transfer(&self) -> bool {
+            true
+        }
+        fn supports_native_migration_history(&self) -> bool {
+            true
+        }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> { Err("unused".into()) }
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("unused".into())
+        }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("Data Sync surface must not write")
         }
@@ -222,7 +325,10 @@ mod tests {
         assert!(state.native_sync_window.is_none());
         crate::views::shell_menu::open_embedded_data_sync(&mut state);
         assert_eq!(state.active, Section::Tools);
-        assert!(matches!(state.native_transfer.tool, NativeTool::SyncPreview));
+        assert!(matches!(
+            state.native_transfer.tool,
+            NativeTool::SyncPreview
+        ));
 
         for size in [(1000.0, 700.0), (600.0, 480.0)] {
             let mut child = AppState::default();
@@ -230,11 +336,19 @@ mod tests {
             child.active = Section::Tools;
             child.set_native_tool(NativeTool::SyncPreview);
             let mut rt = Runtime::new(child, view, size, Env::new(false, 1.0));
-            for _ in 0..20 { rt.frame(1.0 / 60.0); }
+            for _ in 0..20 {
+                rt.frame(1.0 / 60.0);
+            }
             let nodes = rt.elements();
-            let has = |key| nodes.iter().any(|n| !n.exiting && n.key.as_deref() == Some(key));
-            assert!(has("native-data-sync-window") && has("native-sync-endpoints-card"));
-            assert!(has("native-sync-compare") && !has("native-tool-transfer"));
+            let has = |key| {
+                nodes
+                    .iter()
+                    .any(|n| !n.exiting && n.key.as_deref() == Some(key))
+            };
+            assert!(
+                has("native-data-sync-window") && has("data-sync-source-connection-field-trigger")
+            );
+            assert!(has("data-sync-next") && !has("native-tool-transfer"));
             assert!(!has("datazen-rail") && !has("native-schema-compare"));
         }
     }
@@ -258,12 +372,78 @@ mod tests {
             child.active = Section::Tools;
             child.set_native_tool(NativeTool::SchemaDiff);
             let mut rt = Runtime::new(child, view, size, Env::new(false, 1.0));
-            for _ in 0..20 { rt.frame(1.0 / 60.0); }
+            for _ in 0..20 {
+                rt.frame(1.0 / 60.0);
+            }
             let nodes = rt.elements();
-            let has = |key| nodes.iter().any(|n| !n.exiting && n.key.as_deref() == Some(key));
-            assert!(has("native-schema-diff-window") && has("native-schema-endpoints-card"));
-            assert!(has("native-schema-compare") && !has("native-sync-compare"));
+            let has = |key| {
+                nodes
+                    .iter()
+                    .any(|n| !n.exiting && n.key.as_deref() == Some(key))
+            };
+            assert!(
+                has("native-schema-diff-window")
+                    && has("schema-diff-source-connection-field-trigger")
+            );
+            assert!(has("schema-diff-next") && !has("native-sync-compare"));
             assert!(!has("native-tool-transfer") && !has("datazen-rail"));
+        }
+    }
+
+    #[test]
+    fn detached_transfer_mounts_the_production_transfer_surface_and_history_at_both_sizes() {
+        let mut state = AppState::default();
+        state.desktop = Box::new(EmbeddedOnly);
+        assert!(!open_transfer_or_focus(&mut state, &mut Tx::default()));
+        assert!(state.native_transfer_window.is_none());
+        crate::views::shell_menu::open_embedded_data_transfer(&mut state);
+        assert!(matches!(state.native_transfer.tool, NativeTool::Transfer));
+        let (key, _, wide, minimum) = Tool::Transfer.config();
+        assert_eq!(key, "data-transfer-singleton");
+        assert_ne!(key, Tool::Sync.config().0);
+        assert_ne!(key, Tool::Schema.config().0);
+        assert_eq!(wide, (1000.0, 720.0));
+        assert_eq!(minimum, (640.0, 480.0));
+        for (size, dark) in [(wide, false), (minimum, true)] {
+            let mut child = AppState::default();
+            child.desktop = Box::new(EmbeddedOnly);
+            child.active = Section::Tools;
+            child.set_native_tool(NativeTool::Transfer);
+            let mut rt = Runtime::new(child, view, size, Env::new(dark, 1.0));
+            for _ in 0..20 {
+                rt.frame(1.0 / 60.0);
+            }
+            let nodes = rt.elements();
+            let has = |key| {
+                nodes
+                    .iter()
+                    .any(|n| !n.exiting && n.key.as_deref() == Some(key))
+            };
+            assert!(
+                has("native-data-transfer-window")
+                    && has("data-transfer-source-connection-field-trigger")
+            );
+            assert!(has("migration-history-open") && has("data-transfer-next"));
+            assert!(!has("native-tool-transfer") && !has("datazen-rail"));
+
+            let locate = |key| {
+                nodes
+                    .iter()
+                    .find(|node| !node.exiting && node.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("missing {key}"))
+            };
+            let source = locate("data-transfer-source-connection-field-trigger").rect;
+            let target = locate("data-transfer-target-connection-field-trigger").rect;
+            if size == minimum {
+                assert!(target[1] > source[1] + source[3]);
+                assert_eq!(source[0], target[0]);
+            } else {
+                assert_eq!(target[1], source[1]);
+                assert!(target[0] > source[0] + source[2]);
+            }
+            let next = locate("data-transfer-next");
+            assert!(!next.focusable, "a blank wizard must not admit a request");
+            assert!(next.rect[1] + next.rect[3] < size.1 - 40.0);
         }
     }
 }

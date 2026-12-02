@@ -42,9 +42,8 @@
 //! no Rune attributes — the name text is keyed
 //! `schema-diff-table-name-{name}` and the origin badge carries both.
 //!
-//! Known deltas (documented, not silent): pixel classes become points
-//! (×0.75 — `py-12` 36pt, `py-8` 24pt, `px-3`/`py-2` 9/6pt, `gap-2` 6pt,
-//! `space-y-3` 9pt); the hover underline is dropped (above).
+//! Typography and padding use the same logical sizes as the wizard's
+//! React window, so the table inventory remains readable on narrow windows.
 
 use std::rc::Rc;
 
@@ -109,7 +108,7 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
             return row()
                 .key("schema-diff-objects-panel")
                 .w_full()
-                .py(36.0) // React py-12
+                .py(48.0) // React py-12
                 .justify_center()
                 .child(
                     Spinner::new("schema-diff-objects-spinner")
@@ -124,11 +123,11 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
             return col()
                 .key("schema-diff-objects-panel")
                 .w_full()
-                .px(12.0) // React px-4
-                .py(24.0) // React py-8
+                .px(16.0) // React px-4
+                .py(32.0) // React py-8
                 .center_y() // text-center on the cross axis
-                .radius(4.5) // React rounded-lg
-                .border(0.75, k.c.border_base)
+                .radius(8.0) // React rounded-lg
+                .border(1.0, k.c.border_base)
                 .fill(k.c.layer_01) // bg-surface-alt
                 .child(
                     text(t("schemaDiff.noTablesFound").to_owned())
@@ -143,14 +142,14 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
         let mut panel = col()
             .key("schema-diff-objects-panel")
             .w_full()
-            .gap(9.0) // React space-y-3
+            .gap(12.0) // React space-y-3
             .child(self.header_row(dark, enabled_count));
 
         let mut list = col()
             .key("schema-diff-objects-list")
             .w_full()
-            .radius(4.5) // React rounded-lg
-            .border(0.75, k.c.border_base)
+            .radius(8.0) // React rounded-lg
+            .border(1.0, k.c.border_base)
             .fill(k.c.layer_01); // bg-surface-alt
         for (index, row) in self.tables.iter().enumerate() {
             list = list.child(self.table_row(index, row, dark));
@@ -167,7 +166,8 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
             .w_full()
             .center_y()
             .justify_between()
-            .gap(6.0) // React gap-2
+            .flex_wrap()
+            .gap(8.0) // React gap-2
             .child(
                 text(
                     t("schemaDiff.objectsSelected")
@@ -181,34 +181,33 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
 
         let mut buttons = row()
             .key("schema-diff-objects-header-buttons")
-            .gap(6.0); // React gap-2
-        let mut select_all = row()
-            .key("schema-diff-objects-select-all")
-            .role("button")
-            .child(
-                text(t("common.selectAll").to_owned())
-                    .key("schema-diff-objects-select-all-label")
-                    .font(type_xs())
-                    .color(k.c.text_accent),
-            );
-        if let Some(on_select_all) = &self.on_select_all {
-            let on_select_all = Rc::clone(on_select_all);
-            select_all = select_all.on_press(move |s: &mut S| on_select_all(s));
+            .gap(8.0); // React gap-2
+        for (key, label, callback) in [
+            ("schema-diff-objects-select-all", "common.selectAll", self.on_select_all.clone()),
+            ("schema-diff-objects-select-none", "common.deselectAll", self.on_select_none.clone()),
+        ] {
+            let button = row()
+                .key(key)
+                .role("button")
+                .child(
+                    text(t(label))
+                        .key(format!("{key}-label"))
+                        .font(type_xs())
+                        .color(k.c.text_accent),
+                );
+            let button = match callback {
+                Some(callback) => {
+                    let press = move |state: &mut S, _: &mut rune::Tx| callback(state);
+                    crate::ui::dialog::focused_enter(
+                        button.focusable(true).on_press_tx(press.clone()),
+                        key.to_owned(),
+                        press,
+                    )
+                }
+                None => button,
+            };
+            buttons = buttons.child(button);
         }
-        let mut select_none = row()
-            .key("schema-diff-objects-select-none")
-            .role("button")
-            .child(
-                text(t("common.deselectAll").to_owned())
-                    .key("schema-diff-objects-select-none-label")
-                    .font(type_xs())
-                    .color(k.c.text_accent),
-            );
-        if let Some(on_select_none) = &self.on_select_none {
-            let on_select_none = Rc::clone(on_select_none);
-            select_none = select_none.on_press(move |s: &mut S| on_select_none(s));
-        }
-        buttons = buttons.child(select_all).child(select_none);
         header.child(buttons)
     }
 
@@ -219,11 +218,11 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
             .key(format!("schema-diff-table-row-{}", pick.name))
             .w_full()
             .center_y()
-            .gap(6.0) // React gap-2
-            .pl(9.0)
-            .pr(9.0)
-            .pt(6.0)
-            .pb(6.0) // React px-3 py-2
+            .gap(8.0) // React gap-2
+            .pl(12.0)
+            .pr(12.0)
+            .pt(8.0)
+            .pb(8.0) // React px-3 py-2
             .font(type_sm()); // React text-sm
         // divide-y: the hairline sits between rows, not around the list.
         if index > 0 {
@@ -266,17 +265,17 @@ fn origin_badge(name: &str, origin: TablePickOriginVm, dark: bool) -> El {
         .color(color)
 }
 
-/// React `text-[10px] font-medium` (10px → 7.5pt, medium 500).
+/// React `text-[10px] font-medium`.
 fn badge_type() -> TextStyle {
-    TextStyle::new(7.5, 500.0)
+    TextStyle::new(10.0, 500.0).lh(15.0)
 }
 
-/// React `text-sm` (14px → 10.5pt).
+/// React `text-sm`.
 fn type_sm() -> TextStyle {
-    TextStyle::new(10.5, 400.0)
+    TextStyle::new(14.0, 400.0).lh(20.0)
 }
 
-/// React `text-xs` (12px → 9pt).
+/// React `text-xs`.
 fn type_xs() -> TextStyle {
-    TextStyle::new(9.0, 400.0)
+    TextStyle::new(12.0, 400.0).lh(16.0)
 }

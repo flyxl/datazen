@@ -239,7 +239,7 @@ impl<S: 'static> SourceFilterEditor<S> {
             .border(1.0, k.c.border_base)
             .fill(k.c.surface_weak)
             .padding(12.0)
-            .child(self.header(k, layer));
+            .child(self.header(k));
         if conditions.len() > 1 {
             root = root.child(self.logic_row(k, layer, &conditions));
         }
@@ -262,36 +262,33 @@ impl<S: 'static> SourceFilterEditor<S> {
 
     /// The header: the title + hint on the left, the add button on the
     /// right (`flex items-center justify-between gap-2`).
-    fn header(&self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let mut add = Button::new(t("transfer.mapping.addFilter"))
+    fn header(&self, k: &Kit) -> El {
+        let key = "data-transfer-source-filter-add";
+        let add = Button::new(t("transfer.mapping.addFilter"))
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
             .disabled(self.disabled || self.columns.is_empty());
-        if !(self.disabled || self.columns.is_empty()) {
-            let columns = self.columns.clone();
+        let add = if let Some(column) = self.columns.first().cloned().filter(|_| !self.disabled) {
             let filter = self.filter.clone();
             let on_change = self.on_change.clone();
-            add = add.on_press(move |s: &mut S| {
-                // React's `add`: no column to default to means no-op — the
-                // button is disabled for the same condition, and the
-                // guard is the same defence-in-depth as `apply`'s.
-                let Some(column) = columns.first().cloned() else {
-                    return;
-                };
-                let next = {
-                    let mut filters =
-                        filter.as_ref().map(|f| f.filters.clone()).unwrap_or_default();
-                    filters.push(FilterCondition {
-                        column,
-                        operator: "eq".to_owned(),
-                        value: Some(serde_json::Value::String(String::new())),
-                        connector: None,
-                    });
-                    filters
-                };
-                apply_change(on_change.as_ref(), s, &filter, next);
-            });
-        }
+            let action = move |s: &mut S, _: &mut Tx| {
+                let mut conditions = filter.as_ref().map(|f| f.filters.clone()).unwrap_or_default();
+                conditions.push(FilterCondition {
+                    column: column.clone(),
+                    operator: "eq".to_owned(),
+                    value: Some(serde_json::Value::String(String::new())),
+                    connector: None,
+                });
+                apply_change(on_change.as_ref(), s, &filter, conditions);
+            };
+            crate::ui::dialog::focused_enter(
+                add.on_press_tx(action.clone()).build(k).key(key),
+                key.to_owned(),
+                action,
+            )
+        } else {
+            add.build(k).key(key)
+        };
         row()
             .key("data-transfer-source-filter-header")
             .w_full()
@@ -301,6 +298,9 @@ impl<S: 'static> SourceFilterEditor<S> {
             .child(
                 col()
                     .key("data-transfer-source-filter-title")
+                    .w(0.0)
+                    .min_w(0.0)
+                    .grow(1.0)
                     .child(
                         text(t("transfer.mapping.sourceFilter"))
                             .font(k.ty.text_small)
@@ -309,10 +309,11 @@ impl<S: 'static> SourceFilterEditor<S> {
                     .child(
                         text(t("transfer.mapping.sourceFilterHint"))
                             .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
+                            .color(k.c.text_muted)
+                            .wrap(),
                     ),
             )
-            .child(add.build(k).key("data-transfer-source-filter-add"))
+            .child(add)
     }
 
     /// The `and`/`or` switch, mounted only with more than one condition

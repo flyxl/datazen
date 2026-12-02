@@ -3,26 +3,36 @@
 //! Hosts provide the [`DesktopAdapter`] implementation. The demo uses
 //! [`MemoryWorkspace`] for its in-memory data.
 
-pub mod native_navigator_objects;
+pub mod native_ai_profiles;
 pub mod native_batch_export;
-pub mod native_connection_folders;
 pub mod native_connection_export;
-mod native_saved_tunnels;
+pub mod native_connection_folders;
 mod native_mcp_inventory;
-pub use native_mcp_inventory::{NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport, SavedMcpClientSummary};
+pub mod native_navigator_objects;
+mod native_saved_tunnels;
+pub use native_mcp_inventory::{
+    NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport,
+    SavedMcpClientSummary,
+};
 mod native_installed_language_packs;
-pub use native_installed_language_packs::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError, NativeLanguagePackPreview, NativeLanguagePackPreviewError, NativeLanguagePackInstallReview, NativeLanguagePackInstallError, NativeLanguagePackRemovalError};
+pub use native_installed_language_packs::{
+    NativeInstalledLanguagePack, NativeInstalledLanguagePacksError, NativeLanguagePackInstallError,
+    NativeLanguagePackInstallReview, NativeLanguagePackPreview, NativeLanguagePackPreviewError,
+    NativeLanguagePackRemovalError,
+};
+mod native_bound_structure;
+pub mod native_combined_retention;
+pub mod native_legacy_snippets;
 pub mod native_query_regex;
-pub mod native_sql_format;
-pub mod native_sql_close;
+pub mod native_query_retention;
 pub mod native_saved_delete;
 pub mod native_saved_object_filter;
-pub mod native_legacy_snippets;
-pub mod native_query_retention;
-pub mod native_combined_retention;
-mod native_bound_structure;
+pub mod native_sql_close;
+pub mod native_sql_format;
 pub use native_bound_structure::NativeStructureTarget;
-pub use native_saved_tunnels::{NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError};
+pub use native_saved_tunnels::{
+    NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError,
+};
 
 mod ai_memory_correction;
 mod app_root_surface;
@@ -181,9 +191,16 @@ mod migration_job_verdict;
 mod named_views;
 mod native_context_menu;
 pub mod native_csv_import;
-pub mod native_prompts;
 pub mod native_kv;
+pub mod native_prompts;
 pub mod native_transfer;
+pub mod native_database_transfer;
+pub mod native_transfer_scope;
+pub mod native_migration_profiles;
+pub mod native_data_sync;
+pub mod native_data_sync_explain;
+pub mod native_schema_config;
+pub mod native_schema_deploy;
 mod object_browser_context_menu;
 mod object_filter;
 mod panel_context_path;
@@ -426,8 +443,8 @@ pub use import_mapping::{
 };
 pub use keymap::{
     format_mod_key, format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input,
-    to_code_mirror_key_format, to_shortcut_hook_format, KeymapAction, KeymapPreset, NativeExecuteShortcut, KEYMAP_ACTIONS,
-    KEYMAP_PRESETS,
+    to_code_mirror_key_format, to_shortcut_hook_format, KeymapAction, KeymapPreset,
+    NativeExecuteShortcut, KEYMAP_ACTIONS, KEYMAP_PRESETS,
 };
 pub use language_pack_runtime::{
     ensure_language_pack_messages, is_builtin_locale, reset_language_pack_runtime_for_tests,
@@ -932,11 +949,12 @@ pub use import_connection_file::{
 };
 pub use import_data::{
     decode_import_base64, decode_import_text, dedupe_columns, detect_csv_delimiter,
-    detect_import_format, generate_insert_sql, is_supported_encoding, parse_csv_import, parse_csv_import_bounded,
-    parse_import_data, parse_json_import, parse_xlsx, parse_xlsx_import, CsvParseOptions,
-    ImportDiagnostic, ImportEmptyFieldPolicy, ImportFormat, ImportParseError, ImportParseErrorKind,
-    ImportParseResult, ImportTextDecoder, JsonParseOptions, ParsedData, Utf8TextDecoder,
-    XlsxBookReader, XlsxParseOptions, XlsxParseResult, XlsxWorkbook, IMPORT_ENCODINGS,
+    detect_import_format, generate_insert_sql, is_supported_encoding, parse_csv_import,
+    parse_csv_import_bounded, parse_import_data, parse_json_import, parse_xlsx, parse_xlsx_import,
+    CsvParseOptions, ImportDiagnostic, ImportEmptyFieldPolicy, ImportFormat, ImportParseError,
+    ImportParseErrorKind, ImportParseResult, ImportTextDecoder, JsonParseOptions, ParsedData,
+    Utf8TextDecoder, XlsxBookReader, XlsxParseOptions, XlsxParseResult, XlsxWorkbook,
+    IMPORT_ENCODINGS,
 };
 pub use import_execution::{
     build_multi_row_insert_sql, execute_import, plan_import_chunks, AbortSignal, ImportBatch,
@@ -1315,8 +1333,7 @@ pub use settings_store::{
     parse_stored_value_presentation, persist_merge, resolve_ui_language, settings_changed,
     theme_recovery, update_settings_merge, value_presentation_fresh, LoadRecovery,
     DEFAULT_QUERY_RESULT_LIMIT, SETTINGS_CHANGED_EVENT, SETTINGS_STORE_GAP, SETTINGS_STORE_SURFACE,
-    SETTINGS_THEME_STORAGE_KEY,
-    THEME_CHANGED_EVENT, VALUE_PRESENTATION_VERSION,
+    SETTINGS_THEME_STORAGE_KEY, THEME_CHANGED_EVENT, VALUE_PRESENTATION_VERSION,
 };
 pub use sql_path_prefix::{
     extract_qualified_token, is_inside_quotes, parse_qualified_path_parents,
@@ -1978,7 +1995,11 @@ pub struct NativeQueryPage {
 
 impl From<TablePage> for NativeQueryPage {
     fn from(page: TablePage) -> Self {
-        Self { page, column_types: Vec::new(), null_cells: Vec::new() }
+        Self {
+            page,
+            column_types: Vec::new(),
+            null_cells: Vec::new(),
+        }
     }
 }
 
@@ -2009,7 +2030,11 @@ pub struct NativeAppliedTablePlan {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeTablePlanCount { Exact, Estimated, Unsupported }
+pub enum NativeTablePlanCount {
+    Exact,
+    Estimated,
+    Unsupported,
+}
 
 /// An interactive desktop table page; legacy and query/result pages do not
 /// need a count-quality or offset-continuation channel.
@@ -2176,9 +2201,18 @@ pub struct NativeDashboardWidgetIdentity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeDashboardCaptureError {
     Unavailable,
+    PermissionDenied,
     NoLongerRetained,
     IdentityMismatch,
     NotTabular,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeDashboardQueryRefresh {
+    pub epoch: u64,
+    pub board_id: String,
+    pub widget_id: String,
+    pub workflow_id: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2230,7 +2264,10 @@ impl SqlSyntaxTheme {
     pub const DEFAULT: Self = Self("default");
 
     pub fn from_id(id: &str) -> Option<Self> {
-        SQL_SYNTAX_PRESETS.iter().find(|preset| preset.id == id).map(|preset| Self(preset.id))
+        SQL_SYNTAX_PRESETS
+            .iter()
+            .find(|preset| preset.id == id)
+            .map(|preset| Self(preset.id))
     }
 
     pub const fn id(self) -> &'static str {
@@ -2266,7 +2303,9 @@ impl EditorFontFamily {
     /// Do not reinterpret arbitrary React CSS strings or silently rewrite
     /// the React default. The native editor's missing/unknown fallback is bundled.
     pub fn from_css_family(value: &str) -> Option<Self> {
-        Self::MODES.into_iter().find(|mode| mode.css_family() == value.trim())
+        Self::MODES
+            .into_iter()
+            .find(|mode| mode.css_family() == value.trim())
     }
 }
 
@@ -2374,17 +2413,15 @@ impl Setting {
     /// the same wherever it surfaces.
     pub fn validate(&self) -> Result<(), String> {
         match self {
-            Setting::Theme { .. } | Setting::BuiltinLanguage { .. }
-            | Setting::SqlSyntaxTheme { .. } | Setting::EditorFontFamily { .. }
+            Setting::Theme { .. }
+            | Setting::BuiltinLanguage { .. }
+            | Setting::SqlSyntaxTheme { .. }
+            | Setting::EditorFontFamily { .. }
             | Setting::EditorCompletionQuotePolicy { .. } => Ok(()),
-            Setting::ThemeMode { mode }
-                if matches!(mode.as_str(), "light" | "dark" | "system") =>
-            {
+            Setting::ThemeMode { mode } if matches!(mode.as_str(), "light" | "dark" | "system") => {
                 Ok(())
             }
-            Setting::ThemeMode { mode } => {
-                Err(format!("unsupported theme mode: {mode}"))
-            }
+            Setting::ThemeMode { mode } => Err(format!("unsupported theme mode: {mode}")),
             Setting::EditorFontSize { points } => {
                 if !(MIN_EDITOR_FONT_SIZE..=MAX_EDITOR_FONT_SIZE).contains(points) {
                     return Err(format!(
@@ -2499,7 +2536,9 @@ impl NativeNewQueryShortcut {
     }
 
     pub fn from_wire(value: &str) -> Option<Self> {
-        Self::OPTIONS.into_iter().find(|binding| binding.wire().eq_ignore_ascii_case(value.trim()))
+        Self::OPTIONS
+            .into_iter()
+            .find(|binding| binding.wire().eq_ignore_ascii_case(value.trim()))
     }
 }
 
@@ -2508,9 +2547,11 @@ impl NativeNewQueryShortcut {
 #[cfg(target_os = "linux")]
 pub fn is_owned_binary_picker_destination(path: &std::path::Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
-    let Some(rest) = path.as_os_str().as_bytes().strip_prefix(b"/") else { return false; };
-    rest.split(|byte| *byte == b'/').all(|part|
-        !part.is_empty() && part != b"." && part != b".." && !part.contains(&0))
+    let Some(rest) = path.as_os_str().as_bytes().strip_prefix(b"/") else {
+        return false;
+    };
+    rest.split(|byte| *byte == b'/')
+        .all(|part| !part.is_empty() && part != b"." && part != b".." && !part.contains(&0))
 }
 
 /// Outcome of one explicitly chosen bounded binary export.
@@ -2534,33 +2575,46 @@ pub enum NativeBinaryFileSaveOutcome {
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
     fn begin_owned_binary_file_save(
-        &mut self, _destination: std::path::PathBuf, _bytes: Vec<u8>,
+        &mut self,
+        _destination: std::path::PathBuf,
+        _bytes: Vec<u8>,
     ) -> Result<std::sync::mpsc::Receiver<NativeBinaryFileSaveOutcome>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
-    fn supports_owned_binary_file_save(&self) -> bool { false }
+    fn supports_owned_binary_file_save(&self) -> bool {
+        false
+    }
 
-    fn supports_native_connection_export(&self) -> bool { false }
+    fn supports_native_connection_export(&self) -> bool {
+        false
+    }
 
     fn begin_native_connection_export(
-        &mut self, _request: native_connection_export::Request,
+        &mut self,
+        _request: native_connection_export::Request,
     ) -> Result<(), native_connection_export::Failure> {
         Err(native_connection_export::Failure::Unavailable)
     }
 
-    fn poll_native_connection_export(&mut self) -> Option<native_connection_export::Delivery> { None }
+    fn poll_native_connection_export(&mut self) -> Option<native_connection_export::Delivery> {
+        None
+    }
 
-    fn supports_native_saved_delete(&self) -> bool { false }
+    fn supports_native_saved_delete(&self) -> bool {
+        false
+    }
 
     fn native_batch_export_destination(
-        &self, _spec: &native_batch_export::Spec,
+        &self,
+        _spec: &native_batch_export::Spec,
     ) -> Result<native_batch_export::Destination, String> {
         Err("Batch export is unavailable.".into())
     }
 
     fn begin_native_batch_export(
-        &mut self, _request: native_batch_export::Request,
+        &mut self,
+        _request: native_batch_export::Request,
     ) -> Result<native_batch_export::Job, String> {
         Err("Batch export is unavailable.".into())
     }
@@ -2570,48 +2624,69 @@ pub trait DesktopAdapter {
     }
 
     fn begin_native_navigator_objects(
-        &mut self, _request: native_navigator_objects::Request,
+        &mut self,
+        _request: native_navigator_objects::Request,
     ) -> Result<native_navigator_objects::Pending, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
-
-    fn native_connected_saved_delete_owner(&self) -> Option<native_sql_close::Owner> { None }
+    fn native_connected_saved_delete_owner(&self) -> Option<native_sql_close::Owner> {
+        None
+    }
 
     fn begin_native_saved_delete(
-        &mut self, _request: native_saved_delete::Request,
+        &mut self,
+        _request: native_saved_delete::Request,
     ) -> Result<(), native_saved_delete::Outcome> {
         Err(native_saved_delete::Outcome::Unavailable)
     }
 
-    fn poll_native_saved_delete(&mut self) -> Option<native_saved_delete::Delivery> { None }
+    fn poll_native_saved_delete(&mut self) -> Option<native_saved_delete::Delivery> {
+        None
+    }
 
     fn cancel_native_saved_delete(&mut self, _owner: native_saved_delete::Owner) {}
 
-    fn native_saved_object_filter_attachment(&self) -> Option<native_saved_object_filter::Attachment> { None }
+    fn native_saved_object_filter_attachment(
+        &self,
+    ) -> Option<native_saved_object_filter::Attachment> {
+        None
+    }
 
     fn begin_native_saved_object_filter(
-        &mut self, _request: native_saved_object_filter::Request,
+        &mut self,
+        _request: native_saved_object_filter::Request,
     ) -> Result<(), native_saved_object_filter::Outcome> {
         Err(native_saved_object_filter::Outcome::Unavailable)
     }
 
-    fn poll_native_saved_object_filter(&mut self) -> Option<native_saved_object_filter::Delivery> { None }
+    fn poll_native_saved_object_filter(&mut self) -> Option<native_saved_object_filter::Delivery> {
+        None
+    }
 
     /// Dedicated worker port for the formal Editor legacy snippet controls.
-    fn supports_native_legacy_snippets(&self) -> bool { false }
+    fn supports_native_legacy_snippets(&self) -> bool {
+        false
+    }
 
     fn begin_native_legacy_snippets(
-        &mut self, _owner: native_legacy_snippets::Owner, _request: native_legacy_snippets::Request,
+        &mut self,
+        _owner: native_legacy_snippets::Owner,
+        _request: native_legacy_snippets::Request,
     ) -> Result<(), native_legacy_snippets::Error> {
         Err(native_legacy_snippets::Error::Unsupported)
     }
 
-    fn poll_native_legacy_snippets(&mut self) -> Option<native_legacy_snippets::Delivery> { None }
-
+    fn poll_native_legacy_snippets(&mut self) -> Option<native_legacy_snippets::Delivery> {
+        None
+    }
 
     /// Only stock hosts with a targeted, conflict-checked profile store expose folder editing.
-    fn native_connection_folders(&self) -> Option<&dyn native_connection_folders::NativeConnectionFolders> { None }
+    fn native_connection_folders(
+        &self,
+    ) -> Option<&dyn native_connection_folders::NativeConnectionFolders> {
+        None
+    }
 
     /// Release version of the installed application, if this host provides one.
     /// Headless/demo and web adapters need not report a desktop app version.
@@ -2621,16 +2696,21 @@ pub trait DesktopAdapter {
 
     /// Saved definitions only; does not advertise a live tunnel connection.
     /// Read the installed metadata only. No selection or mutation capability.
-    fn read_native_installed_language_packs(&self) -> Result<Vec<NativeInstalledLanguagePack>, NativeInstalledLanguagePacksError> {
+    fn read_native_installed_language_packs(
+        &self,
+    ) -> Result<Vec<NativeInstalledLanguagePack>, NativeInstalledLanguagePacksError> {
         Err(NativeInstalledLanguagePacksError::Unsupported)
     }
 
-    fn supports_native_language_pack_preview(&self) -> bool { false }
+    fn supports_native_language_pack_preview(&self) -> bool {
+        false
+    }
 
     /// Accept only the absolute path returned by an explicit native chooser.
     /// Preview is never authorization to install or replace a language pack.
     fn preview_native_language_pack(
-        &self, _picked: &std::path::Path,
+        &self,
+        _picked: &std::path::Path,
     ) -> Result<NativeLanguagePackPreview, NativeLanguagePackPreviewError> {
         Err(NativeLanguagePackPreviewError::Unsupported)
     }
@@ -2639,12 +2719,15 @@ pub trait DesktopAdapter {
         false
     }
 
-    fn supports_native_installed_language_samples(&self) -> bool { false }
+    fn supports_native_installed_language_samples(&self) -> bool {
+        false
+    }
 
     /// Resolve an installed locale by code from this adapter's own profile.
     /// This reads a snapshot and performs no selection or profile writes.
     fn read_native_language_pack_messages(
-        &self, _code: &str,
+        &self,
+        _code: &str,
     ) -> Result<LanguagePackMessages, NativeInstalledLanguagePacksError> {
         Err(NativeInstalledLanguagePacksError::Unsupported)
     }
@@ -2661,12 +2744,15 @@ pub trait DesktopAdapter {
         Err("Installed languages are unavailable.".into())
     }
 
-    fn supports_native_language_pack_install(&self) -> bool { false }
+    fn supports_native_language_pack_install(&self) -> bool {
+        false
+    }
 
     /// Stage exactly one locally picked pack. Calling again retires the earlier
     /// review; neither reviewing nor cancelling writes to the user profile.
     fn review_native_language_pack_install(
-        &mut self, _picked: &std::path::Path,
+        &mut self,
+        _picked: &std::path::Path,
     ) -> Result<NativeLanguagePackInstallReview, NativeLanguagePackInstallError> {
         Err(NativeLanguagePackInstallError::Unsupported)
     }
@@ -2676,7 +2762,8 @@ pub trait DesktopAdapter {
     /// Install only a current opaque receipt in this adapter's own profile.
     /// This never changes the chosen locale.
     fn confirm_native_language_pack_install(
-        &mut self, _token: &str,
+        &mut self,
+        _token: &str,
     ) -> Result<NativeInstalledLanguagePack, NativeLanguagePackInstallError> {
         Err(NativeLanguagePackInstallError::Unsupported)
     }
@@ -2684,7 +2771,9 @@ pub trait DesktopAdapter {
     /// Confirm removal of one verified installed row from this host's profile.
     /// Active packs fall back to built-in English before filesystem mutation.
     fn remove_native_language_pack(
-        &mut self, _reviewed: &NativeInstalledLanguagePack, _was_active: bool,
+        &mut self,
+        _reviewed: &NativeInstalledLanguagePack,
+        _was_active: bool,
     ) -> Result<(), NativeLanguagePackRemovalError> {
         Err(NativeLanguagePackRemovalError::Unsupported)
     }
@@ -2712,7 +2801,6 @@ pub trait DesktopAdapter {
         Err(NativeTunnelStoreError::Unavailable)
     }
 
-
     /// The connection list from the desktop use case.
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String>;
     /// One page of a table from the desktop use case.
@@ -2729,9 +2817,15 @@ pub trait DesktopAdapter {
     fn commit_cells(&mut self, table: &str, edits: &[(u32, String, String)])
         -> Result<u32, String>;
 
-    fn supports_wapp_zip_review(&self) -> bool { false }
-    fn begin_wapp_zip_review(&mut self, _epoch: u64, _picked: std::path::PathBuf) -> bool { false }
-    fn poll_wapp_zip_review(&mut self) -> Option<WappReviewDelivery> { None }
+    fn supports_wapp_zip_review(&self) -> bool {
+        false
+    }
+    fn begin_wapp_zip_review(&mut self, _epoch: u64, _picked: std::path::PathBuf) -> bool {
+        false
+    }
+    fn poll_wapp_zip_review(&mut self) -> Option<WappReviewDelivery> {
+        None
+    }
 
     /// A read-only installed extension list; no row actions are implied.
     fn wapp_listing_is_read_only(&self) -> bool {
@@ -2772,10 +2866,14 @@ pub trait DesktopAdapter {
     }
 
     /// The native picker may save a frozen selection from global query history.
-    fn supports_history_sql_export(&self) -> bool { false }
+    fn supports_history_sql_export(&self) -> bool {
+        false
+    }
 
     /// Whether the host can save a picker-approved retained Workflow snapshot.
-    fn supports_workflow_csv(&self) -> bool { false }
+    fn supports_workflow_csv(&self) -> bool {
+        false
+    }
 
     /// Offer real work to the host. `true` = the host took the job and its
     /// answer arrives later through [`poll_jobs`](DesktopAdapter::poll_jobs);
@@ -2787,7 +2885,9 @@ pub trait DesktopAdapter {
     }
 
     /// This adapter owns the stock typed close path rather than the demo.
-    fn supports_native_sql_close(&self) -> bool { false }
+    fn supports_native_sql_close(&self) -> bool {
+        false
+    }
 
     /// Only exact attachments with a real close worker are advertised.
     fn native_sql_close_owner(&self) -> Option<native_sql_close::Owner> {
@@ -2834,7 +2934,11 @@ pub trait DesktopAdapter {
     }
 
     fn begin_native_query_at(
-        &mut self, _generation: u32, _sql: String, _target: NativeQueryDatabase, _script: bool,
+        &mut self,
+        _generation: u32,
+        _sql: String,
+        _target: NativeQueryDatabase,
+        _script: bool,
     ) -> bool {
         false
     }
@@ -2844,7 +2948,10 @@ pub trait DesktopAdapter {
     }
 
     fn begin_native_explain(
-        &mut self, _generation: u32, _sql: String, _target: Option<NativeQueryDatabase>,
+        &mut self,
+        _generation: u32,
+        _sql: String,
+        _target: Option<NativeQueryDatabase>,
     ) -> bool {
         false
     }
@@ -2869,12 +2976,28 @@ pub trait DesktopAdapter {
     }
 
     /// The optional local, isolated Native Find worker; never an in-process fallback.
-    fn supports_native_query_regex(&self) -> bool { false }
-    fn begin_native_query_regex(&mut self, _request: native_query_regex::Request) -> Result<(), native_query_regex::Error> { Err(native_query_regex::Error::Unavailable) }
-    fn poll_native_query_regex(&mut self) -> Option<native_query_regex::Delivery> { None }
+    fn supports_native_query_regex(&self) -> bool {
+        false
+    }
+    fn begin_native_query_regex(
+        &mut self,
+        _request: native_query_regex::Request,
+    ) -> Result<(), native_query_regex::Error> {
+        Err(native_query_regex::Error::Unavailable)
+    }
+    fn poll_native_query_regex(&mut self) -> Option<native_query_regex::Delivery> {
+        None
+    }
     fn cancel_native_query_regex(&mut self, _id: u64) {}
-    fn begin_native_regex_marks(&mut self, _request: native_query_regex::MarkRequest) -> Result<(), native_query_regex::Error> { Err(native_query_regex::Error::Unavailable) }
-    fn poll_native_regex_marks(&mut self) -> Option<native_query_regex::MarkDelivery> { None }
+    fn begin_native_regex_marks(
+        &mut self,
+        _request: native_query_regex::MarkRequest,
+    ) -> Result<(), native_query_regex::Error> {
+        Err(native_query_regex::Error::Unavailable)
+    }
+    fn poll_native_regex_marks(&mut self) -> Option<native_query_regex::MarkDelivery> {
+        None
+    }
     fn cancel_native_regex_marks(&mut self, _id: u64) {}
 
     /// Exact live SQL session/configuration only when the local formatter
@@ -2904,12 +3027,87 @@ pub trait DesktopAdapter {
     /// The live native host exposes its restricted data-only transfer tool.
     /// A new read-only Data Sync runtime gets its own reply channel and lease.
     /// No existing adapter is implicitly shareable across two runtimes.
-    fn open_native_sync_window_port(&self) -> Option<Box<dyn DesktopAdapter>> { None }
+    fn open_native_sync_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
+        None
+    }
 
     /// A new read-only Schema Diff runtime owns its own answers and lease.
-    fn open_native_schema_window_port(&self) -> Option<Box<dyn DesktopAdapter>> { None }
+    fn open_native_schema_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
+        None
+    }
+
+    /// A Transfer window owns its reviewed request and its worker replies.
+    fn open_native_transfer_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
+        None
+    }
+
+    /// Remember the exact SQLite request shown by the Transfer confirmation.
+    fn retain_native_transfer_confirmation(
+        &mut self,
+        _request: &native_transfer::NativeTransferRequest,
+    ) -> bool {
+        true
+    }
+
+    /// Dismiss an unsubmitted Transfer confirmation.
+    fn discard_native_transfer_confirmation(&mut self) {}
+
+    fn supports_native_schema_deploy(&self) -> bool {
+        false
+    }
+
+    fn discard_native_schema_plan(&mut self) {}
 
     fn supports_native_transfer(&self) -> bool {
+        false
+    }
+
+    fn supports_native_database_transfer(&self) -> bool {
+        false
+    }
+
+    fn cancel_native_database_transfer(&mut self) -> bool {
+        false
+    }
+
+    fn supports_native_transfer_sql_file(&self) -> bool {
+        false
+    }
+
+    fn native_transfer_sql_dialects(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn register_native_transfer_sql_file(
+        &mut self,
+        _path: std::path::PathBuf,
+    ) -> Result<native_transfer::NativeSqlFileDestination, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn discard_native_transfer_sql_file_review(&mut self) {}
+
+    fn cancel_native_transfer_sql_file(&mut self) -> bool {
+        false
+    }
+
+    fn supports_native_data_sync(&self) -> bool {
+        false
+    }
+
+    fn cancel_native_data_sync(&mut self) {}
+
+    fn begin_native_data_sync_explain(
+        &mut self,
+        _epoch: u64,
+        _summary: native_data_sync_explain::Summary,
+    ) -> bool {
+        false
+    }
+
+    fn cancel_native_data_sync_explain(&mut self) {}
+
+    fn supports_native_migration_profiles(&self, _kind: native_migration_profiles::Kind) -> bool {
         false
     }
 
@@ -2933,7 +3131,9 @@ pub trait DesktopAdapter {
     }
 
     /// Read saved definitions only; no process or network client is started.
-    fn read_native_mcp_client_inventory(&self) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {
+    fn read_native_mcp_client_inventory(
+        &self,
+    ) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {
         Err(NativeMcpClientInventoryError::UnsupportedHost)
     }
 
@@ -2949,23 +3149,31 @@ pub trait DesktopAdapter {
     }
 
     /// Workflow Query's configured local Format chord. This does not consult an open Query.
-    fn workflow_format_shortcut(&self) -> Option<String> { None }
+    fn workflow_format_shortcut(&self) -> Option<String> {
+        None
+    }
 
     fn begin_workflow_format(
-        &mut self, _request: native_sql_format::WorkflowFormatRequest,
+        &mut self,
+        _request: native_sql_format::WorkflowFormatRequest,
     ) -> Result<(), native_sql_format::NativeSqlFormatError> {
         Err(native_sql_format::NativeSqlFormatError::Unavailable)
     }
 
     fn poll_workflow_format(
-        &mut self, _expected: native_sql_format::WorkflowFormatGeneration,
-    ) -> Option<native_sql_format::WorkflowFormatDelivery> { None }
+        &mut self,
+        _expected: native_sql_format::WorkflowFormatGeneration,
+    ) -> Option<native_sql_format::WorkflowFormatDelivery> {
+        None
+    }
 
     fn cancel_workflow_format(&mut self, _expected: native_sql_format::WorkflowFormatGeneration) {}
 
     /// Current Format SQL shortcut, independent of an open connection. Empty
     /// means there is no usable binding; None means no local formatter.
-    fn native_format_shortcut(&self) -> Option<String> { None }
+    fn native_format_shortcut(&self) -> Option<String> {
+        None
+    }
 
     /// Change only the Format SQL override. None inherits the current preset.
     fn write_native_format_shortcut(&mut self, _binding: Option<&str>) -> Result<(), String> {
@@ -2978,7 +3186,10 @@ pub trait DesktopAdapter {
         None
     }
 
-    fn write_native_execute_shortcut(&mut self, _binding: NativeExecuteShortcut) -> Result<(), String> {
+    fn write_native_execute_shortcut(
+        &mut self,
+        _binding: NativeExecuteShortcut,
+    ) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
@@ -2986,12 +3197,17 @@ pub trait DesktopAdapter {
         None
     }
 
-    fn write_native_new_query_shortcut(&mut self, _binding: NativeNewQueryShortcut) -> Result<(), String> {
+    fn write_native_new_query_shortcut(
+        &mut self,
+        _binding: NativeNewQueryShortcut,
+    ) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
     /// Only show Reset for a nonempty, fully supported native default keymap.
-    fn can_reset_native_custom_shortcuts(&self) -> bool { false }
+    fn can_reset_native_custom_shortcuts(&self) -> bool {
+        false
+    }
 
     /// Atomically reset only the reviewed live shortcut overrides.
     fn reset_native_custom_shortcuts(&mut self) -> Result<(), String> {
@@ -3036,6 +3252,17 @@ pub trait DesktopAdapter {
     }
 
     /// The actual Table and Query Result zebra paint preference.
+    /// Persisted worksheet policy. None means this adapter provides no
+    /// storage capability; the UI must also verify its real renderer.
+    fn read_native_editor_soft_wrap(&self) -> Result<Option<bool>, String> {
+        Ok(None)
+    }
+
+    /// Save an explicit worksheet preference; no default adapter writes it.
+    fn write_native_editor_soft_wrap(&mut self, _enabled: bool) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
+    }
+
     fn read_native_grid_alternating_rows(&self) -> Result<bool, String> {
         Err("Grid appearance is not implemented by this desktop adapter".into())
     }
@@ -3154,7 +3381,9 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
-    fn supports_connection_rename(&self) -> bool { false }
+    fn supports_connection_rename(&self) -> bool {
+        false
+    }
 
     fn begin_saved_connection_rename(&mut self, _id: &str) -> Result<(String, String), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
@@ -3162,7 +3391,12 @@ pub trait DesktopAdapter {
 
     fn cancel_saved_connection_rename(&mut self, _id: &str, _token: &str) {}
 
-    fn rename_saved_connection(&mut self, _id: &str, _token: &str, _name: &str) -> Result<(), String> {
+    fn rename_saved_connection(
+        &mut self,
+        _id: &str,
+        _token: &str,
+        _name: &str,
+    ) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
@@ -3251,10 +3485,14 @@ pub trait DesktopAdapter {
 
     /// This host has a real backup provider. This does not imply Restore or
     /// support for the currently open driver.
-    fn supports_native_backup(&self) -> bool { false }
+    fn supports_native_backup(&self) -> bool {
+        false
+    }
 
     /// Snapshot the live source while the user chooses the output path.
-    fn native_backup_source(&self) -> Option<NativeBackupSource> { None }
+    fn native_backup_source(&self) -> Option<NativeBackupSource> {
+        None
+    }
 
     /// Start only the exact still-open source and explicitly picked path.
     fn start_native_backup(
@@ -3306,7 +3544,10 @@ pub trait DesktopAdapter {
 
     /// Explicitly create the first local board without SQL, connection,
     /// workflow or report. An existing supported board is returned unchanged.
-    fn create_first_native_dashboard(&mut self, _name: &str) -> Result<NativeDashboardBoard, String> {
+    fn create_first_native_dashboard(
+        &mut self,
+        _name: &str,
+    ) -> Result<NativeDashboardBoard, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
@@ -3431,11 +3672,36 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// The real encrypted model profile store exposed from native Settings.
+    fn supports_native_ai_profiles(&self) -> bool {
+        false
+    }
+
+    /// Profile metadata for Settings. The port never returns saved API keys.
+    fn read_native_ai_profiles(&self) -> native_ai_profiles::NativeAiProfiles {
+        Err(native_ai_profiles::NativeAiProfileError::Unsupported)
+    }
+
+    fn edit_native_ai_profiles(
+        &mut self,
+        _edit: native_ai_profiles::NativeAiProfileEdit,
+    ) -> native_ai_profiles::NativeAiProfiles {
+        Err(native_ai_profiles::NativeAiProfileError::Unsupported)
+    }
+
+    /// Recheck both live connection and configured AI profiles on compact
+    /// history reads and immediately before a confirmed clear.
+    fn check_native_ai_workflow_history(&self, _connection_id: &str) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
     fn clear_native_workflow_history(&mut self) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
     }
 
-    fn supports_native_combined_retention(&self) -> bool { false }
+    fn supports_native_combined_retention(&self) -> bool {
+        false
+    }
     fn begin_native_combined_retention(
         &mut self,
         _owner: native_combined_retention::Owner,
@@ -3443,9 +3709,13 @@ pub trait DesktopAdapter {
     ) -> Result<(), native_combined_retention::Error> {
         Err(native_combined_retention::Error::Unsupported)
     }
-    fn poll_native_combined_retention(&mut self) -> Option<native_combined_retention::Delivery> { None }
+    fn poll_native_combined_retention(&mut self) -> Option<native_combined_retention::Delivery> {
+        None
+    }
 
-    fn supports_native_query_retention(&self) -> bool { false }
+    fn supports_native_query_retention(&self) -> bool {
+        false
+    }
     fn begin_native_query_retention(
         &mut self,
         _owner: native_query_retention::Owner,
@@ -3453,9 +3723,15 @@ pub trait DesktopAdapter {
     ) -> Result<(), native_query_retention::Error> {
         Err(native_query_retention::Error::Unsupported)
     }
-    fn supports_global_query_history_clear(&self) -> bool { false }
-    fn poll_native_query_retention(&mut self, _surface: native_query_retention::Surface)
-        -> Option<native_query_retention::Delivery> { None }
+    fn supports_global_query_history_clear(&self) -> bool {
+        false
+    }
+    fn poll_native_query_retention(
+        &mut self,
+        _surface: native_query_retention::Surface,
+    ) -> Option<native_query_retention::Delivery> {
+        None
+    }
 
     /// Capability for a finite, confirmed cutoff on local workflow run history.
     fn supports_native_workflow_retention(&self) -> bool {
@@ -3507,7 +3783,8 @@ pub trait DesktopAdapter {
 pub enum AdapterJob {
     /// Fresh metadata for the ordinary SQLite table editor. No row SQL is executed.
     PreviewTableRead { epoch: u64, table: String, page: u32, page_size: u32,
-        sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
+        sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<filter_types::FilterCondition>,
+        raw_preview: Option<String> },
     NativePrompts { epoch: u64, request: native_prompts::NativePromptRequest },
     ReadSqliteSchemaCatalog {
         epoch: u32,
@@ -3527,7 +3804,14 @@ pub enum AdapterJob {
         choice: native_transfer::TransferChoice,
         allow_sql: bool,
     },
-    ReadNativeMigrationHistory { epoch: u64, operation: native_transfer::MigrationOperation },
+    ReadNativeMigrationHistory {
+        epoch: u64,
+        operation: native_transfer::MigrationOperation,
+    },
+    RecoverNativeSyncHistory {
+        epoch: u64,
+        run: native_transfer::NativeMigrationHistoryRow,
+    },
     ReviewNativeTransfer {
         epoch: u32,
         request: native_transfer::NativeTransferRequest,
@@ -3541,9 +3825,46 @@ pub enum AdapterJob {
         review: native_csv_import::CsvImportReview,
         write: Option<native_csv_import::ImportWrite>,
     },
+    NativeDataSync {
+        epoch: u64,
+        request: native_data_sync::Request,
+    },
     PreviewNativeSync {
         epoch: u32,
         request: native_transfer::SqliteReadComparison,
+    },
+    SaveNativeSchemaConfig {
+        epoch: u64,
+        endpoints: native_schema_deploy::SchemaEndpoints,
+        config: native_schema_config::Config,
+        destination: std::path::PathBuf,
+    },
+    ReadNativeSchemaObjects {
+        epoch: u64,
+        endpoints: native_schema_deploy::SchemaEndpoints,
+    },
+    CompareNativeUnifiedSchemaTable {
+        epoch: u32,
+        endpoints: native_schema_deploy::SchemaEndpoints,
+        source_table: String,
+        target_table: String,
+        target_exists: bool,
+    },
+    PrepareNativeUnifiedSchemaPlan {
+        epoch: u32,
+        request: native_schema_deploy::UnifiedPlanRequest,
+    },
+    DeployNativeUnifiedSchemaPlan {
+        epoch: u32,
+        request: native_schema_deploy::UnifiedDeployRequest,
+    },
+    PrepareNativeSchemaPlan {
+        epoch: u32,
+        request: native_schema_deploy::PlanRequest,
+    },
+    DeployNativeSchemaPlan {
+        epoch: u32,
+        request: native_schema_deploy::DeployRequest,
     },
     CompareNativeSchema {
         epoch: u32,
@@ -3552,6 +3873,23 @@ pub enum AdapterJob {
     RunNativeTransfer {
         epoch: u32,
         request: native_transfer::NativeTransferRequest,
+    },
+    NativeDatabaseTransfer {
+        epoch: u32,
+        request: native_database_transfer::Request,
+    },
+    ReviewNativeTransferSqlFile {
+        epoch: u32,
+        request: native_transfer::NativeSqlFileTransferRequest,
+    },
+    RunNativeTransferSqlFile {
+        epoch: u32,
+        request: native_transfer::NativeSqlFileTransferRequest,
+    },
+    NativeMigrationProfiles {
+        epoch: u64,
+        kind: native_migration_profiles::Kind,
+        request: native_migration_profiles::Request,
     },
     ReadKv(native_kv::KvRead),
     CloseKv {
@@ -3580,16 +3918,20 @@ pub enum AdapterJob {
         page_size: u32,
         sort: Option<ColumnSort>,
         filter: Option<ColumnFilter>,
+        structured: Vec<filter_types::FilterCondition>,
     },
     /// Read one table's structure, four reads in one job (E1): the DDL,
     /// the columns, the indexes and the foreign keys, over the live
     /// session — the structure views render the cached answer only.
     ReadBoundTable { generation: u32, target: NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, value_search: Option<native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, target: NativeStructureTarget },
+    ReadQueryCompletionColumns { serial: u64, target: NativeStructureTarget },
     ReadStructure {
         generation: u32,
         table: String,
     },
+    /// Refresh the exact retained query chart from its saved read recipe.
+    RefreshNativeDashboardQuery(NativeDashboardQueryRefresh),
     /// Read one widget's chart bars (E2): the widget's query runs as a job
     /// over the live session — the bar chart renders the cached answer
     /// only, never a live query on the frame loop.
@@ -3611,7 +3953,10 @@ pub enum AdapterJob {
         batch: CellEditBatch,
     },
     /// Read-only preview of existing-row edits using live catalog metadata.
-    PreviewCells { nonce: u32, batch: CellEditBatch },
+    PreviewCells {
+        nonce: u32,
+        batch: CellEditBatch,
+    },
     /// Explicit confirmation: the host rebuilds and rechecks the reviewed plan.
     CommitReviewedCells {
         generation: u32,
@@ -3631,6 +3976,7 @@ pub enum AdapterJob {
         workflow_id: String,
         variables: std::collections::BTreeMap<String, serde_json::Value>,
     },
+    DeleteHistoryRow { request: u64, id: String },
     SaveHistorySql { export_id: u64, body: String, destination: std::path::PathBuf },
     /// Save only the already-loaded rows, never rerun the Workflow.
     SaveWorkflowCsv {
@@ -3639,7 +3985,9 @@ pub enum AdapterJob {
         destination: std::path::PathBuf,
     },
     CommitNativeQueryEdits(NativeQueryEdits),
-    ReleaseNativeQueryResult { execution_id: String },
+    ReleaseNativeQueryResult {
+        execution_id: String,
+    },
     SaveNativeChart {
         result_id: u32,
         png: bool,
@@ -3685,12 +4033,19 @@ pub struct QueryExecutionStats {
 /// matches it against the live one before writing any state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterDelivery {
-    TableReadPreview { epoch: u64, result: Result<NativeAppliedTablePlan, String> },
-    NativePrompts { epoch: u64, result: Result<native_prompts::NativePromptView, String> },
+    TableReadPreview {
+        epoch: u64,
+        result: Result<NativeAppliedTablePlan, String>,
+    },
+    NativePrompts {
+        epoch: u64,
+        result: Result<native_prompts::NativePromptView, String>,
+    },
     SqliteSchemaCatalogRead {
         epoch: u32,
         side: native_transfer::TransferSide,
-        result: Result<native_transfer::TransferCatalog, native_transfer::SqliteSchemaCatalogFailure>,
+        result:
+            Result<native_transfer::TransferCatalog, native_transfer::SqliteSchemaCatalogFailure>,
     },
     NativeTransferRead {
         epoch: u32,
@@ -3699,16 +4054,40 @@ pub enum AdapterDelivery {
     },
     NativeTransferReviewed {
         epoch: u32,
-        result: Result<String, String>,
+        result: Result<native_transfer::NativeTransferReview, String>,
     },
     NativeMigrationHistoryRead {
         epoch: u64,
         operation: native_transfer::MigrationOperation,
         result: Result<Vec<native_transfer::NativeMigrationHistoryRow>, String>,
     },
+    NativeSyncHistoryRecovered {
+        epoch: u64,
+        result: Result<
+            native_transfer::NativeSyncHistoryRecovery,
+            native_transfer::NativeSyncHistoryError,
+        >,
+    },
     NativeTransferFinished {
         epoch: u32,
         result: Result<u64, String>,
+    },
+    NativeDatabaseTransfer {
+        epoch: u32,
+        result: Result<native_database_transfer::Reply, String>,
+    },
+    NativeTransferSqlFileReviewed {
+        epoch: u32,
+        result: Result<native_transfer::NativeSqlFileReview, String>,
+    },
+    NativeTransferSqlFileFinished {
+        epoch: u32,
+        result: Result<u64, String>,
+    },
+    NativeMigrationProfiles {
+        epoch: u64,
+        kind: native_migration_profiles::Kind,
+        result: Result<native_migration_profiles::Reply, native_migration_profiles::Error>,
     },
     NativeCsvReviewed {
         epoch: u32,
@@ -3718,9 +4097,33 @@ pub enum AdapterDelivery {
         epoch: u32,
         result: Result<ImportRunResult, String>,
     },
+    NativeDataSync {
+        epoch: u64,
+        result: Result<native_data_sync::Response, String>,
+    },
+    NativeDataSyncExplained {
+        epoch: u64,
+        result: Result<String, native_data_sync_explain::Error>,
+    },
     NativeSyncPreviewed {
         epoch: u32,
         result: Result<native_transfer::NativeSyncPreview, String>,
+    },
+    NativeSchemaConfigSaved {
+        epoch: u64,
+        result: Result<(), String>,
+    },
+    NativeSchemaObjectsRead {
+        epoch: u64,
+        result: Result<(native_schema_deploy::ObjectCatalog, native_schema_deploy::ObjectCatalog), String>,
+    },
+    NativeSchemaPlanPrepared {
+        epoch: u32,
+        result: Result<native_schema_deploy::ReviewedPlan, String>,
+    },
+    NativeSchemaPlanDeployed {
+        epoch: u32,
+        result: Result<native_schema_deploy::DeployResult, String>,
     },
     NativeSchemaCompared {
         epoch: u32,
@@ -3766,10 +4169,15 @@ pub enum AdapterDelivery {
     /// table whose entry moved to a newer generation is dropped.
     BoundTable { generation: u32, target: NativeStructureTarget, result: Result<NativeTablePage, String> },
     BoundStructure { generation: u32, target: NativeStructureTarget, result: Result<TableStructure, String> },
+    QueryCompletionColumns { serial: u64, target: NativeStructureTarget, result: Result<Vec<String>, String> },
     StructureRead {
         generation: u32,
         table: String,
         structure: Result<TableStructure, String>,
+    },
+    NativeDashboardQueryRefreshed {
+        request: NativeDashboardQueryRefresh,
+        result: Result<(), NativeDashboardCaptureError>,
     },
     /// A widget's chart bars (or its failure sentence) (E2). The widget id
     /// rides along: the cache is per widget, and a delivery for an entry
@@ -3814,6 +4222,7 @@ pub enum AdapterDelivery {
         execution_stats: Option<QueryExecutionStats>,
         artifact: Option<NativeQueryArtifact>,
     },
+    HistoryRowDeleted { request: u64, result: Result<u64, String> },
     HistorySqlSaved { export_id: u64, result: Result<(), String> },
     WorkflowCsvSaved {
         export_id: u64,
@@ -4368,7 +4777,11 @@ impl WorkspaceApi for MemoryWorkspace {
             name: session.connection_id.clone(),
             schemas: schemas
                 .into_iter()
-                .map(|(name, tables)| SchemaNode { name, tables, views: Vec::new() })
+                .map(|(name, tables)| SchemaNode {
+                    name,
+                    tables,
+                    views: Vec::new(),
+                })
                 .collect(),
         }];
         Catalog { databases }
@@ -4468,7 +4881,8 @@ impl WorkspaceApi for MemoryWorkspace {
         }
         self.snippets.push(Snippet {
             name: name.to_owned(),
-            sql: sql.to_owned(), metadata: None,
+            sql: sql.to_owned(),
+            metadata: None,
         });
         Ok(())
     }

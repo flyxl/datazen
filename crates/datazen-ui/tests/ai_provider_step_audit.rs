@@ -101,14 +101,14 @@ fn slots() -> ModelProfileFormSlots<Scene> {
         on_protocol_change: |s: &mut Scene, value| {
             s.draft.handle_protocol_change(&value);
         },
-        on_fetch_models: |s: &mut Scene| s.fetching = !s.fetching,
+        on_fetch_models: Some(|s: &mut Scene| s.fetching = !s.fetching),
         on_toggle_manual_model: |s: &mut Scene| {
             s.draft.manual_model_input = !s.draft.manual_model_input;
         },
         on_model_change: |s: &mut Scene, value| {
             s.draft.model = TextEdit::new(value);
         },
-        on_validate: |s: &mut Scene| s.validates += 1,
+        on_validate: Some(|s: &mut Scene| s.validates += 1),
         on_apply_preset: |s: &mut Scene, kind| s.draft.apply_preset(kind),
         on_egress_change: |s: &mut Scene, level| s.draft.set_gate_data_egress(level),
         on_gate_max_sample_rows: |s: &mut Scene, rows| {

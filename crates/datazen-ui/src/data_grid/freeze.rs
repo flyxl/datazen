@@ -381,6 +381,122 @@ mod tests {
     }
 
     #[test]
+    fn raw_predicate_preview_enqueues_metadata_only_and_keeps_real_read_generation() {
+        use datazen_ui_api::{AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, DesktopAdapter,
+            NativeAppliedTablePlan, NativeTablePage, NativeTablePlanCount, NativeTableRowCount};
+        use rune::{Env, Key, KeyEvent, Mods, Runtime};
+        use std::{cell::RefCell, rc::Rc};
+        struct PreviewOnly(Rc<RefCell<Vec<AdapterJob>>>);
+        impl DesktopAdapter for PreviewOnly {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+            fn read_table_page(&mut self, _: &str, _: u32, _: u32,
+                _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage,String> {
+                panic!("raw preview must not read rows")
+            }
+            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32,String> {
+                panic!("raw preview must not write")
+            }
+            fn begin_job(&mut self, job: AdapterJob) -> bool {
+                assert!(matches!(job, AdapterJob::PreviewTableRead { .. }));
+                self.0.borrow_mut().push(job);
+                true
+            }
+        }
+        let mut s = customer_table();
+        let generation = s.read_generation;
+        s.deliver_host_job(AdapterDelivery::NativeTablePage { generation,
+            page: Ok(NativeTablePage { page: TablePage {
+                table: "customers".into(), columns: vec!["id".into()], rows: vec![vec!["1".into()]],
+                page: 0, page_size: 25, total_rows: 1, sort: None, filter: None,
+                primary_key: vec!["id".into()], read_only: None,
+            }, row_count: NativeTableRowCount::Exact(1), bounded_offset: false,
+                applied_plan: Some(NativeAppliedTablePlan {
+                    data_sql: "SELECT id FROM customers".into(), count_sql: None,
+                    exact_count_sql: "SELECT COUNT(*) FROM customers".into(), count_kind: NativeTablePlanCount::Exact,
+                }), column_types: vec![], cell_copy_kinds: vec![],
+            }) });
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        s.desktop = Box::new(PreviewOnly(jobs.clone()));
+        let mut rt = Runtime::new(s, crate::view, (960.0,640.0), Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        let click = |rt: &mut Runtime<AppState>, key: &str| {
+            let (x,y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x,y); rt.pointer_up(x,y); rt.settle_all(); rt.frame(0.0);
+        };
+        click(&mut rt, "table-filter-toggle");
+        click(&mut rt, "filter-mode-rawSql");
+        click(&mut rt, "raw-where-input");
+        rt.key(KeyEvent { key: Key::Text("id >= 2".into()), mods: Mods::default() });
+        rt.frame(0.0);
+        assert!(jobs.borrow().is_empty(), "typing enqueues no host work");
+        click(&mut rt, "raw-where-preview");
+        assert!(matches!(&jobs.borrow()[..], [AdapterJob::PreviewTableRead {
+            raw_preview: Some(raw), filter: None, structured, ..
+        }] if raw == "id >= 2" && structured.is_empty()));
+        assert_eq!(rt.state.read_generation, generation);
+        assert!(rt.state.table_loading.is_none() && rt.state.effective_structured_filter().is_empty());
+        assert!(rt.find("filter-sql-preview-loading").is_some());
+    }
+
+    #[test]
+    fn filter_any_column_typing_and_mode_switch_do_not_enqueue_a_table_read() {
+        use rune::{Env, Key, KeyEvent, Mods, Runtime};
+        let s = customer_table();
+        let generation = s.read_generation;
+        let mut rt = Runtime::new(s, crate::view, (960.0,640.0), Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        let click = |rt: &mut Runtime<AppState>, key: &str| {
+            let (x,y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x,y); rt.pointer_up(x,y); rt.settle_all(); rt.frame(0.0);
+        };
+        click(&mut rt, "table-filter-toggle");
+        click(&mut rt, "filter-mode-anyColumn");
+        click(&mut rt, "any-column-input");
+        rt.key(KeyEvent { key: Key::Text("a%_b".into()), mods: Mods::default() });
+        rt.frame(0.0);
+        assert_eq!(rt.state.grid.filter_editor_host.any_column_edit.text, "a%_b");
+        click(&mut rt, "filter-mode-structured");
+        assert!(rt.state.effective_structured_filter().is_empty());
+        assert_eq!(rt.state.read_generation, generation);
+        assert!(rt.state.table_loading.is_none());
+    }
+
+    #[test]
+    fn filter_global_and_explicit_draft_changes_do_not_enqueue_a_table_read() {
+        use datazen_ui_api::{FilterCondition, FilterConnector::{And, Or}, FilterOperator};
+        use rune::{Env, Runtime};
+
+        let mut s = customer_table();
+        s.structured_logic = Or;
+        s.structured_filter = ["1", "2", "3"].into_iter().map(|value| FilterCondition {
+            column: "id".into(), operator: FilterOperator::Contains,
+            value: Some(value.into()), connector: None,
+        }).collect();
+        let original = s.effective_structured_filter();
+        let generation = s.read_generation;
+        let mut rt = Runtime::new(s, crate::view, (960.0,640.0), Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        let click = |rt: &mut Runtime<AppState>, name: &str| {
+            let (x,y) = rt.find(name).unwrap_or_else(|| panic!("missing {name}"));
+            rt.pointer_down(x,y); rt.pointer_up(x,y);
+            rt.settle_all(); rt.frame(0.0);
+        };
+        click(&mut rt, "table-filter-toggle");
+        click(&mut rt, "filter-logic-and");
+        assert_eq!(rt.state.grid.filter_draft_logic, And);
+        click(&mut rt, "filter-condition-and-0"); // selecting inherited AND makes it explicit
+        assert_eq!(rt.state.grid.filter_extra[0].connector, Some(And));
+        assert_eq!(rt.state.grid.filter_extra[1].connector, None);
+        click(&mut rt, "filter-connector-reset");
+        assert!(rt.state.grid.filter_extra.iter().all(|r| r.connector.is_none()));
+        assert_eq!(rt.state.grid.filter_draft_logic, And);
+        assert_eq!(rt.state.structured_logic, Or);
+        assert_eq!(rt.state.effective_structured_filter(), original);
+        assert_eq!(rt.state.read_generation, generation, "draft actions cannot enqueue a page read");
+        assert!(rt.state.table_loading.is_none());
+    }
+
+    #[test]
     fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
         use datazen_ui_api::{AdapterDelivery, ColumnFilter, NativeAppliedTablePlan, NativeTablePage,
             NativeTablePlanCount, NativeTableRowCount};

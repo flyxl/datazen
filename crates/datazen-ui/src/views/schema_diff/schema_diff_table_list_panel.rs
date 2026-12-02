@@ -50,7 +50,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec, TextStyle};
+use rune::{col, row, text, El, Key, Mods, ScrollSpec, TextStyle};
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -166,8 +166,9 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
         // (no badge), Some(true) is the badge, Some(false) the hint.
         let has_diff = self.table_has_diff.and_then(|map| map.get(name)).copied();
 
+        let key = format!("schema-diff-table-row-{name}");
         let mut row_el = row()
-            .key(format!("schema-diff-table-row-{name}"))
+            .key(key.clone())
             .role("button")
             .w_full()
             .center_y()
@@ -188,9 +189,28 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
             row_el = row_el.hover(k.c.hover);
         }
         if let Some(on_select) = &self.on_select {
-            let on_select = Rc::clone(on_select);
-            let name = name.to_owned();
-            row_el = row_el.on_press(move |s: &mut S| on_select(s, name.clone()));
+            let on_click = Rc::clone(on_select);
+            let click_name = name.to_owned();
+            let on_key = Rc::clone(on_select);
+            let key_name = name.to_owned();
+            row_el = row_el
+                .focusable(true)
+                .on_press(move |s: &mut S| on_click(s, click_name.clone()))
+                .on_key(move |s: &mut S, event, tx| {
+                    let activate = event.key == Key::Enter
+                        || matches!(&event.key, Key::Text(text) if text == " ");
+                    if !activate
+                        || event.mods != Mods::default()
+                        || !tx.by_keys()
+                        || tx.focused() != Some(key.as_str())
+                    {
+                        return false;
+                    }
+                    if !tx.key_repeat() {
+                        on_key(s, key_name.clone());
+                    }
+                    true
+                });
         }
 
         row_el = row_el.child(

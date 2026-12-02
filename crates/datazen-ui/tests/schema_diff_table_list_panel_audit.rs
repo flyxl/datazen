@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 
-use rune::{Cx, El, Env, Runtime};
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
@@ -104,6 +104,23 @@ fn rows_render_and_press_selects() {
 
     press(&mut runtime, "schema-diff-table-row-orders");
     assert_eq!(runtime.state.selected_events, ["orders".to_owned()]);
+}
+
+#[test]
+fn keyboard_focus_and_activation_move_through_the_compared_tables() {
+    let mut runtime = rt(Scene::base());
+    for (key, focused) in [
+        (Key::Tab, "users"),
+        (Key::Enter, "users"),
+        (Key::Tab, "orders"),
+        (Key::Text(" ".into()), "orders"),
+    ] {
+        runtime.key(KeyEvent { key, mods: Mods::default() });
+        runtime.frame(0.0);
+        let row = maybe(&runtime, &format!("schema-diff-table-row-{focused}")).unwrap();
+        assert!(row.focused);
+    }
+    assert_eq!(runtime.state.selected_events, ["users", "orders"]);
 }
 
 /// The header shows the Tables label (uppercased, like the CSS class).

@@ -100,21 +100,32 @@ pub mod types;
 // T293: the tab-closed notification (panelCloseNotifier.ts).
 pub mod panel_close_notifier;
 // T385: the query-run request bridge (queryRunRequestStore.ts).
-mod query_history_state;
 mod global_query_history_state;
-mod query_editor_tabs;
 mod native_query_format;
+mod query_editor_tabs;
+mod query_history_state;
 
 /// Whether the native keyboard consumer can parse this CodeMirror chord.
 pub fn native_format_shortcut_is_recognized(chord: &str) -> bool {
     native_query_format::parse_format_chord(chord).is_some()
 }
-mod native_query_close;
 mod native_edit_preview;
+mod native_query_close;
 pub mod query_run_request_store;
 // T421: the schema request tracker (schemaRequestTracker.ts).
 mod native_csv_state;
 mod native_transfer_mapping;
+mod native_migration_profiles;
+mod native_schema_config;
+mod native_schema_deploy_state;
+mod native_schema_objects_state;
+mod native_schema_tables;
+mod native_data_sync_state;
+mod native_data_sync_explanation;
+mod native_transfer_sql_file;
+mod native_database_transfer_ddl;
+mod native_database_transfer_state;
+mod native_transfer_source;
 mod native_transfer_state;
 pub mod schema_metadata_keys;
 pub mod schema_request_tracker;
@@ -166,6 +177,11 @@ pub use views::query_selected;
 
 #[doc(hidden)]
 pub mod test_support {
+    #[cfg(datazen_native_query_soft_wrap_test_witness)]
+    pub fn query_wrap_preview_observation(state: &crate::AppState) -> Option<(&str, [f32; 4], Vec<(usize, usize)>)> {
+        crate::sql_editor::wrap_preview::observation(state)
+    }
+
     pub use crate::app::view;
     pub use crate::constants::*;
     pub use crate::{

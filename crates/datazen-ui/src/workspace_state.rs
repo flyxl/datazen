@@ -10,10 +10,10 @@ use crate::views::{next_connection, workflow_yaml};
 use crate::{icons, splitter};
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, Catalog, ColumnDraft, ColumnFilter, ColumnSort, ConnectionProfile,
-    DashboardWidget, DesktopAdapter, MemoryWorkspace, NativeQueryPage, NativeTablePage, NativeTableRowCount,
-    ProgressSnapshot, QueryApi, Setting,
-    SettingsApi, TabKind, TablePage, Tabs, UnimplementedAdapter, Workflow, WorkflowStepResult,
-    WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
+    DashboardWidget, DesktopAdapter, MemoryWorkspace, NativeQueryPage, NativeTablePage,
+    NativeTableRowCount, ProgressSnapshot, QueryApi, Setting, SettingsApi, TabKind, TablePage,
+    Tabs, UnimplementedAdapter, Workflow, WorkflowStepResult, WorkspaceApi,
+    DESKTOP_NOT_IMPLEMENTED,
 };
 use rune::tok::{self, type_};
 use rune::{
@@ -60,7 +60,8 @@ impl AppState {
                 self.grid = DataGrid::new();
                 self.grid.set_editable(false);
                 self.table_loading = None;
-                self.table_read_error = Some("The selected table session changed. Reopen the table.".into());
+                self.table_read_error =
+                    Some("The selected table session changed. Reopen the table.".into());
                 return false;
             }
             return true;
@@ -79,6 +80,7 @@ impl AppState {
             page_size: self.table_page_size(),
             sort: sort.clone(),
             filter: self.filter.clone(),
+            structured: self.effective_structured_filter(),
         };
         if self.desktop.begin_job(job) {
             self.table_read_error = None;
@@ -92,6 +94,10 @@ impl AppState {
             // runs; never display the preceding tab's column layout there.
             crate::data_grid::field_filter::restore_after_read(self);
             return true;
+        }
+        if !self.structured_filter.is_empty() {
+            self.table_read_error = Some("Structured filters require a live SQLite table.".into());
+            return false;
         }
         // H4: the desktop adapter's read use case first; the port's memory
         // use case answers while the adapter is unwired. When both fail the
@@ -131,7 +137,8 @@ impl AppState {
             Ok(read) => {
                 self.table_read_error = None;
                 if let Some(mut probe) = self.table_next_probe.take() {
-                    if !probe.exhausted && probe.still_scoped(self)
+                    if !probe.exhausted
+                        && probe.still_scoped(self)
                         && self.table_page == probe.from + 1
                         && read.bounded_offset
                         && !matches!(read.row_count, NativeTableRowCount::Exact(_))
@@ -182,9 +189,10 @@ impl AppState {
     pub(crate) fn can_next_table_page(&self) -> bool {
         self.grid.can_next_page()
             && (matches!(self.grid.row_count(), NativeTableRowCount::Exact(_))
-                || (!self.table_next_probe.as_ref().is_some_and(|probe| {
-                        probe.exhausted && probe.still_scoped(self)
-                    })
+                || (!self
+                    .table_next_probe
+                    .as_ref()
+                    .is_some_and(|probe| probe.exhausted && probe.still_scoped(self))
                     && self.table_loading.is_none()
                     && self.table_read_error.is_none()
                     && self.connect_loading.is_none()
@@ -203,7 +211,9 @@ impl AppState {
             self.reload_table_page();
             return;
         }
-        let Some(tab) = self.tabs.selected() else { return };
+        let Some(tab) = self.tabs.selected() else {
+            return;
+        };
         let mut probe = TableNextProbe {
             generation: self.read_generation,
             tab_id: tab.id,
@@ -217,7 +227,9 @@ impl AppState {
         };
         self.table_page = probe.from + 1;
         self.reload_table_page();
-        if self.read_generation != probe.generation && self.table_loading == Some(self.read_generation) {
+        if self.read_generation != probe.generation
+            && self.table_loading == Some(self.read_generation)
+        {
             probe.generation = self.read_generation;
             self.table_next_probe = Some(probe);
         }
@@ -242,7 +254,9 @@ impl AppState {
     }
 
     pub(crate) fn set_selected_table_manual_sort(&mut self, sort: Option<ColumnSort>) {
-        let Some(id) = self.tabs.selected()
+        let Some(id) = self
+            .tabs
+            .selected()
             .filter(|tab| tab.kind == TabKind::Table)
             .map(|tab| tab.id)
         else {
@@ -290,6 +304,7 @@ impl AppState {
 
     /// The filter bar's Enter: read the editor, target the chosen column, return to page 1.
     pub fn apply_filter(&mut self) {
+        self.clear_structured_filters();
         if let Some(tab) = self.tabs.selected() {
             self.bound_value_filters.remove(&tab.id);
         }
@@ -467,16 +482,27 @@ impl AppState {
             self.query_action_notice("Explain is not available in this host");
             return;
         }
-        if self.connect_loading.is_some() || self.native_query.is_some() || self.query_loading.is_some() {
+        if self.connect_loading.is_some()
+            || self.native_query.is_some()
+            || self.query_loading.is_some()
+        {
             return;
         }
-        let Some(tab) = self.tabs.selected().filter(|tab| tab.kind == TabKind::Query).map(|tab| tab.id) else {
+        let Some(tab) = self
+            .tabs
+            .selected()
+            .filter(|tab| tab.kind == TabKind::Query)
+            .map(|tab| tab.id)
+        else {
             return;
         };
         if !self.bind_query_editor_for_execution() {
             return;
         }
-        let sql = match self.sql.query_execution_text(|sql| self.desktop.editor_statement_ranges(sql)) {
+        let sql = match self
+            .sql
+            .query_execution_text(|sql| self.desktop.editor_statement_ranges(sql))
+        {
             Ok(Some(sql)) => sql,
             Ok(None) => return,
             Err(error) => {
@@ -487,10 +513,15 @@ impl AppState {
         let target = self.query_database_target();
         let generation = self.next_query_generation();
         self.query_database_picker_tab = None;
-        if self.desktop.begin_native_explain(generation, sql.clone(), target) {
+        if self
+            .desktop
+            .begin_native_explain(generation, sql.clone(), target)
+        {
             self.query_notice = None;
             self.query_loading = Some(generation);
-            self.native_query = Some(crate::native_query_close::NativeQuery::new(generation, tab, sql));
+            self.native_query = Some(crate::native_query_close::NativeQuery::new(
+                generation, tab, sql,
+            ));
             self.query_plan = Some(crate::state_def::NativeExplainState {
                 tab_id: tab,
                 generation,
@@ -562,7 +593,11 @@ impl AppState {
         let tab_id = self.ensure_query_result_tab_for_generation(generation);
         self.selected_query_result = Some(tab_id);
         self.restore_selected_query_result_grid();
-        if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| tab.id == tab_id) {
+        if let Some(tab) = self
+            .query_result_tabs
+            .iter_mut()
+            .find(|tab| tab.id == tab_id)
+        {
             tab.execution_stats = execution_stats;
         }
         if execution_stats.is_some_and(|stats| stats.affected_rows.is_some()) {
@@ -575,9 +610,15 @@ impl AppState {
         // auto-open Chart. Keep this preference scoped to its own result tab
         // so a selected retained result is not silently charted instead.
         let auto_chart = execution_stats.is_some_and(|stats| {
-            stats.affected_rows.is_none() && stats.truncated_to.is_none() && stats.native_chart_ready
+            stats.affected_rows.is_none()
+                && stats.truncated_to.is_none()
+                && stats.native_chart_ready
         }) && self.desktop.read_native_auto_chart_on_query() == Ok(true);
-        if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| tab.id == tab_id) {
+        if let Some(tab) = self
+            .query_result_tabs
+            .iter_mut()
+            .find(|tab| tab.id == tab_id)
+        {
             tab.auto_chart = auto_chart;
         }
         self.park_selected_query_result_grid();
@@ -595,7 +636,9 @@ impl AppState {
             "the statement failed: SqlError" => "query.nativeStatementRejected",
             _ => "query.nativeStatementFailed",
         };
-        if let Some(tab) = self.query_result_tabs.iter_mut()
+        if let Some(tab) = self
+            .query_result_tabs
+            .iter_mut()
             .find(|tab| tab.generation == Some(generation))
         {
             tab.error_key = Some(key);
@@ -626,8 +669,11 @@ impl AppState {
     /// generation, and a late delivery finds only the stale check.
     pub fn cancel_query(&mut self) {
         if self.desktop.supports_native_query_stop() {
-            if let Some(generation) = self.native_query.as_ref()
-                .filter(|_| self.native_query_selected()).map(|query| query.generation)
+            if let Some(generation) = self
+                .native_query
+                .as_ref()
+                .filter(|_| self.native_query_selected())
+                .map(|query| query.generation)
             {
                 self.request_running_query_stop(generation, false);
             }
@@ -640,11 +686,16 @@ impl AppState {
         self.query_loading = None;
     }
 
-    pub(crate) fn query_database_selection(&self) -> Option<(u32, datazen_ui_api::QueryDatabaseContext)> {
+    pub(crate) fn query_database_selection(
+        &self,
+    ) -> Option<(u32, datazen_ui_api::QueryDatabaseContext)> {
         if !self.query_editor_matches_connection() {
             return None;
         }
-        let tab = self.tabs.selected().filter(|tab| tab.kind == TabKind::Query)?;
+        let tab = self
+            .tabs
+            .selected()
+            .filter(|tab| tab.kind == TabKind::Query)?;
         let mut context = self.desktop.native_query_database_context()?;
         if self.desktop_connection.as_deref() != Some(context.current.connection_id.as_str())
             || self.connect_loading.is_some()
@@ -657,12 +708,20 @@ impl AppState {
         Some((tab.id, context))
     }
 
-    pub(crate) fn native_from_completion_scope(&self) -> Option<crate::sql_editor::CompletionScope> {
-        if self.active != Section::Workspace || self.connect_loading.is_some() || self.desktop_catalog.is_none()
-            || !self.query_editor_matches_connection() {
+    pub(crate) fn native_from_completion_scope(
+        &self,
+    ) -> Option<crate::sql_editor::CompletionScope> {
+        if self.active != Section::Workspace
+            || self.connect_loading.is_some()
+            || self.desktop_catalog.is_none()
+            || !self.query_editor_matches_connection()
+        {
             return None;
         }
-        let tab = self.tabs.selected().filter(|tab| tab.kind == TabKind::Query)?;
+        let tab = self
+            .tabs
+            .selected()
+            .filter(|tab| tab.kind == TabKind::Query)?;
         let default = self.desktop.native_from_catalog_target()?;
         if self.desktop_connection.as_deref() != Some(default.connection_id.as_str()) {
             return None;
@@ -688,43 +747,68 @@ impl AppState {
 
     /// A stale scope may not render, accept a key, or consume a new completion.
     pub(crate) fn catalog_completion_current(&self) -> bool {
-        self.sql.completion_scope().is_none_or(|old|
-            self.native_from_completion_scope().as_ref() == Some(old))
+        self.sql.alias_completion_serial().is_none_or(|serial| self.alias_completion_current(serial))
+            && self.sql.completion_scope().is_none_or(|old|
+                self.native_from_completion_scope().as_ref() == Some(old))
     }
 
-    fn native_completion_has_verified_sqlite_dialect(&self, scope: &crate::sql_editor::CompletionScope) -> bool {
+    pub(crate) fn native_completion_has_verified_sqlite_dialect(&self, scope: &crate::sql_editor::CompletionScope) -> bool {
         use datazen_ui_api::native_sql_format::NativeSqlFormatLanguage;
-        self.desktop.native_sql_format_context().is_some_and(|context|
-            context.language == NativeSqlFormatLanguage::Sqlite
-                && context.session_generation == scope.session_generation
-                && context.default_target.connection_id == scope.target.connection_id)
+        self.desktop
+            .native_sql_format_context()
+            .is_some_and(|context| {
+                context.language == NativeSqlFormatLanguage::Sqlite
+                    && context.session_generation == scope.session_generation
+                    && context.default_target.connection_id == scope.target.connection_id
+            })
     }
 
     pub(crate) fn refresh_native_from_completion(&mut self) {
+        if self.request_alias_columns(false) { return; }
         if let Some(scope) = self.native_from_completion_scope() {
             if let Some(catalog) = self.desktop_catalog.as_ref() {
-                let dialect = crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id("sqlite");
-                let policy = self.native_completion_has_verified_sqlite_dialect(&scope)
+                let dialect =
+                    crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id(
+                        "sqlite",
+                    );
+                let policy = self
+                    .native_completion_has_verified_sqlite_dialect(&scope)
                     .then(|| (self.editor_completion_quote_policy(), &dialect));
-                self.sql.refresh_from_catalog_with_policy(scope, catalog, policy);
+                self.sql
+                    .refresh_from_catalog_with_policy(scope, catalog, policy);
             }
         }
     }
 
     pub(crate) fn request_native_query_completion(&mut self) {
+        if self.request_alias_columns(true) { return; }
         let scope = self.native_from_completion_scope();
-        let dialect = crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id("sqlite");
-        let policy = scope.as_ref().filter(|scope| self.native_completion_has_verified_sqlite_dialect(scope))
+        let dialect =
+            crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id(
+                "sqlite",
+            );
+        let policy = scope
+            .as_ref()
+            .filter(|scope| self.native_completion_has_verified_sqlite_dialect(scope))
             .map(|_| (self.editor_completion_quote_policy(), &dialect));
-        self.sql.request_completion_with_policy(scope.zip(self.desktop_catalog.as_ref()), policy);
+        self.sql
+            .request_completion_with_policy(scope.zip(self.desktop_catalog.as_ref()), policy);
     }
 
     pub(crate) fn query_database_target(&self) -> Option<datazen_ui_api::NativeQueryDatabase> {
-        let tab = self.tabs.selected().filter(|tab| tab.kind == TabKind::Query)?;
+        let tab = self
+            .tabs
+            .selected()
+            .filter(|tab| tab.kind == TabKind::Query)?;
         // Preserve a previous explicit choice until session replacement clears
         // it. If it is stale the worker must reject, not choose a fallback.
-        self.query_database_targets.get(&tab.id).cloned()
-            .or_else(|| self.query_database_selection().map(|(_, context)| context.current))
+        self.query_database_targets
+            .get(&tab.id)
+            .cloned()
+            .or_else(|| {
+                self.query_database_selection()
+                    .map(|(_, context)| context.current)
+            })
     }
 
     pub(crate) fn choose_query_database(&mut self, expected_tab: u32, database: &str) {
@@ -732,7 +816,9 @@ impl AppState {
         if self.native_query.is_some() || self.query_loading.is_some() {
             return;
         }
-        let Some((tab, mut context)) = self.query_database_selection() else { return };
+        let Some((tab, mut context)) = self.query_database_selection() else {
+            return;
+        };
         if tab == expected_tab && context.choices.iter().any(|choice| choice == database) {
             context.current.database = database.to_owned();
             self.query_database_targets.insert(tab, context.current);
@@ -750,7 +836,12 @@ impl AppState {
             self.query_action_notice("A query is still running.");
             return;
         }
-        let Some(tab_id) = self.tabs.selected().filter(|tab| tab.kind == TabKind::Query).map(|tab| tab.id) else {
+        let Some(tab_id) = self
+            .tabs
+            .selected()
+            .filter(|tab| tab.kind == TabKind::Query)
+            .map(|tab| tab.id)
+        else {
             return;
         };
         if !self.bind_query_editor_for_execution() {
@@ -760,29 +851,46 @@ impl AppState {
         let generation = self.next_query_generation();
         self.query_database_picker_tab = None;
         let started = if let Some(target) = self.query_database_target() {
-            self.desktop.begin_native_query_at(generation, sql.clone(), target, true)
+            self.desktop
+                .begin_native_query_at(generation, sql.clone(), target, true)
         } else {
-            self.desktop.begin_native_query_script(generation, sql.clone())
+            self.desktop
+                .begin_native_query_script(generation, sql.clone())
         };
         if started {
             self.query_notice = None;
             self.query_loading = Some(generation);
             self.bind_query_result_delivery(generation);
-            self.native_query = Some(crate::native_query_close::NativeQuery::new(generation, tab_id, sql));
+            self.native_query = Some(crate::native_query_close::NativeQuery::new(
+                generation, tab_id, sql,
+            ));
         } else {
             self.query_action_notice("The SELECT script could not start.");
         }
     }
 
-    fn deliver_query_script(&mut self, generation: u32, pages: Result<Vec<datazen_ui_api::NativeQueryScriptPage>, String>) {
-        let executed = self.native_query.as_ref()
+    fn deliver_query_script(
+        &mut self,
+        generation: u32,
+        pages: Result<Vec<datazen_ui_api::NativeQueryScriptPage>, String>,
+    ) {
+        let executed = self
+            .native_query
+            .as_ref()
             .filter(|query| query.generation == generation)
             .and_then(|query| {
                 let sql = query.sql();
-                self.desktop.editor_statement_ranges(sql)?.ok().map(|ranges| {
-                    ranges.into_iter().map(|range| sql.get(range).unwrap_or_default().trim().to_owned()).collect::<Vec<_>>()
-                })
-            }).unwrap_or_default();
+                self.desktop
+                    .editor_statement_ranges(sql)?
+                    .ok()
+                    .map(|ranges| {
+                        ranges
+                            .into_iter()
+                            .map(|range| sql.get(range).unwrap_or_default().trim().to_owned())
+                            .collect::<Vec<_>>()
+                    })
+            })
+            .unwrap_or_default();
         let mut statements = executed.into_iter();
         self.finish_running_query(generation, false);
         if self.query_loading == Some(generation) {
@@ -802,7 +910,11 @@ impl AppState {
         let Some(first) = pages.next() else { return };
         self.deliver_query_result_with_stats(generation, first.page, None);
         let first_id = self.selected_query_result;
-        if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| Some(tab.id) == first_id) {
+        if let Some(tab) = self
+            .query_result_tabs
+            .iter_mut()
+            .find(|tab| Some(tab.id) == first_id)
+        {
             tab.artifact = first.artifact;
             tab.executed_sql = statements.next().unwrap_or_default();
         }
@@ -850,7 +962,11 @@ impl AppState {
         self.query_notice = None;
         self.park_selected_query_result_grid();
         let tab_id = self.ensure_query_result_tab_for_generation(generation);
-        if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| tab.id == tab_id) {
+        if let Some(tab) = self
+            .query_result_tabs
+            .iter_mut()
+            .find(|tab| tab.id == tab_id)
+        {
             tab.executed_sql.clone_from(&sql);
         }
         self.selected_query_result = Some(tab_id);
@@ -862,9 +978,13 @@ impl AppState {
         self.query_database_picker_tab = None;
         let target = self.query_database_target();
         let started = if let Some(target) = target.as_ref() {
-            self.desktop.begin_native_query_at(generation, sql.clone(), target.clone(), false)
+            self.desktop
+                .begin_native_query_at(generation, sql.clone(), target.clone(), false)
         } else {
-            self.desktop.begin_job(AdapterJob::RunQuery { generation, sql: sql.clone() })
+            self.desktop.begin_job(AdapterJob::RunQuery {
+                generation,
+                sql: sql.clone(),
+            })
         };
         if started {
             self.query_loading = Some(generation);
@@ -935,7 +1055,9 @@ impl AppState {
         self.bound_table_tabs.get(&self.tabs.selected()?.id)
     }
 
-    pub(crate) fn selected_bound_value_filter(&self) -> Option<&datazen_ui_api::native_navigator_objects::ValuePredicate> {
+    pub(crate) fn selected_bound_value_filter(
+        &self,
+    ) -> Option<&datazen_ui_api::native_navigator_objects::ValuePredicate> {
         self.bound_value_filters.get(&self.tabs.selected()?.id)
     }
 
@@ -947,23 +1069,42 @@ impl AppState {
         }
     }
 
-    pub(crate) fn bound_structure_is_current(&self, target: &datazen_ui_api::NativeStructureTarget) -> bool {
-        self.active == Section::Workspace && self.connect_loading.is_none()
+    pub(crate) fn bound_structure_is_current(
+        &self,
+        target: &datazen_ui_api::NativeStructureTarget,
+    ) -> bool {
+        self.active == Section::Workspace
+            && self.connect_loading.is_none()
             && self.desktop_connection.as_deref() == Some(target.connection.as_str())
             && self.navigator_value_search_session_generation == Some(target.session)
             && self.selected_bound_table() == Some(target)
-            && self.desktop_catalog.as_ref().is_some_and(|catalog| target.is_present_in(catalog))
+            && self
+                .desktop_catalog
+                .as_ref()
+                .is_some_and(|catalog| target.is_present_in(catalog))
     }
 
     #[allow(dead_code)]
-    pub(crate) fn request_bound_table(&mut self, target: datazen_ui_api::NativeStructureTarget, page: u32) -> bool {
-        if !self.bound_structure_is_current(&target) { return false; }
+    pub(crate) fn request_bound_table(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+        page: u32,
+    ) -> bool {
+        if !self.bound_structure_is_current(&target) {
+            return false;
+        }
         let generation = self.next_read_generation();
         if !self.desktop.begin_job(AdapterJob::ReadBoundTable {
-            generation, target: target.clone(), page, page_size: self.table_page_size(),
-            sort: self.manual_sort_for_table(&target.table).cloned(), filter: self.filter.clone(),
+            generation,
+            target: target.clone(),
+            page,
+            page_size: self.table_page_size(),
+            sort: self.manual_sort_for_table(&target.table).cloned(),
+            filter: self.filter.clone(),
             value_search: self.selected_bound_value_filter().cloned(),
-        }) { return false; }
+        }) {
+            return false;
+        }
         self.table_read_error = None;
         self.table_loading = Some(generation);
         self.grid.set_editable(false);
@@ -971,10 +1112,18 @@ impl AppState {
         true
     }
 
-    pub(crate) fn request_bound_structure(&mut self, target: datazen_ui_api::NativeStructureTarget) -> bool {
-        if !self.bound_structure_is_current(&target) { return false; }
+    pub(crate) fn request_bound_structure(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+    ) -> bool {
+        if !self.bound_structure_is_current(&target) {
+            return false;
+        }
         let generation = self.next_structure_generation();
-        if !self.desktop.begin_job(AdapterJob::ReadBoundStructure { generation, target: target.clone() }) {
+        if !self.desktop.begin_job(AdapterJob::ReadBoundStructure {
+            generation,
+            target: target.clone(),
+        }) {
             return false;
         }
         self.bound_structure = Some((generation, target, None));
@@ -1080,13 +1229,22 @@ impl AppState {
 
     pub(crate) fn effective_result_view(&self) -> crate::types::ResultView {
         use crate::types::ResultView;
-        let requested = self.query_result_tabs.iter()
+        let requested = self
+            .query_result_tabs
+            .iter()
             .find(|tab| Some(tab.id) == self.selected_query_result)
             .map_or(self.result_view, |tab| {
-                if tab.auto_chart { ResultView::Chart } else { tab.chart.view }
+                if tab.auto_chart {
+                    ResultView::Chart
+                } else {
+                    tab.chart.view
+                }
             });
-        if requested == ResultView::Chart && !self.result_grid.as_ref()
-            .is_some_and(crate::views::result_workspace::live_chart::available)
+        if requested == ResultView::Chart
+            && !self
+                .result_grid
+                .as_ref()
+                .is_some_and(crate::views::result_workspace::live_chart::available)
         {
             return ResultView::Table;
         }
@@ -1095,7 +1253,9 @@ impl AppState {
 
     /// A5: switch the query result presentation (table/chart).
     pub fn set_result_view(&mut self, view: crate::types::ResultView) {
-        if let Some(tab) = self.query_result_tabs.iter_mut()
+        if let Some(tab) = self
+            .query_result_tabs
+            .iter_mut()
             .find(|tab| Some(tab.id) == self.selected_query_result)
         {
             tab.auto_chart = false;
@@ -1117,9 +1277,21 @@ impl AppState {
     /// when the delivery's generation is still the current one.
     pub fn deliver_host_job(&mut self, delivery: AdapterDelivery) {
         match delivery {
-            AdapterDelivery::NativePrompts { epoch, result } => self.receive_native_prompts(epoch, result),
-            AdapterDelivery::SqliteSchemaCatalogRead { epoch, side, result } => {
-                self.native_transfer.schema_catalog_read_completed(epoch, side, result);
+            AdapterDelivery::QueryCompletionColumns {
+                serial, target, result,
+            } => self.finish_alias_columns(serial, target, result),
+            AdapterDelivery::NativePrompts { epoch, result } => {
+                self.receive_native_prompts(epoch, result)
+            }
+            AdapterDelivery::SqliteSchemaCatalogRead {
+                epoch,
+                side,
+                result,
+            } => {
+                self.native_transfer
+                    .schema_catalog_read_completed(epoch, side, result);
+                self.finish_migration_profile_load();
+                self.finish_schema_config_import();
             }
             AdapterDelivery::NativeTransferRead {
                 epoch,
@@ -1127,15 +1299,43 @@ impl AppState {
                 result,
             } => {
                 self.native_transfer.read_completed(epoch, side, result);
+                self.refresh_database_mapping();
+                if side == datazen_ui_api::native_transfer::TransferSide::Source {
+                    let transfer = &mut self.native_transfer;
+                    if let Some(catalog) = &transfer.source.catalog {
+                        transfer.sql_file.apply_loaded_columns(&catalog.columns);
+                    }
+                }
+                self.finish_migration_profile_load();
+                self.finish_schema_config_import();
             }
             AdapterDelivery::NativeTransferReviewed { epoch, result } => {
                 self.native_transfer.review_completed(epoch, result);
             }
-            AdapterDelivery::NativeMigrationHistoryRead { epoch, operation, result } => {
+            AdapterDelivery::NativeMigrationHistoryRead {
+                epoch,
+                operation,
+                result,
+            } => {
                 self.apply_native_migration_history(epoch, operation, result);
+            }
+            AdapterDelivery::NativeSyncHistoryRecovered { epoch, result } => {
+                self.apply_native_sync_history_recovery(epoch, result);
             }
             AdapterDelivery::NativeTransferFinished { epoch, result } => {
                 self.finish_native_transfer_worker(epoch, result);
+            }
+            AdapterDelivery::NativeDatabaseTransfer { epoch, result } => {
+                self.finish_database_transfer(epoch, result);
+            }
+            AdapterDelivery::NativeTransferSqlFileReviewed { epoch, result } => {
+                self.finish_transfer_sql_file_review(epoch, result);
+            }
+            AdapterDelivery::NativeTransferSqlFileFinished { epoch, result } => {
+                self.finish_transfer_sql_file(epoch, result);
+            }
+            AdapterDelivery::NativeMigrationProfiles { epoch, kind, result } => {
+                self.migration_profile_reply(epoch, kind, result);
             }
             AdapterDelivery::NativeCsvReviewed { epoch, result } => {
                 if crate::views::native_table_import::owns_delivery(self, epoch) {
@@ -1154,11 +1354,30 @@ impl AppState {
             AdapterDelivery::NativeSyncPreviewed { epoch, result } => {
                 self.native_transfer.sync_completed(epoch, result);
             }
+            AdapterDelivery::NativeDataSync { epoch, result } => self.finish_formal_sync(epoch, result),
+            AdapterDelivery::NativeDataSyncExplained { epoch, result } => self.finish_data_sync_explanation(epoch, result),
+            AdapterDelivery::NativeSchemaConfigSaved { epoch, result } => {
+                self.schema_config_saved(epoch, result);
+            }
+            AdapterDelivery::NativeSchemaObjectsRead { epoch, result } => {
+                self.schema_objects_read(epoch, result);
+            }
+            AdapterDelivery::NativeSchemaPlanPrepared { epoch, result } => {
+                self.schema_plan_prepared(epoch, result);
+            }
+            AdapterDelivery::NativeSchemaPlanDeployed { epoch, result } => {
+                self.schema_plan_deployed(epoch, result);
+            }
             AdapterDelivery::NativeSchemaCompared { epoch, result } => {
-                self.native_transfer.schema_completed(epoch, result);
+                if self.native_transfer.schema_tables.is_comparing() {
+                    self.schema_table_compared(epoch, result);
+                } else {
+                    self.native_transfer.embedded_schema_compared(epoch, result);
+                }
             }
             AdapterDelivery::ConnectionProbed { request_id, result } => {
-                if self.connection_dialog_open && self.connection_probe_pending
+                if self.connection_dialog_open
+                    && self.connection_probe_pending
                     && request_id == self.connection_probe_id
                 {
                     self.connection_probe_pending = false;
@@ -1205,7 +1424,7 @@ impl AppState {
                         self.manual_table_sorts.clear();
                         self.table_freeze.clear_session();
                         self.table_field_filter.clear_session();
-                        self.filter = None;
+                        self.filter = None; self.clear_structured_filters();
                         self.filter_column = 0;
                         self.filter_editor = TextEdit::new(String::new());
                         let kv = self
@@ -1223,7 +1442,7 @@ impl AppState {
                         self.cancel_query_editor_input();
                         self.rebind_scoped_table_tabs(&id, generation, &catalog);
                         self.desktop_catalog = Some(catalog.clone());
-                        self.desktop_connection = Some(id);
+                        self.desktop_connection = Some(id.clone());
                         self.navigator_value_search_session_generation = Some(generation);
                         crate::views::navigator::native_objects::attach(self, &catalog);
                         self.grid = DataGrid::new();
@@ -1231,6 +1450,7 @@ impl AppState {
                         self.table_read_error = None;
                         self.query_history.reset_context();
                         self.refresh_query_history_if_open();
+                        let from_connections = self.active == Section::Connections;
                         self.active = Section::Workspace;
                         if self.native_kv.is_some() {
                             self.tabs = Default::default();
@@ -1240,6 +1460,7 @@ impl AppState {
                             self.kv_next_page();
                             return;
                         }
+                        if self.finish_history_row_open(generation, &id, from_connections) { return; }
                         let first = catalog
                             .databases
                             .first()
@@ -1252,6 +1473,7 @@ impl AppState {
                         }
                     }
                     Err(sentence) => {
+                        self.finish_history_row_open(generation, &id, false);
                         // The page never left the connections list; the
                         // sentence lands in the adapter's notice row.
                         self.desktop_error = Some(sentence);
@@ -1293,8 +1515,14 @@ impl AppState {
             AdapterDelivery::NativeTablePage { generation, page } => {
                 self.deliver_table_page(generation, page);
             }
-            AdapterDelivery::BoundTable { generation, target, result } => {
-                if !self.bound_structure_is_current(&target) { return; }
+            AdapterDelivery::BoundTable {
+                generation,
+                target,
+                result,
+            } => {
+                if !self.bound_structure_is_current(&target) {
+                    return;
+                }
                 if let Some((waiting, owner, slot)) = &mut self.bound_table {
                     if *waiting == generation && *owner == target && slot.is_none() {
                         *slot = Some(result.clone());
@@ -1302,8 +1530,14 @@ impl AppState {
                     }
                 }
             }
-            AdapterDelivery::BoundStructure { generation, target, result } => {
-                if !self.bound_structure_is_current(&target) { return; }
+            AdapterDelivery::BoundStructure {
+                generation,
+                target,
+                result,
+            } => {
+                if !self.bound_structure_is_current(&target) {
+                    return;
+                }
                 if let Some((waiting, owner, slot)) = &mut self.bound_structure {
                     if *waiting == generation && *owner == target && slot.is_none() {
                         *slot = Some(result);
@@ -1336,6 +1570,9 @@ impl AppState {
                         entry.error = Some(error);
                     }
                 }
+            }
+            AdapterDelivery::NativeDashboardQueryRefreshed { request, result } => {
+                self.deliver_dashboard_query_refresh(request, result);
             }
             AdapterDelivery::WidgetBarsRead {
                 generation,
@@ -1423,13 +1660,17 @@ impl AppState {
                 if let Some(plan) = self.query_plan.as_mut().filter(|plan| {
                     plan.generation == generation && self.query_generation == generation
                 }) {
-                    plan.outcome = Some(result.map_err(|_| "The query plan could not be prepared.".into()));
+                    plan.outcome =
+                        Some(result.map_err(|_| "The query plan could not be prepared.".into()));
                 }
             }
             AdapterDelivery::QueryScriptPages { generation, pages } => {
-                self.deliver_to_query_editor(generation, |state| state.deliver_query_script(generation, pages));
+                self.deliver_to_query_editor(generation, |state| {
+                    state.deliver_query_script(generation, pages)
+                });
                 self.refresh_query_history_if_open();
             }
+            AdapterDelivery::HistoryRowDeleted { request, result } => self.finish_history_row_delete(request, result),
             AdapterDelivery::HistorySqlSaved { export_id, result } => {
                 self.finish_global_history_export(export_id, result);
             }
@@ -1445,7 +1686,12 @@ impl AppState {
             AdapterDelivery::NativeQueryExportSaved { result_id, result } => {
                 crate::views::workspace::native_query_export::finish(self, result_id, result);
             }
-            AdapterDelivery::QueryPage { generation, page, execution_stats, artifact } => {
+            AdapterDelivery::QueryPage {
+                generation,
+                page,
+                execution_stats,
+                artifact,
+            } => {
                 self.finish_running_query(generation, false);
                 if self.query_loading == Some(generation) {
                     self.query_loading = None;
@@ -1454,7 +1700,9 @@ impl AppState {
                     Ok(page) => {
                         state.deliver_query_result_with_stats(generation, page, execution_stats);
                         if state.query_generation == generation {
-                            if let Some(tab) = state.query_result_tabs.iter_mut()
+                            if let Some(tab) = state
+                                .query_result_tabs
+                                .iter_mut()
                                 .find(|tab| tab.generation == Some(generation))
                             {
                                 tab.artifact = artifact;
@@ -1465,7 +1713,10 @@ impl AppState {
                 });
                 self.refresh_query_history_if_open();
             }
-            AdapterDelivery::NativeWorkflowRun { generation, results } => {
+            AdapterDelivery::NativeWorkflowRun {
+                generation,
+                results,
+            } => {
                 if self.workflow_loading == Some(generation) {
                     self.workflow_loading = None;
                 }
@@ -1520,7 +1771,7 @@ impl AppState {
         self.active = Section::Workspace;
         self.close_er();
         self.table_page = 0;
-        self.filter = None;
+        self.filter = None; self.clear_structured_filters();
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
         let selected = self
@@ -1558,7 +1809,11 @@ impl AppState {
         self.table_field_filter.drop_tab(id);
         self.discard_query_editor_tab(id);
         self.query_database_targets.remove(&id);
-        if self.query_plan.as_ref().is_some_and(|plan| plan.tab_id == id) {
+        if self
+            .query_plan
+            .as_ref()
+            .is_some_and(|plan| plan.tab_id == id)
+        {
             self.query_plan = None;
         }
         if self.query_database_picker_tab == Some(id) {
@@ -1586,24 +1841,44 @@ impl AppState {
 #[cfg(test)]
 mod bound_structure_tests {
     use super::*;
-    use datazen_ui_api::{Catalog, DatabaseNode, NativeStructureTarget, SchemaNode, TableStructure};
+    use datazen_ui_api::{
+        Catalog, DatabaseNode, NativeStructureTarget, SchemaNode, TableStructure,
+    };
 
     #[test]
     fn bound_tab_reload_and_structure_never_fall_back_to_bare_jobs() {
+        use datazen_ui_api::{
+            ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+        };
         use std::{cell::RefCell, rc::Rc};
-        use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
 
         struct Capture(Rc<RefCell<Vec<AdapterJob>>>);
         impl DesktopAdapter for Capture {
-            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
-            fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage, String> {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+                Ok(vec![])
+            }
+            fn read_table_page(
+                &mut self,
+                _: &str,
+                _: u32,
+                _: u32,
+                _: Option<&ColumnSort>,
+                _: Option<&ColumnFilter>,
+            ) -> Result<TablePage, String> {
                 panic!("bound tab attempted bare synchronous read")
             }
-            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            fn commit_cells(
+                &mut self,
+                _: &str,
+                _: &[(u32, String, String)],
+            ) -> Result<u32, String> {
                 panic!("fixture is read only")
             }
             fn begin_job(&mut self, job: AdapterJob) -> bool {
-                assert!(matches!(&job, AdapterJob::ReadBoundTable { .. } | AdapterJob::ReadBoundStructure { .. }));
+                assert!(matches!(
+                    &job,
+                    AdapterJob::ReadBoundTable { .. } | AdapterJob::ReadBoundStructure { .. }
+                ));
                 self.0.borrow_mut().push(job);
                 true
             }
@@ -1615,21 +1890,42 @@ mod bound_structure_tests {
         state.active = Section::Workspace;
         state.desktop_connection = Some("real".into());
         state.navigator_value_search_session_generation = Some(11);
-        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode { name: "fixture".into(),
-            schemas: vec![SchemaNode { name: "fixture".into(), tables: vec!["shared".into()], views: vec![] }]
-        }]});
-        let target = NativeStructureTarget { connection: "real".into(), session: 11, database: "fixture".into(),
-            schema: "fixture".into(), table: "shared".into() };
+        state.desktop_catalog = Some(Catalog {
+            databases: vec![DatabaseNode {
+                name: "fixture".into(),
+                schemas: vec![SchemaNode {
+                    name: "fixture".into(),
+                    tables: vec!["shared".into()],
+                    views: vec![],
+                }],
+            }],
+        });
+        let target = NativeStructureTarget {
+            connection: "real".into(),
+            session: 11,
+            database: "fixture".into(),
+            schema: "fixture".into(),
+            table: "shared".into(),
+        };
         let id = state.open_bound_table_tab(target.clone()).unwrap();
         assert_eq!(state.tabs.selected().unwrap().id, id);
         state.table_page = 2;
-        state.filter = Some(ColumnFilter { column: "note".into(), contains: "synthetic".into() });
+        state.filter = Some(ColumnFilter {
+            column: "note".into(),
+            contains: "synthetic".into(),
+        });
         state.reload_table_page();
         let jobs = capture.borrow();
-        assert!(matches!(&jobs[0], AdapterJob::ReadBoundStructure { target: owner, .. } if owner == &target));
-        assert!(matches!(&jobs[1], AdapterJob::ReadBoundTable { target: owner, page: 0, .. } if owner == &target));
-        assert!(matches!(&jobs[2], AdapterJob::ReadBoundTable { target: owner, page: 2, filter: Some(filter), .. }
-            if owner == &target && filter.contains == "synthetic"));
+        assert!(
+            matches!(&jobs[0], AdapterJob::ReadBoundStructure { target: owner, .. } if owner == &target)
+        );
+        assert!(
+            matches!(&jobs[1], AdapterJob::ReadBoundTable { target: owner, page: 0, .. } if owner == &target)
+        );
+        assert!(
+            matches!(&jobs[2], AdapterJob::ReadBoundTable { target: owner, page: 2, filter: Some(filter), .. }
+            if owner == &target && filter.contains == "synthetic")
+        );
         drop(jobs);
         state.navigator_value_search_session_generation = Some(12);
         state.reload_table_page();
@@ -1644,22 +1940,47 @@ mod bound_structure_tests {
         state.active = Section::Workspace;
         state.desktop_connection = Some("second".into());
         state.navigator_value_search_session_generation = Some(2);
-        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode { name: "fixture".into(),
-            schemas: vec![SchemaNode { name: "fixture".into(), tables: vec!["shared".into()], views: vec![] }]
-        }]});
+        state.desktop_catalog = Some(Catalog {
+            databases: vec![DatabaseNode {
+                name: "fixture".into(),
+                schemas: vec![SchemaNode {
+                    name: "fixture".into(),
+                    tables: vec!["shared".into()],
+                    views: vec![],
+                }],
+            }],
+        });
         state.tabs.open(TabKind::Table, "shared").unwrap();
-        let target = NativeStructureTarget { connection: "second".into(), session: 2, database: "fixture".into(),
-            schema: "fixture".into(), table: "shared".into() };
-        let old = NativeStructureTarget { connection: "first".into(), session: 1, ..target.clone() };
+        let target = NativeStructureTarget {
+            connection: "second".into(),
+            session: 2,
+            database: "fixture".into(),
+            schema: "fixture".into(),
+            table: "shared".into(),
+        };
+        let old = NativeStructureTarget {
+            connection: "first".into(),
+            session: 1,
+            ..target.clone()
+        };
         state.bound_structure = Some((8, target.clone(), None));
-        let delivery = |generation, target, sql: &str| AdapterDelivery::BoundStructure { generation, target,
-            result: Ok(TableStructure { ddl: sql.into(), ..Default::default() }) };
+        let delivery = |generation, target, sql: &str| AdapterDelivery::BoundStructure {
+            generation,
+            target,
+            result: Ok(TableStructure {
+                ddl: sql.into(),
+                ..Default::default()
+            }),
+        };
         state.deliver_host_job(delivery(8, old, "wrong connection"));
         state.deliver_host_job(delivery(7, target.clone(), "wrong generation"));
         assert!(state.bound_structure.as_ref().unwrap().2.is_none());
         state.deliver_host_job(delivery(8, target.clone(), "exact"));
         state.deliver_host_job(delivery(8, target, "duplicate"));
-        assert_eq!(state.bound_structure.unwrap().2.unwrap().unwrap().ddl, "exact");
+        assert_eq!(
+            state.bound_structure.unwrap().2.unwrap().unwrap().ddl,
+            "exact"
+        );
         assert!(state.structures.is_empty());
     }
 }

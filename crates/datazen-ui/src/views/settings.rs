@@ -24,6 +24,7 @@ pub mod ai;
 // T172: the AI settings section shell (context dir, models block,
 // strict-egress safeguard).
 pub mod ai_settings_section;
+pub(crate) mod native_ai_profiles;
 // T198: the AI tool bridge switches (plugins + workflows).
 pub mod ai_tool_bridge_section;
 // T222: the appearance section (color scheme, theme packs).
@@ -242,6 +243,7 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
         "editor" => editor_section(state, theme, dark),
         "behavior" => behavior_live::view(state, dark),
         "logging" => placeholder_section("logging", t("settings.logging"), theme),
+        "ai" if state.desktop.supports_native_ai_profiles() => native_ai_profiles::view(state, dark, layer),
         "ai" => placeholder_section("ai", t("common.aiAssistant"), theme),
         "prompts" => prompts_live::view(state, dark),
         "mcpServer" => placeholder_section("mcpServer", t("settings.mcp.title"), theme),
@@ -317,6 +319,20 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         None,
     );
     let font_size = font_size_row(state, dark, &k, &mut overlays);
+    let soft_wrap = state.native_editor_soft_wrap_policy().map(|checked| {
+        settings_ui::toggle_row(
+            &k,
+            &mut overlays,
+            settings_ui::ToggleRow {
+                key: "settings-editor-soft-wrap".to_owned(),
+                label: t("settings.editorSoftWrap"),
+                hint: Some(t("settings.editorSoftWrapHint")),
+                checked,
+                disabled: false,
+            },
+            std::rc::Rc::new(AppState::save_native_editor_soft_wrap),
+        )
+    });
     col()
         .key("settings-section-editor")
         .w_full()
@@ -324,6 +340,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .child(heading)
         .child(font_size)
         .child(editor_syntax_live::font_family_row(state, &k, &mut overlays))
+        .children(soft_wrap)
         .child(editor_syntax_live::row(state, dark, &k, &mut overlays))
         .child(editor_syntax_live::completion_quote_policy_row(state, &k, &mut overlays))
         .children(editor_syntax_live::execute_shortcut_card(state, &k, &mut overlays))

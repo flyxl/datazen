@@ -248,8 +248,9 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
         k
     };
     footer
+        .label_with(move |_, ink| text(label).font(TextStyle::new(12.0, 600.0).lh(16.0)).color(ink))
         .on_press_tx(move |s: &mut AppState, tx| answer_workflow_history_clear(s, epoch, submit, tx))
-        .build(button_kit).h(32.0).key(key)
+        .build(button_kit).h(32.0).px(12.0).key(key)
         .on_key(move |s: &mut AppState, event, tx| {
             if event.key != rune::Key::Enter
                 || event.mods != rune::Mods::default()
@@ -310,6 +311,11 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         )
         .footer(workflow_confirm_footer(state, k, false))
         .footer(workflow_confirm_footer(state, k, true));
+    let dialog = if clear_history {
+        dialog.header_pad((20.0, 18.0)).footer_height(58.0).footer_pad((21.0, 12.0))
+    } else {
+        dialog
+    };
     let epoch = state.workflow_confirm_epoch;
     if owns_workflow_history_clear(state, epoch) {
         // Keep all three dismiss inputs on the same owned cancel path:

@@ -208,6 +208,118 @@ class QueryResultsLayoutJourney:
         self.expect_rendered(reopened, key="dashboard-exact-query-chart")
         self.assertEqual(self.db.read_bytes(), original)
 
+    def test_script_chart_dashboard_refreshes_only_the_attached_statement_after_expiry(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"dark"}}', encoding="utf-8",
+        )
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.executescript("CREATE TABLE r58_first(label TEXT, metric INTEGER);"
+                             "INSERT INTO r58_first VALUES ('first; statement',81);")
+        first = "SELECT label, metric FROM r58_first"
+        second = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id"
+        script = f"{first};\n{second};"
+        board_path = self.root / "dashboards.json"
+        workflow_path = self.root / "workflows.json"
+        history_path = self.root / "query-history.json"
+        sql_steps = query_steps(script)[:-2]
+        opened = [
+            *sql_steps,
+            {"t": 4.8, "type": "paste", "text": script},
+            tap(6.0, "sql-run-script"),
+            tap(8.3, "query-result-tab-2"),
+            tap(9.5, "result-workspace-view-chart"),
+            tap(10.7, "query-add-to-dashboard"),
+        ]
+        cancelled = self.replay([
+            *opened, {"t": 12.0, "type": "key", "name": "Escape"},
+        ], until=13, size="960x640")
+        self.assertFalse(visible(cancelled, key="query-add-dashboard-dialog"))
+        self.assertTrue(any(node.get("key") == "query-add-to-dashboard"
+                            and node.get("focused") for node in cancelled["elements"]))
+        self.assertFalse(board_path.exists())
+        self.assertFalse(workflow_path.exists())
+
+        saved = self.replay([*opened, tap(12.4, "add-to-dashboard-confirm")],
+                            until=14, size="960x640")
+        self.expect_rendered(saved, key="dashboard-exact-query-chart")
+        self.expect_rendered(saved, text="fixture-lin", within="dashboard-exact-query-chart")
+        self.assertFalse(visible(saved, text="first; statement", within="dashboard-exact-query-chart"))
+        document = json.loads(board_path.read_text(encoding="utf-8"))
+        (capture,) = document["query_captures"]
+        self.assertEqual(capture["source"]["statementIndex"], 1)
+        self.assertEqual(capture["source"]["columns"], ["label", "metric"])
+        recipes = workflow_path.read_bytes()
+        self.assertIn(second.encode(), recipes)
+        self.assertNotIn(first.encode(), recipes)
+        recorded = history_path.read_bytes()
+
+        # Expire only the original artifact in this isolated profile. The next
+        # process exercises repository recovery and cannot use an in-memory chart.
+        metadata = self.root / "result-artifacts" / capture["source"]["artifactId"] / "metadata.json"
+        artifact = json.loads(metadata.read_text(encoding="utf-8"))
+        artifact["expires"] = 1
+        metadata.write_text(json.dumps(artifact), encoding="utf-8")
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE r58_first")
+            db.execute("UPDATE customers SET customer_name='fresh customer' WHERE id=2")
+        after_fixture_changes = self.db.read_bytes()
+        open_board = [tap(.55, "rail-dashboards")]
+        expired = self.replay(open_board, until=2.3, size="960x640")
+        self.expect_rendered(expired, key="dashboard-exact-query-result-expired")
+        self.assertFalse(visible(expired, key="dashboard-exact-query-chart"))
+        refresh = f'dashboard-exact-query-refresh-{capture["widgetId"]}'
+        refreshed = self.replay(
+            [*open_board, tap(2.4, refresh)], until=5.7, size="960x640",
+        )
+        self.expect_rendered(refreshed, text="fresh customer", within="dashboard-exact-query-chart")
+        self.assertTrue(any(node.get("key") == refresh and node.get("focused")
+                            for node in refreshed["elements"]))
+        updated_document = json.loads(board_path.read_text(encoding="utf-8"))
+        (updated,) = updated_document["query_captures"]
+        self.assertEqual(updated["source"], capture["source"])
+        self.assertNotEqual(updated["refreshedSource"]["artifactId"], capture["source"]["artifactId"])
+        self.assertEqual(updated["refreshedSource"]["statementIndex"], 0)
+        self.assertEqual(workflow_path.read_bytes(), recipes)
+        self.assertEqual(history_path.read_bytes(), recorded)
+        self.assertEqual(self.db.read_bytes(), after_fixture_changes)
+        restarted = self.replay(open_board, until=2.3, size="960x640")
+        self.expect_rendered(restarted, text="fresh customer", within="dashboard-exact-query-chart")
+
+        other = self.root / "unexpected-target.sqlite"
+        with closing(sqlite3.connect(other)) as db, db:
+            db.executescript("CREATE TABLE customers(id INTEGER, customer_name TEXT);"
+                             "INSERT INTO customers VALUES (1,'must not be opened');")
+        profile_before = self.store.read_bytes()
+        profile["connections"][0]["database"] = str(other)
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        board_before = board_path.read_bytes()
+        denied = self.replay([*open_board, tap(2.4, refresh)], until=4.6, size="960x640")
+        self.expect_rendered(denied, key=f'dashboard-exact-query-refresh-error-{capture["widgetId"]}')
+        self.expect_rendered(denied, text="fresh customer", within="dashboard-exact-query-chart")
+        self.assertTrue(any(node.get("key") == refresh and node.get("focused")
+                            for node in denied["elements"]))
+        self.assertEqual(board_path.read_bytes(), board_before)
+        self.assertEqual(workflow_path.read_bytes(), recipes)
+        self.assertEqual(history_path.read_bytes(), recorded)
+
+        self.store.write_bytes(profile_before)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DELETE FROM customers")
+        empty = self.replay([*open_board, tap(2.4, refresh)], until=5.7, size="960x640")
+        self.expect_rendered(empty, key="chart-empty-state", within="dashboard-exact-query-chart")
+        self.assertFalse(visible(empty, text="fresh customer", within="dashboard-exact-query-chart"))
+        empty_document = json.loads(board_path.read_text(encoding="utf-8"))
+        (empty_capture,) = empty_document["query_captures"]
+        self.assertEqual(empty_capture["source"], capture["source"])
+        self.assertEqual(empty_capture["refreshedSource"]["rowCount"], 0)
+        self.assertEqual(empty_document["widgets"], updated_document["widgets"])
+        self.assertEqual(workflow_path.read_bytes(), recipes)
+        self.assertEqual(history_path.read_bytes(), recorded)
+
     def test_pinned_query_split_resizes_real_result_grid_and_survives_restart(self):
         fixture(self.store, self.db)
         with closing(sqlite3.connect(self.db)) as db, db:

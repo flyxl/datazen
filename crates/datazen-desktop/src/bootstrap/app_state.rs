@@ -85,7 +85,7 @@ pub(crate) fn build_desktop_job_host(
 ) -> Arc<datazen::jobs::JobHost> {
     let clock: Arc<dyn JobClock> = Arc::new(SystemJobClock);
     let repository: Arc<dyn datazen::jobs::JobRuntimeRepository> = Arc::new(
-        crate::store::app_db::jobs::SqliteJobRepository::new(app_db, clock.clone(), 300),
+        crate::store::app_db::jobs::repository(app_db, clock.clone(), 300),
     );
     let ledger = Arc::new(Mutex::new(BudgetLedger::new(BudgetConfig::team_default())));
     Arc::new(datazen::jobs::JobHost::new(repository, ledger, clock))

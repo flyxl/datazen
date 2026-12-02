@@ -192,36 +192,37 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
 
             // Fetch models + the manual-input checkbox (only with options).
             let remote_models = (self.slots.remote_models)(s);
-            let fetching = (self.slots.fetching_remote_models)(s);
-            let mut fetch = Button::new(if fetching {
-                t("settings.ai.fetchingModels")
-            } else {
-                t("settings.ai.fetchModels")
-            })
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Large)
-            .disabled(fetching);
-            if !fetching {
-                let on_fetch = self.slots.on_fetch_models;
-                fetch = fetch.on_press(move |state: &mut S| (on_fetch)(state));
+            if let Some(on_fetch) = self.slots.on_fetch_models {
+                let fetching = (self.slots.fetching_remote_models)(s);
+                let mut fetch = Button::new(if fetching {
+                    t("settings.ai.fetchingModels")
+                } else {
+                    t("settings.ai.fetchModels")
+                })
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Large)
+                .disabled(fetching);
+                if !fetching {
+                    fetch = fetch.on_press(move |state: &mut S| (on_fetch)(state));
+                }
+                let mut fetch_row = row()
+                    .key(format!("{}-fetch-row", self.key))
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .child(fetch.build(k).key(format!("{}-fetch-models", self.key)));
+                if !remote_models.is_empty() {
+                    let mut manual = Checkbox::new(
+                        format!("{}-model-manual", self.key),
+                        draft.manual_model_input,
+                    )
+                    .label(t("settings.ai.modelManual"));
+                    let on_toggle = self.slots.on_toggle_manual_model;
+                    manual = manual.on_toggle(move |state: &mut S| (on_toggle)(state));
+                    fetch_row = fetch_row.child(manual.build(k));
+                }
+                tab = tab.child(fetch_row);
             }
-            let mut fetch_row = row()
-                .key(format!("{}-fetch-row", self.key))
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(fetch.build(k).key(format!("{}-fetch-models", self.key)));
-            if !remote_models.is_empty() {
-                let mut manual = Checkbox::new(
-                    format!("{}-model-manual", self.key),
-                    draft.manual_model_input,
-                )
-                .label(t("settings.ai.modelManual"));
-                let on_toggle = self.slots.on_toggle_manual_model;
-                manual = manual.on_toggle(move |state: &mut S| (on_toggle)(state));
-                fetch_row = fetch_row.child(manual.build(k));
-            }
-            tab = tab.child(fetch_row);
 
             // Model: the select while options exist and the manual toggle is
             // off; the free-text input otherwise.

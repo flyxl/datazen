@@ -1255,6 +1255,106 @@ steps:
         with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as database:
             self.assertEqual(database.execute(query).fetchone(), ("edited-after-run",))
 
+    def test_native_compact_workflow_clear_uses_encrypted_model_settings_and_real_history(self):
+        """Configure a model through the AI aside and exercise the saved history."""
+        from offline import fill
+
+        fixture(self.store, self.db)
+        settings = self.root / "settings.json"
+        history = self.root / "workflow-run-history.json"
+        profiles = self.root / "ai" / "profiles.enc"
+        profile_key = profiles.with_name(".key")
+        workflow = "Synthetic Workflow"
+        run_id = "compact-fixture"
+        row = f"workflow-history-tab-item-{run_id}"
+        clear = "workflow-history-tab-clear"
+        history_tab = "ai-workflow-history-tab"
+        modal = "workflow-confirm-dialog"
+        history.write_text(json.dumps([{
+            "id": run_id,
+            "workflowId": "r57-workflow",
+            "workflowName": workflow,
+            "variables": {},
+            "createdAt": "2026-12-02T00:00:00Z",
+            "result": {"success": True, "finalOutput": "", "steps": [], "totalTimeMs": 12},
+        }]), encoding="utf-8")
+        saved_history = history.read_bytes()
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}}),
+                            encoding="utf-8")
+
+        aside = [tap(.5, "conn-open-e2e-sqlite"), tap(2.6, "conn-toolbar-ai")]
+        unconfigured = self.replay(aside, until=3.6)
+        self.expect_rendered(unconfigured, key="ai-not-configured-settings")
+        self.assertFalse(visible(unconfigured, key="ai-tab-workflows"))
+        self.assertFalse(profiles.exists())
+
+        # The form is the actual Settings surface, reached from the empty AI
+        # aside. The fixture makes no remote model request.
+        name = "Fixture R57 provider"
+        secret = "generated-offline-r57-value"
+        configure = [*aside, tap(3.8, "ai-not-configured-settings"),
+                     tap(5.0, "add-ai-model-button"),
+                     *fill(6.0, "ai-profile-form-name", name),
+                     *fill(7.4, "ai-profile-form-api-key", secret),
+                     *fill(8.8, "ai-profile-form-model", "fixture-model"),
+                     tap(10.3, "ai-profile-save")]
+        configured = self.replay(configure, until=11.6, size="960x640")
+        self.assertFalse(visible(configured, key="model-profile-dialog"))
+        self.expect_rendered(configured, text=name, within="settings-native-ai")
+        ciphertext = profiles.read_bytes()
+        self.assertNotIn(secret.encode(), ciphertext)
+        self.assertNotIn(name.encode(), ciphertext)
+        self.assertTrue(profile_key.is_file())
+
+        protected = {path: path.read_bytes() for path in (self.db, self.store, profiles, profile_key)}
+        compact = [*aside, tap(3.7, "ai-tab-workflows"), tap(4.8, history_tab)]
+        ask = [*compact, key(5.45, "Tab"),
+               {"t": 6.1, "type": "key", "name": " ", "code": "Space"}]
+
+        def expect_focus(tree, target):
+            self.assertTrue(any(node.get("key") == target and node.get("focused")
+                                for node in tree["elements"]), f"Expected focus on {target}")
+
+        for theme, size in (("light", "1440x900"), ("dark", "960x640")):
+            with self.subTest(theme=theme, size=size):
+                settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": theme}}),
+                                    encoding="utf-8")
+                review = self.replay(ask, until=7.1, size=size)
+                self.expect_rendered(review, key=row)
+                self.expect_rendered(review, key=f"{modal}-title", text="Clear history")
+                self.expect_rendered(review, key=f"{modal}-message", text="Clear all execution history?")
+                expect_focus(review, f"{modal}-close")
+                self.assertEqual(self._settled_rect(review, modal)[2], 512)
+
+                dismissed = self.replay([*ask, key(7.3, "Escape")], until=8.4, size=size)
+                self.assertFalse(visible(dismissed, key=modal))
+                self.expect_rendered(dismissed, key=row)
+                expect_focus(dismissed, clear)
+                self.assertEqual(history.read_bytes(), saved_history)
+
+        submitted = self.replay([*ask, key(7.3, "Tab"), key(7.9, "Tab"), key(8.5, "Enter")],
+                                until=9.6, size="960x640")
+        self.expect_rendered(submitted, key="workflow-history-tab-empty")
+        self.assertFalse(visible(submitted, key=modal))
+        self.assertFalse(visible(submitted, key=row))
+        expect_focus(submitted, history_tab)
+        self.assertEqual(json.loads(history.read_bytes()), [])
+
+        reopened = self.replay(compact, until=5.7, size="960x640")
+        self.expect_rendered(reopened, key="workflow-history-tab-empty")
+        self.assertFalse(visible(reopened, key=clear))
+        for path, expected in protected.items():
+            self.assertEqual(path.read_bytes(), expected, str(path.name))
+
+        # A damaged history stays visible as a read failure and never
+        # exposes a destructive action against an unreadable store.
+        invalid_history = b'{'
+        history.write_bytes(invalid_history)
+        unreadable = self.replay(compact, until=5.7, size="960x640")
+        self.expect_rendered(unreadable, key="ai-workflow-history-error")
+        self.assertFalse(visible(unreadable, key=clear))
+        self.assertEqual(history.read_bytes(), invalid_history)
+
     def test_live_sqlite_workflow_can_plot_and_return_to_its_result_table(self):
         """Use the native connection and execution worker, not a seeded report."""
         fixture(self.store, self.db)

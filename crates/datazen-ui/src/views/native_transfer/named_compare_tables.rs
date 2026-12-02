@@ -91,7 +91,7 @@ mod tests {
             choice,
             identity: identity.into(),
             tables: tables.iter().map(|table| (*table).into()).collect(),
-            columns: vec!["id".into()],
+            columns: vec!["id".into()], column_types: Vec::new(), primary_keys: vec!["id".into()],
             read_only: true,
             sql_scope: None,
         }

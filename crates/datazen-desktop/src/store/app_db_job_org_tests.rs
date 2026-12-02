@@ -31,7 +31,7 @@ fn organization_filter(organization: &str) -> datazen::jobs::domain::job::JobFil
 #[tokio::test]
 async fn admission_stamps_the_context_organization_onto_the_persisted_row() {
     let temp = tempfile::tempdir().unwrap();
-    let repo = repository(temp.path(), clock(), 30);
+    let (repo, db) = repository_and_db(temp.path(), clock(), 30);
     let ctx = request_context();
     let id = JobId::new("job-org-stamp");
     // 调用方自报的组织必须被覆盖：落库归属只来自请求上下文（INV-01）。
@@ -40,9 +40,7 @@ async fn admission_stamps_the_context_organization_onto_the_persisted_row() {
     repo.accept(&ctx, forged, &idempotency_key("org-stamp"))
         .await
         .unwrap();
-    let stored: String = repo
-        .db
-        .with_conn(|c| {
+    let stored: String = db.with_conn(|c| {
             Ok(c.query_row(
                 "SELECT organization_id FROM jobs WHERE job_id='job-org-stamp'",
                 [],

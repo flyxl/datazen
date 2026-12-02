@@ -1,8 +1,11 @@
 //! SQLite endpoint selection and results for the live native tools.
+use std::collections::BTreeMap;
+use crate::components::migration::migration_endpoints_bar::SelectSlot;
 use crate::state_def::AppState;
 use datazen_ui_api::native_transfer::{
-    NativeSchemaDiff, NativeSyncPreview, NativeTransferRequest, SqliteReadComparison,
-    SqliteSchemaCatalogFailure, TransferCatalog, TransferChoice, TransferEndpoint, TransferSide,
+    NativeSchemaDiff, NativeSyncHistoryRecovery, NativeSyncHistoryReview, NativeSyncPreview,
+    NativeSqlScope, NativeTransferRequest, NativeTransferReview, SqliteReadComparison, SqliteSchemaCatalogFailure, TransferCatalog,
+    TransferChoice, TransferEndpoint, TransferSide,
 };
 use datazen_ui_api::AdapterJob;
 
@@ -15,6 +18,7 @@ pub(crate) struct EndpointState {
     pub column: usize,
     epoch: u32,
     expected_named_identity: Option<String>,
+    expected_database_catalog: Option<(String, Option<NativeSqlScope>)>,
     schema_request: bool,
     schema_file: Option<String>,
 }
@@ -28,7 +32,7 @@ impl EndpointState {
             .map(String::as_str)
     }
 
-    fn endpoint(&self) -> Option<TransferEndpoint> {
+    pub(crate) fn endpoint(&self) -> Option<TransferEndpoint> {
         let catalog = self.catalog.as_ref()?;
         Some(TransferEndpoint {
             connection_id: catalog.choice.connection_id.clone(),
@@ -47,6 +51,20 @@ pub(crate) enum NativeTool {
     SyncPreview,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum MigrationStep {
+    #[default]
+    Endpoints,
+    Setup,
+    Objects,
+    Mapping,
+    Compare,
+    Plan,
+    Deploy,
+    Preview,
+    Result,
+}
+
 pub(crate) enum MigrationHistoryLoad {
     Loading,
     Ready {
@@ -56,10 +74,38 @@ pub(crate) enum MigrationHistoryLoad {
     Error,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum SyncRecoveryScope {
+    Restored,
+    Review(NativeSyncHistoryReview),
+    Reviewed,
+}
+
 #[derive(Default)]
 pub(crate) struct NativeTransferState {
+    pub(crate) schema_config: crate::native_schema_config::SchemaConfigForm,
+    pub(crate) schema_objects: crate::native_schema_objects_state::SchemaObjectsForm,
+    pub(crate) schema_deployment: crate::native_schema_deploy_state::SchemaDeployForm,
+    pub(crate) formal_sync: crate::native_data_sync_state::FormalSync,
+    pub(crate) sync_explanation: crate::native_data_sync_explanation::Explanation,
+    pub(crate) profiles: crate::native_migration_profiles::ProfileForm,
+    pub(crate) source_selections: BTreeMap<String, crate::native_transfer_source::SourceDraft>,
+    pub(crate) database_transfer: crate::native_database_transfer_state::DatabaseForm,
+    pub(crate) sql_file: crate::native_transfer_sql_file::SqlFileForm,
+    pub(crate) step: MigrationStep,
+    pub(crate) endpoint_picker: Option<SelectSlot>,
+    pub(crate) transfer_object_skipped: bool,
+    pub(crate) sync_excluded_tables: std::collections::HashSet<String>,
+    pub(crate) sync_profile_pairs: Option<Vec<datazen_ui_api::native_data_sync::TablePair>>,
+    pub(crate) schema_tables: crate::native_schema_tables::SchemaTables,
+    pub(crate) standalone_target_picker: bool,
+    pub(crate) transfer_mapping_focus: Option<bool>,
+    pub(crate) confirm_open: bool,
     pub(crate) history: Option<MigrationHistoryLoad>,
     pub(crate) history_epoch: u64,
+    pub(crate) history_reconciling: bool,
+    pub(crate) history_reconcile_error: Option<&'static str>,
+    pub(crate) sync_recovery_scope: Option<SyncRecoveryScope>,
     pub(crate) worker_error_epoch: Option<u32>,
     pub source: EndpointState,
     pub target: EndpointState,
@@ -68,6 +114,7 @@ pub(crate) struct NativeTransferState {
     pub confirming: Option<NativeTransferRequest>,
     pub running: bool,
     pub reviewing: Option<NativeTransferRequest>,
+    pub reviewed_transfer: Option<NativeTransferReview>,
     pub error: Option<String>,
     pub inserted: Option<u64>,
     pub tool: NativeTool,
@@ -78,7 +125,7 @@ pub(crate) struct NativeTransferState {
     pub sync_error: Option<String>,
     pub sync_preview: Option<NativeSyncPreview>,
     sync_request_owner: Option<SqliteReadComparison>,
-    compare_epoch: u32,
+    pub(crate) compare_epoch: u32,
     epoch: u32,
 }
 
@@ -97,17 +144,26 @@ impl NativeTransferState {
         }
     }
 
-    pub(crate) fn sqlite_transfer_catalog_lease(&self, side: TransferSide) -> Option<(u32, &TransferCatalog)> {
+    pub(crate) fn sqlite_transfer_catalog_lease(
+        &self,
+        side: TransferSide,
+    ) -> Option<(u32, &TransferCatalog)> {
         self.named_sqlite_catalog_lease(NativeTool::Transfer, side)
     }
 
     pub(crate) fn named_sqlite_catalog_lease(
-        &self, tool: NativeTool, side: TransferSide,
+        &self,
+        tool: NativeTool,
+        side: TransferSide,
     ) -> Option<(u32, &TransferCatalog)> {
         let endpoint = self.side(side);
         let catalog = endpoint.catalog.as_ref()?;
-        if self.tool != tool || self.busy() || endpoint.loading || endpoint.error.is_some()
-            || catalog.identity.is_empty() || catalog.sql_scope.is_some()
+        if self.tool != tool
+            || self.busy()
+            || endpoint.loading
+            || endpoint.error.is_some()
+            || catalog.identity.is_empty()
+            || catalog.sql_scope.is_some()
             || endpoint.active.as_ref() != Some(&catalog.choice)
         {
             return None;
@@ -115,12 +171,23 @@ impl NativeTransferState {
         Some((endpoint.epoch, catalog))
     }
 
-    pub(crate) fn schema_catalog_retry_owner(&self, side: TransferSide) -> Option<(u32, TransferChoice, String)> {
+    pub(crate) fn schema_catalog_retry_owner(
+        &self,
+        side: TransferSide,
+    ) -> Option<(u32, TransferChoice, String)> {
         let endpoint = self.side(side);
-        if self.tool != NativeTool::SchemaDiff || self.busy() || endpoint.loading || endpoint.error.is_none() {
+        if self.tool != NativeTool::SchemaDiff
+            || self.busy()
+            || endpoint.loading
+            || endpoint.error.is_none()
+        {
             return None;
         }
-        Some((endpoint.epoch, endpoint.active.clone()?, endpoint.schema_file.clone()?))
+        Some((
+            endpoint.epoch,
+            endpoint.active.clone()?,
+            endpoint.schema_file.clone()?,
+        ))
     }
 
     pub fn busy(&self) -> bool {
@@ -129,6 +196,68 @@ impl NativeTransferState {
             || self.running
             || self.comparing_schema
             || self.previewing_sync
+            || self.history_reconciling
+            || self.database_transfer.busy()
+            || self.sql_file.busy()
+            || self.schema_deployment.busy()
+            || self.schema_objects.busy()
+            || self.formal_sync.busy()
+    }
+
+    pub(crate) fn migration_history_pending(&self) -> bool {
+        matches!(self.history, Some(MigrationHistoryLoad::Loading)) || self.history_reconciling
+    }
+
+    pub(crate) fn needs_sync_scope_review(&self) -> bool {
+        matches!(self.sync_recovery_scope, Some(SyncRecoveryScope::Review(_)))
+    }
+
+    pub(crate) fn can_review_sync_scope(&self) -> bool {
+        self.tool == NativeTool::SyncPreview
+            && self.needs_sync_scope_review()
+            && !self.busy()
+            && !self.source.loading
+            && !self.target.loading
+            && self.comparison_request().is_ok()
+    }
+
+    pub(crate) fn restore_sync_history_scope(&mut self, recovery: NativeSyncHistoryRecovery) {
+        use NativeSyncHistoryRecovery::{Restored, ReviewScope};
+        let (source, target, scope) = match recovery {
+            Restored { source, target } => {
+                (Some(source), Some(target), SyncRecoveryScope::Restored)
+            }
+            ReviewScope {
+                source,
+                target,
+                reason,
+            } => (source, target, SyncRecoveryScope::Review(reason)),
+        };
+        for (endpoint, catalog) in [(&mut self.source, source), (&mut self.target, target)] {
+            *endpoint = EndpointState {
+                active: catalog.as_ref().map(|catalog| catalog.choice.clone()),
+                catalog,
+                epoch: endpoint.epoch.wrapping_add(1),
+                ..Default::default()
+            };
+        }
+        self.pairs.clear();
+        self.mapping = Default::default();
+        self.error = None;
+        self.inserted = None;
+        self.reset_schema_selection();
+        self.schema_diff = None;
+        self.schema_error = None;
+        self.sync_preview = None;
+        self.sync_error = None;
+        self.sync_excluded_tables.clear();
+        self.sync_profile_pairs = None;
+        self.source_selections.clear();
+        self.sync_recovery_scope = Some(scope);
+        self.sync_request_owner = None;
+        if self.source.catalog.is_some() && self.target.catalog.is_some() {
+            self.step = MigrationStep::Objects;
+        }
     }
 
     pub fn read_completed(
@@ -137,27 +266,62 @@ impl NativeTransferState {
         side: TransferSide,
         result: Result<TransferCatalog, String>,
     ) {
+        let needs_scope = self.tool == NativeTool::SyncPreview && self.needs_sync_scope_review();
         let endpoint = self.side_mut(side);
         if epoch != endpoint.epoch || !endpoint.loading || endpoint.schema_request {
             return;
         }
         endpoint.loading = false;
         let expected = endpoint.expected_named_identity.take();
+        let expected_database = endpoint.expected_database_catalog.take();
         match result {
-            Ok(catalog) if expected.as_ref().is_some_and(|id| id != &catalog.identity)
-                || (expected.is_some() && (endpoint.active.as_ref() != Some(&catalog.choice) || catalog.sql_scope.is_some())) => {
-                endpoint.error = Some("The selected SQLite file or table changed. Select the connection again.".into());
+            Ok(catalog)
+                if expected.as_ref().is_some_and(|id| id != &catalog.identity)
+                    || (expected.is_some()
+                        && (endpoint.active.as_ref() != Some(&catalog.choice)
+                            || catalog.sql_scope.is_some())) =>
+            {
+                endpoint.error = Some(
+                    "The selected SQLite file or table changed. Select the connection again."
+                        .into(),
+                );
             }
-            Ok(catalog) => {
+            Ok(catalog) if expected_database.is_some_and(|(identity, scope)| {
+                catalog.identity != identity || catalog.sql_scope != scope
+                    || endpoint.active.as_ref() != Some(&catalog.choice)
+            }) => {
+                endpoint.error = Some(
+                    "The selected database scope changed. Reopen the connection to review its tables.".into(),
+                );
+            }
+            Ok(mut catalog) => {
+                if needs_scope
+                    && endpoint
+                        .active
+                        .as_ref()
+                        .is_some_and(|choice| choice.table.is_none())
+                {
+                    catalog.choice.table = None;
+                    catalog.columns.clear();
+                }
                 endpoint.active = Some(catalog.choice.clone());
                 endpoint.catalog = Some(catalog);
             }
             Err(error) => endpoint.error = Some(error),
         }
+        if self.tool == NativeTool::Transfer
+            && self.step == MigrationStep::Mapping
+            && !self.sql_file.active
+            && !self.mapping.open
+        {
+            self.toggle_mapping_editor();
+        }
     }
 
     pub fn schema_catalog_read_completed(
-        &mut self, epoch: u32, side: TransferSide,
+        &mut self,
+        epoch: u32,
+        side: TransferSide,
         result: Result<TransferCatalog, SqliteSchemaCatalogFailure>,
     ) {
         let endpoint = self.side_mut(side);
@@ -168,21 +332,36 @@ impl NativeTransferState {
         endpoint.schema_request = false;
         let expected = endpoint.schema_file.take();
         match result {
-            Ok(catalog) if endpoint.active.as_ref().is_some_and(|choice| {
-                choice.connection_id == catalog.choice.connection_id
-                    && choice.table.as_ref().is_none_or(|table| catalog.choice.table.as_ref() == Some(table))
-            }) && !catalog.identity.is_empty() && catalog.sql_scope.is_none()
-                && expected.as_ref().is_none_or(|file| file == &catalog.identity) => {
+            Ok(catalog)
+                if endpoint.active.as_ref().is_some_and(|choice| {
+                    choice.connection_id == catalog.choice.connection_id
+                        && choice
+                            .table
+                            .as_ref()
+                            .is_none_or(|table| catalog.choice.table.as_ref() == Some(table))
+                }) && !catalog.identity.is_empty()
+                    && catalog.sql_scope.is_none()
+                    && expected
+                        .as_ref()
+                        .is_none_or(|file| file == &catalog.identity) =>
+            {
                 endpoint.active = Some(catalog.choice.clone());
                 endpoint.catalog = Some(catalog);
             }
-            Err(failure) if failure.retry_file.as_ref().is_none_or(|file| {
-                !file.is_empty() && expected.as_ref().is_none_or(|earlier| earlier == file)
-            }) => {
+            Err(failure)
+                if failure.retry_file.as_ref().is_none_or(|file| {
+                    !file.is_empty() && expected.as_ref().is_none_or(|earlier| earlier == file)
+                }) =>
+            {
                 endpoint.schema_file = failure.retry_file;
                 endpoint.error = Some(failure.message);
             }
-            _ => endpoint.error = Some("Could not verify the selected SQLite file. Select the connection again.".into()),
+            _ => {
+                endpoint.error = Some(
+                    "Could not verify the selected SQLite file. Select the connection again."
+                        .into(),
+                )
+            }
         }
     }
 
@@ -197,7 +376,7 @@ impl NativeTransferState {
         }
     }
 
-    pub fn review_completed(&mut self, epoch: u32, result: Result<String, String>) {
+    pub fn review_completed(&mut self, epoch: u32, result: Result<NativeTransferReview, String>) {
         if epoch != self.epoch {
             return;
         }
@@ -205,15 +384,16 @@ impl NativeTransferState {
             return;
         };
         match result {
-            Ok(fingerprint) => {
-                request.reviewed_schema = Some(fingerprint);
+            Ok(review) => {
+                request.reviewed_schema = Some(review.fingerprint.clone());
+                self.reviewed_transfer = Some(review);
                 self.confirming = Some(request);
             }
             Err(error) => self.error = Some(error),
         }
     }
 
-    pub fn schema_completed(&mut self, epoch: u32, result: Result<NativeSchemaDiff, String>) {
+    pub(crate) fn embedded_schema_compared(&mut self, epoch: u32, result: Result<NativeSchemaDiff, String>) {
         if epoch != self.compare_epoch || !self.comparing_schema {
             return;
         }
@@ -230,18 +410,24 @@ impl NativeTransferState {
         }
         self.previewing_sync = false;
         let owner = self.sync_request_owner.take();
-        if self.tool != NativeTool::SyncPreview || owner.is_none() || self.comparison_request().ok() != owner {
+        if self.tool != NativeTool::SyncPreview
+            || owner.is_none()
+            || self.comparison_request().ok() != owner
+        {
             self.sync_preview = None;
             self.sync_error = None;
             return;
         }
         match result {
-            Ok(preview) => self.sync_preview = Some(preview),
+            Ok(preview) => {
+                self.sync_preview = Some(preview);
+                self.sync_recovery_scope = None;
+            }
             Err(error) => self.sync_error = Some(error),
         }
     }
 
-    fn comparison_request(&self) -> Result<SqliteReadComparison, String> {
+    pub(crate) fn comparison_request(&self) -> Result<SqliteReadComparison, String> {
         let (Some(source), Some(target)) = (self.source.endpoint(), self.target.endpoint()) else {
             return Err("Select an existing source and target table.".into());
         };
@@ -300,6 +486,7 @@ impl NativeTransferState {
         self.worker_error_epoch = None;
         self.error = None;
         self.inserted = None;
+        self.reviewed_transfer = None;
         let (Some(source), Some(target)) = (self.source.endpoint(), self.target.endpoint()) else {
             self.error = Some("Select an existing source and target table.".into());
             return;
@@ -316,13 +503,27 @@ impl NativeTransferState {
         } else if self.pairs.is_empty() {
             self.error = Some("Add at least one column mapping.".into());
         } else {
+            let source_selection = match self.source_selection(&source.table) {
+                Ok(selection) => selection,
+                Err(message) => {
+                    self.error = Some(message.into());
+                    return;
+                }
+            };
             let request = NativeTransferRequest {
                 source,
                 target,
                 columns: self.pairs.clone(),
+                options: datazen_ui_api::native_transfer::NativeDatabaseTransferOptions {
+                    batch_size: self.profiles.transfer_options.batch_size,
+                    stop_on_error: self.profiles.transfer_options.stop_on_error,
+                },
+                source_selection,
                 reviewed_schema: None,
             };
-            if request.source.sql_scope.is_some() || request.target.sql_scope.is_some() {
+            if request.source.sql_scope.is_some() || request.target.sql_scope.is_some()
+                || matches!(self.step, MigrationStep::Mapping | MigrationStep::Preview)
+            {
                 self.reviewing = Some(request);
             } else {
                 self.confirming = Some(request);
@@ -333,7 +534,8 @@ impl NativeTransferState {
 
 impl AppState {
     pub(crate) fn native_transfer_error_scope(&self) -> bool {
-        self.active == crate::types::Section::Tools && !self.native_tools_backup_open
+        self.active == crate::types::Section::Tools
+            && !self.native_tools_backup_open
             && self.native_transfer.tool == NativeTool::Transfer
             && self.desktop.supports_native_transfer()
     }
@@ -342,7 +544,11 @@ impl AppState {
         self.native_transfer.worker_error_epoch = None;
     }
 
-    pub(crate) fn finish_native_transfer_worker(&mut self, epoch: u32, result: Result<u64, String>) {
+    pub(crate) fn finish_native_transfer_worker(
+        &mut self,
+        epoch: u32,
+        result: Result<u64, String>,
+    ) {
         let show_dialog = self.native_transfer_error_scope() && result.is_err();
         let transfer = &mut self.native_transfer;
         if transfer.running && transfer.epoch == epoch {
@@ -351,20 +557,36 @@ impl AppState {
         transfer.run_completed(epoch, result);
     }
 
-
     pub(crate) fn choose_sqlite_transfer_table(
-        &mut self, side: TransferSide, epoch: u32, identity: &str, choice: TransferChoice,
+        &mut self,
+        side: TransferSide,
+        epoch: u32,
+        identity: &str,
+        choice: TransferChoice,
     ) {
         self.choose_named_sqlite_table(NativeTool::Transfer, side, epoch, identity, choice);
     }
 
     pub(crate) fn choose_named_sqlite_table(
-        &mut self, tool: NativeTool, side: TransferSide, epoch: u32, identity: &str, choice: TransferChoice,
+        &mut self,
+        tool: NativeTool,
+        side: TransferSide,
+        epoch: u32,
+        identity: &str,
+        choice: TransferChoice,
     ) {
-        let Some((current, catalog)) = self.native_transfer.named_sqlite_catalog_lease(tool, side) else { return; };
-        if current != epoch || catalog.identity != identity || catalog.choice.connection_id != choice.connection_id
+        let Some((current, catalog)) = self.native_transfer.named_sqlite_catalog_lease(tool, side)
+        else {
+            return;
+        };
+        if current != epoch
+            || catalog.identity != identity
+            || catalog.choice.connection_id != choice.connection_id
             || catalog.choice == choice
-            || !choice.table.as_ref().is_some_and(|name| !name.is_empty() && catalog.tables.contains(name))
+            || !choice
+                .table
+                .as_ref()
+                .is_some_and(|name| !name.is_empty() && catalog.tables.contains(name))
         {
             return;
         }
@@ -375,32 +597,162 @@ impl AppState {
         }
     }
 
-    pub(crate) fn retry_schema_catalog(&mut self, side: TransferSide, lease: u32, choice: TransferChoice, file: String) {
-        if self.native_transfer.schema_catalog_retry_owner(side).as_ref() != Some(&(lease, choice.clone(), file.clone())) {
+    pub(crate) fn retry_schema_catalog(
+        &mut self,
+        side: TransferSide,
+        lease: u32,
+        choice: TransferChoice,
+        file: String,
+    ) {
+        if self
+            .native_transfer
+            .schema_catalog_retry_owner(side)
+            .as_ref()
+            != Some(&(lease, choice.clone(), file.clone()))
+        {
             return;
         }
         self.choose_transfer_catalog(side, choice, false, None, Some(file));
     }
 
     pub(crate) fn choose_transfer(&mut self, side: TransferSide, choice: TransferChoice) {
-        let allow_sql = self.native_transfer.tool == NativeTool::Transfer;
+        let allow_sql = self.native_transfer.tool == NativeTool::Transfer
+            || (self.native_transfer.tool == NativeTool::SyncPreview
+                && self.desktop.supports_native_data_sync()
+                && self.visible_connections().iter().any(|profile| {
+                    profile.id == choice.connection_id && profile.engine != "sqlite"
+                }))
+            || (self.native_transfer.tool == NativeTool::SchemaDiff
+                && self.desktop.supports_native_schema_deploy()
+                && self.visible_connections().iter().any(|profile| {
+                    profile.id == choice.connection_id && matches!(profile.engine.as_str(), "postgresql" | "mysql")
+                }));
         self.choose_transfer_catalog(side, choice, allow_sql, None, None);
     }
 
-    fn choose_transfer_catalog(&mut self, side: TransferSide, choice: TransferChoice, allow_sql: bool, expected_identity: Option<String>, schema_file: Option<String>) {
+    pub(crate) fn choose_migration_connection(
+        &mut self,
+        side: TransferSide,
+        connection_id: String,
+    ) {
+        let state = &mut self.native_transfer;
+        state.endpoint_picker = None;
+        if state.busy() {
+            return;
+        }
+        if state
+            .side(side)
+            .catalog
+            .as_ref()
+            .is_some_and(|catalog| catalog.choice.connection_id == connection_id)
+        {
+            return;
+        }
+        if connection_id.is_empty() {
+            state.schema_objects.clear();
+            state.database_transfer = Default::default();
+            self.desktop.discard_native_transfer_confirmation();
+            if side == TransferSide::Source {
+                state.source_selections.clear();
+            }
+            let endpoint = state.side_mut(side);
+            *endpoint = EndpointState {
+                epoch: endpoint.epoch.wrapping_add(1),
+                ..Default::default()
+            };
+            state.mapping = Default::default();
+            state.pairs.clear();
+            state.error = None;
+            state.inserted = None;
+            state.reset_schema_selection();
+            state.schema_diff = None;
+            state.schema_error = None;
+            state.sync_preview = None;
+            state.sync_error = None;
+        } else {
+            self.choose_transfer(
+                side,
+                TransferChoice {
+                    connection_id,
+                    table: None,
+                },
+            );
+        }
+    }
+
+    fn choose_transfer_catalog(
+        &mut self,
+        side: TransferSide,
+        choice: TransferChoice,
+        allow_sql: bool,
+        expected_identity: Option<String>,
+        schema_file: Option<String>,
+    ) {
+        if self.native_transfer.busy() {
+            return;
+        }
+        let expected_database_catalog = if self.using_database_transfer() && choice.table.is_some() {
+            self.native_transfer.side(side).catalog.as_ref()
+                .filter(|catalog| catalog.choice.connection_id == choice.connection_id)
+                .map(|catalog| (catalog.identity.clone(), catalog.sql_scope.clone()))
+        } else {
+            None
+        };
+        if self.native_transfer.tool == NativeTool::SchemaDiff {
+            self.invalidate_schema_plan();
+            if self.native_transfer.side(side).active.as_ref()
+                .is_none_or(|active| active.connection_id != choice.connection_id)
+            {
+                self.native_transfer.schema_objects.clear();
+            }
+        }
+        if self.native_transfer.tool == NativeTool::SyncPreview {
+            self.reset_formal_sync();
+        }
+        if side == TransferSide::Source
+            && self.native_transfer.sql_file.active
+            && self.native_transfer.source.active.as_ref()
+                .is_none_or(|old| old.connection_id != choice.connection_id)
+        {
+            self.native_transfer.sql_file.clear_tables();
+        }
         let state = &mut self.native_transfer;
         if state.busy() {
             return;
+        }
+        if side == TransferSide::Source
+            && state.source.active.as_ref().is_none_or(|active| active.connection_id != choice.connection_id)
+        {
+            state.source_selections.clear();
+        }
+        if state.side(side).active.as_ref().is_none_or(|active| active.connection_id != choice.connection_id) {
+            state.database_transfer = Default::default();
         }
         state.pairs.clear();
         state.mapping = Default::default();
         state.error = None;
         state.inserted = None;
+        state.reset_schema_selection();
         state.schema_diff = None;
         state.schema_error = None;
         state.sync_preview = None;
         state.sync_error = None;
-        let schema_request = state.tool == NativeTool::SchemaDiff;
+        state.sync_excluded_tables.clear();
+        state.sync_profile_pairs = None;
+        if side == TransferSide::Source {
+            state.transfer_object_skipped = false;
+            state.sync_excluded_tables.clear();
+            state.sync_profile_pairs = None;
+        }
+        state.standalone_target_picker = false;
+        let schema_request = state.tool == NativeTool::SchemaDiff && !allow_sql;
+        if state.tool == NativeTool::SyncPreview && state.sync_recovery_scope.is_some() {
+            if !state.needs_sync_scope_review() {
+                state.sync_recovery_scope = Some(SyncRecoveryScope::Review(
+                    NativeSyncHistoryReview::UnavailableScope,
+                ));
+            }
+        }
         let entry = state.side_mut(side);
         let epoch = entry.epoch.wrapping_add(1);
         *entry = EndpointState {
@@ -408,22 +760,44 @@ impl AppState {
             loading: true,
             epoch,
             expected_named_identity: expected_identity.clone(),
+            expected_database_catalog,
             schema_request,
             schema_file: schema_file.clone(),
             ..Default::default()
         };
         let job = if schema_request {
-            AdapterJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file: schema_file }
+            AdapterJob::ReadSqliteSchemaCatalog {
+                epoch,
+                side,
+                choice,
+                expected_file: schema_file,
+            }
         } else if let Some(expected_identity) = expected_identity {
-            AdapterJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity }
+            AdapterJob::ReadNamedSqliteTransferTable {
+                epoch,
+                side,
+                choice,
+                expected_identity,
+            }
         } else {
-            AdapterJob::ReadNativeTransfer { epoch, side, choice, allow_sql }
+            AdapterJob::ReadNativeTransfer {
+                epoch,
+                side,
+                choice,
+                allow_sql,
+            }
         };
         if !self.desktop.begin_job(job) {
             if schema_request {
-                state.schema_catalog_read_completed(epoch, side, Err(SqliteSchemaCatalogFailure {
-                    message: "Cannot start the catalog read. Select the connection again.".into(), retry_file: None,
-                }));
+                state.schema_catalog_read_completed(
+                    epoch,
+                    side,
+                    Err(SqliteSchemaCatalogFailure {
+                        message: "Cannot start the catalog read. Select the connection again."
+                            .into(),
+                        retry_file: None,
+                    }),
+                );
             } else {
                 state.read_completed(epoch, side, Err("Cannot start the catalog read.".into()));
             }
@@ -442,21 +816,36 @@ impl AppState {
                 // previous surface even if we later return to the same tool.
                 endpoint.epoch = endpoint.epoch.wrapping_add(1);
                 if tool != NativeTool::Transfer
-                    && endpoint.catalog.as_ref().is_some_and(|c| c.sql_scope.is_some())
+                    && endpoint
+                        .catalog
+                        .as_ref()
+                        .is_some_and(|c| c.sql_scope.is_some())
                 {
-                    *endpoint = EndpointState { epoch: endpoint.epoch, ..Default::default() };
+                    *endpoint = EndpointState {
+                        epoch: endpoint.epoch,
+                        ..Default::default()
+                    };
                     state.pairs.clear();
                 }
             }
             // An intervening transfer can change the same table pair.
             state.sync_preview = None;
             state.sync_error = None;
+            state.sync_recovery_scope = None;
             state.mapping = Default::default();
+            state.source_selections.clear();
+            state.step = MigrationStep::Endpoints;
+            state.endpoint_picker = None;
+            state.transfer_object_skipped = false;
+            state.standalone_target_picker = false;
+            state.confirm_open = false;
+            state.schema_objects.clear();
+            state.reset_schema_selection();
             state.tool = tool;
         }
     }
 
-    pub(crate) fn compare_native_schema(&mut self) {
+    pub(crate) fn compare_embedded_native_schema(&mut self) {
         let state = &mut self.native_transfer;
         if state.busy() || state.source.loading || state.target.loading {
             return;
@@ -471,21 +860,27 @@ impl AppState {
             }
         };
         state.compare_epoch = state.compare_epoch.wrapping_add(1);
+        let epoch = state.compare_epoch;
         state.comparing_schema = true;
-        if !self.desktop.begin_job(AdapterJob::CompareNativeSchema {
-            epoch: state.compare_epoch,
-            request,
-        }) {
-            state.schema_completed(
-                state.compare_epoch,
-                Err("Cannot start the schema comparison.".into()),
-            );
+        if !self.desktop.begin_job(AdapterJob::CompareNativeSchema { epoch, request }) {
+            state.embedded_schema_compared(epoch, Err("Cannot start the schema comparison.".into()));
+        }
+    }
+
+    pub(crate) fn confirm_native_sync_history_scope(&mut self) {
+        let state = &mut self.native_transfer;
+        if state.can_review_sync_scope() {
+            state.sync_recovery_scope = Some(SyncRecoveryScope::Reviewed);
         }
     }
 
     pub(crate) fn preview_native_sync(&mut self) {
         let state = &mut self.native_transfer;
-        if state.busy() || state.source.loading || state.target.loading {
+        if state.busy()
+            || state.source.loading
+            || state.target.loading
+            || state.needs_sync_scope_review()
+        {
             return;
         }
         state.sync_preview = None;
@@ -517,6 +912,14 @@ impl AppState {
             return;
         }
         state.review();
+        if let Some(request) = state.confirming.as_ref() {
+            if !self.desktop.retain_native_transfer_confirmation(request) {
+                state.confirming = None;
+                state.error =
+                    Some("The selected transfer scope changed. Review the transfer again.".into());
+            }
+            return;
+        }
         let Some(request) = state.reviewing.clone() else {
             return;
         };
@@ -529,11 +932,21 @@ impl AppState {
         }
     }
 
+    pub(crate) fn cancel_transfer_confirmation(&mut self) {
+        self.native_transfer.confirming = None;
+        self.native_transfer.database_transfer.discard_review();
+        self.native_transfer.reviewed_transfer = None;
+        self.desktop.discard_native_transfer_confirmation();
+    }
+
     pub(crate) fn start_transfer(&mut self) {
         let state = &mut self.native_transfer;
         let Some(request) = state.confirming.take() else {
             return;
         };
+        if state.step == MigrationStep::Preview {
+            state.step = MigrationStep::Result;
+        }
         state.worker_error_epoch = None;
         state.epoch = state.epoch.wrapping_add(1);
         state.running = true;
@@ -542,7 +955,10 @@ impl AppState {
             request,
         }) {
             let epoch = state.epoch;
-            self.finish_native_transfer_worker(epoch, Err("Cannot start the transfer worker.".into()));
+            self.finish_native_transfer_worker(
+                epoch,
+                Err("Cannot start the transfer worker.".into()),
+            );
         }
     }
 }

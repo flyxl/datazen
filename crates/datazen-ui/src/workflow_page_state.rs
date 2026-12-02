@@ -10,6 +10,7 @@
 
 #![allow(unused_imports)]
 use crate::state_def::*;
+use crate::views::compact_history::HistorySurface;
 use crate::views::HistoryListItem;
 use crate::views::workflow_page::{
     first_shown_index, parse_lite_workflow_yaml, workflow_definition_to_draft,
@@ -743,7 +744,12 @@ impl AppState {
             }
             WorkflowConfirmKind::ClearHistory(surface) => {
                 if surface.is_current(self) {
-                    let result = self.desktop.clear_native_workflow_history();
+                    let permission = match &surface {
+                        HistorySurface::AiCompact { connection } =>
+                            self.desktop.check_native_ai_workflow_history(connection),
+                        HistorySurface::Standalone => Ok(()),
+                    };
+                    let result = permission.and_then(|()| self.desktop.clear_native_workflow_history());
                     if result.is_ok() {
                         self.workflow_history_cleared();
                         self.ai_workflow_history.clear();

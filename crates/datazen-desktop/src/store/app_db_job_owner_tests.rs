@@ -19,7 +19,7 @@ fn stage(claim: &datazen::jobs::domain::job::JobClaim, id: &str) -> StageRecord 
 async fn persistent_owner_check_is_read_only_and_rejects_every_stale_identity_dimension() {
     let temp = tempfile::tempdir().unwrap();
     let time = clock();
-    let repo = repository(temp.path(), time.clone(), 30);
+    let (repo, db) = repository_and_db(temp.path(), time.clone(), 30);
     let ctx = request_context();
     let id = JobId::new("job-owner");
     repo.accept(
@@ -48,9 +48,7 @@ async fn persistent_owner_check_is_read_only_and_rejects_every_stale_identity_di
             .unwrap();
     }
     assert_eq!(before, repo.get(&ctx, id.clone()).await.unwrap());
-    let expiry: String = repo
-        .db
-        .with_conn(|c| {
+    let expiry: String = db.with_conn(|c| {
             Ok(c.query_row(
                 "SELECT claim_expires_at FROM jobs WHERE job_id='job-owner'",
                 [],
@@ -159,7 +157,7 @@ async fn v3_running_claims_migrate_with_null_instance_and_remain_unusable() {
     let temp = tempfile::tempdir().unwrap();
     let time = clock();
     let ctx = request_context();
-    let repo = repository(temp.path(), time.clone(), 30);
+    let (repo, db) = repository_and_db(temp.path(), time.clone(), 30);
     let id = JobId::new("job-legacy-owner");
     repo.accept(
         &ctx,
@@ -178,8 +176,7 @@ async fn v3_running_claims_migrate_with_null_instance_and_remain_unusable() {
     // 回退到 **v3**：v4 加了 `claim_client_instance_id` 列，v5 之后还有别的迁移，
     // 因此这里按「≥4 全删」回退，而不是只删 v4 那一条（否则 MAX(version) 仍 ≥4，
     // v4 迁移不会重跑，列就再也加不回来）。
-    repo.db
-        .with_conn(|c| {
+    db.with_conn(|c| {
             c.execute_batch(concat!(
                 "ALTER TABLE jobs DROP COLUMN claim_client_instance_id; ",
                 "DROP TRIGGER IF EXISTS ai_memories_ai; ",
@@ -197,10 +194,9 @@ async fn v3_running_claims_migrate_with_null_instance_and_remain_unusable() {
         })
         .unwrap();
     drop(repo);
-    let reopened = repository(temp.path(), time, 30);
-    let client: Option<String> = reopened
-        .db
-        .with_conn(|c| {
+    drop(db);
+    let (reopened, db) = repository_and_db(temp.path(), time, 30);
+    let client: Option<String> = db.with_conn(|c| {
             Ok(c.query_row(
                 "SELECT claim_client_instance_id FROM jobs WHERE job_id='job-legacy-owner'",
                 [],

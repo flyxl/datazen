@@ -25,6 +25,11 @@ pub(crate) struct GlobalQueryHistoryState {
     clear: Option<ClearFlight>,
     clear_serial: u64,
     export_serial: u64,
+    row_serial: u64,
+    pending_open: Option<(u32, GlobalHistoryEntry)>,
+    deleting: Option<(u64, u64, String)>,
+    copied_until: Option<f64>,
+    favorited: Vec<String>,
     picking: Option<u64>,
     saving: Option<(u64, usize)>,
 }
@@ -40,6 +45,11 @@ impl Default for GlobalQueryHistoryState {
             clear: None,
             clear_serial: 0,
             export_serial: 0,
+            row_serial: 0,
+            pending_open: None,
+            deleting: None,
+            copied_until: None,
+            favorited: Vec::new(),
             picking: None,
             saving: None,
             epoch: GlobalQueryHistoryEpoch::default(),
@@ -114,6 +124,16 @@ impl GlobalQueryHistoryState {
     }
 }
 
+const HISTORY_PROFILE_UNAVAILABLE: &str = "query.historyOpenConnectionUnavailable";
+const HISTORY_TARGET_UNSUPPORTED: &str = "query.historyOpenTargetUnsupported";
+
+fn history_schema_supported(row: &GlobalHistoryEntry) -> bool {
+    // A Native query draft cannot pin a schema except for the already-supported
+    // explicit SQLite main/main case. Never fall back to an unpinned draft.
+    row.entry.schema.as_deref().is_none_or(|schema|
+        schema == "main" && row.entry.database.as_deref() == Some("main"))
+}
+
 impl AppState {
     pub(crate) fn global_query_history_active(&self) -> bool {
         self.global_query_history.vm.open && self.active == Section::Connections
@@ -143,6 +163,8 @@ impl AppState {
         history.vm = GlobalHistoryVm::default();
         history.picking = None;
         history.saving = None;
+        history.copied_until = None;
+        history.favorited.clear();
         history.search = TextEdit::new("");
     }
 
@@ -200,6 +222,113 @@ impl AppState {
 
     fn history_epoch_active(&self, epoch: u64) -> bool {
         self.global_query_history_active() && self.global_query_history.vm.open_epoch == epoch
+    }
+
+    fn open_history_row(&mut self, epoch: u64, id: String) {
+        if !self.history_epoch_active(epoch) || self.connect_loading.is_some() { return; }
+        let h = &self.global_query_history;
+        if h.clear.is_some() || h.vm.loading { return; }
+        let Some(row) = visible_entries(&h.vm).into_iter().find(|r| r.entry.id == id).cloned() else { return; };
+        let blocked = match self.visible_connections().into_iter().find(|c| c.id == row.connection_id) {
+            None => Some(HISTORY_PROFILE_UNAVAILABLE),
+            Some(c) if datazen_ui_api::native_kv::native_kv_driver(&c.engine).is_some()
+                || !history_schema_supported(&row)
+                || (c.engine.eq_ignore_ascii_case("sqlite")
+                    && row.entry.database.as_deref().is_some_and(|database| database != "main")) =>
+                Some(HISTORY_TARGET_UNSUPPORTED),
+            Some(_) => None,
+        };
+        if let Some(message) = blocked {
+            self.global_query_history.vm.notice_key = Some(message);
+            return;
+        }
+
+        if self.desktop_connection.as_deref() == Some(row.connection_id.as_str()) && self.native_kv.is_none() {
+            if self.open_history_editor(&row) {
+                self.close_global_query_history();
+            } else {
+                self.global_query_history.vm.notice_key = Some(HISTORY_TARGET_UNSUPPORTED);
+            }
+            return;
+        }
+        self.open_connection(&row.connection_id);
+        if let Some(generation) = self.connect_loading {
+            self.global_query_history.pending_open = Some((generation, row));
+            self.close_global_query_history();
+        }
+    }
+
+    fn open_history_editor(&mut self, row: &GlobalHistoryEntry) -> bool {
+        let database = row.entry.database.as_deref();
+        let mut target = self.desktop.native_query_database_context();
+        if let Some(context) = target.as_mut() {
+            if context.current.connection_id != row.connection_id { return false; }
+            if let Some(database) = database {
+                if !context.choices.iter().any(|choice| choice == database) { return false; }
+                context.current.database = database.to_owned();
+            }
+        }
+        if !history_schema_supported(row) { return false; }
+        let Some(tab) = self.open_query_tab("Query") else { return false; };
+        if let Some(context) = target {
+            self.query_database_targets.insert(tab, context.current);
+        }
+        self.sql = crate::sql_editor::SqlEditor::from_doc(row.entry.sql.clone());
+        self.active = Section::Workspace;
+        true
+    }
+
+    pub(crate) fn finish_history_row_open(&mut self, generation: u32, connection_id: &str, success: bool) -> bool {
+        if self.global_query_history.pending_open.as_ref().is_none_or(|(g, _)| *g != generation) { return false; }
+        let Some((_, row)) = self.global_query_history.pending_open.take() else { return false; };
+        success && self.active == Section::Workspace && row.connection_id == connection_id && self.open_history_editor(&row)
+    }
+
+    fn delete_history_row(&mut self, epoch: u64, id: String) {
+        if !self.history_epoch_active(epoch) { return; }
+        let h = &mut self.global_query_history;
+        if h.clear.is_some() || h.deleting.is_some() || h.vm.loading
+            || !visible_entries(&h.vm).into_iter().any(|r| r.entry.id == id) { return; }
+        let Some(request) = h.row_serial.checked_add(1) else { return; };
+        h.row_serial = request;
+        if self.desktop.begin_job(AdapterJob::DeleteHistoryRow { request, id: id.clone() }) {
+            h.deleting = Some((request, epoch, id));
+        } else {
+            h.vm.notice_key = Some("query.historyLoadFailed");
+        }
+    }
+
+    pub(crate) fn finish_history_row_delete(&mut self, request: u64, result: Result<u64, String>) {
+        let h = &mut self.global_query_history;
+        if !h.deleting.as_ref().is_some_and(|d| d.0 == request) { return; }
+        let Some((_, epoch, id)) = h.deleting.take() else { return; };
+        if !self.global_query_history_active() { return; }
+        if result.is_ok() {
+            if self.history_epoch_active(epoch) {
+                self.global_query_history.vm.selected.retain(|v| v != &id);
+            }
+            self.read_global_query_history();
+        } else if self.history_epoch_active(epoch) {
+            self.global_query_history.vm.notice_key = Some("query.historyLoadFailed");
+        }
+    }
+
+    fn favorite_history_row(&mut self, epoch: u64, id: String) {
+        if !self.history_epoch_active(epoch) { return; }
+        let h = &mut self.global_query_history;
+        if h.clear.is_some() || h.favorited.contains(&id) { return; }
+        let Some(row) = visible_entries(&h.vm).into_iter().find(|r| r.entry.id == id) else { return; };
+        let name = h.vm.connections.iter().find(|c| c.id == row.connection_id)
+            .map_or(row.connection_id.as_str(), |c| c.name.as_str());
+        let saved = self.desktop.save_favorite(&row.connection_id, name, &row.entry.sql);
+        h.vm.exported_count = None;
+        h.vm.notice_key = Some(match saved {
+            Ok(_) => {
+                h.favorited.push(id);
+                "query.historyFavoriteSaved"
+            }
+            Err(_) => "query.historyLoadFailed",
+        });
     }
 
     fn begin_history_export(&mut self, epoch: u64, serial: u64, title: &str, tx: &mut Tx) {
@@ -344,8 +473,13 @@ impl AppState {
         true
     }
 
-    pub(crate) fn tick_global_query_history(&mut self) -> bool {
-        let changed = self.poll_global_history_clear();
+    pub(crate) fn tick_global_query_history(&mut self, now: f64) -> bool {
+        let mut changed = self.poll_global_history_clear();
+        if self.global_query_history.copied_until.is_some_and(|until| now >= until) {
+            self.global_query_history.copied_until = None;
+            self.global_query_history.vm.copied_id = None;
+            changed = true;
+        }
         if !self.global_query_history.vm.open { return changed; }
         if !self.global_query_history_active() {
             self.close_global_query_history();
@@ -388,6 +522,25 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         // The event callback runs outside the app view's locale scope.
         let picker_title = crate::i18n::t("query.historyExport").to_owned();
         dialog = dialog
+            .on_copy(move |s, id, tx| {
+                if s.history_epoch_active(open_epoch) {
+                    let h = &s.global_query_history;
+                    let Some(row) = visible_entries(&h.vm).into_iter().find(|r| r.entry.id == id) else { return; };
+                    tx.copy(row.entry.sql.clone());
+                    s.global_query_history.vm.copied_id = Some(id);
+                    s.global_query_history.copied_until = Some(tx.clock() + 2.0);
+                    tx.wake_after(std::time::Duration::from_secs(2));
+                }
+            })
+            .on_select_query(move |s, id| s.open_history_row(open_epoch, id))
+            .on_action(move |s, action, id| {
+                use crate::components::history::HistoryEntryAction::*;
+                match action {
+                    Favorite => s.favorite_history_row(open_epoch, id),
+                    Delete => s.delete_history_row(open_epoch, id),
+                    _ => {}
+                }
+            })
             .on_toggle_select(move |s, id| {
                 if s.history_epoch_active(open_epoch) { s.global_query_history.toggle_visible(Some(id)); }
             })

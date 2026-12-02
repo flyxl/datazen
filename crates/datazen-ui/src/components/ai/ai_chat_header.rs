@@ -534,6 +534,7 @@ pub struct AiChatHeader<'a, S: 'static> {
     on_close_profile: Option<Rc<dyn Fn(&mut S)>>,
     on_choose_profile: Option<Rc<dyn Fn(&mut S, &str, &mut Tx)>>,
     on_toggle_sharing: Option<Rc<dyn Fn(&mut S)>>,
+    chat_ready: bool,
 }
 
 impl<'a, S: 'static> AiChatHeader<'a, S> {
@@ -553,7 +554,13 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             on_close_profile: None,
             on_choose_profile: None,
             on_toggle_sharing: None,
+            chat_ready: true,
         }
+    }
+
+    pub(crate) fn chat_ready(mut self, ready: bool) -> Self {
+        self.chat_ready = ready;
+        self
     }
 
     /// Called with the tab when a tab button is pressed; the caller drives
@@ -659,7 +666,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         let mut header = col().key("ai-chat-header").w_full().min_w(0.0);
         header = header.child(self.header_row(dark));
         header = header.child(divider("ai-chat-header-divider", edge));
-        if state.tab == AiChatTab::Chat {
+        if state.tab == AiChatTab::Chat && self.chat_ready {
             if let Some((banner, tint)) = self.migration_banner(dark) {
                 header = header.child(banner);
                 header = header.child(divider("ai-session-migration-divider", tint));
@@ -697,7 +704,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             "ai-tab-workflows",
         ));
         let mut actions = row().key("ai-chat-header-actions").center_y().gap(2.0);
-        if state.tab == AiChatTab::Chat {
+        if state.tab == AiChatTab::Chat && self.chat_ready {
             actions = actions.child(self.history_button(dark));
             actions = actions.child(self.help_button(
                 dark,
@@ -706,7 +713,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
                 &self.on_open_ai_help,
             ));
             actions = actions.child(self.clear_button(dark));
-        } else {
+        } else if state.tab == AiChatTab::Workflows {
             actions = actions.child(self.help_button(
                 dark,
                 t("docs.openWorkflowHelp"),

@@ -372,10 +372,30 @@ fn native_from_completion_inserts_exact_quoted_target_as_one_undo_edit() {
     assert!(editor.undo());
     assert_eq!(editor.doc(), original);
     assert_eq!(editor.main_head(), original.len());
-    editor.refresh_from_catalog(scope, &catalog);
+    editor.refresh_from_catalog(scope.clone(), &catalog);
     editor.set_main_caret(2);
     editor.completion_accept_index(0);
     assert_eq!(editor.doc(), original, "moving the caret invalidates the popup");
+
+    let original = "SELECT * FROM customers AS c JOIN ca ON c.id = r.id";
+    let caret = original.find(" ON").unwrap();
+    let mut join = SqlEditor::from_doc(original);
+    join.set_main_caret(caret);
+    join.refresh_from_catalog(scope.clone(), &catalog);
+    assert_eq!(join.completion_scope(), Some(&scope));
+    assert_eq!(join.completion_items(), &[selected] as &[&str]);
+    join.completion_accept_index(0);
+    assert_eq!(join.doc(), format!("SELECT * FROM customers AS c JOIN {selected} ON c.id = r.id"));
+    assert!(join.undo());
+    assert_eq!(join.doc(), original);
+    assert_eq!(join.main_head(), caret);
+    assert!(!join.undo());
+
+    let mut keyword = SqlEditor::from_doc("ORD");
+    keyword.set_main_caret(3);
+    keyword.refresh_completion();
+    keyword.refresh_from_catalog(scope, &catalog);
+    assert!(keyword.completion_items().iter().any(|item| item == "ORDER"));
 }
 
 fn editor_key(editor: &mut SqlEditor, key: Key, shift: bool) -> bool {
@@ -781,14 +801,14 @@ fn dock_whole_word_replace_all_is_undoable_without_rewriting_neighboring_crlf() 
 #[test]
 fn manual_completion_is_explicit_only_for_empty_prefix_and_rejects_unsafe_from() {
     use super::from_completion::from_prefix;
-    for sql in ["SELECT * FROM ", " SELECT COUNT(1)\nFROM\t"] {
+    for sql in ["SELECT * FROM ", " SELECT COUNT(1)\nFROM\t", "SELECT * FROM x JOIN "] {
         assert_eq!(from_prefix(sql, sql.len(), false), None);
         assert_eq!(from_prefix(sql, sql.len(), true), Some((sql.len(), "")));
     }
     for sql in [
         "SELECT * FROM", "SELECT * # FROM ", "SELECT * -- FROM ", "SELECT * FROM # ",
         "SELECT * FROM /* note */ ", "SELECT 'FROM ", "SELECT FROM ", "SELECT (SELECT * FROM ",
-        "SELECT * FROM first; SELECT * FROM ", "SELECT * FROM x JOIN ",
+        "SELECT * FROM first; SELECT * FROM ", "SELECT * FROM x JOIN y JOIN ",
         "SELECT * FROM public.",
     ] {
         assert_eq!(from_prefix(sql, sql.len(), true), None, "{sql}");

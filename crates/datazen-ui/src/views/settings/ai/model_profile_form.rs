@@ -181,11 +181,11 @@ pub struct ModelProfileFormSlots<S: 'static> {
     /// `handleProviderChange` (the literal converts at the select edge).
     pub on_provider_change: fn(&mut S, AiProviderType),
     pub on_protocol_change: fn(&mut S, String),
-    pub on_fetch_models: fn(&mut S),
+    pub on_fetch_models: Option<fn(&mut S)>,
     /// The manual-model checkbox (`setManualModelInput(!checked)`).
     pub on_toggle_manual_model: fn(&mut S),
     pub on_model_change: fn(&mut S, String),
-    pub on_validate: fn(&mut S),
+    pub on_validate: Option<fn(&mut S)>,
     pub on_apply_preset: fn(&mut S, SafetyPresetKey),
     pub on_egress_change: fn(&mut S, AiDataEgressLevel),
     pub on_gate_max_sample_rows: fn(&mut S, u32),
@@ -361,31 +361,32 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         } else {
             t("settings.ai.validate")
         };
-        let mut validate = Button::new(validate_label)
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Large)
-            .disabled(validating);
-        if !validating {
-            let on_validate = self.slots.on_validate;
-            validate = validate.on_press(move |state: &mut S| (on_validate)(state));
-        }
-        let validate = validate.build(k).key("ai-profile-validate");
-        // React's validated state prefixes the emerald check glyph (the
-        // glyph rides beside the button — see the deltas above).
-        let validate_group = if validate_ok && !validating {
-            row()
-                .key("ai-profile-validate-group")
-                .gap(4.0)
-                .center_y()
-                .child(
-                    rune::icon(&ICON_CIRCLE_CHECK, 14.0)
-                        .key("ai-profile-validate-check")
-                        .color(ai_shield_local_trust(k.dark)),
-                )
-                .child(validate)
-        } else {
-            row().key("ai-profile-validate-group").child(validate)
-        };
+        let validate_group = self.slots.on_validate.map(|on_validate| {
+            let mut validate = Button::new(validate_label)
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Large)
+                .disabled(validating);
+            if !validating {
+                validate = validate.on_press(move |state: &mut S| (on_validate)(state));
+            }
+            let validate = validate.build(k).key("ai-profile-validate");
+            // React's validated state prefixes the emerald check glyph (the
+            // glyph rides beside the button — see the deltas above).
+            if validate_ok && !validating {
+                row()
+                    .key("ai-profile-validate-group")
+                    .gap(4.0)
+                    .center_y()
+                    .child(
+                        rune::icon(&ICON_CIRCLE_CHECK, 14.0)
+                            .key("ai-profile-validate-check")
+                            .color(ai_shield_local_trust(k.dark)),
+                    )
+                    .child(validate)
+            } else {
+                row().key("ai-profile-validate-group").child(validate)
+            }
+        });
 
         let mut buttons = None;
         if self.variant == FormVariant::Dialog {
@@ -424,14 +425,14 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                 .w_full()
                 .justify_between()
                 .center_y()
-                .child(validate_group)
+                .children(validate_group)
                 .child(buttons),
             None => row()
                 .key(format!("{}-actions-row", self.key))
                 .w_full()
                 .gap(12.0)
                 .center_y()
-                .child(validate_group),
+                .children(validate_group),
         };
         col()
             .key(format!("{}-actions", self.key))

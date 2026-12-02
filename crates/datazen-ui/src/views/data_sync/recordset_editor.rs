@@ -363,6 +363,7 @@ pub struct SyncRecordsetEditor<S: 'static> {
     bind_start: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
     bind_end: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
     bind_limit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
+    edits: Option<RecordsetHost>,
     bind_tuple: Option<Rc<dyn Fn(&mut S, BoundName, usize) -> &mut TextEdit>>,
 }
 
@@ -376,6 +377,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             bind_start: None,
             bind_end: None,
             bind_limit: None,
+            edits: None,
             bind_tuple: None,
         }
     }
@@ -416,6 +418,12 @@ impl<S: 'static> SyncRecordsetEditor<S> {
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
     ) -> Self {
         self.bind_end = Some(Rc::new(f));
+        self
+    }
+
+    /// Render the live drafts so cursor, focus and uncommitted text survive redraws.
+    pub fn draft_edits(mut self, edits: &RecordsetHost) -> Self {
+        self.edits = Some(edits.clone());
         self
     }
 
@@ -467,6 +475,11 @@ impl<S: 'static> SyncRecordsetEditor<S> {
     fn header(&self, k: &Kit) -> El {
         let recordset = self.vm.recordset.clone();
         let primary_keys = self.vm.primary_keys.clone();
+        let key = "data-sync-recordset-toggle";
+        let action = self.on_change.clone().filter(|_| !primary_keys.is_empty()).map(|on_change| {
+            let next = toggle_recordset(&primary_keys, recordset.as_ref());
+            move |state: &mut S, _: &mut Tx| on_change(state, next.clone())
+        });
         let mut toggle = Button::new(if recordset.is_some() {
             t("sync.recordsetDisable")
         } else {
@@ -475,13 +488,14 @@ impl<S: 'static> SyncRecordsetEditor<S> {
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
         .disabled(primary_keys.is_empty());
-        if !primary_keys.is_empty() {
-            if let Some(on_change) = &self.on_change {
-                let on_change = on_change.clone();
-                let next = toggle_recordset(&primary_keys, recordset.as_ref());
-                toggle = toggle.on_press(move |s: &mut S| on_change(s, next.clone()));
-            }
+        if let Some(action) = action.clone() {
+            toggle = toggle.on_press_tx(action);
         }
+        let toggle = toggle.build(k).key(key);
+        let toggle = match action {
+            Some(action) => crate::ui::dialog::focused_enter(toggle, key.to_owned(), action),
+            None => toggle,
+        };
         row()
             .key("data-sync-recordset-header")
             .w_full()
@@ -500,7 +514,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
                         .wrap(),
                 ),
             )
-            .child(toggle.build(k).key("data-sync-recordset-toggle"))
+            .child(toggle)
     }
 
     /// The editor body: the tuple editor or the scalar editor, plus the
@@ -629,11 +643,15 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             // buffer is the live one; a missing buffer renders the model's
             // value as the stand-in, mirroring React's controlled text).
             let placeholder = t("sync.recordsetUnbounded");
-            let initial = bound
+            let initial = TextEdit::new(bound
                 .and_then(|bound| bound.values.get(index))
                 .cloned()
-                .unwrap_or_default();
-            let field = TextField::new(key.clone(), &TextEdit::new(initial))
+                .unwrap_or_default());
+            let edit = self.edits.as_ref().and_then(|edits| match name {
+                BoundName::Start => edits.tuple_start_edits.get(index),
+                BoundName::End => edits.tuple_end_edits.get(index),
+            }).unwrap_or(&initial);
+            let field = TextField::new(key.clone(), edit)
                 .height(28.0)
                 .min_width(144.0)
                 .grow()
@@ -749,7 +767,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             .and_then(|r| r.order_by.clone())
             .unwrap_or_else(|| default_order(&self.vm.primary_keys));
         let mut select = Select::new("data-sync-recordset-order", &key_refs)
-            .width(144.0)
+            .label(t("sync.recordsetOrder"))
             .open(self.vm.order_select_open)
             .current(Some(order_by.as_str()));
         if let Some(on_toggle_order) = &self.on_toggle_order {
@@ -778,10 +796,12 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             .gap(8.0)
             .child(
                 text(t("sync.recordsetOrder"))
+                    .w(48.0)
+                    .wrap()
                     .font(k.ty.text_xsmall)
                     .color(k.c.text_muted),
             )
-            .child(select.build(k, layer))
+            .child(select.build(k, layer).w(0.0).min_w(144.0).grow(1.0).h(28.0))
     }
 
     /// One scalar bound row: the label, the input (empty deletes the
@@ -814,9 +834,17 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             let bind = bind;
             let on_change = self.on_change.clone();
             let recordset = self.vm.recordset.clone();
-            let initial = bound.map(|b| b.value.clone()).unwrap_or_default();
-            let field = TextField::new(key, &TextEdit::new(initial))
+            let initial = TextEdit::new(bound.map(|b| b.value.clone()).unwrap_or_default());
+            let edit = self.edits.as_ref().map_or(&initial, |edits| match name {
+                BoundName::Start => &edits.start_edit,
+                BoundName::End => &edits.end_edit,
+            });
+            let field = TextField::new(key, edit)
                 .height(28.0)
+                .pad_x(8.0)
+                .radius(k.radius.md)
+                .fill(k.c.surface_base)
+                .border(1.0, k.c.border_base)
                 .min_width(144.0)
                 .grow()
                 .text_style(k.ty.text_xsmall)
@@ -838,7 +866,8 @@ impl<S: 'static> SyncRecordsetEditor<S> {
         if bound.is_some() {
             // The inclusive flag: `updateBound(name, { inclusive })`.
             let inclusive = bound.map(|b| b.inclusive).unwrap_or(true);
-            let mut checkbox = Checkbox::new(format!("{key}-inclusive"), inclusive);
+            let mut checkbox = Checkbox::new(format!("{key}-inclusive"), inclusive)
+                .label(t("sync.recordsetInclusive"));
             if let Some(on_change) = &self.on_change {
                 let on_change = on_change.clone();
                 let recordset = self.vm.recordset.clone();
@@ -869,9 +898,14 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             let bind = bind.clone();
             let on_change = self.on_change.clone();
             let recordset = self.vm.recordset.clone();
-            let initial = crate::views::format_limit(limit);
-            let field = TextField::new("data-sync-recordset-limit", &TextEdit::new(initial))
+            let fallback = TextEdit::new(crate::views::format_limit(limit));
+            let edit = self.edits.as_ref().map_or(&fallback, |edits| &edits.limit_edit);
+            let field = TextField::new("data-sync-recordset-limit", edit)
                 .height(28.0)
+                .pad_x(8.0)
+                .radius(k.radius.md)
+                .fill(k.c.surface_base)
+                .border(1.0, k.c.border_base)
                 .width(144.0)
                 .text_style(k.ty.text_xsmall)
                 .placeholder(t("sync.recordsetUnbounded"))
@@ -882,8 +916,10 @@ impl<S: 'static> SyncRecordsetEditor<S> {
                 .on_submit(move |s: &mut S, _tx: &mut Tx| {
                     let value = bind(s).text.clone();
                     if let Some(on_change) = &on_change {
-                        let (next, _error) = set_limit(recordset.as_ref(), &value);
-                        on_change(s, Some(next));
+                        let (next, invalid) = set_limit(recordset.as_ref(), &value);
+                        if !invalid {
+                            on_change(s, Some(next));
+                        }
                     }
                 })
                 .build(dark);

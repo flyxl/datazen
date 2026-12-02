@@ -23,17 +23,17 @@ def tap(t, key):
 IN_WINDOW_TOOLS_MENU = sys.platform.startswith("linux") or sys.platform == "win32"
 
 
+def native_menu(t, item):
+    return {"t": t, "menu": item}
+
+
 def open_tool_steps(start, select, tool):
-    """Open an actual supported Tools action, including the legacy Mac fallback."""
+    """Open an action from the platform's Tools menu."""
     if IN_WINDOW_TOOLS_MENU:
         # Stock migration entries are enabled, with a separator after each.
         item = {"schema-diff": 0, "data-sync": 2, "data-transfer": 4}[tool]
         return [tap(start, "menu-bar-tools-trigger"), tap(select, f"menu-bar-tools-item{item}")]
-    if tool == "data-transfer":
-        native_key = "native-tool-transfer"
-    else:
-        native_key = f"native-tool-{tool}"
-    return [tap(start, "rail-tools"), tap(select, native_key)]
+    return [native_menu(select, tool)]
 
 
 def type_text(t, text):

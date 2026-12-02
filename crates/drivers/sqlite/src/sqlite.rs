@@ -353,6 +353,17 @@ impl DatabaseDriver for SqliteDriver {
         Some(SqlLiteralDialect::Sqlite)
     }
 
+    /// SQLite has no implicit LIKE escape. Keep Contains/StartsWith/EndsWith
+    /// literal for both row reads and previews, while explicit LIKE remains
+    /// a pattern operator and does not use this pair.
+    fn like_pattern_escape(&self) -> Option<char> {
+        Some('!')
+    }
+
+    fn like_escape_clause(&self, escape_char: char) -> Option<&'static str> {
+        (escape_char == '!').then_some(" ESCAPE '!'")
+    }
+
     fn max_bound_parameters(&self) -> usize {
         self.parameter_limit
     }

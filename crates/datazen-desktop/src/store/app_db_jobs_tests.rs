@@ -42,9 +42,17 @@ fn clock() -> Arc<SharedClock> {
 }
 
 fn repository(path: &Path, clock: Arc<SharedClock>, claim_ttl_secs: i64) -> SqliteJobRepository {
+    repository_and_db(path, clock, claim_ttl_secs).0
+}
+
+fn repository_and_db(
+    path: &Path,
+    clock: Arc<SharedClock>,
+    claim_ttl_secs: i64,
+) -> (SqliteJobRepository, Arc<AppDb>) {
     let db = AppDb::open(path).expect("AppDb should open");
     let clock: Arc<dyn JobClock> = clock;
-    SqliteJobRepository::new(db, clock, claim_ttl_secs)
+    (super::jobs::repository(Arc::clone(&db), clock, claim_ttl_secs), db)
 }
 
 fn definition(job_id: &str, plan_id: &str) -> JobDefinition {
@@ -251,8 +259,8 @@ fn v1_migration_preserves_legacy_workflows_and_failure_rolls_back_v2_ddl() {
 async fn accept_receipt_plan_and_result_row_commit_atomically_and_replay_idempotently() {
     let temp = tempfile::tempdir().expect("temp directory");
     let clock = clock();
-    let repo = repository(temp.path(), clock.clone(), 30);
-    repo.db
+    let (repo, db) = repository_and_db(temp.path(), clock.clone(), 30);
+    db
         .with_conn(|conn| {
             conn.execute_batch(
                 "CREATE TRIGGER reject_job_result_details BEFORE INSERT ON job_result_details
@@ -269,8 +277,7 @@ async fn accept_receipt_plan_and_result_row_commit_atomically_and_replay_idempot
             .await
             .is_err()
     );
-    repo.db
-        .with_conn(|conn| {
+    db.with_conn(|conn| {
             for table in ["jobs", "job_idempotency_receipts", "job_result_details"] {
                 let count: i64 =
                     conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
@@ -555,7 +562,8 @@ async fn sqlite_runtime_reopens_unknown_boundary_receipt_and_verifies_without_re
 async fn cancel_claim_fencing_and_durable_json_exclude_session_and_idempotency_secrets() {
     let temp = tempfile::tempdir().expect("temp directory");
     let clock = clock();
-    let repo = Arc::new(repository(temp.path(), clock.clone(), 1));
+    let (repo, db) = repository_and_db(temp.path(), clock.clone(), 1);
+    let repo = Arc::new(repo);
     let ctx = request_context();
     let id = JobId::new("job-cancel");
     JobRepository::accept(
@@ -619,9 +627,7 @@ async fn cancel_claim_fencing_and_durable_json_exclude_session_and_idempotency_s
     .await;
     assert!(matches!(stale_write, Err(PortError::StaleClaim)));
 
-    let text = repo
-        .db
-        .with_conn(|conn| {
+    let text = db.with_conn(|conn| {
             let mut values = Vec::new();
             for query in [
                 "SELECT plan_json FROM jobs",

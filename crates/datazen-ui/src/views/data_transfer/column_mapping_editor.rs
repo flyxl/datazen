@@ -184,6 +184,7 @@ pub struct ColumnMappingEditorState {
     pub structure_mode: bool,
     pub disabled: bool,
     pub target_table_edit: TextEdit,
+    pub target_type_suggestions: HashMap<String, String>,
     pub rows: Vec<ColumnMappingRowHost>,
     /// The recordset editor's host state (T023-S3): its edit buffers
     /// and the order select's open flag, re-seeded from the model
@@ -199,6 +200,7 @@ impl ColumnMappingEditorState {
             structure_mode,
             disabled,
             target_table_edit,
+            target_type_suggestions: HashMap::new(),
             rows: Vec::new(),
             recordset_host: RecordsetHost::default(),
         };
@@ -259,11 +261,13 @@ impl ColumnMappingEditorState {
                 Some(host) => host,
                 None => ColumnMappingRowHost::new(mapping),
             };
-            host.target_column_edit
-                .replace_text(mapping.target_column.clone());
-            host.target_native_type_edit.replace_text(
-                mapping.target_native_type.clone().unwrap_or_default(),
-            );
+            if host.target_column_edit.text != mapping.target_column {
+                host.target_column_edit.replace_text(mapping.target_column.clone());
+            }
+            let native = mapping.target_native_type.as_deref().unwrap_or_default();
+            if host.target_native_type_edit.text != native {
+                host.target_native_type_edit.replace_text(native);
+            }
             next.push(host);
         }
         self.rows = next;
@@ -283,6 +287,8 @@ impl ColumnMappingEditorState {
             source_type: table
                 .source_type(&mapping.source_column)
                 .map(str::to_owned),
+            suggested_target_type: self.target_type_suggestions.get(&mapping.source_column).cloned(),
+            type_text_updates_live: false,
             target_options: target_options(
                 &target_columns,
                 &mapping.target_column,
@@ -316,7 +322,7 @@ pub struct ColumnMappingEditor<'a, S: 'static> {
     editor: Option<EditorFn<S>>,
     on_change: Option<TableChange<S>>,
     on_target_table_blur: Option<Action<S>>,
-    existing_table_only: bool,
+    columns_only: bool,
 }
 
 impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
@@ -326,7 +332,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             editor: None,
             on_change: None,
             on_target_table_blur: None,
-            existing_table_only: false,
+            columns_only: false,
         }
     }
 
@@ -361,8 +367,13 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
 
     /// The native insert-only worker takes neither a draft table name nor
     /// recordset/filter parameters. Exclude controls that it cannot honor.
-    pub fn existing_table_only(mut self) -> Self {
-        self.existing_table_only = true;
+    pub fn existing_table_only(self) -> Self {
+        self.columns_only()
+    }
+
+    /// Use the shared column rows with a host-owned destination and source scope.
+    pub fn columns_only(mut self) -> Self {
+        self.columns_only = true;
         self
     }
 
@@ -391,7 +402,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             .min_h(0.0)
             .gap(12.0);
 
-        if !self.existing_table_only {
+        if !self.columns_only {
             root = root.child(self.top_row(k, dark, &change, &editor, target_table_invalid));
         }
         root = root.child(self.actions_row(k, &change, &mappings));
@@ -427,7 +438,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         // `data-transfer-recordset` (see `recordset_section`), T204
         // fills `data-transfer-source-filter`. The filter shell is an
         // empty keyed shell, as `AiChatPanel` does for T195/T334.
-        if self.existing_table_only {
+        if self.columns_only {
             return root;
         }
         let (recordset_el, recordset_layer) = self.recordset_section(dark, &change, &editor);
@@ -725,7 +736,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 stick_bottom: false,
             });
         for (index, mapping) in mappings.iter().enumerate() {
-            let Some(vm) = state.row_vm(index) else {
+            let Some(mut vm) = state.row_vm(index) else {
                 continue;
             };
             let Some(host) = state.rows.get(index) else {
@@ -733,6 +744,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             };
             let row_key = format!("data-transfer-column-row-{}", mapping.source_column);
             let row_source = mapping.source_column.clone();
+            vm.type_text_updates_live = self.columns_only;
             let mut row_builder = ColumnMappingRow::<S>::new(row_key, vm);
             if let Some(acc) = editor.clone() {
                 let change = Rc::clone(change);

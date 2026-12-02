@@ -99,7 +99,7 @@ impl CompactHistory {
 fn is_mounted(state: &AppState) -> bool {
     state.active == Section::Workspace
         && state.ai_chat_open
-        && state.ai_chat_panel.is_configured()
+        && state.compact_workflow_available()
         && state.ai_chat_panel.header().tab() == AiChatTab::Workflows
         && state.desktop_connection.is_some()
 }
@@ -144,7 +144,11 @@ impl AppState {
         panel.close_detail();
         panel.error = None;
         if history {
-            match self.desktop.list_native_workflow_history() {
+            let rows = self.desktop_connection.as_deref()
+                .ok_or_else(|| t("workflows.history.empty").to_owned())
+                .and_then(|connection| self.desktop.check_native_ai_workflow_history(connection))
+                .and_then(|()| self.desktop.list_native_workflow_history());
+            match rows {
                 Ok(rows) => panel.items = rows.into_iter().map(HistoryListItem::from).collect(),
                 Err(error) => {
                     panel.items.clear();
@@ -166,7 +170,11 @@ impl AppState {
         }
         let panel = &mut self.ai_workflow_history;
         panel.close_detail();
-        match self.desktop.get_native_workflow_history(&id) {
+        let record = self.desktop_connection.as_deref()
+            .ok_or_else(|| t("workflows.history.empty").to_owned())
+            .and_then(|connection| self.desktop.check_native_ai_workflow_history(connection))
+            .and_then(|()| self.desktop.get_native_workflow_history(&id));
+        match record {
             Ok(Some(run)) => {
                 panel.error = None;
                 panel.detail = Some(WorkflowExecutionResult::from_native_report(run.result));
