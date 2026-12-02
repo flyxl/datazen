@@ -89,6 +89,7 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // MainPage, not to the page it replaces, so it stays here.
     if main_load_failed(state) {
         let mut layer = modal_layer(state, theme, dark);
+        crate::native_result_message::mount(state, dark, &mut layer);
         return col()
             .key("datazen-root")
             .w_full()
@@ -123,7 +124,9 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // `datazen-root` (no nested second window) and mounts that host exactly
     // once, beside the dialogs — React's sibling order.
     let page = connection_page(state, cx);
-    page.children(running_execution_close_host(state, dark))
+    let mut notices = Vec::new();
+    crate::native_result_message::mount(state, dark, &mut notices);
+    page.children(notices).children(running_execution_close_host(state, dark))
 }
 
 /// React's load-failure gate (`MainPage.tsx:112`): an empty store list plus

@@ -6,6 +6,7 @@ use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 use crate::{native_query_format::parse_format_chord, state_def::AppState, types::Section};
 
 const NEW_QUERY: Chord = Chord::new(ChordKey::Char('n')).with(ChordMod::Primary);
+const CLOSE_TAB: Chord = Chord::new(ChordKey::Char('w')).with(ChordMod::Primary);
 pub(super) const SAVE_QUERY: Chord = Chord::new(ChordKey::Char('s')).with(ChordMod::Primary);
 const SAVE_QUERY_BINDING: &str = "Mod-s";
 
@@ -125,6 +126,17 @@ pub(super) fn add_vertical_carets(state: &mut AppState, ev: &KeyEvent, tx: &mut 
         }
     }
     // The stock binding prevents fallback even at the document edge.
+    true
+}
+
+pub(super) fn close_tab(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if !state.has_query_shortcut_context() || !CLOSE_TAB.matches_tx(ev, tx) {
+        return false;
+    }
+    let Some(id) = state.tabs.selected().map(|tab| tab.id) else { return false };
+    if !tx.key_repeat() {
+        state.close_tab(id);
+    }
     true
 }
 

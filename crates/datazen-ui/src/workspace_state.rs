@@ -932,6 +932,24 @@ impl AppState {
         }
     }
 
+    fn reject_postgres_quoted_literal(&mut self, sql: &str) -> bool {
+        use crate::components::db_type_badge::canonical_db_type;
+        use crate::i18n::{t, with_language};
+        use crate::ui::result_message::MessageKind;
+        use crate::views::query::query_execution_gate::suspicious_pg_double_quote;
+
+        let postgres = self.desktop_connection.as_ref()
+            .zip(self.desktop_connections.as_ref())
+            .and_then(|(id, profiles)| profiles.iter().find(|profile| &profile.id == id))
+            .is_some_and(|profile| canonical_db_type(&profile.engine) == "postgresql");
+        if !postgres || !suspicious_pg_double_quote(sql) {
+            return false;
+        }
+        let message = with_language(self.builtin_language(), || t("query.postgresDoubleQuoteHint"));
+        self.show_result_message(MessageKind::Error, message);
+        true
+    }
+
     /// Run the statement at the cursor. A failed execution changes nothing; a
     /// successful one lands in the result grid only if still current.
     /// A3: creates a new result tab for this run and selects it (pinned tabs
@@ -953,10 +971,13 @@ impl AppState {
             Ok(Some(sql)) => sql,
             Ok(None) => return,
             Err(error) => {
-                self.query_action_notice(error);
+                self.show_result_message(crate::ui::result_message::MessageKind::Error, error);
                 return;
             }
         };
+        if self.reject_postgres_quoted_literal(&sql) {
+            return;
+        }
         let previous_selected = self.selected_query_result;
         let generation = self.next_query_generation();
         self.query_notice = None;

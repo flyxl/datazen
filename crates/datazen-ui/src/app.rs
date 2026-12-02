@@ -153,6 +153,11 @@ pub fn init_state() -> AppState {
 }
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if shell_dialog_blocks_keys(state) {
+        // Keep application shortcuts out of the obscured view. Rune's
+        // focused modal still handles its own traversal and text selection.
+        return !ev.is_command('a') && !ev.is_command('c');
+    }
     if crate::views::native_table_import::active(state) {
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
@@ -195,7 +200,8 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return true;
     }
-    if query_shortcuts::new_query(state, ev, tx)
+    if query_shortcuts::close_tab(state, ev, tx)
+        || query_shortcuts::new_query(state, ev, tx)
         || crate::views::shell_menu::shortcut(state, ev, tx)
     {
         return true;
@@ -467,6 +473,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         dirty |= native_sync_window::poll_open(state, tx);
     }
     dirty |= state.tick_global_query_history(now);
+    dirty |= crate::native_result_message::poll(state, now);
+    dirty |= state.expire_running_close_copy(now);
     dirty |= state.poll_native_legacy_snippets();
     dirty |= crate::views::navigator::connection_export_live::poll(state, now, tx);
     dirty |= state.retire_unmounted_workflow_csv();
@@ -566,7 +574,17 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty || (state.grid.has_page() && state.grid.sync_scroll())
 }
 
+fn shell_dialog_blocks_keys(state: &AppState) -> bool {
+    crate::native_result_message::active(state)
+        || state.running_close_request.is_some()
+        || state.import_dialog_open
+        || state.connection_dialog_open
+}
+
 pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
+    if shell_dialog_blocks_keys(state) {
+        return true;
+    }
     if crate::views::native_table_import::active(state) {
         return true;
     }
