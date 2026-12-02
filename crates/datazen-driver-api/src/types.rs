@@ -454,10 +454,18 @@ pub struct TableOptions {
     pub migration_blockers: Vec<String>,
 }
 
+/// An exact physical catalog identifier, never a dotted display path.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ErRelationIdentity {
+    pub database: String,
+    pub schema: Option<String>,
+    pub table: String,
+}
+
 /// A diagram-only catalog projection, never a migration/Structure snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErTableMetadata {
-    pub table_name: String,
+    pub relation: ErRelationIdentity,
     pub columns: Vec<ErColumnMetadata>,
     pub primary_keys: Vec<String>,
     pub foreign_keys: Vec<ErForeignKeyMetadata>,
@@ -475,7 +483,7 @@ pub struct ErColumnMetadata {
 /// A database that doesn't name a target column supplies None; never infer one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErForeignKeyMetadata {
-    pub target_table: String,
+    pub target: ErRelationIdentity,
     pub columns: Vec<String>,
     pub target_columns: Vec<Option<String>>,
 }

@@ -88,19 +88,24 @@ impl AppState {
         #[cfg(not(target_arch = "wasm32"))]
         self.er_native_export.clear();
         let catalog = self.catalog();
-        let Some(database) = catalog.databases.first() else {
-            return;
+        let bound = self.selected_bound_table();
+        let database = if let Some(owner) = bound {
+            catalog.databases.iter().find(|db| db.name == owner.database)
+                .filter(|db| db.schemas.iter().any(|schema| schema.name == owner.schema && schema.tables.contains(&owner.table)))
+        } else {
+            catalog.databases.first()
         };
-        let selected = self.tabs.selected().map(|tab| tab.title.clone());
-        let schema = selected
-            .and_then(|table| {
-                database
-                    .schemas
-                    .iter()
-                    .find(|schema| schema.tables.contains(&table))
-                    .map(|schema| schema.name.clone())
-            })
-            .or_else(|| database.schemas.first().map(|schema| schema.name.clone()));
+        let Some(database) = database else { return; };
+        let schema = if let Some(owner) = bound {
+            Some(owner.schema.clone())
+        } else {
+            let selected = self.tabs.selected().map(|tab| tab.title.clone());
+            selected.and_then(|table| {
+                let mut matches = database.schemas.iter().filter(|schema| schema.tables.contains(&table));
+                let first = matches.next()?;
+                matches.next().is_none().then(|| first.name.clone())
+            }).or_else(|| database.schemas.first().map(|schema| schema.name.clone()))
+        };
         if let Some(schema) = schema {
             let tables = database
                 .schemas

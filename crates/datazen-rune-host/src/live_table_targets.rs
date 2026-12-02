@@ -59,13 +59,21 @@ impl LiveTableTargets {
         self.export.get(database)?.get(relation)
     }
 
-    pub(super) fn sqlite_er_tables(&self, database: &str, schema: &str)
-        -> Option<std::collections::BTreeSet<&str>>
+    /// Exactly one physical namespace must back the full displayed manifest.
+    pub(super) fn er_schema(&self, database: &str, display_schema: &str, names: &[String])
+        -> Option<Option<String>>
     {
         let relations = self.export.get(database)?;
-        Some(relations.iter().filter(|(identity, relation)|
-            identity.schema == schema && !relation.is_view && relation.physical_schema.is_none()
-        ).map(|(identity, _)| identity.name.as_str()).collect())
+        let mut scope = None;
+        let mut manifest = std::collections::BTreeSet::new();
+        for (identity, relation) in relations {
+            if identity.schema != display_schema || relation.is_view { continue; }
+            let physical_schema = scope.get_or_insert_with(|| relation.physical_schema.clone());
+            if *physical_schema != relation.physical_schema { return None; }
+            manifest.insert(identity.name.as_str());
+        }
+        let expected: std::collections::BTreeSet<_> = names.iter().map(String::as_str).collect();
+        (names.len() == expected.len() && expected == manifest).then_some(scope).flatten()
     }
 
     pub fn resolve(&self, table: &str) -> Result<TableTarget, String> {
@@ -77,5 +85,29 @@ impl LiveTableTargets {
                     .into(),
             ),
         }
+    }
+}
+
+
+#[cfg(test)]
+mod er_scope_tests {
+    use super::*;
+    use datazen_driver_api::{TableInfo, TableType};
+
+    #[test]
+    fn er_manifest_uses_one_exact_physical_schema_and_literal_table_names() {
+        let mut targets = LiveTableTargets::default();
+        let table = |schema: &str, name: &str| TableInfo {
+            name: name.into(), schema: Some(schema.into()), table_type: TableType::Table,
+            row_count: None,
+        };
+        targets.remember_export_relation("db", "display-a", &table("physical.a", "t.name"));
+        targets.remember_export_relation("db", "display-b", &table("physical.b", "t.name"));
+        assert_eq!(targets.er_schema("db", "display-a", &["t.name".into()]), Some(Some("physical.a".into())));
+        assert_eq!(targets.er_schema("db", "display-b", &["t.name".into()]), Some(Some("physical.b".into())));
+        assert_eq!(targets.er_schema("db", "display-a", &["name".into()]), None);
+        assert_eq!(targets.er_schema("other", "display-a", &["t.name".into()]), None);
+        targets.remember_export_relation("db", "display-a", &table("wrong", "other"));
+        assert_eq!(targets.er_schema("db", "display-a", &["t.name".into(), "other".into()]), None);
     }
 }

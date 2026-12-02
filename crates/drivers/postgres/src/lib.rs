@@ -18,6 +18,7 @@ mod numeric;
 mod postgres;
 mod resource;
 mod resource_stream;
+mod er_catalog;
 mod schema;
 mod schema_object_sql;
 mod session_connection;

@@ -404,6 +404,16 @@ impl DatabaseDriver for PostgresDriver {
         Self::get_all_columns_impl(self, handle, database, schema).await
     }
 
+    async fn read_er_catalog(
+        &self,
+        handle: &ConnectionHandle,
+        database: &str,
+        schema: Option<&str>,
+        tables: &[String],
+    ) -> Result<Vec<ErTableMetadata>, DriverError> {
+        crate::er_catalog::read(self, handle, database, schema, tables).await
+    }
+
     async fn get_table_schema(
         &self,
         handle: &ConnectionHandle,

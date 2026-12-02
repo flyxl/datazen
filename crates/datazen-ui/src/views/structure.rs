@@ -78,20 +78,13 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
     }
     let mut edges = Vec::new();
     let mut caption_columns = std::collections::BTreeMap::new();
-    let native_sqlite = super::er::metadata::bulk(state);
-    let nodes_by_name: std::collections::HashMap<_, _> =
-        nodes.iter().map(|node| (node.id.as_str(), node)).collect();
+    let nodes_by_identity: std::collections::BTreeMap<_, _> =
+        nodes.iter().filter_map(|node| facts.get(node.id.as_str()).map(|data|
+            (&data.relation, node))).collect();
     for source in &nodes {
         let Some(data) = facts.get(source.id.as_str()) else { continue; };
         for (index, fk) in data.foreign_keys.iter().enumerate() {
-            let target = if native_sqlite {
-                // SQLite's raw name may itself contain a dot. No namespace
-                // stripping or alternate table fallback on the exact lane.
-                nodes_by_name.get(fk.target_table.as_str()).copied()
-            } else {
-                nodes.iter().find(|node| node.id == fk.target_table
-                    || fk.target_table.strip_prefix(schema).and_then(|suffix| suffix.strip_prefix('.')) == Some(node.id.as_str()))
-            };
+            let target = nodes_by_identity.get(&fk.target).copied();
             let Some(target) = target else { continue; };
             // A composite FK retains one edge. Anchor to its first actual
             // pairing; do not fabricate lines when either named endpoint is absent.
@@ -112,7 +105,7 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
             });
         }
     }
-    drop(nodes_by_name);
+    drop(nodes_by_identity);
     // Don't repeatedly solve partially loaded diagrams. Once all catalog
     // reads resolve, use the same exact cache for every presentation repaint.
     let placed = (!loading && !unavailable).then(|| super::er::metadata::timing(
@@ -142,6 +135,10 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
     let relationship_count = if layout_unavailable { t("erDiagram.layoutUnavailable").to_owned() }
         else if unavailable { t("erDiagram.relationCountUnavailable").to_owned() }
         else if loading { t("erDiagram.loading").to_owned() }
+        else if declared != edges.len() {
+            t("erDiagram.declaredAndShown").replace("{declared}", &declared.to_string())
+                .replace("{drawn}", &edges.len().to_string())
+        }
         else { t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string()) };
     let graph = GraphView {
         owner: state.er_graph_epoch, key_prefix: "er".into(),

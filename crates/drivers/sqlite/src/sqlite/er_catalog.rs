@@ -2,7 +2,7 @@
 use super::SqliteDriver;
 use datazen_driver_api::{
     validate_schema_target, ConnectionHandle, DriverError, ErColumnMetadata, ErForeignKeyMetadata,
-    ErTableMetadata, SchemaScope,
+    ErRelationIdentity, ErTableMetadata, SchemaScope,
 };
 use futures_util::TryStreamExt;
 use sqlx::{Row, SqliteConnection, SqlitePool};
@@ -165,18 +165,18 @@ async fn read_connection(
             return Err(unavailable());
         }
         let relation = slot.foreign_keys.entry(id).or_insert_with(|| ErForeignKeyMetadata {
-            target_table: target_table.clone(),
+            target: ErRelationIdentity { database: database.into(), schema: None, table: target_table.clone() },
             columns: Vec::new(),
             target_columns: Vec::new(),
         });
-        if relation.target_table != target_table || relation.columns.len() != seq {
+        if relation.target.table != target_table || relation.columns.len() != seq {
             return Err(unavailable());
         }
         relation.columns.push(from);
         relation.target_columns.push(to);
     }
     Ok(result.into_iter().map(|(name, slot)| ErTableMetadata {
-        table_name: name.to_owned(),
+        relation: ErRelationIdentity { database: database.into(), schema: None, table: name.to_owned() },
         columns: slot.columns,
         primary_keys: slot.key_order.into_values().collect(),
         foreign_keys: slot.foreign_keys.into_values().collect(),
@@ -204,11 +204,14 @@ mod tests {
         }
         let tables = ["資料表".into(), "same".into(), "implicit".into()];
         let graph = read_pool(&pool, "side", &tables).await.unwrap();
-        assert_eq!(graph.iter().map(|t| t.table_name.as_str()).collect::<Vec<_>>(),
+        assert_eq!(graph.iter().map(|t| t.relation.table.as_str()).collect::<Vec<_>>(),
             ["implicit", "same", "資料表"]);
         assert_eq!(graph[1].columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["b", "a"]);
         assert_eq!(graph[1].primary_keys, ["a", "b"]);
         assert_eq!(graph[2].foreign_keys[0].columns, ["x", "y"]);
+        assert_eq!(graph[2].foreign_keys[0].target, graph[1].relation);
+        assert_eq!(graph[1].relation.database, "side");
+        assert_eq!(graph[1].relation.schema, None);
         assert_eq!(graph[2].foreign_keys[0].target_columns, [Some("a".into()), Some("b".into())]);
         assert_eq!(graph[0].foreign_keys[0].target_columns, [None, None]);
         assert!(!graph[2].columns[1].nullable);
@@ -230,7 +233,7 @@ mod tests {
                 .execute(&pool).await.unwrap();
         }
         let result = read_pool(&pool, "main", &tables).await.unwrap();
-        assert_eq!(result.iter().map(|t| t.table_name.clone()).collect::<Vec<_>>(), tables);
+        assert_eq!(result.iter().map(|t| t.relation.table.clone()).collect::<Vec<_>>(), tables);
         assert_eq!(result.iter().map(|t| t.foreign_keys.len()).sum::<usize>(), 256);
         assert!(read_pool(&pool, "main", &["t000".into(), "t000".into()]).await.is_err());
         assert!(read_pool(&pool, "main", &["sqlite_master".into()]).await.is_err());
