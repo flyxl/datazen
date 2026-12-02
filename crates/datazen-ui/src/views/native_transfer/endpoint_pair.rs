@@ -97,7 +97,9 @@ mod tests {
     }
 
     fn mounted_tools(state: &AppState, _: &mut Cx<AppState>) -> El {
-        crate::views::tools_sync::tools_page(state, crate::ui::theme::app_theme(false), false)
+        crate::views::tools_sync::tools_page(
+            state, crate::ui::theme::app_theme(false), false, &mut Vec::new(),
+        )
     }
 
     #[test]
