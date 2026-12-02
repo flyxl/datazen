@@ -533,7 +533,14 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
     );
     assert!(rt.find("settings-snippets-heading").is_some());
     assert!(rt.find("snippet-add").is_some());
-    assert!(query_rect(&rt, "settings-snippets")[3] <= 32.0, "empty Native section is one row");
+    assert!(
+        rt.find("settings-snippets-empty").is_some(),
+        "empty custom snippets show the empty state"
+    );
+    assert!(
+        rt.find("settings-snippets-custom-list").is_none(),
+        "there are no saved snippets to list"
+    );
     assert!(rt.find("snippet-edit-dialog").is_none());
     assert!(rt.find("snippet-update").is_none(), "nothing has been saved to update");
     let pos = x + width * (10.0 / 14.0);
