@@ -603,7 +603,7 @@ impl AppState {
             if allowed {
                 self.stop_confirmed_tab(&request);
             } else {
-                self.discard_running_close_batch(&request);
+                self.discard_running_close_intent(&request);
             }
             self.running_close_outcome = Some((request, allowed));
         }

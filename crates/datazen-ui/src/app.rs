@@ -500,7 +500,11 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // generations were dropped inside `deliver_host_job`.
     dirty |= state.retire_alias_columns(tx.focused() == Some("sql-editor-scroll"));
     for delivery in state.desktop.poll_jobs() {
-        state.deliver_host_job(delivery);
+        if let datazen_ui_api::AdapterDelivery::QueryTerminal { generation } = delivery {
+            state.finish_running_query_in_window(generation, tx);
+        } else {
+            state.deliver_host_job(delivery);
+        }
         dirty = true;
     }
     if state.native_transfer.migration_history_pending()

@@ -125,7 +125,8 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                             return;
                         }
                     }
-                    focus_after_tab_close(state, tx);
+                    let ring = tx.by_keys();
+                    focus_after_tab_close(state, tx, ring);
                 }),
         );
     }
