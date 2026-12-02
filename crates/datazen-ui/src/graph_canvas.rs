@@ -108,6 +108,7 @@ pub struct GraphDecorations {
     pub collapse: Option<GraphCollapseStyle>,
     /// Paint only: do not repack the graph or remove selectable nodes/edges.
     pub search_tones: HashMap<String, GraphSearchTone>,
+    pub header_accessory: Option<GraphHeaderAccessory>,
     /// Size from the canvas's actual last draw; omitted for consumers without viewport decoration.
     pub viewport_size: Option<[f32; 2]>,
     pub dots: Option<Color>,
@@ -155,6 +156,9 @@ pub enum GraphDrag { Begin, Move, End, Cancel }
 pub struct GraphEvent { pub owner:u64, pub action:GraphAction }
 pub type GraphEventHandler<S> = Rc<dyn Fn(&mut S,GraphEvent,&mut Tx)>;
 pub type GraphDecorator = Rc<dyn Fn(&str,El)->El>;
+/// Returns an already-bound Rune child for the exact, opaque graph node ID.
+/// The optional slot gives no access to graph state or another owner's input.
+pub type GraphHeaderAccessory = Rc<dyn Fn(&str)->Option<El>>;
 pub struct GraphPort<S:'static> { pub event:GraphEventHandler<S>, pub decorate_node:Option<GraphDecorator> }
 
 #[derive(Default)]
@@ -446,6 +450,14 @@ pub fn render_decorated_graph<S:'static>(
         let search=decor.search_tones.get(&id).copied();
         let highlighted=search==Some(GraphSearchTone::Highlighted);
         let head_ink=if highlighted{palette.accent}else{palette.text};
+        let accessory=decor.header_accessory.as_ref()
+            .filter(|_|unique_node(view,&id).is_some()).and_then(|make|make(&id));
+        let has_accessory=accessory.is_some();
+        let drag_handler=port.event.clone();let pos=n.position;let drag_id=id.clone();
+        let drag=move |s:&mut S,d:&mut rune::Drag,tx:&mut Tx|emit(&drag_handler,s,tx,owner,GraphAction::DragNode{
+            node:drag_id.clone(),position:pos,zoom:viewport.zoom,phase:phase(d),delta:GraphPoint{x:d.dx,y:d.dy},
+        });
+
         let mut header=row().h(m.header).w_full().px(8.0).center_y().gap(4.0);
         if let Some(style)=decor.collapse.as_ref().filter(|_|!n.columns.is_empty()){
             let action_id=id.clone();let handler=port.event.clone();
@@ -460,12 +472,23 @@ pub fn render_decorated_graph<S:'static>(
                 .on_press_tx(toggle.clone());
             header=header.child(crate::ui::dialog::focused_enter(button,key,toggle));
         }
-        header=header.child(text(n.title.clone()).key(format!("{prefix}-title-{id}")).font(type_::TITLE).color(head_ink).grow(1.0).truncate());
+        let title=text(n.title.clone()).key(format!("{prefix}-title-{id}")).font(type_::TITLE)
+            .color(head_ink).grow(1.0).truncate();
+        header=if has_accessory {
+            // Opt-in cards move only via this actual title strip. Input clicks,
+            // drag selection and nested buttons are outside the graph drag hit target.
+            header.child(row().key(format!("{prefix}-drag-title-{id}")).grow(1.0).min_w(0.0)
+                .h_full().center_y().child(title).on_drag(drag.clone()))
+        } else { header.child(title) };
         if let Some(fill) = decor.heading_fill {
             header = header.radius(6.0).fill(if highlighted{fill.mix(palette.accent,0.15)}else{fill});
         }
         if decor.column_count {
             header = header.child(text(n.columns.len().to_string()).font(type_::LABEL).color(palette.muted));
+        }
+        if let Some(accessory)=accessory{
+            header=header.child(row().key(format!("{prefix}-header-accessory-{id}")).center_y()
+                .child(accessory).on_press(|_:&mut S|{}));
         }
         if n.removable {
             let h=port.event.clone();let id=id.clone();
@@ -479,10 +502,7 @@ pub fn render_decorated_graph<S:'static>(
             .border(1.0,if n.selected||highlighted{palette.accent}else{decor.border.unwrap_or(Color::TRANSPARENT)})
             .role("button").label(n.title.clone()).checked(n.selected).focusable(true)
             .on_press_tx(move |s,tx|emit(&h,s,tx,owner,GraphAction::Select{node:select.clone()})).child(header);
-        let h=port.event.clone();let pos=n.position;let key=id.clone();
-        card=card.on_drag(move |s,d,tx|emit(&h,s,tx,owner,GraphAction::DragNode{
-            node:key.clone(),position:pos,zoom:viewport.zoom,phase:phase(d),delta:GraphPoint{x:d.dx,y:d.dy},
-        }));
+        if !has_accessory { card=card.on_drag(drag); }
         if let Some(summary)=&n.summary {
             let status=if n.columns.is_empty(){"pending"}else{"collapsed"};
             card=card.child(row().px(8.0).h(m.row).child(text(summary.clone())
