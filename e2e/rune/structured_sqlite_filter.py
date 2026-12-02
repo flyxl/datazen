@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
     chosen = capture('picker-keyboard-selection',keyboard,7.2)
     assert not visible(chosen,key=column_picker+'-content')
     assert visible(chosen,text='status',within=column_picker+'-trigger')
-    assert nodes(chosen,column_picker+'-trigger')[0]['focused']
+    assert nodes(chosen,'filter-condition-value')[0]['focused']
     setup = base + [tap(4.78,'filter-condition-column-trigger'),tap(5.0,'option1'),
         tap(5.25,'filter-condition-operator-trigger'),tap(5.47,'option1'),
         tap(5.7,'filter-condition-value'),type_text(5.93,'open'),tap(6.25,'filter-add'),

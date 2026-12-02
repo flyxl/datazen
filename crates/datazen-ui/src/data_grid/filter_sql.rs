@@ -69,17 +69,42 @@ pub(super) fn picker(
         .on_choose(move |s: &mut AppState, value, tx| {
             if panel_owner(s) != Some(owner) || !panel_open(s) || s.grid.filter_picker != Some(kind) { return; }
             let Some(index) = choices.iter().position(|v| v == value) else { return };
-            match kind {
-                Picker::Column(None) => s.grid.filter_panel_column = index as u32,
-                Picker::Operator(None) => s.grid.filter_panel_operator = index,
-                Picker::Column(Some(i)) => if let Some(row) = s.grid.filter_extra.get_mut(i) { row.column = index as u32; },
-                Picker::Operator(Some(i)) => if let Some(row) = s.grid.filter_extra.get_mut(i) { row.operator = index; },
-                Picker::Connector(i) => if let Some(row) = s.grid.filter_extra.get_mut(i) {
-                    row.connector = if index == 0 { FilterConnector::And } else { FilterConnector::Or };
-                },
-            }
+            let to_value = match kind {
+                Picker::Column(None) => {
+                    let changed = s.grid.filter_panel_column != index as u32;
+                    s.grid.filter_panel_column = index as u32;
+                    changed && needs_value(s.grid.filter_panel_operator)
+                }
+                Picker::Operator(None) => {
+                    let changed = s.grid.filter_panel_operator != index;
+                    s.grid.filter_panel_operator = index;
+                    changed && needs_value(index)
+                }
+                Picker::Column(Some(i)) => s.grid.filter_extra.get_mut(i).is_some_and(|row| {
+                    let changed = row.column != index as u32;
+                    row.column = index as u32;
+                    changed && needs_value(row.operator)
+                }),
+                Picker::Operator(Some(i)) => s.grid.filter_extra.get_mut(i).is_some_and(|row| {
+                    let changed = row.operator != index;
+                    row.operator = index;
+                    changed && needs_value(index)
+                }),
+                Picker::Connector(i) => {
+                    if let Some(row) = s.grid.filter_extra.get_mut(i) {
+                        row.connector = if index == 0 { FilterConnector::And } else { FilterConnector::Or };
+                    }
+                    false
+                }
+            };
             s.grid.filter_picker = None;
-            tx.focus(format!("{key}-trigger"), tx.by_keys());
+            let focus = if to_value {
+                match kind {
+                    Picker::Column(Some(i)) | Picker::Operator(Some(i)) => format!("filter-condition-value-{i}"),
+                    _ => "filter-condition-value".into(),
+                }
+            } else { format!("{key}-trigger") };
+            tx.focus(focus, tx.by_keys());
         }).build(k, layer);
     crate::ui::dialog::focused_enter(result, trigger_key, move |s, _| toggle_picker(s, owner, kind))
 }
