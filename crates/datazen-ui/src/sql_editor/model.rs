@@ -924,8 +924,17 @@ impl SqlEditor {
             return false;
         }
         match ev {
-            Ime::Preedit(text, _) => self.preedit(text),
+            Ime::Preedit(text, ..) => self.preedit(text),
             Ime::Commit(text) => self.commit(text),
+            Ime::Select(range) => {
+                if self.composition.is_none()
+                    && range.start <= range.end
+                    && self.doc.is_char_boundary(range.start)
+                    && self.doc.is_char_boundary(range.end)
+                {
+                    self.set_main_selection(range.start, range.end);
+                }
+            }
             Ime::Disabled => self.preedit(""),
             Ime::Enabled => {}
         }

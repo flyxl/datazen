@@ -465,10 +465,10 @@ fn ime_undo_and_redo_leave_prior_typed_text_in_its_own_history_step() {
     let mut editor = SqlEditor::from_doc("");
     editor.focus();
     editor_key(&mut editor, Key::Text("prefix".to_owned()), false);
-    editor.on_ime(&Ime::Preedit("中".to_owned(), None));
+    editor.on_ime(&Ime::Preedit("中".to_owned(), None, Vec::new()));
     assert_eq!(editor.doc(), "prefix");
     assert!(!editor_key(&mut editor, Key::Backspace, false));
-    editor.on_ime(&Ime::Preedit("中文".to_owned(), None));
+    editor.on_ime(&Ime::Preedit("中文".to_owned(), None, Vec::new()));
     editor.on_ime(&Ime::Commit("中文".to_owned()));
     assert_eq!(editor.doc(), "prefix中文");
     assert_eq!(editor.composition(), None);
@@ -488,7 +488,7 @@ fn canceled_ime_and_noop_boundary_edits_do_not_invalidate_history() {
     editor.focus();
     editor.insert("prefix");
     assert!(editor.undo());
-    editor.on_ime(&Ime::Preedit("候选".to_owned(), None));
+    editor.on_ime(&Ime::Preedit("候选".to_owned(), None, Vec::new()));
     editor.on_ime(&Ime::Disabled);
     assert_eq!(editor.composition(), None);
     editor.on_ime(&Ime::Commit(String::new()));

@@ -629,7 +629,7 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
         && !state.native_query_favorite_active()
         && state.query_snippet_menu_owner().is_none()
         && crate::sql_editor::on_ime(&mut state.sql, ev);
-    if handled && matches!(ev, Ime::Preedit(text, _) if !text.is_empty()) {
+    if handled && matches!(ev, Ime::Preedit(text, ..) if !text.is_empty()) {
         state.cancel_native_query_format();
         state.cancel_query_regex();
     }

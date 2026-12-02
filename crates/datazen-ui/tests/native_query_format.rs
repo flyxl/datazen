@@ -194,7 +194,7 @@ fn native_query_format_refuses_ime_substitution_setting_and_scope_changes() {
     tap(&mut rt, "sql-editor-scroll");
     stock_format(&mut rt);
     let old = wire.borrow().requests.last().unwrap().generation;
-    assert!(app_ime(&mut rt.state, &Ime::Preedit("候".into(), None), &mut Tx::default()));
+    assert!(app_ime(&mut rt.state, &Ime::Preedit("候".into(), None, Vec::new()), &mut Tx::default()));
     reply(&wire, old, Ok("STALE".to_owned()));
     rt.frame(1.0 / 25.0);
     assert!(wire.borrow().cancelled.contains(&old));

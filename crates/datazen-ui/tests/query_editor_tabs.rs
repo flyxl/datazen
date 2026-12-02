@@ -49,11 +49,7 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     let a_sel = rt.state.sql.selection().main();
 
     // Uncommitted preedit belongs only to the outgoing editing surface.
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    assert!(app_ime(&mut rt.state, &Ime::Preedit("未提交".into(), None, Vec::new()), &mut Tx::default()));
     assert_eq!(rt.state.sql.composition(), Some("未提交"));
     let b = rt.state.open_query_tab("Query").unwrap();
     assert_ne!(a, b, "identical titles do not identify the document");
@@ -284,11 +280,7 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     rt.wheel_xy(x, y, 0.0, 3600.0);
     rt.frame(0.15);
     assert_eq!(offset_y(&rt), 0.0);
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    assert!(app_ime(&mut rt.state, &Ime::Preedit("未提交".into(), None, Vec::new()), &mut Tx::default()));
     rt.frame(0.0);
     rt.paste("must not reach the composing draft");
     rt.frame(0.0);
@@ -296,11 +288,7 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     assert_eq!(rt.state.sql.doc(), expected);
     assert_eq!(offset_y(&rt), 0.0, "a no-op IME paste does not reveal");
     assert_eq!(rt.state.sql.undo_stack.len(), 1);
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit(String::new(), None),
-        &mut Tx::default()
-    ));
+    assert!(app_ime(&mut rt.state, &Ime::Preedit(String::new(), None, Vec::new()), &mut Tx::default()));
     rt.frame(0.0);
 
     let cmd = Mods {
@@ -619,11 +607,7 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
 
     key(&mut rt, Key::Text("e".into()), plain);
     assert!(rt.find("sql-completion").is_some());
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    assert!(app_ime(&mut rt.state, &Ime::Preedit("未提交".into(), None, Vec::new()), &mut Tx::default()));
     key(&mut rt, Key::Tab, plain);
     assert_eq!(
         rt.state.sql.doc(),
@@ -695,11 +679,7 @@ fn native_execute_shortcut_requires_the_focused_tab_and_no_ime_composition() {
     };
     let unchanged_generation = rt.state.query_generation;
 
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    assert!(app_ime(&mut rt.state, &Ime::Preedit("未提交".into(), None, Vec::new()), &mut Tx::default()));
     key(&mut rt, Key::Command('r'), primary);
     assert_eq!(rt.state.sql.composition(), Some("未提交"));
     assert_eq!(rt.state.query_generation, unchanged_generation);
@@ -1183,11 +1163,7 @@ fn manual_completion_opens_only_in_a_focused_query_not_dock_or_composition() {
     key(&mut rt, Key::Escape, plain);
     assert!(!rt.state.sql.has_completion());
 
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("输入".into(), None),
-        &mut Tx::default()
-    ));
+    assert!(app_ime(&mut rt.state, &Ime::Preedit("输入".into(), None, Vec::new()), &mut Tx::default()));
     key(&mut rt, Key::Text(" ".into()), ctrl);
     assert!(!rt.state.sql.has_completion());
     assert_eq!(rt.state.sql.composition(), Some("输入"));
@@ -1375,11 +1351,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
 
     tap(&mut rt, "sql-editor-scroll");
     rt.state.sql.set_main_selection(doc.len(), 10);
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    assert!(app_ime(&mut rt.state, &Ime::Preedit("未提交".into(), None, Vec::new()), &mut Tx::default()));
     key(&mut rt, Key::Enter, primary);
     assert!(
         sent.borrow().is_empty(),
