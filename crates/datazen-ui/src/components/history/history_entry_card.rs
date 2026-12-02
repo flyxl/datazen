@@ -288,7 +288,18 @@ impl<S: 'static> HistoryEntryCard<S> {
         // copy action (shared copyable base). Copy/feedback semantics live in
         // `CopyButton`: tx.copy + 1500ms feedback wake + caller hooks, with label/icon
         // driven by the `copied` prop. Styling/tokens come from the kit Button.
-        if !read_only {
+        if read_only {
+            if let Some(cb) = on_copy {
+                let label = if copied { "query.historyCopied" } else { "query.historyCopy" };
+                let row_id = id.clone();
+                actions = actions.child(Button::new(t(label))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .help(t("query.historyCopyTitle"))
+                    .on_press_tx(move |s: &mut S, tx| cb(s, row_id.clone(), tx))
+                    .build(&k).key(format!("{root_key}-action-copy")));
+            }
+        } else {
             let sql = entry.sql.clone();
             let eid_action = id.clone();
             let eid_callback = id.clone();
@@ -310,7 +321,7 @@ impl<S: 'static> HistoryEntryCard<S> {
         }
 
         // favorite action
-        if !read_only {
+        if !read_only || on_action.is_some() {
             let mut btn = Button::new(t("query.historyFavorite"))
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
@@ -361,7 +372,7 @@ impl<S: 'static> HistoryEntryCard<S> {
             .justify_between()
             .gap(8.0)
             .child(meta)
-            .children((!read_only).then_some(actions));
+            .child(actions);
 
         // SQL block: single text element equivalent to React `<pre>` (mono, wrap-anywhere,
         // selectable), bounded by max height.

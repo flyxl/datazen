@@ -25,6 +25,8 @@ pub(crate) struct GlobalQueryHistoryState {
     clear: Option<ClearFlight>,
     clear_serial: u64,
     export_serial: u64,
+    copied_until: Option<f64>,
+    favorited: Vec<String>,
     picking: Option<u64>,
     saving: Option<(u64, usize)>,
 }
@@ -40,6 +42,8 @@ impl Default for GlobalQueryHistoryState {
             clear: None,
             clear_serial: 0,
             export_serial: 0,
+            copied_until: None,
+            favorited: Vec::new(),
             picking: None,
             saving: None,
             epoch: GlobalQueryHistoryEpoch::default(),
@@ -143,6 +147,8 @@ impl AppState {
         history.vm = GlobalHistoryVm::default();
         history.picking = None;
         history.saving = None;
+        history.copied_until = None;
+        history.favorited.clear();
         history.search = TextEdit::new("");
     }
 
@@ -200,6 +206,23 @@ impl AppState {
 
     fn history_epoch_active(&self, epoch: u64) -> bool {
         self.global_query_history_active() && self.global_query_history.vm.open_epoch == epoch
+    }
+
+    fn favorite_history_row(&mut self, epoch: u64, id: String) {
+        if !self.history_epoch_active(epoch) { return; }
+        let h = &mut self.global_query_history;
+        if h.clear.is_some() || h.favorited.contains(&id) { return; }
+        let Some(row) = visible_entries(&h.vm).into_iter().find(|r| r.entry.id == id) else { return; };
+        let name = h.vm.connections.iter().find(|c| c.id == row.connection_id)
+            .map_or(row.connection_id.as_str(), |c| c.name.as_str());
+        h.vm.exported_count = None;
+        h.vm.notice_key = Some(match self.desktop.save_favorite(&row.connection_id, name, &row.entry.sql) {
+            Ok(_) => {
+                h.favorited.push(id);
+                "query.historyFavoriteSaved"
+            }
+            Err(_) => "query.historyLoadFailed",
+        });
     }
 
     fn begin_history_export(&mut self, epoch: u64, serial: u64, title: &str, tx: &mut Tx) {
@@ -344,8 +367,13 @@ impl AppState {
         true
     }
 
-    pub(crate) fn tick_global_query_history(&mut self) -> bool {
-        let changed = self.poll_global_history_clear();
+    pub(crate) fn tick_global_query_history(&mut self, now: f64) -> bool {
+        let mut changed = self.poll_global_history_clear();
+        if self.global_query_history.copied_until.is_some_and(|until| now >= until) {
+            self.global_query_history.copied_until = None;
+            self.global_query_history.vm.copied_id = None;
+            changed = true;
+        }
         if !self.global_query_history.vm.open { return changed; }
         if !self.global_query_history_active() {
             self.close_global_query_history();
@@ -388,6 +416,21 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         // The event callback runs outside the app view's locale scope.
         let picker_title = crate::i18n::t("query.historyExport").to_owned();
         dialog = dialog
+            .on_copy(move |s, id, tx| {
+                if s.history_epoch_active(open_epoch) {
+                    let h = &s.global_query_history;
+                    let Some(row) = visible_entries(&h.vm).into_iter().find(|r| r.entry.id == id) else { return; };
+                    tx.copy(row.entry.sql.clone());
+                    s.global_query_history.vm.copied_id = Some(id);
+                    s.global_query_history.copied_until = Some(tx.clock() + 2.0);
+                    tx.wake_after(std::time::Duration::from_secs(2));
+                }
+            })
+            .on_action(move |s, action, id| {
+                if action == crate::components::history::HistoryEntryAction::Favorite {
+                    s.favorite_history_row(open_epoch, id);
+                }
+            })
             .on_toggle_select(move |s, id| {
                 if s.history_epoch_active(open_epoch) { s.global_query_history.toggle_visible(Some(id)); }
             })
