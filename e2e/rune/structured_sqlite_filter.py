@@ -88,6 +88,10 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
         assert nodes(draft,'filter-logic-and')[0]['focusable']
         global_or = inherited+[tap(11.55,'filter-apply')]
         grid(capture('global-or-applied',global_or,12.15),all_rows)
+        same = capture('same-value-is-explicit',global_or+[tap(12.35,'filter-condition-or-0')],12.85)
+        grid(same,all_rows)
+        assert not nodes(same,'filter-logic-or')[0]['focusable']
+        assert visible(same,key='filter-connector-reset')
         explicit = global_or+[tap(12.35,'filter-condition-and-0')]
         dirty = capture('mixed-draft',explicit,12.85)
         grid(dirty,all_rows)
