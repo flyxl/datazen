@@ -85,7 +85,7 @@ class QueryResultsLayoutJourney:
 
     def test_query_chart_axis_panel_scrolls_independently_in_both_themes(self):
         fixture(self.store, self.db)
-        sql = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id;"
+        sql = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id"
         steps = [*query_steps(sql), tap(10.0, "result-workspace-view-chart")]
         axis = "chart-axis-config-scroll"
         strip = "vertical-scrollbar"
@@ -175,6 +175,7 @@ class QueryResultsLayoutJourney:
                 opened = self.replay(open_dialog, until=13.6, size="960x640")
                 self.expect_rendered(opened, key="query-add-dashboard-dialog")
                 self.expect_rendered(opened, key="dashboard-target-select-trigger")
+                self.expect_rendered(opened, text="New Dashboard", within="dashboard-target-select-trigger")
                 self.assertEqual(board_path.read_bytes(), board_before)
                 cancelled = self.replay([
                     *open_dialog, {"t": 13.7, "type": "key", "name": "Escape"},
