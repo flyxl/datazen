@@ -80,6 +80,15 @@ pub struct GraphEdge {
 pub struct GraphView {
     pub owner:u64, pub key_prefix:String, pub viewport:GraphViewport, pub nodes:Vec<GraphNode>,
     pub edges:Vec<GraphEdge>, pub armed:Option<GraphAnchor>,
+    /// Noninteractive temporary line, already expressed in unscaled canvas points.
+    pub link_preview:Option<GraphLinkPreview>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GraphLinkPreview {
+    pub source: GraphAnchor,
+    pub start: GraphPoint,
+    pub end: GraphPoint,
 }
 #[derive(Clone, Copy)]
 pub struct GraphPalette { pub background:Color, pub card:Color, pub text:Color, pub muted:Color, pub accent:Color }
@@ -121,13 +130,17 @@ pub struct GraphPort<S:'static> { pub event:GraphEventHandler<S>, pub decorate_n
 #[derive(Default)]
 pub struct GraphInteraction {
     owner:Option<u64>, size:[f32;2], canvas:[f32;4], anchors:HashMap<GraphAnchor,[f32;4]>,
-    drag:Option<DragOrigin>, pub armed:Option<GraphAnchor>,
+    drag:Option<DragOrigin>, pub armed:Option<GraphAnchor>, link_preview:Option<GraphLinkPreview>,
 }
 enum DragOrigin { Node(String,GraphPoint,f32), Viewport(GraphViewport), Anchor(GraphAnchor) }
 impl GraphInteraction {
     pub fn size(&self)->[f32;2] { self.size }
     pub fn reset(&mut self){*self=Self::default();}
     pub fn gesture_active(&self)->bool{self.drag.is_some()}
+    // Renderers must use their currently mounted business owner here.
+    pub fn link_preview(&self, owner:u64)->Option<GraphLinkPreview>{
+        (self.owner==Some(owner)).then(|| self.link_preview.clone()).flatten()
+    }
     pub fn fit(&self,nodes:&[GraphNode])->GraphViewport { GraphViewport::fit(self.size,nodes) }
     /// Refuse stale gestures; the consumer supplies the current owner, not the captured owner.
     pub fn reduce(&mut self,current:u64,event:GraphEvent)->Option<GraphAction>{
@@ -135,14 +148,27 @@ impl GraphInteraction {
         if self.owner!=Some(current){self.reset();self.owner=Some(current);}
         match event.action {
             GraphAction::Measure{size}=>{self.size=size;None}
-            GraphAction::MeasureCanvas{rect}=>{self.canvas=rect;self.size=[rect[2],rect[3]];None}
+            GraphAction::MeasureCanvas{rect}=>{
+                if self.canvas!=rect { self.link_preview=None; }
+                self.canvas=rect;self.size=[rect[2],rect[3]];None
+            }
             GraphAction::MeasureAnchor{anchor,rect}=>{self.anchors.insert(anchor,rect);None}
             GraphAction::DragAnchor{from,phase,point,distance,available}=>match phase {
-                GraphDrag::Begin=>{self.drag=Some(DragOrigin::Anchor(from));None}
-                GraphDrag::Move=>None,
+                GraphDrag::Begin=>{
+                    self.link_preview=None;
+                    self.drag=Some(DragOrigin::Anchor(from));None
+                }
+                GraphDrag::Move=>{
+                    if !matches!(&self.drag,Some(DragOrigin::Anchor(active)) if *active==from) {return None;}
+                    self.link_preview=if distance>=4.0 && available.contains(&from) {
+                        self.anchors.get(&from).and_then(|rect| project_link_preview(from,*rect,self.canvas,point))
+                    } else { None };
+                    None
+                }
                 GraphDrag::End|GraphDrag::Cancel=>{
                     if !matches!(&self.drag,Some(DragOrigin::Anchor(active))if *active==from){return None;}
                     self.drag=None;
+                    self.link_preview=None;
                     if phase==GraphDrag::Cancel||distance<4.0||!contains(self.canvas,point){return None;}
                     let mut hits=available.iter().filter(|anchor| **anchor!=from
                         && self.anchors.get(*anchor).is_some_and(|rect|contains(*rect,point)));
@@ -157,7 +183,7 @@ impl GraphInteraction {
                 Some(_)=>None, None=>{self.armed=Some(anchor);None}
             },
             GraphAction::DragNode{node,position,zoom,phase,delta}=>match phase {
-                GraphDrag::Begin=>{self.drag=Some(DragOrigin::Node(node,position,zoom));None}
+                GraphDrag::Begin=>{self.link_preview=None;self.drag=Some(DragOrigin::Node(node,position,zoom));None}
                 GraphDrag::End=>{
                     if matches!(&self.drag, Some(DragOrigin::Node(id,_,_)) if *id==node) { self.drag=None; }
                     None
@@ -171,7 +197,7 @@ impl GraphInteraction {
                 }
             },
             GraphAction::DragViewport{viewport,phase,delta}=>match phase {
-                GraphDrag::Begin=>{self.drag=Some(DragOrigin::Viewport(viewport));None}
+                GraphDrag::Begin=>{self.link_preview=None;self.drag=Some(DragOrigin::Viewport(viewport));None}
                 GraphDrag::End=>{
                     if matches!(&self.drag, Some(DragOrigin::Viewport(_))) { self.drag=None; }
                     None
@@ -183,6 +209,7 @@ impl GraphInteraction {
                     Some(GraphAction::Viewport{viewport})
                 }
             },
+            action @ GraphAction::Viewport{..}=>{self.link_preview=None;Some(action)}
             action=>Some(action),
         }
     }
@@ -190,6 +217,15 @@ impl GraphInteraction {
 
 fn contains([x,y,w,h]:[f32;4],[px,py]:[f32;2])->bool {
     w>0.0 && h>0.0 && px>=x && px<=x+w && py>=y && py<=y+h
+}
+
+fn project_link_preview(source:GraphAnchor,[sx,sy,sw,sh]:[f32;4],canvas:[f32;4],point:[f32;2])->Option<GraphLinkPreview> {
+    let centre=[sx+sw*0.5,sy+sh*0.5];
+    if !contains([sx,sy,sw,sh],centre)||!contains(canvas,centre)||!contains(canvas,point) {return None;}
+    Some(GraphLinkPreview{
+        source, start:GraphPoint{x:centre[0]-canvas[0],y:centre[1]-canvas[1]},
+        end:GraphPoint{x:point[0]-canvas[0],y:point[1]-canvas[1]},
+    })
 }
 
 pub fn edge_points(view:&GraphView,edge:&GraphEdge)->Option<Vec<[f32;2]>> {
@@ -364,6 +400,14 @@ pub fn render_decorated_graph<S:'static>(
         }
         world=world.child(match &port.decorate_node{Some(decorate)=>decorate(&id,card),None=>card});
     }
+    let mut layers=vec![world];
+    if let Some(p)=view.link_preview.as_ref().filter(|p|available.contains(&p.source)) {
+        let x = p.start.x.min(p.end.x)-3.0;
+        let y = p.start.y.min(p.end.y)-3.0;
+        let shape=Shape::new().stroke(vec![[p.start.x-x,p.start.y-y],[p.end.x-x,p.end.y-y]],2.0,palette.accent);
+        layers.push(canvas(shape).key(format!("{prefix}-link-preview")).a11y_hidden().absolute(x,y)
+            .size((p.start.x-p.end.x).abs()+6.0,(p.start.y-p.end.y).abs()+6.0));
+    }
     let pan=port.event.clone();let measure=port.event.clone();let wheel=port.event.clone();let pinch=port.event.clone();
     col().key(format!("{prefix}-canvas")).w_full().h_full().clip_soft(0.0).fill(palette.background)
         .on_drag(move |s,d,tx|emit(&pan,s,tx,owner,GraphAction::DragViewport{
@@ -381,7 +425,7 @@ pub fn render_decorated_graph<S:'static>(
         .on_magnify(move |s,e,tx|{
             emit(&pinch,s,tx,owner,GraphAction::Viewport{viewport:viewport.zoom_at(1.0+e.delta,e.x,e.y)});true
         })
-        .child(world)
+        .children(layers)
 }
 
 #[cfg(test)]
@@ -414,7 +458,7 @@ mod tests {
     fn anchor_geometry_moves_with_card_and_ignores_forged_columns() {
         let edges=vec![GraphEdge{id:"edge".into(),from:anchor("a"),to:anchor("b"),label:None,selected:false,selectable:false}];
         let mut g=GraphView{owner:7,key_prefix:"test".into(),viewport:GraphViewport::default(),
-            nodes:vec![node("a",5.,2.),node("b",350.,12.)],edges,armed:None};
+            nodes:vec![node("a",5.,2.),node("b",350.,12.)],edges,armed:None,link_preview:None};
         let old=edge_points(&g,&g.edges[0]).unwrap();
         assert_eq!((old[0],*old.last().unwrap()),([205.,40.5],[350.,50.5]));
         g.nodes[0].position.y+=80.;
@@ -471,6 +515,38 @@ mod tests {
         assert_eq!(graph.reduce(7,event(GraphAction::ActivateAnchor{anchor:source.clone()})),None);
         assert_eq!(graph.reduce(7,event(GraphAction::ActivateAnchor{anchor:destination.clone()})),
             Some(GraphAction::Link{from:source,to:destination}));
+    }
+
+    #[test]
+    fn preview_tracks_drawn_pointer_without_committing_and_clears_on_every_terminal_path() {
+        let mut g=GraphInteraction::default();
+        let source=anchor("from");let dest=anchor("to");
+        let available:Rc<[GraphAnchor]>=vec![source.clone(),dest.clone()].into();
+        let emit=|action|GraphEvent{owner:4,action};
+        let drag=|phase,point,distance|emit(GraphAction::DragAnchor{
+            from:source.clone(),phase,point,distance,available:available.clone()});
+        g.reduce(4,emit(GraphAction::MeasureCanvas{rect:[250.,120.,400.,300.]}));
+        g.reduce(4,emit(GraphAction::MeasureAnchor{anchor:source.clone(),rect:[300.,150.,20.,20.]}));
+        g.reduce(4,emit(GraphAction::MeasureAnchor{anchor:dest.clone(),rect:[620.,230.,20.,20.]}));
+        g.reduce(4,drag(GraphDrag::Begin,[310.,160.],0.));
+        assert_eq!(g.reduce(4,drag(GraphDrag::Move,[490.,220.],180.)),None);
+        assert_eq!(g.link_preview(4),Some(GraphLinkPreview{
+            source:source.clone(),start:GraphPoint{x:60.,y:40.},end:GraphPoint{x:240.,y:100.}
+        }));
+        assert!(g.link_preview(5).is_none());
+        g.reduce(4,drag(GraphDrag::Move,[701.,220.],391.));
+        assert!(g.link_preview(4).is_none(),"out-of-canvas preview clips");
+        g.reduce(4,drag(GraphDrag::Move,[490.,220.],180.));
+        assert_eq!(g.reduce(4,drag(GraphDrag::Cancel,[490.,220.],180.)),None);
+        assert!(g.link_preview(4).is_none());
+        g.reduce(4,drag(GraphDrag::Begin,[310.,160.],0.));
+        g.reduce(4,drag(GraphDrag::Move,[500.,230.],190.));
+        assert_eq!(g.reduce(4,drag(GraphDrag::End,[500.,230.],190.)),None);
+        assert!(g.link_preview(4).is_none(),"invalid destination cancels");
+        g.reduce(4,drag(GraphDrag::Begin,[310.,160.],0.));
+        g.reduce(4,drag(GraphDrag::Move,[630.,240.],320.));
+        assert_eq!(g.reduce(4,drag(GraphDrag::End,[630.,240.],320.)),Some(GraphAction::Link{from:source,to:dest}));
+        assert!(g.link_preview(4).is_none(),"accepted destination replaces provisional line");
     }
 
 }

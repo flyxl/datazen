@@ -112,7 +112,7 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
     let graph = GraphView {
         owner: state.er_graph_epoch, key_prefix: "er".into(),
         viewport: GraphViewport { pan_x: state.er_pan.0, pan_y: state.er_pan.1, zoom: state.er_zoom },
-        nodes, edges, armed: None,
+        nodes, edges, armed: None, link_preview: None,
     };
     (graph, tables.len(), relationship_count)
 }
