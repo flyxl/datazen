@@ -792,13 +792,18 @@ fn filter_bar(
             state.grid.column_name(index).map(|name| FilterColumn {
                 name: name.into(), column_type: state.grid.column_type(index).map(str::to_owned),
             })).collect();
-        let applied: Vec<_> = state.filter.iter().map(|f|
-            FilterCondition::new(f.column.as_str(), "contains", FilterValue::Single(f.contains.clone()))).collect();
+        let applied_plan = super::filter_sql::applied(state);
+        let draft_plan = super::filter_sql::draft(state);
+        let chips = |items: &[datazen_ui_api::FilterCondition]| items.iter().map(|f|
+            FilterCondition::new(f.column.as_str(), f.operator.as_str(), FilterValue::Single(
+                f.value.as_ref().map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())).unwrap_or_default()
+            )).connector(f.connector.map(|c| match c {
+                datazen_ui_api::FilterConnector::And => FilterConnector::And,
+                datazen_ui_api::FilterConnector::Or => FilterConnector::Or,
+            }))).collect::<Vec<_>>();
+        let applied = chips(&applied_plan);
+        let draft = draft_plan.as_ref().map(|f|chips(f)).unwrap_or_default();
         let column = state.grid.column_name(state.grid.filter_panel_column).unwrap_or("-");
-        let draft: Vec<_> = (state.grid.filter_draft_owner == Some(owner)
-            && !state.grid.filter_panel_value.text.is_empty()).then(||
-            FilterCondition::new(column, "contains", FilterValue::Single(state.grid.filter_panel_value.text.clone())))
-            .into_iter().collect();
         let editor = FilterEditor::<crate::AppState>::new(&columns, &applied, FilterConnector::And,
             &draft, FilterConnector::And, open)
             .loading(vm.loading)
@@ -807,6 +812,7 @@ fn filter_bar(
             .on_clear(move |s| {
                 if super::filter_sql::panel_owner(s) == Some(owner) {
                     s.grid.filter_panel_value = rune::TextEdit::new(String::new());
+                    s.grid.filter_extra.clear();
                     s.filter_editor = rune::TextEdit::new(String::new());
                     s.apply_filter();
                 }
@@ -818,7 +824,7 @@ fn filter_bar(
                 .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState|
                     super::filter_sql::set_panel(s, owner, false)).build(k).key("filter-collapse");
             let apply = Button::new(t("filter.apply")).variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small).disabled(vm.loading || applied == draft)
+                .control_size(ControlSize::Small).disabled(vm.loading || draft_plan.as_ref().is_err() || draft_plan.as_ref().ok() == Some(&applied_plan))
                 .on_press(move |s: &mut crate::AppState| {
                     super::filter_sql::apply_panel(s, owner);
                 }).build(k).key("filter-apply");
@@ -833,11 +839,58 @@ fn filter_bar(
                 .on_submit(move |s: &mut crate::AppState, _| super::filter_sql::apply_panel(s, owner))
                 .height(28.0).grow().pad_x(8.0).radius(4.0).border(1.0, k.c.border_base)
                 .label(format!("{column}: {contains}")).placeholder(contains).build(dark);
+            let operators = super::filter_sql::OPS;
+            let operator = Button::new(operators[state.grid.filter_panel_operator].0).variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
+                    if super::filter_sql::panel_owner(s) == Some(owner) {
+                        s.grid.filter_panel_operator = (s.grid.filter_panel_operator + 1) % operators.len();
+                    }
+                }).build(k).key("filter-condition-operator");
+            let add = Button::new(t("filter.add")).variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
+                    if super::filter_sql::panel_owner(s) == Some(owner) {
+                        s.grid.filter_extra.push(super::filter_sql::Draft::new());
+                    }
+                }).build(k).key("filter-add");
             let controls = row().gap(6.0).items_center().min_w(0.0)
-                .child(column_button).child(text(contains).font(label_style()).color(muted)).child(field)
-                .children(super::filter_sql::trigger(state, dark)).child(hide).child(apply);
+                .child(column_button).child(operator).child(field);
+            let mut body = col().gap(6.0).child(controls);
+            for (i, extra) in state.grid.filter_extra.iter().enumerate() {
+                let label = state.grid.column_name(extra.column).unwrap_or("-");
+                let connector = Button::new(extra.connector.as_str().to_ascii_uppercase()).variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
+                        if let Some(r) = s.grid.filter_extra.get_mut(i) {
+                            use datazen_ui_api::FilterConnector::{And,Or};
+                            r.connector = if r.connector == And { Or } else { And };
+                        }
+                    }).build(k).key(format!("filter-condition-connector-{i}"));
+                let column = Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
+                    .on_press(move |s: &mut crate::AppState| {
+                        if s.grid.cols > 0 {
+                            if let Some(r) = s.grid.filter_extra.get_mut(i) { r.column = (r.column + 1) % s.grid.cols; }
+                        }
+                    }).build(k).key(format!("filter-condition-column-{i}"));
+                let operator = Button::new(operators[extra.operator].0).variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
+                        if let Some(r) = s.grid.filter_extra.get_mut(i) {
+                            r.operator = (r.operator + 1) % operators.len();
+                        }
+                    }).build(k).key(format!("filter-condition-operator-{i}"));
+                let value = TextField::new(&format!("filter-condition-value-{i}"), &extra.value)
+                    .on_edit(move |s: &mut crate::AppState| s.grid.filter_extra.get_mut(i)
+                        .map(|r| &mut r.value).unwrap_or(&mut s.grid.filter_panel_value))
+                    .on_submit(move |s: &mut crate::AppState, _| super::filter_sql::apply_panel(s, owner))
+                    .height(28.0).grow().border(1.0,k.c.border_base).label(label).build(dark);
+                let remove = Button::new(t("common.remove")).variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
+                    .on_press(move |s: &mut crate::AppState| {
+                        if i < s.grid.filter_extra.len() { s.grid.filter_extra.remove(i); }
+                    }).build(k).key(format!("filter-condition-remove-{i}"));
+                body = body.child(row().gap(6.0).child(connector).child(column).child(operator).child(value).child(remove));
+            }
+            body = body.child(row().gap(6.0).child(add).child(col().grow(1.0))
+                .children(super::filter_sql::trigger(state, dark)).child(hide).child(apply));
             panel = panel.child(bar).children(editor.build_with_body(dark,
-                Some(controls.key("filter-body").w_full().px(8.0).py(6.0))));
+                Some(body.key("filter-body").w_full().px(8.0).py(6.0))));
         } else {
             panel = panel.child(bar).children(editor.build(dark));
         }

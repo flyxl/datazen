@@ -16,6 +16,52 @@ pub(crate) fn bind_delivery(state: &mut AppState) {
     } else { None };
 }
 
+use datazen_ui_api::{FilterCondition, FilterConnector, FilterOperator};
+
+pub(super) const OPS: &[(&str, FilterOperator)] = &[
+    ("contains", FilterOperator::Contains), ("=", FilterOperator::Eq),
+    (">=", FilterOperator::Gte), ("<=", FilterOperator::Lte),
+    (">", FilterOperator::Gt), ("<", FilterOperator::Lt), ("!=", FilterOperator::Ne),
+];
+pub(super) struct Draft {
+    pub column: u32,
+    pub operator: usize,
+    pub value: rune::TextEdit,
+    pub connector: FilterConnector,
+}
+impl Draft {
+    pub(super) fn new() -> Self {
+        Self { column: 0, operator: 0, value: rune::TextEdit::new(String::new()), connector: FilterConnector::And }
+    }
+}
+
+pub(super) fn applied(s: &AppState) -> Vec<FilterCondition> {
+    if !s.structured_filter.is_empty() { return s.structured_filter.clone(); }
+    s.filter.iter().map(|f| FilterCondition { column: f.column.clone(), operator: FilterOperator::Contains,
+        value: Some(f.contains.clone().into()), connector: None }).collect()
+}
+
+pub(super) fn draft(s: &AppState) -> Result<Vec<FilterCondition>, ()> {
+    let mut rows = Vec::new();
+    let mut push = |col, op, val: &str, connector| {
+        let value = val.trim();
+        if value.is_empty() { return Ok(()); }
+        let column = s.grid.column_name(col).ok_or(())?.to_owned();
+        let (_, operator) = *OPS.get(op).ok_or(())?;
+        let ty = s.grid.column_type(col).unwrap_or_default().to_ascii_uppercase();
+        let value = if operator != FilterOperator::Contains && ty.contains("INT") {
+            serde_json::Value::from(value.parse::<i64>().map_err(|_| ())?)
+        } else if operator != FilterOperator::Contains && ["REAL","FLOA","DOUB","NUM","DEC"].iter().any(|s|ty.contains(*s)) {
+            serde_json::Value::Number(serde_json::Number::from_f64(value.parse::<f64>().map_err(|_| ())?).ok_or(())?)
+        } else { serde_json::Value::String(value.to_owned()) };
+        let connector = if rows.is_empty() { None } else { connector };
+        rows.push(FilterCondition { column, operator, value: Some(value), connector }); Ok(())
+    };
+    push(s.grid.filter_panel_column, s.grid.filter_panel_operator, &s.grid.filter_panel_value.text, None)?;
+    for extra in &s.grid.filter_extra { push(extra.column, extra.operator, &extra.value.text, Some(extra.connector))?; }
+    Ok(rows)
+}
+
 pub(super) fn panel_owner(s: &AppState) -> Option<(u32, u32)> {
     super::freeze::Owner::current(s).map(|owner| (owner.tab, owner.session))
 }
@@ -28,11 +74,19 @@ pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
     if panel_owner(s) != Some(owner) || s.table_loading.is_some() { return; }
     if open && s.grid.filter_draft_owner != Some(owner) {
         s.grid.filter_draft_owner = Some(owner);
-        s.grid.filter_panel_column = s.filter.as_ref()
-            .and_then(|f| (0..s.grid.cols).find(|i| s.grid.column_name(*i) == Some(f.column.as_str())))
-            .unwrap_or_default();
-        s.grid.filter_panel_value = rune::TextEdit::new(s.filter.as_ref()
-            .map(|f| f.contains.clone()).unwrap_or_default());
+        let applied = applied(s);
+        let row = |f: &FilterCondition| Draft {
+            column: (0..s.grid.cols).find(|&i| s.grid.column_name(i) == Some(f.column.as_str())).unwrap_or_default(),
+            operator: OPS.iter().position(|(_,op)| *op == f.operator).unwrap_or_default(),
+            value: rune::TextEdit::new(f.value.as_ref().map(|v| v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).unwrap_or_default()),
+            connector: f.connector.unwrap_or(FilterConnector::And),
+        };
+        let extra = applied.iter().skip(1).map(row).collect();
+        let first = applied.first().map(row).unwrap_or_else(Draft::new);
+        s.grid.filter_extra = extra;
+        s.grid.filter_panel_column = first.column;
+        s.grid.filter_panel_value = first.value;
+        s.grid.filter_panel_operator = first.operator;
     }
     s.grid.filter_panel_owner = open.then_some(owner);
     if !open { s.grid.filter_sql_menu = None; }
@@ -40,9 +94,12 @@ pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
 
 pub(super) fn apply_panel(s: &mut AppState, owner: (u32, u32)) {
     if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() { return; }
-    s.filter_column = s.grid.filter_panel_column;
-    s.filter_editor = rune::TextEdit::new(s.grid.filter_panel_value.text.clone());
-    s.apply_filter();
+    let Ok(draft) = draft(s) else { return; };
+    s.filter = None;
+    s.filter_editor = rune::TextEdit::new(String::new());
+    s.structured_filter = draft;
+    s.table_page = 0;
+    s.reload_table_page();
 }
 
 fn owned(state: &AppState) -> Option<(HeaderLease, &NativeAppliedTablePlan)> {
@@ -89,7 +146,7 @@ pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
         let table = s.grid.table_label().to_owned();
         let sort = s.manual_sort_for_table(&table).cloned();
         let request = AdapterJob::PreviewTableRead { epoch, table, page: s.table_page,
-            page_size: s.table_page_size(), sort, filter: s.filter.clone() };
+            page_size: s.table_page_size(), sort, filter: s.filter.clone(), structured: s.structured_filter.clone() };
         s.grid.filter_sql_menu = Some((lease, epoch));
         s.grid.filter_sql_result = match s.desktop.begin_job(request) {
             true => None, // loading, never substitute the preceding read

@@ -126,7 +126,7 @@ enum HostJob {
     PreviewTableRead { epoch: u64, session: QueuedSqlAdmission, table: String, page: u32,
         page_size: u32, default_order: NativeTableDefaultOrder,
         count_strategy: Option<datazen_driver_api::CountStrategy>,
-        sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
+        sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition> },
     #[cfg(target_os = "linux")]
     QueryRetention(
         datazen_ui_api::native_query_retention::Owner,
@@ -244,6 +244,7 @@ enum HostJob {
         count_strategy: Option<datazen_driver_api::CountStrategy>,
         sort: Option<ColumnSort>,
         filter: Option<ColumnFilter>,
+        structured: Vec<datazen_ui_api::FilterCondition>,
     },
     /// One table's structure, four reads in one job (E1): the schema
     /// (columns, indexes, foreign keys) and the DDL, over the live session
@@ -1354,16 +1355,16 @@ impl LiveAdapter {
                             HostAnswer::WorkflowRun { generation, results }
                         }
                         HostJob::PreviewTableRead { epoch, session, table, page, page_size,
-                            default_order, count_strategy, sort, filter } => {
+                            default_order, count_strategy, sort, filter, structured } => {
                             let result = if session.allows(&worker_session) {
                                 runtime.block_on(preview_live_table(&worker_session, &table, page, page_size,
-                                    default_order, count_strategy, sort, filter))
+                                    default_order, count_strategy, sort, filter, structured))
                             } else { Err("The SQL connection changed. Reopen the table.".into()) };
                             HostAnswer::TableReadPreview { epoch, result }
                         }
                         HostJob::ReadTable {
                             generation, table, session, page, page_size, default_order, count_strategy,
-                            sort, filter,
+                            sort, filter, structured,
                         } => {
                             let page_result = if session.allows(&worker_session) {
                                 runtime.block_on(read_table(
@@ -1377,6 +1378,7 @@ impl LiveAdapter {
                                     count_strategy,
                                     sort,
                                     filter,
+                                    structured,
                                     None,
                                 ))
                             } else {
@@ -1387,7 +1389,7 @@ impl LiveAdapter {
                         HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter, value_search } => {
                             let result = if session.allows(&worker_session) {
                                 runtime.block_on(read_table(&worker_session, &worker_schemas, &target.table,
-                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, value_search))
+                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, vec![], value_search))
                             } else {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
@@ -2445,13 +2447,25 @@ fn session_closed() -> ApiError {
     )
 }
 
-/// Preview only the current ordinary SQLite table. Pin its handle before the
-/// metadata round trip so a replacement session never receives the request.
+fn structured_conditions(
+    quick: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>,
+) -> Result<Option<Vec<FilterCondition>>, String> {
+    if !structured.is_empty() {
+        // Both typed DTOs use the same camel-case operator/connector names and
+        // scalar JSON values. Neither path accepts or assembles raw SQL.
+        let wire = serde_json::to_value(structured).map_err(|e| e.to_string())?;
+        return serde_json::from_value(wire).map(Some).map_err(|e| e.to_string());
+    }
+    Ok(quick.map(|f| vec![FilterCondition { column: f.column, operator: FilterOperator::Contains,
+        value: Cell::String(f.contains), connector: None }]))
+}
+
+/// Fresh preview only for the current ordinary SQLite table.
 #[allow(clippy::too_many_arguments)]
 async fn preview_live_table(
     session: &Arc<Mutex<LiveSession>>, table: &str, page: u32, page_size: u32,
     default_order: NativeTableDefaultOrder, count_strategy: Option<datazen_driver_api::CountStrategy>,
-    sort: Option<ColumnSort>, filter: Option<ColumnFilter>,
+    sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>,
 ) -> Result<datazen_ui_api::NativeAppliedTablePlan, String> {
     let (driver, handle, target, connection) = {
         let s = session.lock().map_err(|_| "The table session is unavailable.")?;
@@ -2469,8 +2483,7 @@ async fn preview_live_table(
             db_session_id: "datazen-native".into(), driver_type: driver.driver_type(),
             database: Some(target.database.clone()), schema: target.schema.clone(), table: table.into() },
         page, page_size, sorts: sort.map(|s| vec![SortCondition { column: s.column, descending: s.descending }]),
-        filters: filter.map(|f| vec![FilterCondition { column: f.column, operator: FilterOperator::Contains,
-            value: Cell::String(f.contains), connector: None }]),
+        filters: structured_conditions(filter, structured)?,
         filter_logic: None, raw_where: None, count_strategy, default_order_columns: None,
         after_key: None, require_keyset: None, cursor_depth: None, unbounded: None,
     };
@@ -2506,6 +2519,7 @@ async fn read_table(
     count_strategy: Option<datazen_driver_api::CountStrategy>,
     sort: Option<ColumnSort>,
     filter: Option<ColumnFilter>,
+    structured: Vec<datazen_ui_api::FilterCondition>,
     value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate>,
 ) -> Result<NativeTablePage, String> {
     let (driver, handle, target, connection, read_only) = {
@@ -2560,14 +2574,12 @@ async fn read_table(
         && read_only && driver_type == "sqlite";
     let filters = if let Some(search) = value_search {
         Some(navigator_values::filters(search))
-    } else { filter.clone().map(|filter| {
-        vec![FilterCondition {
-            column: filter.column,
-            operator: FilterOperator::Contains,
-            value: Cell::String(filter.contains),
-            connector: None,
-        }]
-    }) };
+    } else {
+        if !structured.is_empty() && (bound.is_some() || driver_type != "sqlite") {
+            return Err("Structured filters require an ordinary SQLite table.".into());
+        }
+        structured_conditions(filter.clone(), structured)?
+    };
     let request = TableReadRequest {
         manual_handle: None,
         context: RowChangeTableContext {
@@ -4903,13 +4915,13 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::OpenConnection { generation, id } => {
                 HostJob::OpenConnection { generation, id }
             }
-            AdapterJob::PreviewTableRead { epoch, table, page, page_size, sort, filter } => {
+            AdapterJob::PreviewTableRead { epoch, table, page, page_size, sort, filter, structured } => {
                 let (default_order, count_strategy) = self.settings_document.lock().ok()
                     .map(|doc| (native_table_default_order(&doc),
                         native_requested_row_count(effective_native_row_count_mode(&doc))))
                     .unwrap_or_default();
                 HostJob::PreviewTableRead { epoch, session: QueuedSqlAdmission::capture(&self.session),
-                    table, page, page_size, sort, filter, default_order, count_strategy }
+                    table, page, page_size, sort, filter, structured, default_order, count_strategy }
             }
             AdapterJob::ReadTable {
                 generation,
@@ -4918,6 +4930,7 @@ impl DesktopAdapter for LiveAdapter {
                 page_size,
                 sort,
                 filter,
+                structured,
             } => {
                 let (default_order, count_strategy) = self
                     .settings_document
@@ -4938,6 +4951,7 @@ impl DesktopAdapter for LiveAdapter {
                     count_strategy,
                     sort,
                     filter,
+                    structured,
                 }
             }
 
@@ -6683,6 +6697,7 @@ mod tests {
                 page_size: 25,
                 sort: None,
                 filter: None,
+                structured: vec![],
             }));
             let read = poll_native_read(&mut adapter).expect("the scoped table read succeeds");
             assert_eq!(read.page.table, table);
@@ -7444,6 +7459,7 @@ mod tests {
             page_size: 25,
             sort: None,
             filter: None,
+            structured: vec![],
         };
         adapter.write_native_row_count_mode(DoNotCount).unwrap();
         assert!(adapter.begin_job(read_job(2, 0)));
@@ -7499,6 +7515,7 @@ mod tests {
             page_size: 25,
             sort: None,
             filter: None,
+            structured: vec![],
         }));
         let page = poll_read(&mut adapter).expect("the read answers");
         assert_eq!(page.table, "users");
@@ -7520,6 +7537,7 @@ mod tests {
                 descending: true
             }),
             filter: None,
+            structured: vec![],
         }));
         let page = poll_read(&mut adapter).expect("the sorted read answers");
         assert_eq!(
@@ -7542,6 +7560,7 @@ mod tests {
                 column: "name".into(),
                 contains: "user-5".into()
             }),
+            structured: vec![],
         }));
         let page = poll_read(&mut adapter).expect("the filtered read answers");
         let names: Vec<&str> = page.rows.iter().map(|row| row[1].as_str()).collect();
@@ -7563,6 +7582,7 @@ mod tests {
             page_size: 25,
             sort: None,
             filter: None,
+            structured: vec![],
         }));
         let error = poll_read(&mut adapter).expect_err("an unknown table fails");
         assert!(!error.is_empty(), "the failure carries a sentence: {error}");
@@ -7578,6 +7598,7 @@ mod tests {
         let read = |adapter: &mut LiveAdapter, generation, page, sort| {
             assert!(adapter.begin_job(AdapterJob::ReadTable {
                 generation, table: "users".into(), page, page_size: 2, sort, filter: None,
+                structured: vec![],
             }));
             poll_read(adapter).expect("real SQLite table read")
         };
@@ -7666,6 +7687,7 @@ mod tests {
         let read = |host: &mut LiveAdapter, generation, page, sort: Option<ColumnSort>| {
             assert!(host.begin_job(AdapterJob::ReadTable {
                 generation, table: "keyless".into(), page, page_size: 2, sort: sort.clone(), filter: None,
+                structured: vec![],
             }));
             let actual = poll_read(host).expect("actual native ReadTable job");
             assert_eq!(actual.page, page);
@@ -7754,6 +7776,7 @@ mod tests {
             page_size: 25,
             sort: None,
             filter: None,
+            structured: vec![],
         }));
         let error = poll_read(&mut adapter).expect_err("no session, no read");
         assert!(
@@ -7789,6 +7812,7 @@ mod tests {
             page_size: 25,
             sort: None,
             filter: None,
+            structured: vec![],
         }));
         let page = poll_read(&mut adapter).expect("the read answers");
         assert_eq!(
@@ -7826,6 +7850,7 @@ mod tests {
             page_size: 25,
             sort: None,
             filter: None,
+            structured: vec![],
         }));
         let page = poll_read(&mut adapter).expect("the read-back answers");
         assert_eq!(page.rows[0][1], "renamed", "the committed value reads back");
@@ -7937,6 +7962,7 @@ mod tests {
         assert_eq!(replies, [true; 3]);
         assert!(adapter.begin_job(AdapterJob::ReadTable {
             generation: 23, table: "users".into(), page: 0, page_size: 25, sort: None, filter: None,
+            structured: vec![],
         }));
         assert_eq!(poll_read(&mut adapter).unwrap().rows[0][1], "user-00");
     }
@@ -8538,6 +8564,7 @@ mod tests {
             page_size: 25,
             sort: None,
             filter: None,
+            structured: vec![],
         }));
         poll_read(&mut adapter).expect("the read answers");
 

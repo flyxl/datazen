@@ -79,6 +79,7 @@ impl AppState {
             page_size: self.table_page_size(),
             sort: sort.clone(),
             filter: self.filter.clone(),
+            structured: self.structured_filter.clone(),
         };
         if self.desktop.begin_job(job) {
             self.table_read_error = None;
@@ -92,6 +93,10 @@ impl AppState {
             // runs; never display the preceding tab's column layout there.
             crate::data_grid::field_filter::restore_after_read(self);
             return true;
+        }
+        if !self.structured_filter.is_empty() {
+            self.table_read_error = Some("Structured filters require a live SQLite table.".into());
+            return false;
         }
         // H4: the desktop adapter's read use case first; the port's memory
         // use case answers while the adapter is unwired. When both fail the
@@ -290,6 +295,7 @@ impl AppState {
 
     /// The filter bar's Enter: read the editor, target the chosen column, return to page 1.
     pub fn apply_filter(&mut self) {
+        self.structured_filter.clear();
         if let Some(tab) = self.tabs.selected() {
             self.bound_value_filters.remove(&tab.id);
         }
@@ -1209,7 +1215,7 @@ impl AppState {
                         self.manual_table_sorts.clear();
                         self.table_freeze.clear_session();
                         self.table_field_filter.clear_session();
-                        self.filter = None;
+                        self.filter = None; self.structured_filter.clear();
                         self.filter_column = 0;
                         self.filter_editor = TextEdit::new(String::new());
                         let kv = self
@@ -1528,7 +1534,7 @@ impl AppState {
         self.active = Section::Workspace;
         self.close_er();
         self.table_page = 0;
-        self.filter = None;
+        self.filter = None; self.structured_filter.clear();
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
         let selected = self

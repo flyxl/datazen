@@ -74,6 +74,7 @@ mod tests {
             page_size: 25,
             sort: None,
             filter: None,
+            structured: vec![],
         };
         let mut unwired = UnimplementedAdapter;
         assert!(
