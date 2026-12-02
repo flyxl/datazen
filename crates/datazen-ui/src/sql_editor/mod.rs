@@ -12,6 +12,7 @@ pub(crate) mod find_dock;
 mod find_paint;
 mod regex_paint;
 pub(crate) mod regex_find;
+pub(crate) mod alias_columns;
 pub(crate) mod builtin_snippets;
 mod from_completion;
 pub(crate) mod format_draft;

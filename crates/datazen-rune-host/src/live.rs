@@ -250,6 +250,7 @@ enum HostJob {
     /// the worker owns.
     ReadBoundTable { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
+    ReadQueryCompletionColumns { serial: u64, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
     ReadStructure {
         generation: u32,
         session: QueuedSqlAdmission,
@@ -393,6 +394,7 @@ enum HostAnswer {
     /// One table's four-part structure (or its failure sentence) (E1).
     BoundTable { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<NativeTablePage, String> },
     BoundStructure { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<TableStructure, String> },
+    QueryCompletionColumns { serial: u64, target: datazen_ui_api::NativeStructureTarget, result: Result<Vec<String>, String> },
     Structure {
         generation: u32,
         table: String,
@@ -1022,6 +1024,9 @@ impl LiveAdapter {
                                 HostJob::ReadBoundTable { generation, target, .. } => HostAnswer::BoundTable {
                                     generation, target, result: Err("The table worker could not start.".into()),
                                 },
+                                HostJob::ReadQueryCompletionColumns { serial, target, .. } => HostAnswer::QueryCompletionColumns {
+                                    serial, target, result: Err("The metadata worker could not start.".into()),
+                                },
                                 HostJob::ReadBoundStructure { generation, target, .. } => HostAnswer::BoundStructure {
                                     generation, target, result: Err("The structure worker could not start.".into()),
                                 },
@@ -1384,6 +1389,10 @@ impl LiveAdapter {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
                             HostAnswer::BoundTable { generation, target, result }
+                        }
+                        HostJob::ReadQueryCompletionColumns { serial, session, target } => {
+                            let result = runtime.block_on(bound_structure::read_query_columns(&worker_session, &session, &target));
+                            HostAnswer::QueryCompletionColumns { serial, target, result }
                         }
                         HostJob::ReadBoundStructure { generation, session, target } => {
                             let result = if session.allows(&worker_session) {
@@ -4901,6 +4910,9 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::ReadBoundTable { generation, target, page, page_size, sort, filter, value_search } => {
                 HostJob::ReadBoundTable { session: QueuedSqlAdmission::capture(&self.session), generation, target, page, page_size, sort, filter, value_search }
             }
+            AdapterJob::ReadQueryCompletionColumns { serial, target } => {
+                HostJob::ReadQueryCompletionColumns { session: QueuedSqlAdmission::capture(&self.session), serial, target }
+            }
             AdapterJob::ReadBoundStructure { generation, target } => {
                 HostJob::ReadBoundStructure { session: QueuedSqlAdmission::capture(&self.session), generation, target }
             }
@@ -5048,6 +5060,9 @@ impl DesktopAdapter for LiveAdapter {
                 }
                 HostAnswer::BoundTable { generation, target, result } => {
                     deliveries.push(AdapterDelivery::BoundTable { generation, target, result });
+                }
+                HostAnswer::QueryCompletionColumns { serial, target, result } => {
+                    deliveries.push(AdapterDelivery::QueryCompletionColumns { serial, target, result });
                 }
                 HostAnswer::BoundStructure { generation, target, result } => {
                     deliveries.push(AdapterDelivery::BoundStructure { generation, target, result });

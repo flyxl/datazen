@@ -252,6 +252,7 @@ fn completion_list(
     for (index, item) in editor.completion_items().iter().enumerate() {
         let selected = index == editor.completion_selected();
         let scope = editor.completion_scope().cloned();
+        let alias_serial = editor.alias_completion_serial();
         let label = item.clone();
         let mut option = row()
             .key(format!("sql-completion-item-{index}"))
@@ -277,6 +278,7 @@ fn completion_list(
             option.on_press(move |state: &mut crate::AppState| {
                     if state.catalog_completion_current()
                         && state.sql.completion_scope() == scope.as_ref()
+                        && state.sql.alias_completion_serial() == alias_serial
                         && state.sql.completion_items().get(index) == Some(&label)
                     {
                         state.sql.completion_accept_index(index);

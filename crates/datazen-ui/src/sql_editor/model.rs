@@ -143,6 +143,7 @@ pub struct Completion {
     function_applications: FunctionApplications,
     selected: usize,
     scope: Option<CompletionScope>,
+    alias_serial: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -309,6 +310,34 @@ impl SqlEditor {
         (!entry.detail.is_empty()).then_some(entry.detail.as_str())
     }
 
+    pub(crate) fn alias_completion_serial(&self) -> Option<u64> {
+        self.completion.as_ref().and_then(|popup| popup.alias_serial)
+    }
+
+    pub(crate) fn show_alias_columns(&mut self, serial: u64, scope: CompletionScope,
+        start: usize, prefix: &str, columns: Vec<String>, policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
+    ) {
+        use datazen_ui_api::NativeEditorCompletionQuotePolicy::{Always, Both, Unquoted};
+        let dialect = crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id("sqlite");
+        let mut items: Vec<_> = columns.into_iter().filter(|name| !name.is_empty()
+            && starts_with_ignore_ascii_case(name, prefix)).flat_map(|name| {
+            let quoted = dialect.quote_identifier(&name);
+            let smart = if dialect.should_quote_identifier(&name) { quoted.clone() } else { name };
+            match policy {
+                Always => [Some(quoted), None],
+                Both => [Some(smart), Some(quoted)],
+                Unquoted => [Some(smart), None],
+            }
+        }).flatten().collect();
+        items.sort_unstable();
+        items.dedup();
+        items.truncate(COMPLETION_LIMIT);
+        self.completion = (!items.is_empty()).then(|| Completion {
+            start, prefix: prefix.to_owned(), items, selected: 0, scope: Some(scope),
+            function_applications: FunctionApplications::new(), alias_serial: Some(serial),
+        });
+    }
+
     pub(crate) fn completion_scope(&self) -> Option<&CompletionScope> {
         self.completion.as_ref()?.scope.as_ref()
     }
@@ -428,6 +457,7 @@ impl SqlEditor {
                 function_applications,
                 selected: 0,
                 scope: None,
+                alias_serial: None,
             })
         };
     }
@@ -945,6 +975,7 @@ fn catalog_completion(
         function_applications: FunctionApplications::new(),
         selected: 0,
         scope: Some(scope),
+        alias_serial: None,
     })
 }
 

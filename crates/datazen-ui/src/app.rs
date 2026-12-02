@@ -307,6 +307,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 state.result_focused = false;
             }
         }
+        if ev.key == Key::Escape { state.cancel_pending_alias_columns(); }
         if !state.catalog_completion_current() {
             state.sql.clear_catalog_completion();
         }
@@ -416,6 +417,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // N1: the host's finished jobs land first, whatever section is showing;
     // a delivery redraws (it wrote state or cleared its marker), and stale
     // generations were dropped inside `deliver_host_job`.
+    dirty |= state.retire_alias_columns(tx.focused() == Some("sql-editor-scroll"));
     for delivery in state.desktop.poll_jobs() {
         state.deliver_host_job(delivery);
         dirty = true;
