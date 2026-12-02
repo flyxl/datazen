@@ -282,6 +282,10 @@ name = "ai_write_proposal_host_audit"
 path = "tests/ai_write_proposal_host_audit.rs"
 
 [[test]]
+name = "app_approvals"
+path = "tests/app_approvals.rs"
+
+[[test]]
 name = "app_entry"
 path = "tests/app_entry.rs"
 
