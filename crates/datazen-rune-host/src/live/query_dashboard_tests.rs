@@ -50,6 +50,17 @@ fn native_query_dashboard_binds_exact_retained_artifact_and_reopens_without_exec
     let target = NativeWorkflowDashboardTarget::Existing {
         id: board.id.clone(),
     };
+    let failed_stage = dir.path().join("workflows.json.tmp");
+    std::fs::create_dir(&failed_stage).unwrap();
+    assert_eq!(
+        adapter.bind_native_query_dashboard(target.clone(), &artifact, "blocked", config.clone()),
+        Err(NativeWorkflowDashboardBindError::WorkflowStoreUnavailable),
+    );
+    assert!(adapter.workflows.store().list_workflows(
+        &crate::dashboards::host_scope(), datazen::workflow::WorkflowVisibility::DashboardHidden,
+    ).unwrap().is_empty());
+    std::fs::remove_dir(&failed_stage).unwrap();
+
     let mut wrong_source = artifact.clone();
     wrong_source.statement_index = 1;
     assert!(!adapter.can_attach_native_query_dashboard(&wrong_source));

@@ -184,12 +184,15 @@ impl WorkflowDefinitionRepository for FileWorkflowStore {
         _scope: &OrganizationScope,
         record: &WorkflowDefinitionRecord,
     ) -> Result<(), String> {
-        let mut records = self.state.lock().expect("the workflow store lock");
-        match records.iter_mut().find(|existing| existing.id == record.id) {
+        let mut records = self.state.lock().map_err(|_| "The workflow store is unavailable.")?;
+        let mut candidate = records.clone();
+        match candidate.iter_mut().find(|existing| existing.id == record.id) {
             Some(existing) => *existing = record.clone(),
-            None => records.push(record.clone()),
+            None => candidate.push(record.clone()),
         }
-        self.persist(&records)
+        self.persist(&candidate)?;
+        *records = candidate;
+        Ok(())
     }
 
     fn delete_workflow(&self, _scope: &OrganizationScope, id: &str) -> Result<(), String> {
@@ -500,10 +503,13 @@ impl FileDashboardStore {
         use NativeWorkflowDashboardBindError as Error;
         let checked = |path: &Path| -> Result<Option<(Vec<u8>, std::fs::Permissions)>, Error> {
             match std::fs::symlink_metadata(path) {
-                Ok(meta) if meta.is_file() => Ok(Some((
-                    std::fs::read(path).map_err(|_| Error::PersistFailed)?,
-                    meta.permissions(),
-                ))),
+                Ok(meta) if meta.is_file() => {
+                    let permissions = meta.permissions();
+                    if permissions.readonly() || std::fs::OpenOptions::new().write(true).open(path).is_err() {
+                        return Err(Error::PersistFailed);
+                    }
+                    Ok(Some((std::fs::read(path).map_err(|_| Error::PersistFailed)?, permissions)))
+                }
                 Ok(_) => Err(Error::InvalidCatalog),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
                 Err(_) => Err(Error::PersistFailed),

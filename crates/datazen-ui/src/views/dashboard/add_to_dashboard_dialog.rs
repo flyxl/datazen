@@ -344,7 +344,10 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             return;
         }
         let mut panel = kit(dark).clone();
-        panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
+        let colors = crate::ui::theme::colors(dark);
+        panel.c.bg_base = colors.surface_alt;
+        panel.c.bg_icon_button_contrast = colors.accent;
+        panel.c.submit_highlight = colors.accent.alpha(0.0);
         let mut dialog = Dialog::new(self.key, t("dashboard.addToDashboard"))
             .open(true)
             .open_epoch(self.state.open_epoch)
@@ -378,18 +381,18 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             let press = Rc::clone(close);
             let enter = Rc::clone(close);
             return crate::ui::dialog::focused_enter(
-                button.on_press(move |s: &mut S| press(s)).build(k).key(key.clone()),
+                button.on_press(move |s: &mut S| press(s)).build(k).h(32.0).key(key.clone()),
                 key,
                 move |s, _| enter(s),
             );
         }
-        button.build(k).key(key)
+        button.build(k).h(32.0).key(key)
     }
 
     fn confirm_button(&self, k: &Kit) -> El {
         const KEY: &str = "add-to-dashboard-confirm";
         let button = Button::new(t("common.ok"))
-            .variant(ButtonVariant::Contrast)
+            .variant(ButtonVariant::Submit)
             .control_size(ControlSize::Large);
         if let Some(confirm) = self.on_confirm.as_ref().filter(|_| self.state.can_confirm()) {
             let payload = self.state.confirm();
@@ -398,12 +401,12 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
                 move |s: &mut S| confirm(s, payload.clone())
             };
             return crate::ui::dialog::focused_enter(
-                button.on_press(submit.clone()).build(k).key(KEY),
+                button.on_press(submit.clone()).build(k).h(32.0).key(KEY),
                 KEY.to_owned(),
                 move |s, _| submit(s),
             );
         }
-        button.disabled(true).build(k).key(KEY)
+        button.disabled(true).build(k).h(32.0).key(KEY)
     }
 
     // ---- body -----------------------------------------------------------------
@@ -434,7 +437,9 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         // collisions against the entire current label set.
         let labels = picker_labels(&self.state.dashboards);
         let values: Vec<&str> = self.state.dashboards.iter().map(|d| d.id.as_str()).collect();
-        let current = (!self.state.selection.is_empty()).then_some(self.state.selection.as_str());
+        let current = values.iter()
+            .position(|id| *id == self.state.selection)
+            .map(|index| labels[index].as_str());
 
         let mut select = Select::new("dashboard-target-select", &labels)
             .values(&values)
@@ -488,7 +493,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             .w_full()
             .gap(8.0) // React space-y-2
             .child(text(t("dashboard.selectPanel")).font(type_xs()).color(k.c.text_muted))
-            .child(select.build(k, layer))
+            .child(select.build(k, layer).h(36.0).fill(k.c.surface_float))
             .child(
                 new_link
                     .child(icon(&ICON_PLUS, 12.0).color(k.c.text_accent))
@@ -500,6 +505,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
     fn create_branch(self, k: &Kit, dark: bool) -> El {
         let mut field = TextField::new("dashboard-new-panel-name", &self.state.new_name)
             .placeholder(t("dashboard.name"))
+            .height(36.0)
             .w_full();
         if let Some(edit) = self.name_edit {
             field = edit(field);
