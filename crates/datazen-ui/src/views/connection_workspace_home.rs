@@ -77,8 +77,7 @@ pub fn home_row_copied(state: &AppState, row_id: &str) -> bool {
 }
 
 /// A kit button that copies `text`, arms a real 2000 ms wake and records the
-/// deadline in `AppState`. `copy_label` is the caller's translated idle label,
-/// so existing `t("common.copy")` call sites stay in `connections_home.rs`.
+/// deadline in `AppState`. The caller provides the translated idle label.
 #[allow(dead_code)] // consumer: the connections home view (this wave).
 pub fn home_copy_button(
     state: &AppState,
@@ -104,15 +103,16 @@ pub fn home_copy_button(
     let text = text.to_owned();
     let row = row_id.to_owned();
     button = button.on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
-        tx.copy(text.clone());
-        // A real deadline: the runtime wakes the app poll at expiry, and the
-        // poll's `home_copy_tick` clears `home_copied_until` for the next frame.
-        tx.wake_after(Duration::from_millis(HOME_COPY_FEEDBACK_MS));
-        state.home_copied_until =
-            Some(tx.clock() + HOME_COPY_FEEDBACK_MS as f64 / 1000.0);
-        state.home_copied_id = Some(row.clone());
+        copy_home_row(state, tx, &row, &text);
     });
     button.build(k).key(key)
+}
+
+pub(super) fn copy_home_row(state: &mut AppState, tx: &mut Tx, row_id: &str, text: &str) {
+    tx.copy(text.to_owned());
+    tx.wake_after(Duration::from_millis(HOME_COPY_FEEDBACK_MS));
+    state.home_copied_until = Some(tx.clock() + HOME_COPY_FEEDBACK_MS as f64 / 1000.0);
+    state.home_copied_id = Some(row_id.to_owned());
 }
 
 /// React state 3b: a driver-contributed connection home takes over the whole

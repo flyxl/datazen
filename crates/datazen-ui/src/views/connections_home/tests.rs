@@ -1,0 +1,93 @@
+use super::*;
+use datazen_ui_api::native_connection_folders::NativeFolderView;
+use rune::{Cx, Env, Runtime};
+
+fn mounted_home(state: &AppState, _: &mut Cx<AppState>) -> El {
+    connections_home(state, tok::theme(false), false)
+}
+
+#[test]
+fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() {
+    let profiles = [("one", "Alpha"), ("two", "Beta"), ("three", "Gamma")];
+    let mut state = AppState::default();
+    state.desktop_connections = Some(
+        profiles
+            .into_iter()
+            .map(|(id, name)| ConnectionProfile {
+                id: id.into(),
+                name: name.into(),
+                engine: "sqlite".into(),
+                host: None,
+            })
+            .collect(),
+    );
+    state.native_folders.view = Some(NativeFolderView {
+        navigator: None,
+        names: ["old", "Old", "empty-folder"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        memberships: [
+            ("one", "old"),
+            ("two", "old"),
+            ("three", "Old"),
+            ("gone", "stale"),
+        ]
+        .into_iter()
+        .map(|(id, label)| (id.into(), label.into()))
+        .collect(),
+    });
+    let mut rt = Runtime::new(
+        state,
+        mounted_home,
+        (1440.0, 816.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
+    let assert_groups = |rt: &Runtime<AppState>, groups| {
+        let subtitle = rt
+            .elements()
+            .into_iter()
+            .find(|el| el.key.as_deref() == Some("connections-home-subtitle") && !el.exiting)
+            .expect("mounted home subtitle");
+        let expected = format!(
+            "3 {} · {groups} {} · 1 {}",
+            t("connWin.home.hero.subtitleConnections"),
+            t("connWin.home.hero.subtitleGroups"),
+            t("connWin.home.hero.subtitleTypes"),
+        );
+        assert_eq!(subtitle.text.as_deref(), Some(expected.as_str()));
+    };
+    rt.frame(0.0);
+    assert_groups(&rt, 2);
+
+    let (x, y) = rt.find("home-connections-filter").expect("mounted filter");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    rt.paste("Alpha");
+    rt.frame(0.0);
+    assert_eq!(rt.state.connection_search.text, "Alpha");
+    let cards = rt.elements();
+    assert!(cards
+        .iter()
+        .any(|el| el.key.as_deref() == Some("home-conn-card-one") && !el.exiting));
+    assert!(!cards
+        .iter()
+        .any(|el| el.key.as_deref() == Some("home-conn-card-two") && !el.exiting));
+    assert_groups(&rt, 2);
+
+    rt.state.native_folders.view.as_mut().unwrap().memberships[2]
+        .1
+        .clear();
+    rt.invalidate();
+    rt.frame(0.0);
+    assert_groups(&rt, 1);
+
+    rt.state.native_folders.view = None;
+    rt.invalidate();
+    rt.frame(0.0);
+    assert_groups(&rt, 0);
+}

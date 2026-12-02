@@ -145,7 +145,7 @@ impl<S: 'static> EditableCell<S> {
             .key("editable-cell")
             .w_full()
             .h(28.0)
-            .center_y()
+            .center()
             .label(format!(
                 "T297|kind={}|cellType={:?}|zoned={}|text={:?}|nullable=true|panel={}",
                 derived.kind.as_str(),

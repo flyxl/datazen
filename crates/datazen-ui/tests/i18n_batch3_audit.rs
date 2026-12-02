@@ -11,13 +11,21 @@
 //! (explain.title, the home counts/empty states, the status bar, Columns, and the
 //! generic Save/Select all/New query takeovers).
 
-use datazen_ui::i18n::ZH_CN;
+include!(concat!(env!("OUT_DIR"), "/i18n_builtin.rs"));
 
 /// The migrated files, addressed by the same relative path the sweep uses.
 const VIEWS: &[(&str, &str)] = &[
     ("../views/connections.rs", include_str!("../src/views/connections.rs")),
     ("../views/modals.rs", include_str!("../src/views/modals.rs")),
     ("../views/workspace.rs", include_str!("../src/views/workspace.rs")),
+    (
+        "../views/home/mcp_promo_bar.rs",
+        include_str!("../src/views/home/mcp_promo_bar.rs"),
+    ),
+    (
+        "../views/home/shortcut_footer.rs",
+        include_str!("../src/views/home/shortcut_footer.rs"),
+    ),
     (
         "../views/connections_home.rs",
         include_str!("../src/views/connections_home.rs"),
@@ -151,7 +159,8 @@ const PINNED: &[(&str, &str, usize)] = &[
     ("../data_grid/view.rs", "tableData.rollback", 1),
     ("../sql_editor/view.rs", "resultFind.replaceNext", 1),
     ("../views/chrome.rs", "conn.connected", 1),
-    ("../views/connections_home.rs", "common.copy", 1),
+    ("../views/home/mcp_promo_bar.rs", "connWin.home.aiIntegration.copy", 1),
+    ("../views/home/shortcut_footer.rs", "keymap.action.formatSql", 1),
     ("../views/connections_home.rs", "common.importConnections", 2),
     ("../views/connections_home.rs", "conn.connected", 1),
     ("../views/connections_home.rs", "conn.connecting", 2),
@@ -162,7 +171,6 @@ const PINNED: &[(&str, &str, usize)] = &[
     ("../views/connections_home.rs", "connWin.home.connections.showLess", 1),
     ("../views/connections_home.rs", "connWin.home.selectConnectionTitle", 1),
     ("../views/connections_home.rs", "connWin.home.status.offline", 1),
-    ("../views/connections_home.rs", "keymap.action.formatSql", 1),
     ("../views/navigation.rs", "main.ctx.disconnect", 1),
     ("../views/navigation.rs", "query.objectTree.noObjects", 1),
     ("../views/navigation.rs", "query.objectTree.schema", 1),

@@ -18,7 +18,8 @@ class ShellFooterJourneys(run.NativeJourneys):
         original = self.db.read_bytes()
         (self.root / "settings.json").write_text(json.dumps({
             "ui": {"language": "en", "themeMode": "light"},
-            "rowCountMode": "exact", "customKeymap": {"formatSql": "Mod-Alt-f"},
+            "rowCountMode": "exact",
+            "customKeymap": {"newQuery": "Mod-Shift-F9", "formatSql": "Mod-Alt-f"},
         }), encoding="utf8")
 
         def absent(tree, *keys):
@@ -36,6 +37,15 @@ class ShellFooterJourneys(run.NativeJourneys):
             self.expect_rendered(expanded, key="rail-connections-label")
             check_rail(expanded)
         self.expect_rendered(home, key="home-mcp-promo-bar")
+        self.expect_rendered(home, key="home-mcp-command-text", text="datazen --mcp")
+        self.expect_rendered(home, key="home-mcp-desc-i18n")
+        self.expect_rendered(home, key="home-mcp-copy-button")
+        self.expect_rendered(home, key="db.sqlite", within="conn-badge-e2e-sqlite")
+        self.expect_rendered(home, key="db.sqlite", within="conn-badge-sqlite")
+        absent(home, "connection-rename-e2e-sqlite")
+        primary = "Cmd" if sys.platform == "darwin" else "Ctrl"
+        self.expect_rendered(home, key="connections-shortcut-key-kbd", text=f"{primary}+Shift+F9")
+        self.expect_rendered(home, key="connections-shortcut-save-kbd", text=f"{primary}+S")
         self.expect_rendered(home, key="connections-shortcut-format-label", text="Format SQL")
         self.expect_rendered(home, key="connections-shortcut-format-kbd",
                              text="Cmd+Option+F" if sys.platform == "darwin" else "Ctrl+Alt+F")

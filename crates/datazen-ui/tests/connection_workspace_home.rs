@@ -205,6 +205,22 @@ fn landing_keeps_all_react_section_and_action_keys() {
     }
     assert!(!has(&rt, "connections-shortcut-footer"), "mock host exposes no effective bindings");
     assert!(texts(&rt).iter().any(|x| x == "datazen --mcp"), "the MCP CLI command is shown");
+    for (key, size) in [("conn-badge-conn-1", 34.0), ("conn-badge-postgresql", 22.0)] {
+        let badge = element(&rt, key);
+        assert!(rt.elements().iter().any(|node| {
+            !node.exiting && node.key.as_deref() == Some("db.postgresql")
+                && node.path.starts_with(&format!("{}/", badge.path))
+                && node.rect[2] == size && node.rect[3] == size
+        }), "{key} shows the bundled PostgreSQL icon");
+    }
+    let bar = element(&rt, "home-mcp-promo-bar");
+    let description = datazen_ui::i18n::t("connWin.home.mcp.shortDesc");
+    let descriptions: Vec<_> = rt.elements().into_iter()
+        .filter(|node| node.path.starts_with(&format!("{}/", bar.path))
+            && node.text.as_deref() == Some(description))
+        .collect();
+    assert_eq!(descriptions.len(), 1, "the landing mounts exactly one MCP description");
+
     for key in [
         "connWin.home.recentQueries",
         "connWin.home.noRecentQueries",
@@ -315,7 +331,7 @@ fn mcp_copy_schedules_a_real_2000ms_wake_and_reverts_at_the_deadline() {
     assert!(rt.state.home_copied_until.is_none());
     assert_eq!(
         element(&rt, "home-mcp-copy-button").label.as_deref(),
-        Some(datazen_ui::i18n::t("common.copy")),
+        Some(datazen_ui::i18n::t("connWin.home.aiIntegration.copy")),
         "label reverts after the deadline"
     );
 }

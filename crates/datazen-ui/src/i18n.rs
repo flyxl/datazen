@@ -90,6 +90,7 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "workflow.csvTooLarge" => Some(("已加载的工作流结果过大，无法保存为 CSV。", "The loaded workflow rows are too large to save as CSV.")),
         "workflow.csvUnavailable" => Some(("已加载的工作流结果已不可用。", "The loaded workflow rows are no longer available.")),
         "workflow.csvPickerUnavailable" => Some(("无法打开文件选择器。", "The file picker was unavailable.")),
+        "navigator.connection.rename" => Some(("重命名连接", "Rename Connection")),
         "navigator.folder.changed" => Some(("分组已变更或无法保存。请取消并重新打开；本次修改未保存。", "Folders changed or could not be saved. Cancel and reopen this dialog. Your edit was not saved.")),
         "dashboard.nativeAttachNoCapture" => Some(("无法验证此运行的已保存历史记录，未添加组件。", "The saved history for this run could not be verified. No widget was added.")),
         "dashboard.nativeWorkflowCaptureRemoved" => Some(("关联运行已不在工作流历史记录中。", "The linked run is no longer in workflow history.")),

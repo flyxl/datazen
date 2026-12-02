@@ -197,7 +197,7 @@ fn navigator_search_and_home_filter_stay_inside_minimum_window() {
     let elements = rt.elements();
     let nav = elements
         .iter()
-        .find(|e| e.key.as_deref() == Some("navigator-filter"))
+        .find(|e| e.key.as_deref() == Some("navigator-filter-input"))
         .expect("navigator search present");
     assert!(
         nav.rect[0] + nav.rect[2] <= 960.5,
@@ -218,6 +218,21 @@ fn navigator_search_and_home_filter_stay_inside_minimum_window() {
         home.rect[2],
         home.rect[0] + home.rect[2]
     );
+
+    for field in [nav, home] {
+        let input_path = format!("{}/value/input", field.path);
+        let input = elements
+            .iter()
+            .find(|e| e.path == input_path && !e.exiting)
+            .expect("the search field's text line is mounted");
+        let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.0;
+        assert!(
+            (middle(input.rect) - middle(field.rect)).abs() <= 0.5,
+            "the search field's text line is centered: {:?} in {:?}",
+            input.rect,
+            field.rect,
+        );
+    }
 }
 
 fn state_text(edit: &rune::TextEdit) -> String {

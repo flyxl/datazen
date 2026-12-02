@@ -135,6 +135,7 @@ fn footer_wraps_and_fits_both_windows_in_both_palettes() {
                 })
                 .collect();
             assert_eq!(items.len(), 3, "all three shortcuts are visible");
+            let elements = rt.elements();
             for item in &items {
                 assert!(
                     item.rect[0] >= -0.5 && item.rect[1] >= -0.5
@@ -142,6 +143,21 @@ fn footer_wraps_and_fits_both_windows_in_both_palettes() {
                         && item.rect[1] + item.rect[3] <= size.1 + 0.5,
                     "dark={dark} {size:?}: shortcut item {:?} outside the window",
                     item.key
+                );
+                let key = item.key.as_deref().expect("shortcut item key");
+                let text = element(&rt, &format!("{key}-kbd"));
+                let cap = &elements[text.parent.expect("keycap text is inside its border")];
+                let label = element(&rt, &format!("{key}-label"));
+                let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.0;
+                assert!(
+                    (middle(text.rect) - middle(cap.rect)).abs() <= 0.5,
+                    "{key} text should be centered inside the keycap: {:?} in {:?}",
+                    text.rect,
+                    cap.rect,
+                );
+                assert!(
+                    (middle(text.rect) - middle(label.rect)).abs() <= 0.5,
+                    "{key} keycap text and shortcut label should share a center",
                 );
             }
             // Wrapping is soft: items may share a row or stack, never overlap.
