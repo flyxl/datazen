@@ -3410,6 +3410,9 @@ pub trait DesktopAdapter {
 /// deliveries whose generation the state has moved past (plan invariant 3).
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterJob {
+    /// Fresh metadata for the ordinary SQLite table editor. No row SQL is executed.
+    PreviewTableRead { epoch: u64, table: String, page: u32, page_size: u32,
+        sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
     NativePrompts { epoch: u64, request: native_prompts::NativePromptRequest },
     ReadSqliteSchemaCatalog {
         epoch: u32,
@@ -3578,6 +3581,7 @@ pub struct QueryExecutionStats {
 /// matches it against the live one before writing any state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterDelivery {
+    TableReadPreview { epoch: u64, result: Result<NativeAppliedTablePlan, String> },
     NativePrompts { epoch: u64, result: Result<native_prompts::NativePromptView, String> },
     SqliteSchemaCatalogRead {
         epoch: u32,

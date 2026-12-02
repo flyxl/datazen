@@ -121,6 +121,7 @@ pub struct AppState {
     /// The column the filter bar targets, as an index into the loaded page.
     pub filter_column: u32,
     pub filter_editor: TextEdit,
+    pub(crate) filter_sql_request_id: u64,
     /// Navigator/object-tree filter text (A1: value search/filter).
     pub(crate) navigator_saved_delete: crate::views::navigator_saved_delete::SavedDelete,
     pub(crate) navigator_saved_object_filter: crate::views::navigator_saved_object_filter::Slot,
@@ -693,6 +694,7 @@ impl Default for AppState {
             filter: None,
             filter_column: 0,
             filter_editor: TextEdit::new(String::new()),
+            filter_sql_request_id: 0,
             navigator_saved_delete: Default::default(),
             navigator_saved_object_filter: Default::default(),
             navigator_connection_menu: None,

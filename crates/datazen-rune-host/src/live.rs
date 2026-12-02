@@ -119,6 +119,10 @@ enum WorkflowRunTarget {
 
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
+    PreviewTableRead { epoch: u64, session: QueuedSqlAdmission, table: String, page: u32,
+        page_size: u32, default_order: NativeTableDefaultOrder,
+        count_strategy: Option<datazen_driver_api::CountStrategy>,
+        sort: Option<ColumnSort>, filter: Option<ColumnFilter> },
     #[cfg(target_os = "linux")]
     QueryRetention(
         datazen_ui_api::native_query_retention::Owner,
@@ -307,6 +311,7 @@ enum HostJob {
 
 /// A finished job on the answer channel.
 enum HostAnswer {
+    TableReadPreview { epoch: u64, result: Result<datazen_ui_api::NativeAppliedTablePlan, String> },
     NativePrompts { epoch: u64, result: Result<datazen_ui_api::native_prompts::NativePromptView, String> },
     SqliteSchemaCatalogRead { epoch: u32, side: TransferSide,
         result: Result<TransferCatalog, datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure> },
@@ -968,6 +973,9 @@ impl LiveAdapter {
                                     id,
                                     catalog: Err(format!("the job runtime did not start: {error}")),
                                 },
+                                HostJob::PreviewTableRead { epoch, .. } => HostAnswer::TableReadPreview {
+                                    epoch, result: Err(format!("the job runtime did not start: {error}")),
+                                },
                                 HostJob::ReadTable { generation, .. } => HostAnswer::TablePage {
                                     generation,
                                     page: Err(format!("the job runtime did not start: {error}")),
@@ -1282,6 +1290,14 @@ impl LiveAdapter {
                                 Err("The SQL connection changed before the workflow started. Run it again from the intended connection.".into())
                             };
                             HostAnswer::WorkflowRun { generation, results }
+                        }
+                        HostJob::PreviewTableRead { epoch, session, table, page, page_size,
+                            default_order, count_strategy, sort, filter } => {
+                            let result = if session.allows(&worker_session) {
+                                runtime.block_on(preview_live_table(&worker_session, &table, page, page_size,
+                                    default_order, count_strategy, sort, filter))
+                            } else { Err("The SQL connection changed. Reopen the table.".into()) };
+                            HostAnswer::TableReadPreview { epoch, result }
                         }
                         HostJob::ReadTable {
                             generation, table, session, page, page_size, default_order, count_strategy,
@@ -2304,6 +2320,50 @@ fn session_closed() -> ApiError {
         ApiErrorCode::ServiceUnavailable,
         "the live session is not open".to_string(),
     )
+}
+
+/// Preview only the current ordinary SQLite table. Pin its handle before the
+/// metadata round trip so a replacement session never receives the request.
+#[allow(clippy::too_many_arguments)]
+async fn preview_live_table(
+    session: &Arc<Mutex<LiveSession>>, table: &str, page: u32, page_size: u32,
+    default_order: NativeTableDefaultOrder, count_strategy: Option<datazen_driver_api::CountStrategy>,
+    sort: Option<ColumnSort>, filter: Option<ColumnFilter>,
+) -> Result<datazen_ui_api::NativeAppliedTablePlan, String> {
+    let (driver, handle, target, connection) = {
+        let s = session.lock().map_err(|_| "The table session is unavailable.")?;
+        let driver = s.driver.clone().ok_or("The table session is closed.")?;
+        if !s.is_open() || driver.driver_type() != "sqlite" {
+            return Err("The SQLite table session is unavailable.".into());
+        }
+        (driver, s.handle.clone().ok_or("The table session is closed.")?,
+            s.table_targets.resolve(table)?, s.connection.clone().ok_or("Missing connection.")?)
+    };
+    let runner = SessionRunner { pinned: Some((Arc::clone(&driver), handle)), session: Arc::clone(session),
+        verified_sqlite_nulls: false };
+    let request = datazen::table_browsing::api::TableReadPreviewRequest {
+        manual_handle: None, context: RowChangeTableContext { connection_id: connection,
+            db_session_id: "datazen-native".into(), driver_type: driver.driver_type(),
+            database: Some(target.database.clone()), schema: target.schema.clone(), table: table.into() },
+        page, page_size, sorts: sort.map(|s| vec![SortCondition { column: s.column, descending: s.descending }]),
+        filters: filter.map(|f| vec![FilterCondition { column: f.column, operator: FilterOperator::Contains,
+            value: Cell::String(f.contains), connector: None }]),
+        filter_logic: None, raw_where: None, count_strategy, default_order_columns: None,
+        after_key: None, require_keyset: None, cursor_depth: None, unbounded: None,
+    };
+    let plan = datazen::table_browsing::api::preview_table_read_with_order(
+        driver.as_ref(), request, Counter::new(1), crate::host_request_context().clone(), &runner,
+        default_order).await.map_err(|e| e.to_string())?;
+    let sql_target = datazen_driver_api::sql_target::SqlTarget::new(
+        Some(target.database.as_str()), target.schema.as_deref());
+    let qualified = |sql: &str| driver.qualified_sql(sql, sql_target);
+    Ok(datazen_ui_api::NativeAppliedTablePlan { data_sql: qualified(&plan.data_sql),
+        count_sql: plan.count_sql.as_deref().map(qualified), exact_count_sql: qualified(&plan.exact_count_sql),
+        count_kind: match plan.count_kind {
+            datazen_driver_api::CountStrategy::Exact => datazen_ui_api::NativeTablePlanCount::Exact,
+            datazen_driver_api::CountStrategy::Estimated => datazen_ui_api::NativeTablePlanCount::Estimated,
+            datazen_driver_api::CountStrategy::Unsupported => datazen_ui_api::NativeTablePlanCount::Unsupported,
+        } })
 }
 
 /// One page of a table through the existing read use case, over the live
@@ -4676,6 +4736,14 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::OpenConnection { generation, id } => {
                 HostJob::OpenConnection { generation, id }
             }
+            AdapterJob::PreviewTableRead { epoch, table, page, page_size, sort, filter } => {
+                let (default_order, count_strategy) = self.settings_document.lock().ok()
+                    .map(|doc| (native_table_default_order(&doc),
+                        native_requested_row_count(effective_native_row_count_mode(&doc))))
+                    .unwrap_or_default();
+                HostJob::PreviewTableRead { epoch, session: QueuedSqlAdmission::capture(&self.session),
+                    table, page, page_size, sort, filter, default_order, count_strategy }
+            }
             AdapterJob::ReadTable {
                 generation,
                 table,
@@ -4843,6 +4911,9 @@ impl DesktopAdapter for LiveAdapter {
                         generation,
                         results,
                     });
+                }
+                HostAnswer::TableReadPreview { epoch, result } => {
+                    deliveries.push(AdapterDelivery::TableReadPreview { epoch, result });
                 }
                 HostAnswer::TablePage { generation, page } => {
                     deliveries.push(AdapterDelivery::NativeTablePage { generation, page });
