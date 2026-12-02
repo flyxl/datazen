@@ -1794,10 +1794,16 @@ impl AppState {
         }
     }
     pub fn close_tab(&mut self, id: u32) -> bool {
-        if self.maybe_confirm_running_tab_close(id) {
+        if self.maybe_confirm_running_tab_close(id, None) {
             return false;
         }
         self.close_tab_now(id)
+    }
+
+    pub(crate) fn close_tab_with_return_focus(&mut self, id: u32, opener: String) {
+        if !self.maybe_confirm_running_tab_close(id, Some(opener)) {
+            self.close_tab_now(id);
+        }
     }
 
     pub(crate) fn close_tab_now(&mut self, id: u32) -> bool {
