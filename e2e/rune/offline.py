@@ -2982,6 +2982,56 @@ class OfflineJourneys:
                             for y in range(height)), "PNG has no foreground")
         self.assertEqual(self.db.read_bytes(), original_db)
 
+    def test_mounted_er_layered_loop_routes_between_actual_left_and_right_ports(self):
+        """A self-FK reaches both card sides, unlike the prior right-side loop."""
+        fixture(self.store, self.db)
+        with sqlite3.connect(self.db) as db:
+            db.executescript("""
+                CREATE TABLE category (category_id INTEGER PRIMARY KEY,
+                    parent_id INTEGER REFERENCES category(category_id));
+                CREATE TABLE product (product_id INTEGER PRIMARY KEY,
+                    category_id INTEGER REFERENCES category(category_id));
+            """)
+            original = tuple(db.iterdump())
+
+        def rect(snapshot, key):
+            self.expect_rendered(snapshot, key=key, within=None if key == "er-canvas" else "er-canvas")
+            return next(e["rect"] for e in snapshot["elements"]
+                        if e.get("key") == key and not e.get("exiting"))
+
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        edge = "er-edge-category-0"
+        card = "er-box-category"
+        for theme in ("light", "dark"):
+            (self.root / "settings.json").write_text(
+                json.dumps({"ui": {"themeMode": theme, "language": "zh-CN"}}), encoding="utf-8")
+            diagram = self.replay(opened, until=6.1, size="960x640")
+            a = rect(diagram, card)
+            line = rect(diagram, edge)
+            border = rect(diagram, "er-canvas")
+            self.assertLess(line[0], a[0], "layered route arrives at the real left target port")
+            self.assertGreater(line[0] + line[2], a[0] + a[2], "route starts at the right port")
+            self.assertGreaterEqual(line[0], border[0] - 2)
+            self.assertLessEqual(line[0] + line[2], border[0] + border[2] + 2)
+            rect(diagram, "er-edge-product-0")
+            rect(diagram, "er-port-category-1-right")
+            rect(diagram, "er-port-category-0-left")
+            drag = {**tap(6.3, "er-title-category"), "type": "drag",
+                    "dx": 36, "dy": 48, "dur": .65}
+            moved = self.replay([*opened, drag], until=7.5, size="960x640")
+            moved_card, moved_line = rect(moved, card), rect(moved, edge)
+            self.assertNotEqual(moved_card[:2], a[:2])
+            for axis in (0, 1):
+                self.assertAlmostEqual(moved_card[axis] - a[axis],
+                                       moved_line[axis] - line[axis], delta=2)
+            reset = self.replay([*opened, drag, tap(7.8, "er-diagram-relayout")],
+                                until=8.9, size="960x640")
+            self.assertEqual(rect(reset, card), a)
+            self.assertEqual(rect(reset, edge), line)
+
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as db:
+            self.assertEqual(tuple(db.iterdump()), original)
+
     def test_legacy_er_statistics_count_one_declared_relationship_for_composite_fk(self):
         """Migrate er-diagram.ts ER-006 with real SQLite catalog metadata."""
         fixture(self.store, self.db)

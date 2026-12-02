@@ -304,6 +304,11 @@ enum HostJob {
     ReadBoundTable { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
     ReadQueryCompletionColumns { serial: u64, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
+    ReadErCatalog {
+        request: datazen_ui_api::native_er_catalog::Request,
+        reply: std::sync::mpsc::Sender<datazen_ui_api::native_er_catalog::Reply>,
+        queued_at: std::time::Instant,
+    },
     ReadStructure {
         generation: u32,
         session: QueuedSqlAdmission,
@@ -725,6 +730,7 @@ impl LiveSession {
     }
 }
 
+mod er_catalog;
 mod connection_share_export;
 mod folder_port;
 
@@ -1181,6 +1187,11 @@ impl LiveAdapter {
                                 HostJob::ReadBoundStructure { generation, target, .. } => HostAnswer::BoundStructure {
                                     generation, target, result: Err("The structure worker could not start.".into()),
                                 },
+                                HostJob::ReadErCatalog { request, reply, .. } => {
+                                    use datazen_ui_api::native_er_catalog::{Error, Reply};
+                                    let _ = reply.send(Reply { request, result: Err(Error::Unavailable) });
+                                    continue;
+                                }
                                 HostJob::ReadStructure { generation, table, .. } => HostAnswer::Structure {
                                     generation,
                                     table,
@@ -1570,6 +1581,12 @@ impl LiveAdapter {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
                             HostAnswer::BoundStructure { generation, target, result }
+                        }
+                        HostJob::ReadErCatalog { request, reply, queued_at } => {
+                            use datazen_ui_api::native_er_catalog::Reply;
+                            let result = runtime.block_on(er_catalog::read(&worker_session, &request, queued_at));
+                            let _ = reply.send(Reply { request, result });
+                            continue;
                         }
                         HostJob::ReadStructure { generation, session, table } => {
                             let structure = if session.allows(&worker_session) {
@@ -4713,6 +4730,24 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn supports_native_er_catalog(&self) -> bool {
+        self.session.lock().is_ok_and(|live| er_catalog::supports(&live))
+    }
+
+    fn begin_native_er_catalog(&mut self, request: datazen_ui_api::native_er_catalog::Request)
+        -> Result<datazen_ui_api::native_er_catalog::Pending, datazen_ui_api::native_er_catalog::Error>
+    {
+        use datazen_ui_api::native_er_catalog::Error;
+        if self.native_navigator_objects_attachment().as_ref() != Some(&request.attachment) {
+            return Err(Error::Stale);
+        }
+        let (reply, receive) = std::sync::mpsc::channel();
+        self.jobs.get_mut().map_err(|_| Error::Unavailable)?
+            .send(HostJob::ReadErCatalog { request, reply, queued_at: std::time::Instant::now() })
+            .map_err(|_| Error::Unavailable)?;
+        Ok(receive)
+    }
+
     fn supports_native_er_export(&self) -> bool { true }
 
     fn save_native_er_export(
@@ -10454,6 +10489,39 @@ mod tests {
             good.execution_time_ms > 0 || bad.execution_time_ms > 0,
             "the timing was measured"
         );
+    }
+
+    #[test]
+    fn sqlite_er_bundle_is_complete_owner_scoped_and_does_not_warm_structure_cache() {
+        use datazen_ui_api::native_er_catalog::{Error, Request};
+        let dir = temp_dir("er-bulk-readonly");
+        let mut adapter = opened_sqlite_adapter(&dir, "er.sqlite", true);
+        let db = dir.join("er.sqlite");
+        let before = std::fs::read(&db).unwrap();
+        assert!(adapter.supports_native_er_catalog());
+        let owner = adapter.native_navigator_objects_attachment().unwrap();
+        let request = Request {
+            attachment: owner, epoch: 6, database: "main".into(), display_schema: "main".into(),
+            tables: vec!["events".into(), "orders".into(), "users".into()],
+        };
+        let mut partial = request.clone();
+        partial.tables.pop();
+        assert_eq!(adapter.begin_native_er_catalog(partial).unwrap()
+            .recv_timeout(std::time::Duration::from_secs(5)).unwrap().result, Err(Error::Stale));
+        let reply = adapter.begin_native_er_catalog(request.clone()).unwrap()
+            .recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(reply.request, request);
+        let rows = reply.result.unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1].name, "orders");
+        assert_eq!(rows[1].primary_keys, ["id"]);
+        assert_eq!(rows[1].foreign_keys[0].target_table, "users");
+        assert_eq!(rows[1].foreign_keys[0].target_columns, [Some("id".to_owned())]);
+        assert!(adapter.schemas.lock().unwrap().is_empty());
+        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 2, id: "live".into() }));
+        poll_open(&mut adapter).unwrap();
+        assert!(matches!(adapter.begin_native_er_catalog(request), Err(Error::Stale)));
+        assert_eq!(std::fs::read(&db).unwrap(), before);
     }
 
     #[test]

@@ -2692,6 +2692,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "datazen-er-layout"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "datazen-infra"
 version = "0.1.0"
 dependencies = [
@@ -2829,6 +2836,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "datazen-sql",
+ "datazen-er-layout",
  "datazen-ui-api",
  "futures",
  "iana-time-zone",

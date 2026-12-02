@@ -102,9 +102,6 @@ impl AppState {
             })
             .or_else(|| database.schemas.first().map(|schema| schema.name.clone()));
         if let Some(schema) = schema {
-            // E1: the ER boxes render the structure cache only; the open is
-            // the one moment the reads are asked for — one job per table of
-            // the schema, each landing in its own cache entry.
             let tables = database
                 .schemas
                 .iter()
@@ -122,12 +119,14 @@ impl AppState {
             self.er_graph_interaction.reset();
             self.er_auto_fit_pending = true;
             self.active = Section::Workspace;
-            for table in tables {
-                self.begin_structure_read(&table);
+            if !crate::views::er::metadata::begin(self, &tables) {
+                for table in tables { self.begin_structure_read(&table); }
             }
         }
     }
     pub fn close_er(&mut self) {
+        self.er_layered_cache.clear();
+        self.er_metadata = Default::default();
         self.er_open_menu.close();
         #[cfg(not(target_arch = "wasm32"))]
         self.er_native_export.clear();

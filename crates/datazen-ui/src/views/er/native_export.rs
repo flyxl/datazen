@@ -56,18 +56,18 @@ impl Snapshot {
         if Owner::capture(s).as_ref() != Some(&self.owner)
             || s.er_graph_interaction.size() != self.size
             || s.er_search.text.as_str() != self.search.as_str() { return false; }
-        let (live, _, _, ready, _) = super::super::structure::er_graph(
+        let (live, _, _, ready, _, routes) = super::super::structure::er_graph(
             s, &self.owner.database, &self.owner.schema,
         );
-        ready && live == self.graph && live.nodes.iter().all(|node|
-            s.structures.get(&node.id).is_some_and(|e| !e.loading && e.error.is_none()
-                && e.data.as_ref().is_some_and(|structure| node.columns.iter().all(|column| {
+        ready && live == self.graph && self.decor.edge_routes.as_deref() == Some(&routes)
+            && live.nodes.iter().all(|node|
+                super::metadata::table(s, &node.id).ok().flatten().is_some_and(|structure| node.columns.iter().all(|column| {
                     let anchor = crate::graph_canvas::GraphAnchor { node: node.id.clone(), column: Some(column.id.clone()) };
                     let old = self.decor.badges.get(&anchor);
                     let had_badge = |label: &str| old.is_some_and(|v| v.iter().any(|badge| badge.label == label));
                     had_badge("PK") == structure.primary_keys.contains(&column.id)
                         && had_badge("FK") == structure.foreign_keys.iter().any(|fk| fk.columns.contains(&column.id))
-                }))))
+                })))
     }
 }
 
@@ -91,7 +91,7 @@ pub(crate) fn controls(s: &AppState, graph: &GraphView, palette: GraphPalette,
     let size = s.er_graph_interaction.size();
     if !ready || graph.owner != owner.epoch || size.iter().any(|n| !n.is_finite() || *n <= 0.0)
         || !graph.nodes.iter().all(|node|
-            s.structures.get(&node.id).is_some_and(|e| !e.loading && e.error.is_none() && e.data.is_some())) {
+            super::metadata::table(s, &node.id).ok().flatten().is_some()) {
         return None;
     }
     let snapshot = Rc::new(Snapshot { owner, graph: graph.clone(), palette, decor: decor.clone(),

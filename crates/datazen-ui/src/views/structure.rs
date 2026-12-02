@@ -40,7 +40,8 @@ fn er_columns_collapsed(state: &AppState, table: &str, columns: usize) -> bool {
         .unwrap_or(columns > super::er::node_metrics::ER_AUTO_COLLAPSE_COLUMNS)
 }
 
-pub(super) type ErDrawGraph = (GraphView, usize, String, bool, std::collections::HashMap<String,String>);
+pub(super) type ErDrawGraph = (GraphView, usize, String, bool, std::collections::HashMap<String,String>,
+    super::er::mounted_layered::Routes);
 
 pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDrawGraph {
     let catalog = state.catalog();
@@ -49,20 +50,18 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
         .map(|node| node.tables.as_slice()).unwrap_or_default();
     let mut declared = 0;
     let mut loading = false;
-    let mut unavailable = false;
-    let mut nodes = Vec::with_capacity(tables.len());
-    let mut y: f32 = 0.0;
-    let mut row_height: f32 = 0.0;
-    for (index, table) in tables.iter().enumerate() {
-        if index > 0 && index % 3 == 0 {
-            y += row_height.max(180.0);
-            row_height = 0.0;
+    let mut unavailable = !super::er::metadata::current(state, tables);
+    let facts: std::collections::HashMap<_, _> = tables.iter().filter_map(|table| {
+        match super::er::metadata::table(state, table) {
+            Err(()) => { unavailable = true; None }
+            Ok(None) => { loading = true; None }
+            Ok(Some(data)) => Some((table.as_str(), data)),
         }
-        let entry = state.structures.get(table);
-        let data = entry.and_then(|entry| entry.data.as_ref());
+    }).collect();
+    let mut nodes = Vec::with_capacity(tables.len());
+    for table in tables {
+        let data = facts.get(table.as_str());
         if let Some(data) = data { declared += data.foreign_keys.len(); }
-        else if entry.is_some_and(|entry| entry.error.is_some()) { unavailable = true; }
-        else { loading = true; }
         let columns: Vec<_> = data.map(|data| data.columns.iter().map(|column| GraphColumn {
             id: column.name.clone(), label: column.name.clone(), kind: Some(column.sql_type.clone()),
             checked: None, linkable: false,
@@ -71,30 +70,37 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
             else if er_columns_collapsed(state,table,columns.len()) {
                 Some(format!("{} {}",columns.len(),t("erDiagram.columns")))
             } else { None };
-        let (x, y) = ((index % 3) as f32 * (ER_METRICS.width + 30.0), y);
         let node = GraphNode {
-            id: table.clone(), title: table.clone(), position: GraphPoint { x, y }, columns, summary,
+            id: table.clone(), title: table.clone(), position: GraphPoint::default(), columns, summary,
             selected: state.er_selected.as_deref() == Some(table.as_str()), removable: false,
         };
-        row_height = row_height.max(node.height_with(ER_METRICS) + 25.0);
         nodes.push(node);
     }
     let mut edges = Vec::new();
     let mut caption_columns = std::collections::BTreeMap::new();
+    let native_sqlite = super::er::metadata::bulk(state);
+    let nodes_by_name: std::collections::HashMap<_, _> =
+        nodes.iter().map(|node| (node.id.as_str(), node)).collect();
     for source in &nodes {
-        let Some(data) = state.structures.get(&source.id).and_then(|entry| entry.data.as_ref()) else { continue; };
+        let Some(data) = facts.get(source.id.as_str()) else { continue; };
         for (index, fk) in data.foreign_keys.iter().enumerate() {
-            let Some(target) = nodes.iter().find(|node| node.id == fk.target_table
-                || fk.target_table.strip_prefix(schema).and_then(|suffix| suffix.strip_prefix('.')) == Some(node.id.as_str()))
-            else { continue; };
+            let target = if native_sqlite {
+                // SQLite's raw name may itself contain a dot. No namespace
+                // stripping or alternate table fallback on the exact lane.
+                nodes_by_name.get(fk.target_table.as_str()).copied()
+            } else {
+                nodes.iter().find(|node| node.id == fk.target_table
+                    || fk.target_table.strip_prefix(schema).and_then(|suffix| suffix.strip_prefix('.')) == Some(node.id.as_str()))
+            };
+            let Some(target) = target else { continue; };
             // A composite FK retains one edge. Anchor to its first actual
             // pairing; do not fabricate lines when either named endpoint is absent.
-            let Some((from, to)) = fk.columns.first().zip(fk.target_columns.first()) else { continue; };
+            let Some((from, to)) = fk.columns.first().zip(fk.target_columns.first().and_then(Option::as_ref)) else { continue; };
             if !source.columns.iter().any(|col| col.id == *from) || !target.columns.iter().any(|col| col.id == *to) { continue; }
             let id = format!("{}-{index}", source.id);
             if fk.columns.len() == fk.target_columns.len()
                 && fk.columns.iter().zip(&fk.target_columns).all(|(a,b)|
-                    source.columns.iter().any(|c| c.id == *a) && target.columns.iter().any(|c| c.id == *b))
+                    source.columns.iter().any(|c| c.id == *a) && b.as_ref().is_some_and(|b| target.columns.iter().any(|c| c.id == *b)))
             {
                 caption_columns.insert(id.clone(), fk.columns.clone());
             }
@@ -106,19 +112,21 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
             });
         }
     }
-    use super::er::{graph::{ErEdge, ErEdgeData, ErNode, ErPosition, ErRelationKind}, layout_er_graph::layout_er_graph_default};
-    let layout_nodes: Vec<_> = nodes.iter().map(|n| ErNode {
-        id: n.id.clone(), position: ErPosition::new(n.position.x, n.position.y),
-        width: ER_METRICS.width, height: n.height_with(ER_METRICS), ..ErNode::default()
-    }).collect();
-    let layout_edges: Vec<_> = edges.iter().map(|e| ErEdge {
-        id: e.id.clone(), source: e.from.node.clone(), target: e.to.node.clone(),
-        data: ErEdgeData { kind: ErRelationKind::Declared, ..ErEdgeData::default() }, ..ErEdge::default()
-    }).collect();
-    let placed = layout_er_graph_default(&layout_nodes, &layout_edges);
-    for (node, layout) in nodes.iter_mut().zip(placed) {
-        let (x,y) = state.er_positions.get(&node.id).copied().unwrap_or((layout.position.x,layout.position.y));
-        node.position = GraphPoint { x,y };
+    drop(nodes_by_name);
+    // Don't repeatedly solve partially loaded diagrams. Once all catalog
+    // reads resolve, use the same exact cache for every presentation repaint.
+    let placed = (!loading && !unavailable).then(|| super::er::metadata::timing(
+        state, "layout_and_routes", nodes.len(), || super::er::mounted_layered::place(
+            &mut nodes, &edges, ER_METRICS, &state.er_positions, &state.er_layered_cache, state.er_graph_epoch,
+        ),
+    ));
+    let layout_unavailable = placed.as_ref().is_some_and(Result::is_err);
+    let routes = placed.and_then(Result::ok).unwrap_or_default();
+    if loading || unavailable || layout_unavailable {
+        // Keep status/table count, but do not present a partial diagram or
+        // silently switch algorithms. Readiness requires all actual nodes.
+        nodes.clear();
+        edges.clear();
     }
     for edge in &mut edges {
         // React fits authentic captions to the live horizontal clearance and
@@ -131,7 +139,8 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
         let caption=super::er::edge_labels::fit_edge_label(columns,gap);
         if !caption.is_empty(){edge.label=Some(caption);}
     }
-    let relationship_count = if unavailable { t("erDiagram.relationCountUnavailable").to_owned() }
+    let relationship_count = if layout_unavailable { t("erDiagram.layoutUnavailable").to_owned() }
+        else if unavailable { t("erDiagram.relationCountUnavailable").to_owned() }
         else if loading { t("erDiagram.loading").to_owned() }
         else { t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string()) };
     let graph = GraphView {
@@ -139,8 +148,8 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
         viewport: GraphViewport { pan_x: state.er_pan.0, pan_y: state.er_pan.1, zoom: state.er_zoom },
         nodes, edges, armed: None, link_preview: None,
     };
-    (graph, tables.len(), relationship_count, !loading && !tables.is_empty(),
-        caption_columns.into_iter().map(|(id,columns)|(id,columns.join(", "))).collect())
+    (graph, tables.len(), relationship_count, !loading && !unavailable && !layout_unavailable && !tables.is_empty(),
+        caption_columns.into_iter().map(|(id,columns)|(id,columns.join(", "))).collect(), routes)
 }
 
 fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
@@ -149,7 +158,7 @@ fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
 }
 
 pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme, dark: bool) -> El {
-    let (graph, table_count, relationship_count, ready, relation_caption_help) = er_graph(state, database, schema);
+    let (graph, table_count, relationship_count, ready, relation_caption_help, routes) = er_graph(state, database, schema);
     // React dims, rather than hides: neighbors and their valid declared
     // relationships remain understandable. Search paint does not own an edge
     // hover, a selection, or a new viewport.
@@ -179,7 +188,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             }
             GraphAction::Select { node } if table_names.contains(&node) => s.er_selected = Some(node),
             GraphAction::ToggleCollapse { node } if table_names.contains(&node) => {
-                let count=s.structures.get(&node).and_then(|x|x.data.as_ref()).map_or(0,|data|data.columns.len());
+                let count=super::er::metadata::table(s, &node).ok().flatten().map_or(0,|data|data.columns.len());
                 if count>0{
                     let collapsed=er_columns_collapsed(s,&node,count);
                     s.er_collapsed_overrides.insert(node,!collapsed);
@@ -198,7 +207,9 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         Some(target) => super::er::open_table::bind_target(target.clone(), card), None => card,
     });
     let accent = crate::ui::theme::accent(dark);
+    let routes = Rc::new(routes);
     let mut decor = GraphDecorations {
+        edge_routes: Some(routes.clone()),
         metrics: ER_METRICS,
         viewport_policy: ER_CAMERA,
         viewport_size: Some(state.er_graph_interaction.size()),
@@ -216,7 +227,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     };
     let declared = decor.edge.unwrap_or(accent);
     for node in &graph.nodes {
-        let Some(data) = state.structures.get(&node.id).and_then(|entry| entry.data.as_ref()) else { continue };
+        let Ok(Some(data)) = super::er::metadata::table(state, &node.id) else { continue };
         for column in &node.columns {
             let mut badges = Vec::new();
             if data.primary_keys.contains(&column.id) {
@@ -250,6 +261,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     let fit_nodes = graph.nodes;
     let fit_on_open = if state.er_auto_fit_pending && ready && !fit_nodes.is_empty() {
         let initial_nodes = fit_nodes.clone();
+        let initial_routes = routes.clone();
         let owner = state.er_graph_epoch;
         Some(row().key(format!("er-initial-fit-{owner}")).a11y_hidden()
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -258,7 +270,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
                     && s.er_schema.is_some() && !super::query_selected(s)
                     && rect[2] > 0.0 && rect[3] > 0.0
                 {
-                    apply_er_viewport(s, GraphViewport::fit_for(ER_CAMERA, [rect[2],rect[3]], &initial_nodes, ER_METRICS));
+                    apply_er_viewport(s, GraphViewport::fit_graph(ER_CAMERA, [rect[2],rect[3]], &initial_nodes, ER_METRICS, &initial_routes));
                     s.er_auto_fit_pending = false;
                     tx.instant();
                 } else { tx.live_only(); }
@@ -298,12 +310,13 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
                 apply_er_viewport(s, view.zoom_for(ER_CAMERA, 1.0/1.2, w/2.0, h/2.0));
             }))
             .child(er_button("er-diagram-relayout", "⟲", t("erDiagram.relayout"), theme, |s| {
+                if super::er::metadata::pending(s) { return; }
                 s.er_positions.clear();
                 s.er_graph_epoch = s.er_graph_epoch.wrapping_add(1);
             }))
             .child(er_button("er-diagram-fit-view", "↗", t("erDiagram.fitView"), theme, move |s| {
                 if s.er_graph_epoch == fit_owner {
-                    let viewport = GraphViewport::fit_for(ER_CAMERA, s.er_graph_interaction.size(), &fit_nodes, ER_METRICS);
+                    let viewport = GraphViewport::fit_graph(ER_CAMERA, s.er_graph_interaction.size(), &fit_nodes, ER_METRICS, &routes);
                     apply_er_viewport(s, viewport);
                 }
             })))
