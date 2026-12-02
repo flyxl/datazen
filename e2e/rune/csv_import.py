@@ -4,7 +4,7 @@ import json
 import sqlite3
 
 from offline import DATA_SETTINGS, SETTINGS, fill, key
-from scenarios import tap, visible
+from scenarios import tap, type_text, visible
 
 IMPORT = "content-view-import-dialog"
 TABLE = "tree-table-q.records"
@@ -328,6 +328,52 @@ class CsvImportJourneys:
         self.assertEqual(self.csv_target_rows(), [
             *before, (31, "第二页", None, "null", "original default"),
         ])
+
+    def test_native_grid_import_searches_target_and_respects_keyboard_dismissal(self):
+        self.csv_import_fixture()
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("CREATE TABLE archive_records (id INTEGER PRIMARY KEY, note TEXT)")
+            db.commit()
+        source = self.root / "archive.json"
+        note = "A long note makes the preview column wider"
+        source.write_text(json.dumps([{"id": 51, "note": note}]), encoding="utf-8")
+        before = self.csv_target_rows()
+        opened = self.table_import_open_grid()
+        picker = f"{IMPORT}-target-table"
+        search = [
+            *self.table_import_file(opened, source), tap(7.6, f"{picker}-trigger"),
+            type_text(8.2, "archive"),
+        ]
+        options = self.replay(search, until=9)
+        self.expect_rendered(options, key=f"{picker}-option-archive_records")
+        self.assertFalse(visible(options, key=f"{picker}-option-q.records"))
+        x, y, _, height = self._settled_rect(options, f"{picker}-trigger")
+        popup = self._settled_rect(options, f"{picker}-content")
+        self.assertAlmostEqual(popup[0], x, delta=1)
+        self.assertGreaterEqual(popup[1], y + height)
+
+        dismissed = self.replay([*search, key(9.2, "Escape")], until=9.8)
+        self.expect_rendered(dismissed, key=f"{IMPORT}-select-file")
+        self.expect_csv_focus(dismissed, f"{picker}-value-trigger")
+        self.assertFalse(visible(dismissed, key=f"{picker}-option-archive_records"))
+        self.assertEqual(self.csv_target_rows(), before)
+
+        choose = [
+            *search, key(9.2, "Escape"), key(9.9, "Down"),
+            type_text(10.4, "archive"), key(11.1, "Enter"),
+        ]
+        preview = self.replay(choose, until=11.9)
+        self.expect_rendered(preview, text="archive_records", within=f"{picker}-trigger")
+        id_cell = self._settled_rect(preview, f"{IMPORT}-preview-cell-0-0")
+        note_cell = self._settled_rect(preview, f"{IMPORT}-preview-cell-0-1")
+        self.assertGreater(note_cell[2], id_cell[2])
+
+        imported = self.replay([*choose, tap(12.4, f"{IMPORT}-confirm")], until=13.8)
+        self.expect_rendered(imported, key=f"{IMPORT}-result-completed")
+        self.assertEqual(self.csv_target_rows(), before)
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT id, note FROM archive_records").fetchall(),
+                             [(51, note)])
 
     def test_native_grid_csv_commit_modes_have_distinct_rollback_boundaries(self):
         self.csv_import_fixture()
