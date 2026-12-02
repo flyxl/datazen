@@ -140,7 +140,7 @@ fn er_boxes_drag_and_the_position_survives_rerenders() {
         (kept[0] - after[0]).abs() < 1.0 && (kept[1] - after[1]).abs() < 1.0,
         "kept {kept:?}"
     );
-    assert!(runtime.state.er_drag.is_none(), "the gesture ended");
+    assert!(!runtime.state.er_graph_interaction.gesture_active(), "the gesture ended");
 }
 
 #[test]

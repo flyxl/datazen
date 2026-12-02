@@ -617,6 +617,7 @@ impl DesktopAdapter for JobAdapter {
                             sql_type: "text".into(),
                             nullable: true,
                         }],
+                        primary_keys: Vec::new(),
                         indexes: vec![datazen_ui_api::IndexSpec {
                             name: "idx_job".into(),
                             columns: vec!["job".into()],
@@ -759,6 +760,7 @@ impl DesktopAdapter for StructureStrictHost {
                                 sql_type: "integer".into(),
                                 nullable: false,
                             }],
+                            primary_keys: Vec::new(),
                             indexes: Vec::new(),
                             foreign_keys: Vec::new(),
                         }),

@@ -12,7 +12,7 @@ impl State {
     pub(crate) fn close(&mut self) { self.menu = None; }
 }
 
-fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<NativeStructureTarget> {
+pub(crate) fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<NativeStructureTarget> {
     if s.active != Section::Workspace || s.connect_loading.is_some() || s.grid.editing
         || s.grid.dirty_cells() != 0 || s.commit_loading.is_some() || super::super::query_selected(s)
         || !s.er_schema.as_ref().is_some_and(|(db, sc)| db == database && sc == schema)
@@ -22,6 +22,9 @@ fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<Nat
 }
 pub(crate) fn bind(s: &AppState, db: &str, schema: &str, table: &str, node: El) -> El {
     let Some(owner) = target(s, db, schema, table) else { return node; };
+    bind_target(owner, node)
+}
+pub(crate) fn bind_target(owner: NativeStructureTarget, node: El) -> El {
     node.on_secondary_press(move |s: &mut AppState, point, _| {
         if target(s, &owner.database, &owner.schema, &owner.table).as_ref() != Some(&owner) { return; }
         s.er_open_menu.nonce = s.er_open_menu.nonce.wrapping_add(1);
@@ -84,10 +87,23 @@ mod tests {
         assert_eq!(rt.state.selected_bound_table().unwrap().table, "shared");
         assert_eq!(rt.state.selected_bound_table().unwrap().session, 7);
         assert!(rt.state.er_schema.is_none());
-        for key in ["view-fks", "view-ddl", "view-indexes", "commit-staged"] {
+        for key in ["view-fks", "view-ddl", "view-indexes", "commit-staged", "content-toolbar"] {
             assert!(rt.find(key).is_none(), "{key} is unsupported for the scoped read-only tab");
         }
         assert!(rt.find("view-data").is_some());
         assert!(rt.find("view-columns").is_some());
+
+        use crate::types::TableView;
+        let tab = rt.state.tabs.selected().map(|t| t.id);
+        let owner = rt.state.selected_bound_table().unwrap().clone();
+        let mut stale = owner.clone();
+        stale.session = 6;
+        rt.state.set_mounted_table_view(tab, Some(&stale), TableView::Columns);
+        rt.state.set_mounted_table_view(None, Some(&owner), TableView::Columns);
+        rt.state.set_mounted_table_view(tab, None, TableView::Columns);
+        rt.state.set_table_view(TableView::ForeignKeys);
+        assert_eq!(rt.state.table_view, TableView::Data, "obsolete or unsupported views do not change owner");
+        rt.state.set_mounted_table_view(tab, Some(&owner), TableView::Columns);
+        assert_eq!(rt.state.table_view, TableView::Columns);
     }
 }
