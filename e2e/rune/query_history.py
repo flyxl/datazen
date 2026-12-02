@@ -160,9 +160,14 @@ class QueryHistoryJourney:
         self.expect_rendered(opened, key="sql-editor-scroll")
         self.assertFalse(visible(opened, key="global-query-history"))
         def rendered_draft(tree):
-            line = next(n for n in tree["elements"] if n.get("key") == "sql-line-0")
+            lines = [n for n in tree["elements"] if n.get("key") in
+                     {"sql-line-0", "query-wrap-authored-0"} and not n.get("exiting")]
+            self.assertEqual(len(lines), 1, "exactly one authored SQL row is expected")
+            line = lines[0]
+            if line["key"] == "query-wrap-authored-0":
+                return line.get("text")
             return "".join(n.get("text") or "" for n in tree["elements"]
-                           if n["path"].startswith(line["path"] + "/"))
+                           if n["path"].startswith(line["path"] + "/") and not n.get("exiting"))
 
         self.assertEqual(rendered_draft(opened), sql)
         connected = self.replay([tap(.6, "conn-open-e2e-sqlite"), tap(3.4, "rail-connections"),
@@ -245,6 +250,10 @@ class QueryHistoryJourney:
 
     def _verify_history_row_keyboard_activation(self, activation):
         fixture(self.store, self.db)
+        # The Copy feedback below is the English localization of the action.
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
         history = self.root / "query-history.json"
         seed = {"connectionId": "e2e-sqlite", "schema": None, "executionTimeMs": 5,
                 "errorMessage": None, "database": "main", "rowsAffected": 1, "success": True}
