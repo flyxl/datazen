@@ -293,6 +293,16 @@ impl DatabaseDriver for MysqlDriver {
             .await
     }
 
+    async fn read_er_catalog(
+        &self,
+        handle: &ConnectionHandle,
+        database: &str,
+        schema: Option<&str>,
+        tables: &[String],
+    ) -> Result<Vec<ErTableMetadata>, DriverError> {
+        er_catalog::read(self, handle, database, schema, tables).await
+    }
+
     async fn get_all_columns(
         &self,
         handle: &ConnectionHandle,

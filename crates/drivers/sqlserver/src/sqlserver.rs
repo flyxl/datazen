@@ -59,6 +59,7 @@ fn keyset_literal(value: &Value) -> Option<String> {
 
 mod catalog;
 mod dialect;
+mod er_catalog;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -265,6 +266,16 @@ impl DatabaseDriver for SqlServerDriver {
         schema: Option<&str>,
     ) -> Result<TableSchema, DriverError> {
         SqlServerDriver::get_table_schema(self, handle, table, database, schema).await
+    }
+
+    async fn read_er_catalog(
+        &self,
+        handle: &ConnectionHandle,
+        database: &str,
+        schema: Option<&str>,
+        tables: &[String],
+    ) -> Result<Vec<ErTableMetadata>, DriverError> {
+        self.read_attached_er_catalog(handle, database, schema, tables).await
     }
 
     async fn get_all_columns(

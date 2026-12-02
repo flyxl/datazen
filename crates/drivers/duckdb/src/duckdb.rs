@@ -8,6 +8,8 @@ use std::time::Instant;
 use tokio::sync::Mutex;
 use tokio::sync::RwLock;
 
+mod er_catalog;
+
 pub struct DuckDbDriver {
     pools: RwLock<HashMap<String, Arc<Mutex<::duckdb::Connection>>>>,
 }
@@ -308,6 +310,14 @@ impl DatabaseDriver for DuckDbDriver {
             })
         })
         .await
+    }
+
+
+    async fn read_er_catalog(
+        &self, handle: &ConnectionHandle, database: &str,
+        schema: Option<&str>, tables: &[String],
+    ) -> Result<Vec<ErTableMetadata>, DriverError> {
+        self.read_physical_er_catalog(handle,database,schema,tables).await
     }
 
     async fn get_all_columns(

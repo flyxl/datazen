@@ -30,6 +30,7 @@ mod driver_explain;
 mod driver_query;
 mod driver_structure;
 mod driver_transaction;
+mod er_catalog;
 mod identity;
 mod plan_extract;
 mod pool;
