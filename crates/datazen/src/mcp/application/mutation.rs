@@ -21,17 +21,28 @@ pub async fn execute_approved_mutation(
     sql: &str,
     mode: McpPermissionMode,
     safe_mode: bool,
+    still_authorized: impl FnOnce() -> bool,
 ) -> Result<u64, ToolError> {
     dialect
         .verify_single_mutation(sql)
         .map_err(|message| ToolError::InvalidParams(message.into()))?;
     check_sql_allowed(sql, mode).map_err(ToolError::InvalidParams)?;
     check_sql(sql, config.read_only, safe_mode).map_err(ToolError::InvalidParams)?;
-    let handle = driver.connect(config).await.map_err(|error| {
-        let (code, message) = sanitized_driver_error(&error);
-        ToolError::Internal(format!("{code}: {message}"))
-    })?;
-    let result = tokio::time::timeout(Duration::from_secs(30), driver.execute(&handle, sql)).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let handle = tokio::time::timeout_at(deadline, driver.connect(config))
+        .await
+        .map_err(|_| ToolError::Internal("MCP connection timed out before SQL dispatch".into()))?
+        .map_err(|error| {
+            let (code, message) = sanitized_driver_error(&error);
+            ToolError::Internal(format!("{code}: {message}"))
+        })?;
+    if !still_authorized() || tokio::time::Instant::now() >= deadline {
+        let _ = driver.disconnect(handle).await;
+        return Err(ToolError::Internal(
+            "MCP request retired before SQL dispatch".into(),
+        ));
+    }
+    let result = tokio::time::timeout_at(deadline, driver.execute(&handle, sql)).await;
     let _ = driver.disconnect(handle).await;
     result
         .map_err(|_| ToolError::Internal("MCP execution timed out".into()))?
