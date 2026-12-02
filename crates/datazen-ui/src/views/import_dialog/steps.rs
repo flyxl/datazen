@@ -146,7 +146,7 @@ fn csv_options<S: 'static>(
             112.0,
             vm.open_select == OpenSelect::Encoding,
             OpenSelect::Encoding,
-            if vm.sqlite_csv_only { &None } else { on_action },
+            on_action,
             |value| ImportAction::SetEncoding(value.to_owned()),
             dark,
             layer,
@@ -230,17 +230,13 @@ fn csv_options<S: 'static>(
 
     let first_row = vm.first_row_is_header;
     let mut header = Checkbox::new(format!("{ROOT}-first-row-header"), first_row)
-        .disabled(vm.sqlite_csv_only || busy(vm))
+        .disabled(on_action.is_none())
         .label(t("import.firstRowIsHeader"));
     if let Some(callback) = on_action.clone() {
         header = header
             .on_toggle(move |s: &mut S| callback(s, ImportAction::SetFirstRowIsHeader(!first_row)));
     }
     options.child(header.build(k))
-}
-
-fn busy(vm: &ImportDialogVm) -> bool {
-    vm.phase == super::WizardPhase::Running
 }
 
 fn encoding_only<S: 'static>(
@@ -441,6 +437,8 @@ pub fn build_target_and_mapping<S: 'static>(
         if !plan.unmapped.is_empty() {
             section = section.child(
                 text(t("import.unmappedColumns").replace("{columns}", &plan.unmapped.join(", ")))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted)
                     .wrap(),
             );
         }
@@ -496,7 +494,7 @@ fn build_target_controls<S: 'static>(
                     224.0,
                     vm.open_select == OpenSelect::TargetTable,
                     OpenSelect::TargetTable,
-                    if vm.sqlite_csv_only { &None } else { on_action },
+                    on_action,
                     |value| ImportAction::SetTargetTable(value.to_owned()),
                     dark,
                     layer,
@@ -527,7 +525,7 @@ fn build_target_controls<S: 'static>(
             176.0,
             vm.open_select == OpenSelect::MatchMode,
             OpenSelect::MatchMode,
-            if vm.sqlite_csv_only { &None } else { on_action },
+            on_action,
             |value| {
                 ImportAction::SetMappingMode(match value {
                     "name" => MappingMode::Name,
@@ -595,11 +593,11 @@ fn build_mapping_table<S: 'static>(
             )
             .collect();
         let mut values = vec!["__none__".to_owned()];
-        values.extend(targets.iter().map(|column| column.name.clone()));
+        values.extend(targets.iter().map(|column| format!("column:{}", column.name)));
         let current = vm
             .override_target(&entry.source)
             .unwrap_or_else(|| entry.target.clone())
-            .unwrap_or_else(|| "__none__".to_owned());
+            .map_or_else(|| "__none__".to_owned(), |name| format!("column:{name}"));
         let source = entry.source.clone();
         let select = make_select(
             &format!("{ROOT}-mapping-{}", entry.source),
@@ -610,14 +608,10 @@ fn build_mapping_table<S: 'static>(
             192.0,
             matches!(&vm.open_select, OpenSelect::Override(name) if name == &source),
             OpenSelect::Override(source.clone()),
-            if vm.sqlite_csv_only { &None } else { on_action },
+            on_action,
             move |value| ImportAction::SetOverride {
                 source: source.clone(),
-                target: if value == "__none__" {
-                    None
-                } else {
-                    Some(value.to_owned())
-                },
+                target: value.strip_prefix("column:").map(str::to_owned),
             },
             dark,
             layer,
@@ -627,6 +621,7 @@ fn build_mapping_table<S: 'static>(
                 .key(format!("{ROOT}-mapping-row-{}", entry.source))
                 .w_full()
                 .h(32.0)
+                .opacity(if entry.target.is_some() { 1.0 } else { 0.6 })
                 .center_y()
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
                 .child(mapping_cell(entry.source.clone(), 0.275, false, dark))
@@ -703,7 +698,6 @@ pub fn build_execution<S: 'static>(
                 t("import.conflictStrategy.skip"),
                 vm.on_error == super::OnError::Skip,
             )
-            .disabled(vm.sqlite_csv_only)
             .on_select(press(
                 on_action,
                 ImportAction::SetOnError(super::OnError::Skip),
@@ -728,7 +722,6 @@ pub fn build_execution<S: 'static>(
                 t("import.commitMode.autocommit"),
                 vm.commit_mode == super::CommitMode::Autocommit,
             )
-            .disabled(vm.sqlite_csv_only)
             .on_select(press(
                 on_action,
                 ImportAction::SetCommitMode(super::CommitMode::Autocommit),

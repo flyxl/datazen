@@ -196,6 +196,12 @@ pub fn parse_csv_import(
     text: &str,
     options: &CsvParseOptions,
 ) -> Result<ImportParseResult, ImportParseError> {
+    parse_csv_import_bounded(text, options, usize::MAX, usize::MAX, usize::MAX)
+}
+
+pub fn parse_csv_import_bounded(
+    text: &str, options: &CsvParseOptions, max_rows: usize, max_columns: usize, max_cells: usize,
+) -> Result<ImportParseResult, ImportParseError> {
     if options.quote_char.chars().count() != 1 {
         return Err(ImportParseError::new(
             ImportParseErrorKind::UnterminatedQuote,
@@ -251,6 +257,11 @@ pub fn parse_csv_import(
             (0..width).map(auto_column_name).collect()
         }
     };
+    if data.len() > max_rows || raw_columns.len() > max_columns
+        || data.len().saturating_mul(raw_columns.len()) > max_cells
+    {
+        return Err(ImportParseError::new(ImportParseErrorKind::TooLarge, "The import has too many rows or columns."));
+    }
     let columns = dedupe_columns(raw_columns, &mut diagnostics);
 
     let mut rows = Vec::new();

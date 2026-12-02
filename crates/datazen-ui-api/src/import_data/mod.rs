@@ -6,7 +6,7 @@ mod tests;
 mod types;
 mod xlsx;
 
-pub use csv::{dedupe_columns, detect_csv_delimiter, parse_csv_import};
+pub use csv::{dedupe_columns, detect_csv_delimiter, parse_csv_import, parse_csv_import_bounded};
 pub use encoding::{decode_import_base64, decode_import_text, ImportTextDecoder, Utf8TextDecoder};
 pub use json::parse_json_import;
 pub use sql::generate_insert_sql;

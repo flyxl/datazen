@@ -932,7 +932,7 @@ pub use import_connection_file::{
 };
 pub use import_data::{
     decode_import_base64, decode_import_text, dedupe_columns, detect_csv_delimiter,
-    detect_import_format, generate_insert_sql, is_supported_encoding, parse_csv_import,
+    detect_import_format, generate_insert_sql, is_supported_encoding, parse_csv_import, parse_csv_import_bounded,
     parse_import_data, parse_json_import, parse_xlsx, parse_xlsx_import, CsvParseOptions,
     ImportDiagnostic, ImportEmptyFieldPolicy, ImportFormat, ImportParseError, ImportParseErrorKind,
     ImportParseResult, ImportTextDecoder, JsonParseOptions, ParsedData, Utf8TextDecoder,
@@ -3494,6 +3494,7 @@ pub enum AdapterJob {
     AppendNativeCsv {
         epoch: u32,
         review: native_csv_import::CsvImportReview,
+        write: Option<native_csv_import::ImportWrite>,
     },
     PreviewNativeSync {
         epoch: u32,
@@ -3669,7 +3670,7 @@ pub enum AdapterDelivery {
     },
     NativeCsvAppended {
         epoch: u32,
-        result: Result<usize, String>,
+        result: Result<ImportRunResult, String>,
     },
     NativeSyncPreviewed {
         epoch: u32,

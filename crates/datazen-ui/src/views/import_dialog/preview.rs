@@ -25,7 +25,7 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
     let count = PREVIEW_ROWS.min(parsed.rows.len());
     let label = t("import.previewFirstRows")
         .replace("{count}", &count.to_string())
-        .replace("{total}", &parsed.rows.len().to_string());
+        .replace("{total}", &vm.row_count().to_string());
 
     let width = rune::memo::layout_size("import-preview").map_or(728.0, |[width, _]| width);
     let mut table = col().w(width.max(parsed.columns.len() as f32 * 76.0));
