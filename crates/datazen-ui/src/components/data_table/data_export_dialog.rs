@@ -52,10 +52,9 @@
 //! * **Reset-on-open keeps the format.** React's `useEffect` on `open` resets
 //!   status, error, cancelling, partial-file state, scope and columns — the
 //!   format survives a close/reopen cycle in React, so it survives here.
-//! * **The row projection is the host's.** The request carries the picked
-//!   column names in display order; the host owns the rows (in its `S`) and
-//!   maps names to indexes, so a column subset cannot shift values into wrong
-//!   positions (DBR-06) — the host applies the same rule React does inline.
+//! * **The row projection is the host's.** The request carries both names
+//!   and display column ordinals; the host owns the rows (in its `S`).
+//!   Result aliases may repeat without making the chosen positions ambiguous.
 //! * **Escape during a run closes the dialog**, exactly as React's `onClose`
 //!   does (only the footer's secondary button is disabled while exporting);
 //!   the batch export dialog guards this, the grid dialog does not.
@@ -103,6 +102,7 @@ pub enum DataExportStatus {
 pub struct DataExportColumn {
     pub name: String,
     pub col_type: Option<String>,
+    picker_identity: Option<(String, usize)>,
 }
 
 #[allow(dead_code)] // VM surface
@@ -111,7 +111,17 @@ impl DataExportColumn {
         Self {
             name: name.into(),
             col_type: None,
+            picker_identity: None,
         }
+    }
+
+    pub(crate) fn with_picker_identity(mut self, key: String, display_position: usize) -> Self {
+        self.picker_identity = Some((key, display_position));
+        self
+    }
+
+    pub(crate) fn selection_key(&self) -> &str {
+        self.picker_identity.as_ref().map_or(self.name.as_str(), |(key, _)| key.as_str())
     }
 
     pub fn with_type(mut self, col_type: impl Into<String>) -> Self {
@@ -160,7 +170,7 @@ pub struct DataExportVm {
     pub is_desktop: bool,
     pub format: DataFormat,
     pub scope: ExportScope,
-    /// The picked column names (a subset of `columns`, compared by name);
+    /// The picked column identities (the name by default, or a host key);
     /// the export writes them in `columns`' display order.
     pub selected_cols: Vec<String>,
     pub status: DataExportStatus,
@@ -218,7 +228,7 @@ impl DataExportVm {
         self.cancelling = false;
         self.partial_deleted = false;
         self.scope = self.initial_scope.unwrap_or_default();
-        self.selected_cols = self.columns.iter().map(|c| c.name.clone()).collect();
+        self.selected_cols = self.columns.iter().map(|c| c.selection_key().to_owned()).collect();
         self.format_open = false;
         self.scope_open = false;
     }
@@ -277,10 +287,17 @@ impl DataExportVm {
     /// The picked columns, in display order — the order the export writes
     /// (DBR-06, restored).
     pub fn selected_column_names(&self) -> Vec<String> {
-        self.columns
-            .iter()
-            .filter(|c| self.selected_cols.iter().any(|name| name == &c.name))
-            .map(|c| c.name.clone())
+        self.selected_column_indices()
+            .into_iter()
+            .map(|index| self.columns[index].name.clone())
+            .collect()
+    }
+
+    pub fn selected_column_indices(&self) -> Vec<usize> {
+        self.columns.iter().enumerate()
+            .filter_map(|(index, column)| {
+                self.selected_cols.iter().any(|key| key == column.selection_key()).then_some(index)
+            })
             .collect()
     }
 
@@ -308,7 +325,7 @@ impl DataExportVm {
             || self.export_locked()
             || (!scope.is_streaming() && self.rows_len == 0)
             || (scope == ExportScope::Selected && self.selected_rows_len == 0)
-            || self.selected_column_names().is_empty()
+            || self.selected_column_indices().is_empty()
     }
 }
 
@@ -324,6 +341,8 @@ pub struct DataExportRequest {
     /// The picked column names, in display order — what the export writes and
     /// the host projects the rows onto.
     pub columns: Vec<String>,
+    /// Chosen display ordinals, independent of duplicate result headers.
+    pub column_indices: Vec<usize>,
     /// React's `primaryKeyColumns?.[0]`: the SQL UPDATE key (None falls back to
     /// the first column, the old frontend rule).
     pub primary_key: Option<String>,
@@ -616,6 +635,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 scope: vm.settled_scope(),
                 format: vm.settled_format(),
                 columns: vm.selected_column_names(),
+                column_indices: vm.selected_column_indices(),
                 primary_key: vm.primary_key_columns.first().cloned(),
                 table_name: vm.table_name.clone(),
                 database_type: vm.database_type.clone(),
@@ -857,9 +877,14 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         let columns: Vec<ExportColumnPickerColumn> = vm
             .columns
             .iter()
-            .filter(|column| seen.insert(column.name.as_str()))
+            .filter(|column| seen.insert(column.selection_key()))
             .map(|c| {
-                let mut column = ExportColumnPickerColumn::new(c.name.clone());
+                let mut column = if let Some((key, position)) = &c.picker_identity {
+                    ExportColumnPickerColumn::new(format!("{} ({position})", c.name))
+                        .with_identity(key.clone())
+                } else {
+                    ExportColumnPickerColumn::new(c.name.clone())
+                };
                 if let Some(col_type) = &c.col_type {
                     column = column.with_type(col_type.clone());
                 }
@@ -880,7 +905,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
     fn summary(&self, k: &Kit) -> El {
         let key = self.key;
         let vm = self.vm;
-        let cols = vm.selected_column_names().len();
+        let cols = vm.selected_column_indices().len();
         let text_line = t("export.willExport")
             .replace("{rows}", &vm.row_count().to_string())
             .replace("{cols}", &cols.to_string());

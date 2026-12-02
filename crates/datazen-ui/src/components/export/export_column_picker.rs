@@ -75,6 +75,7 @@ pub struct ExportColumnPickerColumn {
     pub name: String,
     pub col_type: Option<String>,
     pub is_primary_key: bool,
+    identity: Option<String>,
 }
 
 #[allow(dead_code)] // reusable component; wired by the export dialogs
@@ -85,7 +86,14 @@ impl ExportColumnPickerColumn {
             name: name.into(),
             col_type: None,
             is_primary_key: false,
+            identity: None,
         }
+    }
+
+    /// A caller may provide its own stable choice identity instead of the label.
+    pub(crate) fn with_identity(mut self, identity: impl Into<String>) -> Self {
+        self.identity = Some(identity.into());
+        self
     }
 
     /// The column's data-type label, shown greyed next to the name.
@@ -255,15 +263,22 @@ impl<S: 'static> ExportColumnPicker<S> {
     /// and the name both toggle; the chip and the type label do not
     /// (see the module docs).
     fn row(&self, s: &S, k: &Kit, col: &ExportColumnPickerColumn, dark: bool) -> El {
-        let base = format!("{}-column-{}", self.key, col.name);
-        let checked = (self.is_selected)(s, &col.name);
+        let identity = col.identity.as_deref().unwrap_or(&col.name);
+        let base = format!("{}-column-{identity}", self.key);
+        let checked = (self.is_selected)(s, identity);
         let toggle = self.on_toggle;
 
-        let name = col.name.clone();
-        let mut checkbox = Checkbox::new(format!("{base}-checkbox"), checked);
-        checkbox = checkbox.on_toggle(move |state: &mut S| toggle(state, name.clone()));
+        let choice = identity.to_owned();
+        let checkbox = Checkbox::new(format!("{base}-checkbox"), checked)
+            .on_toggle(move |state: &mut S| toggle(state, choice.clone()))
+            .build(k);
+        let checkbox = if col.identity.is_some() {
+            checkbox.label(col.name.clone())
+        } else {
+            checkbox
+        };
 
-        let toggle_name = col.name.clone();
+        let toggle_name = identity.to_owned();
         let mut row_el = row()
             .key(base.clone())
             .w_full()
@@ -273,7 +288,7 @@ impl<S: 'static> ExportColumnPicker<S> {
             .py(2.0)
             .radius(k.radius.sm)
             .hover(k.c.hover)
-            .child(checkbox.build(k))
+            .child(checkbox)
             .child(
                 text(col.name.clone())
                     .key(format!("{base}-name"))
