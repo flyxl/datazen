@@ -16,6 +16,10 @@ fn matches(state: &AppState, req: &Request) -> bool {
     state.er_schema.as_ref().is_some_and(|(db, schema)| db == &req.database && schema == &req.display_schema)
         && state.desktop_connection.as_ref() == Some(&req.attachment.connection)
         && state.connect_loading.is_none()
+        && state.desktop_catalog.as_ref()
+            .and_then(|catalog| catalog.databases.iter().find(|db| db.name == req.database))
+            .and_then(|db| db.schemas.iter().find(|schema| schema.name == req.display_schema))
+            .is_some_and(|schema| schema.tables == req.tables)
         && state.desktop.native_navigator_objects_attachment().as_ref() == Some(&req.attachment)
 }
 
@@ -54,6 +58,15 @@ fn complete(request: &Request, output: Vec<Table>) -> Option<BTreeMap<String, Ta
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
+    if let State::Ready(req, _, _) = &state.er_metadata {
+        if !matches(state, req) {
+            // Retire this receipt permanently; a later manifest that happens
+            // to cycle back cannot resurrect the old metadata.
+            state.er_metadata = State::Unavailable;
+            return true;
+        }
+        return false;
+    }
     let State::Pending(req, receive) = &state.er_metadata else { return false; };
     if !matches(state, req) || state.er_graph_epoch != req.epoch {
         state.er_metadata = State::Unavailable;
@@ -133,10 +146,14 @@ fn timing_enabled() -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn log_timing(phase: &str, epoch: u64, nodes: usize, elapsed_us: u128) {
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::{io::Write, time::{SystemTime, UNIX_EPOCH}};
     if timing_enabled() {
-        let wall_us = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_micros());
-        eprintln!("datazen-er-timing phase={phase} epoch={epoch} tables={nodes} elapsed_us={elapsed_us} wall_us={wall_us}");
+        let wall_us = SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| d.as_micros());
+        let mut stderr = std::io::stderr().lock();
+        let _ = match wall_us {
+            Some(wall_us) => writeln!(stderr, "datazen-er-timing phase={phase} epoch={epoch} tables={nodes} elapsed_us={elapsed_us} wall_us={wall_us}"),
+            None => writeln!(stderr, "datazen-er-timing phase={phase} epoch={epoch} tables={nodes} elapsed_us={elapsed_us}"),
+        };
     }
 }
 
