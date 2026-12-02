@@ -87,11 +87,22 @@ impl GraphViewport {
         Self::fit_for(GraphViewportPolicy::Standard, size, nodes, metrics)
     }
     pub fn fit_for(policy: GraphViewportPolicy, size: [f32; 2], nodes: &[GraphNode], metrics: GraphMetrics) -> Self {
+        Self::fit_bounds(policy, size, nodes, metrics, std::iter::empty())
+    }
+    pub(crate) fn fit_graph(policy: GraphViewportPolicy, size: [f32; 2], nodes: &[GraphNode],
+        metrics: GraphMetrics, routes: &HashMap<String, Vec<[f32; 2]>>) -> Self {
+        Self::fit_bounds(policy, size, nodes, metrics, routes.values().flatten().copied())
+    }
+    fn fit_bounds(policy: GraphViewportPolicy, size: [f32; 2], nodes: &[GraphNode], metrics: GraphMetrics,
+        points: impl Iterator<Item = [f32; 2]>) -> Self {
         let Some(n) = nodes.first() else { return Self::default(); };
         let (mut l, mut t, mut r, mut b) = (n.position.x,n.position.y,n.position.x,n.position.y);
         for n in nodes {
             l=l.min(n.position.x); t=t.min(n.position.y);
             r=r.max(n.position.x+metrics.width); b=b.max(n.position.y+n.height_with(metrics));
+        }
+        for [x,y] in points {
+            l=l.min(x); t=t.min(y); r=r.max(x); b=b.max(y);
         }
         let [w,h]=size;
         if !w.is_finite() || !h.is_finite() || w<=0.0 || h<=0.0 { return Self::default(); }
@@ -163,6 +174,9 @@ pub struct GraphDecorations {
     pub read_only_ports: bool,
     pub relationship_label_tone: Option<Color>,
     pub relation_caption_help: HashMap<String,String>,
+    /// Mounted routed scene. A missing edge in a present route map must not
+    /// substitute a legacy canvas path. None retains other graph consumers.
+    pub edge_routes: Option<Rc<HashMap<String, Vec<[f32; 2]>>>>,
     pub collapse: Option<GraphCollapseStyle>,
     /// Paint only: do not repack the graph or remove selectable nodes/edges.
     pub search_tones: HashMap<String, GraphSearchTone>,
@@ -377,8 +391,24 @@ pub fn edge_points_with(view: &GraphView, edge: &GraphEdge, metrics: GraphMetric
     let y=from.position.y.min(to.position.y)-16.0;
     Some(vec![[a,ay],[a+sign*12.0,ay],[a+sign*12.0,y],[b-sign*12.0,y],[b-sign*12.0,by],[b,by]])
 }
-fn touched_read_only_ports(view: &GraphView, metrics: GraphMetrics) -> HashSet<&GraphAnchor> {
-    view.edges.iter().filter(|edge| edge_points_with(view,edge,metrics).is_some())
+fn edge_arrow(points: &[[f32; 2]]) -> [[f32; 2]; 3] {
+    let [x,y] = points[points.len() - 1];
+    let [px,py] = points[points.len() - 2];
+    let [dx,dy] = [x-px, y-py];
+    let length = dx.hypot(dy).max(f32::EPSILON);
+    let [ux,uy] = [dx/length, dy/length];
+    let [bx,by] = [x-ux*7.0, y-uy*7.0];
+    [[x,y],[bx-uy*3.5,by+ux*3.5],[bx+uy*3.5,by-ux*3.5]]
+}
+
+fn rendered_edge_points(view: &GraphView, edge: &GraphEdge, decor: &GraphDecorations) -> Option<Vec<[f32; 2]>> {
+    match &decor.edge_routes {
+        Some(routes) => routes.get(&edge.id).filter(|p| p.len() >= 2).cloned(),
+        None => edge_points_with(view, edge, decor.metrics),
+    }
+}
+fn touched_read_only_ports<'a>(view: &'a GraphView, decor: &GraphDecorations) -> HashSet<&'a GraphAnchor> {
+    view.edges.iter().filter(|edge| rendered_edge_points(view,edge,decor).is_some())
         .flat_map(|edge| [&edge.from, &edge.to]).collect()
 }
 
@@ -487,9 +517,9 @@ pub fn render_decorated_graph<S:'static>(
     let card_bounds:Vec<_>=view.nodes.iter()
         .map(|n|label_placement::Rect(n.position.x,n.position.y,m.width,n.height_with(m))).collect();
     let mut chip_bounds=Vec::new();
-    let visible_ports=if decor.read_only_ports{touched_read_only_ports(view,m)}else{HashSet::new()};
+    let visible_ports=if decor.read_only_ports{touched_read_only_ports(view,decor)}else{HashSet::new()};
     for edge in &view.edges {
-        let Some(points)=edge_points_with(view,edge,m) else{continue;};
+        let Some(points)=rendered_edge_points(view,edge,decor) else{continue;};
         let min_x=points.iter().map(|p|p[0]).fold(f32::INFINITY,f32::min)-8.0;
         let min_y=points.iter().map(|p|p[1]).fold(f32::INFINITY,f32::min)-8.0;
         let max_x=points.iter().map(|p|p[0]).fold(f32::NEG_INFINITY,f32::max)+8.0;
@@ -497,9 +527,8 @@ pub fn render_decorated_graph<S:'static>(
         let ink=if edge.selected{palette.accent}else{decor.edge.unwrap_or(palette.muted)};
         let shape=Shape::new().stroke(points.iter().map(|p|[p[0]-min_x,p[1]-min_y]).collect::<Vec<_>>(),
             if edge.selected{2.4}else{1.5},ink);
-        let end=points[points.len()-1];let prior=points[points.len()-2];
-        let sign=if end[0]>prior[0]{1.0}else{-1.0};let [x,y]=[end[0]-min_x,end[1]-min_y];
-        let shape=shape.fill(vec![[x,y],[x-sign*7.0,y-3.5],[x-sign*7.0,y+3.5]],ink);
+        let shape=shape.fill(edge_arrow(&points).into_iter()
+            .map(|[x,y]| [x-min_x,y-min_y]).collect::<Vec<_>>(),ink);
         let caption_help=decor.relation_caption_help.get(&edge.id);
         let mut path=canvas(shape).key(format!("{prefix}-edge-{}",edge.id)).absolute(min_x,min_y)
             .size(max_x-min_x,max_y-min_y).a11y_hidden();
@@ -734,7 +763,7 @@ mod tests {
         let mut bad=ok.clone();bad.id="hidden".into();bad.to.column=Some("not-a-column".into());
         let graph=GraphView{owner:1,key_prefix:"er".into(),viewport:GraphViewport::default(),
             nodes:ports,edges:vec![ok,bad],armed:None,link_preview:None};
-        let visible=touched_read_only_ports(&graph,GraphMetrics::default());
+        let visible=touched_read_only_ports(&graph,&GraphDecorations::default());
         assert_eq!(visible,HashSet::from([&graph.edges[0].from,&graph.edges[0].to]));
         assert!(!visible.contains(&anchor("unused")));
     }
@@ -825,7 +854,7 @@ mod tests {
         let edge = GraphEdge { id: "fk".into(), from: anchor("a"), to: anchor("b"),
             label: None, selectable: false, selected: false };
         let graph = GraphView { owner: 1, key_prefix: "er".into(), viewport: GraphViewport::default(),
-            nodes: vec![node("a", 0.0, 0.0), node("b", 370.0, 60.0)], edges: vec![edge.clone()], armed: None, link_preview: None };
+            nodes: vec![node("a", 0.0, 0.0), node("b", 370.0, 60.0)], edges: vec![edge.clone()],armed:None, link_preview: None };
         let line = edge_points_with(&graph, &edge, m).unwrap();
         assert_eq!(line.first(), Some(&[260.0, 48.0]));
         assert_eq!(line.last(), Some(&[370.0, 108.0]));

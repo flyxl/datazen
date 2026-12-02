@@ -93,6 +93,7 @@ const pack = {
   'erDiagram.relationCount': '{count} 个关系',
   'erDiagram.declaredRelationCount': '{count} 个已声明外键',
   'erDiagram.relationCountUnavailable': '外键元数据不完整',
+  'erDiagram.layoutUnavailable': '无法排列此 ER 图。',
   'erDiagram.legendTitle': '关系连线',
   'erDiagram.legendDeclared': '数据库声明的外键',
   'erDiagram.legendPredicted': '智能推测（推断）',

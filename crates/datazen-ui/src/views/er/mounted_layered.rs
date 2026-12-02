@@ -1,0 +1,126 @@
+//! Mounted ER adapter. It owns UI metrics and pin overrides, not layer order
+//! or the initial orthogonal routes. Inferred edges can use this same graph
+//! input once their catalog/interaction owners are independently wired.
+use crate::graph_canvas::{GraphAnchor, GraphEdge, GraphMetrics, GraphNode, GraphPoint};
+use datazen_er_layout::{Direction, Edge, Endpoint, Graph, Node, Options, Port, PortSide};
+use std::collections::{BTreeMap, HashMap};
+
+pub(crate) type Routes = HashMap<String, Vec<[f32; 2]>>;
+
+fn row_offset(node: &GraphNode, anchor: &GraphAnchor, m: GraphMetrics) -> Option<f64> {
+    let offset = match anchor.column.as_deref() {
+        None => m.header * 0.5,
+        Some(name) => {
+            let mut rows = node.columns.iter().enumerate().filter(|(_, c)| c.id == name);
+            let (i, _) = rows.next()?;
+            if rows.next().is_some() { return None; }
+            if node.summary.is_some() { m.header * 0.5 } else { m.header + m.row * (i as f32 + 0.5) }
+        }
+    };
+    Some(f64::from(offset))
+}
+
+pub(crate) fn place(
+    nodes: &mut [GraphNode], edges: &[GraphEdge], m: GraphMetrics,
+    pins: &BTreeMap<String, (f32, f32)>,
+) -> Result<Routes, ()> {
+    let indices: HashMap<_, _> = nodes.iter().enumerate()
+        .map(|(i, n)| (n.id.as_str(), i)).collect();
+    if indices.len() != nodes.len() { return Err(()); }
+    let mut input = Graph {
+        nodes: nodes.iter().map(|n| Node {
+            id: n.id.clone(), width: m.width.into(), height: n.height_with(m).into(), ports: vec![],
+        }).collect(),
+        edges: Vec::with_capacity(edges.len()),
+    };
+    for edge in edges {
+        let a = *indices.get(edge.from.node.as_str()).ok_or(())?;
+        let b = *indices.get(edge.to.node.as_str()).ok_or(())?;
+        let source = format!("out:{}", edge.id);
+        let target = format!("in:{}", edge.id);
+        input.nodes[a].ports.push(Port { id: source.clone(), side: PortSide::Right,
+            offset: row_offset(&nodes[a], &edge.from, m).ok_or(())? });
+        input.nodes[b].ports.push(Port { id: target.clone(), side: PortSide::Left,
+            offset: row_offset(&nodes[b], &edge.to, m).ok_or(())? });
+        input.edges.push(Edge {
+            id: edge.id.clone(),
+            source: Endpoint { node: edge.from.node.clone(), port: Some(source) },
+            target: Endpoint { node: edge.to.node.clone(), port: Some(target) },
+            weight: 1,
+        });
+    }
+    let options = Options { direction: Direction::Right, node_spacing: 32.0,
+        layer_spacing: 104.0, component_spacing: 44.0, margin: 16.0 };
+    let layout = datazen_er_layout::layout(&input, &options).map_err(|_| ())?;
+    let positions: HashMap<_, _> = layout.nodes.into_iter()
+        .map(|n| (n.id, [n.x as f32, n.y as f32])).collect();
+    if positions.len() != nodes.len() || layout.edges.len() != edges.len() { return Err(()); }
+    let mut by_id: HashMap<_, _> = layout.edges.into_iter().map(|route| (route.id, route.points))
+        .collect();
+    let mut routes = Routes::with_capacity(edges.len());
+    for edge in edges {
+        let mut points: Vec<_> = by_id.remove(&edge.id).ok_or(())?.into_iter()
+            .map(|p| [p.x as f32, p.y as f32]).collect();
+        if points.iter().flatten().any(|v| !v.is_finite()) { return Err(()); }
+        points.dedup();
+        if points.len() < 2 { return Err(()); }
+        let delta = |endpoint: &str| {
+            let [x, y] = positions.get(endpoint).copied().ok_or(())?;
+            let (px, py) = pins.get(endpoint).copied().unwrap_or((x, y));
+            Ok::<_, ()>([px - x, py - y])
+        };
+        let from = delta(&edge.from.node)?;
+        let to = delta(&edge.to.node)?;
+        reanchor(&mut points, from, to);
+        routes.insert(edge.id.clone(), points);
+    }
+    for node in nodes {
+        let [x, y] = positions.get(&node.id).copied().ok_or(())?;
+        let (x, y) = pins.get(&node.id).copied().unwrap_or((x, y));
+        node.position = GraphPoint { x, y };
+    }
+    Ok(routes)
+}
+
+// Pins are user-owned positions in scene coordinates, not an engine hint.
+// Keep the routed trunk and reconnect moved endpoints with orthogonal stems.
+// Dragging both endpoints by the same delta (in particular self loops)
+// translates the entire route. Relayout clears pins and restores the engine.
+fn reanchor(points: &mut Vec<[f32; 2]>, from: [f32; 2], to: [f32; 2]) {
+    if from == to {
+        for [x,y] in points { *x += from[0]; *y += from[1]; }
+        return;
+    }
+    let [sx, sy] = points[0];
+    let [tx, ty] = points[points.len() - 1];
+    if from != [0.0, 0.0] {
+        let [x, y] = [sx + from[0], sy + from[1]];
+        let elbow = x + 10.0;
+        points.splice(..0, [[x, y], [elbow, y], [elbow, sy]]);
+    }
+    if to != [0.0, 0.0] {
+        let [x, y] = [tx + to[0], ty + to[1]];
+        let elbow = x - 10.0;
+        points.extend([[elbow, ty], [elbow, y], [x, y]]);
+    }
+    points.dedup();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drag_preserves_the_layered_trunk_and_port_ends() {
+        let base = vec![[10.,20.], [40.,20.], [40.,50.], [80.,50.]];
+        let mut moved = base.clone();
+        reanchor(&mut moved, [12.,-3.], [-7.,2.]);
+        assert_eq!(moved.first(), Some(&[22.,17.]));
+        assert_eq!(moved.last(), Some(&[73.,52.]));
+        assert!(moved.windows(base.len()).any(|window| window == base.as_slice()));
+        assert!(moved.windows(2).all(|p| p[0][0] == p[1][0] || p[0][1] == p[1][1]));
+        let mut same = base;
+        reanchor(&mut same, [1.,2.], [1.,2.]);
+        assert_eq!(same, vec![[11.,22.], [41.,22.], [41.,52.], [81.,52.]]);
+    }
+}

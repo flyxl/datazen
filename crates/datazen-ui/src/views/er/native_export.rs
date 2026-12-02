@@ -56,10 +56,11 @@ impl Snapshot {
         if Owner::capture(s).as_ref() != Some(&self.owner)
             || s.er_graph_interaction.size() != self.size
             || s.er_search.text.as_str() != self.search.as_str() { return false; }
-        let (live, _, _, ready, _) = super::super::structure::er_graph(
+        let (live, _, _, ready, _, routes) = super::super::structure::er_graph(
             s, &self.owner.database, &self.owner.schema,
         );
-        ready && live == self.graph && live.nodes.iter().all(|node|
+        ready && live == self.graph && self.decor.edge_routes.as_deref() == Some(&routes)
+            && live.nodes.iter().all(|node|
             s.structures.get(&node.id).is_some_and(|e| !e.loading && e.error.is_none()
                 && e.data.as_ref().is_some_and(|structure| node.columns.iter().all(|column| {
                     let anchor = crate::graph_canvas::GraphAnchor { node: node.id.clone(), column: Some(column.id.clone()) };

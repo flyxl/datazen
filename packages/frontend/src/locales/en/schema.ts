@@ -94,6 +94,7 @@ const pack = {
   'erDiagram.relationCount': '{count} relationships',
   'erDiagram.declaredRelationCount': '{count} declared foreign keys',
   'erDiagram.relationCountUnavailable': 'Foreign key metadata is incomplete',
+  'erDiagram.layoutUnavailable': 'Unable to arrange this ER diagram.',
   'erDiagram.legendTitle': 'Relationship lines',
   'erDiagram.legendDeclared': 'Declared foreign key',
   'erDiagram.legendPredicted': 'Predicted (inferred)',
