@@ -11,7 +11,7 @@ mod native_saved_tunnels;
 mod native_mcp_inventory;
 pub use native_mcp_inventory::{NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport, SavedMcpClientSummary};
 mod native_installed_language_packs;
-pub use native_installed_language_packs::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError, NativeLanguagePackPreview, NativeLanguagePackPreviewError, NativeLanguagePackInstallReview, NativeLanguagePackInstallError};
+pub use native_installed_language_packs::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError, NativeLanguagePackPreview, NativeLanguagePackPreviewError, NativeLanguagePackInstallReview, NativeLanguagePackInstallError, NativeLanguagePackRemovalError};
 pub mod native_query_regex;
 pub mod native_sql_format;
 pub mod native_sql_close;
@@ -2671,6 +2671,14 @@ pub trait DesktopAdapter {
         &mut self, _token: &str,
     ) -> Result<NativeInstalledLanguagePack, NativeLanguagePackInstallError> {
         Err(NativeLanguagePackInstallError::Unsupported)
+    }
+
+    /// Confirm removal of one verified installed row from this host's profile.
+    /// Active packs fall back to built-in English before filesystem mutation.
+    fn remove_native_language_pack(
+        &mut self, _reviewed: &NativeInstalledLanguagePack, _was_active: bool,
+    ) -> Result<(), NativeLanguagePackRemovalError> {
+        Err(NativeLanguagePackRemovalError::Unsupported)
     }
 
     fn native_saved_tunnel_summaries(

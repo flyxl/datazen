@@ -4381,6 +4381,23 @@ impl DesktopAdapter for LiveAdapter {
         self.language_pack_install.confirm(token, &self.data_dir)
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn remove_native_language_pack(
+        &mut self, reviewed: &datazen_ui_api::NativeInstalledLanguagePack, was_active: bool,
+    ) -> Result<(), datazen_ui_api::NativeLanguagePackRemovalError> {
+        use datazen_ui_api::NativeLanguagePackRemovalError as Error;
+        let mut cache = self.settings_document.lock().map_err(|_| Error::SettingsUnavailable)?;
+        crate::installed_language_packs::remove(&self.data_dir, reviewed, || {
+            if let Some(stored) = crate::installed_language_packs::prepare_removal_settings(
+                &self.data_dir, &reviewed.code, was_active,
+            )? {
+                *cache = stored;
+                self.active_custom_language = None;
+            }
+            Ok(())
+        })
+    }
+
     fn supports_native_saved_tunnels(&self) -> bool {
         true
     }

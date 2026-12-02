@@ -6,7 +6,9 @@ use std::{rc::Rc, sync::Arc};
 use rune::{col, row, text, El, FileDialogOptions, Tx};
 use rune::tok::{self, type_};
 
-use crate::{hooks::use_i18n::UseI18n, i18n::t, ui::badge::Badge, AppState};
+use crate::{hooks::use_i18n::UseI18n, i18n::t, ui::badge::{Badge, BadgeTone}, AppState};
+
+mod remove;
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let mut body = col();
@@ -29,6 +31,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             }
             let supported = state.desktop.supports_native_installed_language_samples();
             let i18n = UseI18n::new();
+            let active = state.desktop.native_active_custom_language();
             for pack in rows {
                 let code = pack.code.clone();
                 let label = pack.label.clone();
@@ -38,18 +41,24 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     Some(author) => format!("{count} · {author}"),
                     None => count,
                 };
-                let meta = col().gap(2.0).grow(1.0).min_w(0.0)
-                    .child(row().gap(8.0).flex_wrap().center_y()
+                let is_active = active.as_ref().is_some_and(|active| active.code == pack.code);
+                let mut head = row().gap(8.0).flex_wrap().center_y()
                         .child(text(pack.label.clone())
                             .key(format!("settings-installed-language-{}", pack.code))
                             .font(type_::LABEL).color(theme.text).wrap())
                         .child(Badge::new(format!("language-pack-code-{}", pack.code),
                             pack.code.clone()).build(dark))
                         .child(Badge::new(format!("language-pack-version-{}", pack.code),
-                            format!("v{}", pack.version)).build(dark)))
+                            format!("v{}", pack.version)).build(dark));
+                if is_active {
+                    head = head.child(Badge::new(format!("language-pack-active-{}", pack.code),
+                        t("settings.languagePacks.inUse")).tone(BadgeTone::Accent).build(dark));
+                }
+                let meta = col().gap(2.0).grow(1.0).min_w(0.0).child(head)
                     .child(text(detail).key(format!("settings-installed-language-details-{}", pack.code))
                         .font(rune::TextStyle::new(12.0, 400.0)).color(theme.text_secondary).wrap());
-                let mut item = row().w_full().gap(12.0).center_y().flex_wrap().child(meta);
+                let mut item = row().key(format!("language-pack-row-{}", pack.code))
+                    .w_full().gap(12.0).center_y().flex_wrap().child(meta);
                 if supported {
                     item = item.child(rune_kit::Button::new(t("settings.nativeLanguageSample"))
                         .variant(rune_kit::ButtonVariant::Neutral)
@@ -57,6 +66,9 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         .build(crate::ui::kit::kit(dark))
                         .label(format!("{}: {}", t("settings.nativeLanguageSample"), pack.label))
                         .key(format!("native-language-sample-{}", pack.code)));
+                }
+                if pack.removal_revision.is_some() {
+                    item = item.child(remove::row_action(pack, is_active, dark));
                 }
                 body = body.child(item);
             }
@@ -89,6 +101,11 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     if state.desktop.supports_native_language_pack_preview() {
         body = body.child(preview_panel(state, dark));
     }
+    if state.language_pack_preview.removal.pending.is_none() {
+        if let Some(error) = state.language_pack_preview.removal.error {
+            body = body.child(remove::error_notice("language-pack-card-error", error, dark));
+        }
+    }
     body
 }
 
@@ -99,6 +116,7 @@ pub(crate) struct PreviewState {
     result: Option<Result<NativeLanguagePackPreview, ()>>,
     review: Option<NativeLanguagePackInstallReview>,
     install_outcome: Option<Result<(), InstallError>>,
+    removal: remove::RemovalState,
 }
 
 fn general_is_active(state: &AppState) -> bool {
@@ -152,7 +170,8 @@ fn answer_review(state: &mut AppState, token: &str, install: bool) {
     state.installed_language_packs = Some(state.desktop.read_native_installed_language_packs());
 }
 
-pub(super) fn mount_install_review(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+pub(super) fn mount_reviews(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+    remove::mount(state, dark, layer);
     if !general_is_active(state) || !state.desktop.supports_native_language_pack_install() {
         return;
     }
@@ -182,6 +201,7 @@ fn open_preview(state: &mut AppState, tx: &mut Tx) {
     if !general_is_active(state) || !state.desktop.supports_native_language_pack_preview()
         || state.language_pack_preview.pending.is_some()
         || state.language_pack_preview.review.is_some()
+        || state.language_pack_preview.removal.pending.is_some()
     {
         return;
     }

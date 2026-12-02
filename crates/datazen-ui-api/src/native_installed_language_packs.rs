@@ -6,6 +6,8 @@ pub struct NativeInstalledLanguagePack {
     /// The sum across domains, including valid keys repeated in different domains.
     pub message_count: usize,
     pub author: Option<String>,
+    /// Host identity of the installed directory, when reviewed removal is available.
+    pub removal_revision: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +15,14 @@ pub enum NativeInstalledLanguagePacksError {
     Unsupported,
     UnreadableDirectory,
     InvalidInstalledPack,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeLanguagePackRemovalError {
+    Unsupported,
+    StaleReview,
+    SettingsUnavailable,
+    CatalogUnavailable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
