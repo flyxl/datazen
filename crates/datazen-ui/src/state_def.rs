@@ -639,6 +639,7 @@ pub struct AppState {
     /// are both empty, and the live connection id re-keys it through
     /// `ensure_session` once a connection opens.
     pub ai_chat_panel: AiChatPanelState,
+    pub(crate) ai_workflow_history: crate::views::workflow::compact_history::CompactHistory,
     /// T009-S7: the host-owned stand-in for
     /// `settingsConfig.memory.enabled` (React `lib/aiMemorySettings.ts`:
     /// memory is opt-in, `defaultAiMemorySettings.enabled: false`, so an
@@ -982,6 +983,7 @@ impl Default for AppState {
             running_close_sql_copied: false,
             ai_chat_open: false,
             ai_chat_panel: AiChatPanelState::new(String::new()),
+            ai_workflow_history: Default::default(),
             ai_memory_enabled: false,
             ai_pending_draft: None,
             ai_draft_acks_applied: 0,

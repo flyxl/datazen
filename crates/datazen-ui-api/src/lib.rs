@@ -3386,6 +3386,11 @@ pub trait DesktopAdapter {
     fn get_native_workflow_history(&self, _id: &str) -> Result<Option<WorkflowRunRecord>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
     }
+    /// Destructive history operations are only offered on live adapters.
+    fn supports_native_workflow_history_clear(&self) -> bool {
+        false
+    }
+
     fn clear_native_workflow_history(&mut self) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
     }

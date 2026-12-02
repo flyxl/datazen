@@ -37,6 +37,7 @@ pub mod execution_result_panel;
 // T113: the page port (T145) mounts the sidebar list; the AI panel's
 // workflow tab (T334, segment-3) is the family's remaining caller.
 pub mod history_section;
+pub(crate) mod compact_history;
 pub mod step_result_utils;
 // T145: the workflow page port — the page-level assembly that mounts the
 // form, the history list and the action bar as its production consumer (the

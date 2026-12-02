@@ -65,7 +65,9 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         // The ask is held in state (`wapp_remove_request`); the answers run
         // `answer_remove_wapp`, so the dialog unmounts either way.
         Some(wapp_remove_confirm_dialog(state, dark))
-    } else if state.workflow_confirm_request.is_some() {
+    } else if state.workflow_confirm_request.is_some()
+        && history_clear_surface(state).is_none_or(|surface| surface.is_current(state))
+    {
         // T145: the workflow page's confirm ask — the same `useConfirmDialog`
         // portal pattern (the delete ask and the history-clear ask, one at a
         // time); the answers run `answer_workflow_confirm`.
@@ -87,6 +89,10 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
             let mut sqlite_panel = base.clone();
             sqlite_panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
             dialog.build(&sqlite_panel, &mut layer);
+        } else if history_clear_surface(state).is_some() {
+            let mut history_panel = base.clone();
+            history_panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
+            dialog.build(&history_panel, &mut layer);
         } else {
             dialog.build(base, &mut layer);
         }
@@ -190,40 +196,35 @@ fn engine_badge_icon(engine: &str, size: f32, dark: bool) -> El {
 const WORKFLOW_CONFIRM_CANCEL: &str = "workflow-confirm-dialog-cancel";
 const WORKFLOW_CONFIRM_SUBMIT: &str = "workflow-confirm-dialog-confirm";
 
-fn is_workflow_history_clear(state: &AppState) -> bool {
+fn history_clear_surface(state: &AppState) -> Option<&super::workflow::compact_history::HistorySurface> {
     use crate::views::workflow_page::WorkflowConfirmKind;
 
-    state.workflow_confirm_request.as_ref().is_some_and(|request| {
-        matches!(&request.kind, WorkflowConfirmKind::ClearHistory)
-    })
+    match &state.workflow_confirm_request.as_ref()?.kind {
+        WorkflowConfirmKind::ClearHistory(surface) => Some(surface),
+        _ => None,
+    }
 }
 
 fn owns_workflow_history_clear(state: &AppState, epoch: u64) -> bool {
-    state.active == crate::types::Section::Workflows
-        && state.workflow_side_tab == crate::views::workflow_page::WorkflowSideTab::History
-        && state.workflow_confirm_epoch == epoch
-        && is_workflow_history_clear(state)
+    state.workflow_confirm_epoch == epoch
+        && history_clear_surface(state).is_some_and(|surface| surface.is_current(state))
 }
 
 fn answer_workflow_history_clear(state: &mut AppState, epoch: u64, submit: bool, tx: &mut rune::Tx) {
-    if !owns_workflow_history_clear(state, epoch) {
+    let Some(surface) = history_clear_surface(state)
+        .filter(|surface| state.workflow_confirm_epoch == epoch && surface.is_current(state))
+        .cloned()
+    else {
         return;
-    }
-    // A pointer press can also carry the focused key. Keep native restore
-    // behavior for pointer presses; only a keyboard submit asks for new focus.
+    };
     let confirming_from_focus = tx.by_keys() && tx.focused() == Some(WORKFLOW_CONFIRM_SUBMIT);
     state.answer_workflow_confirm(submit);
-    // Cancel and errors leave Clear in place, so Rune restores its actual
-    // opener focus. A successful clear removes that control and its rows;
-    // keep keyboard navigation on the persistent selected History tab.
-    if submit
-        && confirming_from_focus
-        && state.active == crate::types::Section::Workflows
-        && state.workflow_side_tab == crate::views::workflow_page::WorkflowSideTab::History
-        && state.workflow_operation_error.is_none()
-        && state.workflow_history_items.is_empty()
-    {
-        tx.focus("workflow-side-tab-history", tx.focus_visible());
+    // A successful clear removes the opener. Keep keyboard focus on
+    // the active surface's history tab; dismissal can restore the opener.
+    if submit && confirming_from_focus {
+        if let Some(target) = surface.cleared_focus_target(state) {
+            tx.focus(target, tx.focus_visible());
+        }
     }
 }
 
@@ -236,7 +237,7 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
     };
     let footer = Button::new(label).variant(variant).control_size(ControlSize::Large);
     let epoch = state.workflow_confirm_epoch;
-    if !is_workflow_history_clear(state) {
+    if history_clear_surface(state).is_none() {
         return footer.on_press(move |s: &mut AppState| s.answer_workflow_confirm(submit))
             .build(k).key(key);
     }
@@ -275,8 +276,7 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     let dialog = Dialog::new("workflow-confirm-dialog", title)
         .open(true)
         .open_epoch(state.workflow_confirm_epoch)
-        // React's `max-w-md` on the packages/ui ConfirmDialog.
-        .width(448.0)
+        .width(if history_clear_surface(state).is_some() { 512.0 } else { 448.0 })
         .fit()
         .body_max_height(448.0)
         .child(

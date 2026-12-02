@@ -341,7 +341,7 @@ fn step_order_label(order: WorkflowStepOrder) -> &'static str {
 pub enum WorkflowConfirmKind {
     DeleteWorkflow(String),
     DeleteSavedWorkflow { row_key: String, saved_id: String },
-    ClearHistory,
+    ClearHistory(super::compact_history::HistorySurface),
 }
 
 /// The pending ask — React's options object at ask time (title, message, the

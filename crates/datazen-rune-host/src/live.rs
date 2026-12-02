@@ -5963,6 +5963,10 @@ impl DesktopAdapter for LiveAdapter {
         self.workflow_history.get(id)
     }
 
+    fn supports_native_workflow_history_clear(&self) -> bool {
+        true
+    }
+
     fn clear_native_workflow_history(&mut self) -> Result<(), String> {
         self.workflow_history.clear()
     }
