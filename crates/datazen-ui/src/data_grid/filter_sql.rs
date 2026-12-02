@@ -204,6 +204,14 @@ pub(super) fn add_row(s: &mut AppState, owner: (u32,u32)) {
     }
 }
 
+pub(super) fn finish_row_edit(s: &mut AppState, owner: (u32,u32), index: usize, tx: &mut rune::Tx) {
+    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some()
+        || !matches!(draft_row(s,index), Ok(Some(_)))
+    { return; }
+    s.grid.filter_editing = None;
+    tx.focus(format!("filter-chip-{index}-edit"), tx.by_keys());
+}
+
 pub(super) fn remove_row(s: &mut AppState, owner: (u32,u32), index: usize) {
     if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some()
         || !s.grid.filter_first_present || index > s.grid.filter_extra.len()
