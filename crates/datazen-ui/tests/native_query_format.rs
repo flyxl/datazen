@@ -279,6 +279,26 @@ fn native_query_format_explicit_printable_custom_binding_precedes_its_insertion_
 }
 
 #[test]
+fn native_query_format_keeps_a_saved_close_tab_chord_in_the_focused_editor() {
+    for source in ["select 2", ""] {
+        let (mut rt, wire, tab) = mounted(source, json!({}), "Mod-w");
+        tap(&mut rt, "sql-editor-scroll");
+
+        key(&mut rt, Key::Command('w'), primary());
+
+        assert_eq!(rt.state.tabs.selected().map(|selected| selected.id), Some(tab));
+        assert_eq!(rt.state.sql.doc(), source);
+        let state = wire.borrow();
+        if source.is_empty() {
+            assert!(state.requests.is_empty());
+        } else {
+            assert_eq!(state.requests.len(), 1);
+            assert_eq!(state.requests[0].sql, source);
+        }
+    }
+}
+
+#[test]
 fn native_query_format_immediate_limit_and_unavailable_match_delivery_notices() {
     let source = "select 1";
     let (mut rt, wire, _) = mounted(source, json!({}), "Mod-Shift-f");
