@@ -168,7 +168,9 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(pending) = removal.pending.as_ref() else {
         return;
     };
-    let k = kit(dark);
+    let mut panel_kit = kit(dark).clone();
+    panel_kit.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
+    let k = &panel_kit;
     let generation = pending.generation.clone();
     let cancel = move |state: &mut AppState, tx: &mut Tx| close(state, tx, &generation);
     let generation = pending.generation.clone();
@@ -182,6 +184,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let mut dialog = Dialog::new("language-pack-remove-dialog", title)
         .open(true)
         .fit()
+        .footer_height(60.0)
         .body_max_height(232.0)
         .description(UseI18n::new().t_with_params(description, &[("label", &pending.pack.label)]))
         .child(
@@ -190,7 +193,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 title,
                 t("settings.languagePacks.removeHint"),
             )
-            .build_with_trigger(&k, layer, |mark| {
+            .build_with_trigger(k, layer, |mark| {
                 mark.focusable(true)
                     .role("button")
                     .label(title)
@@ -202,8 +205,9 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .footer(focused_enter(
             Button::new(t("common.cancel"))
                 .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::ExtraLarge)
                 .on_press_tx(cancel.clone())
-                .build(&k)
+                .build(k)
                 .key(CANCEL),
             CANCEL.to_owned(),
             cancel.clone(),
@@ -211,6 +215,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .footer(focused_enter(
             Button::new(t("settings.languagePacks.remove"))
                 .variant(ButtonVariant::Danger)
+                .control_size(ControlSize::ExtraLarge)
                 .disabled(removal.error == Some(Error::StaleReview))
                 .on_press_tx(remove.clone())
                 .build(&solid_danger(k))
@@ -222,5 +227,5 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if let Some(error) = removal.error {
         dialog = dialog.child(error_notice("language-pack-remove-error", error, dark));
     }
-    dialog.build(&k, layer);
+    dialog.build(k, layer);
 }

@@ -250,7 +250,7 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
     };
     footer
         .on_press_tx(move |s: &mut AppState, tx| answer_workflow_history_clear(s, epoch, submit, tx))
-        .build(button_kit).key(key)
+        .build(button_kit).h(32.0).key(key)
         .on_key(move |s: &mut AppState, event, tx| {
             if event.key != rune::Key::Enter
                 || event.mods != rune::Mods::default()
