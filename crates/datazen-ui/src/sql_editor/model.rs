@@ -163,6 +163,8 @@ pub struct SqlEditor {
     pub(super) goto_input: TextEdit,
     pub(super) document_revision: u64,
     pub(super) identity: std::rc::Rc<()>,
+    #[cfg(datazen_native_query_soft_wrap)]
+    pub(crate) wrap_preview: super::wrap_preview::WrapPreview,
     pub(super) find_open: bool,
     pub(super) find_match_case: bool,
     pub(super) find_regex: bool,
@@ -206,6 +208,8 @@ impl SqlEditor {
             goto_input: TextEdit::new(String::new()),
             document_revision: 0,
             identity: std::rc::Rc::new(()),
+            #[cfg(datazen_native_query_soft_wrap)]
+            wrap_preview: Default::default(),
             find_open: false,
             find_match_case: false,
             find_regex: false,

@@ -1,0 +1,3060 @@
+diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
+index 8f5c0f73f2082b205c6fc61d46ada3109c6a56f3..4021e1a3f87fd202b91abe2475e290ca84fd060d 100644
+--- a/crates/rune/src/el.rs
++++ b/crates/rune/src/el.rs
+@@ -201,6 +201,95 @@ impl std::fmt::Debug for PickRead {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("PickRead") }
+ }
+ 
++pub(crate) type WrappedFn = Box<dyn FnOnce(crate::states::States<'_>, Option<(usize, bool)>)>;
++
++#[derive(Clone)]
++pub(crate) struct WrappedRead {
++    pub token: crate::runtime::WrappedHitTarget,
++    pub x: f32,
++    pub y: f32,
++    pub f: Rc<std::cell::Cell<Option<WrappedFn>>>,
++}
++
++impl std::fmt::Debug for WrappedRead {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("WrappedRead") }
++}
++
++pub(crate) type WrappedCaretGeometry = (usize, bool, usize, [f32; 4]);
++pub(crate) type WrappedCaretFn = Box<dyn FnOnce(crate::states::States<'_>, WrappedCaretGeometry) -> bool>;
++
++#[derive(Clone, Copy, Debug)]
++pub(crate) enum WrappedCaretFrom { Byte(usize, bool), HeldPoint(f32, f32) }
++
++#[derive(Clone)]
++pub(crate) struct WrappedCaretRead {
++    pub token: crate::runtime::WrappedHitTarget,
++    pub from: WrappedCaretFrom,
++    pub f: Rc<std::cell::Cell<Option<WrappedCaretFn>>>,
++}
++
++impl std::fmt::Debug for WrappedCaretRead {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("WrappedCaretRead") }
++}
++
++pub(crate) type WrappedSelectionGeometry = Vec<(usize, [f32; 4])>;
++pub(crate) type WrappedSelectionFn = Box<dyn FnOnce(crate::states::States<'_>, WrappedSelectionGeometry) -> bool>;
++
++pub(crate) type WrappedViewportFn = Box<dyn FnOnce(
++    crate::states::States<'_>, Vec<crate::runtime::WrappedViewportGeometry>,
++) -> bool>;
++
++pub(crate) type WrappedRevealResult = (usize, bool, f32, [f32; 4]);
++pub(crate) type WrappedRevealArmFn = Box<dyn FnOnce(crate::states::States<'_>, u64) -> bool>;
++pub(crate) type DrawnWrappedViewportFn = Box<dyn FnOnce(
++    crate::states::States<'_>, Vec<(usize, crate::runtime::WrappedViewportGeometry)>,
++    Option<WrappedRevealResult>,
++) -> bool>;
++
++pub(crate) type WrappedVerticalFn = Box<dyn FnOnce(
++    crate::states::States<'_>, (bool, usize, bool, f32, [f32; 4]),
++) -> bool>;
++
++#[derive(Clone)]
++pub(crate) struct WrappedVerticalRead {
++    pub focus: String,
++    pub focus_epoch: u64,
++    pub owner: String,
++    pub source: String,
++    pub adjacent: Option<String>,
++    pub byte: usize,
++    pub upstream: bool,
++    pub down: bool,
++    pub goal: Option<f32>,
++    pub f: Rc<std::cell::Cell<Option<WrappedVerticalFn>>>,
++    pub arm: Rc<std::cell::Cell<Option<WrappedRevealArmFn>>>,
++}
++
++#[derive(Clone)]
++pub(crate) enum WrappedSelectionRead {
++    FocusedVertical(WrappedVerticalRead),
++    Range {
++        token: crate::runtime::WrappedHitTarget,
++        anchor: usize,
++        head: usize,
++        f: Rc<std::cell::Cell<Option<WrappedSelectionFn>>>,
++    },
++    Viewport {
++        lines: Rc<Vec<crate::runtime::WrappedViewportLine>>,
++        f: Rc<std::cell::Cell<Option<WrappedViewportFn>>>,
++    },
++    DrawnViewport {
++        owner: crate::runtime::DrawnWrapOwner,
++        lines: Rc<Vec<crate::runtime::DrawnWrappedViewportLine>>,
++        reveal_serial: Option<u64>,
++        f: Rc<std::cell::Cell<Option<DrawnWrappedViewportFn>>>,
++    },
++}
++
++impl std::fmt::Debug for WrappedSelectionRead {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("WrappedSelectionRead") }
++}
++
+ /// What an `El::selection_copy` element copies for a selection inside it.
+ pub(crate) type SelectionCopy = Rc<dyn Fn(&crate::TextSelection) -> Option<String>>;
+ /// `El::on_selection_change`.
+diff --git a/crates/rune/src/el/handler_set.rs b/crates/rune/src/el/handler_set.rs
+index 6d4dcb2bfd8a11598e04d824c3eed4ce38433e8d..4f2e03d1af7e4a60fca9ec46878255daaded56a1 100644
+--- a/crates/rune/src/el/handler_set.rs
++++ b/crates/rune/src/el/handler_set.rs
+@@ -24,9 +24,12 @@ pub(crate) struct Handlers {
+     /// Seconds the pointer must stay inside, then outside, before `on_hover_change` hears it.
+     pub hover_delay: [f32; 2],
+     pub on_pointer_move: Option<PointerFn>,
++    pub wrap_pointer_owner: Option<String>,
+     /// `on_wheel`, `on_magnify` and the other canvas handlers (`canvas_input.rs`).
+     pub gestures: Option<Box<crate::input::canvas_input::CanvasInput>>,
+     pub on_drag: Option<DragFn>,
++    pub primary_drag_provenance: bool,
++    pub wrapped_sibling_drag: bool,
+     pub drag_out: Option<DragOutFn>,
+     pub drag_threshold: Option<f32>,
+     pub on_drag_start: Option<PressFn>,
+@@ -40,6 +43,8 @@ pub(crate) struct Handlers {
+     pub on_layout: Option<LayoutTxFn>,
+     pub on_screen_layout: Option<LayoutFn>,
+     pub on_drawn_layout: Option<LayoutTxFn>,
++    /// First shown committed layout must not be suppressed as feedback.
++    pub drawn_wrap_first_visible: bool,
+     /// `El::on_visible`: the element came on screen (`true`) or left it.
+     pub on_visible: Option<WindowFocusFn>,
+     /// `El::drawn_rect_into`: where each frame draws the element.
+@@ -109,8 +114,11 @@ impl Empty for Handlers {
+         on_hover_change: None,
+         hover_delay: [0.0; 2],
+         on_pointer_move: None,
++        wrap_pointer_owner: None,
+         gestures: None,
+         on_drag: None,
++        primary_drag_provenance: false,
++        wrapped_sibling_drag: false,
+         drag_out: None,
+         drag_threshold: None,
+         on_drag_start: None,
+@@ -122,6 +130,7 @@ impl Empty for Handlers {
+         on_layout: None,
+         on_screen_layout: None,
+         on_drawn_layout: None,
++        drawn_wrap_first_visible: false,
+         on_visible: None,
+         drawn_rect: None,
+         on_scroll_offset: None,
+diff --git a/crates/rune/src/el/handlers.rs b/crates/rune/src/el/handlers.rs
+index 48f5ec4dc6b7afa79c2f08fdec72c1d4741e9aed..daab7e38571bc16ecbf84f9ff20fd9966a348ac5 100644
+--- a/crates/rune/src/el/handlers.rs
++++ b/crates/rune/src/el/handlers.rs
+@@ -36,12 +36,34 @@ impl El {
+     /// Save the original value on Down (in state, or [`Drag::data`]) and restore it on cancel.
+     /// Move commits are instant unless the handler calls [`Tx::animated`].
+     pub fn on_drag<S: 'static>(mut self, f: impl Fn(&mut S, &mut Drag, &mut Tx) + 'static) -> Self {
++        self.handlers.primary_drag_provenance = false;
++        self.handlers.wrapped_sibling_drag = false;
+         self.handlers.on_drag = Some(Rc::new(move |s, d, tx| f(downcast::<S>(s), d, tx)));
+         self
+     }
++    /// Registers an ordinary drag handler that can also inspect real primary capture provenance.
++    /// Hover, repeats and secondary input never carry provenance.
++    pub fn on_primary_drag_provenance<S: 'static>(
++        self, f: impl Fn(&mut S, &mut Drag, &mut Tx) + 'static,
++    ) -> Self {
++        let mut el = self.on_drag(f);
++        el.handlers.primary_drag_provenance = true;
++        el
++    }
++
++    /// Opt a provenance-bearing wrapped authored label into genuine
++    /// held mouse Move over another opted label of the same strict owner.
++    /// This never transfers the original primary capture to that label.
++    pub fn wrapped_primary_siblings(mut self) -> Self {
++        self.handlers.wrapped_sibling_drag = true;
++        self
++    }
++
+     /// [`El::on_drag`] for a component that doesn't read the app's state (a scroll bar that
+     /// only scrolls through its `Tx`), so it works in any app.
+     pub fn on_drag_any(mut self, f: impl Fn(&mut Drag, &mut Tx) + 'static) -> Self {
++        self.handlers.primary_drag_provenance = false;
++        self.handlers.wrapped_sibling_drag = false;
+         self.handlers.on_drag = Some(Rc::new(move |_, d, tx| f(d, tx)));
+         self
+     }
+@@ -133,6 +155,8 @@ pub struct Drag {
+     /// view selects by words on 2 and lines on 3, and extends by them as the drag moves.
+     pub clicks: u32,
+     pub(crate) cancelled: bool,
++    pub(crate) primary_lease: Option<(u64, rune_motion::NodeId)>,
++    pub(crate) primary_sequence: Option<u64>,
+     /// The pointer in window points.
+     pub(crate) window: [f32; 2],
+     /// The pointer in desktop pixels, when a native window hosts the view.
+@@ -140,6 +164,13 @@ pub struct Drag {
+ }
+ 
+ impl Drag {
++    /// A runtime-local gesture nonce and a strictly increasing delivery sequence.
++    /// A provenance-bearing Up is terminal; consult [`Self::cancelled`] before using it.
++    /// Unmount cancels the app lease independently because no unmounted handler is invoked.
++    pub fn primary_provenance(&self) -> Option<(u64, u64)> {
++        Some((self.primary_lease?.0, self.primary_sequence?))
++    }
++
+     /// On `Phase::Up`: the gesture ended without a drop (Escape, the window lost focus, or the
+     /// pointer was taken away). Put back whatever the drag moved.
+     pub fn cancelled(&self) -> bool {
+diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
+index f05763a2674f38ceb1ca548bb486b498bf989bec..455eff29636e4230c239c455acd4d30020507a6e 100644
+--- a/crates/rune/src/el/layout.rs
++++ b/crates/rune/src/el/layout.rs
+@@ -626,6 +626,7 @@ impl El {
+     /// overlay input region. [`El::on_pointer_move_local`] gives the element's own points.
+     #[track_caller]
+     pub fn on_pointer_move<S: 'static>(mut self, f: impl Fn(&mut S, PointerPress) + 'static) -> Self {
++        self.handlers.wrap_pointer_owner = None;
+         self.handlers.on_pointer_move = Some(Rc::new(move |s, p, _| f(downcast::<S>(s), p.window())));
+         #[cfg(debug_assertions)]
+         { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
+@@ -644,15 +645,28 @@ impl El {
+     /// ```
+     #[track_caller]
+     pub fn on_pointer_move_local<S: 'static>(mut self, f: impl Fn(&mut S, PointerEvent, &mut Tx) + 'static) -> Self {
++        self.handlers.wrap_pointer_owner = None;
+         self.handlers.on_pointer_move = Some(Rc::new(move |s, p, tx| f(downcast::<S>(s), p, tx)));
+         #[cfg(debug_assertions)]
+         { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
+         self
+     }
++    /// Opt-in move handler on a wrapped label. The owner is a unique strict ancestor.
++    /// The handler may ask its Tx for the exact queued pointer's committed label hit.
++    #[track_caller]
++    pub fn on_wrapped_pointer_move<S: 'static>(
++        self, owner: impl Into<String>, f: impl Fn(&mut S, PointerEvent, &mut Tx) + 'static,
++    ) -> Self {
++        let mut el = self.on_pointer_move_local(f);
++        el.handlers.wrap_pointer_owner = Some(owner.into());
++        el
++    }
++
+     /// [`El::on_pointer_move_local`] for a component that doesn't read the app's state (a scroll
+     /// bar that widens under the pointer), so it works in any app.
+     #[track_caller]
+     pub fn on_pointer_move_any(mut self, f: impl Fn(PointerEvent, &mut Tx) + 'static) -> Self {
++        self.handlers.wrap_pointer_owner = None;
+         self.handlers.on_pointer_move = Some(Rc::new(move |_, p, tx| f(p, tx)));
+         #[cfg(debug_assertions)]
+         { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
+diff --git a/crates/rune/src/el/layout_watch.rs b/crates/rune/src/el/layout_watch.rs
+index 9ec1fc4d5b3fde52c34d97b02326ca85593525e3..09eea7f031cfa750733fa503551e822641ef2e86 100644
+--- a/crates/rune/src/el/layout_watch.rs
++++ b/crates/rune/src/el/layout_watch.rs
+@@ -104,6 +104,19 @@ impl El {
+         { self.handlers.sites.drawn_layout = Some(std::panic::Location::caller()); }
+         self
+     }
++    /// Like `on_drawn_layout_tx`, but reports an authored wrapped owner's
++    /// first visibly drawn frame even while feedback is quiet or an
++    /// ancestor is animating. Later rect changes retain ordinary settling
++    /// and feedback behavior. Geometry is still subject to the strict
++    /// committed owner token and clipping in `Tx::read_drawn_wrapped_viewport`.
++    #[track_caller]
++    pub fn on_drawn_wrapped_layout_tx<S: 'static>(
++        mut self, f: impl Fn(&mut S, [f32; 4], &mut Tx) + 'static,
++    ) -> Self {
++        self.handlers.drawn_wrap_first_visible = true;
++        self.on_drawn_layout_tx(f)
++    }
++
+     /// Called with `true` when this element comes on screen and `false` when it leaves, as a
+     /// web page's `IntersectionObserver` reports: on screen is half of it showing in the window
+     /// (or it covering half the window), where the frame drew it after scroll viewports and a
+diff --git a/crates/rune/src/el/tx.rs b/crates/rune/src/el/tx.rs
+index e9fe315e6f4a0d1e54beb0a0f5b427d1ad6cbe62..7d5dd26d9fca9cc461a6ce448401b6b32d22dd91 100644
+--- a/crates/rune/src/el/tx.rs
++++ b/crates/rune/src/el/tx.rs
+@@ -24,6 +24,7 @@ pub struct Tx {
+     pub(crate) physical_key: Option<crate::PhysicalKeyCode>,
+     pub(crate) key_base: Option<char>,
+     pub(crate) focused: Option<String>,
++    pub(crate) wrapped_focus_epoch: u64,
+     pub(crate) instant: bool,
+     pub(crate) motion: Option<Spring>,
+     /// The layout curve from [`Tx::motion_curve`]; `motion` holds its spring stand-in.
+@@ -39,6 +40,12 @@ pub struct Tx {
+     pub(crate) paste: bool,
+     pub(crate) clipboard_reads: Vec<ClipboardRead>,
+     pub(crate) pick_reads: Vec<PickRead>,
++    pub(crate) wrapped_reads: Vec<WrappedRead>,
++    pub(crate) wrapped_caret_reads: Vec<WrappedCaretRead>,
++    pub(crate) wrapped_selection_reads: Vec<WrappedSelectionRead>,
++    pub(crate) drawn_wrap_owner: Option<crate::runtime::DrawnWrapOwner>,
++    pub(crate) held_wrap_hit: Option<(crate::runtime::WrappedHitTarget, f32, f32)>,
++    pub(crate) pointer_wrap_hit: Option<(crate::runtime::WrappedHitTarget, f32, f32)>,
+     pub(crate) clear_secret: bool,
+     pub(crate) text_flights: Vec<(String, String)>,
+     /// `Tx::launch`: (source, destination).
+@@ -175,6 +182,218 @@ impl Tx {
+         self.pick_read(Some(within.into()), x, y, pick, f);
+     }
+ 
++    /// Queues one hit for the exact live primary Down or Move being delivered, if captured.
++    /// Up, cancellation and repeats never furnish a wrapped hit.
++    pub fn read_presented_held_wrap_hit<S: 'static>(
++        &mut self, f: impl FnOnce(&mut S, Option<(usize, bool)>) + 'static,
++    ) -> bool {
++        let Some((target, x, y)) = self.held_wrap_hit.take() else { return false; };
++        self.read_wrapped_hit(target, x, y, f);
++        true
++    }
++
++    /// Queues a hit only for this opt-in handler's actual event and pinned label.
++    /// False means no eligible event snapshot; no callback or fallback occurs.
++    pub fn read_presented_pointer_wrap_hit<S: 'static>(
++        &mut self, f: impl FnOnce(&mut S, Option<(usize, bool)>) + 'static,
++    ) -> bool {
++        let Some((target, x, y)) = self.pointer_wrap_hit.take() else { return false; };
++        self.read_wrapped_hit(target, x, y, f);
++        true
++    }
++
++    /// Reads one exact already presented wrap target; callbacks run once, including on expiry.
++    /// No new mount is substituted for a stale token.
++    pub fn read_wrapped_hit<S: 'static>(
++        &mut self, token: crate::runtime::WrappedHitTarget, x: f32, y: f32,
++        f: impl FnOnce(&mut S, Option<(usize, bool)>) + 'static,
++    ) {
++        let f: WrappedFn = Box::new(move |states, hit| {
++            if let Some(state) = states.cast::<S>() { f(state, hit); }
++        });
++        self.wrapped_reads.push(WrappedRead { token, x, y, f: Rc::new(std::cell::Cell::new(Some(f))) });
++    }
++
++    /// Resolve an exact committed byte and affinity. No callback on stale
++    /// layout, IME, blocked geometry, or owner lease refusal.
++    pub fn read_wrapped_caret<S: 'static>(
++        &mut self, token: crate::runtime::WrappedHitTarget, byte: usize, upstream: bool,
++        valid_owner: impl FnOnce(&S) -> bool + 'static,
++        f: impl FnOnce(&mut S, usize, [f32; 4]) + 'static,
++    ) {
++        self.queue_wrapped_caret(token, WrappedCaretFrom::Byte(byte, upstream), valid_owner,
++            move |state, (_, _, row, rect)| f(state, row, rect));
++    }
++
++    /// Combine authenticated primary Down/Move hit and inverse into one
++    /// read of the same map, before any handler can move it. Takes the event
++    /// token once; never generates a hit for Up, cancellation, or hover.
++    /// The app must reject IME, document/width/font/mount lease changes in
++    /// `valid_owner` against the live app state before accepting delivery.
++    pub fn read_presented_held_wrap_caret<S: 'static>(
++        &mut self, valid_owner: impl FnOnce(&S) -> bool + 'static,
++        f: impl FnOnce(&mut S, (usize, bool), usize, [f32; 4]) + 'static,
++    ) -> bool {
++        let Some((token, x, y)) = self.held_wrap_hit.take() else { return false; };
++        self.queue_wrapped_caret(token, WrappedCaretFrom::HeldPoint(x, y), valid_owner,
++            move |state, (byte, up, row, rect)| f(state, (byte, up), row, rect));
++        true
++    }
++
++    /// Changes whenever the window or focused control loses or gains focus.
++    pub fn wrapped_focus_epoch(&self) -> u64 { self.wrapped_focus_epoch }
++
++    /// Requests one visual cursor step from the current focus owner. Rune
++    /// resolves both labels during this transaction, not from cached tokens.
++    /// A stale owner, mismatched focus or clipped adjacent row delivers nothing.
++    #[allow(clippy::too_many_arguments)]
++    pub fn read_focused_wrapped_vertical<S: 'static>(
++        &mut self, focus: &str, owner: String, source: String, adjacent: Option<String>,
++        byte: usize, upstream: bool, down: bool, goal: Option<f32>,
++        f: impl FnOnce(&mut S, (bool, usize, bool, f32, [f32; 4])) -> bool + 'static,
++    ) -> bool {
++        self.queue_focused_wrapped_vertical(focus, owner, source, adjacent,
++            byte, upstream, down, goal, None, f)
++    }
++
++    /// As the visible vertical read, with one controlled same-label reveal
++    /// if the exact next shaped row is vertically clipped. The app may
++    /// reject arming, or hold the serial with its document/input lease.
++    #[allow(clippy::too_many_arguments)]
++    pub fn read_focused_wrapped_vertical_with_reveal<S: 'static>(
++        &mut self, focus: &str, owner: String, source: String, adjacent: Option<String>,
++        byte: usize, upstream: bool, down: bool, goal: Option<f32>,
++        arm: impl FnOnce(&mut S, u64) -> bool + 'static,
++        f: impl FnOnce(&mut S, (bool, usize, bool, f32, [f32; 4])) -> bool + 'static,
++    ) -> bool {
++        let arm: WrappedRevealArmFn = Box::new(move |states, serial| {
++            states.cast::<S>().is_some_and(|state| arm(state, serial))
++        });
++        self.queue_focused_wrapped_vertical(focus, owner, source, adjacent,
++            byte, upstream, down, goal, Some(arm), f)
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    fn queue_focused_wrapped_vertical<S: 'static>(
++        &mut self, focus: &str, owner: String, source: String, adjacent: Option<String>,
++        byte: usize, upstream: bool, down: bool, goal: Option<f32>, arm: Option<WrappedRevealArmFn>,
++        f: impl FnOnce(&mut S, (bool, usize, bool, f32, [f32; 4])) -> bool + 'static,
++    ) -> bool {
++        if self.focused() != Some(focus) { return false; }
++        let f: WrappedVerticalFn = Box::new(move |states, output| {
++            states.cast::<S>().is_some_and(|state| f(state, output))
++        });
++        self.wrapped_selection_reads.push(WrappedSelectionRead::FocusedVertical(WrappedVerticalRead {
++            focus: focus.to_owned(), focus_epoch: self.wrapped_focus_epoch,
++            owner, source, adjacent, byte, upstream, down, goal,
++            f: Rc::new(std::cell::Cell::new(Some(f))),
++            arm: Rc::new(std::cell::Cell::new(arm)),
++        }));
++        true
++    }
++
++    /// Delivers the visible boxes of one exact committed authored label.
++    /// The caller checks its live editor lease and IME state with
++    /// `valid_owner`. No callback for rejected ownership or stale layout.
++    pub fn read_wrapped_selection<S: 'static>(
++        &mut self, token: crate::runtime::WrappedHitTarget, anchor: usize, head: usize,
++        valid_owner: impl FnOnce(&S) -> bool + 'static,
++        f: impl FnOnce(&mut S, Vec<(usize, [f32; 4])>) + 'static,
++    ) {
++        let f: WrappedSelectionFn = Box::new(move |states, boxes| {
++            let Some(state) = states.cast::<S>() else { return false; };
++            if !valid_owner(state) { return false; }
++            f(state, boxes);
++            true
++        });
++        self.wrapped_selection_reads.push(WrappedSelectionRead::Range {
++            token, anchor, head, f: Rc::new(std::cell::Cell::new(Some(f))),
++        });
++    }
++
++    /// Resolve visible rows, caret and ranges together before delivering one
++    /// update. No callback may observe partial or stale layout. The caller
++    /// validates its live draft activation, document, selection and IME.
++    pub fn read_wrapped_viewport<S: 'static>(
++        &mut self, lines: Vec<crate::runtime::WrappedViewportLine>,
++        valid_owner: impl FnOnce(&S) -> bool + 'static,
++        f: impl FnOnce(&mut S, Vec<crate::runtime::WrappedViewportGeometry>) + 'static,
++    ) {
++        if lines.is_empty() || lines.len() > 64 { return; }
++        let f: WrappedViewportFn = Box::new(move |states, geometry| {
++            let Some(state) = states.cast::<S>() else { return false; };
++            if !valid_owner(state) { return false; }
++            f(state, geometry);
++            true
++        });
++        self.wrapped_selection_reads.push(WrappedSelectionRead::Viewport {
++            lines: Rc::new(lines), f: Rc::new(std::cell::Cell::new(Some(f))),
++        });
++    }
++
++    /// Capture a bounded set of candidate labels only from the authenticated
++    /// owner of this drawn-layout callback. Offscreen candidates are omitted;
++    /// results carry the original candidate indexes. Return true from
++    /// `publish` only if the app's immutable geometry actually changed.
++    pub fn read_drawn_wrapped_viewport<S: 'static>(
++        &mut self, lines: Vec<crate::runtime::DrawnWrappedViewportLine>,
++        valid_owner: impl FnOnce(&S) -> bool + 'static,
++        publish: impl FnOnce(&mut S, Vec<(usize, crate::runtime::WrappedViewportGeometry)>) -> bool + 'static,
++    ) -> bool {
++        self.read_drawn_wrapped_viewport_with_reveal(lines, None, valid_owner,
++            move |state, geometry, _| publish(state, geometry))
++    }
++
++    /// Resolve the viewport and an optional matching one-shot scroll receipt
++    /// in the same drawn-owner transaction before either app result dirties it.
++    #[allow(clippy::type_complexity)]
++    pub fn read_drawn_wrapped_viewport_with_reveal<S: 'static>(
++        &mut self, lines: Vec<crate::runtime::DrawnWrappedViewportLine>,
++        reveal_serial: Option<u64>, valid_owner: impl FnOnce(&S) -> bool + 'static,
++        publish: impl FnOnce(&mut S, Vec<(usize, crate::runtime::WrappedViewportGeometry)>,
++            Option<(usize, bool, f32, [f32; 4])>) -> bool + 'static,
++    ) -> bool {
++        if lines.is_empty() || lines.len() > 64 { return false; }
++        let Some(owner) = self.drawn_wrap_owner.take() else { return false; };
++        let f: DrawnWrappedViewportFn = Box::new(move |states, geometry, reveal| {
++            let Some(state) = states.cast::<S>() else { return false; };
++            valid_owner(state) && publish(state, geometry, reveal)
++        });
++        self.wrapped_selection_reads.push(WrappedSelectionRead::DrawnViewport {
++            owner, lines: Rc::new(lines), reveal_serial, f: Rc::new(std::cell::Cell::new(Some(f))),
++        });
++        true
++    }
++
++    /// Like the held caret read, with the exact authored label path selected
++    /// by this event. Only opted primary siblings can change that path.
++    pub fn read_presented_held_wrap_labeled_caret<S: 'static>(
++        &mut self, valid_owner: impl FnOnce(&S) -> bool + 'static,
++        f: impl FnOnce(&mut S, String, (usize, bool), usize, [f32; 4]) + 'static,
++    ) -> bool {
++        let Some((token, x, y)) = self.held_wrap_hit.take() else { return false; };
++        let label = token.authored_path().to_owned();
++        self.queue_wrapped_caret(token, WrappedCaretFrom::HeldPoint(x, y), valid_owner,
++            move |state, (byte, up, row, rect)| f(state, label, (byte, up), row, rect));
++        true
++    }
++
++    fn queue_wrapped_caret<S: 'static>(
++        &mut self, token: crate::runtime::WrappedHitTarget, from: WrappedCaretFrom,
++        valid_owner: impl FnOnce(&S) -> bool + 'static,
++        f: impl FnOnce(&mut S, WrappedCaretGeometry) + 'static,
++    ) {
++        let f: WrappedCaretFn = Box::new(move |states, geometry| {
++            let Some(state) = states.cast::<S>() else { return false; };
++            if !valid_owner(state) { return false; }
++            f(state, geometry);
++            true
++        });
++        self.wrapped_caret_reads.push(WrappedCaretRead {
++            token, from, f: Rc::new(std::cell::Cell::new(Some(f))),
++        });
++    }
++
+     fn pick_read<S: 'static>(&mut self, within: Option<String>, x: f32, y: f32, pick: crate::Pick, f: impl FnOnce(&mut S, Option<crate::Picked>, &mut Tx) + 'static) {
+         let f: PickFn = Box::new(move |s, picked, tx| {
+             if let Some(s) = s.cast::<S>() { f(s, picked, tx); }
+@@ -195,7 +414,7 @@ impl Tx {
+     /// Work only a frame carries out that changes its pixels without a model change: a scroll
+     /// or a text flight. A `wake_after` only schedules.
+     pub(crate) fn frame_work(&self) -> bool {
+-        !self.pick_reads.is_empty() || !self.scroll_to.is_empty() || !self.scroll_bottom.is_empty() || !self.scroll_pages.is_empty() || !self.scroll_offsets.is_empty()
++        !self.pick_reads.is_empty() || !self.wrapped_reads.is_empty() || !self.wrapped_caret_reads.is_empty() || !self.wrapped_selection_reads.is_empty() || !self.scroll_to.is_empty() || !self.scroll_bottom.is_empty() || !self.scroll_pages.is_empty() || !self.scroll_offsets.is_empty()
+             || !self.keep_on_screen.is_empty() || !self.text_flights.is_empty() || !self.launches.is_empty() || self.select.is_some()
+     }
+ 
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index 34bd7032ae8b4350717765523b33d44e06e6ef86..4184f6bdc0df9d19ac429db5b7ec1b6aa1349ff9 100644
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -399,6 +399,11 @@ mod commit;
+ use commit::{Measured, Measurement, Pass, unwrapped_width};
+ 
+ pub struct Runtime<S: 'static> {
++    wrap_read_runtime: std::rc::Rc<()>,
++    wrap_read_epoch: u64,
++    wrap_focus_epoch: u64,
++    wrap_scroll_serial: u64,
++    pending_wrap_scroll: Option<selectable::wrapped_vertical::PendingWrappedScroll>,
+     pub state: S,
+     pub(crate) on_focus: Option<fn(&mut S, bool, &mut Tx)>,
+     /// `App::on_modifiers`, and the modifiers it last heard.
+@@ -467,6 +472,8 @@ pub struct Runtime<S: 'static> {
+     pub(crate) memo: crate::memo::MemoCache,
+     next_id: u64,
+     commits: u64,
++    primary_gesture_counter: u64,
++    primary_sequence_counter: u64,
+     dirty: bool,
+     relayout: bool,
+     /// Every viewport change since the last commit came from the window's own resize
+@@ -675,6 +682,7 @@ pub struct Runtime<S: 'static> {
+     screen_fired: HashMap<NodeId, [f32; 4]>,
+     /// (Drawn rect, laid-out rect) last sent to each element's `El::on_drawn_layout`.
+     drawn_fired: HashMap<NodeId, ([f32; 4], [f32; 4])>,
++    drawn_wrap_fenced_retry: HashMap<NodeId, u64>,
+     /// Whether each element with `El::on_visible` was last on screen.
+     visible_fired: HashMap<NodeId, bool>,
+     /// The window's content top-left in global screen points, as its host last saw it.
+@@ -880,6 +888,13 @@ impl<S: 'static> Runtime<S> {
+             memo: Default::default(),
+             next_id: 1,
+             commits: 0,
++            wrap_read_runtime: std::rc::Rc::new(()),
++            wrap_read_epoch: 0,
++            wrap_focus_epoch: 0,
++            wrap_scroll_serial: 0,
++            pending_wrap_scroll: None,
++            primary_gesture_counter: 0,
++            primary_sequence_counter: 0,
+             dirty: true,
+             relayout: false,
+             viewport_stepped: false,
+@@ -1000,6 +1015,7 @@ impl<S: 'static> Runtime<S> {
+             layout_fired: HashMap::default(),
+             screen_fired: HashMap::default(),
+             drawn_fired: HashMap::default(),
++            drawn_wrap_fenced_retry: HashMap::default(),
+             visible_fired: HashMap::default(),
+             window_origin: (0.0, 0.0),
+             window_pixels: None,
+@@ -1090,3 +1106,135 @@ impl<S: 'static> Runtime<S> {
+ #[cfg(test)]
+ #[path = "runtime/tests/mod.rs"]
+ mod tests;
++
++/// Opaque target bound to one Runtime, commit, frame epoch and owner/label mounts.
++#[derive(Clone)]
++pub struct WrappedHitTarget {
++    runtime: std::rc::Rc<()>,
++    epoch: u64,
++    commit: u64,
++    viewport: (f32, f32),
++    scale: f32,
++    owner: String,
++    label: String,
++    owner_id: rune_motion::NodeId,
++    label_id: rune_motion::NodeId,
++}
++
++#[derive(Clone, Debug)]
++pub(crate) struct DrawnWrapOwner {
++    pub(crate) path: String,
++    pub(crate) node: rune_motion::NodeId,
++    pub(crate) epoch: u64,
++    pub(crate) commit: u64,
++    pub(crate) viewport: (f32, f32),
++    pub(crate) scale: f32,
++}
++
++/// One candidate authored line for a viewport read from a drawn owner.
++/// The label must sit strictly inside that owner's live subtree.
++pub struct DrawnWrappedViewportLine {
++    pub label: String,
++    pub caret: Option<(usize, bool)>,
++    pub ranges: Vec<(usize, usize)>,
++}
++
++/// One authored logical line in a committed viewport read.
++pub struct WrappedViewportLine {
++    pub target: WrappedHitTarget,
++    /// Original insertion byte and upstream affinity, if requested.
++    pub caret: Option<(usize, bool)>,
++    /// At most eight original grapheme ranges, in either direction.
++    pub ranges: Vec<(usize, usize)>,
++}
++
++/// One visible visual row of an authored logical line.
++#[derive(Debug, PartialEq)]
++pub struct WrappedViewportRow {
++    pub visual_row: usize,
++    pub bytes: std::ops::Range<usize>,
++    pub window_rect: [f32; 4],
++}
++
++/// Geometry for one request line. Rows and ranges are in request order;
++/// a bidi range can produce more than one box on the same visual row.
++#[derive(Debug, PartialEq)]
++pub struct WrappedViewportGeometry {
++    pub rows: Vec<WrappedViewportRow>,
++    pub caret: Option<(usize, [f32; 4])>,
++    pub ranges: Vec<Vec<(usize, [f32; 4])>>,
++}
++
++impl WrappedHitTarget {
++    pub(crate) fn authored_path(&self) -> &str { &self.label }
++}
++
++impl std::fmt::Debug for WrappedHitTarget {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("WrappedHitTarget")
++    }
++}
++
++impl<S: 'static> Runtime<S> {
++    fn unique_wrapped_key(&self, key: &str) -> Option<usize> {
++        // Pointer captures retain the literal node path, including unkeyed
++        // ancestors (#index), unlike a partial keyed flight selector.
++        let mut exact = self.nodes.iter().enumerate().filter(|(_, n)| n.path == key);
++        if let Some((i, _)) = exact.next() {
++            return exact.next().is_none().then_some(i);
++        }
++        let mut it = self.nodes.iter().enumerate().filter(|(_, n)| {
++            crate::flight::selects(key, &n.path, n.key.as_deref())
++        });
++        let (i, _) = it.next()?;
++        it.next().is_none().then_some(i)
++    }
++
++    /// Resolve labels relative to their unique mounted wrap owner. An exact
++    /// path is never reinterpreted if it names a foreign or retired node.
++    fn wrapped_label_under(&self, owner: usize, label: &str) -> Option<usize> {
++        let live = |i| self.allowed(i) && !self.subtree_exiting(i) && !self.subtree_unmounted(i);
++        if !live(owner) { return None; }
++        let under = |i: usize| live(i) &&
++            std::iter::successors(self.nodes[i].parent, |&j| self.nodes[j].parent).any(|j| j == owner);
++        let mut exact = self.nodes.iter().enumerate().filter(|(_, n)| n.path == label);
++        if let Some((i, _)) = exact.next() {
++            return (exact.next().is_none() && under(i)).then_some(i);
++        }
++        let mut matches = self.nodes.iter().enumerate().filter(|(i, node)| {
++            crate::flight::selects(label, &node.path, node.key.as_deref()) && under(*i)
++        });
++        let (i, _) = matches.next()?;
++        matches.next().is_none().then_some(i)
++    }
++
++    /// Binds a probe on the last complete presentation; no token before the first frame.
++    pub fn bind_wrapped_hit(&self, owner: &str, label: &str) -> Option<WrappedHitTarget> {
++        if self.commits == 0 || self.wrap_read_epoch == 0 || self.dirty { return None; }
++        let o = self.unique_wrapped_key(owner)?;
++        let i = self.wrapped_label_under(o, label)?;
++        self.drawn.get(i)?;
++        Some(WrappedHitTarget {
++            runtime: self.wrap_read_runtime.clone(), epoch: self.wrap_read_epoch, commit: self.commits,
++            viewport: self.viewport, scale: self.env.scale,
++            owner: owner.to_owned(), label: label.to_owned(),
++            owner_id: self.nodes[o].id, label_id: self.nodes[i].id,
++        })
++    }
++
++    fn wrapped_target_is_current(&self, target: &WrappedHitTarget) -> Option<()> {
++        if !std::rc::Rc::ptr_eq(&target.runtime, &self.wrap_read_runtime)
++            || target.epoch != self.wrap_read_epoch || target.commit != self.commits || self.dirty
++        {
++            return None;
++        }
++        let owner = self.unique_wrapped_key(&target.owner)?;
++        let label = self.wrapped_label_under(owner, &target.label)?;
++        (self.nodes[owner].id == target.owner_id && self.nodes[label].id == target.label_id).then_some(())
++    }
++
++    fn resolve_wrapped_hit(&self, target: &WrappedHitTarget, x: f32, y: f32) -> Option<(usize, bool)> {
++        self.wrapped_target_is_current(target)?;
++        self.committed_wrapped_text_hit(&target.owner, &target.label, x, y)
++    }
++}
+diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
+index 8bc3ccf85589233bc414be4810bdba8bf8e4dcc7..bbfaf527d3868318b2de61cdfc8c4a96c8e305dc 100644
+--- a/crates/rune/src/runtime/commit/memo_reuse.rs
++++ b/crates/rune/src/runtime/commit/memo_reuse.rs
+@@ -338,8 +338,11 @@ fn same_handlers(
+         on_hover_change,
+         hover_delay,
+         on_pointer_move,
++        wrap_pointer_owner,
+         gestures,
+         on_drag,
++        primary_drag_provenance,
++        wrapped_sibling_drag,
+         drag_out,
+         drag_threshold,
+         on_drag_start,
+@@ -351,6 +354,7 @@ fn same_handlers(
+         on_layout,
+         on_screen_layout,
+         on_drawn_layout,
++        drawn_wrap_first_visible,
+         on_visible,
+         drawn_rect,
+         on_scroll_offset,
+@@ -382,8 +386,11 @@ fn same_handlers(
+         && opt_rc_eq(&a.on_hover_change, on_hover_change)
+         && a.hover_delay == *hover_delay
+         && opt_rc_eq(&a.on_pointer_move, on_pointer_move)
++        && a.wrap_pointer_owner.as_deref() == wrap_pointer_owner.as_deref()
+         && same_gestures(&a.gestures, gestures)
+         && opt_rc_eq(&a.on_drag, on_drag)
++        && a.primary_drag_provenance == *primary_drag_provenance
++        && a.wrapped_sibling_drag == *wrapped_sibling_drag
+         && opt_rc_eq(&a.drag_out, drag_out)
+         && a.drag_threshold == *drag_threshold
+         && opt_rc_eq(&a.on_drag_start, on_drag_start)
+@@ -399,6 +406,7 @@ fn same_handlers(
+         && opt_rc_eq(&a.on_layout, on_layout)
+         && opt_rc_eq(&a.on_screen_layout, on_screen_layout)
+         && opt_rc_eq(&a.on_drawn_layout, on_drawn_layout)
++        && a.drawn_wrap_first_visible == *drawn_wrap_first_visible
+         && opt_rc_eq(&a.on_visible, on_visible)
+         && match (&a.drawn_rect, drawn_rect) {
+             (None, None) => true,
+@@ -773,3 +781,32 @@ impl crate::memo::MemoCache {
+ #[cfg(test)]
+ #[path = "../memo_reuse_tests.rs"]
+ mod tests;
++
++#[cfg(test)]
++#[test]
++fn memo_handler_match_rejects_rebound_wrapped_pointer_owner() {
++    let old = crate::text("draft".to_owned())
++        .on_wrapped_pointer_move::<()>("old-editor", |_, _, _| {});
++    let mut same = old.handlers.clone();
++    // Force separate Cold storage but preserve the exact same callback Rc.
++    same.wrap_pointer_owner = Some("old-editor".to_owned());
++    assert!(!crate::cold::Cold::ptr_eq(&old.handlers, &same));
++    assert!(same_handlers(&old.handlers, &same));
++    same.wrap_pointer_owner = Some("new-editor".to_owned());
++    assert!(!same_handlers(&old.handlers, &same));
++    same.wrap_pointer_owner = None;
++    assert!(!same_handlers(&old.handlers, &same));
++}
++
++#[cfg(test)]
++#[test]
++fn memo_handler_match_rejects_changed_primary_drag_provenance() {
++    let old = crate::text("draft".to_owned())
++        .on_primary_drag_provenance::<()>(|_, _, _| {});
++    let mut same = old.handlers.clone();
++    same.primary_drag_provenance = true;
++    assert!(!crate::cold::Cold::ptr_eq(&old.handlers, &same));
++    assert!(same_handlers(&old.handlers, &same));
++    same.primary_drag_provenance = false;
++    assert!(!same_handlers(&old.handlers, &same));
++}
+diff --git a/crates/rune/src/runtime/elements.rs b/crates/rune/src/runtime/elements.rs
+index acac75c3ef43d3e6c5e1c71cd105d6297d0788fe..6813ded22455c2ffb604b65acdd7c3b4de34a67d 100644
+--- a/crates/rune/src/runtime/elements.rs
++++ b/crates/rune/src/runtime/elements.rs
+@@ -434,6 +434,111 @@ impl<S: 'static> Runtime<S> {
+                 self.dirty = true;
+             }
+         }
++        for read in std::mem::take(&mut tx.wrapped_reads) {
++            let hit = self.resolve_wrapped_hit(&read.token, read.x, read.y);
++            if let Some(f) = read.f.take() {
++                f(states!(self), hit);
++                self.dirty = true;
++            }
++        }
++        for read in std::mem::take(&mut tx.wrapped_caret_reads) {
++            use crate::el::WrappedCaretFrom;
++            // These requests would change the very layout/viewport whose
++            // coordinates the callback intends to consume.
++            if tx.relayout || !tx.scroll_to.is_empty() || !tx.scroll_offsets.is_empty()
++                || !tx.scroll_pages.is_empty() || !tx.scroll_bottom.is_empty()
++            {
++                continue;
++            }
++            let insertion = match read.from {
++                WrappedCaretFrom::Byte(byte, upstream) => Some((byte, upstream)),
++                WrappedCaretFrom::HeldPoint(x, y) => self.resolve_wrapped_hit(&read.token, x, y),
++            };
++            let Some((byte, upstream)) = insertion else { continue; };
++            let Some((row, rect)) = self.committed_wrapped_caret(&read.token, byte, upstream, false)
++                else { continue; };
++            if let Some(f) = read.f.take() {
++                let delivered = f(states!(self), (byte, upstream, row, rect));
++                self.dirty |= delivered;
++            }
++        }
++        for read in std::mem::take(&mut tx.wrapped_selection_reads) {
++            use crate::el::WrappedSelectionRead::{DrawnViewport, FocusedVertical, Range, Viewport};
++            if tx.relayout || !tx.scroll_to.is_empty() || !tx.scroll_offsets.is_empty()
++                || !tx.scroll_pages.is_empty() || !tx.scroll_bottom.is_empty()
++            {
++                // Never read old geometry across a scroll/relayout fence.
++                // If this was the first current authored draw, re-arm one
++                // authentic report after this frame's geometry settles.
++                if let DrawnViewport { owner, .. } = &read {
++                    let current = self.drawn_wrap_owner_is_current(owner);
++                    let retry = !self.drawn_wrap_fenced_retry.contains_key(&owner.node);
++                    if current && retry {
++                        self.drawn_wrap_fenced_retry.insert(owner.node, self.wrap_read_epoch);
++                        self.drawn_fired.remove(&owner.node);
++                    }
++                }
++                continue;
++            }
++            // Retries are bounded per live node; inactive IDs have no receipts.
++            let drawn = &self.drawn_fired;
++            let epoch = self.wrap_read_epoch;
++            self.drawn_wrap_fenced_retry.retain(|node, at| drawn.contains_key(node) || *at == epoch);
++            let delivered = match read {
++                FocusedVertical(read) => {
++                    if tx.blur || tx.focus_to.is_some() || self.window_focused == Some(false)
++                        || self.wrap_focus_epoch != read.focus_epoch
++                    { continue; }
++                    let Some(path) = self.focus.path() else { continue; };
++                    let Some(focus) = self.live_index(path) else { continue; };
++                    let Some(owner) = self.unique_wrapped_key(&read.owner) else { continue; };
++                    if self.nodes[focus].key.as_deref() != Some(read.focus.as_str())
++                        || !self.allowed(focus) || self.subtree_unmounted(focus)
++                        || !std::iter::successors(self.nodes[owner].parent, |&i| self.nodes[i].parent)
++                            .any(|i| i == focus)
++                    {
++                        continue;
++                    }
++                    let Some(source) = self.bind_wrapped_hit(&read.owner, &read.source) else { continue; };
++                    let adjacent = read.adjacent.as_ref().and_then(|label| self.bind_wrapped_hit(&read.owner, label));
++                    let Some((crossed, byte, affinity, goal)) = self.committed_wrapped_vertical(
++                        &source, read.byte, read.upstream, adjacent.as_ref(), read.down, read.goal, false,
++                    ) else {
++                        if let Some(arm) = read.arm.take()
++                            && let Some(plan) = self.plan_wrapped_vertical_reveal(
++                                &read.focus, &source, read.byte, read.upstream, read.down, read.goal, false)
++                            && let Some(serial) = self.arm_owned_wrap_scroll(&read.focus, plan)
++                            && !arm(states!(self), serial)
++                        {
++                            self.pending_wrap_scroll = None;
++                        }
++                        continue;
++                    };
++                    let Some(target) = (if crossed { adjacent.as_ref() } else { Some(&source) }) else { continue; };
++                    let Some((_, rect)) = self.committed_wrapped_caret(target, byte, affinity, false) else { continue; };
++                    read.f.take().is_some_and(|f| f(states!(self), (crossed, byte, affinity, goal, rect)))
++                }
++                Range { token, anchor, head, f } => {
++                    let Some(boxes) = self.committed_wrapped_selection(&token, anchor, head, false)
++                        else { continue; };
++                    f.take().is_some_and(|f| f(states!(self), boxes))
++                }
++                Viewport { lines, f } => {
++                    let Some(geometry) = self.committed_wrapped_viewport(&lines, false)
++                        else { continue; };
++                    f.take().is_some_and(|f| f(states!(self), geometry))
++                }
++                DrawnViewport { owner, lines, reveal_serial, f } => {
++                    let Some(geometry) = self.committed_drawn_wrapped_viewport(&owner, &lines)
++                        else { continue; };
++                    let reveal = if tx.blur || tx.focus_to.is_some() { None } else {
++                        reveal_serial.and_then(|serial| self.take_owned_wrap_scroll(serial, &owner))
++                    };
++                    f.take().is_some_and(|f| f(states!(self), geometry, reveal))
++                }
++            };
++            self.dirty |= delivered;
++        }
+         // A callback may ask again, but cannot keep this dispatch running indefinitely.
+         self.pending.pick_reads.append(&mut tx.pick_reads);
+     }
+diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
+index c31eb5a00e81de16803b9c47626b11ce230bd789..ddaf670354a53f005824b93b2ed2424d82c83f9b 100644
+--- a/crates/rune/src/runtime/frame.rs
++++ b/crates/rune/src/runtime/frame.rs
+@@ -63,6 +63,9 @@ impl<S: 'static> Runtime<S> {
+     /// Queue a native focus transition. Repeated notifications do not repeat the callback.
+     /// Losing focus is also `keys_lost`.
+     pub fn window_focus(&mut self, focused: bool) {
++        if self.window_focused != Some(focused) {
++            self.wrap_focus_epoch = self.wrap_focus_epoch.checked_add(1).expect("wrapped focus epoch exhausted");
++        }
+         // Every focus gain, even one a hide without blur left unreported.
+         if focused { self.keys_lost = false; }
+         if self.window_focused != Some(focused) {
+@@ -160,6 +163,12 @@ impl<S: 'static> Runtime<S> {
+         let stale = changed || one.frame_work() || one.window_frame.is_some() || one.srgb_blend.is_some_and(|b| b != self.srgb_blend) || one.font_smoothing.is_some_and(|m| m != self.text.font_smoothing())
+             || self.changes_families(&one)
+             || (one.blur && self.focus.path().is_some());
++        // update_if latches requests before setting dirty. Never deliver an
++        // inverse using the old geometry if this app transaction changed it.
++        if changed {
++            one.wrapped_caret_reads.clear();
++            one.wrapped_selection_reads.clear();
++        }
+         self.latch_requests(&mut one);
+         merge(&mut self.pending, one);
+         self.dirty |= changed;
+@@ -273,7 +282,7 @@ impl<S: 'static> Runtime<S> {
+ 
+     pub(super) fn transaction(&self) -> Tx {
+         Tx { trace: self.tracing().then(crate::el::TraceCalls::default), mods: self.held_mods, selection: self.selection_snapshot(),
+-            input_time: crate::input::time::current(), clock: self.clock, focus_visible: self.focus.keyboard(), focused: self.focused_key(), ..Tx::default() }
++            input_time: crate::input::time::current(), clock: self.clock, focus_visible: self.focus.keyboard(), focused: self.focused_key(), wrapped_focus_epoch: self.wrap_focus_epoch, ..Tx::default() }
+     }
+ 
+     /// A scalar from the actual draw path (e.g. `shell.width`). Values hold until resampled.
+@@ -370,6 +379,11 @@ impl<S: 'static> Runtime<S> {
+     /// frame or a sleeping host's gap belongs to old tracks, never to targets first observed
+     /// on this frame.
+     pub(crate) fn frame_split(&mut self, catch_up: f64, dt: f64) -> bool {
++        // DrawnLayout from the last frame can precede input in the queue.
++        // Already-arrived newer input wins before any such delivery.
++        if self.pending_wrap_scroll.is_some() && self.queue.iter().any(Action::interrupts_wrap_scroll) {
++            self.pending_wrap_scroll = None;
++        }
+         // Like a native shell: the logical clock follows host time (timers, poll), while
+         // animations step by the frame's own dt, so idle time never lands on a fresh commit.
+         let elapsed = catch_up + dt;
+@@ -411,6 +425,7 @@ impl<S: 'static> Runtime<S> {
+     pub(super) fn frame_step(&mut self, elapsed: f64, catch_up: f64, dt: f64) -> bool {
+         // Each queued action runs with its own input's arrival time; nothing else has one.
+         let _input = crate::input::time::scope(None);
++        self.wrap_read_epoch = self.wrap_read_epoch.checked_add(1).expect("wrap read epoch exhausted");
+         self.interaction_frame_begins();
+         let mut live_woke = self.take_live_wake();
+         // Another window may have switched the font families since this one's last frame.
+@@ -533,7 +548,7 @@ impl<S: 'static> Runtime<S> {
+                 let from_change = std::mem::take(&mut tx.select_from_change);
+                 self.apply_select_request(request, from_change);
+             }
+-            if matches!(action, Action::Layout(..) | Action::ScreenLayout(..) | Action::DrawnLayout(_, _, false) | Action::VisibleRows(..)) {
++            if matches!(action, Action::Layout(..) | Action::ScreenLayout(..) | Action::DrawnLayout(_, _, false, _) | Action::VisibleRows(..)) {
+                 ran_layout |= self.run_action(action, &mut tx);
+             } else {
+                 #[cfg(debug_assertions)]
+@@ -626,6 +641,10 @@ impl<S: 'static> Runtime<S> {
+         self.watch_frame(commits0, scroll_offsets.iter().find(|r| r.glide.is_none()).map(|r| r.key.as_str()));
+         let follow = std::mem::take(&mut self.caret_follow);
+         let destination = !scroll_bottom.is_empty() || !scroll_pages.is_empty() || !scroll_offsets.is_empty();
++        // An offscreen wrap reveal is the sole destination or it loses. No
++        // stock destination is reordered or suppressed, even at equal Y.
++        self.service_owned_wrap_scroll(destination || follow || !scroll_to.is_empty());
++
+         if !scroll_to.is_empty() || destination || follow {
+             self.drop_scroll_holds();
+         }
+diff --git a/crates/rune/src/runtime/input/action.rs b/crates/rune/src/runtime/input/action.rs
+index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..3f1a33b68cc29c88f269a0444f57be7505945e11 100644
+--- a/crates/rune/src/runtime/input/action.rs
++++ b/crates/rune/src/runtime/input/action.rs
+@@ -10,7 +10,7 @@ pub(super) enum Action {
+     /// The pointer entered a `focus_highlight` row (`Some`) or left every such row.
+     HoverFocus(Option<String>),
+     Dismiss(String),
+-    PointerMove(String, PointerEvent),
++    PointerMove(String, PointerEvent, Option<crate::runtime::WrappedHitTarget>),
+     Hover(String),
+     HoverChange(String, bool),
+     /// `El::on_selection_change`.
+@@ -21,7 +21,7 @@ pub(super) enum Action {
+     Layout(String, [f32; 4]),
+     ScreenLayout(String, [f32; 4]),
+     /// `El::on_drawn_layout`; true when only a live value, scroll or animation moved it.
+-    DrawnLayout(String, [f32; 4], bool),
++    DrawnLayout(String, [f32; 4], bool, crate::runtime::DrawnWrapOwner),
+     /// `El::on_visible`: the element came on screen or left it.
+     Visible(String, bool),
+     Press(String, crate::PointerButton),
+@@ -30,9 +30,9 @@ pub(super) enum Action {
+     /// `El::on_link_secondary`: the text, its link and the press.
+     LinkSecondary(String, usize, PointerEvent),
+     SecondaryPress(String, PointerEvent),
+-    Drag(String, Drag, crate::PointerButton),
++    Drag(String, Drag, crate::PointerButton, Option<crate::runtime::WrappedHitTarget>),
+     /// A held press's drag hearing the pointer again (`Tx::drag_repeat_after`).
+-    DragRepeat(String, Drag, crate::PointerButton),
++    DragRepeat(String, Drag, crate::PointerButton, Option<crate::runtime::WrappedHitTarget>),
+     DragStart(String),
+     DragEnd(String, crate::DragOutcome),
+     /// A file drag from another app moved, left, or dropped (`drop_dispatch`).
+@@ -59,6 +59,17 @@ pub(super) enum Action {
+     A11y(String, A11yAct),
+ }
+ 
++impl Action {
++    pub(super) fn interrupts_wrap_scroll(&self) -> bool {
++        matches!(self,
++            Self::Key { .. } | Self::Physical(crate::PhysicalInput::Key { pressed: true, .. }, _)
++            | Self::Physical(crate::PhysicalInput::FocusLost, _) | Self::Ime(..) | Self::Paste(..)
++            | Self::FocusControl(..) | Self::Blur | Self::WindowFocus(false)
++            | Self::Press(..) | Self::SecondaryPress(..) | Self::Drag(..)
++            | Self::A11y(..) | Self::Dismiss(..) | Self::FieldMenu(..))
++    }
++}
++
+ /// A queued action and when the input that queued it arrived (`Tx::input_time`): the arrival
+ /// time its host dispatched the input under (`input_time::scope`), none for what layout,
+ /// timers, updates and polls queue.
+@@ -138,7 +149,7 @@ pub(super) fn live_only_handler(action: &Action) -> Option<&'static str> {
+ #[cfg(debug_assertions)]
+ pub(super) fn action_path(action: &Action) -> Option<&str> {
+     match action {
+-        Action::PointerMove(path, _) | Action::DrawnLayout(path, ..) | Action::Layout(path, _) | Action::Hover(path) | Action::HoverChange(path, _) | Action::SelectionChange(path, _) | Action::Press(path, _) | Action::DoublePress(path)
++        Action::PointerMove(path, ..) | Action::DrawnLayout(path, ..) | Action::Layout(path, _) | Action::Hover(path) | Action::HoverChange(path, _) | Action::SelectionChange(path, _) | Action::Press(path, _) | Action::DoublePress(path)
+         | Action::Link(path, _) | Action::LinkSecondary(path, ..) | Action::SecondaryPress(path, _) | Action::Drag(path, ..) | Action::DragRepeat(path, ..) | Action::DragStart(path)
+         | Action::DragEnd(path, _) | Action::Visible(path, _) => Some(path),
+         Action::Wheel(_, chain, _) | Action::Gesture(chain, _) => chain.first().map(String::as_str),
+@@ -177,6 +188,9 @@ fn stall_path(action: &Action) -> Option<&str> {
+ 
+ pub(super) fn merge(tx: &mut Tx, one: Tx) {
+     tx.pick_reads.extend(one.pick_reads);
++    tx.wrapped_reads.extend(one.wrapped_reads);
++    tx.wrapped_caret_reads.extend(one.wrapped_caret_reads);
++    tx.wrapped_selection_reads.extend(one.wrapped_selection_reads);
+     tx.paste |= one.paste;
+     tx.clipboard_reads.extend(one.clipboard_reads);
+     if let Some(one) = one.trace {
+@@ -258,7 +272,9 @@ pub(super) fn order_drag_ends(queue: ActionQueue, ended: Vec<(String, crate::Dra
+ impl<S: 'static> Runtime<S> {
+     /// Runs `action`'s handlers; debug builds warn when they block the main thread.
+     pub(super) fn run_action(&mut self, action: Action, tx: &mut Tx) -> bool {
+-        #[cfg(debug_assertions)]
++        if self.pending_wrap_scroll.is_some() && action.interrupts_wrap_scroll() {
++            self.pending_wrap_scroll = None;
++        }
+         let (name, path, at) = (handler_name(&action), stall_path(&action).map(str::to_owned), self.handler_location(&action));
+         let stall = crate::tooling::perf_warn::Stall::start();
+         let timed = self.interaction_note(&action).map(|note| (note, crate::time::Instant::now()));
+@@ -283,7 +299,7 @@ impl<S: 'static> Runtime<S> {
+         match action {
+             Action::Hover(p) => sites(p)?.hover,
+             Action::HoverChange(p, _) => sites(p)?.hover_change,
+-            Action::PointerMove(p, _) => sites(p)?.pointer_move,
++            Action::PointerMove(p, ..) => sites(p)?.pointer_move,
+             Action::Layout(p, _) => sites(p)?.layout,
+             Action::DrawnLayout(p, ..) => sites(p)?.drawn_layout,
+             Action::VisibleRows(p, _) => sites(p)?.visible_rows,
+@@ -339,7 +355,20 @@ impl<S: 'static> Runtime<S> {
+                 f(states!(self), &mut one);
+                 true
+             }
+-            Action::PointerMove(path, point) => {
++            Action::PointerMove(path, point, wrapped) => {
++                // The queue was hit-tested against the previous presentation. Accept exactly
++                // the first succeeding input frame, before a commit or any reported dirtiness.
++                one.pointer_wrap_hit = wrapped.and_then(|mut token| {
++                    if token.epoch.checked_add(1) != Some(self.wrap_read_epoch)
++                        || token.commit != self.commits || self.dirty
++                        || self.node(&path).is_none_or(|n| n.id != token.label_id
++                            || n.handlers.wrap_pointer_owner.as_deref() != Some(token.owner.as_str()))
++                    {
++                        return None;
++                    }
++                    token.epoch = self.wrap_read_epoch;
++                    Some((token, point.window_x, point.window_y))
++                });
+                 let Some(f) = self.node(&path).and_then(|n| n.handlers.on_pointer_move.clone()) else { return false };
+                 f(states!(self), point, &mut one);
+                 true
+@@ -368,8 +397,11 @@ impl<S: 'static> Runtime<S> {
+                 f(states!(self), rect);
+                 true
+             }
+-            Action::DrawnLayout(path, rect, _) => {
++            Action::DrawnLayout(path, rect, _, owner) => {
+                 let Some(f) = self.node(&path).and_then(|n| n.handlers.on_drawn_layout.clone()) else { return false };
++                if self.drawn_wrap_owner_is_current(&owner) {
++                    one.drawn_wrap_owner = Some(owner);
++                }
+                 f(states!(self), rect, &mut one);
+                 true
+             }
+@@ -419,8 +451,55 @@ impl<S: 'static> Runtime<S> {
+                 f(states!(self), point, &mut one);
+                 true
+             }
+-            Action::Drag(path, mut d, button) | Action::DragRepeat(path, mut d, button) => {
+-                let Some(f) = self.node(&path).and_then(|n| n.handlers.on_drag.clone()) else { return false };
++            Action::Drag(path, mut d, button, stamp) | Action::DragRepeat(path, mut d, button, stamp) => {
++                let Some(n) = self.node(&path) else { return false; };
++                let Some(f) = n.handlers.on_drag.clone() else { return false; };
++                let authentic = !repeat && button == crate::PointerButton::Primary
++                    && n.handlers.primary_drag_provenance
++                    && d.primary_lease.is_some_and(|(_, owner)| owner == n.id);
++                // Existing handlers and their scheduling are unchanged. Only tagged primary
++                // capture events can expose a lease, and dispatch never transfers the lease.
++                d.primary_sequence = if authentic {
++                    self.primary_sequence_counter.checked_add(1)
++                } else { None };
++                if let Some(next) = d.primary_sequence { self.primary_sequence_counter = next; }
++                one.held_wrap_hit = stamp.and_then(|mut target| {
++                    if !authentic || !matches!(d.phase, Phase::Down | Phase::Move)
++                        || d.cancelled || d.primary_sequence.is_none()
++                        || !self.press.held().is_some_and(|h| h.path == path
++                            && h.hit != capture::Hit::Cancelled && h.drag.primary_lease == d.primary_lease)
++                        || target.epoch.checked_add(1) != Some(self.wrap_read_epoch)
++                        || target.commit != self.commits || self.dirty
++                        || self.node(&path).is_none_or(|n| {
++                            n.handlers.wrap_pointer_owner.as_deref() != Some(target.owner.as_str())
++                                || (n.handlers.wrapped_sibling_drag && self.touching())
++                                || (n.id != target.label_id && (!n.handlers.wrapped_sibling_drag
++                                    || d.phase != Phase::Move))
++                        })
++                    {
++                        return None;
++                    }
++                    let [x, y] = d.window_point();
++                    if self.node(&path).is_some_and(|n| n.handlers.wrapped_sibling_drag) {
++                        let origin = self.live_index(&path)?;
++                        if self.subtree_unmounted(origin) || self.subtree_exiting(origin)
++                            || !self.allowed(origin)
++                        {
++                            return None;
++                        }
++                        let j = self.primary_target(x, y)?;
++                        let label = &self.nodes[j];
++                        if self.subtree_unmounted(j) || label.id != target.label_id
++                            || !label.handlers.wrapped_sibling_drag
++                            || label.handlers.wrap_pointer_owner.as_deref() != Some(target.owner.as_str())
++                            || !self.node_contains(j, x, y)
++                        {
++                            return None;
++                        }
++                    }
++                    target.epoch = self.wrap_read_epoch;
++                    Some((target, x, y))
++                });
+                 if d.phase == Phase::Move {
+                     one.instant = true;
+                 }
+diff --git a/crates/rune/src/runtime/input/focus.rs b/crates/rune/src/runtime/input/focus.rs
+index dc38598c8783aa07f5f60939e0dacebf665c55f4..69270d610e1c6eb98e8327d4764fc2e7191e2bcf 100644
+--- a/crates/rune/src/runtime/input/focus.rs
++++ b/crates/rune/src/runtime/input/focus.rs
+@@ -232,6 +232,7 @@ impl<S: 'static> Runtime<S> {
+     pub(super) fn set_focus(&mut self, path: Option<String>, keyboard: bool) -> bool {
+         self.input_click.on_focus_change(path.as_deref());
+         let moved = self.focus.path() != path.as_deref();
++        if moved { self.wrap_focus_epoch = self.wrap_focus_epoch.checked_add(1).expect("wrapped focus epoch exhausted"); }
+         // Tabbing away or into a field takes the selection's keyboard; a hovered row doesn't.
+         if moved
+             && let Some(p) = path.as_deref()
+diff --git a/crates/rune/src/runtime/input/gesture.rs b/crates/rune/src/runtime/input/gesture.rs
+index cd34a00cd80c2d23f4fa4db6ff7119b194654706..6cae9d3631202d828a400d50fa3af557fcb108e3 100644
+--- a/crates/rune/src/runtime/input/gesture.rs
++++ b/crates/rune/src/runtime/input/gesture.rs
+@@ -26,6 +26,13 @@ impl<S: 'static> Runtime<S> {
+         if ev.phase == GesturePhase::Began { self.wheel_began(); }
+         let moved = ev.dx != 0.0 || ev.dy != 0.0;
+         if moved {
++            // Even a consuming wheel handler or a clamped delta is a newer
++            // scroll intention at the owned Query viewport.
++            if self.pending_wrap_scroll.is_some()
++                && let Some(id) = self.scroll_at(ev.x, ev.y)
++            {
++                self.cancel_owned_wrap_scroll(id);
++            }
+             self.dismiss_help();
+             self.wheel_delta_arrived(ev.dx, ev.dy);
+         }
+@@ -196,9 +203,9 @@ impl<S: 'static> Runtime<S> {
+         let n = &self.nodes[i];
+         let r = n.target;
+         let [lx, ly] = self.to_local(i, x, y);
+-        let d = Drag { phase: Phase::Down, x: lx, y: ly, w: r[2] - r[0], h: r[3] - r[1], start_x: lx, start_y: ly, dx: 0.0, dy: 0.0, data: 0.0, clicks: 1, cancelled: false, window: [x, y], screen: self.screen_at(x, y) };
++        let d = Drag { phase: Phase::Down, x: lx, y: ly, w: r[2] - r[0], h: r[3] - r[1], start_x: lx, start_y: ly, dx: 0.0, dy: 0.0, data: 0.0, clicks: 1, cancelled: false, primary_lease: None, primary_sequence: None, window: [x, y], screen: self.screen_at(x, y) };
+         let path = n.path.clone();
+-        if n.handlers.on_drag.is_some() { self.queue.push(Action::Drag(path.clone(), d, button)); }
++        if n.handlers.on_drag.is_some() { self.queue.push(Action::Drag(path.clone(), d, button, None)); }
+         self.press_clicks.clear();
+         let now = self.now_clock();
+         self.press.hold(capture::Held::new(path, d, button, (x, y), now, false, None));
+diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
+index e163ca80162633aabed0e393c6db89c57c2bbcce..0baca6e486df762e57bae7e3c1940b8905ec806f 100644
+--- a/crates/rune/src/runtime/input/pointer.rs
++++ b/crates/rune/src/runtime/input/pointer.rs
+@@ -21,7 +21,11 @@ impl<S: 'static> Runtime<S> {
+                 && self.nodes[i].handlers.get().is_some_and(|h| h.on_pointer_move.is_some())
+             {
+                 let point = self.pointer_event(i, x, y);
+-                self.queue.push(Action::PointerMove(self.nodes[i].path.clone(), point));
++                let path = self.nodes[i].path.clone();
++                let wrapped = self.nodes[i].handlers.wrap_pointer_owner.as_deref().and_then(|o| {
++                    self.bind_wrapped_hit(o, &path).filter(|token| token.label_id == id)
++                });
++                self.queue.push(Action::PointerMove(path, point, wrapped));
+             }
+         }
+         self.refresh_hover(x, y);
+@@ -57,7 +61,30 @@ impl<S: 'static> Runtime<S> {
+             let (dx, dy) = (x - at.0, y - at.1);
+             let [lx, ly] = self.to_local(i, x, y);
+             let d = Drag { phase: Phase::Move, x: lx, y: ly, dx, dy, window: [x, y], screen: self.screen_at(x, y), ..d };
+-            self.queue.push(Action::Drag(path, d, button));
++            // Bind the same captured mount from this Move, not a separate hover packet.
++            let stamp = (button == crate::PointerButton::Primary
++                && d.primary_lease.is_some_and(|(_, mount)| mount == id)
++                && self.nodes[i].handlers.primary_drag_provenance
++                && self.press.held().is_some_and(|h| h.hit != capture::Hit::Cancelled))
++                .then(|| self.nodes[i].handlers.wrap_pointer_owner.as_deref())
++                .flatten()
++                .and_then(|owner| {
++                    if !self.nodes[i].handlers.wrapped_sibling_drag {
++                        return self.bind_wrapped_hit(owner, &path).filter(|t| t.label_id == id);
++                    }
++                    if self.touching() || self.subtree_unmounted(i) || self.subtree_exiting(i)
++                        || !self.allowed(i) { return None; }
++                    let j = self.primary_target(x, y)?;
++                    let label = &self.nodes[j];
++                    if self.subtree_unmounted(j) || !label.handlers.wrapped_sibling_drag
++                        || label.handlers.wrap_pointer_owner.as_deref() != Some(owner)
++                        || !self.node_contains(j, x, y)
++                    {
++                        return None;
++                    }
++                    self.bind_wrapped_hit(owner, &label.path).filter(|t| t.label_id == label.id)
++                });
++            self.queue.push(Action::Drag(path, d, button, stamp));
+         }
+     }
+ 
+@@ -131,7 +158,7 @@ impl<S: 'static> Runtime<S> {
+         let screen = self.screen_at(x, y);
+         let Some(held) = self.press.drop_held() else { return false };
+         let d = Drag { phase: Phase::Up, x: lx, y: ly, dx, dy, cancelled: true, window: [x, y], screen, ..held.drag };
+-        self.queue.push(Action::Drag(held.path, d, held.button));
++        self.queue.push(Action::Drag(held.path, d, held.button, None));
+         self.end_press_repeat();
+         self.text_sel.dragging = false;
+         true
+@@ -184,6 +211,9 @@ impl<S: 'static> Runtime<S> {
+     }
+ 
+     pub fn pointer_down(&mut self, x: f32, y: f32) {
++        // A tab/scroller/blank-area pointer press may not yet be queued as
++        // a handler action (or may not yield one at all).
++        if self.pending_wrap_scroll.is_some() { self.pending_wrap_scroll = None; }
+         if self.press.held().is_some_and(|h| h.button != crate::PointerButton::Primary) {
+             self.pointer = Some((x, y));
+             return;
+@@ -281,7 +311,9 @@ impl<S: 'static> Runtime<S> {
+         }
+         let r = n.target;
+         let [lx, ly] = self.to_local(ti, x, y);
+-        let d = Drag {
++        let owner = n.id;
++        let provenance = n.handlers.primary_drag_provenance;
++        let mut d = Drag {
+             phase: Phase::Down,
+             x: lx,
+             y: ly,
+@@ -294,13 +326,24 @@ impl<S: 'static> Runtime<S> {
+             data: 0.0,
+             clicks,
+             cancelled: false,
++            primary_lease: None,
++            primary_sequence: None,
+             window: [x, y],
+             screen: self.screen_at(x, y),
+         };
+         let path = n.path.clone();
+         let drag_out = self.drags_out(n).then(|| n.handlers.drag_threshold.unwrap_or(crate::drag_out::DRAG_THRESHOLD));
+         if n.handlers.on_drag.is_some() && drag_out.is_none() {
+-            self.queue.push(Action::Drag(path.clone(), d, crate::PointerButton::Primary));
++            if provenance && let Some(nonce) = self.primary_gesture_counter.checked_add(1) {
++                self.primary_gesture_counter = nonce;
++                d.primary_lease = Some((nonce, owner));
++            }
++            let stamp = d.primary_lease.and_then(|_| {
++                self.nodes[ti].handlers.wrap_pointer_owner.as_deref()
++                    .and_then(|o| self.bind_wrapped_hit(o, &path))
++                    .filter(|target| target.label_id == owner)
++            });
++            self.queue.push(Action::Drag(path.clone(), d, crate::PointerButton::Primary, stamp));
+         }
+         self.press.hold(capture::Held::new(path, d, crate::PointerButton::Primary, (x, y), now, second, drag_out).on_link(link));
+     }
+@@ -333,7 +376,7 @@ impl<S: 'static> Runtime<S> {
+     #[cfg(test)]
+     pub(crate) fn take_queued_pointer(&mut self) -> Vec<Option<Drag>> {
+         let heard = self.queue.iter().filter_map(|action| match action {
+-            Action::Drag(_, drag, _) => Some(Some(*drag)),
++            Action::Drag(_, drag, ..) => Some(Some(*drag)),
+             Action::Press(..) => Some(None),
+             _ => None,
+         }).collect();
+@@ -384,7 +427,7 @@ impl<S: 'static> Runtime<S> {
+         if has_drag {
+             let (dx, dy) = (x - at.0, y - at.1);
+             let [lx, ly] = self.to_local(i, x, y);
+-            self.queue.push(Action::Drag(path.clone(), Drag { phase: Phase::Up, x: lx, y: ly, dx, dy, window: [x, y], screen: self.screen_at(x, y), ..d }, button));
++            self.queue.push(Action::Drag(path.clone(), Drag { phase: Phase::Up, x: lx, y: ly, dx, dy, window: [x, y], screen: self.screen_at(x, y), ..d }, button, None));
+         }
+         if let Some(k) = link.filter(|_| inside) { self.link_up(&path, k, x, y); }
+         if has_press && inside && !selected {
+@@ -472,6 +515,7 @@ impl<S: 'static> Runtime<S> {
+         self.drop_scroll_holds();
+         self.dismiss_help();
+         let Some(id) = self.scroll_at(x, y) else { return };
++        self.cancel_owned_wrap_scroll(id);
+         let stick = self.node_index.get(&id).and_then(|&i| self.nodes[i].scroll).is_some_and(|s| s.stick_bottom);
+         if let Some(st) = self.scrolls.get_mut(&id) {
+             let before = st.offset;
+@@ -490,6 +534,7 @@ impl<S: 'static> Runtime<S> {
+         self.drop_scroll_holds();
+         self.dismiss_help();
+         let Some(id) = self.scroll_at(x, y) else { return };
++        self.cancel_owned_wrap_scroll(id);
+         if let Some(st) = self.scrolls.get_mut(&id) {
+             st.mode = ScrollMode::Momentum { v: -velocity };
+             log_event!(self, "fling {velocity:.0}");
+diff --git a/crates/rune/src/runtime/input/press_repeat.rs b/crates/rune/src/runtime/input/press_repeat.rs
+index 218c22b0253d0fcdd9d80fd915db0cacd1382f68..16e7c3adf2555c2e65af46b59fdfc3cd8c8278b1 100644
+--- a/crates/rune/src/runtime/input/press_repeat.rs
++++ b/crates/rune/src/runtime/input/press_repeat.rs
+@@ -118,7 +118,7 @@ impl<S: 'static> Runtime<S> {
+         let (x, y) = self.pointer.unwrap_or(at);
+         let [lx, ly] = self.to_local(i, x, y);
+         let (dx, dy) = (x - at.0, y - at.1);
+-        self.queue.push(Action::DragRepeat(path.to_owned(), Drag { phase: Phase::Move, x: lx, y: ly, dx, dy, window: [x, y], screen: self.screen_at(x, y), ..d }, button));
++        self.queue.push(Action::DragRepeat(path.to_owned(), Drag { phase: Phase::Move, x: lx, y: ly, dx, dy, window: [x, y], screen: self.screen_at(x, y), ..d }, button, None));
+     }
+ }
+ 
+diff --git a/crates/rune/src/runtime/interaction.rs b/crates/rune/src/runtime/interaction.rs
+index 57d4d4d865f2e4c980db010ac81c82fa9f0120da..e9aab98c4b8f16c744b066882bb6666c76ecc3a2 100644
+--- a/crates/rune/src/runtime/interaction.rs
++++ b/crates/rune/src/runtime/interaction.rs
+@@ -34,7 +34,7 @@ impl<S: 'static> Runtime<S> {
+             Action::Gesture(chain, _) => ("gesture", 2, chain.first().map(String::as_str)),
+             Action::Hover(p) => ("on_hover", 1, Some(p)),
+             Action::HoverChange(p, _) => ("on_hover_change", 1, Some(p)),
+-            Action::PointerMove(p, _) => ("on_pointer_move", 1, Some(p)),
++            Action::PointerMove(p, ..) => ("on_pointer_move", 1, Some(p)),
+             _ => return None,
+         };
+         let at = path.and_then(|p| self.index_of(p));
+diff --git a/crates/rune/src/runtime/layout_read.rs b/crates/rune/src/runtime/layout_read.rs
+index b9e09e58ce21ac38ae4df853750ec1f2ebf01158..1d9e9a8988c18af257898cedfb2a275de83c6cef 100644
+--- a/crates/rune/src/runtime/layout_read.rs
++++ b/crates/rune/src/runtime/layout_read.rs
+@@ -520,27 +520,50 @@ impl<S: 'static> Runtime<S> {
+         let mut fired = HashMap::with_capacity_and_hasher(last.len(), Default::default());
+         for i in 0..self.nodes.len() {
+             let n = &self.nodes[i];
+-            if n.handlers.get().is_none_or(|h| h.on_drawn_layout.is_none()) || self.subtree_exiting(i) { continue; }
++            let Some(handlers) = n.handlers.get().filter(|h| h.on_drawn_layout.is_some()) else { continue };
++            if self.subtree_exiting(i) { continue; }
+             let Some(&drawn) = self.drawn.get(i) else { continue };
+             let id = n.id;
+-            if self.rect_springing(i) {
+-                if let Some(old) = last.get(&id) { fired.insert(id, *old); }
++            let old = last.get(&id).copied();
++            let wrap_first = handlers.drawn_wrap_first_visible && old.is_none();
++            let wrap_reveal = handlers.drawn_wrap_first_visible
++                && self.owned_wrap_scroll_draw_candidate(i);
++            let laid = self.static_layout(i);
++            if wrap_first && (self.relayout || !self.allowed(i) || self.subtree_unmounted(i)
++                // A translating/appearing ancestor need not block an actual
++                // visible mount, but a different shape extent must settle.
++                || (drawn[2] - laid[2]).abs() > 0.5 || (drawn[3] - laid[3]).abs() > 0.5
++                || !drawn.into_iter().all(f32::is_finite) || drawn[2] <= 0.0 || drawn[3] <= 0.0
++                || self.inh_scratch.get(i).is_none_or(|h| h.opacity <= 0.0)
++                || !self.shown_box(i).is_some_and(|[l, t, r, b]| {
++                    r.min(self.viewport.0) > l.max(0.0) && b.min(self.viewport.1) > t.max(0.0)
++                }))
++            {
++                // Not visible yet. In particular, don't mark this owner
++                // reported while it is still clipped or entering offscreen.
+                 continue;
+             }
+-            let laid = self.static_layout(i);
+-            let old = last.get(&id).copied();
+-            if !moved(old.map(|o| o.0), Some(drawn)) {
++            if !wrap_first && !wrap_reveal && self.rect_springing(i) {
++                if let Some(old) = old { fired.insert(id, old); }
++                continue;
++            }
++            if !wrap_reveal && !moved(old.map(|o| o.0), Some(drawn)) {
+                 fired.insert(id, old.unwrap_or((drawn, laid)));
+                 continue;
+             }
+             let external = old.is_some_and(|(_, l)| !moved(Some(l), Some(laid)));
+-            if quiet && !external {
++            if quiet && !external && !wrap_first && !wrap_reveal {
+                 fired.insert(id, (drawn, laid));
+                 continue;
+             }
+             let path = n.path.clone();
+             self.queue.retain(|a| !matches!(a, Action::DrawnLayout(p, ..) if *p == path));
+-            self.queue.push(Action::DrawnLayout(path, drawn, external));
++            let owner = crate::runtime::DrawnWrapOwner {
++                path: path.clone(), node: id, epoch: self.wrap_read_epoch, commit: self.commits,
++                viewport: self.viewport, scale: self.env.scale,
++            };
++            self.queue.push(Action::DrawnLayout(path, drawn, external, owner));
++            if wrap_reveal { self.mark_owned_wrap_scroll_draw_queued(id); }
+             fired.insert(id, (drawn, laid));
+             queued = true;
+         }
+diff --git a/crates/rune/src/runtime/scroll/offset.rs b/crates/rune/src/runtime/scroll/offset.rs
+index c7d170b126e75888a9b202c816d7ba4eabc1ccb3..058c15e3c50c7b82f79fd2dd65270a662ab48971 100644
+--- a/crates/rune/src/runtime/scroll/offset.rs
++++ b/crates/rune/src/runtime/scroll/offset.rs
+@@ -122,7 +122,7 @@ impl<S: 'static> Runtime<S> {
+ 
+     /// The viewport keyed (or pathed) `key`, or the nearest one around it, that scrolls
+     /// horizontally (`x`) or vertically (`y`).
+-    fn scroll_viewport_on(&self, key: &str, x: bool, y: bool) -> Option<usize> {
++    pub(super) fn scroll_viewport_on(&self, key: &str, x: bool, y: bool) -> Option<usize> {
+         let i = self.nodes.iter().enumerate()
+             .position(|(i, n)| n.named(key) && !self.subtree_exiting(i))
+             .or_else(|| self.highlight_target_in(&self.nodes, None, key).map(|(i, _)| i))?;
+diff --git a/crates/rune/src/runtime/scroll/touch.rs b/crates/rune/src/runtime/scroll/touch.rs
+index 84dda68bb41202bf3e0546ea39c3d168e106407b..2c2c1a7795f5e77202dc4fce1688a5e4e2820d68 100644
+--- a/crates/rune/src/runtime/scroll/touch.rs
++++ b/crates/rune/src/runtime/scroll/touch.rs
+@@ -212,17 +212,20 @@ impl<S: 'static> Runtime<S> {
+         for effect in effects {
+             match effect {
+                 TouchEffect::Halt(id) => {
++                    self.cancel_owned_wrap_scroll(id);
+                     if let Some(st) = self.scrolls.get_mut(&id) { st.halt(); }
+                 }
+                 TouchEffect::StopAcross(id) => {
+                     if let Some(st) = self.scrolls.get_mut(&id) { st.x.v = 0.0; }
+                 }
+                 TouchEffect::Fling { id, horizontal, velocity } => {
++                    self.cancel_owned_wrap_scroll(id);
+                     let Some(st) = self.scrolls.get_mut(&id) else { continue };
+                     let v = f64::from(velocity.clamp(-8000.0, 8000.0));
+                     if horizontal { st.x.v = st.x.toward(v) as f32 } else { st.mode = ScrollMode::Momentum { v: -v as f32 } }
+                 }
+                 TouchEffect::Pan { id, origin, horizontal, d } => {
++                    self.cancel_owned_wrap_scroll(id);
+                     let Some(st) = self.scrolls.get_mut(&id) else { continue };
+                     let toward = if horizontal { st.x.toward(f64::from(d)) } else { -f64::from(d) };
+                     let (offset, max) = st.axis(horizontal);
+diff --git a/crates/rune/src/runtime/selection/click.rs b/crates/rune/src/runtime/selection/click.rs
+index ce44d6ea12889ab97005c0f306c2e9d945a6a6b0..035dcba4ad9b6ef40fb1376e192dee3c34b7df77 100644
+--- a/crates/rune/src/runtime/selection/click.rs
++++ b/crates/rune/src/runtime/selection/click.rs
+@@ -178,6 +178,8 @@ impl<S: 'static> Runtime<S> {
+             data: 0.0,
+             clicks: u32::from(clicks),
+             cancelled: false,
++            primary_lease: None,
++            primary_sequence: None,
+             window: [x, y],
+             screen: self.screen_at(x, y),
+         };
+diff --git a/crates/rune/src/runtime/selection/selectable.rs b/crates/rune/src/runtime/selection/selectable.rs
+index 4d643c0704f252723ed3578ab6c1e439036c9c7e..61a7cc3e639d223a462b077e61e7de2ad9604e22 100644
+--- a/crates/rune/src/runtime/selection/selectable.rs
++++ b/crates/rune/src/runtime/selection/selectable.rs
+@@ -16,6 +16,8 @@
+ //! decides what copying a selection inside it takes.
+ use super::*;
+ use std::ops::Range;
++#[path = "wrapped_vertical.rs"]
++pub(super) mod wrapped_vertical;
+ 
+ /// A secondary press outside the selection selects the word under it first: AppKit text does,
+ /// Chromium on Windows and Linux doesn't.
+@@ -551,6 +553,315 @@ impl<S: 'static> Runtime<S> {
+         self.sync_selection_pins();
+     }
+ 
++    /// Reads a committed, wrapped authored label's original UTF-8 byte and upstream affinity
++    /// (true for upstream) at a window point. The owner must be unique, and the label
++    /// must be unique among its live strict descendants or named by literal path. This diagnostic read is
++    /// not a transaction callback and does not edit or expose the label's bytes.
++    pub fn committed_wrapped_text_hit(
++        &self, owner: &str, label: &str, x: f32, y: f32,
++    ) -> Option<(usize, bool)> {
++        if self.env.scale != self.window_scale() || !x.is_finite() || !y.is_finite()
++            || x < 0.0 || y < 0.0 || x >= self.viewport.0 || y >= self.viewport.1
++        {
++            return None;
++        }
++        let i = self.plain_wrapped_label(owner, label)?;
++        if !self.node_contains(i, x, y) { return None; }
++        let n = &self.nodes[i];
++        let (spec, layout) = (n.text.as_ref()?, n.text_layout.as_ref()?);
++        let s = self.env.scale;
++        let z = *self.drawn_scale.get(i)?;
++        let (rect, x, y) = self.unturned_box_and_point(i, x, y);
++        let [ox, oy] = links::origin(n, spec, layout, rect, s, z);
++        let (dx, dy) = ((x - ox) * s, (y - oy) * s);
++        // Avoid clamping blank space above/below the committed line bands.
++        if !layout.lines().any(|line| {
++            let m = line.metrics();
++            dy >= m.block_min_coord && dy < m.block_max_coord
++        }) {
++            return None;
++        }
++        let cur = crate::text::cursor_from_point(layout, dx, dy);
++        spec.content.is_char_boundary(cur.index()).then_some((
++            cur.index(), cur.affinity() == parley::layout::Affinity::Upstream,
++        ))
++    }
++
++    /// Inverse of the wrapped hit on the same committed layout. The zero-based
++    /// visual row and caret rectangle are in window points, not physical pixels.
++    ///
++    /// Only supports ordinary authored labels. The custom owner must pass its
++    /// own IME composition flag: Rune cannot infer an app-owned text model.
++    pub fn committed_wrapped_caret(
++        &self, target: &crate::runtime::WrappedHitTarget, byte: usize,
++        upstream: bool, owner_composing: bool,
++    ) -> Option<(usize, [f32; 4])> {
++        use parley::{editing::Cursor, layout::Affinity};
++        use unicode_segmentation::UnicodeSegmentation;
++
++        if owner_composing || self.relayout || target.viewport != self.viewport
++            || target.scale != self.env.scale || self.env.scale != self.window_scale()
++        {
++            return None;
++        }
++        self.wrapped_target_is_current(target)?;
++        let i = self.plain_wrapped_label(&target.owner, &target.label)?;
++        let n = &self.nodes[i];
++        let (spec, layout) = (n.text.as_ref()?, n.text_layout.as_ref()?);
++        if byte != spec.content.len()
++            && !spec.content.grapheme_indices(true).any(|(boundary, _)| boundary == byte)
++        {
++            return None;
++        }
++        let affinity = if upstream { Affinity::Upstream } else { Affinity::Downstream };
++        let cursor = Cursor::from_byte_index(layout, byte, affinity);
++        if cursor.index() != byte { return None; }
++        let s = self.env.scale;
++        let geometry = crate::text::cursor_geometry(&cursor, layout, s);
++        let [gx, gy, gr, gb] =
++            [geometry.x0, geometry.y0, geometry.x1, geometry.y1].map(|v| v as f32);
++        if ![gx, gy, gr, gb].into_iter().all(f32::is_finite) || gr <= gx || gb <= gy {
++            return None;
++        }
++        let row = layout.lines().position(|line| {
++            let m = line.metrics();
++            let center = (gy + gb) * 0.5;
++            center >= m.block_min_coord && center < m.block_max_coord
++        })?;
++        let (rect, _, _) = self.unturned_box_and_point(i, 0.0, 0.0);
++        let [ox, oy] = links::origin(n, spec, layout, rect, s, 1.0);
++        let (x, y, w, h) = (ox + gx / s, oy + gy / s, (gr - gx) / s, (gb - gy) / s);
++        let clip = self.shown_box(i)?;
++        // Allow the caret stroke's right edge at the text edge, but don't
++        // report rows which are only offscreen or clipped by the scroll view.
++        if x + w <= clip[0] || x > clip[2] || y + h <= clip[1] || y >= clip[3]
++            || x + w <= 0.0 || x >= self.viewport.0 || y + h <= 0.0 || y >= self.viewport.1
++        {
++            return None;
++        }
++        Some((row, [x, y, w, h]))
++    }
++
++    /// Visible selection boxes from the same committed authored layout used
++    /// by the wrapped hit and caret reads. Endpoints are original grapheme
++    /// insertion bytes of this one logical label, in either direction.
++    /// Each pair holds the zero-based visual row and clipped window-point
++    /// rectangle. A bidi row may have several boxes. Equal endpoints are
++    /// empty even if their distinct affinities place carets on separate rows.
++    ///
++    /// An invalid token, unsupported label or active owner IME returns None.
++    /// An admitted selection with no visible portion returns Some(empty).
++    pub fn committed_wrapped_selection(
++        &self, target: &crate::runtime::WrappedHitTarget, anchor: usize,
++        head: usize, owner_composing: bool,
++    ) -> Option<Vec<(usize, [f32; 4])>> {
++        use unicode_segmentation::UnicodeSegmentation;
++
++        if owner_composing || self.relayout || target.viewport != self.viewport
++            || target.scale != self.env.scale || self.env.scale != self.window_scale()
++        {
++            return None;
++        }
++        self.wrapped_target_is_current(target)?;
++        let i = self.plain_wrapped_label(&target.owner, &target.label)?;
++        let n = &self.nodes[i];
++        let (spec, layout) = (n.text.as_ref()?, n.text_layout.as_ref()?);
++        if ![anchor, head].into_iter().all(|byte| spec.content.is_char_boundary(byte)
++            && (byte == spec.content.len()
++                || spec.content.grapheme_indices(true).any(|(boundary, _)| boundary == byte)))
++        {
++            return None;
++        }
++        if anchor == head { return Some(Vec::new()); }
++        let scale = self.env.scale;
++        let (rect, _, _) = self.unturned_box_and_point(i, 0.0, 0.0);
++        let [ox, oy] = links::origin(n, spec, layout, rect, scale, 1.0);
++        let Some([left, top, right, bottom]) = self.shown_box(i) else {
++            return Some(Vec::new());
++        };
++        let clip = [left.max(0.0), top.max(0.0), right.min(self.viewport.0), bottom.min(self.viewport.1)];
++        let mut visible = Vec::new();
++        for (box_, row) in crate::text::range_boxes(layout, anchor.min(head), anchor.max(head), false) {
++            let raw = [
++                ox + box_.x0 as f32 / scale, oy + box_.y0 as f32 / scale,
++                ox + box_.x1 as f32 / scale, oy + box_.y1 as f32 / scale,
++            ];
++            if !raw.into_iter().all(f32::is_finite) { return None; }
++            let x = raw[0].max(clip[0]);
++            let y = raw[1].max(clip[1]);
++            let right = raw[2].min(clip[2]);
++            let bottom = raw[3].min(clip[3]);
++            if right > x && bottom > y {
++                visible.push((row, [x, y, right - x, bottom - y]));
++            }
++        }
++        Some(visible)
++    }
++
++    /// Read one complete viewport batch before any app callback changes it.
++    /// Every token must name a distinct authored line under the same exact
++    /// owner/committed frame. Invalid ranges or budget overflow reject the
++    /// whole request; no partial callback or mixed-epoch geometry.
++    pub fn committed_wrapped_viewport(
++        &self, lines: &[crate::runtime::WrappedViewportLine], owner_composing: bool,
++    ) -> Option<Vec<crate::runtime::WrappedViewportGeometry>> {
++        use crate::runtime::{WrappedViewportGeometry, WrappedViewportRow};
++        use unicode_segmentation::UnicodeSegmentation;
++
++        if owner_composing || lines.is_empty() || lines.len() > 64
++            || self.relayout || self.env.scale != self.window_scale()
++        {
++            return None;
++        }
++        let root = &lines.first()?.target;
++        let mut seen = Vec::with_capacity(lines.len());
++        let mut bytes = 0usize;
++        // Validate cheap work bounds first, including bytes for hidden rows.
++        for line in lines {
++            let token = &line.target;
++            if token.owner_id != root.owner_id || token.owner != root.owner
++                || token.viewport != self.viewport || token.scale != self.env.scale
++                || line.ranges.len() > 8 || seen.contains(&token.label_id)
++            {
++                return None;
++            }
++            self.wrapped_target_is_current(token)?;
++            let i = self.plain_wrapped_label(&token.owner, &token.label)?;
++            let len = self.nodes[i].text.as_ref()?.content.len();
++            bytes = bytes.checked_add(len)?;
++            if len > 65_536 || bytes > 262_144 { return None; }
++            seen.push(token.label_id);
++        }
++
++        let mut out = Vec::with_capacity(lines.len());
++        let mut rows_seen = 0usize;
++        let mut boxes_seen = 0usize;
++        for line in lines {
++            let token = &line.target;
++            let i = self.plain_wrapped_label(&token.owner, &token.label)?;
++            let n = &self.nodes[i];
++            let (spec, layout) = (n.text.as_ref()?, n.text_layout.as_ref()?);
++            let s = self.env.scale;
++            let (rect, _, _) = self.unturned_box_and_point(i, 0.0, 0.0);
++            let [_, oy] = links::origin(n, spec, layout, rect, s, 1.0);
++            let clip = self.shown_box(i);
++            let mut rows = Vec::new();
++            for (visual_row, row) in layout.lines().enumerate() {
++                rows_seen += 1;
++                if rows_seen > 2048 { return None; }
++                let Some([left, top, right, bottom]) = clip else { continue; };
++                let m = row.metrics();
++                let x = left.max(0.0);
++                let r = right.min(self.viewport.0);
++                let y = (oy + m.block_min_coord / s).max(top).max(0.0);
++                let b = (oy + m.block_max_coord / s).min(bottom).min(self.viewport.1);
++                if r > x && b > y {
++                    rows.push(WrappedViewportRow {
++                        visual_row, bytes: row.text_range(), window_rect: [x, y, r - x, b - y],
++                    });
++                }
++            }
++            let caret = if let Some((byte, upstream)) = line.caret {
++                if !spec.content.is_char_boundary(byte) || (byte != spec.content.len()
++                    && !spec.content.grapheme_indices(true).any(|(edge, _)| edge == byte))
++                {
++                    return None;
++                }
++                self.committed_wrapped_caret(token, byte, upstream, false)
++            } else { None };
++            let mut ranges = Vec::with_capacity(line.ranges.len());
++            for &(anchor, head) in &line.ranges {
++                let boxes = self.committed_wrapped_selection(token, anchor, head, false)?;
++                boxes_seen = boxes_seen.checked_add(boxes.len())?;
++                if boxes_seen > 4096 { return None; }
++                ranges.push(boxes);
++            }
++            out.push(WrappedViewportGeometry { rows, caret, ranges });
++        }
++        Some(out)
++    }
++
++    pub(in crate::runtime) fn drawn_wrap_owner_is_current(
++        &self, owner: &crate::runtime::DrawnWrapOwner,
++    ) -> bool {
++        !self.dirty && !self.relayout && owner.commit == self.commits
++            && owner.epoch.checked_add(1) == Some(self.wrap_read_epoch)
++            && owner.viewport == self.viewport && owner.scale == self.env.scale
++            && self.env.scale == self.window_scale()
++            && self.unique_wrapped_key(&owner.path).is_some_and(|i| {
++                self.nodes[i].id == owner.node && self.allowed(i)
++                    && !self.subtree_exiting(i) && !self.subtree_unmounted(i)
++            })
++    }
++
++    pub(in crate::runtime) fn committed_drawn_wrapped_viewport(
++        &self, owner: &crate::runtime::DrawnWrapOwner,
++        candidates: &[crate::runtime::DrawnWrappedViewportLine],
++    ) -> Option<Vec<(usize, crate::runtime::WrappedViewportGeometry)>> {
++        use crate::runtime::WrappedViewportLine;
++
++        if candidates.is_empty() || candidates.len() > 64
++            || !self.drawn_wrap_owner_is_current(owner)
++        {
++            return None;
++        }
++        let mut indexes = Vec::with_capacity(candidates.len());
++        let mut lines = Vec::with_capacity(candidates.len());
++        for (index, line) in candidates.iter().enumerate() {
++            // Invalid/foreign if not an authored descendant. Only visibility
++            // is allowed to turn a candidate into an omission.
++            let i = self.plain_wrapped_label(&owner.path, &line.label)?;
++            let Some([l, t, r, b]) = self.shown_box(i) else { continue; };
++            if r.min(self.viewport.0) <= l.max(0.0) || b.min(self.viewport.1) <= t.max(0.0) {
++                continue;
++            }
++            let target = self.bind_wrapped_hit(&owner.path, &line.label)?;
++            if line.ranges.len() > 8 { return None; }
++            indexes.push(index);
++            lines.push(WrappedViewportLine {
++                target, caret: line.caret, ranges: line.ranges.clone(),
++            });
++        }
++        if lines.is_empty() { return Some(Vec::new()); }
++        Some(indexes.into_iter().zip(self.committed_wrapped_viewport(&lines, false)?).collect())
++    }
++
++    fn plain_wrapped_label(&self, owner: &str, label: &str) -> Option<usize> {
++        let owner = self.unique_wrapped_key(owner)?;
++        let i = self.wrapped_label_under(owner, label)?;
++        let ancestry = |i| std::iter::successors(Some(i), |&j: &usize| self.nodes[j].parent);
++        if owner == i || !ancestry(i).any(|j| j == owner)
++            || !self.allowed(i) || self.subtree_exiting(i) || self.subtree_unmounted(i)
++            || ancestry(i).any(|j| {
++                let n = &self.nodes[j];
++                n.inert || n.input.is_some() || n.vis.clip_corners.is_some()
++                    || n.vis.cutout.is_some() || n.static_scale != 1.0 || n.scale_track
++                    || n.text.as_ref().is_some_and(|t| t.redacted || t.cold.secure_revealed)
++                    || self.inh_scratch.get(j).is_none_or(|h| h.opacity <= 0.0 || h.turn != 0)
++            })
++        {
++            return None;
++        }
++        let n = &self.nodes[i];
++        let (spec, layout) = (n.text.as_ref()?, n.text_layout.as_ref()?);
++        if !spec.wrap || spec.content.is_empty() || spec.content.contains(['\r', '\n'])
++            || spec.truncate || spec.truncate_fade || spec.max_lines != 0
++            || spec.case.is_some() || spec.source.is_some() || n.elided.is_some()
++            || spec.cold.live.is_some() || spec.cold.advance_in.is_some()
++            || layout.inline_boxes().next().is_some()
++            || !spec.cold.blocks.is_empty() || !spec.cold.soft_breaks.is_empty()
++            || !spec.cold.pills.is_empty()
++        {
++            return None;
++        }
++        let s = self.env.scale;
++        let z = *self.drawn_scale.get(i)?;
++        if !s.is_finite() || s <= 0.0 || z != 1.0 {
++            return None;
++        }
++        Some(i)
++    }
++
+     /// Byte offset of node `i`'s text under window point (x, y), where it was drawn this frame.
+     fn text_index_at(&self, i: usize, x: f32, y: f32) -> Option<usize> {
+         let n = &self.nodes[i];
+@@ -601,7 +912,7 @@ impl<S: 'static> Runtime<S> {
+     /// none does. Text clipped out of sight can lie under the words that show (a folded part
+     /// above them, or the hidden lines of a long folded prompt), and a drag that reached it
+     /// selected everything between it and the press.
+-    fn shown_box(&self, j: usize) -> Option<[f32; 4]> {
++    pub(in crate::runtime) fn shown_box(&self, j: usize) -> Option<[f32; 4]> {
+         let r = self.drawn_box(j);
+         if self.inh_scratch.len() != self.nodes.len() || self.drawn.get(j).is_none_or(|d| d[2] <= 0.0 && d[3] <= 0.0) {
+             return Some(r);
+diff --git a/crates/rune/src/runtime/selection/wrapped_vertical.rs b/crates/rune/src/runtime/selection/wrapped_vertical.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d95e658e855bec01dc399bd0fa8b53dd6b7190f
+--- /dev/null
++++ b/crates/rune/src/runtime/selection/wrapped_vertical.rs
+@@ -0,0 +1,414 @@
++//! Committed, bounded visual-row resolution for an app-owned wrapped editor.
++use super::*;
++
++impl<S: 'static> Runtime<S> {
++    /// Resolve the next painted visual caret against one immutable frame.
++    /// The optional token names the adjacent authored logical line, in the
++    /// caller's document order. It is consulted only at a true logical edge;
++    /// a clipped row never masquerades as that edge. No scrolling or edits.
++    /// Returns (crossed to adjacent label, UTF-8 byte, upstream, preferred X).
++    pub fn committed_wrapped_vertical(
++        &self, source: &WrappedHitTarget, byte: usize, upstream: bool,
++        adjacent: Option<&WrappedHitTarget>, down: bool, goal_x: Option<f32>,
++        owner_composing: bool,
++    ) -> Option<(bool, usize, bool, f32)> {
++        let (row, rect) = self.committed_wrapped_caret(source, byte, upstream, owner_composing)?;
++        let goal = goal_x.unwrap_or(rect[0]);
++        if !goal.is_finite() { return None; }
++        let source_index = self.plain_wrapped_label(&source.owner, &source.label)?;
++        let count = self.nodes[source_index].text_layout.as_ref()?.lines().count();
++        let wanted = if down { row.checked_add(1).filter(|next| *next < count) } else { row.checked_sub(1) };
++        let (target, next, crossed) = match wanted {
++            Some(next) => (source, next, false),
++            None => {
++                let other = adjacent?;
++                self.wrapped_target_is_current(other)?;
++                if source.owner_id != other.owner_id || source.owner != other.owner
++                    || source.label_id == other.label_id
++                {
++                    return None;
++                }
++                let i = self.plain_wrapped_label(&other.owner, &other.label)?;
++                let next = if down { 0 } else {
++                    self.nodes[i].text_layout.as_ref()?.lines().count().checked_sub(1)?
++                };
++                (other, next, true)
++            }
++        };
++        let (destination, affinity) = self.resolve_wrapped_vertical_row(target, next, goal, owner_composing)?;
++        Some((crossed, destination, affinity, goal))
++    }
++
++    fn resolve_wrapped_vertical_row(&self, target: &WrappedHitTarget, next: usize, goal: f32,
++        owner_composing: bool) -> Option<(usize, bool)> {
++        let mut rows = self.committed_wrapped_viewport(&[WrappedViewportLine {
++            target: target.clone(), caret: None, ranges: Vec::new(),
++        }], owner_composing)?;
++        let [l, t, w, h] = rows.pop()?.rows.into_iter()
++            .find(|row| row.visual_row == next)?.window_rect;
++        if ![l, t, w, h].into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 {
++            return None;
++        }
++        // The target row may be narrower than the desired goal. Keep goal
++        // unchanged for the following command; clamp only this one hit.
++        let x = goal.clamp(l, l + w - w.min(0.01) * 0.5);
++        let y = t + h * 0.5;
++        let (destination, affinity) = self.resolve_wrapped_hit(target, x, y)?;
++        let (inverse_row, _) = self.committed_wrapped_caret(target, destination, affinity, owner_composing)?;
++        (next == inverse_row).then_some((destination, affinity))
++    }
++}
++
++// The first seam of a two-phase reveal. A plan retains only mount identities
++// and a weak identity of shaping; it cannot retain a current hit token.
++#[allow(dead_code)] // Consumed by the separate authenticated transaction.
++pub(in crate::runtime) struct WrappedRevealPlan {
++    owner: String,
++    label: String,
++    owner_id: rune_motion::NodeId,
++    label_id: rune_motion::NodeId,
++    viewport_id: rune_motion::NodeId,
++    focus_epoch: u64,
++    from_epoch: u64,
++    scale: f32,
++    clip: [f32; 4],
++    layout: std::rc::Weak<parley::Layout<crate::text::Ink>>,
++    row: usize,
++    goal: f32,
++    offset: f32,
++}
++
++#[allow(dead_code)] // This proof does not yet install a keyboard continuation.
++impl<S: 'static> Runtime<S> {
++    /// Describe a single same-label visual row that is missing only below or
++    /// above the actual nearest focused scroll viewport. No app callback,
++    /// scrolling, hidden insertion-byte resolution or model changes here.
++    pub(in crate::runtime) fn plan_wrapped_vertical_reveal(
++        &self, focus_key: &str, source: &WrappedHitTarget, byte: usize, upstream: bool,
++        down: bool, goal: Option<f32>, owner_composing: bool,
++    ) -> Option<WrappedRevealPlan> {
++        let (row, rect) = self.committed_wrapped_caret(source, byte, upstream, owner_composing)?;
++        let i = self.plain_wrapped_label(&source.owner, &source.label)?;
++        let viewport = self.viewport_of(i)?;
++        if !self.wrap_reveal_has_focus(viewport, focus_key) { return None; }
++        let node = &self.nodes[i];
++        let layout = node.text_layout.as_ref()?;
++        let next = if down { row.checked_add(1)? } else { row.checked_sub(1)? };
++        let next_line = layout.lines().nth(next)?;
++        let metric = next_line.metrics();
++        let (drawn, _, _) = self.unturned_box_and_point(i, 0.0, 0.0);
++        let [_, origin] = links::origin(node, node.text.as_ref()?, layout, drawn, self.env.scale, 1.0);
++        let (top, bottom) = (origin + metric.block_min_coord / self.env.scale,
++            origin + metric.block_max_coord / self.env.scale);
++        let clip = self.shown_box(viewport)?;
++        let label_clip = self.shown_box(i)?;
++        let [_, a, _, b] = clip;
++        // Reject nested clips, window clipping and collapsed rows. We have a
++        // proof only when this viewport itself is the limiting Y edge.
++        if !clip.into_iter().all(f32::is_finite) || !top.is_finite() || !bottom.is_finite()
++            || bottom <= top || b - a < bottom - top || a < 0.0 || b > self.viewport.1
++            || if down { top < b || (label_clip[3] - b).abs() > 0.05 }
++               else { bottom > a || (label_clip[1] - a).abs() > 0.05 }
++        {
++            return None;
++        }
++        let st = self.scrolls.get(&self.nodes[viewport].id)?;
++        let shown = st.drawn.y();
++        if !shown.is_finite() || (f64::from(shown) - st.offset).abs() > 0.05 { return None; }
++        let offset = (f64::from(shown + if down { bottom - b } else { top - a }))
++            .clamp(0.0, st.max) as f32;
++        // Check the clamped move actually brings the complete target row
++        // inside; never keep requesting a reveal a boundary cannot satisfy.
++        let delta = offset - shown;
++        if !offset.is_finite() || delta.abs() <= 0.05
++            || top - delta < a - 0.05 || bottom - delta > b + 0.05
++        {
++            return None;
++        }
++        let goal = goal.unwrap_or(rect[0]);
++        if !goal.is_finite() { return None; }
++        Some(WrappedRevealPlan {
++            owner: source.owner.clone(), label: source.label.clone(),
++            owner_id: source.owner_id, label_id: source.label_id, viewport_id: self.nodes[viewport].id,
++            focus_epoch: self.wrap_focus_epoch, from_epoch: self.wrap_read_epoch, scale: self.env.scale,
++            clip, layout: std::rc::Rc::downgrade(layout), row: next, goal, offset,
++        })
++    }
++
++    fn wrap_reveal_has_focus(&self, viewport: usize, focus_key: &str) -> bool {
++        let n = &self.nodes[viewport];
++        self.window_focused != Some(false) && self.focus.path() == Some(n.path.as_str())
++            && n.key.as_deref() == Some(focus_key) && self.allowed(viewport)
++            && !self.subtree_exiting(viewport) && !self.subtree_unmounted(viewport)
++    }
++
++    /// Resolve a consumed plan only from the new presentation. The host must
++    /// additionally revalidate its document/selection and cancel conflicting
++    /// requests. No old token or window point survives the reveal.
++    pub(in crate::runtime) fn finish_wrapped_vertical_reveal(
++        &self, focus_key: &str, plan: WrappedRevealPlan, owner_composing: bool,
++    ) -> Option<(usize, bool, f32)> {
++        if owner_composing || self.wrap_read_epoch <= plan.from_epoch
++            || self.wrap_focus_epoch != plan.focus_epoch || self.env.scale != plan.scale
++        { return None; }
++        let current = self.bind_wrapped_hit(&plan.owner, &plan.label)?;
++        if (current.owner_id, current.label_id) != (plan.owner_id, plan.label_id) { return None; }
++        let i = self.plain_wrapped_label(&plan.owner, &plan.label)?;
++        let v = self.viewport_of(i)?;
++        if self.nodes[v].id != plan.viewport_id || !self.wrap_reveal_has_focus(v, focus_key)
++            || self.shown_box(v)? != plan.clip
++            || !plan.layout.ptr_eq(&std::rc::Rc::downgrade(self.nodes[i].text_layout.as_ref()?))
++        { return None; }
++        let st = self.scrolls.get(&plan.viewport_id)?;
++        if (st.drawn.y() - plan.offset).abs() > 0.05 { return None; }
++        let (byte, affinity) = self.resolve_wrapped_vertical_row(&current, plan.row, plan.goal, false)?;
++        Some((byte, affinity, plan.goal))
++    }
++}
++
++#[cfg(test)]
++mod reveal_tests {
++    use super::*;
++    use crate::{Cx, El, Env, ScrollSpec, col, text};
++    use unicode_segmentation::UnicodeSegmentation;
++
++    const SOURCE: &str = "SELECT 界e\u{301} one two three long enough words to wrap at least three times";
++    fn view(_: &(), _: &mut Cx<()>) -> El {
++        col().child(col().key("viewport").w(100.0).h(31.0)
++            .focusable(true).scroll(ScrollSpec { stick_bottom: false })
++            .child(col().key("editor").w_full()
++                .child(text(SOURCE).key("authored").w_full().wrap_anywhere())))
++            .child(col().key("elsewhere").w(20.0).h(20.0).focusable(true))
++    }
++
++    fn fixture() -> Runtime<()> {
++        let mut rt = Runtime::new((), view, (210.0, 110.0), Env::new(false, 1.0));
++        rt.window_focus(true);
++        rt.frame(0.016);
++        rt.update(|_, tx| tx.focus("viewport", false));
++        for _ in 0..4 { rt.frame(0.016); }
++        rt
++    }
++
++    fn plan(rt: &Runtime<()>) -> WrappedRevealPlan {
++        let token = rt.bind_wrapped_hit("editor", "authored").unwrap();
++        SOURCE.grapheme_indices(true).find_map(|(byte, _)| {
++            rt.plan_wrapped_vertical_reveal("viewport", &token, byte, false, true, None, false)
++        }).expect("visible source and a real neighboring shaped row wholly clipped below")
++    }
++
++    #[test]
++    fn same_label_reveal_plan_matches_only_new_presentation_and_retains_goal() {
++        let mut rt = fixture();
++        assert!(rt.finish_wrapped_vertical_reveal("viewport", plan(&rt), false).is_none(),
++            "same presentation cannot supply the target");
++        let planned = plan(&rt);
++        let (expected_row, expected_offset, expected_goal) = (planned.row, planned.offset, planned.goal);
++        assert!(expected_row > 0 && expected_offset > 0.0);
++        // Invoke the existing scroll transaction directly to test only the
++        // provider seam; this is not a test of application keyboard wiring.
++        rt.update(|_, tx| tx.scroll_to_y("viewport", expected_offset));
++        for _ in 0..4 { rt.frame(0.016); }
++        let (byte, affinity, goal) = rt.finish_wrapped_vertical_reveal("viewport", planned, false).unwrap();
++        assert_eq!(goal, expected_goal);
++        let token = rt.bind_wrapped_hit("editor", "authored").unwrap();
++        assert_eq!(rt.committed_wrapped_caret(&token, byte, affinity, false).unwrap().0, expected_row);
++    }
++
++    #[test]
++    fn same_label_reveal_plan_rejects_focus_departure_and_return() {
++        let mut rt = fixture();
++        let planned = plan(&rt);
++        let offset = planned.offset;
++        rt.update(|_, tx| tx.focus("elsewhere", false));
++        rt.frame(0.016);
++        rt.update(|_, tx| {
++            tx.focus("viewport", false);
++            tx.scroll_to_y("viewport", offset);
++        });
++        for _ in 0..4 { rt.frame(0.016); }
++        assert!(rt.finish_wrapped_vertical_reveal("viewport", planned, false).is_none());
++    }
++
++    #[test]
++    fn real_scroll_destination_is_the_only_owner_that_can_issue_wrap_receipt() {
++        let mut rt = fixture();
++        let p = plan(&rt);
++        let expected = p.offset;
++        let id = p.viewport_id;
++        let serial = rt.arm_owned_wrap_scroll("viewport", p).unwrap();
++        assert!(rt.pending_wrap_scroll.as_ref().unwrap().applied_epoch.is_none());
++        rt.frame(0.016);
++        let accepted = rt.pending_wrap_scroll.as_ref().expect("owned jump won the destination stage");
++        assert_eq!(accepted.serial, serial);
++        assert_eq!(accepted.applied_epoch, Some(rt.wrap_read_epoch));
++        assert!((rt.scrolls[&id].offset - f64::from(expected)).abs() <= 0.05);
++        rt.key(crate::KeyEvent { key: crate::Key::Left, mods: crate::Mods::default() });
++        rt.frame(0.016);
++        assert!(rt.pending_wrap_scroll.is_none(), "newer actual key retires a previously applied receipt");
++    }
++
++    #[test]
++    fn owned_wrap_receipt_rejects_wheel_or_competing_tx_even_at_same_offset() {
++        let mut rt = fixture();
++        let p = plan(&rt);
++        let id = p.viewport_id;
++        let before = rt.scrolls[&id].offset;
++        assert_eq!(before, 0.0);
++        rt.arm_owned_wrap_scroll("viewport", p).unwrap();
++        let [x, y, w, h] = rt.presented("viewport").unwrap().0;
++        rt.wheel(x + w * 0.5, y + h * 0.5, 500.0);
++        assert_eq!(rt.scrolls[&id].offset, before, "real wheel remained clamped");
++        assert!(rt.pending_wrap_scroll.is_none(), "wheel intention still cancelled the owned request");
++
++        let p = plan(&rt);
++        let same = p.offset;
++        rt.arm_owned_wrap_scroll("viewport", p).unwrap();
++        rt.update(|_, tx| tx.scroll_to_y("viewport", same));
++        rt.frame(0.016);
++        assert!((rt.scrolls[&id].offset - f64::from(same)).abs() <= 0.05);
++        assert!(rt.pending_wrap_scroll.is_none(), "normal Tx won at same offset; no owned receipt may exist");
++    }
++
++}
++
++// Internal, not a general scrolling API. No host producer is installed by
++// this substage; the existing scroll routes are unchanged without a slot.
++#[allow(dead_code)]
++pub(in crate::runtime) struct PendingWrappedScroll {
++    serial: u64,
++    focus: String,
++    plan: WrappedRevealPlan,
++    // Written exclusively by the scroll destination stage after it has
++    // handed the owned request to the existing exact scroll executor.
++    applied_epoch: Option<u64>,
++    draw_queued: bool,
++}
++
++impl<S: 'static> Runtime<S> {
++    #[allow(dead_code)]
++    pub(in crate::runtime) fn arm_owned_wrap_scroll(
++        &mut self, focus: &str, plan: WrappedRevealPlan,
++    ) -> Option<u64> {
++        self.pending_wrap_scroll = None;
++        if plan.from_epoch != self.wrap_read_epoch || plan.focus_epoch != self.wrap_focus_epoch {
++            return None;
++        }
++        let serial = self.wrap_scroll_serial.checked_add(1)?;
++        self.wrap_scroll_serial = serial;
++        self.pending_wrap_scroll = Some(PendingWrappedScroll {
++            serial, focus: focus.to_owned(), plan, applied_epoch: None, draw_queued: false,
++        });
++        Some(serial)
++    }
++
++    /// Scroll intention, not a comparison of raw before/after offsets:
++    /// a wheel or touch may cancel the exact viewport while at a clamp.
++    pub(in crate::runtime) fn cancel_owned_wrap_scroll(&mut self, id: rune_motion::NodeId) {
++        if self.pending_wrap_scroll.as_ref().is_some_and(|p| p.plan.viewport_id == id) {
++            self.pending_wrap_scroll = None;
++        }
++    }
++
++    pub(in crate::runtime) fn service_owned_wrap_scroll(&mut self, competing: bool) {
++        let Some(mut pending) = self.pending_wrap_scroll.take() else { return; };
++        if competing || pending.plan.focus_epoch != self.wrap_focus_epoch
++            || self.env.scale != pending.plan.scale
++        { return; }
++        if let Some(epoch) = pending.applied_epoch {
++            if epoch.checked_add(1) == Some(self.wrap_read_epoch) {
++                self.pending_wrap_scroll = Some(pending);
++            }
++            return;
++        }
++        if self.wrap_read_epoch > pending.plan.from_epoch.saturating_add(1) || self.dirty || self.relayout {
++            return;
++        }
++        let Some(i) = self.node_index.get(&pending.plan.viewport_id).copied() else { return; };
++        if !self.wrap_reveal_has_focus(i, &pending.focus)
++            || self.shown_box(i) != Some(pending.plan.clip)
++        { return; }
++        let Some(owner) = self.unique_wrapped_key(&pending.plan.owner) else { return; };
++        if self.nodes[owner].id != pending.plan.owner_id { return; }
++        let Some(label) = self.plain_wrapped_label(&pending.plan.owner, &pending.plan.label) else { return; };
++        let Some(layout) = self.nodes[label].text_layout.as_ref() else { return; };
++        if self.nodes[label].id != pending.plan.label_id
++            || !pending.plan.layout.ptr_eq(&std::rc::Rc::downgrade(layout))
++            || self.viewport_of(label) != Some(i)
++        { return; }
++        let path = self.nodes[i].path.clone();
++        if self.scroll_viewport_on(&path, false, true) != Some(i) { return; }
++        let Some(st) = self.scrolls.get(&pending.plan.viewport_id) else { return; };
++        let offset = f64::from(pending.plan.offset);
++        if (f64::from(st.drawn.y()) - st.offset).abs() > 0.05
++            || (offset - st.offset).abs() <= 0.05 || offset > st.max
++        { return; }
++
++        // The slot is removed during the one owned jump; frame-level
++        // competition has already rejected ordinary reveals/destinations.
++        // Use the existing immediate request path, not offset arithmetic.
++        self.drop_scroll_holds();
++        self.scroll_to_offsets(vec![ScrollRequest {
++            key: path, x: None, y: Some(pending.plan.offset), glide: None, anchor: false,
++        }]);
++        if self.scrolls.get(&pending.plan.viewport_id).is_some_and(|st| (st.offset - offset).abs() <= 0.05)
++            && pending.plan.focus_epoch == self.wrap_focus_epoch
++        {
++            pending.applied_epoch = Some(self.wrap_read_epoch);
++            self.pending_wrap_scroll = Some(pending);
++        }
++    }
++
++    /// Indication for the *actual* presentation reporter, never an app
++    /// update or repaint. A pending jump may request its owner report once
++    /// after the exact applied scroll is painted and the target is visible.
++    pub(in crate::runtime) fn owned_wrap_scroll_draw_candidate(&self, owner: usize) -> bool {
++        let Some(p) = self.pending_wrap_scroll.as_ref() else { return false; };
++        if p.draw_queued || p.applied_epoch != Some(self.wrap_read_epoch)
++            || self.nodes[owner].id != p.plan.owner_id || self.relayout
++            || p.plan.focus_epoch != self.wrap_focus_epoch || p.plan.scale != self.env.scale
++        { return false; }
++        let Some(v) = self.node_index.get(&p.plan.viewport_id).copied() else { return false; };
++        if !self.wrap_reveal_has_focus(v, &p.focus) || self.shown_box(v) != Some(p.plan.clip)
++            || self.scrolls.get(&p.plan.viewport_id).is_none_or(|st|
++                (st.drawn.y() - p.plan.offset).abs() > 0.05)
++        { return false; }
++        let Some(source) = self.bind_wrapped_hit(&p.plan.owner, &p.plan.label) else { return false; };
++        if (source.owner_id, source.label_id) != (p.plan.owner_id, p.plan.label_id) { return false; }
++        let Some(i) = self.plain_wrapped_label(&p.plan.owner, &p.plan.label) else { return false; };
++        self.viewport_of(i) == Some(v)
++            && self.nodes[i].text_layout.as_ref().is_some_and(|layout|
++                p.plan.layout.ptr_eq(&std::rc::Rc::downgrade(layout)))
++            && self.resolve_wrapped_vertical_row(&source, p.plan.row, p.plan.goal, false).is_some()
++    }
++
++    /// Mark only the already-proven same-owner enqueue; a later normal
++    /// renderer call in this epoch cannot schedule a second receipt report.
++    pub(in crate::runtime) fn mark_owned_wrap_scroll_draw_queued(&mut self, owner: rune_motion::NodeId) {
++        if let Some(p) = self.pending_wrap_scroll.as_mut()
++            && p.plan.owner_id == owner && p.applied_epoch == Some(self.wrap_read_epoch)
++        {
++            p.draw_queued = true;
++        }
++    }
++
++    /// Only the matching freshly drawn owner may consume the single applied
++    /// jump. Future DrawnViewport integration calls this before any app
++    /// callback dirties the frame; the app separately validates input lease.
++    #[allow(dead_code)]
++    pub(in crate::runtime) fn take_owned_wrap_scroll(
++        &mut self, serial: u64, owner: &DrawnWrapOwner,
++    ) -> Option<(usize, bool, f32, [f32; 4])> {
++        let p = self.pending_wrap_scroll.as_ref()?;
++        if p.serial != serial || !p.draw_queued || p.plan.owner_id != owner.node
++            || owner.epoch != p.applied_epoch? || !self.drawn_wrap_owner_is_current(owner)
++        {
++            return None;
++        }
++        let p = self.pending_wrap_scroll.take()?;
++        let token = self.bind_wrapped_hit(&p.plan.owner, &p.plan.label)?;
++        let (byte, affinity, goal) = self.finish_wrapped_vertical_reveal(&p.focus, p.plan, false)?;
++        let (_, rect) = self.committed_wrapped_caret(&token, byte, affinity, false)?;
++        Some((byte, affinity, goal, rect))
++    }
++}
+diff --git a/crates/rune/tests/committed_wrapped_caret.rs b/crates/rune/tests/committed_wrapped_caret.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ca3dbe3ec8103641614837f2b1c5b66842f4d051
+--- /dev/null
++++ b/crates/rune/tests/committed_wrapped_caret.rs
+@@ -0,0 +1,452 @@
++//! Synthetic geometry against the actual committed shaped editor label.
++use rune::{col, text, Cx, El, Env, Runtime, ScrollSpec};
++use unicode_segmentation::UnicodeSegmentation;
++
++const LINE: &str = "abc def ghi jkl e\u{301}🙂 mno pqr stu vwx yz trailing ";
++
++#[derive(Default)]
++struct Model { replace: bool, clipped: bool }
++
++fn view(state: &Model, _: &mut Cx<Model>) -> El {
++    let label = text(if state.replace { "replacement string" } else { LINE }.to_owned())
++        .key("line").w(76.0).wrap_anywhere();
++    col().key("editor").w(88.0).h(if state.clipped { 12.0 } else { 220.0 })
++        .scroll(ScrollSpec { stick_bottom: false }).child(label)
++}
++
++fn rt(model: Model) -> Runtime<Model> {
++    let mut rt = Runtime::new(model, view, (240.0, 240.0), Env::new(false, 1.0));
++    rt.frame(0.0);
++    rt
++}
++
++#[test]
++fn wrapped_inverse_distinguishes_affinities_and_emoji_boundaries() {
++    let rt = rt(Model::default());
++    let token = rt.bind_wrapped_hit("editor", "line").unwrap();
++    let break_geometry = LINE.grapheme_indices(true).find_map(|(byte, _)| {
++        let u = rt.committed_wrapped_caret(&token, byte, true, false)?;
++        let d = rt.committed_wrapped_caret(&token, byte, false, false)?;
++        (u.0 != d.0).then_some((u, d))
++    }).expect("at least one visible split insertion point");
++    let ((up_row, up), (down_row, down)) = break_geometry;
++    assert_eq!(up_row + 1, down_row);
++    assert!(up[1] < down[1]);
++    assert!(up[2] > 0.0 && down[3] > 0.0);
++
++    let emoji = LINE.find('🙂').unwrap();
++    assert!(rt.committed_wrapped_caret(&token, emoji, false, false).is_some());
++    assert!(rt.committed_wrapped_caret(&token, emoji + 1, false, false).is_none());
++    let combining = LINE.find('\u{301}').unwrap();
++    assert!(LINE.is_char_boundary(combining));
++    assert!(rt.committed_wrapped_caret(&token, combining, false, false).is_none());
++    assert!(rt.committed_wrapped_caret(&token, LINE.len() + 1, false, false).is_none());
++}
++
++#[test]
++fn wrapped_inverse_rejects_ime_stale_foreign_and_offscreen_rows() {
++    let mut a = rt(Model::default());
++    let other = rt(Model::default());
++    let token = a.bind_wrapped_hit("editor", "line").unwrap();
++    assert!(a.committed_wrapped_caret(&token, 0, false, false).is_some());
++    assert!(a.committed_wrapped_caret(&token, 0, false, true).is_none());
++    assert!(other.committed_wrapped_caret(&token, 0, false, false).is_none());
++    a.update(|state, _| state.replace = true);
++    assert!(a.committed_wrapped_caret(&token, 0, false, false).is_none());
++    a.frame(0.016);
++    assert!(a.committed_wrapped_caret(&token, 0, false, false).is_none());
++
++    let clipped = rt(Model { clipped: true, ..Model::default() });
++    let clipped_token = clipped.bind_wrapped_hit("editor", "line").unwrap();
++    assert!(clipped.committed_wrapped_caret(&clipped_token, LINE.len(), true, false).is_none());
++}
++
++#[test]
++fn tx_inverse_delivers_two_affinities_but_never_a_stale_or_rejected_request() {
++    use std::{cell::Cell, rc::Rc};
++
++    let mut a = rt(Model::default());
++    let token = a.bind_wrapped_hit("editor", "line").unwrap();
++    let (byte, up_row, down_row) = LINE.grapheme_indices(true).find_map(|(byte, _)| {
++        let u = a.committed_wrapped_caret(&token, byte, true, false)?;
++        let d = a.committed_wrapped_caret(&token, byte, false, false)?;
++        (u.0 != d.0).then_some((byte, u.0, d.0))
++    }).expect("fixture has one split insertion point");
++
++    for (upstream, row) in [(true, up_row), (false, down_row)] {
++        let token = a.bind_wrapped_hit("editor", "line").unwrap();
++        let seen = Rc::new(Cell::new(None));
++        let output = seen.clone();
++        a.update_if(|_, tx| {
++            tx.read_wrapped_caret::<Model>(token, byte, upstream, |state| !state.replace,
++                move |_, actual, rect| output.set(Some((actual, rect))));
++            false
++        });
++        assert_eq!(seen.get().expect("one valid delivery").0, row);
++        a.frame(0.016);
++    }
++
++    let token = a.bind_wrapped_hit("editor", "line").unwrap();
++    a.update_if(|_, tx| {
++        // This app-owned guard represents active IME or retired host lease.
++        tx.read_wrapped_caret::<Model>(token.clone(), byte, true, |_| false,
++            |_, _, _| panic!("rejected owner received geometry"));
++        false
++    });
++    a.update_if(|state, tx| {
++        state.replace = true;
++        tx.read_wrapped_caret::<Model>(token.clone(), byte, true, |_| true,
++            |_, _, _| panic!("dirty transaction received previous geometry"));
++        true
++    });
++    a.frame(0.016);
++    a.update_if(|_, tx| {
++        tx.read_wrapped_caret::<Model>(token, byte, true, |_| true,
++            |_, _, _| panic!("retired mount received geometry"));
++        false
++    });
++    let token = a.bind_wrapped_hit("editor", "line").unwrap();
++    a.set_viewport((201.0, 240.0), 1.0);
++    a.update_if(|_, tx| {
++        tx.read_wrapped_caret::<Model>(token, 0, false, |_| true,
++            |_, _, _| panic!("changed viewport received geometry"));
++        false
++    });
++}
++
++#[test]
++fn primary_down_binds_literal_mounted_path_through_unkeyed_ancestor() {
++    use rune::Phase;
++    #[derive(Default)]
++    struct State { delivered: Vec<((usize, bool), usize, [f32; 4])> }
++    fn paint(_: &State, _: &mut Cx<State>) -> El {
++        col().key("editor").w(88.0).h(220.0).child(
++            rune::row().child(text(LINE.to_owned()).key("line").w(76.0).wrap_anywhere()
++                .on_wrapped_pointer_move("editor", |_: &mut State, _, _| {})
++                .on_primary_drag_provenance(|_: &mut State, drag, tx| {
++                    if drag.phase == Phase::Down && !drag.cancelled() {
++                        assert!(tx.read_presented_held_wrap_caret::<State>(|_| true,
++                            |state, hit, row, rect| state.delivered.push((hit, row, rect))));
++                        assert!(!tx.read_presented_held_wrap_caret::<State>(|_| true,
++                            |_, _, _, _| panic!("event token was consumed")));
++                    }
++                }))
++        )
++    }
++    let mut rt = Runtime::new(State::default(), paint, (240.0, 240.0), Env::new(false, 1.0));
++    rt.window_focus(true);
++    rt.frame(0.0);
++    let line = rt.elements().into_iter()
++        .find(|node| node.key.as_deref() == Some("line")).unwrap();
++    assert!(line.path.split('/').any(|part| part.starts_with('#')));
++    let [x, y, _, _] = line.rect;
++    let (x, y) = (x + 10.0, y + 8.0);
++    let expected = rt.committed_wrapped_text_hit("editor", "line", x, y).unwrap();
++    assert_eq!(rt.committed_wrapped_text_hit("editor", &line.path, x, y), Some(expected));
++    let token = rt.bind_wrapped_hit("editor", &line.path).unwrap();
++    assert!(rt.bind_wrapped_hit("editor", "line").is_some());
++    let (row, rect) = rt.committed_wrapped_caret(&token, expected.0, expected.1, false).unwrap();
++    rt.pointer_down(x, y);
++    rt.frame(0.016);
++    rt.pointer_up(x, y);
++    rt.frame(0.016);
++    assert_eq!(rt.state.delivered, vec![(expected, row, rect)]);
++}
++
++#[test]
++fn wrapped_selection_uses_the_same_visual_rows_as_both_wrap_affinities() {
++    let rt = rt(Model::default());
++    let token = rt.bind_wrapped_hit("editor", "line").unwrap();
++    let (byte, a, b) = LINE.grapheme_indices(true).find_map(|(byte, _)| {
++        let (a, _) = rt.committed_wrapped_caret(&token, byte, true, false)?;
++        let (b, _) = rt.committed_wrapped_caret(&token, byte, false, false)?;
++        (a + 1 == b).then_some((byte, a, b))
++    }).expect("a visible wrap boundary has two caret rows");
++    assert_eq!(rt.committed_wrapped_selection(&token, byte, byte, false), Some(vec![]));
++    let boxes = rt.committed_wrapped_selection(&token, 0, LINE.len(), false).unwrap();
++    assert!(boxes.iter().any(|(row, _)| *row == a));
++    assert!(boxes.iter().any(|(row, _)| *row == b));
++    assert_eq!(rt.committed_wrapped_selection(&token, LINE.len(), 0, false), Some(boxes));
++}
++
++#[test]
++fn wrapped_selection_fails_closed_and_clips_to_its_visible_owner() {
++    let mut a = rt(Model { clipped: true, ..Model::default() });
++    let token = a.bind_wrapped_hit("editor", "line").unwrap();
++    let boxes = a.committed_wrapped_selection(&token, 0, LINE.len(), false).unwrap();
++    assert!(!boxes.is_empty());
++    assert!(boxes.iter().all(|(row, rect)| *row == 0 && rect[1] + rect[3] <= 12.01));
++    let combining = LINE.find('\u{301}').unwrap();
++    let emoji = LINE.find('🙂').unwrap();
++    for invalid in [combining, emoji + 1, LINE.len() + 1] {
++        assert!(a.committed_wrapped_selection(&token, 0, invalid, false).is_none());
++    }
++    assert!(a.committed_wrapped_selection(&token, 0, LINE.len(), true).is_none());
++    assert!(rt(Model::default()).committed_wrapped_selection(&token, 0, LINE.len(), false).is_none());
++    a.set_viewport((201.0, 240.0), 1.0);
++    assert!(a.committed_wrapped_selection(&token, 0, LINE.len(), false).is_none());
++}
++
++#[test]
++fn tx_selection_only_delivers_current_owned_committed_geometry() {
++    use std::{cell::RefCell, rc::Rc};
++
++    let mut a = rt(Model::default());
++    let token = a.bind_wrapped_hit("editor", "line").unwrap();
++    let expected = a.committed_wrapped_selection(&token, 0, LINE.len(), false).unwrap();
++    assert!(expected.len() >= 2);
++    let captured = Rc::new(RefCell::new(None));
++    let output = captured.clone();
++    a.update_if(|_, tx| {
++        tx.read_wrapped_selection::<Model>(token, LINE.len(), 0, |_| true,
++            move |_, boxes| *output.borrow_mut() = Some(boxes));
++        false
++    });
++    assert_eq!(captured.borrow_mut().take(), Some(expected));
++    a.frame(0.016);
++    let token = a.bind_wrapped_hit("editor", "line").unwrap();
++    a.update_if(|_, tx| {
++        tx.read_wrapped_selection::<Model>(token.clone(), 0, LINE.len(), |_| false,
++            |_, _| panic!("retired app owner or IME cannot receive selection geometry"));
++        false
++    });
++    a.update_if(|state, tx| {
++        state.replace = true;
++        tx.read_wrapped_selection::<Model>(token.clone(), 0, LINE.len(), |_| true,
++            |_, _| panic!("changed transaction cannot deliver old selection geometry"));
++        true
++    });
++    a.frame(0.016);
++    a.update_if(|_, tx| {
++        tx.read_wrapped_selection::<Model>(token, 0, LINE.len(), |_| true,
++            |_, _| panic!("old token cannot deliver geometry after presentation change"));
++        false
++    });
++}
++
++#[test]
++fn viewport_tx_delivers_caret_and_range_boxes_for_two_authored_lines_together() {
++    use rune::runtime::WrappedViewportLine;
++    use std::{cell::RefCell, rc::Rc};
++
++    fn paint(_: &Model, _: &mut Cx<Model>) -> El {
++        col().key("editor").w(92.0).h(340.0)
++            .child(text(LINE.to_owned()).key("line-a").w(76.0).wrap_anywhere())
++            .child(text("abc שלום def").key("line-b").w(76.0).wrap_anywhere())
++    }
++
++    let mut a = Runtime::new(Model::default(), paint, (220.0, 360.0), Env::new(false, 1.0));
++    a.frame(0.0);
++    let first = a.bind_wrapped_hit("editor", "line-a").unwrap();
++    let second = a.bind_wrapped_hit("editor", "line-b").unwrap();
++    let request = || vec![
++        WrappedViewportLine { target: first.clone(), caret: Some((0, false)), ranges: vec![(LINE.len(), 0)] },
++        WrappedViewportLine { target: second.clone(), caret: Some((4, false)), ranges: vec![(4, 12)] },
++    ];
++    let expected = a.committed_wrapped_viewport(&request(), false).unwrap();
++    assert_eq!(expected.len(), 2);
++    assert!(expected[0].rows.len() > 1);
++    assert!(expected.iter().all(|line| line.caret.is_some() && !line.ranges[0].is_empty()));
++    assert!(a.committed_wrapped_viewport(&request(), true).is_none());
++    let mut invalid = request();
++    invalid[1].ranges[0].0 = 5; // within the first Hebrew UTF-8 code point
++    assert!(a.committed_wrapped_viewport(&invalid, false).is_none());
++    let mut duplicate = request();
++    duplicate[1].target = first.clone();
++    assert!(a.committed_wrapped_viewport(&duplicate, false).is_none());
++    let mut over_budget = request();
++    over_budget[0].ranges.resize(9, (0, LINE.len()));
++    assert!(a.committed_wrapped_viewport(&over_budget, false).is_none());
++
++    let captured = Rc::new(RefCell::new(Vec::new()));
++    let output = captured.clone();
++    a.update_if(|_, tx| {
++        tx.read_wrapped_viewport::<Model>(request(), |_| true,
++            move |_, geometry| output.borrow_mut().push(geometry));
++        false
++    });
++    assert_eq!(&*captured.borrow(), &[expected]);
++    a.frame(0.016);
++    a.set_viewport((221.0, 360.0), 1.0);
++    a.update_if(|_, tx| {
++        tx.read_wrapped_viewport::<Model>(request(), |_| true,
++            |_, _| panic!("resize cannot deliver any part of the old viewport"));
++        false
++    });
++}
++
++#[test]
++fn drawn_owner_reads_visible_wrapped_viewport_without_pointer_after_mount_and_resize() {
++    use rune::runtime::{DrawnWrappedViewportLine, WrappedViewportGeometry};
++
++    #[derive(Default)]
++    struct State {
++        expected_owner: bool,
++        published: Vec<(usize, WrappedViewportGeometry)>,
++        changes: usize,
++    }
++    fn paint(_: &State, cx: &mut Cx<State>) -> El {
++        let _ = cx;
++        col().key("drawn-editor").w_full().h(190.0)
++            .scroll(ScrollSpec { stick_bottom: false })
++            .on_drawn_layout_tx(|_: &mut State, _, tx| {
++                tx.live_only();
++                assert!(tx.read_drawn_wrapped_viewport::<State>(vec![
++                    DrawnWrappedViewportLine { label: "drawn-line-a".into(), caret: Some((0, false)), ranges: vec![(0, LINE.len())] },
++                    DrawnWrappedViewportLine { label: "drawn-line-b".into(), caret: None, ranges: vec![] },
++                ], |s| s.expected_owner, |s, geometry| {
++                    if geometry == s.published { return false; }
++                    s.published = geometry;
++                    s.changes += 1;
++                    true
++                }));
++            })
++            .child(text(LINE).key("drawn-line-a").w_full().wrap_anywhere())
++            .child(col().h(500.0))
++            .child(text("shape me").key("drawn-line-b").w_full().wrap_anywhere())
++    }
++
++    let mut a = Runtime::new(State { expected_owner: true, ..State::default() },
++        paint, (170.0, 360.0), Env::new(false, 1.0));
++    for _ in 0..4 { a.frame(0.016); }
++    assert_eq!(a.state.changes, 1);
++    assert_eq!(a.state.published.len(), 1, "offscreen label is not delivered");
++    assert_eq!(a.state.published[0].0, 0);
++    assert!(a.state.published[0].1.caret.is_some());
++    assert!(a.state.published[0].1.rows.len() >= 2);
++
++    a.set_viewport((125.0, 360.0), 1.0);
++    for _ in 0..4 { a.frame(0.016); }
++    assert_eq!(a.state.changes, 2, "resize publishes one different geometry");
++
++    a.state.expected_owner = false;
++    a.set_viewport((95.0, 360.0), 1.0);
++    for _ in 0..4 { a.frame(0.016); }
++    assert_eq!(a.state.changes, 2, "a retired Query owner cannot accept a fresh viewport");
++}
++
++#[test]
++fn first_visible_wrapped_report_rearms_on_a_real_owner_remount() {
++    use rune::runtime::DrawnWrappedViewportLine;
++    struct State { tab: u32, published: Vec<u32> }
++
++    fn paint(s: &State, _: &mut Cx<State>) -> El {
++        let tab = s.tab;
++        let mut root = col().key("viewport-root").w_full().h(100.0)
++            .scroll(ScrollSpec { stick_bottom: false });
++        if tab != 2 {
++            root = root.child(col().key(format!("owner-{tab}")).w_full()
++                .on_drawn_wrapped_layout_tx(move |_: &mut State, _, tx| {
++                    tx.live_only();
++                    tx.read_drawn_wrapped_viewport::<State>(vec![
++                        DrawnWrappedViewportLine { label: "remounted-authored".to_owned(), caret: None, ranges: vec![(0, LINE.len())] }
++                    ], move |s| s.tab == tab, move |s, lines| {
++                        if lines.is_empty() || s.published.last() == Some(&tab) { return false; }
++                        s.published.push(tab);
++                        true
++                    });
++                })
++                .child(text(LINE).key("remounted-authored").w_full().wrap_anywhere()));
++        }
++        root
++    }
++    let mut rt = Runtime::new(State { tab: 1, published: Vec::new() },
++        paint, (160.0, 180.0), Env::new(false, 1.0));
++    for _ in 0..6 { rt.frame(0.05); }
++    assert_eq!(rt.state.published, [1]);
++    rt.update(|s, _| s.tab = 2);
++    for _ in 0..6 { rt.frame(0.05); }
++    assert!(rt.elements().iter().all(|node| node.key.as_deref() != Some("remounted-authored") || node.exiting));
++    assert_eq!(rt.state.published, [1]);
++    rt.update(|s, _| s.tab = 3);
++    for _ in 0..6 { rt.frame(0.05); }
++    assert_eq!(rt.state.published, [1, 3]);
++}
++
++#[test]
++fn held_wrapped_drag_reaches_owned_sibling_but_rejects_foreign_authored_label() {
++    use rune::Phase;
++    #[derive(Default)]
++    struct State { paths: Vec<String> }
++
++    fn label(owner: &'static str, key: &'static str) -> El {
++        rune::row().child(text("synthetic SQL").key(key).w(96.0).wrap_anywhere()
++            .on_wrapped_pointer_move(owner, |_: &mut State, _, _| {})
++            .on_primary_drag_provenance(|_: &mut State, drag, tx| {
++                if matches!(drag.phase, Phase::Down | Phase::Move) {
++                    tx.read_presented_held_wrap_labeled_caret::<State>(|_| true,
++                        |s, path, _, _, _| s.paths.push(path.to_owned()));
++                }
++            }).wrapped_primary_siblings())
++    }
++    fn paint(_: &State, _: &mut Cx<State>) -> El {
++        rune::row()
++            .child(col().key("owned").w(110.0)
++                .child(label("owned", "origin")).child(label("owned", "sibling")))
++            .child(col().key("foreign").w(110.0).child(label("foreign", "foreign-label")))
++    }
++    let mut rt = Runtime::new(State::default(), paint, (250.0, 120.0), Env::new(false, 1.0));
++    rt.window_focus(true);
++    rt.frame(0.0);
++    let point = |owner, key| {
++        let [x, y, _, h] = rt.presented(key).unwrap().0;
++        let at = [x + 10.0, y + h * 0.5];
++        assert!(rt.committed_wrapped_text_hit(owner, key, at[0], at[1]).is_some());
++        at
++    };
++    let [ax, ay] = point("owned", "origin");
++    let [bx, by] = point("owned", "sibling");
++    let [fx, fy] = point("foreign", "foreign-label");
++    let ends = |state: &State| state.paths.iter()
++        .filter_map(|path| path.rsplit('/').next().map(str::to_owned)).collect::<Vec<_>>();
++    rt.pointer_down(ax, ay);
++    rt.frame(0.016);
++    assert_eq!(ends(&rt.state), ["origin"]);
++    rt.pointer_move(fx, fy);
++    rt.frame(0.016);
++    assert_eq!(ends(&rt.state), ["origin"], "same gesture must not read a different owner");
++    rt.pointer_move(bx, by);
++    rt.frame(0.016);
++    rt.pointer_up(bx, by);
++    rt.frame(0.016);
++    assert_eq!(ends(&rt.state), ["origin", "sibling"]);
++}
++
++#[test]
++fn drawn_wrap_scopes_reused_short_label_to_exact_owner_without_picking_duplicates() {
++    use rune::runtime::DrawnWrappedViewportLine;
++    #[derive(Default)]
++    struct State { delivered: usize }
++    fn authored() -> El {
++        rune::row().child(text(LINE).key("shared-line").w(96.0).wrap_anywhere())
++    }
++    fn paint(_: &State, _: &mut Cx<State>) -> El {
++        rune::row().child(col().key("current-owner").w(106.0).h(100.0)
++            .on_drawn_wrapped_layout_tx(|_: &mut State, _, tx| {
++                tx.live_only();
++                assert!(tx.read_drawn_wrapped_viewport::<State>(vec![DrawnWrappedViewportLine {
++                    label: "shared-line".into(), caret: Some((0, false)), ranges: vec![],
++                }], |_| true, |s, lines| {
++                    assert!(lines[0].1.caret.is_some());
++                    if s.delivered == 1 { return false; }
++                    s.delivered += 1;
++                    true
++                }));
++            }).child(authored()))
++            .child(col().key("other-owner").w(106.0).h(100.0).child(authored()))
++            .child(col().key("ambiguous-owner").w(106.0).h(200.0)
++                .child(authored()).child(authored()))
++    }
++    let mut rt = Runtime::new(State::default(), paint, (350.0, 220.0), Env::new(false, 1.0));
++    for _ in 0..6 { rt.frame(0.016); }
++    assert_eq!(rt.state.delivered, 1, "reused short key under another owner cannot starve publication");
++    let current = rt.bind_wrapped_hit("current-owner", "shared-line").unwrap();
++    assert!(rt.committed_wrapped_caret(&current, 0, false, false).is_some());
++    let other = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("shared-line")
++        && e.path.split('/').any(|part| part == "other-owner")).unwrap();
++    assert!(rt.bind_wrapped_hit("current-owner", &other.path).is_none());
++    assert!(rt.bind_wrapped_hit("ambiguous-owner", "shared-line").is_none());
++    let exact = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("shared-line")
++        && e.path.split('/').any(|part| part == "ambiguous-owner")).unwrap();
++    assert!(rt.bind_wrapped_hit("ambiguous-owner", &exact.path).is_some());
++}
+diff --git a/crates/rune/tests/committed_wrapped_text_hit.rs b/crates/rune/tests/committed_wrapped_text_hit.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..3972c7870c9ac405aad13bd9490a7ae2719b68bf
+--- /dev/null
++++ b/crates/rune/tests/committed_wrapped_text_hit.rs
+@@ -0,0 +1,124 @@
++//! The actual Rune frame provides the shaped layout and inherited scroll clip.
++use rune::{col, text, Cx, El, Env, Runtime, ScrollSpec};
++
++const SQL: &str = "SELECT '界é e\u{301}🙂' AS title, abcdefghijklmnopqrstuvwxyz FROM rows";
++struct State;
++
++fn scope(key: &str, label: &str, truncate: bool) -> El {
++    let line = text(SQL.to_owned()).key(label).w(84.0);
++    let line = if truncate { line.truncate() } else { line.wrap_anywhere() };
++    col()
++        .key(key)
++        .w(92.0)
++        .h(42.0)
++        .scroll(ScrollSpec { stick_bottom: false })
++        .child(line)
++}
++
++fn view(_: &State, _: &mut Cx<State>) -> El {
++    col().w_full().h_full().gap(8.0)
++        .child(scope("sql-viewport", "query-line", false))
++        .child(scope("other-viewport", "other-line", true))
++        .child(col().key("ambiguous").child(text("a".to_owned()).key("duplicate").wrap()))
++        .child(col().key("outside").child(text("b".to_owned()).key("duplicate").wrap()))
++}
++
++#[test]
++fn wrapped_pointer_hits_follow_painted_rows_and_reject_foreign_or_clipped_points() {
++    let mut rt = Runtime::new(State, view, (240.0, 220.0), Env::new(true, 1.0));
++    assert_eq!(rt.committed_wrapped_text_hit("sql-viewport", "query-line", 10.0, 10.0), None);
++    rt.frame(0.0);
++    let [x, y, _, h] = rt.elements().into_iter().find(|n| n.key.as_deref() == Some("sql-viewport")).unwrap().rect;
++    let label = rt.elements().into_iter().find(|n| n.key.as_deref() == Some("query-line")).unwrap();
++    assert!(label.rect[3] > h + 2.0, "fixture must have actual clipped wrapped rows");
++    let mut hits = Vec::new();
++    for dy in 1..h as usize {
++        if let Some((byte, upstream)) =
++            rt.committed_wrapped_text_hit("sql-viewport", "query-line", x + 9.0, y + dy as f32)
++        {
++            assert!(SQL.is_char_boundary(byte));
++            hits.push((byte, upstream));
++        }
++    }
++    assert!(hits.len() > 10);
++    assert!(hits.iter().map(|(b, _)| *b).max().unwrap() > hits[0].0 + 5, "pointer crosses actual shaped rows");
++    assert_eq!(rt.committed_wrapped_text_hit("sql-viewport", "query-line", x + 9.0, y + h + 1.0), None);
++    assert_eq!(rt.committed_wrapped_text_hit("other-viewport", "query-line", x + 9.0, y + 10.0), None);
++    assert_eq!(rt.committed_wrapped_text_hit("ambiguous", "duplicate", x + 9.0, y + 10.0), None);
++    assert_eq!(rt.committed_wrapped_text_hit("sql-viewport", "query-line", f32::NAN, y), None);
++    let other = rt.elements().into_iter().find(|n| n.key.as_deref() == Some("other-line")).unwrap().rect;
++    assert_eq!(rt.committed_wrapped_text_hit("other-viewport", "other-line", other[0] + 5.0, other[1] + 6.0), None);
++}
++
++#[test]
++fn tx_read_accepts_exact_target_and_rejects_foreign_or_stale_epoch() {
++    use std::{cell::Cell, rc::Rc};
++    let fresh_rt = || {
++        let mut rt = Runtime::new(State, view, (240.0, 220.0), Env::new(true, 1.0));
++        rt.frame(0.0);
++        rt
++    };
++    let mut a = fresh_rt();
++    let mut b = fresh_rt();
++    let token = a.bind_wrapped_hit("sql-viewport", "query-line").expect("painted target");
++    let label = a.elements().into_iter().find(|n| n.key.as_deref() == Some("query-line")).unwrap().rect;
++    let (x, y) = (label[0] + 9.0, label[1] + 9.0);
++    let report = |rt: &mut Runtime<State>, token| {
++        let got = Rc::new(Cell::new(None));
++        let out = got.clone();
++        rt.update_if(|_, tx| {
++            tx.read_wrapped_hit::<State>(token, x, y, move |_, h| out.set(Some(h)));
++            false
++        });
++        got.get().expect("callback fired exactly in the explicit dispatch")
++    };
++    assert_eq!(report(&mut b, token.clone()), None, "same keys on another runtime");
++    assert!(report(&mut a, token.clone()).is_some());
++    a.frame(0.016);
++    assert_eq!(report(&mut a, token), None, "another frame invalidates old target");
++}
++
++#[test]
++fn genuine_pointer_move_binds_one_snapshot_and_rejects_queued_rebind() {
++    #[derive(Default)]
++    struct Probe {
++        replacement: bool,
++        accepted: usize,
++        unavailable: usize,
++        hits: Vec<(usize, bool)>,
++    }
++    fn paint(s: &Probe, _: &mut Cx<Probe>) -> El {
++        let q = text(if s.replacement { "SELECT replacement SQL" } else { SQL }.to_owned())
++            .key("label").w(84.0).wrap_anywhere()
++            .on_wrapped_pointer_move("editor", |s: &mut Probe, _, tx| {
++                if tx.read_presented_pointer_wrap_hit::<Probe>(|s, result| {
++                    if let Some(hit) = result { s.hits.push(hit); }
++                }) {
++                    s.accepted += 1;
++                    assert!(!tx.read_presented_pointer_wrap_hit::<Probe>(|_, _| unreachable!()));
++                } else {
++                    s.unavailable += 1;
++                }
++            });
++        col().key("editor").w(92.0).h(42.0)
++            .scroll(ScrollSpec { stick_bottom: false }).child(q)
++    }
++    let mut rt = Runtime::new(Probe::default(), paint, (240.0, 220.0), Env::new(true, 1.0));
++    rt.frame(0.0);
++    let [x, y, _, _] = rt.elements().into_iter().find(|n| n.key.as_deref() == Some("label")).unwrap().rect;
++    rt.update_if(|_, tx| {
++        assert!(!tx.read_presented_pointer_wrap_hit::<Probe>(|_, _| unreachable!()));
++        false
++    });
++    rt.pointer_move(x + 9.0, y + 9.0);
++    rt.frame(0.016);
++    assert_eq!(rt.state.accepted, 1);
++    assert_eq!(rt.state.hits.len(), 1);
++    assert!(SQL.is_char_boundary(rt.state.hits[0].0));
++    rt.pointer_move(x + 12.0, y + 9.0);
++    rt.update(|s, _| s.replacement = true);
++    rt.frame(0.016);
++    assert_eq!(rt.state.accepted, 1);
++    assert_eq!(rt.state.hits.len(), 1, "pending replacement must not reinterpret older pointer");
++    assert!(rt.state.unavailable >= 1, "actual dirty queued handler declined the snapshot");
++}
+diff --git a/crates/rune/tests/query_held_wrapped_hit.rs b/crates/rune/tests/query_held_wrapped_hit.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..19002b57c6defcdfdf452d9a4df0e54b2d3e7adb
+--- /dev/null
++++ b/crates/rune/tests/query_held_wrapped_hit.rs
+@@ -0,0 +1,112 @@
++use rune::{col, text, Cx, El, Env, Phase, Runtime};
++
++const SQL: &str = "SELECT '界é e\u{301}🙂' AS field FROM rows";
++#[derive(Default)]
++struct State {
++    reads: Vec<(u64, u64, Option<(usize, bool)>)>,
++    refused: Vec<(Phase, bool)>,
++}
++fn view(_: &State, _: &mut Cx<State>) -> El {
++    col().key("editor").w(94.0).h(130.0).child(
++        text(SQL.to_owned()).key("line").w(84.0).wrap_anywhere()
++            .on_wrapped_pointer_move("editor", |_: &mut State, _, _| {})
++            .on_primary_drag_provenance(|s: &mut State, drag, tx| {
++                let provenance = drag.primary_provenance();
++                if drag.phase != Phase::Move || !tx.read_presented_held_wrap_hit::<State>(move |s, result| {
++                    let (nonce, seq) = provenance.expect("a held wrapped read requires primary proof");
++                    s.reads.push((nonce, seq, result));
++                }) {
++                    s.refused.push((drag.phase, drag.cancelled()));
++                }
++            }),
++    )
++}
++#[test]
++fn authenticated_held_move_reads_the_actual_wrapped_frame_once() {
++    let mut rt = Runtime::new(State::default(), view, (240., 200.), Env::new(true, 1.0));
++    rt.window_focus(true);
++    rt.frame(0.0);
++    let [x, y, _, h] = rt.elements().into_iter().find(|n| n.key.as_deref() == Some("line")).unwrap().rect;
++    assert!(h > 27.0);
++    let (x, y) = (x + 9.0, y + 8.0);
++    let expected = rt.committed_wrapped_text_hit("editor", "line", x, y + 18.0)
++        .expect("committed second-row byte and affinity");
++    rt.pointer_move(x, y + 18.0);
++    rt.frame(0.016);
++    assert!(rt.state.reads.is_empty(), "hover is not a held event");
++    rt.pointer_down(x, y);
++    rt.frame(0.016);
++    assert_eq!(rt.state.refused, vec![(Phase::Down, false)]);
++    rt.pointer_move(x, y + 18.0);
++    rt.frame(0.016);
++    assert_eq!(rt.state.reads.len(), 1);
++    assert_eq!(rt.state.reads[0].2, Some(expected));
++    assert!(SQL.is_char_boundary(expected.0));
++
++    // A Move queued while held cannot resolve after real focus loss retires the capture.
++    rt.pointer_move(x + 3.0, y + 18.0);
++    rt.window_focus(false);
++    rt.frame(0.016);
++    assert_eq!(rt.state.reads.len(), 1);
++    assert!(rt.state.refused.contains(&(Phase::Move, false)));
++    assert!(rt.state.refused.contains(&(Phase::Up, true)));
++}
++
++#[test]
++fn real_distinct_primary_down_points_bind_distinct_anchors_and_reject_expired_capture() {
++    #[derive(Default)]
++    struct Anchors {
++        rebind: bool,
++        accepted: Vec<(u64, (usize, bool))>,
++        refused: Vec<(Phase, bool)>,
++    }
++    fn paint(s: &Anchors, _: &mut Cx<Anchors>) -> El {
++        let owner = if s.rebind { "replacement-editor" } else { "owned-editor" };
++        col().key(owner).w(94.0).h(130.0).child(
++            text(SQL.to_owned()).key("down-line").w(84.0).wrap_anywhere()
++                .on_wrapped_pointer_move(owner, |_: &mut Anchors, _, _| {})
++                .on_primary_drag_provenance(|s: &mut Anchors, d, tx| {
++                    let current = d.primary_provenance();
++                    if d.phase != Phase::Down || !tx.read_presented_held_wrap_hit::<Anchors>(move |s, hit| {
++                        if let Some(hit) = hit {
++                            let (nonce, _) = current.expect("accepted Down has primary provenance");
++                            s.accepted.push((nonce, hit));
++                        }
++                    }) {
++                        s.refused.push((d.phase, d.cancelled()));
++                    }
++                }),
++        )
++    }
++
++    let mut rt = Runtime::new(Anchors::default(), paint, (240., 200.), Env::new(true, 1.0));
++    rt.window_focus(true);
++    rt.frame(0.0);
++    let [lx, ly, _, _] = rt.elements().into_iter().find(|n| n.key.as_deref() == Some("down-line")).unwrap().rect;
++    let (x, y) = (lx + 10.0, ly + 8.0);
++    let points = [(x, y), (x, y + 18.0)];
++    let expected: Vec<_> = points.iter().map(|&(x, y)| {
++        rt.committed_wrapped_text_hit("owned-editor", "down-line", x, y).unwrap()
++    }).collect();
++    assert_ne!(expected[0].0, expected[1].0);
++    for (x, y) in points {
++        rt.pointer_down(x, y);
++        rt.frame(0.016); // No Move event: these anchors must come from primary Down.
++        rt.pointer_up(x, y);
++        rt.frame(0.016);
++    }
++    assert_eq!(rt.state.accepted.iter().map(|&(_, hit)| hit).collect::<Vec<_>>(), expected);
++    assert!(rt.state.accepted[1].0 > rt.state.accepted[0].0);
++
++    rt.pointer_down(x, y);
++    rt.window_focus(false);
++    rt.frame(0.016);
++    assert_eq!(rt.state.accepted.len(), 2, "cancelled queued Down never installs anchor");
++    assert!(rt.state.refused.contains(&(Phase::Up, true)));
++    rt.window_focus(true);
++    rt.frame(0.016);
++    rt.pointer_down(x, y);
++    rt.update(|s, _| s.rebind = true);
++    rt.frame(0.016);
++    assert_eq!(rt.state.accepted.len(), 2, "dirty queued rebind never installs anchor");
++}
+diff --git a/crates/rune/tests/query_primary_drag_provenance.rs b/crates/rune/tests/query_primary_drag_provenance.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..59b02c294da4d23a71956446acc90f639af2603c
+--- /dev/null
++++ b/crates/rune/tests/query_primary_drag_provenance.rs
+@@ -0,0 +1,49 @@
++use rune::{col, text, Cx, El, Env, Phase, Runtime};
++type Seen = (Phase, bool, (u64, u64));
++
++fn view(_: &Vec<Seen>, _: &mut Cx<Vec<Seen>>) -> El {
++    col().w_full().h_full().child(
++        text("SELECT synthetic text".to_owned()).key("gesture").w(95.0).wrap_anywhere()
++            .on_primary_drag_provenance(|s: &mut Vec<Seen>, drag, _| {
++                if let Some(proof) = drag.primary_provenance() {
++                    s.push((drag.phase, drag.cancelled(), proof));
++                }
++            }),
++    )
++}
++
++#[test]
++fn real_primary_gesture_keeps_nonce_and_emits_one_terminal() {
++    let mut rt = Runtime::new(Vec::<Seen>::new(), view, (240., 200.), Env::new(true, 1.0));
++    rt.window_focus(true);
++    rt.frame(0.0);
++    let [x, y, _, _] = rt.elements().into_iter().find(|n| n.key.as_deref() == Some("gesture")).unwrap().rect;
++    let (x, y) = (x + 9.0, y + 8.0);
++    rt.pointer_move(x, y);
++    rt.frame(0.016);
++    assert!(rt.state.is_empty());
++    rt.pointer_down(x, y);
++    rt.frame(0.016);
++    rt.pointer_move(x + 7.0, y);
++    rt.frame(0.016);
++    rt.pointer_up(x + 7.0, y);
++    rt.frame(0.016);
++    assert_eq!(rt.state.iter().map(|e| (e.0, e.1)).collect::<Vec<_>>(),
++        vec![(Phase::Down, false), (Phase::Move, false), (Phase::Up, false)]);
++    assert!(rt.state.iter().all(|e| e.2.0 == rt.state[0].2.0));
++    assert!(rt.state.windows(2).all(|a| a[0].2.1 < a[1].2.1));
++
++    rt.pointer_down(x, y);
++    rt.frame(0.016);
++    let (phase, _, (nonce, sequence)) = rt.state[3];
++    assert_eq!(phase, Phase::Down);
++    assert!(nonce > rt.state[0].2.0 && sequence > rt.state[2].2.1);
++    rt.window_focus(false);
++    rt.frame(0.016);
++    rt.pointer_up(x, y);
++    rt.frame(0.016);
++    assert_eq!(rt.state.len(), 5);
++    let (phase, cancelled, (n, seq)) = rt.state[4];
++    assert_eq!((phase, cancelled, n), (Phase::Up, true, nonce));
++    assert!(seq > sequence);
++}
+diff --git a/crates/rune/tests/wrapped_vertical_resolver.rs b/crates/rune/tests/wrapped_vertical_resolver.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..a8148dcbdbb0d0bebc4a2d6136d605dc2346b595
+--- /dev/null
++++ b/crates/rune/tests/wrapped_vertical_resolver.rs
+@@ -0,0 +1,44 @@
++use rune::{col, row, text, Cx, El, Env, Runtime};
++
++fn paint(_: &(), _: &mut Cx<()>) -> El {
++    row().child(col().key("owned").w(156.0)
++        .child(text("SELECT 界e\u{301} FROM important_table").key("long-a").w(146.0).wrap_anywhere())
++        .child(text("x").key("short").w(146.0).wrap_anywhere())
++        .child(text("SELECT 界e\u{301} FROM important_table").key("long-b").w(146.0).wrap_anywhere()))
++        .child(col().key("other").w(150.0)
++            .child(text("unrelated").key("foreign").w(140.0).wrap_anywhere()))
++}
++
++#[test]
++fn committed_wrapped_vertical_keeps_goal_over_short_row_and_rejects_other_owner() {
++    let mut rt = Runtime::new((), paint, (340.0, 200.0), Env::new(false, 1.0));
++    rt.frame(0.0);
++    let token = |key| rt.bind_wrapped_hit("owned", key).unwrap();
++    let (a, b, short) = (token("long-a"), token("long-b"), token("short"));
++    let foreign = rt.bind_wrapped_hit("other", "foreign").unwrap();
++    let line = "SELECT 界e\u{301} FROM important_table";
++    let goal_byte = line.len();
++    let (last_row, [goal, y, _, h]) = rt.committed_wrapped_caret(&a, goal_byte, true, false).unwrap();
++    assert!(last_row > 0, "the source must be an actually wrapped label");
++    let (_, [short_end_x, ..]) = rt.committed_wrapped_caret(&short, 1, true, false).unwrap();
++    assert!(goal > short_end_x, "short row must really clamp the long row goal");
++    assert_eq!(rt.committed_wrapped_text_hit("owned", "long-a", goal, y + h * 0.5).unwrap().0,
++        goal_byte, "the independently presented source endpoint must match");
++
++    let (crossed, end, affinity, preferred) = rt.committed_wrapped_vertical(
++        &a, goal_byte, true, Some(&short), true, None, false).unwrap();
++    assert_eq!((crossed, end, preferred), (true, 1, goal));
++    assert!(rt.committed_wrapped_vertical(&short, end, affinity, Some(&foreign), true, Some(preferred), false).is_none());
++    assert!(rt.committed_wrapped_vertical(&short, end, affinity, Some(&b), true, Some(preferred), true).is_none());
++
++    let (crossed, return_byte, _, preferred) = rt.committed_wrapped_vertical(
++        &short, end, affinity, Some(&a), false, Some(preferred), false).unwrap();
++    assert_eq!((crossed, return_byte, preferred), (true, goal_byte, goal));
++    let (_, first_b, _, still) = rt.committed_wrapped_vertical(
++        &short, end, affinity, Some(&b), true, Some(preferred), false).unwrap();
++    assert!(line.is_char_boundary(first_b));
++    assert!(first_b > end);
++    assert_eq!(still, goal);
++    assert!(rt.committed_wrapped_vertical(&a, line.find('界').unwrap() + 1, false,
++        Some(&short), true, Some(goal), false).is_none());
++}

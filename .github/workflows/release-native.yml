@@ -41,8 +41,11 @@ jobs:
             archive: zip
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: recursive
 
       - name: Build the release binary
+        if: runner.os != 'Linux'
         run: cargo build --release -p datazen-rune-host
 
       - name: Package the Linux .deb
