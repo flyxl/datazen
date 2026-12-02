@@ -21,6 +21,9 @@ native-query-regex = ["dep:datazen-regex-worker", "dep:crossbeam-queue"]
 native-sql-formatter = ["dep:crossbeam-queue", "dep:datazen-sql-formatter"]
 
 [dependencies]
+axum = "0.8"
+rmcp = { version = "2.2.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+subtle = { version = "2.6", default-features = false }
 resvg = { version = "0.45", default-features = false }
 datazen-ui = { path = "../datazen-ui" }
 datazen-ui-api = { path = "../datazen-ui-api" }
@@ -66,7 +69,7 @@ tempfile = "3"
 # `touch_last_connected_at` writes an RFC 3339 timestamp; the job worker owns
 # a current-thread tokio runtime for the drivers' async use cases.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-tokio = { version = "1", features = ["rt", "sync"] }
+tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 # Session and resource ids the runtime's backend mints.
 uuid = { workspace = true }

@@ -2731,6 +2731,7 @@ name = "datazen-rune-host"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
  "base64 0.22.1",
  "calamine",
  "chrono",
@@ -2752,11 +2753,13 @@ dependencies = [
  "keyring",
  "rand 0.8.7",
  "resvg",
+ "rmcp",
  "rune",
  "rustix 1.1.4",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "tempfile",
  "tokio",
  "tokio-util",
