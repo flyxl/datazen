@@ -159,6 +159,17 @@ class QueryHistoryJourney:
         opened = self.replay([*prefix, tap(3, button("open"))], until=6)
         self.expect_rendered(opened, key="sql-editor-scroll")
         self.assertFalse(visible(opened, key="global-query-history"))
+        def rendered_draft(tree):
+            line = next(n for n in tree["elements"] if n.get("key") == "sql-line-0")
+            return "".join(n.get("text") or "" for n in tree["elements"]
+                           if n["path"].startswith(line["path"] + "/"))
+
+        self.assertEqual(rendered_draft(opened), sql)
+        connected = self.replay([tap(.6, "conn-open-e2e-sqlite"), tap(3.4, "rail-connections"),
+                                 tap(4.9, "connections-recent-view-all"),
+                                 tap(7.3, button("open"))], until=9.5)
+        self.assertEqual(rendered_draft(connected), sql)
+        self.assertFalse(visible(connected, key="global-query-history"))
         self.assertEqual(history.read_bytes(), before, "opening a row must not execute its SQL")
         self.assertEqual(sqlite_contents(), contents)
         database = self.db.read_bytes()
