@@ -132,6 +132,8 @@ impl AppState {
         self.structured_filter.clear();
         self.structured_logic = FilterConnector::And;
         self.grid.filter_draft_logic = FilterConnector::And;
+        self.grid.filter_mode = crate::components::filter_editor::FilterPanelMode::Structured;
+        self.grid.filter_editor_host.any_column_edit = rune::TextEdit::new(String::new());
     }
 }
 
@@ -252,7 +254,16 @@ pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
         s.grid.filter_draft_owner = Some(owner);
         s.grid.filter_draft_logic = s.structured_logic;
         let applied = applied(s);
-        let row = |f: &FilterCondition| Draft {
+        s.grid.filter_mode = crate::components::filter_editor::FilterPanelMode::Structured;
+        s.grid.filter_editor_host.any_column_edit = rune::TextEdit::new(String::new());
+        install_draft(s, &applied, true);
+    }
+    s.grid.filter_panel_owner = open.then_some(owner);
+    if !open { s.grid.filter_sql_menu = None; s.grid.filter_picker = None; }
+}
+
+fn install_draft(s: &mut AppState, applied: &[FilterCondition], seed_empty: bool) {
+    let row = |f: &FilterCondition| Draft {
             column: (0..s.grid.cols).find(|&i| s.grid.column_name(i) == Some(f.column.as_str())).unwrap_or_default(),
             operator: OPS.iter().position(|(_,op)| *op == f.operator).unwrap_or_default(),
             value: rune::TextEdit::new(f.value.as_ref().map(|v| v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).unwrap_or_default()),
@@ -260,15 +271,53 @@ pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
         };
         let extra = applied.iter().skip(1).map(row).collect();
         let first = applied.first().map(row).unwrap_or_else(Draft::new);
-        s.grid.filter_first_present = true;
-        s.grid.filter_editing = applied.is_empty().then_some(0);
+        s.grid.filter_first_present = seed_empty || !applied.is_empty();
+        s.grid.filter_editing = (seed_empty && applied.is_empty()).then_some(0);
         s.grid.filter_extra = extra;
         s.grid.filter_panel_column = first.column;
         s.grid.filter_panel_value = first.value;
         s.grid.filter_panel_operator = first.operator;
+}
+
+pub(super) fn any_column_expansion(s: &AppState, text: &str) -> datazen_ui_api::AnyColumnExpansion {
+    use datazen_ui_api::{ColumnSchema, AnyColumnFilterOptions, ValueSearchTypeGroup};
+    let columns = (0..s.grid.cols).filter_map(|i| s.grid.column_name(i).map(|name| ColumnSchema {
+        name: name.into(), data_type: s.grid.column_type(i).unwrap_or_default().into(), ..Default::default()
+    })).collect::<Vec<_>>();
+    // Pinned SQLite driver declaration: LIKE may read numeric and date/time
+    // text representations in addition to text, enums, and unknown types.
+    datazen_ui_api::expand_any_column_filter(&columns, text, &AnyColumnFilterOptions {
+        groups: vec![ValueSearchTypeGroup::Number, ValueSearchTypeGroup::Datetime], hints: None,
+    })
+}
+
+pub(super) fn set_mode(s: &mut AppState, owner: (u32,u32), mode: crate::components::filter_editor::FilterPanelMode) {
+    use crate::components::filter_editor::FilterPanelMode::*;
+    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() || mode == RawSql { return; }
+    s.grid.filter_picker = None;
+    s.grid.filter_mode = mode;
+}
+
+pub(super) fn apply_any_column(s: &mut AppState, owner: (u32,u32), value: &str) {
+    use crate::components::filter_editor::FilterPanelMode;
+    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some()
+        || s.grid.filter_mode != FilterPanelMode::AnyColumn || value.trim().is_empty()
+    { return; }
+    let expansion = any_column_expansion(s,value);
+    if expansion.conditions.is_empty() {
+        install_draft(s, &[], false);
+        s.filter_editor = rune::TextEdit::new(String::new());
+        s.apply_filter();
+        return;
     }
-    s.grid.filter_panel_owner = open.then_some(owner);
-    if !open { s.grid.filter_sql_menu = None; s.grid.filter_picker = None; }
+    install_draft(s, &expansion.conditions, false);
+    s.grid.filter_draft_logic = FilterConnector::Or;
+    s.filter = None;
+    s.filter_editor = rune::TextEdit::new(String::new());
+    s.structured_filter = expansion.conditions;
+    s.structured_logic = FilterConnector::Or;
+    s.table_page = 0;
+    s.reload_table_page();
 }
 
 pub(super) fn apply_panel(s: &mut AppState, owner: (u32, u32)) {
