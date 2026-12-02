@@ -532,3 +532,45 @@ fn layout_edges_drop_unknown_endpoints_self_loops_and_sort_canonically() {
         ]
     );
 }
+
+#[test]
+fn composite_link_aligns_its_target_beside_source_not_disconnected_row_and_fits_narrow() {
+    use datazen_ui::graph_canvas::{GraphColumn, GraphMetrics, GraphNode, GraphPoint, GraphViewport};
+    let metrics = GraphMetrics { width:260.0, header:36.0, row:24.0, footer:2.0 };
+    let nodes = [node("customers", 86.0), node("inventory", 110.0), node("warehouse", 86.0)];
+    let mut composite = declared("inventory-declared-0", "inventory", "warehouse");
+    composite.data.columns = vec!["region".into(), "code".into()];
+    let laid = layout_er_graph_default(&nodes, &[composite]);
+    let c = at(&laid, "customers");
+    let i = at(&laid, "inventory");
+    let w = at(&laid, "warehouse");
+    assert!(w.x > i.x && i.y > c.y);
+    assert_eq!(i.y + 55.0, w.y + 43.0, "linked card centres share a row");
+    let models: Vec<_> = laid.iter().map(|n| GraphNode {
+        id:n.id.clone(), title:n.id.clone(), position:GraphPoint{x:n.position.x,y:n.position.y},
+        columns:(0..((n.height-38.0)/24.0) as usize).map(|i|GraphColumn{
+            id:i.to_string(),label:i.to_string(),kind:None,checked:None,linkable:false,
+        }).collect(), summary:None, selected:false,removable:false,
+    }).collect();
+    let [width,height] = [639.0, 464.0];
+    let fit = GraphViewport::fit_with([width,height], &models, metrics);
+    for n in &models {
+        let x=fit.pan_x+n.position.x*fit.zoom;let y=fit.pan_y+n.position.y*fit.zoom;
+        assert!(x>=0.0 && y>=0.0);
+        assert!(x+metrics.width*fit.zoom<=width && y+n.height_with(metrics)*fit.zoom<=height);
+    }
+}
+
+#[test]
+fn multiple_predecessor_preference_is_weighted_stable_and_keeps_rank_nonoverlap() {
+    let mut nodes = vec![node("a", 80.0),node("b", 96.0),node("c", 120.0),node("z", 90.0),node("zz", 120.0)];
+    let mut edges = vec![declared("e1", "b", "z"),predicted("e2", "c", "z"),declared("e3", "c", "zz")];
+    let first = layout_er_graph_default(&nodes,&edges);
+    let a = at(&first,"a"); let b=at(&first,"b"); let c=at(&first,"c"); let z=at(&first,"z"); let zz=at(&first,"zz");
+    assert!(a.y < b.y && b.y<c.y);
+    let desired=((b.y+48.0)*2.0+(c.y+60.0))/3.0;
+    assert!((z.y+45.0-desired).abs()<=1.0);
+    assert!(z.x==zz.x && zz.y>=z.y+90.0+39.0, "preserve the declared rank gap");
+    nodes.reverse();edges.reverse();
+    assert_eq!(positions_by_id(&first),positions_by_id(&layout_er_graph_default(&nodes,&edges)));
+}

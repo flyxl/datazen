@@ -88,13 +88,14 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
             });
         }
     }
-    use super::er::{graph::{ErEdge, ErNode, ErPosition}, layout_er_graph::layout_er_graph_default};
+    use super::er::{graph::{ErEdge, ErEdgeData, ErNode, ErPosition, ErRelationKind}, layout_er_graph::layout_er_graph_default};
     let layout_nodes: Vec<_> = nodes.iter().map(|n| ErNode {
         id: n.id.clone(), position: ErPosition::new(n.position.x, n.position.y),
         width: ER_METRICS.width, height: n.height_with(ER_METRICS), ..ErNode::default()
     }).collect();
     let layout_edges: Vec<_> = edges.iter().map(|e| ErEdge {
-        id: e.id.clone(), source: e.from.node.clone(), target: e.to.node.clone(), ..ErEdge::default()
+        id: e.id.clone(), source: e.from.node.clone(), target: e.to.node.clone(),
+        data: ErEdgeData { kind: ErRelationKind::Declared, ..ErEdgeData::default() }, ..ErEdge::default()
     }).collect();
     let placed = layout_er_graph_default(&layout_nodes, &layout_edges);
     for (node, layout) in nodes.iter_mut().zip(placed) {
