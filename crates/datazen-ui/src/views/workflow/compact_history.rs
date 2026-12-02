@@ -106,23 +106,20 @@ fn is_mounted(state: &AppState) -> bool {
 
 impl AppState {
     pub(crate) fn sync_compact_workflow_history(&mut self) -> bool {
+        let retired = self.workflow_confirm_request.as_ref().is_some_and(|request| {
+            matches!(
+                &request.kind,
+                WorkflowConfirmKind::ClearHistory(surface) if !surface.is_current(self)
+            )
+        });
+        if retired {
+            self.workflow_confirm_request = None;
+        }
         let connection = is_mounted(self)
             .then(|| self.desktop_connection.clone())
             .flatten();
         if self.ai_workflow_history.connection == connection {
-            return false;
-        }
-        if self
-            .workflow_confirm_request
-            .as_ref()
-            .is_some_and(|request| {
-                matches!(
-                    &request.kind,
-                    WorkflowConfirmKind::ClearHistory(HistorySurface::AiCompact { .. })
-                )
-            })
-        {
-            self.workflow_confirm_request = None;
+            return retired;
         }
         self.ai_workflow_history = CompactHistory::default();
         if let Some(connection) = connection {
