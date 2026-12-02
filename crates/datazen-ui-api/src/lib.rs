@@ -4,6 +4,7 @@
 //! [`MemoryWorkspace`] for its in-memory data.
 
 pub mod native_ai_profiles;
+pub mod native_approvals;
 pub mod native_batch_export;
 pub mod native_connection_export;
 pub mod native_connection_folders;
@@ -3744,6 +3745,11 @@ pub trait DesktopAdapter {
     /// Destructive history operations are only offered on live adapters.
     fn supports_native_workflow_history_clear(&self) -> bool {
         false
+    }
+
+    /// Main-window decisions for approval producers owned by this host.
+    fn native_approval_port(&mut self) -> Option<&mut dyn native_approvals::NativeApprovalPort> {
+        None
     }
 
     /// The real encrypted model profile store exposed from native Settings.

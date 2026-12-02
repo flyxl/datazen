@@ -50,6 +50,7 @@ use super::ai_write_proposal_host::{
 };
 use crate::i18n::t;
 use crate::icons::{ICON_SHIELD_ALERT, ICON_SHIELD_CHECK};
+use crate::ui::dialog::focused_enter;
 use crate::ui::kit::kit;
 
 /// Panel corner radius (React's `rounded-lg`).
@@ -129,6 +130,12 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .child(self.header(dark, current))
             .child(self.body(dark, current, epoch))
             .child(self.footer(dark, current));
+        let panel = if let Some(access) = self.host.clone() {
+            let id = current.proposal_id.clone();
+            panel.modal(false, move |state: &mut S| access(state).deny_current(&id))
+        } else {
+            panel.modal(false, |_state: &mut S| {})
+        };
         let panel = k.elevate(panel, &k.elevation.overlay);
         col()
             .key("ai-write-proposal-backdrop")
@@ -457,28 +464,22 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         if let Some(access) = &self.host {
             let deny_press = Rc::clone(access);
             let deny_keyed = Rc::clone(access);
-            deny = deny
-                .on_press(move |state: &mut S| deny_press(state).deny())
-                .on_key(move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key == Key::Enter {
-                        deny_keyed(state).deny();
-                        true
-                    } else {
-                        false
-                    }
-                });
+            let deny_id = current.proposal_id.clone();
+            let deny_key_id = deny_id.clone();
+            deny = focused_enter(
+                deny.autofocus().on_press(move |state: &mut S| deny_press(state).deny_current(&deny_id)),
+                "ai-write-proposal-deny".to_owned(),
+                move |state: &mut S, _| deny_keyed(state).deny_current(&deny_key_id),
+            );
             let allow_press = Rc::clone(access);
             let allow_keyed = Rc::clone(access);
-            allow = allow
-                .on_press(move |state: &mut S| allow_press(state).allow())
-                .on_key(move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key == Key::Enter {
-                        allow_keyed(state).allow();
-                        true
-                    } else {
-                        false
-                    }
-                });
+            let allow_id = current.proposal_id.clone();
+            let allow_key_id = allow_id.clone();
+            allow = focused_enter(
+                allow.on_press(move |state: &mut S| allow_press(state).allow_current(&allow_id)),
+                "ai-write-proposal-allow".to_owned(),
+                move |state: &mut S, _| allow_keyed(state).allow_current(&allow_key_id),
+            );
         }
         row()
             .key("ai-write-proposal-footer")

@@ -266,6 +266,12 @@ impl Dialog {
         self
     }
 
+    /// Trap focus and handle Escape without adding a header close control.
+    pub(crate) fn on_escape_only<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.close = Some(Box::new(move |e| e.modal(false, f)));
+        self
+    }
+
     /// Track owned focus handoff during modal dismissal.
     pub fn on_close_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> Self {
         self.bind_close_tx(false, f)
@@ -302,16 +308,15 @@ impl Dialog {
             return;
         };
 
-        let mut dismiss = IconButton::new(k.glyph.close)
-            .variant(IconButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .label("Close")
-            .build(k)
-            .key(format!("{}-close", self.key));
-        if let Some(handle) = self.dismiss {
-            dismiss = handle(dismiss);
-        }
-        dismiss = dismiss.size(24.0, 24.0).mt(-2.0).mr(-2.0);
+        let dismiss = self.dismiss.map(|handle| {
+            let button = IconButton::new(k.glyph.close)
+                .variant(IconButtonVariant::Ghost)
+                .control_size(ControlSize::Regular)
+                .label("Close")
+                .build(k)
+                .key(format!("{}-close", self.key));
+            handle(button).size(24.0, 24.0).mt(-2.0).mr(-2.0)
+        });
 
         let title_font = match self.description {
             Some(_) => TextStyle {
@@ -353,7 +358,7 @@ impl Dialog {
             .py(self.header_pad.1)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
             .child(title)
-            .child(dismiss);
+            .children(dismiss);
         let header = if self.description.is_some() { header.items_start() } else { header.items_center() };
 
         // A panel with a height of its own bounds the body, which grows into

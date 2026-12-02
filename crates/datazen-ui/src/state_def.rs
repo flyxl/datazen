@@ -686,14 +686,9 @@ pub struct AppState {
     /// fires once on the mounted → unmounted transition instead of on
     /// every poll while the panel stays hidden.
     pub ai_chat_mounted: bool,
-    /// T012: the write-proposal host's owned state (React
-    /// `AiWriteProposalHost`'s `queue` / `remainingMs` / `responding` /
-    /// `error` / `receipt` / `auditError`, mounted at the app root in
-    /// `App.tsx:104`, next to the AI panel). The cross-window event edge
-    /// and the `ai_apply_write` / `ai_deny_write` drain have no Rune
-    /// source yet — see the component module's docs — so this state only
-    /// moves through its own methods and the poll tick below.
+    /// Main-window approval queues and owned decision operations.
     pub ai_write_proposal: AiWriteProposalHostState,
+    pub(crate) app_approvals: crate::app_approvals::AppApprovals,
     /// The system appearance preference, updated by the root view so helpers
     /// like `dark_theme()` can fall back consistently when no theme is saved.
     pub system_dark: Cell<bool>,
@@ -1022,6 +1017,7 @@ impl Default for AppState {
             ai_draft_last_issue: None,
             ai_chat_mounted: false,
             ai_write_proposal: AiWriteProposalHostState::new(),
+            app_approvals: Default::default(),
             system_dark: Cell::new(true),
         }
     }

@@ -77,6 +77,7 @@ pub mod table_data_grid_selection;
 pub mod ai;
 pub mod ai_chat_state;
 pub mod ai_write_proposal_state;
+mod app_approvals;
 pub mod components;
 pub mod connections_io_state;
 pub mod constants;
