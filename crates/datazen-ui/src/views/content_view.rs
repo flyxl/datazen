@@ -122,8 +122,11 @@ pub fn build(
         .min_h(0.0);
 
     let plain_home = super::connection_page::plain_connections_home(state, vm);
+    // A bound inspection tab doesn't expose connection-level actions.
+    let scoped_table_inspection = state.active == crate::types::Section::Workspace
+        && state.selected_bound_table().is_some();
     // 48pt toolbar: React omits it entirely on a KV panel.
-    if plain_home {
+    if plain_home || scoped_table_inspection {
         root = root.child(row().key("content-toolbar-absent").h(0.0));
     } else if state.native_kv.is_some() && state.active == crate::types::Section::Workspace {
         root = root.child(row().key("content-toolbar-absent").h(0.0));

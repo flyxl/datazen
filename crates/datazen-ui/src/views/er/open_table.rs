@@ -87,10 +87,23 @@ mod tests {
         assert_eq!(rt.state.selected_bound_table().unwrap().table, "shared");
         assert_eq!(rt.state.selected_bound_table().unwrap().session, 7);
         assert!(rt.state.er_schema.is_none());
-        for key in ["view-fks", "view-ddl", "view-indexes", "commit-staged"] {
+        for key in ["view-fks", "view-ddl", "view-indexes", "commit-staged", "content-toolbar"] {
             assert!(rt.find(key).is_none(), "{key} is unsupported for the scoped read-only tab");
         }
         assert!(rt.find("view-data").is_some());
         assert!(rt.find("view-columns").is_some());
+
+        use crate::types::TableView;
+        let tab = rt.state.tabs.selected().map(|t| t.id);
+        let owner = rt.state.selected_bound_table().unwrap().clone();
+        let mut stale = owner.clone();
+        stale.session = 6;
+        rt.state.set_mounted_table_view(tab, Some(&stale), TableView::Columns);
+        rt.state.set_mounted_table_view(None, Some(&owner), TableView::Columns);
+        rt.state.set_mounted_table_view(tab, None, TableView::Columns);
+        rt.state.set_table_view(TableView::ForeignKeys);
+        assert_eq!(rt.state.table_view, TableView::Data, "obsolete or unsupported views do not change owner");
+        rt.state.set_mounted_table_view(tab, Some(&owner), TableView::Columns);
+        assert_eq!(rt.state.table_view, TableView::Columns);
     }
 }

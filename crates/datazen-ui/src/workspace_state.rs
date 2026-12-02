@@ -1520,7 +1520,11 @@ impl AppState {
     pub fn sync_grid_to_selected_tab(&mut self) {
         self.bound_structure = None;
         let previous_bound_read = self.bound_table.take().is_some();
-        if previous_bound_read || self.selected_bound_table().is_some() {
+        let bound = self.selected_bound_table().is_some();
+        if bound && !self.table_view.supported_by_bound_table() {
+            self.table_view = crate::types::TableView::Data;
+        }
+        if previous_bound_read || bound {
             self.grid = DataGrid::new();
             self.grid.set_editable(false);
         }
