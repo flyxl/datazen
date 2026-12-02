@@ -141,7 +141,16 @@ class QueryHistoryJourney:
             {**seed, "id": "row-action", "sql": sql, "executedAt": "2026-01-02T00:00:00Z"},
         ]), encoding="utf-8")
         before = history.read_bytes()
-        database = self.db.read_bytes()
+        def sqlite_contents():
+            # Opening the connection can switch the SQLite journal mode
+            # (database header); it must not change schema or data.
+            db = sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)
+            try:
+                return list(db.iterdump())
+            finally:
+                db.close()
+
+        contents = sqlite_contents()
         prefix = [tap(.6, "connections-recent-view-all")]
         button = lambda action: f"history-entry-card-row-action-action-{action}"
 
@@ -151,6 +160,8 @@ class QueryHistoryJourney:
         self.expect_rendered(opened, key="sql-editor-scroll")
         self.assertFalse(visible(opened, key="global-query-history"))
         self.assertEqual(history.read_bytes(), before, "opening a row must not execute its SQL")
+        self.assertEqual(sqlite_contents(), contents)
+        database = self.db.read_bytes()
         favorite = self.replay([*prefix, tap(3, button("favorite")),
                                 tap(4, button("favorite"))], until=5)
         self.expect_rendered(favorite, key="global-query-history-notice")
