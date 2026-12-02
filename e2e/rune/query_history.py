@@ -176,6 +176,36 @@ class QueryHistoryJourney:
         self.assertEqual([row["id"] for row in json.loads(history.read_text())], ["keep"])
         self.assertEqual(self.db.read_bytes(), database)
 
+    def test_history_rows_support_keyboard_and_escape_returns_to_view_all(self):
+        fixture(self.store, self.db)
+        history = self.root / "query-history.json"
+        seed = {"connectionId": "e2e-sqlite", "schema": None, "executionTimeMs": 5,
+                "errorMessage": None, "database": "main", "rowsAffected": 1, "success": True}
+        history.write_text(json.dumps([
+            {**seed, "id": "keyboard", "sql": "SELECT '键盘';", "executedAt": "2026-01-02T00:00:00Z"},
+        ]), encoding="utf-8")
+        prefix = [tap(.6, "connections-recent-view-all")]
+        focused = lambda tree: [n.get("key") for n in tree["elements"] if n.get("focused")]
+        dismissed = self.replay([*prefix, key(3, "Escape")], until=3.6)
+        self.assertEqual(focused(dismissed), ["connections-recent-view-all"])
+        for action, count in (("copy", 9), ("favorite", 10), ("open", 11), ("delete", 12)):
+            action_key = f"history-entry-card-keyboard-action-{action}"
+            route = [*prefix, *[key(2.9 + i * .17, "Tab") for i in range(count)]]
+            self.assertEqual(focused(self.replay(route, until=5.1)), [action_key])
+            invoked = self.replay([*route, key(5.2, "Enter")], until=6.9)
+            if action == "copy":
+                self.expect_rendered(invoked, text="Copied", within=action_key)
+            elif action == "favorite":
+                self.expect_rendered(invoked, key="global-query-history-notice")
+            elif action == "open":
+                self.expect_rendered(invoked, key="sql-editor-scroll")
+            else:
+                self.assertFalse(visible(invoked, key="history-entry-card-keyboard"))
+                self.assertEqual(json.loads(history.read_text()), [])
+        restarted = self.replay(prefix, until=3)
+        self.assertFalse(visible(restarted, key="history-entry-card-keyboard"))
+        self.assertEqual(len(list((self.root / "favorites").glob("*.sql"))), 1)
+
     def test_sql_history_tracks_success_failure_and_connection_across_restart(self):
         fixture(self.store, self.db)
         other = self.root / "other.sqlite"
