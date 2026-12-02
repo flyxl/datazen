@@ -318,8 +318,10 @@ pub enum OpenSelect {
 #[allow(dead_code)] // VM surface; owned by the host until the panel store lands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportDialogVm {
-    /// The native SQLite appends are scoped to one table and exact CSV headers.
-    pub sqlite_csv_only: bool,
+    /// Use the native table-import worker and its live result counts.
+    pub native_table_import: bool,
+    pub total_rows: Option<usize>,
+    pub cancelling: bool,
     pub body_height_limit: Option<f32>,
     pub file: Option<LoadedFile>,
     pub encoding: String,
@@ -350,7 +352,9 @@ pub struct ImportDialogVm {
 impl Default for ImportDialogVm {
     fn default() -> Self {
         Self {
-            sqlite_csv_only: false,
+            native_table_import: false,
+            total_rows: None,
+            cancelling: false,
             body_height_limit: None,
             file: None,
             encoding: "utf-8".to_owned(),
@@ -415,17 +419,6 @@ impl ImportDialogVm {
         }
         let targets = self.targets.columns.as_ref()?;
         let target_names: Vec<String> = targets.iter().map(|column| column.name.clone()).collect();
-        if self.sqlite_csv_only {
-            return Some(MappingPlan {
-                entries: parsed.columns.iter().map(|name| MappingEntry {
-                    source: name.clone(),
-                    target: target_names.contains(name).then(|| name.clone()),
-                }).collect(),
-                unmapped: parsed.columns.iter().filter(|name| !target_names.contains(name)).cloned().collect(),
-                untargeted: target_names.into_iter().filter(|name| !parsed.columns.contains(name)).collect(),
-                conflicts: Vec::new(),
-            });
-        }
         Some(plan_import_mapping(
             &parsed.columns,
             &target_names,
@@ -453,6 +446,10 @@ impl ImportDialogVm {
             .iter()
             .find(|(name, _)| name == source)
             .map(|(_, target)| target.clone())
+    }
+
+    pub(crate) fn row_count(&self) -> usize {
+        self.total_rows.unwrap_or_else(|| self.parsed.as_ref().map_or(0, |parsed| parsed.rows.len()))
     }
 
     /// React `canStart` — the single gate for the primary footer button.
@@ -590,7 +587,7 @@ pub(crate) fn build_with_close<S: 'static>(
         }
     };
 
-    let row_count = vm.parsed.as_ref().map_or(0, |parsed| parsed.rows.len());
+    let row_count = vm.row_count();
     let plan_for_footer = vm.mapping_plan();
     let needs_mapping = !vm.can_start()
         && row_count > 0
@@ -598,6 +595,7 @@ pub(crate) fn build_with_close<S: 'static>(
             .as_ref()
             .is_some_and(|plan| !mapping_is_executable(plan));
 
+    let config_actions = if phase == WizardPhase::Running { None } else { on_action.clone() };
     let mut body = col()
         .key(format!("{ROOT}-wizard"))
         .w_full()
@@ -605,7 +603,7 @@ pub(crate) fn build_with_close<S: 'static>(
         .px(20.0)
         .py(16.0)
         .gap(if phase == WizardPhase::Done { 14.0 } else { 16.0 })
-        .child(steps::build_file_and_format(vm, &on_action, dark, layer));
+        .child(steps::build_file_and_format(vm, &config_actions, dark, layer));
     if needs_mapping {
         body = body.child(
             text(t("import.needsMapping"))
@@ -622,19 +620,19 @@ pub(crate) fn build_with_close<S: 'static>(
                 .build::<S>(k),
         );
     }
-    if (vm.file.is_none() || vm.sqlite_csv_only) && !vm.local_error.is_empty() {
+    if (vm.file.is_none() || vm.native_table_import) && !vm.local_error.is_empty() {
         body = body.child(
             CopyableError::new(format!("{ROOT}-pick-error"), vm.local_error.clone())
                 .build::<S>(k),
         );
     }
-    if vm.sqlite_csv_only && vm.targets.loading {
+    if vm.native_table_import && vm.targets.loading {
         body = body.child(text(t("import.loadingTargets")).key(format!("{ROOT}-reviewing")));
     }
 
     if let Some(parsed) = &vm.parsed {
         if !parsed.columns.is_empty() {
-            body = body.child(steps::build_target_and_mapping(vm, &on_action, &vm_edit, dark, layer));
+            body = body.child(steps::build_target_and_mapping(vm, &config_actions, &vm_edit, dark, layer));
         }
         if !parsed.rows.is_empty() {
             body = body.child(preview::build_preview(vm, dark));
@@ -652,9 +650,9 @@ pub(crate) fn build_with_close<S: 'static>(
 
     let mut dialog = Dialog::new(ROOT, t("common.importData"))
         .open(true)
-        .description(t(if vm.sqlite_csv_only { "import.nativeCsvDescription" } else { "import.description" }))
+        .description(t("import.description"))
         .fit()
-        .width(if vm.sqlite_csv_only { 768.0 } else { DIALOG_WIDTH })
+        .width(if vm.native_table_import { 768.0 } else { DIALOG_WIDTH })
         .body_max_height(vm.body_height_limit.unwrap_or(448.0))
         .body_pad((0.0, 0.0))
         .body_scrollbar::<S>(&format!("{ROOT}-wizard"))
@@ -684,16 +682,19 @@ pub(crate) fn build_with_close<S: 'static>(
     // Footer mirrors React's three phases while keeping T223's stable keys.
     match vm.phase {
         WizardPhase::Running => {
+            let key = format!("{ROOT}-cancel");
+            let button = Button::new(t("import.cancelImport"))
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::ExtraLarge)
+                .disabled(vm.cancelling)
+                .on_press(emit(&on_action, ImportAction::CancelImport))
+                .build(k).key(key.clone());
+            let button = if vm.cancelling { button } else {
+                let activate = emit(&on_action, ImportAction::CancelImport);
+                crate::ui::dialog::focused_enter(button, key, move |state, _| activate(state))
+            };
             dialog = dialog
-                .footer(
-                    Button::new(t("import.cancelImport"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::ExtraLarge)
-                        .disabled(vm.sqlite_csv_only)
-                        .on_press(emit(&on_action, ImportAction::CancelImport))
-                        .build(k)
-                        .key(format!("{ROOT}-cancel")),
-                )
+                .footer(button)
                 .footer(
                     Button::new(t("import.importing"))
                         .variant(ButtonVariant::Submit)

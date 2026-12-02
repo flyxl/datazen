@@ -41,6 +41,8 @@ keyring = { version = "4", features = ["v1"] }
 rand = "0.8"
 base64 = "0.22"
 zip = { workspace = true }
+calamine = "0.31"
+encoding_rs = "0.8"
 # The basic SKU's driver set (E4), linked so the host's registry assembles
 # them statically (`DriverRegistry::with_factories` over each crate's
 # `factories()`): sqlite, the postgres and mysql protocol families, and

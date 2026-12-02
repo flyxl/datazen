@@ -34,6 +34,7 @@ pub enum ImportParseErrorKind {
     UnsupportedSheet,
     UnsupportedEncoding,
     InvalidBase64,
+    TooLarge,
 }
 
 impl ImportParseErrorKind {
@@ -46,6 +47,7 @@ impl ImportParseErrorKind {
             Self::UnsupportedSheet => "unsupported-sheet",
             Self::UnsupportedEncoding => "unsupported-encoding",
             Self::InvalidBase64 => "invalid-base64",
+            Self::TooLarge => "too-large",
         }
     }
 }

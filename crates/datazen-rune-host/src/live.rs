@@ -110,7 +110,7 @@ mod live_sync_child;
 mod live_transfer;
 #[path = "live_prompts.rs"]
 mod live_prompts;
-use datazen_ui_api::native_csv_import::{CsvImportChoice, CsvImportReview};
+use datazen_ui_api::native_csv_import::{CsvImportChoice, CsvImportReview, ImportWrite};
 use datazen_ui_api::native_transfer::{
     NativeSchemaDiff, NativeSyncPreview, NativeTransferRequest, SqliteReadComparison,
     TransferCatalog, TransferChoice, TransferSide,
@@ -199,6 +199,7 @@ enum HostJob {
     AppendNativeCsv {
         epoch: u32,
         review: CsvImportReview,
+        write: Option<ImportWrite>,
     },
     ProbeConnection {
         request_id: u64,
@@ -358,7 +359,7 @@ enum HostAnswer {
     },
     NativeCsvAppended {
         epoch: u32,
-        result: Result<usize, String>,
+        result: Result<datazen_ui_api::ImportRunResult, String>,
     },
     ConnectionProbed {
         request_id: u64,
@@ -1529,9 +1530,9 @@ impl LiveAdapter {
                             });
                             HostAnswer::NativeCsvReviewed { epoch, result }
                         }
-                        HostJob::AppendNativeCsv { epoch, review } => {
+                        HostJob::AppendNativeCsv { epoch, review, write } => {
                             let result = csv_opened_identity(&worker_session, &review.choice).and_then(|identity| {
-                                runtime.block_on(live_csv_import::append(&worker_service, review, identity.as_deref()))
+                                runtime.block_on(live_csv_import::append(&worker_service, review, write, identity.as_deref()))
                             });
                             HostAnswer::NativeCsvAppended { epoch, result }
                         }
@@ -4839,8 +4840,8 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::ReviewNativeCsv { epoch, choice } => {
                 HostJob::ReviewNativeCsv { epoch, choice }
             }
-            AdapterJob::AppendNativeCsv { epoch, review } => {
-                HostJob::AppendNativeCsv { epoch, review }
+            AdapterJob::AppendNativeCsv { epoch, review, write } => {
+                HostJob::AppendNativeCsv { epoch, review, write }
             }
             AdapterJob::PreviewNativeSync { epoch, request } => {
                 HostJob::PreviewNativeSync { epoch, request }

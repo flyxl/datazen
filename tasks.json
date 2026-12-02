@@ -65,6 +65,19 @@
     "passed": 5
   },
   "scopedEvidence": {
+    "mac-sqlite-grid-import-formats-mapping-execution-20261202": {
+      "nativeBaseCommit": "a8c5faee854e8057bf2e536737868af34fdb4f3c",
+      "nativeBinarySha256": "9f13c03955b97c61f2edd31cbc27c8281e96ab62511ae96fccf01b235dbd1591",
+      "reactSourceCommit": "a8c5faee854e8057bf2e536737868af34fdb4f3c",
+      "comparisonArchiveSha256": "a1633e7509f4d0b2edebdaf8b3b20373c6027082efb654372eb73b952e45880f",
+      "environment": "macOS arm64，英文，1×，960×640 与 1440×900，亮暗。Rune 从实际表数据网格打开，React Chromium 挂载实际 ImportDialog，使用相同表元数据和文件。构建工作区含本次提交之外的并行改动。",
+      "layout": "12 组并排图覆盖文件选择前、JSON 手动映射并选中跳过失败行、XLSX 切换至第二张工作表。文件、目标、映射、预览和执行区顺序一致，窄窗滚动表单并保持底部操作。Rune 原生控件的尺寸、焦点外观与预览等宽列仍有差异。",
+      "behavior": {
+        "R36": "右键普通表的单元格可导入，空表从列头进入。只读连接及限定只读检查网格没有写入入口。实测 JSON 重复映射阻止提交，改为唯一映射后可跳过冲突行，保留对象、空字符串、未映射目标默认值。XLSX 从空首工作表切换到第二张，取消回到网格且不写入，确认后只写所选工作表。实测 502 行 CSV 后段冲突，事务模式回滚本事务所有行，逐批提交保留已提交的 500 行。另验证写锁等待中取消零写入、提交时的延迟外键失败回滚后逐行重试。"
+      },
+      "tests": "网格导入 3 条、Navigator 2 条、设置页 3 条原生回归通过。另实测取消、延迟外键、空表列头和限定只读网格。定向 UI 22 条、导入解析 16 条通过。",
+      "scope": "SQLite main 普通表，CSV／JSON／XLSX、列映射和执行模式通过本轮验收。单个源文件最多 4 MiB、25,000 行、128 列且受总单元格限制。其他数据库、数据库节点和 Navigator 空白区入口仍需整项验收。"
+    },
     "mac-navigator-sqlite-csv-20261202": {
       "nativeBaseCommit": "fb423f6c432ac8da1d46a94eb23bf27efddc0b00",
       "nativeBinarySha256": "8816877b3e6769f8512b6c5dfbc63a0b978ec069114e97e444198dea9f4c81c8",
@@ -13273,9 +13286,10 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
-        "mac-navigator-sqlite-csv-20261202"
+        "mac-navigator-sqlite-csv-20261202",
+        "mac-sqlite-grid-import-formats-mapping-execution-20261202"
       ],
-      "notes": "Navigator 的 SQLite CSV 正式入口已完成亮暗与窄窗定向验收。其他父入口、导入格式、数据库、手动映射及执行模式继续开放。"
+      "notes": "SQLite 正式 Navigator 表入口和表数据网格已接 CSV、JSON、XLSX；手动列映射、事务／逐批提交、停止／跳过、取消与回焦在亮暗和窄窗范围验收。其他数据库、数据库节点及 Navigator 空白区入口继续开放。"
     },
     {
       "id": "R37",

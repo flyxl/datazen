@@ -12,6 +12,10 @@ use crate::{
     AppState,
 };
 
+mod table_import;
+
+pub(crate) use table_import::grid_import_target;
+
 const MENU: &str = "table-column-freeze";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,6 +284,9 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 super::detail::open_grid_look(s, lease, row, display, raw, restore, tx);
             }));
         }
+        if let Some(import) = table_import::item(state, nonce) {
+            popup = popup.item(import);
+        }
         let _ = popup.on_close(move |s: &mut AppState| {
                 if s.table_freeze.menu.as_ref().is_some_and(|m| m.nonce == nonce) { s.table_freeze.dismiss(); }
             }).build(kit(dark), layer);
@@ -290,12 +297,16 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     // Use the real window overlay/menu wrapper: outside click, arrow keys,
     // Escape, flipping at the edge and disabled item semantics are shared.
     let trigger = el().size(0.0, 0.0).a11y_hidden();
-    let _ = context_menu::<AppState>(MENU, trigger, Some(menu.point))
+    let mut popup = context_menu::<AppState>(MENU, trigger, Some(menu.point))
         .min_width(224.0)
         .item(Item::new(t("dataTable.freezeThrough")).disabled(count == menu.column + 1)
             .on_select(move |state| apply(state, nonce, true)))
         .item(Item::new(t("dataTable.unfreezeColumns")).disabled(count == 0)
-            .on_select(move |state| apply(state, nonce, false)))
+            .on_select(move |state| apply(state, nonce, false)));
+    if let Some(import) = table_import::item(state, nonce) {
+        popup = popup.item(import);
+    }
+    let _ = popup
         .on_close(move |state| {
             if state.table_freeze.menu.as_ref().is_some_and(|menu| menu.nonce == nonce) {
                 state.table_freeze.dismiss();

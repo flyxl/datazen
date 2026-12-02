@@ -1,4 +1,7 @@
 //! Atomic, parameter-bound append to one reviewed ordinary SQLite table.
+mod run;
+pub use run::{ImportExecution, ImportFailure, ImportOutcome};
+
 use super::{db_path, sqlite_file_identity, SqliteDriver};
 use datazen_driver_api::sql_identifiers::quote_ident_sql;
 use datazen_driver_api::{ConnectionConfig, Value};

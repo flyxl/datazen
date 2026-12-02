@@ -7,7 +7,7 @@ mod parameter_limit;
 mod csv_import;
 mod schema;
 mod statement_ranges;
-pub use csv_import::CsvImportTarget;
+pub use csv_import::{CsvImportTarget, ImportExecution, ImportFailure, ImportOutcome};
 pub use statement_ranges::sqlite_statement_ranges;
 use async_trait::async_trait;
 use datazen_driver_api::*;
