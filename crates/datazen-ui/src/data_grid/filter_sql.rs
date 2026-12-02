@@ -154,31 +154,79 @@ pub(super) fn needs_value(op_index: usize) -> bool {
         FilterOperator::IsNull | FilterOperator::IsNotNull | FilterOperator::IsEmpty | FilterOperator::IsNotEmpty))
 }
 
-pub(super) fn draft(s: &AppState) -> Result<Vec<FilterCondition>, ()> {
-    let mut rows = Vec::new();
-    let mut push = |col, op, val: &str, connector| {
-        let text = val.trim();
-        let (_, operator) = *OPS.get(op).ok_or(())?;
-        let value = if !needs_value(op) { None } else {
-            if text.is_empty() {
-                return if s.grid.filter_extra.is_empty() { Ok(()) } else { Err(()) };
-            }
-            let ty = s.grid.column_type(col).unwrap_or_default().to_ascii_uppercase();
-            let scalar = matches!(operator, FilterOperator::Eq | FilterOperator::Ne
-                | FilterOperator::Gt | FilterOperator::Lt | FilterOperator::Gte | FilterOperator::Lte);
-            Some(if scalar && ty.contains("INT") {
-                serde_json::Value::from(text.parse::<i64>().map_err(|_| ())?)
-            } else if scalar && ["REAL","FLOA","DOUB","NUM","DEC"].iter().any(|s|ty.contains(*s)) {
-                serde_json::Value::Number(serde_json::Number::from_f64(text.parse::<f64>().map_err(|_| ())?).ok_or(())?)
-            } else { serde_json::Value::String(text.to_owned()) })
-        };
-        let column = s.grid.column_name(col).ok_or(())?.to_owned();
-        let connector = if rows.is_empty() { None } else { connector };
-        rows.push(FilterCondition { column, operator, value, connector }); Ok(())
+pub(super) fn draft_row(s: &AppState, index: usize) -> Result<Option<FilterCondition>, ()> {
+    let (col, op, value, connector) = if index == 0 {
+        if !s.grid.filter_first_present { return Ok(None); }
+        (s.grid.filter_panel_column, s.grid.filter_panel_operator,
+            s.grid.filter_panel_value.text.as_str(), None)
+    } else {
+        let r = s.grid.filter_extra.get(index - 1).ok_or(())?;
+        (r.column, r.operator, r.value.text.as_str(), r.connector)
     };
-    push(s.grid.filter_panel_column, s.grid.filter_panel_operator, &s.grid.filter_panel_value.text, None)?;
-    for extra in &s.grid.filter_extra { push(extra.column, extra.operator, &extra.value.text, extra.connector)?; }
+    let text = value.trim();
+    let (_, operator) = *OPS.get(op).ok_or(())?;
+    let value = if !needs_value(op) { None } else {
+        if text.is_empty() { return Ok(None); }
+        let ty = s.grid.column_type(col).unwrap_or_default().to_ascii_uppercase();
+        let scalar = matches!(operator, FilterOperator::Eq | FilterOperator::Ne
+            | FilterOperator::Gt | FilterOperator::Lt | FilterOperator::Gte | FilterOperator::Lte);
+        Some(if scalar && ty.contains("INT") {
+            serde_json::Value::from(text.parse::<i64>().map_err(|_| ())?)
+        } else if scalar && ["REAL","FLOA","DOUB","NUM","DEC"].iter().any(|s|ty.contains(*s)) {
+            serde_json::Value::Number(serde_json::Number::from_f64(text.parse::<f64>().map_err(|_| ())?).ok_or(())?)
+        } else { serde_json::Value::String(text.to_owned()) })
+    };
+    let column = s.grid.column_name(col).ok_or(())?.to_owned();
+    Ok(Some(FilterCondition { column, operator, value, connector }))
+}
+
+pub(super) fn draft(s: &AppState) -> Result<Vec<FilterCondition>, ()> {
+    if !s.grid.filter_first_present { return Ok(vec![]); }
+    let mut rows = Vec::new();
+    for i in 0..=s.grid.filter_extra.len() {
+        match draft_row(s, i)? {
+            Some(row) => rows.push(row),
+            None if s.grid.filter_extra.is_empty() => (),
+            None => return Err(()),
+        }
+    }
     Ok(rows)
+}
+
+pub(super) fn add_row(s: &mut AppState, owner: (u32,u32)) {
+    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() { return; }
+    if s.grid.filter_first_present {
+        s.grid.filter_extra.push(Draft::new());
+        s.grid.filter_editing = Some(s.grid.filter_extra.len());
+    } else {
+        s.grid.filter_first_present = true;
+        s.grid.filter_editing = Some(0);
+    }
+}
+
+pub(super) fn remove_row(s: &mut AppState, owner: (u32,u32), index: usize) {
+    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some()
+        || !s.grid.filter_first_present || index > s.grid.filter_extra.len()
+    { return; }
+    s.grid.filter_picker = None;
+    if index == 0 {
+        if s.grid.filter_extra.is_empty() {
+            s.grid.filter_first_present = false;
+            s.grid.filter_panel_column = 0;
+            s.grid.filter_panel_operator = 0;
+            s.grid.filter_panel_value = rune::TextEdit::new(String::new());
+        } else {
+            let next = s.grid.filter_extra.remove(0);
+            s.grid.filter_panel_column = next.column;
+            s.grid.filter_panel_operator = next.operator;
+            s.grid.filter_panel_value = next.value;
+        }
+    } else {
+        s.grid.filter_extra.remove(index-1);
+    }
+    s.grid.filter_editing = s.grid.filter_editing.and_then(|current| {
+        if current == index { None } else { Some(if current > index { current-1 } else { current }) }
+    });
 }
 
 pub(super) fn panel_owner(s: &AppState) -> Option<(u32, u32)> {
@@ -204,6 +252,8 @@ pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
         };
         let extra = applied.iter().skip(1).map(row).collect();
         let first = applied.first().map(row).unwrap_or_else(Draft::new);
+        s.grid.filter_first_present = true;
+        s.grid.filter_editing = applied.is_empty().then_some(0);
         s.grid.filter_extra = extra;
         s.grid.filter_panel_column = first.column;
         s.grid.filter_panel_value = first.value;
