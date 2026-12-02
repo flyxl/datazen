@@ -177,6 +177,13 @@ class QueryHistoryJourney:
         self.assertEqual(self.db.read_bytes(), database)
 
     def test_history_rows_support_keyboard_and_escape_returns_to_view_all(self):
+        self._verify_history_row_keyboard_activation(key(5.2, "Enter"))
+
+    def test_history_rows_preserve_space_activation(self):
+        self._verify_history_row_keyboard_activation(
+            {"t": 5.2, "type": "key", "name": " ", "code": "Space"})
+
+    def _verify_history_row_keyboard_activation(self, activation):
         fixture(self.store, self.db)
         history = self.root / "query-history.json"
         seed = {"connectionId": "e2e-sqlite", "schema": None, "executionTimeMs": 5,
@@ -192,7 +199,7 @@ class QueryHistoryJourney:
             action_key = f"history-entry-card-keyboard-action-{action}"
             route = [*prefix, *[key(2.9 + i * .17, "Tab") for i in range(count)]]
             self.assertEqual(focused(self.replay(route, until=5.1)), [action_key])
-            invoked = self.replay([*route, key(5.2, "Enter")], until=6.9)
+            invoked = self.replay([*route, activation], until=6.9)
             if action == "copy":
                 self.expect_rendered(invoked, text="Copied", within=action_key)
             elif action == "favorite":
