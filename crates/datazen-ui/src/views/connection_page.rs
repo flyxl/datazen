@@ -184,6 +184,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(titlebar)
                 .child(body.children(dashboard_body_overlays)),
         )
+        .children(crate::sql_editor::completion_overlay(state, cx, theme.text, dark))
         .children(crate::views::navigator::order_live::ghost(state, dark))
         .children(layer)
 }

@@ -34,7 +34,7 @@ impl SqlEditor {
         if self.composition().is_some() {
             return false;
         }
-        let (edits, adding) = plan(&self.doc, self.selection());
+        let (edits, adding) = plan(&self.document.text, self.selection());
         if edits.is_empty() {
             return false;
         }

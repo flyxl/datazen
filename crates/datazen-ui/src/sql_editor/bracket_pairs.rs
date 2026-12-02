@@ -75,12 +75,12 @@ impl SqlEditor {
         if self.bracket_closers.marks.is_empty() {
             return;
         }
-        let at = boundary(&self.doc, self.selection.main().head);
-        let from = self.doc[..at].rfind(['\r', '\n']).map_or(0, |br| br + 1);
-        let to = self.doc[at..].find(['\r', '\n']).map_or(self.doc.len(), |br| at + br);
+        let at = boundary(&self.document.text, self.selection.main().head);
+        let from = self.document.text[..at].rfind(['\r', '\n']).map_or(0, |br| br + 1);
+        let to = self.document.text[at..].find(['\r', '\n']).map_or(self.document.text.len(), |br| at + br);
         self.bracket_closers.marks.retain(|mark| {
             (from..to).contains(&mark.byte)
-                && self.doc.as_bytes().get(mark.byte) == Some(&mark.closer)
+                && self.document.text.as_bytes().get(mark.byte) == Some(&mark.closer)
         });
     }
 
@@ -109,9 +109,9 @@ impl SqlEditor {
         let mut ranges = self.selection.ranges().iter().copied().enumerate().collect::<Vec<_>>();
         ranges.sort_by_key(|(_, range)| (range.from(), range.to()));
         if ranges.is_empty() || ranges.iter().any(|(_, range)| {
-            range.to() > self.doc.len()
-                || !self.doc.is_char_boundary(range.from()) || !self.doc.is_char_boundary(range.to())
-                || (range.from() == range.to() && !can_pair_here(&self.doc, range.from()))
+            range.to() > self.document.text.len()
+                || !self.document.text.is_char_boundary(range.from()) || !self.document.text.is_char_boundary(range.to())
+                || (range.from() == range.to() && !can_pair_here(&self.document.text, range.from()))
         }) || ranges.windows(2).any(|pair| {
             let (left, right) = (pair[0].1, pair[1].1);
             left.to() > right.from() || (left.from() == right.from() && left.to() == right.to())
@@ -156,7 +156,7 @@ impl SqlEditor {
         // multiple carets: not even another caret may skip a literal closer.
         if ranges.is_empty() || ranges.iter().any(|range| {
             range.anchor != range.head
-                || self.doc.as_bytes().get(range.head) != Some(&closer)
+                || self.document.text.as_bytes().get(range.head) != Some(&closer)
                 || !self.bracket_closers.contains(range.head, closer)
         }) {
             return false;

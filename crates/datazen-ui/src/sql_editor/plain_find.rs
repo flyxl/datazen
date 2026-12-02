@@ -101,7 +101,7 @@ impl SqlEditor {
         // CodeMirror Text always normalizes document line boundaries. Reuse
         // the existing LF projection while keeping each original UTF-8
         // span, including any CRLF, unchanged in the Native buffer.
-        let ranges = match query.all_up_to(&LiteralDocument::new(&self.doc, true), LIMIT) {
+        let ranges = match query.all_up_to(&LiteralDocument::new(&self.document.text, true), LIMIT) {
             Ok(Some(ranges)) if !ranges.is_empty() => ranges,
             Ok(_) => return false,
             Err(_) => {
@@ -129,7 +129,7 @@ impl SqlEditor {
 
     fn search_plan(&self, raw: &str, forward: bool) -> Result<Option<Range<usize>>, UnrepresentableRange> {
         let Some(query) = LiteralQuery::new(raw, self.find_match_case, self.find_whole_word) else { return Ok(None) };
-        let doc = LiteralDocument::new(&self.doc, self.find_whole_word);
+        let doc = LiteralDocument::new(&self.document.text, self.find_whole_word);
         let main = self.selection.main();
         let from = doc.offset(main.from())?;
         let to = doc.offset(main.to())?;
@@ -156,7 +156,7 @@ impl SqlEditor {
 
     fn replace_plan(&self, raw: &str) -> Result<Option<ReplacePlan>, UnrepresentableRange> {
         let Some(query) = LiteralQuery::new(raw, self.find_match_case, self.find_whole_word) else { return Ok(None) };
-        let doc = LiteralDocument::new(&self.doc, self.find_whole_word);
+        let doc = LiteralDocument::new(&self.document.text, self.find_whole_word);
         let main = self.selection.main();
         let first = doc.offset(main.from())?;
         let Some(found) = query.next(&doc, first..first) else { return Ok(None) };
@@ -199,7 +199,7 @@ impl SqlEditor {
     pub(super) fn replace_all_dock_literal(&mut self, raw: &str, replacement: &str) -> usize {
         self.find_unsafe_range = false;
         let Some(query) = LiteralQuery::new(raw, self.find_match_case, self.find_whole_word) else { return 0 };
-        let ranges = match query.all(&LiteralDocument::new(&self.doc, self.find_whole_word)) {
+        let ranges = match query.all(&LiteralDocument::new(&self.document.text, self.find_whole_word)) {
             Ok(ranges) if ranges.is_empty() => return 0,
             Ok(ranges) => ranges,
             Err(_) => {

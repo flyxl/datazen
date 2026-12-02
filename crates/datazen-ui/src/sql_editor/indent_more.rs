@@ -35,7 +35,7 @@ impl SqlEditor {
         if self.composition().is_some() {
             return false;
         }
-        let starts = selected_line_starts(&self.doc, self.selection.ranges());
+        let starts = selected_line_starts(&self.document.text, self.selection.ranges());
         if starts.is_empty() {
             return false;
         }

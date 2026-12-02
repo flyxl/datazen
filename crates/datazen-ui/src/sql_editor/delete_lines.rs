@@ -65,7 +65,7 @@ impl SqlEditor {
         if self.composition().is_some() {
             return false;
         }
-        let doc = &self.doc;
+        let doc = &self.document.text;
         let cuts = line_cuts(doc, self.selection.ranges());
         if cuts.is_empty() {
             return false;

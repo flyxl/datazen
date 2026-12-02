@@ -847,7 +847,7 @@ fn manual_completion_preserves_function_label_application_and_context_guard() {
     // A foreign rewrite could coincidentally retain the same prefix at the
     // same byte positions. Manual acceptance must recheck the P35 context.
     editor.request_completion(None);
-    editor.doc = "DELETE coa".to_owned();
+    editor.document.text = "DELETE coa".to_owned();
     editor.completion_accept_index(0);
     assert_eq!(editor.doc(), "DELETE coa");
     assert!(editor.undo_stack.is_empty());
