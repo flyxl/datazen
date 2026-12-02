@@ -5,7 +5,7 @@ use rune::{col, App, AppHandle, AppSpec, Cx, El, ScrollSpec, Tx, WindowHandle, W
 use crate::{
     constants::{APP_FONTS, APP_FONT_FAMILIES},
     i18n::{t, with_language},
-    native_transfer_state::NativeTool,
+    native_transfer_state::{MigrationHistoryLoad, NativeTool},
     state_def::AppState,
     types::Section,
     views::appearance_section::ThemeMode,
@@ -166,7 +166,11 @@ fn poll_child(state: &mut AppState, _: f64, tx: &mut Tx) -> bool {
     let dirty = !deliveries.is_empty();
     for delivery in deliveries { state.deliver_host_job(delivery); }
     let sync = &state.native_transfer;
-    if sync.previewing_sync || sync.comparing_schema || sync.source.loading || sync.target.loading { tx.wake_after(POLL); }
+    if sync.previewing_sync || sync.comparing_schema || sync.source.loading || sync.target.loading
+        || matches!(sync.history, Some(MigrationHistoryLoad::Loading))
+    {
+        tx.wake_after(POLL);
+    }
     dirty
 }
 
@@ -183,10 +187,11 @@ fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         let page = col().key(root).w_full().h_full().min_h(0.0)
             .gap(9.0).padding(10.0).fill(theme.bg)
             .scroll(ScrollSpec { stick_bottom: false });
+        let viewport_height = cx.layout_with(root, |rect| rect[3]);
         if schema {
-            crate::views::native_transfer::schema_diff_view(page, state, theme, dark)
+            crate::views::native_transfer::schema_diff_view(page, state, theme, dark, viewport_height)
         } else {
-            crate::views::native_transfer::sync_preview_view(page, state, theme, dark)
+            crate::views::native_transfer::sync_preview_view(page, state, theme, dark, viewport_height)
         }
     })
 }

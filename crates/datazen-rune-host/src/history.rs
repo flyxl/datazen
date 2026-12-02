@@ -419,8 +419,15 @@ pub struct FileMigrationRuns {
 }
 
 impl FileMigrationRuns {
+    /// Resolve availability on each read or write so a damaged history file
+    /// can be reported by the history dialog instead of aborting the host.
+    pub(crate) fn new(path: &Path) -> Self {
+        Self { path: path.to_owned() }
+    }
+
+    #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self, String> {
-        let store = Self { path: path.to_owned() };
+        let store = Self::new(path);
         // Preserve eager validation of an existing document.
         store.read().map_err(|error| error.to_string())?;
         Ok(store)

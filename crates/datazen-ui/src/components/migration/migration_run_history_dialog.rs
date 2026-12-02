@@ -1,21 +1,8 @@
 //! Port of
 //! `packages/frontend/src/components/migration/MigrationRunHistoryDialog.tsx`.
 //!
-//! The React component owns its fetch/loading state with hooks. Rune views are
-//! pure functions, so this port is a presentation builder: the caller supplies
-//! `open`, `loading`, `error`, the run list and the selected id, and receives
-//! callbacks for the trigger, the close, a row selection and the Data Sync
-//! reconciliation. The fetch itself belongs to the host/slice that owns the
-//! history port; no IPC is invented here. (Removal stage: when that view lands,
-//! these inputs are wired there and the per-item `#[allow(dead_code)]` below are
-//! dropped one by one.)
-//!
-//! React has no pagination in this dialog: it renders every returned row in a
-//! `max-h-[65vh] overflow-auto` column. The Rune port keeps the same scroll
-//! surface (`migration-run-history` key) and caps the dialog body at 65% of the
-//! 640pt minimum window; the content scrolls. No colour literal appears here:
-//! all tones come from `kit(dark)`.
-//!
+//! The presentation builder receives the active tool's scoped history and
+//! callbacks for opening, closing, selecting and, when supported, reconciliation.
 //! # Key convention
 //!
 //! React `data-testid` becomes the element key:
@@ -35,44 +22,24 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec};
+use rune::{col, row, text, El, Span};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
 use crate::icons;
 use crate::support::formatters::format_last_connected;
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerVariant};
 
-/// 65vh of the 960x640 minimum window (React `max-h-[65vh]`). A view has no
-/// viewport, so the fixed figure matches the pre-port minimum-window size.
-const HISTORY_BODY_MAX_HEIGHT: f32 = 416.0;
+const DEFAULT_HISTORY_VIEWPORT_HEIGHT: f32 = 640.0;
+const TRIGGER_KEY: &str = "migration-history-open";
 
-/// React `MigrationOperation` (backend-client domain vocabulary).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable VM; drop when the migration-history view wires it.
-pub enum MigrationOperation {
-    SchemaDiff,
-    DataSync,
-    DataTransfer,
-}
-
-#[allow(dead_code)] // reusable VM; drop when the migration-history view wires it.
-impl MigrationOperation {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::SchemaDiff => "schemaDiff",
-            Self::DataSync => "dataSync",
-            Self::DataTransfer => "dataTransfer",
-        }
-    }
-}
+pub use datazen_ui_api::native_transfer::MigrationOperation;
 
 /// The subset of React `MigrationRunRecord` this dialog actually renders.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable VM; drop when the migration-history view wires it.
 pub struct MigrationRunRecord {
     pub id: String,
     pub operation: MigrationOperation,
@@ -94,7 +61,6 @@ pub struct MigrationRunRecord {
 /// and only `unknown` / `partiallyApplied` are warned; every other case keeps
 /// the raw historical string verbatim.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable VM; drop when the migration-history view wires it.
 pub struct RollbackDisplay {
     pub label: String,
     pub uncertain: bool,
@@ -102,7 +68,6 @@ pub struct RollbackDisplay {
 }
 
 /// Port of React's `rollbackDisplay` closure.
-#[allow(dead_code)] // reusable helper; drop when the migration-history view wires it.
 pub fn rollback_display(run: &MigrationRunRecord) -> RollbackDisplay {
     if run.operation != MigrationOperation::DataTransfer {
         return RollbackDisplay {
@@ -140,11 +105,11 @@ type Action<S> = Rc<dyn Fn(&mut S)>;
 type SelectAction<S> = Rc<dyn Fn(&mut S, String)>;
 
 /// Builder for the run-history trigger plus its dialog layer.
-#[allow(dead_code)] // reusable component; drop when the migration-history view wires it.
 pub struct MigrationRunHistoryDialog<S: 'static> {
     operation: MigrationOperation,
     open: bool,
     open_epoch: u64,
+    viewport_height: f32,
     loading: bool,
     error: Option<String>,
     items: Vec<MigrationRunRecord>,
@@ -155,13 +120,13 @@ pub struct MigrationRunHistoryDialog<S: 'static> {
     on_reconcile: Option<SelectAction<S>>,
 }
 
-#[allow(dead_code)] // reusable component; drop when the migration-history view wires it.
 impl<S: 'static> MigrationRunHistoryDialog<S> {
     pub fn new(operation: MigrationOperation) -> Self {
         Self {
             operation,
             open: false,
             open_epoch: 0,
+            viewport_height: DEFAULT_HISTORY_VIEWPORT_HEIGHT,
             loading: false,
             error: None,
             items: Vec::new(),
@@ -180,6 +145,11 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
 
     pub fn open_epoch(mut self, epoch: u64) -> Self {
         self.open_epoch = epoch;
+        self
+    }
+
+    pub(crate) fn viewport_height(mut self, height: f32) -> Self {
+        self.viewport_height = height;
         self
     }
 
@@ -234,15 +204,25 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
 
         // React: secondary, h-6, px-2 with a Clock3 glyph. Kit has no
         // "secondary" variant; Neutral is its neutral secondary action.
-        let mut trigger = Button::new(t("migrationHistory.open"))
+        let label = t("migrationHistory.open");
+        let mut trigger = Button::new(label.clone())
             .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Small)
+            .control_size(ControlSize::Mini)
             .icon(&icons::ICON_CLOCK)
+            .label_with(move |_, ink| text(label).font(k.ty.text_small).color(ink))
             .build(k)
-            .key("migration-history-open");
+            .h(24.0)
+            .key(TRIGGER_KEY);
         if let Some(on_open) = &self.on_open {
-            let action = on_open.clone();
-            trigger = trigger.on_press(move |state: &mut S| action(state));
+            let activated = Rc::clone(on_open);
+            let clicked = Rc::clone(on_open);
+            trigger = trigger.on_press_tx(move |state: &mut S, tx| {
+                tx.focus(TRIGGER_KEY, tx.by_keys());
+                clicked(state);
+            });
+            trigger = focused_enter(trigger, TRIGGER_KEY.into(), move |state, _| {
+                activated(state)
+            });
         }
         out.push(trigger);
 
@@ -259,11 +239,10 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         let mut dialog = Dialog::new("migration-run-history-dialog", t("migrationHistory.title"))
             .open(true)
             .open_epoch(self.open_epoch)
-            .width(640.0)
             .fit()
-            .body_max_height(HISTORY_BODY_MAX_HEIGHT)
-            .body_pad((0.0, 0.0))
-            .on_close(move |state: &mut S| close_action(state))
+            .body_max_height((self.viewport_height * 0.65 + 32.0).min(self.viewport_height * 0.70))
+            .body_scrollbar::<S>("migration-run-history")
+            .on_close_tx_with_focused_enter(move |state: &mut S, _| close_action(state))
             .child(self.body(k, dark));
         dialog.build(k, &mut out);
         out
@@ -272,14 +251,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     /// The scrollable list, mutual loading/error/empty states and the selected
     /// run's detail panel.
     fn body(&self, k: &'static Kit, dark: bool) -> El {
-        let mut body = col()
-            .key("migration-run-history")
-            .w_full()
-            .min_w(0.0)
-            .gap(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            });
+        let mut body = col().key("migration-run-history").w_full().min_w(0.0);
 
         if self.loading {
             body = body.child(
@@ -289,10 +261,12 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                     .gap(8.0)
                     .center_y()
                     .padding(16.0)
-                    .child(Spinner::new("migration-run-loading-spinner")
-                        .size(SpinnerSize::Lg)
-                        .variant(SpinnerVariant::Ring)
-                        .build(dark))
+                    .child(
+                        Spinner::new("migration-run-loading-spinner")
+                            .size(SpinnerSize::Lg)
+                            .variant(SpinnerVariant::Ring)
+                            .build(dark),
+                    )
                     .child(
                         text(t("common.loading"))
                             .key("migration-run-loading-label")
@@ -340,26 +314,27 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     /// One `migration-run-${id}` button: status/phase, locale timestamp and the
     /// committed/selected counts.
     fn row(&self, run: &MigrationRunRecord, k: &'static Kit) -> El {
+        let row_key = format!("migration-run-{}", run.id);
         let mut row_el = row()
-            .key(format!("migration-run-{}", run.id))
+            .key(row_key.clone())
             .w_full()
             .min_w(0.0)
             .gap(12.0)
             .padding(12.0)
-            .center_y()
-            .fill(if self.selected_id.as_deref() == Some(run.id.as_str()) {
-                k.c.layer_02
-            } else {
-                k.c.layer_01
-            });
+            .items_start()
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+            .hover(k.c.hover);
         if let Some(on_select) = &self.on_select {
             let id = run.id.clone();
             let action = on_select.clone();
-            // Match React's native button: Tab focus and both Space/Return
-            // use the same activation callback and exact persisted run ID.
-            row_el = row_el.role("button").focusable(true)
+            let clicked_id = id.clone();
+            let clicked = Rc::clone(on_select);
+            row_el = row_el
+                .role("button")
+                .focusable(true)
                 .focus_highlight(k.c.hover)
-                .on_press(move |state: &mut S| action(state, id.clone()));
+                .on_press(move |state: &mut S| clicked(state, clicked_id.clone()));
+            row_el = focused_enter(row_el, row_key, move |state, _| action(state, id.clone()));
         }
         row_el = row_el.child(
             col()
@@ -369,8 +344,9 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                 .child(
                     text(format!("{} · {}", run.status, run.phase))
                         .key(format!("migration-run-status-{}", run.id))
-                        .font(k.ty.ui_medium)
+                        .font(k.ty.text_small)
                         .color(k.c.text_base)
+                        .spans(vec![Span::new(0, run.status.len()).weight(700.0)])
                         .wrap(),
                 )
                 .child(
@@ -397,16 +373,22 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .w_full()
             .min_w(0.0)
             .gap(6.0)
-            .radius(8.0)
+            .mx(12.0)
+            .my(12.0)
+            .radius(4.0)
             .border(1.0, k.c.border_base)
             .fill(k.c.layer_02)
             .padding(12.0)
             .child(
-                text(format!("{}: {}", t("migrationHistory.outcome"), run.outcome))
-                    .key("migration-run-detail-outcome")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_base)
-                    .wrap(),
+                text(format!(
+                    "{}: {}",
+                    t("migrationHistory.outcome"),
+                    run.outcome
+                ))
+                .key("migration-run-detail-outcome")
+                .font(k.ty.text_small)
+                .color(k.c.text_base)
+                .wrap(),
             )
             .child(
                 text(format!(
@@ -520,7 +502,12 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         if let Some(on_reconcile) = &self.on_reconcile {
             let id = run.id.clone();
             let action = on_reconcile.clone();
-            button = button.on_press(move |state: &mut S| action(state, id.clone()));
+            let clicked_id = id.clone();
+            let clicked = Rc::clone(on_reconcile);
+            button = button.on_press(move |state: &mut S| clicked(state, clicked_id.clone()));
+            button = focused_enter(button, "migration-run-reconcile".into(), move |state, _| {
+                action(state, id.clone());
+            });
         }
         button
     }

@@ -169,7 +169,7 @@ enum HostJob {
         choice: TransferChoice,
         expected_identity: String,
     },
-    ReadNativeTransferHistory { epoch: u64 },
+    ReadNativeMigrationHistory { epoch: u64, operation: datazen_ui_api::native_transfer::MigrationOperation },
     ReadNativeTransfer {
         epoch: u32,
         side: TransferSide,
@@ -337,9 +337,10 @@ enum HostAnswer {
         epoch: u32,
         result: Result<String, String>,
     },
-    NativeTransferHistoryRead {
+    NativeMigrationHistoryRead {
         epoch: u64,
-        result: Result<Vec<datazen_ui_api::native_transfer::NativeTransferHistoryRow>, String>,
+        operation: datazen_ui_api::native_transfer::MigrationOperation,
+        result: Result<Vec<datazen_ui_api::native_transfer::NativeMigrationHistoryRow>, String>,
     },
     NativeTransferFinished {
         epoch: u32,
@@ -846,10 +847,7 @@ impl LiveAdapter {
         let worker_query_history = Arc::clone(&query_history);
         let history = datazen::history::HistoryService::new(
             query_history,
-            Arc::new(
-                crate::history::FileMigrationRuns::open(&data_dir.join("migration-runs.json"))
-                    .expect("the migration run store opens"),
-            ),
+            Arc::new(crate::history::FileMigrationRuns::new(&data_dir.join("migration-runs.json"))),
         );
         let worker_history = history.clone();
         // N13: the workflow registry over the workflow file, and the
@@ -974,8 +972,8 @@ impl LiveAdapter {
                                     epoch, side, result: Err("The transfer worker could not start.".into()),
                                 },
                                 HostJob::ReviewNativeTransfer { epoch, .. } => HostAnswer::NativeTransferReviewed { epoch, result: Err("The transfer worker could not start.".into()) },
-                                HostJob::ReadNativeTransferHistory { epoch } => HostAnswer::NativeTransferHistoryRead {
-                                    epoch, result: Err("Could not read migration run history.".into()),
+                                HostJob::ReadNativeMigrationHistory { epoch, operation } => HostAnswer::NativeMigrationHistoryRead {
+                                    epoch, operation, result: Err("Could not read migration run history.".into()),
                                 },
                                 HostJob::RunNativeTransfer { epoch, .. } => HostAnswer::NativeTransferFinished {
                                     epoch, result: Err("The transfer worker could not start.".into()),
@@ -1221,7 +1219,7 @@ impl LiveAdapter {
                             continue;
                         }
                         HostJob::DetachedSync(job) => {
-                            runtime.block_on(job.run(&worker_service, &worker_registry));
+                            runtime.block_on(job.run(&worker_service, &worker_registry, &worker_history));
                             continue;
                         }
                         HostJob::NativePrompts { epoch, request } => HostAnswer::NativePrompts {
@@ -1548,9 +1546,9 @@ impl LiveAdapter {
                             let result = runtime.block_on(live_sql_transfer::review(&worker_service, &worker_registry, request));
                             HostAnswer::NativeTransferReviewed { epoch, result }
                         }
-                        HostJob::ReadNativeTransferHistory { epoch } => {
-                            let result = runtime.block_on(crate::history::migration_run_support::read_native_transfer_history(&worker_history));
-                            HostAnswer::NativeTransferHistoryRead { epoch, result }
+                        HostJob::ReadNativeMigrationHistory { epoch, operation } => {
+                            let result = runtime.block_on(crate::history::migration_run_support::read_native_migration_history(&worker_history, operation));
+                            HostAnswer::NativeMigrationHistoryRead { epoch, operation, result }
                         }
                         HostJob::RunNativeTransfer { epoch, request } => {
                             let result = runtime.block_on(live_transfer::run(&worker_service, &worker_registry, &worker_history, request));
@@ -4657,7 +4655,7 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
-    fn supports_native_transfer_history(&self) -> bool {
+    fn supports_native_migration_history(&self) -> bool {
         true
     }
 
@@ -4836,7 +4834,7 @@ impl DesktopAdapter for LiveAdapter {
                 HostJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file },
             AdapterJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity } =>
                 HostJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity },
-            AdapterJob::ReadNativeTransferHistory { epoch } => HostJob::ReadNativeTransferHistory { epoch },
+            AdapterJob::ReadNativeMigrationHistory { epoch, operation } => HostJob::ReadNativeMigrationHistory { epoch, operation },
             AdapterJob::ReadNativeTransfer {
                 epoch,
                 side,
@@ -5007,8 +5005,8 @@ impl DesktopAdapter for LiveAdapter {
                 HostAnswer::NativeTransferReviewed { epoch, result } => {
                     deliveries.push(AdapterDelivery::NativeTransferReviewed { epoch, result });
                 }
-                HostAnswer::NativeTransferHistoryRead { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativeTransferHistoryRead { epoch, result });
+                HostAnswer::NativeMigrationHistoryRead { epoch, operation, result } => {
+                    deliveries.push(AdapterDelivery::NativeMigrationHistoryRead { epoch, operation, result });
                 }
                 HostAnswer::NativeTransferFinished { epoch, result } => {
                     deliveries.push(AdapterDelivery::NativeTransferFinished { epoch, result });
