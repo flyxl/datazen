@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
     sql_key='filter-preview-sql'
     data_key='filter-sql-preview-data-text'
     and_sql = text_at(capture('and-preview',setup+[tap(9.3,sql_key)],10.0),data_key)
-    dirty = setup+[tap(9.3,'filter-condition-connector-0-trigger'),tap(9.57,'option1')]
+    dirty = setup+[tap(9.3,'filter-condition-or-0')]
     grid(capture('dirty-or-grid',dirty,10.05),['alpha17'])
     dirty_tree = capture('dirty-or-preview',dirty+[tap(10.2,sql_key)],10.95)
     assert text_at(dirty_tree,data_key)==and_sql

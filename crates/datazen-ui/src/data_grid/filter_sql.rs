@@ -28,7 +28,7 @@ pub(super) const OPS: &[(&str, FilterOperator)] = &[
     ("filter.isEmpty", FilterOperator::IsEmpty), ("filter.isNotEmpty", FilterOperator::IsNotEmpty),
 ];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Picker { Column(Option<usize>), Operator(Option<usize>), Connector(usize) }
+pub(super) enum Picker { Column(Option<usize>), Operator(Option<usize>) }
 
 pub(super) fn picker(
     s: &AppState, owner: (u32, u32), kind: Picker, layer: &mut Vec<El>, k: &rune_kit::Kit,
@@ -49,11 +49,7 @@ pub(super) fn picker(
             let key = index.map_or_else(|| "filter-condition-operator".into(), |i| format!("filter-condition-operator-{i}"));
             (key, crate::i18n::t("dashboard.alertOperator"), options, selected, 100.0)
         }
-        Picker::Connector(i) => {
-            let selected = s.grid.filter_extra.get(i).map(|r|r.connector.as_str().to_ascii_uppercase());
-            (format!("filter-condition-connector-{i}"), crate::i18n::t("filter.modeStructured"),
-                vec!["AND".into(),"OR".into()], selected, 65.0)
-        }
+
     };
     let choices = options.clone();
     let trigger_key = format!("{key}-trigger");
@@ -90,12 +86,7 @@ pub(super) fn picker(
                     row.operator = index;
                     changed && needs_value(index)
                 }),
-                Picker::Connector(i) => {
-                    if let Some(row) = s.grid.filter_extra.get_mut(i) {
-                        row.connector = if index == 0 { FilterConnector::And } else { FilterConnector::Or };
-                    }
-                    false
-                }
+
             };
             s.grid.filter_picker = None;
             let focus = if to_value {
