@@ -8,7 +8,7 @@ import unittest
 
 import run as native
 from offline import key
-from scenarios import fixture, tap, type_text, visible
+from scenarios import fixture, query_steps, tap, type_text, visible
 
 SWITCH = "settings-editor-soft-wrap-switch"
 WRAPPED = "query-wrap-authored-0"
@@ -110,6 +110,35 @@ class SoftWrapJourney(native.NativeJourneys):
         self.assertTrue(visible(undo, key="sql-caret"))
         self.assertAlmostEqual(self.assert_line(undo, sql)[3], wide_height, delta=.5)
         self.assertFalse((self.root / "query-history.json").exists())
+
+
+    def test_select_snippet_placeholder_traversal_coexists_with_wrap(self):
+        start = query_steps("sel*")[:-1]
+        tab = lambda at, shift=False: {**key(at, "Tab"), "shift": shift}
+        opened = [*start, tab(5.6)]
+        edited = [*opened, {"t": 6.4, "type": "type", "text": "orders", "every": .06},
+                  tab(7.1)]
+        back = [*edited, tab(7.9, shift=True)]
+        expected = [("1", "5", "table_name"), ("2", "6", "condition"), ("1", "5", "orders")]
+        wrapped = lambda line, _: f"query-wrap-selection-{line}"
+        unwrapped = lambda line, span: f"sql-selected-{line}-{span}"
+
+        def check(selection_key, mode):
+            for (line, span, text), (actions, end) in zip(expected,
+                    [(opened, 6.2), (edited, 7.6), (back, 8.6)]):
+                tree = self.replay(actions, until=end)
+                self.expect_rendered(tree, key=mode)
+                self.expect_rendered(tree, key=selection_key(line, span), text=text)
+            undo = self.replay([*opened, key(6.6, "z", cmd=True)], until=7.3)
+            self.expect_rendered(undo, text="sel*")
+            self.assertFalse((self.root / "query-history.json").exists())
+
+        # On the same package, require actual wrap marks (not accept fallback)
+        # and ordinary exact selection marks when the user preference is off.
+        check(wrapped, WRAPPED)
+        configured = json.loads(self.prefs.read_bytes())
+        self.prefs.write_text(json.dumps({**configured, "editorSoftWrap": False}))
+        check(unwrapped, "sql-line-0")
 
 
 def main():
