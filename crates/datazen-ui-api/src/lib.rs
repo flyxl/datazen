@@ -7,6 +7,7 @@ pub mod native_ai_chat;
 pub mod native_ai_profiles;
 pub mod native_approvals;
 pub mod native_batch_export;
+pub mod native_app_archive;
 pub mod native_connection_export;
 pub mod native_connection_folders;
 mod native_mcp_inventory;
@@ -2639,6 +2640,27 @@ pub trait DesktopAdapter {
 
     fn supports_owned_binary_file_save(&self) -> bool {
         false
+    }
+
+    fn supports_native_app_archive(&self) -> bool {
+        false
+    }
+
+    fn begin_native_app_archive(
+        &mut self,
+        _request: native_app_archive::Request,
+    ) -> Result<(), native_app_archive::Failure> {
+        Err(native_app_archive::Failure::Unavailable)
+    }
+
+    fn poll_native_app_archive(
+        &mut self,
+    ) -> Option<Result<native_app_archive::Outcome, native_app_archive::Failure>> {
+        None
+    }
+
+    fn take_native_app_archive_restore(&mut self) -> Option<Result<(), native_app_archive::Failure>> {
+        None
     }
 
     fn supports_native_connection_export(&self) -> bool {

@@ -752,6 +752,7 @@ pub struct LiveAdapter {
     )>,
     folders: Option<folder_port::FileFolderPort>,
     connection_share_export: connection_share_export::Worker,
+    profile_archive: crate::profile_archive::Port,
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -916,6 +917,14 @@ impl LiveAdapter {
             Self::with_repository_parts(repository.clone(), data_dir, Some(repository.clone()));
         adapter.folders = Some(folder_port::FileFolderPort::new(repository));
         adapter
+    }
+
+    pub fn with_profile_archive(
+        mut self,
+        archive: Option<crate::profile_archive::ProfileArchive>,
+    ) -> Self {
+        self.profile_archive.attach(archive);
+        self
     }
 
     pub fn with_data_dir(repository: Arc<dyn ConnectionRepository>, data_dir: &Path) -> Self {
@@ -1971,6 +1980,7 @@ impl LiveAdapter {
             approvals: Default::default(),
             folders: None,
             connection_share_export: Default::default(),
+            profile_archive: Default::default(),
             rename_repository: file_repository,
             rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -4976,6 +4986,29 @@ impl DesktopAdapter for LiveAdapter {
             live,
             outcome,
         })
+    }
+
+    fn supports_native_app_archive(&self) -> bool {
+        self.profile_archive.available()
+    }
+
+    fn begin_native_app_archive(
+        &mut self,
+        request: datazen_ui_api::native_app_archive::Request,
+    ) -> Result<(), datazen_ui_api::native_app_archive::Failure> {
+        self.profile_archive.begin(request)
+    }
+
+    fn poll_native_app_archive(
+        &mut self,
+    ) -> Option<Result<datazen_ui_api::native_app_archive::Outcome, datazen_ui_api::native_app_archive::Failure>> {
+        self.profile_archive.poll()
+    }
+
+    fn take_native_app_archive_restore(
+        &mut self,
+    ) -> Option<Result<(), datazen_ui_api::native_app_archive::Failure>> {
+        self.profile_archive.take_startup()
     }
 
     fn supports_native_connection_export(&self) -> bool {

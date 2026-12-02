@@ -171,6 +171,7 @@ pub struct AppState {
     pub(crate) global_query_history: crate::global_query_history_state::GlobalQueryHistoryState,
     /// A3: last honest notice from a toolbar action without a host capability.
     pub query_notice: Option<String>,
+    pub(crate) app_archive: crate::native_app_archive::ArchiveDialog,
     pub(crate) result_message: crate::native_result_message::NativeResultMessage,
     /// A5: table/chart presentation of the query result workspace.
     pub result_view: ResultView,
@@ -757,6 +758,7 @@ impl Default for AppState {
             workflow_format: Default::default(),
             native_query_format: Default::default(),
             query_notice: None,
+            app_archive: Default::default(),
             result_message: Default::default(),
             result_view: ResultView::Table,
             result_find: TextEdit::new(String::new()),

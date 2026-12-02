@@ -36,6 +36,7 @@ datazen = { workspace = true, features = ["ai", "mcp", "connection", "connection
 datazen-driver-api = { workspace = true }
 datazen-local-jobs = { workspace = true }
 fd-lock = "4"
+datazen-infra = { workspace = true, features = ["archive"] }
 # T9: the system tray — StatusNotifierItem over D-Bus on Linux (rune's
 # `dbus` feature; a busless desktop is an honest absence, see `tray.rs`).
 rune = { workspace = true, features = ["dbus"] }

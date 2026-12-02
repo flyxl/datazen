@@ -23,6 +23,8 @@ fn replace_saved_passwords() -> Result<(), &'static str> {
     }
 
     let path = datazen_rune_host::default_connections_path();
+    let _lock = datazen_rune_host::profile_archive::lock_profile(&path)
+        .map_err(|_| "Could not lock the application profile.")?;
     let repository = datazen_rune_host::FileConnectionRepository::open(&path)
         .map_err(|_| "Could not open the connection store.")?;
     repository.replace_saved_passwords(&replacements).map_err(|_| {
@@ -76,6 +78,13 @@ fn main() {
     }
 
     let path = datazen_rune_host::default_connections_path();
+    let archive = match datazen_rune_host::profile_archive::ProfileArchive::enter(&path) {
+        Ok(archive) => archive,
+        Err(_) => {
+            eprintln!("Could not open the application profile. Close any other DataZen Native process using this profile and try again.");
+            std::process::exit(1);
+        }
+    };
     let data_dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
     if !datazen_rune_host::logging::init(data_dir) {
         eprintln!("Could not initialize native console diagnostics.");
@@ -87,7 +96,8 @@ fn main() {
     // T9: the app is constructed, not run — the tray installs over the
     // handle between the two. A busless desktop logs the absence and the
     // window interface continues.
-    let adapter = datazen_rune_host::LiveAdapter::with_file_repository(repository, data_dir);
+    let adapter = datazen_rune_host::LiveAdapter::with_file_repository(repository, data_dir)
+        .with_profile_archive(archive);
     let _mcp_listener = match adapter.start_native_mcp() {
         Ok(listener) => listener,
         Err(message) => {

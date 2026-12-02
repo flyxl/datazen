@@ -81,6 +81,19 @@ pub(crate) fn load_ai_profile_key(
     }
 }
 
+/// Archive validation only reads the destination key. In particular it
+/// must not migrate a legacy key or create a new one during validation.
+pub(crate) fn read_archive_key(data_dir: &Path, ai: bool) -> Result<[u8; 32], String> {
+    if resolve_key_backend() == KeyBackend::File {
+        return load_from_file(data_dir, false);
+    }
+    let account = if ai { "ai-profile-encryption-key" } else { KEYRING_ACCOUNT };
+    match keyring::v1::Entry::new(KEYRING_SERVICE, account).and_then(|entry| entry.get_password()) {
+        Ok(key) => decode_key_b64(&key),
+        Err(_) => legacy_key_or_fail(data_dir),
+    }
+}
+
 fn key_file_path(data_dir: &Path) -> PathBuf {
     data_dir.join(KEY_FILE)
 }

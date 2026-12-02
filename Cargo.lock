@@ -2704,6 +2704,7 @@ version = "0.1.0"
 dependencies = [
  "regex",
  "url",
+ "zip 2.4.2",
 ]
 
 [[package]]
@@ -2742,6 +2743,7 @@ dependencies = [
  "datazen-driver-postgres",
  "datazen-driver-redis",
  "datazen-driver-sqlite",
+ "datazen-infra",
  "datazen-local-jobs",
  "datazen-regex-worker",
  "datazen-sql-formatter",
@@ -2838,8 +2840,8 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
- "datazen-sql",
  "datazen-er-layout",
+ "datazen-sql",
  "datazen-ui-api",
  "futures",
  "iana-time-zone",
