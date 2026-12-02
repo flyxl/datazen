@@ -32,7 +32,7 @@ class ShellDialogJourneys:
         for theme in ("light", "dark"):
             with self.subTest(theme=theme):
                 (self.root / "settings.json").write_text(json.dumps({
-                    "ui": {"language": "en", "themeMode": theme, "sidebarExpanded": False},
+                    "ui": {"language": "en", "themeMode": theme},
                 }), encoding="utf-8")
                 shown = self.replay([hover], until=2.0, size="960x640")
                 self.expect_rendered(shown, key=hint)
@@ -41,6 +41,35 @@ class ShellDialogJourneys:
                 ], until=2.4, size="960x640")
                 self.assertFalse(visible(hidden, key=hint))
                 self.expect_rendered(hidden, key="rail-workflows")
+
+    def test_close_window_shortcut_keeps_a_query_that_cannot_stop(self):
+        original = self.set_shell_fixture("dark")
+        sql = (
+            "WITH RECURSIVE work(n) AS (VALUES(0) UNION ALL "
+            "SELECT n+1 FROM work WHERE n<200000000) SELECT SUM(n) FROM work;"
+        )
+        editor = "sql-editor-scroll"
+        query = query_steps(sql)
+        query[-2] = {"t": 5.1, "type": "paste", "text": sql}
+        opened = [
+            *query, tap(9.3, "sql-run"), tap(9.7, editor),
+            {**key(10.2, "w", cmd=True), "shift": True},
+        ]
+        dialog = "running-close-dialog"
+        shown = self.replay(opened, until=11.1, size="960x640")
+        self.expect_rendered(shown, text="Close the window with a running query?", within=dialog)
+        self.expect_rendered(shown, key="query-loading")
+        self.assertFalse(visible(shown, text="A query is still running."))
+        self.assert_shell_focused(shown, f"{dialog}-close")
+
+        refused = self.replay([
+            *opened, tap(11.6, "confirm-dialog-ok"),
+        ], until=13.3, size="960x640")
+        self.assertFalse(visible(refused, key=dialog))
+        self.expect_rendered(refused, key="query-loading")
+        self.expect_rendered(refused, key="shell-feedback")
+        self.assert_shell_focused(refused, editor)
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), original)
 
     def test_query_result_dialog_contains_error_and_blocks_workspace_shortcuts(self):
         original = self.set_shell_fixture("dark")
