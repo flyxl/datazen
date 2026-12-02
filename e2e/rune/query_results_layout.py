@@ -66,6 +66,44 @@ class QueryResultsLayoutJourney:
         with destination.open(newline="", encoding="utf-8") as stream:
             self.assertEqual(list(csv.reader(stream)), [["customer_name"], ["fixture-ada"], ["fixture-lin"]])
 
+    def test_query_csv_selects_a_single_ordinal_when_sql_aliases_repeat(self):
+        """Real retained SQLite Query CSV; a scripted picker only, no OS Save As."""
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        settings = self.root / "settings.json"
+        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        protected = {path: path.read_bytes() for path in (self.store, self.db, settings)}
+        sql = "SELECT 111 AS repeated, 222 AS repeated, 333 AS tail;"
+        opened = [*query_steps(sql), tap(10.0, "data-table-export")]
+        first = "data-export-dialog-columns-column-query-slot-0-checkbox"
+        second = "data-export-dialog-columns-column-query-slot-1-checkbox"
+        tail = "data-export-dialog-columns-column-tail-checkbox"
+        review = self.replay(opened, until=11.2, size="960x640")
+        for key in (first, second, tail):
+            self.expect_rendered(review, key=key)
+        self.expect_rendered(review, key="data-export-dialog-summary-line",
+                             text="Will export 1 rows, 3 columns, as")
+        chosen = [*opened, tap(11.5, "data-export-dialog-columns-clear-all"), tap(12.2, second)]
+        only_second = self.replay(chosen, until=13.0, size="960x640")
+        self.expect_rendered(only_second, key="data-export-dialog-summary-line",
+                             text="Will export 1 rows, 1 columns, as")
+        self.assertFalse(list(self.root.glob("*.csv")))
+        destination = self.root / "only-second-alias.csv"
+        saved = self.replay([
+            *chosen, tap(13.5, "data-export-dialog-footer-export"),
+            {"t": 14.6, "type": "file-dialog", "path": str(destination)},
+            {"t": 17.0, "type": "key", "name": "Escape"},
+        ], until=18.0, size="960x640")
+        self.expect_rendered(saved, key="query-csv-saved")
+        self.assertFalse(visible(saved, key="data-export-dialog"))
+        self.assertTrue(any(n.get("key") == "data-table-export" and n.get("focused")
+                            for n in saved["elements"]))
+        with destination.open(newline="", encoding="utf-8") as stream:
+            self.assertEqual(list(csv.reader(stream)), [["repeated"], ["222"]])
+        self.assertEqual({path: path.read_bytes() for path in protected}, protected)
+
     def test_query_result_export_json_preserves_result_types(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
