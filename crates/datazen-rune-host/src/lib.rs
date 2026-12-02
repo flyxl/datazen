@@ -16,6 +16,7 @@ pub mod jobs;
 pub mod live;
 mod live_tunnels;
 pub mod logging;
+mod native_approval_bridge;
 #[cfg(feature = "native-sql-formatter")]
 pub mod native_sql_format;
 pub mod secrets;

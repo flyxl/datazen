@@ -735,6 +735,7 @@ mod connection_share_export;
 mod folder_port;
 
 pub struct LiveAdapter {
+    pub(crate) approvals: crate::native_approval_bridge::ApprovalBridge,
     #[cfg(target_os = "linux")]
     query_retention_reply: Option<(
         datazen_ui_api::native_query_retention::Owner,
@@ -1954,6 +1955,7 @@ impl LiveAdapter {
             })
             .expect("the live job worker starts");
         Self {
+            approvals: Default::default(),
             folders: None,
             connection_share_export: Default::default(),
             rename_repository: file_repository,
@@ -4736,6 +4738,10 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn native_approval_port(&mut self) -> Option<&mut dyn datazen_ui_api::native_approvals::NativeApprovalPort> {
+        Some(&mut self.approvals)
+    }
+
     fn supports_native_er_catalog(&self) -> bool {
         self.session.lock().is_ok_and(|live| er_catalog::supports(&live))
     }
