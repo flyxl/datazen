@@ -110,12 +110,33 @@ pub(super) struct Draft {
     pub column: u32,
     pub operator: usize,
     pub value: rune::TextEdit,
-    pub connector: FilterConnector,
+    pub connector: Option<FilterConnector>,
 }
 impl Draft {
     pub(super) fn new() -> Self {
-        Self { column: 0, operator: 0, value: rune::TextEdit::new(String::new()), connector: FilterConnector::And }
+        Self { column: 0, operator: 0, value: rune::TextEdit::new(String::new()), connector: None }
     }
+}
+
+impl AppState {
+    /// Normalize inherited connectors only at the request boundary. Both grid
+    /// refreshes and fresh SQL previews consume this exact same applied plan.
+    pub(crate) fn effective_structured_filter(&self) -> Vec<FilterCondition> {
+        self.structured_filter.iter().cloned().enumerate().map(|(i, mut row)| {
+            row.connector = if i == 0 { None } else { row.connector.or(Some(self.structured_logic)) };
+            row
+        }).collect()
+    }
+
+    pub(crate) fn clear_structured_filters(&mut self) {
+        self.structured_filter.clear();
+        self.structured_logic = FilterConnector::And;
+        self.grid.filter_draft_logic = FilterConnector::And;
+    }
+}
+
+pub(super) fn has_explicit_logic(s: &AppState) -> bool {
+    s.grid.filter_extra.iter().any(|r| r.connector.is_some())
 }
 
 pub(super) fn applied(s: &AppState) -> Vec<FilterCondition> {
@@ -156,7 +177,7 @@ pub(super) fn draft(s: &AppState) -> Result<Vec<FilterCondition>, ()> {
         rows.push(FilterCondition { column, operator, value, connector }); Ok(())
     };
     push(s.grid.filter_panel_column, s.grid.filter_panel_operator, &s.grid.filter_panel_value.text, None)?;
-    for extra in &s.grid.filter_extra { push(extra.column, extra.operator, &extra.value.text, Some(extra.connector))?; }
+    for extra in &s.grid.filter_extra { push(extra.column, extra.operator, &extra.value.text, extra.connector)?; }
     Ok(rows)
 }
 
@@ -173,12 +194,13 @@ pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
     if open && s.grid.filter_draft_owner != Some(owner) {
         s.grid.filter_picker = None;
         s.grid.filter_draft_owner = Some(owner);
+        s.grid.filter_draft_logic = s.structured_logic;
         let applied = applied(s);
         let row = |f: &FilterCondition| Draft {
             column: (0..s.grid.cols).find(|&i| s.grid.column_name(i) == Some(f.column.as_str())).unwrap_or_default(),
             operator: OPS.iter().position(|(_,op)| *op == f.operator).unwrap_or_default(),
             value: rune::TextEdit::new(f.value.as_ref().map(|v| v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).unwrap_or_default()),
-            connector: f.connector.unwrap_or(FilterConnector::And),
+            connector: f.connector,
         };
         let extra = applied.iter().skip(1).map(row).collect();
         let first = applied.first().map(row).unwrap_or_else(Draft::new);
@@ -198,6 +220,7 @@ pub(super) fn apply_panel(s: &mut AppState, owner: (u32, u32)) {
     s.filter = None;
     s.filter_editor = rune::TextEdit::new(String::new());
     s.structured_filter = draft;
+    s.structured_logic = s.grid.filter_draft_logic;
     s.table_page = 0;
     s.reload_table_page();
 }
@@ -246,7 +269,7 @@ pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
         let table = s.grid.table_label().to_owned();
         let sort = s.manual_sort_for_table(&table).cloned();
         let request = AdapterJob::PreviewTableRead { epoch, table, page: s.table_page,
-            page_size: s.table_page_size(), sort, filter: s.filter.clone(), structured: s.structured_filter.clone() };
+            page_size: s.table_page_size(), sort, filter: s.filter.clone(), structured: s.effective_structured_filter() };
         s.grid.filter_sql_menu = Some((lease, epoch));
         s.grid.filter_sql_result = match s.desktop.begin_job(request) {
             true => None, // loading, never substitute the preceding read
