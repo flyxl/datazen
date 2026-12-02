@@ -21,7 +21,7 @@ mod tests {
     const CARD: &str = "native-schema-endpoints-card";
 
     fn mounted_view(state: &AppState, _: &mut Cx<AppState>) -> El {
-        super::super::view(state, crate::ui::theme::app_theme(false), false)
+        super::super::view(state, crate::ui::theme::app_theme(false), false, &mut Vec::new())
     }
 
     fn geometry(width: f32) -> ([f32; 4], [f32; 4], [f32; 4]) {

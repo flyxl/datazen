@@ -43,7 +43,7 @@ mod tests {
     }
 
     fn view(state: &AppState, _: &mut Cx<AppState>) -> El {
-        super::super::view(state, crate::ui::theme::app_theme(false), false)
+        super::super::view(state, crate::ui::theme::app_theme(false), false, &mut Vec::new())
     }
 
     #[test]
