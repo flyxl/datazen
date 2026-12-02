@@ -147,11 +147,14 @@ impl AppState {
                         self.table_page = probe.from;
                         probe.exhausted = true;
                         self.table_next_probe = Some(probe);
+                        // Same displayed page: the scoped empty successor did not replace it.
+                        crate::data_grid::filter_sql::bind_delivery(self);
                         return;
                     }
                 }
                 self.table_page = read.page.page;
                 self.grid.load_native_table_page(&read);
+                crate::data_grid::filter_sql::bind_delivery(self);
                 self.grid.set_editable(read.page.read_only.is_none());
                 self.apply_table_column_widths();
                 crate::data_grid::field_filter::restore_after_read(self);

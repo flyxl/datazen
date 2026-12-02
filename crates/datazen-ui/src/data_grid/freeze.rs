@@ -370,6 +370,71 @@ mod tests {
     }
 
     #[test]
+    fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
+        use datazen_ui_api::{AdapterDelivery, ColumnFilter, NativeAppliedTablePlan, NativeTablePage,
+            NativeTablePlanCount, NativeTableRowCount};
+        use rune::{Env, Key, KeyEvent, Mods, Runtime};
+        fn deliver(s: &mut AppState, value: Option<&str>, data_sql: &str) {
+            let filter = value.map(|v| ColumnFilter { column: "id".into(), contains: v.into() });
+            s.filter = filter.clone();
+            s.read_generation += 1;
+            s.deliver_host_job(AdapterDelivery::NativeTablePage { generation: s.read_generation,
+                page: Ok(NativeTablePage {
+                    page: TablePage {
+                        table: "customers".into(), columns: vec!["id".into()],
+                        rows: vec![vec!["1".into()]], page: 0, page_size: 25, total_rows: 1,
+                        sort: None, filter, primary_key: vec!["id".into()], read_only: None,
+                    },
+                    row_count: NativeTableRowCount::Exact(1), bounded_offset: false,
+                    applied_plan: Some(NativeAppliedTablePlan { data_sql: data_sql.into(),
+                        count_sql: None, exact_count_sql: "SELECT COUNT(*) FROM customers".into(),
+                        count_kind: NativeTablePlanCount::Exact }),
+                    column_types: vec![], cell_copy_kinds: vec![],
+                }),
+            });
+        }
+        fn click(rt: &mut Runtime<AppState>, key: &str) {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y); rt.pointer_up(x, y); rt.settle_all(); rt.frame(0.0);
+        }
+        for (dark, size) in [(false, (1440.0, 900.0)), (true, (960.0, 640.0))] {
+            let mut s = customer_table();
+            let unfiltered = "SELECT id FROM customers LIMIT 25";
+            let a = "SELECT id FROM customers WHERE id LIKE '%甲%'";
+            let b = "SELECT id FROM customers WHERE id LIKE '%乙%'";
+            deliver(&mut s, None, unfiltered);
+            let mut rt = Runtime::new(s, crate::view, size, Env { system_dark: dark, scale: 1.0 });
+            let clip = rune::clipboard::memory();
+            rt.use_clipboard(&clip);
+            for (filter, sql) in [(None, unfiltered), (Some("甲"), a), (Some("乙"), b)] {
+                if filter.is_some() { deliver(&mut rt.state, filter, sql); }
+                // A pending text edit must not leak into the accepted SQL.
+                rt.state.filter_editor.text = "未提交".into();
+                rt.frame(0.0);
+                click(&mut rt, "filter-preview-sql");
+                assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("filter-sql-preview-data-text")
+                    && e.text.as_deref() == Some(sql)));
+                click(&mut rt, "filter-sql-preview-copy");
+                let expected = format!("-- {}\n{sql}\n\n-- {}\nSELECT COUNT(*) FROM customers",
+                    t("filter.previewSqlData"), t("filter.previewSqlExactCount"));
+                assert_eq!(clip.text().as_deref().map(String::as_str), Some(expected.as_str()));
+                rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+                rt.settle_all(); rt.frame(0.0);
+                assert!(!super::super::filter_sql::blocks_grid_keys(&rt.state));
+                assert!(rt.elements().iter().any(|e| !e.exiting && e.focused
+                    && e.key.as_deref() == Some("filter-preview-sql")));
+            }
+            click(&mut rt, "filter-preview-sql");
+            rt.state.read_generation += 1; // a sort/page reload superseded this snapshot
+            assert!(super::super::filter_sql::retire_stale(&mut rt.state, 0.0));
+            rt.frame(0.0);
+            click(&mut rt, "filter-preview-sql");
+            assert!(!super::super::filter_sql::blocks_grid_keys(&rt.state));
+            assert!(rt.state.grid.filter_sql_menu.is_none());
+        }
+    }
+
+    #[test]
     fn action_is_bound_to_the_open_popup_and_keeps_raw_prefix_and_selection() {
         let mut state = customer_table();
         let lease = header_lease(&state).unwrap();
