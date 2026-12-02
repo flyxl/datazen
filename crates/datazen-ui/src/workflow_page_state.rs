@@ -684,13 +684,13 @@ impl AppState {
     /// React's `handleClearHistory` ask — the same gate, the history kind.
     pub fn ask_workflow_history_clear(&mut self) {
         self.ask_workflow_history_clear_from(
-            crate::views::workflow::compact_history::HistorySurface::Standalone,
+            crate::views::compact_history::HistorySurface::Standalone,
         );
     }
 
     pub(crate) fn ask_workflow_history_clear_from(
         &mut self,
-        surface: crate::views::workflow::compact_history::HistorySurface,
+        surface: crate::views::compact_history::HistorySurface,
     ) {
         if !surface.is_current(self) || self.workflow_confirm_request.is_some() {
             return;

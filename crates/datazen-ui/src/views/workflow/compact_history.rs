@@ -189,7 +189,7 @@ pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
     let tab = |history: bool, key: &'static str, label: &str| {
         let mut button = Button::new(label)
             .variant(if history == panel.show_history {
-                ButtonVariant::Secondary
+                ButtonVariant::Neutral
             } else {
                 ButtonVariant::Ghost
             })
@@ -207,7 +207,7 @@ pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
                 .role("tab")
                 .focus_selected(history == panel.show_history),
             key.to_owned(),
-            move |state, _| state.select_compact_workflow_history(history),
+            move |state: &mut AppState, _| state.select_compact_workflow_history(history),
         )
     };
     let heading = row()
