@@ -12628,10 +12628,17 @@
         "windows/main/RunningExecutionCloseHost.tsx:25"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted; ConfirmDialog instance for this task"
+      "notes": "Mounted; ConfirmDialog instance for this task",
+      "workstream": {
+          "claim": {
+            "owner": "public-linux-verification",
+            "scope": "React reference comparison for the running-query tab close confirmation."
+          }
+      }
     },
     {
       "id": "R04",
@@ -14765,6 +14772,7 @@
         "windows/connection/query/useQueryBuilderContribution.ts"
       ],
       "scope": "required_for_pro",
+      "workStatus": "处理中",
       "light": "partial",
       "dark": "after_light",
       "evidence": [
@@ -14776,6 +14784,10 @@
       ],
       "notes": "私有精确候选只有部分真实操作已经验证；当前目标仍需完成完整替换和 90% E2E 覆盖。",
       "workstream": {
+          "claim": {
+            "owner": "editor-pro-verification",
+            "scope": "Rune Native UI verification for Visual Query Builder."
+          },
         "development": "editor_pro",
         "integrationVerification": "Editor Pro verification",
         "latest": "真实确认替换或追加草稿、撤销、过期拒绝、独立 Run 全通过；下一步确实手动复合 JOIN 与筛选，未验收完整产品。",
