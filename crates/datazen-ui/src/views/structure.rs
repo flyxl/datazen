@@ -78,12 +78,21 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
     }
     let mut edges = Vec::new();
     let mut caption_columns = std::collections::BTreeMap::new();
+    let native_sqlite = super::er::metadata::bulk(state);
+    let nodes_by_name: std::collections::HashMap<_, _> =
+        nodes.iter().map(|node| (node.id.as_str(), node)).collect();
     for source in &nodes {
         let Some(data) = facts.get(source.id.as_str()) else { continue; };
         for (index, fk) in data.foreign_keys.iter().enumerate() {
-            let Some(target) = nodes.iter().find(|node| node.id == fk.target_table
-                || fk.target_table.strip_prefix(schema).and_then(|suffix| suffix.strip_prefix('.')) == Some(node.id.as_str()))
-            else { continue; };
+            let target = if native_sqlite {
+                // SQLite's raw name may itself contain a dot. No namespace
+                // stripping or alternate table fallback on the exact lane.
+                nodes_by_name.get(fk.target_table.as_str()).copied()
+            } else {
+                nodes.iter().find(|node| node.id == fk.target_table
+                    || fk.target_table.strip_prefix(schema).and_then(|suffix| suffix.strip_prefix('.')) == Some(node.id.as_str()))
+            };
+            let Some(target) = target else { continue; };
             // A composite FK retains one edge. Anchor to its first actual
             // pairing; do not fabricate lines when either named endpoint is absent.
             let Some((from, to)) = fk.columns.first().zip(fk.target_columns.first().and_then(Option::as_ref)) else { continue; };
@@ -103,6 +112,7 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
             });
         }
     }
+    drop(nodes_by_name);
     // Don't repeatedly solve partially loaded diagrams. Once all catalog
     // reads resolve, use the same exact cache for every presentation repaint.
     let placed = (!loading && !unavailable).then(|| super::er::metadata::timing(

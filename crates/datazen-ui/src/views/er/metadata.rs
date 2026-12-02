@@ -92,6 +92,10 @@ pub(crate) fn current(state: &AppState, tables: &[String]) -> bool {
     }
 }
 
+pub(crate) fn bulk(state: &AppState) -> bool {
+    matches!(state.er_metadata, State::Ready(..))
+}
+
 pub(crate) fn pending(state: &AppState) -> bool {
     matches!(state.er_metadata, State::Pending(..))
 }
