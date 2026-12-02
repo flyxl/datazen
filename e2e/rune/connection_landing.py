@@ -1,6 +1,7 @@
 """Real native replay for the legacy populated connections landing."""
 import json
 import sqlite3
+from contextlib import closing
 
 from offline import fill, key
 from scenarios import fixture, tap, visible
@@ -104,6 +105,9 @@ class ConnectionLandingJourney:
 
     def test_workspace_tab_overflow_divider_drag_and_route_restore(self):
         fixture(self.store, self.db)
+        # Match the writable host's journal mode before hashing its fixture.
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
         settings = self.root / "settings.json"
         settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf8")
         original = self.db.read_bytes()
