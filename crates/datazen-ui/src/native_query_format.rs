@@ -69,19 +69,28 @@ impl AppState {
         let _ = self.begin_query_format(context, tx, true);
     }
 
-    pub(crate) fn format_query_shortcut(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    fn matching_format_shortcut(&self, ev: &KeyEvent, tx: &Tx) -> Option<NativeSqlFormatContext> {
         if !self.owns_query_document_shortcut(tx) {
-            return false;
+            return None;
         }
-        let Some(context) = self.desktop.native_sql_format_context() else { return false };
-        let Some(chord) = context.shortcut.as_deref().and_then(parse_format_chord) else { return false };
-        if !chord.matches_tx(ev, tx) {
-            return false;
+        let context = self.desktop.native_sql_format_context()?;
+        let chord = context.shortcut.as_deref().and_then(parse_format_chord)?;
+        chord.matches_tx(ev, tx).then_some(context)
+    }
+
+    pub(crate) fn format_query_shortcut(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(context) = self.matching_format_shortcut(ev, tx) else { return false };
+        tx.key_repeat() || self.begin_query_format(context, tx, false)
+    }
+
+    /// An explicit Format binding owns the chord in this editor even if
+    /// the current draft needs no formatting. Never close it as a fallback.
+    pub(crate) fn format_before_tab_close(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(context) = self.matching_format_shortcut(ev, tx) else { return false };
+        if !tx.key_repeat() {
+            self.begin_query_format(context, tx, false);
         }
-        if tx.key_repeat() {
-            return true;
-        }
-        self.begin_query_format(context, tx, false)
+        true
     }
 
     fn begin_query_format(&mut self, context: NativeSqlFormatContext, tx: &mut Tx, toolbar: bool) -> bool {

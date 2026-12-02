@@ -112,6 +112,7 @@ pub fn native_format_shortcut_is_recognized(chord: &str) -> bool {
 }
 mod native_edit_preview;
 mod native_query_close;
+mod native_result_message;
 pub mod query_run_request_store;
 // T421: the schema request tracker (schemaRequestTracker.ts).
 mod native_csv_state;

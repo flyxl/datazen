@@ -1807,6 +1807,12 @@ impl LiveAdapter {
                                 None
                             };
                             if let Some(error) = error {
+                                // A job refused before submission has no live execution
+                                // to settle. A pending close can finish for this exact
+                                // generation without a synthetic execution receipt.
+                                if answer_tx.send(HostAnswer::QueryTerminal { generation }).is_err() {
+                                    break;
+                                }
                                 let answer = if script {
                                     HostAnswer::QueryScriptPages { generation, pages: Err(error.into()) }
                                 } else {

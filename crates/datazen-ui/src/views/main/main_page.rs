@@ -89,6 +89,7 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // MainPage, not to the page it replaces, so it stays here.
     if main_load_failed(state) {
         let mut layer = modal_layer(state, theme, dark);
+        crate::native_result_message::mount(state, dark, &mut layer);
         return col()
             .key("datazen-root")
             .w_full()
@@ -123,7 +124,9 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // `datazen-root` (no nested second window) and mounts that host exactly
     // once, beside the dialogs — React's sibling order.
     let page = connection_page(state, cx);
-    page.children(running_execution_close_host(state, dark))
+    let mut notices = Vec::new();
+    crate::native_result_message::mount(state, dark, &mut notices);
+    page.children(notices).children(running_execution_close_host(state, dark))
 }
 
 /// React's load-failure gate (`MainPage.tsx:112`): an empty store list plus
@@ -176,6 +179,7 @@ fn main_titlebar(
 /// closed).
 fn main_load_error_body(state: &AppState, dark: bool) -> El {
     let sentence = state.connections_load_error.clone().unwrap_or_default();
+    let retry = |state: &mut AppState, _: &mut rune::Tx| state.sync_desktop_connections();
     col()
         .key("main-load-error")
         // React: `flex flex-1 flex-col items-center justify-center gap-4 px-6`.
@@ -191,6 +195,8 @@ fn main_load_error_body(state: &AppState, dark: bool) -> El {
             // built-in type is BODY (13pt/400) for React's 14px/400.
             text(sentence)
                 .key("main-load-error-message")
+                .role("alert")
+                .selectable(true)
                 .w_full()
                 .wrap()
                 .align(Align::Center)
@@ -202,15 +208,16 @@ fn main_load_error_body(state: &AppState, dark: bool) -> El {
             // surface + on-accent ink) at md size (`h-9` = 36pt) — the kit's
             // Contrast skin and ExtraLarge control, the mapping the ported
             // dialog footers already use.
-            Button::new(t("common.retry"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::ExtraLarge)
-                // React: `onClick={() => void fetchConnections()}` — the
-                // store's list fetch is the adapter sync, which clears the
-                // list-fetch error on success and re-reads the list.
-                .on_press(|state: &mut AppState| state.sync_desktop_connections())
-                .build(kit(dark))
-                .key("main-load-retry"),
+            crate::ui::dialog::focused_enter(
+                Button::new(t("common.retry"))
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::ExtraLarge)
+                    .build(kit(dark))
+                    .key("main-load-retry")
+                    .on_press_tx(retry),
+                "main-load-retry".to_owned(),
+                retry,
+            ),
         )
 }
 

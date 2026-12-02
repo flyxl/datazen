@@ -170,7 +170,7 @@ fn hosted_dialogs_and_geometry() {
     assert!(state.message.open);
     let mut rt = runtime(scene(state, true), DESIGN);
     assert!(has_key(&rt, MESSAGE_DIALOG_KEY));
-    assert_eq!(element(&rt, "result-message-text-label").text.as_deref(), Some("query.postgresDoubleQuoteHint"));
+    assert_eq!(element(&rt, "result-message-text").text.as_deref(), Some("query.postgresDoubleQuoteHint"));
     click(&mut rt, MESSAGE_OK_KEY);
     assert_eq!(*rt.state.actions.borrow(), vec![QueryPanelAction::CloseMessage]);
 

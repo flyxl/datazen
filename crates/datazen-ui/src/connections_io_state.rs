@@ -395,10 +395,31 @@ impl AppState {
         };
         match self.desktop.confirm_import(preview.handle) {
             Ok(landed) => {
-                self.import_notice = Some(format!("{landed} connections imported"));
+                use crate::components::connection::{
+                    connection_share_dialog::ImportResult,
+                    connection_share_dialog_host::format_import_success,
+                };
+                use crate::i18n::with_language;
+                use crate::ui::result_message::MessageKind;
+
+                self.close_import_dialog();
                 self.sync_desktop_connections();
+                let message = with_language(self.builtin_language(), || {
+                    format_import_success(&ImportResult {
+                        imported: u64::from(landed),
+                        ..Default::default()
+                    })
+                });
+                self.show_result_message(MessageKind::Success, message);
             }
-            Err(error) => self.import_notice = Some(error),
+            Err(_) => {
+                self.close_import_dialog();
+                self.sync_desktop_connections();
+                let message = crate::i18n::with_language(self.builtin_language(), || {
+                    crate::i18n::t("common.importFailed")
+                });
+                self.show_result_message(crate::ui::result_message::MessageKind::Error, message);
+            }
         }
     }
 

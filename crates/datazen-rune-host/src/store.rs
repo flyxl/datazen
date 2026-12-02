@@ -4,8 +4,8 @@
 //! plus the custom group list. Writes are atomic — a sibling temporary file
 //! is renamed over the store — so a crash mid-write leaves the previous
 //! file whole. A missing file is a fresh install (no connections); a file
-//! that exists but does not parse refuses to open, so user data is never
-//! silently replaced by an empty store.
+//! that exists but does not parse refuses reads and mutations, so user data
+//! is never silently replaced by an empty store.
 
 #[cfg(test)]
 mod credential_tests;
@@ -59,11 +59,16 @@ impl std::fmt::Debug for FileConnectionRepository {
 impl FileConnectionRepository {
     /// Open the store at `path`. A missing file opens empty — a fresh
     /// install has no connections, which is not an error. A file that
-    /// exists but cannot be read or parsed is an error: opening it would
-    /// have the next save replace the user's data with an empty store.
+    /// exists but cannot be read or parsed is rejected before a CLI proceeds.
     pub fn open(path: &Path) -> Result<Self, String> {
         StoreFile::read(path).map_err(|error| error.to_string())?;
-        Ok(Self {
+        Ok(Self::for_startup(path))
+    }
+
+    /// Let the main window show inventory read errors and retry on the same
+    /// repository. Every mutation still reads the current document first.
+    pub fn for_startup(path: &Path) -> Self {
+        Self {
             path: path.to_owned(),
             key: Mutex::new(None),
             load_key: |dir, allow_create| {
@@ -73,7 +78,7 @@ impl FileConnectionRepository {
                     allow_create,
                 )
             },
-        })
+        }
     }
 
     fn update(

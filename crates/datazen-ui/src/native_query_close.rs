@@ -27,9 +27,11 @@ impl NativeQuery {
 
 impl AppState {
     pub(crate) fn native_query_selected(&self) -> bool {
-        self.native_query
-            .as_ref()
-            .is_some_and(|query| self.tabs.selected().is_some_and(|tab| tab.id == query.tab))
+        self.tabs.selected().is_some_and(|tab| self.native_query_running_in(tab.id))
+    }
+
+    pub(crate) fn native_query_running_in(&self, id: u32) -> bool {
+        self.native_query.as_ref().is_some_and(|query| query.tab == id)
     }
 
     pub(crate) fn maybe_confirm_running_tab_close(&mut self, id: u32) -> bool {
@@ -94,6 +96,14 @@ impl AppState {
         }
     }
 
+    pub(crate) fn expire_running_close_copy(&mut self, now: f64) -> bool {
+        if self.running_close_sql_copied_until.is_some_and(|deadline| deadline <= now) {
+            self.running_close_sql_copied_until = None;
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn finish_running_query(&mut self, generation: u32, terminal: bool) {
         if self
             .native_query
@@ -111,6 +121,7 @@ impl AppState {
             .is_some_and(|request| request.pane_id == generation.to_string())
         {
             self.running_close_request = None;
+            self.running_close_sql_copied_until = None;
         }
         if query.close_after_stop {
             if terminal {
