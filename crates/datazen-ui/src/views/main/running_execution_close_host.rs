@@ -26,12 +26,8 @@
 //! - The **store half** — `askRunningExecutionGate`'s ask queue that
 //!   serializes several closes behind one prompt ("close all" over several
 //!   running tabs), `settleRunningPanes`, `createRunningCloseGuard` — is
-//!   `stores/runningExecutionClose.ts`, T396; `hooks/useConfirmDialog.tsx`
-//!   is T038. Until the guard ports, no production close path calls the ask:
-//!   the tab strip's close button keeps closing directly, exactly as before.
-//!   The host's half of the contract — [`AppState::ask_running_execution_close`]
-//!   and [`AppState::answer_running_execution_close`] — is the surface that
-//!   guard will call.
+//!   `stores/runningExecutionClose.ts`, T396. Native's single running query
+//!   opens this host from the real tab strip through its generation-bound guard.
 //! - The gate-unmount branch (`setRunningExecutionGate(null)` releasing a
 //!   still-open prompt as *allowed*) has no Rune counterpart: the host is
 //!   composed by the main window's root every frame and never unmounts.
@@ -86,6 +82,8 @@ pub struct RunningExecutionCloseRequest {
     /// How many panes of this tab are still running (React `runningPanes`)
     /// — the message's singular/plural branch.
     pub running_panes: u32,
+    /// Exact mounted control to restore when this request is declined.
+    pub return_focus: Option<String>,
 }
 
 /// The code preview's line cap (React `ConfirmDialog.tsx`'s
@@ -132,6 +130,26 @@ fn running_close_dialog(
         t("query.session.closeTabActiveExecution").to_owned()
     };
 
+    let return_focus = request.return_focus.clone();
+    let cancel = move |state: &mut AppState, tx: &mut Tx| {
+        // A delayed dismiss from an exiting dialog must not affect its successor.
+        if state.running_close_epoch != epoch || state.running_close_request.is_none() {
+            return;
+        }
+        state.answer_running_execution_close(false);
+        if let Some(key) = &return_focus {
+            tx.focus(key.clone(), tx.by_keys());
+        }
+    };
+    let cancel_btn = Button::new(t("common.cancel"))
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Large)
+        .build(kit(dark))
+        .key("confirm-dialog-cancel");
+    let cancel_btn = crate::ui::dialog::focused_enter(
+        cancel_btn.on_press_tx(cancel.clone()), "confirm-dialog-cancel".into(), cancel.clone(),
+    );
+
     Dialog::new("running-close-dialog", t("query.session.closeTabActiveExecutionTitle"))
         .open(true)
         .open_epoch(epoch)
@@ -142,17 +160,7 @@ fn running_close_dialog(
         // 640pt minimum window (the import dialog's documented cap).
         .body_max_height(448.0)
         .child(running_close_body(request, message, copied, dark))
-        .footer(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                // React's `h-8` (32pt) has no kit metric; Large (28pt) is the
-                // nearest and keeps the confirmation more compact than the md
-                // dialogs' h-9 → ExtraLarge.
-                .control_size(ControlSize::Large)
-                .on_press(|state: &mut AppState| state.answer_running_execution_close(false))
-                .build(kit(dark))
-                .key("confirm-dialog-cancel"),
-        )
+        .footer(cancel_btn)
         .footer(
             Button::new(t("query.session.closeTabActiveExecutionConfirm"))
                 // React's warning kind: the confirm button is the danger
@@ -165,7 +173,7 @@ fn running_close_dialog(
         )
         // React's Dialog `onClose={onCancel}`: the header close and Escape
         // are the same answer as the cancel button — keep the tab.
-        .on_close(|state: &mut AppState| state.answer_running_execution_close(false))
+        .on_close_tx_with_focused_enter(cancel)
 }
 
 /// The dialog's body: React's `space-y-3` column — the warning message row

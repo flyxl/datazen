@@ -22,6 +22,7 @@ fn request() -> RunningExecutionCloseRequest {
         pane_id: "main".into(),
         sql: "SELECT pg_sleep(10)".into(),
         running_panes: 1,
+        return_focus: None,
     }
 }
 

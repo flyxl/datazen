@@ -277,9 +277,14 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
             })
             .children(super::navigator::native_monitor::tab_icon(state, id))
             .child(text(tab.title.clone()).font(type_::LABEL).color(theme.text))
-            .child(
-                row()
-                    .key(format!("tab-close-{id}"))
+            .child({
+                let key = format!("tab-close-{id}");
+                let activate = move |state: &mut AppState, _: &mut rune::Tx| {
+                    state.close_tab_with_return_focus(id, format!("tab-close-{id}"));
+                };
+                let close = row()
+                    .key(key.clone())
+                    .role("button")
                     .w(20.0)
                     .h(20.0)
                     .center()
@@ -287,10 +292,9 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
                     .label(format!("Close {}", tab.title))
                     .focusable(true)
                     .child(text("×").font(type_::LABEL).color(theme.text_secondary))
-                    .on_press(move |state: &mut AppState| {
-                        state.close_tab(id);
-                    }),
-            )
+                    .on_press_tx(activate);
+                crate::ui::dialog::focused_enter(close, key, activate)
+            })
             .child(
                 col()
                     .key(format!("tab-underline-{id}"))
