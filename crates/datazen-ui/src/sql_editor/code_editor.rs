@@ -54,7 +54,17 @@ impl SqlEditor {
             let mut before = self.document.clone();
             before.undo();
             self.document.clear_history();
-            let after = std::mem::replace(&mut self.document.text, std::mem::take(&mut before.text));
+            let after =
+                std::mem::replace(&mut self.document.text, std::mem::take(&mut before.text));
+            // Rune applies a committed phrase to every caret. SQL's IME contract
+            // replaces only the main range and maps the parked carets through it.
+            // Keyboard text, paste and command edits already use the SQL path.
+            if let Some(phrase) = repeated_insert(self.doc(), &after, &self.selection) {
+                self.commit(phrase);
+                self.bound_document();
+                self.refresh_completion_sources(true);
+                return;
+            }
             let (from, old_end, new_end) = changed_range(self.doc(), &after);
             self.push_history();
             self.splice_doc(from, old_end, &after[from..new_end]);
@@ -62,6 +72,38 @@ impl SqlEditor {
         self.field_selection();
         self.refresh_completion_sources(true);
     }
+}
+
+/// Recover the single phrase from a native replacement at each selected range.
+fn repeated_insert<'a>(before: &str, after: &'a str, selection: &Selection) -> Option<&'a str> {
+    if selection.len() < 2 {
+        return None;
+    }
+    let mut ranges = selection.ranges.clone();
+    ranges.sort_unstable_by_key(Sel::from);
+    let mut old = 0;
+    let mut new = 0;
+    let removed: usize = ranges.iter().map(|r| r.to() - r.from()).sum();
+    let added = after
+        .len()
+        .checked_add(removed)?
+        .checked_sub(before.len())?;
+    if added == 0 || added % ranges.len() != 0 {
+        return None;
+    }
+    let length = added / ranges.len();
+    let first = ranges.first()?.from();
+    let phrase = after.get(first..first.checked_add(length)?)?;
+    for range in ranges {
+        let gap = before.get(old..range.from())?;
+        new += gap.len();
+        if after.get(new - gap.len()..new)? != gap || after.get(new..new + length)? != phrase {
+            return None;
+        }
+        new += length;
+        old = range.to();
+    }
+    (after.get(new..)? == before.get(old..)?).then_some(phrase)
 }
 
 /// Keep SQL snippet stops and tracked bracket closers outside a native IME edit.
@@ -279,4 +321,48 @@ pub(crate) fn completion_overlay(
             None,
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_commit_preserves_sql_multi_caret_history() {
+        let mut editor = SqlEditor::from_doc("a; b;");
+        editor.set_main_caret(1);
+        editor.add_cursor(4);
+        let selection = editor.selection.clone();
+        let field = editor.bound_document();
+        field.ime(&rune::Ime::Preedit("猫".into(), None, Vec::new()));
+        assert_eq!(editor.composition(), Some("猫"));
+        editor.bound_document().ime(&rune::Ime::Commit("猫".into()));
+        editor.field_changed();
+        assert_eq!(editor.doc(), "a; b猫;");
+        assert_eq!(editor.main_head(), 7);
+        assert_eq!(editor.extra_carets(), vec![1]);
+        assert!(editor.undo());
+        assert_eq!(editor.doc(), "a; b;");
+        assert_eq!(editor.selection, selection);
+        assert!(editor.redo());
+        assert_eq!(editor.doc(), "a; b猫;");
+    }
+
+    #[test]
+    fn pointer_selection_drives_sql_edits_and_native_undo() {
+        let mut editor = SqlEditor::from_doc("SELECT 表;");
+        let field = editor.bound_document();
+        field.set_selection(10, 7);
+        editor.field_selection();
+        assert_eq!(editor.selected_text(), "表");
+        editor.bound_document().ime(&rune::Ime::Commit("列".into()));
+        editor.field_changed();
+        assert_eq!(editor.doc(), "SELECT 列;");
+        assert!(editor.undo());
+        assert_eq!(editor.selected_text(), "表");
+        assert_eq!(
+            (editor.bound_document().anchor, editor.document.focus),
+            (10, 7)
+        );
+    }
 }
