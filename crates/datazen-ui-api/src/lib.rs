@@ -3598,6 +3598,7 @@ pub enum AdapterJob {
         workflow_id: String,
         variables: std::collections::BTreeMap<String, serde_json::Value>,
     },
+    DeleteHistoryRow { request: u64, id: String },
     SaveHistorySql { export_id: u64, body: String, destination: std::path::PathBuf },
     /// Save only the already-loaded rows, never rerun the Workflow.
     SaveWorkflowCsv {
@@ -3781,6 +3782,7 @@ pub enum AdapterDelivery {
         execution_stats: Option<QueryExecutionStats>,
         artifact: Option<NativeQueryArtifact>,
     },
+    HistoryRowDeleted { request: u64, result: Result<u64, String> },
     HistorySqlSaved { export_id: u64, result: Result<(), String> },
     WorkflowCsvSaved {
         export_id: u64,

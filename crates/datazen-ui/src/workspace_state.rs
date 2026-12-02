@@ -1434,6 +1434,7 @@ impl AppState {
                 self.deliver_to_query_editor(generation, |state| state.deliver_query_script(generation, pages));
                 self.refresh_query_history_if_open();
             }
+            AdapterDelivery::HistoryRowDeleted { request, result } => self.finish_history_row_delete(request, result),
             AdapterDelivery::HistorySqlSaved { export_id, result } => {
                 self.finish_global_history_export(export_id, result);
             }

@@ -351,7 +351,7 @@ impl<S: 'static> HistoryEntryCard<S> {
         }
 
         // delete action (icon-only, kit IconButton base)
-        if !read_only {
+        if !read_only || on_action.is_some() {
             let mut btn = IconButton::new(&ICON_TRASH)
                 .variant(IconButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
