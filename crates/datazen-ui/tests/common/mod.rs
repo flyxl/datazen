@@ -518,29 +518,6 @@ impl DesktopAdapter for JobAdapter {
 
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let delivery = match job {
-            AdapterJob::NativePrompts { .. }
-            | AdapterJob::ReadSqliteSchemaCatalog { .. }
-            | AdapterJob::ReadNamedSqliteTransferTable { .. }
-            | AdapterJob::ReadNativeTransfer { .. }
-            | AdapterJob::ReadNativeMigrationHistory { .. }
-            | AdapterJob::ReviewNativeTransfer { .. }
-            | AdapterJob::ReviewNativeCsv { .. }
-            | AdapterJob::AppendNativeCsv { .. }
-            | AdapterJob::PreviewNativeSync { .. }
-            | AdapterJob::CompareNativeSchema { .. }
-            | AdapterJob::RunNativeTransfer { .. }
-            | AdapterJob::RunNativeWorkflowById { .. }
-            | AdapterJob::ReadQueryHistory { .. }
-            | AdapterJob::ReadGlobalQueryHistory { .. }
-            | AdapterJob::DeleteHistoryRow { .. }
-            | AdapterJob::SaveHistorySql { .. }
-            | AdapterJob::SaveWorkflowCsv { .. }
-            | AdapterJob::CommitNativeQueryEdits(_)
-            | AdapterJob::ReleaseNativeQueryResult { .. }
-            | AdapterJob::SaveNativeChart { .. }
-            | AdapterJob::SaveNativeQueryExport { .. }
-            | AdapterJob::ReadKv(_)
-            | AdapterJob::CloseKv { .. } => return false,
             AdapterJob::RunWorkflow { generation, .. } => AdapterDelivery::WorkflowRun {
                 generation,
                 results: Ok(vec![datazen_ui_api::WorkflowStepResult {
@@ -675,6 +652,8 @@ impl DesktopAdapter for JobAdapter {
                     read_only: None,
                 }.into()),
             },
+            // Refuse requests outside the fixture's deterministic responses.
+            _ => return false,
         };
         self.pending.push(delivery);
         true

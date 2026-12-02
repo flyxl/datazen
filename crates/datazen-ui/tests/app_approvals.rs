@@ -8,7 +8,8 @@ use datazen_ui_api::native_approvals::{
     PendingApproval,
 };
 use datazen_ui_api::{
-    AiWriteImpact, AiWriteProposal, DesktopAdapter, McpApprovalDecision, McpApprovalRequest,
+    AiWriteImpact, AiWriteProposal, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
+    McpApprovalDecision, McpApprovalRequest, TablePage, DESKTOP_NOT_IMPLEMENTED,
 };
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
@@ -44,6 +45,25 @@ impl Fixture {
 }
 
 impl DesktopAdapter for Fixture {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
     fn native_approval_port(&mut self) -> Option<&mut dyn NativeApprovalPort> {
         Some(self)
     }
