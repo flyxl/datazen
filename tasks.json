@@ -11400,9 +11400,18 @@
       "previousNativeBinarySha256": "ea6e72ef2a4a71fdb95d5762f4dd237cc103527bc8e156e9c1f84a4129f8cf43",
       "reportManifestSha256": "2cc57ee1352580894115e8ccfb7dabb1c6a5eb49af57aec9e1b717092f0295ef",
       "environment": "macOS arm64，英文，亮暗使用 960×640，MCP 亮色另测 700×560。使用隔离 SQLite、本机 PostgreSQL 和本机测试模型服务。",
-      "layout": "核对审批面板居中、标题和预览顺序、窄窗操作组和键盘焦点。归档确认与共享结果面板居中，取消和关闭后恢复入口焦点。",
+      "layout": "核对审批面板居中、标题和预览顺序、窄窗操作组和键盘焦点。归档确认与共享结果面板居中，取消和关闭后恢复入口焦点。与 React 仍有详情列宽、主按钮样式和归档后的密钥步骤差异。",
       "verification": "正式 Native 构建通过 12 条定向回放（壳层 4、MCP 4、AI 1、归档 3）。同轮较早构建通过启动/连接加密共享 4 条、真实 PostgreSQL 关签 2 条。实际 AppKit 关窗在两种主题下通过。审批 5、工作区快照 7、AI 2、归档恢复 3、MCP 作用域 13 项定向 Rust 测试通过。全量 UI 库测试的 9 项失败与修改前基线相同。",
-      "scope": "macOS 桌面验收。Windows 和 Linux 的系统关窗拦截按账本排期。归档用实际进程交接验证启动恢复，文件选择由 Rune 回放送达，测试使用隔离配置。"
+      "scope": "本条记录 macOS 桌面验收。Windows 和 Linux 的系统关窗接入另有记录。归档用实际进程交接验证启动恢复，文件选择由 Rune 回放送达，测试使用隔离配置。"
+    },
+    "rune-system-close-winit-20261203": {
+      "nativeCommit": "c26715542fcb116ea70ba0245084d145cebee958",
+      "nativeBinarySha256": "31df46f8f13a8f863586a98e995bf14c303579324a3ad646a9e9e47812ef065c",
+      "runeCommit": "2e4999f67064dd351e504bbdaaf71f0b601e2114",
+      "winitCommit": "e9809ef54b18499bb4f2cac945719ecc2a61061b",
+      "reportManifestSha256": "7c2dd92385bf27f4ce12b76d2a31d38b8a1cd9797d8d87c49f4717fcbc02b7e2",
+      "verification": "Windows x86_64 MSVC 和 Linux x86_64 GNU 的 UI 交叉检查通过。Debian 软换行补丁按现有脚本应用和验证，保留原有审核树，开启 native-query-soft-wrap 的 Linux UI 交叉检查通过。Winit 事件路由 1 项、查询关闭保护 9 项、macOS 正式回放 2 项通过。macOS AppKit 真实系统关窗在亮暗主题均验证取消保留查询及确认收到停止后关闭。",
+      "scope": "覆盖 Win32、X11、Wayland 的系统关窗事件分发。Windows 和 Linux 桌面实机仍需验收。Windows UI Automation 直接触发 Rune 自绘关窗按钮走独立的程序化关闭路径，查询确认尚未接入该路径。"
     }
   },
   "tasks": [
@@ -12682,9 +12691,10 @@
       "dark": "passed",
       "evidence": [
         "mac-rune-shell-20261202",
-        "mac-rune-shell-production-20261203"
+        "mac-rune-shell-production-20261203",
+        "rune-system-close-winit-20261203"
       ],
-      "notes": "关签和 macOS 系统关窗共用执行保护。独立观察 PostgreSQL 指定语句在取消后继续、确认后精确终止。实际 NSWindow 验证同一终态后关窗。SQLite 驱动拒绝停止时保留窗口、标签和编辑器焦点。"
+      "notes": "关签和 macOS 系统关窗共用执行保护。独立观察 PostgreSQL 指定语句在取消后继续、确认后精确终止。实际 NSWindow 验证同一终态后关窗。SQLite 驱动拒绝停止时保留窗口、标签和编辑器焦点。Windows 普通系统关窗及 Linux 的 X11、Wayland 已接入同一保护。两平台通过 UI 交叉检查，实机和 Windows UI Automation 路径详见验收范围。"
     },
     {
       "id": "R04",
