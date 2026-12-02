@@ -70,9 +70,8 @@ class QueryHistoryJourney:
         for control in ("global-query-history-clear", "global-query-history-export",
                         "global-query-history-select-all", "history-entry-card-global-two-select"):
             self.expect_rendered(view, key=control)
-        for control in ("history-entry-card-global-one-action-open",
-                        "history-entry-card-global-one-action-delete"):
-            self.assertFalse(visible(view, key=control), control)
+        for action in ("copy", "favorite", "open", "delete"):
+            self.expect_rendered(view, key=f"history-entry-card-global-one-action-{action}")
 
         filtering = [*opening, *fill(3, "history-filter-bar-search-field", "global-marker-two")]
         filtered = self.replay(filtering, until=5.0)
