@@ -31,8 +31,25 @@ VERSION="${VERSION%.}"
 case "$VERSION" in [0-9]*) ;; *) VERSION="0~$VERSION";; esac
 ARCH="$(dpkg --print-architecture)"
 
-packaging/native/prepare-rune-soft-wrap.sh --stage
-cargo build --locked --profile "$PROFILE" -p datazen-rune-host --features native-query-soft-wrap
+rune_checkout="$(pwd -P)/vendor/rune"
+rune_pin="$(git rev-parse HEAD:vendor/rune)"
+case "$rune_pin" in
+  f80b6982dee46f375e208f601c5f97de2000d3cb)
+    # This reviewed Rune pin provides CodeEditor with built-in soft wrap.
+    if [[ "$(git -C "$rune_checkout" rev-parse --show-toplevel 2>/dev/null)" != "$rune_checkout" ||
+          "$(git -C "$rune_checkout" rev-parse --verify HEAD)" != "$rune_pin" ||
+          -n "$(git -C "$rune_checkout" ls-files --others)" ]] ||
+       ! git -C "$rune_checkout" diff --quiet HEAD --; then
+      echo "Initialize a clean vendor/rune checkout at the recorded CodeEditor revision." >&2
+      exit 1
+    fi
+    cargo build --locked --profile "$PROFILE" -p datazen-rune-host
+    ;;
+  *)
+    packaging/native/prepare-rune-soft-wrap.sh --stage
+    cargo build --locked --profile "$PROFILE" -p datazen-rune-host --features native-query-soft-wrap
+    ;;
+esac
 test -x "$BIN"
 
 STAGE=target/deb/root

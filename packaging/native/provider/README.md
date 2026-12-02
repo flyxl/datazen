@@ -1,12 +1,13 @@
 # Linux Native SQL editor: reviewed Rune soft-wrap patch
 
-The app still records the upstream Anomaly Rune submodule at
-`2e4999f67064dd351e504bbdaaf71f0b601e2114`. On Linux, the normal native Debian
-package build verifies and applies the reviewed delta without changing that
-Gitlink, then builds with the production `native-query-soft-wrap` Cargo feature.
-The Editor setting defaults on when unset, applies to existing query drafts,
-and can be disabled persistently. Non-Linux builds and stock development builds
-without the feature preserve the existing unwrapped behavior.
+The Debian build at Rune pin `2e4999f67064dd351e504bbdaaf71f0b601e2114`
+verifies and applies the reviewed delta to the local checkout, then builds
+with the `native-query-soft-wrap` Cargo feature.
+
+The CodeEditor candidate at Rune pin `f80b6982dee46f375e208f601c5f97de2000d3cb`
+builds from a clean upstream checkout using Rune's own soft wrap. The patch
+and verifier remain available for the previous pin until the candidate passes
+desktop acceptance on macOS, Windows and Linux.
 
 The patch reconstructs provider tree
 `7e875f70b6459af116024529fd84d047ec2ca33d`: the trace-free review revision
@@ -30,7 +31,7 @@ input and does not modify it. There are no environment-variable opt-ins in the
 production build. An explicit test-only Cargo feature adds geometry witnesses
 to the Rust fixture build; the Linux package never enables it.
 
-Focused Linux acceptance after staging:
+Focused Linux acceptance for the previous pin after staging:
 ```sh
 cargo test --locked -p datazen-rune-host --features native-query-soft-wrap --test editor_soft_wrap_settings
 cargo test --locked -p datazen-ui --features native-query-soft-wrap-test-witness --test query_wrap_preview
