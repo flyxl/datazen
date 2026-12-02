@@ -67,6 +67,10 @@ wasm-bindgen = { workspace = true }
 # there and the UI falls back to the host's default directory.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rune = { workspace = true, features = ["native-file-dialog"] }
+# Offline ER export uses packages already pinned by Rune and the native host.
+parley = { version = "=0.12.0", default-features = false, features = ["std", "complex-scripts"] }
+skrifa = "=0.44.0"
+resvg = { version = "=0.45.1", default-features = false }
 
 [dev-dependencies]
 # T043-S1: `futures::executor::block_on` drives the exporter's async

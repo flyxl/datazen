@@ -4,6 +4,10 @@ use rune::{Color, El, Phase, Shape, Tx, canvas, col, row, text, tok::type_};
 
 mod label_placement;
 mod minimap;
+#[cfg(not(target_arch = "wasm32"))]
+mod export_text_outline;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod svg_scene;
 
 pub const CARD_WIDTH: f32 = 200.0;
 const HEADER: f32 = 29.0;
