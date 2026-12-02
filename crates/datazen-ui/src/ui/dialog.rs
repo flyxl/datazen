@@ -90,6 +90,7 @@ pub struct Dialog {
     footer_height: f32,
     sidebar: Option<El>,
     body: Vec<El>,
+    body_scrollbar: Option<Box<dyn FnOnce(El, &Kit) -> El>>,
     footer: Vec<El>,
     /// The header close control's handler.
     dismiss: Option<Box<dyn FnOnce(El) -> El>>,
@@ -118,6 +119,7 @@ impl Dialog {
             footer_height: FOOTER_HEIGHT,
             sidebar: None,
             body: Vec::new(),
+            body_scrollbar: None,
             footer: Vec::new(),
             dismiss: None,
             close: None,
@@ -236,6 +238,15 @@ impl Dialog {
     /// A body child. The body scrolls when the panel bounds its height.
     pub fn child(mut self, child: El) -> Self {
         self.body.push(child);
+        self
+    }
+
+    pub(crate) fn body_scrollbar<S: 'static>(mut self, content_key: &str) -> Self {
+        let viewport_key = format!("{}-body", self.key);
+        let content_key = content_key.to_owned();
+        self.body_scrollbar = Some(Box::new(move |viewport, kit| {
+            crate::data_grid::scrollbars::vertical_panel::<S>(viewport, &viewport_key, &content_key, kit)
+        }));
         self
     }
 
@@ -363,6 +374,9 @@ impl Dialog {
             body = body.grow(1.0).min_h(0.0);
         } else if let Some(max) = self.body_max_height {
             body = body.max_h(max);
+        }
+        if let Some(scrollbar) = self.body_scrollbar {
+            body = scrollbar(body, k);
         }
 
         // The epoch is part of this wrapper's identity but not of the

@@ -26,15 +26,17 @@ struct Prepared {
 pub(super) async fn review(
     service: &ConnectionService,
     choice: CsvImportChoice,
+    opened_identity: Option<&str>,
 ) -> Result<CsvImportReview, String> {
-    Ok(prepare(service, choice).await?.review)
+    Ok(prepare(service, choice, opened_identity).await?.review)
 }
 
 pub(super) async fn append(
     service: &ConnectionService,
     approved: CsvImportReview,
+    opened_identity: Option<&str>,
 ) -> Result<usize, String> {
-    let current = prepare(service, approved.choice.clone()).await?;
+    let current = prepare(service, approved.choice.clone(), opened_identity).await?;
     if current.review != approved {
         return Err("The CSV or target table changed. Preview the import again.".into());
     }
@@ -48,7 +50,11 @@ pub(super) async fn append(
     .await
 }
 
-async fn prepare(service: &ConnectionService, choice: CsvImportChoice) -> Result<Prepared, String> {
+async fn prepare(
+    service: &ConnectionService,
+    choice: CsvImportChoice,
+    opened_identity: Option<&str>,
+) -> Result<Prepared, String> {
     let config = profile(service, &choice.connection_id).await?;
     if config.read_only {
         return Err("The CSV import target is read-only.".into());
@@ -74,11 +80,10 @@ async fn prepare(service: &ConnectionService, choice: CsvImportChoice) -> Result
     let csv = parse_csv_import(
         input.trim_start_matches('\u{feff}'),
         &CsvParseOptions {
-            delimiter: ",".into(),
             // Keep the literal first record: the shared convenience header
             // mode fills blank headers, which a reviewed exact mapping rejects.
             first_row_is_header: false,
-            ..Default::default()
+            ..choice.options.clone()
         },
     )
     .map_err(|error| match error.kind {
@@ -114,6 +119,9 @@ async fn prepare(service: &ConnectionService, choice: CsvImportChoice) -> Result
         return Err("The CSV has duplicate headers.".into());
     }
     let target = SqliteDriver::inspect_csv_import_target(&config, &choice.table).await?;
+    if opened_identity.is_some_and(|identity| identity != target.identity) {
+        return Err("The SQLite file changed. Reopen the connection before importing.".into());
+    }
     if columns.iter().any(|name| !target.columns.contains(name)) {
         return Err("Every CSV header must match an existing writable column exactly.".into());
     }
@@ -131,8 +139,30 @@ async fn prepare(service: &ConnectionService, choice: CsvImportChoice) -> Result
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    let facts = serde_json::to_vec(&(&target.identity, &target.ddl, &target.columns))
-        .map_err(|_| "Could not prepare the SQLite target review.")?;
+    let target_columns = target
+        .columns
+        .iter()
+        .cloned()
+        .zip(target.column_types.iter().cloned())
+        .collect();
+    let preview_rows = rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|value| match value {
+                    Value::String(value) => Some(value.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect();
+    let facts = serde_json::to_vec(&(
+        &target.identity,
+        &target.ddl,
+        &target.columns,
+        &target.column_types,
+    ))
+    .map_err(|_| "Could not prepare the SQLite target review.")?;
     let file_name = source
         .file_name()
         .and_then(|name| name.to_str())
@@ -144,6 +174,8 @@ async fn prepare(service: &ConnectionService, choice: CsvImportChoice) -> Result
             file_name,
             target_name: config.name.clone(),
             columns,
+            target_columns,
+            preview_rows,
             row_count: rows.len(),
             file_digest: Sha256::digest(&bytes).into(),
             table_digest: Sha256::digest(facts).into(),

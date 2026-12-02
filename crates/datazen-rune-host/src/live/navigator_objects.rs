@@ -87,6 +87,7 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
         database_counts,
         relation_reads: batch_export,
         batch_export,
+        sqlite_csv_import: !session.read_only && session.sqlite_backup_identity.is_some(),
         server_status,
         process_list,
         terminate_process,

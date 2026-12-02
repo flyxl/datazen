@@ -51,6 +51,7 @@ impl DesktopAdapter for SearchAdapter {
             object_databases: Vec::new(),
             relation_reads: true,
             batch_export: true,
+            sqlite_csv_import: false,
             database_counts: false,
             server_status: false,
             process_list: false,

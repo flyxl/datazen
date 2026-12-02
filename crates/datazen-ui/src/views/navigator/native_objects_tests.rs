@@ -60,6 +60,7 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
         relation_reads: true,
         quote_char: '"',
         batch_export: true,
+        sqlite_csv_import: false,
         server_status: false,
         process_list: false,
         terminate_process: false,

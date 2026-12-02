@@ -56,8 +56,8 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 43,
-    "unverified": 86,
+    "partial": 44,
+    "unverified": 85,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 7,
@@ -65,6 +65,19 @@
     "passed": 5
   },
   "scopedEvidence": {
+    "mac-navigator-sqlite-csv-20261202": {
+      "nativeBaseCommit": "fb423f6c432ac8da1d46a94eb23bf27efddc0b00",
+      "nativeBinarySha256": "8816877b3e6769f8512b6c5dfbc63a0b978ec069114e97e444198dea9f4c81c8",
+      "reactSourceCommit": "fb423f6c432ac8da1d46a94eb23bf27efddc0b00",
+      "comparisonArchiveSha256": "dc8ad827e3770ea36dc78d1a757515d39e7aedc07ce811e42c0ba776e228bc4a",
+      "environment": "macOS arm64，英文，1×，960×640 与 1440×900，亮暗。React Chromium 挂载实际 ImportDialog 和对应的表元数据及 CSV。Rune 使用本地构建，从 Navigator 的 SQLite 表右键打开；构建检出另含本次提交范围外的工作区改动。",
+      "layout": "八组并排截图核对空态和预览。文件图标、选项、列映射、预览、执行设置和固定底部按钮顺序一致，窄窗表单有独立纵向滚动条。Rune 预览等宽分列，固定的编码、目标、映射和事务选项与 React 的可编辑控件有可见差异。",
+      "behavior": {
+        "R36": "正式入口在只读表不显示导入。用 Enter 打开文件选择器，取消后回到文件按钮；预览后使用 Esc 或取消按钮关闭，焦点回到发起的表节点。窄窗按 End 滚动，底部按钮位置不变。用真实 SQLite 验证导入两条记录、空字符串与 NULL 区分、未映射列保留默认值；第二行主键冲突时回滚第一行。通过独立 SQLite 查询、主库字节和 WAL 检查核对取消与失败无写入。"
+      },
+      "tests": "正式 Navigator 导入 E2E 2 条、设置页 CSV 导入 E2E 3 条、导入表单与 Navigator UI 定向测试 22 条通过。",
+      "scope": "SQLite main 普通表的带表头 UTF-8 CSV，最多 256 KiB、100 行、20 列。目标锁定为发起表，表头按名称精确匹配，发生错误时整批回滚。其他数据库、导入格式、映射和执行模式留待整项验收。"
+    },
     "mac-query-results-ports-and-theme-20261202": {
       "nativeBaseCommit": "6504415857daf3de01086669a43316f0a3767bfe",
       "nativeBinarySha256": "4b68c44a0141e2d8a15a6df46d24662647a5ff8c52b506b4186000b6873f4843",
@@ -13257,10 +13270,12 @@
         "windows/connection/ImportDialog.tsx:394"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "partial",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted"
+      "evidence": [
+        "mac-navigator-sqlite-csv-20261202"
+      ],
+      "notes": "Navigator 的 SQLite CSV 正式入口已完成亮暗与窄窗定向验收。其他父入口、导入格式、数据库、手动映射及执行模式继续开放。"
     },
     {
       "id": "R37",

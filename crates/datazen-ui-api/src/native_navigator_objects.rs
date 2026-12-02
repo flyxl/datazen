@@ -19,6 +19,7 @@ pub struct Attachment {
     pub database_counts: bool,
     pub relation_reads: bool,
     pub batch_export: bool,
+    pub sqlite_csv_import: bool,
     pub server_status: bool,
     pub process_list: bool,
     pub terminate_process: bool,

@@ -133,6 +133,9 @@ pub fn init_state() -> AppState {
 }
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if crate::views::native_table_import::active(state) {
+        return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
+    }
     if crate::data_grid::detail::blocks_grid_keys(state) { return true; }
     if state.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(state) { return true; }
     if crate::views::navigator_saved_delete::blocks_keys(state) { return true; }
@@ -417,6 +420,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.deliver_host_job(delivery);
         dirty = true;
     }
+    dirty |= crate::views::native_table_import::poll(state, tx);
     dirty |= state.retire_invalid_exact_dashboard_chart();
     dirty |= crate::views::navigator_saved_object_filter::poll(state);
     dirty |= state.poll_navigator_sql_disconnect();
@@ -477,6 +481,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
+    if crate::views::native_table_import::active(state) { return true; }
     if crate::views::navigator::connection_export_live::active(state) { return true; }
     if state.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(state) { return true; }
     if crate::views::navigator_saved_object_filter::blocks_keys(state) { return true; }

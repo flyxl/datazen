@@ -82,6 +82,7 @@ pub mod data_sync;
 // vocabulary the schema-diff commands shell (T377) re-uses.
 pub mod data_transfer;
 mod native_csv_import;
+pub(crate) mod native_table_import;
 pub(crate) mod native_transfer;
 mod main;
 // The windows/dashboard subtree ports (T018: AddToDashboardDialog is its
