@@ -120,6 +120,7 @@ class AiWriteApprovalJourney(native.NativeJourneys):
                               until=8.9, size="960x640", snap=snapshot("ai-write-applied-dark"))
         self.assertFalse(visible(applied, key=DIALOG))
         self.expect_rendered(applied, key="ai-write-applied-receipt")
+        self.expect_rendered(applied, text="Write applied: 1 row(s) affected", within="ai-write-applied-receipt")
         self.assert_focused(applied, INPUT)
         self.assertEqual(self.customer_ids(), [1, 2, 3])
         audit = (self.root / "ai/write-audit.jsonl").read_text()
