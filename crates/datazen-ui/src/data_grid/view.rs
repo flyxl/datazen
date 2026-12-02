@@ -838,7 +838,7 @@ fn filter_bar(
                 .on_edit(|s: &mut crate::AppState| &mut s.grid.filter_panel_value)
                 .on_submit(move |s: &mut crate::AppState, _| super::filter_sql::apply_panel(s, owner))
                 .height(28.0).grow().pad_x(8.0).radius(4.0).border(1.0, k.c.border_base)
-                .label(format!("{column}: {contains}")).placeholder(contains).build(dark);
+                .label(format!("{column}: {}", super::filter_sql::operator_label(state.grid.filter_panel_operator))).build(dark);
             let operator = picker(state, owner, Picker::Operator(None), layer, k);
             let add = Button::new(t("filter.add")).variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {

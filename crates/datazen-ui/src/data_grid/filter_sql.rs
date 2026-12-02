@@ -19,9 +19,9 @@ pub(crate) fn bind_delivery(state: &mut AppState) {
 use datazen_ui_api::{FilterCondition, FilterConnector, FilterOperator};
 
 pub(super) const OPS: &[(&str, FilterOperator)] = &[
-    ("contains", FilterOperator::Contains), ("=", FilterOperator::Eq),
-    (">=", FilterOperator::Gte), ("<=", FilterOperator::Lte),
-    (">", FilterOperator::Gt), ("<", FilterOperator::Lt), ("!=", FilterOperator::Ne),
+    ("filter.contains", FilterOperator::Contains), ("filter.eq", FilterOperator::Eq),
+    ("filter.gte", FilterOperator::Gte), ("filter.lte", FilterOperator::Lte),
+    ("filter.gt", FilterOperator::Gt), ("filter.lt", FilterOperator::Lt), ("filter.ne", FilterOperator::Ne),
     ("filter.like", FilterOperator::Like), ("filter.notContains", FilterOperator::NotContains),
     ("filter.startsWith", FilterOperator::StartsWith), ("filter.endsWith", FilterOperator::EndsWith),
     ("filter.isNull", FilterOperator::IsNull), ("filter.isNotNull", FilterOperator::IsNotNull),
@@ -40,20 +40,18 @@ pub(super) fn picker(
             let current = index.and_then(|i| s.grid.filter_extra.get(i).map(|r| r.column)).unwrap_or(s.grid.filter_panel_column);
             let selected = options.get(current as usize).cloned();
             let key = index.map_or_else(|| "filter-condition-column".into(), |i| format!("filter-condition-column-{i}"));
-            (key, crate::i18n::t("filter.column"), options, selected, 120.0)
+            (key, crate::i18n::t("objectSearch.type.column"), options, selected, 120.0)
         }
         Picker::Operator(index) => {
-            let options = OPS.iter().map(|(v,_)| {
-                if v.starts_with("filter.") { crate::i18n::t(v).to_owned() } else { (*v).to_owned() }
-            }).collect::<Vec<_>>();
+            let options = (0..OPS.len()).map(|index| operator_label(index).to_owned()).collect::<Vec<_>>();
             let current = index.and_then(|i| s.grid.filter_extra.get(i).map(|r| r.operator)).unwrap_or(s.grid.filter_panel_operator);
             let selected = options.get(current).cloned();
             let key = index.map_or_else(|| "filter-condition-operator".into(), |i| format!("filter-condition-operator-{i}"));
-            (key, crate::i18n::t("filter.operator"), options, selected, 100.0)
+            (key, crate::i18n::t("dashboard.alertOperator"), options, selected, 100.0)
         }
         Picker::Connector(i) => {
             let selected = s.grid.filter_extra.get(i).map(|r|r.connector.as_str().to_ascii_uppercase());
-            (format!("filter-condition-connector-{i}"), crate::i18n::t("filter.logic"),
+            (format!("filter-condition-connector-{i}"), crate::i18n::t("filter.modeStructured"),
                 vec!["AND".into(),"OR".into()], selected, 65.0)
         }
     };
@@ -108,6 +106,10 @@ pub(super) fn applied(s: &AppState) -> Vec<FilterCondition> {
     if !s.structured_filter.is_empty() { return s.structured_filter.clone(); }
     s.filter.iter().map(|f| FilterCondition { column: f.column.clone(), operator: FilterOperator::Contains,
         value: Some(f.contains.clone().into()), connector: None }).collect()
+}
+
+pub(super) fn operator_label(index: usize) -> &'static str {
+    crate::i18n::t(OPS.get(index).map(|(label,_)| *label).unwrap_or("filter.contains"))
 }
 
 pub(super) fn needs_value(op_index: usize) -> bool {
