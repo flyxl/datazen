@@ -2866,8 +2866,11 @@ class OfflineJourneys:
 
         filtered = self.replay([*opened, *fill(6.2, "er-diagram-search", "inventory")], until=8)
         self.expect_rendered(filtered, key="er-box-inventory", within="er-canvas")
-        self.assertFalse(visible(filtered, key="er-box-warehouse"))
-        self.assertFalse(visible(filtered, key=edge_key), "never paint a phantom endpoint")
+        self.expect_rendered(filtered, key="er-box-warehouse", within="er-canvas")
+        self.assertEqual(geometry(filtered, "er-box-warehouse"), geometry(stats, "er-box-warehouse"))
+        self.assertEqual(geometry(filtered, edge_key), geometry(stats, edge_key),
+                         "search keeps the same real declared edge connecting visible tables")
+        self.assertFalse(visible(filtered, key="er-edge-inventory-1"), "no fabricated composite edge")
         for theme in ("light", "dark"):
             (self.root / "settings.json").write_text(
                 json.dumps({"ui": {"themeMode": theme, "language": "zh-CN"}}), encoding="utf-8")
@@ -2900,39 +2903,79 @@ class OfflineJourneys:
         with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as db:
             self.assertEqual(tuple(db.iterdump()), original)
 
-    def test_legacy_er_search_filters_visible_catalog_nodes_and_can_be_cleared(self):
-        """Migrate er-diagram.ts ER-007 with non-vacuous matching assertions."""
+    def test_legacy_er_search_dims_visible_catalog_context_and_can_be_cleared(self):
+        """ER-007: search paint is independent of selection, topology and viewport."""
         fixture(self.store, self.db)
         with sqlite3.connect(self.db) as db:
             db.executescript("""
-                CREATE TABLE pg_inventory (id INTEGER PRIMARY KEY);
+                CREATE TABLE pg_inventory (id INTEGER PRIMARY KEY,
+                    customer_id INTEGER REFERENCES customers(id));
                 CREATE TABLE pg_receipts (id INTEGER PRIMARY KEY);
             """)
             matches = [name for (name,) in db.execute("""
                 SELECT name FROM sqlite_schema
                 WHERE type = 'table' AND substr(lower(name), 1, 3) = 'pg_' ORDER BY name
             """)]
+            ddl_before = tuple(db.iterdump())
         self.assertEqual(matches, ["pg_inventory", "pg_receipts"])
         search = "er-diagram-search"
-        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
-        filtered = [*opened, *fill(5, search, "PG_")]
-        view = self.replay(filtered, until=6.7)
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button"), tap(4.6,"er-title-customers")]
+        baseline = self.replay(opened, until=5.1)
+        names = ["customers", *matches]
+        keys = [f"er-box-{name}" for name in names] + [
+            "er-edge-pg_inventory-0", "er-minimap", "er-diagram-world",
+        ]
+
+        def element(view, key):
+            self.expect_rendered(view, key=key)
+            return next(e for e in view["elements"] if e.get("key")==key and not e.get("exiting"))
+
+        def checked_states(node, name):
+            if node.get("key")==name:
+                return node.get("states", [])
+            for child in node.get("children", []):
+                found=checked_states(child,name)
+                if found is not None:
+                    return found
+            return None
+
+        def unchanged_map(view):
+            for k in keys:
+                self.assertEqual(element(view,k)["rect"],element(baseline,k)["rect"], k)
+            self.assertFalse(visible(view,key="er-edge-pg_inventory-1"))
+            self.assertIn("checked",checked_states(view["accessibility"],"er-box-customers"))
+            for n in matches:
+                self.assertIn("unchecked",checked_states(view["accessibility"],f"er-box-{n}"))
+            self.assertAlmostEqual(element(view,"er-edge-pg_inventory-0")["opacity"],1,delta=.03)
+
+        scoped = [*opened, *fill(5.4, search, " PG_ ")]
+        positives = self.replay(scoped, until=6.8)
+        unchanged_map(positives)
+        self.assertAlmostEqual(element(positives,"er-box-customers")["opacity"],.3,delta=.04)
+        self.assertAlmostEqual(element(positives,"er-port-customers-0-left")["opacity"],.3,delta=.04)
         for name in matches:
-            self.expect_rendered(view, key=f"er-box-{name}", within="er-canvas")
-        self.assertFalse(visible(view, key="er-box-customers"))
-        self.assertFalse(visible(view, key="er-search-no-matches"))
+            self.assertAlmostEqual(element(positives,f"er-box-{name}")["opacity"],1,delta=.03)
+            self.assertNotEqual(element(positives,f"er-title-{name}")["color"],
+                                element(baseline,f"er-title-{name}")["color"])
 
-        no_match = [*filtered, *fill(7, search, "missing-table")]
-        empty = self.replay(no_match, until=9.0)
-        self.expect_rendered(empty, key="er-search-no-matches", within="er-canvas")
-        for name in [*matches, "customers"]:
-            self.assertFalse(visible(empty, key=f"er-box-{name}"))
+        no_match = [*scoped, *fill(7, search, "missing-table")]
+        dim_all = self.replay(no_match, until=9)
+        unchanged_map(dim_all)
+        for name in names:
+            self.assertAlmostEqual(element(dim_all,f"er-box-{name}")["opacity"],.3,delta=.04)
+            self.assertEqual(element(dim_all,f"er-title-{name}")["color"],
+                             element(baseline,f"er-title-{name}")["color"])
+        self.assertFalse(visible(dim_all,key="er-search-no-matches"))
 
-        full = self.replay([*no_match, tap(9.2, search), key(9.4, "a", cmd=True),
-                            key(9.7, "Backspace")], until=11)
-        for name in [*matches, "customers"]:
-            self.expect_rendered(full, key=f"er-box-{name}", within="er-canvas")
-        self.assertFalse(visible(full, key="er-search-no-matches"))
+        cleared = self.replay([*no_match, tap(9.2, search), key(9.4, "a", cmd=True),
+                               key(9.7, "Backspace")], until=11)
+        unchanged_map(cleared)
+        for name in names:
+            self.assertAlmostEqual(element(cleared,f"er-box-{name}")["opacity"],1,delta=.03)
+            self.assertEqual(element(cleared,f"er-title-{name}")["color"],
+                             element(baseline,f"er-title-{name}")["color"])
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro",uri=True) as db:
+            self.assertEqual(tuple(db.iterdump()),ddl_before)
 
     def test_legacy_er_relayout_restores_nonoverlapping_table_locations(self):
         """Migrate er-diagram.ts ER-013 and show that re-layout really moves a node."""

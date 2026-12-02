@@ -22,7 +22,7 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 
 use crate::graph_canvas::{
     GraphAction, GraphAnchor, GraphColumn, GraphEdge, GraphNode, GraphPalette, GraphPoint,
-    GraphBadge, GraphCollapseStyle, GraphDecorations, GraphMetrics, GraphMinimapStyle, GraphPort, GraphView, GraphViewport, render_decorated_graph,
+    GraphBadge, GraphCollapseStyle, GraphDecorations, GraphMetrics, GraphMinimapStyle, GraphPort, GraphSearchTone, GraphView, GraphViewport, render_decorated_graph,
 };
 use std::rc::Rc;
 
@@ -45,7 +45,6 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDrawGraph {
     let tables = catalog.databases.iter().find(|db| db.name == database)
         .and_then(|db| db.schemas.iter().find(|node| node.name == schema))
         .map(|node| node.tables.as_slice()).unwrap_or_default();
-    let filter = state.er_search.text.trim().to_lowercase();
     let mut declared = 0;
     let mut loading = false;
     let mut unavailable = false;
@@ -119,11 +118,6 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDrawGraph {
         let (x,y) = state.er_positions.get(&node.id).copied().unwrap_or((layout.position.x,layout.position.y));
         node.position = GraphPoint { x,y };
     }
-    if !filter.is_empty() {
-        nodes.retain(|node| node.id.to_lowercase().contains(&filter));
-        edges.retain(|edge| nodes.iter().any(|n| n.id == edge.from.node)
-            && nodes.iter().any(|n| n.id == edge.to.node));
-    }
     for edge in &mut edges {
         // React fits authentic captions to the live horizontal clearance and
         // shows them even with no selection/hover. Self loops have no gap.
@@ -154,7 +148,15 @@ fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
 
 pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme, dark: bool) -> El {
     let (graph, table_count, relationship_count, ready, relation_caption_help) = er_graph(state, database, schema);
-    let no_matches = graph.nodes.is_empty() && !state.er_search.text.trim().is_empty();
+    // React dims, rather than hides: neighbors and their valid declared
+    // relationships remain understandable. Search paint does not own an edge
+    // hover, a selection, or a new viewport.
+    let query = state.er_search.text.trim().to_lowercase();
+    let search_tones = if query.is_empty() { std::collections::HashMap::new() } else {
+        graph.nodes.iter().map(|node| (node.id.clone(),
+            if node.title.to_lowercase().contains(&query) { GraphSearchTone::Highlighted }
+            else { GraphSearchTone::Dimmed })).collect()
+    };
     let table_names: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
     let actions = Rc::new(move |s: &mut AppState, event: crate::graph_canvas::GraphEvent, tx: &mut Tx| {
         if s.active != Section::Workspace || s.er_schema.is_none() || super::query_selected(s)
@@ -205,6 +207,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         heading_fill: Some(theme.control_off), border: Some(theme.separator),
         edge: Some(rune::oklch(0.77, 0.115, 232.0)), column_count: true,
         read_only_ports: true, relationship_label_tone: Some(theme.text_secondary), relation_caption_help,
+        search_tones,
         collapse: Some(GraphCollapseStyle { expand:t("erDiagram.expand").to_owned(), collapse:t("erDiagram.collapse").to_owned() }),
         ..GraphDecorations::default()
     };
@@ -229,10 +232,6 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         muted: theme.text_secondary, accent,
     }, GraphPort { event: actions, decorate_node: Some(decorate) }, &decor)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    let canvas = if no_matches {
-        canvas.child(text(t("select.noMatches")).key("er-search-no-matches")
-            .font(type_::LABEL).color(theme.text_secondary).absolute(18.0, 58.0))
-    } else { canvas };
     let fit_nodes = graph.nodes;
     let fit_on_open = if state.er_auto_fit_pending && ready && !fit_nodes.is_empty() {
         let initial_nodes = fit_nodes.clone();
