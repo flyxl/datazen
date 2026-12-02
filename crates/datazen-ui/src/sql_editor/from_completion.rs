@@ -1,4 +1,4 @@
-//! Conservative names-only completion for a native SELECT's first FROM.
+//! Conservative scoped relation completion for a native SELECT's first FROM or JOIN.
 use datazen_ui_api::{
     BaseTableSqlGenerator, Catalog, NativeEditorCompletionQuotePolicy, SqlCompletionKind,
     infer_sql_completion_kind,
@@ -57,11 +57,16 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
     }
     let (keyword, char_offset) = last_bare_sql_keyword_with_offset(left)?;
     let tail: String = left.chars().skip(char_offset).collect();
-    if keyword != "from" || tail.is_empty() || !tail.chars().all(char::is_whitespace) {
+    if tail.is_empty() || !tail.chars().all(char::is_whitespace) {
         return None;
     }
-    let end_of_from = left.char_indices().nth(char_offset).map_or(left.len(), |(byte, _)| byte);
-    let projection = left.get(6..end_of_from.checked_sub(4)?)?;
+    let end_of_keyword = left.char_indices().nth(char_offset).map_or(left.len(), |(byte, _)| byte);
+    let before_keyword = left.get(6..end_of_keyword.checked_sub(4)?)?;
+    let projection = match keyword.as_str() {
+        "from" => before_keyword,
+        "join" => simple_join_projection(before_keyword)?,
+        _ => return None,
+    };
     if projection.trim().is_empty()
         || projection.split(|ch: char| !ch.is_alphanumeric() && ch != '_')
             .any(|word| word.eq_ignore_ascii_case("from") || word.eq_ignore_ascii_case("join"))
@@ -69,6 +74,56 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
         return None;
     }
     Some((start, prefix))
+}
+
+// Deliberately cover only the first JOIN after one simple FROM relation.
+// Do not infer scope for subqueries, multiple sources, or more joins.
+fn simple_join_projection(before_join: &str) -> Option<&str> {
+    fn bare(part: &str) -> bool {
+        let mut chars = part.bytes();
+        chars.next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == b'_')
+            && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == b'_')
+    }
+    fn join_modifier(word: &str) -> bool {
+        ["inner", "left", "right", "full", "outer", "cross", "natural"]
+            .iter().any(|part| word.eq_ignore_ascii_case(part))
+    }
+    fn alias(word: &str) -> bool {
+        bare(word) && !["as", "from", "join", "select", "where", "on", "group", "order",
+            "limit", "union", "having", "offset"]
+            .iter().any(|part| word.eq_ignore_ascii_case(part))
+    }
+    let mut from = None;
+    let mut offset = 0;
+    for word in before_join.split_whitespace() {
+        let at = offset + before_join[offset..].find(word)?;
+        offset = at + word.len();
+        if word.eq_ignore_ascii_case("from") && from.replace((at, offset)).is_some() {
+            return None;
+        }
+    }
+    let (at, after) = from?;
+    let projection = before_join.get(..at)?;
+    // A shared SELECT projection may contain function parentheses; the existing
+    // outer clause parser already rejects unbalanced/nested SELECT scope.
+    if projection.split(|ch: char| !ch.is_alphanumeric() && ch != '_')
+        .any(|word| word.eq_ignore_ascii_case("select"))
+    {
+        return None;
+    }
+    let mut source: Vec<_> = before_join.get(after..)?.split_whitespace().collect();
+    while source.last().is_some_and(|word| join_modifier(word)) { source.pop(); }
+    let (relation, suffix) = source.split_first()?;
+    let parts: Vec<_> = relation.split('.').collect();
+    if parts.len() > 2 || !parts.iter().all(|part| alias(part)) {
+        return None;
+    }
+    match suffix {
+        [] => Some(projection),
+        [name] if alias(name) => Some(projection),
+        [marker, name] if marker.eq_ignore_ascii_case("as") && alias(name) => Some(projection),
+        _ => None,
+    }
 }
 
 pub(super) fn relations(catalog: &Catalog, database: &str, prefix: &str) -> Vec<String> {
@@ -134,6 +189,34 @@ pub(super) fn relations_with_policy(
 mod tests {
     use super::*;
     use datazen_ui_api::{DatabaseNode, SchemaNode};
+
+    #[test]
+    fn simple_join_reuses_the_exact_prefix_range_without_inventing_nested_scope() {
+        for doc in [
+            "SELECT * FROM customers AS c JOIN ord",
+            "SELECT c.id FROM main.customers c LEFT OUTER JOIN ord",
+        ] {
+            let (start, prefix) = from_prefix(doc, doc.len(), false).unwrap();
+            assert_eq!(prefix, "ord");
+            assert_eq!(&doc[start..], "ord");
+        }
+        let right = "SELECT c.id FROM customers c JOIN ord ON c.id = o.id";
+        let head = right.find(" ON").unwrap();
+        assert_eq!(from_prefix(right, head, false), Some((head - 3, "ord")));
+        for doc in [
+            "SELECT * FROM customers c, audit a JOIN ord",
+            "SELECT * FROM (SELECT id FROM customers) c JOIN ord",
+            "SELECT * FROM customers WHERE gone JOIN ord",
+            "SELECT * FROM customers JOIN a JOIN ord",
+            "SELECT * FROM customers /*private*/ JOIN ord",
+            "JOIN ord",
+            "ORDER",
+        ] {
+            assert!(from_prefix(doc, doc.len(), false).is_none(), "{doc}");
+        }
+        let doc = "SELECT * FROM cus";
+        assert_eq!(from_prefix(doc, doc.len(), false), Some((doc.len() - 3, "cus")));
+    }
 
     #[test]
     fn scoped_catalog_quote_policy_preserves_legacy_and_required_quotes() {

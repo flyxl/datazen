@@ -433,7 +433,7 @@ impl SqlEditor {
     }
 
     /// Replace the ordinary keyword popup only if this exact native catalog can
-    /// actually offer a relation in a supported FROM position.
+    /// actually offer a relation in a supported FROM or JOIN position.
     #[cfg(test)]
     pub(crate) fn refresh_from_catalog(&mut self, scope: CompletionScope, catalog: &datazen_ui_api::Catalog) {
         self.refresh_from_catalog_with_policy(scope, catalog, None);
