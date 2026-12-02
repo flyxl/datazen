@@ -277,6 +277,7 @@ enum HostJob {
         review: Option<datazen_ui_api::CellEditReview>,
     },
     PreviewCells { nonce: u32, session: QueuedSqlAdmission, batch: datazen_ui_api::CellEditBatch },
+    DeleteHistoryRow { request: u64, id: String },
     SaveHistorySql { export_id: u64, body: String, destination: std::path::PathBuf },
     SaveWorkflowCsv {
         export_id: u64,
@@ -436,6 +437,7 @@ enum HostAnswer {
         execution_stats: Option<QueryExecutionStats>,
         artifact: Option<NativeQueryArtifact>,
     },
+    HistoryRowDeleted { request: u64, result: Result<u64, String> },
     HistorySqlSaved { export_id: u64, result: Result<(), String> },
     WorkflowCsvSaved {
         export_id: u64,
@@ -1055,6 +1057,7 @@ impl LiveAdapter {
                                     nonce,
                                     result: Err("The preview worker did not start.".into()),
                                 },
+                                HostJob::DeleteHistoryRow { request, .. } => HostAnswer::HistoryRowDeleted { request, result: Err("History worker unavailable".into()) },
                                 HostJob::SaveHistorySql { export_id, .. } => HostAnswer::HistorySqlSaved {
                                     export_id, result: Err("History export worker unavailable".into()),
                                 },
@@ -1456,6 +1459,10 @@ impl LiveAdapter {
                                 Err("The SQL connection changed before the changes could be previewed.".into())
                             };
                             HostAnswer::CellPreviewRead { nonce, result }
+                        }
+                        HostJob::DeleteHistoryRow { request, id } => {
+                            let result = runtime.block_on(worker_history.delete_query_history(&id)).map_err(|e| e.to_string());
+                            HostAnswer::HistoryRowDeleted { request, result }
                         }
                         HostJob::SaveHistorySql { export_id, body, destination } => {
                             let result = crate::jobs::save_history_sql(&destination, &body).map_err(|e| e.to_string());
@@ -4960,6 +4967,7 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::CommitReviewedCells { generation, batch, review } => {
                 HostJob::CommitCells { generation, session: QueuedSqlAdmission::capture(&self.session), batch, review: Some(review) }
             }
+            AdapterJob::DeleteHistoryRow { request, id } => HostJob::DeleteHistoryRow { request, id },
             AdapterJob::SaveHistorySql { export_id, body, destination } =>
                 HostJob::SaveHistorySql { export_id, body, destination },
             AdapterJob::SaveWorkflowCsv { export_id, table, destination } =>
@@ -5160,6 +5168,7 @@ impl DesktopAdapter for LiveAdapter {
                 HostAnswer::HistorySqlSaved { export_id, result } => {
                     deliveries.push(AdapterDelivery::HistorySqlSaved { export_id, result });
                 }
+                HostAnswer::HistoryRowDeleted { request, result } => deliveries.push(AdapterDelivery::HistoryRowDeleted { request, result }),
                 HostAnswer::WorkflowCsvSaved { export_id, result } => {
                     deliveries.push(AdapterDelivery::WorkflowCsvSaved { export_id, result });
                 }

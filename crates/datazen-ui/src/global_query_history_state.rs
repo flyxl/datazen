@@ -25,6 +25,8 @@ pub(crate) struct GlobalQueryHistoryState {
     clear: Option<ClearFlight>,
     clear_serial: u64,
     export_serial: u64,
+    row_serial: u64,
+    deleting: Option<(u64, u64, String)>,
     copied_until: Option<f64>,
     favorited: Vec<String>,
     picking: Option<u64>,
@@ -42,6 +44,8 @@ impl Default for GlobalQueryHistoryState {
             clear: None,
             clear_serial: 0,
             export_serial: 0,
+            row_serial: 0,
+            deleting: None,
             copied_until: None,
             favorited: Vec::new(),
             picking: None,
@@ -206,6 +210,35 @@ impl AppState {
 
     fn history_epoch_active(&self, epoch: u64) -> bool {
         self.global_query_history_active() && self.global_query_history.vm.open_epoch == epoch
+    }
+
+    fn delete_history_row(&mut self, epoch: u64, id: String) {
+        if !self.history_epoch_active(epoch) { return; }
+        let h = &mut self.global_query_history;
+        if h.clear.is_some() || h.deleting.is_some() || h.vm.loading
+            || !visible_entries(&h.vm).into_iter().any(|r| r.entry.id == id) { return; }
+        let Some(request) = h.row_serial.checked_add(1) else { return; };
+        h.row_serial = request;
+        if self.desktop.begin_job(AdapterJob::DeleteHistoryRow { request, id: id.clone() }) {
+            h.deleting = Some((request, epoch, id));
+        } else {
+            h.vm.notice_key = Some("query.historyLoadFailed");
+        }
+    }
+
+    pub(crate) fn finish_history_row_delete(&mut self, request: u64, result: Result<u64, String>) {
+        let h = &mut self.global_query_history;
+        if !h.deleting.as_ref().is_some_and(|d| d.0 == request) { return; }
+        let Some((_, epoch, id)) = h.deleting.take() else { return; };
+        if !self.global_query_history_active() { return; }
+        if result.is_ok() {
+            if self.history_epoch_active(epoch) {
+                self.global_query_history.vm.selected.retain(|v| v != &id);
+            }
+            self.read_global_query_history();
+        } else if self.history_epoch_active(epoch) {
+            self.global_query_history.vm.notice_key = Some("query.historyLoadFailed");
+        }
     }
 
     fn favorite_history_row(&mut self, epoch: u64, id: String) {
@@ -427,8 +460,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 }
             })
             .on_action(move |s, action, id| {
-                if action == crate::components::history::HistoryEntryAction::Favorite {
-                    s.favorite_history_row(open_epoch, id);
+                use crate::components::history::HistoryEntryAction::*;
+                match action {
+                    Favorite => s.favorite_history_row(open_epoch, id),
+                    Delete => s.delete_history_row(open_epoch, id),
+                    _ => {}
                 }
             })
             .on_toggle_select(move |s, id| {
