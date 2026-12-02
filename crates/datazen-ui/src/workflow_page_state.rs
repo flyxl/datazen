@@ -683,8 +683,20 @@ impl AppState {
 
     /// React's `handleClearHistory` ask — the same gate, the history kind.
     pub fn ask_workflow_history_clear(&mut self) {
+        self.ask_workflow_history_clear_from(
+            crate::views::workflow::compact_history::HistorySurface::Standalone,
+        );
+    }
+
+    pub(crate) fn ask_workflow_history_clear_from(
+        &mut self,
+        surface: crate::views::workflow::compact_history::HistorySurface,
+    ) {
+        if !surface.is_current(self) || self.workflow_confirm_request.is_some() {
+            return;
+        }
         self.workflow_confirm_request = Some(WorkflowConfirmRequest {
-            kind: WorkflowConfirmKind::ClearHistory,
+            kind: WorkflowConfirmKind::ClearHistory(surface),
             title: t("workflows.history.clear").to_owned(),
             message: t("workflows.history.clearConfirm").to_owned(),
         });
@@ -729,8 +741,21 @@ impl AppState {
                     ),
                 }
             }
-            WorkflowConfirmKind::ClearHistory => {
-                self.clear_workflow_history();
+            WorkflowConfirmKind::ClearHistory(surface) => {
+                if surface.is_current(self) {
+                    let result = self.desktop.clear_native_workflow_history();
+                    if result.is_ok() {
+                        self.workflow_history_cleared();
+                        self.ai_workflow_history.clear();
+                    }
+                    surface.set_error(self, result.err().map(|error| {
+                        if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED {
+                            "workflow history clear needs the live host; no history adapter was provided".to_owned()
+                        } else {
+                            error
+                        }
+                    }));
+                }
             }
         }
     }
@@ -769,33 +794,11 @@ impl AppState {
         self.fetch_workflow_list();
     }
 
-    pub fn clear_workflow_history(&mut self) {
-        match self.desktop.clear_native_workflow_history() {
-            Ok(()) => {
-                self.workflow_operation_error = None;
-                self.workflow_history_cleared();
-            }
-            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
-                self.workflow_operation_error = Some(
-                    "workflow history clear needs the live host; no history adapter was provided".to_owned(),
-                );
-            }
-            Err(error) => self.workflow_operation_error = Some(error),
-        }
-    }
-
     pub fn load_workflow_history(&mut self) {
         match self.desktop.list_native_workflow_history() {
             Ok(rows) => {
                 self.workflow_operation_error = None;
-                self.workflow_history_loaded(rows.into_iter().map(|row| HistoryListItem {
-                    id: row.id,
-                    workflow_id: row.workflow_id,
-                    workflow_name: row.workflow_name,
-                    success: row.success,
-                    total_time_ms: row.total_time_ms,
-                    created_at: row.created_at,
-                }).collect());
+                self.workflow_history_loaded(rows.into_iter().map(HistoryListItem::from).collect());
             }
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {}
             Err(error) => self.workflow_operation_error = Some(error),

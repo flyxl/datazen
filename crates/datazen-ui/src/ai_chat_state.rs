@@ -127,6 +127,7 @@ impl crate::AppState {
     /// every section so leaving the workspace cancels the in-flight
     /// run exactly once; the prop writes run only while mounted.
     pub fn sync_ai_chat_panel(&mut self, tx: &mut Tx) -> bool {
+        let history_changed = self.sync_compact_workflow_history();
         let mounted = self.active == Section::Workspace && self.ai_chat_open;
         if !mounted {
             if self.ai_chat_mounted {
@@ -134,10 +135,10 @@ impl crate::AppState {
                 self.ai_chat_panel.cancel_in_flight();
                 return true;
             }
-            return false;
+            return history_changed;
         }
         self.ai_chat_mounted = true;
-        let mut changed = false;
+        let mut changed = history_changed;
 
         // The live connection id re-keys the session (React's
         // session-key effect); the template reset rides on the change.

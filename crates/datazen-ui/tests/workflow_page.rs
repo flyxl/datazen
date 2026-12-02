@@ -580,6 +580,7 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
     assert!(rt.state.workflow_operation_error.is_none(), "the dismiss cleared it");
 
     // The history-clear ask resolves the same way into its own seam sentence.
+    click(&mut rt, "workflow-side-tab-history");
     rt.state.ask_workflow_history_clear();
     rt.settle_all();
     rt.frame(0.0);
@@ -600,6 +601,7 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
 
     // The delete answer's success transition (the wiring's call) drops the
     // workflow's run panels and reloads the list — the wapps remove pattern.
+    click(&mut rt, "workflow-side-tab-workflows");
     rt.state.select_workflow_list_item(&rt.state.workflow_list[0].clone());
     rt.settle_all();
     rt.frame(0.0);

@@ -107,6 +107,19 @@ pub struct HistoryListItem {
     pub created_at: String,
 }
 
+impl From<datazen_ui_api::WorkflowRunListItem> for HistoryListItem {
+    fn from(row: datazen_ui_api::WorkflowRunListItem) -> Self {
+        Self {
+            id: row.id,
+            workflow_id: row.workflow_id,
+            workflow_name: row.workflow_name,
+            success: row.success,
+            total_time_ms: row.total_time_ms,
+            created_at: row.created_at,
+        }
+    }
+}
+
 /// React's `new Date(item.createdAt).toLocaleString()`: the local-zone
 /// `YYYY-MM-DD HH:MM:SS` the connections list already renders (see the
 /// module docs for the stance). Zone-less or unparseable text renders
@@ -210,6 +223,7 @@ pub struct WorkflowHistoryTab<'a, S: 'static> {
     items: &'a [HistoryListItem],
     detail: Option<&'a WorkflowExecutionResult>,
     slots: HistoryTabSlots<S>,
+    show_clear: bool,
 }
 
 impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
@@ -222,7 +236,13 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
             items,
             detail,
             slots,
+            show_clear: true,
         }
+    }
+
+    pub(crate) fn show_clear(mut self, show: bool) -> Self {
+        self.show_clear = show;
+        self
     }
 
     /// Builds the tab for one appearance: the detail branch (back link over
@@ -246,7 +266,7 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
             .w_full()
             .shrink()
             .gap(8.0);
-        if !self.items.is_empty() {
+        if self.show_clear && !self.items.is_empty() {
             tab = tab.child(clear_link(
                 "workflow-history-tab-clear",
                 ctx.k.c.danger.fg,
@@ -309,7 +329,7 @@ fn clear_link<S: 'static>(
     ctx: &RenderCtx,
 ) -> El {
     let label = t("workflows.history.clear");
-    row()
+    let button = row()
         .key(key.to_owned())
         .role("button")
         .label(label.to_owned())
@@ -321,7 +341,8 @@ fn clear_link<S: 'static>(
                 .key(format!("{key}-text"))
                 .font(font)
                 .color(ink),
-        )
+        );
+    crate::ui::dialog::focused_enter(button, key.to_owned(), move |state: &mut S, _| clear(state))
 }
 
 /// The sidebar's right-aligned clear bar (React `flex justify-end mb-1`).

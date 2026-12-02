@@ -53,7 +53,7 @@
 //!   is open the shell renders an empty keyed `ai-session-history`
 //!   shell — the mount point T195 fills — and nothing while it is
 //!   closed, matching React's closed drawer rendering nothing.
-//! * `WorkflowPanel` (T334) is not ported: the workflows tab renders
+//! * The host supplies the mounted workflow content. Without host wiring the tab renders
 //!   React's scrollable wrapper (`flex-1 overflow-y-auto px-3 py-2`)
 //!   around an empty keyed `ai-workflows-panel` shell. The panel's
 //!   `dbSessionId` prop is already on the state for T334 to read.
@@ -99,6 +99,7 @@ pub struct AiChatPanel<'a, S: 'static> {
     on_open_ai_help: Option<Rc<dyn Fn(&mut S)>>,
     on_open_workflow_help: Option<Rc<dyn Fn(&mut S)>>,
     on_open_settings: Option<Rc<dyn Fn(&mut S)>>,
+    workflow_content: Option<El>,
 }
 
 impl<'a, S: 'static> AiChatPanel<'a, S> {
@@ -112,6 +113,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             on_open_ai_help: None,
             on_open_workflow_help: None,
             on_open_settings: None,
+            workflow_content: None,
         }
     }
 
@@ -166,7 +168,12 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         self
     }
 
-    pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
+    pub(crate) fn workflow_content(mut self, content: Option<El>) -> Self {
+        self.workflow_content = content;
+        self
+    }
+
+    pub fn build(mut self, dark: bool, layer: &mut Vec<El>) -> El {
         if !self.state.is_configured() {
             return self.unconfigured(dark);
         }
@@ -185,7 +192,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             root = root.child(col().key("ai-session-history").w_full().min_w(0.0));
         }
         if self.state.header().tab() == AiChatTab::Workflows {
-            root = root.child(self.workflows());
+            root = root.child(Self::workflows(self.workflow_content.take()));
         } else {
             root = root.child(self.message_list(dark, layer));
             root = root.child(self.input_area(dark));
@@ -246,7 +253,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
     /// The workflows tab (`AiChatPanel.tsx:647–651`): React's
     /// scrollable wrapper around the `WorkflowPanel` mount. T334 owns
     /// the panel itself; this shell is the mount point.
-    fn workflows(&self) -> El {
+    fn workflows(content: Option<El>) -> El {
         col()
             .key("ai-chat-workflows")
             .w_full()
@@ -258,7 +265,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(col().key("ai-workflows-panel").w_full().min_w(0.0))
+            .child(col().key("ai-workflows-panel").w_full().min_w(0.0).children(content))
     }
 
     fn header(&self, dark: bool, layer: &mut Vec<El>) -> El {
