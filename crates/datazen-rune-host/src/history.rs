@@ -326,10 +326,19 @@ impl QueryHistoryRepository for FileQueryHistory {
             })
             .collect();
         let total = matched.len() as u64;
+        // A persisted JSON vector is in append order, not necessarily clock
+        // order (for example after imports or a clock adjustment). Match the
+        // desktop history page's ORDER BY before truncating the results.
+        let chrono_order = |a: &QueryHistoryEntry, b: &QueryHistoryEntry| {
+            a.executed_at.cmp(&b.executed_at).then_with(|| a.id.cmp(&b.id))
+        };
         match filter.order {
-            HistoryOrder::Recent => matched.reverse(),
-            HistoryOrder::Oldest => {}
-            HistoryOrder::Slowest => matched.sort_by_key(|entry| std::cmp::Reverse(entry.execution_time_ms)),
+            HistoryOrder::Recent => matched.sort_by(|a, b| chrono_order(b, a)),
+            HistoryOrder::Oldest => matched.sort_by(|a, b| chrono_order(a, b)),
+            HistoryOrder::Slowest => matched.sort_by(|a, b| {
+                b.execution_time_ms.cmp(&a.execution_time_ms)
+                    .then_with(|| b.executed_at.cmp(&a.executed_at))
+            }),
         }
         let selected = matched.into_iter().take(filter.limit).cloned().collect();
         Ok(QueryHistoryPage { entries: selected, total })
