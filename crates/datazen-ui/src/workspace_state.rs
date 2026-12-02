@@ -688,11 +688,12 @@ impl AppState {
 
     /// A stale scope may not render, accept a key, or consume a new completion.
     pub(crate) fn catalog_completion_current(&self) -> bool {
-        self.sql.completion_scope().is_none_or(|old|
-            self.native_from_completion_scope().as_ref() == Some(old))
+        self.sql.alias_completion_serial().is_none_or(|serial| self.alias_completion_current(serial))
+            && self.sql.completion_scope().is_none_or(|old|
+                self.native_from_completion_scope().as_ref() == Some(old))
     }
 
-    fn native_completion_has_verified_sqlite_dialect(&self, scope: &crate::sql_editor::CompletionScope) -> bool {
+    pub(crate) fn native_completion_has_verified_sqlite_dialect(&self, scope: &crate::sql_editor::CompletionScope) -> bool {
         use datazen_ui_api::native_sql_format::NativeSqlFormatLanguage;
         self.desktop.native_sql_format_context().is_some_and(|context|
             context.language == NativeSqlFormatLanguage::Sqlite
@@ -701,6 +702,7 @@ impl AppState {
     }
 
     pub(crate) fn refresh_native_from_completion(&mut self) {
+        if self.request_alias_columns(false) { return; }
         if let Some(scope) = self.native_from_completion_scope() {
             if let Some(catalog) = self.desktop_catalog.as_ref() {
                 let dialect = crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id("sqlite");
@@ -712,6 +714,7 @@ impl AppState {
     }
 
     pub(crate) fn request_native_query_completion(&mut self) {
+        if self.request_alias_columns(true) { return; }
         let scope = self.native_from_completion_scope();
         let dialect = crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id("sqlite");
         let policy = scope.as_ref().filter(|scope| self.native_completion_has_verified_sqlite_dialect(scope))
@@ -1117,6 +1120,7 @@ impl AppState {
     /// when the delivery's generation is still the current one.
     pub fn deliver_host_job(&mut self, delivery: AdapterDelivery) {
         match delivery {
+            AdapterDelivery::QueryCompletionColumns { serial, target, result } => self.finish_alias_columns(serial, target, result),
             AdapterDelivery::NativePrompts { epoch, result } => self.receive_native_prompts(epoch, result),
             AdapterDelivery::SqliteSchemaCatalogRead { epoch, side, result } => {
                 self.native_transfer.schema_catalog_read_completed(epoch, side, result);

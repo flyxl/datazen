@@ -3541,6 +3541,7 @@ pub enum AdapterJob {
     /// session — the structure views render the cached answer only.
     ReadBoundTable { generation: u32, target: NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, value_search: Option<native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, target: NativeStructureTarget },
+    ReadQueryCompletionColumns { serial: u64, target: NativeStructureTarget },
     ReadStructure {
         generation: u32,
         table: String,
@@ -3720,6 +3721,7 @@ pub enum AdapterDelivery {
     /// table whose entry moved to a newer generation is dropped.
     BoundTable { generation: u32, target: NativeStructureTarget, result: Result<NativeTablePage, String> },
     BoundStructure { generation: u32, target: NativeStructureTarget, result: Result<TableStructure, String> },
+    QueryCompletionColumns { serial: u64, target: NativeStructureTarget, result: Result<Vec<String>, String> },
     StructureRead {
         generation: u32,
         table: String,
