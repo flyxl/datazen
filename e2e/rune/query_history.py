@@ -127,6 +127,44 @@ class QueryHistoryJourney:
         self.assertEqual(output.read_bytes(), b"existing user-owned destination")
         self.assertEqual([p.read_bytes() for p in (history, self.store, self.db)], before)
 
+    def test_connections_home_history_row_actions_use_current_owner(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        history = self.root / "query-history.json"
+        sql = "  SELECT '行操作' AS synthetic_marker;  "
+        seed = {"connectionId": "e2e-sqlite", "schema": None, "executionTimeMs": 5,
+                "errorMessage": None, "database": "main", "rowsAffected": 1, "success": True}
+        history.write_text(json.dumps([
+            {**seed, "id": "keep", "sql": "SELECT 'preserve';", "executedAt": "2026-01-01T00:00:00Z"},
+            {**seed, "id": "row-action", "sql": sql, "executedAt": "2026-01-02T00:00:00Z"},
+        ]), encoding="utf-8")
+        before = history.read_bytes()
+        database = self.db.read_bytes()
+        prefix = [tap(.6, "connections-recent-view-all")]
+        button = lambda action: f"history-entry-card-row-action-action-{action}"
+
+        copied = self.replay([*prefix, tap(3, button("copy"))], until=3.6)
+        self.expect_rendered(copied, key=button("copy"), text="Copied")
+        opened = self.replay([*prefix, tap(3, button("open"))], until=6)
+        self.expect_rendered(opened, key="sql-editor-scroll")
+        self.assertFalse(visible(opened, key="global-query-history"))
+        self.assertEqual(history.read_bytes(), before, "opening a row must not execute its SQL")
+        favorite = self.replay([*prefix, tap(3, button("favorite")),
+                                tap(4, button("favorite"))], until=5)
+        self.expect_rendered(favorite, key="global-query-history-notice")
+        paths = list((self.root / "favorites").glob("*.sql"))
+        self.assertEqual(len(paths), 1)
+        self.assertIn("SELECT '行操作' AS synthetic_marker;", paths[0].read_text())
+        self.assertEqual(history.read_bytes(), before)
+
+        deleted = self.replay([*prefix, tap(3, button("delete"))], until=5)
+        self.expect_rendered(deleted, key="history-entry-card-keep")
+        self.assertFalse(visible(deleted, key="history-entry-card-row-action"))
+        self.assertEqual([row["id"] for row in json.loads(history.read_text())], ["keep"])
+        self.assertEqual(self.db.read_bytes(), database)
+
     def test_sql_history_tracks_success_failure_and_connection_across_restart(self):
         fixture(self.store, self.db)
         other = self.root / "other.sqlite"
