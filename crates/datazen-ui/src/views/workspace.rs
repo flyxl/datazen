@@ -634,16 +634,25 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
 }
 
 fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Option<El>) -> El {
+    let run_disabled = state.native_query.is_some() || state.connect_loading.is_some();
     let mut bar = row()
         .key("query-toolbar-content")
         .h_full()
         .gap(8.0)
         .px(12.0)
         .center_y()
-        .child(toolbar_button("sql-run", t("query.run"), theme).on_press(|s: &mut AppState| s.run_query()));
+        .child(
+            toolbar_button("sql-run", t("query.run"), theme)
+                .disabled(run_disabled)
+                .layer_opacity(if run_disabled { 0.5 } else { 1.0 })
+                .on_press(|s: &mut AppState| s.run_query()),
+        );
     if state.desktop.supports_native_query_script() {
+        let script_disabled = run_disabled || state.query_loading.is_some();
         bar = bar.child(
             toolbar_button("sql-run-script", t("query.runSelectScript"), theme)
+                .disabled(script_disabled)
+                .layer_opacity(if script_disabled { 0.5 } else { 1.0 })
                 .on_press(|s: &mut AppState| s.run_query_script()),
         );
     }

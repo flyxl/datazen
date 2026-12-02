@@ -26,6 +26,22 @@ class ShellDialogJourneys:
             for node in tree["elements"]
         ), expected)
 
+    def test_collapsed_rail_tooltip_is_hidden_when_the_window_loses_focus(self):
+        hint = "rail-workflows-hint-tooltip"
+        hover = {"t": 1.2, "type": "move", "key": "rail-workflows"}
+        for theme in ("light", "dark"):
+            with self.subTest(theme=theme):
+                (self.root / "settings.json").write_text(json.dumps({
+                    "ui": {"language": "en", "themeMode": theme, "sidebarExpanded": False},
+                }), encoding="utf-8")
+                shown = self.replay([hover], until=2.0, size="960x640")
+                self.expect_rendered(shown, key=hint)
+                hidden = self.replay([
+                    hover, {"t": 1.8, "focus": False},
+                ], until=2.4, size="960x640")
+                self.assertFalse(visible(hidden, key=hint))
+                self.expect_rendered(hidden, key="rail-workflows")
+
     def test_query_result_dialog_contains_error_and_blocks_workspace_shortcuts(self):
         original = self.set_shell_fixture("dark")
         sql = "SELECT 'unfinished"

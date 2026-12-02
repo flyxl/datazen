@@ -10,13 +10,13 @@ mod replay {
     use datazen_ui::{app_with_adapter, AppState};
     use datazen_ui_api::{
         AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
-        TablePage, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
+        Setting, TablePage, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
     };
     use objc2::{msg_send, runtime::AnyObject};
     use rune::{raw_window_handle::RawWindowHandle, Runtime, WindowHandle};
 
-    #[derive(Default)]
     struct Fixture {
+        theme: String,
         running: Option<u32>,
         terminal: Option<u32>,
     }
@@ -48,6 +48,11 @@ mod replay {
         }
         fn supports_native_query_stop(&self) -> bool {
             true
+        }
+        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
+            Ok(vec![Setting::ThemeMode {
+                mode: self.theme.clone(),
+            }])
         }
         fn request_native_query_stop(&mut self, generation: u32) -> bool {
             if self.running == Some(generation) {
@@ -92,7 +97,13 @@ mod replay {
     }
 
     pub(super) fn run() {
-        let app = app_with_adapter(Box::<Fixture>::default());
+        let theme = std::env::args().nth(1).unwrap_or_else(|| "light".into());
+        assert!(matches!(theme.as_str(), "light" | "dark"));
+        let app = app_with_adapter(Box::new(Fixture {
+            theme,
+            running: None,
+            terminal: None,
+        }));
         let handle = app.handle();
         let main_window = Rc::new(RefCell::new(None));
         let record_window = Rc::clone(&main_window);
