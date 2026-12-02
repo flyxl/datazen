@@ -24,9 +24,10 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
     fixture(store, db)
     with sqlite3.connect(db) as conn:
         conn.executescript("""
-        CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, amount INTEGER, marker TEXT);
-        INSERT INTO orders VALUES (1,'open',9,'delta91'),(2,'open',10,'alpha17'),
-            (3,'closed',11,'beta05'),(4,'closed',9,'charlie21');
+        CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, amount INTEGER, marker TEXT,
+                             nullable_note TEXT);
+        INSERT INTO orders VALUES (1,'open',9,'delta91','note'),(2,'open',10,'alpha17',NULL),
+            (3,'closed',11,'beta05',''),(4,'closed',9,'charlie21',NULL);
         """)
     profiles = json.loads(store.read_bytes())
     profiles['connections'][0]['readOnly'] = True
@@ -98,5 +99,16 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
     remove += [tap(12.1,'filter-apply')]
     grid(capture('remove-applied',remove,12.9),['delta91','alpha17'])
     grid(capture('clear',remove+[tap(13.1,'filter-clear')],13.9),['delta91','alpha17','beta05','charlie21'])
+    nullary = base+[tap(4.78,column_picker+'-trigger'),tap(5.05,'option4'),
+        tap(5.38,'filter-condition-operator-trigger'),key(5.74,'End'),key(6.05,'Up'),
+        key(6.31,'Up'),key(6.57,'Up'),key(6.86,'Enter')]
+    without_value = capture('picker-nullary-hides-value',nullary,7.25)
+    assert not visible(without_value,key='filter-condition-value')
+    null_applied = nullary+[tap(7.4,'filter-apply')]
+    grid(capture('nullary-grid',null_applied,8.2),['alpha17','charlie21'])
+    null_sql = text_at(capture('nullary-preview',null_applied+[tap(8.35,sql_key)],9.0),data_key)
+    with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as oracle:
+        assert [r[0] for r in oracle.execute(null_sql)]==[2,4],null_sql
+    receipt['nullSql'] = null_sql
     receipt['andSql'], receipt['orSql'] = and_sql,or_sql
     (out/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
