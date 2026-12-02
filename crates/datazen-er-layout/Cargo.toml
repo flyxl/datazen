@@ -1,0 +1,15 @@
+[package]
+name = "datazen-er-layout"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Deterministic shared ER layout for DataZen"
+
+[features]
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { workspace = true, optional = true }
+
+[lints]
+workspace = true
