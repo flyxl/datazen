@@ -13,5 +13,7 @@ pub mod layout_er_graph;
 pub mod layout_layers;
 pub mod node_metrics;
 pub(crate) mod open_table;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod native_export;
 pub mod relation_style;
 pub mod table_node;

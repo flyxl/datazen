@@ -218,6 +218,8 @@ pub struct AppState {
     /// The ER diagram's open schema, as (database, schema).
     pub er_schema: Option<(String, String)>,
     pub(crate) er_open_menu: crate::views::er::open_table::State,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) er_native_export: crate::views::er::native_export::State,
     pub er_selected: Option<String>,
     pub er_search: TextEdit,
     pub er_zoom: f32,
@@ -785,6 +787,8 @@ impl Default for AppState {
             table_view: TableView::Data,
             er_schema: None,
             er_open_menu: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            er_native_export: Default::default(),
             er_selected: None,
             er_search: TextEdit::default(),
             er_zoom: 1.0,

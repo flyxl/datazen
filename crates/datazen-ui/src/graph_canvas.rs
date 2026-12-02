@@ -151,7 +151,7 @@ pub struct GraphLinkPreview {
 #[derive(Clone, Copy)]
 pub struct GraphPalette { pub background:Color, pub card:Color, pub text:Color, pub muted:Color, pub accent:Color }
 /// Optional presentation carried by the shared canvas, with no ER/SQL types.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct GraphDecorations {
     pub metrics: GraphMetrics,
     pub viewport_policy: GraphViewportPolicy,

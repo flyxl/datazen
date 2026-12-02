@@ -40,9 +40,9 @@ fn er_columns_collapsed(state: &AppState, table: &str, columns: usize) -> bool {
         .unwrap_or(columns > super::er::node_metrics::ER_AUTO_COLLAPSE_COLUMNS)
 }
 
-type ErDrawGraph = (GraphView, usize, String, bool, std::collections::HashMap<String,String>);
+pub(super) type ErDrawGraph = (GraphView, usize, String, bool, std::collections::HashMap<String,String>);
 
-fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDrawGraph {
+pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDrawGraph {
     let catalog = state.catalog();
     let tables = catalog.databases.iter().find(|db| db.name == database)
         .and_then(|db| db.schemas.iter().find(|node| node.name == schema))
@@ -230,10 +230,16 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             }
         }
     }
-    let canvas = render_decorated_graph(&graph, GraphPalette {
+    let palette = GraphPalette {
         background: theme.bg, card: theme.card, text: theme.text,
         muted: theme.text_secondary, accent,
-    }, GraphPort { event: actions, decorate_node: Some(decorate) }, &decor)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let export = super::er::native_export::controls(state, &graph, palette, &decor, ready, theme);
+    #[cfg(target_arch = "wasm32")]
+    let export = None::<El>;
+    let canvas = render_decorated_graph(&graph, palette,
+        GraphPort { event: actions, decorate_node: Some(decorate) }, &decor)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     let fit_nodes = graph.nodes;
     let fit_on_open = if state.er_auto_fit_pending && ready && !fit_nodes.is_empty() {
@@ -261,7 +267,8 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         .child(row().key("er-toolbar").absolute(12.0, 12.0).gap(6.0).center_y()
             .child(TextField::new("er-diagram-search", &state.er_search)
                 .label(t("erDiagram.searchTables")).placeholder(t("common.search")).width(160.0)
-                .on_edit(|state: &mut AppState| &mut state.er_search).build(dark)))
+                .on_edit(|state: &mut AppState| &mut state.er_search).build(dark))
+            .children(export))
         .child(row().key("er-diagram-stats").pin(None, Some(12.0), Some(12.0), None)
             .h(32.0).center_y().gap(8.0).px(8.0).radius(6.0).fill(theme.card)
             .child(text(t("erDiagram.tableCount").replace("{count}", &table_count.to_string()))
