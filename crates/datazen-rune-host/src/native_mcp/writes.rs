@@ -253,6 +253,13 @@ impl WriteTool {
             &args.sql,
             current_settings.mcp_permission_mode,
             current_settings.safe_mode.unwrap_or(true),
+            || {
+                !context.ct.is_cancelled()
+                    && !request_cancel.is_cancelled()
+                    && self
+                        .settings()
+                        .is_ok_and(|latest| latest == current_settings)
+            },
         )
         .await
         .map_err(|_| "The approved MCP statement failed in the database.")
