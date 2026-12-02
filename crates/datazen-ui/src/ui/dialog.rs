@@ -91,6 +91,7 @@ pub struct Dialog {
     sidebar: Option<El>,
     body: Vec<El>,
     body_scrollbar: Option<Box<dyn FnOnce(El, &Kit) -> El>>,
+    body_keyboard_scroll: Option<Box<dyn FnOnce(El) -> El>>,
     footer: Vec<El>,
     /// The header close control's handler.
     dismiss: Option<Box<dyn FnOnce(El) -> El>>,
@@ -120,6 +121,7 @@ impl Dialog {
             sidebar: None,
             body: Vec::new(),
             body_scrollbar: None,
+            body_keyboard_scroll: None,
             footer: Vec::new(),
             dismiss: None,
             close: None,
@@ -247,6 +249,12 @@ impl Dialog {
         self.body_scrollbar = Some(Box::new(move |viewport, kit| {
             crate::data_grid::scrollbars::vertical_panel::<S>(viewport, &viewport_key, &content_key, kit)
         }));
+        self
+    }
+
+    pub(crate) fn body_keyboard_scroll<S: 'static>(mut self, label: &'static str) -> Self {
+        let key = format!("{}-body", self.key);
+        self.body_keyboard_scroll = Some(Box::new(move |body| keyboard_scroll::<S>(body, key, label)));
         self
     }
 
@@ -380,6 +388,9 @@ impl Dialog {
         } else if let Some(max) = self.body_max_height {
             body = body.max_h(max);
         }
+        if let Some(keyboard_scroll) = self.body_keyboard_scroll {
+            body = keyboard_scroll(body);
+        }
         if let Some(scrollbar) = self.body_scrollbar {
             body = scrollbar(body, k);
         }
@@ -486,4 +497,25 @@ pub(crate) fn focused_enter<S: 'static>(
         }
         true
     })
+}
+
+/// A scroll region whose own focused keyboard actions cannot page a sibling or the workspace.
+pub(crate) fn keyboard_scroll<S: 'static>(viewport: El, key: String, label: &'static str) -> El {
+    use rune::Key::{End, Home, PageDown, PageUp};
+
+    viewport.role("region").label(label).focusable(true).on_key(
+        move |_state: &mut S, event, tx| {
+            if event.mods != rune::Mods::default() || tx.focused() != Some(key.as_str()) {
+                return false;
+            }
+            match event.key {
+                PageUp => tx.scroll_page(key.clone(), -1),
+                PageDown => tx.scroll_page(key.clone(), 1),
+                Home => tx.scroll_to_y(key.clone(), 0.0),
+                End => tx.scroll_to_bottom_instant(key.clone()),
+                _ => return false,
+            }
+            true
+        },
+    )
 }

@@ -304,3 +304,123 @@ fn ai_protection_escape_exact_apply_and_receipt_follow_the_app_host() {
     assert!(visible(&rt, "ai-write-applied-receipt"));
     assert!(has_focus(&rt, "rail-settings"));
 }
+
+#[test]
+fn concurrent_approvals_give_mcp_keyboard_priority_and_restore_focus() {
+    let fixture = Fixture::default();
+    let mut rt = runtime(&fixture, (960.0, 640.0), false);
+    focus(&mut rt, "rail-settings");
+
+    fixture.publish(mcp("mcp-top", expiry()));
+    fixture.publish(proposal("ai-next", false, expiry()));
+    frame(&mut rt);
+    press(&mut rt, Key::Escape);
+    mcp_decision(&fixture, "mcp-top", McpApprovalDecision::Cancel)
+        .send(Ok(ApprovalOutcome::Resolved))
+        .ok()
+        .unwrap();
+    frame(&mut rt);
+
+    assert!(!visible(&rt, "mcp-approval-host-approval"));
+    assert!(visible(&rt, "ai-write-proposal-dialog"));
+    press(&mut rt, Key::Escape);
+    let (decision, reply) = fixture.take_decision();
+    assert!(
+        matches!(decision, ApprovalDecision::DenyAiWrite { proposal_id } if proposal_id == "ai-next")
+    );
+    reply.send(Ok(ApprovalOutcome::Resolved)).ok().unwrap();
+    frame(&mut rt);
+    assert!(!visible(&rt, "ai-write-proposal-dialog"));
+    assert!(has_focus(&rt, "rail-settings"));
+    fixture.quiet();
+}
+
+fn preview_offset(rt: &Runtime<AppState>, viewport: &str, text: &str) -> f32 {
+    let items = rt.elements();
+    let offset = |key| {
+        items
+            .iter()
+            .find(|item| !item.exiting && item.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .scrolled[1]
+    };
+    offset(text) - offset(viewport)
+}
+
+fn review_preview(rt: &mut Runtime<AppState>, viewport: &str, text: &str) {
+    focus(rt, viewport);
+    press(rt, Key::Home);
+    let top = preview_offset(rt, viewport, text);
+    press(rt, Key::PageDown);
+    let page = preview_offset(rt, viewport, text);
+    assert!(
+        page > top + 1.0,
+        "{viewport} did not page down: {top} → {page}"
+    );
+    press(rt, Key::End);
+    let end = preview_offset(rt, viewport, text);
+    assert!(
+        end > page + 1.0,
+        "{viewport} did not reach the end: {page} → {end}"
+    );
+    press(rt, Key::PageUp);
+    assert!(preview_offset(rt, viewport, text) < end - 1.0);
+    press(rt, Key::Home);
+    assert!((preview_offset(rt, viewport, text) - top).abs() < 1.0);
+    assert!(has_focus(rt, viewport));
+}
+
+#[test]
+fn narrow_approval_dialogs_page_each_long_preview_from_the_keyboard() {
+    let size = (960.0, 640.0);
+    let fixture = Fixture::default();
+    let mut rt = runtime(&fixture, size, false);
+    let ApprovalEvent::McpRequested(mut request) = mcp("review", expiry()) else {
+        unreachable!();
+    };
+    request.sql = Some("SELECT '[REDACTED]';\n".repeat(160));
+    request.arguments.insert(
+        "keys".into(),
+        serde_json::Value::Array((0..160).map(|_| "[REDACTED]".into()).collect()),
+    );
+    fixture.publish(ApprovalEvent::McpRequested(request));
+    frame(&mut rt);
+    inside_viewport(&rt, "mcp-approval-host-approval", size);
+    review_preview(
+        &mut rt,
+        "mcp-approval-host-sql-scroll",
+        "mcp-approval-host-sql-text",
+    );
+    review_preview(
+        &mut rt,
+        "mcp-approval-host-arguments-scroll",
+        "mcp-approval-host-arguments-text",
+    );
+    fixture.quiet();
+    press(&mut rt, Key::Escape);
+    mcp_decision(&fixture, "review", McpApprovalDecision::Cancel)
+        .send(Ok(ApprovalOutcome::Resolved))
+        .ok()
+        .unwrap();
+    frame(&mut rt);
+
+    let ApprovalEvent::AiWriteProposed(mut request) = proposal("review-ai", false, expiry()) else {
+        unreachable!();
+    };
+    request.sql = SQL.repeat(160);
+    request.diff = Some("-before\n+after\n".repeat(160));
+    fixture.publish(ApprovalEvent::AiWriteProposed(request));
+    frame(&mut rt);
+    inside_viewport(&rt, "ai-write-proposal-dialog", size);
+    review_preview(
+        &mut rt,
+        "ai-write-proposal-sql",
+        "ai-write-proposal-sql-text",
+    );
+    review_preview(
+        &mut rt,
+        "ai-write-proposal-diff",
+        "ai-write-proposal-diff-text",
+    );
+    fixture.quiet();
+}
