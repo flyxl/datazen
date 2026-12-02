@@ -7,6 +7,7 @@ use crate::{native_query_format::parse_format_chord, state_def::AppState, types:
 
 const NEW_QUERY: Chord = Chord::new(ChordKey::Char('n')).with(ChordMod::Primary);
 pub(super) const SAVE_QUERY: Chord = Chord::new(ChordKey::Char('s')).with(ChordMod::Primary);
+const SAVE_QUERY_BINDING: &str = "Mod-s";
 
 impl AppState {
     pub(crate) fn has_query_shortcut_context(&self) -> bool {
@@ -33,12 +34,22 @@ impl AppState {
             .unwrap_or(NEW_QUERY)
     }
 
-    /// Wire values the live shell can actually route. Disconnected Home
-    /// intentionally cannot advertise a New Query shortcut.
+    /// Editor shortcut hints shown on the landing page before a session opens.
+    pub(crate) fn landing_query_binding(&self, action: KeymapAction) -> Option<String> {
+        match action {
+            KeymapAction::NewQuery => self.effective_native_new_query_shortcut()
+                .map(|binding| binding.wire().into()),
+            KeymapAction::SaveQuery => self.desktop.native_new_query_shortcut()
+                .map(|_| SAVE_QUERY_BINDING.into()),
+            _ => self.native_home_query_binding(action),
+        }
+    }
+
+    /// Wire values available to the current worksheet.
     pub(crate) fn native_home_query_binding(&self, action: KeymapAction) -> Option<String> {
         match action {
             KeymapAction::NewQuery if self.has_query_shortcut_context() => Some(self.effective_native_new_query_shortcut().unwrap_or_default().wire().into()),
-            KeymapAction::SaveQuery if self.has_query_favorite_shortcut_context() => Some("Mod-s".into()),
+            KeymapAction::SaveQuery if self.has_query_favorite_shortcut_context() => Some(SAVE_QUERY_BINDING.into()),
             KeymapAction::FormatSql => self.desktop.native_format_shortcut().filter(|value| {
                 parse_format_chord(value).is_some_and(|chord| {
                     let platform = KeyPlatform::current();

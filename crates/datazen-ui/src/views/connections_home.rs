@@ -6,12 +6,18 @@
 //! renders the centered empty state. Import and the connection form ride the
 //! root modal layer (`views/modals.rs`); interaction keys/tests are preserved.
 
+mod recent;
+
 use super::*;
+use super::home::{
+    mcp_promo_bar::{build_mcp_promo_bar, McpPromoVm},
+    shortcut_footer::resolved_shortcut_footer,
+};
+use crate::components::db_type_badge::{canonical_db_type, driver_badge};
 use crate::i18n::t;
 
 use crate::icons::{
-    ICON_CLOCK, ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PLAY, ICON_PLUS, ICON_SEARCH,
-    ICON_SPARKLES, ICON_TERMINAL,
+    ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PLAY, ICON_PLUS, ICON_SEARCH,
 };
 use crate::state_def::AppState;
 use crate::ui::field::TextField;
@@ -247,17 +253,17 @@ fn landing(
     } else {
         content.child(header).child(cards)
     };
-    let content = content.child(recent_queries_card(state, theme))
-        .child(mcp_promo_bar(state, theme, dark))
-        .children(super::home::shortcut_footer::resolved_shortcut_footer(
-            dark, cfg!(target_os = "macos"), |action, _| match action {
-                super::home::shortcut_footer::KeymapAction::FormatSql => state.desktop.native_format_shortcut()
-                    .map(|binding| (binding, t("keymap.action.formatSql").to_owned())),
-                // Never advertise the shell's New Connection chord as New Query,
-                // or promise Save Query without a focused-editor command.
-                _ => None,
-            },
-        ));
+    let content = content
+        .child(recent::recent_queries_card(state, theme))
+        .child(build_mcp_promo_bar(
+            &McpPromoVm::with_default_command(),
+            state,
+            theme,
+            dark,
+        ))
+        .children(resolved_shortcut_footer(dark, cfg!(target_os = "macos"), |action| {
+            state.landing_query_binding(action)
+        }));
     page.child(content)
 }
 
@@ -269,9 +275,11 @@ fn home_hero(
     connections: &[ConnectionProfile],
     light_landing: bool,
 ) -> El {
-    let mut engines: Vec<String> = connections.iter().map(|c| c.engine.clone()).collect();
-    engines.sort();
-    engines.dedup();
+    let mut seen = std::collections::HashSet::new();
+    let engines: Vec<String> = connections.iter()
+        .map(|profile| canonical_db_type(&profile.engine))
+        .filter(|engine| seen.insert(engine.clone()))
+        .collect();
     let engine_count = engines.len();
     let connection_count = connections.len();
     // Match React's distinct nonempty group labels among saved connections,
@@ -352,13 +360,16 @@ fn counts_line(
 
 /// Up to four overlapping engine badges (React's cluster).
 fn badge_cluster(theme: tok::Theme, dark: bool, engines: &[String]) -> El {
-    let mut cluster = row().key("connections-badge-cluster").items_center().pb(2.0);
+    let mut cluster = row().key("connections-badge-cluster").items_center().pb(4.0);
     for (index, engine) in engines.iter().take(4).enumerate() {
-        let mut badge = engine_badge(engine, engine, theme, dark, 24.0);
-        if index > 0 {
-            badge = badge.ml(-6.0);
-        }
-        badge = badge.border(2.0, theme.bg);
+        let badge = row()
+            .size(26.0, 26.0)
+            .center()
+            .radius(13.0)
+            .fill(theme.bg)
+            .ml(if index == 0 { 0.0 } else { -6.0 })
+            .help(engine_label(engine))
+            .child(driver_badge(engine, format!("conn-badge-{engine}"), 22.0, dark));
         cluster = cluster.child(badge);
     }
     cluster
@@ -499,7 +510,6 @@ fn connection_cards(
     }
     for (index, profile) in matched.iter().take(visible_count).enumerate() {
         let id = profile.id.clone();
-        let rename_id = id.clone();
         let open = state.connection_is_open(&id);
         let mut card = row()
             .key(format!("connection-{id}"))
@@ -512,7 +522,7 @@ fn connection_cards(
             .center_y()
             .hover(theme.hover)
             .label(format!("Connect {}", profile.name))
-            .child(engine_badge(&id, &profile.engine, theme, dark, 34.0))
+            .child(driver_badge(&profile.engine, format!("conn-badge-{id}"), 34.0, dark))
             .child(
                 col()
                     .grow(1.0)
@@ -572,13 +582,6 @@ fn connection_cards(
                     ),
             )
             .on_press(move |state: &mut AppState| state.open_connection(&id));
-        if !open && state.connect_loading.is_none() && state.desktop.supports_connection_rename() {
-            card = card.child(rune_kit::Button::new("Rename")
-                .variant(rune_kit::ButtonVariant::Ghost)
-                .on_press(move |state: &mut AppState| state.start_connection_rename(&rename_id))
-                .build(crate::ui::kit::kit(dark))
-                .key(format!("connection-rename-{}", profile.id)));
-        }
         if index > 0 {
             card = card.border_sides([1.0, 0.0, 0.0, 0.0], theme.separator);
         }
@@ -663,163 +666,6 @@ fn no_match_state(theme: tok::Theme, needle: &str) -> El {
         )
 }
 
-/// Recent queries entry. Only the native host exposes the persisted dialog;
-/// the non-data adapter retains its previous empty placeholder.
-fn recent_queries_card(state: &AppState, theme: tok::Theme) -> El {
-    let available = state.desktop.supports_global_query_history();
-    let mut view_all = row()
-        .key("connections-recent-view-all")
-        .child(react_key("view-all-history-button"))
-        .h(20.0)
-        .px(4.0)
-        .center_y()
-        .child(text(t("connWin.home.viewAll")).key("home-recent-view-all-i18n")
-            .font(type_::LABEL).color(crate::ui::theme::accent(true)));
-    if available {
-        view_all = view_all.role("button").label(t("connWin.home.viewAll"))
-            .focusable(true).focus_ring(2.0, 0.0, crate::ui::theme::accent(true))
-            .on_press(AppState::open_global_query_history);
-    }
-    let card = col()
-        .key("connections-recent-queries")
-        .child(react_key("home-recent-queries-section"))
-        .w_full()
-        .gap(8.0)
-        .child(
-            row()
-                .w_full()
-                .h(20.0)
-                .center_y()
-                .child(
-                    text("Recent queries")
-                        .key("connections-recent-title")
-                        .font(TextStyle::new(11.5, 600.0).tracking(0.7))
-                        .color(theme.text_secondary)
-                        .text_case(TextCase::Uppercase)
-                        .grow(1.0),
-                )
-                .child(
-                    text(t("connWin.home.recentQueries"))
-                        .key("home-recent-title-i18n")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary),
-                )
-                .child(view_all),
-        );
-    if available {
-        // This slice wires persisted history in the dialog, not Home previews.
-        return card;
-    }
-    card.child(
-            col()
-                .key("connections-recent-card")
-                .w_full()
-                .radius(12.0)
-                .fill(theme.card)
-                .border(1.0, theme.card_border)
-                .px(16.0)
-                .py(14.0)
-                .child(
-                    row()
-                        .key("connections-recent-empty")
-                        .w_full()
-                        .h(40.0)
-                        .gap(8.0)
-                        .center()
-                        .child(icon(&ICON_CLOCK, 18.0).color(theme.text_secondary))
-                        .child(
-                            text("No recent queries")
-                                .font(type_::LABEL)
-                                .color(theme.text_secondary),
-                        )
-                        .child(
-                            text(t("connWin.home.noRecentQueries"))
-                                .key("home-recent-empty-i18n")
-                                .font(type_::LABEL)
-                                .color(theme.text_secondary),
-                        ),
-                ),
-        )
-}
-
-/// MCP promo bar, layout-aligned with React's McpPromoBar.
-fn mcp_promo_bar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    let accent = crate::ui::theme::accent(dark);
-    // React's `formatMcpCliCommand` default is `datazen --mcp`.
-    let command = "datazen --mcp";
-    row()
-        .key("home-mcp-promo-bar")
-        .w_full()
-        .gap(12.0)
-        .center_y()
-        .radius(12.0)
-        .fill(theme.card)
-        .border(1.0, theme.card_border)
-        .px(14.0)
-        .py(10.0)
-        .child(
-            row()
-                .size(32.0, 32.0)
-                .radius(8.0)
-                .center()
-                .fill(palette::accent_tint_fill(dark))
-                .child(icon(&ICON_SPARKLES, 16.0).color(accent)),
-        )
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(
-                    text("DataZen MCP Server")
-                        .font(TextStyle::new(13.0, 600.0))
-                        .color(theme.text),
-                )
-                .child(
-                    text("Connect AI agents to your local databases via MCP.")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary)
-                        .wrap()
-                        .max_lines(2),
-                )
-                .child(
-                    text(t("connWin.home.mcp.shortDesc"))
-                        .key("home-mcp-desc-i18n")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary)
-                        .wrap()
-                        .max_lines(2),
-                ),
-        )
-        .child(
-            row()
-                .h(30.0)
-                .max_w(360.0)
-                .px(10.0)
-                .gap(8.0)
-                .center_y()
-                .radius(8.0)
-                .fill(theme.bg)
-                .border(1.0, theme.card_border)
-                .child(icon(&ICON_TERMINAL, 13.0).color(theme.text_secondary))
-                .child(
-                    text(command)
-                        .font(type_::MONO_CAPTION)
-                        .color(theme.text),
-                ),
-        )
-        // React's McpPromoBar copy button: real 2s feedback with a wake-backed
-        // deadline. The `t("common.copy")` call stays here (i18n sweep pin).
-        .child(home_copy_button(
-            state,
-            "home-mcp-copy-button",
-            "__mcp__",
-            command,
-            t("common.copy"),
-            dark,
-        ))
-}
-
 /// The per-connection status pill: connected (green), connecting (accent) or
 /// offline (muted). A connect in flight names the row the last press opened.
 fn status_pill(state: &AppState, theme: tok::Theme, dark: bool, id: &str) -> El {
@@ -869,29 +715,6 @@ fn status_pill(state: &AppState, theme: tok::Theme, dark: bool, id: &str) -> El 
         .child(text(label).font(TextStyle::new(10.5, 500.0)).color(fg))
 }
 
-/// A rounded engine monogram: stable hue per engine string, white initial.
-fn engine_badge(id: &str, engine: &str, _theme: tok::Theme, dark: bool, size: f32) -> El {
-    let hue = engine_hue(engine);
-    let fill = palette::engine_badge_fill(dark, hue);
-    let initial = engine
-        .chars()
-        .next()
-        .unwrap_or('?')
-        .to_uppercase()
-        .to_string();
-    row()
-        .key(format!("conn-badge-{id}"))
-        .size(size, size)
-        .radius(size * 0.28)
-        .center()
-        .fill(fill)
-        .child(
-            text(initial)
-                .font(TextStyle::new(size * 0.42, 700.0))
-                .color(palette::badge_ink(dark)),
-        )
-}
-
 /// The small bordered chip naming the engine (React's type chip).
 fn engine_chip(id: &str, engine: &str, theme: tok::Theme) -> El {
     row()
@@ -931,98 +754,10 @@ pub fn engine_label(engine: &str) -> String {
     }
 }
 
-/// Stable accent hue per engine: a few known hues, otherwise a string hash.
-fn engine_hue(engine: &str) -> f32 {
-    match engine.to_lowercase().as_str() {
-        "postgres" | "postgresql" | "pg" => 256.0,
-        "sqlite" | "sqlite3" => 152.0,
-        "mysql" | "mariadb" => 58.0,
-        "mongodb" | "mongo" => 152.0,
-        "redis" => 25.0,
-        "sqlserver" | "mssql" => 220.0,
-        "clickhouse" => 300.0,
-        "duckdb" => 80.0,
-        _ => {
-            let mut hash: u64 = 0xcbf29ce484222325;
-            for byte in engine.as_bytes() {
-                hash ^= u64::from(*byte);
-                hash = hash.wrapping_mul(0x100000001b3);
-            }
-            (hash % 360) as f32
-        }
-    }
-}
-
 /// Text that stays readable on the accent fill in both appearances.
 fn on_accent() -> Color {
     palette::on_accent(false)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use datazen_ui_api::native_connection_folders::NativeFolderView;
-    use rune::{Cx, Env, Runtime};
-
-    fn mounted_home(state: &AppState, _: &mut Cx<AppState>) -> El {
-        connections_home(state, tok::theme(false), false)
-    }
-
-    #[test]
-    fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() {
-        let profiles = [("one", "Alpha"), ("two", "Beta"), ("three", "Gamma")];
-        let mut state = AppState::default();
-        state.desktop_connections = Some(profiles.into_iter().map(|(id, name)| ConnectionProfile {
-            id: id.into(),
-            name: name.into(),
-            engine: "sqlite".into(),
-            host: None,
-        }).collect());
-        state.native_folders.view = Some(NativeFolderView {
-            navigator: None,
-            names: ["old", "Old", "empty-folder"].into_iter().map(str::to_owned).collect(),
-            memberships: [("one", "old"), ("two", "old"), ("three", "Old"), ("gone", "stale")]
-                .into_iter().map(|(id, label)| (id.into(), label.into())).collect(),
-        });
-        let mut rt = Runtime::new(state, mounted_home, (1440.0, 816.0), Env {
-            system_dark: false,
-            scale: 1.0,
-        });
-        let assert_groups = |rt: &Runtime<AppState>, groups| {
-            let subtitle = rt.elements().into_iter()
-                .find(|el| el.key.as_deref() == Some("connections-home-subtitle") && !el.exiting)
-                .expect("mounted home subtitle");
-            let expected = format!(
-                "3 {} · {groups} {} · 1 {}",
-                t("connWin.home.hero.subtitleConnections"),
-                t("connWin.home.hero.subtitleGroups"),
-                t("connWin.home.hero.subtitleTypes"),
-            );
-            assert_eq!(subtitle.text.as_deref(), Some(expected.as_str()));
-        };
-        rt.frame(0.0);
-        assert_groups(&rt, 2);
-
-        let (x, y) = rt.find("home-connections-filter").expect("mounted filter");
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(0.0);
-        rt.paste("Alpha");
-        rt.frame(0.0);
-        assert_eq!(rt.state.connection_search.text, "Alpha");
-        let cards = rt.elements();
-        assert!(cards.iter().any(|el| el.key.as_deref() == Some("home-conn-card-one") && !el.exiting));
-        assert!(!cards.iter().any(|el| el.key.as_deref() == Some("home-conn-card-two") && !el.exiting));
-        assert_groups(&rt, 2);
-
-        rt.state.native_folders.view.as_mut().unwrap().memberships[2].1.clear();
-        rt.invalidate();
-        rt.frame(0.0);
-        assert_groups(&rt, 1);
-
-        rt.state.native_folders.view = None;
-        rt.invalidate();
-        rt.frame(0.0);
-        assert_groups(&rt, 0);
-    }
-}
+mod tests;

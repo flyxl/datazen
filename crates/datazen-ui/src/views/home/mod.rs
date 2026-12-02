@@ -1,10 +1,7 @@
 //! React `windows/connection/home/` ports, one module per React file.
 //!
-//! The A1-era `views/connections_home.rs` still owns the composed landing page
-//! and its pinned `connections-*` keys. These modules extract the card list,
-//! hero and MCP promo bar into standalone, host-wireable views; the host wiring
-//! that feeds them live store data is a later task, so the reusable items carry
-//! per-item `#[allow(dead_code)]` with that removal stage noted.
+//! `views/connections_home.rs` composes the live landing page and mounts the
+//! MCP promo bar and shortcut footer from here.
 
 pub mod connection_card_list;
 pub mod home_hero;

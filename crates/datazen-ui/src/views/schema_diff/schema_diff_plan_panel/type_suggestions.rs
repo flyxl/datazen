@@ -300,10 +300,8 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
                 // needs a live TextEdit reference, so this paints the
                 // input-styled box directly).
                 let k_frozen = kit(dark);
-                text(self.current_override(sug))
+                row()
                     .key(format!("type-suggestion-input-{}", sug.column))
-                    .font(type_xs().mono())
-                    .color(k_frozen.c.text_base)
                     .fill(k_frozen.c.layer_01)
                     .radius(k_frozen.radius.sm)
                     .border(0.75, k_frozen.c.border_base)
@@ -311,6 +309,12 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
                     .w(96.0)
                     .center_y()
                     .pl(6.0)
+                    .child(
+                        text(self.current_override(sug))
+                            .font(type_xs().mono())
+                            .color(k_frozen.c.text_base)
+                            .truncate(),
+                    )
             }
         };
         row_el = row_el

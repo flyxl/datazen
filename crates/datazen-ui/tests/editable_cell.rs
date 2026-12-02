@@ -129,7 +129,10 @@ fn the_shell_mounts_the_host_seam_with_the_derivation() {
     assert!(label.contains("kind=text"), "the kind rides the label: {label}");
     assert!(label.contains("nullable=true"), "the shell's nullable is always true: {label}");
     assert!(label.contains("panel=panel-q-1"), "the panel id rides the label: {label}");
-    assert_eq!(keyed(&rt, "editable-cell-seam-text").and_then(|e| e.text), Some("v".to_owned()));
+    let text = keyed(&rt, "editable-cell-seam-text").expect("the preview text mounts");
+    assert_eq!(text.text.as_deref(), Some("v"));
+    let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.0;
+    assert!((middle(text.rect) - middle(seam.rect)).abs() <= 0.5);
 }
 
 // -- the binary editor --------------------------------------------------------

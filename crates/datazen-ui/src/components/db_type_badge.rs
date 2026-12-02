@@ -18,16 +18,9 @@
 //!
 //! ## Deliberate deviations
 //!
-//! * **The badge is always the letter tile.** Rune has no theme-pack icon
-//!   loading and this migration renders no remote SVG (`<img>`), so the
-//!   URL and composite branches can never render — the same deviation the
-//!   Backup window already records for its inline badge. The decision
-//!   tree is kept as pure, tested functions ([`db_icon_parent`] for the
-//!   parent map, [`badge_font_size`] / [`corner_font_size`] for the
-//!   sizing) so the wiring track can revive the composite branch if SVG
-//!   loading ever lands; the tile itself is [`db_badge_meta`], which is
-//!   also the canonical home of the table the Backup window used to keep
-//!   inline (it imports it from here now).
+//! * `driver_badge` uses the same bundled SVGs as React on the home and
+//!   Navigator. `DbTypeBadge` builds the fallback letter tile using
+//!   [`db_badge_meta`], which is also shared with Backup.
 //! * **No `resolver` prop.** React accepts a custom `IconResolver` (its
 //!   tests inject one); Rune has no resolver to inject, and the tile
 //!   always uses the driver meta — the same answer the bootstrapped
@@ -191,43 +184,92 @@ impl DbTypeBadge {
     }
 }
 
-// Stock React uses the driver SVG at 18pt in the Navigator. Share those assets
-// directly and keep the existing badge component as the fallback for other drivers.
+/// Use the bundled driver art at the size of the current connection surface.
+pub(crate) fn driver_badge(database_type: &str, key: impl Into<String>, size: f32, dark: bool) -> El {
+    let engine = canonical_db_type(database_type);
+    let Some(glyph) = driver_icon(&engine) else {
+        return DbTypeBadge::new(engine).key(key).size(size).build(dark);
+    };
+    row()
+        .key(key)
+        .size(size, size)
+        .center()
+        .clip_rounded(8.0)
+        .child(rune::icon(glyph, size).key(glyph.name))
+        .a11y_hidden()
+}
+
 pub(crate) fn navigator_badge(database_type: &str, id: &str, dark: bool) -> El {
-    static SQLITE: rune::Icon = rune::Icon {
-        name: "db.sqlite",
-        view: 24.0,
-        body: include_str!("../../../drivers/sqlite/ui/icons/sqlite.svg"),
-    };
-    static POSTGRES: rune::Icon = rune::Icon {
-        name: "db.postgresql",
-        view: 24.0,
-        body: include_str!("../../../drivers/postgres/ui/icons/postgresql.svg"),
-    };
-    static MYSQL: rune::Icon = rune::Icon {
-        name: "db.mysql",
-        view: 24.0,
-        body: include_str!("../../../drivers/mysql/ui/icons/mysql.svg"),
-    };
-    static MARIADB: rune::Icon = rune::Icon {
-        name: "db.mariadb",
-        view: 24.0,
-        body: include_str!("../../../drivers/mysql/ui/icons/mariadb.svg"),
-    };
-    static REDIS: rune::Icon = rune::Icon {
-        name: "db.redis",
-        view: 24.0,
-        body: include_str!("../../../drivers/redis/ui/icons/redis.svg"),
-    };
+    driver_badge(database_type, format!("conn-engine-{id}"), 18.0, dark)
+}
+
+pub(crate) fn canonical_db_type(database_type: &str) -> String {
     let engine = database_type.to_ascii_lowercase();
-    let glyph = match engine.as_str() {
-        "sqlite" => &SQLITE,
-        "postgresql" => &POSTGRES,
-        "mysql" => &MYSQL,
-        "mariadb" => &MARIADB,
-        "redis" => &REDIS,
-        _ => return DbTypeBadge::new(engine).key(format!("conn-engine-{id}")).size(18.0).build(dark),
+    match engine.as_str() {
+        "pg" | "postgres" => "postgresql".into(),
+        "sqlite3" => "sqlite".into(),
+        "mongo" => "mongodb".into(),
+        "mssql" => "sqlserver".into(),
+        _ => engine,
+    }
+}
+
+fn driver_icon(database_type: &str) -> Option<&'static rune::Icon> {
+    macro_rules! driver_icon {
+        ($id:literal, $driver:literal) => {{
+            static ICON: rune::Icon = rune::Icon {
+                name: concat!("db.", $id),
+                view: 24.0,
+                body: include_str!(concat!("../../../drivers/", $driver, "/ui/icons/", $id, ".svg")),
+            };
+            &ICON
+        }};
+    }
+
+    // Rune uses explicit SVG colors to select its color rasterizer.
+    // Manticore defines its gradient colors in style attributes.
+    static MANTICORE: rune::Icon = rune::Icon {
+        name: "db.manticore",
+        view: 24.0,
+        body: concat!(
+            "<g fill=\"#000000\">",
+            include_str!("../../../drivers/mysql/ui/icons/manticore.svg"),
+            "</g>",
+        ),
     };
-    row().key(format!("conn-engine-{id}")).size(18.0, 18.0).shrink().clip_rounded(8.0)
-        .child(rune::icon(glyph, 18.0)).a11y_hidden()
+    static STARROCKS: rune::Icon = rune::Icon {
+        name: "db.starrocks",
+        view: 62.0,
+        body: concat!(
+            "<g transform=\"translate(4 0)\">",
+            include_str!("../../../drivers/mysql/ui/icons/starrocks.svg"),
+            "</g>",
+        ),
+    };
+
+    Some(match database_type {
+        "clickhouse" => driver_icon!("clickhouse", "clickhouse"),
+        "cloudberry" => driver_icon!("cloudberry", "postgres"),
+        "doris" => driver_icon!("doris", "mysql"),
+        "duckdb" => driver_icon!("duckdb", "duckdb"),
+        "elasticsearch" => driver_icon!("elasticsearch", "elasticsearch"),
+        "hbase" => driver_icon!("hbase", "hbase"),
+        "influxdb" => driver_icon!("influxdb", "influxdb"),
+        "mariadb" => driver_icon!("mariadb", "mysql"),
+        "manticore" => &MANTICORE,
+        "mongodb" => driver_icon!("mongodb", "mongodb"),
+        "mysql" => driver_icon!("mysql", "mysql"),
+        "ob_oracle" => driver_icon!("ob_oracle", "mysql"),
+        "postgresql" => driver_icon!("postgresql", "postgres"),
+        "questdb" => driver_icon!("questdb", "postgres"),
+        "redis" => driver_icon!("redis", "redis"),
+        "rqlite" => driver_icon!("rqlite", "rqlite"),
+        "sqlite" => driver_icon!("sqlite", "sqlite"),
+        "sqlserver" => driver_icon!("sqlserver", "sqlserver"),
+        "starrocks" => &STARROCKS,
+        "turso" => driver_icon!("turso", "turso"),
+        "vector" => driver_icon!("vector", "vector"),
+        "victoriametrics" => driver_icon!("victoriametrics", "victoriametrics"),
+        _ => return None,
+    })
 }

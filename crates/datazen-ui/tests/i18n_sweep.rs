@@ -8,7 +8,7 @@
 //! 2. A call-site pin: each key this batch wired must still be asked for in the
 //!    file that carries it, so a later revert to a hard-coded string fails here.
 
-use datazen_ui::i18n::ZH_CN;
+include!(concat!(env!("OUT_DIR"), "/i18n_builtin.rs"));
 
 /// The migrated files, addressed by the same relative path the test uses.
 const FILES: &[(&str, &str)] = &[
@@ -20,6 +20,14 @@ const FILES: &[(&str, &str)] = &[
     (
         "../views/workspace.rs",
         include_str!("../src/views/workspace.rs"),
+    ),
+    (
+        "../views/home/mcp_promo_bar.rs",
+        include_str!("../src/views/home/mcp_promo_bar.rs"),
+    ),
+    (
+        "../views/home/shortcut_footer.rs",
+        include_str!("../src/views/home/shortcut_footer.rs"),
     ),
     (
         "../views/connections_home.rs",
@@ -207,7 +215,8 @@ const PINNED: &[(&str, &str, usize)] = &[
     ("../views/workspace.rs", "query.running", 2),
     ("../views/workspace.rs", "resultFind.openLabel", 1),
     ("../views/workspace.rs", "select.noMatches", 1),
-    ("../views/connections_home.rs", "common.copy", 1),
+    ("../views/home/mcp_promo_bar.rs", "connWin.home.aiIntegration.copy", 1),
+    ("../views/home/shortcut_footer.rs", "keymap.action.formatSql", 1),
     (
         "../views/connections_home.rs",
         "common.importConnections",
@@ -275,7 +284,6 @@ const PINNED: &[(&str, &str, usize)] = &[
         "connWin.home.status.offline",
         1,
     ),
-    ("../views/connections_home.rs", "keymap.action.formatSql", 1),
     ("../views/navigation.rs", "common.newQuery", 1),
     ("../views/navigation.rs", "main.ctx.disconnect", 1),
     ("../views/navigation.rs", "query.objectTree.noObjects", 1),

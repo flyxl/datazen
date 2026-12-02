@@ -374,6 +374,16 @@ fn derived_value_prefers_override_then_current() {
     let runtime = rt(scene.clone());
     assert_eq!(text_under(&runtime, "type-suggestion-input-c"), "VARCHAR(100)");
     assert_eq!(text_under(&runtime, "type-suggestion-input-d"), "VARCHAR(50)");
+    let elements = runtime.elements();
+    let field_index = elements.iter()
+        .position(|element| element.key.as_deref() == Some("type-suggestion-input-c"))
+        .expect("the read-only type field is mounted");
+    let field = &elements[field_index];
+    let value = elements.iter()
+        .find(|element| element.parent == Some(field_index) && element.text.is_some())
+        .expect("the field contains a separate text line");
+    let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.0;
+    assert!((middle(value.rect) - middle(field.rect)).abs() <= 0.5);
     // A host override for (t, c) wins for that row only.
     let mut scene = scene;
     scene.overrides = vec![ColumnTypeOverrideVm {

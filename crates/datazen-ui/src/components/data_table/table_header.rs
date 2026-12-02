@@ -68,6 +68,7 @@ const CELL_PAD: f32 = 12.0;
 const CELL_GAP: f32 = 8.0;
 const GRIP_WIDTH: f32 = 5.0;
 const SORT_GLYPH: f32 = 16.0;
+const SORT_BADGE_SIZE: f32 = 16.0;
 
 /// `ColumnDef` from the React props.
 #[derive(Clone, Debug, Default)]
@@ -593,9 +594,9 @@ impl<S: 'static> TableHeader<S> {
                         cell = cell.child(
                             text((position + 1).to_string())
                                 .key(format!("{key}-sort-position-{col_index}"))
-                                .font(k.ty.text_xsmall_medium)
+                                .font(k.ty.text_xsmall_medium.lh(SORT_BADGE_SIZE))
                                 .color(c.text_accent)
-                                .size(16.0, 16.0)
+                                .size(SORT_BADGE_SIZE, SORT_BADGE_SIZE)
                                 .align(Align::Center)
                                 .fill(k.alpha(c.bg_accent, 0.15))
                                 .radius(k.radius.sm)

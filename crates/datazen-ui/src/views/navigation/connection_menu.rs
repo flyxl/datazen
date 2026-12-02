@@ -1,4 +1,4 @@
-//! Scoped New Query and read-only Copy Name for Native connection rows.
+//! Context actions for saved and active Native connection rows.
 use std::rc::Rc;
 use datazen_ui_api::{ConnectionProfile, native_connection_folders::{NativeFolderView, NativeNavigatorEdit}};
 use rune::{El, PointerPress};
@@ -21,6 +21,7 @@ pub(crate) struct Request {
     delete_live_scope: Option<Option<datazen_ui_api::native_sql_close::Owner>>,
     filter_live: Option<datazen_ui_api::native_sql_close::Owner>,
     disconnect: Option<DisconnectTarget>,
+    shown_rename: bool,
     shown_prefix_items: (bool, bool),
     lease: Rc<()>,
     origin_key: String,
@@ -123,6 +124,7 @@ pub(crate) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, orig
             filter_live: rendered_filter_live.clone().filter(|owner|
                 super::saved_object_filter::scope(state, &id, &shown_name).as_ref() == Some(owner)),
             disconnect: rendered_disconnect.clone().filter(|target| disconnect_target(state, &id).as_ref() == Some(target)),
+            shown_rename: state.can_start_connection_rename(&id),
             shown_prefix_items: (false, false),
             lease: Rc::new(()),
             origin_key: origin_key.clone(),
@@ -266,6 +268,20 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if let Some((snapshot, pinned)) = &request.pinned {
         menu = menu.separator().item(manage_menu(request, snapshot, *pinned));
     }
+    if request.shown_rename && state.can_start_connection_rename(&request.id) {
+        let rename_lease = request.lease.clone();
+        menu = menu.separator().item(Item::new(t("navigator.connection.rename"))
+            .lead(rune::icon(&crate::icons::ICON_PENCIL, 14.0)
+                .key("navigator-rename-connection").a11y_hidden())
+            .on_select(move |state| {
+                let Some(request) = consume(state, &rename_lease) else { return };
+                if current(state, &request)
+                    && Rc::ptr_eq(&request.shown_inventory, &state.navigator_saved_delete.inventory_revision())
+                {
+                    state.start_connection_rename(&request.id);
+                }
+            }));
+    }
     let _ = menu.on_close(move |state| { let _ = consume(state, &close_lease); })
         .build(kit(dark), layer);
 }
@@ -393,7 +409,7 @@ mod tests {
     fn old_actions_cannot_consume_a_new_opening_for_the_same_profile() {
         let mut state = AppState::default();
         let request = || Request { section: Section::Connections, connection: None,
-            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, disconnect: None, shown_prefix_items: (false, false), lease: Rc::new(()), origin_key: "nav-conn-same".into(), pinned: None, manage_open: false, server_open: false, server_scope: None, shown_inventory: Rc::new(()) };
+            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, disconnect: None, shown_rename: false, shown_prefix_items: (false, false), lease: Rc::new(()), origin_key: "nav-conn-same".into(), pinned: None, manage_open: false, server_open: false, server_scope: None, shown_inventory: Rc::new(()) };
         let old = request();
         state.navigator_connection_menu = Some(request());
         assert!(consume(&mut state, &old.lease).is_none());

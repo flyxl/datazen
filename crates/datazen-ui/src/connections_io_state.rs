@@ -71,16 +71,22 @@ impl ConnectionRename {
 }
 
 impl AppState {
-    pub(crate) fn start_connection_rename(&mut self, id: &str) {
-        if self.active != crate::Section::Connections
-            || self.connection_dialog_open || self.import_dialog_open
-            || self.connection_rename.is_some() || self.connect_loading.is_some() || self.connection_is_open(id)
-            || crate::views::navigator_saved_delete::in_flight(self)
-            || !self.desktop.supports_connection_rename()
-            || !self.desktop_connections.as_ref().is_some_and(|rows| {
+    pub(crate) fn can_start_connection_rename(&self, id: &str) -> bool {
+        self.active == crate::Section::Connections
+            && !self.connection_dialog_open && !self.import_dialog_open
+            && self.connection_rename.is_none() && self.connect_loading.is_none()
+            && !self.connection_is_open(id)
+            && !crate::views::navigator_saved_delete::in_flight(self)
+            && self.desktop.supports_connection_rename()
+            && self.desktop_connections.as_ref().is_some_and(|rows| {
                 rows.iter().filter(|row| row.id == id).count() == 1
             })
-        { return; }
+    }
+
+    pub(crate) fn start_connection_rename(&mut self, id: &str) {
+        if !self.can_start_connection_rename(id) {
+            return;
+        }
         let (name, token, error) = match self.desktop.begin_saved_connection_rename(id) {
             Ok((name, token)) => (name, Some(token), None),
             Err(error) => (String::new(), None, Some(error)),
