@@ -2797,6 +2797,18 @@ class OfflineJourneys:
             return next(node["rect"] for node in snapshot["elements"]
                         if node.get("key") == wanted and not node.get("exiting"))
 
+        for key, caption in [
+            ("er-badge-customers-0-PK", "PK"), ("er-badge-inventory-1-FK", "FK"),
+            ("er-badge-inventory-2-FK", "FK"), ("er-badge-warehouse-0-PK", "PK"),
+            ("er-badge-warehouse-1-PK", "PK"),
+        ]:
+            self.expect_rendered(stats, key=key, text=caption, within="er-canvas")
+        self.expect_rendered(stats, key="er-relationship-legend", within="er-page")
+        self.assertEqual(geometry(stats, "er-canvas"), geometry(stats, "er-page"))
+        self.assertGreater(geometry(stats, "er-canvas")[3], 650)
+        self.assertGreater(geometry(stats, "er-viewport-controls")[1],
+                           geometry(stats, "er-diagram-search")[1] + 450)
+
         drag = {**tap(6.2, "er-title-inventory"), "type": "drag", "dx": 45, "dy": 110, "dur": .7}
         moved = self.replay([*opened, drag], until=8.1)
         self.expect_rendered(moved, key=edge_key, within="er-canvas")
