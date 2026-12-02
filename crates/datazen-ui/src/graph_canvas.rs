@@ -3,6 +3,7 @@ use std::{collections::HashMap, rc::Rc};
 use rune::{Color, El, Phase, Shape, Tx, canvas, col, row, text, tok::type_};
 
 mod label_placement;
+mod minimap;
 
 pub const CARD_WIDTH: f32 = 200.0;
 const HEADER: f32 = 29.0;
@@ -101,6 +102,18 @@ pub struct GraphDecorations {
     pub edge: Option<Color>,
     pub badges: HashMap<GraphAnchor, Vec<GraphBadge>>,
     pub column_count: bool,
+    /// Size from the canvas's actual last draw; omitted for consumers without viewport decoration.
+    pub viewport_size: Option<[f32; 2]>,
+    pub dots: Option<Color>,
+    pub minimap: Option<GraphMinimapStyle>,
+}
+
+#[derive(Clone)]
+pub struct GraphMinimapStyle {
+    pub label: String,
+    pub background: Color,
+    pub nodes: Color,
+    pub viewport: Color,
 }
 
 #[derive(Clone, Copy)]
@@ -118,6 +131,7 @@ pub enum GraphAction {
     DragAnchor{from:GraphAnchor,phase:GraphDrag,point:[f32;2],distance:f32,available:Rc<[GraphAnchor]>},
     DragNode{node:String,position:GraphPoint,zoom:f32,phase:GraphDrag,delta:GraphPoint},
     DragViewport{viewport:GraphViewport,phase:GraphDrag,delta:GraphPoint},
+    DragMinimap{initial:GraphViewport,target:Option<GraphViewport>,phase:GraphDrag},
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GraphDrag { Begin, Move, End, Cancel }
@@ -132,7 +146,7 @@ pub struct GraphInteraction {
     owner:Option<u64>, size:[f32;2], canvas:[f32;4], anchors:HashMap<GraphAnchor,[f32;4]>,
     drag:Option<DragOrigin>, pub armed:Option<GraphAnchor>, link_preview:Option<GraphLinkPreview>,
 }
-enum DragOrigin { Node(String,GraphPoint,f32), Viewport(GraphViewport), Anchor(GraphAnchor) }
+enum DragOrigin { Node(String,GraphPoint,f32), Viewport(GraphViewport), Minimap(GraphViewport), Anchor(GraphAnchor) }
 impl GraphInteraction {
     pub fn size(&self)->[f32;2] { self.size }
     pub fn reset(&mut self){*self=Self::default();}
@@ -209,6 +223,19 @@ impl GraphInteraction {
                     Some(GraphAction::Viewport{viewport})
                 }
             },
+            GraphAction::DragMinimap{initial,target,phase}=>match phase {
+                GraphDrag::Begin=>{
+                    self.link_preview=None;
+                    self.drag=Some(DragOrigin::Minimap(initial));
+                    target.map(|viewport|GraphAction::Viewport{viewport})
+                }
+                _=>{
+                    let Some(DragOrigin::Minimap(original))=self.drag else{return None;};
+                    if matches!(phase,GraphDrag::End|GraphDrag::Cancel){self.drag=None;}
+                    let next=if phase==GraphDrag::Cancel{Some(original)}else{target};
+                    next.map(|viewport|GraphAction::Viewport{viewport})
+                }
+            },
             action @ GraphAction::Viewport{..}=>{self.link_preview=None;Some(action)}
             action=>Some(action),
         }
@@ -269,6 +296,53 @@ fn phase(d:&rune::Drag)->GraphDrag{
 fn emit<S:'static>(h:&GraphEventHandler<S>,s:&mut S,tx:&mut Tx,owner:u64,action:GraphAction){
     h(s,GraphEvent{owner,action},tx);
 }
+// Background geometry is screen-capped and follows the real graph camera.
+fn dotted_background(color:Color,size:[f32;2],view:GraphViewport)->Option<Shape>{
+    let [w,h]=size;
+    if !w.is_finite()||!h.is_finite()||w<=0.0||h<=0.0||!view.zoom.is_finite(){return None;}
+    let step=(20.0*view.zoom).max(12.0).max((w*h/4096.0).sqrt());
+    let mut dots=Shape::new();
+    for y in 0..=((h/step).min(128.0) as usize){
+        for x in 0..=((w/step).min(192.0) as usize){
+            let [a,b]=[x as f32*step+view.pan_x.rem_euclid(step),y as f32*step+view.pan_y.rem_euclid(step)];
+            dots=dots.fill(vec![[a,b-0.75],[a+0.75,b],[a,b+0.75],[a-0.75,b]],color);
+        }
+    }
+    Some(dots)
+}
+
+fn render_minimap<S:'static>(view:&GraphView, style:&GraphMinimapStyle, metrics:GraphMetrics,
+    viewport_size:[f32;2], event:GraphEventHandler<S>)->Option<El>{
+    if viewport_size[0]<390.0||viewport_size[1]<255.0{return None;}
+    let size=[200.0_f32.min(viewport_size[0]*0.33),150.0_f32.min(viewport_size[1]*0.35)];
+    let map=minimap::Minimap::new(&view.nodes,metrics,size)?;
+    let rect_points=|[x,y,w,h]:[f32;4]|vec![[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]];
+    let mut shape=Shape::new();
+    for n in &view.nodes{
+        let [x,y]=map.project([n.position.x,n.position.y]);
+        let [w,h]=[metrics.width*map.scale,n.height_with(metrics)*map.scale];
+        let tone=if n.selected{style.viewport}else{style.nodes};
+        shape=shape.fill(vec![[x,y],[x+w,y],[x+w,y+h],[x,y+h]],tone);
+    }
+    if let Some(rect)=map.rectangle(view.viewport,viewport_size){
+        shape=shape.stroke(rect_points(rect),1.0,style.viewport);
+    }
+    let owner=view.owner;let viewport=view.viewport;let wheel=event.clone();
+    Some(col().key(format!("{}-minimap",view.key_prefix)).label(style.label.clone())
+        .pin(None,None,Some(12.0),Some(12.0)).size(size[0],size[1]).radius(6.0)
+        .fill(style.background).border(1.0,style.nodes).clip_soft(0.0)
+        .child(canvas(shape).w_full().h_full().a11y_hidden())
+        .on_drag(move |s,d,tx|emit(&event,s,tx,owner,GraphAction::DragMinimap{
+            initial:viewport,target:map.center([d.x,d.y],viewport_size,viewport.zoom),phase:phase(d),
+        }))
+        .on_wheel(move |s,e,tx|{
+            let zoom=viewport.zoom*(-e.dy*0.003).exp();
+            if let Some(viewport)=map.center([e.x,e.y],viewport_size,zoom){
+                emit(&wheel,s,tx,owner,GraphAction::Viewport{viewport});true
+            }else{false}
+        }))
+}
+
 /// This same Rune element tree serves mounted ER and Query Builder.
 pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPort<S>)->El {
     render_decorated_graph(view, palette, port, &GraphDecorations::default())
@@ -400,13 +474,24 @@ pub fn render_decorated_graph<S:'static>(
         }
         world=world.child(match &port.decorate_node{Some(decorate)=>decorate(&id,card),None=>card});
     }
-    let mut layers=vec![world];
+    let refresh_measure=decor.viewport_size.is_some();
+    let mut layers=Vec::new();
+    if let (Some(size), Some(color))=(decor.viewport_size,decor.dots){
+        if let Some(dots)=dotted_background(color,size,viewport) {
+            layers.push(canvas(dots).key(format!("{prefix}-dots")).absolute(0.0,0.0)
+                .size(size[0],size[1]).a11y_hidden());
+        }
+    }
+    layers.push(world);
     if let Some(p)=view.link_preview.as_ref().filter(|p|available.contains(&p.source)) {
         let x = p.start.x.min(p.end.x)-3.0;
         let y = p.start.y.min(p.end.y)-3.0;
         let shape=Shape::new().stroke(vec![[p.start.x-x,p.start.y-y],[p.end.x-x,p.end.y-y]],2.0,palette.accent);
         layers.push(canvas(shape).key(format!("{prefix}-link-preview")).a11y_hidden().absolute(x,y)
             .size((p.start.x-p.end.x).abs()+6.0,(p.start.y-p.end.y).abs()+6.0));
+    }
+    if let (Some(size),Some(style))=(decor.viewport_size,decor.minimap.as_ref()){
+        layers.extend(render_minimap(view,style,m,size,port.event.clone()));
     }
     let pan=port.event.clone();let measure=port.event.clone();let wheel=port.event.clone();let pinch=port.event.clone();
     col().key(format!("{prefix}-canvas")).w_full().h_full().clip_soft(0.0).fill(palette.background)
@@ -415,7 +500,7 @@ pub fn render_decorated_graph<S:'static>(
         }))
         .on_drawn_layout_tx(move |s,rect,tx|{
             emit(&measure,s,tx,owner,GraphAction::MeasureCanvas{rect});
-            tx.live_only();
+            if !refresh_measure { tx.live_only(); }
         })
         .on_wheel(move |s,e,tx|{
             let adjusted=if e.mods.cmd||e.mods.ctrl{viewport.zoom_at((-e.dy*0.003).exp(),e.x,e.y)}
