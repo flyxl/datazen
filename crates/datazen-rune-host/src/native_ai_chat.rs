@@ -90,7 +90,9 @@ impl NativeAiChat {
         let cancel = CancellationToken::new();
         let turn_cancel = cancel.clone();
         let host = Arc::clone(&self.host);
-        let target = self.host.bind(request.target.as_ref());
+        let target = self
+            .host
+            .bind(request.connection_id.as_deref(), request.target.clone());
         let (tx, updates) = mpsc::sync_channel(64);
         thread::Builder::new()
             .name("datazen-native-ai".into())

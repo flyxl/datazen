@@ -15,7 +15,6 @@ use datazen_ui_api::{
     native_ai_profiles::NativeAiProfileEdit,
     native_approvals::{ApprovalDecision, ApprovalEvent, ApprovalOutcome},
     AdapterDelivery, AdapterJob, AiWriteProposal, BuiltinLanguage, DesktopAdapter,
-    NativeQueryDatabase,
 };
 use serde_json::{json, Value};
 
@@ -136,18 +135,12 @@ fn native_agent_proposes_denies_and_executes_an_exact_write_once() {
 }
 
 fn propose(adapter: &mut LiveAdapter) -> AiWriteProposal {
-    let target = adapter.native_query_database_context().unwrap().current;
-    assert_eq!(
-        target,
-        NativeQueryDatabase {
-            connection_id: "review-fixture".into(),
-            database: "main".into()
-        }
-    );
+    assert!(adapter.native_query_database_context().is_none());
     let id = adapter
         .begin_native_ai_chat(NativeAiChatRequest {
             language: BuiltinLanguage::English,
-            target: Some(target),
+            connection_id: Some("review-fixture".into()),
+            target: None,
             agent: true,
             messages: vec![NativeAiMessage {
                 role: NativeAiRole::User,
@@ -188,6 +181,8 @@ fn propose(adapter: &mut LiveAdapter) -> AiWriteProposal {
         })
         .unwrap();
     assert_eq!(proposal.sql, SQL);
+    assert_eq!(proposal.connection_id, "review-fixture");
+    assert_eq!(proposal.database, "main");
     assert!(proposal.apply_allowed);
     proposal
 }

@@ -45,7 +45,7 @@ class FixtureProvider(BaseHTTPRequestHandler):
             delta = {"content": "A write review is ready."}
             finish = "stop"
         else:
-            tools = request["tools"]
+            tools = request.get("tools", [])
             if [tool["function"]["name"] for tool in tools] != ["propose_write"]:
                 self.send_error(400)
                 return
