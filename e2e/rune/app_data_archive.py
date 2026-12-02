@@ -23,7 +23,7 @@ class AppDataArchive(native.NativeJourneys):
         self.db = self.profile / "customers.sqlite"
         fixture(self.store, self.db)
         self.config = self.profile / "settings.json"
-        self.saved = {"ui": {"language": "en", "queryMaxRows": 37}}
+        self.saved = {"ui": {"language": "en", "queryMaxRows": 37, "themeMode": "light"}}
         self.config.write_text(json.dumps(self.saved), encoding="utf-8")
         self.archive = self.root / "app-data.zip"
         self.log = self.profile / "logs" / "fixture.log"
@@ -104,6 +104,25 @@ class AppDataArchive(native.NativeJourneys):
             self.assertEqual(database.execute("SELECT value FROM archive_preserve").fetchone(), ("external",))
         self.assertFalse(marker.exists())
 
+    @unittest.skipIf(IN_WINDOW_TOOLS_MENU, "uses the macOS menu's separate native focus scope")
+    def test_dark_archive_dialogs_return_focus_to_databases(self):
+        self.config.write_text('{"ui":{"language":"en","themeMode":"dark"}}', encoding="utf-8")
+        opener = tap(.45, "rail-connections")
+        exported = self.replay([
+            opener, *self.pick("export-config", self.archive),
+            {"t": 3.7, "type": "key", "name": "Escape"},
+        ], until=4.3, size="960x640")
+        self.assertTrue(self.archive.is_file())
+        self.assertFalse(visible(exported, key=NOTICE))
+        self.assert_shell_focused(exported, "rail-connections")
+        dismissed = self.replay([
+            opener, *self.pick("import-config", self.archive),
+            {"t": 2.7, "type": "key", "name": "Escape"},
+        ], until=3.3, size="960x640")
+        self.assertFalse(visible(dismissed, key="app-data-restore-confirm"))
+        self.assertFalse((self.profile / ".rune-app-restore").exists())
+        self.assert_shell_focused(dismissed, "rail-connections")
+
     def test_invalid_archive_and_key_mismatch_show_copyable_result(self):
         self.add_encrypted_password()
         self.replay(self.pick("export-config", self.archive), until=3.3)
@@ -139,4 +158,5 @@ if __name__ == "__main__":
     unittest.main(argv=[__file__, *(tests or [
         "AppDataArchive.test_success_cancel_and_deferred_restore",
         "AppDataArchive.test_invalid_archive_and_key_mismatch_show_copyable_result",
+        "AppDataArchive.test_dark_archive_dialogs_return_focus_to_databases",
     ])], verbosity=2)
