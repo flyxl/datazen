@@ -1,5 +1,5 @@
 //! Shared native graph canvas: view model, geometry and gestures, with no SQL or database policy.
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::{HashMap, HashSet}, rc::Rc};
 use rune::{Color, El, Phase, Shape, Tx, canvas, col, row, text, tok::type_};
 
 mod label_placement;
@@ -102,6 +102,8 @@ pub struct GraphDecorations {
     pub edge: Option<Color>,
     pub badges: HashMap<GraphAnchor, Vec<GraphBadge>>,
     pub column_count: bool,
+    pub read_only_ports: bool,
+    pub relationship_label_tone: Option<Color>,
     /// Size from the canvas's actual last draw; omitted for consumers without viewport decoration.
     pub viewport_size: Option<[f32; 2]>,
     pub dots: Option<Color>,
@@ -277,6 +279,11 @@ pub fn edge_points_with(view: &GraphView, edge: &GraphEdge, metrics: GraphMetric
     let y=from.position.y.min(to.position.y)-16.0;
     Some(vec![[a,ay],[a+sign*12.0,ay],[a+sign*12.0,y],[b-sign*12.0,y],[b-sign*12.0,by],[b,by]])
 }
+fn touched_read_only_ports(view: &GraphView, metrics: GraphMetrics) -> HashSet<&GraphAnchor> {
+    view.edges.iter().filter(|edge| edge_points_with(view,edge,metrics).is_some())
+        .flat_map(|edge| [&edge.from, &edge.to]).collect()
+}
+
 fn unique_node<'a>(view:&'a GraphView,id:&str)->Option<&'a GraphNode>{
     let mut iter=view.nodes.iter().filter(|n|n.id==id);
     let found=iter.next()?;iter.next().is_none().then_some(found)
@@ -363,6 +370,7 @@ pub fn render_decorated_graph<S:'static>(
     let card_bounds:Vec<_>=view.nodes.iter()
         .map(|n|label_placement::Rect(n.position.x,n.position.y,m.width,n.height_with(m))).collect();
     let mut chip_bounds=Vec::new();
+    let visible_ports=if decor.read_only_ports{touched_read_only_ports(view,m)}else{HashSet::new()};
     for edge in &view.edges {
         let Some(points)=edge_points_with(view,edge,m) else{continue;};
         let min_x=points.iter().map(|p|p[0]).fold(f32::INFINITY,f32::min)-8.0;
@@ -382,9 +390,19 @@ pub fn render_decorated_graph<S:'static>(
             let Some(bounds @ label_placement::Rect(x,y,w,h))=
                 label_placement::place(label,&points,&card_bounds,&chip_bounds) else { continue; };
             chip_bounds.push(bounds);
+            let mut title=text(label.to_owned()).w(w-8.0).truncate();
+            if !edge.selectable {
+                if let Some(tone)=decor.relationship_label_tone{
+                    title=title.key(format!("{prefix}-relation-caption-{}",edge.id))
+                        .font(rune::tok::TextStyle::new(10.0,400.0)).color(tone);
+                }else{
+                    title=title.font(type_::LABEL).color(palette.text);
+                }
+            }else{
+                title=title.font(type_::LABEL).color(palette.text);
+            }
             let mut chip=row().absolute(x,y).size(w,h).px(4.0).center_y().radius(3.0)
-                .fill(palette.background).child(text(label.to_owned()).font(type_::LABEL)
-                    .color(palette.text).w(w-8.0).truncate());
+                .fill(palette.background).child(title);
             if edge.selectable {
                 let emit_event=port.event.clone();let id=edge.id.clone();
                 let key=format!("{prefix}-edge-label-{}",edge.id);
@@ -474,6 +492,30 @@ pub fn render_decorated_graph<S:'static>(
         }
         world=world.child(match &port.decorate_node{Some(decorate)=>decorate(&id,card),None=>card});
     }
+    if decor.read_only_ports {
+        let ink=decor.edge.unwrap_or(palette.accent);
+        let outline=palette.card.mix(palette.text,0.65);
+        let dot=|id:&str,slot:&str,side:&str,x:f32,y:f32,r:f32| row()
+            .key(format!("{prefix}-port-{id}-{slot}-{side}")).absolute(x-r,y-r)
+            .size(r*2.0,r*2.0).radius(r).fill(ink).border(0.8,outline).a11y_hidden();
+        for n in &view.nodes {
+            let id=&n.id;
+            let left=n.position.x;let right=left+m.width;
+            let centre=n.position.y+n.height_with(m)*0.5;
+            // These are the mirrored node-level fallback marks, like React.
+            world=world.child(dot(id,"node","left",left,centre,3.2))
+                .child(dot(id,"node","right",right,centre,3.2));
+            if n.summary.is_some(){continue;}
+            for(i,c)in n.columns.iter().enumerate(){
+                let a=GraphAnchor{node:id.clone(),column:Some(c.id.clone())};
+                if !visible_ports.contains(&a){continue;}
+                let Some(y)=anchor_y(n,&a,m) else{continue;};
+                let slot=i.to_string();
+                world=world.child(dot(id,&slot,"left",left,y,2.9))
+                    .child(dot(id,&slot,"right",right,y,2.9));
+            }
+        }
+    }
     let refresh_measure=decor.viewport_size.is_some();
     let mut layers=Vec::new();
     if let (Some(size), Some(color))=(decor.viewport_size,decor.dots){
@@ -522,6 +564,18 @@ mod tests {
             selected:false,removable:false }
     }
     fn anchor(node:&str)->GraphAnchor { GraphAnchor{node:node.into(),column:Some("id".into())} }
+    #[test]
+    fn read_only_relation_ports_are_only_touched_valid_rows() {
+        let ports=vec![node("a",0.0,0.0),node("b",300.0,100.0),node("unused",300.0,220.0)];
+        let ok=GraphEdge{id:"valid".into(),from:anchor("a"),to:anchor("b"),label:None,selectable:false,selected:false};
+        let mut bad=ok.clone();bad.id="hidden".into();bad.to.column=Some("not-a-column".into());
+        let graph=GraphView{owner:1,key_prefix:"er".into(),viewport:GraphViewport::default(),
+            nodes:ports,edges:vec![ok,bad],armed:None,link_preview:None};
+        let visible=touched_read_only_ports(&graph,GraphMetrics::default());
+        assert_eq!(visible,HashSet::from([&graph.edges[0].from,&graph.edges[0].to]));
+        assert!(!visible.contains(&anchor("unused")));
+    }
+
     #[test]
     fn minimap_tracks_real_cards_and_viewport_and_cancel_restores_camera() {
         let nodes = vec![node("a",0.0,0.0), node("b",300.0,120.0)];
