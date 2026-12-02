@@ -280,6 +280,14 @@ impl AiChatPanelState {
         &mut self.area
     }
 
+    pub(crate) fn take_sent_messages(&mut self) -> Vec<AiSentMessage> {
+        std::mem::take(&mut self.sent_messages)
+    }
+
+    pub(crate) fn take_cancelled_request_ids(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.cancelled_request_ids)
+    }
+
     pub fn sent_messages(&self) -> &[AiSentMessage] {
         &self.sent_messages
     }
@@ -671,6 +679,7 @@ impl AiChatPanelState {
     /// notice, and forget the request id.
     pub fn clear_chat(&mut self) {
         self.clear_chat_presses += 1;
+        self.cancel_in_flight();
         self.list.set_messages(Vec::new());
         self.list.set_streaming(false);
         self.list.set_stream_content(String::new());

@@ -1,0 +1,493 @@
+//! Exact, one-time native AI write reviews, bound to the original live attachment.
+use std::{
+    collections::HashMap,
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
+    thread,
+};
+
+use chrono::{DateTime, Utc};
+use datazen::ai::write_proposal::{
+    sql_hash, ApplyWriteRequest, WriteProposalRequest, WriteProposalStore,
+};
+use datazen::connection::{application::ConnectionService, domain::NamespaceTarget};
+use datazen::execution::application::ConnectionUseCases;
+use datazen::execution::{
+    application::requests::{CommandCall, ExecuteAtTargetRequest},
+    IdempotentOperation,
+};
+use datazen_ui_api::{
+    native_approvals::{
+        ApprovalDecision, ApprovalError, ApprovalEvent, ApprovalOutcome, PendingApproval,
+    },
+    NativeQueryDatabase,
+};
+use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    super::{
+        live_query_command, native_safe_mode, ConnectionId, Counter, ExecutionTarget, LiveSession,
+        QueuedSqlAdmission, QueuedSqlOwner, RuntimeConnectionUseCases,
+    },
+    permits_review,
+};
+use crate::{
+    ai_profiles::NativeAiProfileStore, backend::HostProfiles,
+    native_approval_bridge::ApprovalBridge,
+};
+
+const MAX_PENDING: usize = 32;
+
+#[derive(Clone)]
+pub(super) struct Target {
+    pub(super) database: NativeQueryDatabase,
+    owner: Arc<QueuedSqlOwner>,
+}
+
+#[derive(Clone)]
+struct Pending {
+    turn: String,
+    model_id: String,
+    target: Target,
+    profile_digest: [u8; 32],
+    revision: u64,
+    hash: String,
+    expires_at: DateTime<Utc>,
+}
+
+pub(super) struct ReviewHost {
+    data_dir: PathBuf,
+    model_profiles: NativeAiProfileStore,
+    approvals: ApprovalBridge,
+    service: Arc<ConnectionService>,
+    session: Arc<Mutex<LiveSession>>,
+    runtime: Arc<RuntimeConnectionUseCases>,
+    profiles: Arc<HostProfiles>,
+    settings: Arc<Mutex<serde_json::Value>>,
+    store: WriteProposalStore,
+    pending: Mutex<HashMap<String, Pending>>,
+    applying: AtomicBool,
+}
+
+impl ReviewHost {
+    pub(super) fn new(
+        data_dir: PathBuf,
+        model_profiles: NativeAiProfileStore,
+        approvals: ApprovalBridge,
+        service: Arc<ConnectionService>,
+        session: Arc<Mutex<LiveSession>>,
+        runtime: Arc<RuntimeConnectionUseCases>,
+        profiles: Arc<HostProfiles>,
+        settings: Arc<Mutex<serde_json::Value>>,
+    ) -> Self {
+        Self {
+            data_dir,
+            model_profiles,
+            approvals,
+            service,
+            session,
+            runtime,
+            profiles,
+            settings,
+            store: WriteProposalStore::new(),
+            pending: Mutex::new(HashMap::new()),
+            applying: AtomicBool::new(false),
+        }
+    }
+
+    pub(super) fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    pub(super) fn model_profiles(&self) -> &NativeAiProfileStore {
+        &self.model_profiles
+    }
+
+    pub(super) fn bind(&self, target: Option<&NativeQueryDatabase>) -> Option<Target> {
+        let target = target?;
+        if !safe_identity(&target.connection_id) || !safe_identity(&target.database) {
+            return None;
+        }
+        let live = self.session.lock().ok()?;
+        let owner = QueuedSqlAdmission::snapshot(&live)?;
+        if !live.allows_query_database(target)
+            || !live
+                .driver
+                .as_ref()?
+                .command_definitions()
+                .iter()
+                .any(|entry| entry.id == "execute")
+        {
+            return None;
+        }
+        Some(Target {
+            database: target.clone(),
+            owner: Arc::new(owner),
+        })
+    }
+
+    fn still_attached(&self, target: &Target) -> bool {
+        self.session.lock().is_ok_and(|live| {
+            live.allows_query_database(&target.database)
+                && QueuedSqlAdmission::snapshot(&live).as_ref() == Some(target.owner.as_ref())
+        })
+    }
+
+    pub(super) async fn propose(
+        &self,
+        turn: &str,
+        model_id: &str,
+        target: &Target,
+        sql: String,
+        previous_sql: Option<String>,
+        cancel: &CancellationToken,
+    ) -> Result<(), ApprovalError> {
+        self.validate_model(model_id)?;
+        let config = self.profile(target).await?;
+        let policy = self.safe_mode()?;
+        let request = WriteProposalRequest {
+            connection_id: target.database.connection_id.clone(),
+            database: target.database.database.clone(),
+            sql,
+            previous_sql,
+        };
+        let proposal = self
+            .store
+            .propose(&request, &config, policy, Utc::now())
+            .map_err(|_| ApprovalError)?;
+        let id = proposal.proposal_id.clone();
+        let publish = || {
+            let wire = serde_json::to_value(&proposal).map_err(|_| ApprovalError)?;
+            let displayed = serde_json::from_value(wire).map_err(|_| ApprovalError)?;
+            let record = Pending {
+                turn: turn.into(),
+                model_id: model_id.into(),
+                target: target.clone(),
+                profile_digest: profile_digest(&config)?,
+                revision: self.profiles.revision_of(&target.database.connection_id),
+                expires_at: DateTime::parse_from_rfc3339(&proposal.expires_at)
+                    .map_err(|_| ApprovalError)?
+                    .with_timezone(&Utc),
+                hash: proposal.sql_hash.clone(),
+            };
+            self.retire_unavailable();
+            let mut pending = self.pending.lock().map_err(|_| ApprovalError)?;
+            if cancel.is_cancelled() || pending.len() >= MAX_PENDING || !self.still_attached(target)
+            {
+                return Err(ApprovalError);
+            }
+            self.audit(&id, &record, "proposed", None)?;
+            self.approvals
+                .publish(ApprovalEvent::AiWriteProposed(displayed))?;
+            pending.insert(id.clone(), record);
+            Ok(())
+        };
+        let result = publish();
+        if result.is_err() {
+            let _ = self.store.deny(&id, Utc::now());
+        }
+        result
+    }
+
+    pub(super) fn retire_turn(&self, turn: &str) {
+        self.retire_matching(|record| record.turn == turn);
+    }
+
+    pub(super) fn retire_unavailable(&self) {
+        let now = Utc::now();
+        self.retire_matching(|record| {
+            now >= record.expires_at || !self.still_attached(&record.target)
+        });
+    }
+
+    fn retire_matching(&self, expired: impl Fn(&Pending) -> bool) {
+        let stale = self
+            .pending
+            .lock()
+            .map(|records| {
+                records
+                    .iter()
+                    .filter(|(_, value)| expired(value))
+                    .map(|(id, _)| id.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for id in stale {
+            if let Ok(mut pending) = self.pending.lock() {
+                if pending.remove(&id).is_some() {
+                    let _ = self.store.deny(&id, Utc::now());
+                    let _ = self.approvals.publish(ApprovalEvent::AiWriteRetired(id));
+                }
+            }
+        }
+    }
+
+    pub(super) fn submit(
+        self: Arc<Self>,
+        decision: ApprovalDecision,
+    ) -> Result<PendingApproval, ApprovalError> {
+        let (tx, rx) = mpsc::channel();
+        match decision {
+            ApprovalDecision::DenyAiWrite { proposal_id } => {
+                thread::Builder::new()
+                    .name("datazen-native-ai-deny".into())
+                    .spawn(move || {
+                        let result = self.deny(&proposal_id).map(|()| ApprovalOutcome::Resolved);
+                        let _ = tx.send(result);
+                    })
+                    .map_err(|_| ApprovalError)?;
+            }
+            ApprovalDecision::ApplyAiWrite {
+                proposal_id,
+                connection_id,
+                database,
+                sql,
+            } => {
+                self.applying
+                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                    .map_err(|_| ApprovalError)?;
+                let owner = Arc::clone(&self);
+                let spawn = thread::Builder::new()
+                    .name("datazen-native-ai-write".into())
+                    .spawn(move || {
+                        let release = Release(&owner.applying);
+                        let result = match tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build()
+                        {
+                            Ok(runtime) => runtime.block_on(owner.apply(ApplyWriteRequest {
+                                token: proposal_id,
+                                connection_id,
+                                database,
+                                sql,
+                            })),
+                            Err(_) => Err(ApprovalError),
+                        };
+                        drop(release);
+                        let _ = tx.send(result);
+                    });
+                if spawn.is_err() {
+                    self.applying.store(false, Ordering::Release);
+                    return Err(ApprovalError);
+                }
+            }
+            ApprovalDecision::Mcp { .. } => return Err(ApprovalError),
+        }
+        Ok(rx)
+    }
+
+    fn deny(&self, id: &str) -> Result<(), ApprovalError> {
+        let mut pending = self.pending.lock().map_err(|_| ApprovalError)?;
+        if let Some(record) = pending.remove(id) {
+            self.store.deny(id, Utc::now()).map_err(|_| ApprovalError)?;
+            // The decision takes effect even if the audit file becomes unavailable.
+            let _ = self.audit(id, &record, "denied", None);
+        }
+        Ok(())
+    }
+
+    async fn apply(&self, request: ApplyWriteRequest) -> Result<ApprovalOutcome, ApprovalError> {
+        let record = self
+            .pending
+            .lock()
+            .map_err(|_| ApprovalError)?
+            .get(&request.token)
+            .cloned()
+            .ok_or(ApprovalError)?;
+        let verified = self.verify_apply(&request, &record).await;
+        if verified.is_err() {
+            let _ = self.audit(&request.token, &record, "rejected", None);
+        }
+        verified?;
+        let stop = AtomicBool::new(false);
+        let ctx = crate::host_request_context();
+        let execution = self
+            .runtime
+            .issue_submission_token(ctx, IdempotentOperation::ExecuteAtTarget, None)
+            .await
+            .map_err(|_| ApprovalError)?;
+        if !self.still_attached(&record.target) {
+            return Err(ApprovalError);
+        }
+        let target = ExecutionTarget::new(
+            ConnectionId::new(record.target.database.connection_id.clone()),
+            NamespaceTarget::new(
+                Some(record.target.database.database.clone()),
+                None,
+                None,
+                Vec::new(),
+            ),
+        );
+        let result = self
+            .runtime
+            .execute_at_target(
+                ctx,
+                ExecuteAtTargetRequest {
+                    target,
+                    expected_config_revision: Counter::new(record.revision),
+                    call: CommandCall {
+                        command: "execute".into(),
+                        input: serde_json::json!({"sql": request.sql}),
+                    },
+                    idempotency_key: execution.idempotency_key,
+                },
+            )
+            .await;
+        let Ok(receipt) = result else {
+            let _ = self.audit(&request.token, &record, "execution_rejected", None);
+            return Err(ApprovalError);
+        };
+        let mut counts = Vec::new();
+        let output = live_query_command::capture(
+            &self.runtime,
+            &receipt.execution_id,
+            &stop,
+            |_| {},
+            |chunk| {
+                if chunk["kind"] == "statementMetadata" {
+                    counts.push(chunk["rowsAffected"].as_u64());
+                }
+                Ok(())
+            },
+        )
+        .await;
+        if output.is_err() {
+            let _ = self.audit(&request.token, &record, "execution_failed", None);
+            return Err(ApprovalError);
+        }
+        let row_count = (!counts.is_empty()).then_some(counts).and_then(|counts| {
+            counts
+                .into_iter()
+                .try_fold(0u64, |total, rows| total.checked_add(rows?))
+        });
+        let _ = self.audit(&request.token, &record, "applied", row_count);
+        Ok(ApprovalOutcome::AiWriteApplied { row_count })
+    }
+
+    async fn verify_apply(
+        &self,
+        request: &ApplyWriteRequest,
+        record: &Pending,
+    ) -> Result<(), ApprovalError> {
+        self.validate_model(&record.model_id)?;
+        if request.connection_id != record.target.database.connection_id
+            || request.database != record.target.database.database
+            || sql_hash(&request.sql) != record.hash
+        {
+            return Err(ApprovalError);
+        }
+        let config = self.profile(&record.target).await?;
+        if profile_digest(&config)? != record.profile_digest
+            || self.profiles.revision_of(&request.connection_id) != record.revision
+            || !self.still_attached(&record.target)
+        {
+            return Err(ApprovalError);
+        }
+        let mut pending = self.pending.lock().map_err(|_| ApprovalError)?;
+        if !pending.contains_key(&request.token) || Utc::now() >= record.expires_at {
+            return Err(ApprovalError);
+        }
+        self.audit(&request.token, record, "confirmed", None)?;
+        self.store
+            .apply(request, &config, self.safe_mode()?, Utc::now())
+            .map_err(|_| ApprovalError)?;
+        pending.remove(&request.token);
+        Ok(())
+    }
+
+    fn validate_model(&self, id: &str) -> Result<(), ApprovalError> {
+        if self
+            .model_profiles
+            .active_model_profile()
+            .is_ok_and(|model| model.is_some_and(|model| model.id == id && permits_review(&model)))
+        {
+            Ok(())
+        } else {
+            Err(ApprovalError)
+        }
+    }
+
+    async fn profile(
+        &self,
+        target: &Target,
+    ) -> Result<datazen_driver_api::ConnectionConfig, ApprovalError> {
+        if !self.still_attached(target) {
+            return Err(ApprovalError);
+        }
+        self.service
+            .get(
+                &crate::host_connection_scope(),
+                &target.database.connection_id,
+            )
+            .await
+            .map_err(|_| ApprovalError)?
+            .ok_or(ApprovalError)
+    }
+
+    fn safe_mode(&self) -> Result<bool, ApprovalError> {
+        self.settings
+            .lock()
+            .map(|settings| native_safe_mode(&settings))
+            .map_err(|_| ApprovalError)
+    }
+
+    fn audit(
+        &self,
+        id: &str,
+        record: &Pending,
+        decision: &str,
+        rows: Option<u64>,
+    ) -> Result<(), ApprovalError> {
+        let result = (|| {
+            let directory = self.data_dir.join("ai");
+            fs::create_dir_all(&directory)?;
+            let mut file = OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(directory.join("write-audit.jsonl"))?;
+            let mut line = serde_json::to_vec(&serde_json::json!({
+                "timestamp": Utc::now().to_rfc3339(), "proposalId": id,
+                "who": crate::host_request_context().principal_id.as_str(),
+                "connectionId": record.target.database.connection_id,
+                "databaseName": record.target.database.database,
+                "sqlHash": record.hash, "decision": decision, "rowCount": rows,
+            }))?;
+            line.push(b'\n');
+            file.write_all(&line)?;
+            file.sync_data()
+        })();
+        result.map_err(|_| {
+            let _ = self.approvals.publish(ApprovalEvent::AiWriteAuditFailed);
+            ApprovalError
+        })
+    }
+}
+
+struct Release<'a>(&'a AtomicBool);
+impl Drop for Release<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn safe_identity(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.trim() == value
+        && !value
+            .chars()
+            .any(|ch| ch.is_control() || matches!(ch, '/' | '\\'))
+}
+
+fn profile_digest(
+    config: &datazen_driver_api::ConnectionConfig,
+) -> Result<[u8; 32], ApprovalError> {
+    let config = serde_json::to_vec(config).map_err(|_| ApprovalError)?;
+    Ok(Sha256::digest(config).into())
+}

@@ -89,6 +89,8 @@ mod live_csv_import;
 mod live_prompts;
 #[path = "live_query_command.rs"]
 mod live_query_command;
+#[path = "native_ai_chat.rs"]
+mod native_ai_chat;
 #[path = "live_query_export.rs"]
 mod live_query_export;
 #[cfg(all(
@@ -849,6 +851,7 @@ pub struct LiveAdapter {
     /// The workflow registry use case over the workflow file (N13).
     workflows: Arc<WorkflowRegistry>,
     ai_profiles: crate::ai_profiles::NativeAiProfileStore,
+    native_ai_chat: Option<native_ai_chat::NativeAiChat>,
     workflow_history: Arc<crate::workflow_run_history::FileWorkflowRunHistory>,
     /// The snippets' file store (T3): reads answer from the loaded file,
     /// writes persist atomically.
@@ -2028,6 +2031,7 @@ impl LiveAdapter {
             tunnels: crate::live_tunnels::NativeTunnelFile::new(data_dir),
             workflows,
             ai_profiles: crate::ai_profiles::NativeAiProfileStore::new(data_dir),
+            native_ai_chat: None,
             workflow_history,
             snippets,
             favorites,
@@ -4748,7 +4752,35 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn supports_native_ai_chat(&self) -> bool {
+        true
+    }
+
+    fn begin_native_ai_chat(&mut self, request: datazen_ui_api::native_ai_chat::NativeAiChatRequest) -> Option<String> {
+        if self.native_ai_chat.is_none() {
+            self.native_ai_chat = native_ai_chat::NativeAiChat::new(
+                self.data_dir.clone(), self.ai_profiles.clone(), self.approvals.clone(), self.service.clone(),
+                self.session.clone(), self.runtime.clone(), self.profiles.clone(),
+                self.settings_document.clone(),
+            ).ok();
+        }
+        self.native_ai_chat.as_mut()?.begin(request)
+    }
+
+    fn cancel_native_ai_chat(&mut self, request_id: &str) {
+        if let Some(chat) = &mut self.native_ai_chat {
+            chat.cancel(request_id);
+        }
+    }
+
+    fn poll_native_ai_chat(&mut self) -> Vec<datazen_ui_api::native_ai_chat::NativeAiChatUpdate> {
+        self.native_ai_chat.as_mut().map_or_else(Vec::new, native_ai_chat::NativeAiChat::poll)
+    }
+
     fn native_approval_port(&mut self) -> Option<&mut dyn datazen_ui_api::native_approvals::NativeApprovalPort> {
+        if let Some(chat) = &self.native_ai_chat {
+            chat.retire_unavailable();
+        }
         Some(&mut self.approvals)
     }
 

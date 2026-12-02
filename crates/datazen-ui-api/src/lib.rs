@@ -3,6 +3,7 @@
 //! Hosts provide the [`DesktopAdapter`] implementation. The demo uses
 //! [`MemoryWorkspace`] for its in-memory data.
 
+pub mod native_ai_chat;
 pub mod native_ai_profiles;
 pub mod native_approvals;
 pub mod native_batch_export;
@@ -3748,6 +3749,20 @@ pub trait DesktopAdapter {
     }
 
     /// Main-window decisions for approval producers owned by this host.
+    fn supports_native_ai_chat(&self) -> bool {
+        false
+    }
+
+    fn begin_native_ai_chat(&mut self, _request: native_ai_chat::NativeAiChatRequest) -> Option<String> {
+        None
+    }
+
+    fn cancel_native_ai_chat(&mut self, _request_id: &str) {}
+
+    fn poll_native_ai_chat(&mut self) -> Vec<native_ai_chat::NativeAiChatUpdate> {
+        Vec::new()
+    }
+
     fn native_approval_port(&mut self) -> Option<&mut dyn native_approvals::NativeApprovalPort> {
         None
     }

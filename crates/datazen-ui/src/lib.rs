@@ -103,6 +103,7 @@ pub mod types;
 pub mod panel_close_notifier;
 // T385: the query-run request bridge (queryRunRequestStore.ts).
 mod global_query_history_state;
+mod native_ai_chat;
 mod native_query_format;
 mod query_editor_tabs;
 mod query_history_state;
