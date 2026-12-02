@@ -394,12 +394,24 @@ fn dotted_background(color:Color,size:[f32;2],view:GraphViewport)->Option<Shape>
     Some(dots)
 }
 
+fn minimap_dock_size(policy: GraphViewportPolicy, [w, h]: [f32; 2]) -> Option<[f32; 2]> {
+    if !w.is_finite() || !h.is_finite() { return None; }
+    if policy == GraphViewportPolicy::Standard {
+        return (w >= 390.0 && h >= 255.0)
+            .then_some([200.0_f32.min(w * 0.33), 150.0_f32.min(h * 0.35)]);
+    }
+    // Keep the mounted ER minimap usable at the width where the generic
+    // presentation hides it. Reserve the left controls and a canvas slice.
+    let width = 200.0_f32.min(w - 56.0);
+    let height = 150.0_f32.min(h * 0.35);
+    (width >= 48.0 && height >= 36.0).then_some([width, height])
+}
+
 fn render_minimap<S:'static>(view:&GraphView, style:&GraphMinimapStyle, metrics:GraphMetrics,
     viewport_size:[f32;2], policy:GraphViewportPolicy, event:GraphEventHandler<S>,
     search_tones:&HashMap<String,GraphSearchTone>)->Option<El>{
 
-    if viewport_size[0]<390.0||viewport_size[1]<255.0{return None;}
-    let size=[200.0_f32.min(viewport_size[0]*0.33),150.0_f32.min(viewport_size[1]*0.35)];
+    let size=minimap_dock_size(policy, viewport_size)?;
     let map=minimap::Minimap::new(&view.nodes,metrics,size)?;
     let rect_points=|[x,y,w,h]:[f32;4]|vec![[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]];
     let mut shape=Shape::new();
@@ -741,6 +753,26 @@ mod tests {
             GraphAction::Move { position, .. } => assert!((position.x-60.0).abs() < 0.01),
             _ => panic!("drag must return a move"),
         }
+    }
+
+    #[test]
+    fn er_minimap_keeps_narrow_dock_and_uses_its_own_camera_bounds() {
+        let er = GraphViewportPolicy::EntityRelationship;
+        let standard = GraphViewportPolicy::Standard;
+        let viewport = [389.0, 464.0];
+        let size = minimap_dock_size(er, viewport).unwrap();
+        assert_eq!(size, [200.0, 150.0]);
+        assert_eq!(minimap_dock_size(standard, viewport), None);
+        assert_eq!(minimap_dock_size(er, [120.0, 240.0]), Some([64.0, 84.0]));
+        assert_eq!(minimap_dock_size(er, [75.0, 240.0]), None);
+        let map = minimap::Minimap::new(&[node("a",0.0,0.0), node("b",300.0,120.0)],
+            GraphMetrics::default(), size).unwrap();
+        let at = map.project([300.0,120.0]);
+        let out = map.center(at, viewport, 0.001, er).unwrap();
+        let inside = map.center(at, viewport, 99.0, er).unwrap();
+        assert_eq!((out.zoom, inside.zoom), (0.1, 10.0));
+        assert_eq!(map.center(at, viewport, 99.0, standard).unwrap().zoom, 2.0);
+        assert!((inside.pan_x - (viewport[0]/2.0 - 3000.0)).abs() < 0.01);
     }
 
     #[test]

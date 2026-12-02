@@ -3046,6 +3046,51 @@ class OfflineJourneys:
         self.assertAlmostEqual(returned_scale, base_scale, delta=.02)
         self.expect_rendered(returned, key="er-col-customers-1", text="customer_name")
 
+    def test_er_narrow_canvas_minimap_pan_and_wheel_use_react_camera_extrema(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_bytes())
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        before = self.db.read_bytes()
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        size = "704x640"
+
+        def element(tree, key):
+            return next(n for n in tree["elements"] if n.get("key") == key and not n.get("exiting"))
+
+        def rect(tree, key):
+            return element(tree, key)["rect"]
+
+        initial = self.replay(opened, until=6, size=size)
+        cx, cy, cw, ch = rect(initial, "er-canvas")
+        self.assertLess(cw, 390, "measure the actual canvas, not the outer window")
+        ctl = rect(initial, "er-viewport-controls")
+        mx, my, mw, mh = rect(initial, "er-minimap")
+        self.assertGreater(mx, ctl[0] + ctl[2])
+        self.assertLessEqual(mx + mw, cx + cw)
+        self.assertLessEqual(my + mh, cy + ch)
+        at = {"x": mx + mw * .43, "y": my + mh * .56}
+        drag = {"t": 6.2, "type": "drag", **at, "dx": mw * .24, "dy": -mh * .13, "dur": .6}
+        panned = self.replay([*opened, drag], until=8, size=size)
+        world = "er-diagram-world"
+        self.assertNotEqual(rect(initial, world)[:2], rect(panned, world)[:2])
+        self.assertEqual(element(initial, world)["scale"], element(panned, world)["scale"])
+        self.assertEqual(rect(panned, "er-minimap"), rect(initial, "er-minimap"))
+
+        zoom_out = {"t": 6.4, "type": "wheel", **at, "dy": 2000}
+        lo = self.replay([*opened, zoom_out], until=8, size=size)
+        self.assertAlmostEqual(element(lo, world)["scale"], .1, delta=.005)
+        canvas_at = {"x": cx + cw * .5, "y": cy + ch * .53}
+        self.assertLess(canvas_at["y"], my, "wheel target must be above minimap")
+        zoom_in = {"t": 8.3, "type": "wheel", **canvas_at, "dy": -2000}
+        hi = self.replay([*opened, zoom_out, zoom_in], until=10, size=size)
+        self.assertAlmostEqual(element(hi, world)["scale"], 10, delta=.02)
+        self.assertEqual(rect(hi, "er-viewport-controls"), ctl)
+        reset = self.replay([*opened, zoom_out, zoom_in, tap(10.3, "er-diagram-fit-view")],
+                            until=12, size=size)
+        self.assertAlmostEqual(element(reset, world)["scale"], element(initial, world)["scale"], delta=.005)
+        self.assertEqual(self.db.read_bytes(), before)
+
     def test_legacy_staged_grid_update_previews_bound_sql_rolls_back_and_confirms(self):
         """Migrate table-edit.ts DE-006–008 with real SQLite rows."""
         fixture(self.store, self.db)
