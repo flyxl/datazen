@@ -220,6 +220,7 @@ pub struct FilterEditor<'a, S: 'static> {
     apply_error: Option<&'a str>,
     mode: FilterPanelMode,
     raw_where_supported: bool,
+    raw_preview_only: bool,
     any_column_skipped_count: usize,
     any_column_searchable_count: usize,
     applied_raw_where: Option<&'a str>,
@@ -266,6 +267,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             apply_error: None,
             mode: FilterPanelMode::Structured,
             raw_where_supported: false,
+            raw_preview_only: false,
             any_column_skipped_count: 0,
             any_column_searchable_count: 0,
             applied_raw_where: None,
@@ -345,6 +347,12 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
 
     pub fn raw_where_supported(mut self, supported: bool) -> Self {
         self.raw_where_supported = supported;
+        self
+    }
+
+    pub(crate) fn raw_preview_only(mut self) -> Self {
+        self.raw_where_supported = true;
+        self.raw_preview_only = true;
         self
     }
 
@@ -891,8 +899,18 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             input = input.disabled(true);
         }
         if let Some(host) = &self.host {
-            let host = Rc::clone(host);
-            input = input.on_edit(move |s: &mut S| &mut host(s).raw_where_edit);
+            let editing = Rc::clone(host);
+            input = input.on_edit(move |s: &mut S| &mut editing(s).raw_where_edit);
+            if self.raw_preview_only {
+                if let Some(preview) = self.on_apply_raw_where.clone() {
+                    let submitting = Rc::clone(host);
+                    let loading = self.loading;
+                    input = input.on_submit(move |s: &mut S, _| {
+                        let value = submitting(s).raw_where_edit.text.clone();
+                        if !loading && !value.trim().is_empty() { preview(s, value); }
+                    });
+                }
+            }
         }
         field = field.child(input.build(dark));
         let can_apply = !self.state_or_default().raw_where_edit.text.trim().is_empty() && !self.loading;
@@ -908,17 +926,19 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             }) as Rc<dyn Fn(&mut S)>
         });
         field = field.child(small_ghost_button(
-            "raw-where-apply",
+            if self.raw_preview_only { "raw-where-preview" } else { "raw-where-apply" },
             None,
-            t("filter.apply"),
+            if self.raw_preview_only { t("filter.previewSqlTitle") } else { t("filter.apply") },
             !can_apply,
             raw_apply,
         ));
         pane = pane.child(field);
-        let hint = match self.raw_where_context {
+        let hint = if self.raw_preview_only {
+            t("filter.rawPreviewOnly").to_string()
+        } else { match self.raw_where_context {
             Some(context) => t("filter.rawQueryContext").replacen("{context}", context, 1),
             None => t("filter.rawHint").to_string(),
-        };
+        }};
         pane = pane.child(
             text(hint)
                 .key("raw-where-hint")

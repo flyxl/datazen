@@ -134,6 +134,7 @@ impl AppState {
         self.grid.filter_draft_logic = FilterConnector::And;
         self.grid.filter_mode = crate::components::filter_editor::FilterPanelMode::Structured;
         self.grid.filter_editor_host.any_column_edit = rune::TextEdit::new(String::new());
+        self.grid.filter_editor_host.raw_where_edit = rune::TextEdit::new(String::new());
     }
 }
 
@@ -256,6 +257,7 @@ pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
         let applied = applied(s);
         s.grid.filter_mode = crate::components::filter_editor::FilterPanelMode::Structured;
         s.grid.filter_editor_host.any_column_edit = rune::TextEdit::new(String::new());
+        s.grid.filter_editor_host.raw_where_edit = rune::TextEdit::new(String::new());
         install_draft(s, &applied, true);
     }
     s.grid.filter_panel_owner = open.then_some(owner);
@@ -292,8 +294,7 @@ pub(super) fn any_column_expansion(s: &AppState, text: &str) -> datazen_ui_api::
 }
 
 pub(super) fn set_mode(s: &mut AppState, owner: (u32,u32), mode: crate::components::filter_editor::FilterPanelMode) {
-    use crate::components::filter_editor::FilterPanelMode::*;
-    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() || mode == RawSql { return; }
+    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() { return; }
     s.grid.filter_picker = None;
     s.grid.filter_mode = mode;
 }
@@ -370,19 +371,34 @@ pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
     Some(preview_sql_button(dark, lease.is_none(), Rc::new(move |s: &mut AppState| {
         let Some(lease) = lease else { return };
         if !owned(s).is_some_and(|(current, _)| current == lease) { return; }
-        s.grid.filter_sql_copied_until = None;
-        s.filter_sql_request_id = s.filter_sql_request_id.wrapping_add(1);
-        let epoch = s.filter_sql_request_id;
-        let table = s.grid.table_label().to_owned();
-        let sort = s.manual_sort_for_table(&table).cloned();
-        let request = AdapterJob::PreviewTableRead { epoch, table, page: s.table_page,
-            page_size: s.table_page_size(), sort, filter: s.filter.clone(), structured: s.effective_structured_filter() };
-        s.grid.filter_sql_menu = Some((lease, epoch));
-        s.grid.filter_sql_result = match s.desktop.begin_job(request) {
-            true => None, // loading, never substitute the preceding read
-            false => Some(Err(crate::i18n::t("tableData.loadFailed").into())),
-        };
+        enqueue_preview(s, lease, None);
     })))
+}
+
+pub(super) fn preview_raw(s: &mut AppState, owner: (u32,u32), value: String) {
+    use crate::components::filter_editor::FilterPanelMode;
+    if panel_owner(s) != Some(owner) || s.grid.filter_mode != FilterPanelMode::RawSql { return; }
+    let Some((lease, _)) = owned(s) else { return; };
+    let value = value.trim().to_owned();
+    if !value.is_empty() { enqueue_preview(s, lease, Some(value)); }
+}
+
+fn enqueue_preview(s: &mut AppState, lease: HeaderLease, raw_preview: Option<String>) {
+    let raw = raw_preview.is_some();
+    s.grid.filter_sql_copied_until = None;
+    s.filter_sql_request_id = s.filter_sql_request_id.wrapping_add(1);
+    let epoch = s.filter_sql_request_id;
+    let table = s.grid.table_label().to_owned();
+    let sort = s.manual_sort_for_table(&table).cloned();
+    let request = AdapterJob::PreviewTableRead { epoch, table, page: s.table_page,
+        page_size: s.table_page_size(), sort, filter: if raw { None } else { s.filter.clone() },
+        structured: if raw { vec![] } else { s.effective_structured_filter() }, raw_preview };
+    s.grid.filter_sql_menu = Some((lease, epoch));
+    s.grid.filter_sql_preview_raw = raw;
+    s.grid.filter_sql_result = match s.desktop.begin_job(request) {
+        true => None, // loading, never substitute the preceding read
+        false => Some(Err(crate::i18n::t("tableData.loadFailed").into())),
+    };
 }
 
 pub(crate) fn deliver(s: &mut AppState, epoch: u64, result: Result<NativeAppliedTablePlan, String>) {
@@ -407,6 +423,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             NativeTablePlanCount::Unsupported => CountStrategy::Unsupported,
         },
     });
+    let opener = if state.grid.filter_sql_preview_raw { "raw-where-preview" } else { "filter-preview-sql" };
     FilterSqlPreviewDialog::<AppState>::new()
         .open(true)
         .open_epoch(epoch)
@@ -423,7 +440,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             if alive(s, lease, epoch) {
                 s.grid.filter_sql_result = None;
                 s.grid.filter_sql_menu = None;
-                tx.focus("filter-preview-sql", tx.by_keys());
+                tx.focus(opener, tx.by_keys());
             }
         })
         .build(dark, layer);
