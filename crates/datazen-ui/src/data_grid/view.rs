@@ -172,6 +172,7 @@ const EMPTY_QUERY_RESULT_HEIGHT: f32 = 112.0;
 const STANDARD_QUERY_ROW_HEIGHT: f32 = 32.0;
 const RESULT_FRAME_MARGIN: f32 = 4.0;
 const RESULT_FRAME_BORDER: f32 = 1.0;
+const RESULT_COLUMN_BORDER_OPACITY: f32 = 0.3;
 
 /// Height estimate for the outer sheet before the whole Query pane is capped.
 /// React estimates regular rows at the standard density even when the user's
@@ -1011,7 +1012,7 @@ fn paint_row(state: &crate::AppState, grid: &DataGrid, slot: GridSlot, row_index
         if slot == GridSlot::Result {
             gutter = gutter.justify_center()
                 .fill(if row_selected { gp.selected } else { paint.row_background(row_index, gp) })
-                .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_strong)
+                .border_sides([0.0, 1.0, 0.0, 0.0], k.alpha(k.c.border_base, RESULT_COLUMN_BORDER_OPACITY))
                 .on_press_tx(move |state: &mut crate::AppState, tx| {
                     if let Some(grid) = state.result_grid.as_mut() {
                         grid.select_row(row_index);
@@ -1044,14 +1045,6 @@ fn paint_row(state: &crate::AppState, grid: &DataGrid, slot: GridSlot, row_index
         line = line.child(if slot == GridSlot::Table {
             tail.on_press(move |state: &mut crate::AppState| state.grid.select_row(row_index))
         } else { tail });
-    }
-    if slot == GridSlot::Result {
-        let edge = crate::ui::kit::kit(paint.dark).c.border_base.alpha(0.3);
-        line = line.child(el()
-            .pin(Some(0.0), None, Some(0.0), Some(0.0))
-            .h(1.0)
-            .fill(edge)
-            .a11y_hidden());
     }
     line
 }
@@ -1296,7 +1289,8 @@ fn cell(
                 }
             });
     } else if slot == GridSlot::Result {
-        let edge = crate::ui::kit::kit(dark).c.border_strong;
+        let k = crate::ui::kit::kit(dark);
+        let edge = k.alpha(k.c.border_base, RESULT_COLUMN_BORDER_OPACITY);
         box_el = box_el.border_sides([0.0, 1.0, 0.0, 0.0], edge)
             .on_press_tx(move |state: &mut crate::AppState, tx| {
             if let Some(grid) = state.result_grid.as_mut() {
