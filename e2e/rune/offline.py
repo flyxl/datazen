@@ -2820,7 +2820,7 @@ class OfflineJourneys:
         # The lower-right empty part of the drawn canvas must pan the world,
         # not drag an individual card or scroll the toolbar.
         cx, cy, cw, ch = geometry(stats, "er-canvas")
-        pan = {"t": 6.2, "type": "drag", "x": cx + cw - 75, "y": cy + ch - 85,
+        pan = {"t": 6.2, "type": "drag", "x": cx + cw - 230, "y": cy + ch - 85,
                "dx": 32, "dy": 22, "dur": .65}
         panned = self.replay([*opened, pan], until=8)
         for key in ("er-box-inventory", "er-box-warehouse", edge_key):
@@ -2829,6 +2829,15 @@ class OfflineJourneys:
             self.assertAlmostEqual(got[1] - base[1], 22, delta=2)
             self.assertEqual(got[2:], base[2:])
         self.assertEqual(geometry(panned, "er-toolbar"), geometry(stats, "er-toolbar"))
+
+        self.expect_rendered(stats, key="er-dots", within="er-canvas")
+        self.expect_rendered(stats, key="er-minimap", within="er-canvas")
+        mx, my, mw, mh = geometry(stats, "er-minimap")
+        map_pan = {"t": 6.2, "type": "drag", "x": mx + mw * .45, "y": my + mh * .45,
+                   "dx": mw * .23, "dy": mh * .13, "dur": .65}
+        mapped = self.replay([*opened, map_pan], until=8)
+        self.assertEqual(geometry(mapped, "er-minimap"), geometry(stats, "er-minimap"))
+        self.assertNotEqual(geometry(mapped, "er-box-inventory"), geometry(stats, "er-box-inventory"))
 
         filtered = self.replay([*opened, *fill(6.2, "er-diagram-search", "inventory")], until=8)
         self.expect_rendered(filtered, key="er-box-inventory", within="er-canvas")

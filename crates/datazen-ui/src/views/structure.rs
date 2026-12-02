@@ -22,7 +22,7 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 
 use crate::graph_canvas::{
     GraphAction, GraphAnchor, GraphColumn, GraphEdge, GraphNode, GraphPalette, GraphPoint,
-    GraphBadge, GraphDecorations, GraphMetrics, GraphPort, GraphView, GraphViewport, render_decorated_graph,
+    GraphBadge, GraphDecorations, GraphMetrics, GraphMinimapStyle, GraphPort, GraphView, GraphViewport, render_decorated_graph,
 };
 use std::rc::Rc;
 
@@ -33,7 +33,7 @@ const ER_METRICS: GraphMetrics = GraphMetrics {
     footer: 2.0,
 };
 
-fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize, String) {
+fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize, String, bool) {
     let catalog = state.catalog();
     let tables = catalog.databases.iter().find(|db| db.name == database)
         .and_then(|db| db.schemas.iter().find(|node| node.name == schema))
@@ -114,7 +114,7 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
         viewport: GraphViewport { pan_x: state.er_pan.0, pan_y: state.er_pan.1, zoom: state.er_zoom },
         nodes, edges, armed: None, link_preview: None,
     };
-    (graph, tables.len(), relationship_count)
+    (graph, tables.len(), relationship_count, !loading && !tables.is_empty())
 }
 
 fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
@@ -123,11 +123,21 @@ fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
 }
 
 pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme, dark: bool) -> El {
-    let (graph, table_count, relationship_count) = er_graph(state, database, schema);
+    let (graph, table_count, relationship_count, ready) = er_graph(state, database, schema);
     let no_matches = graph.nodes.is_empty() && !state.er_search.text.trim().is_empty();
     let table_names: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
-    let actions = Rc::new(move |s: &mut AppState, event, _: &mut Tx| {
-        if s.active != Section::Workspace || s.er_schema.is_none() || super::query_selected(s) { return; }
+    let actions = Rc::new(move |s: &mut AppState, event: crate::graph_canvas::GraphEvent, tx: &mut Tx| {
+        if s.active != Section::Workspace || s.er_schema.is_none() || super::query_selected(s)
+            || event.owner != s.er_graph_epoch { tx.live_only(); return; }
+        if let GraphAction::MeasureCanvas { rect } = &event.action {
+            let changed = s.er_graph_interaction.size() != [rect[2], rect[3]];
+            s.er_graph_interaction.reduce(s.er_graph_epoch, event);
+            if !changed { tx.live_only(); }
+            return;
+        }
+        if !matches!(&event.action, GraphAction::Measure { .. } | GraphAction::MeasureAnchor { .. }) {
+            s.er_auto_fit_pending = false;
+        }
         let Some(action) = s.er_graph_interaction.reduce(s.er_graph_epoch, event) else { return; };
         match action {
             GraphAction::Move { node, position } if table_names.contains(&node) => {
@@ -149,6 +159,12 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     let accent = crate::ui::theme::accent(dark);
     let mut decor = GraphDecorations {
         metrics: ER_METRICS,
+        viewport_size: Some(state.er_graph_interaction.size()),
+        dots: Some(theme.text_secondary.alpha(if dark { 0.25 } else { 0.36 })),
+        minimap: Some(GraphMinimapStyle {
+            label: "Mini Map".into(),
+            background: theme.card, nodes: theme.control_off, viewport: accent,
+        }),
         heading_fill: Some(theme.control_off), border: Some(theme.separator),
         edge: Some(rune::oklch(0.77, 0.115, 232.0)), column_count: true,
         ..GraphDecorations::default()
@@ -179,9 +195,26 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             .font(type_::LABEL).color(theme.text_secondary).absolute(18.0, 58.0))
     } else { canvas };
     let fit_nodes = graph.nodes;
+    let fit_on_open = if state.er_auto_fit_pending && ready && !fit_nodes.is_empty() {
+        let initial_nodes = fit_nodes.clone();
+        let owner = state.er_graph_epoch;
+        Some(row().key(format!("er-initial-fit-{owner}")).a11y_hidden()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .on_drawn_layout_tx(move |s: &mut AppState, rect, tx| {
+                if s.er_graph_epoch == owner && s.er_auto_fit_pending && s.active == Section::Workspace
+                    && s.er_schema.is_some() && !super::query_selected(s)
+                    && rect[2] > 0.0 && rect[3] > 0.0
+                {
+                    apply_er_viewport(s, GraphViewport::fit_with([rect[2],rect[3]], &initial_nodes, ER_METRICS));
+                    s.er_auto_fit_pending = false;
+                    tx.instant();
+                } else { tx.live_only(); }
+            }))
+    } else { None };
     let fit_owner = state.er_graph_epoch;
     col().key("er-page").w_full().grow(1.0).min_h(0.0)
         .child(canvas)
+        .children(fit_on_open)
         // Panels are pinned over the graph plot, rather than taking a second row
         // from it. Their targets remain outside the graph's transformed world.
         .child(row().key("er-toolbar").absolute(12.0, 12.0).gap(6.0).center_y()

@@ -117,6 +117,7 @@ impl AppState {
             self.er_positions.clear();
             self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
             self.er_graph_interaction.reset();
+            self.er_auto_fit_pending = true;
             self.active = Section::Workspace;
             for table in tables {
                 self.begin_structure_read(&table);
@@ -132,6 +133,7 @@ impl AppState {
         self.er_pan = (0.0, 0.0);
         self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
         self.er_graph_interaction.reset();
+        self.er_auto_fit_pending = false;
     }
 
     /// The selected table tab's title, if any.
