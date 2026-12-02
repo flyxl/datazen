@@ -55,6 +55,18 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
     def esc(at):
         return {'t':at,'type':'key','name':'Escape','cmd':False}
     base = [tap(.5,'conn-open-e2e-sqlite'),tap(3,'tree-table-orders'),tap(4.3,'table-filter-toggle')]
+    def key(at, name):
+        return {'t':at,'type':'key','name':name,'cmd':False}
+    column_picker = 'filter-condition-column'
+    pointer_open = base + [tap(4.78,column_picker+'-trigger')]
+    dismissed = capture('picker-escape-focus',pointer_open+[esc(5.25)],5.8)
+    assert not visible(dismissed,key=column_picker+'-content')
+    assert nodes(dismissed,column_picker+'-trigger')[0]['focused']
+    keyboard = pointer_open+[esc(5.25),key(5.7,'Enter'),key(6.0,'Home'),key(6.3,'Down'),key(6.6,'Enter')]
+    chosen = capture('picker-keyboard-selection',keyboard,7.2)
+    assert not visible(chosen,key=column_picker+'-content')
+    assert visible(chosen,text='status',within=column_picker+'-trigger')
+    assert nodes(chosen,column_picker+'-trigger')[0]['focused']
     setup = base + [tap(4.78,'filter-condition-column-trigger'),tap(5.0,'option1'),
         tap(5.25,'filter-condition-operator-trigger'),tap(5.47,'option1'),
         tap(5.7,'filter-condition-value'),type_text(5.93,'open'),tap(6.25,'filter-add'),

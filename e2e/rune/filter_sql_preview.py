@@ -87,7 +87,7 @@ def main():
             manual = open_table + [tap(4.5, "table-filter-toggle")]
             first = manual + [tap(5.05, T)]
             initial = capture("initial", first, 5.65)
-            a = manual + [tap(5.05, "filter-condition-column"), tap(5.5, "filter-condition-value"),
+            a = manual + [tap(5.05, "filter-condition-column-trigger"), tap(5.29, "option1"), tap(5.5, "filter-condition-value"),
                           type_text(5.9, "ada"), tap(6.35, "filter-apply")]
             a_tree = capture("applied-a", a+[tap(7.25, T)], 7.9)
             dirty = a+[tap(7.25, "filter-condition-value"), key(7.6, "a", True), type_text(7.92, "lin")]
