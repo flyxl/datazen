@@ -597,6 +597,8 @@ impl AppState {
         if let Some(request) = self.running_close_request.take() {
             if allowed {
                 self.stop_confirmed_tab(&request);
+            } else {
+                self.discard_running_close_batch(&request);
             }
             self.running_close_outcome = Some((request, allowed));
         }

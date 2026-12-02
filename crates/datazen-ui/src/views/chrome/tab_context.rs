@@ -1,6 +1,5 @@
 use std::rc::Rc;
 
-use datazen_ui_api::TabKind;
 use rune::{el, El, Tx};
 
 use super::focus_after_tab_close;
@@ -67,23 +66,9 @@ fn can_close_targets(state: &AppState, targets: &[u32]) -> bool {
     {
         return false;
     }
-    let selected = state.tabs.selected().map(|tab| tab.id);
-    targets.iter().all(|id| {
-        let Some(tab) = state.tabs.tabs().iter().find(|tab| tab.id == *id) else {
-            return false;
-        };
-        match tab.kind {
-            TabKind::Query => {
-                state.native_query_running_in(*id) || state.can_context_close_query_tab(*id)
-            }
-            TabKind::Table if selected == Some(*id) => {
-                !state.grid.editing
-                    && state.grid.dirty_cells() == 0
-                    && state.commit_loading.is_none()
-            }
-            TabKind::Table | TabKind::Object => true,
-        }
-    })
+    targets
+        .iter()
+        .all(|id| state.native_query_running_in(*id) || state.tab_is_clean_for_context_close(*id))
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
@@ -128,13 +113,11 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     {
                         return;
                     }
-                    // Ask before changing any neighbors. The execution gate
-                    // owns the pending close and a denial leaves every tab open.
                     if let Some(running) = targets
                         .iter()
                         .find(|id| state.native_query_running_in(**id))
                     {
-                        state.close_tab(*running);
+                        state.ask_before_closing_tab_batch(*running, targets.clone());
                         return;
                     }
                     for id in &targets {
