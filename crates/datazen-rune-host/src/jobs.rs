@@ -153,6 +153,30 @@ fn stage_body(parent: &Path, body: &str) -> io::Result<NamedTempFile> {
     Ok(staged)
 }
 
+/// Preserve the chosen filename including an explicit extension, like the desktop exporter.
+pub(super) fn save_history_sql(path: &Path, body: &str) -> io::Result<()> {
+    if path.extension().is_some() {
+        save_new_file(path, body)
+    } else {
+        save_new_file(&path.with_extension("sql"), body)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn history_export_appends_an_extension_but_never_replaces_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let stem = dir.path().join("查询");
+    let file = stem.with_extension("sql");
+    save_history_sql(&stem, "SELECT '测';\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "SELECT '测';\n");
+    assert_eq!(save_history_sql(&file, "replacement").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "SELECT '测';\n");
+    let explicit = dir.path().join("queries.txt");
+    save_history_sql(&explicit, "SELECT 2;").unwrap();
+    assert_eq!(std::fs::read_to_string(explicit).unwrap(), "SELECT 2;");
+}
+
 /// Results require a user-picked destination, and cannot replace an existing
 /// file. Atomic no-clobber applies even if the path changes after selection.
 pub(super) fn save_new_file(path: &Path, body: &str) -> io::Result<()> {

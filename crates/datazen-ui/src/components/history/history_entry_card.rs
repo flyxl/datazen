@@ -189,11 +189,12 @@ impl<S: 'static> HistoryEntryCard<S> {
         // select checkbox (kit base: Checkbox). Label kept for accessibility.
         let mut cb = Checkbox::new(format!("{root_key}-select"), selected)
             .label(t("query.historySelectAll"));
+        let selectable = on_toggle_select.is_some();
         if let Some(toggle) = on_toggle_select {
             let tid = id.clone();
             cb = cb.on_toggle(move |s: &mut S| toggle(s, tid.clone()));
         }
-        if !read_only {
+        if !read_only || selectable {
             meta = meta.child(cb.build(&k));
         }
 

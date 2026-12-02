@@ -1,11 +1,12 @@
 //! Connections Home history reader and explicitly reviewed local clear.
-//! Never connects to a database, executes SQL, or opens a file dialog.
+//! Saving explicitly selected SQL never connects to a database or executes a query.
 
 use datazen_ui_api::{
     AdapterJob, GlobalQueryHistoryEpoch, GlobalQueryHistoryOrder, GlobalQueryHistoryPage,
     GlobalQueryHistoryRequest,
 };
-use rune::{El, TextEdit, Tx};
+use rune::{El, FileDialogOptions, TextEdit, Tx};
+use crate::components::history::{global_query_history_dialog::visible_entries, history_query::{build_sql_export, export_file_name}};
 use datazen_ui_api::native_query_retention::{Choice, Nonce, Outcome, Owner, Request, Surface};
 
 use crate::components::history::{
@@ -23,6 +24,9 @@ pub(crate) struct GlobalQueryHistoryState {
     epoch: GlobalQueryHistoryEpoch,
     clear: Option<ClearFlight>,
     clear_serial: u64,
+    export_serial: u64,
+    picking: Option<u64>,
+    saving: Option<(u64, usize)>,
 }
 
 enum ClearStage { Reviewing, Reviewed(Nonce), Confirming, Canceling }
@@ -35,12 +39,38 @@ impl Default for GlobalQueryHistoryState {
             search: TextEdit::new(""),
             clear: None,
             clear_serial: 0,
+            export_serial: 0,
+            picking: None,
+            saving: None,
             epoch: GlobalQueryHistoryEpoch::default(),
         }
     }
 }
 
 impl GlobalQueryHistoryState {
+    fn toggle_visible(&mut self, id: Option<String>) {
+        let visible: Vec<_> = visible_entries(&self.vm).into_iter().map(|r| r.entry.id.clone()).collect();
+        let selected = &mut self.vm.selected;
+        if let Some(id) = id {
+            if !visible.contains(&id) { return; }
+            if selected.contains(&id) { selected.retain(|v| v != &id); }
+            else { selected.push(id); }
+        } else if visible.iter().all(|id| selected.contains(id)) {
+            selected.retain(|id| !visible.contains(id));
+        } else {
+            for id in visible {
+                if !selected.contains(&id) { selected.push(id); }
+            }
+        }
+    }
+
+    fn export_snapshot(&self) -> Option<(usize, String)> {
+        let rows: Vec<_> = visible_entries(&self.vm).into_iter()
+            .filter(|row| self.vm.selected.contains(&row.entry.id))
+            .map(|row| row.entry.clone()).collect();
+        (!rows.is_empty()).then(|| (rows.len(), build_sql_export(&rows, None)))
+    }
+
     fn matches_clear_opener(&self, epoch: u64, serial: u64) -> bool {
         self.vm.open && self.vm.open_epoch == epoch && self.clear_serial == serial && self.clear.is_none()
     }
@@ -111,6 +141,8 @@ impl AppState {
         let history = &mut self.global_query_history;
         history.invalidate();
         history.vm = GlobalHistoryVm::default();
+        history.picking = None;
+        history.saving = None;
         history.search = TextEdit::new("");
     }
 
@@ -166,17 +198,71 @@ impl AppState {
         self.read_global_query_history();
     }
 
+    fn history_epoch_active(&self, epoch: u64) -> bool {
+        self.global_query_history_active() && self.global_query_history.vm.open_epoch == epoch
+    }
+
+    fn begin_history_export(&mut self, epoch: u64, serial: u64, tx: &mut Tx) {
+        if !self.history_epoch_active(epoch) || !self.desktop.supports_history_sql_export() { return; }
+        let h = &mut self.global_query_history;
+        if h.export_serial != serial || h.picking.is_some() || h.saving.is_some()
+            || h.clear.is_some() || h.vm.loading { return; }
+        let Some((count, body)) = h.export_snapshot() else { return };
+        let Some(id) = serial.checked_add(1) else { return };
+        h.export_serial = id;
+        h.picking = Some(id);
+        h.vm.notice = None;
+        h.vm.notice_key = None;
+        h.vm.exported_count = None;
+        let options = FileDialogOptions {
+            title: crate::i18n::t("query.historyExport").to_owned(),
+            file_name: Some(export_file_name(count)),
+            ..Default::default()
+        }.filter("SQL", &["sql"]);
+        tx.save_file(options, move |s: &mut AppState, answer, _| {
+            if !s.history_epoch_active(epoch) || s.global_query_history.picking != Some(id) { return; }
+            let h = &mut s.global_query_history;
+            h.picking = None;
+            match answer {
+                Ok(Some(destination)) => {
+                    if s.desktop.begin_job(AdapterJob::SaveHistorySql { export_id: id, body, destination }) {
+                        h.saving = Some((id, count));
+                    } else {
+                        h.vm.notice_key = Some("common.exportFailed");
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => h.vm.notice_key = Some("common.exportFailed"),
+            }
+        });
+    }
+
+    pub(crate) fn finish_global_history_export(&mut self, id: u64, result: Result<(), String>) {
+        if !self.global_query_history_active() { return; }
+        let h = &mut self.global_query_history;
+        let Some((saving_id, count)) = h.saving else { return };
+        if saving_id != id { return; }
+        h.saving = None;
+        if result.is_ok() {
+            h.vm.exported_count = Some(count);
+        } else {
+            h.vm.notice_key = Some("common.exportFailed");
+        }
+    }
+
     fn start_global_history_clear(&mut self, painted_epoch: u64, painted_serial: u64) {
         if !self.global_query_history_active()
             || !self.desktop.supports_global_query_history_clear()
             || self.global_query_history.clear.is_some()
             || !self.global_query_history.matches_clear_opener(painted_epoch, painted_serial) { return; }
         let h = &mut self.global_query_history;
+        h.picking = None; // A newly reviewed clear supersedes any unanswered export picker.
         h.clear_serial = h.clear_serial.wrapping_add(1);
         let owner = Owner { surface: Surface::GlobalHistory, epoch: h.vm.open_epoch,
             operation_serial: h.clear_serial };
         h.vm.notice = None;
         h.vm.notice_key = None;
+        h.vm.exported_count = None;
         let request = Request::Review { choice: Choice::ClearAll };
         if self.desktop.begin_native_query_retention(owner, request).is_ok() {
             h.clear = Some(ClearFlight { owner, stage: ClearStage::Reviewing, abandoned: false });
@@ -245,6 +331,7 @@ impl AppState {
                 self.read_global_query_history();
             }
             (ClearStage::Confirming, Ok(Outcome::Committed { .. })) if active => {
+                if visible { h.vm.selected.clear(); }
                 // Exact old confirm already committed; refresh a reopened Global History
                 // without replacing its query, focus, or open epoch.
                 self.read_global_query_history();
@@ -296,6 +383,25 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             *current = if *current == open { HistoryFilterOpen::None } else { open };
         })
         .on_search_edit(|s| &mut s.global_query_history.search);
+    if state.desktop.supports_history_sql_export() {
+        let serial = history.export_serial;
+        dialog = dialog
+            .on_toggle_select(move |s, id| {
+                if s.history_epoch_active(open_epoch) { s.global_query_history.toggle_visible(Some(id)); }
+            })
+            .on_toggle_all(move |s| {
+                if s.history_epoch_active(open_epoch) { s.global_query_history.toggle_visible(None); }
+            })
+            .on_export_tx(history.picking.is_some() || history.saving.is_some() || history.clear.is_some(),
+                move |s, tx| s.begin_history_export(open_epoch, serial, tx))
+            .on_dismiss_notice(move |s| {
+                if s.history_epoch_active(open_epoch) {
+                    s.global_query_history.vm.exported_count = None;
+                    s.global_query_history.vm.notice = None;
+                    s.global_query_history.vm.notice_key = None;
+                }
+            });
+    }
     if state.desktop.supports_global_query_history_clear() {
         match history.clear.as_ref() {
             None => {
