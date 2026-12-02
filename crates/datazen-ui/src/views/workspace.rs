@@ -224,6 +224,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 dark,
                 live_sqlite,
                 if bound { None } else { crate::data_grid::field_filter::mount(state, dark, layer) },
+                layer,
             )
         }
         TableView::Ddl => ddl_view(state, &title, theme),
