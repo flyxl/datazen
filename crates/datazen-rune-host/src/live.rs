@@ -2814,6 +2814,7 @@ async fn structure_with_ddl(
                 nullable: column.nullable,
             })
             .collect(),
+        primary_keys: schema.effective_primary_keys(),
         indexes: schema
             .indexes
             .iter()

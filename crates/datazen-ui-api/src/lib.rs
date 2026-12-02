@@ -1775,6 +1775,8 @@ pub struct TableStructure {
     /// The driver's own DDL render; empty is the DDL view's empty state.
     pub ddl: String,
     pub columns: Vec<ColumnSpec>,
+    /// Exact declared identity from the driver; never infer from uniqueness.
+    pub primary_keys: Vec<String>,
     pub indexes: Vec<IndexSpec>,
     pub foreign_keys: Vec<ForeignKeySpec>,
 }

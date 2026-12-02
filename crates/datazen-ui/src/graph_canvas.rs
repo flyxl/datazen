@@ -64,6 +64,22 @@ pub struct GraphView {
 }
 #[derive(Clone, Copy)]
 pub struct GraphPalette { pub background:Color, pub card:Color, pub text:Color, pub muted:Color, pub accent:Color }
+/// Optional presentation carried by the shared canvas, with no ER/SQL types.
+#[derive(Default)]
+pub struct GraphDecorations {
+    pub heading_fill: Option<Color>,
+    pub border: Option<Color>,
+    pub edge: Option<Color>,
+    pub badges: HashMap<GraphAnchor, Vec<GraphBadge>>,
+    pub column_count: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct GraphBadge {
+    pub label: &'static str,
+    pub color: Color,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphAction {
     Select{node:String}, ToggleColumn{anchor:GraphAnchor}, RemoveNode{node:String},
@@ -195,6 +211,13 @@ fn emit<S:'static>(h:&GraphEventHandler<S>,s:&mut S,tx:&mut Tx,owner:u64,action:
 }
 /// This same Rune element tree serves mounted ER and Query Builder.
 pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPort<S>)->El {
+    render_decorated_graph(view, palette, port, &GraphDecorations::default())
+}
+
+/// Supply display metadata without adding a second canvas or changing its gesture port.
+pub fn render_decorated_graph<S:'static>(
+    view: &GraphView, palette: GraphPalette, port: GraphPort<S>, decor: &GraphDecorations,
+) -> El {
     let owner=view.owner;let viewport=view.viewport;let prefix=&view.key_prefix;
     let available:Rc<[GraphAnchor]>=view.nodes.iter().filter(|n|n.summary.is_none())
         .flat_map(|node|node.columns.iter().filter(|column|column.linkable)
@@ -208,7 +231,7 @@ pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPo
         let min_y=points.iter().map(|p|p[1]).fold(f32::INFINITY,f32::min)-8.0;
         let max_x=points.iter().map(|p|p[0]).fold(f32::NEG_INFINITY,f32::max)+8.0;
         let max_y=points.iter().map(|p|p[1]).fold(f32::NEG_INFINITY,f32::max)+8.0;
-        let ink=if edge.selected{palette.accent}else{palette.muted};
+        let ink=if edge.selected{palette.accent}else{decor.edge.unwrap_or(palette.muted)};
         let shape=Shape::new().stroke(points.iter().map(|p|[p[0]-min_x,p[1]-min_y]).collect::<Vec<_>>(),
             if edge.selected{2.4}else{1.5},ink);
         let end=points[points.len()-1];let prior=points[points.len()-2];
@@ -233,6 +256,12 @@ pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPo
         let id=n.id.clone();let select=id.clone();let h=port.event.clone();
         let mut header=row().h(HEADER).w_full().px(8.0).center_y().gap(4.0)
             .child(text(n.title.clone()).key(format!("{prefix}-title-{id}")).font(type_::TITLE).color(palette.text).grow(1.0).truncate());
+        if let Some(fill) = decor.heading_fill {
+            header = header.radius(6.0).fill(fill);
+        }
+        if decor.column_count {
+            header = header.child(text(n.columns.len().to_string()).font(type_::LABEL).color(palette.muted));
+        }
         if n.removable {
             let h=port.event.clone();let id=id.clone();
             header=header.child(row().key(format!("{prefix}-remove-{id}")).role("button")
@@ -241,7 +270,7 @@ pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPo
         }
         let mut card=col().key(format!("{prefix}-box-{id}")).absolute(n.position.x,n.position.y)
             .w(CARD_WIDTH).h(n.height()).radius(8.0).fill(palette.card)
-            .border(1.0,if n.selected{palette.accent}else{Color::TRANSPARENT})
+            .border(1.0,if n.selected{palette.accent}else{decor.border.unwrap_or(Color::TRANSPARENT)})
             .role("button").label(n.title.clone()).checked(n.selected).focusable(true)
             .on_press_tx(move |s,tx|emit(&h,s,tx,owner,GraphAction::Select{node:select.clone()})).child(header);
         let h=port.event.clone();let pos=n.position;let key=id.clone();
@@ -256,6 +285,16 @@ pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPo
             for(i,c)in n.columns.iter().enumerate() {
                 let anchor=GraphAnchor{node:id.clone(),column:Some(c.id.clone())};
                 let mut cell=row().h(ROW).w_full().px(8.0).gap(4.0).center_y();
+                if let Some(badges) = decor.badges.get(&anchor) {
+                    if let Some(badge) = badges.last() {
+                        cell = cell.fill(badge.color.alpha(0.05));
+                    }
+                    for badge in badges {
+                        cell = cell.child(row().gap(0.0).center_y().px(3.0).radius(3.0)
+                            .fill(badge.color.alpha(0.16))
+                            .child(text(badge.label).font(rune::tok::TextStyle::new(9.0, 700.0)).color(badge.color)));
+                    }
+                }
                 if let Some(checked)=c.checked {
                     let h=port.event.clone();let a=anchor.clone();
                     cell=cell.child(row().key(format!("{prefix}-toggle-{id}-{i}")).role("checkbox")

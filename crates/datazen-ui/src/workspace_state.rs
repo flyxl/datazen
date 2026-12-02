@@ -1024,6 +1024,7 @@ impl AppState {
         let data = datazen_ui_api::TableStructure {
             ddl: self.structure_ddl(table).unwrap_or_default(),
             columns: self.structure_columns(table).unwrap_or_default(),
+            primary_keys: Vec::new(),
             indexes: self.structure_indexes(table).unwrap_or_default(),
             foreign_keys: self.structure_foreign_keys(table).unwrap_or_default(),
         };
