@@ -3,7 +3,7 @@
 use crate::{AppState, graph_canvas::{GraphDecorations, GraphPalette, GraphView,
     svg_scene::{self, ExportFormat}}, i18n::t, types::Section};
 use datazen_ui_api::{NativeErExportFormat as Format, native_navigator_objects::Attachment};
-use rune::{El, FileDialogOptions, Tx, row, text, tok};
+use rune::{El, FileDialogOptions, Tx, icon, row, text, tok};
 use std::{path::Path, rc::Rc};
 
 #[derive(Default)]
@@ -99,9 +99,11 @@ pub(crate) fn controls(s: &AppState, graph: &GraphView, palette: GraphPalette,
     let button = |format: Format, key: &'static str, title: &'static str| {
         let snap = snapshot.clone();
         let title: &'static str = t(title);
-        let mut element = row().key(key).h(24.0).px(8.0).center_y().radius(6.0).fill(theme.control_off)
-            .role("button").label(title)
-            .child(text(title).font(tok::type_::LABEL).color(theme.text));
+        let short = match format { Format::Png => "PNG", Format::Svg => "SVG" };
+        let mut element = row().key(key).h(26.0).px(7.0).gap(4.0).center_y().radius(6.0)
+            .role("button").label(title).help(title)
+            .child(icon(&crate::icons::ICON_DOWNLOAD, 13.0).color(theme.text).a11y_hidden())
+            .child(text(short).font(tok::type_::LABEL).color(theme.text));
         if !s.er_native_export.choosing {
             element = element.focusable(true).on_press_tx(move |s: &mut AppState, tx| {
                 if !s.er_native_export.choosing && snap.current(s) {
@@ -111,12 +113,18 @@ pub(crate) fn controls(s: &AppState, graph: &GraphView, palette: GraphPalette,
         }
         element
     };
-    let status = s.er_native_export.status.map(|(key, label)| text(if key == "er-export-saved" { t(label) } else { label })
-        .key(key).role("status").font(tok::type_::LABEL).color(theme.text_secondary));
-    Some(row().key("er-export-controls").gap(6.0).center_y()
+    Some(row().key("er-export-controls").gap(2.0).center_y()
         .child(button(Format::Png, "er-export-png", "erDiagram.exportPng"))
-        .child(button(Format::Svg, "er-export-svg", "erDiagram.exportSvg"))
-        .children(status))
+        .child(button(Format::Svg, "er-export-svg", "erDiagram.exportSvg")))
+}
+
+pub(crate) fn status(s: &AppState, theme: tok::Theme) -> Option<El> {
+    Owner::capture(s)?;
+    let (key, label) = s.er_native_export.status?;
+    Some(row().key("er-export-status").pin(None, Some(49.0), Some(12.0), None)
+        .h(26.0).px(8.0).radius(6.0).fill(theme.card).center_y()
+        .child(text(if key == "er-export-saved" { t(label) } else { label })
+            .key(key).role("status").font(tok::type_::LABEL).color(theme.text_secondary)))
 }
 
 fn choose(s: &mut AppState, tx: &mut Tx, snap: Rc<Snapshot>, format: Format,

@@ -166,7 +166,10 @@ fn viewport_svg(
     let mut out=String::new();
     let _=write!(out,"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {w:.2} {h:.2}\">",
         w.ceil() as u32,h.ceil() as u32);
-    rect(&mut out,[0.0,0.0,w,h],0.0,palette.background,None);
+    // React exports the viewport over a fixed #1a1a2e backing color in both
+    // themes. The displayed native graph palette is not modified.
+    let export_background = rune::color::hex("#1a1a2e").ok_or(SceneError::Invalid)?;
+    rect(&mut out,[0.0,0.0,w,h],0.0,export_background,None);
     // A named local clip is generated only by this builder, not by a catalog.
     let _=write!(out,"<defs><clipPath id=\"viewport\"><rect width=\"{w:.2}\" height=\"{h:.2}\"/></clipPath></defs><g clip-path=\"url(#viewport)\"><g transform=\"translate({:.2} {:.2}) scale({:.5})\">",v.pan_x,v.pan_y,v.zoom);
     let card_bounds:Vec<_>=view.nodes.iter().map(|n|
@@ -292,6 +295,9 @@ mod tests{
         assert_eq!(&png[16..20], &639_u32.to_be_bytes());
         assert_eq!(&png[20..24], &464_u32.to_be_bytes());
         let rendered = resvg::tiny_skia::Pixmap::decode_png(&png).unwrap();
+        let background = rendered.pixel(0,0).unwrap();
+        assert_eq!((background.red(), background.green(), background.blue(), background.alpha()), (26,26,46,255));
+        assert!(svg.contains("fill=\"#1a1a2e\""));
         // This crop is inside the first card header and excludes the FK stroke.
         let dark_in_title = (44..54).flat_map(|y| (43..90).map(move |x| (x, y)))
             .any(|(x, y)| rendered.pixel(x, y).is_some_and(|p| p.red() < 127 && p.alpha() != 0));
