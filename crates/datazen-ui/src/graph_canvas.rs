@@ -523,6 +523,24 @@ mod tests {
     }
     fn anchor(node:&str)->GraphAnchor { GraphAnchor{node:node.into(),column:Some("id".into())} }
     #[test]
+    fn minimap_tracks_real_cards_and_viewport_and_cancel_restores_camera() {
+        let nodes = vec![node("a",0.0,0.0), node("b",300.0,120.0)];
+        let map = minimap::Minimap::new(&nodes, GraphMetrics::default(), [200.0,150.0]).unwrap();
+        let page = [639.0,464.0];
+        let initial = GraphViewport::default();
+        let target = map.center(map.project([300.0,120.0]),page,2.0).unwrap();
+        assert!((target.pan_x-(page[0]/2.0-600.0)).abs()<0.01);
+        assert!((target.pan_y-(page[1]/2.0-240.0)).abs()<0.01);
+        assert_ne!(map.rectangle(initial,page),map.rectangle(target,page));
+        assert_eq!(map.center([f32::NAN,0.0],page,1.0),None);
+        let mut state = GraphInteraction::default();
+        let event = |phase| GraphEvent { owner:7, action:GraphAction::DragMinimap { initial,target:Some(target),phase } };
+        assert_eq!(state.reduce(7,event(GraphDrag::Begin)),Some(GraphAction::Viewport{viewport:target}));
+        assert_eq!(state.reduce(8,event(GraphDrag::Cancel)),None);
+        assert_eq!(state.reduce(7,event(GraphDrag::Cancel)),Some(GraphAction::Viewport{viewport:initial}));
+    }
+
+    #[test]
     fn decorated_card_anchor_and_fit_use_the_same_metrics() {
         let m = GraphMetrics { width: 260.0, header: 36.0, row: 24.0, footer: 2.0 };
         let edge = GraphEdge { id: "fk".into(), from: anchor("a"), to: anchor("b"),
