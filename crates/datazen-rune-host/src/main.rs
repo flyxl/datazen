@@ -63,13 +63,9 @@ fn main() {
         eprintln!("Could not initialize native console diagnostics.");
     }
     datazen_rune_host::logging::opening_profile();
-    let repository = match datazen_rune_host::FileConnectionRepository::open(&path) {
-        Ok(repository) => std::sync::Arc::new(repository),
-        Err(error) => {
-            eprintln!("the connection store did not open: {error}");
-            std::process::exit(1);
-        }
-    };
+    let repository = std::sync::Arc::new(
+        datazen_rune_host::FileConnectionRepository::for_startup(&path),
+    );
     // T9: the app is constructed, not run — the tray installs over the
     // handle between the two. A busless desktop logs the absence and the
     // window interface continues.

@@ -134,7 +134,7 @@ pub(super) fn close_tab(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> boo
         return false;
     }
     let Some(id) = state.tabs.selected().map(|tab| tab.id) else { return false };
-    if !tx.key_repeat() {
+    if !state.format_before_tab_close(ev, tx) && !tx.key_repeat() {
         state.close_tab(id);
     }
     true
