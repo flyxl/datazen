@@ -1,0 +1,82 @@
+"""Stock native, ordinary read-only SQLite: structured filter parity and fresh SQL."""
+import argparse
+import json
+import os
+import sqlite3
+import subprocess
+import tempfile
+from pathlib import Path
+
+from filter_sql_preview import nodes, sha, text_at
+from scenarios import fixture, tap, type_text, visible
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--binary', required=True, type=Path)
+p.add_argument('--out', required=True, type=Path)
+p.add_argument('--theme', choices=['light', 'dark'], required=True)
+args = p.parse_args()
+exe = args.binary.resolve(strict=True)
+out = args.out.resolve()
+out.mkdir(parents=True, exist_ok=False)
+with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
+    root = Path(d)
+    store, db = root/'profiles.json', root/'data.sqlite'
+    fixture(store, db)
+    with sqlite3.connect(db) as conn:
+        conn.executescript("""
+        CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, amount INTEGER, marker TEXT);
+        INSERT INTO orders VALUES (1,'open',9,'delta91'),(2,'open',10,'alpha17'),
+            (3,'closed',11,'beta05'),(4,'closed',9,'charlie21');
+        """)
+    profiles = json.loads(store.read_bytes())
+    profiles['connections'][0]['readOnly'] = True
+    store.write_text(json.dumps(profiles))
+    (root/'runtime').mkdir(mode=0o700)
+    (root/'settings.json').write_text(json.dumps({'ui':{'language':'en','themeMode':args.theme},
+        'rowCountMode':'exact','defaultTableSort':'primaryKeyAsc'}))
+    env = {k:v for k,v in os.environ.items() if not k.startswith('DATAZEN_')}
+    env.update(DATAZEN_NATIVE_KEYRING='file',DATAZEN_NATIVE_CONNECTIONS=str(store),
+        XDG_DATA_HOME=str(root/'data'),XDG_CACHE_HOME=str(root/'cache'),XDG_RUNTIME_DIR=str(root/'runtime'),
+        XDG_CONFIG_HOME=str(root/'config'))
+    receipt = {'binarySha256':sha(exe),'theme':args.theme,'cases':{}}
+    def capture(name, script, stop):
+        inp, tree, screen = (out/f'{name}.{suffix}' for suffix in ['script.json','tree.json','png'])
+        inp.write_text(json.dumps(script))
+        runtime = subprocess.run([str(exe),'--script',str(inp),'--tree',str(tree),'--snap',str(screen),
+            '--theme',args.theme,'--size','1440x900' if args.theme=='light' else '960x640',
+            '--at',str(stop),'--fps','15','--realtime'],env=env,cwd=root,capture_output=True,text=True,timeout=150)
+        (out/f'{name}.log').write_text(runtime.stdout+runtime.stderr)
+        assert runtime.returncode==0,(name,runtime.stderr)
+        receipt['cases'][name]={'screen':sha(screen),'tree':sha(tree)}
+        return json.loads(tree.read_bytes())
+    def grid(tree, expected):
+        actual = {name for name in ['delta91','alpha17','beta05','charlie21'] if visible(tree,text=name)}
+        assert actual == set(expected), (actual,expected)
+    def esc(at):
+        return {'t':at,'type':'key','name':'Escape','cmd':False}
+    base = [tap(.5,'conn-open-e2e-sqlite'),tap(3,'tree-table-orders'),tap(4.3,'table-filter-toggle')]
+    setup = base + [tap(5,'filter-condition-column'),tap(5.3,'filter-condition-operator'),
+        tap(5.6,'filter-condition-value'),type_text(5.9,'open'),tap(6.25,'filter-add'),
+        tap(6.6,'filter-condition-column-0'),tap(6.9,'filter-condition-column-0'),
+        tap(7.2,'filter-condition-operator-0'),tap(7.5,'filter-condition-operator-0'),
+        tap(7.8,'filter-condition-value-0'),type_text(8.1,'10'),tap(8.5,'filter-apply')]
+    grid(capture('and-grid',setup,9.1),['alpha17'])
+    sql_key='filter-preview-sql'
+    data_key='filter-sql-preview-data-text'
+    and_sql = text_at(capture('and-preview',setup+[tap(9.3,sql_key)],10.0),data_key)
+    dirty = setup+[tap(9.3,'filter-condition-connector-0')]
+    grid(capture('dirty-or-grid',dirty,10.05),['alpha17'])
+    dirty_tree = capture('dirty-or-preview',dirty+[tap(10.2,sql_key)],10.95)
+    assert text_at(dirty_tree,data_key)==and_sql
+    apply_or = dirty+[tap(10.2,'filter-apply')]
+    grid(capture('or-grid',apply_or,11.0),['delta91','alpha17','beta05'])
+    or_preview = capture('or-preview',apply_or+[tap(11.2,sql_key)],12)
+    or_sql = text_at(or_preview,data_key)
+    with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as oracle:
+        assert [r[0] for r in oracle.execute(and_sql)]==[2],and_sql
+        assert [r[0] for r in oracle.execute(or_sql)]==[1,2,3],or_sql
+        assert oracle.execute(text_at(or_preview,'filter-sql-preview-exact-count-text')).fetchone()==(3,)
+    close = capture('escape-focus',apply_or+[tap(11.2,sql_key),esc(12)],12.7)
+    assert not visible(close,key='filter-sql-preview-dialog') and nodes(close,sql_key)[0]['focused']
+    receipt['andSql'], receipt['orSql'] = and_sql,or_sql
+    (out/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
