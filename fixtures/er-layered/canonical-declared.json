@@ -9,12 +9,12 @@
   "captions": {"inventory-0":"region, code"},
   "graph": {
     "nodes": [
-      {"id":"inventory","width":260.0,"height":110.0,"ports":[{"id":"r:region","side":"right","offset":72.0}]},
-      {"id":"warehouse","width":260.0,"height":62.0,"ports":[{"id":"l","side":"left","offset":31.0}]}
+      {"id":"inventory","width":260.0,"height":110.0,"ports":[{"id":"r:region","side":"Right","offset":72.0}]},
+      {"id":"warehouse","width":260.0,"height":62.0,"ports":[{"id":"l","side":"Left","offset":31.0}]}
     ],
     "edges": [
       {"id":"inventory-0","source":{"node":"inventory","port":"r:region"},"target":{"node":"warehouse","port":"l"},"weight":2}
     ]
   },
-  "options":{"direction":"right","node_spacing":40.0,"layer_spacing":110.0,"component_spacing":40.0,"margin":24.0}
+  "options":{"direction":"Right","nodeSpacing":40.0,"layerSpacing":110.0,"componentSpacing":40.0,"margin":24.0}
 }
