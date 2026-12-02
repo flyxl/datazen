@@ -10502,7 +10502,7 @@ mod tests {
         let owner = adapter.native_navigator_objects_attachment().unwrap();
         let request = Request {
             attachment: owner, epoch: 6, database: "main".into(), display_schema: "main".into(),
-            tables: vec!["orders".into(), "users".into()],
+            tables: vec!["events".into(), "orders".into(), "users".into()],
         };
         let mut partial = request.clone();
         partial.tables.pop();
@@ -10512,11 +10512,11 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         assert_eq!(reply.request, request);
         let rows = reply.result.unwrap();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].name, "orders");
-        assert_eq!(rows[0].primary_keys, ["id"]);
-        assert_eq!(rows[0].foreign_keys[0].target_table, "users");
-        assert_eq!(rows[0].foreign_keys[0].target_columns, [Some("id".into())]);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1].name, "orders");
+        assert_eq!(rows[1].primary_keys, ["id"]);
+        assert_eq!(rows[1].foreign_keys[0].target_table, "users");
+        assert_eq!(rows[1].foreign_keys[0].target_columns, [Some("id".to_owned())]);
         assert!(adapter.schemas.lock().unwrap().is_empty());
         assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 2, id: "live".into() }));
         poll_open(&mut adapter).unwrap();
