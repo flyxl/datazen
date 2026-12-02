@@ -30,6 +30,7 @@ const WAIT: Duration = Duration::from_secs(10);
 fn native_agent_proposes_denies_and_executes_an_exact_write_once() {
     let fixture = tempfile::tempdir().unwrap();
     let path = fixture.path().join("review.sqlite");
+    std::fs::File::create(&path).unwrap();
     let config = sqlite_config("review-fixture", Some(path.to_str().unwrap().into()));
     let io = tokio::runtime::Builder::new_current_thread()
         .enable_all()

@@ -145,8 +145,11 @@ class AiWriteApprovalJourney(native.NativeJourneys):
         self.assert_focused(tree, DENY)
 
     def assert_focused(self, tree, target):
-        self.assertTrue(any(node.get("key") == target and node.get("focused")
-                            and not node.get("exiting") for node in tree["elements"]), target)
+        paths = {node["path"] for node in tree["elements"]
+                 if node.get("key") == target and not node.get("exiting")}
+        self.assertTrue(any(node.get("focused") and not node.get("exiting")
+                            and any(node["path"] == path or node["path"].startswith(path + "/") for path in paths)
+                            for node in tree["elements"]), target)
 
     def customer_ids(self):
         with closing(sqlite3.connect(self.db)) as db:
