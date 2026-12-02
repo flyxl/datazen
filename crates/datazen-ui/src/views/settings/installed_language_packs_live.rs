@@ -9,6 +9,7 @@ use rune::tok::{self, type_};
 use crate::{hooks::use_i18n::UseI18n, i18n::t, ui::badge::{Badge, BadgeTone}, AppState};
 
 mod remove;
+pub(crate) use remove::poll_removal_hint;
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let mut body = col();

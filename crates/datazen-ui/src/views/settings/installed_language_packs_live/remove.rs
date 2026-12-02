@@ -20,6 +20,7 @@ use crate::{
 
 const CANCEL: &str = "language-pack-remove-cancel";
 const CONFIRM: &str = "language-pack-remove-confirm";
+const HINT_MARK: &str = "language-pack-remove-hint-mark";
 const CLOSE: &str = "language-pack-remove-dialog-close";
 const EMPTY_LIST_FOCUS: &str = "native-language-pack-preview-pick";
 
@@ -34,6 +35,20 @@ pub(super) struct PendingRemoval {
 pub(super) struct RemovalState {
     pub(super) pending: Option<PendingRemoval>,
     pub(super) error: Option<Error>,
+    focused_hint: Option<bool>,
+}
+
+pub(crate) fn poll_removal_hint(state: &mut AppState, tx: &Tx) -> bool {
+    let active = general_is_active(state);
+    let removal = &mut state.language_pack_preview.removal;
+    if active && removal.pending.is_some() && tx.focused() == Some(HINT_MARK) {
+        if removal.focused_hint.is_none() {
+            removal.focused_hint = Some(true);
+            return true;
+        }
+        return false;
+    }
+    removal.focused_hint.take() == Some(true)
 }
 
 fn row_action_key(code: &str) -> String {
@@ -65,6 +80,7 @@ pub(super) fn row_action(pack: &NativeInstalledLanguagePack, active: bool, dark:
                 generation: Rc::new(()),
             }),
             error: None,
+            focused_hint: None,
         };
         tx.focus(CLOSE, tx.by_keys());
     };
@@ -181,6 +197,9 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         "settings.languagePacks.removeDescription"
     };
     let title = t("settings.languagePacks.removeTitle");
+    let hint = t("settings.languagePacks.removeHint");
+    let hint_open = removal.focused_hint == Some(true);
+    let mut hint_layer = Vec::new();
     let mut dialog = Dialog::new("language-pack-remove-dialog", title)
         .open(true)
         .fit()
@@ -191,15 +210,24 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             SettingHint::new(
                 "language-pack-remove-hint",
                 title,
-                t("settings.languagePacks.removeHint"),
+                hint,
             )
-            .build_with_trigger(k, layer, |mark| {
-                mark.focusable(true)
+            .open(hint_open)
+            .build_with_trigger(k, &mut hint_layer, |mark| {
+                let mark = mark.focusable(true)
                     .role("button")
                     .label(title)
-                    .description(t("settings.languagePacks.removeHint"))
-                    .help(t("settings.languagePacks.removeHint"))
-                    .help_above()
+                    .description(hint)
+                    .on_key(|state: &mut AppState, event, tx| {
+                        if event.key == rune::Key::Escape && tx.focused() == Some(HINT_MARK)
+                            && state.language_pack_preview.removal.focused_hint == Some(true)
+                        {
+                            state.language_pack_preview.removal.focused_hint = Some(false);
+                            return true;
+                        }
+                        false
+                    });
+                if hint_open { mark } else { mark.help(hint).help_above() }
             }),
         )
         .footer(focused_enter(
@@ -228,4 +256,5 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         dialog = dialog.child(error_notice("language-pack-remove-error", error, dark));
     }
     dialog.build(k, layer);
+    layer.extend(hint_layer);
 }
