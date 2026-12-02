@@ -454,6 +454,32 @@ pub struct TableOptions {
     pub migration_blockers: Vec<String>,
 }
 
+/// A diagram-only catalog projection, never a migration/Structure snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErTableMetadata {
+    pub table_name: String,
+    pub columns: Vec<ErColumnMetadata>,
+    pub primary_keys: Vec<String>,
+    pub foreign_keys: Vec<ErForeignKeyMetadata>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErColumnMetadata {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    pub is_primary_key: bool,
+}
+
+/// A declared outgoing constraint with source/target columns in pairing order.
+/// A database that doesn't name a target column supplies None; never infer one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErForeignKeyMetadata {
+    pub target_table: String,
+    pub columns: Vec<String>,
+    pub target_columns: Vec<Option<String>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TableSchema {

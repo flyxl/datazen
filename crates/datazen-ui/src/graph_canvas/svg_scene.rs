@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use super::{
     GraphAnchor, GraphDecorations, GraphPalette, GraphSearchTone, GraphView,
-    anchor_y, edge_points_with, label_placement, touched_read_only_ports,
+    anchor_y, edge_arrow, rendered_edge_points, label_placement, touched_read_only_ports,
 };
 use rune::{Color, tok::TextStyle};
 use crate::constants::{APP_FONTS, APP_FONT_FAMILIES};
@@ -144,6 +144,16 @@ fn scene_valid(view:&GraphView, d:&GraphDecorations,size:[f32;2])->Result<(),Sce
     if view.edges.iter().any(|e|e.label.as_ref().is_some_and(|s|s.len()>TEXT_LIMIT)){
         return Err(SceneError::TooLarge);
     }
+    if let Some(routes) = &d.edge_routes {
+        if routes.len() != view.edges.len()
+            || view.edges.iter().any(|edge| !routes.contains_key(&edge.id))
+            || routes.values().any(|p| p.len() < 2 || p.iter().flatten().any(|v| !coordinate(*v))) {
+            return Err(SceneError::Invalid);
+        }
+        if routes.values().map(Vec::len).sum::<usize>() > 32_768 {
+            return Err(SceneError::TooLarge);
+        }
+    }
     Ok(())
 }
 
@@ -179,12 +189,10 @@ fn viewport_svg(
     let title_style=TextStyle::new(13.0,600.0);
     let body_style=TextStyle::new(12.0,500.0);
     for edge in &view.edges{
-        let Some(points)=edge_points_with(view,edge,m)else{continue;};
+        let Some(points)=rendered_edge_points(view,edge,d)else{continue;};
         let ink=if edge.selected{palette.accent}else{d.edge.unwrap_or(palette.muted)};
         path(&mut out,&points,"polyline",ink,if edge.selected{2.4}else{1.5});
-        let [x,y]=points[points.len()-1];
-        let sign=if x>points[points.len()-2][0]{1.0}else{-1.0};
-        path(&mut out,&[[x,y],[x-sign*7.0,y-3.5],[x-sign*7.0,y+3.5]],"polygon",ink,0.0);
+        path(&mut out,&edge_arrow(&points),"polygon",ink,0.0);
         if let Some(label)=edge.label.as_deref(){
             let shaped = shaper.shape(&line_text(label), APP_FONT_FAMILIES.0, label_style.size, label_style.weight)?;
             let width = shaped.advance;
@@ -196,7 +204,7 @@ fn viewport_svg(
         }
         if out.len() > MAX_BYTES { return Err(SceneError::TooLarge); }
     }
-    let touched=if d.read_only_ports {touched_read_only_ports(view,m)}else{Default::default()};
+    let touched=if d.read_only_ports {touched_read_only_ports(view,d)}else{Default::default()};
     for (index,n) in view.nodes.iter().enumerate(){
         let (x,y)=(n.position.x,n.position.y);
         let height=n.height_with(m);
@@ -287,7 +295,7 @@ mod tests{
         let d=GraphDecorations::default();
         let svg=viewport_svg(&view,palette,&d,[639.0,464.0]).unwrap();
         assert!(svg.contains("translate(19.00 23.00) scale(0.70000)"));
-        let points=edge_points_with(&view,&view.edges[0],d.metrics).unwrap();
+        let points=rendered_edge_points(&view,&view.edges[0],&d).unwrap();
         assert!(svg.contains(&format!("{:.2},{:.2} ",points[0][0],points[0][1])));
         assert!(svg.contains("<path transform") && !svg.contains("<text") && !svg.contains("href="));
         let png = render_viewport_export(&view, palette, &d, [639.0,464.0], ExportFormat::Png).unwrap();

@@ -423,6 +423,16 @@ impl DatabaseDriver for ReuseDriver {
             .await
     }
 
+    async fn read_er_catalog(
+        &self,
+        handle: &ConnectionHandle,
+        database: &str,
+        schema: Option<&str>,
+        tables: &[String],
+    ) -> Result<Vec<ErTableMetadata>, DriverError> {
+        self.inner.read_er_catalog(handle, database, schema, tables).await
+    }
+
     async fn get_columns(
         &self,
         handle: &ConnectionHandle,
