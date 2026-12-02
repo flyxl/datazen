@@ -1,13 +1,6 @@
-use std::rc::Rc;
-
 use rune::{col, icon, row, text, tok, El, Key, Mods};
 
-use crate::views::result_workspace::{
-    live_chart, result_table_view,
-    result_workspace::{
-        self, ResultWorkspaceAction, ResultWorkspaceActionFn, ResultWorkspaceView, ViewResolution,
-    },
-};
+use crate::views::result_workspace::{live_chart, result_table_view, result_workspace};
 use crate::{
     data_grid::DataGrid,
     i18n::t,
@@ -176,26 +169,20 @@ pub(super) fn mount(
     adaptive_table: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let chart = state.effective_result_view() == ResultView::Chart;
+    let view = state.effective_result_view();
     let id = state.selected_query_result;
-    let set_view: Option<ResultWorkspaceActionFn<AppState>> =
-        Some(Rc::new(move |state, action| {
-            if state.active == crate::Section::Workspace
-                && super::query_selected(state)
-                && state.selected_query_result == id
-            {
-                if let ResultWorkspaceAction::SetView(view) = action {
-                    state.set_result_view(match view {
-                        ResultWorkspaceView::Table => ResultView::Table,
-                        ResultWorkspaceView::Chart => ResultView::Chart,
-                    });
-                }
-            }
-        }));
-    let surface = if chart {
+    let set_view = move |state: &mut AppState, view| {
+        if state.active == crate::Section::Workspace
+            && super::query_selected(state)
+            && state.selected_query_result == id
+        {
+            state.set_result_view(view);
+        }
+    };
+    let surface = if view == ResultView::Chart {
         live_chart::build(state, grid, dark, layer)
     } else {
-        result_table_view::live::mount(
+        result_table_view::mount(
             state,
             grid,
             theme,
@@ -212,17 +199,10 @@ pub(super) fn mount(
         .children(native_query_export::status(state, theme))
         .child(surface);
     result_workspace::mount(
-        ViewResolution {
-            view: if chart {
-                ResultWorkspaceView::Chart
-            } else {
-                ResultWorkspaceView::Table
-            },
-            chart_available: live_chart::available(grid),
-            fallback_reason: None,
-        },
+        view,
+        live_chart::available(grid),
         grid.total_rows() == 0,
-        &set_view,
+        set_view,
         native_query_export::trigger(state, dark),
         content,
         dark,

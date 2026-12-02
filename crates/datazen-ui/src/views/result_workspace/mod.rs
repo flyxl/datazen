@@ -5,5 +5,5 @@ pub(crate) mod live_chart;
 pub(crate) mod live_write;
 pub(crate) mod native_result_find;
 pub mod result_find_bar;
-pub mod result_table_view;
-pub mod result_workspace;
+pub(crate) mod result_table_view;
+pub(crate) mod result_workspace;

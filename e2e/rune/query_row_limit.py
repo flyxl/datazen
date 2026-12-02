@@ -251,7 +251,9 @@ class QueryRowLimitJourney:
             tap(11.5, "data-table-export"),
         ], until=13.0)
         self.expect_rendered(reviewed, key="data-export-dialog")
-        self.expect_rendered(reviewed, text="CSV · 2 × 2", within="data-export-dialog")
+        self.expect_rendered(reviewed, key="data-export-dialog-summary-line",
+                             text="Will export 2 rows, 2 columns, as")
+        self.expect_rendered(reviewed, key="data-export-dialog-summary-format", text="CSV")
         self.assertFalse(list(self.root.rglob("*.csv")))
         with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as db:
             self.assertEqual(db.execute(longer_sql).fetchall(), longer)

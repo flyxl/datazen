@@ -424,7 +424,7 @@ class TcpSqlJourneys:
         self.assertFalse(visible(tree, text="unselected sibling", within="result-workspace"))
         self.assertEqual(database.query(snapshot), old)
 
-    def run_postgres_retained_result_write(self, config):
+    def run_postgres_retained_result_write(self, config, *, replace=False):
         database = DisposableSql("postgresql", config)
         table = f"rune_result_write_{uuid.uuid4().hex[:12]}"
         self.addCleanup(database.query, f"DROP TABLE IF EXISTS {table};")
@@ -441,18 +441,25 @@ class TcpSqlJourneys:
         steps[-2] = {"t": 5.0, "type": "paste", "text": sql}
         changed = "retained session write"
         target = "result-cell-1-1"
-        stage = [*steps, tap(10.0, target), key(10.6, "Enter"),
-                 {"t": 11.2, "type": "paste", "text": changed},
-                 key(11.6, "Enter")]
-        staged = self.replay(stage, until=12.3)
+        if replace:
+            stage = [*steps, tap(10.0, "result-find-toggle"),
+                     {"t": 10.9, "type": "paste", "text": "SECOND UNCHANGED"},
+                     tap(11.5, "result-find-replacement"),
+                     {"t": 11.8, "type": "paste", "text": changed},
+                     tap(12.3, "result-find-replace-next"), tap(12.9, "result-find-close")]
+        else:
+            stage = [*steps, tap(10.0, target), key(10.6, "Enter"),
+                     {"t": 11.2, "type": "paste", "text": changed}, key(11.6, "Enter")]
+        staged = self.replay(stage, until=13.6)
         self.expect_rendered(staged, key="result-pending-changes")
-        preview = self.replay([*stage, tap(12.8, "result-edit-preview")], until=15.0)
+        self.expect_rendered(staged, text=changed, within=target)
+        preview = self.replay([*stage, tap(14.1, "result-edit-preview")], until=16.4)
         self.expect_rendered(preview, key="result-edit-plan")
         self.expect_rendered(preview, text=f'UPDATE "public"."{table}" SET "label" = $1 WHERE "id" = $2',
                              within="result-edit-plan")
         self.assertEqual(database.query(f"SELECT label FROM {table} WHERE id=2;"), "second unchanged")
 
-        committed = self.replay([*stage, tap(12.8, "result-edit-commit")], until=15.5)
+        committed = self.replay([*stage, tap(14.1, "result-edit-commit")], until=16.9)
         self.expect_rendered(committed, key="result-edit-notice")
         self.expect_rendered(committed, text=changed, within=target)
         self.assertEqual(database.query(f"SELECT label FROM {table} ORDER BY id;"),
@@ -713,6 +720,11 @@ def with_tcp_journeys(suite, configs):
                 return self.run_postgres_retained_result_write(config)
 
             setattr(suite, "test_postgresql_retained_result_bound_write", retained_write)
+
+            def retained_replace(self, config=config):
+                return self.run_postgres_retained_result_write(config, replace=True)
+
+            setattr(suite, "test_postgresql_retained_result_replace_write", retained_replace)
 
             def confirm_close(self, config=config):
                 return self.run_legacy_close_running_query(config, confirm=True)

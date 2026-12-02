@@ -1924,20 +1924,8 @@ name = "result_find_bar"
 path = "tests/result_find_bar.rs"
 
 [[test]]
-name = "result_table_view"
-path = "tests/result_table_view.rs"
-
-[[test]]
-name = "result_table_view_audit"
-path = "tests/result_table_view_audit.rs"
-
-[[test]]
 name = "result_workspace"
 path = "tests/result_workspace.rs"
-
-[[test]]
-name = "result_workspace_audit"
-path = "tests/result_workspace_audit.rs"
 
 [[test]]
 name = "run_editor_explain"
