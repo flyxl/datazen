@@ -2995,7 +2995,7 @@ class OfflineJourneys:
             original = tuple(db.iterdump())
 
         def rect(snapshot, key):
-            self.expect_rendered(snapshot, key=key, within="er-canvas")
+            self.expect_rendered(snapshot, key=key, within=None if key == "er-canvas" else "er-canvas")
             return next(e["rect"] for e in snapshot["elements"]
                         if e.get("key") == key and not e.get("exiting"))
 
