@@ -381,6 +381,64 @@ mod tests {
     }
 
     #[test]
+    fn raw_predicate_preview_enqueues_metadata_only_and_keeps_real_read_generation() {
+        use datazen_ui_api::{AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, DesktopAdapter,
+            NativeAppliedTablePlan, NativeTablePage, NativeTablePlanCount, NativeTableRowCount};
+        use rune::{Env, Key, KeyEvent, Mods, Runtime};
+        use std::{cell::RefCell, rc::Rc};
+        struct PreviewOnly(Rc<RefCell<Vec<AdapterJob>>>);
+        impl DesktopAdapter for PreviewOnly {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+            fn read_table_page(&mut self, _: &str, _: u32, _: u32,
+                _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage,String> {
+                panic!("raw preview must not read rows")
+            }
+            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32,String> {
+                panic!("raw preview must not write")
+            }
+            fn begin_job(&mut self, job: AdapterJob) -> bool {
+                assert!(matches!(job, AdapterJob::PreviewTableRead { .. }));
+                self.0.borrow_mut().push(job);
+                true
+            }
+        }
+        let mut s = customer_table();
+        let generation = s.read_generation;
+        s.deliver_host_job(AdapterDelivery::NativeTablePage { generation,
+            page: Ok(NativeTablePage { page: TablePage {
+                table: "customers".into(), columns: vec!["id".into()], rows: vec![vec!["1".into()]],
+                page: 0, page_size: 25, total_rows: 1, sort: None, filter: None,
+                primary_key: vec!["id".into()], read_only: None,
+            }, row_count: NativeTableRowCount::Exact(1), bounded_offset: false,
+                applied_plan: Some(NativeAppliedTablePlan {
+                    data_sql: "SELECT id FROM customers".into(), count_sql: None,
+                    exact_count_sql: "SELECT COUNT(*) FROM customers".into(), count_kind: NativeTablePlanCount::Exact,
+                }), column_types: vec![], cell_copy_kinds: vec![],
+            }) });
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        s.desktop = Box::new(PreviewOnly(jobs.clone()));
+        let mut rt = Runtime::new(s, crate::view, (960.0,640.0), Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        let click = |rt: &mut Runtime<AppState>, key: &str| {
+            let (x,y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x,y); rt.pointer_up(x,y); rt.settle_all(); rt.frame(0.0);
+        };
+        click(&mut rt, "table-filter-toggle");
+        click(&mut rt, "filter-mode-rawSql");
+        click(&mut rt, "raw-where-input");
+        rt.key(KeyEvent { key: Key::Text("id >= 2".into()), mods: Mods::default() });
+        rt.frame(0.0);
+        assert!(jobs.borrow().is_empty(), "typing enqueues no host work");
+        click(&mut rt, "raw-where-preview");
+        assert!(matches!(&jobs.borrow()[..], [AdapterJob::PreviewTableRead {
+            raw_preview: Some(raw), filter: None, structured, ..
+        }] if raw == "id >= 2" && structured.is_empty()));
+        assert_eq!(rt.state.read_generation, generation);
+        assert!(rt.state.table_loading.is_none() && rt.state.effective_structured_filter().is_empty());
+        assert!(rt.find("filter-sql-preview-loading").is_some());
+    }
+
+    #[test]
     fn filter_any_column_typing_and_mode_switch_do_not_enqueue_a_table_read() {
         use rune::{Env, Key, KeyEvent, Mods, Runtime};
         let s = customer_table();
