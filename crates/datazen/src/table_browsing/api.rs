@@ -969,6 +969,13 @@ pub async fn preview_table_read_with_order(
         request.context.schema.as_deref(),
     )
     .await?;
+    // SQLite's table-info PRAGMA returns an empty schema, not an error,
+    // when a previously loaded table was renamed or removed.
+    if driver.driver_type() == "sqlite" && schema.columns.is_empty() {
+        return Err(TableReadError::Validation(
+            format!("SQLite table no longer exists: {}", request.context.table),
+        ));
+    }
     let dialect = LegacySqlDialect::new(driver);
     let shape = ReadQueryShape {
         page: request.page,
