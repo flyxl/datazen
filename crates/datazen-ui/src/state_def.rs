@@ -688,6 +688,7 @@ pub struct AppState {
     pub ai_chat_mounted: bool,
     /// Main-window approval queues and owned decision operations.
     pub ai_write_proposal: AiWriteProposalHostState,
+    pub(crate) shell_feedback: crate::shell_feedback::ShellFeedback,
     pub(crate) app_approvals: crate::app_approvals::AppApprovals,
     /// The system appearance preference, updated by the root view so helpers
     /// like `dark_theme()` can fall back consistently when no theme is saved.
@@ -1018,6 +1019,7 @@ impl Default for AppState {
             ai_draft_last_issue: None,
             ai_chat_mounted: false,
             ai_write_proposal: AiWriteProposalHostState::new(),
+            shell_feedback: Default::default(),
             app_approvals: Default::default(),
             system_dark: Cell::new(true),
         }

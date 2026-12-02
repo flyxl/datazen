@@ -2843,6 +2843,7 @@ dependencies = [
  "datazen-ui-api",
  "futures",
  "iana-time-zone",
+ "objc2 0.6.5",
  "parley",
  "regex",
  "resvg",

@@ -77,7 +77,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         } else {
             crate::views::app_root(state, cx)
         };
-        crate::app_approvals::overlay(base, state)
+        crate::app_approvals::overlay(crate::shell_feedback::overlay(base, state), state)
     })
 }
 
@@ -98,6 +98,8 @@ pub fn run() {
     })
     .titlebar(Titlebar::new(TITLEBAR_HEIGHT))
     .on_ime(app_ime)
+    .on_focus(crate::shell_feedback::window_focus)
+    .on_visibility(crate::shell_feedback::window_visibility)
     .run();
 }
 
@@ -125,7 +127,7 @@ pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
     })
     .titlebar(Titlebar::new(TITLEBAR_HEIGHT));
     #[cfg(target_os = "macos")]
-    let app = crate::views::shell_menu::install_tools(app, adapter.as_ref());
+    let app = crate::native_window_close::install(crate::views::shell_menu::install_tools(app, adapter.as_ref()));
     // The spec's `init` is a plain fn pointer; `App::init` takes the closure
     // that captured the host's adapter instead.
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -140,6 +142,8 @@ pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
         };
         state
     }).on_ime(app_ime)
+        .on_focus(crate::shell_feedback::window_focus)
+        .on_visibility(crate::shell_feedback::window_visibility)
 }
 
 /// The native demo starts with its in-memory adapter. The web build uses
@@ -206,7 +210,8 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return true;
     }
-    if query_shortcuts::close_tab(state, ev, tx)
+    if query_shortcuts::close_window(state, ev, tx)
+        || query_shortcuts::close_tab(state, ev, tx)
         || query_shortcuts::new_query(state, ev, tx)
         || crate::views::shell_menu::shortcut(state, ev, tx)
     {
@@ -481,6 +486,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.tick_global_query_history(now);
     dirty |= crate::native_result_message::poll(state, now);
     dirty |= state.expire_running_close_copy(now);
+    let covered = state.app_approval_active() || shell_dialog_blocks_keys(state);
+    dirty |= crate::shell_feedback::poll(state, now, tx, covered);
     dirty |= state.poll_native_legacy_snippets();
     dirty |= crate::views::navigator::connection_export_live::poll(state, now, tx);
     dirty |= state.retire_unmounted_workflow_csv();

@@ -33,8 +33,9 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
     let selected = state.active == section;
     let label = section.label();
     let fg = if selected { colors.accent } else { colors.fg_secondary };
+    let key = format!("rail-{}", section.key());
     let mut item = row()
-        .key(format!("rail-{}", section.key()))
+        .key(key.clone())
         .w_full()
         .h(RAIL_ITEM_HEIGHT)
         .px(if expanded { 12.0 } else { 0.0 })
@@ -44,14 +45,16 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
         .role("tab")
         .label(label)
         .help(label)
-        .on_press(move |state: &mut AppState| state.select(section));
-    if section == Section::Settings {
-        item = crate::ui::dialog::focused_enter(
-            item.focusable(true),
-            "rail-settings".to_owned(),
-            |state: &mut AppState, _| state.select(Section::Settings),
-        );
-    }
+        .focusable(true)
+        .focus_ring(2.0, -2.0, crate::ui::kit::kit(dark).c.border_focus)
+        .on_press(move |state: &mut AppState| state.select(section))
+        .on_hover_change({
+            let key = key.clone();
+            move |state: &mut AppState, inside, _| state.shell_feedback.rail_hover(&key, inside)
+        });
+    item = crate::ui::dialog::focused_enter(item, key, move |state: &mut AppState, _| {
+        state.select(section);
+    });
     if selected {
         item = item.fill(rail_selected_fill(dark, colors.accent));
     } else {
@@ -83,6 +86,17 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
     // React WorkspaceModeSidebar top group: Databases, Workflow, Dashboard,
     // Workspace, Extensions.
     let mut items = col().w_full();
+    let mut hints = Vec::new();
+    let mut entry = |section| {
+        crate::shell_feedback::rail_hint(
+            state,
+            &format!("rail-{}", Section::key(section)),
+            Section::label(section),
+            rail_item(state, section, expanded, dark),
+            dark,
+            &mut hints,
+        )
+    };
     for section in [
         Section::Connections,
         Section::Workflows,
@@ -90,12 +104,12 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
         Section::Workspace,
         Section::Wapps,
     ] {
-        items = items.child(rail_item(state, section, expanded, dark));
+        items = items.child(entry(section));
     }
     // Windows/Linux already expose the real Tools menu in the titlebar.
     // Keep the only existing entry on hosts without a mounted Tools menu.
     if !super::shell_menu::in_window_menu() && state.desktop.supports_native_transfer() {
-        items = items.child(rail_item(state, Section::Tools, expanded, dark));
+        items = items.child(entry(Section::Tools));
     }
     let (toggle_icon, toggle_label) = if expanded {
         (&ICON_PANEL_LEFT_CLOSE, t("connWin.collapseSidebar"))
@@ -113,7 +127,13 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
         .role("button")
         .label(toggle_label)
         .help(toggle_label)
+        .focusable(true)
+        .focus_ring(2.0, -2.0, crate::ui::kit::kit(dark).c.border_focus)
+        .on_hover_change(|state: &mut AppState, inside, _| state.shell_feedback.rail_hover("rail-toggle", inside))
         .on_press(AppState::toggle_sidebar_expanded);
+    let toggle = crate::ui::dialog::focused_enter(toggle, "rail-toggle".to_owned(), |state: &mut AppState, _| {
+        state.toggle_sidebar_expanded();
+    });
     let glyph = rune::icon(toggle_icon, 16.0)
         .color(colors.fg_secondary)
         .group_color(colors.fg)
@@ -136,10 +156,12 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
     } else {
         toggle.justify_center().child(glyph)
     };
+    let settings = entry(Section::Settings);
+    let toggle = crate::shell_feedback::rail_hint(state, "rail-toggle", toggle_label, toggle, dark, &mut hints);
     let bottom = col()
         .key("rail-bottom")
         .w_full()
-        .child(rail_item(state, Section::Settings, expanded, dark))
+        .child(settings)
         .child(toggle);
     col()
         .key("datazen-rail")
@@ -151,6 +173,7 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
         .child(items)
         .child(col().w_full().grow(1.0))
         .child(bottom)
+        .children(hints)
 }
 pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
     // The two lookups stay here because the T0-03 i18n sweep pins this key's
