@@ -381,6 +381,41 @@ mod tests {
     }
 
     #[test]
+    fn filter_global_and_explicit_draft_changes_do_not_enqueue_a_table_read() {
+        use datazen_ui_api::{FilterCondition, FilterConnector::{And, Or}, FilterOperator};
+        use rune::{Env, Runtime};
+
+        let mut s = customer_table();
+        s.structured_logic = Or;
+        s.structured_filter = ["1", "2", "3"].into_iter().map(|value| FilterCondition {
+            column: "id".into(), operator: FilterOperator::Contains,
+            value: Some(value.into()), connector: None,
+        }).collect();
+        let original = s.effective_structured_filter();
+        let generation = s.read_generation;
+        let mut rt = Runtime::new(s, crate::view, (960.0,640.0), Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        let click = |rt: &mut Runtime<AppState>, name: &str| {
+            let (x,y) = rt.find(name).unwrap_or_else(|| panic!("missing {name}"));
+            rt.pointer_down(x,y); rt.pointer_up(x,y);
+            rt.settle_all(); rt.frame(0.0);
+        };
+        click(&mut rt, "table-filter-toggle");
+        click(&mut rt, "filter-logic-and");
+        assert_eq!(rt.state.grid.filter_draft_logic, And);
+        click(&mut rt, "filter-condition-and-0"); // selecting inherited AND makes it explicit
+        assert_eq!(rt.state.grid.filter_extra[0].connector, Some(And));
+        assert_eq!(rt.state.grid.filter_extra[1].connector, None);
+        click(&mut rt, "filter-connector-reset");
+        assert!(rt.state.grid.filter_extra.iter().all(|r| r.connector.is_none()));
+        assert_eq!(rt.state.grid.filter_draft_logic, And);
+        assert_eq!(rt.state.structured_logic, Or);
+        assert_eq!(rt.state.effective_structured_filter(), original);
+        assert_eq!(rt.state.read_generation, generation, "draft actions cannot enqueue a page read");
+        assert!(rt.state.table_loading.is_none());
+    }
+
+    #[test]
     fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
         use datazen_ui_api::{AdapterDelivery, ColumnFilter, NativeAppliedTablePlan, NativeTablePage,
             NativeTablePlanCount, NativeTableRowCount};
