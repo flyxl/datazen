@@ -662,17 +662,15 @@ fn the_connections_page_imports_a_previewed_file() {
         "the second connection is listed"
     );
 
-    // Confirm: the host confirms by the preview's handle, the notice
-    // counts what landed, the preview leaves.
+    // Confirm the preview by its handle, then dismiss the success result.
     runtime.frame(1.0);
     let (x, y) = runtime.find("import-confirm").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert!(
-        runtime.find("import-notice").is_some(),
-        "the outcome is visible"
-    );
+    assert!(runtime.find("result-message-dialog").is_some());
+    assert!(runtime.find("result-message-copy").is_none(), "success needs no Copy");
+    assert!(runtime.find("import-dialog").is_none());
     assert!(runtime.state.import_preview.is_none(), "the preview left");
     assert_eq!(
         parsed_paths.borrow().as_slice(),
@@ -684,14 +682,9 @@ fn the_connections_page_imports_a_previewed_file() {
         [42],
         "the confirm carries the preview's handle"
     );
-    assert!(
-        runtime
-            .state
-            .import_notice
-            .as_deref()
-            .unwrap()
-            .contains("2 connections imported"),
-        "the notice counts: {:?}",
-        runtime.state.import_notice
-    );
+    let (x, y) = runtime.find("result-message-ok").unwrap();
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    assert!(runtime.find("result-message-dialog").is_none());
 }

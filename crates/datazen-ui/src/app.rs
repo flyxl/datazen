@@ -153,6 +153,11 @@ pub fn init_state() -> AppState {
 }
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if shell_dialog_blocks_keys(state) {
+        // Keep application shortcuts out of the obscured view. Rune's
+        // focused modal still handles its own traversal and text selection.
+        return scroll_shell_dialog(state, ev, tx) || (!ev.is_command('a') && !ev.is_command('c'));
+    }
     if crate::views::native_table_import::active(state) {
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
@@ -173,7 +178,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Rune routes menu focus/activation before the app fallback. Nothing
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.global_query_history_active()
-        || crate::views::navigator::connection_export_live::active(state)
         || crate::views::navigator::native_monitor::confirmation_active(state)
         || crate::views::navigator::native_batch_export::active(state)
         || state.native_query_favorite_active()
@@ -195,7 +199,8 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return true;
     }
-    if query_shortcuts::new_query(state, ev, tx)
+    if query_shortcuts::close_tab(state, ev, tx)
+        || query_shortcuts::new_query(state, ev, tx)
         || crate::views::shell_menu::shortcut(state, ev, tx)
     {
         return true;
@@ -467,6 +472,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         dirty |= native_sync_window::poll_open(state, tx);
     }
     dirty |= state.tick_global_query_history(now);
+    dirty |= crate::native_result_message::poll(state, now);
+    dirty |= state.expire_running_close_copy(now);
     dirty |= state.poll_native_legacy_snippets();
     dirty |= crate::views::navigator::connection_export_live::poll(state, now, tx);
     dirty |= state.retire_unmounted_workflow_csv();
@@ -566,11 +573,46 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty || (state.grid.has_page() && state.grid.sync_scroll())
 }
 
+fn scroll_shell_dialog(state: &AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.mods != rune::Mods::default() {
+        return false;
+    }
+    let viewport = if let Some(request) = &state.running_close_request {
+        if request.sql.is_empty() {
+            "running-close-dialog-body"
+        } else {
+            "running-close-dialog-code-pre"
+        }
+    } else if crate::native_result_message::active(state)
+        || crate::views::navigator::connection_export_live::active(state)
+    {
+        "result-message-dialog-body"
+    } else {
+        return false;
+    };
+    match ev.key {
+        Key::PageUp => tx.scroll_page(viewport, -1),
+        Key::PageDown => tx.scroll_page(viewport, 1),
+        Key::Home => tx.scroll_to_y(viewport, 0.0),
+        Key::End => tx.scroll_to_bottom_instant(viewport),
+        _ => return false,
+    }
+    true
+}
+
+fn shell_dialog_blocks_keys(state: &AppState) -> bool {
+    crate::native_result_message::active(state)
+        || crate::views::navigator::connection_export_live::active(state)
+        || state.running_close_request.is_some()
+        || state.import_dialog_open
+        || state.connection_dialog_open
+}
+
 pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
-    if crate::views::native_table_import::active(state) {
+    if shell_dialog_blocks_keys(state) {
         return true;
     }
-    if crate::views::navigator::connection_export_live::active(state) {
+    if crate::views::native_table_import::active(state) {
         return true;
     }
     if state.sql_close_request.is_some()

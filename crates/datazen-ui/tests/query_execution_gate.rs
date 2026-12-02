@@ -81,10 +81,15 @@ fn suspicious_postgres_double_quote_is_blocked_before_anything_else() {
 
 #[test]
 fn quoted_identifiers_are_not_suspicious_literals() {
-    let mut value = input("SELECT t.\"name\" FROM t WHERE t.\"id\" = 1");
-    value.database_type = "postgresql".to_owned();
-    let (actions, _) = decide(&value, 0.0);
-    assert!(matches!(first(&actions), GateAction::Execute { .. }), "identifier quoting is fine");
+    for sql in [
+        "SELECT t.\"name\" FROM t WHERE t.\"id\" = 1",
+        "SELECT percentlike \"display\" FROM sample",
+    ] {
+        let mut value = input(sql);
+        value.database_type = "postgresql".to_owned();
+        let (actions, _) = decide(&value, 0.0);
+        assert!(matches!(first(&actions), GateAction::Execute { .. }), "{sql}");
+    }
 }
 
 #[test]
