@@ -88,6 +88,14 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
         assert visible(chips,text='status = open',within='filter-chip-0-edit')
         assert visible(chips,text='amount ≥ 10',within='filter-chip-1-edit')
         grid(chips,['alpha17'])
+        edit = first_chips+[tap(11.45,'filter-chip-0-edit')]
+        editing = capture('chip-edit-focus',edit,11.9)
+        assert any(n.get('focused') and '/filter-condition-value/' in n.get('path','') for n in editing['elements'])
+        completed_edit = edit+[{'t':11.95,'type':'key','name':'a','cmd':True},
+            type_text(12.2,'closed'),key(12.7,'Enter')]
+        staged = capture('chip-enter-only-stages',completed_edit,13.2)
+        assert visible(staged,text='status = closed',within='filter-chip-0-edit')
+        grid(staged,['alpha17'])
         one_override = first_chips+[tap(11.45,'filter-condition-or-0')]
         inherited_promoted = capture('first-promoted-inherited',one_override+[tap(11.7,'filter-chip-0-remove')],12.25)
         assert nodes(inherited_promoted,'filter-logic-or')[0]['focusable']
