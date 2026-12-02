@@ -2,6 +2,8 @@
 use std::{collections::HashMap, rc::Rc};
 use rune::{Color, El, Phase, Shape, Tx, canvas, col, row, text, tok::type_};
 
+mod label_placement;
+
 pub const CARD_WIDTH: f32 = 200.0;
 const HEADER: f32 = 29.0;
 const ROW: f32 = 19.0;
@@ -248,6 +250,9 @@ pub fn render_decorated_graph<S:'static>(
         .collect::<Vec<_>>().into();
     let mut world=col().key(format!("{prefix}-diagram-world")).absolute(viewport.pan_x,viewport.pan_y)
         .origin(0.0,0.0).scale(viewport.zoom).w_full().h_full();
+    let card_bounds:Vec<_>=view.nodes.iter()
+        .map(|n|label_placement::Rect(n.position.x,n.position.y,CARD_WIDTH,n.height())).collect();
+    let mut chip_bounds=Vec::new();
     for edge in &view.edges {
         let Some(points)=edge_points_with(view,edge,m) else{continue;};
         let min_x=points.iter().map(|p|p[0]).fold(f32::INFINITY,f32::min)-8.0;
@@ -264,13 +269,19 @@ pub fn render_decorated_graph<S:'static>(
             .size(max_x-min_x,max_y-min_y).a11y_hidden());
         if edge.label.is_some()||edge.selectable {
             let label=edge.label.as_deref().unwrap_or(&edge.id);
-            let p=points[points.len()/2];
-            let mut chip=row().absolute(p[0]+3.0,p[1]-10.0).px(4.0).radius(3.0)
-                .fill(palette.background).child(text(label.to_owned()).font(type_::LABEL).color(palette.text));
+            let Some(bounds @ label_placement::Rect(x,y,w,h))=
+                label_placement::place(label,&points,&card_bounds,&chip_bounds) else { continue; };
+            chip_bounds.push(bounds);
+            let mut chip=row().absolute(x,y).size(w,h).px(4.0).center_y().radius(3.0)
+                .fill(palette.background).child(text(label.to_owned()).font(type_::LABEL)
+                    .color(palette.text).w(w-8.0).truncate());
             if edge.selectable {
-                let h=port.event.clone();let id=edge.id.clone();
-                chip=chip.key(format!("{prefix}-edge-label-{}",edge.id)).role("button").label(label.to_owned()).focusable(true)
-                    .on_press_tx(move |s,tx|emit(&h,s,tx,owner,GraphAction::SelectEdge{edge:id.clone()}));
+                let emit_event=port.event.clone();let id=edge.id.clone();
+                let key=format!("{prefix}-edge-label-{}",edge.id);
+                let select=move |s:&mut S,tx:&mut Tx|emit(&emit_event,s,tx,owner,GraphAction::SelectEdge{edge:id.clone()});
+                chip=crate::ui::dialog::focused_enter(chip.key(key.clone()).role("button")
+                    .label(label.to_owned()).help(label.to_owned()).focusable(true)
+                    .focus_ring(2.0,1.0,palette.accent).on_press_tx(select.clone()),key,select);
             }
             world=world.child(chip);
         }
