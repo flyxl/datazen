@@ -395,7 +395,7 @@ mod tests {
             let old_focus = if use_tab_focus {
                 close.as_str()
             } else {
-                "rail-settings"
+                "theme-toggle-button"
             };
             rt.update(|state, tx| {
                 state.close_tab(tabs[1]);
