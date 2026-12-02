@@ -10492,6 +10492,39 @@ mod tests {
     }
 
     #[test]
+    fn sqlite_er_bundle_is_complete_owner_scoped_and_does_not_warm_structure_cache() {
+        use datazen_ui_api::native_er_catalog::{Error, Request};
+        let dir = temp_dir("er-bulk-readonly");
+        let mut adapter = opened_sqlite_adapter(&dir, "er.sqlite", true);
+        let db = dir.join("er.sqlite");
+        let before = std::fs::read(&db).unwrap();
+        assert!(adapter.supports_native_er_catalog());
+        let owner = adapter.native_navigator_objects_attachment().unwrap();
+        let request = Request {
+            attachment: owner, epoch: 6, database: "main".into(), display_schema: "main".into(),
+            tables: vec!["orders".into(), "users".into()],
+        };
+        let mut partial = request.clone();
+        partial.tables.pop();
+        assert_eq!(adapter.begin_native_er_catalog(partial).unwrap()
+            .recv_timeout(std::time::Duration::from_secs(5)).unwrap().result, Err(Error::Stale));
+        let reply = adapter.begin_native_er_catalog(request.clone()).unwrap()
+            .recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(reply.request, request);
+        let rows = reply.result.unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].name, "orders");
+        assert_eq!(rows[0].primary_keys, ["id"]);
+        assert_eq!(rows[0].foreign_keys[0].target_table, "users");
+        assert_eq!(rows[0].foreign_keys[0].target_columns, [Some("id".into())]);
+        assert!(adapter.schemas.lock().unwrap().is_empty());
+        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 2, id: "live".into() }));
+        poll_open(&mut adapter).unwrap();
+        assert!(matches!(adapter.begin_native_er_catalog(request), Err(Error::Stale)));
+        assert_eq!(std::fs::read(&db).unwrap(), before);
+    }
+
+    #[test]
     fn structure_reads_answer_the_real_catalog() {
         let dir = temp_dir("structure-warm-catalog");
         let mut adapter = opened_adapter(&dir);
