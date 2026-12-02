@@ -224,6 +224,7 @@ pub struct AppState {
     pub(crate) er_pan: (f32, f32),
     pub(crate) er_graph_epoch: u64,
     pub(crate) er_auto_fit_pending: bool,
+    pub(crate) er_collapsed_overrides: std::collections::BTreeMap<String,bool>,
     pub er_graph_interaction: crate::graph_canvas::GraphInteraction,
     /// ER box positions per table, canvas points. UI state only, never the port.
     pub er_positions: std::collections::BTreeMap<String, (f32, f32)>,
@@ -784,6 +785,7 @@ impl Default for AppState {
             er_pan: (0.0, 0.0),
             er_graph_epoch: 0,
             er_auto_fit_pending: false,
+            er_collapsed_overrides: std::collections::BTreeMap::new(),
             er_graph_interaction: Default::default(),
             er_positions: std::collections::BTreeMap::new(),
             column_drafts: std::collections::BTreeMap::new(),

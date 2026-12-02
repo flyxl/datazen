@@ -22,7 +22,7 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 
 use crate::graph_canvas::{
     GraphAction, GraphAnchor, GraphColumn, GraphEdge, GraphNode, GraphPalette, GraphPoint,
-    GraphBadge, GraphDecorations, GraphMetrics, GraphMinimapStyle, GraphPort, GraphView, GraphViewport, render_decorated_graph,
+    GraphBadge, GraphCollapseStyle, GraphDecorations, GraphMetrics, GraphMinimapStyle, GraphPort, GraphView, GraphViewport, render_decorated_graph,
 };
 use std::rc::Rc;
 
@@ -33,7 +33,14 @@ const ER_METRICS: GraphMetrics = GraphMetrics {
     footer: 2.0,
 };
 
-fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize, String, bool) {
+fn er_columns_collapsed(state: &AppState, table: &str, columns: usize) -> bool {
+    state.er_collapsed_overrides.get(table).copied()
+        .unwrap_or(columns > super::er::node_metrics::ER_AUTO_COLLAPSE_COLUMNS)
+}
+
+type ErDrawGraph = (GraphView, usize, String, bool, std::collections::HashMap<String,String>);
+
+fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDrawGraph {
     let catalog = state.catalog();
     let tables = catalog.databases.iter().find(|db| db.name == database)
         .and_then(|db| db.schemas.iter().find(|node| node.name == schema))
@@ -60,7 +67,9 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
             checked: None, linkable: false,
         }).collect()).unwrap_or_default();
         let summary = if data.is_none() { Some(t("erDiagram.loading").to_owned()) }
-            else if columns.len() > 12 { Some(format!("{} columns", columns.len())) } else { None };
+            else if er_columns_collapsed(state,table,columns.len()) {
+                Some(format!("{} {}",columns.len(),t("erDiagram.columns")))
+            } else { None };
         let (x, y) = ((index % 3) as f32 * (ER_METRICS.width + 30.0), y);
         let node = GraphNode {
             id: table.clone(), title: table.clone(), position: GraphPoint { x, y }, columns, summary,
@@ -134,7 +143,8 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
         viewport: GraphViewport { pan_x: state.er_pan.0, pan_y: state.er_pan.1, zoom: state.er_zoom },
         nodes, edges, armed: None, link_preview: None,
     };
-    (graph, tables.len(), relationship_count, !loading && !tables.is_empty())
+    (graph, tables.len(), relationship_count, !loading && !tables.is_empty(),
+        caption_columns.into_iter().map(|(id,columns)|(id,columns.join(", "))).collect())
 }
 
 fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
@@ -143,7 +153,7 @@ fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
 }
 
 pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme, dark: bool) -> El {
-    let (graph, table_count, relationship_count, ready) = er_graph(state, database, schema);
+    let (graph, table_count, relationship_count, ready, relation_caption_help) = er_graph(state, database, schema);
     let no_matches = graph.nodes.is_empty() && !state.er_search.text.trim().is_empty();
     let table_names: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
     let actions = Rc::new(move |s: &mut AppState, event: crate::graph_canvas::GraphEvent, tx: &mut Tx| {
@@ -164,6 +174,13 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
                 s.er_positions.insert(node, (position.x.max(0.0), position.y.max(0.0)));
             }
             GraphAction::Select { node } if table_names.contains(&node) => s.er_selected = Some(node),
+            GraphAction::ToggleCollapse { node } if table_names.contains(&node) => {
+                let count=s.structures.get(&node).and_then(|x|x.data.as_ref()).map_or(0,|data|data.columns.len());
+                if count>0{
+                    let collapsed=er_columns_collapsed(s,&node,count);
+                    s.er_collapsed_overrides.insert(node,!collapsed);
+                }
+            }
             GraphAction::Viewport { viewport } => apply_er_viewport(s, viewport),
             _ => {}
         }
@@ -187,7 +204,8 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         }),
         heading_fill: Some(theme.control_off), border: Some(theme.separator),
         edge: Some(rune::oklch(0.77, 0.115, 232.0)), column_count: true,
-        read_only_ports: true, relationship_label_tone: Some(theme.text_secondary),
+        read_only_ports: true, relationship_label_tone: Some(theme.text_secondary), relation_caption_help,
+        collapse: Some(GraphCollapseStyle { expand:t("erDiagram.expand").to_owned(), collapse:t("erDiagram.collapse").to_owned() }),
         ..GraphDecorations::default()
     };
     let declared = decor.edge.unwrap_or(accent);
