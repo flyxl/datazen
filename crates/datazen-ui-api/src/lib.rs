@@ -2713,6 +2713,9 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// The native picker may save a frozen selection from global query history.
+    fn supports_history_sql_export(&self) -> bool { false }
+
     /// Whether the host can save a picker-approved retained Workflow snapshot.
     fn supports_workflow_csv(&self) -> bool { false }
 
@@ -3529,6 +3532,7 @@ pub enum AdapterJob {
         workflow_id: String,
         variables: std::collections::BTreeMap<String, serde_json::Value>,
     },
+    SaveHistorySql { export_id: u64, body: String, destination: std::path::PathBuf },
     /// Save only the already-loaded rows, never rerun the Workflow.
     SaveWorkflowCsv {
         export_id: u64,
@@ -3701,6 +3705,7 @@ pub enum AdapterDelivery {
         execution_stats: Option<QueryExecutionStats>,
         csv_source: Option<NativeQueryCsvSource>,
     },
+    HistorySqlSaved { export_id: u64, result: Result<(), String> },
     WorkflowCsvSaved {
         export_id: u64,
         result: Result<(), String>,

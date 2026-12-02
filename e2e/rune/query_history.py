@@ -44,7 +44,9 @@ class QueryHistoryJourney:
         expect_card(view, "global-one", a)
         expect_card(view, "global-two", b)
         for control in ("global-query-history-clear", "global-query-history-export",
-                        "history-entry-card-global-one-action-open",
+                        "global-query-history-select-all", "history-entry-card-global-two-select"):
+            self.expect_rendered(view, key=control)
+        for control in ("history-entry-card-global-one-action-open",
                         "history-entry-card-global-one-action-delete"):
             self.assertFalse(visible(view, key=control), control)
 
@@ -64,6 +66,43 @@ class QueryHistoryJourney:
         for database in (self.db, other):
             for suffix in ("-journal", "-wal", "-shm"):
                 self.assertFalse(database.with_name(database.name + suffix).exists())
+
+    def test_history_exports_only_visible_checked_rows_and_rejects_stale_picker(self):
+        fixture(self.store, self.db)
+        history = self.root / "query-history.json"
+        seed = {"connectionId": "e2e-sqlite", "schema": None, "executionTimeMs": 5,
+                "errorMessage": None, "database": "main", "rowsAffected": 1, "success": True}
+        history.write_text(json.dumps([
+            {**seed, "id": "hidden", "sql": "SELECT 'hidden';", "executedAt": "2026-01-03T00:00:00Z"},
+            {**seed, "id": "first", "sql": "  SELECT 'group-中文'   ", "executedAt": "2026-01-02T00:00:00Z"},
+            {**seed, "id": "second", "sql": "SELECT group_error;  ", "rowsAffected": None,
+             "success": False, "executedAt": "2026-01-01T00:00:00Z"},
+        ]), encoding="utf-8")
+        before = [p.read_bytes() for p in (history, self.store, self.db)]
+        select = [tap(.6, "connections-recent-view-all"), tap(2.8, "history-entry-card-hidden-select"),
+                  *fill(3.4, "history-filter-bar-search-field", "group"),
+                  tap(5.3, "global-query-history-select-all")]
+        pick = [*select, tap(6.5, "global-query-history-export")]
+        pick_path = self.root / "所选"
+        output = pick_path.with_suffix(".sql")
+        cancel = self.replay([*pick, {"t": 7.4, "type": "file-dialog-cancel"}], until=8.6)
+        self.expect_rendered(cancel, key="global-query-history-export")
+        self.assertFalse(output.exists())
+        stale = self.replay([*pick, key(7.3, "Escape"), tap(8.3, "connections-recent-view-all"),
+                             {"t": 9.9, "type": "file-dialog", "path": str(pick_path)}], until=11)
+        self.expect_rendered(stale, key="global-query-history")
+        self.assertFalse(output.exists(), "old picker must not save for a reopened dialog")
+        choose = [*pick, {"t": 7.4, "type": "file-dialog", "path": str(pick_path)}]
+        self.expect_rendered(self.replay(choose, until=9.3), key="global-query-history-notice")
+        self.assertEqual(output.read_bytes(), (
+            "-- 2026-01-02T00:00:00Z · main · 5ms · ok, 1 rows\n"
+            "  SELECT 'group-中文';\n\n"
+            "-- 2026-01-01T00:00:00Z · main · 5ms · FAILED\n"
+            "SELECT group_error;\n").encode())
+        output.write_bytes(b"existing user-owned destination")
+        self.expect_rendered(self.replay(choose, until=9.3), key="global-query-history-notice")
+        self.assertEqual(output.read_bytes(), b"existing user-owned destination")
+        self.assertEqual([p.read_bytes() for p in (history, self.store, self.db)], before)
 
     def test_sql_history_tracks_success_failure_and_connection_across_restart(self):
         fixture(self.store, self.db)

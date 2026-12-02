@@ -104,6 +104,7 @@ pub struct GlobalHistoryVm {
     /// The row whose copy feedback is currently visible.
     pub copied_id: Option<String>,
     pub notice: Option<String>,
+    pub exported_count: Option<usize>,
     pub notice_key: Option<&'static str>,
     pub confirm_clear: bool,
     pub filter_open: HistoryFilterOpen,
@@ -125,6 +126,7 @@ impl Default for GlobalHistoryVm {
             selected: Vec::new(),
             copied_id: None,
             notice: None,
+            exported_count: None,
             notice_key: None,
             confirm_clear: false,
             filter_open: HistoryFilterOpen::None,
@@ -158,7 +160,8 @@ pub struct GlobalQueryHistoryDialog<'a, S: 'static> {
     toggle_all: Option<CloseFn<S>>,
     action: Option<ActionFn<S>>,
     copy: Option<CopyFn<S>>,
-    export: Option<CloseFn<S>>,
+    export: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
+    export_busy: bool,
     clear: Option<CloseFn<S>>,
     confirm_clear: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
     cancel_clear: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
@@ -186,6 +189,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             action: None,
             copy: None,
             export: None,
+            export_busy: false,
             clear: None,
             confirm_clear: None,
             cancel_clear: None,
@@ -270,8 +274,13 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         self
     }
 
-    pub fn on_export(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_export(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_export_tx(false, move |s, _| f(s))
+    }
+
+    pub fn on_export_tx(mut self, busy: bool, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.export = Some(Rc::new(f));
+        self.export_busy = busy;
         self
     }
 
@@ -345,11 +354,14 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 
         if let Some(notice) = self.vm.notice_key.map(t).or(self.vm.notice.as_deref()) {
             dialog = dialog.child(self.notice_bar(k, notice));
+        } else if let Some(count) = self.vm.exported_count {
+            let message = t("query.historyExported").replace("{count}", &count.to_string());
+            dialog = dialog.child(self.notice_bar(k, &message));
         }
         if let Some((shown, total)) = truncation(&self.vm.page) {
             dialog = dialog.child(self.truncation_bar(k, shown, total));
         }
-        if !self.read_only {
+        if !self.read_only || self.export.is_some() {
             dialog = dialog.child(self.selection_bar(dark));
         } else if self.clear.is_some() || self.vm.confirm_clear {
             dialog = dialog.child(row().w_full().justify_end().child(self.clear_controls(k)));
@@ -523,10 +535,10 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         let mut export = Button::new(export_label)
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
-            .disabled(selected_count == 0)
+            .disabled(selected_count == 0 || self.export_busy)
             .help(t("query.historyExport"));
         if let Some(handler) = self.export.clone() {
-            export = export.on_press(move |s: &mut S| handler(s));
+            export = export.on_press_tx(move |s: &mut S, tx| handler(s, tx));
         }
 
         row()
@@ -542,7 +554,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
                     .grow(1.0)
                     .min_w(0.0)
                     .justify_end()
-                    .child(self.clear_controls(k)),
+                    .children((!self.read_only || self.clear.is_some() || self.vm.confirm_clear).then(|| self.clear_controls(k))),
             )
     }
 
@@ -748,7 +760,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 /// The status filter is the only predicate the backend cannot evaluate, so
 /// it is applied here — delegated to `history_query::apply_status_filter`
 /// (the React helper's single source, T099).
-fn visible_entries(vm: &GlobalHistoryVm) -> Vec<&GlobalHistoryEntry> {
+pub(crate) fn visible_entries(vm: &GlobalHistoryVm) -> Vec<&GlobalHistoryEntry> {
     super::history_query::apply_status_filter(
         &vm.page.entries,
         vm.query.status,

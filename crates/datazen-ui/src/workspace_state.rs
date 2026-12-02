@@ -1393,6 +1393,9 @@ impl AppState {
                 self.deliver_query_script(generation, pages);
                 self.refresh_query_history_if_open();
             }
+            AdapterDelivery::HistorySqlSaved { export_id, result } => {
+                self.finish_global_history_export(export_id, result);
+            }
             AdapterDelivery::WorkflowCsvSaved { export_id, result } => {
                 self.finish_workflow_csv(export_id, result);
             }
