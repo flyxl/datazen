@@ -368,6 +368,8 @@ Agent 永不直接执行写语句。`propose_write` 生成一个**可审阅、�
 - `ai_apply_write` 必须同时匹配 token、连接、库和精确 SQL；服务端重新跑 SQL guard 与生产/只读检查，首次成功即消费 token，重复、过期、任一字段不匹配都拒绝。`ai_deny_write` 显式丢弃提案。
 - 应用动作走现有 `DatabaseToolHost::execute_target` 单一执行入口；审计记录 who、连接、库、语句 hash/摘要、decision 与结果，不记录完整 SQL 或参数值。
 
+Rune 主窗口通过同一审批端口显示写入提案，将提案 ID、连接、库与逐字节 SQL 交回宿主，并用宿主回执显示影响行数。能发布写入提案的 Agent 执行路径当前仍由 Tauri 宿主提供。
+
 ### 1.19 安全门与审计边界
 
 - 凭据、token、连接串、原始结果行、MCP 原始 payload 不进入 prompt；`redact_for_gate` 是共享层唯一公开脱敏入口，Provider 边界会再次处理。

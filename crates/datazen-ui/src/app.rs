@@ -57,7 +57,7 @@ use rune::{
 /// branch the router has to be able to show.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     crate::i18n::with_language(state.builtin_language(), || {
-        if state.sql_close_request.is_some()
+        let base = if state.sql_close_request.is_some()
             || crate::views::navigator_saved_delete::closing_live(state)
         {
             // Unmount input while the close worker owns a pristine workspace.
@@ -67,14 +67,17 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             } else {
                 "Disconnecting…"
             };
-            return rune::col()
+            state.system_dark.set(cx.system_dark());
+            rune::col()
                 .key("sql-disconnect-pending")
                 .w_full()
                 .h_full()
                 .center()
-                .child(rune::text(notice));
-        }
-        crate::views::app_root(state, cx)
+                .child(rune::text(notice))
+        } else {
+            crate::views::app_root(state, cx)
+        };
+        crate::app_approvals::overlay(base, state)
     })
 }
 
@@ -153,6 +156,9 @@ pub fn init_state() -> AppState {
 }
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.app_approval_active() {
+        return true;
+    }
     if crate::views::native_table_import::active(state) {
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
@@ -524,9 +530,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // mount tracking has to see the workspace being left, so the
     // unmount cancel fires on the transition.
     dirty = state.sync_ai_chat_panel(tx) || dirty;
-    // T012: the write-proposal host's expiry tick runs on every section —
-    // the dialog is mounted at the app root, not inside a section.
-    dirty = state.sync_ai_write_proposals() || dirty;
+    dirty |= crate::i18n::with_language(state.builtin_language(), || state.poll_app_approvals(tx));
     dirty |= state.retire_invalid_query_snippet_menu();
     dirty |= state.retire_stale_query_favorite();
     dirty |= crate::views::installed_language_packs_live::poll_removal_hint(state, tx);
@@ -567,6 +571,9 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
+    if state.app_approval_active() {
+        return true;
+    }
     if crate::views::native_table_import::active(state) {
         return true;
     }

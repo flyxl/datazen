@@ -19,7 +19,7 @@
 //! # State ownership
 //!
 //! The host owns no state: the caller owns one [`McpApprovalHostState`]
-//! (in `AppState` once the host wiring lands; in the probe state in
+//! (in `AppState` through the native approval port; in the probe state in
 //! tests), passes `&state` and the frame's `now_ms` each frame, and
 //! drives the mutations through the state's methods, mirroring React's
 //! handlers exactly.
@@ -52,13 +52,14 @@
 use std::rc::Rc;
 
 use chrono::DateTime;
-use rune::{col, row, text, El, Tx};
+use rune::{col, row, text, El};
+pub use datazen_ui_api::McpApprovalDecision;
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::i18n::t;
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::kit::kit;
 
 /// React `McpApprovalRequest` (`types`) — the wire shape the backend's
@@ -106,15 +107,21 @@ impl McpApprovalRequest {
     }
 }
 
-/// React `McpApprovalDecision` — the four decisions the host may send
-/// (`allow_once` / `deny` / `cancel` / `timeout` on the wire).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum McpApprovalDecision {
-    AllowOnce,
-    Deny,
-    Timeout,
-    Cancel,
+impl From<datazen_ui_api::McpApprovalRequest> for McpApprovalRequest {
+    fn from(value: datazen_ui_api::McpApprovalRequest) -> Self {
+        Self {
+            request_id: value.request_id,
+            tool: value.tool,
+            connection_id: value.connection_id,
+            database: value.database,
+            namespace: value.namespace,
+            sql: value.sql,
+            arguments: Value::Object(value.arguments),
+            created_at: value.created_at,
+            expires_at: value.expires_at,
+            timeout_ms: value.timeout_ms,
+        }
+    }
 }
 
 /// The mutable state behind [`McpApprovalHost`]: the waiting queue, the
@@ -144,7 +151,7 @@ impl McpApprovalHostState {
     /// The `mcp:approval-requested` listener's push: an empty tool or a
     /// known `requestId` is dropped, exactly as the React guard does.
     pub fn push_request(&mut self, request: McpApprovalRequest) {
-        if request.tool.is_empty() {
+        if request.request_id.is_empty() || request.tool.is_empty() {
             return;
         }
         if self.queue.iter().any(|item| item.request_id == request.request_id) {
@@ -186,8 +193,19 @@ impl McpApprovalHostState {
     /// The success arm: the request leaves the queue and the responding
     /// flag ends (`finally`).
     pub fn finish_response(&mut self, request_id: &str) {
-        self.queue.retain(|item| item.request_id != request_id);
+        self.retire_request(request_id);
         self.responding = false;
+    }
+
+    /// A host retirement of the current request also clears its pending UI operation.
+    pub(crate) fn retire_request(&mut self, request_id: &str) -> bool {
+        let current = self.current().is_some_and(|item| item.request_id == request_id);
+        self.queue.retain(|item| item.request_id != request_id);
+        if current {
+            self.responding = false;
+            self.error = None;
+        }
+        current
     }
 
     /// The last respond error, if any.
@@ -208,14 +226,14 @@ impl McpApprovalHostState {
         };
         let remaining = current
             .expires_at_ms()
-            .map(|expires_at| expires_at - now_ms)
+            .map(|expires_at| expires_at.saturating_sub(now_ms))
             .unwrap_or(0);
         // React's Math.max(0, next) then ceil: a negative remaining is 0,
         // a positive one rounds up to the next whole second.
         if remaining <= 0 {
             0
         } else {
-            ((remaining + 999) / 1000).max(0) as u64
+            (remaining as u64).div_ceil(1000)
         }
     }
 
@@ -229,7 +247,7 @@ impl McpApprovalHostState {
         };
         let remaining = current
             .expires_at_ms()
-            .map(|expires_at| expires_at - now_ms)
+            .map(|expires_at| expires_at.saturating_sub(now_ms))
             .unwrap_or(0);
         if remaining > 0 {
             return None;
@@ -365,12 +383,15 @@ impl<S: 'static> McpApprovalHost<S> {
                     .wrap(),
             );
         }
+        let cancel = self.on_stop.clone().filter(|_| !state.responding());
+        let id = current.request_id.clone();
         dialog
             .footer(self.footer(k, state, current, seconds))
-            // The dialog base mounts nothing without a close handler; the
-            // approval answers only through its buttons, so Escape is a
-            // no-op exactly as React's dialog (no onClose) is.
-            .on_close(|_s: &mut S| {})
+            .on_escape_only(move |state: &mut S| {
+                if let Some(cancel) = &cancel {
+                    cancel(state, &id);
+                }
+            })
             .build(k, layer)
     }
 
@@ -502,56 +523,34 @@ impl<S: 'static> McpApprovalHost<S> {
             .key(format!("{}-actions", self.key))
             .items_center()
             .gap(8.0);
-        if let Some(on_stop) = self.on_stop.clone() {
-            let request_id = current.request_id.clone();
-            // React's disabled button never fires; Rune's `El::disabled`
-            // is the a11y flag, so the dispatch guards itself on the
-            // frame's state.
-            let disabled = state.responding();
-            let mut stop = Button::new(t("mcp.approval.stop"))
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .disabled(disabled)
-                .build(k)
-                .key(format!("{}-stop", self.key));
-            stop = stop.on_press(move |s: &mut S| {
-                if !disabled {
-                    on_stop(s, &request_id);
-                }
-            });
-            buttons = buttons.child(stop);
-        }
-        if let Some(on_deny) = self.on_deny.clone() {
-            let request_id = current.request_id.clone();
-            let disabled = state.responding();
-            let mut deny = Button::new(t("mcp.approval.deny"))
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .disabled(disabled)
-                .build(k)
-                .key(format!("{}-deny", self.key));
-            deny = deny.on_press(move |s: &mut S| {
-                if !disabled {
-                    on_deny(s, &request_id);
-                }
-            });
-            buttons = buttons.child(deny);
-        }
-        if let Some(on_allow_once) = self.on_allow_once.clone() {
-            let request_id = current.request_id.clone();
-            let disabled = state.responding() || seconds <= 0;
-            let mut allow = Button::new(t("mcp.approval.allowOnce"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
-                .disabled(disabled)
-                .build(k)
-                .key(format!("{}-allow-once", self.key));
-            allow = allow.on_press(move |s: &mut S| {
-                if !disabled {
-                    on_allow_once(s, &request_id);
-                }
-            });
-            buttons = buttons.child(allow);
+        for (action, label, nested_key, variant, disabled) in [
+            (&self.on_stop, "mcp.approval.stop", "stop", ButtonVariant::Neutral, state.responding()),
+            (&self.on_deny, "mcp.approval.deny", "deny", ButtonVariant::Neutral, state.responding()),
+            (&self.on_allow_once, "mcp.approval.allowOnce", "allow-once", ButtonVariant::Contrast, state.responding() || seconds == 0),
+        ] {
+            if let Some(action) = action {
+                let id = current.request_id.clone();
+                let key = format!("{}-{nested_key}", self.key);
+                let button = Button::new(t(label))
+                    .variant(variant)
+                    .control_size(ControlSize::Small)
+                    .disabled(disabled)
+                    .build(k)
+                    .key(key.clone());
+                let button = if disabled {
+                    button
+                } else {
+                    let action = Rc::clone(action);
+                    let on_press = Rc::clone(&action);
+                    let press_id = id.clone();
+                    focused_enter(
+                        button.on_press(move |state: &mut S| on_press(state, &press_id)),
+                        key,
+                        move |state: &mut S, _| action(state, &id),
+                    )
+                };
+                buttons = buttons.child(if nested_key == "deny" && !disabled { button.autofocus() } else { button });
+            }
         }
 
         row()
@@ -569,6 +568,8 @@ impl<S: 'static> McpApprovalHost<S> {
     /// error text and the `×` dismiss (React's fixed bottom-right
     /// placement is the window layer's mount, see the module docs).
     fn audit_toast(&self, k: &rune_kit::Kit, audit_error: &str) -> El {
+        let title = t("mcp.approval.auditFailed");
+        let message = if title == audit_error { title.to_owned() } else { format!("{title}: {audit_error}") };
         let mut toast = row()
             .key(format!("{}-audit-toast", self.key))
             .min_w(0.0)
@@ -582,20 +583,22 @@ impl<S: 'static> McpApprovalHost<S> {
             .px(8.0)
             .py(6.0)
             .child(
-                text(format!("{}: {audit_error}", t("mcp.approval.auditFailed")))
+                text(message)
                     .key(format!("{}-audit-toast-text", self.key))
                     .font(k.ty.text_xsmall)
                     .color(k.c.danger.fg)
                     .wrap(),
             );
         if let Some(on_dismiss) = self.on_dismiss_audit.clone() {
-            let mut dismiss = Button::new(t("common.close"))
+            let key = format!("{}-audit-toast-dismiss", self.key);
+            let on_press = Rc::clone(&on_dismiss);
+            let dismiss = Button::new(t("common.close"))
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
                 .build(k)
-                .key(format!("{}-audit-toast-dismiss", self.key));
-            dismiss = dismiss.on_press(move |s: &mut S| on_dismiss(s));
-            toast = toast.child(dismiss);
+                .key(key.clone())
+                .on_press(move |state: &mut S| on_press(state));
+            toast = toast.child(focused_enter(dismiss, key, move |state: &mut S, _| on_dismiss(state)));
         }
         toast
     }
