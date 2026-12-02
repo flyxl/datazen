@@ -480,6 +480,10 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         }
         row()
             .key(format!("{key}-notice"))
+            .role(match self.vm.notice_key {
+                Some("query.historyOpenConnectionUnavailable" | "query.historyOpenTargetUnsupported") => "alert",
+                _ => "status",
+            })
             .w_full()
             .items_center()
             .justify_between()

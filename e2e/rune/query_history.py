@@ -187,6 +187,55 @@ class QueryHistoryJourney:
         self.assertEqual([row["id"] for row in json.loads(history.read_text())], ["keep"])
         self.assertEqual(self.db.read_bytes(), database)
 
+    def test_history_open_rejects_unavailable_targets_before_leaving_history(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        history = self.root / "query-history.json"
+        seed = {"connectionId": "e2e-sqlite", "database": "main", "executionTimeMs": 5,
+                "errorMessage": None, "rowsAffected": 0, "success": True,
+                "executedAt": "2026-01-02T00:00:00Z"}
+        history.write_text(json.dumps([
+            {**seed, "id": "orphan", "connectionId": "removed-profile", "schema": None,
+             "sql": "SELECT 'orphan';"},
+            {**seed, "id": "unsupported", "schema": "archive",
+             "sql": "SELECT 'unsupported';"},
+            {**seed, "id": "wrong-database", "database": "archive", "schema": None,
+             "sql": "SELECT 'wrong database';"},
+            {**seed, "id": "valid", "schema": "main", "sql": "SELECT 'valid main';"},
+        ]), encoding="utf-8")
+        protected = (history, self.store)
+        before = [p.read_bytes() for p in protected]
+        open_button = lambda ident: f"history-entry-card-{ident}-action-open"
+        offline = [tap(.6, "connections-recent-view-all")]
+        connected = [tap(.6, "conn-open-e2e-sqlite"), tap(3.4, "rail-connections"),
+                     tap(4.9, "connections-recent-view-all")]
+        unavailable = "This query’s saved connection is no longer available."
+        unsupported = "This query’s saved database or schema cannot be opened here."
+        for prefix, ident, at, message in [
+            (offline, "orphan", 3, unavailable),
+            (offline, "unsupported", 3, unsupported),
+            (offline, "wrong-database", 3, unsupported),
+            (connected, "unsupported", 7.3, unsupported),
+        ]:
+            with self.subTest(row=ident, connected=prefix is connected):
+                needle = "wrong database" if ident == "wrong-database" else ident
+                tree = self.replay([*prefix, *fill(at, "history-filter-bar-search-field", needle),
+                                    tap(at + 1.5, open_button(ident))], until=at + 3)
+                self.expect_rendered(tree, key="global-query-history")
+                self.expect_rendered(tree, key=f"history-entry-card-{ident}")
+                self.expect_rendered(tree, within="global-query-history-notice", text=message)
+                self.assertFalse(visible(tree, key="sql-editor-scroll"))
+                self.assertEqual([p.read_bytes() for p in protected], before)
+
+        control = self.replay([*offline, *fill(3, "history-filter-bar-search-field", "valid main"),
+                               tap(4.5, open_button("valid"))], until=7.5)
+        self.assertFalse(visible(control, key="global-query-history"))
+        self.expect_rendered(control, key="sql-editor-scroll")
+        self.expect_rendered(control, within="sql-editor-scroll", text="SELECT 'valid main';")
+        self.assertEqual([p.read_bytes() for p in protected], before)
+
     def test_history_rows_support_keyboard_and_escape_returns_to_view_all(self):
         self._verify_history_row_keyboard_activation(key(5.2, "Enter"))
 
