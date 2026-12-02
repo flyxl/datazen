@@ -53,6 +53,7 @@ fn dashboard_snapshot() -> DashboardWorkspaceSnapshot {
         }),
         user_workflows: vec![WorkflowListItem {
             id: "wf-1".to_string(),
+            saved_id: Some("wf-1".to_string()),
             name: "Nightly ETL".to_string(),
             description: None,
             variables: Vec::new(),
