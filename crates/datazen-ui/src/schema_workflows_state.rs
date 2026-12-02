@@ -128,6 +128,7 @@ impl AppState {
         }
     }
     pub fn close_er(&mut self) {
+        self.er_layered_cache.clear();
         self.er_open_menu.close();
         #[cfg(not(target_arch = "wasm32"))]
         self.er_native_export.clear();
