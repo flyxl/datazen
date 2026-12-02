@@ -56,15 +56,49 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 43,
-    "unverified": 85,
+    "partial": 44,
+    "unverified": 83,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 7,
     "not_applicable": 6,
-    "passed": 6
+    "passed": 7
   },
   "scopedEvidence": {
+    "mac-rune-workflow-dashboard-language-migration-history-20261202": {
+      "nativeBaseCommit": "325cba831a16cadba63751dad48524d2cb8920b2",
+      "nativeBinarySha256": "75f54201852d54347a91f2e2be0807a5b5027d2ae7b375aa0062d47d03a078d2",
+      "reactSourceCommit": "b09f942cbf02e7181598b3d69182f0d3c47e6e8f",
+      "comparisonArchiveSha256": "ffdf6124f02c7b62e6f0f78736eed590a706f7c484294b5be7f38d207b4b4ec2",
+      "environment": "macOS arm64，英文，1×，1440×900 和 960×640，亮暗。Rune 使用正式原生入口和隔离合成夹具，React Chromium 渲染对应的现有组件并注入同类数据。Rune 本地构建包含独立的未提交壳层改动。",
+      "visualBuilds": {
+        "R65/R57/R76": {
+          "commit": "31e7ad2cebe96f3fe507fcdf5053eb9d5f33d7e9",
+          "sha256": "715f90ba4690baef9868042f53da6ef8cd9d91fdb3df67cc36511b12b07e9cf4"
+        },
+        "R58 existing": {
+          "commit": "81ff1c7ff95b7c7d904eae596adf65240794431c",
+          "sha256": "9aa351d7025433d26d7f891a95c329eebe237f40c9dc7d946addd91abf1c10cb"
+        },
+        "R58 new": {
+          "commit": "325cba831a16cadba63751dad48524d2cb8920b2",
+          "sha256": "75f54201852d54347a91f2e2be0807a5b5027d2ae7b375aa0062d47d03a078d2"
+        }
+      },
+      "layout": "28 组并排图核对语言包移除、Workflow 清空、已有和新建看板、三个迁移工具的历史。统一主题底色、危险和主操作按钮、看板选择显示名称、定位和窄窗详情。R57 的 React 使用内嵌组件，Rune 使用独立 Workflow，二者只对照共同确认框。",
+      "behavior": {
+        "R65": "正式 Settings 入口确认才移除受审阅目标，取消和键盘帮助不会写入。活动包先保存英文，保存失败时不删包。陈旧确认拒绝、回焦及重启通过。",
+        "R57": "独立入口验证取消、权限/写入失败、成功清空、回焦、路由切换使旧确认失效和重启。已配置 AI 的内嵌入口由实际挂载的 UI 回归验证。",
+        "R58": "已有与新建看板保存、取消回焦、写入失败、只读 SQLite、修改编辑器后的原 SQL 归属和重启后原结果已验收。当前支持具备完整产物凭据的单条只读查询。",
+        "R76": "正式菜单进入三个工具。真实 Transfer 执行写入并重启读回，Schema Compare/Data Sync 从同一真实历史库读取隔离的合成记录。窄窗键盘、作用域隔离、空列表、读错误及恢复通过。"
+      },
+      "tests": "75 条定向 Rust 测试、34 条 React 参考测试、13 条具名原生旅程通过，另有独立的新看板、历史路由、错误及陈旧确认实测。13 条含查询滚动、PNG/SVG 和数据导出回归。",
+      "scope": "R65 macOS 已验收，其他平台未实测。R57 尚缺原生 AI 配置正式路径。R58 的多语句结果、保留期后的图表刷新未达到完整 React 行为。R76 尚缺 Data Sync 按历史恢复重比对及原生命令打开独立窗口的视觉实测，结构对比和同步预览不写入执行记录。",
+      "finalNativeRegressionBuild": {
+        "commit": "61c2f4ae121ac59419a7da683aa6489d6d47d3ce",
+        "sha256": "a00fea642106d85bf7bf60ef3519bacdb8aa3a6e454fa8f917953bd25df0dabd"
+      }
+    },
     "mac-table-import-ui-acceptance-20261202": {
       "nativeBaseCommit": "09e060fb1a29bc100b4d96318a111f5474ec2b81",
       "nativeBinarySha256": "d434e8df9a1c8da0bea2bf419c13d1f37d5d7d38098a1085449d7ed93e9ba04c",
@@ -13734,16 +13768,17 @@
       ],
       "scope": "required",
       "light": "partial",
-      "dark": "after_light",
+      "dark": "partial",
       "evidence": [
         "linux-61135c4-workflow-standalone-history-clear-keyboard",
         "17c9235-r57-clear-workflow-history-two-light-locale-layout-gaps",
         "7bbbac8-r57-standalone-clear-history-light-en-postfix",
         "7bbbac8-r57-standalone-clear-history-confirm-and-restart",
         "1c28ae6-r56-r57-ai-compact-read-only-mounted-file-proof",
-        "1c28ae6-r56-r57-ai-compact-enter-focus-and-missing-authority"
+        "1c28ae6-r56-r57-ai-compact-enter-focus-and-missing-authority",
+        "mac-rune-workflow-dashboard-language-migration-history-20261202"
       ],
-      "notes": "独立 Workflow 页已实测键盘取消、明确确认清空、焦点和重启；AI 面板入口未接入，完整布局和失败路径仍待验收。 真实 Workflow History 清空确认两尺寸对照：Native 英文设置下标题和正文仍为中文，面板 448×164 白底，React 英文、512×170 浅灰底，按钮 28 对 32px。仅验证打开/关闭；Native Cancel/Escape 不清空合成历史，未确认、未验收错误、深色或整体验收。 独立 Workflow History 清空提示：私有 7bb 对照 5fc 两尺寸后英文正确，居中 512px、面板与确认按钮色样对齐，弹框高度仅差 2px，按键排列一致。关闭验证不清空；AI 内嵌入口仍缺，深色未验收。 独立 Workflow History 真实 Confirm 一次，仅清空隔离合成的 Workflow 历史；审阅不写入，其他受保护文件保持不变，重启显示历史为空且不再显示清空按钮。不涉及 AI 内嵌入口、生产记录或深色。"
+      "notes": "独立 Workflow 页已实测键盘取消、明确确认清空、焦点和重启；AI 面板入口未接入，完整布局和失败路径仍待验收。 真实 Workflow History 清空确认两尺寸对照：Native 英文设置下标题和正文仍为中文，面板 448×164 白底，React 英文、512×170 浅灰底，按钮 28 对 32px。仅验证打开/关闭；Native Cancel/Escape 不清空合成历史，未确认、未验收错误、深色或整体验收。 独立 Workflow History 清空提示：私有 7bb 对照 5fc 两尺寸后英文正确，居中 512px、面板与确认按钮色样对齐，弹框高度仅差 2px，按键排列一致。关闭验证不清空；AI 内嵌入口仍缺，深色未验收。 独立 Workflow History 真实 Confirm 一次，仅清空隔离合成的 Workflow 历史；审阅不写入，其他受保护文件保持不变，重启显示历史为空且不再显示清空按钮。不涉及 AI 内嵌入口、生产记录或深色。 独立 Workflow 已完成亮暗窄窗、回焦、失败和重启实测。AI 内嵌已复用同一确认及清空端口，挂载测试通过，普通原生 AI 配置尚未接线。"
     },
     {
       "id": "R58",
@@ -13762,7 +13797,7 @@
       ],
       "scope": "required",
       "light": "partial",
-      "dark": "after_light",
+      "dark": "partial",
       "evidence": [
         "mac-native-dialog-focus-9de7f220-published",
         "17c9235-r58-add-dashboard-initial-workflow-six-light-pairs",
@@ -13776,9 +13811,10 @@
         "92afd34-r58-existing-workflow-table-capture-mounted-stock",
         "92afd34-r58-new-workflow-table-capture-mounted-stock",
         "92afd34-r58-workflow-existing-permission-recovery-mounted-stock",
-        "8c6efcc0-r58-linux-legacy-dashboard-aggregate-temp-store"
+        "8c6efcc0-r58-linux-legacy-dashboard-aggregate-temp-store",
+        "mac-rune-workflow-dashboard-language-migration-history-20261202"
       ],
-      "notes": "Single shared dialog; loading is not extra 历史发布版已挂载验证 Add to Dashboard 的已有／空选项、新输入和 Escape；完整保存、错误、各入口和布局仍未验收。 17c 的真实 Workflow 浅色六对对照证实已有项错误显示内部 ID，并存在布局差异；实际 Cancel 回到发起按钮。后续 b442 候选的同条件复拍与保存验证尚不能由此证据推断。 私有 b442 实际 Workflow 结果入口复拍六对：两尺寸下已有、新建、空列表三态面板位置和尺寸一致，按钮 32px，色样一致；已有项显示标题且稳定存储 ID 不变，Cancel 实际回焦。只留下合成 Workflow 的预期隔离历史，未点 Confirm，未验收保存、Query 入口、错误或深色。 私有 b442：从真实 Workflow 结果选择指定已有看板并确认，只有目标看板新增对应捕获组件，旁支看板不变；重启打开已存看板能看到同一捕获结果，不重跑 Workflow。 仅隔离只读 SQLite 常量结果；不同的 Query 结果入口尚未验证，错误和深色未验收。 私有 b442：从真实 Workflow 结果切换新建，输入名称并确认，仅保存一个新看板和一个对应捕获组件；重启能读取同一看板及捕获结果，不重跑 Workflow。 仅隔离只读 SQLite 常量结果；不同的 Query 结果入口尚未验证，错误和深色未验收。 1200×768 浅色实际 Workflow 结果到已存在看板：两版弹窗均为居中 576×232，控件无裁剪，标题不显示内部 ID，Cancel 均回原发起控件。每次复放只执行一次经授权的隔离只读 SQLite 常量 SELECT 以获得结果，除预期临时运行历史外无文件变更，不保存看板。独立 Query 结果入口仍未接线，未验收保存失败或整项。 真实生产视图及文件仓库挂载用例 1/1：只执行一次经授权的隔离只读常量 SELECT。拥有的临时目录拒绝创建文件时，确认显示错误，文件及旁支看板保持；Cancel 回发起控件，恢复权限后须重新打开同一运行并明确确认，只将对应捕获组件写入选定已有看板，旁支和保护文件不变。不包含独立 Query 入口、重启、系统级交互、遥测或整项验收。 仅测试提交 a14cc46（产品父提交 e6e78ac）运行原生 SQLite 已命名测试 1/1 通过。六次经审阅的固定只读查询均在隔离的只读 SQLite fixture：证明与实际执行的 Unicode SQL 精确对应；旧式、截断或歧义请求不返回证明。真实配置 CAS 变动后旧版本不获证明，重新读取当前版本后通过；原有接口数据和数据库未变。未验证目标授权撤销或 Query UI，R58 整项仍部分验证。",
+      "notes": "Single shared dialog; loading is not extra 历史发布版已挂载验证 Add to Dashboard 的已有／空选项、新输入和 Escape；完整保存、错误、各入口和布局仍未验收。 17c 的真实 Workflow 浅色六对对照证实已有项错误显示内部 ID，并存在布局差异；实际 Cancel 回到发起按钮。后续 b442 候选的同条件复拍与保存验证尚不能由此证据推断。 私有 b442 实际 Workflow 结果入口复拍六对：两尺寸下已有、新建、空列表三态面板位置和尺寸一致，按钮 32px，色样一致；已有项显示标题且稳定存储 ID 不变，Cancel 实际回焦。只留下合成 Workflow 的预期隔离历史，未点 Confirm，未验收保存、Query 入口、错误或深色。 私有 b442：从真实 Workflow 结果选择指定已有看板并确认，只有目标看板新增对应捕获组件，旁支看板不变；重启打开已存看板能看到同一捕获结果，不重跑 Workflow。 仅隔离只读 SQLite 常量结果；不同的 Query 结果入口尚未验证，错误和深色未验收。 私有 b442：从真实 Workflow 结果切换新建，输入名称并确认，仅保存一个新看板和一个对应捕获组件；重启能读取同一看板及捕获结果，不重跑 Workflow。 仅隔离只读 SQLite 常量结果；不同的 Query 结果入口尚未验证，错误和深色未验收。 1200×768 浅色实际 Workflow 结果到已存在看板：两版弹窗均为居中 576×232，控件无裁剪，标题不显示内部 ID，Cancel 均回原发起控件。每次复放只执行一次经授权的隔离只读 SQLite 常量 SELECT 以获得结果，除预期临时运行历史外无文件变更，不保存看板。独立 Query 结果入口仍未接线，未验收保存失败或整项。 真实生产视图及文件仓库挂载用例 1/1：只执行一次经授权的隔离只读常量 SELECT。拥有的临时目录拒绝创建文件时，确认显示错误，文件及旁支看板保持；Cancel 回发起控件，恢复权限后须重新打开同一运行并明确确认，只将对应捕获组件写入选定已有看板，旁支和保护文件不变。不包含独立 Query 入口、重启、系统级交互、遥测或整项验收。 仅测试提交 a14cc46（产品父提交 e6e78ac）运行原生 SQLite 已命名测试 1/1 通过。六次经审阅的固定只读查询均在隔离的只读 SQLite fixture：证明与实际执行的 Unicode SQL 精确对应；旧式、截断或歧义请求不返回证明。真实配置 CAS 变动后旧版本不获证明，重新读取当前版本后通过；原有接口数据和数据库未变。未验证目标授权撤销或 Query UI，R58 整项仍部分验证。 查询图表已用正式端口保存到已有或新建看板，保留原执行身份和图表配置，亮暗窄窗及重启通过。验证范围为可证实完整产物的单条只读查询，脚本与保留期后刷新仍开放。",
       "workstream": {
         "development": "dashboard_light_parity",
         "latest": "已有真实目标看板 ID/原 Workflow ID 的读写候选及有类型表格投影；完整入口、保存后加载与界面验收仍未完成，不挂空壳。",
@@ -14041,10 +14077,12 @@
         "selector language-pack-remove-confirm"
       ],
       "scope": "required",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted 前置证据：bfe588 生产 Core rlib 的直接调用已证实受控共享锁时既有 legacy remove 拒绝、释放后只删目标包与对应备份（linux-bfe588-r65-core-existing-legacy-remove-shared-catalog-lock-prerequisite）；未测 Tauri IPC/UI，Native Remove 尚未实现与验证，仍为 unverified。"
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-workflow-dashboard-language-migration-history-20261202"
+      ],
+      "notes": "Mounted 前置证据：bfe588 生产 Core rlib 的直接调用已证实受控共享锁时既有 legacy remove 拒绝、释放后只删目标包与对应备份（linux-bfe588-r65-core-existing-legacy-remove-shared-catalog-lock-prerequisite）；未测 Tauri IPC/UI，Native Remove 尚未实现与验证，仍为 unverified。 正式设置入口已接真实安装包删除。macOS 亮暗和窄窗截图及实测通过，覆盖活动包英文回退、写入失败、取消无写、陈旧确认和键盘回焦。"
     },
     {
       "id": "R66",
@@ -14298,15 +14336,16 @@
         "components/migration/MigrationRunHistoryDialog.tsx:87"
       ],
       "scope": "required",
-      "light": "unverified",
-      "dark": "after_light",
+      "light": "partial",
+      "dark": "partial",
       "evidence": [
         "linux-1e000-transfer-saved-migration-history-tab-return-escape",
         "497e2e10-r76-native-960-tools-preaction-guard-stop",
         "5fc019e-r76-react-960-transfer-portal-startup-stop",
-        "497e2e10-r76-native-transfer-archive-960-1440-guarded"
+        "497e2e10-r76-native-transfer-archive-960-1440-guarded",
+        "mac-rune-workflow-dashboard-language-migration-history-20261202"
       ],
-      "notes": "One shared job/run-history dialog; different operations 官方 1e000 Linux stock 通过 Data Transfer 实际父入口打开已保存 Migration Run History，5 个切点覆盖 Tab 焦点、Return 选中并展示记录、Escape 关闭；只读合成历史，无 DB。未验证 Schema Compare/Data Sync 入口、窄窗、完整布局或权限/错误场景。"
+      "notes": "One shared job/run-history dialog; different operations 官方 1e000 Linux stock 通过 Data Transfer 实际父入口打开已保存 Migration Run History，5 个切点覆盖 Tab 焦点、Return 选中并展示记录、Escape 关闭；只读合成历史，无 DB。未验证 Schema Compare/Data Sync 入口、窄窗、完整布局或权限/错误场景。 从三个工具正式入口读取操作隔离的记录，亮暗窄窗、回焦、错误及真实 Transfer 重启通过。Data Sync 的历史恢复重比对和独立窗口视觉仍待验收。"
     },
     {
       "id": "R77",
