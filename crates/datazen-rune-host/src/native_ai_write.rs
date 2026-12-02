@@ -362,15 +362,26 @@ impl ReviewHost {
             let _ = self.audit(&request.token, &record, "execution_rejected", None);
             return Err(ApprovalError);
         };
-        let mut counts = Vec::new();
+        let mut counts = HashMap::new();
         let output = live_query_command::capture(
             &self.runtime,
             &receipt.execution_id,
             &stop,
             |_| {},
             |chunk| {
-                if chunk["kind"] == "statementMetadata" {
-                    counts.push(chunk["rowsAffected"].as_u64());
+                let Some(index) = chunk["statementIndex"].as_u64() else {
+                    return Ok(());
+                };
+                let rows = chunk["rowsAffected"].as_u64();
+                let kind = chunk["kind"].as_str();
+                if kind == Some("statementSummary") {
+                    counts.insert(index, rows);
+                } else if kind == Some("statementMetadata")
+                    || (kind.is_none() && chunk["rows"].is_array())
+                {
+                    // Legacy providers carry their final total in the row
+                    // chunk. A separately published summary takes precedence.
+                    counts.entry(index).or_insert(rows);
                 }
                 Ok(())
             },
@@ -382,7 +393,7 @@ impl ReviewHost {
         }
         let row_count = (!counts.is_empty()).then_some(counts).and_then(|counts| {
             counts
-                .into_iter()
+                .into_values()
                 .try_fold(0u64, |total, rows| total.checked_add(rows?))
         });
         let _ = self.audit(&request.token, &record, "applied", row_count);
