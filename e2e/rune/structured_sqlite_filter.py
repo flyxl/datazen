@@ -14,6 +14,7 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--binary', required=True, type=Path)
 p.add_argument('--out', required=True, type=Path)
 p.add_argument('--theme', choices=['light', 'dark'], required=True)
+p.add_argument('--global-logic', action='store_true')
 args = p.parse_args()
 exe = args.binary.resolve(strict=True)
 out = args.out.resolve()
@@ -59,21 +60,59 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
     def key(at, name):
         return {'t':at,'type':'key','name':name,'cmd':False}
     column_picker = 'filter-condition-column'
-    pointer_open = base + [tap(4.78,column_picker+'-trigger')]
-    dismissed = capture('picker-escape-focus',pointer_open+[esc(5.25)],5.8)
-    assert not visible(dismissed,key=column_picker+'-content')
-    assert nodes(dismissed,column_picker+'-trigger')[0]['focused']
-    keyboard = pointer_open+[esc(5.25),key(5.7,'Enter'),key(6.0,'Home'),key(6.3,'Down'),key(6.6,'Enter')]
-    chosen = capture('picker-keyboard-selection',keyboard,7.2)
-    assert not visible(chosen,key=column_picker+'-content')
-    assert visible(chosen,text='status',within=column_picker+'-trigger')
-    assert any(n.get('focused') and '/filter-condition-value/' in n.get('path','') for n in chosen['elements'])
+    if not args.global_logic:
+        pointer_open = base + [tap(4.78,column_picker+'-trigger')]
+        dismissed = capture('picker-escape-focus',pointer_open+[esc(5.25)],5.8)
+        assert not visible(dismissed,key=column_picker+'-content')
+        assert nodes(dismissed,column_picker+'-trigger')[0]['focused']
+        keyboard = pointer_open+[esc(5.25),key(5.7,'Enter'),key(6.0,'Home'),key(6.3,'Down'),key(6.6,'Enter')]
+        chosen = capture('picker-keyboard-selection',keyboard,7.2)
+        assert not visible(chosen,key=column_picker+'-content')
+        assert visible(chosen,text='status',within=column_picker+'-trigger')
+        assert any(n.get('focused') and '/filter-condition-value/' in n.get('path','') for n in chosen['elements'])
     setup = base + [tap(4.78,'filter-condition-column-trigger'),tap(5.0,'option1'),
         tap(5.25,'filter-condition-operator-trigger'),tap(5.47,'option1'),
         tap(5.7,'filter-condition-value'),type_text(5.93,'open'),tap(6.25,'filter-add'),
         tap(6.6,'filter-condition-column-0-trigger'),tap(6.9,'option2'),
         tap(7.2,'filter-condition-operator-0-trigger'),tap(7.5,'option2'),
         tap(7.8,'filter-condition-value-0'),type_text(8.1,'10'),tap(8.5,'filter-apply')]
+    if args.global_logic:
+        sql_key, data_key = 'filter-preview-sql', 'filter-sql-preview-data-text'
+        all_rows = ['delta91','alpha17','beta05','charlie21']
+        mixed_rows = ['alpha17','beta05','charlie21']
+        third = setup+[tap(9.25,'filter-add'),tap(9.6,'filter-condition-operator-1-trigger'),
+            tap(9.9,'option2'),tap(10.25,'filter-condition-value-1'),type_text(10.5,'3')]
+        inherited = third+[tap(10.9,'filter-logic-or')]
+        draft = capture('global-or-draft',inherited,11.35)
+        grid(draft,['alpha17'])
+        assert nodes(draft,'filter-logic-and')[0]['focusable']
+        global_or = inherited+[tap(11.55,'filter-apply')]
+        grid(capture('global-or-applied',global_or,12.15),all_rows)
+        explicit = global_or+[tap(12.35,'filter-condition-and-0')]
+        dirty = capture('mixed-draft',explicit,12.85)
+        grid(dirty,all_rows)
+        assert not nodes(dirty,'filter-logic-or')[0]['focusable']
+        assert not nodes(dirty,'filter-logic-and')[0]['focusable']
+        assert visible(dirty,key='filter-connector-reset')
+        inherited_sql = text_at(capture('mixed-draft-preview',explicit+[tap(13.05,sql_key)],13.7),data_key)
+        mixed = explicit+[tap(13.05,'filter-apply')]
+        grid(capture('mixed-applied',mixed,13.8),mixed_rows)
+        reset = mixed+[tap(14,'filter-connector-reset')]
+        reset_tree = capture('reset-draft',reset,14.55)
+        grid(reset_tree,mixed_rows)
+        assert nodes(reset_tree,'filter-logic-and')[0]['focusable']
+        assert not visible(reset_tree,key='filter-connector-reset')
+        mixed_sql = text_at(capture('reset-draft-preview',reset+[tap(14.8,sql_key)],15.4),data_key)
+        reset_apply = reset+[tap(14.8,'filter-apply')]
+        grid(capture('reset-applied',reset_apply,15.5),all_rows)
+        reset_sql = text_at(capture('reset-applied-preview',reset_apply+[tap(15.75,sql_key)],16.45),data_key)
+        assert reset_sql == inherited_sql
+        with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as oracle:
+            assert [r[0] for r in oracle.execute(inherited_sql)]==[1,2,3,4], inherited_sql
+            assert [r[0] for r in oracle.execute(mixed_sql)]==[2,3,4], mixed_sql
+        receipt.update(inheritedSql=inherited_sql,mixedSql=mixed_sql,resetSql=reset_sql)
+        (out/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+        raise SystemExit(0)
     incomplete = capture('incomplete',setup[:12],7.64)
     assert visible(incomplete,key='filter-structured-error') and not nodes(incomplete,'filter-apply')[0]['focusable']
     grid(capture('and-grid',setup,9.1),['alpha17'])
