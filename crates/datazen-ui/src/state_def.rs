@@ -122,6 +122,7 @@ pub struct AppState {
     pub(crate) table_field_filter: crate::data_grid::field_filter::TableFieldFilter,
     /// The filter the table page is opened with.
     pub filter: Option<ColumnFilter>,
+    pub(crate) structured_filter: Vec<datazen_ui_api::FilterCondition>,
     /// The column the filter bar targets, as an index into the loaded page.
     pub filter_column: u32,
     pub filter_editor: TextEdit,
@@ -710,6 +711,7 @@ impl Default for AppState {
             filter_column: 0,
             filter_editor: TextEdit::new(String::new()),
             filter_sql_request_id: 0,
+            structured_filter: Vec::new(),
             navigator_saved_delete: Default::default(),
             navigator_saved_object_filter: Default::default(),
             navigator_connection_menu: None,
