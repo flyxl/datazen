@@ -10,8 +10,8 @@ cd "$(dirname "$0")/../.."
 provider="$(pwd -P)/vendor/rune"
 patch="$(pwd -P)/packaging/native/provider/rune-soft-wrap.patch"
 base=2e4999f67064dd351e504bbdaaf71f0b601e2114
-tree=b363dc0d7c1babd4a4b55c7ef8094f2e9ed02e45
-patch_sha=f666885b6b244672c17e3641ec73d70a5fbf7948676c4eddd953eb6dadf20229
+tree=7e875f70b6459af116024529fd84d047ec2ca33d
+patch_sha=b342830192b9b91a70fbc043549c1044e8d59dcbb351eb8a305a85365c3f9270
 license_sha=b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021
 fail() { printf 'Rune soft-wrap dependency: %s\n' "$1" >&2; exit 1; }
 # Ignore callers' Git worktree/index overrides: inspect the actual submodule.
