@@ -33,7 +33,7 @@ fn function_completion_uses_ported_label_and_apply_as_one_edit() {
     assert!(pressing(&mut stale, Key::Text("coa".into())));
     // Simulate a same-length foreign document replacement that still happens
     // to have the same prefix at the old popup's recorded insertion range.
-    stale.doc = "DELETE coa".to_owned();
+    stale.document.text = "DELETE coa".to_owned();
     assert!(pressing(&mut stale, Key::Enter));
     assert_eq!(stale.doc(), "DELETE coa");
     assert_eq!(stale.undo_stack.len(), 1, "no invalid completion history");

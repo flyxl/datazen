@@ -114,7 +114,7 @@ impl SqlEditor {
             } else {
                 // An overlapping wrapped hit may merge away its independent
                 // endpoint. Reveal that logical row without changing main.
-                let row = self.doc.as_bytes()[..end].iter().filter(|&&b| b == b'\n').count();
+                let row = self.document.text.as_bytes()[..end].iter().filter(|&&b| b == b'\n').count();
                 format!("sql-line-{row}")
             };
             SelectionAdvance::Added(target)

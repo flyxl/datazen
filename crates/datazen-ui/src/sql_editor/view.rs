@@ -215,9 +215,9 @@ pub(crate) fn panel_with_completion_scope(
     }
 }
 
-fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     #[cfg(datazen_native_query_soft_wrap)]
-    if state.native_editor_soft_wrap_policy() == Some(true)
+    if !tx.focus_within("query-code-editor") && state.native_editor_soft_wrap_policy() == Some(true)
         && super::wrap_preview::vertical_key(state, ev, tx)
     {
         return true;
@@ -229,7 +229,7 @@ fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut
     if ev.key == Key::Tab
         && (ev.mods == rune::Mods::default()
             || ev.mods == (rune::Mods { shift: true, ..rune::Mods::default() }))
-        && tx.focused() == Some("sql-editor-scroll")
+        && super::query_canvas_focused(tx)
         && state.sql.focused()
         && !state.result_focused
         && state.connect_loading.is_none()
@@ -247,7 +247,7 @@ fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut
 
     // Rune would otherwise turn ordinary Space on this focusable non-TextEdit
     // into a button press before the usual application input path sees it.
-    if tx.focused() == Some("sql-editor-scroll")
+    if super::query_canvas_focused(tx)
         && state.active == crate::types::Section::Workspace
         && crate::views::query_selected(state)
         && matches!(&ev.key, Key::Text(space) if space == " ")
@@ -266,7 +266,7 @@ fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut
 }
 
 /// The completion list, drawn in the canvas below the caret line.
-fn completion_list(
+pub(super) fn completion_list(
     editor: &SqlEditor, ink: rune::Color, dark: bool, size: f32, row_height: f32,
 ) -> El {
     let bg = palette::editor_bg(dark);

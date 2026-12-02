@@ -148,7 +148,8 @@ pub struct Completion {
 
 #[derive(Debug)]
 pub struct SqlEditor {
-    pub doc: String,
+    pub(super) document: TextEdit,
+    pub(super) bound_selection: Option<Selection>,
     pub selection: Selection,
     /// Marked text at the main caret. Not part of `doc` until commit.
     pub composition: Option<String>,
@@ -196,7 +197,8 @@ impl SqlEditor {
 
     pub fn from_doc(doc: impl Into<String>) -> Self {
         Self {
-            doc: doc.into(),
+            document: TextEdit::new(doc.into()),
+            bound_selection: None,
             selection: Selection::single(0),
             composition: None,
             focused: false,
@@ -225,12 +227,12 @@ impl SqlEditor {
     }
 
     pub(crate) fn is_pristine_empty(&self) -> bool {
-        self.doc.is_empty() && self.composition().is_none()
+        self.document.text.is_empty() && self.composition().is_none()
             && self.undo_stack.is_empty() && self.redo_stack.is_empty()
     }
 
     pub fn doc(&self) -> &str {
-        &self.doc
+        &self.document.text
     }
 
     pub fn selection(&self) -> &Selection {
@@ -244,7 +246,7 @@ impl SqlEditor {
             .ranges()
             .iter()
             .filter(|range| range.from() != range.to())
-            .map(|range| self.doc[range.from()..range.to()].to_owned())
+            .map(|range| self.document.text[range.from()..range.to()].to_owned())
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -266,7 +268,7 @@ impl SqlEditor {
     }
 
     pub fn composition(&self) -> Option<&str> {
-        self.composition.as_deref()
+        self.document.preedit().map(|(text, _)| text).or(self.composition.as_deref())
     }
 
     pub fn focused(&self) -> bool {
@@ -401,10 +403,10 @@ impl SqlEditor {
         if caret.anchor != caret.head
             || ((completion.scope.is_some() || function.is_some()) && self.selection.len() != 1)
             || self.composition.is_some()
-            || self.doc.get(completion.start..caret.head) != Some(completion.prefix.as_str())
+            || self.document.text.get(completion.start..caret.head) != Some(completion.prefix.as_str())
             || (function.is_some()
                 && !function_completion::plain_select_expression(
-                    &self.doc, completion.start, &completion.prefix,
+                    &self.document.text, completion.start, &completion.prefix,
                 ))
         {
             return false;
@@ -427,9 +429,9 @@ impl SqlEditor {
     fn refresh_completion_for_trigger(&mut self, query: bool, explicit: bool) {
         let caret = self.selection.main();
         let head = caret.head;
-        let start = word_start(&self.doc, head);
-        let prefix = &self.doc[start..head];
-        if (prefix.is_empty() && !(explicit && self.doc.trim().is_empty()))
+        let start = word_start(&self.document.text, head);
+        let prefix = &self.document.text[start..head];
+        if (prefix.is_empty() && !(explicit && self.document.text.trim().is_empty()))
             || !prefix.bytes().all(|byte| byte.is_ascii_alphabetic())
         {
             self.completion = None;
@@ -444,7 +446,7 @@ impl SqlEditor {
         let function_applications = if query && self.selection.len() == 1
             && caret.anchor == head && self.composition.is_none()
         {
-            function_completion::applications(&self.doc, start, prefix)
+            function_completion::applications(&self.document.text, start, prefix)
         } else {
             FunctionApplications::new()
         };
@@ -490,7 +492,7 @@ impl SqlEditor {
         if self.selection.len() != 1 || caret.anchor != caret.head || self.composition.is_some() {
             return;
         }
-        let Some((start, prefix)) = super::from_completion::from_prefix(&self.doc, caret.head, false) else {
+        let Some((start, prefix)) = super::from_completion::from_prefix(&self.document.text, caret.head, false) else {
             return;
         };
         if let Some(completion) = catalog_completion(scope, catalog, start, prefix, policy) {
@@ -509,12 +511,12 @@ impl SqlEditor {
         if self.selection.len() != 1 || caret.anchor != caret.head || self.composition.is_some() {
             return;
         }
-        if let Some((start, prefix)) = super::from_completion::from_prefix(&self.doc, caret.head, true) {
+        if let Some((start, prefix)) = super::from_completion::from_prefix(&self.document.text, caret.head, true) {
             self.completion = from.and_then(|(scope, catalog)| catalog_completion(scope, catalog, start, prefix, policy));
             return;
         }
-        let Some(before) = self.doc.get(..caret.head) else { return };
-        let Some(after) = self.doc.get(caret.head..) else { return };
+        let Some(before) = self.document.text.get(..caret.head) else { return };
+        let Some(after) = self.document.text.get(caret.head..) else { return };
         // Keep the independent keyword source conservative: no explicit
         // guesses inside quoted/comment/qualified input or mid-identifier.
         if before.contains(['\'', '"', '`', '#', '$', '[', ']', '\\', '.'])
@@ -531,7 +533,7 @@ impl SqlEditor {
     pub fn set_main_caret(&mut self, byte: usize) {
         self.preferred_columns.clear();
         self.completion_close();
-        let at = boundary(&self.doc, byte);
+        let at = boundary(&self.document.text, byte);
         self.selection = Selection::single(at);
         self.keep_bracket_closers_on_main_line();
     }
@@ -542,8 +544,8 @@ impl SqlEditor {
     pub fn set_main_selection(&mut self, anchor: usize, head: usize) {
         self.preferred_columns.clear();
         self.completion_close();
-        let anchor = boundary(&self.doc, anchor);
-        let head = boundary(&self.doc, head);
+        let anchor = boundary(&self.document.text, anchor);
+        let head = boundary(&self.document.text, head);
         self.selection = Selection {
             ranges: vec![Sel { anchor, head }],
             main: 0,
@@ -562,7 +564,7 @@ impl SqlEditor {
     pub fn add_cursor(&mut self, byte: usize) {
         self.preferred_columns.clear();
         self.completion_close();
-        let at = boundary(&self.doc, byte);
+        let at = boundary(&self.document.text, byte);
         if let Some(i) = self
             .selection
             .ranges
@@ -579,7 +581,7 @@ impl SqlEditor {
     }
 
     pub fn add_cursor_at_end(&mut self) {
-        self.add_cursor(self.doc.len());
+        self.add_cursor(self.document.text.len());
     }
 
     /// Same insertion at every range (`changeByRange`). A composition owns the caret, so
@@ -607,7 +609,7 @@ impl SqlEditor {
         match self.undo_stack.pop() {
             Some(snapshot) => {
                 self.redo_stack.push(Snapshot {
-                    doc: std::mem::take(&mut self.doc),
+                    doc: std::mem::take(&mut self.document.text),
                     selection: self.selection.clone(),
                     bracket_closers: self.bracket_closers.snapshot(),
                 });
@@ -625,7 +627,7 @@ impl SqlEditor {
         match self.redo_stack.pop() {
             Some(snapshot) => {
                 self.undo_stack.push(Snapshot {
-                    doc: std::mem::take(&mut self.doc),
+                    doc: std::mem::take(&mut self.document.text),
                     selection: self.selection.clone(),
                     bracket_closers: self.bracket_closers.snapshot(),
                 });
@@ -638,7 +640,7 @@ impl SqlEditor {
 
     fn restore_snapshot(&mut self, snapshot: Snapshot) {
         self.snippet_session = None;
-        self.doc = snapshot.doc;
+        self.document.text = snapshot.doc;
         self.document_revision = self.document_revision.wrapping_add(1);
         self.selection = snapshot.selection;
         self.bracket_closers.restore_survivors(snapshot.bracket_closers);
@@ -650,16 +652,16 @@ impl SqlEditor {
     pub fn statements(&self) -> Vec<(usize, usize)> {
         let mut out = Vec::new();
         let mut start = 0;
-        for (i, byte) in self.doc.bytes().enumerate() {
+        for (i, byte) in self.document.text.bytes().enumerate() {
             if byte == b';' {
-                if !self.doc[start..i].trim().is_empty() {
+                if !self.document.text[start..i].trim().is_empty() {
                     out.push((start, i));
                 }
                 start = i + 1;
             }
         }
-        if !self.doc[start..].trim().is_empty() {
-            out.push((start, self.doc.len()));
+        if !self.document.text[start..].trim().is_empty() {
+            out.push((start, self.document.text.len()));
         }
         out
     }
@@ -675,7 +677,7 @@ impl SqlEditor {
             .iter()
             .find(|(_, end)| head <= *end)
             .or_else(|| statements.last())
-            .map(|(start, end)| self.doc[*start..*end].trim().to_owned())
+            .map(|(start, end)| self.document.text[*start..*end].trim().to_owned())
     }
 
     pub(crate) fn query_document_stamp(&self) -> (&std::rc::Rc<()>, u64) {
@@ -729,7 +731,7 @@ impl SqlEditor {
             if selected.next().is_some() {
                 return Err("Select one SQL statement before running.".into());
             }
-            let sql = self.doc[range.from()..range.to()].trim();
+            let sql = self.document.text[range.from()..range.to()].trim();
             if let Some(ranges) = resolve(sql) {
                 let ranges = ranges?;
                 return match ranges.as_slice() {
@@ -748,7 +750,7 @@ impl SqlEditor {
             };
         }
 
-        let Some(ranges) = resolve(&self.doc) else {
+        let Some(ranges) = resolve(&self.document.text) else {
             return Ok(self.statement_at_cursor());
         };
         let ranges = ranges?;
@@ -758,12 +760,12 @@ impl SqlEditor {
             // semicolon typed by the user. Do not jump back across a later
             // comment or other non-whitespace text.
             ranges.last().filter(|range| {
-                self.doc[range.end..]
+                self.document.text[range.end..]
                     .strip_prefix(';')
                     .is_some_and(|rest| rest.trim().is_empty())
             })
         });
-        Ok(statement.map(|range| project(&self.doc, range.clone())))
+        Ok(statement.map(|range| project(&self.document.text, range.clone())))
     }
 
     /// Find the next occurrence of `needle` from the main caret, wrapping around,
@@ -774,15 +776,15 @@ impl SqlEditor {
         }
         let main = self.selection.main();
         let start =
-            if main.from() != main.to() && self.doc.get(main.from()..main.to()) == Some(needle) {
+            if main.from() != main.to() && self.document.text.get(main.from()..main.to()) == Some(needle) {
                 main.to()
             } else {
                 main.head
             };
-        let found = self.doc[start..]
+        let found = self.document.text[start..]
             .find(needle)
             .map(|i| start + i)
-            .or_else(|| self.doc[..start].find(needle));
+            .or_else(|| self.document.text[..start].find(needle));
         match found {
             Some(at) => {
                 self.preferred_columns.clear();
@@ -822,7 +824,7 @@ impl SqlEditor {
         if needle.is_empty() || main.from() == main.to() {
             return false;
         }
-        if self.doc.get(main.from()..main.to()) != Some(needle) {
+        if self.document.text.get(main.from()..main.to()) != Some(needle) {
             return false;
         }
         self.push_history();
@@ -838,7 +840,7 @@ impl SqlEditor {
         }
         let mut positions = Vec::new();
         let mut at = 0;
-        while let Some(i) = self.doc[at..].find(needle) {
+        while let Some(i) = self.document.text[at..].find(needle) {
             positions.push(at + i);
             at = at + i + needle.len();
         }
@@ -887,7 +889,7 @@ impl SqlEditor {
             self.undo_stack.remove(0);
         }
         self.undo_stack.push(Snapshot {
-            doc: self.doc.clone(),
+            doc: self.document.text.clone(),
             selection: self.selection.clone(),
             bracket_closers: self.bracket_closers.snapshot(),
         });
@@ -896,6 +898,7 @@ impl SqlEditor {
 
     /// `Ime::Preedit`. Empty ends the composition and leaves the document alone.
     pub fn preedit(&mut self, text: &str) {
+        if text.is_empty() { self.document.cancel_composition(); }
         self.completion_close();
         self.composition = if text.is_empty() {
             None
@@ -912,8 +915,8 @@ impl SqlEditor {
             return;
         }
         let main = self.selection.main();
-        let (from, to) = super::navigation::edit_range(&self.doc, main);
-        if self.doc.get(from..to) != Some(text) {
+        let (from, to) = super::navigation::edit_range(&self.document.text, main);
+        if self.document.text.get(from..to) != Some(text) {
             self.push_history();
             self.apply_change(from, to, text);
         }
@@ -929,8 +932,8 @@ impl SqlEditor {
             Ime::Select(range) => {
                 if self.composition.is_none()
                     && range.start <= range.end
-                    && self.doc.is_char_boundary(range.start)
-                    && self.doc.is_char_boundary(range.end)
+                    && self.document.text.is_char_boundary(range.start)
+                    && self.document.text.is_char_boundary(range.end)
                 {
                     self.set_main_selection(range.start, range.end);
                 }
@@ -957,8 +960,8 @@ impl SqlEditor {
         specs.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
         let mut built: Vec<(bool, Sel)> = Vec::new();
         for (from, to, text, is_main) in specs {
-            let from = boundary(&self.doc, from);
-            let to = boundary(&self.doc, to.max(from));
+            let from = boundary(&self.document.text, from);
+            let to = boundary(&self.document.text, to.max(from));
             let end = from + text.len();
             self.splice_doc(from, to, &text);
             for (placed_main, sel) in &mut built {
@@ -982,15 +985,15 @@ impl SqlEditor {
             self.snippet_session = None;
         }
         self.bracket_closers.map_edit(from, to, text.len());
-        self.doc.replace_range(from..to, text);
+        self.document.text.replace_range(from..to, text);
         self.document_revision = self.document_revision.wrapping_add(1);
     }
 
     pub fn apply_change(&mut self, from: usize, to: usize, text: &str) {
         self.preferred_columns.clear();
         self.completion_close();
-        let from = boundary(&self.doc, from);
-        let to = boundary(&self.doc, to.max(from));
+        let from = boundary(&self.document.text, from);
+        let to = boundary(&self.document.text, to.max(from));
         let new_len = text.len();
         self.splice_doc(from, to, text);
         let map = |pos: usize| -> usize {
