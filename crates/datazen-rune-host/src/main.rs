@@ -48,6 +48,24 @@ fn main() {
         return;
     }
 
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--generate-mcp-token") {
+        if std::env::args_os().len() != 2 {
+            eprintln!("Usage: datazen-native --generate-mcp-token");
+            std::process::exit(1);
+        }
+        let path = datazen_rune_host::default_connections_path();
+        let data_dir = path.parent().filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        match datazen_rune_host::native_mcp::generate_token(data_dir) {
+            Ok(token) => println!("{token}"),
+            Err(message) => {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
     #[cfg(feature = "redis-e2e-fixture")]
     {
         let mut fixture_args = std::env::args().skip(1);
@@ -69,10 +87,15 @@ fn main() {
     // T9: the app is constructed, not run — the tray installs over the
     // handle between the two. A busless desktop logs the absence and the
     // window interface continues.
-    let app =
-        datazen_ui::app_with_adapter(Box::new(datazen_rune_host::LiveAdapter::with_file_repository(
-            repository, data_dir,
-        )));
+    let adapter = datazen_rune_host::LiveAdapter::with_file_repository(repository, data_dir);
+    let _mcp_listener = match adapter.start_native_mcp() {
+        Ok(listener) => listener,
+        Err(message) => {
+            tracing::warn!(target: "datazen_native_host", message, "Native MCP HTTP listener could not start");
+            None
+        }
+    };
+    let app = datazen_ui::app_with_adapter(Box::new(adapter));
     datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(app.handle()));
     app.run();
 }

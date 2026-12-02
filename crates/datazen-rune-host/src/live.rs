@@ -876,6 +876,16 @@ pub struct LiveAdapter {
 // adapter answers from the caches those jobs fill.
 
 impl LiveAdapter {
+    /// Start the optional loopback listener against this window's approval port.
+    pub fn start_native_mcp(&self) -> Result<Option<crate::native_mcp::Listener>, &'static str> {
+        crate::native_mcp::start(
+            self.data_dir.clone(),
+            self.service.clone(),
+            self.registry.clone(),
+            self.approvals.clone(),
+        )
+    }
+
     /// The host's execution runtime (N5): open sessions, execute, read
     /// results back through the use cases over the three host parts.
     pub fn runtime(&self) -> &Arc<RuntimeConnectionUseCases> {
