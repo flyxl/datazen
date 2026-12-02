@@ -22,9 +22,11 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 
 use crate::graph_canvas::{
     GraphAction, GraphAnchor, GraphColumn, GraphEdge, GraphNode, GraphPalette, GraphPoint,
-    GraphBadge, GraphCollapseStyle, GraphDecorations, GraphMetrics, GraphMinimapStyle, GraphPort, GraphSearchTone, GraphView, GraphViewport, render_decorated_graph,
+    GraphBadge, GraphCollapseStyle, GraphDecorations, GraphMetrics, GraphMinimapStyle, GraphPort, GraphSearchTone, GraphView, GraphViewport, GraphViewportPolicy, render_decorated_graph,
 };
 use std::rc::Rc;
+
+const ER_CAMERA: GraphViewportPolicy = GraphViewportPolicy::EntityRelationship;
 
 const ER_METRICS: GraphMetrics = GraphMetrics {
     width: super::er::node_metrics::ER_NODE_WIDTH,
@@ -163,14 +165,14 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             || event.owner != s.er_graph_epoch { tx.live_only(); return; }
         if let GraphAction::MeasureCanvas { rect } = &event.action {
             let changed = s.er_graph_interaction.size() != [rect[2], rect[3]];
-            s.er_graph_interaction.reduce(s.er_graph_epoch, event);
+            s.er_graph_interaction.reduce_for(ER_CAMERA, s.er_graph_epoch, event);
             if !changed { tx.live_only(); }
             return;
         }
         if !matches!(&event.action, GraphAction::Measure { .. } | GraphAction::MeasureAnchor { .. }) {
             s.er_auto_fit_pending = false;
         }
-        let Some(action) = s.er_graph_interaction.reduce(s.er_graph_epoch, event) else { return; };
+        let Some(action) = s.er_graph_interaction.reduce_for(ER_CAMERA, s.er_graph_epoch, event) else { return; };
         match action {
             GraphAction::Move { node, position } if table_names.contains(&node) => {
                 s.er_positions.insert(node, (position.x.max(0.0), position.y.max(0.0)));
@@ -198,6 +200,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     let accent = crate::ui::theme::accent(dark);
     let mut decor = GraphDecorations {
         metrics: ER_METRICS,
+        viewport_policy: ER_CAMERA,
         viewport_size: Some(state.er_graph_interaction.size()),
         dots: Some(theme.text_secondary.alpha(if dark { 0.25 } else { 0.36 })),
         minimap: Some(GraphMinimapStyle {
@@ -243,7 +246,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
                     && s.er_schema.is_some() && !super::query_selected(s)
                     && rect[2] > 0.0 && rect[3] > 0.0
                 {
-                    apply_er_viewport(s, GraphViewport::fit_with([rect[2],rect[3]], &initial_nodes, ER_METRICS));
+                    apply_er_viewport(s, GraphViewport::fit_for(ER_CAMERA, [rect[2],rect[3]], &initial_nodes, ER_METRICS));
                     s.er_auto_fit_pending = false;
                     tx.instant();
                 } else { tx.live_only(); }
@@ -271,12 +274,12 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             .child(er_button("er-diagram-zoom-in", "+", t("erDiagram.zoomIn"), theme, |s| {
                 let view = GraphViewport { pan_x:s.er_pan.0, pan_y:s.er_pan.1, zoom:s.er_zoom };
                 let [w,h] = s.er_graph_interaction.size();
-                apply_er_viewport(s, view.zoom_at(1.2, w/2.0, h/2.0));
+                apply_er_viewport(s, view.zoom_for(ER_CAMERA, 1.2, w/2.0, h/2.0));
             }))
             .child(er_button("er-diagram-zoom-out", "−", t("erDiagram.zoomOut"), theme, |s| {
                 let view = GraphViewport { pan_x:s.er_pan.0, pan_y:s.er_pan.1, zoom:s.er_zoom };
                 let [w,h] = s.er_graph_interaction.size();
-                apply_er_viewport(s, view.zoom_at(1.0/1.2, w/2.0, h/2.0));
+                apply_er_viewport(s, view.zoom_for(ER_CAMERA, 1.0/1.2, w/2.0, h/2.0));
             }))
             .child(er_button("er-diagram-relayout", "⟲", t("erDiagram.relayout"), theme, |s| {
                 s.er_positions.clear();
@@ -284,7 +287,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             }))
             .child(er_button("er-diagram-fit-view", "↗", t("erDiagram.fitView"), theme, move |s| {
                 if s.er_graph_epoch == fit_owner {
-                    let viewport = GraphViewport::fit_with(s.er_graph_interaction.size(), &fit_nodes, ER_METRICS);
+                    let viewport = GraphViewport::fit_for(ER_CAMERA, s.er_graph_interaction.size(), &fit_nodes, ER_METRICS);
                     apply_er_viewport(s, viewport);
                 }
             })))
