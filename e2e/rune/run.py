@@ -72,7 +72,7 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
         )
         self.assertEqual(result.returncode, 0, "Native fixture credential setup failed")
 
-    def replay(self, actions, *, until=1, exit_code=0, timeout=75, trace=None, size="1440x900"):
+    def replay(self, actions, *, until=1, exit_code=0, timeout=75, trace=None, size="1440x900", snap=None):
         self.replays += 1
         script, tree = self.root / "input.json", self.root / "tree.json"
         tree.unlink(missing_ok=True)
@@ -81,6 +81,8 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
                    "--size", size, "--scale", "1", "--realtime", "--at", str(until)]
         if trace is not None:
             command.extend(("--trace", str(trace)))
+        if snap is not None:
+            command.extend(("--snap", str(snap)))
         result = subprocess.run(
             command, env=self.env, cwd=self.root, capture_output=True, text=True, timeout=timeout,
         )

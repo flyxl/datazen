@@ -228,7 +228,7 @@ fn until<T>(mut poll: impl FnMut() -> Option<T>) -> T {
 
 fn mock_provider() -> (String, thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
     listener.set_nonblocking(true).unwrap();
     let provider = thread::spawn(move || {
         for index in 0..4 {
