@@ -1768,10 +1768,11 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 });
             }
         }
-        if native && !self.dark && open {
+        if native && open {
             // Kit puts its listbox after the optional dismissal scrim. Keep
             // both and preserve their focus/choice handlers, but use the
             // reference's 4px gap and responsive minimum trigger width.
+            // Theme affects paint, not how the native dropdown fits its field.
             if let Some(popup) = select_layer.pop() {
                 let popup = match rune::memo::layout_with(TRIGGER, |rect| rect[2]) {
                     Some(width) if width > 0.0 => popup.w(width).min_w(width).max_w(width),

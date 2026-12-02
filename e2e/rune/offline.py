@@ -303,12 +303,21 @@ class OfflineJourneys:
         # Pointer followed by Escape leaves the real closed combobox focused.
         focus = [SETTINGS, tap(1.4, "settings-nav-logging"), tap(2.3, trigger), key(3, "Escape")]
         opened = [*focus, key(3.7, "Enter")]
-        tree = self.replay(opened, until=4.4)
-        self.expect_rendered(tree, key=popup)
-        self.assertTrue(any(e.get("role") == "option" and e.get("label") == "Info"
-                            and e.get("focused") and not e.get("exiting")
-                            for e in tree["elements"]))
-        self.assertEqual(path.read_bytes(), initial, "opening via Return must not write")
+        widths = []
+        for size in ("1440x900", "800x660"):
+            tree = self.replay(opened, until=4.4, size=size)
+            self.expect_rendered(tree, key=popup)
+            self.assertTrue(any(e.get("role") == "option" and e.get("label") == "Info"
+                                and e.get("focused") and not e.get("exiting")
+                                for e in tree["elements"]))
+            field = self._settled_rect(tree, trigger)
+            menu = self._settled_rect(tree, popup)
+            widths.append(field[2])
+            self.assertAlmostEqual(menu[0], field[0], delta=.5)
+            self.assertAlmostEqual(menu[2], field[2], delta=.5)
+            self.assertAlmostEqual(menu[1] - field[1] - field[3], 4, delta=.5)
+            self.assertEqual(path.read_bytes(), initial, "opening via Return must not write")
+        self.assertLess(widths[1], widths[0], "native Logging popup follows a narrower actual field")
 
         canceled = self.replay([*opened, key(4.55, "Escape")], until=5.25)
         self.assertFalse(visible(canceled, key=popup))
