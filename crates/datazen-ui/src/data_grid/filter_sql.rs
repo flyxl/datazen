@@ -23,6 +23,69 @@ pub(super) const OPS: &[(&str, FilterOperator)] = &[
     (">=", FilterOperator::Gte), ("<=", FilterOperator::Lte),
     (">", FilterOperator::Gt), ("<", FilterOperator::Lt), ("!=", FilterOperator::Ne),
 ];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Picker { Column(Option<usize>), Operator(Option<usize>), Connector(usize) }
+
+pub(super) fn picker(
+    s: &AppState, owner: (u32, u32), kind: Picker, layer: &mut Vec<El>, k: &rune_kit::Kit,
+) -> El {
+    use crate::ui::select::Select;
+    let (key, label, options, selected, width) = match kind {
+        Picker::Column(index) => {
+            let options = (0..s.grid.cols).filter_map(|i| s.grid.column_name(i).map(str::to_owned)).collect::<Vec<_>>();
+            let current = index.and_then(|i| s.grid.filter_extra.get(i).map(|r| r.column)).unwrap_or(s.grid.filter_panel_column);
+            let selected = options.get(current as usize).cloned();
+            let key = index.map_or_else(|| "filter-condition-column".into(), |i| format!("filter-condition-column-{i}"));
+            (key, crate::i18n::t("filter.column"), options, selected, 120.0)
+        }
+        Picker::Operator(index) => {
+            let options = OPS.iter().map(|(v,_)| (*v).to_owned()).collect::<Vec<_>>();
+            let current = index.and_then(|i| s.grid.filter_extra.get(i).map(|r| r.operator)).unwrap_or(s.grid.filter_panel_operator);
+            let selected = options.get(current).cloned();
+            let key = index.map_or_else(|| "filter-condition-operator".into(), |i| format!("filter-condition-operator-{i}"));
+            (key, crate::i18n::t("filter.operator"), options, selected, 100.0)
+        }
+        Picker::Connector(i) => {
+            let selected = s.grid.filter_extra.get(i).map(|r|r.connector.as_str().to_ascii_uppercase());
+            (format!("filter-condition-connector-{i}"), crate::i18n::t("filter.logic"),
+                vec!["AND".into(),"OR".into()], selected, 65.0)
+        }
+    };
+    let choices = options.clone();
+    let trigger_key = format!("{key}-trigger");
+    let result = Select::new(&key, &options).label(label).current(selected.as_deref()).width(width)
+        .disabled(s.table_loading.is_some() || options.is_empty())
+        .open(s.grid.filter_picker == Some(kind) && panel_open(s))
+        .on_toggle(move |s: &mut AppState| toggle_picker(s, owner, kind))
+        .on_close(move |s: &mut AppState| {
+            if panel_owner(s) == Some(owner) && s.grid.filter_picker == Some(kind) {
+                s.grid.filter_picker = None;
+            }
+        })
+        .on_choose(move |s: &mut AppState, value, tx| {
+            if panel_owner(s) != Some(owner) || !panel_open(s) || s.grid.filter_picker != Some(kind) { return; }
+            let Some(index) = choices.iter().position(|v| v == value) else { return };
+            match kind {
+                Picker::Column(None) => s.grid.filter_panel_column = index as u32,
+                Picker::Operator(None) => s.grid.filter_panel_operator = index,
+                Picker::Column(Some(i)) => if let Some(row) = s.grid.filter_extra.get_mut(i) { row.column = index as u32; },
+                Picker::Operator(Some(i)) => if let Some(row) = s.grid.filter_extra.get_mut(i) { row.operator = index; },
+                Picker::Connector(i) => if let Some(row) = s.grid.filter_extra.get_mut(i) {
+                    row.connector = if index == 0 { FilterConnector::And } else { FilterConnector::Or };
+                },
+            }
+            s.grid.filter_picker = None;
+            tx.focus(format!("{key}-trigger"), tx.by_keys());
+        }).build(k, layer);
+    crate::ui::dialog::focused_enter(result, trigger_key, move |s, _| toggle_picker(s, owner, kind))
+}
+
+fn toggle_picker(s: &mut AppState, owner: (u32, u32), kind: Picker) {
+    if panel_owner(s) == Some(owner) && panel_open(s) && s.table_loading.is_none() {
+        s.grid.filter_picker = (s.grid.filter_picker != Some(kind)).then_some(kind);
+    }
+}
+
 pub(super) struct Draft {
     pub column: u32,
     pub operator: usize,
@@ -81,6 +144,7 @@ pub(super) fn panel_open(s: &AppState) -> bool {
 pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
     if panel_owner(s) != Some(owner) || s.table_loading.is_some() { return; }
     if open && s.grid.filter_draft_owner != Some(owner) {
+        s.grid.filter_picker = None;
         s.grid.filter_draft_owner = Some(owner);
         let applied = applied(s);
         let row = |f: &FilterCondition| Draft {
@@ -97,12 +161,13 @@ pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
         s.grid.filter_panel_operator = first.operator;
     }
     s.grid.filter_panel_owner = open.then_some(owner);
-    if !open { s.grid.filter_sql_menu = None; }
+    if !open { s.grid.filter_sql_menu = None; s.grid.filter_picker = None; }
 }
 
 pub(super) fn apply_panel(s: &mut AppState, owner: (u32, u32)) {
     if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() { return; }
     let Ok(draft) = draft(s) else { return; };
+    s.grid.filter_picker = None;
     s.filter = None;
     s.filter_editor = rune::TextEdit::new(String::new());
     s.structured_filter = draft;

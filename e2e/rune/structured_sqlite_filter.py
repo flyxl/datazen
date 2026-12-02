@@ -55,18 +55,19 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
     def esc(at):
         return {'t':at,'type':'key','name':'Escape','cmd':False}
     base = [tap(.5,'conn-open-e2e-sqlite'),tap(3,'tree-table-orders'),tap(4.3,'table-filter-toggle')]
-    setup = base + [tap(5,'filter-condition-column'),tap(5.3,'filter-condition-operator'),
-        tap(5.6,'filter-condition-value'),type_text(5.9,'open'),tap(6.25,'filter-add'),
-        tap(6.6,'filter-condition-column-0'),tap(6.9,'filter-condition-column-0'),
-        tap(7.2,'filter-condition-operator-0'),tap(7.5,'filter-condition-operator-0'),
+    setup = base + [tap(4.78,'filter-condition-column-trigger'),tap(5.0,'option1'),
+        tap(5.25,'filter-condition-operator-trigger'),tap(5.47,'option1'),
+        tap(5.7,'filter-condition-value'),type_text(5.93,'open'),tap(6.25,'filter-add'),
+        tap(6.6,'filter-condition-column-0-trigger'),tap(6.9,'option2'),
+        tap(7.2,'filter-condition-operator-0-trigger'),tap(7.5,'option2'),
         tap(7.8,'filter-condition-value-0'),type_text(8.1,'10'),tap(8.5,'filter-apply')]
-    incomplete = capture('incomplete',setup[:11],7.1)
+    incomplete = capture('incomplete',setup[:12],7.64)
     assert visible(incomplete,key='filter-structured-error') and not nodes(incomplete,'filter-apply')[0]['focusable']
     grid(capture('and-grid',setup,9.1),['alpha17'])
     sql_key='filter-preview-sql'
     data_key='filter-sql-preview-data-text'
     and_sql = text_at(capture('and-preview',setup+[tap(9.3,sql_key)],10.0),data_key)
-    dirty = setup+[tap(9.3,'filter-condition-connector-0')]
+    dirty = setup+[tap(9.3,'filter-condition-connector-0-trigger'),tap(9.57,'option1')]
     grid(capture('dirty-or-grid',dirty,10.05),['alpha17'])
     dirty_tree = capture('dirty-or-preview',dirty+[tap(10.2,sql_key)],10.95)
     assert text_at(dirty_tree,data_key)==and_sql

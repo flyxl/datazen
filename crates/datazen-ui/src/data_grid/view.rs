@@ -358,6 +358,7 @@ pub fn panel(
     dark: bool,
     live_sqlite: bool,
     field_filter_trigger: Option<El>,
+    layer: &mut Vec<El>,
 ) -> El {
     let grid = &state.grid;
     let status = status_line(grid);
@@ -367,7 +368,7 @@ pub fn panel(
         .grow(1.0)
         .min_h(0.0)
         .gap(8.0);
-    let filter = filter_bar(state, ink, muted, well, dark, live_sqlite);
+    let filter = filter_bar(state, ink, muted, well, dark, live_sqlite, layer);
     let (panel, legacy_filter) = if live_sqlite { (panel.child(filter), None) } else { (panel, Some(filter)) };
     let status = text(status).font(label_style()).color(muted).key("data-grid-status");
     let status = if let Some(trigger) = field_filter_trigger {
@@ -724,6 +725,7 @@ fn filter_bar(
     well: rune::Color,
     dark: bool,
     live_sqlite: bool,
+    layer: &mut Vec<El>,
 ) -> El {
     let column = state.grid.column_name(state.filter_column).unwrap_or("-");
     let label = text(format!("in: {column}")).font(label_style()).color(ink);
@@ -828,24 +830,14 @@ fn filter_bar(
                 .on_press(move |s: &mut crate::AppState| {
                     super::filter_sql::apply_panel(s, owner);
                 }).build(k).key("filter-apply");
-            let column_button = Button::new(column.to_owned()).variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
-                    if super::filter_sql::panel_owner(s) == Some(owner) && s.grid.cols > 0 {
-                        s.grid.filter_panel_column = (s.grid.filter_panel_column + 1) % s.grid.cols;
-                    }
-                }).build(k).key("filter-condition-column");
+            use super::filter_sql::{picker, Picker};
+            let column_button = picker(state, owner, Picker::Column(None), layer, k);
             let field = TextField::new("filter-condition-value", &state.grid.filter_panel_value)
                 .on_edit(|s: &mut crate::AppState| &mut s.grid.filter_panel_value)
                 .on_submit(move |s: &mut crate::AppState, _| super::filter_sql::apply_panel(s, owner))
                 .height(28.0).grow().pad_x(8.0).radius(4.0).border(1.0, k.c.border_base)
                 .label(format!("{column}: {contains}")).placeholder(contains).build(dark);
-            let operators = super::filter_sql::OPS;
-            let operator = Button::new(operators[state.grid.filter_panel_operator].0).variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
-                    if super::filter_sql::panel_owner(s) == Some(owner) {
-                        s.grid.filter_panel_operator = (s.grid.filter_panel_operator + 1) % operators.len();
-                    }
-                }).build(k).key("filter-condition-operator");
+            let operator = picker(state, owner, Picker::Operator(None), layer, k);
             let add = Button::new(t("filter.add")).variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
                     if super::filter_sql::panel_owner(s) == Some(owner) {
@@ -859,27 +851,9 @@ fn filter_bar(
                 .key("filter-structured-error").font(label_style()).color(muted)); }
             for (i, extra) in state.grid.filter_extra.iter().enumerate() {
                 let label = state.grid.column_name(extra.column).unwrap_or("-");
-                let connector = Button::new(extra.connector.as_str().to_ascii_uppercase()).variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
-                        if super::filter_sql::panel_owner(s) != Some(owner) { return; }
-                        if let Some(r) = s.grid.filter_extra.get_mut(i) {
-                            use datazen_ui_api::FilterConnector::{And,Or};
-                            r.connector = if r.connector == And { Or } else { And };
-                        }
-                    }).build(k).key(format!("filter-condition-connector-{i}"));
-                let column = Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
-                    .on_press(move |s: &mut crate::AppState| {
-                        if super::filter_sql::panel_owner(s) == Some(owner) && s.grid.cols > 0 {
-                            if let Some(r) = s.grid.filter_extra.get_mut(i) { r.column = (r.column + 1) % s.grid.cols; }
-                        }
-                    }).build(k).key(format!("filter-condition-column-{i}"));
-                let operator = Button::new(operators[extra.operator].0).variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
-                        if super::filter_sql::panel_owner(s) != Some(owner) { return; }
-                        if let Some(r) = s.grid.filter_extra.get_mut(i) {
-                            r.operator = (r.operator + 1) % operators.len();
-                        }
-                    }).build(k).key(format!("filter-condition-operator-{i}"));
+                let connector = picker(state, owner, Picker::Connector(i), layer, k);
+                let column = picker(state, owner, Picker::Column(Some(i)), layer, k);
+                let operator = picker(state, owner, Picker::Operator(Some(i)), layer, k);
                 let value = TextField::new(&format!("filter-condition-value-{i}"), &extra.value)
                     .on_edit(move |s: &mut crate::AppState| s.grid.filter_extra.get_mut(i)
                         .map(|r| &mut r.value).unwrap_or(&mut s.grid.filter_panel_value))
@@ -887,7 +861,7 @@ fn filter_bar(
                     .height(28.0).grow().border(1.0,k.c.border_base).label(label).build(dark);
                 let remove = Button::new(t("common.remove")).variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
                     .on_press(move |s: &mut crate::AppState| {
-                        if super::filter_sql::panel_owner(s) == Some(owner) && i < s.grid.filter_extra.len() { s.grid.filter_extra.remove(i); }
+                        if super::filter_sql::panel_owner(s) == Some(owner) && i < s.grid.filter_extra.len() { s.grid.filter_picker = None; s.grid.filter_extra.remove(i); }
                     }).build(k).key(format!("filter-condition-remove-{i}"));
                 body = body.child(row().gap(6.0).child(connector).child(column).child(operator).child(value).child(remove));
             }
