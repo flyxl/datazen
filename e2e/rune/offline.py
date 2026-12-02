@@ -2804,6 +2804,24 @@ class OfflineJourneys:
                             "edge path bounds move with its actual endpoint")
         self.assertEqual(geometry(moved, "er-box-warehouse"), geometry(stats, "er-box-warehouse"))
         self.assertNotEqual(geometry(moved, "er-box-inventory"), geometry(stats, "er-box-inventory"))
+
+        # The lower-right empty part of the drawn canvas must pan the world,
+        # not drag an individual card or scroll the toolbar.
+        cx, cy, cw, ch = geometry(stats, "er-canvas")
+        pan = {"t": 6.2, "type": "drag", "x": cx + cw - 75, "y": cy + ch - 85,
+               "dx": 32, "dy": 22, "dur": .65}
+        panned = self.replay([*opened, pan], until=8)
+        for key in ("er-box-inventory", "er-box-warehouse", edge_key):
+            got, base = geometry(panned, key), geometry(stats, key)
+            self.assertAlmostEqual(got[0] - base[0], 32, delta=2)
+            self.assertAlmostEqual(got[1] - base[1], 22, delta=2)
+            self.assertEqual(got[2:], base[2:])
+        self.assertEqual(geometry(panned, "er-toolbar"), geometry(stats, "er-toolbar"))
+
+        filtered = self.replay([*opened, *fill(6.2, "er-diagram-search", "inventory")], until=8)
+        self.expect_rendered(filtered, key="er-box-inventory", within="er-canvas")
+        self.assertFalse(visible(filtered, key="er-box-warehouse"))
+        self.assertFalse(visible(filtered, key=edge_key), "never paint a phantom endpoint")
         for theme in ("light", "dark"):
             (self.root / "settings.json").write_text(
                 json.dumps({"ui": {"themeMode": theme, "language": "zh-CN"}}), encoding="utf-8")
