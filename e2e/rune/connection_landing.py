@@ -89,6 +89,10 @@ class ConnectionLandingJourney:
         restored = self.replay(back, until=5.8)
         self.expect_rendered(restored, key="tree-table-customers")
         caption(restored, given)
+        self.assertTrue(any(
+            node.get("key") == "rail-settings" and node.get("focused") and not node.get("exiting")
+            for node in restored["elements"]
+        ), "Settings Back restores focus to the Settings entry in the workspace rail")
 
         profiles = json.loads(self.store.read_text(encoding="utf8"))
         long_name = "A very long connection name " * 8 + "end"

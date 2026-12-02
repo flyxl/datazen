@@ -38,7 +38,7 @@ fn the_port_keeps_the_contract_key_families_composed() {
         "datazen-titlebar",
         "datazen-body",
         "datazen-navigator",
-        "navigator-toolbar",
+        "navigator-toolbar-buttons",
         "navigator-title-row",
         "navigator-connection-search-input",
         "navigator-filter-input",

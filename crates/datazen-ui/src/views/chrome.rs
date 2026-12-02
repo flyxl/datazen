@@ -45,6 +45,13 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
         .label(label)
         .help(label)
         .on_press(move |state: &mut AppState| state.select(section));
+    if section == Section::Settings {
+        item = crate::ui::dialog::focused_enter(
+            item.focusable(true),
+            "rail-settings".to_owned(),
+            |state: &mut AppState, _| state.select(Section::Settings),
+        );
+    }
     if selected {
         item = item.fill(rail_selected_fill(dark, colors.accent));
     } else {
@@ -258,6 +265,25 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
         } else {
             Color::TRANSPARENT
         };
+        let close_key = format!("tab-close-{id}");
+        let close = move |state: &mut AppState, tx: &mut Tx| {
+            if state.close_tab(id) {
+                let ring = tx.by_keys();
+                focus_after_tab_close(state, tx, ring);
+            }
+        };
+        let close_button = row()
+            .key(close_key.clone())
+            .w(20.0)
+            .h(20.0)
+            .center()
+            .radius(4.0)
+            .label(t("panel.closeTab").replace("{title}", &tab.title))
+            .role("button")
+            .focusable(true)
+            .child(text("×").font(type_::LABEL).color(theme.text_secondary))
+            .on_press_tx(close);
+        let close_button = crate::ui::dialog::focused_enter(close_button, close_key, close);
         let tab_item = row()
             .key(format!("tab-{id}"))
             .role("tab")
@@ -305,24 +331,7 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
                     .max_w(240.0)
                     .truncate(),
             )
-            .child(
-                row()
-                    .key(format!("tab-close-{id}"))
-                    .w(20.0)
-                    .h(20.0)
-                    .center()
-                    .radius(4.0)
-                    .label(t("panel.closeTab").replace("{title}", &tab.title))
-                    .role("button")
-                    .focusable(true)
-                    .child(text("×").font(type_::LABEL).color(theme.text_secondary))
-                    .on_press_tx(move |state: &mut AppState, tx| {
-                        if state.close_tab(id) {
-                            let ring = tx.by_keys();
-                            focus_after_tab_close(state, tx, ring);
-                        }
-                    }),
-            )
+            .child(close_button)
             .child(
                 col()
                     .key(format!("tab-underline-{id}"))

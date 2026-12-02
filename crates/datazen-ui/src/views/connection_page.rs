@@ -337,7 +337,11 @@ fn connection_titlebar(
 ) -> El {
     let c = crate::ui::theme::colors(dark);
     let back = (state.active == Section::Settings).then(|| {
-        row()
+        let leave = |state: &mut AppState, tx: &mut rune::Tx| {
+            state.leave_settings();
+            tx.focus("rail-settings", tx.by_keys());
+        };
+        let button = row()
             .key("settings-back")
             .h(28.0)
             .w(28.0)
@@ -348,16 +352,14 @@ fn connection_titlebar(
             .role("button")
             .label(t("common.back"))
             .focusable(true)
-            .on_press_tx(|state: &mut AppState, tx| {
-                state.leave_settings();
-                tx.focus("rail-settings", tx.by_keys());
-            })
+            .on_press_tx(leave)
             .child(
                 rune::icon(&crate::icons::ICON_ARROW_LEFT, 16.0)
                     .key("settings-back-icon")
                     .color(c.fg_secondary)
                     .group_color(c.fg),
-            )
+            );
+        crate::ui::dialog::focused_enter(button, "settings-back".to_owned(), leave)
     });
     super::shell_menu::titlebar(state, dark, chrome, connection_caption(state), back, layer)
 }

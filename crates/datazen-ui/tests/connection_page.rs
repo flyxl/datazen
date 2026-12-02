@@ -484,7 +484,13 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
 
     click(&mut rt, "conn-toolbar-ai");
     assert!(rt.state.ai_chat_open, "the real drawer button still opens the drawer");
-    assert_eq!(rect(&rt, "content-view")[1], body[1] + 24.0, "drawer layout is not changed");
+    assert_eq!(rect(&rt, "content-view")[1], body[1], "the shell remains flush");
+    let drawer_host = rect(&rt, "workspace-with-ai-chat");
+    let query_lane = rect(&rt, "workspace-content");
+    let drawer = rect(&rt, "ai-chat-aside");
+    assert_eq!(query_lane[0], drawer_host[0]);
+    assert_eq!(query_lane[0] + query_lane[2], drawer[0], "drawer sits after the query lane");
+    assert_eq!(drawer[0] + drawer[2], drawer_host[0] + drawer_host[2]);
     click(&mut rt, "conn-toolbar-ai");
     assert!(!rt.state.ai_chat_open);
     assert_eq!(rect(&rt, "content-view"), view, "closing the drawer restores plain Query");
