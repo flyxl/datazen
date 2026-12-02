@@ -8,6 +8,17 @@ const ROW: f32 = 19.0;
 const MIN_ZOOM: f32 = 0.3;
 const MAX_ZOOM: f32 = 2.0;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GraphMetrics {
+    pub width: f32,
+    pub header: f32,
+    pub row: f32,
+    pub footer: f32,
+}
+impl Default for GraphMetrics {
+    fn default() -> Self { Self { width: CARD_WIDTH, header: HEADER, row: ROW, footer: 7.0 } }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GraphPoint { pub x: f32, pub y: f32 }
 
@@ -26,11 +37,14 @@ impl GraphViewport {
         Self { zoom, pan_x: x - (x - self.pan_x) * ratio, pan_y: y - (y - self.pan_y) * ratio }
     }
     pub fn fit(size: [f32; 2], nodes: &[GraphNode]) -> Self {
+        Self::fit_with(size, nodes, GraphMetrics::default())
+    }
+    pub fn fit_with(size: [f32; 2], nodes: &[GraphNode], metrics: GraphMetrics) -> Self {
         let Some(n) = nodes.first() else { return Self::default(); };
         let (mut l, mut t, mut r, mut b) = (n.position.x,n.position.y,n.position.x,n.position.y);
         for n in nodes {
             l=l.min(n.position.x); t=t.min(n.position.y);
-            r=r.max(n.position.x+CARD_WIDTH); b=b.max(n.position.y+n.height());
+            r=r.max(n.position.x+metrics.width); b=b.max(n.position.y+n.height_with(metrics));
         }
         let [w,h]=size;
         if !w.is_finite() || !h.is_finite() || w<=0.0 || h<=0.0 { return Self::default(); }
@@ -49,7 +63,10 @@ pub struct GraphNode {
     pub summary:Option<String>, pub selected:bool, pub removable:bool,
 }
 impl GraphNode {
-    pub fn height(&self)->f32 { HEADER + ROW*(if self.summary.is_some(){1}else{self.columns.len()}) as f32+7.0 }
+    pub fn height(&self)->f32 { self.height_with(GraphMetrics::default()) }
+    pub fn height_with(&self, metrics: GraphMetrics)->f32 {
+        metrics.header + metrics.row*(if self.summary.is_some(){1}else{self.columns.len()}) as f32+metrics.footer
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct GraphAnchor { pub node:String, pub column:Option<String> }
@@ -67,6 +84,7 @@ pub struct GraphPalette { pub background:Color, pub card:Color, pub text:Color, 
 /// Optional presentation carried by the shared canvas, with no ER/SQL types.
 #[derive(Default)]
 pub struct GraphDecorations {
+    pub metrics: GraphMetrics,
     pub heading_fill: Option<Color>,
     pub border: Option<Color>,
     pub edge: Option<Color>,
@@ -173,15 +191,19 @@ fn contains([x,y,w,h]:[f32;4],[px,py]:[f32;2])->bool {
 }
 
 pub fn edge_points(view:&GraphView,edge:&GraphEdge)->Option<Vec<[f32;2]>> {
+    edge_points_with(view, edge, GraphMetrics::default())
+}
+
+pub fn edge_points_with(view: &GraphView, edge: &GraphEdge, metrics: GraphMetrics) -> Option<Vec<[f32;2]>> {
     let from=unique_node(view,&edge.from.node)?;let to=unique_node(view,&edge.to.node)?;
-    let ay=anchor_y(from,&edge.from)?;let by=anchor_y(to,&edge.to)?;
+    let ay=anchor_y(from,&edge.from,metrics)?;let by=anchor_y(to,&edge.to,metrics)?;
     if from.id==to.id {
-        let x=from.position.x+CARD_WIDTH;
+        let x=from.position.x+metrics.width;
         let y=if (by-ay).abs()<1.0{by+8.0}else{by};
         return Some(vec![[x,ay],[x+25.0,ay],[x+25.0,y],[x,y]]);
     }
     let forward=from.position.x<=to.position.x;
-    let (a,b)=if forward{(from.position.x+CARD_WIDTH,to.position.x)}else{(from.position.x,to.position.x+CARD_WIDTH)};
+    let (a,b)=if forward{(from.position.x+metrics.width,to.position.x)}else{(from.position.x,to.position.x+metrics.width)};
     let sign=if forward{1.0}else{-1.0};
     if (b-a)*sign>=28.0 {
         let mid=(a+b)*0.5;
@@ -194,12 +216,12 @@ fn unique_node<'a>(view:&'a GraphView,id:&str)->Option<&'a GraphNode>{
     let mut iter=view.nodes.iter().filter(|n|n.id==id);
     let found=iter.next()?;iter.next().is_none().then_some(found)
 }
-fn anchor_y(node:&GraphNode,anchor:&GraphAnchor)->Option<f32>{
+fn anchor_y(node:&GraphNode,anchor:&GraphAnchor,metrics:GraphMetrics)->Option<f32>{
     let y=if let Some(name)=&anchor.column {
         let mut rows=node.columns.iter().enumerate().filter(|(_,c)|&c.id==name);
         let (i,_)=rows.next()?;if rows.next().is_some(){return None;}
-        if node.summary.is_some(){HEADER*0.5}else{HEADER+ROW*(i as f32+0.5)}
-    }else{HEADER*0.5};
+        if node.summary.is_some(){metrics.header*0.5}else{metrics.header+metrics.row*(i as f32+0.5)}
+    }else{metrics.header*0.5};
     Some(node.position.y+y)
 }
 fn phase(d:&rune::Drag)->GraphDrag{
@@ -219,6 +241,7 @@ pub fn render_decorated_graph<S:'static>(
     view: &GraphView, palette: GraphPalette, port: GraphPort<S>, decor: &GraphDecorations,
 ) -> El {
     let owner=view.owner;let viewport=view.viewport;let prefix=&view.key_prefix;
+    let m=decor.metrics;
     let available:Rc<[GraphAnchor]>=view.nodes.iter().filter(|n|n.summary.is_none())
         .flat_map(|node|node.columns.iter().filter(|column|column.linkable)
             .map(move |column|GraphAnchor{node:node.id.clone(),column:Some(column.id.clone())}))
@@ -226,7 +249,7 @@ pub fn render_decorated_graph<S:'static>(
     let mut world=col().key(format!("{prefix}-diagram-world")).absolute(viewport.pan_x,viewport.pan_y)
         .origin(0.0,0.0).scale(viewport.zoom).w_full().h_full();
     for edge in &view.edges {
-        let Some(points)=edge_points(view,edge) else{continue;};
+        let Some(points)=edge_points_with(view,edge,m) else{continue;};
         let min_x=points.iter().map(|p|p[0]).fold(f32::INFINITY,f32::min)-8.0;
         let min_y=points.iter().map(|p|p[1]).fold(f32::INFINITY,f32::min)-8.0;
         let max_x=points.iter().map(|p|p[0]).fold(f32::NEG_INFINITY,f32::max)+8.0;
@@ -254,7 +277,7 @@ pub fn render_decorated_graph<S:'static>(
     }
     for n in &view.nodes {
         let id=n.id.clone();let select=id.clone();let h=port.event.clone();
-        let mut header=row().h(HEADER).w_full().px(8.0).center_y().gap(4.0)
+        let mut header=row().h(m.header).w_full().px(8.0).center_y().gap(4.0)
             .child(text(n.title.clone()).key(format!("{prefix}-title-{id}")).font(type_::TITLE).color(palette.text).grow(1.0).truncate());
         if let Some(fill) = decor.heading_fill {
             header = header.radius(6.0).fill(fill);
@@ -269,7 +292,7 @@ pub fn render_decorated_graph<S:'static>(
                 .on_press_tx(move |s,tx|emit(&h,s,tx,owner,GraphAction::RemoveNode{node:id.clone()})));
         }
         let mut card=col().key(format!("{prefix}-box-{id}")).absolute(n.position.x,n.position.y)
-            .w(CARD_WIDTH).h(n.height()).radius(8.0).fill(palette.card)
+            .w(m.width).h(n.height_with(m)).radius(8.0).fill(palette.card)
             .border(1.0,if n.selected{palette.accent}else{decor.border.unwrap_or(Color::TRANSPARENT)})
             .role("button").label(n.title.clone()).checked(n.selected).focusable(true)
             .on_press_tx(move |s,tx|emit(&h,s,tx,owner,GraphAction::Select{node:select.clone()})).child(header);
@@ -279,12 +302,12 @@ pub fn render_decorated_graph<S:'static>(
         }));
         if let Some(summary)=&n.summary {
             let status=if n.columns.is_empty(){"pending"}else{"collapsed"};
-            card=card.child(row().px(8.0).h(ROW).child(text(summary.clone())
+            card=card.child(row().px(8.0).h(m.row).child(text(summary.clone())
                 .key(format!("{prefix}-{status}-{id}")).font(type_::LABEL).color(palette.muted)));
         }else{
             for(i,c)in n.columns.iter().enumerate() {
                 let anchor=GraphAnchor{node:id.clone(),column:Some(c.id.clone())};
-                let mut cell=row().h(ROW).w_full().px(8.0).gap(4.0).center_y();
+                let mut cell=row().h(m.row).w_full().px(8.0).gap(4.0).center_y();
                 if let Some(badges) = decor.badges.get(&anchor) {
                     if let Some(badge) = badges.last() {
                         cell = cell.fill(badge.color.alpha(0.05));
@@ -313,7 +336,7 @@ pub fn render_decorated_graph<S:'static>(
                     let a=anchor.clone();let from=anchor.clone();let available=available.clone();
                     cell=cell.child(row().key(format!("{prefix}-anchor-{id}-{i}")).role("button")
                         .label(format!("Link {}.{}",n.title,c.label)).checked(armed).focusable(true)
-                        .size(22.0,ROW).center().child(text(if armed{"●"}else{"○"}).color(palette.accent))
+                        .size(22.0,m.row).center().child(text(if armed{"●"}else{"○"}).color(palette.accent))
                         .on_drawn_layout_tx(move |s,rect,tx|{
                             emit(&paint,s,tx,owner,GraphAction::MeasureAnchor{anchor:a.clone(),rect});
                             tx.live_only();
