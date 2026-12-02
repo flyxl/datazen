@@ -2957,9 +2957,10 @@ class OfflineJourneys:
 
         baseline = bounds(self.replay(opened, until=6))
         left, nearby = names[:2]
-        horizontal = baseline[nearby][0] - baseline[left][0]
-        self.assertGreater(horizontal, 0)
-        drag = {**tap(6.2, f"er-title-{left}"), "type": "drag", "dx": horizontal, "dy": 0, "dur": .7}
+        # Disconnected tables can be stacked at the same X by the layered
+        # layout. Use a deterministic in-viewport physical movement instead
+        # of making the ability to test drag depend on that layout choice.
+        drag = {**tap(6.2, f"er-title-{left}"), "type": "drag", "dx": 120, "dy": 0, "dur": .7}
         moved = bounds(self.replay([*opened, drag], until=7.7))
         self.assertGreater(moved[left][0] - baseline[left][0], 30,
                            "drag must actually move a real table node")
@@ -2982,18 +2983,21 @@ class OfflineJourneys:
             node = next(node for node in tree["elements"] if node.get("key") == label)
             return node["rect"], node["scale"]
 
-        initial = self.replay(opened, until=5.8)
+        # Auto-fit may put a sparse graph at its upper cap. Establish room
+        # through actual Zoom Out controls, then verify two scale steps.
+        lower = [*opened, tap(6, "er-diagram-zoom-out"), tap(7, "er-diagram-zoom-out")]
+        initial = self.replay(lower, until=8.5)
         base_node, base_scale = geometry(initial, "er-box-customers")
         base_toolbar, base_toolbar_scale = geometry(initial, "er-diagram-zoom-out")
-        twice_in = [*opened, tap(6, "er-diagram-zoom-in"), tap(7, "er-diagram-zoom-in")]
-        zoomed = self.replay(twice_in, until=8.5)
+        twice_in = [*lower, tap(8.7, "er-diagram-zoom-in"), tap(9.7, "er-diagram-zoom-in")]
+        zoomed = self.replay(twice_in, until=11)
         node, scale = geometry(zoomed, "er-box-customers")
         self.assertGreater(node[2], base_node[2] * 1.3)
         self.assertAlmostEqual(scale / base_scale, 1.44, delta=.02)
         self.assertEqual(geometry(zoomed, "er-diagram-zoom-out"), (base_toolbar, base_toolbar_scale))
 
-        returned = self.replay([*twice_in, tap(8.7, "er-diagram-zoom-out"),
-                               tap(9.7, "er-diagram-zoom-out")], until=11)
+        returned = self.replay([*twice_in, tap(11.2, "er-diagram-zoom-out"),
+                               tap(12.2, "er-diagram-zoom-out")], until=13.5)
         returned_node, returned_scale = geometry(returned, "er-box-customers")
         self.assertAlmostEqual(returned_node[2], base_node[2], delta=1)
         self.assertAlmostEqual(returned_scale, base_scale, delta=.02)
