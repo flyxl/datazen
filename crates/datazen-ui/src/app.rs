@@ -128,6 +128,8 @@ pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
     .titlebar(Titlebar::new(TITLEBAR_HEIGHT));
     #[cfg(target_os = "macos")]
     let app = crate::native_window_close::install(crate::views::shell_menu::install_tools(app, adapter.as_ref()));
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let app = crate::native_system_close::install(app);
     // The spec's `init` is a plain fn pointer; `App::init` takes the closure
     // that captured the host's adapter instead.
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
