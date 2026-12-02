@@ -2860,6 +2860,51 @@ class OfflineJourneys:
             self.assertTrue(ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay,
                             "SQLite ER table nodes overlap")
 
+    def test_legacy_er_export_uses_owned_native_picker_and_no_clobber(self):
+        """Open the live SQLite ER toolbar; only the OS answer is scripted."""
+        fixture(self.store, self.db)
+        with sqlite3.connect(self.db) as db:
+            db.executescript("""
+                CREATE TABLE "仓库" (code TEXT PRIMARY KEY);
+                CREATE TABLE inventory(code TEXT REFERENCES "仓库"(code));
+            """)
+        opened = [OPEN[0], tap(3.0, "content-toolbar-er-diagram-button")]
+        svg_path = self.root / "synthetic-owned-er.svg"
+        png_path = self.root / "synthetic-owned-er.png"
+        stale_path = self.root / "synthetic-stale-er.svg"
+        original_path = self.root / "synthetic-existing-er.svg"
+        original_path.write_bytes(b"do not replace")
+        svg_picker = [*opened, tap(6.7, "er-export-svg")]
+
+        cancel = self.replay([*svg_picker, {"t": 7.5, "type": "file-dialog-cancel"}], until=8.6)
+        for name in ("svg", "png"):
+            self.expect_rendered(cancel, key=f"er-export-{name}", within="er-diagram-stats")
+        self.assertFalse(visible(cancel, key="er-export-status"))
+        self.assertFalse(svg_path.exists() or png_path.exists())
+
+        closed = self.replay([*svg_picker, tap(7.2, "er-close"),
+                              {"t": 8.0, "type": "file-dialog", "path": str(stale_path)}], until=9.6)
+        self.assertFalse(visible(closed, key="er-page"))
+        self.assertFalse(stale_path.exists(), "closed diagram must never save through a stale picker")
+
+        occupied = self.replay([*svg_picker, {"t": 7.5, "type": "file-dialog",
+                                "path": str(original_path)}], until=9.4)
+        self.expect_rendered(occupied, key="er-export-failed", within="er-export-status")
+        self.assertFalse(visible(occupied, key="er-export-status", within="er-diagram-stats"))
+        self.assertEqual(original_path.read_bytes(), b"do not replace")
+
+        saved = self.replay([*svg_picker, {"t": 7.5, "type": "file-dialog",
+                             "path": str(svg_path)}], until=9.4)
+        self.expect_rendered(saved, key="er-export-saved", within="er-export-status")
+        self.assertIn(b'fill="#1a1a2e"', svg_path.read_bytes())
+        self.assertIn(b"<path transform=", svg_path.read_bytes())
+        self.assertNotIn(b"<text ", svg_path.read_bytes())
+
+        saved_png = self.replay([*opened, tap(6.7, "er-export-png"),
+                                 {"t": 7.5, "type": "file-dialog", "path": str(png_path)}], until=9.4)
+        self.expect_rendered(saved_png, key="er-export-saved", within="er-export-status")
+        self.assertTrue(png_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
     def test_legacy_er_statistics_count_one_declared_relationship_for_composite_fk(self):
         """Migrate er-diagram.ts ER-006 with real SQLite catalog metadata."""
         fixture(self.store, self.db)

@@ -238,6 +238,12 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     let export = super::er::native_export::controls(state, &graph, palette, &decor, ready, theme);
     #[cfg(target_arch = "wasm32")]
     let export = None::<El>;
+    #[cfg(not(target_arch = "wasm32"))]
+    let export_status = super::er::native_export::status(state, theme);
+    #[cfg(target_arch = "wasm32")]
+    let export_status = None::<El>;
+    let stats_separator = || text("·").font(type_::LABEL).color(theme.separator).a11y_hidden();
+    let has_export = export.is_some();
     let canvas = render_decorated_graph(&graph, palette,
         GraphPort { event: actions, decorate_node: Some(decorate) }, &decor)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
@@ -267,12 +273,15 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         .child(row().key("er-toolbar").absolute(12.0, 12.0).gap(6.0).center_y()
             .child(TextField::new("er-diagram-search", &state.er_search)
                 .label(t("erDiagram.searchTables")).placeholder(t("common.search")).width(160.0)
-                .on_edit(|state: &mut AppState| &mut state.er_search).build(dark))
-            .children(export))
+                .on_edit(|state: &mut AppState| &mut state.er_search).build(dark)))
+        .children(export_status)
         .child(row().key("er-diagram-stats").pin(None, Some(12.0), Some(12.0), None)
             .h(32.0).center_y().gap(8.0).px(8.0).radius(6.0).fill(theme.card)
+            .children(export)
+            .children(has_export.then(|| stats_separator()))
             .child(text(t("erDiagram.tableCount").replace("{count}", &table_count.to_string()))
                 .key("er-table-count").font(type_::LABEL).color(theme.text_secondary))
+            .child(stats_separator())
             .child(text(relationship_count).key("er-relationship-count")
                 .font(type_::LABEL).color(theme.text_secondary))
             .child(er_button("er-close", "×", t("common.close"), theme, AppState::close_er)))
