@@ -205,7 +205,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         // React: secondary, h-6, px-2 with a Clock3 glyph. Kit has no
         // "secondary" variant; Neutral is its neutral secondary action.
         let label = t("migrationHistory.open");
-        let mut trigger = Button::new(label.clone())
+        let mut trigger = Button::new(label)
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Mini)
             .icon(&icons::ICON_CLOCK)

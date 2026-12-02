@@ -19,13 +19,13 @@ impl AppState {
     fn native_migration_history_operation(&self) -> Option<MigrationOperation> {
         if self.active != Section::Tools
             || self.native_tools_backup_open
-            || self.native_transfer.busy()
-            || self.native_transfer.mapping.open
             || !self.desktop.supports_native_migration_history()
         {
             return None;
         }
-        Some(match self.native_transfer.tool {
+        let transfer = &self.native_transfer;
+        Some(match transfer.tool {
+            NativeTool::Transfer if transfer.busy() || transfer.mapping.open => return None,
             NativeTool::Transfer => MigrationOperation::DataTransfer,
             NativeTool::SchemaDiff => MigrationOperation::SchemaDiff,
             NativeTool::SyncPreview => MigrationOperation::DataSync,
@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn native_compare_and_sync_history_select_by_keyboard_and_restore_focus() {
+    fn mounted_migration_history_during_compare_and_sync_selects_and_restores_focus() {
         for (tool, operation, dark) in [
             (
                 NativeTool::SchemaDiff,
@@ -339,6 +339,23 @@ mod tests {
             state.desktop = Box::new(Reads(jobs.clone()));
             state.active = Section::Tools;
             state.set_native_tool(tool);
+            let comparison_finished = match tool {
+                NativeTool::SchemaDiff => {
+                    state.native_transfer.comparing_schema = true;
+                    AdapterDelivery::NativeSchemaCompared {
+                        epoch: 0,
+                        result: Err("Comparison failed".into()),
+                    }
+                }
+                NativeTool::SyncPreview => {
+                    state.native_transfer.previewing_sync = true;
+                    AdapterDelivery::NativeSyncPreviewed {
+                        epoch: 0,
+                        result: Err("Preview failed".into()),
+                    }
+                }
+                NativeTool::Transfer => unreachable!(),
+            };
             let mut rt = Runtime::new(state, view, (560.0, 420.0), Env::new(dark, 1.0));
             rt.frame(0.0);
             rt.settle_all();
@@ -347,6 +364,12 @@ mod tests {
             press(&mut rt, Key::Enter);
             let (epoch, requested_operation) = jobs.borrow()[0];
             assert_eq!(requested_operation, operation);
+            assert!(rt.find("migration-run-loading").is_some());
+
+            rt.state.deliver_host_job(comparison_finished);
+            rt.frame(0.0);
+            assert!(!rt.state.native_transfer.busy());
+            assert!(rt.find("migration-run-loading").is_some());
 
             rt.state
                 .deliver_host_job(AdapterDelivery::NativeMigrationHistoryRead {
