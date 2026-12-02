@@ -299,8 +299,9 @@ impl AppState {
         let Some(row) = visible_entries(&h.vm).into_iter().find(|r| r.entry.id == id) else { return; };
         let name = h.vm.connections.iter().find(|c| c.id == row.connection_id)
             .map_or(row.connection_id.as_str(), |c| c.name.as_str());
+        let saved = self.desktop.save_favorite(&row.connection_id, name, &row.entry.sql);
         h.vm.exported_count = None;
-        h.vm.notice_key = Some(match self.desktop.save_favorite(&row.connection_id, name, &row.entry.sql) {
+        h.vm.notice_key = Some(match saved {
             Ok(_) => {
                 h.favorited.push(id);
                 "query.historyFavoriteSaved"
