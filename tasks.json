@@ -11389,6 +11389,7 @@
         "windows/main/MainPage.tsx"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "partial",
       "dark": "after_light",
       "evidence": [
@@ -11443,6 +11444,7 @@
         "App.tsx; windows/main/MainPage.tsx"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -11463,6 +11465,7 @@
         "windows/connection/PanelTabBar.tsx; windows/connection/ContentView.tsx"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -12588,6 +12591,7 @@
         "components/McpApprovalHost.tsx:118"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -12608,6 +12612,7 @@
         "components/AiWriteProposalHost.tsx:130"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -12628,6 +12633,7 @@
         "windows/main/RunningExecutionCloseHost.tsx:25"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
@@ -12649,6 +12655,7 @@
         "windows/connection/QueryPanel.tsx:989"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
