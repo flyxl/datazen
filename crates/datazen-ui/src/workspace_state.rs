@@ -1227,7 +1227,7 @@ impl AppState {
                         self.cancel_query_editor_input();
                         self.rebind_scoped_table_tabs(&id, generation, &catalog);
                         self.desktop_catalog = Some(catalog.clone());
-                        self.desktop_connection = Some(id);
+                        self.desktop_connection = Some(id.clone());
                         self.navigator_value_search_session_generation = Some(generation);
                         crate::views::navigator::native_objects::attach(self, &catalog);
                         self.grid = DataGrid::new();
@@ -1244,6 +1244,7 @@ impl AppState {
                             self.kv_next_page();
                             return;
                         }
+                        if self.finish_history_row_open(generation, &id, true) { return; }
                         let first = catalog
                             .databases
                             .first()
@@ -1256,6 +1257,7 @@ impl AppState {
                         }
                     }
                     Err(sentence) => {
+                        self.finish_history_row_open(generation, &id, false);
                         // The page never left the connections list; the
                         // sentence lands in the adapter's notice row.
                         self.desktop_error = Some(sentence);

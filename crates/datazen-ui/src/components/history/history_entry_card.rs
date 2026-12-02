@@ -336,7 +336,7 @@ impl<S: 'static> HistoryEntryCard<S> {
         }
 
         // open action (conditional)
-        if can_open && !read_only {
+        if can_open && (!read_only || on_action.is_some()) {
             let mut btn = Button::new(t("query.historyOpen"))
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
