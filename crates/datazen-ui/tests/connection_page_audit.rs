@@ -98,9 +98,16 @@ fn the_tab_strip_mounts_only_on_workspace_after_the_port() {
     rt.frame(0.0);
     assert_eq!(rt.state.active, Section::Workspace);
     let keys = key_set(&rt);
+    assert!(keys.contains("tab-strip-absent") && !keys.contains("tab-strip"));
+
+    rt.update(|state, _| {
+        state.open_query_tab("Workspace query");
+    });
+    rt.frame(0.0);
+    let keys = key_set(&rt);
     assert!(
         keys.contains("tab-strip") && !keys.contains("tab-strip-absent"),
-        "Workspace mounts the tab strip: {keys:?}"
+        "Workspace mounts the tab strip with open panels: {keys:?}"
     );
 }
 
