@@ -854,7 +854,22 @@ fn filter_bar(
                 .key("filter-structured-error").font(label_style()).color(muted)); }
             for (i, extra) in state.grid.filter_extra.iter().enumerate() {
                 let label = state.grid.column_name(extra.column).unwrap_or("-");
-                let connector = picker(state, owner, Picker::Connector(i), layer, k);
+                let mut connector = row().key(format!("filter-condition-connector-{i}")).gap(2.0);
+                for option in [datazen_ui_api::FilterConnector::And, datazen_ui_api::FilterConnector::Or] {
+                    let update = move |s: &mut crate::AppState| {
+                        if super::filter_sql::panel_owner(s) == Some(owner) && super::filter_sql::panel_open(s)
+                            && s.table_loading.is_none()
+                        {
+                            if let Some(row) = s.grid.filter_extra.get_mut(i) { row.connector = option; }
+                        }
+                    };
+                    let key = format!("filter-condition-{}-{i}", option.as_str());
+                    let button = Button::new(option.as_str().to_ascii_uppercase())
+                        .variant(if extra.connector == option { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
+                        .control_size(ControlSize::Small).disabled(vm.loading).on_press(update).build(k)
+                        .key(key.as_str()).checked(extra.connector == option);
+                    connector = connector.child(crate::ui::dialog::focused_enter(button, key, move |s,_| update(s)));
+                }
                 let column = picker(state, owner, Picker::Column(Some(i)), layer, k);
                 let operator = picker(state, owner, Picker::Operator(Some(i)), layer, k);
                 let value = TextField::new(&format!("filter-condition-value-{i}"), &extra.value)
