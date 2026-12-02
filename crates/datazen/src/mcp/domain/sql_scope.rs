@@ -105,6 +105,23 @@ impl SqlScopeDialect {
         }
     }
 
+    /// Enforce one actual DML statement. MySQL and MariaDB execute some
+    /// comment forms that the parser treats as whitespace.
+    pub fn verify_single_mutation(self, sql: &str) -> Result<(), &'static str> {
+        let invalid = "The MCP query tool accepts one INSERT, UPDATE, or DELETE.";
+        if self == Self::MySql && sql.to_ascii_lowercase().contains("/*m!") {
+            return Err(invalid);
+        }
+        if self == Self::MySql && sql.contains("/*!") {
+            return Err(invalid);
+        }
+        let statements = self.parse(sql).map_err(|_| invalid)?;
+        match statements.as_slice() {
+            [Statement::Insert(_) | Statement::Update { .. } | Statement::Delete(_)] => Ok(()),
+            _ => Err(invalid),
+        }
+    }
+
     fn parse(self, sql: &str) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
         match self {
             Self::MySql => Parser::parse_sql(&MySqlDialect {}, sql),

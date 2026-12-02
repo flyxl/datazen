@@ -82,32 +82,6 @@ pub async fn execute_batch(
     host: &dyn ResourceExecutionHost,
     request: BatchRequest<'_>,
 ) -> Result<String, ToolError> {
-    let statements = validate_batch(&request)?;
-    let (config, _, enabled) = host.profile(request.connection_id).await.map_err(|_| {
-        ToolError::Internal("execute_batch could not resolve the connection profile".into())
-    })?;
-    if !enabled {
-        return Err(ToolError::Internal("Connection profile is disabled".into()));
-    }
-    let driver = host.driver(&config).await.map_err(|_| {
-        ToolError::Internal("execute_batch could not resolve the database driver".into())
-    })?;
-    run_on_profile(config, driver.as_ref(), request, statements).await
-}
-
-/// Execute through the same batch boundary using an immutable profile snapshot.
-/// A host which requests human approval can revalidate the profile, then pass
-/// the snapshot it reviewed so execution cannot resolve a different target.
-pub async fn execute_batch_for_profile(
-    config: datazen_driver_api::ConnectionConfig,
-    driver: &dyn DatabaseDriver,
-    request: BatchRequest<'_>,
-) -> Result<String, ToolError> {
-    let statements = validate_batch(&request)?;
-    run_on_profile(config, driver, request, statements).await
-}
-
-fn validate_batch(request: &BatchRequest<'_>) -> Result<Vec<String>, ToolError> {
     let statements = batch::parse_sql_batch(request.sql).map_err(ToolError::InvalidParams)?;
     if !request.allow_writes {
         batch::ensure_default_read_only(&statements).map_err(ToolError::InvalidParams)?;
@@ -129,18 +103,18 @@ fn validate_batch(request: &BatchRequest<'_>) -> Result<Vec<String>, ToolError> 
         }
     }
 
-    Ok(statements)
-}
-
-async fn run_on_profile(
-    config: datazen_driver_api::ConnectionConfig,
-    driver: &dyn DatabaseDriver,
-    request: BatchRequest<'_>,
-    statements: Vec<String>,
-) -> Result<String, ToolError> {
     let limit = request.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let timeout_ms =
         u64::from(request.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS as u32)).min(MAX_TIMEOUT_MS);
+    let (config, _, enabled) = host.profile(request.connection_id).await.map_err(|_| {
+        ToolError::Internal("execute_batch could not resolve the connection profile".into())
+    })?;
+    if !enabled {
+        return Err(ToolError::Internal("Connection profile is disabled".into()));
+    }
+    let driver = host.driver(&config).await.map_err(|_| {
+        ToolError::Internal("execute_batch could not resolve the database driver".into())
+    })?;
     let database = request
         .database
         .as_deref()
@@ -174,7 +148,7 @@ async fn run_on_profile(
     })?;
     let execution = tokio::time::timeout(
         Duration::from_millis(timeout_ms),
-        run_batch(driver, &handle, &statements, request.transaction, limit),
+        run_batch(&*driver, &handle, &statements, request.transaction, limit),
     )
     .await;
     let _ = driver.disconnect(handle).await;

@@ -7,14 +7,13 @@ use std::sync::{Arc, Mutex};
 use chrono::Utc;
 use datazen::connection::application::ConnectionService;
 use datazen::execution::domain::{
-    permission::{is_tool_listed, McpPermissionMode},
-    sql_guard::{check_sql, reject_null_bytes, sql_main_keyword},
+    permission::is_tool_listed,
+    sql_guard::{check_sql, reject_null_bytes},
 };
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::mcp::{
+    application::mutation::execute_approved_mutation,
     approval::{approval_preview, McpApprovalDecision, McpApprovalPort},
-    batch::parse_sql_batch,
-    batch_execution::{execute_batch_for_profile, BatchRequest},
     sql_scope::{validate_sql_scope, SqlScopeDialect},
 };
 use datazen_driver_api::ConnectionConfig;
@@ -58,7 +57,7 @@ struct WriteArgs {
 struct Admission {
     profile: ConnectionConfig,
     fingerprint: [u8; 32],
-    mode: McpPermissionMode,
+    dialect: SqlScopeDialect,
 }
 
 impl WriteTool {
@@ -110,6 +109,7 @@ impl WriteTool {
         }
         let dialect = SqlScopeDialect::from_driver_id(profile.database_type.as_str())
             .ok_or("The saved connection does not use a supported SQL dialect.")?;
+        dialect.verify_single_mutation(&args.sql)?;
         // SQLite's profile database is a sensitive file location; the SQL
         // namespace for this isolated connection is always "main".
         let database = if dialect == SqlScopeDialect::Sqlite {
@@ -136,21 +136,48 @@ impl WriteTool {
         if !plan.requires_approval {
             return Err("The MCP query tool accepts one INSERT, UPDATE, or DELETE.");
         }
-        let saved_database: Vec<String> = database.into_iter().map(str::to_owned).collect();
-        let databases = if settings.mcp_allowed_databases.is_empty() {
-            &saved_database
-        } else {
-            &settings.mcp_allowed_databases
-        };
-        validate_sql_scope(
-            &args.sql,
-            dialect,
-            database,
-            namespace,
-            databases,
-            &settings.mcp_allowed_namespaces,
-        )
-        .map_err(|_| "The statement targets a database or namespace outside the allowed scope.")?;
+        let sqlite_scope = ["main".to_owned()];
+        let databases =
+            if dialect == SqlScopeDialect::Sqlite && settings.mcp_allowed_databases.is_empty() {
+                &sqlite_scope[..]
+            } else {
+                &settings.mcp_allowed_databases
+            };
+        let namespaces = &settings.mcp_allowed_namespaces;
+        if !databases.is_empty() || !namespaces.is_empty() {
+            // The PostgreSQL search path can fall back to another schema.
+            // Require explicit schema qualifiers when the namespace is a boundary.
+            let default_namespace = if namespaces.is_empty() {
+                namespace
+            } else {
+                None
+            };
+            let targets = validate_sql_scope(
+                &args.sql,
+                dialect,
+                database,
+                default_namespace,
+                databases,
+                namespaces,
+            )
+            .map_err(|_| {
+                "The statement targets a database or namespace outside the allowed scope."
+            })?;
+            // Do not treat different quoted identifiers as the same scope.
+            let allowed = |targets: &std::collections::BTreeSet<String>, list: &[String]| {
+                list.is_empty()
+                    || targets.iter().all(|target| {
+                        list.iter()
+                            .any(|entry| entry.trim() == "*" || entry.trim() == target)
+                    })
+            };
+            if !allowed(&targets.databases, databases) || !allowed(&targets.namespaces, namespaces)
+            {
+                return Err(
+                    "The statement targets a database or namespace outside the allowed scope.",
+                );
+            }
+        }
         if profile.read_only {
             return Err("The saved connection is read-only.");
         }
@@ -166,7 +193,7 @@ impl WriteTool {
         Ok(Admission {
             profile,
             fingerprint,
-            mode: settings.mcp_permission_mode,
+            dialect,
         })
     }
 
@@ -219,29 +246,16 @@ impl WriteTool {
             return Err("This MCP request was cancelled.");
         }
 
-        let report = execute_batch_for_profile(
-            current.profile,
+        execute_approved_mutation(
+            &current.profile,
             driver.as_ref(),
-            BatchRequest {
-                connection_id: &args.connection_id,
-                database: None,
-                schema: None,
-                sql: &args.sql,
-                transaction: false,
-                allow_writes: true,
-                limit: Some(1),
-                timeout_ms: None,
-                mode: current.mode,
-            },
+            current.dialect,
+            &args.sql,
+            current_settings.mcp_permission_mode,
+            current_settings.safe_mode.unwrap_or(true),
         )
         .await
-        .map_err(|_| "Could not execute the approved MCP statement.")?;
-        let result: Value = serde_json::from_str(&report)
-            .map_err(|_| "Could not read the MCP execution receipt.")?;
-        if result.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Err("The approved MCP statement failed in the database.");
-        }
-        Ok(result.get("rowCount").and_then(Value::as_u64).unwrap_or(0))
+        .map_err(|_| "The approved MCP statement failed in the database.")
     }
 
     async fn audit(&self, request_id: &str, decision: &'static str, row_count: Option<u64>) {
@@ -276,14 +290,7 @@ fn parse_args(arguments: Option<Map<String, Value>>) -> Result<WriteArgs, &'stat
         return Err("The MCP connection ID or SQL statement is invalid.");
     }
     reject_null_bytes(&args.sql).map_err(|_| "The MCP SQL statement contains a null byte.")?;
-    let statements = parse_sql_batch(&args.sql).map_err(|_| "Provide a single SQL statement.")?;
-    let [statement] = statements.as_slice() else {
-        return Err("Provide a single SQL statement.");
-    };
-    match sql_main_keyword(statement).as_deref() {
-        Some("INSERT" | "UPDATE" | "DELETE") => Ok(args),
-        _ => Err("The MCP query tool accepts one INSERT, UPDATE, or DELETE."),
-    }
+    Ok(args)
 }
 
 fn preview(request_id: &str, args: &WriteArgs) -> datazen::mcp::approval::McpApprovalRequest {
