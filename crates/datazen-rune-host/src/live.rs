@@ -4730,10 +4730,6 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
-    fn supports_native_er_catalog(&self) -> bool {
-        self.session.lock().is_ok_and(|live| er_catalog::supports(&live))
-    }
-
     fn begin_native_er_catalog(&mut self, request: datazen_ui_api::native_er_catalog::Request)
         -> Result<datazen_ui_api::native_er_catalog::Pending, datazen_ui_api::native_er_catalog::Error>
     {
@@ -4746,6 +4742,14 @@ impl DesktopAdapter for LiveAdapter {
             .send(HostJob::ReadErCatalog { request, reply, queued_at: std::time::Instant::now() })
             .map_err(|_| Error::Unavailable)?;
         Ok(receive)
+    }
+
+    fn native_er_table_target(
+        &self, attachment: &datazen_ui_api::native_navigator_objects::Attachment,
+        database: &str, display_schema: &str, relation: &datazen_ui_api::native_er_catalog::Identity,
+    ) -> Option<datazen_ui_api::NativeStructureTarget> {
+        let live = self.session.lock().ok()?;
+        er_catalog::table_target(&live, attachment, database, display_schema, relation)
     }
 
     fn supports_native_er_export(&self) -> bool { true }
@@ -10498,7 +10502,6 @@ mod tests {
         let mut adapter = opened_sqlite_adapter(&dir, "er.sqlite", true);
         let db = dir.join("er.sqlite");
         let before = std::fs::read(&db).unwrap();
-        assert!(adapter.supports_native_er_catalog());
         let owner = adapter.native_navigator_objects_attachment().unwrap();
         let request = Request {
             attachment: owner, epoch: 6, database: "main".into(), display_schema: "main".into(),
@@ -10513,9 +10516,9 @@ mod tests {
         assert_eq!(reply.request, request);
         let rows = reply.result.unwrap();
         assert_eq!(rows.len(), 3);
-        assert_eq!(rows[1].name, "orders");
+        assert_eq!(rows[1].relation.table, "orders");
         assert_eq!(rows[1].primary_keys, ["id"]);
-        assert_eq!(rows[1].foreign_keys[0].target_table, "users");
+        assert_eq!(rows[1].foreign_keys[0].target.table, "users");
         assert_eq!(rows[1].foreign_keys[0].target_columns, [Some("id".to_owned())]);
         assert!(adapter.schemas.lock().unwrap().is_empty());
         assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 2, id: "live".into() }));

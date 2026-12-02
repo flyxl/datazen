@@ -425,12 +425,12 @@ impl DatabaseDriver for ReuseDriver {
 
     async fn read_er_catalog(
         &self,
-        handle: &ConnectionHandle,
-        database: &str,
-        schema: Option<&str>,
-        tables: &[String],
+        _handle: &ConnectionHandle,
+        _database: &str,
+        _schema: Option<&str>,
+        _tables: &[String],
     ) -> Result<Vec<ErTableMetadata>, DriverError> {
-        self.inner.read_er_catalog(handle, database, schema, tables).await
+        Err(DriverError::Unsupported("ER catalog snapshot is unsupported".into()))
     }
 
     async fn get_columns(

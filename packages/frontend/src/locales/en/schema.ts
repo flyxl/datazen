@@ -93,6 +93,7 @@ const pack = {
   'erDiagram.tableCount': '{count} tables',
   'erDiagram.relationCount': '{count} relationships',
   'erDiagram.declaredRelationCount': '{count} declared foreign keys',
+  'erDiagram.declaredAndShown': '{declared} declared foreign keys · {drawn} shown',
   'erDiagram.relationCountUnavailable': 'Foreign key metadata is incomplete',
   'erDiagram.layoutUnavailable': 'Unable to arrange this ER diagram.',
   'erDiagram.legendTitle': 'Relationship lines',

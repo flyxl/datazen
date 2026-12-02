@@ -2604,14 +2604,17 @@ impl NativeErExportFormat {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
-    /// Only real Native adapters advertise the read-only bulk ER lane.
-    fn supports_native_er_catalog(&self) -> bool { false }
-
     fn begin_native_er_catalog(&mut self, _request: native_er_catalog::Request)
         -> Result<native_er_catalog::Pending, native_er_catalog::Error>
     {
-        Err(native_er_catalog::Error::Unavailable)
+        Err(native_er_catalog::Error::Unsupported)
     }
+
+    /// Resolve a mounted ER node to an exact table that supports read-only bound views.
+    fn native_er_table_target(
+        &self, _attachment: &native_navigator_objects::Attachment, _database: &str,
+        _display_schema: &str, _relation: &native_er_catalog::Identity,
+    ) -> Option<NativeStructureTarget> { None }
 
     fn supports_native_er_export(&self) -> bool { false }
 

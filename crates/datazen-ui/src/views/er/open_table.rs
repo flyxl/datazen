@@ -1,4 +1,4 @@
-//! Stock ER table-node menu. Only controlled SQLite read-only targets are exposed.
+//! Stock ER table-node menu. Only adapter-authorized read-only targets are exposed.
 use crate::{AppState, i18n::t, types::Section, ui::{kit::kit, menu::{context_menu, Item}}};
 use datazen_ui_api::NativeStructureTarget;
 use rune::{el, El, PointerPress};
@@ -16,9 +16,10 @@ pub(crate) fn target(s: &AppState, database: &str, schema: &str, table: &str) ->
     if s.active != Section::Workspace || s.connect_loading.is_some() || s.grid.editing
         || s.grid.dirty_cells() != 0 || s.commit_loading.is_some() || super::super::query_selected(s)
         || !s.er_schema.as_ref().is_some_and(|(db, sc)| db == database && sc == schema)
-        || table.trim() != table || table.is_empty() || database != schema
+        || table.is_empty() || table.contains('\0')
     { return None; }
-    crate::views::navigator_object_structure::sqlite_table_target(s, database, schema, table)
+    let (request, relation) = super::metadata::bulk_target(s, table)?;
+    s.desktop.native_er_table_target(&request.attachment, database, schema, relation)
 }
 pub(crate) fn bind(s: &AppState, db: &str, schema: &str, table: &str, node: El) -> El {
     let Some(owner) = target(s, db, schema, table) else { return node; };
@@ -61,11 +62,34 @@ mod tests {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
         fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("bare page") }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> { panic!("write") }
+        fn native_navigator_objects_attachment(&self) -> Option<datazen_ui_api::native_navigator_objects::Attachment> {
+            Some(owner())
+        }
+        fn native_er_table_target(
+            &self, attachment: &datazen_ui_api::native_navigator_objects::Attachment,
+            db: &str, display: &str, id: &datazen_ui_api::native_er_catalog::Identity,
+        ) -> Option<NativeStructureTarget> {
+            if *attachment != owner() || db != "fixture" || display != "shown"
+                || id.database != "fixture" || id.schema.as_deref() != Some("physical") || id.table != " shared.name "
+            { return None; }
+            Some(NativeStructureTarget { connection: "fixture".into(), session: 7,
+                database: db.into(), schema: display.into(), table: id.table.clone() })
+        }
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             assert!(matches!(job, AdapterJob::ReadBoundTable { .. } | AdapterJob::ReadBoundStructure { .. }));
             true
         }
     }
+    fn owner() -> datazen_ui_api::native_navigator_objects::Attachment {
+        datazen_ui_api::native_navigator_objects::Attachment {
+            connection: "fixture".into(), generation: 7, attachment_token: "test".into(),
+            engine: "test".into(), quote_char: '"', default_database: Some("fixture".into()),
+            object_kinds: vec![], object_databases: vec![], database_counts: false,
+            relation_reads: true, batch_export: false, sqlite_csv_import: false,
+            server_status: false, process_list: false, terminate_process: false,
+        }
+    }
+
     #[test]
     fn mounted_er_secondary_click_opens_the_bound_read_only_tab() {
         let mut s = AppState::default();
@@ -73,18 +97,29 @@ mod tests {
         s.active = Section::Workspace;
         s.desktop_connection = Some("fixture".into());
         s.navigator_value_search_session_generation = Some(7);
-        s.desktop_connections = Some(vec![ConnectionProfile { id:"fixture".into(), name:"Fixture".into(), engine:"sqlite".into(), host:None }]);
+        s.desktop_connections = Some(vec![ConnectionProfile { id:"fixture".into(), name:"Fixture".into(), engine:"test".into(), host:None }]);
         s.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode { name:"fixture".into(), schemas:vec![
-            SchemaNode {name:"fixture".into(),tables:vec!["shared".into()],views:vec![]}
+            SchemaNode {name:"shown".into(),tables:vec![" shared.name ".into()],views:vec![]}
         ]}]});
-        s.er_schema = Some(("fixture".into(), "fixture".into()));
+        s.er_schema = Some(("fixture".into(), "shown".into()));
+        use datazen_ui_api::native_er_catalog::{Column, Identity, Request, Table};
+        s.er_metadata = crate::views::er::metadata::State::Ready(
+            Request { attachment: owner(), epoch: s.er_graph_epoch, database: "fixture".into(),
+                display_schema: "shown".into(), tables: vec![" shared.name ".into()] },
+            [(" shared.name ".into(), Table {
+                relation: Identity { database: "fixture".into(), schema: Some("physical".into()),
+                    table: " shared.name ".into() },
+                columns: vec![Column { name: "id".into(), sql_type: "INTEGER".into() }],
+                primary_keys: vec!["id".into()], foreign_keys: vec![],
+            })].into_iter().collect(), std::cell::Cell::new(false),
+        );
         let mut rt = Runtime::new(s, crate::app::view, (1440.0,900.0), Env {system_dark:false,scale:1.0});
         rt.frame(0.0); rt.settle_all();
-        let (x,y) = rt.find("er-title-shared").expect("mounted ER node");
+        let (x,y) = rt.find("er-title- shared.name ").expect("mounted ER node");
         rt.secondary_down(x,y); rt.secondary_up(x,y); rt.frame(0.0); rt.settle_all();
         let (x,y) = rt.find("er-open-table-item0").expect("stock ER context menu");
         rt.pointer_down(x,y); rt.pointer_up(x,y); rt.frame(0.0); rt.settle_all();
-        assert_eq!(rt.state.selected_bound_table().unwrap().table, "shared");
+        assert_eq!(rt.state.selected_bound_table().unwrap().table, " shared.name ");
         assert_eq!(rt.state.selected_bound_table().unwrap().session, 7);
         assert!(rt.state.er_schema.is_none());
         for key in ["view-fks", "view-ddl", "view-indexes", "commit-staged", "content-toolbar"] {

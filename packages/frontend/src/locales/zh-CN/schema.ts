@@ -92,6 +92,7 @@ const pack = {
   'erDiagram.tableCount': '{count} 张表',
   'erDiagram.relationCount': '{count} 个关系',
   'erDiagram.declaredRelationCount': '{count} 个已声明外键',
+  'erDiagram.declaredAndShown': '{declared} 个已声明外键 · 显示 {drawn} 个',
   'erDiagram.relationCountUnavailable': '外键元数据不完整',
   'erDiagram.layoutUnavailable': '无法排列此 ER 图。',
   'erDiagram.legendTitle': '关系连线',

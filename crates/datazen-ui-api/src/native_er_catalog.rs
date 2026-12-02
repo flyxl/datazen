@@ -1,4 +1,4 @@
-//! Read-only Native SQLite ER projection. This data is not a table-structure
+//! Read-only Native relational ER projection. This data is not a table-structure
 //! cache entry: it has no DDL, writable metadata, index or editor actions.
 use crate::native_navigator_objects::Attachment;
 
@@ -7,7 +7,7 @@ pub struct Request {
     pub attachment: Attachment,
     pub epoch: u64,
     pub database: String,
-    /// Navigator presentation namespace; SQLite driver namespace is None.
+    /// Navigator presentation namespace, distinct from physical driver schema.
     pub display_schema: String,
     pub tables: Vec<String>,
 }
@@ -18,23 +18,30 @@ pub struct Column {
     pub sql_type: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Identity {
+    pub database: String,
+    pub schema: Option<String>,
+    pub table: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForeignKey {
-    pub target_table: String,
+    pub target: Identity,
     pub columns: Vec<String>,
     pub target_columns: Vec<Option<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Table {
-    pub name: String,
+    pub relation: Identity,
     pub columns: Vec<Column>,
     pub primary_keys: Vec<String>,
     pub foreign_keys: Vec<ForeignKey>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error { Stale, Unavailable }
+pub enum Error { Unsupported, Stale, Unavailable }
 
 #[derive(Clone, Debug)]
 pub struct Reply {

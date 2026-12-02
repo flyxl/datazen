@@ -1,6 +1,6 @@
 //! Active ER metadata is a single scoped result, never the Structure cache.
 use crate::AppState;
-use datazen_ui_api::native_er_catalog::{Column, ForeignKey, Pending, Request, Table};
+use datazen_ui_api::native_er_catalog::{Column, Error, ForeignKey, Identity, Pending, Request, Table};
 use std::{borrow::Cow, cell::Cell, collections::{BTreeMap, BTreeSet}, sync::mpsc::TryRecvError};
 
 #[derive(Default)]
@@ -13,6 +13,8 @@ pub(crate) enum State {
 }
 
 fn matches(state: &AppState, req: &Request) -> bool {
+    // The receipt owns the exact attachment and manifest. A Ready graph can
+    // relayout and advance its pointer-event epoch without losing its facts.
     state.er_schema.as_ref().is_some_and(|(db, schema)| db == &req.database && schema == &req.display_schema)
         && state.desktop_connection.as_ref() == Some(&req.attachment.connection)
         && state.connect_loading.is_none()
@@ -23,38 +25,43 @@ fn matches(state: &AppState, req: &Request) -> bool {
         && state.desktop.native_navigator_objects_attachment().as_ref() == Some(&req.attachment)
 }
 
+fn permits_legacy(error: Error, bound: bool) -> bool {
+    error == Error::Unsupported && !bound
+}
+
 pub(crate) fn begin(state: &mut AppState, tables: &[String]) -> bool {
     state.er_metadata = State::Legacy;
-    if !state.desktop.supports_native_er_catalog() {
-        if state.desktop_connection.is_some() && state.selected_bound_table().is_some() {
-            // Stock ER's bare-name Structure requests cannot load siblings
-            // under a selected bound table. Refuse instead of spinning/hijacking.
-            state.er_metadata = State::Unavailable;
-            return true;
-        }
-        return false;
-    }
-    let request = state.er_schema.as_ref().zip(state.desktop.native_navigator_objects_attachment())
+    if tables.is_empty() { return true; }
+    if state.desktop_connection.is_none() { return false; }
+    let Some(request) = state.er_schema.as_ref().zip(state.desktop.native_navigator_objects_attachment())
         .map(|((database, schema), attachment)| Request {
             attachment, epoch: state.er_graph_epoch,
             database: database.clone(), display_schema: schema.clone(), tables: tables.to_vec(),
-        });
-    state.er_metadata = request.filter(|req| matches(state, req)).and_then(|request| {
-        state.desktop.begin_native_er_catalog(request.clone()).ok()
-            .map(|pending| State::Pending(request, pending))
-    }).unwrap_or(State::Unavailable);
+        }).filter(|req| matches(state, req))
+    else {
+        // Nonrelational/offline adapters have no attachment; a live catalog
+        // with a missing/stale attachment is not permission to read bare names.
+        state.er_metadata = State::Unavailable;
+        return true;
+    };
+    match state.desktop.begin_native_er_catalog(request.clone()) {
+        Ok(pending) => state.er_metadata = State::Pending(request, pending),
+        Err(error) if permits_legacy(error, state.selected_bound_table().is_some()) => return false,
+        Err(_) => state.er_metadata = State::Unavailable,
+    }
     true
 }
 
 fn complete(request: &Request, output: Vec<Table>) -> Option<BTreeMap<String, Table>> {
     let expected: BTreeSet<_> = request.tables.iter().map(String::as_str).collect();
-    let actual: BTreeSet<_> = output.iter().map(|t| t.name.as_str()).collect();
+    let actual: BTreeSet<_> = output.iter().map(|t| t.relation.table.as_str()).collect();
+    let schema = output.first().map(|table| &table.relation.schema);
     if output.len() != expected.len() || actual != expected || expected.len() != request.tables.len()
-        || output.iter().any(|table| table.columns.is_empty() ||
+        || output.iter().any(|table| table.relation.database != request.database || Some(&table.relation.schema) != schema || table.columns.is_empty() ||
             table.foreign_keys.iter().any(|fk| fk.columns.len() != fk.target_columns.len())) {
         return None;
     }
-    Some(output.into_iter().map(|table| (table.name.clone(), table)).collect())
+    Some(output.into_iter().map(|table| (table.relation.table.clone(), table)).collect())
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
@@ -81,6 +88,14 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
             let request = reply.request;
             let epoch = request.epoch;
             let tables = request.tables.len();
+            if let Err(error) = &reply.result {
+                if permits_legacy(*error, state.selected_bound_table().is_some()) {
+                    // Consume the pending request before starting any legacy work.
+                    state.er_metadata = State::Legacy;
+                    for table in &request.tables { state.begin_structure_read(table); }
+                    return true;
+                }
+            }
             state.er_metadata = reply.result.ok().and_then(|result| complete(&request, result))
                 .map(|output| State::Ready(request, output, Cell::new(false))).unwrap_or(State::Unavailable);
             #[cfg(not(target_arch = "wasm32"))]
@@ -105,8 +120,10 @@ pub(crate) fn current(state: &AppState, tables: &[String]) -> bool {
     }
 }
 
-pub(crate) fn bulk(state: &AppState) -> bool {
-    matches!(state.er_metadata, State::Ready(..))
+pub(crate) fn bulk_target<'a>(state: &'a AppState, table: &str) -> Option<(&'a Request, &'a Identity)> {
+    let State::Ready(request, tables, _) = &state.er_metadata else { return None; };
+    if !matches(state, request) { return None; }
+    Some((request, &tables.get(table)?.relation))
 }
 
 pub(crate) fn pending(state: &AppState) -> bool {
@@ -114,6 +131,9 @@ pub(crate) fn pending(state: &AppState) -> bool {
 }
 
 pub(crate) fn table<'a>(state: &'a AppState, name: &str) -> Result<Option<Cow<'a, Table>>, ()> {
+    let legacy_id = |table: &str| state.er_schema.as_ref().map(|(database, schema)| Identity {
+        database: database.clone(), schema: Some(schema.clone()), table: table.into(),
+    });
     match &state.er_metadata {
         State::Ready(_, tables, _) => {
             tables.get(name).map(|table| Some(Cow::Borrowed(table))).ok_or(())
@@ -122,17 +142,17 @@ pub(crate) fn table<'a>(state: &'a AppState, name: &str) -> Result<Option<Cow<'a
         State::Unavailable => Err(()),
         State::Legacy => match state.structures.get(name) {
             Some(entry) if entry.error.is_some() => Err(()),
-            Some(entry) if !entry.loading => Ok(entry.data.as_ref().map(|source| Cow::Owned(Table {
-                name: name.into(),
+            Some(entry) if !entry.loading => Ok(entry.data.as_ref().zip(legacy_id(name)).map(|(source, relation)| Cow::Owned(Table {
+                relation,
                 columns: source.columns.iter().map(|column| Column {
                     name: column.name.clone(), sql_type: column.sql_type.clone(),
                 }).collect(),
                 primary_keys: source.primary_keys.clone(),
-                foreign_keys: source.foreign_keys.iter().map(|fk| ForeignKey {
-                    target_table: fk.target_table.clone(),
+                foreign_keys: source.foreign_keys.iter().filter_map(|fk| Some(ForeignKey {
+                    target: legacy_id(&fk.target_table)?,
                     columns: fk.columns.clone(),
                     target_columns: fk.target_columns.iter().map(|value| Some(value.clone())).collect(),
-                }).collect(),
+                })).collect(),
             }))),
             _ => Ok(None),
         }
@@ -175,7 +195,29 @@ pub(crate) fn timing<T>(state: &AppState, phase: &str, nodes: usize, f: impl FnO
 #[cfg(test)]
 mod tests {
     #[test]
-    fn incomplete_and_duplicate_payloads_never_mount_partial_metadata() {
+    fn only_explicit_unsupported_can_enter_unbound_legacy_mode() {
+        use super::*;
+        assert!(permits_legacy(Error::Unsupported, false));
+        assert!(!permits_legacy(Error::Unsupported, true));
+        assert!(!permits_legacy(Error::Unavailable, false));
+        assert!(!permits_legacy(Error::Stale, false));
+    }
+
+    #[test]
+    fn qualified_identity_never_aliases_same_names_or_literal_dots() {
+        use super::*;
+        let id = |database: &str, schema: &str, table: &str| Identity {
+            database: database.into(), schema: Some(schema.into()), table: table.into(),
+        };
+        let cards = BTreeMap::from([(id("db", "one", "t.name"), "literal"), (id("db", "one", "name"), "ordinary")]);
+        assert_eq!(cards.get(&id("db", "one", "t.name")), Some(&"literal"));
+        assert_eq!(cards.get(&id("db", "two", "t.name")), None);
+        assert_eq!(cards.get(&id("other_db", "one", "t.name")), None);
+        assert_eq!(cards.get(&id("db", "one.t", "name")), None);
+    }
+
+    #[test]
+    fn incomplete_duplicate_and_mixed_scope_payloads_never_mount_partial_metadata() {
         use super::*;
         let attachment = datazen_ui_api::native_navigator_objects::Attachment {
             connection: "synthetic".into(), generation: 2, attachment_token: "fixture".into(),
@@ -185,10 +227,13 @@ mod tests {
         };
         let request = Request { attachment, epoch: 7, database: "main".into(), display_schema: "main".into(),
             tables: vec!["left".into(), "right".into()] };
-        let row = |name: &str| Table { name: name.into(), columns: vec![Column { name: "id".into(),
+        let row = |name: &str| Table { relation: Identity { database: "main".into(), schema: None, table: name.into() }, columns: vec![Column { name: "id".into(),
             sql_type: "INTEGER".into() }], primary_keys: vec!["id".into()], foreign_keys: vec![] };
         assert!(complete(&request, vec![row("left")]).is_none());
         assert!(complete(&request, vec![row("left"), row("left")]).is_none());
+        let mut foreign = row("right");
+        foreign.relation.schema = Some("other".into());
+        assert!(complete(&request, vec![row("left"), foreign]).is_none());
         assert!(complete(&request, vec![row("left"), row("right")]).is_some());
     }
 }
