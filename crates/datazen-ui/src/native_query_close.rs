@@ -2,12 +2,24 @@
 use std::rc::Rc;
 
 use datazen_ui_api::TabKind;
+use rune::Tx;
 
-use crate::{state_def::AppState, views::RunningExecutionCloseRequest};
+use crate::{state_def::AppState, types::Section, views::RunningExecutionCloseRequest};
 
-struct CloseBatch {
+struct TabCloseIntent {
     targets: Vec<u32>,
-    session: Rc<()>,
+    workspace: Rc<()>,
+    connection: Option<String>,
+    session_generation: Option<u32>,
+}
+
+impl TabCloseIntent {
+    fn is_current(&self, state: &AppState) -> bool {
+        state.connect_loading.is_none()
+            && Rc::ptr_eq(&self.workspace, &state.query_editor_tabs.tab_session)
+            && self.connection == state.desktop_connection
+            && self.session_generation == state.navigator_value_search_session_generation
+    }
 }
 
 pub(crate) struct NativeQuery {
@@ -16,7 +28,7 @@ pub(crate) struct NativeQuery {
     sql: String,
     stop_requested: bool,
     close_after_stop: bool,
-    close_batch: Option<CloseBatch>,
+    close_intent: Option<TabCloseIntent>,
 }
 
 impl NativeQuery {
@@ -31,7 +43,7 @@ impl NativeQuery {
             sql,
             stop_requested: false,
             close_after_stop: false,
-            close_batch: None,
+            close_intent: None,
         }
     }
 }
@@ -63,18 +75,14 @@ impl AppState {
     }
 
     pub(crate) fn maybe_confirm_running_tab_close(&mut self, id: u32) -> bool {
-        self.ask_before_closing_running_tab(id, None)
+        self.ask_before_closing_running_tab(id, vec![id])
     }
 
     pub(crate) fn ask_before_closing_tab_batch(&mut self, running: u32, targets: Vec<u32>) {
-        let batch = CloseBatch {
-            targets,
-            session: self.query_editor_tabs.tab_session.clone(),
-        };
-        self.ask_before_closing_running_tab(running, Some(batch));
+        self.ask_before_closing_running_tab(running, targets);
     }
 
-    fn ask_before_closing_running_tab(&mut self, id: u32, batch: Option<CloseBatch>) -> bool {
+    fn ask_before_closing_running_tab(&mut self, id: u32, targets: Vec<u32>) -> bool {
         let Some(query) = self.native_query.as_mut().filter(|q| q.tab == id) else {
             return false;
         };
@@ -86,7 +94,12 @@ impl AppState {
                 .find(|tab| tab.id == id)
                 .map(|tab| tab.title.clone())
                 .unwrap_or_default();
-            query.close_batch = batch;
+            query.close_intent = Some(TabCloseIntent {
+                targets,
+                workspace: self.query_editor_tabs.tab_session.clone(),
+                connection: self.desktop_connection.clone(),
+                session_generation: self.navigator_value_search_session_generation,
+            });
             let request = RunningExecutionCloseRequest {
                 panel_id: query.tab.to_string(),
                 title,
@@ -99,12 +112,12 @@ impl AppState {
         true
     }
 
-    pub(crate) fn discard_running_close_batch(&mut self, request: &RunningExecutionCloseRequest) {
+    pub(crate) fn discard_running_close_intent(&mut self, request: &RunningExecutionCloseRequest) {
         if let Some(query) = self.native_query.as_mut().filter(|query| {
             request.panel_id == query.tab.to_string()
                 && request.pane_id == query.generation.to_string()
         }) {
-            query.close_batch = None;
+            query.close_intent = None;
         }
     }
 
@@ -131,7 +144,7 @@ impl AppState {
             query.stop_requested = true;
             query.close_after_stop |= close_after;
         } else {
-            query.close_batch = None;
+            query.close_intent = None;
             self.query_action_notice("Unable to request a stop for this query.");
         }
     }
@@ -144,17 +157,56 @@ impl AppState {
         {
             query.stop_requested = false;
             query.close_after_stop = false;
-            query.close_batch = None;
+            query.close_intent = None;
             self.query_action_notice("The database did not accept the query stop.");
         }
     }
 
     pub(crate) fn expire_running_close_copy(&mut self, now: f64) -> bool {
-        if self.running_close_sql_copied_until.is_some_and(|deadline| deadline <= now) {
+        if self
+            .running_close_sql_copied_until
+            .is_some_and(|deadline| deadline <= now)
+        {
             self.running_close_sql_copied_until = None;
             return true;
         }
         false
+    }
+
+    pub(crate) fn finish_running_query_in_window(&mut self, generation: u32, tx: &mut Tx) {
+        let focus_owner = self.workspace_focus_owner(tx);
+        self.finish_running_query(generation, true);
+        if self.active == Section::Workspace
+            && self.connect_loading.is_none()
+            && focus_owner.is_some_and(|id| !self.tabs.tabs().iter().any(|tab| tab.id == id))
+        {
+            let ring = tx.focus_visible();
+            crate::views::focus_after_tab_close(self, tx, ring);
+        }
+    }
+
+    fn workspace_focus_owner(&self, tx: &Tx) -> Option<u32> {
+        if self.active != Section::Workspace || self.native_kv.is_some() {
+            return None;
+        }
+        let key = tx.focused()?;
+        if let Some(id) = key
+            .strip_prefix("tab-close-")
+            .or_else(|| key.strip_prefix("tab-"))
+        {
+            return id
+                .parse()
+                .ok()
+                .filter(|id| self.tabs.tabs().iter().any(|tab| tab.id == *id));
+        }
+        if matches!(key, "sql-editor-scroll" | "result-data-grid-scroll") {
+            return self
+                .tabs
+                .selected()
+                .filter(|tab| tab.kind == TabKind::Query)
+                .map(|tab| tab.id);
+        }
+        None
     }
 
     pub(crate) fn finish_running_query(&mut self, generation: u32, terminal: bool) {
@@ -178,9 +230,15 @@ impl AppState {
         }
         if query.close_after_stop {
             if terminal {
-                self.next_query_generation();
-                self.query_loading = None;
-                self.complete_running_tab_close(query);
+                if self.query_loading == Some(generation) {
+                    self.query_loading = None;
+                }
+                if let Some(intent) = query.close_intent.filter(|intent| intent.is_current(self)) {
+                    if self.query_generation == generation {
+                        self.next_query_generation();
+                    }
+                    self.complete_running_tab_close(query.tab, intent);
+                }
             } else {
                 self.query_action_notice(
                     "Unable to confirm the query stopped. The tab is still open.",
@@ -189,24 +247,17 @@ impl AppState {
         }
     }
 
-    fn complete_running_tab_close(&mut self, query: NativeQuery) {
+    fn complete_running_tab_close(&mut self, running: u32, intent: TabCloseIntent) {
+        // Revalidate the original targets before changing selection. New
+        // tabs and text edited while the stop was in flight must survive.
+        let clean: Vec<_> = intent
+            .targets
+            .into_iter()
+            .filter(|id| *id == running || self.tab_is_clean_for_context_close(*id))
+            .collect();
         let route = self.active;
-        if let Some(batch) = query.close_batch {
-            // Tab IDs can be reused only after replacing the workspace.
-            // Revalidate the exact original targets before changing selection;
-            // edits or newly opened tabs must survive the asynchronous stop.
-            if Rc::ptr_eq(&batch.session, &self.query_editor_tabs.tab_session) {
-                let clean: Vec<_> = batch
-                    .targets
-                    .into_iter()
-                    .filter(|id| *id == query.tab || self.tab_is_clean_for_context_close(*id))
-                    .collect();
-                for id in clean {
-                    self.close_tab_now(id);
-                }
-            }
-        } else {
-            self.close_tab_now(query.tab);
+        for id in clean {
+            self.close_tab_now(id);
         }
         self.active = route;
     }
@@ -215,11 +266,12 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::Section;
 
     fn tabs_with_running_query() -> (AppState, [u32; 4]) {
         let mut state = AppState::default();
         let tabs = std::array::from_fn(|_| state.open_query_tab("Same title").unwrap());
+        state.query_generation = 8;
+        state.query_loading = Some(8);
         state.native_query = Some(NativeQuery::new(8, tabs[1], "SELECT 1".into()));
         // Model an accepted stop request independently of the UI confirmation.
         state.native_query.as_mut().unwrap().stop_requested = true;
@@ -237,7 +289,7 @@ mod tests {
         assert_eq!(ids(&state), tabs);
         state.answer_running_execution_close(false);
         assert_eq!(ids(&state), tabs);
-        assert!(state.native_query.as_ref().unwrap().close_batch.is_none());
+        assert!(state.native_query.as_ref().unwrap().close_intent.is_none());
 
         assert!(!state.close_tab(tabs[1]));
         state.answer_running_execution_close(true);
@@ -273,5 +325,102 @@ mod tests {
         state.query_editor_tabs.tab_session = Rc::new(());
         state.finish_running_query(8, true);
         assert_eq!(ids(&state), tabs);
+    }
+
+    #[test]
+    fn pending_connection_switch_survives_a_confirmed_close_receipt() {
+        let (mut state, tabs) = tabs_with_running_query();
+        state.desktop_connection = Some("first".into());
+        state.navigator_value_search_session_generation = Some(3);
+        state.ask_before_closing_tab_batch(tabs[1], tabs.to_vec());
+        state.answer_running_execution_close(true);
+        state.connect_loading = Some(23);
+        state.read_generation = 23;
+
+        state.finish_running_query(8, true);
+        assert_eq!(ids(&state), tabs);
+        assert_eq!(state.query_generation, 8);
+        assert_eq!(state.read_generation, 23);
+        assert_eq!(state.connect_loading, Some(23));
+
+        state.deliver_host_job(datazen_ui_api::AdapterDelivery::ConnectionOpened {
+            generation: 23,
+            id: "second".into(),
+            catalog: Ok(datazen_ui_api::Catalog {
+                databases: Vec::new(),
+            }),
+        });
+        assert_eq!(state.desktop_connection.as_deref(), Some("second"));
+        assert_eq!(state.navigator_value_search_session_generation, Some(23));
+    }
+
+    #[test]
+    fn old_stop_cannot_close_tabs_after_a_completed_switch_or_reconnect() {
+        for next_connection in ["second", "first"] {
+            let (mut state, tabs) = tabs_with_running_query();
+            state.desktop_connection = Some("first".into());
+            state.navigator_value_search_session_generation = Some(3);
+            state.ask_before_closing_tab_batch(tabs[1], tabs.to_vec());
+            state.answer_running_execution_close(true);
+            state.read_generation = 23;
+            state.deliver_host_job(datazen_ui_api::AdapterDelivery::ConnectionOpened {
+                generation: 23,
+                id: next_connection.into(),
+                catalog: Ok(datazen_ui_api::Catalog {
+                    databases: Vec::new(),
+                }),
+            });
+
+            state.finish_running_query(8, true);
+            assert_eq!(ids(&state), tabs);
+            assert_eq!(state.desktop_connection.as_deref(), Some(next_connection));
+            assert_eq!(state.navigator_value_search_session_generation, Some(23));
+            assert_eq!(state.read_generation, 23);
+        }
+    }
+
+    #[test]
+    fn terminal_stop_restores_focus_only_when_it_removed_the_focused_tab() {
+        for use_tab_focus in [true, false] {
+            let (mut state, tabs) = tabs_with_running_query();
+            state.select_tab(tabs[1]);
+            let mut rt = rune::Runtime::new(
+                state,
+                crate::app::view,
+                (1440.0, 900.0),
+                rune::Env::new(false, 1.0),
+            );
+            rt.frame(0.0);
+            let close = format!("tab-close-{}", tabs[1]);
+            let old_focus = if use_tab_focus {
+                close.as_str()
+            } else {
+                "rail-settings"
+            };
+            rt.update(|state, tx| {
+                state.close_tab(tabs[1]);
+                state.answer_running_execution_close(true);
+                tx.focus(old_focus, true);
+            });
+            rt.frame(0.0);
+            let focused = |rt: &rune::Runtime<AppState>| {
+                rt.elements()
+                    .into_iter()
+                    .find(|node| node.focused && !node.exiting)
+                    .and_then(|node| node.key)
+            };
+            assert_eq!(focused(&rt).as_deref(), Some(old_focus));
+
+            rt.update(|state, tx| state.finish_running_query_in_window(8, tx));
+            rt.frame(0.0);
+            assert!(!ids(&rt.state).contains(&tabs[1]));
+            let survivor = format!("tab-{}", tabs[0]);
+            let expected = if use_tab_focus {
+                survivor.as_str()
+            } else {
+                old_focus
+            };
+            assert_eq!(focused(&rt).as_deref(), Some(expected));
+        }
     }
 }

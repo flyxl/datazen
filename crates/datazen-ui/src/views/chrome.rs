@@ -318,7 +318,8 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
                     .child(text("×").font(type_::LABEL).color(theme.text_secondary))
                     .on_press_tx(move |state: &mut AppState, tx| {
                         if state.close_tab(id) {
-                            focus_after_tab_close(state, tx);
+                            let ring = tx.by_keys();
+                            focus_after_tab_close(state, tx, ring);
                         }
                     }),
             )
@@ -341,21 +342,22 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
 
 fn activate_tab(state: &mut AppState, id: u32, tx: &mut Tx) {
     if state.tabs.selected().is_some_and(|tab| tab.id == id) || state.select_tab(id) {
-        focus_tab(id, tx);
+        let ring = tx.by_keys();
+        focus_tab(id, tx, ring);
     }
 }
 
-fn focus_tab(id: u32, tx: &mut Tx) {
+fn focus_tab(id: u32, tx: &mut Tx, ring: bool) {
     let key = format!("tab-{id}");
     tx.scroll_into_view_in(TAB_STRIP, &key);
-    tx.focus(key, tx.by_keys());
+    tx.focus(key, ring);
 }
 
-fn focus_after_tab_close(state: &AppState, tx: &mut Tx) {
+pub(crate) fn focus_after_tab_close(state: &AppState, tx: &mut Tx, ring: bool) {
     if let Some(tab) = state.tabs.selected() {
-        focus_tab(tab.id, tx);
+        focus_tab(tab.id, tx, ring);
     } else {
-        tx.focus("conn-toolbar-new-query", tx.by_keys());
+        tx.focus("conn-toolbar-new-query", ring);
     }
 }
 
