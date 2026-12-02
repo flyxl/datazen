@@ -75,6 +75,8 @@ const pack = {
    */
   'query.historyShowingOf': 'Showing {shown} of {total} — narrow the filters to see the rest',
   'query.historyLoading': 'Loading…',
+  'query.historyOpenConnectionUnavailable': 'This query’s saved connection is no longer available.',
+  'query.historyOpenTargetUnsupported': 'This query’s saved database or schema cannot be opened here.',
   'query.historyLoadFailed': 'Could not read query history.',
   'query.historyClearConfirm': 'Delete all query history?',
   'query.historyClear': 'Clear all',

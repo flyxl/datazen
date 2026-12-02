@@ -124,6 +124,16 @@ impl GlobalQueryHistoryState {
     }
 }
 
+const HISTORY_PROFILE_UNAVAILABLE: &str = "query.historyOpenConnectionUnavailable";
+const HISTORY_TARGET_UNSUPPORTED: &str = "query.historyOpenTargetUnsupported";
+
+fn history_schema_supported(row: &GlobalHistoryEntry) -> bool {
+    // A Native query draft cannot pin a schema except for the already-supported
+    // explicit SQLite main/main case. Never fall back to an unpinned draft.
+    row.entry.schema.as_deref().is_none_or(|schema|
+        schema == "main" && row.entry.database.as_deref() == Some("main"))
+}
+
 impl AppState {
     pub(crate) fn global_query_history_active(&self) -> bool {
         self.global_query_history.vm.open && self.active == Section::Connections
@@ -219,11 +229,26 @@ impl AppState {
         let h = &self.global_query_history;
         if h.clear.is_some() || h.vm.loading { return; }
         let Some(row) = visible_entries(&h.vm).into_iter().find(|r| r.entry.id == id).cloned() else { return; };
-        if !self.visible_connections().iter().any(|c| c.id == row.connection_id
-            && datazen_ui_api::native_kv::native_kv_driver(&c.engine).is_none()) { return; }
+        let blocked = match self.visible_connections().into_iter().find(|c| c.id == row.connection_id) {
+            None => Some(HISTORY_PROFILE_UNAVAILABLE),
+            Some(c) if datazen_ui_api::native_kv::native_kv_driver(&c.engine).is_some()
+                || !history_schema_supported(&row)
+                || (c.engine.eq_ignore_ascii_case("sqlite")
+                    && row.entry.database.as_deref().is_some_and(|database| database != "main")) =>
+                Some(HISTORY_TARGET_UNSUPPORTED),
+            Some(_) => None,
+        };
+        if let Some(message) = blocked {
+            self.global_query_history.vm.notice_key = Some(message);
+            return;
+        }
 
         if self.desktop_connection.as_deref() == Some(row.connection_id.as_str()) && self.native_kv.is_none() {
-            if self.open_history_editor(&row) { self.close_global_query_history(); }
+            if self.open_history_editor(&row) {
+                self.close_global_query_history();
+            } else {
+                self.global_query_history.vm.notice_key = Some(HISTORY_TARGET_UNSUPPORTED);
+            }
             return;
         }
         self.open_connection(&row.connection_id);
@@ -243,11 +268,7 @@ impl AppState {
                 context.current.database = database.to_owned();
             }
         }
-        if let Some(schema) = row.entry.schema.as_deref() {
-            // Native query execution does not have a schema pin. Refuse an
-            // unsupported historical namespace rather than silently misbind.
-            if schema != "main" || database != Some("main") { return false; }
-        }
+        if !history_schema_supported(row) { return false; }
         let Some(tab) = self.open_query_tab("Query") else { return false; };
         if let Some(context) = target {
             self.query_database_targets.insert(tab, context.current);

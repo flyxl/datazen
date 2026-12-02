@@ -68,6 +68,8 @@ const pack = {
   'query.historyAllSchemas': '全部 Schema',
   'query.historyShowingOf': '显示 {total} 条中的 {shown} 条——缩小筛选范围以查看其余记录',
   'query.historyLoading': '加载中…',
+  'query.historyOpenConnectionUnavailable': '这条查询对应的已保存连接已不可用。',
+  'query.historyOpenTargetUnsupported': '此处无法打开这条查询使用的数据库或 schema。',
   'query.historyLoadFailed': '无法读取查询历史。',
   'query.historyClearConfirm': '删除全部查询历史？',
   'query.historyClear': '清空全部',
