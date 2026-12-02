@@ -145,6 +145,68 @@ class QueryResultsLayoutJourney:
         self.assertFalse(root.findall(f".//{namespace}image"))
         self.assertIn("fixture-ada", [node.text for node in root.findall(f".//{namespace}title")])
 
+    def test_query_chart_attaches_retained_execution_to_exact_dashboard(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        settings = self.root / "settings.json"
+        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        board_path = self.root / "dashboards.json"
+        workflow_path = self.root / "workflows.json"
+        self.replay([tap(.55, "rail-dashboards"), tap(2.05, "dashboard-create-first")], until=3.4)
+        board_before = board_path.read_bytes()
+        workflows_before = workflow_path.read_bytes() if workflow_path.exists() else None
+        original = self.db.read_bytes()
+        sql = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id;"
+        open_dialog = [
+            *query_steps(sql),
+            tap(10.0, "result-workspace-view-chart"),
+            tap(11.0, "sql-editor-scroll"),
+            {"t": 11.45, "type": "key", "name": "a", "cmd": True},
+            {"t": 11.75, "type": "paste", "text": "SELECT 'never executed'"},
+            tap(12.6, "query-add-to-dashboard"),
+        ]
+        for theme in ("light", "dark"):
+            with self.subTest(theme=theme):
+                settings.write_text(json.dumps({
+                    "ui": {"language": "en", "themeMode": theme},
+                }), encoding="utf-8")
+                opened = self.replay(open_dialog, until=13.6, size="960x640")
+                self.expect_rendered(opened, key="query-add-dashboard-dialog")
+                self.expect_rendered(opened, key="dashboard-target-select-trigger")
+                self.assertEqual(board_path.read_bytes(), board_before)
+                cancelled = self.replay([
+                    *open_dialog, {"t": 13.7, "type": "key", "name": "Escape"},
+                ], until=14.6, size="960x640")
+                self.assertFalse(visible(cancelled, key="query-add-dashboard-dialog"))
+                self.assertTrue(any(node.get("key") == "query-add-to-dashboard"
+                                    and node.get("focused") for node in cancelled["elements"]))
+                self.assertEqual(board_path.read_bytes(), board_before)
+                self.assertEqual(
+                    workflow_path.read_bytes() if workflow_path.exists() else None, workflows_before,
+                )
+
+        saved = self.replay([
+            *open_dialog, tap(14, "add-to-dashboard-confirm"),
+        ], until=15.5, size="960x640")
+        self.expect_rendered(saved, key="dashboard-exact-query-chart")
+        document = json.loads(board_path.read_text(encoding="utf-8"))
+        (board,) = document["dashboards"]
+        (widget,) = document["widgets"]
+        (capture,) = document["query_captures"]
+        self.assertEqual(board["id"], "default")
+        self.assertEqual(widget["dashboardId"], board["id"])
+        self.assertEqual(capture["widgetId"], widget["id"])
+        self.assertEqual(capture["source"]["statementIndex"], 0)
+        recipes = workflow_path.read_text(encoding="utf-8")
+        self.assertIn(sql, recipes)
+        self.assertNotIn("never executed", recipes)
+
+        reopened = self.replay([tap(.55, "rail-dashboards")], until=2.2, size="960x640")
+        self.expect_rendered(reopened, key="dashboard-exact-query-chart")
+        self.assertEqual(self.db.read_bytes(), original)
+
     def test_pinned_query_split_resizes_real_result_grid_and_survives_restart(self):
         fixture(self.store, self.db)
         with closing(sqlite3.connect(self.db)) as db, db:
