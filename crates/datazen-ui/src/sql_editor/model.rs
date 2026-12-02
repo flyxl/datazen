@@ -174,6 +174,7 @@ pub struct SqlEditor {
     pub replace_input: TextEdit,
     /// The open completion list, if any.
     pub completion: Option<Completion>,
+    pub(super) snippet_session: Option<super::builtin_snippets::Session>,
 }
 
 impl Default for SqlEditor {
@@ -215,6 +216,7 @@ impl SqlEditor {
             find_input: TextEdit::new(String::new()),
             replace_input: TextEdit::new(String::new()),
             completion: None,
+            snippet_session: None,
         }
     }
 
@@ -631,6 +633,7 @@ impl SqlEditor {
     }
 
     fn restore_snapshot(&mut self, snapshot: Snapshot) {
+        self.snippet_session = None;
         self.doc = snapshot.doc;
         self.document_revision = self.document_revision.wrapping_add(1);
         self.selection = snapshot.selection;
@@ -927,6 +930,9 @@ impl SqlEditor {
     }
 
     pub(super) fn splice_doc(&mut self, from: usize, to: usize, text: &str) {
+        if self.snippet_session.as_mut().is_some_and(|session| !session.map_edit(from, to, text.len())) {
+            self.snippet_session = None;
+        }
         self.bracket_closers.map_edit(from, to, text.len());
         self.doc.replace_range(from..to, text);
         self.document_revision = self.document_revision.wrapping_add(1);
