@@ -42,6 +42,14 @@ pub(super) fn applied(s: &AppState) -> Vec<FilterCondition> {
 }
 
 pub(super) fn draft(s: &AppState) -> Result<Vec<FilterCondition>, ()> {
+    // An untouched initial row represents no predicate. Once Add was used,
+    // a blank row is incomplete rather than a silently discarded condition.
+    if !s.grid.filter_extra.is_empty()
+        && (s.grid.filter_panel_value.text.trim().is_empty()
+            || s.grid.filter_extra.iter().any(|row| row.value.text.trim().is_empty()))
+    {
+        return Err(());
+    }
     let mut rows = Vec::new();
     let mut push = |col, op, val: &str, connector| {
         let value = val.trim();
