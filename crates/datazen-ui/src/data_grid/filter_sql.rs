@@ -280,7 +280,7 @@ fn install_draft(s: &mut AppState, applied: &[FilterCondition], seed_empty: bool
 }
 
 pub(super) fn any_column_expansion(s: &AppState, text: &str) -> datazen_ui_api::AnyColumnExpansion {
-    use datazen_ui_api::{ColumnSchema, AnyColumnFilterOptions, ValueSearchTypeGroup};
+    use datazen_ui_api::{types::ColumnSchema, AnyColumnFilterOptions, ValueSearchTypeGroup};
     let columns = (0..s.grid.cols).filter_map(|i| s.grid.column_name(i).map(|name| ColumnSchema {
         name: name.into(), data_type: s.grid.column_type(i).unwrap_or_default().into(), ..Default::default()
     })).collect::<Vec<_>>();
