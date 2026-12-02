@@ -61,13 +61,19 @@ pub(super) async fn read(
         }
     }
     if std::env::var_os("DATAZEN_ER_TIMING").as_deref() == Some(std::ffi::OsStr::new("1")) {
-        let wall_us = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_micros());
+        use std::io::Write;
+        let wall_us = SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| d.as_micros());
         let epoch = request.epoch;
         let tables = request.tables.len();
         let queue_us = read_started.duration_since(queued_at).as_micros();
         let read_us = read_ended.duration_since(read_started).as_micros();
         let project_us = read_ended.elapsed().as_micros();
-        eprintln!("datazen-er-timing phase=host_ready epoch={epoch} tables={tables} queue_us={queue_us} read_us={read_us} project_us={project_us} wall_us={wall_us}");
+        let mut stderr = std::io::stderr().lock();
+        let prefix = format_args!("datazen-er-timing phase=host_ready epoch={epoch} tables={tables} queue_us={queue_us} read_us={read_us} project_us={project_us}");
+        let _ = match wall_us {
+            Some(wall_us) => writeln!(stderr, "{prefix} wall_us={wall_us}"),
+            None => writeln!(stderr, "{prefix}"),
+        };
     }
     Ok(projected)
 }

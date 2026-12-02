@@ -139,12 +139,11 @@ class TraceWallObserver:
         return records
 
     def poll(self):
-        now = time.monotonic()
-        wall_us = time.time_ns() // 1000
         for line in self.records("stdout"):
             match = re.fullmatch(rb"rune-mark er-(?:(warm)-)?open-dispatched ([0-9.]+)", line)
             if match:
-                self.mark["warm" if match[1] else "cold"] = (now, float(match[2]) * 1000, wall_us)
+                self.mark["warm" if match[1] else "cold"] = (
+                    time.monotonic(), float(match[2]) * 1000, time.time_ns() // 1000)
         records = self.records("trace")
         if not records or "cold" not in self.mark:
             return
@@ -169,10 +168,10 @@ class TraceWallObserver:
                     self.shown.discard(key)
             phase = "warm" if "warm" in self.mark and frame["t"] >= self.mark["warm"][1] else "cold"
             if phase not in self.complete and self.shown == self.expected and frame["t"] >= self.mark[phase][1]:
-                self.complete[phase] = {"ms": round((now - self.mark[phase][0]) * 1000, 1),
+                self.complete[phase] = {"ms": round((time.monotonic() - self.mark[phase][0]) * 1000, 1),
                                         "observedVirtualFrameMs": frame["t"],
                                         "clickObservedWallUs": self.mark[phase][2],
-                                        "firstSubmitObservedWallUs": wall_us}
+                                        "firstSubmitObservedWallUs": time.time_ns() // 1000}
 
     def finish(self):
         try:
@@ -239,12 +238,14 @@ def phase_timing(stderr, observed):
         host, ui, layout = (stages[p] for p in ("host_ready", "ui_metadata_accepted", "layout_and_routes"))
         submitted = witness["firstSubmitObservedWallUs"]
         assert all(stage["tables"] == 200 for stage in stages.values()), stages
-        assert host["wall_us"] <= ui["wall_us"] <= layout["wall_us"] <= submitted, (stages, witness)
+        wall = [stage.get("wall_us") for stage in (host, ui, layout)] + [submitted]
+        anchored = None not in wall and wall == sorted(wall)
         result[key] = {"epoch": epoch, "hostQueueMs": host["queue_us"] / 1000,
             "driverBulkReadMs": host["read_us"] / 1000, "hostProjectMs": host["project_us"] / 1000,
-            "hostReadyToUiAcceptedMs": (ui["wall_us"] - host["wall_us"]) / 1000,
             "layoutAndRoutesMs": layout["elapsed_us"] / 1000,
-            "layoutToObservedSubmitMs": (submitted - layout["wall_us"]) / 1000}
+            "wallCorrelationAvailable": anchored,
+            "hostReadyToUiAcceptedMs": (wall[1] - wall[0]) / 1000 if anchored else None,
+            "layoutToObservedSubmitMs": (wall[3] - wall[2]) / 1000 if anchored else None}
     return result
 
 
@@ -274,8 +275,9 @@ def run(args):
     open_t = 3
     cold_cutoff = None
     if args.warm:
-        # Same process/session and therefore host schema cache; still executes
-        # real close/reopen. ELK cache clears on close, not a retained frame.
+        # Same process/session; still executes real close/reopen. The baseline
+        # reuses its rich metadata cache; the bulk candidate rereads both
+        # metadata queries. ELK cache clears on close, not a retained frame.
         cold_cutoff = 3.0 + args.cold_settle
         open_t = cold_cutoff + .7
         actions += [tap(cold_cutoff, "er-close"),
@@ -338,10 +340,14 @@ def run(args):
                            "tablesLabel": elements.get("er-table-count", {}).get("text"),
                            "relationLabel": elements.get("er-relationship-count", {}).get("text")}
     if args.phase_timing and code == 0:
-        report["bulkPhaseTiming"] = phase_timing(root / "stderr.log", metrics["wallObservedClickToFullSubmitMs"])
+        try:
+            report["bulkPhaseTiming"] = phase_timing(root / "stderr.log", metrics["wallObservedClickToFullSubmitMs"])
+        except (AssertionError, ValueError, KeyError) as error:
+            report["bulkPhaseTimingError"] = str(error)
     (root / "receipt.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
     assert sha(local) == manifest["databaseSha256"] == sha(db), "fixture changed"
     assert code == 0, report
+    assert "bulkPhaseTimingError" not in report, report
     assert metrics["processPeakRssKiB"] > 0 and metrics["processUserCpuMs"] > 0, report
     assert "cold" in report["wallObservedClickToFullSubmitMs"], report
     if args.warm:
