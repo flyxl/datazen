@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-any-column-') as d:
         like = choose_column+[tap(5.45,'filter-condition-operator-trigger'),key(5.75,'Home')]
         like += [key(6.05 + i * .24,'Down') for i in range(7)]
         like += [key(7.85,'Enter'),tap(8.15,'filter-condition-value'),
-                 type_text(8.5,value),tap(9.1,'filter-apply')]
+                 type_text(8.5,"%" + value + "%"),tap(9.1,'filter-apply')]
         grid(capture('like-pattern-applied',like,9.85),['literal-hit','wildcard-decoy'])
         like_sql = text_at(capture('like-pattern-preview',like+[tap(10.05,preview)],10.75),sql)
         with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as oracle:
