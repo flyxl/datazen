@@ -160,6 +160,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     }
     let viewport = state.query_editor_viewport();
     let context_owner = viewport.clone();
+    let focus_identity = editor.identity.clone();
     let wrap = state.native_editor_soft_wrap_policy() == Some(true);
     let window = super::find_paint::FindPaint::field_window(editor, style, wrap);
     let regex = state.desktop.supports_native_query_regex();
@@ -198,7 +199,10 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
             s.sql.bound_document();
             true
         })
-        .on_focus_change(|s: &mut AppState, focused, _| {
+        .on_focus_change(move |s: &mut AppState, focused, _| {
+            if !std::rc::Rc::ptr_eq(&focus_identity, &s.sql.identity) {
+                return;
+            }
             s.sql.focused = focused;
             if focused {
                 s.result_focused = false;
@@ -219,9 +223,9 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     if let Some(color) = palette.selection {
         field = field.selection_color(color);
     }
-    let field = field
-        .build(crate::ui::kit::kit(dark))
-        .key("query-code-editor");
+    let mut kit = crate::ui::kit::kit(dark).clone();
+    kit.c.text_base = palette.foreground.unwrap_or(ink);
+    let field = field.build(&kit).key("query-code-editor");
     if !wrap {
         if let Some(v) = &viewport {
             let left = |key| rune::memo::window_layout_in_with(&v.anchor, key, |r| r[0]);
