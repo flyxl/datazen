@@ -54,7 +54,7 @@ impl SqlEditor {
             let mut before = self.document.clone();
             before.undo();
             self.document.clear_history();
-            let after = std::mem::replace(&mut self.document.text, before.text);
+            let after = std::mem::replace(&mut self.document.text, std::mem::take(&mut before.text));
             let (from, old_end, new_end) = changed_range(self.doc(), &after);
             self.push_history();
             self.splice_doc(from, old_end, &after[from..new_end]);
