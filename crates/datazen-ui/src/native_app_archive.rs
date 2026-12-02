@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use datazen_ui_api::native_app_archive::{Failure, Outcome, Request};
 use rune::{text, El, FileDialogOptions, Tx};
@@ -123,6 +123,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         return false;
     };
     let Some(result) = state.desktop.poll_native_app_archive() else {
+        tx.wake_after(Duration::from_millis(40));
         return false;
     };
     state.app_archive.phase = Phase::Idle;
