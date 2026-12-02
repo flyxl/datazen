@@ -1019,13 +1019,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             ));
         }
         if let Some(on_preview) = &self.on_preview_sql {
-            right = right.child(small_ghost_button(
-                "filter-preview-sql",
-                Some(&ICON_TERMINAL),
-                "SQL",
-                self.loading,
-                Some(Rc::clone(on_preview) as Rc<dyn Fn(&mut S)>),
-            ));
+            right = right.child(preview_sql_button(dark, self.loading, Rc::clone(on_preview)));
         }
         right = right.child(small_ghost_button(
             "filter-collapse",
@@ -1227,6 +1221,25 @@ fn remove_callback<S: 'static>(
     index: usize,
 ) -> Option<Rc<dyn Fn(&mut S)>> {
     on_remove.map(|on_remove| Rc::new(move |s: &mut S| on_remove(s, index)) as Rc<dyn Fn(&mut S)>)
+}
+
+/// Shared action for both the structured editor and the live SQLite contains editor.
+pub(crate) fn preview_sql_button<S: 'static>(
+    dark: bool, disabled: bool, on_press: Rc<dyn Fn(&mut S)>,
+) -> El {
+    let k = kit(dark);
+    let button = row().key("filter-preview-sql").role("button").label("SQL")
+        .help(t("filter.previewSqlHint")).h(24.0).px(8.0).gap(4.0).items_center()
+        .radius(k.radius.sm).focusable(!disabled).focus_highlight(k.c.hover)
+        .child(icon(&ICON_TERMINAL, 12.0).color(k.c.text_muted).a11y_hidden())
+        .child(text("SQL").font(k.ty.text_xsmall).color(k.c.text_base));
+    if disabled { return button.disabled(true).layer_opacity(0.5); }
+    let pointer = on_press.clone();
+    let button = button.on_press_tx(move |s: &mut S, tx| {
+        tx.focus("filter-preview-sql", tx.by_keys() || tx.focus_visible());
+        pointer(s);
+    });
+    crate::ui::dialog::focused_enter(button, "filter-preview-sql".into(), move |s, _| on_press(s))
 }
 
 /// A small ghost button (React's `h-6 ... text-xs` ghost rows).

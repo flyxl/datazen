@@ -1,17 +1,17 @@
-//! Preview an accepted, applied SQLite table filter, never an editable draft.
+//! Preview the accepted SQLite table read, never an editable draft.
 use crate::{
     components::filter::filter_sql_preview_dialog::{CountStrategy, FilterSqlPreviewDialog, TableReadPreviewSql},
-    i18n::t, state_def::AppState, ui::kit::kit,
+    components::filter_editor::preview_sql_button, state_def::AppState,
 };
 use datazen_ui_api::{NativeAppliedTablePlan, NativeTablePlanCount};
 use rune::El;
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use std::rc::Rc;
 use super::freeze::{header_lease, HeaderLease};
 
 fn owned(state: &AppState) -> Option<(HeaderLease, &NativeAppliedTablePlan)> {
     if state.ai_chat_open { return None; }
     let (applied, plan) = state.grid.applied_plan.as_ref()?;
-    if state.filter.as_ref() != Some(applied) { return None; }
+    if state.filter.as_ref() != applied.as_ref() { return None; }
     Some((header_lease(state)?, plan))
 }
 
@@ -24,26 +24,30 @@ pub(crate) fn blocks_grid_keys(state: &AppState) -> bool {
     state.grid.filter_sql_menu.is_some_and(|(lease, epoch)| alive(state, lease, epoch))
 }
 
-pub(crate) fn retire_stale(state: &mut AppState) -> bool {
+pub(crate) fn retire_stale(state: &mut AppState, now: f64) -> bool {
     if state.grid.filter_sql_menu.is_some() && !blocks_grid_keys(state) {
         state.grid.filter_sql_menu = None;
+        return true;
+    }
+    if state.grid.filter_sql_copied_until.is_some_and(|deadline| now >= deadline) {
+        state.grid.filter_sql_copied_until = None;
         return true;
     }
     false
 }
 
 pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
-    let (lease, _) = owned(state)?;
-    Some(Button::new(t("filter.previewSqlTitle")).variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
-        .build(kit(dark))
-        .key("native-table-filter-preview-sql")
-        .focus_highlight(kit(dark).c.hover)
-        .on_press(move |s: &mut AppState| {
-            if !owned(s).is_some_and(|(current, _)| current == lease) { return; }
-            s.grid.filter_sql_epoch = s.grid.filter_sql_epoch.wrapping_add(1);
-            s.grid.filter_sql_menu = Some((lease, s.grid.filter_sql_epoch));
-        }))
+    // A pending read must not leave a stale actionable preview. Keep the control
+    // visible but disabled for the currently loaded ordinary SQLite table.
+    super::freeze::Owner::current(state)?;
+    let lease = owned(state).map(|(lease, _)| lease);
+    Some(preview_sql_button(dark, lease.is_none(), Rc::new(move |s: &mut AppState| {
+        let Some(lease) = lease else { return };
+        if !owned(s).is_some_and(|(current, _)| current == lease) { return; }
+        s.grid.filter_sql_copied_until = None;
+        s.grid.filter_sql_epoch = s.grid.filter_sql_epoch.wrapping_add(1);
+        s.grid.filter_sql_menu = Some((lease, s.grid.filter_sql_epoch));
+    })))
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
@@ -64,6 +68,12 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .open(true)
         .open_epoch(epoch)
         .preview(Some(&preview))
+        .copied(state.grid.filter_sql_copied_until.is_some())
+        .on_copy_tx(move |s, tx| {
+            if alive(s, lease, epoch) {
+                s.grid.filter_sql_copied_until = Some(tx.clock() + 1.5);
+            }
+        })
         .copy_guard(move |s| alive(s, lease, epoch))
         .on_close(move |s| {
             if alive(s, lease, epoch) { s.grid.filter_sql_menu = None; }
