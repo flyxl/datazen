@@ -1164,6 +1164,7 @@ impl AppState {
         let data = datazen_ui_api::TableStructure {
             ddl: self.structure_ddl(table).unwrap_or_default(),
             columns: self.structure_columns(table).unwrap_or_default(),
+            primary_keys: Vec::new(),
             indexes: self.structure_indexes(table).unwrap_or_default(),
             foreign_keys: self.structure_foreign_keys(table).unwrap_or_default(),
         };
@@ -1756,7 +1757,11 @@ impl AppState {
     pub fn sync_grid_to_selected_tab(&mut self) {
         self.bound_structure = None;
         let previous_bound_read = self.bound_table.take().is_some();
-        if previous_bound_read || self.selected_bound_table().is_some() {
+        let bound = self.selected_bound_table().is_some();
+        if bound && !self.table_view.supported_by_bound_table() {
+            self.table_view = crate::types::TableView::Data;
+        }
+        if previous_bound_read || bound {
             self.grid = DataGrid::new();
             self.grid.set_editable(false);
         }

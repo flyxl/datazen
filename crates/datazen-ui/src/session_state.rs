@@ -245,7 +245,29 @@ impl AppState {
         }
         let _ = self.workspace.catalog();
     }
+    pub(crate) fn set_mounted_table_view(
+        &mut self, tab: Option<u32>, owner: Option<&datazen_ui_api::NativeStructureTarget>,
+        view: TableView,
+    ) {
+        if let Some(owner) = owner {
+            if self.active != Section::Workspace
+                || self.tabs.selected().map(|selected| selected.id) != tab
+                || self.selected_bound_table() != Some(owner)
+                || !self.bound_structure_is_current(owner)
+            {
+                return;
+            }
+        } else if self.selected_bound_table().is_some() {
+            // A queued legacy control cannot change a new bound inspection.
+            return;
+        }
+        self.set_table_view(view);
+    }
+
     pub fn set_table_view(&mut self, view: TableView) {
+        if self.selected_bound_table().is_some() && !view.supported_by_bound_table() {
+            return;
+        }
         self.table_detail.dismiss();
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
@@ -454,7 +476,6 @@ impl AppState {
         self.collapsed.clear();
         self.close_er();
         self.er_positions.clear();
-        self.er_drag = None;
         // N1: a read the disconnect invalidates must not land later, and no
         // loading marker outlives the session it belonged to. N3: the live
         // catalog belongs to the session too.

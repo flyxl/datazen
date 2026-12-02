@@ -12,6 +12,12 @@ pub enum TableView {
     ForeignKeys,
 }
 
+impl TableView {
+    pub(crate) fn supported_by_bound_table(self) -> bool {
+        matches!(self, Self::Data | Self::Columns)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
     #[default]

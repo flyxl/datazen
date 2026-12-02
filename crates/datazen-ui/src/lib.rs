@@ -41,6 +41,7 @@
 //! privacy surface: the deep-import ban is the module system itself.
 
 pub mod active_connection_store;
+pub mod graph_canvas;
 pub mod ai_store;
 // T125: the persisted-connections store (connectionStore.ts).
 pub mod connection_store;

@@ -2889,6 +2889,101 @@ class OfflineJourneys:
                              within="er-diagram-stats")
         self.expect_rendered(stats, key="er-relationship-count", text=f"{links} 个已声明外键",
                              within="er-diagram-stats")
+        edge_key = "er-edge-inventory-0"
+        self.expect_rendered(stats, key=edge_key, within="er-canvas")
+        self.assertFalse(visible(stats, key="er-edge-inventory-1"), "a composite FK draws one line")
+        self.expect_rendered(stats, key="er-relation-caption-inventory-0", text="region, code", within="er-canvas")
+        for key in ("er-port-inventory-1-left", "er-port-inventory-1-right",
+                    "er-port-warehouse-0-left", "er-port-warehouse-0-right"):
+            self.expect_rendered(stats, key=key, within="er-canvas")
+        self.assertFalse(visible(stats, key="er-port-customers-0-right"),
+                         "unrelated columns do not advertise an FK endpoint")
+
+        def geometry(snapshot, wanted):
+            return next(node["rect"] for node in snapshot["elements"]
+                        if node.get("key") == wanted and not node.get("exiting"))
+
+        i_rect = geometry(stats, "er-box-inventory")
+        w_rect = geometry(stats, "er-box-warehouse")
+        self.assertAlmostEqual(i_rect[1] + i_rect[3] / 2, w_rect[1] + w_rect[3] / 2, delta=2)
+        self.assertLess(geometry(stats, "er-box-customers")[1], i_rect[1])
+
+        for key, caption in [
+            ("er-badge-customers-0-PK", "PK"), ("er-badge-inventory-1-FK", "FK"),
+            ("er-badge-inventory-2-FK", "FK"), ("er-badge-warehouse-0-PK", "PK"),
+            ("er-badge-warehouse-1-PK", "PK"),
+        ]:
+            self.expect_rendered(stats, key=key, text=caption, within="er-canvas")
+        self.expect_rendered(stats, key="er-relationship-legend", within="er-page")
+        self.assertEqual(geometry(stats, "er-canvas"), geometry(stats, "er-page"))
+        self.assertGreater(geometry(stats, "er-canvas")[3], 650)
+        self.assertGreater(geometry(stats, "er-viewport-controls")[1],
+                           geometry(stats, "er-diagram-search")[1] + 450)
+
+        # True measured caption, not merely an untruncated string in the tree.
+        label_w = geometry(stats, "er-relation-caption-inventory-0")[2]
+        canvas_scale = geometry(stats, "er-diagram-world")[2] / geometry(stats, "er-canvas")[2]
+        self.assertGreater(label_w / canvas_scale, 46)
+        collapse = tap(6.2, "er-collapse-inventory")
+        collapsed = self.replay([*opened, collapse], until=7.8)
+        self.expect_rendered(collapsed, key="er-collapsed-inventory", within="er-box-inventory")
+        self.expect_rendered(collapsed, key=edge_key, within="er-canvas")
+        self.assertFalse(visible(collapsed, key="er-port-inventory-1-right"))
+        self.assertLess(geometry(collapsed, "er-box-inventory")[3], geometry(stats, "er-box-inventory")[3])
+        expanded = self.replay([*opened, collapse, tap(7.9, "er-collapse-inventory")], until=9)
+        self.expect_rendered(expanded, key="er-port-inventory-1-right", within="er-canvas")
+        self.expect_rendered(expanded, key=edge_key, within="er-canvas")
+
+        drag = {**tap(6.2, "er-title-inventory"), "type": "drag", "dx": 45, "dy": 110, "dur": .7}
+        moved = self.replay([*opened, drag], until=8.1)
+        self.expect_rendered(moved, key=edge_key, within="er-canvas")
+        self.assertNotEqual(geometry(moved, edge_key), geometry(stats, edge_key),
+                            "edge path bounds move with its actual endpoint")
+        self.assertEqual(geometry(moved, "er-box-warehouse"), geometry(stats, "er-box-warehouse"))
+        self.assertNotEqual(geometry(moved, "er-box-inventory"), geometry(stats, "er-box-inventory"))
+
+        # The lower-right empty part of the drawn canvas must pan the world,
+        # not drag an individual card or scroll the toolbar.
+        cx, cy, cw, ch = geometry(stats, "er-canvas")
+        pan = {"t": 6.2, "type": "drag", "x": cx + cw - 230, "y": cy + ch - 85,
+               "dx": 32, "dy": 22, "dur": .65}
+        panned = self.replay([*opened, pan], until=8)
+        for key in ("er-box-inventory", "er-box-warehouse", edge_key):
+            got, base = geometry(panned, key), geometry(stats, key)
+            self.assertAlmostEqual(got[0] - base[0], 32, delta=2)
+            self.assertAlmostEqual(got[1] - base[1], 22, delta=2)
+            self.assertEqual(got[2:], base[2:])
+        self.assertEqual(geometry(panned, "er-toolbar"), geometry(stats, "er-toolbar"))
+
+        self.expect_rendered(stats, key="er-dots", within="er-canvas")
+        self.expect_rendered(stats, key="er-minimap", within="er-canvas")
+        mx, my, mw, mh = geometry(stats, "er-minimap")
+        map_pan = {"t": 6.2, "type": "drag", "x": mx + mw * .45, "y": my + mh * .45,
+                   "dx": mw * .23, "dy": mh * .13, "dur": .65}
+        mapped = self.replay([*opened, map_pan], until=8)
+        self.assertEqual(geometry(mapped, "er-minimap"), geometry(stats, "er-minimap"))
+        self.assertNotEqual(geometry(mapped, "er-box-inventory"), geometry(stats, "er-box-inventory"))
+
+        filtered = self.replay([*opened, *fill(6.2, "er-diagram-search", "inventory")], until=8)
+        self.expect_rendered(filtered, key="er-box-inventory", within="er-canvas")
+        self.expect_rendered(filtered, key="er-box-warehouse", within="er-canvas")
+        self.assertEqual(geometry(filtered, "er-box-warehouse"), geometry(stats, "er-box-warehouse"))
+        self.assertEqual(geometry(filtered, edge_key), geometry(stats, edge_key),
+                         "search keeps the same real declared edge connecting visible tables")
+        self.assertFalse(visible(filtered, key="er-edge-inventory-1"), "no fabricated composite edge")
+        for theme in ("light", "dark"):
+            (self.root / "settings.json").write_text(
+                json.dumps({"ui": {"themeMode": theme, "language": "zh-CN"}}), encoding="utf-8")
+            fit = self.replay([*opened, tap(6.4, "er-diagram-fit-view")], until=8, size="960x640")
+            canvas = geometry(fit, "er-canvas")
+            for key in ("er-box-inventory", "er-box-warehouse", edge_key):
+                self.expect_rendered(fit, key=key, within="er-canvas")
+                x, y, w, h = geometry(fit, key)
+                self.assertGreaterEqual(x, canvas[0] - 2)
+                self.assertLessEqual(x + w, canvas[0] + canvas[2] + 2)
+                self.assertGreaterEqual(y, canvas[1] - 2)
+                self.assertLessEqual(y + h, canvas[1] + canvas[3] + 2)
+
 
         def states(node, expected_key):
             if node.get("key") == expected_key:
@@ -2908,39 +3003,79 @@ class OfflineJourneys:
         with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as db:
             self.assertEqual(tuple(db.iterdump()), original)
 
-    def test_legacy_er_search_filters_visible_catalog_nodes_and_can_be_cleared(self):
-        """Migrate er-diagram.ts ER-007 with non-vacuous matching assertions."""
+    def test_legacy_er_search_dims_visible_catalog_context_and_can_be_cleared(self):
+        """ER-007: search paint is independent of selection, topology and viewport."""
         fixture(self.store, self.db)
         with sqlite3.connect(self.db) as db:
             db.executescript("""
-                CREATE TABLE pg_inventory (id INTEGER PRIMARY KEY);
+                CREATE TABLE pg_inventory (id INTEGER PRIMARY KEY,
+                    customer_id INTEGER REFERENCES customers(id));
                 CREATE TABLE pg_receipts (id INTEGER PRIMARY KEY);
             """)
             matches = [name for (name,) in db.execute("""
                 SELECT name FROM sqlite_schema
                 WHERE type = 'table' AND substr(lower(name), 1, 3) = 'pg_' ORDER BY name
             """)]
+            ddl_before = tuple(db.iterdump())
         self.assertEqual(matches, ["pg_inventory", "pg_receipts"])
         search = "er-diagram-search"
-        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
-        filtered = [*opened, *fill(5, search, "PG_")]
-        view = self.replay(filtered, until=6.7)
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button"), tap(4.6,"er-title-customers")]
+        baseline = self.replay(opened, until=5.1)
+        names = ["customers", *matches]
+        keys = [f"er-box-{name}" for name in names] + [
+            "er-edge-pg_inventory-0", "er-minimap", "er-diagram-world",
+        ]
+
+        def element(view, key):
+            self.expect_rendered(view, key=key)
+            return next(e for e in view["elements"] if e.get("key")==key and not e.get("exiting"))
+
+        def checked_states(node, name):
+            if node.get("key")==name:
+                return node.get("states", [])
+            for child in node.get("children", []):
+                found=checked_states(child,name)
+                if found is not None:
+                    return found
+            return None
+
+        def unchanged_map(view):
+            for k in keys:
+                self.assertEqual(element(view,k)["rect"],element(baseline,k)["rect"], k)
+            self.assertFalse(visible(view,key="er-edge-pg_inventory-1"))
+            self.assertIn("checked",checked_states(view["accessibility"],"er-box-customers"))
+            for n in matches:
+                self.assertIn("unchecked",checked_states(view["accessibility"],f"er-box-{n}"))
+            self.assertAlmostEqual(element(view,"er-edge-pg_inventory-0")["opacity"],1,delta=.03)
+
+        scoped = [*opened, *fill(5.4, search, " PG_ ")]
+        positives = self.replay(scoped, until=6.8)
+        unchanged_map(positives)
+        self.assertAlmostEqual(element(positives,"er-box-customers")["opacity"],.3,delta=.04)
+        self.assertAlmostEqual(element(positives,"er-port-customers-0-left")["opacity"],.3,delta=.04)
         for name in matches:
-            self.expect_rendered(view, key=f"er-box-{name}", within="er-canvas")
-        self.assertFalse(visible(view, key="er-box-customers"))
-        self.assertFalse(visible(view, key="er-search-no-matches"))
+            self.assertAlmostEqual(element(positives,f"er-box-{name}")["opacity"],1,delta=.03)
+            self.assertNotEqual(element(positives,f"er-title-{name}")["color"],
+                                element(baseline,f"er-title-{name}")["color"])
 
-        no_match = [*filtered, *fill(7, search, "missing-table")]
-        empty = self.replay(no_match, until=9.0)
-        self.expect_rendered(empty, key="er-search-no-matches", within="er-canvas")
-        for name in [*matches, "customers"]:
-            self.assertFalse(visible(empty, key=f"er-box-{name}"))
+        no_match = [*scoped, *fill(7, search, "missing-table")]
+        dim_all = self.replay(no_match, until=9)
+        unchanged_map(dim_all)
+        for name in names:
+            self.assertAlmostEqual(element(dim_all,f"er-box-{name}")["opacity"],.3,delta=.04)
+            self.assertEqual(element(dim_all,f"er-title-{name}")["color"],
+                             element(baseline,f"er-title-{name}")["color"])
+        self.assertFalse(visible(dim_all,key="er-search-no-matches"))
 
-        full = self.replay([*no_match, tap(9.2, search), key(9.4, "a", cmd=True),
-                            key(9.7, "Backspace")], until=11)
-        for name in [*matches, "customers"]:
-            self.expect_rendered(full, key=f"er-box-{name}", within="er-canvas")
-        self.assertFalse(visible(full, key="er-search-no-matches"))
+        cleared = self.replay([*no_match, tap(9.2, search), key(9.4, "a", cmd=True),
+                               key(9.7, "Backspace")], until=11)
+        unchanged_map(cleared)
+        for name in names:
+            self.assertAlmostEqual(element(cleared,f"er-box-{name}")["opacity"],1,delta=.03)
+            self.assertEqual(element(cleared,f"er-title-{name}")["color"],
+                             element(baseline,f"er-title-{name}")["color"])
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro",uri=True) as db:
+            self.assertEqual(tuple(db.iterdump()),ddl_before)
 
     def test_legacy_er_relayout_restores_nonoverlapping_table_locations(self):
         """Migrate er-diagram.ts ER-013 and show that re-layout really moves a node."""
@@ -2965,9 +3100,10 @@ class OfflineJourneys:
 
         baseline = bounds(self.replay(opened, until=6))
         left, nearby = names[:2]
-        horizontal = baseline[nearby][0] - baseline[left][0]
-        self.assertGreater(horizontal, 0)
-        drag = {**tap(6.2, f"er-title-{left}"), "type": "drag", "dx": horizontal, "dy": 0, "dur": .7}
+        # Disconnected tables can be stacked at the same X by the layered
+        # layout. Use a deterministic in-viewport physical movement instead
+        # of making the ability to test drag depend on that layout choice.
+        drag = {**tap(6.2, f"er-title-{left}"), "type": "drag", "dx": 120, "dy": 0, "dur": .7}
         moved = bounds(self.replay([*opened, drag], until=7.7))
         self.assertGreater(moved[left][0] - baseline[left][0], 30,
                            "drag must actually move a real table node")
@@ -2990,22 +3126,95 @@ class OfflineJourneys:
             node = next(node for node in tree["elements"] if node.get("key") == label)
             return node["rect"], node["scale"]
 
-        initial = self.replay(opened, until=5.8)
+        # Auto-fit may put a sparse graph at its upper cap. Establish room
+        # through actual Zoom Out controls, then verify two scale steps.
+        lower = [*opened, tap(6, "er-diagram-zoom-out"), tap(7, "er-diagram-zoom-out")]
+        initial = self.replay(lower, until=8.5)
         base_node, base_scale = geometry(initial, "er-box-customers")
         base_toolbar, base_toolbar_scale = geometry(initial, "er-diagram-zoom-out")
-        twice_in = [*opened, tap(6, "er-diagram-zoom-in"), tap(7, "er-diagram-zoom-in")]
-        zoomed = self.replay(twice_in, until=8.5)
+        twice_in = [*lower, tap(8.7, "er-diagram-zoom-in"), tap(9.7, "er-diagram-zoom-in")]
+        zoomed = self.replay(twice_in, until=11)
         node, scale = geometry(zoomed, "er-box-customers")
         self.assertGreater(node[2], base_node[2] * 1.3)
         self.assertAlmostEqual(scale / base_scale, 1.44, delta=.02)
         self.assertEqual(geometry(zoomed, "er-diagram-zoom-out"), (base_toolbar, base_toolbar_scale))
 
-        returned = self.replay([*twice_in, tap(8.7, "er-diagram-zoom-out"),
-                               tap(9.7, "er-diagram-zoom-out")], until=11)
+        returned = self.replay([*twice_in, tap(11.2, "er-diagram-zoom-out"),
+                               tap(12.2, "er-diagram-zoom-out")], until=13.5)
         returned_node, returned_scale = geometry(returned, "er-box-customers")
         self.assertAlmostEqual(returned_node[2], base_node[2], delta=1)
         self.assertAlmostEqual(returned_scale, base_scale, delta=.02)
         self.expect_rendered(returned, key="er-col-customers-1", text="customer_name")
+
+    def test_er_only_double_click_on_empty_canvas_zooms_around_pointer(self):
+        fixture(self.store, self.db)
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        def element(tree, key):
+            return next(n for n in tree["elements"] if n.get("key") == key and not n.get("exiting"))
+        initial = self.replay(opened, until=6)
+        world, card = "er-diagram-world", "er-box-customers"
+        cx, cy, cw, ch = element(initial, "er-canvas")["rect"]
+        at = [cx + cw * .49, cy + ch * .12]
+        self.assertLess(at[1], element(initial, card)["rect"][1])
+        gesture = {"t": 6.3, "type": "double-click", "x": at[0], "y": at[1]}
+        zoomed = self.replay([*opened, gesture], until=8)
+        a, b = element(initial, world), element(zoomed, world)
+        self.assertAlmostEqual(b["scale"] / a["scale"], 2, delta=.02)
+        for i in range(2):
+            self.assertAlmostEqual((at[i] - a["rect"][i]) / a["scale"],
+                                   (at[i] - b["rect"][i]) / b["scale"], delta=2)
+        on_card = {**tap(6.3, "er-title-customers"), "type": "double-click"}
+        selected = self.replay([*opened, on_card], until=8)
+        self.assertAlmostEqual(element(selected, world)["scale"], a["scale"], delta=.005)
+        drag = {**gesture, "type": "drag", "dx": 45, "dy": 40, "dur": .45}
+        panned = self.replay([*opened, drag], until=8)
+        self.assertAlmostEqual(element(panned, world)["scale"], a["scale"], delta=.005)
+        self.assertNotEqual(element(panned, world)["rect"][:2], a["rect"][:2])
+
+    def test_er_narrow_canvas_minimap_pan_and_wheel_use_react_camera_extrema(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_bytes())
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        before = self.db.read_bytes()
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        size = "704x640"
+
+        def element(tree, key):
+            return next(n for n in tree["elements"] if n.get("key") == key and not n.get("exiting"))
+
+        def rect(tree, key):
+            return element(tree, key)["rect"]
+
+        initial = self.replay(opened, until=6, size=size)
+        cx, cy, cw, ch = rect(initial, "er-canvas")
+        self.assertLess(cw, 390, "measure the actual canvas, not the outer window")
+        ctl = rect(initial, "er-viewport-controls")
+        mx, my, mw, mh = rect(initial, "er-minimap")
+        self.assertGreater(mx, ctl[0] + ctl[2])
+        self.assertLessEqual(mx + mw, cx + cw)
+        self.assertLessEqual(my + mh, cy + ch)
+        at = {"x": mx + mw * .43, "y": my + mh * .56}
+        drag = {"t": 6.2, "type": "drag", **at, "dx": mw * .24, "dy": -mh * .13, "dur": .6}
+        panned = self.replay([*opened, drag], until=8, size=size)
+        world = "er-diagram-world"
+        self.assertNotEqual(rect(initial, world)[:2], rect(panned, world)[:2])
+        self.assertEqual(element(initial, world)["scale"], element(panned, world)["scale"])
+        self.assertEqual(rect(panned, "er-minimap"), rect(initial, "er-minimap"))
+
+        zoom_out = {"t": 6.4, "type": "wheel", **at, "dy": 2000}
+        lo = self.replay([*opened, zoom_out], until=8, size=size)
+        self.assertAlmostEqual(element(lo, world)["scale"], .1, delta=.005)
+        canvas_at = {"x": cx + cw * .5, "y": cy + ch * .53}
+        self.assertLess(canvas_at["y"], my, "wheel target must be above minimap")
+        zoom_in = {"t": 8.3, "type": "wheel", **canvas_at, "dy": -2000}
+        hi = self.replay([*opened, zoom_out, zoom_in], until=10, size=size)
+        self.assertAlmostEqual(element(hi, world)["scale"], 10, delta=.02)
+        self.assertEqual(rect(hi, "er-viewport-controls"), ctl)
+        reset = self.replay([*opened, zoom_out, zoom_in, tap(10.3, "er-diagram-fit-view")],
+                            until=12, size=size)
+        self.assertAlmostEqual(element(reset, world)["scale"], element(initial, world)["scale"], delta=.005)
+        self.assertEqual(self.db.read_bytes(), before)
 
     def test_legacy_staged_grid_update_previews_bound_sql_rolls_back_and_confirms(self):
         """Migrate table-edit.ts DE-006–008 with real SQLite rows."""

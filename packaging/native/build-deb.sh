@@ -27,6 +27,8 @@ VERSION="$(echo "$VERSION" | tr -c 'A-Za-z0-9.+~' '.')"
 # A trailing dot is the dirty marker's empty remainder; Debian versions do
 # not end in one.
 VERSION="${VERSION%.}"
+# Untagged Git describes can start with a-f; Debian requires a digit.
+case "$VERSION" in [0-9]*) ;; *) VERSION="0~$VERSION";; esac
 ARCH="$(dpkg --print-architecture)"
 
 packaging/native/prepare-rune-soft-wrap.sh --stage
