@@ -96,6 +96,27 @@ fn narrow_scaled_window_keeps_settings_chrome_clear_and_back_reachable() {
         settle(&mut rt);
         assert_eq!(rt.state.active, Section::Connections);
         assert_title_is_centered(&rt);
+        let focused = |rt: &Runtime<AppState>| {
+            rt.elements()
+                .into_iter()
+                .find(|node| node.focused && !node.exiting)
+                .and_then(|node| node.key)
+        };
+        assert_eq!(focused(&rt).as_deref(), Some("rail-settings"));
+        let enter = rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() };
+        rt.key(enter.clone());
+        rt.key_up(enter);
+        settle(&mut rt);
+        assert_eq!(rt.state.active, Section::Settings);
+
+        rt.update(|_, tx| tx.focus("settings-back", true));
+        settle(&mut rt);
+        let space = rune::KeyEvent { key: rune::Key::Text(" ".into()), mods: rune::Mods::default() };
+        rt.key(space.clone());
+        rt.key_up(space);
+        settle(&mut rt);
+        assert_eq!(rt.state.active, Section::Connections);
+        assert_eq!(focused(&rt).as_deref(), Some("rail-settings"));
     }
 }
 
