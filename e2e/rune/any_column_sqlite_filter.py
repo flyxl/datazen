@@ -14,6 +14,7 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--binary', required=True, type=Path)
 p.add_argument('--out', required=True, type=Path)
 p.add_argument('--theme', choices=['light', 'dark'], required=True)
+p.add_argument('--structured-ops', action='store_true')
 args = p.parse_args()
 exe = args.binary.resolve(strict=True)
 out = args.out.resolve()
@@ -32,9 +33,9 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-any-column-') as d:
           (2,'number-hit','ordinary',722,'2025-03-01',NULL,NULL,1,NULL,NULL),
           (3,'date-hit','ordinary',10,'1722-03-01',NULL,NULL,1,NULL,NULL),
           (4,'unknown-hit','ordinary',10,'2025-03-01','found 722',NULL,1,NULL,NULL),
-          (5,'excluded-hit','ordinary',10,'2025-03-01',NULL,X'373232',1,'{"note":"722"}','u722'),
-          (6,'literal-hit','matches a%_b only',10,'2025-03-01',NULL,NULL,1,NULL,NULL),
-          (7,'wildcard-decoy','matches aQQXb only',10,'2025-03-01',NULL,NULL,1,NULL,NULL);
+          (5,'excluded-hit','matches a%_bcut without the slash',10,'2025-03-01',NULL,X'373232',1,'{"note":"722"}','u722'),
+          (6,'literal-hit','matches a%_b\\cut only',10,'2025-03-01',NULL,NULL,1,NULL,NULL),
+          (7,'wildcard-decoy','matches aQQXb\\cut only',10,'2025-03-01',NULL,NULL,1,NULL,NULL);
         """)
     profiles = json.loads(store.read_bytes())
     profiles['connections'][0]['readOnly'] = True
@@ -67,6 +68,26 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-any-column-') as d:
     inp, apply = 'any-column-input', 'any-column-apply'
     preview, sql = 'filter-preview-sql', 'filter-sql-preview-data-text'
     base = [tap(.5,'conn-open-e2e-sqlite'),tap(3,'tree-table-typed_search'),tap(4.3,'table-filter-toggle')]
+    if args.structured_ops:
+        value = r'a%_b\cut'
+        choose_column = base+[tap(4.8,'filter-condition-column-trigger'),tap(5.1,'option2')]
+        contains = choose_column+[tap(5.45,'filter-condition-value'),type_text(5.85,value),
+            tap(6.4,'filter-apply')]
+        grid(capture('contains-applied',contains,7.15),['literal-hit'])
+        contains_sql = text_at(capture('contains-preview',contains+[tap(7.35,preview)],8.05),sql)
+        like = choose_column+[tap(5.45,'filter-condition-operator-trigger'),key(5.75,'Home')]
+        like += [key(6.05 + i * .24,'Down') for i in range(7)]
+        like += [key(7.85,'Enter'),tap(8.15,'filter-condition-value'),
+                 type_text(8.5,value),tap(9.1,'filter-apply')]
+        grid(capture('like-pattern-applied',like,9.85),['literal-hit','wildcard-decoy'])
+        like_sql = text_at(capture('like-pattern-preview',like+[tap(10.05,preview)],10.75),sql)
+        with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as oracle:
+            assert [r[0] for r in oracle.execute(contains_sql)]==[6],contains_sql
+            assert [r[0] for r in oracle.execute(like_sql)]==[6,7],like_sql
+        assert ' ESCAPE ' in contains_sql and ' ESCAPE ' not in like_sql
+        receipt.update(containsSql=contains_sql,likeSql=like_sql)
+        (out/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+        raise SystemExit(0)
     empty = base+[tap(4.85,any_mode)]
     pane = capture('empty-any-column',empty,5.4)
     assert not nodes(pane,apply)[0]['focusable']
@@ -79,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-any-column-') as d:
     first_apply = first+[key(6.6,'Enter')]
     grid(capture('applied-typed-scope',first_apply,7.4),labels[:4])
     a = text_at(capture('applied-typed-sql',first_apply+[tap(7.65,structured),tap(8.05,preview)],8.7),sql)
-    draft = first_apply+[tap(7.65,inp),key(7.95,'a',True),type_text(8.2,'  a%_b  ')]
+    draft = first_apply+[tap(7.65,inp),key(7.95,'a',True),type_text(8.2,r'  a%_b\cut  ')]
     grid(capture('second-draft',draft,8.7),labels[:4])
     b = text_at(capture('second-draft-old-sql',draft+[tap(8.95,structured),tap(9.3,preview)],9.95),sql)
     assert a == b
