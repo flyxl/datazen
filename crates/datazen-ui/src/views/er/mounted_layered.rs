@@ -107,7 +107,7 @@ pub(crate) fn place(
             Ok::<_, ()>([px - x, py - y])
         };
         let endpoint = |anchor: &GraphAnchor, is_source: bool| {
-            let [x, y] = positions.get(&anchor.node).copied().ok_or(())?;
+            let [x, y] = positions.get(anchor.node.as_str()).copied().ok_or(())?;
             let i = *indices.get(anchor.node.as_str()).ok_or(())?;
             let offset = row_port(&nodes[i], anchor, m, is_source).ok_or(())?.offset as f32;
             Ok::<_, ()>([x + if is_source { m.width } else { 0.0 }, y + offset])
