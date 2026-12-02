@@ -22,9 +22,16 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 
 use crate::graph_canvas::{
     GraphAction, GraphAnchor, GraphColumn, GraphEdge, GraphNode, GraphPalette, GraphPoint,
-    GraphBadge, GraphDecorations, GraphPort, GraphView, GraphViewport, CARD_WIDTH, render_decorated_graph,
+    GraphBadge, GraphDecorations, GraphMetrics, GraphPort, GraphView, GraphViewport, render_decorated_graph,
 };
 use std::rc::Rc;
+
+const ER_METRICS: GraphMetrics = GraphMetrics {
+    width: super::er::node_metrics::ER_NODE_WIDTH,
+    header: super::er::node_metrics::ER_HEADER_HEIGHT,
+    row: super::er::node_metrics::ER_COLUMN_ROW_HEIGHT,
+    footer: 2.0,
+};
 
 fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize, String) {
     let catalog = state.catalog();
@@ -54,14 +61,13 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
         }).collect()).unwrap_or_default();
         let summary = if data.is_none() { Some(t("erDiagram.loading").to_owned()) }
             else if columns.len() > 12 { Some(format!("{} columns", columns.len())) } else { None };
-        let default = ((index % 3) as f32 * (CARD_WIDTH + 30.0), y);
-        let (x, y) = state.er_positions.get(table).copied().unwrap_or(default);
+        let (x, y) = ((index % 3) as f32 * (ER_METRICS.width + 30.0), y);
         let node = GraphNode {
             id: table.clone(), title: table.clone(), position: GraphPoint { x, y }, columns, summary,
             selected: state.er_selected.as_deref() == Some(table.as_str()), removable: false,
         };
-        row_height = row_height.max(node.height() + 25.0);
-        if filter.is_empty() || table.to_lowercase().contains(&filter) { nodes.push(node); }
+        row_height = row_height.max(node.height_with(ER_METRICS) + 25.0);
+        nodes.push(node);
     }
     let mut edges = Vec::new();
     for source in &nodes {
@@ -81,6 +87,24 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
                 label: None, selectable: false, selected: false,
             });
         }
+    }
+    use super::er::{graph::{ErEdge, ErNode, ErPosition}, layout_er_graph::layout_er_graph_default};
+    let layout_nodes: Vec<_> = nodes.iter().map(|n| ErNode {
+        id: n.id.clone(), position: ErPosition::new(n.position.x, n.position.y),
+        width: ER_METRICS.width, height: n.height_with(ER_METRICS), ..ErNode::default()
+    }).collect();
+    let layout_edges: Vec<_> = edges.iter().map(|e| ErEdge {
+        id: e.id.clone(), source: e.from.node.clone(), target: e.to.node.clone(), ..ErEdge::default()
+    }).collect();
+    let placed = layout_er_graph_default(&layout_nodes, &layout_edges);
+    for (node, layout) in nodes.iter_mut().zip(placed) {
+        let (x,y) = state.er_positions.get(&node.id).copied().unwrap_or((layout.position.x,layout.position.y));
+        node.position = GraphPoint { x,y };
+    }
+    if !filter.is_empty() {
+        nodes.retain(|node| node.id.to_lowercase().contains(&filter));
+        edges.retain(|edge| nodes.iter().any(|n| n.id == edge.from.node)
+            && nodes.iter().any(|n| n.id == edge.to.node));
     }
     let relationship_count = if unavailable { t("erDiagram.relationCountUnavailable").to_owned() }
         else if loading { t("erDiagram.loading").to_owned() }
@@ -124,6 +148,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     });
     let accent = crate::ui::theme::accent(dark);
     let mut decor = GraphDecorations {
+        metrics: ER_METRICS,
         heading_fill: Some(theme.control_off), border: Some(theme.separator),
         edge: Some(rune::oklch(0.77, 0.115, 232.0)), column_count: true,
         ..GraphDecorations::default()
@@ -188,7 +213,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             }))
             .child(er_button("er-diagram-fit-view", "↗", t("erDiagram.fitView"), theme, move |s| {
                 if s.er_graph_epoch == fit_owner {
-                    let viewport = s.er_graph_interaction.fit(&fit_nodes);
+                    let viewport = GraphViewport::fit_with(s.er_graph_interaction.size(), &fit_nodes, ER_METRICS);
                     apply_er_viewport(s, viewport);
                 }
             })))
