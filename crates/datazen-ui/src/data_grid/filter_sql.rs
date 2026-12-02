@@ -22,6 +22,10 @@ pub(super) const OPS: &[(&str, FilterOperator)] = &[
     ("contains", FilterOperator::Contains), ("=", FilterOperator::Eq),
     (">=", FilterOperator::Gte), ("<=", FilterOperator::Lte),
     (">", FilterOperator::Gt), ("<", FilterOperator::Lt), ("!=", FilterOperator::Ne),
+    ("filter.like", FilterOperator::Like), ("filter.notContains", FilterOperator::NotContains),
+    ("filter.startsWith", FilterOperator::StartsWith), ("filter.endsWith", FilterOperator::EndsWith),
+    ("filter.isNull", FilterOperator::IsNull), ("filter.isNotNull", FilterOperator::IsNotNull),
+    ("filter.isEmpty", FilterOperator::IsEmpty), ("filter.isNotEmpty", FilterOperator::IsNotEmpty),
 ];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Picker { Column(Option<usize>), Operator(Option<usize>), Connector(usize) }
@@ -39,7 +43,9 @@ pub(super) fn picker(
             (key, crate::i18n::t("filter.column"), options, selected, 120.0)
         }
         Picker::Operator(index) => {
-            let options = OPS.iter().map(|(v,_)| (*v).to_owned()).collect::<Vec<_>>();
+            let options = OPS.iter().map(|(v,_)| {
+                if v.starts_with("filter.") { crate::i18n::t(v).to_owned() } else { (*v).to_owned() }
+            }).collect::<Vec<_>>();
             let current = index.and_then(|i| s.grid.filter_extra.get(i).map(|r| r.operator)).unwrap_or(s.grid.filter_panel_operator);
             let selected = options.get(current).cloned();
             let key = index.map_or_else(|| "filter-condition-operator".into(), |i| format!("filter-condition-operator-{i}"));
@@ -104,29 +110,32 @@ pub(super) fn applied(s: &AppState) -> Vec<FilterCondition> {
         value: Some(f.contains.clone().into()), connector: None }).collect()
 }
 
+pub(super) fn needs_value(op_index: usize) -> bool {
+    !OPS.get(op_index).is_some_and(|(_,op)| matches!(op,
+        FilterOperator::IsNull | FilterOperator::IsNotNull | FilterOperator::IsEmpty | FilterOperator::IsNotEmpty))
+}
+
 pub(super) fn draft(s: &AppState) -> Result<Vec<FilterCondition>, ()> {
-    // An untouched initial row represents no predicate. Once Add was used,
-    // a blank row is incomplete rather than a silently discarded condition.
-    if !s.grid.filter_extra.is_empty()
-        && (s.grid.filter_panel_value.text.trim().is_empty()
-            || s.grid.filter_extra.iter().any(|row| row.value.text.trim().is_empty()))
-    {
-        return Err(());
-    }
     let mut rows = Vec::new();
     let mut push = |col, op, val: &str, connector| {
-        let value = val.trim();
-        if value.is_empty() { return Ok(()); }
-        let column = s.grid.column_name(col).ok_or(())?.to_owned();
+        let text = val.trim();
         let (_, operator) = *OPS.get(op).ok_or(())?;
-        let ty = s.grid.column_type(col).unwrap_or_default().to_ascii_uppercase();
-        let value = if operator != FilterOperator::Contains && ty.contains("INT") {
-            serde_json::Value::from(value.parse::<i64>().map_err(|_| ())?)
-        } else if operator != FilterOperator::Contains && ["REAL","FLOA","DOUB","NUM","DEC"].iter().any(|s|ty.contains(*s)) {
-            serde_json::Value::Number(serde_json::Number::from_f64(value.parse::<f64>().map_err(|_| ())?).ok_or(())?)
-        } else { serde_json::Value::String(value.to_owned()) };
+        let value = if !needs_value(op) { None } else {
+            if text.is_empty() {
+                return if s.grid.filter_extra.is_empty() { Ok(()) } else { Err(()) };
+            }
+            let ty = s.grid.column_type(col).unwrap_or_default().to_ascii_uppercase();
+            let scalar = matches!(operator, FilterOperator::Eq | FilterOperator::Ne
+                | FilterOperator::Gt | FilterOperator::Lt | FilterOperator::Gte | FilterOperator::Lte);
+            Some(if scalar && ty.contains("INT") {
+                serde_json::Value::from(text.parse::<i64>().map_err(|_| ())?)
+            } else if scalar && ["REAL","FLOA","DOUB","NUM","DEC"].iter().any(|s|ty.contains(*s)) {
+                serde_json::Value::Number(serde_json::Number::from_f64(text.parse::<f64>().map_err(|_| ())?).ok_or(())?)
+            } else { serde_json::Value::String(text.to_owned()) })
+        };
+        let column = s.grid.column_name(col).ok_or(())?.to_owned();
         let connector = if rows.is_empty() { None } else { connector };
-        rows.push(FilterCondition { column, operator, value: Some(value), connector }); Ok(())
+        rows.push(FilterCondition { column, operator, value, connector }); Ok(())
     };
     push(s.grid.filter_panel_column, s.grid.filter_panel_operator, &s.grid.filter_panel_value.text, None)?;
     for extra in &s.grid.filter_extra { push(extra.column, extra.operator, &extra.value.text, Some(extra.connector))?; }

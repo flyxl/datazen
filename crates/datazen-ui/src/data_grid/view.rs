@@ -815,6 +815,8 @@ fn filter_bar(
                 if super::filter_sql::panel_owner(s) == Some(owner) {
                     s.grid.filter_panel_value = rune::TextEdit::new(String::new());
                     s.grid.filter_extra.clear();
+                    s.grid.filter_panel_operator = 0;
+                    s.grid.filter_picker = None;
                     s.filter_editor = rune::TextEdit::new(String::new());
                     s.apply_filter();
                 }
@@ -844,8 +846,9 @@ fn filter_bar(
                         s.grid.filter_extra.push(super::filter_sql::Draft::new());
                     }
                 }).build(k).key("filter-add");
-            let controls = row().gap(6.0).items_center().min_w(0.0)
-                .child(column_button).child(operator).child(field);
+            let mut controls = row().gap(6.0).items_center().min_w(0.0)
+                .child(column_button).child(operator);
+            if super::filter_sql::needs_value(state.grid.filter_panel_operator) { controls = controls.child(field); }
             let mut body = col().gap(6.0).child(controls);
             if draft_plan.is_err() { body = body.child(text(t("filter.incomplete"))
                 .key("filter-structured-error").font(label_style()).color(muted)); }
@@ -863,7 +866,9 @@ fn filter_bar(
                     .on_press(move |s: &mut crate::AppState| {
                         if super::filter_sql::panel_owner(s) == Some(owner) && i < s.grid.filter_extra.len() { s.grid.filter_picker = None; s.grid.filter_extra.remove(i); }
                     }).build(k).key(format!("filter-condition-remove-{i}"));
-                body = body.child(row().gap(6.0).child(connector).child(column).child(operator).child(value).child(remove));
+                let mut line = row().gap(6.0).items_center().min_w(0.0).child(connector).child(column).child(operator);
+                if super::filter_sql::needs_value(extra.operator) { line = line.child(value); }
+                body = body.child(line.child(remove));
             }
             body = body.child(row().gap(6.0).child(add).child(col().grow(1.0))
                 .children(super::filter_sql::trigger(state, dark)).child(hide).child(apply));
