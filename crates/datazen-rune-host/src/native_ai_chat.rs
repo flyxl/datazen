@@ -23,7 +23,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::{LiveSession, RuntimeConnectionUseCases};
 use crate::{
-    ai_profiles::NativeAiProfileStore, backend::HostProfiles,
+    ai_profiles::NativeAiProfileStore,
+    backend::{HostProfiles, HostSessionBackend},
     native_approval_bridge::ApprovalBridge,
 };
 
@@ -58,7 +59,7 @@ impl NativeAiChat {
         session: Arc<Mutex<LiveSession>>,
         runtime: Arc<RuntimeConnectionUseCases>,
         profiles: Arc<HostProfiles>,
-        settings: Arc<Mutex<serde_json::Value>>,
+        execution_backend: Arc<HostSessionBackend>,
     ) -> Result<Self, ApprovalError> {
         let host = Arc::new(ReviewHost::new(
             data_dir,
@@ -68,7 +69,7 @@ impl NativeAiChat {
             session,
             runtime,
             profiles,
-            settings,
+            execution_backend,
         ));
         let decisions = Arc::downgrade(&host);
         approvals.install_ai_decisions(Arc::new(move |decision| {

@@ -48,6 +48,8 @@ use datazen_driver_api::{resource as dr, session as ds, ConnectionConfig, SslMod
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+pub(crate) mod profile_review;
+
 // ---------------------------------------------------------------------------
 // Profiles: the file store as the runtime's profile port
 // ---------------------------------------------------------------------------
@@ -367,6 +369,7 @@ struct HostResource {
 pub struct HostSessionBackend {
     registry: Arc<DriverRegistry>,
     service: ConnectionService,
+    pub(crate) profile_review: profile_review::ProfileReview,
     resources: RwLock<HashMap<String, Arc<HostResource>>>,
     /// The runtime's result sink, installed after construction (the runtime
     /// is built over this backend; the sink comes from the runtime it built).
@@ -381,6 +384,7 @@ impl HostSessionBackend {
         Self {
             registry,
             service,
+            profile_review: Default::default(),
             resources: RwLock::new(HashMap::new()),
             sink: OnceLock::new(),
         }
@@ -421,11 +425,13 @@ impl HostSessionBackend {
     /// The plaintext config for a connection, straight from the file store.
     async fn config(&self, connection_id: &str) -> Result<ConnectionConfig, rc::ProviderError> {
         let scope = crate::host_connection_scope();
-        self.service
+        let config = self.service
             .get(&scope, connection_id)
             .await
             .map_err(|error| rc::ProviderError::HostRejected(error.to_string()))?
-            .ok_or_else(|| rc::ProviderError::SessionNotFound("profile unavailable".into()))
+            .ok_or_else(|| rc::ProviderError::SessionNotFound("profile unavailable".into()))?;
+        self.profile_review.check(&config)?;
+        Ok(config)
     }
 
     async fn provider(
