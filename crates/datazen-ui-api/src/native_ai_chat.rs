@@ -14,6 +14,8 @@ pub struct NativeAiMessage {
 
 pub struct NativeAiChatRequest {
     pub language: BuiltinLanguage,
+    pub connection_id: Option<String>,
+    /// An explicit worksheet selection, when its driver exposes multiple choices.
     pub target: Option<NativeQueryDatabase>,
     pub agent: bool,
     pub messages: Vec<NativeAiMessage>,

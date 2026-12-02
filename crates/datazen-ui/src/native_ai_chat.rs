@@ -61,14 +61,10 @@ impl AppState {
                         })
                     })
                     .collect();
-                let target = self.query_database_target().or_else(|| {
-                    self.desktop
-                        .native_query_database_context()
-                        .map(|context| context.current)
-                });
                 let request = NativeAiChatRequest {
                     language: self.builtin_language(),
-                    target,
+                    connection_id: self.desktop_connection.clone(),
+                    target: self.query_database_target(),
                     agent: message.agent_mode == AiAgentMode::Agent,
                     messages,
                 };

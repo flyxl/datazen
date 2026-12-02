@@ -110,14 +110,25 @@ impl ReviewHost {
         &self.model_profiles
     }
 
-    pub(super) fn bind(&self, target: Option<&NativeQueryDatabase>) -> Option<Target> {
-        let target = target?;
-        if !safe_identity(&target.connection_id) || !safe_identity(&target.database) {
-            return None;
-        }
+    pub(super) fn bind(
+        &self,
+        expected_connection: Option<&str>,
+        selected: Option<NativeQueryDatabase>,
+    ) -> Option<Target> {
+        let expected_connection = expected_connection?;
         let live = self.session.lock().ok()?;
         let owner = QueuedSqlAdmission::snapshot(&live)?;
-        if !live.allows_query_database(target)
+        let database = match selected {
+            Some(selected) => selected,
+            None => NativeQueryDatabase {
+                connection_id: owner.connection.clone(),
+                database: live.database.clone()?,
+            },
+        };
+        if owner.connection != expected_connection
+            || !safe_identity(&database.connection_id)
+            || !safe_identity(&database.database)
+            || !matches_open_target(&live, &database)
             || !live
                 .driver
                 .as_ref()?
@@ -128,14 +139,14 @@ impl ReviewHost {
             return None;
         }
         Some(Target {
-            database: target.clone(),
+            database,
             owner: Arc::new(owner),
         })
     }
 
     fn still_attached(&self, target: &Target) -> bool {
         self.session.lock().is_ok_and(|live| {
-            live.allows_query_database(&target.database)
+            matches_open_target(&live, &target.database)
                 && QueuedSqlAdmission::snapshot(&live).as_ref() == Some(target.owner.as_ref())
         })
     }
@@ -494,4 +505,10 @@ fn safe_identity(value: &str) -> bool {
         && !value
             .chars()
             .any(|ch| ch.is_control() || matches!(ch, '/' | '\\'))
+}
+
+fn matches_open_target(live: &LiveSession, target: &NativeQueryDatabase) -> bool {
+    live.connection.as_deref() == Some(target.connection_id.as_str())
+        && (live.database.as_deref() == Some(target.database.as_str())
+            || live.allows_query_database(target))
 }
