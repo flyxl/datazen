@@ -359,4 +359,27 @@ mod tests {
         assert_eq!(r.reduce(5,drag(5,GraphDrag::Cancel)),Some(GraphAction::Move{node:"a".into(),position:at}));
         assert!(!r.gesture_active());
     }
+    #[test]
+    fn only_a_unique_visible_anchor_delivers_a_link_and_keyboard_also_works() {
+        let mut graph=GraphInteraction::default();
+        let source=anchor("customer");let destination=anchor("order");
+        let available:Rc<[GraphAnchor]>=vec![source.clone(),destination.clone()].into();
+        let event=|action| GraphEvent{owner:7,action};
+        graph.reduce(7,event(GraphAction::MeasureCanvas{rect:[0.,0.,500.,300.]}));
+        graph.reduce(7,event(GraphAction::MeasureAnchor{anchor:destination.clone(),rect:[300.,70.,22.,19.]}));
+        let drag=|phase,point,distance| event(GraphAction::DragAnchor{
+            from:source.clone(),phase,point,distance,available:available.clone()});
+        graph.reduce(7,drag(GraphDrag::Begin,[10.,20.],0.));
+        assert_eq!(graph.reduce(7,drag(GraphDrag::End,[308.,80.],40.)),Some(GraphAction::Link{
+            from:source.clone(),to:destination.clone(),
+        }));
+        graph.reduce(7,drag(GraphDrag::Begin,[10.,20.],0.));
+        assert_eq!(graph.reduce(7,drag(GraphDrag::Cancel,[308.,80.],40.)),None);
+        graph.reduce(7,drag(GraphDrag::Begin,[10.,20.],0.));
+        assert_eq!(graph.reduce(7,drag(GraphDrag::End,[700.,80.],700.)),None);
+        assert_eq!(graph.reduce(7,event(GraphAction::ActivateAnchor{anchor:source.clone()})),None);
+        assert_eq!(graph.reduce(7,event(GraphAction::ActivateAnchor{anchor:destination.clone()})),
+            Some(GraphAction::Link{from:source,to:destination}));
+    }
+
 }
