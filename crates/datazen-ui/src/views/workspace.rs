@@ -258,7 +258,13 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
     let mut strip = row().key("table-view-switcher").w_full().h(37.0).shrink()
         .fill(k.c.layer_02)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
+    let selected = state.tabs.selected().map(|tab| tab.id);
+    let bound = state.selected_bound_table();
     for (key, label, view) in tabs {
+        if bound.is_some() && !view.supported_by_bound_table() {
+            continue;
+        }
+        let mounted_owner = bound.cloned();
         let active = state.table_view == view;
         let mut tab = row().key(key).h(36.0).px(20.0).shrink().center_y()
             .role("button").label(label).checked(active).focusable(true)
@@ -269,7 +275,9 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
                     .color(if active { k.c.text_base } else { k.c.text_muted })
                     .a11y_hidden(),
             )
-            .on_press(move |state: &mut AppState| state.set_table_view(view));
+            .on_press(move |state: &mut AppState| {
+                state.set_mounted_table_view(selected, mounted_owner.as_ref(), view);
+            });
         if active {
             tab = tab.fill(k.c.page).child(
                 row().key(format!("{key}-active-indicator"))
