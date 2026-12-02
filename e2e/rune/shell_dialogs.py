@@ -67,7 +67,7 @@ class ShellDialogJourneys:
         ], until=13.3, size="960x640")
         self.assertFalse(visible(refused, key=dialog))
         self.expect_rendered(refused, key="query-loading")
-        self.expect_rendered(refused, key="shell-feedback")
+        self.expect_rendered(refused, text="The query could not be stopped.")
         self.assert_shell_focused(refused, editor)
         self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), original)
 

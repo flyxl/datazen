@@ -103,7 +103,7 @@ const pack = {
   'query.session.closeTabActiveExecutionTitle': '要关闭有查询正在运行的标签页吗？',
   'query.session.closeWindowActiveExecution': '仍有查询正在运行。要停止查询并关闭窗口吗？',
   'query.session.closeWindowActiveExecutionTitle': '要关闭仍有查询运行的窗口吗？',
-  'query.session.closeWindowStopFailed': '查询未能停止，窗口保持打开。',
+  'query.session.closeWindowStopFailed': '查询未能停止。',
   'query.session.closeTabActiveExecutionConfirm': '停止并关闭',
   'query.session.closeTabActiveExecutionMany': '此标签页有 {count} 个查询正在运行。仍要关闭吗？',
   'query.resultEditRequiresRefresh': '请先重新执行查询，再编辑这个保留的结果。',
