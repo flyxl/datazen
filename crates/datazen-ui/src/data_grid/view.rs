@@ -789,7 +789,7 @@ fn filter_bar(
         let bar = bar.child(quick);
         let Some(owner) = owner else { return bar; };
         use crate::components::{filter::{FilterCondition, FilterConditionChip, FilterConnector, FilterValue},
-            filter_editor::{FilterColumn, FilterEditor}};
+            filter_editor::{FilterColumn, FilterEditor, FilterPanelMode}};
         let columns: Vec<_> = (0..state.grid.cols).filter_map(|index|
             state.grid.column_name(index).map(|name| FilterColumn {
                 name: name.into(), column_type: state.grid.column_type(index).map(str::to_owned),
@@ -813,9 +813,16 @@ fn filter_bar(
             datazen_ui_api::FilterConnector::And => FilterConnector::And,
             datazen_ui_api::FilterConnector::Or => FilterConnector::Or,
         };
+        let any_scope = super::filter_sql::any_column_expansion(state, "");
         let editor = FilterEditor::<crate::AppState>::new(&columns, &applied, connection(state.structured_logic),
             &draft, connection(state.grid.filter_draft_logic), open)
             .loading(vm.loading)
+            .mode(state.grid.filter_mode)
+            .any_column(any_scope.searchable_columns.len(), any_scope.skipped_columns.len())
+            .host_state(&state.grid.filter_editor_host)
+            .host_mut(|s| &mut s.grid.filter_editor_host)
+            .on_mode_change(move |s, mode| super::filter_sql::set_mode(s, owner, mode))
+            .on_apply_any_column(move |s, value| super::filter_sql::apply_any_column(s, owner, &value))
             .on_open_change(move |s, open| super::filter_sql::set_panel(s, owner, open))
             .on_add(move |s, _| super::filter_sql::set_panel(s, owner, true))
             .on_clear(move |s| {
@@ -831,7 +838,7 @@ fn filter_bar(
                 }
             });
         let mut panel = col().key("native-table-filter").w_full().min_w(0.0);
-        if open {
+        if open && state.grid.filter_mode == FilterPanelMode::Structured {
             use rune_kit::{Button, ButtonVariant, ControlSize};
             let hide = Button::new(t("filter.collapse")).variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState|

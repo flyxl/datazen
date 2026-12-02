@@ -586,7 +586,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         }
         root = root.child(self.header_row(dark));
         if self.open {
-            root = root.child(body.unwrap_or_else(|| self.open_body(dark)));
+            root = root.child(match body {
+                Some(body) if self.mode_row_visible() => col().w_full().child(self.mode_row(dark)).child(body),
+                Some(body) => body,
+                None => self.open_body(dark),
+            });
         }
         Some(root)
     }
@@ -822,8 +826,16 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             input = input.disabled(true);
         }
         if let Some(host) = &self.host {
-            let host = Rc::clone(host);
-            input = input.on_edit(move |s: &mut S| &mut host(s).any_column_edit);
+            let editing = Rc::clone(host);
+            input = input.on_edit(move |s: &mut S| &mut editing(s).any_column_edit);
+            if let Some(apply) = self.on_apply_any_column.clone() {
+                let submitting = Rc::clone(host);
+                let loading = self.loading;
+                input = input.on_submit(move |s: &mut S, _| {
+                    let value = submitting(s).any_column_edit.text.clone();
+                    if !loading && !value.trim().is_empty() { apply(s, value); }
+                });
+            }
         }
         field = field.child(input.build(dark));
         let can_apply = !self.state_or_default().any_column_edit.text.trim().is_empty() && !self.loading;
