@@ -1,11 +1,13 @@
-use crate::native_transfer_state::{MigrationStep, NativeTool};
+use crate::native_schema_objects_state::SchemaObjectsForm;
+use crate::native_schema_tables::SchemaTables;
+use crate::native_transfer_state::{EndpointState, MigrationStep, NativeTool, NativeTransferState};
 use crate::state_def::AppState;
 use datazen_ui_api::{
     AdapterJob,
     native_migration_profiles::SchemaOptions,
-    native_schema_config::{Config, MISSING_TABLE},
-    native_schema_deploy::SchemaEndpoints,
-    native_transfer::{TransferChoice, TransferSide},
+    native_schema_config::{Config, MAX_BYTES, MISSING_TABLE},
+    native_schema_deploy::{ObjectCatalog, SchemaEndpoints},
+    native_transfer::{TransferCatalog, TransferChoice, TransferSide},
 };
 use rune::{FileDialogOptions, TextEdit, Tx};
 
@@ -16,14 +18,35 @@ pub(crate) const EXPORT_ACTION: &str = "schema-diff-export-config";
 pub(crate) struct SchemaConfigForm {
     pub import_open: bool,
     pub text: TextEdit,
+    pub text_height: Option<f32>,
     pub import_error: Option<String>,
     pub export_error: Option<String>,
     pub exported: bool,
     pub strict_object_restore: bool,
-    pending_import: Option<Config>,
+    pending_import: Option<Import>,
     pending_export: Option<ExportPhase>,
     export_epoch: u64,
     restore_export_focus: bool,
+}
+
+struct Import {
+    config: Config,
+    source: ImportCatalog,
+    target: ImportCatalog,
+    objects: Option<ImportObjects>,
+}
+
+struct ImportCatalog {
+    epoch: u32,
+    catalog: Option<TransferCatalog>,
+}
+
+struct ImportObjects {
+    epoch: u64,
+    endpoints: SchemaEndpoints,
+    source: Option<TransferCatalog>,
+    target: Option<TransferCatalog>,
+    tables: SchemaTables,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,25 +63,75 @@ impl SchemaConfigForm {
     pub fn exporting(&self) -> bool {
         self.pending_export.is_some()
     }
+
+    pub(crate) fn receive_catalog(
+        &mut self,
+        side: TransferSide,
+        epoch: u32,
+        result: Result<TransferCatalog, String>,
+    ) {
+        let Some(import) = &mut self.pending_import else { return };
+        let slot = match side {
+            TransferSide::Source => &mut import.source,
+            TransferSide::Target => &mut import.target,
+        };
+        if slot.epoch != epoch || slot.catalog.is_some() || import.objects.is_some() {
+            return;
+        }
+        match result {
+            Ok(catalog) => slot.catalog = Some(catalog),
+            Err(error) => self.reject(error),
+        }
+    }
+
+    pub(crate) fn awaiting_catalog(&self, side: TransferSide, epoch: u32) -> bool {
+        self.pending_import.as_ref().is_some_and(|import| {
+            let slot = match side {
+                TransferSide::Source => &import.source,
+                TransferSide::Target => &import.target,
+            };
+            slot.epoch == epoch
+        })
+    }
+
+    fn reject(&mut self, error: impl Into<String>) {
+        self.pending_import = None;
+        self.import_error = Some(error.into());
+    }
 }
 
 impl AppState {
     pub(crate) fn begin_schema_config_import(&mut self) {
         let state = &mut self.native_transfer;
-        if state.tool != NativeTool::SchemaDiff || state.busy() || state.profiles.busy() {
+        if state.tool != NativeTool::SchemaDiff
+            || state.step != MigrationStep::Plan
+            || state.busy()
+            || state.profiles.busy()
+            || state.schema_config.import_open
+            || state.schema_deployment.saving_profile
+        {
             return;
         }
         state.schema_config.import_open = true;
         state.schema_config.import_error = None;
         state.schema_config.text = TextEdit::default();
+        state.schema_config.text_height = None;
     }
 
     pub(crate) fn close_schema_config_import(&mut self, tx: &mut Tx) {
         let form = &mut self.native_transfer.schema_config;
+        form.pending_import = None;
         form.import_open = false;
         form.import_error = None;
         form.text = TextEdit::default();
         tx.focus(IMPORT_ACTION, true);
+    }
+
+    pub(crate) fn resize_schema_config_text(&mut self, height: f32) {
+        let form = &mut self.native_transfer.schema_config;
+        if form.import_open && !form.importing() {
+            form.text_height = Some(height);
+        }
     }
 
     pub(crate) fn schema_config_text(&mut self) -> &mut TextEdit {
@@ -69,107 +142,163 @@ impl AppState {
 
     pub(crate) fn apply_schema_config_import(&mut self) {
         let native = &self.native_transfer;
-        if !native.schema_config.import_open || native.busy() || native.profiles.busy() {
+        if !native.schema_config.import_open
+            || native.schema_config.importing()
+            || native.step != MigrationStep::Plan
+            || native.busy()
+            || native.profiles.busy()
+            || native.source.loading
+            || native.target.loading
+        {
             return;
         }
         let config = match Config::parse(&native.schema_config.text.text) {
             Ok(config) => config,
             Err(error) => {
-                self.native_transfer.schema_config.import_error =
-                    Some(crate::i18n::t(error).to_owned());
+                let text = &native.schema_config.text.text;
+                let message = (text.len() <= MAX_BYTES)
+                    .then(|| serde_json::from_str::<serde_json::Value>(text).err())
+                    .flatten()
+                    .map_or_else(|| error.to_owned(), |error| error.to_string());
+                self.native_transfer.schema_config.reject(message);
                 return;
             }
         };
         let profiles = self.visible_connections();
         let engine = |id: &str| {
-            profiles
-                .iter()
-                .find(|p| p.id == id)
-                .map(|p| p.engine.as_str())
+            profiles.iter().find(|profile| profile.id == id).map(|profile| profile.engine.as_str())
         };
-        if !matches!(
-            (engine(&config.source_connection_id), engine(&config.target_connection_id)),
-            (Some(source), Some(target)) if source == target && matches!(source, "sqlite" | "postgresql" | "mysql")
-        ) {
-            self.native_transfer.schema_config.import_error =
-                Some("Select two available saved connections of the same database engine.".into());
-            return;
-        }
-        let choices = [
-            (TransferSide::Source, config.source_connection_id.clone()),
-            (TransferSide::Target, config.target_connection_id.clone()),
-        ];
+        let sqlite = match (engine(&config.source_connection_id), engine(&config.target_connection_id)) {
+            (Some("sqlite"), Some("sqlite")) => true,
+            (Some("postgresql"), Some("postgresql")) | (Some("mysql"), Some("mysql")) => false,
+            _ => {
+                self.native_transfer.schema_config.reject(
+                    "Select two available saved connections of the same database engine.",
+                );
+                return;
+            }
+        };
+        // Starting a catalog read retires the host's old deployment review. Keep
+        // the previous selections until every imported selection has been verified.
         self.invalidate_schema_plan();
         let native = &mut self.native_transfer;
-        native.step = MigrationStep::Objects;
-        native.schema_objects.clear();
-        native.schema_config.import_open = false;
-        native.schema_config.text = TextEdit::default();
-        native.schema_config.pending_import = Some(config);
-        native.profiles.error = None;
-        native.profiles.status = None;
-        for (side, connection_id) in choices {
-            self.choose_transfer(
-                side,
-                TransferChoice {
-                    connection_id,
-                    table: None,
-                },
-            );
+        let source = native.source.reserve_catalog_epoch();
+        let target = native.target.reserve_catalog_epoch();
+        let jobs = [
+            (TransferSide::Source, source, &config.source_connection_id, &native.source),
+            (TransferSide::Target, target, &config.target_connection_id, &native.target),
+        ].map(|(side, epoch, id, previous)| {
+            let choice = TransferChoice { connection_id: id.clone(), table: None };
+            if sqlite {
+                let expected_file = previous.catalog.as_ref()
+                    .filter(|catalog| catalog.choice.connection_id == *id)
+                    .map(|catalog| catalog.identity.clone());
+                AdapterJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file }
+            } else {
+                AdapterJob::ReadNativeTransfer { epoch, side, choice, allow_sql: true }
+            }
+        });
+        native.schema_config.import_error = None;
+        native.schema_config.pending_import = Some(Import {
+            config,
+            source: ImportCatalog { epoch: source, catalog: None },
+            target: ImportCatalog { epoch: target, catalog: None },
+            objects: None,
+        });
+        for job in jobs {
+            if !self.desktop.begin_job(job) {
+                self.native_transfer.schema_config.reject("Could not start the schema catalog read.");
+                return;
+            }
         }
-        self.finish_schema_config_import();
     }
 
     pub(crate) fn finish_schema_config_import(&mut self) {
         let native = &mut self.native_transfer;
-        if native.source.loading || native.target.loading {
+        let Some(import) = &mut native.schema_config.pending_import else { return };
+        if import.objects.is_some() || import.source.catalog.is_none() || import.target.catalog.is_none() {
             return;
         }
-        let Some(config) = native.schema_config.pending_import.take() else {
+        let mut staged = NativeTransferState::default();
+        staged.source.catalog = import.source.catalog.take();
+        staged.target.catalog = import.target.catalog.take();
+        let verified = matches_previous_scope(&native.source, &staged.source, &import.config.source_connection_id)
+            && matches_previous_scope(&native.target, &staged.target, &import.config.target_connection_id)
+            && !staged.schema_cross_dialect();
+        let Some(endpoints) = staged.schema_endpoints().filter(|_| verified) else {
+            native.schema_config.reject("The saved connection scopes are no longer available.");
             return;
         };
-        if native.step != MigrationStep::Objects {
+        if !staged.restore_schema_tables(&import.config.tables, &import.config.target_only_tables) {
+            native.schema_config.reject(MISSING_TABLE);
             return;
         }
-        let verified = native.schema_endpoints().is_some_and(|endpoints| {
-            !native.schema_cross_dialect()
-                && endpoints.source.connection_id == config.source_connection_id
-                && endpoints.target.connection_id == config.target_connection_id
+        let epoch = native.schema_objects.picker.reserve_load();
+        import.objects = Some(ImportObjects {
+            epoch,
+            endpoints: endpoints.clone(),
+            source: staged.source.catalog,
+            target: staged.target.catalog,
+            tables: staged.schema_tables,
         });
-        if !verified {
-            self.reject_schema_config_import("The saved connection scopes are no longer available.");
-            return;
+        if !self.desktop.begin_job(AdapterJob::ReadNativeSchemaObjects { epoch, endpoints }) {
+            self.native_transfer.schema_config.reject("Could not start the schema object catalog read.");
         }
-        if !native.restore_schema_tables(&config.tables, &config.target_only_tables) {
-            self.reject_schema_config_import(MISSING_TABLE);
-            return;
-        }
+    }
 
+    pub(crate) fn schema_config_waits_for_objects(&self, epoch: u64) -> bool {
+        self.native_transfer.schema_config.pending_import.as_ref()
+            .and_then(|import| import.objects.as_ref())
+            .is_some_and(|objects| objects.epoch == epoch)
+    }
+
+    pub(crate) fn finish_schema_config_objects(
+        &mut self,
+        result: Result<(ObjectCatalog, ObjectCatalog), String>,
+    ) {
+        let native = &mut self.native_transfer;
+        let Some(import) = native.schema_config.pending_import.take() else { return };
+        let Some(objects) = import.objects else { return };
+        let config = import.config;
+        let installed = SchemaObjectsForm::restore_import(
+            &native.schema_objects,
+            objects.epoch,
+            objects.endpoints,
+            result,
+            (config.source_objects, config.target_objects),
+        );
+        let objects_form = match installed {
+            Ok(form) => form,
+            Err(error) => {
+                native.schema_config.reject(error);
+                return;
+            }
+        };
+        native.source.install_import_catalog(objects.source);
+        native.target.install_import_catalog(objects.target);
+        native.schema_tables = objects.tables;
+        native.schema_objects = objects_form;
+        native.schema_diff = None;
+        native.schema_error = None;
+        native.profiles.error = None;
+        native.profiles.status = None;
         native.profiles.schema_options = SchemaOptions {
             allow_destructive: config.allow_destructive,
             include_indexes: config.include_indexes,
             require_rollback: config.require_rollback,
             ..Default::default()
         };
-        let no_selection = config.tables.is_empty()
-            && config.target_only_tables.is_empty()
-            && config.source_objects.is_empty()
-            && config.target_objects.is_empty();
-        native.profiles.focus_action = Some(if no_selection {
-            "schema-diff-back"
-        } else {
+        let has_selection = native.schema_objects.has_selection()
+            || !config.tables.is_empty()
+            || !config.target_only_tables.is_empty();
+        native.profiles.focus_action = Some(if has_selection {
             "native-schema-compare"
+        } else {
+            "schema-diff-back"
         });
-        native.schema_config.strict_object_restore = true;
-        self.load_schema_objects(Some((config.source_objects, config.target_objects)), true);
-    }
-
-    fn reject_schema_config_import(&mut self, message: &str) {
-        let native = &mut self.native_transfer;
-        native.clear_schema_selection();
-        native.schema_objects.clear();
-        native.profiles.error = Some(message.into());
-        native.profiles.focus_action = Some("schema-diff-back");
+        native.schema_config.import_open = false;
+        native.schema_config.text = TextEdit::default();
+        native.step = MigrationStep::Objects;
     }
 
     fn current_schema_config(&self) -> Result<(SchemaEndpoints, Config), &'static str> {
@@ -284,6 +413,22 @@ impl AppState {
         }
     }
 }
+fn matches_previous_scope(
+    previous: &EndpointState,
+    proposed: &EndpointState,
+    connection_id: &str,
+) -> bool {
+    proposed.catalog.as_ref().is_some_and(|catalog| {
+        catalog.choice.connection_id == connection_id
+            && !catalog.identity.is_empty()
+            && previous.catalog.as_ref()
+                .filter(|earlier| earlier.choice.connection_id == connection_id)
+                .is_none_or(|earlier| {
+                    earlier.identity == catalog.identity && earlier.sql_scope == catalog.sql_scope
+                })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,8 +492,9 @@ mod tests {
         assert!(jobs.borrow().is_empty());
         state.schema_config_text().text = r#"{"version":2,"sourceConnectionId":"source","targetConnectionId":"target","tables":["entries","audit"],"targetOnlyTables":["archive"],"sourceObjects":[{"kind":"view","name":"entry_view"}],"allowDestructive":true,"includeIndexes":false,"requireRollback":true}"#.into();
         state.apply_schema_config_import();
-        assert!(!state.native_transfer.schema_config.import_open);
-        assert!(state.native_transfer.step == MigrationStep::Objects);
+        assert!(state.native_transfer.schema_config.import_open);
+        assert!(state.native_transfer.schema_config.importing());
+        assert!(state.native_transfer.step == MigrationStep::Plan);
         let queued = jobs.take();
         assert_eq!(queued.len(), 2);
         for job in queued {
@@ -384,6 +530,8 @@ mod tests {
         else {
             panic!("expected current selected scope object read")
         };
+        assert!(state.native_transfer.schema_config.import_open);
+        assert!(state.native_transfer.step == MigrationStep::Plan);
         assert_eq!(endpoints.source.identity, "source-file");
         assert_eq!(endpoints.target.identity, "target-file");
         state.deliver_host_job(AdapterDelivery::NativeSchemaObjectsRead {
@@ -421,6 +569,9 @@ mod tests {
         assert!(!native.profiles.schema_options.include_indexes);
         assert!(native.profiles.schema_options.require_rollback);
         assert!(native.profiles.error.is_none());
+        assert!(!native.schema_config.import_open);
+        assert!(native.schema_config.text.text.is_empty());
+        assert!(native.step == MigrationStep::Objects);
     }
 
     #[test]
@@ -431,11 +582,15 @@ mod tests {
         assert!(!native.schema_objects.has_selection());
         assert!(
             native
-                .profiles
-                .error
+                .schema_config
+                .import_error
                 .as_ref()
                 .is_some_and(|error| error.contains("missing"))
         );
+        assert!(native.schema_config.import_open);
+        assert!(!native.schema_config.importing());
+        assert!(native.schema_config.text.text.contains("entry_view"));
+        assert!(native.step == MigrationStep::Plan);
     }
 
     #[test]

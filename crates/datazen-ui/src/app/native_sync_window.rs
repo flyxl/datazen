@@ -235,9 +235,9 @@ fn poll_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
     false
 }
 
-fn poll_child(state: &mut AppState, _: f64, tx: &mut Tx) -> bool {
+fn poll_child(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let deliveries = state.desktop.poll_jobs();
-    let dirty = !deliveries.is_empty();
+    let dirty = !deliveries.is_empty() | state.native_transfer.tick_operation_error_copy(now);
     for delivery in deliveries {
         state.deliver_host_job(delivery);
     }
@@ -245,6 +245,7 @@ fn poll_child(state: &mut AppState, _: f64, tx: &mut Tx) -> bool {
     state.restore_schema_config_focus(tx);
     state.restore_transfer_mapping_focus(tx);
     state.restore_database_transfer_focus(tx);
+    state.restore_formal_sync_focus(tx);
     let transfer = &state.native_transfer;
     if transfer.previewing_sync
         || transfer.comparing_schema

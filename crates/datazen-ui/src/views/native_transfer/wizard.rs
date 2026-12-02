@@ -8,7 +8,6 @@ use crate::{
     native_transfer_state::{MigrationStep, NativeTool},
     state_def::AppState,
     ui::{
-        dialog::Dialog,
         kit::kit,
         theme::{app_theme, colors},
     },
@@ -89,8 +88,11 @@ pub(crate) fn view(
     let height = viewport.map_or(640.0, |rect| rect[3]);
     let content = body(state, step, dark, width, height, &mut layer);
     super::wizard_profiles::mount_error(state, dark, &mut layer);
+    if tool == NativeTool::Transfer {
+        super::wizard_transfer_dialogs::operation_error(state, dark, &mut layer);
+    }
     if tool == NativeTool::SyncPreview {
-        super::wizard_sync::mount_explanation(state, dark, &mut layer);
+        super::wizard_sync::mount_dialogs(state, dark, height, &mut layer);
     }
     let compact = matches!(step, Endpoints | Setup)
         || (tool == NativeTool::SchemaDiff && step == Objects)
@@ -213,7 +215,7 @@ fn body(
         Compare if tool == NativeTool::SchemaDiff => {
             wizard_schema::compare(state, dark, height - 238.0, width < 768.0)
         }
-        Plan if tool == NativeTool::SchemaDiff => wizard_schema::plan(state, dark, layer),
+        Plan if tool == NativeTool::SchemaDiff => wizard_schema::plan(state, dark, height, layer),
         Deploy if tool == NativeTool::SchemaDiff => wizard_schema::deploy(state, dark, height),
         Compare
             if tool == NativeTool::SyncPreview
@@ -281,57 +283,6 @@ fn objects(state: &AppState, dark: bool, width: f32) -> El {
         .child(tools)
         .children(state.desktop.supports_native_schema_deploy()
             .then(|| super::wizard_schema_objects::picker(state, dark, width < 1024.0)))
-}
-
-pub(super) fn transfer_confirmation(
-    state: &AppState,
-    dark: bool,
-    layer: &mut Vec<El>,
-    title: String,
-    execute: fn(&mut AppState, &mut Tx),
-) {
-    let c = colors(dark);
-    let close = |s: &mut AppState, tx: &mut Tx| {
-        s.native_transfer.confirm_open = false;
-        tx.focus("data-transfer-execute", true);
-    };
-    Dialog::new(
-        "data-transfer-execute-confirm-dialog",
-        t("transfer.executeConfirm.title"),
-    )
-    .open(state.native_transfer.confirm_open)
-    .fit()
-    .child(
-        text(title)
-            .font(TextStyle::new(14.0, 400.0).lh(20.0))
-            .color(c.fg)
-            .wrap(),
-    )
-    .footer(wizard_chrome::nav_button(
-        "native-transfer-no",
-        t("common.cancel"),
-        None,
-        false,
-        dark,
-        Some(close),
-    ))
-    .footer({
-        let mut k = wizard_chrome::primary_kit(dark);
-        k.c.hover = colors(dark).accent_hover;
-        let confirm = move |s: &mut AppState, tx: &mut Tx| {
-            s.native_transfer.confirm_open = false;
-            execute(s, tx);
-            tx.focus("data-transfer-back", true);
-        };
-        let button = rune_kit::Button::new(t("transfer.execute"))
-            .control_size(rune_kit::ControlSize::ExtraLarge)
-            .on_press_tx(confirm)
-            .build(&k)
-            .key("native-transfer-yes");
-        crate::ui::dialog::focused_enter(button, "native-transfer-yes".into(), confirm)
-    })
-    .on_close_tx(close)
-    .build(kit(dark), layer);
 }
 
 fn back_key(tool: NativeTool) -> &'static str {

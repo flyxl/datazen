@@ -51,7 +51,7 @@
 
 use std::time::Duration;
 
-use rune::{col, icon, row, text, El, Icon, Tx};
+use rune::{col, icon, row, text, El, Icon, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n;
@@ -187,6 +187,7 @@ pub struct CopyableError {
     message: String,
     copy_button: bool,
     mono: bool,
+    text_style: Option<TextStyle>,
     copied: bool,
     on_copy: Option<CopyBind>,
 }
@@ -198,6 +199,7 @@ impl CopyableError {
             message: message.into(),
             copy_button: false,
             mono: false,
+            text_style: None,
             copied: false,
             on_copy: None,
         }
@@ -212,6 +214,11 @@ impl CopyableError {
     /// Render in monospace (the React `<pre>` form).
     pub fn mono(mut self, mono: bool) -> Self {
         self.mono = mono;
+        self
+    }
+
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.text_style = Some(style);
         self
     }
 
@@ -259,9 +266,9 @@ impl CopyableError {
             .wrap_anywhere();
 
         msg = if self.mono {
-            msg.font(k.ty.mono)
+            msg.font(self.text_style.unwrap_or(k.ty.mono))
         } else {
-            msg.font(k.ty.text_xsmall)
+            msg.font(self.text_style.unwrap_or(k.ty.text_xsmall))
         };
 
         if self.copy_button {

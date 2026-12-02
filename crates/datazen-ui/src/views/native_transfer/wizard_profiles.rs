@@ -185,6 +185,9 @@ pub(super) fn view(
 }
 
 pub(super) fn mount_error(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+    if state.native_transfer.schema_deployment.saving_profile {
+        return;
+    }
     let Some(error) = state.native_transfer.profiles.error.as_deref() else {
         return;
     };

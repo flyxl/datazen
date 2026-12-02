@@ -11,6 +11,10 @@ pub(crate) struct Explanation {
 }
 
 impl Explanation {
+    pub(crate) fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     pub(crate) fn pending(&self) -> bool {
         self.opener.is_some() && self.result.is_none()
     }

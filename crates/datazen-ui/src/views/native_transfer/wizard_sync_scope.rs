@@ -23,15 +23,11 @@ pub(super) fn view(state: &AppState, table: &TablePair, dark: bool, layer: &mut 
         .as_ref()
         .filter(|metadata| metadata.table == *table)
     else {
-        return text(
-            form.error
-                .as_deref()
-                .unwrap_or_else(|| t("sync.inspecting")),
-        )
-        .key("data-sync-scope-status")
-        .font(k.ty.text_xsmall)
-        .color(k.c.text_muted)
-        .wrap();
+        return text(t("sync.inspecting"))
+            .key("data-sync-scope-status")
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_muted)
+            .wrap();
     };
     let empty = SourceDraft::default();
     let draft = native

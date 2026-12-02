@@ -252,6 +252,11 @@ impl AppState {
                 form.selected = Some(profile.revision);
                 form.rows = list;
                 form.status = Some("profile.saved");
+                if kind == Kind::Schema && state.schema_deployment.saving_profile {
+                    state.schema_deployment.saving_profile = false;
+                    form.name = TextEdit::default();
+                    form.focus_action = control_key(state.tool, "save");
+                }
             }
             Ok(Reply::Deleted(rows)) => {
                 form.selected = None;

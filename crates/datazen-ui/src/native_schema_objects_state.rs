@@ -37,6 +37,45 @@ impl SchemaObjectsForm {
         self.restore = None;
     }
 
+    pub(crate) fn restore_import(
+        previous: &Self,
+        epoch: u64,
+        endpoints: SchemaEndpoints,
+        result: Result<(ObjectCatalog, ObjectCatalog), String>,
+        selection: ObjectSelection,
+    ) -> Result<Self, String> {
+        let mut form = Self { picker: previous.picker.clone(), ..Self::default() };
+        if let Some(error) = form.install(epoch, Some(endpoints), result?, Some(selection)) {
+            return Err(error);
+        }
+        Ok(form)
+    }
+
+    fn install(
+        &mut self,
+        epoch: u64,
+        endpoints: Option<SchemaEndpoints>,
+        (source_catalog, target_catalog): (ObjectCatalog, ObjectCatalog),
+        restore: Option<ObjectSelection>,
+    ) -> Option<String> {
+        let catalog = self.picker.on_load_answer(
+            epoch,
+            dialog_catalog(source_catalog),
+            dialog_catalog(target_catalog),
+        )?;
+        self.installed = endpoints;
+        let (source, target) = restore?;
+        let source: Vec<_> = source.into_iter().filter_map(to_vm).collect();
+        let target: Vec<_> = target.into_iter().filter_map(to_vm).collect();
+        let missing = self.picker.restore_selection(&catalog, &source, &target);
+        (missing.missing_source + missing.missing_target != 0).then(|| {
+            format!(
+                "Saved objects are missing from the selected scopes (source {}, target {}).",
+                missing.missing_source, missing.missing_target,
+            )
+        })
+    }
+
     pub fn selected(&self) -> ObjectSelection {
         let to_actions = |objects: Vec<Identity>| objects.into_iter().map(to_port).collect();
         (
@@ -73,6 +112,19 @@ fn to_vm(object: SchemaObject) -> Option<Identity> {
     })
 }
 
+fn dialog_catalog(catalog: ObjectCatalog) -> (Vec<Identity>, Vec<(SchemaDiffObjectKindVm, String)>) {
+    (
+        catalog.objects.into_iter().filter_map(to_vm).collect(),
+        catalog
+            .errors
+            .into_iter()
+            .filter_map(|(kind, message)| {
+                Some((SchemaDiffObjectKindVm::from_wire_str(&kind)?, message))
+            })
+            .collect(),
+    )
+}
+
 impl NativeTransferState {
     pub(crate) fn schema_endpoints(&self) -> Option<SchemaEndpoints> {
         let resolve = |catalog: &TransferCatalog| SchemaEndpoint {
@@ -99,8 +151,6 @@ impl NativeTransferState {
             engine(&endpoints.source) != engine(&endpoints.target)
         })
     }
-
-
 }
 
 impl AppState {
@@ -139,6 +189,10 @@ impl AppState {
         epoch: u64,
         result: Result<(ObjectCatalog, ObjectCatalog), String>,
     ) {
+        if self.schema_config_waits_for_objects(epoch) {
+            self.finish_schema_config_objects(result);
+            return;
+        }
         let state = &mut self.native_transfer;
         let endpoints = state.schema_endpoints();
         let form = &mut state.schema_objects;
@@ -148,8 +202,18 @@ impl AppState {
         form.pending = None;
         let restore = form.restore.take();
         let strict = std::mem::take(&mut state.schema_config.strict_object_restore);
-        let catalogs = match result {
-            Ok(value) => value,
+        match result {
+            Ok(catalogs) => {
+                if let Some(error) = form.install(epoch, endpoints, catalogs, restore) {
+                    if strict {
+                        form.picker.select_all(ObjectSide::Source, false);
+                        form.picker.select_all(ObjectSide::Target, false);
+                        state.clear_schema_selection();
+                        state.profiles.focus_action = Some("schema-diff-back");
+                    }
+                    state.profiles.error = Some(error);
+                }
+            }
             Err(error) => {
                 form.error = Some(error);
                 form.picker.clear();
@@ -159,44 +223,6 @@ impl AppState {
                     }
                     state.profiles.focus_action = Some("native-schema-object-retry");
                 }
-                return;
-            }
-        };
-        let dialog_catalog = |catalog: ObjectCatalog| {
-            (
-                catalog.objects.into_iter().filter_map(to_vm).collect(),
-                catalog
-                    .errors
-                    .into_iter()
-                    .filter_map(|(kind, message)| {
-                        Some((SchemaDiffObjectKindVm::from_wire_str(&kind)?, message))
-                    })
-                    .collect(),
-            )
-        };
-        let Some(catalog) = form.picker.on_load_answer(
-            epoch,
-            dialog_catalog(catalogs.0),
-            dialog_catalog(catalogs.1),
-        ) else {
-            return;
-        };
-        form.installed = endpoints;
-        if let Some((source, target)) = restore {
-            let source: Vec<_> = source.into_iter().filter_map(to_vm).collect();
-            let target: Vec<_> = target.into_iter().filter_map(to_vm).collect();
-            let missing = form.picker.restore_selection(&catalog, &source, &target);
-            if missing.missing_source + missing.missing_target != 0 {
-                if strict {
-                    form.picker.select_all(ObjectSide::Source, false);
-                    form.picker.select_all(ObjectSide::Target, false);
-                    state.clear_schema_selection();
-                    state.profiles.focus_action = Some("schema-diff-back");
-                }
-                state.profiles.error = Some(format!(
-                    "Saved objects are missing from the selected scopes (source {}, target {}).",
-                    missing.missing_source, missing.missing_target,
-                ));
             }
         }
     }

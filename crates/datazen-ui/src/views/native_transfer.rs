@@ -24,6 +24,7 @@ mod wizard_sync;
 mod wizard_sync_objects;
 mod wizard_sync_scope;
 mod wizard_transfer_ddl;
+mod wizard_transfer_dialogs;
 mod wizard_transfer_source;
 mod wizard_transfer_views;
 pub(crate) use wizard_sync_objects::sync_tables_for_profile;

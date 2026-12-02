@@ -24,6 +24,20 @@ pub(crate) struct EndpointState {
 }
 
 impl EndpointState {
+    pub(crate) fn reserve_catalog_epoch(&mut self) -> u32 {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.epoch
+    }
+
+    pub(crate) fn install_import_catalog(&mut self, catalog: Option<TransferCatalog>) {
+        *self = Self {
+            active: catalog.as_ref().map(|catalog| catalog.choice.clone()),
+            catalog,
+            epoch: self.epoch,
+            ..Default::default()
+        };
+    }
+
     pub fn selected_column(&self) -> Option<&str> {
         self.catalog
             .as_ref()?
@@ -101,6 +115,7 @@ pub(crate) struct NativeTransferState {
     pub(crate) standalone_target_picker: bool,
     pub(crate) transfer_mapping_focus: Option<bool>,
     pub(crate) confirm_open: bool,
+    pub(crate) operation_error_copy_until: Option<f64>,
     pub(crate) history: Option<MigrationHistoryLoad>,
     pub(crate) history_epoch: u64,
     pub(crate) history_reconciling: bool,
@@ -130,6 +145,14 @@ pub(crate) struct NativeTransferState {
 }
 
 impl NativeTransferState {
+    pub(crate) fn tick_operation_error_copy(&mut self, now: f64) -> bool {
+        if self.operation_error_copy_until.is_some_and(|until| now >= until) {
+            self.operation_error_copy_until = None;
+            return true;
+        }
+        false
+    }
+
     pub fn side(&self, side: TransferSide) -> &EndpointState {
         match side {
             TransferSide::Source => &self.source,
@@ -201,6 +224,7 @@ impl NativeTransferState {
             || self.sql_file.busy()
             || self.schema_deployment.busy()
             || self.schema_objects.busy()
+            || self.schema_config.importing()
             || self.formal_sync.busy()
     }
 
@@ -266,6 +290,10 @@ impl NativeTransferState {
         side: TransferSide,
         result: Result<TransferCatalog, String>,
     ) {
+        if self.schema_config.awaiting_catalog(side, epoch) {
+            self.schema_config.receive_catalog(side, epoch, result);
+            return;
+        }
         let needs_scope = self.tool == NativeTool::SyncPreview && self.needs_sync_scope_review();
         let endpoint = self.side_mut(side);
         if epoch != endpoint.epoch || !endpoint.loading || endpoint.schema_request {
@@ -324,6 +352,10 @@ impl NativeTransferState {
         side: TransferSide,
         result: Result<TransferCatalog, SqliteSchemaCatalogFailure>,
     ) {
+        if self.schema_config.awaiting_catalog(side, epoch) {
+            self.schema_config.receive_catalog(side, epoch, result.map_err(|error| error.message));
+            return;
+        }
         let endpoint = self.side_mut(side);
         if epoch != endpoint.epoch || !endpoint.loading || !endpoint.schema_request {
             return;

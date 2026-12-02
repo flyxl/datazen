@@ -307,6 +307,7 @@ mod query_execution_target;
 mod query_toolbar_width;
 mod result_workspace;
 mod result_workspace_index;
+pub mod native_dashboard_delete;
 pub mod schema_object_search;
 mod schema_tree;
 pub mod server_status_trends;
@@ -3586,6 +3587,27 @@ pub trait DesktopAdapter {
         _id: &str,
     ) -> Result<Option<NativeDashboardReadback>, NativeDashboardCatalogError> {
         Err(NativeDashboardCatalogError::Unsupported)
+    }
+
+    /// The stock dashboard can open a confirmation for a persisted row.
+    fn supports_native_dashboard_delete(&self) -> bool {
+        false
+    }
+
+    /// Review the exact visible entity without writing dashboard data.
+    fn prepare_native_dashboard_delete(
+        &self,
+        _target: &native_dashboard_delete::Target,
+    ) -> Result<native_dashboard_delete::Review, native_dashboard_delete::Error> {
+        Err(native_dashboard_delete::Error::Unavailable)
+    }
+
+    /// Apply only the review belonging to the currently confirmed catalog.
+    fn confirm_native_dashboard_delete(
+        &mut self,
+        _review: &native_dashboard_delete::Review,
+    ) -> Result<(), native_dashboard_delete::Error> {
+        Err(native_dashboard_delete::Error::Unavailable)
     }
 
     /// Whether this receipt names a supported, completed native query result.

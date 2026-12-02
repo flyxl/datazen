@@ -9,7 +9,8 @@ use crate::{
 };
 
 use super::super::{
-    wizard, wizard_chrome::nav_button, wizard_sql_file, wizard_transfer_source, worker_error,
+    wizard, wizard_chrome::nav_button, wizard_sql_file, wizard_transfer_dialogs,
+    wizard_transfer_source, worker_error,
 };
 use super::{caption, mono, muted};
 
@@ -25,8 +26,8 @@ pub(in crate::views::native_transfer) fn preview(
         return contents.child(muted(t("common.loading"), dark).role("status"));
     }
     if form.active {
-        if let Some(source) = draft.source.catalog.as_ref() {
-            return file_preview(contents, state, source, dark, layer);
+        if draft.source.catalog.is_some() {
+            return file_preview(contents, state, dark, layer);
         }
         return contents.children(
             form.error
@@ -49,7 +50,6 @@ pub(in crate::views::native_transfer) fn preview(
             )
             .children(scope.map(|scope| wizard_transfer_source::preview_details(scope, dark))),
         );
-        wizard::transfer_confirmation(state, dark, layer, summary, |s, _| s.start_transfer());
     } else if !worker_error::mount(state, dark, layer) {
         contents = contents.children(
             draft
@@ -64,7 +64,6 @@ pub(in crate::views::native_transfer) fn preview(
 fn file_preview(
     mut panel: El,
     state: &AppState,
-    source: &datazen_ui_api::native_transfer::TransferCatalog,
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
@@ -77,12 +76,6 @@ fn file_preview(
         );
     }
     if let Some(review) = &form.review {
-        let scopes = form.table_mappings(source);
-        let scope = scopes
-            .iter()
-            .map(|mapping| format!("{} → {}", mapping.source_table, mapping.target_table))
-            .collect::<Vec<_>>()
-            .join(" · ");
         let mode = match state.native_transfer.profiles.transfer_options.write_mode {
             TransferWriteMode::Insert => "insert",
             TransferWriteMode::TruncateInsert => "truncateInsert",
@@ -124,14 +117,11 @@ fn file_preview(
                 .then(|| wizard_transfer_source::preview_details(&table.source_selection, dark)),
             )
         }));
-        wizard::transfer_confirmation(
+        wizard_transfer_dialogs::confirm(
             state,
             dark,
             layer,
-            form.destination.as_ref().map_or_else(
-                || scope.clone(),
-                |destination| destination.display_name.clone(),
-            ),
+            review.tables.iter().map(|table| (table.source_table.as_str(), table.target_table.as_str())),
             |s, _| s.run_transfer_sql_file(),
         );
     }

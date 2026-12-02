@@ -34,6 +34,7 @@ pub(crate) struct DatabaseForm {
     pub ddl: DdlDrafts,
     pub applied: Option<Applied>,
     pub error: Option<String>,
+    pub operation_error_open: bool,
     pub reviewing: bool,
     pub running: bool,
     pub cancellation_requested: bool,
@@ -60,6 +61,7 @@ impl Default for DatabaseForm {
             ddl: DdlDrafts::default(),
             applied: None,
             error: None,
+            operation_error_open: false,
             reviewing: false,
             running: false,
             cancellation_requested: false,
@@ -80,6 +82,7 @@ impl DatabaseForm {
         self.ddl.rejected_source = None;
         self.applied = None;
         self.error = None;
+        self.operation_error_open = false;
         self.focus = None;
     }
 
@@ -610,6 +613,7 @@ impl AppState {
     fn submit_database_transfer(&mut self, request: Request, tx: &mut Tx) {
         let form = &mut self.native_transfer.database_transfer;
         form.error = None;
+        form.operation_error_open = false;
         form.ddl.rejected_source = None;
         form.applied = None;
         form.cancellation_requested = false;
@@ -675,7 +679,11 @@ impl AppState {
                     "data-transfer-back".to_owned()
                 };
                 form.error = Some(error);
-                form.focus = Some((key, true));
+                if form.ddl.rejected_source.is_some() {
+                    form.focus = Some((key, true));
+                } else {
+                    form.operation_error_open = true;
+                }
             }
             _ => {}
         }

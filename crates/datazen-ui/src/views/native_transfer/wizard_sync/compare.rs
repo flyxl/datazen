@@ -1,8 +1,8 @@
-use datazen_ui_api::native_data_sync::{Operation, PAGE_SIZE, ReviewRow};
+use datazen_ui_api::native_data_sync::{Operation, PAGE_SIZE, Page, ReviewRow};
 use rune::{El, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
-use super::{FILTERS, card, count, error, label, nav_button};
+use super::{FILTERS, card, count, label, nav_button};
 use crate::{
     i18n::t,
     state_def::AppState,
@@ -23,8 +23,7 @@ pub(in crate::views::native_transfer) fn compare(
             .children(
                 form.busy()
                     .then(|| label(t("common.loading"), dark).role("status")),
-            )
-            .children(error(state, dark));
+            );
     };
     let [inserts, updates, deletes] = comparison
         .tables
@@ -138,7 +137,7 @@ pub(in crate::views::native_transfer) fn compare(
                 .as_deref()
                 .map(|reason| label(reason, dark).color(c.warning)),
         )
-        .children(error(state, dark))
+
 }
 
 fn copy_report(state: &mut AppState, tx: &mut Tx) {
@@ -242,7 +241,7 @@ fn row_detail(state: &AppState, dark: bool) -> El {
         .children(
             page.rows
                 .iter()
-                .map(|change| change_row(state, dark, columns, change)),
+                .map(|change| change_row(state, dark, page, columns, change)),
         );
     let scroll = col()
         .key("data-sync-rows-scroll")
@@ -379,16 +378,19 @@ fn column_headers(columns: &[String], dark: bool) -> El {
         )
 }
 
-fn change_row(state: &AppState, dark: bool, columns: &[String], review: &ReviewRow) -> El {
+fn change_row(state: &AppState, dark: bool, page: &Page, columns: &[String], review: &ReviewRow) -> El {
     let id = review.id;
     let change = &review.change;
+    let operation = change.operation;
+    let enabled = state.formal_sync_operation_enabled(operation);
+    let plan = page.plan.clone();
+    let table = page.table.clone();
     let c = colors(dark);
-    let options = &state.native_transfer.profiles.sync_options;
-    let (enabled, ink) = match change.operation {
-        Operation::Insert => (options.insert, c.success),
-        Operation::Update => (options.update, c.accent),
-        Operation::Delete => (options.delete, c.danger),
-        Operation::Unchanged => (false, c.fg_muted),
+    let ink = match operation {
+        Operation::Insert => c.success,
+        Operation::Update => c.accent,
+        Operation::Delete => c.danger,
+        Operation::Unchanged => c.fg_muted,
     };
     let key = change
         .key
@@ -405,10 +407,7 @@ fn change_row(state: &AppState, dark: bool, columns: &[String], review: &ReviewR
             )
             .disabled(!enabled)
             .on_toggle(move |s: &mut AppState| {
-                let selected = &mut s.native_transfer.formal_sync.selected;
-                if !selected.remove(&id) {
-                    selected.insert(id);
-                }
+                s.toggle_formal_sync_row(&plan, &table, id, operation);
             })
             .build(kit(dark))
             .w(18.0)
