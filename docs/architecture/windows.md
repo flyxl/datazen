@@ -65,6 +65,12 @@ materialize `onboarding = { completed: false, version: 1 }`（显示旅程）；
 E2E：`e2e/specs/journeys/onboarding-journey.ts`（`pnpm e2e:onboarding`）；其余 suite 由 `e2e/wdio.conf.ts`
 的 bootstrap 显式置 `onboarding.completed = true` 以绕过旅程。
 
+### 1.2 Rune 主窗口
+
+Rune 标题栏保留系统窗口按钮和应用两侧控件的位置。标题在整个窗口的中心线上，两侧按占用空间较大的一侧等宽留白，过长时省略。Settings 返回进入时所在的工作区。
+
+连接工作区在工具栏和内容区之间显示一条横向滚动的标签栏，最后一个标签关闭时收起。方向键、Home 和 End 通过同一选择入口激活标签并将其滚入视口。拖动 Navigator 分隔条调整左栏宽度，查询有结果时可以调整编辑器和结果区的高度。React 基线的连接标签栏无拖动重排入口，主内容区只挂载一个活动面板。切换数据表标签时先释放旧表数据，再等待新标签自己的读取结果。
+
 ## 2. Rust 端窗口创建
 
 子窗口通过 Rust 命令 `create_sub_window`（`crates/datazen-desktop/src/commands/window.rs`）创建：

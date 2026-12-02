@@ -176,9 +176,14 @@ impl AppState {
     }
 
     pub(crate) fn can_context_close_query_tab(&self, id: u32) -> bool {
-        if self.active != Section::Workspace || self.native_kv.is_some() || self.connect_loading.is_some()
-            || !self.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query)
-        { return false; }
+        self.active == Section::Workspace && self.native_kv.is_none() && self.connect_loading.is_none()
+            && self.query_tab_draft_is_pristine(id)
+    }
+
+    pub(crate) fn query_tab_draft_is_pristine(&self, id: u32) -> bool {
+        if !self.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query) {
+            return false;
+        }
         if self.query_editor_tabs.active == Some(id) {
             self.sql.is_pristine_empty()
         } else {
