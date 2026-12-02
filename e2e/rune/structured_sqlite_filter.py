@@ -60,6 +60,8 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
         tap(6.6,'filter-condition-column-0'),tap(6.9,'filter-condition-column-0'),
         tap(7.2,'filter-condition-operator-0'),tap(7.5,'filter-condition-operator-0'),
         tap(7.8,'filter-condition-value-0'),type_text(8.1,'10'),tap(8.5,'filter-apply')]
+    incomplete = capture('incomplete',setup[:11],7.1)
+    assert visible(incomplete,key='filter-structured-error') and not nodes(incomplete,'filter-apply')[0]['focusable']
     grid(capture('and-grid',setup,9.1),['alpha17'])
     sql_key='filter-preview-sql'
     data_key='filter-sql-preview-data-text'
@@ -78,5 +80,10 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-structured-') as d:
         assert oracle.execute(text_at(or_preview,'filter-sql-preview-exact-count-text')).fetchone()==(3,)
     close = capture('escape-focus',apply_or+[tap(11.2,sql_key),esc(12)],12.7)
     assert not visible(close,key='filter-sql-preview-dialog') and nodes(close,sql_key)[0]['focused']
+    remove = apply_or+[tap(11.2,'filter-condition-remove-0')]
+    grid(capture('dirty-remove',remove,11.9),['delta91','alpha17','beta05'])
+    remove += [tap(12.1,'filter-apply')]
+    grid(capture('remove-applied',remove,12.9),['delta91','alpha17'])
+    grid(capture('clear',remove+[tap(13.1,'filter-clear')],13.9),['delta91','alpha17','beta05','charlie21'])
     receipt['andSql'], receipt['orSql'] = and_sql,or_sql
     (out/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')

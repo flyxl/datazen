@@ -855,10 +855,13 @@ fn filter_bar(
             let controls = row().gap(6.0).items_center().min_w(0.0)
                 .child(column_button).child(operator).child(field);
             let mut body = col().gap(6.0).child(controls);
+            if draft_plan.is_err() { body = body.child(text(t("filter.incomplete"))
+                .key("filter-structured-error").font(label_style()).color(muted)); }
             for (i, extra) in state.grid.filter_extra.iter().enumerate() {
                 let label = state.grid.column_name(extra.column).unwrap_or("-");
                 let connector = Button::new(extra.connector.as_str().to_ascii_uppercase()).variant(ButtonVariant::Neutral)
                     .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
+                        if super::filter_sql::panel_owner(s) != Some(owner) { return; }
                         if let Some(r) = s.grid.filter_extra.get_mut(i) {
                             use datazen_ui_api::FilterConnector::{And,Or};
                             r.connector = if r.connector == And { Or } else { And };
@@ -866,12 +869,13 @@ fn filter_bar(
                     }).build(k).key(format!("filter-condition-connector-{i}"));
                 let column = Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
                     .on_press(move |s: &mut crate::AppState| {
-                        if s.grid.cols > 0 {
+                        if super::filter_sql::panel_owner(s) == Some(owner) && s.grid.cols > 0 {
                             if let Some(r) = s.grid.filter_extra.get_mut(i) { r.column = (r.column + 1) % s.grid.cols; }
                         }
                     }).build(k).key(format!("filter-condition-column-{i}"));
                 let operator = Button::new(operators[extra.operator].0).variant(ButtonVariant::Neutral)
                     .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
+                        if super::filter_sql::panel_owner(s) != Some(owner) { return; }
                         if let Some(r) = s.grid.filter_extra.get_mut(i) {
                             r.operator = (r.operator + 1) % operators.len();
                         }
@@ -883,7 +887,7 @@ fn filter_bar(
                     .height(28.0).grow().border(1.0,k.c.border_base).label(label).build(dark);
                 let remove = Button::new(t("common.remove")).variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
                     .on_press(move |s: &mut crate::AppState| {
-                        if i < s.grid.filter_extra.len() { s.grid.filter_extra.remove(i); }
+                        if super::filter_sql::panel_owner(s) == Some(owner) && i < s.grid.filter_extra.len() { s.grid.filter_extra.remove(i); }
                     }).build(k).key(format!("filter-condition-remove-{i}"));
                 body = body.child(row().gap(6.0).child(connector).child(column).child(operator).child(value).child(remove));
             }
