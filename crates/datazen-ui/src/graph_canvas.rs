@@ -315,7 +315,8 @@ pub fn render_decorated_graph<S:'static>(
                     for badge in badges {
                         cell = cell.child(row().gap(0.0).center_y().px(3.0).radius(3.0)
                             .fill(badge.color.alpha(0.16))
-                            .child(text(badge.label).font(rune::tok::TextStyle::new(9.0, 700.0)).color(badge.color)));
+                            .child(text(badge.label).key(format!("{prefix}-badge-{id}-{i}-{}", badge.label))
+                                .font(rune::tok::TextStyle::new(9.0, 700.0)).color(badge.color)));
                     }
                 }
                 if let Some(checked)=c.checked {
@@ -381,6 +382,23 @@ mod tests {
             selected:false,removable:false }
     }
     fn anchor(node:&str)->GraphAnchor { GraphAnchor{node:node.into(),column:Some("id".into())} }
+    #[test]
+    fn decorated_card_anchor_and_fit_use_the_same_metrics() {
+        let m = GraphMetrics { width: 260.0, header: 36.0, row: 24.0, footer: 2.0 };
+        let edge = GraphEdge { id: "fk".into(), from: anchor("a"), to: anchor("b"),
+            label: None, selectable: false, selected: false };
+        let graph = GraphView { owner: 1, key_prefix: "er".into(), viewport: GraphViewport::default(),
+            nodes: vec![node("a", 0.0, 0.0), node("b", 370.0, 60.0)], edges: vec![edge.clone()], armed: None };
+        let line = edge_points_with(&graph, &edge, m).unwrap();
+        assert_eq!(line.first(), Some(&[260.0, 48.0]));
+        assert_eq!(line.last(), Some(&[370.0, 108.0]));
+        assert_eq!(graph.nodes[0].height_with(m), 62.0);
+        let fit = GraphViewport::fit_with([639.0, 464.0], &graph.nodes, m);
+        assert!(fit.pan_x >= 23.9);
+        assert!((fit.pan_x + 630.0 * fit.zoom) <= 615.1);
+        assert_eq!(edge_points(&graph, &edge).unwrap()[0], [CARD_WIDTH, HEADER + ROW * 0.5]);
+    }
+
     #[test]
     fn anchor_geometry_moves_with_card_and_ignores_forged_columns() {
         let edges=vec![GraphEdge{id:"edge".into(),from:anchor("a"),to:anchor("b"),label:None,selected:false,selectable:false}];
