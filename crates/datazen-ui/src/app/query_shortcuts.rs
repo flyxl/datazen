@@ -7,6 +7,7 @@ use crate::{native_query_format::parse_format_chord, state_def::AppState, types:
 
 const NEW_QUERY: Chord = Chord::new(ChordKey::Char('n')).with(ChordMod::Primary);
 const CLOSE_TAB: Chord = Chord::new(ChordKey::Char('w')).with(ChordMod::Primary);
+const CLOSE_WINDOW: Chord = CLOSE_TAB.with(ChordMod::Shift);
 pub(super) const SAVE_QUERY: Chord = Chord::new(ChordKey::Char('s')).with(ChordMod::Primary);
 const SAVE_QUERY_BINDING: &str = "Mod-s";
 
@@ -126,6 +127,16 @@ pub(super) fn add_vertical_carets(state: &mut AppState, ev: &KeyEvent, tx: &mut 
         }
     }
     // The stock binding prevents fallback even at the document edge.
+    true
+}
+
+pub(super) fn close_window(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if cfg!(target_arch = "wasm32") || !CLOSE_WINDOW.matches_tx(ev, tx) {
+        return false;
+    }
+    if !state.format_before_tab_close(ev, tx) && !tx.key_repeat() {
+        state.request_main_window_close(tx);
+    }
     true
 }
 

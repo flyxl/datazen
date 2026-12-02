@@ -73,6 +73,9 @@ parley = { version = "=0.12.0", default-features = false, features = ["std", "co
 skrifa = "=0.44.0"
 resvg = { version = "=0.45.1", default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+
 [dev-dependencies]
 # T043-S1: `futures::executor::block_on` drives the exporter's async
 # `plan_export` in tests (the UI crate is otherwise synchronous).

@@ -110,6 +110,7 @@ pub fn running_execution_close_host(state: &AppState, dark: bool) -> Vec<El> {
             request,
             state.running_close_epoch,
             state.running_close_sql_copied_until.is_some(),
+            state.running_close_targets_window(),
             dark,
         )
         .build(kit(dark), &mut layer);
@@ -127,17 +128,25 @@ fn running_close_dialog(
     request: &RunningExecutionCloseRequest,
     epoch: u64,
     copied: bool,
+    window: bool,
     dark: bool,
 ) -> Dialog {
     // React's message branch: the plural sentence names the count.
-    let message = if request.running_panes > 1 {
+    let message = if window {
+        t("query.session.closeWindowActiveExecution").to_owned()
+    } else if request.running_panes > 1 {
         t("query.session.closeTabActiveExecutionMany")
             .replace("{count}", &request.running_panes.to_string())
     } else {
         t("query.session.closeTabActiveExecution").to_owned()
     };
 
-    Dialog::new("running-close-dialog", t("query.session.closeTabActiveExecutionTitle"))
+    let title = t(if window {
+        "query.session.closeWindowActiveExecutionTitle"
+    } else {
+        "query.session.closeTabActiveExecutionTitle"
+    });
+    Dialog::new("running-close-dialog", title)
         .open(true)
         .open_epoch(epoch)
         // React's `max-w-lg` on the packages/ui Dialog.

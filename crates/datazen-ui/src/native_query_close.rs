@@ -6,14 +6,19 @@ use rune::Tx;
 
 use crate::{state_def::AppState, types::Section, views::RunningExecutionCloseRequest};
 
-struct TabCloseIntent {
-    targets: Vec<u32>,
+enum CloseTarget {
+    Tabs(Vec<u32>),
+    Window,
+}
+
+struct CloseIntent {
+    target: CloseTarget,
     workspace: Rc<()>,
     connection: Option<String>,
     session_generation: Option<u32>,
 }
 
-impl TabCloseIntent {
+impl CloseIntent {
     fn is_current(&self, state: &AppState) -> bool {
         state.connect_loading.is_none()
             && Rc::ptr_eq(&self.workspace, &state.query_editor_tabs.tab_session)
@@ -28,7 +33,7 @@ pub(crate) struct NativeQuery {
     sql: String,
     stop_requested: bool,
     close_after_stop: bool,
-    close_intent: Option<TabCloseIntent>,
+    close_intent: Option<CloseIntent>,
 }
 
 impl NativeQuery {
@@ -75,14 +80,29 @@ impl AppState {
     }
 
     pub(crate) fn maybe_confirm_running_tab_close(&mut self, id: u32) -> bool {
-        self.ask_before_closing_running_tab(id, vec![id])
+        self.ask_before_closing_running_query(id, CloseTarget::Tabs(vec![id]))
     }
 
     pub(crate) fn ask_before_closing_tab_batch(&mut self, running: u32, targets: Vec<u32>) {
-        self.ask_before_closing_running_tab(running, targets);
+        self.ask_before_closing_running_query(running, CloseTarget::Tabs(targets));
     }
 
-    fn ask_before_closing_running_tab(&mut self, id: u32, targets: Vec<u32>) -> bool {
+    pub(crate) fn request_main_window_close(&mut self, tx: &mut Tx) {
+        if let Some(tab) = self.native_query.as_ref().map(|query| query.tab) {
+            self.ask_before_closing_running_query(tab, CloseTarget::Window);
+        } else {
+            tx.close_window();
+        }
+    }
+
+    pub(crate) fn running_close_targets_window(&self) -> bool {
+        self.native_query
+            .as_ref()
+            .and_then(|query| query.close_intent.as_ref())
+            .is_some_and(|intent| matches!(intent.target, CloseTarget::Window))
+    }
+
+    fn ask_before_closing_running_query(&mut self, id: u32, target: CloseTarget) -> bool {
         let Some(query) = self.native_query.as_mut().filter(|q| q.tab == id) else {
             return false;
         };
@@ -94,8 +114,8 @@ impl AppState {
                 .find(|tab| tab.id == id)
                 .map(|tab| tab.title.clone())
                 .unwrap_or_default();
-            query.close_intent = Some(TabCloseIntent {
-                targets,
+            query.close_intent = Some(CloseIntent {
+                target,
                 workspace: self.query_editor_tabs.tab_session.clone(),
                 connection: self.desktop_connection.clone(),
                 session_generation: self.navigator_value_search_session_generation,
@@ -144,8 +164,15 @@ impl AppState {
             query.stop_requested = true;
             query.close_after_stop |= close_after;
         } else {
-            query.close_intent = None;
-            self.query_action_notice("Unable to request a stop for this query.");
+            let window = query
+                .close_intent
+                .take()
+                .is_some_and(|intent| matches!(intent.target, CloseTarget::Window));
+            if window {
+                self.shell_feedback.stop_failed();
+            } else {
+                self.query_action_notice("Unable to request a stop for this query.");
+            }
         }
     }
 
@@ -157,8 +184,15 @@ impl AppState {
         {
             query.stop_requested = false;
             query.close_after_stop = false;
-            query.close_intent = None;
-            self.query_action_notice("The database did not accept the query stop.");
+            let window = query
+                .close_intent
+                .take()
+                .is_some_and(|intent| matches!(intent.target, CloseTarget::Window));
+            if window {
+                self.shell_feedback.stop_failed();
+            } else {
+                self.query_action_notice("The database did not accept the query stop.");
+            }
         }
     }
 
@@ -175,7 +209,10 @@ impl AppState {
 
     pub(crate) fn finish_running_query_in_window(&mut self, generation: u32, tx: &mut Tx) {
         let focus_owner = self.workspace_focus_owner(tx);
-        self.finish_running_query(generation, true);
+        if self.finish_running_query(generation, true) {
+            tx.close_window();
+            return;
+        }
         if self.active == Section::Workspace
             && self.connect_loading.is_none()
             && focus_owner.is_some_and(|id| !self.tabs.tabs().iter().any(|tab| tab.id == id))
@@ -209,16 +246,16 @@ impl AppState {
         None
     }
 
-    pub(crate) fn finish_running_query(&mut self, generation: u32, terminal: bool) {
+    pub(crate) fn finish_running_query(&mut self, generation: u32, terminal: bool) -> bool {
         if self
             .native_query
             .as_ref()
             .is_none_or(|q| q.generation != generation)
         {
-            return;
+            return false;
         }
         let Some(query) = self.native_query.take() else {
-            return;
+            return false;
         };
         if self
             .running_close_request
@@ -237,21 +274,31 @@ impl AppState {
                     if self.query_generation == generation {
                         self.next_query_generation();
                     }
-                    self.complete_running_tab_close(query.tab, intent);
+                    match intent.target {
+                        CloseTarget::Tabs(targets) => {
+                            self.complete_running_tab_close(query.tab, targets)
+                        }
+                        CloseTarget::Window => return true,
+                    }
                 }
+            } else if query
+                .close_intent
+                .is_some_and(|intent| matches!(intent.target, CloseTarget::Window))
+            {
+                self.shell_feedback.stop_failed();
             } else {
                 self.query_action_notice(
                     "Unable to confirm the query stopped. The tab is still open.",
                 );
             }
         }
+        false
     }
 
-    fn complete_running_tab_close(&mut self, running: u32, intent: TabCloseIntent) {
+    fn complete_running_tab_close(&mut self, running: u32, targets: Vec<u32>) {
         // Revalidate the original targets before changing selection. New
         // tabs and text edited while the stop was in flight must survive.
-        let clean: Vec<_> = intent
-            .targets
+        let clean: Vec<_> = targets
             .into_iter()
             .filter(|id| *id == running || self.tab_is_clean_for_context_close(*id))
             .collect();
@@ -280,6 +327,37 @@ mod tests {
 
     fn ids(state: &AppState) -> Vec<u32> {
         state.tabs.tabs().iter().map(|tab| tab.id).collect()
+    }
+
+    #[test]
+    fn cancelling_window_close_keeps_the_exact_running_query_and_tabs() {
+        let (mut state, tabs) = tabs_with_running_query();
+        state.request_main_window_close(&mut Tx::default());
+        assert!(state.running_close_targets_window());
+        assert_eq!(
+            state
+                .running_close_request
+                .as_ref()
+                .map(|ask| ask.pane_id.as_str()),
+            Some("8")
+        );
+        state.answer_running_execution_close(false);
+        assert!(!state.running_close_targets_window());
+        assert!(state.native_query_running_in(tabs[1]));
+        assert_eq!(ids(&state), tabs);
+    }
+
+    #[test]
+    fn only_the_exact_confirmed_terminal_releases_a_window_close() {
+        for (generation, terminal, expected) in
+            [(7, true, false), (8, false, false), (8, true, true)]
+        {
+            let (mut state, tabs) = tabs_with_running_query();
+            state.request_main_window_close(&mut Tx::default());
+            state.answer_running_execution_close(true);
+            assert_eq!(state.finish_running_query(generation, terminal), expected);
+            assert_eq!(ids(&state), tabs);
+        }
     }
 
     #[test]
