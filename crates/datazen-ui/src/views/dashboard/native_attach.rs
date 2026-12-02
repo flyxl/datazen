@@ -83,7 +83,7 @@ impl AppState {
         let identity = self.workflow_saved_panel_ids.get(&run.id).cloned()
             .zip(self.workflow_add_dashboard.provenance.get(&run.id).cloned());
         let Some((workflow_id, run_id)) = identity else {
-            self.workflow_add_dashboard.dialog.begin_open();
+            self.begin_dashboard_attach();
             self.fail_dashboard_attach("dashboard.nativeAttachNoCapture");
             return;
         };
@@ -104,7 +104,7 @@ impl AppState {
     }
 
     fn load_dashboard_attach_choices(&mut self) {
-        self.workflow_add_dashboard.dialog.begin_open();
+        self.begin_dashboard_attach();
         match self.desktop.list_native_dashboard_boards() {
             Ok(boards) => {
                 let dialog = &mut self.workflow_add_dashboard.dialog;
@@ -115,6 +115,12 @@ impl AppState {
             }
             Err(_) => self.fail_dashboard_attach("dashboard.nativeCatalogError"),
         }
+    }
+
+    fn begin_dashboard_attach(&mut self) {
+        crate::i18n::with_language(self.builtin_language(), || {
+            self.workflow_add_dashboard.dialog.begin_open();
+        });
     }
 
     pub fn close_add_to_dashboard(&mut self) {
