@@ -11,6 +11,39 @@ const ROW: f32 = 19.0;
 const MIN_ZOOM: f32 = 0.3;
 const MAX_ZOOM: f32 = 2.0;
 
+/// Keep ER's React Flow camera contract separate from every other consumer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GraphViewportPolicy {
+    #[default]
+    Standard,
+    EntityRelationship,
+}
+impl GraphViewportPolicy {
+    fn limits(self) -> (f32, f32) {
+        match self {
+            Self::Standard => (MIN_ZOOM, MAX_ZOOM),
+            Self::EntityRelationship => (0.1, 10.0),
+        }
+    }
+
+    fn wheel(self, viewport: GraphViewport, modified: bool, delta: [f32; 2], at: [f32;2]) -> GraphViewport {
+        if self == Self::EntityRelationship || modified {
+            viewport.zoom_for(self, (-delta[1] * 0.003).exp(), at[0], at[1])
+        } else {
+            GraphViewport { pan_x: viewport.pan_x-delta[0], pan_y: viewport.pan_y-delta[1], ..viewport }
+        }
+    }
+
+    fn fit_padding(self, extent: f32) -> f32 {
+        if self == Self::EntityRelationship {
+            // XYFlow fitView default padding .1, on each side.
+            ((extent - extent / 1.1) * 0.5).floor()
+        } else {
+            24.0
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GraphMetrics {
     pub width: f32,
@@ -33,9 +66,13 @@ impl Default for GraphViewport {
 }
 impl GraphViewport {
     pub fn zoom_at(self, factor: f32, x: f32, y: f32) -> Self {
+        self.zoom_for(GraphViewportPolicy::Standard, factor, x, y)
+    }
+    pub fn zoom_for(self, policy: GraphViewportPolicy, factor: f32, x: f32, y: f32) -> Self {
         if !factor.is_finite() || factor <= 0.0 { return self; }
-        let old = self.zoom.clamp(MIN_ZOOM, MAX_ZOOM);
-        let zoom = (old * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+        let (min, max) = policy.limits();
+        let old = self.zoom.clamp(min, max);
+        let zoom = (old * factor).clamp(min, max);
         let ratio = zoom / old;
         Self { zoom, pan_x: x - (x - self.pan_x) * ratio, pan_y: y - (y - self.pan_y) * ratio }
     }
@@ -43,6 +80,9 @@ impl GraphViewport {
         Self::fit_with(size, nodes, GraphMetrics::default())
     }
     pub fn fit_with(size: [f32; 2], nodes: &[GraphNode], metrics: GraphMetrics) -> Self {
+        Self::fit_for(GraphViewportPolicy::Standard, size, nodes, metrics)
+    }
+    pub fn fit_for(policy: GraphViewportPolicy, size: [f32; 2], nodes: &[GraphNode], metrics: GraphMetrics) -> Self {
         let Some(n) = nodes.first() else { return Self::default(); };
         let (mut l, mut t, mut r, mut b) = (n.position.x,n.position.y,n.position.x,n.position.y);
         for n in nodes {
@@ -51,9 +91,22 @@ impl GraphViewport {
         }
         let [w,h]=size;
         if !w.is_finite() || !h.is_finite() || w<=0.0 || h<=0.0 { return Self::default(); }
-        let zoom=((w-48.0).max(1.0)/(r-l).max(1.0)).min((h-48.0).max(1.0)/(b-t).max(1.0))
-            .clamp(MIN_ZOOM,MAX_ZOOM);
-        Self { zoom, pan_x:(w-(r+l)*zoom)*0.5, pan_y:(h-(b+t)*zoom)*0.5 }
+        let [px, py] = [policy.fit_padding(w), policy.fit_padding(h)];
+        let (min, max) = policy.limits();
+        let zoom = ((w-2.0*px).max(1.0)/(r-l).max(1.0))
+            .min((h-2.0*py).max(1.0)/(b-t).max(1.0)).clamp(min,max);
+        let mut pan_x = (w-(r+l)*zoom)*0.5;
+        let mut pan_y = (h-(b+t)*zoom)*0.5;
+        if policy == GraphViewportPolicy::EntityRelationship {
+            // The reference compensates only for a side whose actual fit
+            // padding fell short (normally zero except at the clamp).
+            let [left, right, top, bottom] =
+                [(l*zoom+pan_x).floor(), (w-r*zoom-pan_x).floor(),
+                 (t*zoom+pan_y).floor(), (h-b*zoom-pan_y).floor()];
+            pan_x += (px-left).max(0.0) - (px-right).max(0.0);
+            pan_y += (py-top).max(0.0) - (py-bottom).max(0.0);
+        }
+        Self { zoom, pan_x, pan_y }
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +150,7 @@ pub struct GraphPalette { pub background:Color, pub card:Color, pub text:Color, 
 #[derive(Default)]
 pub struct GraphDecorations {
     pub metrics: GraphMetrics,
+    pub viewport_policy: GraphViewportPolicy,
     pub heading_fill: Option<Color>,
     pub border: Option<Color>,
     pub edge: Option<Color>,
@@ -178,6 +232,9 @@ impl GraphInteraction {
     pub fn fit(&self,nodes:&[GraphNode])->GraphViewport { GraphViewport::fit(self.size,nodes) }
     /// Refuse stale gestures; the consumer supplies the current owner, not the captured owner.
     pub fn reduce(&mut self,current:u64,event:GraphEvent)->Option<GraphAction>{
+        self.reduce_for(GraphViewportPolicy::Standard, current, event)
+    }
+    pub fn reduce_for(&mut self,policy:GraphViewportPolicy,current:u64,event:GraphEvent)->Option<GraphAction>{
         if event.owner!=current{return None;}
         if self.owner!=Some(current){self.reset();self.owner=Some(current);}
         match event.action {
@@ -225,7 +282,8 @@ impl GraphInteraction {
                 phase=>{
                     let Some(DragOrigin::Node(id,origin,z))=&self.drag else{return None;};
                     if *id!=node{return None;}
-                    let position=if phase==GraphDrag::Cancel{*origin}else{GraphPoint{x:origin.x+delta.x/z.max(MIN_ZOOM),y:origin.y+delta.y/z.max(MIN_ZOOM)}};
+                    let scale=z.max(policy.limits().0);
+                    let position=if phase==GraphDrag::Cancel{*origin}else{GraphPoint{x:origin.x+delta.x/scale,y:origin.y+delta.y/scale}};
                     if phase==GraphDrag::Cancel{self.drag=None;}
                     Some(GraphAction::Move{node,position})
                 }
@@ -337,8 +395,9 @@ fn dotted_background(color:Color,size:[f32;2],view:GraphViewport)->Option<Shape>
 }
 
 fn render_minimap<S:'static>(view:&GraphView, style:&GraphMinimapStyle, metrics:GraphMetrics,
-    viewport_size:[f32;2], event:GraphEventHandler<S>,
+    viewport_size:[f32;2], policy:GraphViewportPolicy, event:GraphEventHandler<S>,
     search_tones:&HashMap<String,GraphSearchTone>)->Option<El>{
+
     if viewport_size[0]<390.0||viewport_size[1]<255.0{return None;}
     let size=[200.0_f32.min(viewport_size[0]*0.33),150.0_f32.min(viewport_size[1]*0.35)];
     let map=minimap::Minimap::new(&view.nodes,metrics,size)?;
@@ -363,11 +422,11 @@ fn render_minimap<S:'static>(view:&GraphView, style:&GraphMinimapStyle, metrics:
         .fill(style.background).border(1.0,style.nodes).clip_soft(0.0)
         .child(canvas(shape).w_full().h_full().a11y_hidden())
         .on_drag(move |s,d,tx|emit(&event,s,tx,owner,GraphAction::DragMinimap{
-            initial:viewport,target:map.center([d.x,d.y],viewport_size,viewport.zoom),phase:phase(d),
+            initial:viewport,target:map.center([d.x,d.y],viewport_size,viewport.zoom,policy),phase:phase(d),
         }))
         .on_wheel(move |s,e,tx|{
             let zoom=viewport.zoom*(-e.dy*0.003).exp();
-            if let Some(viewport)=map.center([e.x,e.y],viewport_size,zoom){
+            if let Some(viewport)=map.center([e.x,e.y],viewport_size,zoom,policy){
                 emit(&wheel,s,tx,owner,GraphAction::Viewport{viewport});true
             }else{false}
         }))
@@ -384,6 +443,7 @@ pub fn render_decorated_graph<S:'static>(
 ) -> El {
     let owner=view.owner;let viewport=view.viewport;let prefix=&view.key_prefix;
     let m=decor.metrics;
+    let policy=decor.viewport_policy;
     let available:Rc<[GraphAnchor]>=view.nodes.iter().filter(|n|n.summary.is_none())
         .flat_map(|node|node.columns.iter().filter(|column|column.linkable)
             .map(move |column|GraphAnchor{node:node.id.clone(),column:Some(column.id.clone())}))
@@ -599,7 +659,7 @@ pub fn render_decorated_graph<S:'static>(
             .size((p.start.x-p.end.x).abs()+6.0,(p.start.y-p.end.y).abs()+6.0));
     }
     if let (Some(size),Some(style))=(decor.viewport_size,decor.minimap.as_ref()){
-        layers.extend(render_minimap(view,style,m,size,port.event.clone(),&decor.search_tones));
+        layers.extend(render_minimap(view,style,m,size,policy,port.event.clone(),&decor.search_tones));
     }
     let pan=port.event.clone();let measure=port.event.clone();let wheel=port.event.clone();let pinch=port.event.clone();
     col().key(format!("{prefix}-canvas")).w_full().h_full().clip_soft(0.0).fill(palette.background)
@@ -611,12 +671,11 @@ pub fn render_decorated_graph<S:'static>(
             if !refresh_measure { tx.live_only(); }
         })
         .on_wheel(move |s,e,tx|{
-            let adjusted=if e.mods.cmd||e.mods.ctrl{viewport.zoom_at((-e.dy*0.003).exp(),e.x,e.y)}
-                else{GraphViewport{pan_x:viewport.pan_x-e.dx,pan_y:viewport.pan_y-e.dy,..viewport}};
+            let adjusted=policy.wheel(viewport,e.mods.cmd||e.mods.ctrl,[e.dx,e.dy],[e.x,e.y]);
             emit(&wheel,s,tx,owner,GraphAction::Viewport{viewport:adjusted});true
         })
         .on_magnify(move |s,e,tx|{
-            emit(&pinch,s,tx,owner,GraphAction::Viewport{viewport:viewport.zoom_at(1.0+e.delta,e.x,e.y)});true
+            emit(&pinch,s,tx,owner,GraphAction::Viewport{viewport:viewport.zoom_for(policy,1.0+e.delta,e.x,e.y)});true
         })
         .children(layers)
 }
@@ -643,16 +702,58 @@ mod tests {
     }
 
     #[test]
+    fn er_camera_matches_pinned_fit_padding_and_manual_extrema_without_changing_qb() {
+        let er = GraphViewportPolicy::EntityRelationship;
+        let standard = GraphViewportPolicy::Standard;
+        let metrics = GraphMetrics { width: 260.0, header: 36.0, row: 24.0, footer: 2.0 };
+        let pair = [node("a", 0.0, 0.0), node("b", 370.0, 50.0)];
+        let fit = GraphViewport::fit_for(er, [639.0, 464.0], &pair, metrics);
+        assert!((fit.zoom - 581.0 / 630.0).abs() < 0.001);
+        assert!((fit.pan_x - 29.0).abs() < 1.1);
+        let default_fit = GraphViewport::fit_with([639.0, 464.0], &pair, metrics);
+        assert!((default_fit.zoom - 591.0 / 630.0).abs() < 0.001);
+
+        let v = GraphViewport::default();
+        let at = [450.0, 200.0];
+        let low = v.zoom_for(er, 0.01, at[0], at[1]);
+        let high = v.zoom_for(er, 99.0, at[0], at[1]);
+        assert_eq!((low.zoom, high.zoom), (0.1, 10.0));
+        assert_eq!(v.zoom_at(0.01, at[0], at[1]).zoom, 0.3);
+        assert_eq!(v.zoom_at(99.0, at[0], at[1]).zoom, 2.0);
+        assert!(((at[0] - low.pan_x) / low.zoom - at[0]).abs() < 0.001);
+        assert!(((at[1] - high.pan_y) / high.zoom - at[1]).abs() < 0.001);
+        assert_eq!(GraphViewport::fit_for(er, [10.0, 10.0], &pair, metrics).zoom, 0.1);
+        assert_eq!(GraphViewport::fit_for(er, [10_000.0, 10_000.0], &pair, metrics).zoom, 10.0);
+        // Bare wheel magnifies ER rather than panning; preserve QB behavior.
+        assert!(er.wheel(v, false, [0.0, -120.0], at).zoom > 1.0);
+        let qb = standard.wheel(v, false, [0.0, -120.0], at);
+        assert_eq!(qb.zoom, 1.0);
+        assert_eq!(qb.pan_y, 120.0);
+
+        // At 0.1 zoom a 6px pointer drag corresponds to 60 world units.
+        let mut route = GraphInteraction::default();
+        let event = |phase| GraphEvent { owner: 3, action: GraphAction::DragNode {
+            node: "a".into(), position: GraphPoint::default(), zoom: low.zoom, phase,
+            delta: GraphPoint { x: 6.0, y: 0.0 },
+        }};
+        assert!(route.reduce_for(er, 3, event(GraphDrag::Begin)).is_none());
+        match route.reduce_for(er, 3, event(GraphDrag::Move)).unwrap() {
+            GraphAction::Move { position, .. } => assert!((position.x-60.0).abs() < 0.01),
+            _ => panic!("drag must return a move"),
+        }
+    }
+
+    #[test]
     fn minimap_tracks_real_cards_and_viewport_and_cancel_restores_camera() {
         let nodes = vec![node("a",0.0,0.0), node("b",300.0,120.0)];
         let map = minimap::Minimap::new(&nodes, GraphMetrics::default(), [200.0,150.0]).unwrap();
         let page = [639.0,464.0];
         let initial = GraphViewport::default();
-        let target = map.center(map.project([300.0,120.0]),page,2.0).unwrap();
+        let target = map.center(map.project([300.0,120.0]),page,2.0,GraphViewportPolicy::Standard).unwrap();
         assert!((target.pan_x-(page[0]/2.0-600.0)).abs()<0.01);
         assert!((target.pan_y-(page[1]/2.0-240.0)).abs()<0.01);
         assert_ne!(map.rectangle(initial,page),map.rectangle(target,page));
-        assert_eq!(map.center([f32::NAN,0.0],page,1.0),None);
+        assert_eq!(map.center([f32::NAN,0.0],page,1.0,GraphViewportPolicy::Standard),None);
         let mut state = GraphInteraction::default();
         let event = |phase| GraphEvent { owner:7, action:GraphAction::DragMinimap { initial,target:Some(target),phase } };
         assert_eq!(state.reduce(7,event(GraphDrag::Begin)),Some(GraphAction::Viewport{viewport:target}));

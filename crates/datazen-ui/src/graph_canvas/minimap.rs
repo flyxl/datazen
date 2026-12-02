@@ -1,6 +1,6 @@
 //! Math for the reusable viewport navigator. It uses the same world extents
 //! and card dimensions as fit, anchors, and dragging.
-use super::{GraphMetrics, GraphNode, GraphViewport, MAX_ZOOM, MIN_ZOOM};
+use super::{GraphMetrics, GraphNode, GraphViewport, GraphViewportPolicy};
 
 #[derive(Clone, Copy)]
 pub(super) struct Minimap {
@@ -37,10 +37,11 @@ impl Minimap {
         [self.offset[0]+(world[0]-self.left)*self.scale, self.offset[1]+(world[1]-self.top)*self.scale]
     }
 
-    pub(super) fn center(self, map_point: [f32;2], viewport_size: [f32;2], zoom: f32) -> Option<GraphViewport> {
+    pub(super) fn center(self, map_point: [f32;2], viewport_size: [f32;2], zoom: f32, policy: GraphViewportPolicy) -> Option<GraphViewport> {
         if !map_point.iter().chain(viewport_size.iter()).all(|n| n.is_finite())
             || viewport_size.iter().any(|&n| n<=0.0) || !zoom.is_finite() { return None; }
-        let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        let (min, max) = policy.limits();
+        let zoom = zoom.clamp(min, max);
         let world = [
             self.left + (map_point[0].clamp(0.0,self.size[0])-self.offset[0])/self.scale,
             self.top + (map_point[1].clamp(0.0,self.size[1])-self.offset[1])/self.scale,
