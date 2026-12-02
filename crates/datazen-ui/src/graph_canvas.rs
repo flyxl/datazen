@@ -201,7 +201,8 @@ pub enum GraphAction {
     MeasureCanvas{rect:[f32;4]}, MeasureAnchor{anchor:GraphAnchor,rect:[f32;4]},
     DragAnchor{from:GraphAnchor,phase:GraphDrag,point:[f32;2],distance:f32,available:Rc<[GraphAnchor]>},
     DragNode{node:String,position:GraphPoint,zoom:f32,phase:GraphDrag,delta:GraphPoint},
-    DragViewport{viewport:GraphViewport,phase:GraphDrag,delta:GraphPoint},
+    DragViewport{viewport:GraphViewport,phase:GraphDrag,delta:GraphPoint,point:[f32;2]},
+    DoublePressViewport{viewport:GraphViewport},
     DragMinimap{initial:GraphViewport,target:Option<GraphViewport>,phase:GraphDrag},
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +220,7 @@ pub struct GraphPort<S:'static> { pub event:GraphEventHandler<S>, pub decorate_n
 pub struct GraphInteraction {
     owner:Option<u64>, size:[f32;2], canvas:[f32;4], anchors:HashMap<GraphAnchor,[f32;4]>,
     drag:Option<DragOrigin>, pub armed:Option<GraphAnchor>, link_preview:Option<GraphLinkPreview>,
+    canvas_click_release:Option<[f32;2]>,
 }
 enum DragOrigin { Node(String,GraphPoint,f32), Viewport(GraphViewport), Minimap(GraphViewport), Anchor(GraphAnchor) }
 impl GraphInteraction {
@@ -288,10 +290,22 @@ impl GraphInteraction {
                     Some(GraphAction::Move{node,position})
                 }
             },
-            GraphAction::DragViewport{viewport,phase,delta}=>match phase {
-                GraphDrag::Begin=>{self.link_preview=None;self.drag=Some(DragOrigin::Viewport(viewport));None}
+            GraphAction::DragViewport{viewport,phase,delta,point}=>match phase {
+                GraphDrag::Begin=>{
+                    self.link_preview=None;self.canvas_click_release=None;
+                    self.drag=Some(DragOrigin::Viewport(viewport));None
+                }
                 GraphDrag::End=>{
-                    if matches!(&self.drag, Some(DragOrigin::Viewport(_))) { self.drag=None; }
+                    if matches!(&self.drag, Some(DragOrigin::Viewport(_))) {
+                        self.drag=None;
+                        // Rune dispatches same-target Drag Up immediately before
+                        // an actual primary, non-moving DoublePress. Retain only
+                        // that releasable local point; a canvas drag never pairs.
+                        self.canvas_click_release=(policy == GraphViewportPolicy::EntityRelationship
+                            && delta.x.hypot(delta.y)<=4.0 && point.iter().all(|v| v.is_finite())
+                            && point[0]>=0.0 && point[0]<self.size[0]
+                            && point[1]>=0.0 && point[1]<self.size[1]).then_some(point);
+                    }
                     None
                 }
                 phase=>{
@@ -300,6 +314,10 @@ impl GraphInteraction {
                     if phase!=GraphDrag::Cancel{viewport.pan_x+=delta.x;viewport.pan_y+=delta.y;}else{self.drag=None;}
                     Some(GraphAction::Viewport{viewport})
                 }
+            },
+            GraphAction::DoublePressViewport{viewport} if policy==GraphViewportPolicy::EntityRelationship=>{
+                let [x,y]=self.canvas_click_release.take()?;
+                Some(GraphAction::Viewport{viewport:viewport.zoom_for(policy,2.0,x,y)})
             },
             GraphAction::DragMinimap{initial,target,phase}=>match phase {
                 GraphDrag::Begin=>{
@@ -674,9 +692,9 @@ pub fn render_decorated_graph<S:'static>(
         layers.extend(render_minimap(view,style,m,size,policy,port.event.clone(),&decor.search_tones));
     }
     let pan=port.event.clone();let measure=port.event.clone();let wheel=port.event.clone();let pinch=port.event.clone();
-    col().key(format!("{prefix}-canvas")).w_full().h_full().clip_soft(0.0).fill(palette.background)
+    let root = col().key(format!("{prefix}-canvas")).w_full().h_full().clip_soft(0.0).fill(palette.background)
         .on_drag(move |s,d,tx|emit(&pan,s,tx,owner,GraphAction::DragViewport{
-            viewport,phase:phase(d),delta:GraphPoint{x:d.dx,y:d.dy},
+            viewport,phase:phase(d),delta:GraphPoint{x:d.dx,y:d.dy},point:[d.x,d.y],
         }))
         .on_drawn_layout_tx(move |s,rect,tx|{
             emit(&measure,s,tx,owner,GraphAction::MeasureCanvas{rect});
@@ -689,7 +707,11 @@ pub fn render_decorated_graph<S:'static>(
         .on_magnify(move |s,e,tx|{
             emit(&pinch,s,tx,owner,GraphAction::Viewport{viewport:viewport.zoom_for(policy,1.0+e.delta,e.x,e.y)});true
         })
-        .children(layers)
+        .children(layers);
+    if policy == GraphViewportPolicy::EntityRelationship {
+        let double=port.event.clone();
+        root.on_double_press_tx(move |s,tx|emit(&double,s,tx,owner,GraphAction::DoublePressViewport{viewport}))
+    } else { root }
 }
 
 #[cfg(test)]

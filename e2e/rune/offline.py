@@ -3046,6 +3046,31 @@ class OfflineJourneys:
         self.assertAlmostEqual(returned_scale, base_scale, delta=.02)
         self.expect_rendered(returned, key="er-col-customers-1", text="customer_name")
 
+    def test_er_only_double_click_on_empty_canvas_zooms_around_pointer(self):
+        fixture(self.store, self.db)
+        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        def element(tree, key):
+            return next(n for n in tree["elements"] if n.get("key") == key and not n.get("exiting"))
+        initial = self.replay(opened, until=6)
+        world, card = "er-diagram-world", "er-box-customers"
+        cx, cy, cw, ch = element(initial, "er-canvas")["rect"]
+        at = [cx + cw * .49, cy + ch * .12]
+        self.assertLess(at[1], element(initial, card)["rect"][1])
+        gesture = {"t": 6.3, "type": "double-click", "x": at[0], "y": at[1]}
+        zoomed = self.replay([*opened, gesture], until=8)
+        a, b = element(initial, world), element(zoomed, world)
+        self.assertAlmostEqual(b["scale"] / a["scale"], 2, delta=.02)
+        for i in range(2):
+            self.assertAlmostEqual((at[i] - a["rect"][i]) / a["scale"],
+                                   (at[i] - b["rect"][i]) / b["scale"], delta=2)
+        on_card = {**tap(6.3, "er-title-customers"), "type": "double-click"}
+        selected = self.replay([*opened, on_card], until=8)
+        self.assertAlmostEqual(element(selected, world)["scale"], a["scale"], delta=.005)
+        drag = {**gesture, "type": "drag", "dx": 45, "dy": 40, "dur": .45}
+        panned = self.replay([*opened, drag], until=8)
+        self.assertAlmostEqual(element(panned, world)["scale"], a["scale"], delta=.005)
+        self.assertNotEqual(element(panned, world)["rect"][:2], a["rect"][:2])
+
     def test_er_narrow_canvas_minimap_pan_and_wheel_use_react_camera_extrema(self):
         fixture(self.store, self.db)
         profile = json.loads(self.store.read_bytes())
