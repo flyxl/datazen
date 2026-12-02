@@ -88,7 +88,8 @@ pub(crate) async fn read_global_query_history(
             record: QueryHistoryRecord {
                 id: entry.id,
                 database: history_database_name(entry.database),
-                executed_at: entry.executed_at.to_rfc3339(),
+                // Match chrono serde (the Tauri payload): UTC is Z, not +00:00.
+                executed_at: entry.executed_at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
                 sql: entry.sql,
                 success: entry.success,
                 error_message: entry.error_message,
