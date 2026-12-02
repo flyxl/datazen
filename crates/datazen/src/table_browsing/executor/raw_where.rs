@@ -203,7 +203,7 @@ pub fn validate_native_sqlite_preview_predicate(input: &str) -> Result<(), Strin
 #[cfg(test)]
 #[test]
 fn native_sqlite_preview_only_admits_bounded_simple_predicates() {
-    for good in ["id >= 2", "NOT (id = -3 OR "note" IS NULL)", "note = 'a;b'"] {
+    for good in ["id >= 2", r#"NOT (id = -3 OR "note" IS NULL)"#, "note = 'a;b'"] {
         assert!(validate_native_sqlite_preview_predicate(good).is_ok(), "{good}");
     }
     for bad in ["id >= 2; SELECT 1", "id IN (SELECT 1)", "abs(id) = 2",
