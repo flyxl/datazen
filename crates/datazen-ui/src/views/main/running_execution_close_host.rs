@@ -21,17 +21,10 @@
 //!| `return dialog` (null while idle) | the layer entry mounts nothing while no ask is pending |
 //!| MainPage mounts the host only on the healthy branch (`MainPage.tsx:140`; the load-error early return at `:112-133` omits it) | `main_page` composes [`running_execution_close_host`] next to the modal layer, on the healthy branch only |
 //!
-//! ## Honest seams (each belongs to its own later task)
+//! ## Lifecycle
 //!
-//! - The **store half** — `askRunningExecutionGate`'s ask queue that
-//!   serializes several closes behind one prompt ("close all" over several
-//!   running tabs), `settleRunningPanes`, `createRunningCloseGuard` — is
-//!   `stores/runningExecutionClose.ts`, T396; `hooks/useConfirmDialog.tsx`
-//!   is T038. Until the guard ports, no production close path calls the ask:
-//!   the tab strip's close button keeps closing directly, exactly as before.
-//!   The host's half of the contract — [`AppState::ask_running_execution_close`]
-//!   and [`AppState::answer_running_execution_close`] — is the surface that
-//!   guard will call.
+//! - The native close guard asks once for the running execution and applies
+//!   the decision to the captured tabs or main window after its terminal receipt.
 //! - The gate-unmount branch (`setRunningExecutionGate(null)` releasing a
 //!   still-open prompt as *allowed*) has no Rune counterpart: the host is
 //!   composed by the main window's root every frame and never unmounts.
@@ -40,10 +33,7 @@
 //!   not a ledger line of its own), rendered here inline; a shared
 //!   `ui/confirm` base gets extracted when the second consumer (T227's
 //!   `TransferExecuteConfirmDialog` / T038's hook) lands.
-//! - React's `useCopyFeedback(2000)` reverts the copy control's label after
-//!   two seconds. The port has no view-side clock (the same documented gap
-//!   the production `CopyButton` mounts carry), so the copied mark stays
-//!   until the prompt closes; the next ask resets it.
+//! - The SQL copy acknowledgement clears after two seconds or when the prompt closes.
 //! - React's warning icon and badge are Tailwind `amber-500`/`amber-400`;
 //!   the kit has no amber token, so they read the kit's `c.warning` tokens —
 //!   the precedent set by the tunnel-missing warning
@@ -73,13 +63,11 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningExecutionCloseRequest {
     /// The tab's panel id (React `panelId`).
-    #[allow(dead_code)] // the close guard reads it when it ports (T396); carried for the ask payload's parity
     pub panel_id: String,
     /// The tab title, so the prompt can say which tab it is asking about
     /// (React `title` — the badge next to the message).
     pub title: String,
     /// The pane whose SQL the prompt shows (React `paneId`).
-    #[allow(dead_code)] // the close guard keys its cancels by it when it ports (T396)
     pub pane_id: String,
     /// The pane's SQL (React `sql` — the code preview; empty means no
     /// preview, as React's `{preview && ...}` leaves it out for `''`).

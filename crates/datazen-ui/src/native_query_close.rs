@@ -183,11 +183,14 @@ impl AppState {
             .filter(|q| q.generation == generation)
         {
             query.stop_requested = false;
-            query.close_after_stop = false;
-            let window = query
-                .close_intent
-                .take()
-                .is_some_and(|intent| matches!(intent.target, CloseTarget::Window));
+            // A previously requested manual stop can fail while the user is
+            // still reading the close confirmation. Keep that unconfirmed
+            // target so accepting the dialog can request the stop again.
+            let window = std::mem::take(&mut query.close_after_stop)
+                && query
+                    .close_intent
+                    .take()
+                    .is_some_and(|intent| matches!(intent.target, CloseTarget::Window));
             if window {
                 self.shell_feedback.stop_failed();
             } else {
@@ -345,6 +348,16 @@ mod tests {
         assert!(!state.running_close_targets_window());
         assert!(state.native_query_running_in(tabs[1]));
         assert_eq!(ids(&state), tabs);
+    }
+
+    #[test]
+    fn manual_stop_rejection_preserves_a_window_close_awaiting_confirmation() {
+        let (mut state, _) = tabs_with_running_query();
+        state.request_main_window_close(&mut Tx::default());
+        state.note_query_stop_rejected(8);
+        assert!(state.running_close_request.is_some());
+        assert!(state.running_close_targets_window());
+        assert!(!state.native_query.as_ref().unwrap().stop_requested);
     }
 
     #[test]
