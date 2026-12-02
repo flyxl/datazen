@@ -2359,7 +2359,9 @@ async fn read_table(
             descending: sort.descending,
         }]
     });
-    let retain_applied_plan = bound.is_none() && driver_type == "sqlite" && filter.is_some();
+    // The filter editor previews the accepted page, including its initial unfiltered read.
+    // A Navigator value search is a distinct owner and must never supply that preview.
+    let retain_applied_plan = bound.is_none() && value_search.is_none() && driver_type == "sqlite";
     // R39 binary provenance is only the ordinary read-only SQLite Table,
     // not new qualified/bound or Navigator value-search routes.
     let allow_binary_preview = bound.is_none() && value_search.is_none()

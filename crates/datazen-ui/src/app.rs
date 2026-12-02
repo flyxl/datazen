@@ -428,7 +428,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::data_grid::detail::poll(state, tx);
     dirty |= crate::data_grid::freeze::retire_stale_menu(state);
     dirty |= crate::data_grid::field_filter::retire_stale_popup(state);
-    dirty |= crate::data_grid::filter_sql::retire_stale(state);
+    dirty |= crate::data_grid::filter_sql::retire_stale(state, now);
     dirty |= state.restore_query_editor_scroll(tx);
     dirty |= state.poll_native_query_format(now, tx);
     dirty |= state.poll_workflow_format(now, tx);

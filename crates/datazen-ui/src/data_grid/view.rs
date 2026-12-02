@@ -725,7 +725,6 @@ fn filter_bar(
             .fill(k.c.layer_01)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .border_layout()
-            .children(super::filter_sql::trigger(state, dark))
             .child(chip.max_w(200.0).label(format!("in: {column}")).child(label.truncate()))
             .child(count)
             .child(
@@ -739,6 +738,7 @@ fn filter_bar(
                     .label(format!("{column}: {contains}"))
                     .build(dark),
             )
+            .children(super::filter_sql::trigger(state, dark))
     } else {
         bar.h(28.0)
             .child(chip.child(label))
