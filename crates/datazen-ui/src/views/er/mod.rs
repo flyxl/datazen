@@ -12,6 +12,7 @@ pub mod interaction_state;
 pub mod layout_er_graph;
 pub mod layout_layers;
 pub(crate) mod mounted_layered;
+pub(crate) mod metadata;
 pub mod node_metrics;
 pub(crate) mod open_table;
 #[cfg(not(target_arch = "wasm32"))]

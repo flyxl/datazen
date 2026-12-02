@@ -53,6 +53,7 @@ mod demo_adapter;
 mod docs_urls;
 mod document_scroll_lock;
 mod ensure_namespace;
+pub mod native_er_catalog;
 mod er_node_context_menu;
 mod export_dialog_shared;
 mod extract_sql;
@@ -2603,6 +2604,15 @@ impl NativeErExportFormat {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
+    /// Only real Native adapters advertise the read-only bulk ER lane.
+    fn supports_native_er_catalog(&self) -> bool { false }
+
+    fn begin_native_er_catalog(&mut self, _request: native_er_catalog::Request)
+        -> Result<native_er_catalog::Pending, native_er_catalog::Error>
+    {
+        Err(native_er_catalog::Error::Unavailable)
+    }
+
     fn supports_native_er_export(&self) -> bool { false }
 
     /// The caller must recheck the mounted ER snapshot after a user-selected
