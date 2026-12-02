@@ -1235,6 +1235,7 @@ impl AppState {
                         self.table_read_error = None;
                         self.query_history.reset_context();
                         self.refresh_query_history_if_open();
+                        let from_connections = self.active == Section::Connections;
                         self.active = Section::Workspace;
                         if self.native_kv.is_some() {
                             self.tabs = Default::default();
@@ -1244,7 +1245,7 @@ impl AppState {
                             self.kv_next_page();
                             return;
                         }
-                        if self.finish_history_row_open(generation, &id, true) { return; }
+                        if self.finish_history_row_open(generation, &id, from_connections) { return; }
                         let first = catalog
                             .databases
                             .first()
