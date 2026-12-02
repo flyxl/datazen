@@ -682,9 +682,14 @@ fn the_connections_page_imports_a_previewed_file() {
         [42],
         "the confirm carries the preview's handle"
     );
+    // Materialize the new overlay before clicking it. Its first frame is
+    // painted while the replaced import dialog is still finishing its exit.
+    runtime.settle_all();
+    runtime.frame(0.0);
     let (x, y) = runtime.find("result-message-ok").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
+    runtime.settle_all();
     runtime.frame(0.0);
     assert!(runtime.find("result-message-dialog").is_none());
 }
