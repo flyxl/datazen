@@ -115,10 +115,10 @@ class OfflineJourneys:
 
         help_open = [*open_review, key(3.4, "Tab")]
         help_tree = self.replay(help_open, until=4.3, size="720x660")
-        self.expect_rendered(help_tree, key="language-pack-remove-hint-tooltip")
+        self.expect_rendered(help_tree, key="language-pack-remove-hint-tooltip-tooltip")
         help_closed = self.replay([*help_open, key(4.4, "Escape")], until=5.2, size="720x660")
         self.expect_rendered(help_closed, key=dialog)
-        self.assertFalse(visible(help_closed, key="language-pack-remove-hint-tooltip"))
+        self.assertFalse(visible(help_closed, key="language-pack-remove-hint-tooltip-tooltip"))
 
         dismissed = self.replay([*open_review, key(3.4, "Escape")], until=4.7)
         self.assertFalse(visible(dismissed, key=dialog))
