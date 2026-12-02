@@ -406,10 +406,13 @@ mod tests {
             let mut rt = Runtime::new(s, crate::view, size, Env { system_dark: dark, scale: 1.0 });
             let clip = rune::clipboard::memory();
             rt.use_clipboard(&clip);
+            rt.frame(0.0);
+            assert!(rt.find("filter-preview-sql").is_none(), "manual editor starts collapsed");
+            click(&mut rt, "table-filter-toggle");
             for (filter, sql) in [(None, unfiltered), (Some("甲"), a), (Some("乙"), b)] {
                 if filter.is_some() { deliver(&mut rt.state, filter, sql); }
                 // A pending text edit must not leak into the accepted SQL.
-                rt.state.filter_editor.text = "未提交".into();
+                rt.state.grid.filter_panel_value.text = "未提交".into();
                 rt.frame(0.0);
                 click(&mut rt, "filter-preview-sql");
                 assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("filter-sql-preview-data-text")

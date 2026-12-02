@@ -560,6 +560,12 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
     /// The editor, or `None` when closed with nothing applied, drafted,
     /// or raw-applied (React's null return).
     pub fn build(self, dark: bool) -> Option<El> {
+        self.build_with_body(dark, None)
+    }
+
+    /// Hosts with only one executable predicate can supply its real controls
+    /// without presenting SQL operators or add-row actions they cannot run.
+    pub(crate) fn build_with_body(self, dark: bool, body: Option<El>) -> Option<El> {
         if !self.open
             && self.applied_filters.is_empty()
             && self.draft_filters.is_empty()
@@ -580,7 +586,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         }
         root = root.child(self.header_row(dark));
         if self.open {
-            root = root.child(self.open_body(dark));
+            root = root.child(body.unwrap_or_else(|| self.open_body(dark)));
         }
         Some(root)
     }

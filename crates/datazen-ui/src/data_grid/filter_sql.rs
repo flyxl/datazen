@@ -16,8 +16,37 @@ pub(crate) fn bind_delivery(state: &mut AppState) {
     } else { None };
 }
 
+pub(super) fn panel_owner(s: &AppState) -> Option<(u32, u32)> {
+    super::freeze::Owner::current(s).map(|owner| (owner.tab, owner.session))
+}
+
+pub(super) fn panel_open(s: &AppState) -> bool {
+    panel_owner(s).is_some_and(|owner| s.grid.filter_panel_owner == Some(owner))
+}
+
+pub(super) fn set_panel(s: &mut AppState, owner: (u32, u32), open: bool) {
+    if panel_owner(s) != Some(owner) || s.table_loading.is_some() { return; }
+    if open && s.grid.filter_draft_owner != Some(owner) {
+        s.grid.filter_draft_owner = Some(owner);
+        s.grid.filter_panel_column = s.filter.as_ref()
+            .and_then(|f| (0..s.grid.cols).find(|i| s.grid.column_name(*i) == Some(f.column.as_str())))
+            .unwrap_or_default();
+        s.grid.filter_panel_value = rune::TextEdit::new(s.filter.as_ref()
+            .map(|f| f.contains.clone()).unwrap_or_default());
+    }
+    s.grid.filter_panel_owner = open.then_some(owner);
+    if !open { s.grid.filter_sql_menu = None; }
+}
+
+pub(super) fn apply_panel(s: &mut AppState, owner: (u32, u32)) {
+    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() { return; }
+    s.filter_column = s.grid.filter_panel_column;
+    s.filter_editor = rune::TextEdit::new(s.grid.filter_panel_value.text.clone());
+    s.apply_filter();
+}
+
 fn owned(state: &AppState) -> Option<(HeaderLease, &NativeAppliedTablePlan)> {
-    if state.ai_chat_open { return None; }
+    if state.ai_chat_open || !panel_open(state) { return None; }
     let owner = super::freeze::Owner::current(state)?;
     if state.grid.filter_sql_owner != Some((owner.tab, owner.session, state.read_generation)) { return None; }
     let (applied, plan) = state.grid.applied_plan.as_ref()?;
