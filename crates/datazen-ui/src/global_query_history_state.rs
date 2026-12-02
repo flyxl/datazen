@@ -202,7 +202,7 @@ impl AppState {
         self.global_query_history_active() && self.global_query_history.vm.open_epoch == epoch
     }
 
-    fn begin_history_export(&mut self, epoch: u64, serial: u64, tx: &mut Tx) {
+    fn begin_history_export(&mut self, epoch: u64, serial: u64, title: &str, tx: &mut Tx) {
         if !self.history_epoch_active(epoch) || !self.desktop.supports_history_sql_export() { return; }
         let h = &mut self.global_query_history;
         if h.export_serial != serial || h.picking.is_some() || h.saving.is_some()
@@ -215,7 +215,7 @@ impl AppState {
         h.vm.notice_key = None;
         h.vm.exported_count = None;
         let options = FileDialogOptions {
-            title: crate::i18n::t("query.historyExport").to_owned(),
+            title: title.to_owned(),
             file_name: Some(export_file_name(count)),
             ..Default::default()
         }.filter("SQL", &["sql"]);
@@ -385,6 +385,8 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .on_search_edit(|s| &mut s.global_query_history.search);
     if state.desktop.supports_history_sql_export() {
         let serial = history.export_serial;
+        // The event callback runs outside the app view's locale scope.
+        let picker_title = crate::i18n::t("query.historyExport").to_owned();
         dialog = dialog
             .on_toggle_select(move |s, id| {
                 if s.history_epoch_active(open_epoch) { s.global_query_history.toggle_visible(Some(id)); }
@@ -393,7 +395,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 if s.history_epoch_active(open_epoch) { s.global_query_history.toggle_visible(None); }
             })
             .on_export_tx(history.picking.is_some() || history.saving.is_some() || history.clear.is_some(),
-                move |s, tx| s.begin_history_export(open_epoch, serial, tx))
+                move |s, tx| s.begin_history_export(open_epoch, serial, &picker_title, tx))
             .on_dismiss_notice(move |s| {
                 if s.history_epoch_active(open_epoch) {
                     s.global_query_history.vm.exported_count = None;
