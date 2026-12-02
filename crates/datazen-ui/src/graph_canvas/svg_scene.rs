@@ -144,6 +144,16 @@ fn scene_valid(view:&GraphView, d:&GraphDecorations,size:[f32;2])->Result<(),Sce
     if view.edges.iter().any(|e|e.label.as_ref().is_some_and(|s|s.len()>TEXT_LIMIT)){
         return Err(SceneError::TooLarge);
     }
+    if let Some(routes) = &d.edge_routes {
+        if routes.len() != view.edges.len()
+            || view.edges.iter().any(|edge| !routes.contains_key(&edge.id))
+            || routes.values().any(|p| p.len() < 2 || p.iter().flatten().any(|v| !coordinate(*v))) {
+            return Err(SceneError::Invalid);
+        }
+        if routes.values().map(Vec::len).sum::<usize>() > 32_768 {
+            return Err(SceneError::TooLarge);
+        }
+    }
     Ok(())
 }
 

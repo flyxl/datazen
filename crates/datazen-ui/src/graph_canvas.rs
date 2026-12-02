@@ -417,12 +417,16 @@ fn unique_node<'a>(view:&'a GraphView,id:&str)->Option<&'a GraphNode>{
     let found=iter.next()?;iter.next().is_none().then_some(found)
 }
 fn anchor_y(node:&GraphNode,anchor:&GraphAnchor,metrics:GraphMetrics)->Option<f32>{
+    Some(node.position.y + graph_anchor_offset(node, anchor, metrics)?)
+}
+
+pub(crate) fn graph_anchor_offset(node:&GraphNode,anchor:&GraphAnchor,metrics:GraphMetrics)->Option<f32>{
     let y=if let Some(name)=&anchor.column {
         let mut rows=node.columns.iter().enumerate().filter(|(_,c)|&c.id==name);
         let (i,_)=rows.next()?;if rows.next().is_some(){return None;}
         if node.summary.is_some(){metrics.header*0.5}else{metrics.header+metrics.row*(i as f32+0.5)}
     }else{metrics.header*0.5};
-    Some(node.position.y+y)
+    Some(y)
 }
 fn phase(d:&rune::Drag)->GraphDrag{
     if d.cancelled(){return GraphDrag::Cancel;}
