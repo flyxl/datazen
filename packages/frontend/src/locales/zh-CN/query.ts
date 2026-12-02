@@ -619,6 +619,7 @@ const pack = {
   'filter.anyColumnPlaceholder': '在所有可搜索列中查找…',
   'filter.anyColumnScope': '将搜索 {searchable} 列；跳过 {skipped} 列（不支持文本匹配）',
   'filter.rawPlaceholder': "WHERE 谓词，如 total > 100 AND status = 'paid'",
+  'filter.rawPreviewOnly': '仅预览，不执行 SQL，表格保持不变。可输入比较或 NULL 检查，并用 AND、OR 或 NOT 组合。',
   'filter.rawHint':
     '高级功能：单个 WHERE 布尔表达式。由服务端校验并组装；禁止 DML/DDL、多语句与 ORDER BY/LIMIT。',
   'filter.rawBadge': 'SQL',

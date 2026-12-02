@@ -3473,7 +3473,8 @@ pub trait DesktopAdapter {
 pub enum AdapterJob {
     /// Fresh metadata for the ordinary SQLite table editor. No row SQL is executed.
     PreviewTableRead { epoch: u64, table: String, page: u32, page_size: u32,
-        sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<filter_types::FilterCondition> },
+        sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<filter_types::FilterCondition>,
+        raw_preview: Option<String> },
     NativePrompts { epoch: u64, request: native_prompts::NativePromptRequest },
     ReadSqliteSchemaCatalog {
         epoch: u32,

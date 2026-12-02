@@ -821,6 +821,8 @@ fn filter_bar(
             .any_column(any_scope.searchable_columns.len(), any_scope.skipped_columns.len())
             .host_state(&state.grid.filter_editor_host)
             .host_mut(|s| &mut s.grid.filter_editor_host)
+            .raw_preview_only()
+            .on_apply_raw_where(move |s, value| super::filter_sql::preview_raw(s, owner, value))
             .on_mode_change(move |s, mode| super::filter_sql::set_mode(s, owner, mode))
             .on_apply_any_column(move |s, value| super::filter_sql::apply_any_column(s, owner, &value))
             .on_open_change(move |s, open| super::filter_sql::set_panel(s, owner, open))

@@ -406,6 +406,7 @@ const pack = {
   'filter.anyColumnPlaceholder': '在所有可搜尋欄位中查找…',
   'filter.anyColumnScope': '將搜尋 {searchable} 欄；跳過 {skipped} 欄（不支援文字比對）',
   'filter.rawPlaceholder': "WHERE 述詞，如 total > 100 AND status = 'paid'",
+  'filter.rawPreviewOnly': '僅供預覽，不執行 SQL，表格維持不變。可輸入比較或 NULL 檢查，並用 AND、OR 或 NOT 組合。',
   'filter.rawHint':
     '進階功能：單一 WHERE 布林運算式。由伺服器校驗並組裝；禁止 DML/DDL、多語句與 ORDER BY/LIMIT。',
   'filter.rawBadge': 'SQL',

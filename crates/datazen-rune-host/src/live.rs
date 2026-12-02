@@ -126,7 +126,8 @@ enum HostJob {
     PreviewTableRead { epoch: u64, session: QueuedSqlAdmission, table: String, page: u32,
         page_size: u32, default_order: NativeTableDefaultOrder,
         count_strategy: Option<datazen_driver_api::CountStrategy>,
-        sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition> },
+        sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>,
+        raw_preview: Option<String> },
     #[cfg(target_os = "linux")]
     QueryRetention(
         datazen_ui_api::native_query_retention::Owner,
@@ -1355,10 +1356,10 @@ impl LiveAdapter {
                             HostAnswer::WorkflowRun { generation, results }
                         }
                         HostJob::PreviewTableRead { epoch, session, table, page, page_size,
-                            default_order, count_strategy, sort, filter, structured } => {
+                            default_order, count_strategy, sort, filter, structured, raw_preview } => {
                             let result = if session.allows(&worker_session) {
                                 runtime.block_on(preview_live_table(&worker_session, &table, page, page_size,
-                                    default_order, count_strategy, sort, filter, structured))
+                                    default_order, count_strategy, sort, filter, structured, raw_preview))
                             } else { Err("The SQL connection changed. Reopen the table.".into()) };
                             HostAnswer::TableReadPreview { epoch, result }
                         }
@@ -2465,7 +2466,7 @@ fn structured_conditions(
 async fn preview_live_table(
     session: &Arc<Mutex<LiveSession>>, table: &str, page: u32, page_size: u32,
     default_order: NativeTableDefaultOrder, count_strategy: Option<datazen_driver_api::CountStrategy>,
-    sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>,
+    sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>, raw_preview: Option<String>,
 ) -> Result<datazen_ui_api::NativeAppliedTablePlan, String> {
     let (driver, handle, target, connection) = {
         let s = session.lock().map_err(|_| "The table session is unavailable.")?;
@@ -2476,6 +2477,12 @@ async fn preview_live_table(
         (driver, s.handle.clone().ok_or("The table session is closed.")?,
             s.table_targets.resolve(table)?, s.connection.clone().ok_or("Missing connection.")?)
     };
+    if let Some(fragment) = raw_preview.as_deref() {
+        if !driver.supports_raw_where_filter() || filter.is_some() || !structured.is_empty() {
+            return Err("The raw preview is unavailable for this table or filter combination.".into());
+        }
+        datazen::table_browsing::executor::raw_where::validate_native_sqlite_preview_predicate(fragment)?;
+    }
     let runner = SessionRunner { pinned: Some((Arc::clone(&driver), handle)), session: Arc::clone(session),
         verified_sqlite_nulls: false };
     let request = datazen::table_browsing::api::TableReadPreviewRequest {
@@ -2484,7 +2491,7 @@ async fn preview_live_table(
             database: Some(target.database.clone()), schema: target.schema.clone(), table: table.into() },
         page, page_size, sorts: sort.map(|s| vec![SortCondition { column: s.column, descending: s.descending }]),
         filters: structured_conditions(filter, structured)?,
-        filter_logic: None, raw_where: None, count_strategy, default_order_columns: None,
+        filter_logic: None, raw_where: raw_preview, count_strategy, default_order_columns: None,
         after_key: None, require_keyset: None, cursor_depth: None, unbounded: None,
     };
     let plan = datazen::table_browsing::api::preview_table_read_with_order(
@@ -4915,13 +4922,13 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::OpenConnection { generation, id } => {
                 HostJob::OpenConnection { generation, id }
             }
-            AdapterJob::PreviewTableRead { epoch, table, page, page_size, sort, filter, structured } => {
+            AdapterJob::PreviewTableRead { epoch, table, page, page_size, sort, filter, structured, raw_preview } => {
                 let (default_order, count_strategy) = self.settings_document.lock().ok()
                     .map(|doc| (native_table_default_order(&doc),
                         native_requested_row_count(effective_native_row_count_mode(&doc))))
                     .unwrap_or_default();
                 HostJob::PreviewTableRead { epoch, session: QueuedSqlAdmission::capture(&self.session),
-                    table, page, page_size, sort, filter, structured, default_order, count_strategy }
+                    table, page, page_size, sort, filter, structured, raw_preview, default_order, count_strategy }
             }
             AdapterJob::ReadTable {
                 generation,

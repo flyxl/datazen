@@ -606,6 +606,7 @@ const pack = {
   'filter.anyColumnScope':
     'Searches {searchable} column(s); {skipped} skipped (cannot be searched as text)',
   'filter.rawPlaceholder': "WHERE predicate, e.g. total > 100 AND status = 'paid'",
+  'filter.rawPreviewOnly': 'Preview only. Nothing runs and the table is unchanged. Enter comparisons or NULL checks joined by AND, OR, or NOT.',
   'filter.rawHint':
     'Advanced: one boolean WHERE expression. Validated and assembled by the server; no DML/DDL, no multi-statement, no ORDER BY/LIMIT.',
   'filter.rawBadge': 'SQL',
