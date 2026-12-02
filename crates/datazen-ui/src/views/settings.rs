@@ -317,6 +317,20 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         None,
     );
     let font_size = font_size_row(state, dark, &k, &mut overlays);
+    let soft_wrap = state.native_editor_soft_wrap_policy().map(|checked| {
+        settings_ui::toggle_row(
+            &k,
+            &mut overlays,
+            settings_ui::ToggleRow {
+                key: "settings-editor-soft-wrap".to_owned(),
+                label: t("settings.editorSoftWrap"),
+                hint: Some(t("settings.editorSoftWrapHint")),
+                checked,
+                disabled: false,
+            },
+            std::rc::Rc::new(AppState::save_native_editor_soft_wrap),
+        )
+    });
     col()
         .key("settings-section-editor")
         .w_full()
@@ -324,6 +338,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .child(heading)
         .child(font_size)
         .child(editor_syntax_live::font_family_row(state, &k, &mut overlays))
+        .children(soft_wrap)
         .child(editor_syntax_live::row(state, dark, &k, &mut overlays))
         .child(editor_syntax_live::completion_quote_policy_row(state, &k, &mut overlays))
         .children(editor_syntax_live::execute_shortcut_card(state, &k, &mut overlays))

@@ -33,6 +33,7 @@ pub fn panel(editor: &SqlEditor, ink: rune::Color, muted: rune::Color, dark: boo
         datazen_ui_api::DEFAULT_EDITOR_FONT_SIZE,
         datazen_ui_api::EditorFontFamily::Bundled,
         datazen_ui_api::SqlSyntaxTheme::DEFAULT,
+        false,
     )
 }
 
@@ -44,6 +45,7 @@ pub(crate) fn panel_with_completion_scope(
     font_size: u32,
     font_family: datazen_ui_api::EditorFontFamily,
     syntax_theme: datazen_ui_api::SqlSyntaxTheme,
+    _soft_wrap_enabled: bool,
 ) -> El {
     let size = font_size as f32;
     let row_height = size * 1.4;
@@ -122,6 +124,25 @@ pub(crate) fn panel_with_completion_scope(
         }
     }
     let sheet = row().key("sql-editor-sheet").child(gutter).child(doc);
+    #[cfg(datazen_native_query_soft_wrap)]
+    let (sheet, wrapped) = match viewport.as_ref().filter(|_| _soft_wrap_enabled).and_then(|owner| super::wrap_preview::mounted_sheet(
+        editor, owner, &spans, font, document_ink, gutter_width, gutter_bg, gutter_ink, dark,
+    )) {
+        Some(sheet) => (sheet, true),
+        None => (sheet, false),
+    };
+    let scroller = col().key("sql-editor-scroll").w_full().grow(1.0).min_h(0.0);
+    #[cfg(datazen_native_query_soft_wrap)]
+    let scroller = if wrapped {
+        // Horizontal scrolling measures its children at natural width;
+        // w_full there is only a minimum. Only the wrapped authored sheet
+        // needs the real viewport width as a bound when shaped.
+        scroller.scroll(rune::ScrollSpec { stick_bottom: false })
+    } else {
+        scroller.scroll_xy()
+    };
+    #[cfg(not(datazen_native_query_soft_wrap))]
+    let scroller = scroller.scroll_xy();
     let (doc, scroll) = match &viewport {
         Some(viewport) => (
             col().key(viewport.anchor.clone()).child(sheet),
@@ -156,12 +177,7 @@ pub(crate) fn panel_with_completion_scope(
                         .border_sides([0.0, 1.0, 0.0, 0.0], gutter_edge),
                 )
                 .child(
-                    col()
-                        .key("sql-editor-scroll")
-                        .w_full()
-                        .grow(1.0)
-                        .min_h(0.0)
-                        .scroll_xy()
+                    scroller
                         .focusable(true)
                         .on_secondary_press(move |s: &mut crate::AppState, point: rune::PointerPress, _: &mut rune::Tx| {
                             if context_owner.as_ref().is_some_and(|owner| owner.owns_current_query(s))
@@ -177,6 +193,8 @@ pub(crate) fn panel_with_completion_scope(
                         .on_press_tx(|state: &mut crate::AppState, tx| {
                             // Even a click that leaves the caret unchanged retires
                             // an unanswered Find/Replace command from the dock.
+                            #[cfg(datazen_native_query_soft_wrap)]
+                            super::wrap_preview::reset_vertical_goal(&mut state.sql);
                             state.cancel_query_regex();
                             // Take the actual editor focus back from other fields/results.
                             state.result_focused = false;
@@ -198,6 +216,13 @@ pub(crate) fn panel_with_completion_scope(
 }
 
 fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    #[cfg(datazen_native_query_soft_wrap)]
+    if state.native_editor_soft_wrap_policy() == Some(true)
+        && super::wrap_preview::vertical_key(state, ev, tx)
+    {
+        return true;
+    }
+
     // The active snippet owns Tab before ordinary completion. Preserve Rune
     // focus traversal when no snippet stop, prefix or completion applies.
     // This focused callback runs before Rune traverses, unlike the app fallback.
@@ -449,7 +474,7 @@ fn slice_text(line: &str, abs: usize, from: usize, to: usize, spans: &[Span], st
     }
 }
 
-fn clip_span(span: &Span, abs_from: usize, abs_to: usize, origin: usize) -> Option<Span> {
+pub(super) fn clip_span(span: &Span, abs_from: usize, abs_to: usize, origin: usize) -> Option<Span> {
     let lo = (span.start as usize).max(abs_from);
     let hi = (span.end as usize).min(abs_to);
     if lo >= hi {
@@ -463,7 +488,7 @@ fn clip_span(span: &Span, abs_from: usize, abs_to: usize, origin: usize) -> Opti
     Some(out)
 }
 
-fn caret(main: bool, dark: bool, height: f32) -> El {
+pub(super) fn caret(main: bool, dark: bool, height: f32) -> El {
     let fill = palette::editor_caret_fill(main, dark);
     let bar = col().w(2.0).h(height).fill(fill);
     if main { bar.key("sql-caret").ime_cursor() } else { bar }

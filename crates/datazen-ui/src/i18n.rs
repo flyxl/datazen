@@ -183,6 +183,11 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "已保存的 MCP 客户端配置无效，未显示清单。",
             "Saved MCP client configurations are invalid. The inventory was not displayed.",
         )),
+        "settings.editorSoftWrap" => Some(("自动换行", "Soft Wrap")),
+        "settings.editorSoftWrapHint" => Some((
+            "在 SQL 编辑器中自动换行，不改动 SQL 文本。",
+            "Wrap long lines in the SQL editor without changing the SQL text.",
+        )),
         "settings.nativeLogLevelSaveFailed" => Some((
             "无法保存日志级别，已保留原有设置。",
             "Could not save the log level. The previous setting was kept.",

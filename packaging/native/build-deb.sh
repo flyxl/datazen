@@ -3,7 +3,7 @@
 # entry, the app's own icon, and a control file whose runtime dependency is
 # the one native library winit needs that desktops do not all preinstall
 # (libxkbcommon). The build itself runs in CI (release-native.yml); this
-# script is the packaging half, runnable anywhere dpkg-deb exists.
+# script builds exactly the Linux package candidate before assembling it.
 #
 # Usage: packaging/native/build-deb.sh [profile]
 #   profile: the cargo profile to build (default: release; "dev" for a fast
@@ -12,9 +12,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 PROFILE="${1:-release}"
+TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 case "$PROFILE" in
-  release) BIN=target/release/datazen-native ;;
-  dev)     BIN=target/debug/datazen-native ;;
+  release) BIN="$TARGET_DIR/release/datazen-native" ;;
+  dev)     BIN="$TARGET_DIR/debug/datazen-native" ;;
   *)       echo "unknown profile $PROFILE (release or dev)" >&2; exit 2 ;;
 esac
 
@@ -28,7 +29,8 @@ VERSION="$(echo "$VERSION" | tr -c 'A-Za-z0-9.+~' '.')"
 VERSION="${VERSION%.}"
 ARCH="$(dpkg --print-architecture)"
 
-cargo build --profile "$PROFILE" -p datazen-rune-host
+packaging/native/prepare-rune-soft-wrap.sh --stage
+cargo build --locked --profile "$PROFILE" -p datazen-rune-host --features native-query-soft-wrap
 test -x "$BIN"
 
 STAGE=target/deb/root

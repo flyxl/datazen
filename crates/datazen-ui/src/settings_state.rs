@@ -192,6 +192,27 @@ impl AppState {
     }
 
     /// Native Query and its Settings preview use the same typed mono mode.
+    /// Read the committed profile-wide setting; parked SQL drafts never own
+    /// independent copies of it. A non-capable renderer gets no policy.
+    pub(crate) fn native_editor_soft_wrap_policy(&self) -> Option<bool> {
+        if !crate::sql_editor::native_soft_wrap_renderer_available() {
+            return None;
+        }
+        self.desktop.read_native_editor_soft_wrap().ok().flatten()
+    }
+
+    pub(crate) fn save_native_editor_soft_wrap(&mut self, enabled: bool) {
+        if !self.on_editor_settings() || self.settings_content.open_select.is_some() {
+            return;
+        }
+        let Some(current) = self.native_editor_soft_wrap_policy() else {
+            return;
+        };
+        if enabled != current {
+            self.settings_error = self.desktop.write_native_editor_soft_wrap(enabled).err();
+        }
+    }
+
     pub(crate) fn editor_font_family(&self) -> datazen_ui_api::EditorFontFamily {
         self.ui_settings().into_iter().find_map(|setting| match setting {
             Setting::EditorFontFamily { family } => Some(family),

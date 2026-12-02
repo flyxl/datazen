@@ -398,6 +398,12 @@ pub fn query_workspace(
             state.editor_font_size(),
             state.editor_font_family(),
             state.sql_syntax_theme(),
+            {
+                #[cfg(datazen_native_query_soft_wrap)]
+                { state.native_editor_soft_wrap_policy() == Some(true) }
+                #[cfg(not(datazen_native_query_soft_wrap))]
+                { false }
+            },
         ));
     let editor = if uses_chart_result && explicit_split {
         editor.h(editor_h.min(query_result_layout::chart_editor_max().unwrap_or(editor_h))).shrink()

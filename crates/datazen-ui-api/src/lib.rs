@@ -3020,6 +3020,17 @@ pub trait DesktopAdapter {
     }
 
     /// The actual Table and Query Result zebra paint preference.
+    /// Persisted worksheet policy. None means this adapter provides no
+    /// storage capability; the UI must also verify its real renderer.
+    fn read_native_editor_soft_wrap(&self) -> Result<Option<bool>, String> {
+        Ok(None)
+    }
+
+    /// Save an explicit worksheet preference; no default adapter writes it.
+    fn write_native_editor_soft_wrap(&mut self, _enabled: bool) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
+    }
+
     fn read_native_grid_alternating_rows(&self) -> Result<bool, String> {
         Err("Grid appearance is not implemented by this desktop adapter".into())
     }

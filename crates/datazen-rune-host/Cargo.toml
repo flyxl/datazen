@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [features]
 default = ["native-sql-formatter"]
+native-query-soft-wrap = ["datazen-ui/native-query-soft-wrap"]
 redis-e2e-fixture = ["datazen-driver-redis/e2e-fixture"]
 native-query-regex = ["dep:datazen-regex-worker", "dep:crossbeam-queue"]
 native-sql-formatter = ["dep:crossbeam-queue", "dep:datazen-sql-formatter"]

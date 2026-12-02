@@ -10,3 +10,6 @@
 # (blank at end of line, blank at end of file, space before tab), so real
 # trailing whitespace is still reported everywhere else.
 *.md whitespace=-blank-at-eol
+
+# Replay a byte-exact upstream patch; unified-diff context includes spaces.
+packaging/native/provider/rune-soft-wrap.patch -text -whitespace

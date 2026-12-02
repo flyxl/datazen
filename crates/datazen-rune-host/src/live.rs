@@ -3884,7 +3884,34 @@ fn native_safe_mode(settings: &serde_json::Value) -> bool {
     settings.get("safeMode").and_then(serde_json::Value::as_bool).unwrap_or(true)
 }
 
+/// Native-owned Editor soft-wrap persistence only. The worksheet and the
+/// Settings UI must not advertise this preference until the renderer uses it.
+const EDITOR_SOFT_WRAP_KEY: &str = "editorSoftWrap";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EditorSoftWrap(pub(crate) bool);
+
 impl LiveAdapter {
+    fn read_editor_soft_wrap(&self) -> Result<EditorSoftWrap, String> {
+        let cache = self.settings_document.lock().map_err(|_| "Could not read the editor soft-wrap preference.")?;
+        Ok(EditorSoftWrap(cache.get(EDITOR_SOFT_WRAP_KEY)
+            .and_then(serde_json::Value::as_bool).unwrap_or(true)))
+    }
+
+    fn write_editor_soft_wrap(&mut self, wrap: EditorSoftWrap) -> Result<(), String> {
+        const FAILURE: &str = "Could not save the editor soft-wrap preference.";
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let mut cache = self.settings_document.lock().map_err(|_| FAILURE.to_owned())?;
+        let saved = repository.update_strict(|document| {
+            document.insert(EDITOR_SOFT_WRAP_KEY.into(), serde_json::Value::Bool(wrap.0));
+            Ok(())
+        }).map_err(|_| FAILURE.to_owned())?;
+        *cache = saved;
+        Ok(())
+    }
+
     fn save_data_browsing_preference(
         &mut self,
         key: &'static str,
@@ -5426,6 +5453,14 @@ impl DesktopAdapter for LiveAdapter {
         self.save_data_browsing_preference(
             "autoChartOnQuery", serde_json::Value::Bool(enabled), "Could not save the automatic chart setting.",
         )
+    }
+
+    fn read_native_editor_soft_wrap(&self) -> Result<Option<bool>, String> {
+        self.read_editor_soft_wrap().map(|wrap| Some(wrap.0))
+    }
+
+    fn write_native_editor_soft_wrap(&mut self, enabled: bool) -> Result<(), String> {
+        self.write_editor_soft_wrap(EditorSoftWrap(enabled))
     }
 
     fn read_native_grid_alternating_rows(&self) -> Result<bool, String> {
@@ -8163,6 +8198,43 @@ mod tests {
             app = LiveAdapter::with_data_dir(repo.clone(), &dir);
             assert!(app.read_ui_settings().unwrap().contains(&preference));
         }
+    }
+
+    #[test]
+    fn editor_soft_wrap_pref_defaults_on_and_persists_off_after_strict_peer_safe_write() {
+        let profile = tempfile::tempdir().unwrap();
+        let path = profile.path().join("settings.json");
+        let repo = Arc::new(FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap());
+        {
+            let live = LiveAdapter::with_data_dir(repo.clone(), profile.path());
+            assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(true));
+            assert!(!path.exists(), "a fresh read must not seed settings");
+        }
+
+        let old = br#"{"editorSoftWrap":"invalid","ui":{"language":"en","tablePageSize":50}}"#;
+        std::fs::write(&path, old).unwrap();
+        let mut live = LiveAdapter::with_data_dir(repo.clone(), profile.path());
+        assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(true));
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+
+        let peer = br#"{"editorSoftWrap":"invalid","ui":{"language":"en","tablePageSize":100},"peer":{"keep":7}}"#;
+        std::fs::write(&path, peer).unwrap();
+        let temp = path.with_extension("json.tmp");
+        std::fs::create_dir(&temp).unwrap();
+        assert!(live.write_editor_soft_wrap(EditorSoftWrap(false)).is_err());
+        assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(true));
+        assert_eq!(std::fs::read(&path).unwrap(), peer);
+        std::fs::remove_dir(&temp).unwrap();
+
+        live.write_editor_soft_wrap(EditorSoftWrap(false)).unwrap();
+        assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(false));
+        let saved = std::fs::read(&path).unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
+            serde_json::json!({"editorSoftWrap":false,"ui":{"language":"en","tablePageSize":100},"peer":{"keep":7}}));
+        drop(live);
+        let restarted = LiveAdapter::with_data_dir(repo, profile.path());
+        assert_eq!(restarted.read_editor_soft_wrap().unwrap(), EditorSoftWrap(false));
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
     }
 
     #[test]
