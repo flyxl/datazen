@@ -1,5 +1,6 @@
 """Exercise app-data ZIPs from the stock DataZen Native File menu."""
 import argparse
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -83,7 +84,7 @@ class AppDataArchive(native.NativeJourneys):
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), changed)
         self.assertFalse(marker.exists())
 
-        with sqlite3.connect(self.db) as database:
+        with closing(sqlite3.connect(self.db)) as database, database:
             database.execute("CREATE TABLE archive_preserve (value TEXT)")
             database.execute("INSERT INTO archive_preserve VALUES ('external')")
         self.store.write_text('{"connections":[]}', encoding="utf-8")
@@ -100,7 +101,7 @@ class AppDataArchive(native.NativeJourneys):
         self.assertEqual(json.loads(self.store.read_text(encoding="utf-8")), stored_before)
         self.assertEqual(self.key.read_bytes(), key_before)
         self.assertEqual(self.log.read_text(encoding="utf-8"), "fixture log\n")
-        with sqlite3.connect(self.db) as database:
+        with closing(sqlite3.connect(self.db)) as database:
             self.assertEqual(database.execute("SELECT value FROM archive_preserve").fetchone(), ("external",))
         self.assertFalse(marker.exists())
 
