@@ -202,7 +202,7 @@ pub(super) fn validate(profile: &Path, stage: &Path) -> Result<Manifest, Failure
     for (path, is_dir) in &entries {
         let name = archive_name(path)?;
         let allowed = manifest.roots.contains(&name)
-            || (is_dir && name == "ai" && manifest.roots.contains("ai/profiles.enc"))
+            || (*is_dir && name == "ai" && manifest.roots.contains("ai/profiles.enc"))
             || (manifest.roots.contains("favorites") && name.starts_with("favorites/"))
             || (manifest.roots.contains("language-packs") && name.starts_with("language-packs/"));
         if !allowed
