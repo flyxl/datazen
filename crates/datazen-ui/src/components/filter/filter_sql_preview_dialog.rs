@@ -89,7 +89,7 @@ pub struct TableReadPreviewSql {
     pub count_kind: CountStrategy,
 }
 
-type Close<S> = Rc<dyn Fn(&mut S)>;
+type Close<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 type CopyGuard<S> = Rc<dyn Fn(&S) -> bool>;
 type Copied<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
@@ -158,6 +158,11 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
 
     /// The dialog's Escape / header-close / footer-Close handler.
     pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_close = Some(Rc::new(move |s, _| f(s)));
+        self
+    }
+
+    pub(crate) fn on_close_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_close = Some(Rc::new(f));
         self
     }
@@ -295,11 +300,14 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         // Footer, React order: secondary Close then primary Copy.
         let mut close = Button::new(t("common.close"))
             .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Regular);
+            .control_size(ControlSize::Regular).build(&k).key("filter-sql-preview-close");
         if let Some(handler) = self.on_close.clone() {
-            close = close.on_press(move |s: &mut S| handler(s));
+            let pointer = handler.clone();
+            close = crate::ui::dialog::focused_enter(
+                close.on_press_tx(move |s: &mut S, tx| pointer(s, tx)),
+                "filter-sql-preview-close".into(), move |s, tx| handler(s, tx));
         }
-        dialog = dialog.footer(close.build(&k).key("filter-sql-preview-close"));
+        dialog = dialog.footer(close);
 
         let label = if self.copied {
             t("common.copied")
@@ -319,14 +327,16 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             let composed = self.copy_all_text();
             let handler = self.on_copy.clone();
             let guard = self.copy_guard.clone();
-            copy = copy.on_press_tx(move |s: &mut S, tx: &mut Tx| {
+            let activate = move |s: &mut S, tx: &mut Tx| {
                 if guard.as_ref().is_some_and(|guard| !guard(s)) { return; }
                 tx.copy(composed.clone());
                 tx.wake_after(Duration::from_millis(COPIED_FEEDBACK_MS));
                 if let Some(handler) = &handler {
                     handler(s, tx);
                 }
-            });
+            };
+            copy = crate::ui::dialog::focused_enter(
+                copy.on_press_tx(activate.clone()), "filter-sql-preview-copy".into(), activate);
         } else {
             copy = copy.focusable(false);
         }
@@ -335,9 +345,9 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         // The header X and Escape share the footer Close handler (React's one
         // `onClose`). `Dialog` mounts nothing without it.
         let handler = self.on_close.clone();
-        dialog = dialog.on_close(move |s: &mut S| {
+        dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, tx| {
             if let Some(handler) = &handler {
-                handler(s);
+                handler(s, tx);
             }
         });
         dialog.build(&k, layer);

@@ -36,6 +36,7 @@ pub struct DataGrid {
     source: Option<Vec<Vec<String>>>,
     cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
     pub(super) applied_plan: Option<(Option<datazen_ui_api::ColumnFilter>, datazen_ui_api::NativeAppliedTablePlan)>,
+    pub(super) filter_sql_owner: Option<(u32, u32, u32)>,
     pub(super) filter_sql_menu: Option<(super::freeze::HeaderLease, u64)>,
     pub(super) filter_sql_epoch: u64,
     pub(super) filter_sql_copied_until: Option<f64>,
@@ -112,6 +113,7 @@ impl DataGrid {
             source: None,
             cell_copy_kinds: Vec::new(),
             applied_plan: None,
+            filter_sql_owner: None,
             filter_sql_menu: None,
             filter_sql_epoch: 0,
             filter_sql_copied_until: None,
@@ -479,6 +481,7 @@ impl DataGrid {
         self.source = Some(page.rows.clone());
         self.cell_copy_kinds.clear();
         self.applied_plan = None;
+        self.filter_sql_owner = None;
         self.filter_sql_menu = None;
         self.columns = page.columns.clone();
         self.displayed = None;

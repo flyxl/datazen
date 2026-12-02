@@ -8,8 +8,18 @@ use rune::El;
 use std::rc::Rc;
 use super::freeze::{header_lease, HeaderLease};
 
+/// The plan belongs to the delivered page, not just a page with matching
+/// filter text. Store that provenance at delivery, never lazily on click.
+pub(crate) fn bind_delivery(state: &mut AppState) {
+    state.grid.filter_sql_owner = if state.grid.applied_plan.is_some() {
+        super::freeze::Owner::loaded(state).map(|o| (o.tab, o.session, state.read_generation))
+    } else { None };
+}
+
 fn owned(state: &AppState) -> Option<(HeaderLease, &NativeAppliedTablePlan)> {
     if state.ai_chat_open { return None; }
+    let owner = super::freeze::Owner::current(state)?;
+    if state.grid.filter_sql_owner != Some((owner.tab, owner.session, state.read_generation)) { return None; }
     let (applied, plan) = state.grid.applied_plan.as_ref()?;
     if state.filter.as_ref() != applied.as_ref() { return None; }
     Some((header_lease(state)?, plan))
@@ -75,8 +85,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }
         })
         .copy_guard(move |s| alive(s, lease, epoch))
-        .on_close(move |s| {
-            if alive(s, lease, epoch) { s.grid.filter_sql_menu = None; }
+        .on_close_tx(move |s, tx| {
+            if alive(s, lease, epoch) {
+                s.grid.filter_sql_menu = None;
+                tx.focus("filter-preview-sql", tx.by_keys());
+            }
         })
         .build(dark, layer);
 }
