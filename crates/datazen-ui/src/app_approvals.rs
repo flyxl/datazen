@@ -55,6 +55,10 @@ pub(crate) fn now_ms() -> i64 {
 pub(crate) fn overlay(base: El, state: &AppState) -> El {
     let mut layer = Vec::new();
     let dark = state.dark_theme();
+    // MCP's approval layer has priority over an AI write review.
+    AiWriteProposalHost::new(&state.ai_write_proposal)
+        .host_mut(|state: &mut AppState| &mut state.ai_write_proposal)
+        .build(dark, &mut layer);
     let mcp = &state.app_approvals.mcp;
     if mcp.current().is_some() || mcp.audit_error().is_some() {
         let toast = McpApprovalHost::new()
@@ -84,9 +88,6 @@ pub(crate) fn overlay(base: El, state: &AppState) -> El {
             );
         }
     }
-    AiWriteProposalHost::new(&state.ai_write_proposal)
-        .host_mut(|state: &mut AppState| &mut state.ai_write_proposal)
-        .build(dark, &mut layer);
     base.children(layer)
 }
 

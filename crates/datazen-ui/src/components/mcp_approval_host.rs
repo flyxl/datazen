@@ -52,14 +52,14 @@
 use std::rc::Rc;
 
 use chrono::DateTime;
-use rune::{col, row, text, El};
+use rune::{col, row, text, El, ScrollSpec};
 pub use datazen_ui_api::McpApprovalDecision;
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::i18n::t;
-use crate::ui::dialog::{focused_enter, Dialog};
+use crate::ui::dialog::{focused_enter, keyboard_scroll, Dialog};
 use crate::ui::kit::kit;
 
 /// React `McpApprovalRequest` (`types`) — the wire shape the backend's
@@ -368,7 +368,8 @@ impl<S: 'static> McpApprovalHost<S> {
             .description(t("mcp.approval.description"))
             // React `w-full max-w-2xl` = 672pt.
             .width(672.0)
-            .open(true);
+            .open(true)
+            .body_keyboard_scroll::<S>(t("mcp.approval.title"));
         dialog = dialog.child(self.detail_rows(k, current));
         if current.sql.as_deref().is_some_and(|sql| !sql.is_empty()) {
             dialog = dialog.child(self.sql_block(k, current.sql.as_deref().unwrap_or("")));
@@ -446,25 +447,7 @@ impl<S: 'static> McpApprovalHost<S> {
 
     /// The SQL block: the muted label plus the `max-h-64` mono pre.
     fn sql_block(&self, k: &rune_kit::Kit, sql: &str) -> El {
-        col()
-            .key(format!("{}-sql", self.key))
-            .min_w(0.0)
-            .w_full()
-            .gap(2.0)
-            .child(
-                text(t("mcp.approval.sql"))
-                    .key(format!("{}-sql-label", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
-            .child(
-                text(sql.to_owned())
-                    .key(format!("{}-sql-text", self.key))
-                    .font(k.ty.mono)
-                    .color(k.c.text_base)
-                    .wrap()
-                    .max_h(256.0),
-            )
+        self.preview_block(k, "sql", t("mcp.approval.sql"), sql.to_owned(), 256.0)
     }
 
     /// The arguments block: `JSON.stringify(arguments, null, 2)` in a
@@ -472,25 +455,50 @@ impl<S: 'static> McpApprovalHost<S> {
     fn arguments_block(&self, k: &rune_kit::Kit, current: &McpApprovalRequest) -> El {
         let rendered = serde_json::to_string_pretty(&current.arguments)
             .unwrap_or_else(|_| "null".to_owned());
+        self.preview_block(k, "arguments", t("mcp.approval.arguments"), rendered, 224.0)
+    }
+
+    fn preview_block(
+        &self,
+        k: &rune_kit::Kit,
+        field: &str,
+        label: &'static str,
+        content: String,
+        max_height: f32,
+    ) -> El {
+        let key = format!("{}-{field}", self.key);
+        let viewport_key = format!("{key}-scroll");
+        let viewport = col()
+            .key(viewport_key.clone())
+            .min_w(0.0)
+            .w_full()
+            .max_h(max_height)
+            .padding(12.0)
+            .radius(k.radius.sm)
+            .fill(k.c.surface_raised)
+            .border(1.0, k.c.border_base)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(
+                text(content)
+                    .key(format!("{key}-text"))
+                    .font(k.ty.mono)
+                    .color(k.c.text_base)
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
+            );
         col()
-            .key(format!("{}-arguments", self.key))
+            .key(key.clone())
             .min_w(0.0)
             .w_full()
             .gap(2.0)
             .child(
-                text(t("mcp.approval.arguments"))
-                    .key(format!("{}-arguments-label", self.key))
+                text(label)
+                    .key(format!("{key}-label"))
                     .font(k.ty.text_xsmall)
                     .color(k.c.text_muted),
             )
-            .child(
-                text(rendered)
-                    .key(format!("{}-arguments-text", self.key))
-                    .font(k.ty.mono)
-                    .color(k.c.text_muted)
-                    .wrap()
-                    .max_h(224.0),
-            )
+            .child(keyboard_scroll::<S>(viewport, viewport_key, label))
     }
 
     /// The footer: the countdown (amber within the last 30 seconds) on

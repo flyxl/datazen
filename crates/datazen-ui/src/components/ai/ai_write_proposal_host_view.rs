@@ -50,7 +50,7 @@ use super::ai_write_proposal_host::{
 };
 use crate::i18n::t;
 use crate::icons::{ICON_SHIELD_ALERT, ICON_SHIELD_CHECK};
-use crate::ui::dialog::focused_enter;
+use crate::ui::dialog::{focused_enter, keyboard_scroll};
 use crate::ui::kit::kit;
 
 /// Panel corner radius (React's `rounded-lg`).
@@ -210,8 +210,9 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
     /// the response error.
     fn body(&self, dark: bool, current: &AiWriteProposal, epoch: u64) -> El {
         let k = kit(dark);
+        let body_key = format!("ai-write-proposal-body-{epoch}");
         let mut body = col()
-            .key(format!("ai-write-proposal-body-{epoch}"))
+            .key(body_key.clone())
             .w_full()
             .px(16.0)
             .py(12.0)
@@ -262,26 +263,13 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .font(k.ty.text_xsmall_medium)
                     .color(k.c.text_base),
             )
-            .child(
-                col()
-                    .key("ai-write-proposal-sql")
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .radius(6.0)
-                    .fill(k.c.layer_02)
-                    .border(1.0, k.c.border_base)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .max_h(SQL_MAX_HEIGHT)
-                    .child(
-                        text(current.sql.clone())
-                            .font(k.ty.mono)
-                            .color(k.c.text_base)
-                            .wrap(),
-                    ),
-            );
+            .child(Self::preview(
+                k,
+                "ai-write-proposal-sql",
+                t("ai.write.exactSql"),
+                &current.sql,
+                SQL_MAX_HEIGHT,
+            ));
         if let Some(diff) = &current.diff {
             body = body
                 .child(
@@ -289,26 +277,13 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                         .font(k.ty.text_xsmall_medium)
                         .color(k.c.text_base),
                 )
-                .child(
-                    col()
-                        .key("ai-write-proposal-diff")
-                        .w_full()
-                        .px(12.0)
-                        .py(8.0)
-                        .radius(6.0)
-                        .fill(k.c.layer_02)
-                        .border(1.0, k.c.border_base)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .max_h(DIFF_MAX_HEIGHT)
-                        .child(
-                            text(diff.clone())
-                                .font(k.ty.mono)
-                                .color(k.c.text_base)
-                                .wrap(),
-                        ),
-                );
+                .child(Self::preview(
+                    k,
+                    "ai-write-proposal-diff",
+                    t("ai.write.diff"),
+                    diff,
+                    DIFF_MAX_HEIGHT,
+                ));
         }
         body = body
             .child(
@@ -326,7 +301,37 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .wrap(),
             );
         }
-        body
+        keyboard_scroll::<S>(body, body_key, t("ai.write.title"))
+    }
+
+    fn preview(
+        k: &rune_kit::Kit,
+        key: &'static str,
+        label: &'static str,
+        content: &str,
+        max_height: f32,
+    ) -> El {
+        let viewport = col()
+            .key(key)
+            .w_full()
+            .min_w(0.0)
+            .px(12.0)
+            .py(8.0)
+            .radius(6.0)
+            .fill(k.c.layer_02)
+            .border(1.0, k.c.border_base)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .max_h(max_height)
+            .child(
+                text(content.to_owned())
+                    .key(format!("{key}-text"))
+                    .font(k.ty.mono)
+                    .color(k.c.text_base)
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
+            );
+        keyboard_scroll::<S>(viewport, key.to_owned(), label)
     }
 
     /// The `grid-cols-[auto_1fr]` metadata grid

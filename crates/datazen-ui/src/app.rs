@@ -157,7 +157,8 @@ pub fn init_state() -> AppState {
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if state.app_approval_active() {
-        return true;
+        // Rune's paging fallback only considers scroll views inside the active modal.
+        return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
     if crate::views::native_table_import::active(state) {
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
