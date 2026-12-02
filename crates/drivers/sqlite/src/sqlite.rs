@@ -5,6 +5,7 @@ use crate::structure;
 #[path = "parameter_limit.rs"]
 mod parameter_limit;
 mod csv_import;
+mod er_catalog;
 mod schema;
 mod statement_ranges;
 pub use csv_import::{CsvImportTarget, ImportExecution, ImportFailure, ImportOutcome};
@@ -615,6 +616,16 @@ impl DatabaseDriver for SqliteDriver {
     ) -> Result<TableSchema, DriverError> {
         schema::get_table_schema(self, handle, table, database, schema).await
     }
+    async fn read_er_catalog(
+        &self,
+        handle: &ConnectionHandle,
+        database: &str,
+        schema: Option<&str>,
+        tables: &[String],
+    ) -> Result<Vec<ErTableMetadata>, DriverError> {
+        er_catalog::read(self, handle, database, schema, tables).await
+    }
+
     async fn query(
         &self,
         handle: &ConnectionHandle,
