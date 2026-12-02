@@ -720,25 +720,85 @@ fn filter_bar(
         // 28pt controls, 2pt vertical padding and a 1pt bottom border.
         // Keep the existing simple contains predicate, not the original
         // expression editor's grammar or any unconnected toolbar buttons.
-        bar.h(33.0)
-            .px(8.0)
-            .fill(k.c.layer_01)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-            .border_layout()
+        let owner = super::filter_sql::panel_owner(state);
+        let open = super::filter_sql::panel_open(state);
+        let vm = crate::views::table_filter_toolbar::TableFilterToolbarVm {
+            loading: state.table_loading.is_some(),
+            filter_panel_open: open,
+            applied_filter_count: usize::from(state.filter.is_some()),
+            draft_filter_count: usize::from(!state.filter_editor.text.trim().is_empty()),
+            ..Default::default()
+        };
+        if let Some(owner) = owner {
+            bar = bar.child(crate::views::table_filter_toolbar::manual_toggle(&vm, dark,
+                move |s: &mut crate::AppState| super::filter_sql::set_panel(s, owner, !open)));
+        }
+        let bar = bar.h(33.0).px(8.0).fill(k.c.layer_01)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base).border_layout();
+        let quick = row().min_w(0.0).grow(1.0).gap(8.0).center_y()
             .child(chip.max_w(200.0).label(format!("in: {column}")).child(label.truncate()))
             .child(count)
-            .child(
-                field.height(28.0)
-                    .grow()
-                    .pad_x(8.0)
-                    .radius(4.0)
-                    .fill(k.c.layer_01)
-                    .border(1.0, k.c.border_base)
-                    .placeholder(contains)
-                    .label(format!("{column}: {contains}"))
-                    .build(dark),
-            )
-            .children(super::filter_sql::trigger(state, dark))
+            .child(field.height(28.0).grow().pad_x(8.0).radius(4.0)
+                .fill(k.c.layer_01).border(1.0, k.c.border_base).placeholder(contains)
+                .label(format!("{column}: {contains}")).build(dark));
+        let bar = bar.child(quick);
+        let Some(owner) = owner else { return bar; };
+        use crate::components::{filter::{FilterCondition, FilterConnector, FilterValue},
+            filter_editor::{FilterColumn, FilterEditor}};
+        let columns: Vec<_> = (0..state.grid.cols).filter_map(|index|
+            state.grid.column_name(index).map(|name| FilterColumn {
+                name: name.into(), column_type: state.grid.column_type(index).map(str::to_owned),
+            })).collect();
+        let applied: Vec<_> = state.filter.iter().map(|f|
+            FilterCondition::new(f.column.as_str(), "contains", FilterValue::Single(f.contains.clone()))).collect();
+        let column = state.grid.column_name(state.grid.filter_panel_column).unwrap_or("-");
+        let draft: Vec<_> = (state.grid.filter_draft_owner == Some(owner)
+            && !state.grid.filter_panel_value.text.is_empty()).then(||
+            FilterCondition::new(column, "contains", FilterValue::Single(state.grid.filter_panel_value.text.clone())))
+            .into_iter().collect();
+        let editor = FilterEditor::<crate::AppState>::new(&columns, &applied, FilterConnector::And,
+            &draft, FilterConnector::And, open)
+            .loading(vm.loading)
+            .on_open_change(move |s, open| super::filter_sql::set_panel(s, owner, open))
+            .on_add(move |s, _| super::filter_sql::set_panel(s, owner, true))
+            .on_clear(move |s| {
+                if super::filter_sql::panel_owner(s) == Some(owner) {
+                    s.grid.filter_panel_value = rune::TextEdit::new(String::new());
+                    s.filter_editor = rune::TextEdit::new(String::new());
+                    s.apply_filter();
+                }
+            });
+        let mut panel = col().key("native-table-filter").w_full().min_w(0.0);
+        if open {
+            use rune_kit::{Button, ButtonVariant, ControlSize};
+            let hide = Button::new(t("filter.collapse")).variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState|
+                    super::filter_sql::set_panel(s, owner, false)).build(k).key("filter-collapse");
+            let apply = Button::new(t("filter.apply")).variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small).disabled(vm.loading || applied == draft)
+                .on_press(move |s: &mut crate::AppState| {
+                    super::filter_sql::apply_panel(s, owner);
+                }).build(k).key("filter-apply");
+            let column_button = Button::new(column.to_owned()).variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
+                    if super::filter_sql::panel_owner(s) == Some(owner) && s.grid.cols > 0 {
+                        s.grid.filter_panel_column = (s.grid.filter_panel_column + 1) % s.grid.cols;
+                    }
+                }).build(k).key("filter-condition-column");
+            let field = TextField::new("filter-condition-value", &state.grid.filter_panel_value)
+                .on_edit(|s: &mut crate::AppState| &mut s.grid.filter_panel_value)
+                .on_submit(move |s: &mut crate::AppState, _| super::filter_sql::apply_panel(s, owner))
+                .height(28.0).grow().pad_x(8.0).radius(4.0).border(1.0, k.c.border_base)
+                .label(format!("{column}: {contains}")).placeholder(contains).build(dark);
+            let controls = row().gap(6.0).items_center().min_w(0.0)
+                .child(column_button).child(text(contains).font(label_style()).color(muted)).child(field)
+                .children(super::filter_sql::trigger(state, dark)).child(hide).child(apply);
+            panel = panel.child(bar).children(editor.build_with_body(dark,
+                Some(controls.key("filter-body").w_full().px(8.0).py(6.0))));
+        } else {
+            panel = panel.child(bar).children(editor.build(dark));
+        }
+        panel
     } else {
         bar.h(28.0)
             .child(chip.child(label))
