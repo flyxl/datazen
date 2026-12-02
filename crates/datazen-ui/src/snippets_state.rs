@@ -519,6 +519,18 @@ mod snippet_delete_confirmation_tests {
 
     struct Port(std::rc::Rc<std::cell::RefCell<Probe>>);
     impl DesktopAdapter for Port {
+        fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+            panic!("snippet-only fixture unexpectedly listed connections")
+        }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&datazen_ui_api::ColumnSort>,
+            _: Option<&datazen_ui_api::ColumnFilter>,
+        ) -> Result<datazen_ui_api::TablePage, String> {
+            panic!("snippet-only fixture unexpectedly read a table")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("snippet-only fixture unexpectedly wrote table cells")
+        }
         fn supports_native_legacy_snippets(&self) -> bool { true }
         fn begin_native_legacy_snippets(&mut self, owner: Owner, request: Request) -> Result<(), Error> {
             self.0.borrow_mut().calls.push((owner, request));
