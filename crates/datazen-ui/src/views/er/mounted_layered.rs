@@ -21,10 +21,7 @@ fn row_port(node: &GraphNode, anchor: &GraphAnchor, m: GraphMetrics, source: boo
     })
 }
 
-pub(crate) fn place(
-    nodes: &mut [GraphNode], edges: &[GraphEdge], m: GraphMetrics,
-    pins: &BTreeMap<String, (f32, f32)>,
-) -> Result<Routes, ()> {
+fn graph_input(nodes: &[GraphNode], edges: &[GraphEdge], m: GraphMetrics) -> Result<Graph, ()> {
     let indices: HashMap<_, _> = nodes.iter().enumerate()
         .map(|(i, n)| (n.id.as_str(), i)).collect();
     if indices.len() != nodes.len() { return Err(()); }
@@ -51,9 +48,22 @@ pub(crate) fn place(
             weight: 2,
         });
     }
-    let options = Options { direction: Direction::Right, node_spacing: 40.0,
-        layer_spacing: 110.0, component_spacing: 40.0, margin: 24.0 };
-    let layout = datazen_er_layout::layout(&input, &options).map_err(|_| ())?;
+    Ok(input)
+}
+
+fn profile() -> Options {
+    Options { direction: Direction::Right, node_spacing: 40.0,
+        layer_spacing: 110.0, component_spacing: 40.0, margin: 24.0 }
+}
+
+pub(crate) fn place(
+    nodes: &mut [GraphNode], edges: &[GraphEdge], m: GraphMetrics,
+    pins: &BTreeMap<String, (f32, f32)>,
+) -> Result<Routes, ()> {
+    let input = graph_input(nodes, edges, m)?;
+    let indices: HashMap<_, _> = nodes.iter().enumerate()
+        .map(|(i, n)| (n.id.as_str(), i)).collect();
+    let layout = datazen_er_layout::layout(&input, &profile()).map_err(|_| ())?;
     let positions: HashMap<_, _> = layout.nodes.into_iter()
         .map(|n| (n.id, [n.x as f32, n.y as f32])).collect();
     if positions.len() != nodes.len() || layout.edges.len() != edges.len()
@@ -123,6 +133,65 @@ fn reanchor(points: &mut Vec<[f32; 2]>, from: [f32; 2], to: [f32; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_packet_matches_the_shared_declared_composite_fixture() {
+        use crate::graph_canvas::GraphColumn;
+        use serde_json::{json, Value};
+
+        let expected: Value = serde_json::from_str(include_str!(
+            "../../../../../fixtures/er-layered/canonical-declared.json")).unwrap();
+        let catalog = expected["catalog"].as_array().unwrap();
+        let name = |table: &Value| table["name"].as_str().unwrap().to_owned();
+        let mut nodes: Vec<_> = catalog.iter().map(|table| GraphNode {
+            id: name(table), title: name(table), position: GraphPoint::default(),
+            columns: table["columns"].as_array().unwrap().iter().map(|column| {
+                let label = column.as_str().unwrap().to_owned();
+                GraphColumn { id: label.clone(), label, kind: None, checked: None, linkable: false }
+            }).collect(),
+            summary: table["collapsed"].as_bool().unwrap().then(|| "3 columns".into()),
+            selected: false, removable: false,
+        }).collect();
+        let fk = &catalog[0]["constraints"][0];
+        let edge = GraphEdge {
+            id: "inventory-0".into(),
+            from: GraphAnchor { node: name(&catalog[0]), column: Some(fk["columns"][0].as_str().unwrap().into()) },
+            to: GraphAnchor { node: name(&catalog[1]), column: Some(fk["target_columns"][0].as_str().unwrap().into()) },
+            label: None, selectable: false, selected: false,
+        };
+        let edges = [edge];
+        let m = GraphMetrics { width: 260., header: 36., row: 24., footer: 2. };
+        let graph = graph_input(&nodes, &edges, m).unwrap();
+        let side = |v| match v {
+            PortSide::Right => "right", PortSide::Left => "left",
+            PortSide::Top => "top", PortSide::Bottom => "bottom",
+        };
+        let observed = json!({
+            "nodes": graph.nodes.iter().map(|n| json!({
+                "id": n.id, "width": n.width, "height": n.height,
+                "ports": n.ports.iter().map(|p| json!({
+                    "id": p.id, "side": side(p.side), "offset": p.offset,
+                })).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "edges": graph.edges.iter().map(|e| json!({
+                "id": e.id, "weight": e.weight,
+                "source": {"node": e.source.node, "port": e.source.port},
+                "target": {"node": e.target.node, "port": e.target.port},
+            })).collect::<Vec<_>>(),
+        });
+        assert_eq!(observed, expected["graph"]);
+        let options = profile();
+        assert_eq!(json!({
+            "direction": match options.direction { Direction::Right => "right", Direction::Down => "down" },
+            "node_spacing": options.node_spacing, "layer_spacing": options.layer_spacing,
+            "component_spacing": options.component_spacing, "margin": options.margin,
+        }), expected["options"]);
+        let routes = place(&mut nodes, &edges, m, &BTreeMap::new()).unwrap();
+        let route = &routes["inventory-0"];
+        assert_eq!(route.first(), Some(&[nodes[0].position.x + 260., nodes[0].position.y + 72.]));
+        assert_eq!(route.last(), Some(&[nodes[1].position.x, nodes[1].position.y + 31.]));
+        assert!(route.windows(2).all(|p| p[0][0] == p[1][0] || p[0][1] == p[1][1]));
+    }
 
     #[test]
     fn drag_preserves_the_layered_trunk_and_port_ends() {
