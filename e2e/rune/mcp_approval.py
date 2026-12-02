@@ -121,6 +121,8 @@ class NativeMcpApproval(unittest.TestCase):
         source.write_text(json.dumps(actions), encoding="utf-8")
         argv = [str(BINARY), "--script", str(source), "--tree", str(tree),
                 "--size", "700x560", "--scale", "1", "--realtime", "--at", "8"]
+        if ARTIFACTS and action is None:
+            argv.extend(("--snap", str(ARTIFACTS / f"{self._testMethodName}.png")))
         marks = []
         call = None
         with (errors.open("wb") as stderr, selectors.DefaultSelector() as poll,
