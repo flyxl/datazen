@@ -56,13 +56,13 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 43,
+    "partial": 40,
     "unverified": 67,
     "gap_to_recheck": 9,
-    "candidate_only": 5,
+    "candidate_only": 3,
     "pending_desktop_validation": 7,
     "not_applicable": 6,
-    "passed": 22
+    "passed": 27
   },
   "scopedEvidence": {
     "mac-rune-shell-20261202": {
@@ -11392,6 +11392,17 @@
       "manifestSha256": "9f355c2abd50eb1c7798948124947c928d0f6cf9e034962f8df0acffa33fdf67",
       "receiptSha256": "50c484dad6a2a667c721214c3f9079f64b26830b0ca78d593f3ca858922502da",
       "scope": "固定 React 5fc019e，隔离 EN Light 1440×900：仅挂载合成目标，接受五次合成目录读取及恰好一页明确的归档表格数据；随后守卫拒绝独立的非目录 execute_at_target 并退出 1，无禁止修改调用、外部请求拦截或 JS 异常记录。未验证 Detail、布局或字段，未启动 960，未执行 SQL、连接真实后端或写入；仅拦截证据，等级不变。"
+    },
+    "mac-rune-shell-production-20261203": {
+      "nativeCommit": "d6b137a4c3b8857974f6db846f85d3d747bc8ada",
+      "nativeBinarySha256": "57664d58981149f180c4eb47a7e483545958f3f4c3e9a432de3e770cd6a689df",
+      "previousNativeCommit": "6abf50525c268474ff971600c255f8e5faf55838",
+      "previousNativeBinarySha256": "ea6e72ef2a4a71fdb95d5762f4dd237cc103527bc8e156e9c1f84a4129f8cf43",
+      "reportManifestSha256": "2cc57ee1352580894115e8ccfb7dabb1c6a5eb49af57aec9e1b717092f0295ef",
+      "environment": "macOS arm64，英文，亮暗使用 960×640，MCP 亮色另测 700×560。使用隔离 SQLite、本机 PostgreSQL 和本机测试模型服务。",
+      "layout": "核对审批面板居中、标题和预览顺序、窄窗操作组和键盘焦点。归档确认与共享结果面板居中，取消和关闭后恢复入口焦点。",
+      "verification": "正式 Native 构建通过 12 条定向回放（壳层 4、MCP 4、AI 1、归档 3）。同轮较早构建通过启动/连接加密共享 4 条、真实 PostgreSQL 关签 2 条。实际 AppKit 关窗在两种主题下通过。审批 5、工作区快照 7、AI 2、归档恢复 3、MCP 作用域 13 项定向 Rust 测试通过。全量 UI 库测试的 9 项失败与修改前基线相同。",
+      "scope": "macOS 桌面验收。Windows 和 Linux 的系统关窗拦截按账本排期。归档用实际进程交接验证启动恢复，文件选择由 Rune 回放送达，测试使用隔离配置。"
     }
   },
   "tasks": [
@@ -11466,13 +11477,14 @@
         "App.tsx; windows/main/MainPage.tsx"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "partial",
-      "dark": "after_light",
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
-        "mac-rune-shell-20261202"
+        "mac-rune-shell-20261202",
+        "mac-rune-shell-production-20261203"
       ],
-      "notes": "已实测空状态、损坏连接文件的错误页和同进程重试，补齐弹窗快捷键隔离、Settings 回焦和复制反馈。还需覆盖全应用禁用、Tooltip、Toast 和失焦状态组合。"
+      "notes": "正式启动回放确认空状态、连接配置错误及同进程重试。查询运行时禁用重复执行。亮暗窄窗验证轨栏 Tooltip 和失焦，定向测试验证键盘焦点和 Toast 定时。停止失败时提示并恢复编辑器焦点。"
     },
     {
       "id": "SHELL.split",
@@ -12617,13 +12629,14 @@
         "components/McpApprovalHost.tsx:118"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "candidate_only",
-      "dark": "after_light",
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
-        "mac-rune-approval-fixture-20261202"
+        "mac-rune-approval-fixture-20261202",
+        "mac-rune-shell-production-20261203"
       ],
-      "notes": "应用根已挂载 MCP 审批、决策回执和焦点管理。Rune 生产 MCP Server 的认证传输和入站审批事件仍需接入。"
+      "notes": "真实认证 MCP HTTP 触发主窗审批。验证权限、连接范围和安全模式拦截、预览窄窗、键盘拒绝、Escape、批准一次和回焦。独立读取确认只修改批准的 SQLite 行。"
     },
     {
       "id": "R02",
@@ -12640,13 +12653,14 @@
         "components/AiWriteProposalHost.tsx:130"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "candidate_only",
-      "dark": "after_light",
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
-        "mac-rune-approval-fixture-20261202"
+        "mac-rune-approval-fixture-20261202",
+        "mac-rune-shell-production-20261203"
       ],
-      "notes": "应用根已接入 AI 提案审阅、保护态、拒绝、精确 SQL 交接和回执。Rune 的生产 AI Agent 及受控写入事件仍需接入。"
+      "notes": "从实际设置保存模型，再经 SQL 工作区 Agent 触发写入提案。验证亮暗窄窗、保护态、拒绝与回焦、批准后的收据和审计、独立 SQLite 读回。单次授权绑定原 SQL 与会话。"
     },
     {
       "id": "R03",
@@ -12663,13 +12677,14 @@
         "windows/main/RunningExecutionCloseHost.tsx:25"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "partial",
-      "dark": "after_light",
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
-        "mac-rune-shell-20261202"
+        "mac-rune-shell-20261202",
+        "mac-rune-shell-production-20261203"
       ],
-      "notes": "生产标签关闭已实测 PostgreSQL 精确停止、取消继续运行和回焦。SQLite 不支持精确停止时保留标签。系统关窗需要 Rune 提供关闭前拦截。"
+      "notes": "关签和 macOS 系统关窗共用执行保护。独立观察 PostgreSQL 指定语句在取消后继续、确认后精确终止。实际 NSWindow 验证同一终态后关窗。SQLite 驱动拒绝停止时保留窗口、标签和编辑器焦点。"
     },
     {
       "id": "R04",
@@ -12687,13 +12702,14 @@
         "windows/connection/QueryPanel.tsx:989"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "partial",
-      "dark": "after_light",
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
-        "mac-rune-shell-20261202"
+        "mac-rune-shell-20261202",
+        "mac-rune-shell-production-20261203"
       ],
-      "notes": "连接导入、导出和查询提示共用结果弹窗。已验证真实连接加密导出、SQLite 查询错误提示、键盘复制和回焦。Databases 的应用数据 ZIP 归档入口仍需迁移。"
+      "notes": "文件菜单正式接线和共用结果弹窗。验证取消、带加密凭据的 ZIP 导出、损坏 ZIP 和密钥不匹配、焦点恢复以及再次启动后应用暂存恢复。独立验证本地数据库、日志和密钥保留。"
     },
     {
       "id": "R05",
