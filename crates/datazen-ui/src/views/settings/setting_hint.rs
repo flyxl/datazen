@@ -176,7 +176,7 @@ impl SettingHint {
             .trigger(configure(mark))
             .label(self.label)
             .text(self.text)
-            .placement(Placement::Top)
+            .placement(Placement::TopStart)
             .open(self.open)
             .build(k, layer)
     }
