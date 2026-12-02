@@ -1,8 +1,9 @@
 use datazen_ui_api::DataSyncExecutionOutcome;
 mod compare;
+mod dialogs;
 mod explanation;
 pub(super) use compare::compare;
-pub(super) use explanation::mount_explanation;
+pub(super) use dialogs::mount_dialogs;
 
 use datazen_ui_api::native_data_sync::Operation;
 use datazen_ui_api::native_migration_profiles::{SyncConflictPolicy, SyncOptions};
@@ -12,7 +13,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use crate::{
     i18n::t,
     state_def::AppState,
-    ui::{dialog::Dialog, kit::kit, select::Select, theme::colors, toggle::Checkbox},
+    ui::{kit::kit, select::Select, theme::colors, toggle::Checkbox},
 };
 
 use super::{wizard::card, wizard_chrome::nav_button};
@@ -87,38 +88,7 @@ pub(super) fn setup(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         })
         .build(kit(dark), layer)
         .h(36.0);
-    fn close(s: &mut AppState, tx: &mut Tx) {
-        s.native_transfer.formal_sync.enable_delete_open = false;
-        tx.focus("data-sync-delete", true);
-    }
-    Dialog::new(
-        "data-sync-enable-delete-dialog",
-        t("sync.deleteConfirmTitle"),
-    )
-    .open(state.native_transfer.formal_sync.enable_delete_open)
-    .fit()
-    .child(label(t("sync.deleteConfirmBody"), dark))
-    .footer(nav_button(
-        "data-sync-enable-delete-cancel",
-        t("common.cancel"),
-        None,
-        false,
-        dark,
-        Some(close),
-    ))
-    .footer(nav_button(
-        "data-sync-enable-delete-confirm",
-        t("sync.enableDelete"),
-        None,
-        true,
-        dark,
-        Some(|s, tx| {
-            s.native_transfer.profiles.sync_options.delete = true;
-            close(s, tx);
-        }),
-    ))
-    .on_close_tx_with_focused_enter(close)
-    .build(kit(dark), layer);
+    dialogs::mount_enable_delete(state, dark, layer);
     card(dark)
         .key("data-sync-setup")
         .child(label(t("sync.optionsTitle"), dark).color(colors(dark).fg))
@@ -157,23 +127,16 @@ const FILTERS: [(Option<Operation>, &str); 4] = [
     (Some(Operation::Delete), "sync.filter.delete"),
 ];
 
-pub(super) fn execute(state: &mut AppState, _: &mut Tx) {
-    let form = &mut state.native_transfer.formal_sync;
-    let Some(preview) = &form.preview else { return };
-    if preview.apply_unavailable.is_some() {
-        return;
-    }
-    if preview.deletes > 0 {
-        form.confirm_execute_open = true;
-    } else {
-        state.apply_formal_sync();
-    }
+fn execute(state: &mut AppState, _: &mut Tx) {
+    state.start_formal_sync_execution();
 }
 
 pub(super) fn action_bar(state: &AppState, dark: bool) -> El {
-    let form = &state.native_transfer.formal_sync;
+    let native = &state.native_transfer;
+    let form = &native.formal_sync;
+    let read_only = native.target.catalog.as_ref().is_some_and(|target| target.read_only);
     let c = colors(dark);
-    let apply = !form.busy()
+    let apply = !read_only && !form.busy()
         && form
             .preview
             .as_ref()
@@ -181,17 +144,20 @@ pub(super) fn action_bar(state: &AppState, dark: bool) -> El {
     row()
         .key("data-sync-preview-actions")
         .w_full()
-        .min_h(48.0)
+        .min_h(60.0)
         .px(24.0)
-        .gap(8.0)
+        .gap(12.0)
         .center_y()
         .border_sides([1.0, 0.0, 0.0, 0.0], c.edge)
-        .child(
-            label(count("sync.selectedRows", form.selected.len()), dark)
-                .w(0.0)
-                .grow(1.0)
-                .truncate(),
-        )
+        .child(label(count("sync.selectedRows", form.selected.len()), dark))
+        .children(if read_only {
+            Some(label(t("sync.targetReadOnly"), dark).color(c.warning))
+        } else if form.preview.as_ref().is_some_and(|review| review.deletes > 0) {
+            Some(label(t("sync.deleteWillApply"), dark).color(c.danger))
+        } else {
+            None
+        })
+        .child(row().grow(1.0))
         .children(form.applying().then(|| {
             nav_button(
                 "data-sync-cancel-execution",
@@ -322,40 +288,9 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
                     .as_deref()
                     .map(|reason| label(reason, dark).color(c.warning)),
             );
-        fn close(state: &mut AppState, tx: &mut Tx) {
-            state.native_transfer.formal_sync.confirm_execute_open = false;
-            tx.focus("data-sync-execute", true);
-        }
-        Dialog::new(
-            "data-sync-execute-delete-dialog",
-            t("sync.executeDeleteTitle"),
-        )
-        .open(form.confirm_execute_open)
-        .fit()
-        .child(label(t("sync.executeDeleteBody"), dark))
-        .footer(nav_button(
-            "data-sync-execute-delete-cancel",
-            t("common.cancel"),
-            None,
-            false,
-            dark,
-            Some(close),
-        ))
-        .footer(super::wizard_chrome::execute_button(
-            "data-sync-execute-delete-confirm",
-            t("sync.execute"),
-            Some(&crate::icons::ICON_PLAY),
-            dark,
-            Some(|state, tx| {
-                close(state, tx);
-                state.native_transfer.formal_sync.confirm_delete = true;
-                state.apply_formal_sync();
-            }),
-        ))
-        .on_close_tx_with_focused_enter(close)
-        .build(kit(dark), layer);
     }
-    panel.children(error(state, dark))
+    dialogs::mount_execute_delete(state, dark, layer);
+    panel
 }
 
 fn matches_preview_filter(sql: &str, filter: Option<Operation>) -> bool {
@@ -384,8 +319,7 @@ pub(super) fn result(state: &AppState, dark: bool) -> El {
     let mut panel = col()
         .gap(12.0)
         .w_full()
-        .key("data-sync-execution-result")
-        .children(error(state, dark));
+        .key("data-sync-execution-result");
     if let Some(result) = &state.native_transfer.formal_sync.result {
         let key = result_label(result.outcome);
         let ink = match result.outcome {
@@ -486,18 +420,4 @@ fn label(message: impl Into<String>, dark: bool) -> El {
         .font(TextStyle::new(12.0, 400.0).lh(16.0))
         .color(colors(dark).fg_muted)
         .wrap()
-}
-
-fn error(state: &AppState, dark: bool) -> Option<El> {
-    state
-        .native_transfer
-        .formal_sync
-        .error
-        .as_deref()
-        .map(|error| {
-            label(error, dark)
-                .color(colors(dark).danger)
-                .key("data-sync-port-error")
-                .role("status")
-        })
 }

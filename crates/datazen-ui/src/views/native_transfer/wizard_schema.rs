@@ -11,7 +11,7 @@ use crate::{
     native_transfer_state::MigrationStep,
     state_def::AppState,
     ui::{
-        dialog::Dialog, field::TextField, kit::kit, select::Select, theme::colors, toggle::Checkbox,
+        field::TextField, kit::kit, select::Select, theme::colors, toggle::Checkbox,
     },
     views::schema_diff::{
         schema_diff_table_list_panel::SchemaDiffTableListPanel,
@@ -236,7 +236,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
         .child(details)
 }
 
-pub(super) fn plan(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
+pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> El {
     let c = colors(dark);
     let k = kit(dark);
     let native = &state.native_transfer;
@@ -355,14 +355,14 @@ pub(super) fn plan(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     col()
         .w_full()
         .gap(12.0)
-        .child(plan_actions(state, dark, layer))
+        .child(plan_actions(state, dark, height, layer))
         .child(panel)
         .children(error(state, dark))
 }
 
-fn plan_actions(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
+fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> El {
     let native = &state.native_transfer;
-    let ready = !native.profiles.busy() && !native.schema_deployment.busy();
+    let ready = !native.profiles.busy() && !native.busy();
     let profiles = &native.profiles;
     let copied = Button::new(t("common.copySql"))
         .icon(&ICON_COPY)
@@ -419,66 +419,6 @@ fn plan_actions(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .build(kit(dark), layer)
         .w(144.0)
         .h(36.0);
-    let close = |s: &mut AppState, tx: &mut Tx| {
-        s.native_transfer.schema_deployment.saving_profile = false;
-        tx.focus("schema-diff-profile-save", true);
-    };
-    let save: fn(&mut AppState, &mut Tx) = |s, tx| {
-        s.native_transfer.schema_deployment.saving_profile = false;
-        tx.focus("schema-diff-profile-save", true);
-        s.save_migration_profile();
-    };
-    Dialog::new(
-        "schema-diff-profile-dialog",
-        t("schemaDiff.profileSaveTitle"),
-    )
-    .open(native.schema_deployment.saving_profile)
-    .fit()
-    .child(note(t("schemaDiff.profileSaveHint"), dark))
-    .child(
-        row()
-            .key("schema-diff-profile-name")
-            .w_full()
-            .h(36.0)
-            .px(10.0)
-            .center_y()
-            .radius(8.0)
-            .fill(colors(dark).surface_inset)
-            .border(1.0, colors(dark).edge)
-            .border_layout()
-            .child(
-                rune::text_input(&profiles.name, TextStyle::new(13.0, 400.0).lh(18.0))
-                    .key("input")
-                    .w_full()
-                    .single_line()
-                    .color(colors(dark).fg)
-                    .autofocus()
-                    .label(t("schemaDiff.profileNamePlaceholder"))
-                    .placeholder(
-                        t("schemaDiff.profileNamePlaceholder"),
-                        colors(dark).fg_muted,
-                    )
-                    .on_edit(|s: &mut AppState| &mut s.native_transfer.profiles.name),
-            ),
-    )
-    .footer(nav_button(
-        "schema-diff-profile-save-cancel",
-        t("common.cancel"),
-        None,
-        false,
-        dark,
-        Some(close),
-    ))
-    .footer(nav_button(
-        "schema-diff-profile-save-confirm",
-        t("schemaDiff.profileSave"),
-        None,
-        true,
-        dark,
-        (!profiles.name.text.trim().is_empty()).then_some(save),
-    ))
-    .on_close_tx_with_focused_enter(close)
-    .build(kit(dark), layer);
     col()
         .key("schema-diff-plan-actions")
         .w_full()
@@ -508,11 +448,7 @@ fn plan_actions(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     None,
                     false,
                     dark,
-                    ready.then_some(
-                        (|s: &mut AppState, tx: &mut Tx| {
-                            s.native_transfer.schema_deployment.saving_profile = true;
-                        }) as fn(&mut AppState, &mut Tx),
-                    ),
+                    ready.then_some(AppState::open_schema_profile as fn(&mut AppState, &mut Tx)),
                 ))
                 .child(nav_button(
                     "schema-diff-profile-delete",
@@ -524,7 +460,7 @@ fn plan_actions(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                         AppState::delete_migration_profile as fn(&mut AppState, &mut Tx),
                     ),
                 ))
-                .children(super::wizard_schema_config::buttons(state, dark, layer)),
+                .children(super::wizard_schema_config::buttons(state, dark, height, layer)),
         )
         .children(super::wizard_schema_config::export_error(state, dark))
 }

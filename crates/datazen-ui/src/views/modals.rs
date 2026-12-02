@@ -105,6 +105,8 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         super::navigation::saved_object_filter::mount(state, dark, &mut layer);
     } else if attach_open {
         super::dashboard::native_attach::mount(state, dark, &mut layer);
+    } else if super::dashboard::native_delete::mount(state, dark, &mut layer) {
+        // Dashboard confirmations use the root overlay just like React's portal.
     } else if state.navigator_value_search_is_current() {
         super::navigator::native_value_search::mount(state, dark, &mut layer);
     } else if state.global_query_history_active() {

@@ -7,7 +7,7 @@ use datazen_ui_api::{
 };
 use rune::TextEdit;
 
-use crate::{native_transfer_state::NativeTool, state_def::AppState};
+use crate::{native_transfer_state::{MigrationStep, NativeTool}, state_def::AppState};
 
 #[derive(Default)]
 pub(crate) struct SchemaDeployForm {
@@ -60,6 +60,58 @@ impl SchemaDeployForm {
 }
 
 impl AppState {
+    pub(crate) fn open_schema_profile(&mut self, _: &mut rune::Tx) {
+        let state = &mut self.native_transfer;
+        if state.tool != NativeTool::SchemaDiff
+            || state.step != MigrationStep::Plan
+            || state.profiles.busy()
+            || state.busy()
+            || state.schema_config.import_open
+        {
+            return;
+        }
+        let profiles = &mut state.profiles;
+        profiles.name = profiles.selected.as_ref()
+            .and_then(|revision| profiles.rows.iter().find(|row| row.revision.id == revision.id))
+            .map_or_else(TextEdit::default, |row| TextEdit::new(row.name.clone()));
+        profiles.error = None;
+        profiles.focus_action = None;
+        state.schema_deployment.saving_profile = true;
+    }
+
+    pub(crate) fn edit_schema_profile(&mut self) -> &mut TextEdit {
+        let profiles = &mut self.native_transfer.profiles;
+        profiles.error = None;
+        &mut profiles.name
+    }
+
+    pub(crate) fn close_schema_profile(&mut self, tx: &mut rune::Tx) {
+        let state = &mut self.native_transfer;
+        if state.profiles.sending {
+            return;
+        }
+        state.schema_deployment.saving_profile = false;
+        state.profiles.error = None;
+        state.profiles.name = TextEdit::default();
+        tx.focus("schema-diff-profile-save", true);
+    }
+
+    pub(crate) fn save_schema_profile(&mut self) {
+        let state = &mut self.native_transfer;
+        if !state.schema_deployment.saving_profile || state.profiles.busy() {
+            return;
+        }
+        if state.schema_endpoints().is_none()
+            || state.schema_cross_dialect()
+            || (state.selected_schema_tables().is_empty() && !state.schema_objects.has_selection())
+        {
+            state.profiles.error = Some("schemaDiff.profileSetupRequired".into());
+            return;
+        }
+        self.save_migration_profile();
+        self.native_transfer.profiles.focus_action = None;
+    }
+
     fn active_schema_plan_request(&self) -> Option<ActiveRequest> {
         let state = &self.native_transfer;
         if state.tool != NativeTool::SchemaDiff

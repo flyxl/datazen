@@ -36,7 +36,10 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
-            if self.active == Section::Dashboards { self.retire_exact_dashboard_chart(); }
+            if self.active == Section::Dashboards {
+                self.retire_exact_dashboard_chart();
+                self.retire_native_dashboard_delete();
+            }
             crate::views::navigator_saved_object_filter::retire(self);
             self.navigator_saved_delete.retire_focus_origin();
             self.retire_workflow_csv_picker();
@@ -113,7 +116,10 @@ impl AppState {
         if !self.kv_can_leave() {
             return;
         }
-        if self.active == Section::Dashboards { self.retire_exact_dashboard_chart(); }
+        if self.active == Section::Dashboards {
+            self.retire_exact_dashboard_chart();
+            self.retire_native_dashboard_delete();
+        }
         if self.active == Section::Workflows {
             self.retire_workflow_csv_picker();
             self.workflow_draft.retire_visual_mount();

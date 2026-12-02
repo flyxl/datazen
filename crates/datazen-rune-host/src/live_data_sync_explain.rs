@@ -1,17 +1,16 @@
 use std::{
     path::{Path, PathBuf},
     sync::{
-        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc,
+        mpsc, Arc,
     },
     thread,
 };
 
 use datazen::ai::{AiProviderRegistry, ChatMessage, CompletionRequest, MessageRole};
 use datazen_ui_api::{
-    AdapterDelivery, BuiltinLanguage,
     native_data_sync_explain::{Error, Summary},
+    AdapterDelivery, BuiltinLanguage,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -39,10 +38,11 @@ impl Worker {
         reply: mpsc::Sender<AdapterDelivery>,
         alive: Arc<AtomicBool>,
     ) -> bool {
-        if self
-            .thread
-            .as_ref()
-            .is_some_and(|worker| !worker.is_finished())
+        if !self.cancellation.is_cancelled()
+            && self
+                .thread
+                .as_ref()
+                .is_some_and(|worker| !worker.is_finished())
         {
             return false;
         }
@@ -92,7 +92,7 @@ async fn explain(
         .active_provider()
         .map_err(|_| Error::Failed)?
         .ok_or(Error::NotConfigured)?;
-    let providers = AiProviderRegistry::new();
+    let providers = AiProviderRegistry::with_http_client(datazen::ai::http::HttpClient::desktop());
     providers.ensure_registered().await;
     let provider = providers
         .get(&config.provider_type)
@@ -174,10 +174,8 @@ mod tests {
         assert!(request.tools.is_none() && request.previous_response_id.is_none());
         assert_eq!(request.messages.len(), 1);
         assert!(request.messages[0].content.contains("Simplified Chinese"));
-        assert!(
-            request.messages[0]
-                .content
-                .ends_with("Inserts: 2\nUpdates: 3\nDeletes: 5\nUnchanged tables: 7")
-        );
+        assert!(request.messages[0]
+            .content
+            .ends_with("Inserts: 2\nUpdates: 3\nDeletes: 5\nUnchanged tables: 7"));
     }
 }

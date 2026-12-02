@@ -29,8 +29,9 @@ class DashboardJourney:
         self.assertTrue(any(visible(tree, key="dashboard-report-count", text=label)
                             for label in (f"{report_count} report(s)", f"{report_count} 个报表")))
         self.assertEqual(nodes["widget-refresh"]["focusable"], report_count > 0)
+        self.expect_rendered(tree, key="dashboard-delete-panel", within="dashboard-report-actions")
         for key in ("dashboard-tab-add", "dashboard-import", "dashboard-rename",
-                    "dashboard-pause-toggle", "dashboard-export", "dashboard-delete-panel"):
+                    "dashboard-pause-toggle", "dashboard-export"):
             self.assertFalse(visible(tree, key=key), f"unsupported native control {key}")
         if empty_add:
             self.expect_rendered(tree, key="dashboard-add-widget", within="dashboard-empty")
@@ -323,3 +324,125 @@ class DashboardJourney:
         self.assertFalse(visible(restored, text="fixture-lin 2"))
         with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as database:
             self.assertEqual(database.execute(sql).fetchall(), [("fixture-ada", 1), ("fixture-lin", 2)])
+
+    def test_dashboard_delete_exact_board_and_widget_from_workspace(self):
+        document = delete_fixture(self.root)
+        path = self.root / "dashboards.json"
+        workflows = self.root / "workflows.json"
+        original = path.read_bytes()
+        definitions = workflows.read_bytes()
+        enter = [tap(.55, "rail-dashboards"), tap(1.5, "dashboard-exact-board-ops")]
+        open_board = tap(2.5, "dashboard-delete-panel")
+        widget = "dashboard-tile-delete-review-report"
+        open_widget = tap(2.5, widget)
+        board_dialog = "dashboard-panel-delete-dialog"
+        widget_dialog = "dashboard-panel-widget-delete-dialog"
+
+        def key(t, name):
+            return {"t": t, "type": "key", "name": name}
+
+        def expect_focused(tree, target):
+            self.assertTrue(any(node.get("key") == target and node.get("focused")
+                                for node in tree["elements"]), f"Expected focus on {target}")
+
+        for theme, size in (("light", "1440x900"), ("dark", "960x640"), ("light", "480x480")):
+            with self.subTest(theme=theme, size=size):
+                self._set_dashboard_delete_test_theme(theme)
+                asked = self.replay([*enter, open_board], until=3.3, size=size)
+                self.expect_rendered(asked, key=f"{board_dialog}-text",
+                                     text="Delete this dashboard and all its reports?")
+                expect_focused(asked, f"{board_dialog}-close")
+                self.assertEqual(self._settled_rect(asked, board_dialog)[2],
+                                 min(576, int(size.split("x")[0]) - 32))
+                self.assertEqual(path.read_bytes(), original)
+        cancel = self.replay([*enter, open_board, tap(3.4, f"{board_dialog}-cancel")], until=4.3)
+        self.assertFalse(visible(cancel, key=board_dialog))
+        expect_focused(cancel, "dashboard-delete-panel")
+        self.assertEqual(path.read_bytes(), original)
+        dismissed = self.replay([*enter, open_widget, key(3.4, "Escape")], until=4.3)
+        self.assertFalse(visible(dismissed, key=widget_dialog))
+        expect_focused(dismissed, widget)
+        self.assertEqual(path.read_bytes(), original)
+
+        submitted = self.replay([
+            *enter, open_widget, key(3.4, "Tab"), key(4.0, "Tab"), key(4.6, "Enter"),
+        ], until=5.5)
+        self.assertFalse(visible(submitted, key=widget_dialog))
+        self.assertFalse(visible(submitted, key=widget))
+        self.expect_rendered(submitted, key="dashboard-tile-delete-keep-report")
+        expect_focused(submitted, "dashboard-delete-panel")
+        expected = {**document,
+                    "widgets": document["widgets"][:1] + document["widgets"][2:],
+                    "workflow_captures": document["workflow_captures"][1:]}
+        self.assertEqual(json.loads(path.read_bytes()), expected)
+        self.assertEqual(workflows.read_bytes(), definitions)
+        restarted = self.replay(enter, until=2.3)
+        self.assertFalse(visible(restarted, key=widget))
+        self.expect_rendered(restarted, key="dashboard-tile-delete-keep-report")
+
+        submitted = self.replay([*enter, open_board, tap(3.4, "dashboard-delete-confirm")], until=4.3)
+        self.assertFalse(visible(submitted, key=board_dialog))
+        self.assertFalse(visible(submitted, key="dashboard-exact-board-ops"))
+        self.expect_rendered(submitted, key="dashboard-tile-delete-default-report")
+        expect_focused(submitted, "dashboard-exact-board-default")
+        self.assertEqual(json.loads(path.read_bytes()), {
+            "dashboards": document["dashboards"][:1],
+            "widgets": document["widgets"][:1],
+        })
+        self.assertEqual(workflows.read_bytes(), definitions)
+
+        restarted = self.replay([tap(.55, "rail-dashboards"), open_board,
+                                  tap(3.4, "dashboard-delete-confirm")], until=4.3)
+        self.expect_rendered(restarted, key="dashboard-create-first")
+        expect_focused(restarted, "dashboard-create-first")
+        self.assertEqual(json.loads(path.read_bytes()), {"dashboards": [], "widgets": []})
+        self.assertEqual(workflows.read_bytes(), definitions)
+
+    def test_dashboard_delete_storage_permission_failure_preserves_reports(self):
+        delete_fixture(self.root)
+        self._set_dashboard_delete_test_theme("light")
+        path = self.root / "dashboards.json"
+        original = path.read_bytes()
+        path.chmod(0o400)
+        self.addCleanup(path.chmod, 0o600)
+        enter = [tap(.55, "rail-dashboards"), tap(1.5, "dashboard-exact-board-ops")]
+        submitted = self.replay([
+            *enter, tap(2.5, "dashboard-tile-delete-review-report"),
+            tap(3.4, "widget-delete-confirm"),
+        ], until=4.3, size="480x480")
+        self.expect_rendered(submitted, key="dashboard-panel-widget-delete-dialog")
+        self.expect_rendered(submitted, key="dashboard-delete-error",
+                             text="Could not save the deletion. Check storage permissions and try again.")
+        self.assertEqual(path.read_bytes(), original)
+
+    def _set_dashboard_delete_test_theme(self, theme):
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": theme}}),
+                            encoding="utf-8")
+
+
+def delete_fixture(root):
+    """Two persisted boards with duplicate display names, exact IDs and capture refs."""
+    stamp = "2026-01-01T00:00:00Z"
+    board = {"name": "Review Board", "createdAt": stamp, "updatedAt": stamp,
+             "layoutCols": 12, "layoutRowHeight": 4, "enabled": True, "refreshPaused": False}
+    widget = {"title": "Review Report", "workflowId": "workflow", "viewMode": "table",
+              "chartConfigJson": None, "layoutX": 0, "layoutY": 0, "layoutW": 6,
+              "layoutH": 4, "refreshMode": "manual", "refreshSec": None,
+              "alertJson": None, "enabled": True, "sortOrder": 0, "createdAt": stamp,
+              "updatedAt": stamp}
+    document = {
+        "dashboards": [dict(board, id="default"), dict(board, id="ops")],
+        "widgets": [dict(widget, id="default-report", dashboardId="default"),
+                    dict(widget, id="review-report", dashboardId="ops"),
+                    dict(widget, id="keep-report", dashboardId="ops", sortOrder=1)],
+        "workflow_captures": [{"boardId": "ops", "widgetId": item, "workflowId": "workflow",
+                               "runId": item + "-saved-run"}
+                              for item in ("review-report", "keep-report")],
+    }
+    (root / "dashboards.json").write_text(json.dumps(document), encoding="utf-8")
+    definitions = [{"id": "workflow", "name": "Keep workflow", "description": "",
+                    "visibility": "user", "definitionYaml": "id: workflow\nname: Keep workflow\nsteps:\n  - type: query\n    id: q\n    sql: SELECT 1\n",
+                    "createdAt": stamp, "updatedAt": stamp}]
+    (root / "workflows.json").write_text(json.dumps(definitions), encoding="utf-8")
+    return document

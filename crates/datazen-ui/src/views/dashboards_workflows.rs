@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 
 use super::*;
+use super::dashboard::native_delete;
 
 use crate::constants::*;
 use crate::i18n::t;
@@ -41,14 +42,16 @@ pub fn dashboards_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         Err(error) => return page.child(dashboard_read_error("dashboard-board-error", error, k)),
     };
     let native = board.is_some();
-    let widgets = if let Some(board) = board {
-        page = page.child(selected_board_marker(board, k));
+    let widgets = if let Some(board) = &board {
+        page = page.child(selected_board_marker(board.clone(), k));
         // Count actual report rows, not the demo fallback or a fabricated zero.
         let widgets = match state.desktop.dashboard_widgets() {
             Ok(widgets) => widgets,
             Err(error) => return page.child(dashboard_read_error("dashboard-report-read-error", error, k)),
         };
-        page = page.child(native_report_toolbar(widgets.len(), k));
+        page = page.child(native_report_toolbar(widgets.len(), k)
+            .children(native_delete::action(state, k, board, None)));
+        page = page.children(native_delete::notice(state, k));
         widgets
     } else {
         state.host_widgets()
@@ -80,8 +83,8 @@ pub fn dashboards_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     }
     // In the real board Add is the final grid cell, including when no
     // reports exist; opening an inline draft suppresses just that cell.
-    if native {
-        return page.child(native_report_grid(state, &widgets, theme, k));
+    if let Some(board) = &board {
+        return page.child(native_report_grid(state, board, &widgets, theme, k));
     }
     if widgets.is_empty() {
         // The demo's original widget-empty treatment.
@@ -118,14 +121,14 @@ pub fn dashboards_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .padding(16.0)
         .scroll(ScrollSpec { stick_bottom: false });
     for widget in &widgets {
-        list = list.child(report_tile(state, widget, theme, k, None));
+        list = list.child(report_tile(state, widget, theme, k, None, None));
     }
     page.child(list)
 }
 
 fn report_tile(
     state: &AppState, widget: &DashboardWidget, theme: tok::Theme, k: &rune_kit::Kit,
-    width: Option<f32>,
+    width: Option<f32>, delete: Option<El>,
 ) -> El {
     let tile = col()
         .key(format!("widget-{}", widget.id))
@@ -146,10 +149,11 @@ fn report_tile(
                     text(if width.is_some() { widget.title.clone() } else {
                         format!("#{} · {} · {}", widget.id, widget.title, widget.kind)
                     })
-                    .min_w(0.0).truncate()
+                    .grow(1.0).min_w(0.0).truncate()
                     .font(type_::LABEL)
                     .color(theme.text),
-                ),
+                )
+                .children(delete),
         )
         .child(bar_chart(state, widget.id, theme));
     match width {
@@ -159,8 +163,11 @@ fn report_tile(
 }
 
 fn native_report_grid(
-    state: &AppState, widgets: &[DashboardWidget], theme: tok::Theme, k: &rune_kit::Kit,
+    state: &AppState, board: &datazen_ui_api::NativeDashboardBoard, widgets: &[DashboardWidget],
+    theme: tok::Theme, k: &rune_kit::Kit,
 ) -> El {
+    use datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart;
+    let readback = state.desktop.read_native_dashboard(&board.id).ok().flatten();
     // CSS repeat(auto-fill, minmax(420px, 1fr)); reserve empty tracks on
     // the last row. Measure the mounted content box, never the OS window.
     const GAP: f32 = 12.0;
@@ -175,7 +182,20 @@ fn native_report_grid(
         let mut line = row().key(format!("dashboard-report-row-{from}")).w_full().min_h(320.0).gap(GAP);
         for index in from..(from + columns).min(count) {
             line = line.child(match widgets.get(index) {
-                Some(widget) => report_tile(state, widget, theme, k, Some(width)),
+                Some(widget) => {
+                    let delete = readback.as_ref().and_then(|readback| {
+                        let mut matches = readback.widgets.iter().filter(|exact| {
+                            exact.source == (LegacyDefaultChart { native_id: widget.id })
+                                && exact.title == widget.title
+                        });
+                        let exact = matches.next()?;
+                        if matches.next().is_some() {
+                            return None;
+                        }
+                        native_delete::action(state, k, board, Some(exact))
+                    });
+                    report_tile(state, widget, theme, k, Some(width), delete)
+                },
                 None => add_report_tile(k, width),
             });
         }
@@ -214,10 +234,10 @@ fn selected_board_marker(board: datazen_ui_api::NativeDashboardBoard, k: &rune_k
         )
 }
 
-fn native_report_toolbar(count: usize, k: &rune_kit::Kit) -> El {
+pub(super) fn report_toolbar(count: usize, k: &rune_kit::Kit) -> El {
     // React's existing report toolbar is 28pt controls + 6pt vertical insets
     // + 1pt bottom edge. Keep real count/actions in that space, not filler.
-    let actions = row().key("dashboard-report-actions").w_full().h(41.0).shrink()
+    row().key("dashboard-report-actions").w_full().h(41.0).shrink()
         .px(12.0).gap(4.0).center_y()
         .fill(k.c.page).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(
@@ -226,7 +246,10 @@ fn native_report_toolbar(count: usize, k: &rune_kit::Kit) -> El {
                     .key("dashboard-report-count").role("status")
                     .font(k.ty.text_xsmall_medium).color(k.c.text_muted).truncate(),
             ),
-        );
+        )
+}
+
+fn native_report_toolbar(count: usize, k: &rune_kit::Kit) -> El {
     let mut refresh = Button::new(t("dashboard.refreshAll"))
         .variant(ButtonVariant::Ghost).control_size(ControlSize::Large).icon(&ICON_REFRESH);
     if count == 0 {
@@ -235,7 +258,7 @@ fn native_report_toolbar(count: usize, k: &rune_kit::Kit) -> El {
     } else {
         refresh = refresh.on_press(|state: &mut AppState| state.refresh_widget_bars());
     }
-    actions.child(refresh.build(k).key("widget-refresh"))
+    report_toolbar(count, k).child(refresh.build(k).key("widget-refresh"))
 }
 
 fn widget_refresh(k: &rune_kit::Kit) -> El {

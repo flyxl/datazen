@@ -474,6 +474,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::views::navigator::folder_live::retire_stale(state);
     dirty |= crate::views::navigator_object_structure::retire_stale(state);
     dirty |= state.query_copy_feedback_tick(now);
+    dirty |= state.native_transfer.tick_operation_error_copy(now);
     dirty |= state.tick_native_prompts(now);
     dirty |= state.tick_workflow_retention_focus();
     dirty |= state.tick_query_retention_focus();

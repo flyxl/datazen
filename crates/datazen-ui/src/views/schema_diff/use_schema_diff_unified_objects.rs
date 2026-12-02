@@ -128,6 +128,7 @@ pub struct SchemaDiffObjectLoadErrors {
 }
 
 /// `useSchemaDiffUnifiedObjects()`'s state machine.
+#[derive(Clone)]
 pub struct UseSchemaDiffUnifiedObjects {
     source_objects: Vec<SchemaDiffObjectIdentityVm>,
     target_objects: Vec<SchemaDiffObjectIdentityVm>,
@@ -213,8 +214,12 @@ impl UseSchemaDiffUnifiedObjects {
     /// loading. The host walks the kinds per endpoint and calls
     /// [`on_load_answer`] with this id.
     pub fn begin_load(&mut self) -> u64 {
-        self.request_id += 1;
         self.catalog_load_state = CatalogLoadState::Loading;
+        self.reserve_load()
+    }
+
+    pub(crate) fn reserve_load(&mut self) -> u64 {
+        self.request_id += 1;
         self.request_id
     }
 

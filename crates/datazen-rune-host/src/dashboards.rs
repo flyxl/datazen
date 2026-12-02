@@ -11,6 +11,7 @@
 //! multi-tenant hosts; this store ignores it — the adapter only ever passes
 //! the one scope.
 
+mod native_delete;
 mod native_query;
 
 use async_trait::async_trait;
@@ -230,6 +231,21 @@ struct DashboardDocument {
     workflow_captures: Vec<DashboardWorkflowCapture>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     query_captures: Vec<native_query::DashboardQueryCapture>,
+}
+
+impl DashboardDocument {
+    fn remove_board(&mut self, id: &str) {
+        self.dashboards.retain(|record| record.id != id);
+        self.widgets.retain(|widget| widget.dashboard_id != id);
+        self.workflow_captures.retain(|link| link.board_id != id);
+        self.query_captures.retain(|link| link.board_id != id);
+    }
+
+    fn remove_widget(&mut self, id: &str) {
+        self.widgets.retain(|widget| widget.id != id);
+        self.workflow_captures.retain(|link| link.widget_id != id);
+        self.query_captures.retain(|link| link.widget_id != id);
+    }
 }
 
 /// The dashboard store: one JSON file of dashboard and widget rows. The
@@ -681,10 +697,7 @@ impl DashboardRepository for FileDashboardStore {
         id: &str,
     ) -> Result<(), DashboardRepositoryError> {
         let mut document = self.state.lock().expect("the dashboard store lock");
-        document.dashboards.retain(|record| record.id != id);
-        document.widgets.retain(|widget| widget.dashboard_id != id);
-        document.workflow_captures.retain(|link| link.board_id != id);
-        document.query_captures.retain(|link| link.board_id != id);
+        document.remove_board(id);
         self.persist(&document)
     }
 
@@ -767,9 +780,7 @@ impl DashboardRepository for FileDashboardStore {
         id: &str,
     ) -> Result<(), DashboardRepositoryError> {
         let mut document = self.state.lock().expect("the dashboard store lock");
-        document.widgets.retain(|widget| widget.id != id);
-        document.workflow_captures.retain(|link| link.widget_id != id);
-        document.query_captures.retain(|link| link.widget_id != id);
+        document.remove_widget(id);
         self.persist(&document)
     }
 

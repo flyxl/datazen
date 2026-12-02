@@ -8,22 +8,27 @@ use crate::views::schema_diff::schema_diff_saved_setup_dialogs::{
 use rune::{El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
-pub(super) fn buttons(state: &AppState, dark: bool, layer: &mut Vec<El>) -> [El; 2] {
+pub(super) fn buttons(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> [El; 2] {
     let native = &state.native_transfer;
     let config = &native.schema_config;
     let ready = state.desktop.supports_native_schema_deploy()
         && !native.busy()
         && !native.profiles.busy()
-        && !config.importing()
         && !config.exporting();
     SchemaDiffSavedSetupDialogs::<AppState>::over(SavedSetupDialogsVm {
         import_config_open: config.import_open,
         import_config_text: &config.text,
-        import_config_error: config.import_error.as_deref(),
-        profile_dialog_open: false,
+        import_config_error: config.import_error.as_deref().map(t),
+        profile_dialog_open: native.schema_deployment.saving_profile,
         profile_name: &native.profiles.name,
-        profile_error: None,
+        profile_error: native.profiles.error.as_deref().map(t),
     })
+    .viewport_height(height)
+    .resizable_import(config.text_height, AppState::resize_schema_config_text)
+    .pending(config.importing(), native.profiles.sending)
+    .on_close_profile_tx(AppState::close_schema_profile)
+    .on_profile_name_edit(AppState::edit_schema_profile)
+    .on_save_profile(AppState::save_schema_profile)
     .on_close_import_tx(AppState::close_schema_config_import)
     .on_import_text_edit(AppState::schema_config_text)
     .on_apply_import(AppState::apply_schema_config_import)

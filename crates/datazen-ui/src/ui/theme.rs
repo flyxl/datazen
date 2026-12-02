@@ -19,6 +19,7 @@ pub(crate) struct AppColors {
     pub accent_hover: Color,
     pub on_accent: Color,
     pub success: Color,
+    pub query_run: Color,
     pub warning: Color,
     pub danger: Color,
     pub titlebar: Color,
@@ -40,6 +41,7 @@ fn rgb(hex: u32) -> Color {
 pub(crate) fn colors(dark: bool) -> AppColors {
     let accent = rgb(0x4fc3f7);
     let accent_hover = rgb(0x6fd0fa);
+    let query_run = rgb(0x5fd08a);
     if dark {
         AppColors {
             surface: rgb(0x0b0e14),
@@ -55,6 +57,7 @@ pub(crate) fn colors(dark: bool) -> AppColors {
             accent_hover,
             on_accent: rgb(0x04121b),
             success: rgb(0x5fd08a),
+            query_run,
             warning: rgb(0xfbbf24),
             danger: rgb(0xff7b72),
             titlebar: rgb(0x0a0d14),
@@ -77,6 +80,7 @@ pub(crate) fn colors(dark: bool) -> AppColors {
             accent_hover,
             on_accent: Color::WHITE,
             success: rgb(0x18b77a),
+            query_run,
             warning: rgb(0xe39a27),
             danger: rgb(0xe05252),
             titlebar: Color::WHITE,

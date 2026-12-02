@@ -46,6 +46,7 @@ pub(crate) struct SqlFileForm {
     pub running: bool,
     pub finished: Option<u64>,
     pub error: Option<String>,
+    pub operation_error_open: bool,
     epoch: u32,
     picking: bool,
     approved: Option<NativeSqlFileTransferRequest>,
@@ -84,6 +85,7 @@ impl Default for SqlFileForm {
             running: false,
             finished: None,
             error: None,
+            operation_error_open: false,
             epoch: 0,
             picking: false,
             approved: None,
@@ -232,6 +234,7 @@ impl SqlFileForm {
         self.approved = None;
         self.finished = None;
         self.error = None;
+        self.operation_error_open = false;
     }
 }
 
@@ -387,11 +390,12 @@ impl AppState {
                 epoch: form.epoch,
                 request: request.clone(),
             });
+        state.step = MigrationStep::Preview;
         if form.reviewing {
             form.approved = Some(request);
-            state.step = MigrationStep::Preview;
         } else {
             form.error = Some("Could not start SQL file review.".into());
+            form.operation_error_open = true;
         }
     }
 
@@ -413,6 +417,7 @@ impl AppState {
             (Err(error), _) => {
                 form.approved = None;
                 form.error = Some(error);
+                form.operation_error_open = true;
             }
             _ => {}
         }
@@ -433,13 +438,13 @@ impl AppState {
                 epoch: form.epoch,
                 request,
             });
-        if form.running {
-            form.review = None;
-            self.native_transfer.step = MigrationStep::Result;
-        } else {
+        form.review = None;
+        self.native_transfer.step = MigrationStep::Result;
+        if !form.running {
             form.error = Some(
                 "Could not start SQL file transfer. Review the current file target again.".into(),
             );
+            form.operation_error_open = true;
         }
     }
 
@@ -451,7 +456,10 @@ impl AppState {
         form.running = false;
         match result {
             Ok(rows) => form.finished = Some(rows),
-            Err(error) => form.error = Some(error),
+            Err(error) => {
+                form.error = Some(error);
+                form.operation_error_open = true;
+            }
         }
     }
 

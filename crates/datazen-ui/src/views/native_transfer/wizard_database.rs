@@ -394,17 +394,11 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     }
     if let Some(review) = &form.review {
         if review.destructive {
-            let title = review
-                .tables
-                .iter()
-                .map(|table| format!("{} → {}", table.source, table.target))
-                .collect::<Vec<_>>()
-                .join(" · ");
-            wizard::transfer_confirmation(
+            super::wizard_transfer_dialogs::confirm(
                 state,
                 dark,
                 layer,
-                title,
+                review.tables.iter().map(|table| (table.source.as_str(), table.target.as_str())),
                 AppState::run_database_transfer,
             );
         }

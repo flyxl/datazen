@@ -57,14 +57,22 @@
   },
   "lightStatusCounts": {
     "partial": 41,
-    "unverified": 83,
+    "unverified": 73,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 7,
     "not_applicable": 6,
-    "passed": 10
+    "passed": 20
   },
   "scopedEvidence": {
+    "mac-rune-dialog-closeout-20261202": {
+      "nativeBaseCommit": "f651f9eb06aa960d8865fc3f5e4447018beedc6c",
+      "nativeWindowVerificationBinarySha256": "b3a5992415e3587366155c6e32d832371f712c4628ed240224ce27d52906a09f",
+      "reactSourceCommit": "f651f9eb06aa960d8865fc3f5e4447018beedc6c",
+      "comparisonArchiveSha256": "f50589cc13c394965251db2432052b4e0a09a53d0efb5d569a88cd0724b73524",
+      "environment": "macOS arm64，英语，亮暗主题。Dashboard 最小为 960×640，Data Transfer 640×480，Schema Compare 560×420，Data Sync 600×480。React 使用仓库正式组件，Rune 使用正式宿主端口和隔离数据。",
+      "verification": "229 项 Rune 宿主单测，12 项 Transfer 无头用例，36 项 Schema Compare 无头用例，4 项 Dashboard 正式入口回归，16 项 Data Sync 系统独立窗用例。另验收 Transfer 和 Schema Compare 独立窗口及 Dashboard 真实键盘回焦。68 对亮暗宽窄截图。检查 Rune 的文字、边界以及动作布局。"
+    },
     "mac-rune-migration-closeout-20261202": {
       "nativeBaseCommit": "4ad0d0cca",
       "upstreamCommit": "6fd081106ee9fd7530188350572bc53f757c4ffe",
@@ -13851,11 +13859,13 @@
         "selector dashboard-delete-confirm"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted after board exists"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "从正式 Dashboard 入口验证按 ID 删除当前看板，重名看板和相关工作流保留。取消、Escape、并发变更、文件写入失败及重启读回均通过。"
     },
     {
       "id": "R60",
@@ -13872,11 +13882,13 @@
         "selector widget-delete-confirm"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted after widget exists"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "从正式组件按钮验证只删除被确认的组件。重名组件、其他看板及工作流保留。确认前内容变化时拒绝删除，取消和键盘回焦通过。"
     },
     {
       "id": "O01",
@@ -14397,11 +14409,13 @@
         "windows/data-transfer/TransferExecuteConfirmDialog.tsx:29"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted with write-mode-specific content"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "从独立 Data Transfer 窗口审阅逐表确认。SQLite 删除重建和 PostgreSQL 截断后插入均读回验证，取消和 Escape 不写入并回到执行按钮。"
     },
     {
       "id": "R79",
@@ -14418,11 +14432,13 @@
         "selector data-transfer-error"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted, custom copyable error dialog (not generic result) [开发进度，非验收] 2f51a26：Transfer 工作错误弹窗接线已编译并发布，定向用例未运行。"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "从正式 Data Transfer 端口触发审阅及执行失败。验证可选择并复制错误、复制反馈、Esc／OK 回到有效操作、目标状态和运行记录。"
     },
     {
       "id": "R80",
@@ -14439,11 +14455,13 @@
         "windows/schema-diff/SchemaDiffSavedSetupDialogs.tsx:25"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted save/import are distinct"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "从 Schema Compare Plan 导入配置。核对只更新明确选择的表、仅目标表和对象，解析／范围错误留在窗内并可恢复。验证拖拽、取消、Escape、无数据库写入及键盘回焦。"
     },
     {
       "id": "R81",
@@ -14459,11 +14477,13 @@
         "windows/schema-diff/SchemaDiffSavedSetupDialogs.tsx:64"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "从 Schema Compare Plan 加密保存并重启加载配置。验证写权限失败保留名称、修复后重试、取消无写入和焦点回到发起按钮。"
     },
     {
       "id": "R82",
@@ -14480,11 +14500,13 @@
         "windows/data-sync/DataSyncDialogs.tsx:43"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted; distinct custom operation feedback"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "独立 Data Sync 窗口从正式端口触发比较错误。验证 Hint 中可选择错误文本、OK 回到 Compare，恢复数据后可以重试。"
     },
     {
       "id": "R83",
@@ -14500,11 +14522,13 @@
         "windows/data-sync/DataSyncDialogs.tsx:56"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted; distinct from confirmation for executing delete plan"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "按照 React 单行复选框语义从审阅中去掉指定变更。按主键读回验证取消勾选的删除行保留，同时验证启用 Delete 弹框、取消、Escape 和焦点。"
     },
     {
       "id": "R84",
@@ -14521,11 +14545,13 @@
         "selector data-sync-explain-result"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted, result loading/error variants are not extra"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "独立窗口经正式桌面模型端口验证未配置、加载、成功、错误和退出。旧请求不会覆盖新结果，响应关闭后回焦，目标库未写入。"
     },
     {
       "id": "R85",
@@ -14542,11 +14568,13 @@
         "selector data-sync-execute-confirm-dialog"
       ],
       "scope": "required",
-      "workStatus": "处理中",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted; capture without applying"
+      "workStatus": "已完成",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-dialog-closeout-20261202"
+      ],
+      "notes": "只在选中 DELETE 时显示执行确认。验证只读限制、取消和 Escape 不写入、只应用审阅勾选的行以及焦点回到执行或结果动作。"
     },
     {
       "id": "R86",

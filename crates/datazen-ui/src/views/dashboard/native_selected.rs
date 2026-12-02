@@ -2,7 +2,8 @@
 //! Entering this route or clicking a board must never execute a workflow.
 use datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable;
 use datazen_ui_api::{
-    NativeDashboardCaptureError, NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
+    NativeDashboardBoard, NativeDashboardCaptureError, NativeDashboardWidgetIdentity,
+    NativeDashboardWidgetSource,
 };
 use rune::{col, row, text, El, ScrollSpec, Tx, tok};
 use rune_kit::{Button, ButtonVariant, Kit};
@@ -12,6 +13,7 @@ use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
 #[derive(Default)]
 pub(crate) struct Selection {
     pub(super) board: Option<String>,
+    pub(super) deletion: super::native_delete::DeleteState,
     pub(super) query_refresh: super::query_refresh::RefreshState,
     expanded: Option<ExpandedChart>,
     expand_serial: u64,
@@ -71,6 +73,7 @@ impl AppState {
     }
 
     pub(crate) fn select_exact_dashboard(&mut self, id: &str) {
+        self.retire_native_dashboard_delete();
         self.retire_exact_dashboard_chart();
         self.native_dashboard_selection.board = Some(id.to_owned());
         self.select(Section::Dashboards);
@@ -179,7 +182,7 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
                 .build(k).key(format!("dashboard-exact-board-{id}")),
         );
     }
-    page = page.child(tabs);
+    page = page.child(tabs).children(super::native_delete::notice(state, k));
     let Some(id) = selected_id else {
         return page.child(notice(k, "dashboard-exact-no-boards", "dashboard.emptyBoards", false));
     };
@@ -188,6 +191,11 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
         Ok(_) => return page.child(notice(k, "dashboard-exact-board-missing", "dashboard.nativeBoardMissing", true)),
         Err(_) => return page.child(notice(k, "dashboard-exact-board-error", "dashboard.nativeCatalogError", true)),
     };
+    if let Some(delete) = super::native_delete::action(state, k, &readback.board, None) {
+        page = page.child(super::super::dashboards_workflows::report_toolbar(
+            readback.widgets.len(), k,
+        ).child(delete));
+    }
     let mut report = col().key("dashboard-exact-selected").w_full().grow(1.0)
         .min_h(0.0).gap(12.0).padding(16.0).scroll(ScrollSpec { stick_bottom: false });
     if readback.widgets.is_empty() {
@@ -206,7 +214,7 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
         let columns = (((available + GAP) / (MIN + GAP)).floor() as usize).max(1);
         report = report.child(
             col().key(GRID).w_full().min_w(0.0).gap(GAP).equal_columns(columns)
-                .children(readback.widgets.iter().map(|widget| tile(state, id, widget, theme, dark, k).min_w(0.0))),
+                .children(readback.widgets.iter().map(|widget| tile(state, &readback.board, widget, theme, dark, k).min_w(0.0))),
         );
     }
     let page = page.child(report);
@@ -243,17 +251,19 @@ fn expanded_chart(state: &AppState, chart: &ExpandedChart, title: &str, theme: t
             .child(body))
 }
 
-fn tile(state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, theme: tok::Theme, dark: bool, k: &Kit) -> El {
+fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashboardWidgetIdentity, theme: tok::Theme, dark: bool, k: &Kit) -> El {
+    let board = selected.id.as_str();
     let mut tile = col().key(format!("dashboard-exact-widget-{}", widget.id))
         .w_full().gap(6.0).padding(8.0).radius(k.radius.md).fill(k.c.bg_base)
         .border(1.0, k.c.border_base);
-    let title = text(widget.title.clone()).font(k.ty.body).color(k.c.text_base).truncate();
-    tile = if widget.source == NativeDashboardWidgetSource::RetainedQueryChart {
-        tile.child(row().w_full().center_y().gap(6.0).child(title.grow(1.0).min_w(0.0))
-            .child(super::query_refresh::button(state, board, widget, dark, k)))
-    } else {
-        tile.child(title)
-    };
+    let mut header = row().w_full().center_y().gap(4.0).min_h(24.0).child(
+        text(widget.title.clone()).font(k.ty.text_xsmall_medium).color(k.c.text_base)
+            .grow(1.0).min_w(0.0).truncate(),
+    );
+    if widget.source == NativeDashboardWidgetSource::RetainedQueryChart {
+        header = header.child(super::query_refresh::button(state, board, widget, dark, k));
+    }
+    tile = tile.child(header.children(super::native_delete::action(state, k, selected, Some(widget))));
     match widget.source {
         NativeDashboardWidgetSource::SavedWorkflowTable => {
             let Some(run_id) = widget.captured_run_id.as_deref() else {

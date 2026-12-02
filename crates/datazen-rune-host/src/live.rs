@@ -6866,6 +6866,24 @@ impl DesktopAdapter for LiveAdapter {
             .read_native_dashboard(self.workflows.store(), id)
     }
 
+    fn supports_native_dashboard_delete(&self) -> bool {
+        true
+    }
+
+    fn prepare_native_dashboard_delete(
+        &self,
+        target: &datazen_ui_api::native_dashboard_delete::Target,
+    ) -> Result<datazen_ui_api::native_dashboard_delete::Review, datazen_ui_api::native_dashboard_delete::Error> {
+        self.dashboard_store.prepare_delete(&crate::dashboards::host_scope(), target)
+    }
+
+    fn confirm_native_dashboard_delete(
+        &mut self,
+        review: &datazen_ui_api::native_dashboard_delete::Review,
+    ) -> Result<(), datazen_ui_api::native_dashboard_delete::Error> {
+        self.dashboard_store.confirm_delete(&crate::dashboards::host_scope(), review)
+    }
+
     fn can_attach_native_query_dashboard(&self, source: &NativeQueryArtifact) -> bool {
         self.query_dashboard.sql(source).is_some()
     }
