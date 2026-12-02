@@ -30,10 +30,10 @@
 //!   `app_with_adapter`) are this barrel's Rune counterpart: the shared-app
 //!   launch surface, kept apart from the light port/contract surface.
 
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+pub(crate) mod native_sync_window;
 pub(crate) mod query_favorite;
 mod query_shortcuts;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-pub(crate) mod native_sync_window;
 
 use crate::constants::{APP_FONTS, APP_FONT_FAMILIES};
 use crate::sql_editor;
@@ -44,7 +44,9 @@ use crate::views::query_selected;
 #[cfg(not(target_arch = "wasm32"))]
 use datazen_ui_api::DemoAdapter;
 use datazen_ui_api::DesktopAdapter;
-use rune::{App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Ime, Key, KeyEvent, KeyPlatform, Titlebar, Tx};
+use rune::{
+    App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Ime, Key, KeyEvent, KeyPlatform, Titlebar, Tx,
+};
 
 /// The app's one view entry is the root router (React `App.tsx`: `App` →
 /// `WindowContent` → `MainPage`). The router's reachable arm composes
@@ -55,7 +57,9 @@ use rune::{App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Ime, Key, KeyEvent, 
 /// branch the router has to be able to show.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     crate::i18n::with_language(state.builtin_language(), || {
-        if state.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(state) {
+        if state.sql_close_request.is_some()
+            || crate::views::navigator_saved_delete::closing_live(state)
+        {
             // Unmount input while the close worker owns a pristine workspace.
             // Only a matching terminal reply can retire its catalog/state.
             let notice = if crate::views::navigator_saved_delete::closing_live(state) {
@@ -63,8 +67,12 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             } else {
                 "Disconnecting…"
             };
-            return rune::col().key("sql-disconnect-pending").w_full().h_full()
-                .center().child(rune::text(notice));
+            return rune::col()
+                .key("sql-disconnect-pending")
+                .w_full()
+                .h_full()
+                .center()
+                .child(rune::text(notice));
         }
         crate::views::app_root(state, cx)
     })
@@ -104,7 +112,7 @@ pub fn run_with_adapter(adapter: Box<dyn DesktopAdapter>) {
 /// installs its own process capabilities — a system tray, say — between the
 /// construction and `run`, over the handle the app hands out.
 pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
-    App::new(AppSpec {
+    let app = App::new(AppSpec {
         on_key: Some(app_key),
         poll: Some(app_poll),
         fonts: APP_FONTS,
@@ -112,11 +120,23 @@ pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
         min_size: Some(WINDOW_MIN_SIZE),
         ..AppSpec::new("DataZen", (1440.0, 900.0), init_state, view)
     })
-    .titlebar(Titlebar::new(TITLEBAR_HEIGHT))
+    .titlebar(Titlebar::new(TITLEBAR_HEIGHT));
+    #[cfg(target_os = "macos")]
+    let app = crate::views::shell_menu::install_tools(app, adapter.as_ref());
     // The spec's `init` is a plain fn pointer; `App::init` takes the closure
     // that captured the host's adapter instead.
-    .init(move || crate::bootstrap::start_shared_app_state(Some(adapter)))
-    .on_ime(app_ime)
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    let opener = app.handle();
+    app.init(move || {
+        let state = crate::bootstrap::start_shared_app_state(Some(adapter));
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        let state = {
+            let mut state = state;
+            state.migration_window_opener = Some(opener);
+            state
+        };
+        state
+    }).on_ime(app_ime)
 }
 
 /// The native demo starts with its in-memory adapter. The web build uses
@@ -136,10 +156,20 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if crate::views::native_table_import::active(state) {
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
-    if crate::data_grid::detail::blocks_grid_keys(state) { return true; }
-    if state.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(state) { return true; }
-    if crate::views::navigator_saved_delete::blocks_keys(state) { return true; }
-    if crate::views::navigator_saved_object_filter::blocks_keys(state) { return true; }
+    if crate::data_grid::detail::blocks_grid_keys(state) {
+        return true;
+    }
+    if state.sql_close_request.is_some()
+        || crate::views::navigator_saved_delete::closing_live(state)
+    {
+        return true;
+    }
+    if crate::views::navigator_saved_delete::blocks_keys(state) {
+        return true;
+    }
+    if crate::views::navigator_saved_object_filter::blocks_keys(state) {
+        return true;
+    }
     // Rune routes menu focus/activation before the app fallback. Nothing
     // unhandled by these menus should reach the surrounding editor/grid.
     if state.global_query_history_active()
@@ -150,7 +180,8 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         || crate::views::navigator::folder_live::blocks_keys(state)
         || state.query_editor_tabs.context_point.is_some()
         || state.active_history_menu().is_some()
-        || (state.active == Section::Workspace && state.native_kv.is_none()
+        || (state.active == Section::Workspace
+            && state.native_kv.is_none()
             && state.query_editor_tabs.tab_close_menu.is_some())
         || state.query_snippet_menu_owner().is_some()
         || crate::data_grid::freeze::blocks_grid_keys(state)
@@ -160,8 +191,13 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if crate::views::er::open_table::active(state)
-        || crate::views::navigator_object_structure::active(state) { return true; }
-    if query_shortcuts::new_query(state, ev, tx) || crate::views::shell_menu::shortcut(state, ev, tx) {
+        || crate::views::navigator_object_structure::active(state)
+    {
+        return true;
+    }
+    if query_shortcuts::new_query(state, ev, tx)
+        || crate::views::shell_menu::shortcut(state, ev, tx)
+    {
         return true;
     }
     if state.active != Section::Workspace {
@@ -173,15 +209,19 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             && sql_editor::on_key(&mut state.workflow_yaml, ev, tx);
     }
     if query_selected(state) {
-        if sql_editor::goto_line::holds_focus(state, tx) { return true; }
+        if sql_editor::goto_line::holds_focus(state, tx) {
+            return true;
+        }
         if crate::views::result_workspace::native_result_find::escape_if_focused(state, ev, tx) {
             return true;
         }
         // The mounted Find/Go-to-line controls and Results get their own
         // Escape first. Let the ordinary editor handler dismiss an open
         // completion before reducing the current Query's selection.
-        if ev.key == Key::Escape && ev.mods == rune::Mods::default()
-            && state.owns_query_document_shortcut(tx) && !state.sql.has_completion()
+        if ev.key == Key::Escape
+            && ev.mods == rune::Mods::default()
+            && state.owns_query_document_shortcut(tx)
+            && !state.sql.has_completion()
         {
             let selection = state.sql.selection();
             let main = selection.main();
@@ -220,7 +260,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if let Key::Text(text) = &ev.key {
-            if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.logo
+            if !ev.mods.cmd
+                && !ev.mods.ctrl
+                && !ev.mods.logo
                 && matches!(text.as_str(), "(" | ")" | "[" | "]" | "{" | "}")
                 && state.owns_query_document_shortcut(tx)
                 && state.sql.type_query_bracket(text)
@@ -249,8 +291,10 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 // Native's explicit legacy Results rerun is a separate
                 // Shift+Mod binding, not the default editor command or Run Script.
                 let results_rerun = Chord::new(ChordKey::Enter)
-                    .with(ChordMod::Primary).with(ChordMod::Shift)
-                    .matches_tx(ev, tx) && state.owns_results_rerun_shortcut(tx);
+                    .with(ChordMod::Primary)
+                    .with(ChordMod::Shift)
+                    .matches_tx(ev, tx)
+                    && state.owns_results_rerun_shortcut(tx);
                 if !tx.key_repeat() && (state.owns_query_execution_shortcut(tx) || results_rerun) {
                     state.run_query();
                 }
@@ -259,12 +303,13 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         let select_occurrences = Chord::new(ChordKey::Char('l'))
-            .with(ChordMod::Primary).with(ChordMod::Shift);
-        let owns_select_occurrences = select_occurrences.matches_tx(ev, tx)
-            && state.owns_query_document_shortcut(tx);
+            .with(ChordMod::Primary)
+            .with(ChordMod::Shift);
+        let owns_select_occurrences =
+            select_occurrences.matches_tx(ev, tx) && state.owns_query_document_shortcut(tx);
         let select_next_occurrence = Chord::new(ChordKey::Char('d')).with(ChordMod::Primary);
-        let owns_next_occurrence = select_next_occurrence.matches_tx(ev, tx)
-            && state.owns_query_document_shortcut(tx);
+        let owns_next_occurrence =
+            select_next_occurrence.matches_tx(ev, tx) && state.owns_query_document_shortcut(tx);
         let owns_format_shortcut = state.owns_query_document_shortcut(tx);
         // T1: after a result cell is pressed the result grid holds the
         // keyboard: arrows walk its selection, Command-C copies TSV. Typing
@@ -277,14 +322,21 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
             if tx.focused() == Some("result-data-grid-scroll")
-                && ev.mods == rune::Mods::default() && ev.key == Key::Enter
+                && ev.mods == rune::Mods::default()
+                && ev.key == Key::Enter
             {
-                if let Some((row, column)) = state.result_grid.as_ref().filter(|grid| grid.has_selection())
+                if let Some((row, column)) = state
+                    .result_grid
+                    .as_ref()
+                    .filter(|grid| grid.has_selection())
                     .map(|grid| grid.focus())
                 {
-                    let edit = crate::views::result_workspace::live_write::editable_column(state, column);
+                    let edit =
+                        crate::views::result_workspace::live_write::editable_column(state, column);
                     if edit {
-                        crate::views::result_workspace::live_write::start_edit(state, tx, row, column);
+                        crate::views::result_workspace::live_write::start_edit(
+                            state, tx, row, column,
+                        );
                         return true;
                     }
                 }
@@ -307,6 +359,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 state.result_focused = false;
             }
         }
+        if ev.key == Key::Escape { state.cancel_pending_alias_columns(); }
         if !state.catalog_completion_current() {
             state.sql.clear_catalog_completion();
         }
@@ -322,7 +375,8 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let owns_select_line = owns_format_shortcut && select_line.matches_tx(ev, tx);
         // Preserve an existing explicit Native Format assignment to this
         // chord. Otherwise the stock select-line key must precede text input.
-        if owns_format_shortcut && (format_before_edit || owns_select_line)
+        if owns_format_shortcut
+            && (format_before_edit || owns_select_line)
             && state.format_query_shortcut(ev, tx)
         {
             return true;
@@ -332,14 +386,18 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         let consumed = sql_editor::on_query_key(&mut state.sql, ev, tx);
-        if consumed && (matches!(ev.key, Key::Backspace)
-            || (matches!(ev.key, Key::Text(_)) && !ev.mods.cmd && !ev.mods.ctrl))
+        if consumed
+            && (matches!(ev.key, Key::Backspace)
+                || (matches!(ev.key, Key::Text(_)) && !ev.mods.cmd && !ev.mods.ctrl))
         {
             state.refresh_native_from_completion();
         }
         let delete_lines = Chord::new(ChordKey::Char('k'))
-            .with(ChordMod::Primary).with(ChordMod::Shift);
-        if !consumed && owns_format_shortcut && delete_lines.matches_tx(ev, tx)
+            .with(ChordMod::Primary)
+            .with(ChordMod::Shift);
+        if !consumed
+            && owns_format_shortcut
+            && delete_lines.matches_tx(ev, tx)
             && state.owns_query_document_shortcut(tx)
         {
             // Keep a working explicit Native Format assignment to this chord.
@@ -354,7 +412,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         let indent_more = Chord::new(ChordKey::Char(']')).with(ChordMod::Primary);
-        if !consumed && owns_format_shortcut && indent_more.matches_tx(ev, tx)
+        if !consumed
+            && owns_format_shortcut
+            && indent_more.matches_tx(ev, tx)
             && state.owns_query_document_shortcut(tx)
         {
             if state.format_query_shortcut(ev, tx) {
@@ -375,8 +435,11 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         if !consumed && owns_next_occurrence && state.owns_query_document_shortcut(tx) {
             use sql_editor::select_next_occurrence::SelectionAdvance;
-            let Some(viewport) = state.query_editor_viewport() else { return false };
-            if let Some(SelectionAdvance::Added(target)) = state.sql.select_next_query_occurrence() {
+            let Some(viewport) = state.query_editor_viewport() else {
+                return false;
+            };
+            if let Some(SelectionAdvance::Added(target)) = state.sql.select_next_query_occurrence()
+            {
                 tx.scroll_into_view_in(viewport.anchor, target);
             }
             // The stock binding prevents its default even if all matches
@@ -384,7 +447,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         return consumed
-            || (owns_format_shortcut && !format_before_edit && state.format_query_shortcut(ev, tx))
+            || (owns_format_shortcut
+                && !format_before_edit
+                && state.format_query_shortcut(ev, tx))
             || (owns_format_shortcut && query_shortcuts::add_vertical_carets(state, ev, tx));
     }
     if state.grid.has_page() {
@@ -397,9 +462,11 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // T144: the home's per-row copy marker carries a real deadline; when the
     // runtime wakes at expiry the label must revert on the next frame.
     let mut dirty = crate::views::home_copy_tick(state, now);
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    { dirty |= native_sync_window::poll_open(state, tx); }
-    dirty |= state.tick_global_query_history();
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    {
+        dirty |= native_sync_window::poll_open(state, tx);
+    }
+    dirty |= state.tick_global_query_history(now);
     dirty |= state.poll_native_legacy_snippets();
     dirty |= crate::views::navigator::connection_export_live::poll(state, now, tx);
     dirty |= state.retire_unmounted_workflow_csv();
@@ -416,14 +483,24 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // N1: the host's finished jobs land first, whatever section is showing;
     // a delivery redraws (it wrote state or cleared its marker), and stale
     // generations were dropped inside `deliver_host_job`.
+    dirty |= state.retire_alias_columns(tx.focused() == Some("sql-editor-scroll"));
     for delivery in state.desktop.poll_jobs() {
         state.deliver_host_job(delivery);
         dirty = true;
     }
-    if matches!(state.native_transfer.history, Some(crate::native_transfer_state::MigrationHistoryLoad::Loading)) {
+    if state.native_transfer.migration_history_pending()
+        || state.native_transfer.database_transfer.busy()
+        || state.native_transfer.sql_file.busy()
+        || state.native_transfer.profiles.busy()
+        || state.native_transfer.schema_deployment.busy()
+        || state.native_transfer.formal_sync.busy()
+    {
         tx.wake_after(std::time::Duration::from_millis(40));
     }
     dirty |= crate::views::native_table_import::poll(state, tx);
+    if state.dashboard_query_refresh_pending() {
+        tx.wake_after(std::time::Duration::from_millis(40));
+    }
     dirty |= state.retire_invalid_exact_dashboard_chart();
     dirty |= crate::views::navigator_saved_object_filter::poll(state);
     dirty |= state.poll_navigator_sql_disconnect();
@@ -468,7 +545,10 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         && state.table_read_error.is_none()
         && state.table_loading.is_none()
         && state.table_view == crate::types::TableView::Data
-        && state.tabs.selected().is_some_and(|tab| tab.kind == datazen_ui_api::TabKind::Table);
+        && state
+            .tabs
+            .selected()
+            .is_some_and(|tab| tab.kind == datazen_ui_api::TabKind::Table);
     dirty |= state.grid.cancel_table_drag_if_needed(table_grid_mounted);
     if state.active != Section::Workspace {
         return dirty;
@@ -485,10 +565,20 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
-    if crate::views::native_table_import::active(state) { return true; }
-    if crate::views::navigator::connection_export_live::active(state) { return true; }
-    if state.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(state) { return true; }
-    if crate::views::navigator_saved_object_filter::blocks_keys(state) { return true; }
+    if crate::views::native_table_import::active(state) {
+        return true;
+    }
+    if crate::views::navigator::connection_export_live::active(state) {
+        return true;
+    }
+    if state.sql_close_request.is_some()
+        || crate::views::navigator_saved_delete::closing_live(state)
+    {
+        return true;
+    }
+    if crate::views::navigator_saved_object_filter::blocks_keys(state) {
+        return true;
+    }
     if state.active == Section::Workflows && state.workflow_yaml_focused() {
         return crate::sql_editor::on_ime(&mut state.workflow_yaml, ev);
     }

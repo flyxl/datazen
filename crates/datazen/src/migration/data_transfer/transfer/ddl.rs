@@ -80,7 +80,7 @@ pub fn build_create_table_ddl_ref(
     tgt: &dyn SyncTargetAdapter,
     table_ref: &str,
 ) -> String {
-    build_create_table_ddl_ref_with_policy(ir_table, tgt, table_ref, false)
+    build_create_table_ddl_ref_with_policy(ir_table, tgt, table_ref, false, &Default::default())
 }
 
 /// Data Transfer DDL renderer with transfer-only type/default policy hooks.
@@ -90,7 +90,16 @@ pub fn build_transfer_create_table_ddl_ref(
     tgt: &dyn SyncTargetAdapter,
     table_ref: &str,
 ) -> String {
-    build_create_table_ddl_ref_with_policy(ir_table, tgt, table_ref, true)
+    build_create_table_ddl_ref_with_policy(ir_table, tgt, table_ref, true, &Default::default())
+}
+
+pub(crate) fn build_transfer_create_table_ddl_with_type_overrides_ref(
+    ir_table: &IRTable,
+    explicit_types: &std::collections::HashMap<&str, String>,
+    tgt: &dyn SyncTargetAdapter,
+    table_ref: &str,
+) -> String {
+    build_create_table_ddl_ref_with_policy(ir_table, tgt, table_ref, true, explicit_types)
 }
 
 fn build_create_table_ddl_ref_with_policy(
@@ -98,6 +107,7 @@ fn build_create_table_ddl_ref_with_policy(
     tgt: &dyn SyncTargetAdapter,
     table_ref: &str,
     transfer_policy: bool,
+    explicit_types: &std::collections::HashMap<&str, String>,
 ) -> String {
     let q = |name: &str| tgt.quote_ident(name);
 
@@ -107,7 +117,9 @@ fn build_create_table_ddl_ref_with_policy(
         .map(|c| {
             let ddl_ir_type =
                 ddl_ir_type_for_column(&c.ir_type, c.default_expr.is_some(), tgt, transfer_policy);
-            let native_type = if transfer_policy {
+            let native_type = if let Some(native) = explicit_types.get(c.name.as_str()) {
+                native.clone()
+            } else if transfer_policy {
                 tgt.transfer_ir_type_to_native(&ddl_ir_type)
             } else {
                 tgt.ir_type_to_native(&ddl_ir_type)

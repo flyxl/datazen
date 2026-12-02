@@ -143,6 +143,7 @@ pub struct Completion {
     function_applications: FunctionApplications,
     selected: usize,
     scope: Option<CompletionScope>,
+    alias_serial: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -162,6 +163,8 @@ pub struct SqlEditor {
     pub(super) goto_input: TextEdit,
     pub(super) document_revision: u64,
     pub(super) identity: std::rc::Rc<()>,
+    #[cfg(datazen_native_query_soft_wrap)]
+    pub(crate) wrap_preview: super::wrap_preview::WrapPreview,
     pub(super) find_open: bool,
     pub(super) find_match_case: bool,
     pub(super) find_regex: bool,
@@ -173,6 +176,7 @@ pub struct SqlEditor {
     pub replace_input: TextEdit,
     /// The open completion list, if any.
     pub completion: Option<Completion>,
+    pub(super) snippet_session: Option<super::builtin_snippets::Session>,
 }
 
 impl Default for SqlEditor {
@@ -204,6 +208,8 @@ impl SqlEditor {
             goto_input: TextEdit::new(String::new()),
             document_revision: 0,
             identity: std::rc::Rc::new(()),
+            #[cfg(datazen_native_query_soft_wrap)]
+            wrap_preview: Default::default(),
             find_open: false,
             find_match_case: false,
             find_regex: false,
@@ -214,6 +220,7 @@ impl SqlEditor {
             find_input: TextEdit::new(String::new()),
             replace_input: TextEdit::new(String::new()),
             completion: None,
+            snippet_session: None,
         }
     }
 
@@ -307,6 +314,34 @@ impl SqlEditor {
         let label = completion.items.get(index)?;
         let entry = completion.function_applications.get(label)?;
         (!entry.detail.is_empty()).then_some(entry.detail.as_str())
+    }
+
+    pub(crate) fn alias_completion_serial(&self) -> Option<u64> {
+        self.completion.as_ref().and_then(|popup| popup.alias_serial)
+    }
+
+    pub(crate) fn show_alias_columns(&mut self, serial: u64, scope: CompletionScope,
+        start: usize, prefix: &str, columns: Vec<String>, policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
+    ) {
+        use datazen_ui_api::NativeEditorCompletionQuotePolicy::{Always, Both, Unquoted};
+        let dialect = crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id("sqlite");
+        let mut items: Vec<_> = columns.into_iter().filter(|name| !name.is_empty()
+            && starts_with_ignore_ascii_case(name, prefix)).flat_map(|name| {
+            let quoted = dialect.quote_identifier(&name);
+            let smart = if dialect.should_quote_identifier(&name) { quoted.clone() } else { name };
+            match policy {
+                Always => [Some(quoted), None],
+                Both => [Some(smart), Some(quoted)],
+                Unquoted => [Some(smart), None],
+            }
+        }).flatten().collect();
+        items.sort_unstable();
+        items.dedup();
+        items.truncate(COMPLETION_LIMIT);
+        self.completion = (!items.is_empty()).then(|| Completion {
+            start, prefix: prefix.to_owned(), items, selected: 0, scope: Some(scope),
+            function_applications: FunctionApplications::new(), alias_serial: Some(serial),
+        });
     }
 
     pub(crate) fn completion_scope(&self) -> Option<&CompletionScope> {
@@ -428,12 +463,13 @@ impl SqlEditor {
                 function_applications,
                 selected: 0,
                 scope: None,
+                alias_serial: None,
             })
         };
     }
 
     /// Replace the ordinary keyword popup only if this exact native catalog can
-    /// actually offer a relation in a supported FROM position.
+    /// actually offer a relation in a supported FROM or JOIN position.
     #[cfg(test)]
     pub(crate) fn refresh_from_catalog(&mut self, scope: CompletionScope, catalog: &datazen_ui_api::Catalog) {
         self.refresh_from_catalog_with_policy(scope, catalog, None);
@@ -601,6 +637,7 @@ impl SqlEditor {
     }
 
     fn restore_snapshot(&mut self, snapshot: Snapshot) {
+        self.snippet_session = None;
         self.doc = snapshot.doc;
         self.document_revision = self.document_revision.wrapping_add(1);
         self.selection = snapshot.selection;
@@ -897,6 +934,9 @@ impl SqlEditor {
     }
 
     pub(super) fn splice_doc(&mut self, from: usize, to: usize, text: &str) {
+        if self.snippet_session.as_mut().is_some_and(|session| !session.map_edit(from, to, text.len())) {
+            self.snippet_session = None;
+        }
         self.bracket_closers.map_edit(from, to, text.len());
         self.doc.replace_range(from..to, text);
         self.document_revision = self.document_revision.wrapping_add(1);
@@ -945,6 +985,7 @@ fn catalog_completion(
         function_applications: FunctionApplications::new(),
         selected: 0,
         scope: Some(scope),
+        alias_serial: None,
     })
 }
 

@@ -16,7 +16,8 @@ use datazen_driver_api::Value;
 
 use super::{
     build_keyset_select_sql_with_order_filter_and_pagination, keyset_seek_parameter_count,
-    quote_ident_sql, DataSyncError, Row, RowPageSource, SyncSourceFilter,
+    compare::extract_key, quote_ident_sql, sql::qualify_relation_sql, DataSyncError, Row,
+    RowPageSource, SyncSourceFilter,
 };
 use datazen_driver_api::{
     ConnectionHandle, DatabaseDriver, LegacySqlDialect, SqlDialect, SqlTarget,
@@ -99,6 +100,62 @@ impl DriverKeysetSource {
             recordset_remaining: recordset_limit,
         })
     }
+    fn seek_values(&self, key: &[Value]) -> Result<Vec<Value>, DataSyncError> {
+        if key.len() != self.key_contracts.len() {
+            return Err(DataSyncError::validation(
+                "key value count does not match normalized key contract",
+            ));
+        }
+        key.iter()
+            .zip(&self.key_contracts)
+            .map(|(value, contract)| {
+                self.key_adapter
+                    .sync_key_seek_value(value, contract)
+                    .map_err(DataSyncError::validation)
+            })
+            .collect()
+    }
+
+    /// Read the exact key in the current snapshot, without applying its row filter.
+    /// The key comparison uses the same expressions and bound values as paging.
+    pub async fn read_key(&self, key: &[Value]) -> Result<Option<Row>, DataSyncError> {
+        let params = self.seek_values(key)?;
+        if self.pk_columns.is_empty() {
+            return Err(DataSyncError::validation("Data Sync lookup requires a primary key"));
+        }
+        let dialect = LegacySqlDialect::new(self.driver.as_ref());
+        let predicate = self.key_order_expressions.iter().enumerate().map(|(index, expression)| {
+            dialect
+                .parameter_placeholder(index + 1, None)
+                .map(|placeholder| format!("{expression} = {placeholder}"))
+                .map_err(|error| DataSyncError::validation(error.to_string()))
+        }).collect::<Result<Vec<_>, _>>()?.join(" AND ");
+        let projection = self.columns.iter().map(|column| quote_ident_sql(column, self.quote))
+            .collect::<Vec<_>>().join(", ");
+        let relation = qualify_relation_sql(
+            &self.family, self.database.as_deref(), self.schema.as_deref(), &self.table, self.quote,
+        );
+        let sql = format!("SELECT {projection} FROM {relation} WHERE {predicate}");
+        let mut rows = self.driver.query_with_params_at(
+            &self.handle,
+            &sql,
+            &params,
+            SqlTarget::new(self.database.as_deref(), self.schema.as_deref()),
+        ).await.map_err(|error| DataSyncError::validation(error.to_string()))?.rows;
+        let Some(row) = rows.pop() else { return Ok(None) };
+        if !rows.is_empty() || row.len() != self.columns.len() {
+            return Err(DataSyncError::validation("Data Sync key lookup returned an ambiguous row"));
+        }
+        let indexes = self.pk_columns.iter().map(|key| self.columns.iter().position(|column| column == key))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| DataSyncError::validation("key missing from projection"))?;
+        let actual = extract_key(&row, &indexes)?;
+        if self.normalize_key(&actual)? != self.normalize_key(key)? {
+            return Err(DataSyncError::validation("Data Sync lookup returned a different key"));
+        }
+        Ok(Some(row))
+    }
+
 }
 
 #[async_trait]
@@ -119,23 +176,7 @@ impl RowPageSource for DriverKeysetSource {
             .unwrap_or(limit);
         let family = self.family.clone();
         let quote = self.quote;
-        let seek_key = after_key
-            .map(|key| {
-                if key.len() != self.key_contracts.len() {
-                    return Err(DataSyncError::validation(
-                        "key value count does not match normalized key contract",
-                    ));
-                }
-                key.iter()
-                    .zip(&self.key_contracts)
-                    .map(|(value, contract)| {
-                        self.key_adapter
-                            .sync_key_seek_value(value, contract)
-                            .map_err(DataSyncError::validation)
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .transpose()?;
+        let seek_key = after_key.map(|key| self.seek_values(key)).transpose()?;
         let (filter_sql, filter_params) = match self.sync_filter.as_ref() {
             Some(filter) => filter
                 .build_where_typed_with_key_order(

@@ -9,6 +9,7 @@ members = [
     "crates/datazen-sql-formatter",
     "crates/datazen-regex-worker",
     "crates/datazen-infra",
+    "crates/datazen-local-jobs",
     "crates/datazen",
     "crates/datazen-rune-host",
     "crates/datazen-server",
@@ -37,6 +38,7 @@ datazen-sql-formatter = { path = "crates/datazen-sql-formatter" }
 datazen-driver-api = { path = "crates/datazen-driver-api" }
 datazen = { path = "crates/datazen", default-features = false }
 datazen-infra = { path = "crates/datazen-infra" }
+datazen-local-jobs = { path = "crates/datazen-local-jobs" }
 datazen-driver-postgres = { path = "crates/drivers/postgres" }
 datazen-driver-mysql = { path = "crates/drivers/mysql" }
 datazen-driver-sqlite = { path = "crates/drivers/sqlite" }

@@ -7,6 +7,30 @@ from scenarios import fixture, query_steps, tap, visible
 
 
 class QueryHistoryJourney:
+    def test_select_snippet_typed_prefix_and_placeholder_navigation(self):
+        """Public Query canvas: typed SELECT fragment, editing, backward stops."""
+        fixture(self.store, self.db)
+        # This fixture pins the legacy selection keys. The formal Linux
+        # package companion directly tests both wrap settings and paints.
+        (self.root / "settings.json").write_text(json.dumps({"editorSoftWrap": False}))
+        start = query_steps("sel*")[:-1]
+        tab = lambda at, shift=False: {**key(at, "Tab"), "shift": shift}
+        opened = [*start, tab(5.6)]
+        first = self.replay(opened, until=6.2)
+        self.expect_rendered(first, text="table_name")
+        self.expect_rendered(first, key="sql-selected-1-5", text="table_name")
+
+        edited = [*opened, {"t": 6.4, "type": "type", "text": "orders", "every": .06},
+                  tab(7.1)]
+        second = self.replay(edited, until=7.6)
+        self.expect_rendered(second, key="sql-selected-2-6", text="condition")
+
+        back = [*edited, tab(7.9, shift=True)]
+        self.expect_rendered(self.replay(back, until=8.6), key="sql-selected-1-5", text="orders")
+
+        reverted = [*opened, key(6.6, "z", cmd=True)]
+        self.expect_rendered(self.replay(reverted, until=7.3), text="sel*")
+
     def test_connections_home_global_history_is_read_only_and_searches_saved_rows(self):
         """Follow the real Connections Home entry without opening or running SQL."""
         fixture(self.store, self.db)
@@ -46,9 +70,8 @@ class QueryHistoryJourney:
         for control in ("global-query-history-clear", "global-query-history-export",
                         "global-query-history-select-all", "history-entry-card-global-two-select"):
             self.expect_rendered(view, key=control)
-        for control in ("history-entry-card-global-one-action-open",
-                        "history-entry-card-global-one-action-delete"):
-            self.assertFalse(visible(view, key=control), control)
+        for action in ("copy", "favorite", "open", "delete"):
+            self.expect_rendered(view, key=f"history-entry-card-global-one-action-{action}")
 
         filtering = [*opening, *fill(3, "history-filter-bar-search-field", "global-marker-two")]
         filtered = self.replay(filtering, until=5.0)
@@ -103,6 +126,161 @@ class QueryHistoryJourney:
         self.expect_rendered(self.replay(choose, until=9.3), key="global-query-history-notice")
         self.assertEqual(output.read_bytes(), b"existing user-owned destination")
         self.assertEqual([p.read_bytes() for p in (history, self.store, self.db)], before)
+
+    def test_connections_home_history_row_actions_use_current_owner(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        history = self.root / "query-history.json"
+        sql = "  SELECT '行操作' AS synthetic_marker;  "
+        seed = {"connectionId": "e2e-sqlite", "schema": None, "executionTimeMs": 5,
+                "errorMessage": None, "database": "main", "rowsAffected": 1, "success": True}
+        history.write_text(json.dumps([
+            {**seed, "id": "keep", "sql": "SELECT 'preserve';", "executedAt": "2026-01-01T00:00:00Z"},
+            {**seed, "id": "row-action", "sql": sql, "executedAt": "2026-01-02T00:00:00Z"},
+        ]), encoding="utf-8")
+        before = history.read_bytes()
+        def sqlite_contents():
+            # Opening the connection can switch the SQLite journal mode
+            # (database header); it must not change schema or data.
+            db = sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)
+            try:
+                return list(db.iterdump())
+            finally:
+                db.close()
+
+        contents = sqlite_contents()
+        prefix = [tap(.6, "connections-recent-view-all")]
+        button = lambda action: f"history-entry-card-row-action-action-{action}"
+
+        copied = self.replay([*prefix, tap(3, button("copy"))], until=3.6)
+        self.expect_rendered(copied, within=button("copy"), text="Copied")
+        opened = self.replay([*prefix, tap(3, button("open"))], until=6)
+        self.expect_rendered(opened, key="sql-editor-scroll")
+        self.assertFalse(visible(opened, key="global-query-history"))
+        def rendered_draft(tree):
+            lines = [n for n in tree["elements"] if n.get("key") in
+                     {"sql-line-0", "query-wrap-authored-0"} and not n.get("exiting")]
+            self.assertEqual(len(lines), 1, "exactly one authored SQL row is expected")
+            line = lines[0]
+            if line["key"] == "query-wrap-authored-0":
+                return line.get("text")
+            return "".join(n.get("text") or "" for n in tree["elements"]
+                           if n["path"].startswith(line["path"] + "/") and not n.get("exiting"))
+
+        self.assertEqual(rendered_draft(opened), sql)
+        connected = self.replay([tap(.6, "conn-open-e2e-sqlite"), tap(3.4, "rail-connections"),
+                                 tap(4.9, "connections-recent-view-all"),
+                                 tap(7.3, button("open"))], until=9.5)
+        self.assertEqual(rendered_draft(connected), sql)
+        self.assertFalse(visible(connected, key="global-query-history"))
+        self.assertEqual(history.read_bytes(), before, "opening a row must not execute its SQL")
+        self.assertEqual(sqlite_contents(), contents)
+        database = self.db.read_bytes()
+        favorite = self.replay([*prefix, tap(3, button("favorite")),
+                                tap(4, button("favorite"))], until=5)
+        self.expect_rendered(favorite, key="global-query-history-notice")
+        paths = list((self.root / "favorites").glob("*.sql"))
+        self.assertEqual(len(paths), 1)
+        self.assertIn("SELECT '行操作' AS synthetic_marker;", paths[0].read_text())
+        self.assertEqual(history.read_bytes(), before)
+
+        deleted = self.replay([*prefix, tap(3, button("delete"))], until=5)
+        self.expect_rendered(deleted, key="history-entry-card-keep")
+        self.assertFalse(visible(deleted, key="history-entry-card-row-action"))
+        self.assertEqual([row["id"] for row in json.loads(history.read_text())], ["keep"])
+        self.assertEqual(self.db.read_bytes(), database)
+
+    def test_history_open_rejects_unavailable_targets_before_leaving_history(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        history = self.root / "query-history.json"
+        seed = {"connectionId": "e2e-sqlite", "database": "main", "executionTimeMs": 5,
+                "errorMessage": None, "rowsAffected": 0, "success": True,
+                "executedAt": "2026-01-02T00:00:00Z"}
+        history.write_text(json.dumps([
+            {**seed, "id": "orphan", "connectionId": "removed-profile", "schema": None,
+             "sql": "SELECT 'orphan';"},
+            {**seed, "id": "unsupported", "schema": "archive",
+             "sql": "SELECT 'unsupported';"},
+            {**seed, "id": "wrong-database", "database": "archive", "schema": None,
+             "sql": "SELECT 'wrong database';"},
+            {**seed, "id": "valid", "schema": "main", "sql": "SELECT 'valid main';"},
+        ]), encoding="utf-8")
+        protected = (history, self.store)
+        before = [p.read_bytes() for p in protected]
+        open_button = lambda ident: f"history-entry-card-{ident}-action-open"
+        offline = [tap(.6, "connections-recent-view-all")]
+        connected = [tap(.6, "conn-open-e2e-sqlite"), tap(3.4, "rail-connections"),
+                     tap(4.9, "connections-recent-view-all")]
+        unavailable = "This query’s saved connection is no longer available."
+        unsupported = "This query’s saved database or schema cannot be opened here."
+        for prefix, ident, at, message in [
+            (offline, "orphan", 3, unavailable),
+            (offline, "unsupported", 3, unsupported),
+            (offline, "wrong-database", 3, unsupported),
+            (connected, "unsupported", 7.3, unsupported),
+        ]:
+            with self.subTest(row=ident, connected=prefix is connected):
+                needle = "wrong database" if ident == "wrong-database" else ident
+                tree = self.replay([*prefix, *fill(at, "history-filter-bar-search-field", needle),
+                                    tap(at + 1.5, open_button(ident))], until=at + 3)
+                self.expect_rendered(tree, key="global-query-history")
+                self.expect_rendered(tree, key=f"history-entry-card-{ident}")
+                self.expect_rendered(tree, within="global-query-history-notice", text=message)
+                self.assertFalse(visible(tree, key="sql-editor-scroll"))
+                self.assertEqual([p.read_bytes() for p in protected], before)
+
+        control = self.replay([*offline, *fill(3, "history-filter-bar-search-field", "valid main"),
+                               tap(4.5, open_button("valid"))], until=7.5)
+        self.assertFalse(visible(control, key="global-query-history"))
+        self.expect_rendered(control, key="sql-editor-scroll")
+        self.expect_rendered(control, within="sql-editor-scroll", text="SELECT 'valid main';")
+        self.assertEqual([p.read_bytes() for p in protected], before)
+
+    def test_history_rows_support_keyboard_and_escape_returns_to_view_all(self):
+        self._verify_history_row_keyboard_activation(key(5.2, "Enter"))
+
+    def test_history_rows_preserve_space_activation(self):
+        self._verify_history_row_keyboard_activation(
+            {"t": 5.2, "type": "key", "name": " ", "code": "Space"})
+
+    def _verify_history_row_keyboard_activation(self, activation):
+        fixture(self.store, self.db)
+        # The Copy feedback below is the English localization of the action.
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        history = self.root / "query-history.json"
+        seed = {"connectionId": "e2e-sqlite", "schema": None, "executionTimeMs": 5,
+                "errorMessage": None, "database": "main", "rowsAffected": 1, "success": True}
+        history.write_text(json.dumps([
+            {**seed, "id": "keyboard", "sql": "SELECT '键盘';", "executedAt": "2026-01-02T00:00:00Z"},
+        ]), encoding="utf-8")
+        prefix = [tap(.6, "connections-recent-view-all")]
+        focused = lambda tree: [n.get("key") for n in tree["elements"] if n.get("focused")]
+        dismissed = self.replay([*prefix, key(3, "Escape")], until=3.6)
+        self.assertEqual(focused(dismissed), ["connections-recent-view-all"])
+        for action, count in (("copy", 9), ("favorite", 10), ("open", 11), ("delete", 12)):
+            action_key = f"history-entry-card-keyboard-action-{action}"
+            route = [*prefix, *[key(2.9 + i * .17, "Tab") for i in range(count)]]
+            self.assertEqual(focused(self.replay(route, until=5.1)), [action_key])
+            invoked = self.replay([*route, activation], until=6.9)
+            if action == "copy":
+                self.expect_rendered(invoked, text="Copied", within=action_key)
+            elif action == "favorite":
+                self.expect_rendered(invoked, key="global-query-history-notice")
+            elif action == "open":
+                self.expect_rendered(invoked, key="sql-editor-scroll")
+            else:
+                self.assertFalse(visible(invoked, key="history-entry-card-keyboard"))
+                self.assertEqual(json.loads(history.read_text()), [])
+        restarted = self.replay(prefix, until=3)
+        self.assertFalse(visible(restarted, key="history-entry-card-keyboard"))
+        self.assertEqual(len(list((self.root / "favorites").glob("*.sql"))), 1)
 
     def test_sql_history_tracks_success_failure_and_connection_across_restart(self):
         fixture(self.store, self.db)

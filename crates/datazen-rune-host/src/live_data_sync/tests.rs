@@ -1,0 +1,340 @@
+use super::*;
+use crate::{live::LiveAdapter, store::FileConnectionRepository};
+use datazen_driver_api::ConnectionConfig;
+use datazen_ui_api::{
+    AdapterDelivery, AdapterJob, DesktopAdapter,
+    native_transfer::{TransferChoice, TransferEndpoint, TransferSide},
+};
+use serde_json::json;
+
+fn answer(port: &mut dyn DesktopAdapter) -> AdapterDelivery {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if let Some(reply) = port.poll_jobs().pop() {
+            return reply;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the detached Sync worker did not respond"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn endpoint(
+    port: &mut dyn DesktopAdapter,
+    side: TransferSide,
+    id: &str,
+    allow_sql: bool,
+) -> TransferEndpoint {
+    assert!(port.begin_job(AdapterJob::ReadNativeTransfer {
+        epoch: 1,
+        side,
+        choice: TransferChoice {
+            connection_id: id.into(),
+            table: Some("records".into()),
+        },
+        allow_sql,
+    }));
+    let AdapterDelivery::NativeTransferRead {
+        epoch: 1, result, ..
+    } = answer(port)
+    else {
+        panic!("unexpected catalog reply");
+    };
+    let catalog = result.unwrap();
+    TransferEndpoint {
+        connection_id: catalog.choice.connection_id,
+        table: catalog.choice.table.unwrap(),
+        identity: catalog.identity,
+        sql_scope: catalog.sql_scope,
+    }
+}
+
+fn request(port: &mut dyn DesktopAdapter, request: Request) -> Result<Response, String> {
+    assert!(port.begin_job(AdapterJob::NativeDataSync { epoch: 2, request }));
+    let AdapterDelivery::NativeDataSync { epoch: 2, result } = answer(port) else {
+        panic!("unexpected Data Sync reply");
+    };
+    result
+}
+
+#[test]
+fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let source_path = dir.path().join("source.sqlite");
+    let target_path = dir.path().join("target.sqlite");
+    let repo =
+        Arc::new(FileConnectionRepository::open(&dir.path().join("connections.json")).unwrap());
+    let service = ConnectionService::new(repo.clone());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let driver = crate::live::host_registry()
+            .get(&"sqlite".into())
+            .await
+            .unwrap();
+        for (id, path, inserts) in [
+            (
+                "source",
+                &source_path,
+                "INSERT INTO records VALUES (1, 'same'), (2, 'changed'), (3, 'café')",
+            ),
+            (
+                "target",
+                &target_path,
+                "INSERT INTO records VALUES (1, 'same'), (2, 'old'), (4, 'delete')",
+            ),
+        ] {
+            std::fs::File::create(path).unwrap();
+            let mut config: ConnectionConfig = serde_json::from_value(json!({
+                "id": id, "name": id, "databaseType": "sqlite", "database": path,
+            }))
+            .unwrap();
+            let handle = driver.connect(&config).await.unwrap();
+            driver
+                .execute(
+                    &handle,
+                    "CREATE TABLE records (id INTEGER PRIMARY KEY, note TEXT NOT NULL)",
+                )
+                .await
+                .unwrap();
+            driver.execute(&handle, inserts).await.unwrap();
+            driver.disconnect(handle).await.unwrap();
+            config.read_only = true;
+            service
+                .save(&crate::host_connection_scope(), config)
+                .await
+                .unwrap();
+        }
+    });
+    let source_before = std::fs::read(&source_path).unwrap();
+    let target_before = std::fs::read(&target_path).unwrap();
+    let adapter = LiveAdapter::with_data_dir(repo, dir.path());
+    let mut port = adapter.open_native_sync_window_port().unwrap();
+    let mut other = adapter.open_native_sync_window_port().unwrap();
+    let mut schema = adapter.open_native_schema_window_port().unwrap();
+    assert!(port.supports_native_data_sync());
+    assert!(!schema.begin_job(AdapterJob::NativeDataSync {
+        epoch: 2,
+        request: Request::Discard
+    }));
+    let source = endpoint(port.as_mut(), TransferSide::Source, "source", false);
+    let target = endpoint(port.as_mut(), TransferSide::Target, "target", false);
+    let compare = Request::Compare {
+        source: source.clone(),
+        target,
+        tables: vec![TablePair {
+            source_table: "records".into(),
+            target_table: "records".into(),
+        }],
+        scopes: Default::default(),
+        options: profile::SyncOptions {
+            delete: true,
+            ..Default::default()
+        },
+    };
+    let Response::Compared(comparison) = request(port.as_mut(), compare.clone()).unwrap() else {
+        panic!("unexpected comparison reply");
+    };
+    assert_eq!(
+        comparison.apply_unavailable.as_deref(),
+        Some("SQLite Data Sync is read-only.")
+    );
+    let table = &comparison.tables[0];
+    assert_eq!(
+        (table.inserts, table.updates, table.deletes, table.unchanged),
+        (1, 1, 1, 1)
+    );
+    assert_eq!(comparison.default_rows.len(), 2);
+    let delete = Request::Page {
+        plan: comparison.plan.clone(),
+        table: "records".into(),
+        offset: 0,
+        filter: Some(Operation::Delete),
+    };
+    assert!(request(other.as_mut(), delete.clone()).is_err());
+    let Response::Page(page) = request(port.as_mut(), delete).unwrap() else {
+        panic!("unexpected comparison page");
+    };
+    assert_eq!(page.total, 1);
+    assert_eq!(page.rows[0].change.key, vec![json!(4)]);
+    assert_eq!(
+        page.rows[0].change.target_row.as_ref().unwrap()[1],
+        Some(json!("delete"))
+    );
+    assert!(!page.rows[0].change.selected);
+    let Response::Preview(preview) = request(
+        port.as_mut(),
+        Request::Preview {
+            plan: comparison.plan.clone(),
+            rows: comparison.default_rows.clone(),
+        },
+    )
+    .unwrap() else {
+        panic!("unexpected Data Sync SQL preview reply");
+    };
+    assert_eq!(
+        (preview.inserts, preview.updates, preview.deletes),
+        (1, 1, 0)
+    );
+    assert_eq!(preview.statements.len(), 2);
+    assert!(preview.statements[0].contains("UPDATE"));
+    assert!(preview.statements[1].contains("INSERT"));
+    assert!(preview.statements[1].contains("café"));
+    let apply = Request::Apply {
+        review: preview.review,
+        confirm_delete: true,
+    };
+    assert!(request(other.as_mut(), apply.clone()).is_err());
+    assert!(
+        request(port.as_mut(), apply)
+            .unwrap_err()
+            .contains("read-only")
+    );
+    assert!(
+        request(
+            port.as_mut(),
+            Request::Preview {
+                plan: comparison.plan.clone(),
+                rows: vec![usize::MAX],
+            }
+        )
+        .is_err()
+    );
+    assert!(matches!(
+        request(port.as_mut(), Request::Discard),
+        Ok(Response::Discarded)
+    ));
+    assert!(
+        request(
+            port.as_mut(),
+            Request::Preview {
+                plan: comparison.plan,
+                rows: comparison.default_rows
+            }
+        )
+        .is_err()
+    );
+    use datazen_ui_api::{
+        FilterConnector, FilterOperator,
+        native_transfer_scope::{Bound, Condition, Predicate, Recordset, SourceSelection},
+    };
+
+    let Request::Compare { target, tables, options, .. } = &compare else {
+        unreachable!()
+    };
+    let Response::Inspected(metadata) = request(
+        port.as_mut(),
+        Request::InspectTable {
+            source: source.clone(),
+            target: target.clone(),
+            table: tables[0].clone(),
+        },
+    ).unwrap() else {
+        panic!("unexpected table metadata");
+    };
+    assert_eq!(metadata.primary_keys, ["id"]);
+    assert_eq!(metadata.columns, ["id", "note"]);
+    let scoped_compare = |selection: SourceSelection| Request::Compare {
+        source: source.clone(),
+        target: target.clone(),
+        tables: tables.clone(),
+        scopes: [("records".into(), selection)].into(),
+        options: options.clone(),
+    };
+    let row_filter = SourceSelection {
+        predicate: Some(Predicate {
+            logic: FilterConnector::And,
+            filters: vec![Condition {
+                column: "note".into(),
+                operator: FilterOperator::Ne,
+                value: json!("delete"),
+            }],
+        }),
+        recordset: None,
+    };
+    let range = SourceSelection {
+        recordset: Some(Recordset {
+            order_by: Some("id".into()),
+            end: Some(Bound { value: json!(3), inclusive: false }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let limited = SourceSelection {
+        recordset: Some(Recordset { limit: Some(3), ..Default::default() }),
+        ..Default::default()
+    };
+    for (selection, inserts) in [(row_filter, 1), (range, 0), (limited, 1)] {
+        let Response::Compared(scoped) = request(port.as_mut(), scoped_compare(selection)).unwrap() else {
+            panic!("unexpected scoped comparison");
+        };
+        let table = &scoped.tables[0];
+        assert_eq!((table.inserts, table.updates, table.deletes, table.unchanged), (inserts, 1, 0, 1));
+        let Response::Preview(preview) = request(port.as_mut(), Request::Preview {
+            plan: scoped.plan,
+            rows: scoped.default_rows,
+        }).unwrap() else {
+            panic!("unexpected scoped preview");
+        };
+        assert_eq!(preview.deletes, 0);
+        assert!(preview.statements.iter().all(|statement| !statement.starts_with("DELETE")));
+    }
+    let note_is = |value: &str| SourceSelection {
+        predicate: Some(Predicate {
+            logic: FilterConnector::And,
+            filters: vec![Condition {
+                column: "note".into(),
+                operator: FilterOperator::Eq,
+                value: json!(value),
+            }],
+        }),
+        recordset: None,
+    };
+    for (value, inserts, updates, deletes) in [
+        ("changed", 0, 1, 0), // The existing target has a different predicate value.
+        ("old", 0, 0, 0),     // The source key still exists outside the filter.
+        ("delete", 0, 0, 1),  // The matching target key is genuinely absent in source.
+    ] {
+        let Response::Compared(scoped) = request(port.as_mut(), scoped_compare(note_is(value))).unwrap() else {
+            panic!("unexpected scoped comparison for {value}");
+        };
+        let table = &scoped.tables[0];
+        assert_eq!((table.inserts, table.updates, table.deletes), (inserts, updates, deletes), "{value}");
+    }
+    let invalid = SourceSelection {
+        recordset: Some(Recordset { order_by: Some("note".into()), ..Default::default() }),
+        ..Default::default()
+    };
+    assert!(request(port.as_mut(), scoped_compare(invalid)).unwrap_err().contains("invalid"));
+    let Request::Compare {
+        target,
+        tables,
+        options,
+        ..
+    } = compare
+    else {
+        unreachable!()
+    };
+    let mut changed = source;
+    changed.identity = "changed-file".into();
+    assert!(
+        request(
+            port.as_mut(),
+            Request::Compare {
+                source: changed,
+                target,
+                tables,
+                scopes: Default::default(),
+                options
+            }
+        )
+        .unwrap_err()
+        .contains("identity")
+    );
+    assert_eq!(std::fs::read(source_path).unwrap(), source_before);
+    assert_eq!(std::fs::read(target_path).unwrap(), target_before);
+}

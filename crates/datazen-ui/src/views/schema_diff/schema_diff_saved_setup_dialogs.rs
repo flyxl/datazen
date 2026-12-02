@@ -33,7 +33,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, El, TextEdit};
+use rune::{col, El, TextEdit, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextArea};
 
 use crate::i18n::t;
@@ -62,7 +62,7 @@ pub struct SavedSetupDialogsVm<'a> {
 pub struct SchemaDiffSavedSetupDialogs<'a, S: 'static> {
     vm: SavedSetupDialogsVm<'a>,
     // The import dialog's callbacks.
-    on_close_import: Option<Act<S>>,
+    on_close_import: Option<ActTx<S>>,
     on_import_text_edit: Option<EditSlot<S>>,
     on_apply_import: Option<Act<S>>,
     // The profile dialog's callbacks.
@@ -72,6 +72,7 @@ pub struct SchemaDiffSavedSetupDialogs<'a, S: 'static> {
 }
 
 type Act<S> = Rc<dyn Fn(&mut S)>;
+type ActTx<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 type EditSlot<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
 
 impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
@@ -90,7 +91,11 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
 
     /// The import dialog's close (cancel / Escape / X): close, clear the
     /// text and the error.
-    pub fn on_close_import(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_close_import(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_close_import_tx(move |state, _| f(state))
+    }
+
+    pub fn on_close_import_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_close_import = Some(Rc::new(f));
         self
     }
@@ -176,7 +181,7 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
         let mut cancel = Button::new(t("common.cancel")).variant(ButtonVariant::Ghost);
         if let Some(on_close) = &self.on_close_import {
             let on_close = Rc::clone(on_close);
-            cancel = cancel.on_press(move |s: &mut S| on_close(s));
+            cancel = cancel.on_press_tx(move |s: &mut S, tx| on_close(s, tx));
         }
         dialog = dialog
             .footer(cancel.build(k).key("schema-diff-import-config-dialog-cancel"));
@@ -191,7 +196,7 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
 
         if let Some(on_close) = &self.on_close_import {
             let on_close = Rc::clone(on_close);
-            dialog = dialog.on_close(move |s: &mut S| on_close(s));
+            dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, tx| on_close(s, tx));
         }
         dialog.build(k, layer);
     }

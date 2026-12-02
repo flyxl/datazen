@@ -111,6 +111,7 @@ pub struct MigrationRunHistoryDialog<S: 'static> {
     open_epoch: u64,
     viewport_height: f32,
     loading: bool,
+    reconciling: bool,
     error: Option<String>,
     items: Vec<MigrationRunRecord>,
     selected_id: Option<String>,
@@ -128,6 +129,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             open_epoch: 0,
             viewport_height: DEFAULT_HISTORY_VIEWPORT_HEIGHT,
             loading: false,
+            reconciling: false,
             error: None,
             items: Vec::new(),
             selected_id: None,
@@ -155,6 +157,11 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
 
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    pub(crate) fn reconciling(mut self, reconciling: bool) -> Self {
+        self.reconciling = reconciling;
         self
     }
 
@@ -202,16 +209,15 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         let k: &'static Kit = kit(dark);
         let mut out = Vec::new();
 
-        // React: secondary, h-6, px-2 with a Clock3 glyph. Kit has no
-        // "secondary" variant; Neutral is its neutral secondary action.
+        // React: outlined secondary, h-6, px-2 with a Clock3 glyph.
         let label = t("migrationHistory.open");
         let mut trigger = Button::new(label)
-            .variant(ButtonVariant::Neutral)
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Mini)
             .icon(&icons::ICON_CLOCK)
-            .label_with(move |_, ink| text(label).font(k.ty.text_small).color(ink))
+            .label_with(move |_, ink| text(label).font(rune::TextStyle::new(12.0, 600.0).lh(16.0)).color(ink))
             .build(k)
-            .h(24.0)
+            .h(24.0).px(9.0).radius(9.0)
             .key(TRIGGER_KEY);
         if let Some(on_open) = &self.on_open {
             let activated = Rc::clone(on_open);
@@ -255,7 +261,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     fn body(&self, k: &'static Kit, dark: bool) -> El {
         let mut body = col().key("migration-run-history").w_full().min_w(0.0);
 
-        if self.loading {
+        if self.loading || self.reconciling {
             body = body.child(
                 row()
                     .key("migration-run-loading")
@@ -280,11 +286,10 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
 
         if let Some(error) = &self.error {
             if let Some(banner) = Banner::new("migration-run-error", error.clone())
-                .variant(BannerVariant::Boxed)
                 .as_element(BannerElement::P)
                 .build(k)
             {
-                body = body.child(banner);
+                body = body.child(banner.padding(16.0));
             }
         }
 
@@ -426,7 +431,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                 .variant(BannerVariant::Plain)
                 .build(k)
             {
-                detail = detail.child(banner);
+                detail = detail.child(banner.mt(8.0));
             }
         }
 
@@ -437,16 +442,17 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             detail = detail.child(
                 col()
                     .gap(8.0)
+                    .mt(12.0)
                     .pt(12.0)
                     .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
                     .child(
                         text(t("migrationHistory.syncUnknownHint"))
                             .key("migration-run-detail-sync-unknown-hint")
-                            .font(k.ty.text_small)
+                            .font(k.ty.text_small.lh(16.0))
                             .color(k.c.text_muted)
                             .wrap(),
                     )
-                    .child(self.reconcile_button(k, run)),
+                    .child(row().child(self.reconcile_button(k, run))),
             );
         }
         detail
@@ -491,12 +497,26 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     }
 
     fn reconcile_button(&self, k: &'static Kit, run: &MigrationRunRecord) -> El {
-        let mut button = Button::new(t("migrationHistory.syncReconcile"))
-            .variant(ButtonVariant::Contrast)
+        let mut primary = k.clone();
+        primary.c.bg_icon_button_contrast = k.c.bg_accent;
+        primary.c.submit_highlight = k.c.bg_accent.alpha(0.0);
+        let label = t("migrationHistory.syncReconcile");
+        let mut button = Button::new(label)
+            .variant(ButtonVariant::Submit)
             .control_size(ControlSize::Small)
-            .build(k)
+            .disabled(self.reconciling)
+            .label_with(move |_, ink| {
+                text(label)
+                    .font(k.ty.text_small.lh(16.0))
+                    .spans(vec![Span::new(0, label.len()).weight(600.0)])
+                    .color(ink)
+            })
+            .build(&primary)
+            .h(28.0)
+            .px(8.0)
+            .radius(9.0)
             .key("migration-run-reconcile");
-        if let Some(on_reconcile) = &self.on_reconcile {
+        if let Some(on_reconcile) = self.on_reconcile.as_ref().filter(|_| !self.reconciling) {
             let id = run.id.clone();
             let action = on_reconcile.clone();
             let clicked_id = id.clone();

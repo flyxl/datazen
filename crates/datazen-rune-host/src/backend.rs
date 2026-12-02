@@ -25,6 +25,9 @@ use datazen::connection::application::ConnectionService;
 use datazen::connection::domain::profile::{ProfileRecord, ProfileRepository, ProfileScope};
 use datazen::connection::domain::ConnectionScope;
 use datazen::execution::application::orchestration::RuntimeConnectionUseCases;
+use datazen::execution::application::{
+    LiveConnection, LiveConnectionError, LiveConnectionRequest, LiveConnectionSource,
+};
 use datazen::execution::application::policy::{
     AuthorizationAction, AuthorizationDecision, AuthorizationSubject, PolicyChangeStream,
     PolicyService, PolicyVersionChange,
@@ -38,7 +41,7 @@ use datazen::execution::target::NamespaceTarget as HostNamespaceTarget;
 use datazen::shared::context::{DelegationRef, RequestContext};
 use datazen::shared::error::PortError;
 use datazen::shared::id::{
-    ConfigRevision, ConnectionId, CredentialRevision, IdempotencyKey, PolicyIsolationKey, SecretRef,
+    ConfigRevision, ConnectionId, CredentialRevision, DbSessionId, IdempotencyKey, PolicyIsolationKey, SecretRef,
 };
 use datazen_driver_api::resource::ResultSink as _;
 use datazen_driver_api::{resource as dr, session as ds, ConnectionConfig, SslMode};
@@ -350,6 +353,8 @@ impl dr::BudgetPort for UnlimitedBudget {
 
 /// One acquired physical resource.
 struct HostResource {
+    db_session_id: DbSessionId,
+    database_type: String,
     provider: Arc<dyn dr::ResourceProvider>,
     handle: dr::ResourceHandle,
     connection_id: String,
@@ -435,12 +440,40 @@ impl HostSessionBackend {
 }
 
 #[async_trait]
+impl LiveConnectionSource for HostSessionBackend {
+    async fn open_live(
+        &self,
+        request: LiveConnectionRequest,
+    ) -> Result<LiveConnection, LiveConnectionError> {
+        let resource = self.resources.read()
+            .map_err(|_| LiveConnectionError::Refused("the resource registry is unavailable".into()))?
+            .values().find(|resource| {
+                resource.db_session_id == request.handle.db_session_id
+                    && resource.epoch == request.handle.runtime_epoch.get()
+                    && resource.connection_id == request.connection_id.as_str()
+            }).cloned()
+            .ok_or_else(|| LiveConnectionError::SessionLost("no matching live resource".into()))?;
+        let config = self.config(request.connection_id.as_str()).await
+            .map_err(|_| LiveConnectionError::Refused("the saved profile is unavailable".into()))?;
+        if config.database_type != resource.database_type {
+            return Err(LiveConnectionError::Refused("the saved profile driver changed".into()));
+        }
+        let driver = self.registry.get(&resource.database_type).await
+            .ok_or_else(|| LiveConnectionError::Refused("the live resource driver is unavailable".into()))?;
+        let handle = resource.provider.connection_handle(&resource.handle)
+            .map_err(|_| LiveConnectionError::Refused("the provider refused the live resource".into()))?;
+        Ok(LiveConnection::new(driver, handle))
+    }
+}
+
+#[async_trait]
 impl SessionBackend for HostSessionBackend {
     async fn open(&self, request: OpenResource) -> Result<OpenedResource, rc::ProviderError> {
         let config = self.config(request.connection_id.as_str()).await?;
         crate::live_tunnels::require_direct_native_connection(&config)
             .map_err(|error| rc::ProviderError::HostRejected(error.into()))?;
-        let provider = self.provider(&config.database_type).await?;
+        let database_type = config.database_type.clone();
+        let provider = self.provider(&database_type).await?;
         let descriptor = provider
             .describe_resource(&dr::DescribeResourceRequest {
                 connection_config: config.clone(),
@@ -509,6 +542,8 @@ impl SessionBackend for HostSessionBackend {
         self.resources.write().expect("the resource lock").insert(
             resource_id,
             Arc::new(HostResource {
+                db_session_id: request.db_session_id,
+                database_type,
                 provider,
                 handle,
                 connection_id: request.connection_id.as_str().to_owned(),
@@ -906,6 +941,7 @@ pub fn assemble_runtime(
         Arc::clone(&backend) as Arc<dyn SessionBackend>,
     ));
     backend.set_sink(runtime.result_sink());
+    runtime.with_live_connections(backend.clone());
     if let Ok(artifacts) = datazen::execution::runtime::artifact::FileArtifactRepository::open(
         data_dir.join("result-artifacts"),
     ) {

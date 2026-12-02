@@ -68,6 +68,8 @@ const pack = {
   'query.historyAllSchemas': '全部 Schema',
   'query.historyShowingOf': '显示 {total} 条中的 {shown} 条——缩小筛选范围以查看其余记录',
   'query.historyLoading': '加载中…',
+  'query.historyOpenConnectionUnavailable': '这条查询对应的已保存连接已不可用。',
+  'query.historyOpenTargetUnsupported': '此处无法打开这条查询使用的数据库或 schema。',
   'query.historyLoadFailed': '无法读取查询历史。',
   'query.historyClearConfirm': '删除全部查询历史？',
   'query.historyClear': '清空全部',
@@ -617,6 +619,7 @@ const pack = {
   'filter.anyColumnPlaceholder': '在所有可搜索列中查找…',
   'filter.anyColumnScope': '将搜索 {searchable} 列；跳过 {skipped} 列（不支持文本匹配）',
   'filter.rawPlaceholder': "WHERE 谓词，如 total > 100 AND status = 'paid'",
+  'filter.rawPreviewOnly': '仅预览，不执行 SQL，表格保持不变。可输入比较或 NULL 检查，并用 AND、OR 或 NOT 组合。',
   'filter.rawHint':
     '高级功能：单个 WHERE 布尔表达式。由服务端校验并组装；禁止 DML/DDL、多语句与 ORDER BY/LIMIT。',
   'filter.rawBadge': 'SQL',

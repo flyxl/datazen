@@ -100,6 +100,7 @@ pub struct AiChatPanel<'a, S: 'static> {
     on_open_workflow_help: Option<Rc<dyn Fn(&mut S)>>,
     on_open_settings: Option<Rc<dyn Fn(&mut S)>>,
     workflow_content: Option<El>,
+    workflow_configured: bool,
 }
 
 impl<'a, S: 'static> AiChatPanel<'a, S> {
@@ -114,6 +115,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             on_open_workflow_help: None,
             on_open_settings: None,
             workflow_content: None,
+            workflow_configured: false,
         }
     }
 
@@ -173,8 +175,14 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         self
     }
 
+    pub(crate) fn workflow_configured(mut self, configured: bool) -> Self {
+        self.workflow_configured = configured;
+        self
+    }
+
     pub fn build(mut self, dark: bool, layer: &mut Vec<El>) -> El {
-        if !self.state.is_configured() {
+        let chat_ready = self.state.is_configured();
+        if !chat_ready && !self.workflow_configured {
             return self.unconfigured(dark);
         }
         let mut root = col()
@@ -184,7 +192,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             .min_w(0.0)
             .min_h(0.0);
         root = root.child(self.header(dark, layer));
-        if self.state.header().tab() == AiChatTab::Chat
+        if chat_ready && self.state.header().tab() == AiChatTab::Chat
             && self.state.header().session_history_open()
         {
             // T195's mount point: an empty keyed shell while open,
@@ -193,9 +201,16 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         }
         if self.state.header().tab() == AiChatTab::Workflows {
             root = root.child(Self::workflows(self.workflow_content.take()));
-        } else {
+        } else if chat_ready {
             root = root.child(self.message_list(dark, layer));
             root = root.child(self.input_area(dark));
+        } else {
+            let k = kit(dark);
+            root = root.child(
+                col().key("ai-chat-transport-unavailable").w_full().grow(1.0).center().padding(16.0)
+                    .child(text(t("ai.nativeChatUnavailable")).font(k.ty.text_xsmall)
+                        .color(k.c.text_muted).wrap()),
+            );
         }
         root
     }
@@ -269,7 +284,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
     }
 
     fn header(&self, dark: bool, layer: &mut Vec<El>) -> El {
-        let mut header = AiChatHeader::new(self.state.header());
+        let mut header = AiChatHeader::new(self.state.header()).chat_ready(self.state.is_configured());
         if let Some(access) = &self.panel {
             let tab_access = Rc::clone(access);
             header = header.on_select_tab(move |state: &mut S, tab| {

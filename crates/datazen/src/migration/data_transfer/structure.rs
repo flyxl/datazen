@@ -552,7 +552,7 @@ pub fn enrich_create_new_target_types(
 /// The preview suggestion is also the baseline for deciding whether an
 /// identity type was actually customized. Keeping this in one helper avoids
 /// treating the populated suggestion field as a user override by itself.
-fn inferred_create_native_type(column: &IRColumn, tgt_adapter: &dyn SyncTargetAdapter) -> String {
+pub fn inferred_create_native_type(column: &IRColumn, tgt_adapter: &dyn SyncTargetAdapter) -> String {
     let ddl_ir_type = if column.default_expr.is_some()
         && !tgt_adapter.transfer_allows_column_default(&column.ir_type)
     {
@@ -822,9 +822,19 @@ pub fn mapped_create_ddl(
             table.source_table
         )));
     }
+    let explicit_types = mapping.into_iter()
+        .flat_map(|mapping| &mapping.column_mappings)
+        .filter(|binding| !binding.skip)
+        .filter_map(|binding| {
+            let native = binding.target_native_type.as_deref()?;
+            let native = datazen_driver_api::transfer_column_type::canonical_transfer_column_type(native).ok()?;
+            Some((binding.target_column.as_str(), native))
+        })
+        .collect::<HashMap<_, _>>();
     Ok(
-        crate::migration::data_transfer::transfer::ddl::build_transfer_create_table_ddl_ref(
+        crate::migration::data_transfer::transfer::ddl::build_transfer_create_table_ddl_with_type_overrides_ref(
             &ir,
+            &explicit_types,
             tgt_adapter,
             &target_relation_ref(job, &table.target_table, tgt_adapter),
         ),

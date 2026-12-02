@@ -65,7 +65,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, ScrollSpec};
+use rune::{col, icon, row, text, tok::Family, El, ScrollSpec};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::icons::ICON_EXTERNAL_LINK;
@@ -102,6 +102,7 @@ pub struct MappingPanel<S: 'static> {
     on_update_source_filter:
         Option<Rc<dyn Fn(&mut S, String, Option<StructuredSourceFilter>)>>,
     on_toggle_filter_editor: Option<Rc<dyn Fn(&mut S, String)>>,
+    scope_editor: Option<Rc<dyn Fn(&str) -> Option<El>>>,
 }
 
 impl<S: 'static> MappingPanel<S> {
@@ -113,6 +114,7 @@ impl<S: 'static> MappingPanel<S> {
             on_open_data_transfer: None,
             on_update_source_filter: None,
             on_toggle_filter_editor: None,
+            scope_editor: None,
         }
     }
 
@@ -156,6 +158,11 @@ impl<S: 'static> MappingPanel<S> {
         self
     }
 
+    pub(crate) fn scope_editor(mut self, render: Rc<dyn Fn(&str) -> Option<El>>) -> Self {
+        self.scope_editor = Some(render);
+        self
+    }
+
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let mut root = col()
@@ -191,7 +198,7 @@ impl<S: 'static> MappingPanel<S> {
                     t("sync.mappingAfterCompare")
                 } else {
                     t("sync.mappingTitle")
-                })
+                }.to_uppercase())
                 .key("data-sync-mapping-panel-title")
                 .font(k.ty.text_xsmall)
                 .color(k.c.text_muted),
@@ -211,20 +218,23 @@ impl<S: 'static> MappingPanel<S> {
     }
 
     /// The scrollable table: `max-h-36 overflow-auto rounded-lg border
-    /// border-edge` — 144pt of scroll with a 4pt radius.
+    /// border-edge` — 144pt of scroll with an 8pt radius.
     fn table_list(&self, k: &Kit, dark: bool) -> El {
-        let mut list = col()
-            .key("data-sync-mapping-panel-list")
+        const VIEWPORT: &str = "data-sync-mapping-panel-list";
+        const CONTENT: &str = "data-sync-mapping-panel-list-content";
+        let content = col().key(CONTENT).w_full()
+            .child(self.header_row(k))
+            .children(self.vm.rows.iter().map(|table| self.table_row(k, dark, table)));
+        let list = col()
+            .key(VIEWPORT)
             .w_full()
             .max_h(144.0)
             .scroll(ScrollSpec { stick_bottom: false })
-            .radius(4.0)
+            .radius(8.0)
             .border(1.0, k.c.border_base)
-            .child(self.header_row(k));
-        for table_row in self.vm.rows.iter() {
-            list = list.child(self.table_row(k, dark, table_row));
-        }
-        list
+            .border_layout()
+            .child(content);
+        crate::data_grid::scrollbars::vertical_panel::<S>(list, VIEWPORT, CONTENT, k)
     }
 
     /// The header strip: `bg-surface-alt px-3 py-1.5` with the checkbox
@@ -244,9 +254,18 @@ impl<S: 'static> MappingPanel<S> {
                 text(t("sync.tableName"))
                     .key("data-sync-mapping-panel-header-name")
                     .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                    .color(k.c.text_muted)
+                    .min_w(0.0)
+                    .grow(1.0),
             )
-            .child(col().key("data-sync-mapping-panel-header-status").w(160.0))
+            .child(
+                col().w(160.0).items_end().child(
+                    text(t("sync.status"))
+                        .key("data-sync-mapping-panel-header-status")
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                ),
+            )
             .child(col().key("data-sync-mapping-panel-header-actions").w(96.0))
     }
 
@@ -276,8 +295,11 @@ impl<S: 'static> MappingPanel<S> {
         line = line.child(
             text(display_table_name(table_row))
                 .key(format!("{base}-name"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_base),
+                .font(k.ty.text_xsmall.family(Family::Mono))
+                .color(k.c.text_base)
+                .min_w(0.0)
+                .grow(1.0)
+                .truncate(),
         );
         line = line.child(self.status_cell(k, &base, table_row));
         line = line.child(self.actions_cell(k, &base, table_row));
@@ -285,7 +307,7 @@ impl<S: 'static> MappingPanel<S> {
         let mut cell = col()
             .key(base.clone())
             .w_full()
-            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
             .child(line);
         // `bg-amber-500/5` on INCOMPATIBLE rows — the outer row div's class.
         if table_row.status == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Incompatible {
@@ -307,7 +329,9 @@ impl<S: 'static> MappingPanel<S> {
                     .color(k.c.warning.fg),
             );
         }
-        if self.editors_expanded_for(table_row) {
+        if let Some(editor) = self.scope_editor.as_ref().and_then(|render| render(&table_row.source_table)) {
+            cell = cell.child(col().w_full().pl(36.0).pt(8.0).child(editor));
+        } else if self.editors_expanded_for(table_row) {
             cell = cell.child(self.editor_section(k, dark, &base, table_row));
         }
         cell
@@ -336,7 +360,7 @@ impl<S: 'static> MappingPanel<S> {
                 }
             });
         }
-        checkbox.build(k)
+        checkbox.build(k).label(t("sync.includeTable"))
     }
 
     /// The status cell: past a comparison, a diff-carrying MATCHED row
@@ -354,10 +378,12 @@ impl<S: 'static> MappingPanel<S> {
         } else {
             t(mapping_label_key(table_row.status)).to_owned()
         };
-        text(label)
-            .key(format!("{base}-status"))
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_base)
+        col().w(160.0).items_end().child(
+            text(label)
+                .key(format!("{base}-status"))
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        )
     }
 
     /// The actions cell: MATCHED rows with filter wiring get the two expand
@@ -370,36 +396,28 @@ impl<S: 'static> MappingPanel<S> {
             .justify_end()
             .gap(4.0);
         if table_row.status == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Matched
-            && self.on_update_source_filter.is_some()
+            && (self.on_update_source_filter.is_some() || self.scope_editor.is_some())
         {
-            let source = table_row.source_table.clone();
-            let on_toggle = self.on_toggle_filter_editor.clone();
-            actions = actions.child(
-                Button::new(t("sync.sourceFilter"))
+            for (suffix, caption) in [
+                ("data-sync-source-filter", "sync.sourceFilter"),
+                ("data-sync-recordset", "sync.recordset"),
+            ] {
+                let key = format!("{base}-{suffix}");
+                let source = table_row.source_table.clone();
+                let on_toggle = self.on_toggle_filter_editor.clone();
+                let toggle = move |s: &mut S, _: &mut rune::Tx| {
+                    if let Some(callback) = &on_toggle {
+                        callback(s, source.clone());
+                    }
+                };
+                let button = Button::new(t(caption))
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut S| {
-                        if let Some(callback) = &on_toggle {
-                            callback(s, source.clone());
-                        }
-                    })
+                    .on_press_tx(toggle.clone())
                     .build(k)
-                    .key(format!("{base}-data-sync-source-filter")),
-            );
-            let source = table_row.source_table.clone();
-            let on_toggle = self.on_toggle_filter_editor.clone();
-            actions = actions.child(
-                Button::new(t("sync.recordset"))
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut S| {
-                        if let Some(callback) = &on_toggle {
-                            callback(s, source.clone());
-                        }
-                    })
-                    .build(k)
-                    .key(format!("{base}-data-sync-recordset")),
-            );
+                    .key(&key);
+                actions = actions.child(crate::ui::dialog::focused_enter(button, key, toggle));
+            }
         }
         if table_row.status == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Incompatible {
             let on_open = self.on_open_schema_diff.clone();

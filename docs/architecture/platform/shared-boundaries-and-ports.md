@@ -211,6 +211,8 @@ flowchart TD
 `crates/datazen-ui-api` 定义端口与 DTO。`crates/datazen-sql` 提供前端和驱动共用的 SQL 拆分及结构变更契约。
 `crates/datazen-driver-api` 和 `crates/datazen-driver-support` 属于 driver-api 层，保留驱动侧原有导出。
 
+**桌面 Job 持久化。** `crates/datazen-local-jobs` 属于 host 层，为 Tauri 和 Rune 提供同一套 SQLite 作业仓储。Tauri 继续使用已有 AppDb，Rune 使用专用本地作业库。作业受理、幂等回执和提交边界使用共享契约，作业库中不保存行值或会话句柄。
+
 **`crates/datazen-cli` 归入 host 层（2026-11-06，T18）。** CLI 是第二个组装根：
 它通过 `datazen::connection` 的仓储端口读取桌面连接档案，通过
 `datazen-driver-api::DatabaseDriver` 执行查询，但不启动 Tauri、不持有第二份状态。

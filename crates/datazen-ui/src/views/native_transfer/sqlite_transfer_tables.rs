@@ -55,7 +55,7 @@ mod tests {
         let target = TransferChoice { connection_id:"target".into(), table:Some("unchanged".into()) };
         let catalog = |choice: TransferChoice, identity: &str, names: &[&str]| TransferCatalog {
             choice, identity:identity.into(), tables:names.iter().map(|n| (*n).into()).collect(),
-            columns:vec!["id".into()], read_only:false, sql_scope:None,
+            columns:vec!["id".into()], column_types: Vec::new(), primary_keys: vec!["id".into()], read_only:false, sql_scope:None,
         };
         state.native_transfer.source.active = Some(source.clone());
         state.native_transfer.source.catalog = Some(catalog(source, "source-file", &["first", "second", "third.table"]));

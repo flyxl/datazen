@@ -534,6 +534,13 @@ impl RuntimeResultSink {
         // Ordinary owner artifacts retain durable ACL/TTL across session retirement.
         // Delegated results additionally require the live admitted binding below.
         let store = self.store()?;
+        // Absent, revoked and expired artifacts are equally non-readable to
+        // their caller. Keep that separate from transport or policy failures.
+        let artifact_error = |error| match error {
+            crate::shared::error::PortError::ArtifactExpired =>
+                ApiError::new(ApiErrorCode::NotFound, "artifact no longer retained"),
+            other => convert::port(other),
+        };
         let (bytes, metadata) = if ctx.is_delegated() {
             // Current PolicyService authorization happens in read_artifact_chunk.
             // Storage access additionally needs this exact live admitted binding.
@@ -559,13 +566,13 @@ impl RuntimeResultSink {
             })?;
             store
                 .read_execution_sync(&scope, artifact, index)
-                .map_err(convert::port)?
+                .map_err(artifact_error)?
         } else {
             (
                 store
                     .read_sync(ctx, artifact, index)
-                    .map_err(convert::port)?,
-                store.describe_sync(ctx, artifact).map_err(convert::port)?,
+                    .map_err(artifact_error)?,
+                store.describe_sync(ctx, artifact).map_err(artifact_error)?,
             )
         };
         let mut chunk: RuntimeArtifactChunk =

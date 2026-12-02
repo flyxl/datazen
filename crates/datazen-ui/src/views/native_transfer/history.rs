@@ -8,7 +8,10 @@ use crate::{
     types::Section,
 };
 use datazen_ui_api::{
-    native_transfer::{MigrationOperation, NativeMigrationHistoryRow},
+    native_transfer::{
+        MigrationOperation, NativeMigrationHistoryRow, NativeSyncHistoryError,
+        NativeSyncHistoryRecovery,
+    },
     AdapterJob,
 };
 use rune::{row, text, tok, El};
@@ -25,7 +28,11 @@ impl AppState {
         }
         let transfer = &self.native_transfer;
         Some(match transfer.tool {
-            NativeTool::Transfer if transfer.busy() || transfer.mapping.open => return None,
+            NativeTool::Transfer
+                if (transfer.busy() || transfer.mapping.open) && self.native_sync_child_lifetime.is_none() =>
+            {
+                return None;
+            }
             NativeTool::Transfer => MigrationOperation::DataTransfer,
             NativeTool::SchemaDiff => MigrationOperation::SchemaDiff,
             NativeTool::SyncPreview => MigrationOperation::DataSync,
@@ -34,6 +41,8 @@ impl AppState {
 
     pub(crate) fn retire_native_migration_history(&mut self) {
         let state = &mut self.native_transfer;
+        state.history_reconciling = false;
+        state.history_reconcile_error = None;
         if state.history.take().is_some() {
             state.history_epoch = state.history_epoch.wrapping_add(1);
         }
@@ -85,6 +94,7 @@ impl AppState {
     fn select_native_migration_history_row(&mut self, epoch: u64, id: String) {
         if self.native_migration_history_operation().is_none()
             || self.native_transfer.history_epoch != epoch
+            || self.native_transfer.history_reconciling
         {
             return;
         }
@@ -93,6 +103,62 @@ impl AppState {
         {
             if rows.iter().any(|row| row.id == id) {
                 *selected = Some(id);
+                self.native_transfer.history_reconcile_error = None;
+            }
+        }
+    }
+
+    fn recover_native_sync_history(&mut self, epoch: u64, id: &str) {
+        if self.native_migration_history_operation() != Some(MigrationOperation::DataSync) {
+            return;
+        }
+        let transfer = &mut self.native_transfer;
+        if transfer.history_epoch != epoch || transfer.history_reconciling {
+            return;
+        }
+        let Some(MigrationHistoryLoad::Ready { rows, selected }) = &transfer.history else {
+            return;
+        };
+        if selected.as_deref() != Some(id) {
+            return;
+        }
+        let Some(row) = rows.iter().find(|row| row.id == id && row.outcome == "unknown") else {
+            return;
+        };
+        if transfer.busy() || transfer.source.loading || transfer.target.loading {
+            transfer.history_reconcile_error = Some("migrationHistory.syncReconcileBusy");
+            return;
+        }
+        let run = row.clone();
+        transfer.history_reconcile_error = None;
+        transfer.history_reconciling = true;
+        if !self.desktop.begin_job(AdapterJob::RecoverNativeSyncHistory { epoch, run }) {
+            self.apply_native_sync_history_recovery(epoch, Err(NativeSyncHistoryError::Unavailable));
+        }
+    }
+
+    pub(crate) fn apply_native_sync_history_recovery(
+        &mut self, epoch: u64, result: Result<NativeSyncHistoryRecovery, NativeSyncHistoryError>,
+    ) {
+        if self.native_migration_history_operation() != Some(MigrationOperation::DataSync) {
+            return;
+        }
+        let transfer = &mut self.native_transfer;
+        if transfer.history_epoch != epoch || !transfer.history_reconciling {
+            return;
+        }
+        transfer.history_reconciling = false;
+        match result {
+            Ok(scope) => {
+                self.native_transfer.restore_sync_history_scope(scope);
+                self.retire_native_migration_history();
+            }
+            Err(error) => {
+                self.native_transfer.history_reconcile_error = Some(match error {
+                    NativeSyncHistoryError::ChangedRun => "migrationHistory.syncReconcileRunChanged",
+                    NativeSyncHistoryError::MissingConnection => "migrationHistory.syncReconcileMissingConnection",
+                    NativeSyncHistoryError::Unavailable => "migrationHistory.syncReconcileUnavailable",
+                });
             }
         }
     }
@@ -105,8 +171,7 @@ pub(super) fn header(
     title: impl Into<String>,
     viewport_height: Option<f32>,
 ) -> (El, Vec<El>) {
-    let mut layer = build(state, dark, viewport_height);
-    let trigger = (!layer.is_empty()).then(|| layer.remove(0));
+    let (trigger, layer) = header_action(state, dark, viewport_height);
     let header = row()
         .w_full()
         .center_y()
@@ -121,6 +186,16 @@ pub(super) fn header(
         )
         .children(trigger);
     (header, layer)
+}
+
+pub(super) fn header_action(
+    state: &AppState,
+    dark: bool,
+    viewport_height: Option<f32>,
+) -> (Option<El>, Vec<El>) {
+    let mut layer = build(state, dark, viewport_height);
+    let trigger = (!layer.is_empty()).then(|| layer.remove(0));
+    (trigger, layer)
 }
 
 fn build(state: &AppState, dark: bool, viewport_height: Option<f32>) -> Vec<El> {
@@ -139,6 +214,14 @@ fn build(state: &AppState, dark: bool, viewport_height: Option<f32>) -> Vec<El> 
             }
         })
         .on_select(move |s, id| s.select_native_migration_history_row(epoch, id));
+    if operation == MigrationOperation::DataSync {
+        dialog = dialog
+            .reconciling(state.native_transfer.history_reconciling)
+            .on_reconcile(move |s, id| s.recover_native_sync_history(epoch, &id));
+        if let Some(key) = state.native_transfer.history_reconcile_error {
+            dialog = dialog.error(Some(crate::i18n::t(key).to_string()));
+        }
+    }
     if let Some(height) = viewport_height {
         dialog = dialog.viewport_height(height);
     }
@@ -181,7 +264,16 @@ mod tests {
     use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime};
     use std::{cell::RefCell, rc::Rc};
 
-    struct Reads(Rc<RefCell<Vec<(u64, MigrationOperation)>>>);
+    struct Reads {
+        history: Rc<RefCell<Vec<(u64, MigrationOperation)>>>,
+        recovery: Rc<RefCell<Vec<(u64, NativeMigrationHistoryRow)>>>,
+    }
+
+    impl Reads {
+        fn history(history: Rc<RefCell<Vec<(u64, MigrationOperation)>>>) -> Self {
+            Self { history, recovery: Default::default() }
+        }
+    }
 
     impl DesktopAdapter for Reads {
         fn supports_native_transfer(&self) -> bool {
@@ -210,10 +302,15 @@ mod tests {
         }
 
         fn begin_job(&mut self, job: AdapterJob) -> bool {
-            let AdapterJob::ReadNativeMigrationHistory { epoch, operation } = job else {
-                panic!("history cannot dispatch an operation")
-            };
-            self.0.borrow_mut().push((epoch, operation));
+            match job {
+                AdapterJob::ReadNativeMigrationHistory { epoch, operation } => {
+                    self.history.borrow_mut().push((epoch, operation));
+                }
+                AdapterJob::RecoverNativeSyncHistory { epoch, run } => {
+                    self.recovery.borrow_mut().push((epoch, run));
+                }
+                _ => panic!("history cannot dispatch a write or a comparison"),
+            }
             true
         }
     }
@@ -241,7 +338,7 @@ mod tests {
     fn mounted_migration_history_ignores_retired_reads_and_distinguishes_error_and_empty() {
         let jobs = Rc::new(RefCell::new(Vec::new()));
         let mut state = AppState::default();
-        state.desktop = Box::new(Reads(jobs.clone()));
+        state.desktop = Box::new(Reads::history(jobs.clone()));
         state.active = Section::Tools;
         let mut rt = Runtime::new(state, view, (1100.0, 800.0), Env::new(false, 1.0));
         rt.frame(0.0);
@@ -340,7 +437,7 @@ mod tests {
         ] {
             let jobs = Rc::new(RefCell::new(Vec::new()));
             let mut state = AppState::default();
-            state.desktop = Box::new(Reads(jobs.clone()));
+            state.desktop = Box::new(Reads::history(jobs.clone()));
             state.active = Section::Tools;
             state.set_native_tool(tool);
             let comparison_finished = match tool {
@@ -402,6 +499,7 @@ mod tests {
                         conflict_count: 0,
                         rollback_outcome: "completed".into(),
                         error_summary: None,
+                        recovery_revision: None,
                     }]),
                 });
             rt.frame(0.0);
@@ -423,5 +521,72 @@ mod tests {
             assert!(has_focus(&rt, "migration-history-open"));
             assert_eq!(jobs.borrow().len(), 1);
         }
+    }
+
+    #[test]
+    fn mounted_sync_recovery_rejects_busy_submission_and_ignores_retired_results() {
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        let recoveries = Rc::new(RefCell::new(Vec::new()));
+        let mut state = AppState::default();
+        state.desktop = Box::new(Reads { history: jobs.clone(), recovery: recoveries.clone() });
+        state.active = Section::Tools;
+        state.set_native_tool(NativeTool::SyncPreview);
+        let mut rt = Runtime::new(state, view, (560.0, 420.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        tab_to(&mut rt, "migration-history-open");
+        press(&mut rt, Key::Enter);
+        let (epoch, operation) = jobs.borrow()[0];
+        let row = NativeMigrationHistoryRow {
+            id: "uncertain".into(),
+            status: "interrupted".into(),
+            outcome: "unknown".into(),
+            phase: "interrupted".into(),
+            profile_id: None,
+            profile_revision: None,
+            started_at: "2026-11-29T10:00:00Z".into(),
+            selected_count: 1,
+            committed_count: 0,
+            failed_count: 0,
+            conflict_count: 0,
+            rollback_outcome: "unknown".into(),
+            error_summary: None,
+            recovery_revision: Some([42; 32]),
+        };
+        rt.state.deliver_host_job(AdapterDelivery::NativeMigrationHistoryRead {
+            epoch, operation, result: Ok(vec![row.clone()]),
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        tab_to(&mut rt, "migration-run-uncertain");
+        press(&mut rt, Key::Enter);
+        tab_to(&mut rt, "migration-run-reconcile");
+
+        rt.state.native_transfer.previewing_sync = true;
+        press(&mut rt, Key::Enter);
+        assert!(rt.find("migration-run-error").is_some());
+        assert!(recoveries.borrow().is_empty());
+        rt.state.native_transfer.previewing_sync = false;
+        tab_to(&mut rt, "migration-run-reconcile");
+        press(&mut rt, Key::Enter);
+        assert_eq!(recoveries.borrow().as_slice(), &[(epoch, row)]);
+        assert!(rt.state.native_transfer.history_reconciling);
+
+        press(&mut rt, Key::Escape);
+        assert!(has_focus(&rt, "migration-history-open"));
+        assert!(!rt.state.native_transfer.history_reconciling);
+        rt.state.deliver_host_job(AdapterDelivery::NativeSyncHistoryRecovered {
+            epoch,
+            result: Ok(NativeSyncHistoryRecovery::ReviewScope {
+                source: None,
+                target: None,
+                reason: datazen_ui_api::native_transfer::NativeSyncHistoryReview::ChangedProfile,
+            }),
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        assert!(rt.state.native_transfer.sync_recovery_scope.is_none());
+        assert!(rt.find("migration-run-history").is_none());
+        assert_eq!(recoveries.borrow().len(), 1);
     }
 }

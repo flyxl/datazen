@@ -151,7 +151,7 @@ async fn desktop_restore_uploaded_input_reaches_durable_job_and_desktop_session_
         .await
         .is_err());
     let clock = Arc::new(SharedClock::at("2026-10-19T00:00:00Z"));
-    let repo = Arc::new(crate::store::app_db::jobs::SqliteJobRepository::new(
+    let repo = Arc::new(crate::store::app_db::jobs::repository(
         crate::store::app_db::AppDb::open(dir.path()).unwrap(),
         clock.clone(),
         300,
@@ -233,7 +233,7 @@ async fn desktop_restore_uploaded_input_reaches_durable_job_and_desktop_session_
     // consumption survive a process-shaped storage lifetime, without replay.
     drop(host);
     drop(repo);
-    let reopened = crate::store::app_db::jobs::SqliteJobRepository::new(
+    let reopened = crate::store::app_db::jobs::repository(
         crate::store::app_db::AppDb::open(dir.path()).unwrap(),
         clock,
         300,
@@ -315,7 +315,7 @@ async fn desktop_restore_empty_input_and_revoked_profile_fail_before_database_ex
     store.save_settings(settings).await.unwrap();
     assert!(gateway.validate(&ctx, &current_plan).await.is_err());
     let clock = Arc::new(SharedClock::at("2026-10-19T00:00:00Z"));
-    let repo = Arc::new(crate::store::app_db::jobs::SqliteJobRepository::new(
+    let repo = Arc::new(crate::store::app_db::jobs::repository(
         crate::store::app_db::AppDb::open(dir.path()).unwrap(),
         clock.clone(),
         300,

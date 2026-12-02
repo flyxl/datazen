@@ -22,10 +22,12 @@ use datazen_driver_api::{
     SyncTargetAdapter, TableInfo, TableSchema, TableType,
 };
 use datazen_ui_api::native_transfer::{
-    NativeSqlScope, NativeTransferRequest, TransferCatalog, TransferChoice, TransferEndpoint,
+    NativeDatabaseTransferOptions, NativeSqlScope, NativeTransferRequest, NativeTransferReview,
+    TransferCatalog,
+    TransferChoice, TransferEndpoint,
 };
 
-fn scope(config: &ConnectionConfig) -> Result<NativeSqlScope, String> {
+pub(super) fn scope(config: &ConnectionConfig) -> Result<NativeSqlScope, String> {
     let required = |value: &Option<String>, error: &str| {
         value
             .clone()
@@ -77,7 +79,7 @@ async fn identity(
         .ok_or_else(|| "Could not verify the physical database identity.".into())
 }
 
-async fn tables(
+pub(super) async fn tables(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
     scope: &NativeSqlScope,
@@ -97,7 +99,7 @@ async fn tables(
     Ok(tables)
 }
 
-async fn schema(
+pub(super) async fn schema(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
     scope: &NativeSqlScope,
@@ -111,10 +113,19 @@ async fn schema(
 
 pub(super) async fn catalog(
     registry: &DriverRegistry,
-    mut config: ConnectionConfig,
-    mut choice: TransferChoice,
+    config: ConnectionConfig,
+    choice: TransferChoice,
 ) -> Result<TransferCatalog, String> {
     let scope = scope(&config)?;
+    catalog_in_scope(registry, config, choice, scope).await
+}
+
+pub(super) async fn catalog_in_scope(
+    registry: &DriverRegistry,
+    mut config: ConnectionConfig,
+    mut choice: TransferChoice,
+    scope: NativeSqlScope,
+) -> Result<TransferCatalog, String> {
     let read_only = config.read_only;
     config.read_only = true;
     let driver = driver(registry, &scope).await?;
@@ -137,19 +148,21 @@ pub(super) async fn catalog(
             return Err("The selected table no longer exists.".into());
         }
         choice.table = choice.table.or_else(|| tables.first().cloned());
-        let columns = match &choice.table {
-            Some(table) => schema(driver.as_ref(), &opened, &scope, table)
-                .await?
-                .columns
-                .into_iter()
-                .map(|c| c.name)
-                .collect(),
-            None => Vec::new(),
+        let (columns, column_types, primary_keys) = match &choice.table {
+            Some(table) => {
+                let table = schema(driver.as_ref(), &opened, &scope, table).await?;
+                let keys = table.effective_primary_keys();
+                let types = super::live_transfer::transfer_column_types(driver.as_ref(), &table);
+                (table.columns.into_iter().map(|column| column.name).collect(), types, keys)
+            }
+            None => (Vec::new(), Vec::new(), Vec::new()),
         };
         Ok(TransferCatalog {
             choice,
             tables,
             columns,
+            column_types,
+            primary_keys,
             identity,
             read_only,
             sql_scope: Some(scope),
@@ -160,14 +173,14 @@ pub(super) async fn catalog(
     result
 }
 
-struct Side {
-    scope: NativeSqlScope,
-    config: ConnectionConfig,
-    driver: Arc<dyn DatabaseDriver>,
+pub(super) struct Side {
+    pub(super) scope: NativeSqlScope,
+    pub(super) config: ConnectionConfig,
+    pub(super) driver: Arc<dyn DatabaseDriver>,
 }
 
 impl Side {
-    async fn load(
+    pub(super) async fn load(
         service: &ConnectionService,
         registry: &DriverRegistry,
         reviewed: &TransferEndpoint,
@@ -185,7 +198,7 @@ impl Side {
         })
     }
 
-    async fn open(
+    pub(super) async fn open(
         &self,
         endpoint: &TransferEndpoint,
         read_only: bool,
@@ -213,13 +226,25 @@ impl Side {
         Ok(handle)
     }
 
-    fn endpoint(&self, handle: &ConnectionHandle) -> Endpoint {
+    pub(super) fn endpoint(&self, handle: &ConnectionHandle) -> Endpoint {
         Endpoint {
             db_session_id: handle.id.clone(),
             database: self.scope.database.clone(),
             schema: self.scope.schema.clone(),
         }
     }
+}
+
+pub(super) fn database_options(
+    request: NativeDatabaseTransferOptions,
+) -> Result<TransferOptions, String> {
+    let options = TransferOptions {
+        batch_size: request.batch_size,
+        stop_on_error: request.stop_on_error,
+        ..TransferOptions::default()
+    };
+    options.validate().map_err(|error| error.to_string())?;
+    Ok(options)
 }
 
 struct Plan {
@@ -229,6 +254,7 @@ struct Plan {
     src_adapter: Arc<dyn SyncSourceAdapter>,
     tgt_adapter: Arc<dyn SyncTargetAdapter>,
     fingerprint: String,
+    scope: datazen::migration::data_transfer::recordset::SourceScope,
 }
 
 async fn prepare(
@@ -238,6 +264,7 @@ async fn prepare(
     th: &ConnectionHandle,
     request: &NativeTransferRequest,
 ) -> Result<Plan, String> {
+    let options = database_options(request.options)?;
     if target.config.read_only {
         return Err("The target is read-only.".into());
     }
@@ -286,6 +313,7 @@ async fn prepare(
             target_native_type: None,
         })
         .collect();
+    super::live_transfer_scope::apply(&mut mapping, &request.source_selection)?;
     let job = TransferJob {
         source: source.endpoint(sh),
         target: Some(target.endpoint(th)),
@@ -293,7 +321,7 @@ async fn prepare(
         mode: TransferMode::Data,
         write_mode: WriteMode::Insert,
         tables: vec![mapping],
-        options: TransferOptions::default(),
+        options,
     };
     let adapters = SyncAdapterRegistry::new();
     adapters.ensure_pair(&source.scope.engine, &target.scope.engine)?;
@@ -340,7 +368,7 @@ async fn prepare(
             &target_table,
             src_adapter.as_ref(),
             target_types.as_ref(),
-            request,
+            &request.columns,
         )?;
     }
     let schema_fingerprint = fingerprint_schemas([
@@ -372,8 +400,12 @@ async fn prepare(
     .map_err(|_| "Could not verify target character metadata.")?
     .into_iter()
     .collect::<BTreeMap<_, _>>();
-    let fingerprint = serde_json::to_string(&(schema_fingerprint, &metadata))
-        .map_err(|_| "Could not identify the reviewed table structures.")?;
+    let scope = super::live_transfer_scope::validate(
+        &job.tables[0],
+        source_schemas.get(&request.source.table).ok_or("Source table structure is unavailable.")?,
+        src,
+    )?;
+    let fingerprint = super::live_transfer::fingerprint(&(schema_fingerprint, &metadata, &job.tables, &job.options))?;
     if request
         .reviewed_schema
         .as_ref()
@@ -419,18 +451,19 @@ async fn prepare(
         src_adapter,
         tgt_adapter,
         fingerprint,
+        scope,
     })
 }
 
 /// The shared Pg target adapter does not yet prove arbitrary narrowing safe.
-fn validate_reverse_columns(
+pub(super) fn validate_reverse_columns(
     source: &TableSchema,
     target: &TableSchema,
     source_adapter: &dyn SyncSourceAdapter,
     target_types: &dyn SyncSourceAdapter,
-    request: &NativeTransferRequest,
+    columns: &[(String, String)],
 ) -> Result<(), String> {
-    for (left, right) in &request.columns {
+    for (left, right) in columns {
         let src = source
             .columns
             .iter()
@@ -516,14 +549,19 @@ pub(super) async fn review(
     service: &ConnectionService,
     registry: &DriverRegistry,
     request: NativeTransferRequest,
-) -> Result<String, String> {
+) -> Result<NativeTransferReview, String> {
     let (source, target) = sides(service, registry, &request).await?;
     let sh = source.open(&request.source, true).await?;
     let result = async {
         let th = target.open(&request.target, true).await?;
-        let result = prepare(&source, &sh, &target, &th, &request)
-            .await
-            .map(|plan| plan.fingerprint);
+        let result = async {
+            let plan = prepare(&source, &sh, &target, &th, &request).await?;
+            let source_selection = super::live_transfer_scope::summarize(
+                source.driver.as_ref(), &sh, &plan.job.source, &plan.job.tables[0], plan.scope,
+                plan.inspected.first().and_then(|table| table.source_row_count),
+            ).await?;
+            Ok(NativeTransferReview { fingerprint: plan.fingerprint, source_selection })
+        }.await;
         let _ = target.driver.disconnect(th).await;
         result
     }
@@ -591,4 +629,29 @@ pub(super) async fn run(
     .await;
     let _ = source.driver.disconnect(sh).await;
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn database_transfer_uses_bounded_core_options_without_destructive_consent() {
+        let request = NativeDatabaseTransferOptions {
+            batch_size: 13,
+            stop_on_error: false,
+        };
+        let options = database_options(request).unwrap();
+        assert_eq!(options.batch_size, 13);
+        assert!(!options.stop_on_error);
+        assert!(!options.confirmed_destructive);
+        assert!(!options.use_target_default_collation);
+        for batch_size in [0, u32::MAX] {
+            assert!(database_options(NativeDatabaseTransferOptions {
+                batch_size,
+                ..request
+            })
+            .is_err());
+        }
+    }
 }

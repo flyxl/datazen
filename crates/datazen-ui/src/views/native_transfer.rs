@@ -8,10 +8,41 @@ use rune::{col, row, text, El, ScrollSpec};
 
 mod endpoint_pair;
 mod history;
-mod worker_error;
 mod named_compare_tables;
 mod schema_diff_endpoints;
 mod sqlite_transfer_tables;
+mod sync_history_scope;
+pub(crate) mod wizard;
+mod wizard_chrome;
+mod wizard_endpoints;
+mod wizard_database;
+mod wizard_profiles;
+mod wizard_schema;
+mod wizard_schema_config;
+mod wizard_schema_objects;
+mod wizard_sync;
+mod wizard_sync_objects;
+mod wizard_sync_scope;
+mod wizard_transfer_ddl;
+mod wizard_transfer_source;
+mod wizard_transfer_views;
+pub(crate) use wizard_sync_objects::sync_tables_for_profile;
+mod wizard_sql_file;
+mod worker_error;
+
+fn available_profiles(state: &AppState) -> Vec<datazen_ui_api::ConnectionProfile> {
+    state
+        .visible_connections()
+        .into_iter()
+        .filter(|profile| {
+            profile.engine == "sqlite"
+                || ((state.native_transfer.tool == NativeTool::Transfer
+                    || (state.native_transfer.tool == NativeTool::SchemaDiff && state.desktop.supports_native_schema_deploy())
+                    || (state.native_transfer.tool == NativeTool::SyncPreview && state.desktop.supports_native_data_sync()))
+                    && matches!(profile.engine.as_str(), "postgresql" | "mysql"))
+        })
+        .collect()
+}
 
 pub(super) fn button(
     key: impl Into<String>,
@@ -59,13 +90,8 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
         },
         theme,
     ));
-    let profiles = state.visible_connections();
     let mut list = row().w_full().gap(5.0).flex_wrap();
-    for profile in profiles.iter().filter(|profile| {
-        profile.engine == "sqlite"
-            || (state.native_transfer.tool == NativeTool::Transfer
-                && matches!(profile.engine.as_str(), "postgresql" | "mysql"))
-    }) {
+    for profile in available_profiles(state) {
         let connection_id = profile.id.clone();
         let selected = endpoint
             .active
@@ -91,12 +117,27 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
             },
         ));
     }
-    panel = panel.child(list);
+    endpoint_details(panel.child(list), state, side, theme, true)
+}
+
+fn endpoint_details(
+    mut panel: El,
+    state: &AppState,
+    side: TransferSide,
+    theme: tok::Theme,
+    quick: bool,
+) -> El {
+    let prefix = side.key();
+    let endpoint = state.native_transfer.side(side);
     if endpoint.loading {
         return panel.child(label("native-transfer-loading", "Reading catalog…", theme));
     }
     if let Some(error) = &endpoint.error {
-        let panel = panel.child(label("native-transfer-endpoint-error", error.clone(), theme));
+        let panel = panel.child(label(
+            "native-transfer-endpoint-error",
+            error.clone(),
+            theme,
+        ));
         return panel.children(schema_diff_endpoints::retry_action(state, side, theme));
     }
     let Some(catalog) = &endpoint.catalog else {
@@ -109,7 +150,11 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
         );
         panel = panel.child(label("native-transfer-selected-scope", namespace, theme));
     }
-    let current = catalog.choice.table.as_deref().unwrap_or_else(|| t("schemaTree.noTables"));
+    let current = catalog
+        .choice
+        .table
+        .as_deref()
+        .unwrap_or_else(|| t("schemaTree.noTables"));
     panel = panel.child(label("native-transfer-selected-table", current, theme));
     if state.native_transfer.tool != NativeTool::Transfer {
         panel = panel.children(named_compare_tables::mount(state, side, theme));
@@ -139,21 +184,20 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
             connection_id: catalog.choice.connection_id.clone(),
             table: Some(catalog.tables[next].clone()),
         };
-        panel = panel.child(button(
-            format!("native-transfer-{prefix}-table"),
-            "Next table",
-            theme,
-            move |state| {
-                state.choose_transfer(side, choice.clone());
-            },
-        ));
+        if quick {
+            panel = panel.child(button(
+                format!("native-transfer-{prefix}-table"),
+                "Next table",
+                theme,
+                move |state| state.choose_transfer(side, choice.clone()),
+            ));
+        }
     }
-    if let Some(column) = endpoint
-        .selected_column()
-        .filter(|_| {
-            state.native_transfer.tool == NativeTool::Transfer && !state.native_transfer.mapping.open
-        })
-    {
+    if let Some(column) = endpoint.selected_column().filter(|_| {
+        quick
+            && state.native_transfer.tool == NativeTool::Transfer
+            && !state.native_transfer.mapping.open
+    }) {
         panel = panel.child(button(
             format!("native-transfer-{prefix}-column"),
             format!("Column: {column}"),
@@ -176,16 +220,31 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
     panel
 }
 
-pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, root_layer: &mut Vec<El>) -> El {
+pub(super) fn view(
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    root_layer: &mut Vec<El>,
+) -> El {
     let transfer = &state.native_transfer;
     let mut tools = row()
         .gap(8.0)
-        .child(button("native-tool-transfer", "Data Transfer", theme, |s| {
-            s.show_native_transfer_tool(NativeTool::Transfer);
-        }))
-        .child(button("native-tool-schema-diff", "Schema Diff", theme, |s| {
-            s.show_native_transfer_tool(NativeTool::SchemaDiff);
-        }))
+        .child(button(
+            "native-tool-transfer",
+            "Data Transfer",
+            theme,
+            |s| {
+                s.show_native_transfer_tool(NativeTool::Transfer);
+            },
+        ))
+        .child(button(
+            "native-tool-schema-diff",
+            "Schema Diff",
+            theme,
+            |s| {
+                s.show_native_transfer_tool(NativeTool::SchemaDiff);
+            },
+        ))
         .child(button("native-tool-data-sync", "Data Sync", theme, |s| {
             s.show_native_transfer_tool(NativeTool::SyncPreview);
         }));
@@ -220,16 +279,29 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, root_layer: 
     root_layer.extend(history_layer);
     let page = page.child(title);
     match transfer.tool {
-        NativeTool::SchemaDiff => return schema_diff_content(page, state, theme, dark),
-        NativeTool::SyncPreview => return sync_preview_content(page, state, theme, dark),
-        NativeTool::Transfer => {}
+        NativeTool::SchemaDiff => schema_diff_content(page, state, theme, dark, true),
+        NativeTool::SyncPreview => sync_preview_content(page, state, theme, dark, true),
+        NativeTool::Transfer => {
+            let (page, layer) = transfer_content(page, state, theme, dark, true);
+            rune_kit::root(page, layer)
+        }
     }
+}
+
+fn transfer_content(
+    page: El,
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    embedded: bool,
+) -> (El, Vec<El>) {
+    let transfer = &state.native_transfer;
     let mut layer = Vec::new();
     let mut page = page.child(label(
-            "native-transfer-scope",
-            "Insert into an existing table. No schema changes or overwrites.",
-            theme,
-        ));
+        "native-transfer-scope",
+        "Insert into an existing table. No schema changes or overwrites.",
+        theme,
+    ));
     if let Some(approved) = &transfer.confirming {
         let caption = |id: &str| {
             state
@@ -262,39 +334,64 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, root_layer: 
                 theme,
             ));
         }
-        return page.child(
-            row()
-                .gap(8.0)
-                .child(button("native-transfer-yes", "Insert rows", theme, |s| {
-                    s.start_transfer()
-                }))
-                .child(button("native-transfer-no", "Cancel", theme, |s| {
-                    s.native_transfer.confirming = None
-                })),
+        return (
+            page.child(
+                row()
+                    .gap(8.0)
+                    .child(button("native-transfer-yes", "Insert rows", theme, |s| {
+                        s.start_transfer()
+                    }))
+                    .child(button(
+                        "native-transfer-no",
+                        "Cancel",
+                        theme,
+                        AppState::cancel_transfer_confirmation,
+                    )),
+            ),
+            layer,
         );
     }
     if transfer.reviewing.is_some() {
-        return page.child(label(
-            "native-transfer-reviewing",
-            "Checking column compatibility…",
-            theme,
-        ));
+        return (
+            page.child(label(
+                "native-transfer-reviewing",
+                "Checking column compatibility…",
+                theme,
+            )),
+            layer,
+        );
     }
     if transfer.running {
-        return page.child(label(
-            "native-transfer-running",
-            "Transferring rows…",
-            theme,
-        ));
+        return (
+            page.child(label(
+                "native-transfer-running",
+                "Transferring rows…",
+                theme,
+            )),
+            layer,
+        );
     }
-    page = page
-        .child(endpoint_pair::view(state, theme, dark));
-    if [TransferSide::Source, TransferSide::Target].into_iter().all(|side| {
-        transfer.side(side).catalog.as_ref().is_some_and(|c| c.choice.table.is_some())
-    }) {
+    if embedded {
+        page = page.child(endpoint_pair::view(state, theme, dark));
+    }
+    if embedded
+        && [TransferSide::Source, TransferSide::Target]
+            .into_iter()
+            .all(|side| {
+                transfer
+                    .side(side)
+                    .catalog
+                    .as_ref()
+                    .is_some_and(|c| c.choice.table.is_some())
+            })
+    {
         page = page.child(button(
             "native-transfer-toggle-column-editor",
-            if transfer.mapping.open { "Use quick mapping" } else { "Edit column mappings" },
+            if transfer.mapping.open {
+                "Use quick mapping"
+            } else {
+                "Edit column mappings"
+            },
             theme,
             |s| s.native_transfer.toggle_mapping_editor(),
         ));
@@ -342,12 +439,14 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, root_layer: 
             );
         }
     }
-    page = page.child(button(
-        "native-transfer-review",
-        "Review transfer",
-        theme,
-        |s| s.review_native_transfer(),
-    ));
+    if embedded {
+        page = page.child(button(
+            "native-transfer-review",
+            "Review transfer",
+            theme,
+            AppState::review_native_transfer,
+        ));
+    }
     if !worker_error::mount(state, dark, &mut layer) {
         if let Some(error) = &transfer.error {
             page = page.child(label("native-transfer-error", error.clone(), theme));
@@ -360,8 +459,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, root_layer: 
             theme,
         ));
     }
-    // Keep the trigger's element path stable while the modal mounts and unmounts.
-    rune_kit::root(page, layer)
+    (page, layer)
 }
 
 /// A successful read-only result is scoped to the exact catalog pair that
@@ -370,7 +468,9 @@ fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El>
     let profiles = state.visible_connections();
     let name = |side: TransferSide, fallback: &str| {
         let choice = &state.native_transfer.side(side).catalog.as_ref()?.choice;
-        let profile = profiles.iter().find(|profile| profile.id == choice.connection_id)
+        let profile = profiles
+            .iter()
+            .find(|profile| profile.id == choice.connection_id)
             .map_or(fallback, |profile| profile.name.as_str());
         Some(format!("{profile} / {}", choice.table.as_deref()?))
     };
@@ -379,22 +479,23 @@ fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El>
     Some(label(key, format!("{source} → {target}"), theme))
 }
 
-pub(crate) fn schema_diff_view(
-    page: El, state: &AppState, theme: tok::Theme, dark: bool, viewport_height: Option<f32>,
+fn schema_diff_content(
+    page: El,
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    embedded: bool,
 ) -> El {
-    let (title, layer) = history::header(state, theme, dark, t("common.schemaDiff"), viewport_height);
-    rune_kit::root(schema_diff_content(page.child(title), state, theme, dark), layer)
-}
-
-fn schema_diff_content(page: El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let comparison = &state.native_transfer;
     let mut page = page
         .child(label(
             "native-schema-scope",
             "Read-only comparison of columns, named CHECK constraints and ordinary secondary indexes. No SQL is applied.",
             theme,
-        ))
-        .child(endpoint_pair::view(state, theme, dark));
+        ));
+    if embedded {
+        page = page.child(endpoint_pair::view(state, theme, dark));
+    }
     if comparison.comparing_schema {
         return page.child(label(
             "native-schema-running",
@@ -402,19 +503,25 @@ fn schema_diff_content(page: El, state: &AppState, theme: tok::Theme, dark: bool
             theme,
         ));
     }
-    page = page.child(button(
-        "native-schema-compare",
-        "Compare table definitions",
-        theme,
-        |s| s.compare_native_schema(),
-    ));
+    if embedded {
+        page = page.child(button(
+            "native-schema-compare",
+            "Compare table definitions",
+            theme,
+            AppState::compare_embedded_native_schema,
+        ));
+    }
     if let Some(error) = &comparison.schema_error {
         return page.child(label("native-schema-error", error.clone(), theme));
     }
     let Some(diff) = &comparison.schema_diff else {
         return page;
     };
-    let page = page.children(compared_tables(state, "native-schema-comparison-tables", theme));
+    let page = page.children(compared_tables(
+        state,
+        "native-schema-comparison-tables",
+        theme,
+    ));
     if diff.missing_on_target.is_empty()
         && diff.extra_on_target.is_empty()
         && diff.changed.is_empty()
@@ -495,39 +602,45 @@ fn schema_diff_content(page: El, state: &AppState, theme: tok::Theme, dark: bool
     page.child(results)
 }
 
-pub(crate) fn sync_preview_view(
-    page: El, state: &AppState, theme: tok::Theme, dark: bool, viewport_height: Option<f32>,
+fn sync_preview_content(
+    page: El,
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    embedded: bool,
 ) -> El {
-    let (title, layer) = history::header(state, theme, dark, t("common.dataSyncTitle"), viewport_height);
-    rune_kit::root(sync_preview_content(page.child(title), state, theme, dark), layer)
-}
-
-fn sync_preview_content(page: El, state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let sync = &state.native_transfer;
     let mut page = page
         .child(label(
             "native-sync-scope",
             format!("Read-only preview. Matching columns and primary keys required; up to {NATIVE_SYNC_ROW_LIMIT} rows per table."),
             theme,
-        ))
-        .child(endpoint_pair::view(state, theme, dark));
+        ));
+    if embedded {
+        page = page.child(endpoint_pair::view(state, theme, dark));
+    }
     if sync.previewing_sync {
         return page.child(label("native-sync-running", "Comparing rows…", theme));
     }
-    page = page.child(button(
-        "native-sync-compare",
-        "Preview row differences",
-        theme,
-        |s| s.preview_native_sync(),
-    ));
+    if embedded {
+        page = page.children(sync_history_scope::view(state, theme, dark));
+        page = page.child(sync_history_scope::comparison_button(state, theme, dark));
+    }
     if let Some(error) = &sync.sync_error {
         return page.child(label("native-sync-error", error.clone(), theme));
     }
     let Some(preview) = &sync.sync_preview else {
         return page;
     };
-    let mut results = col().key("native-sync-results").w_full().gap(4.0)
-        .children(compared_tables(state, "native-sync-comparison-tables", theme));
+    let mut results = col()
+        .key("native-sync-results")
+        .w_full()
+        .gap(4.0)
+        .children(compared_tables(
+            state,
+            "native-sync-comparison-tables",
+            theme,
+        ));
     for (key, caption, count) in [
         ("native-sync-insert", "Would insert", preview.source_only),
         ("native-sync-update", "Would update", preview.changed),
@@ -541,14 +654,31 @@ fn sync_preview_content(page: El, state: &AppState, theme: tok::Theme, dark: boo
         results = results.child(label(key, format!("{caption}: {count}"), theme));
     }
     if !preview.changed_columns.is_empty() || preview.omitted_changed_columns != 0 {
-        let mut detail = col().key("native-sync-updated-columns").w_full().gap(4.0)
-            .child(label("native-sync-updated-columns-heading", "Updated rows by changed column", theme));
+        let mut detail = col()
+            .key("native-sync-updated-columns")
+            .w_full()
+            .gap(4.0)
+            .child(label(
+                "native-sync-updated-columns-heading",
+                "Updated rows by changed column",
+                theme,
+            ));
         for (index, (name, count)) in preview.changed_columns.iter().enumerate() {
-            detail = detail.child(label(&format!("native-sync-updated-column-{index}"), format!("{name}: {count}"), theme));
+            detail = detail.child(label(
+                &format!("native-sync-updated-column-{index}"),
+                format!("{name}: {count}"),
+                theme,
+            ));
         }
         if preview.omitted_changed_columns > 0 {
-            detail = detail.child(label("native-sync-updated-columns-omitted",
-                format!("Additional changed columns not shown: {}", preview.omitted_changed_columns), theme));
+            detail = detail.child(label(
+                "native-sync-updated-columns-omitted",
+                format!(
+                    "Additional changed columns not shown: {}",
+                    preview.omitted_changed_columns
+                ),
+                theme,
+            ));
         }
         results = results.child(detail);
     }

@@ -57,6 +57,10 @@ impl DesktopAdapter for HistoryAdapter {
         self.can_clear
     }
 
+    fn check_native_ai_workflow_history(&self, _connection_id: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     fn clear_native_workflow_history(&mut self) -> Result<(), String> {
         let mut history = self.history.borrow_mut();
         history.attempts += 1;

@@ -65,6 +65,22 @@ pub(crate) fn load_master_key(
     }
 }
 
+/// Use the host's existing vault backends with a separate model-profile key.
+pub(crate) fn load_ai_profile_key(
+    data_dir: &Path,
+    backend: KeyBackend,
+    allow_create: bool,
+) -> Result<[u8; 32], String> {
+    match backend {
+        KeyBackend::File => load_from_file(data_dir, allow_create),
+        KeyBackend::Keyring => load_or_create_via_keyring(
+            data_dir,
+            keyring::v1::Entry::new(KEYRING_SERVICE, "ai-profile-encryption-key"),
+            allow_create,
+        ),
+    }
+}
+
 fn key_file_path(data_dir: &Path) -> PathBuf {
     data_dir.join(KEY_FILE)
 }

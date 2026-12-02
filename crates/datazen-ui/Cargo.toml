@@ -12,6 +12,11 @@ crate-type = ["cdylib", "rlib"]
 name = "datazen-rune"
 path = "src/main.rs"
 
+[features]
+# Enabled by the formal Linux Native package after exact provider staging.
+native-query-soft-wrap = []
+native-query-soft-wrap-test-witness = ["native-query-soft-wrap"]
+
 [dependencies]
 swash = "0.2"
 datazen-ui-api = { workspace = true }

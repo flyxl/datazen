@@ -287,7 +287,7 @@ impl AppState {
         self.collapsed.clear();
         self.table_page = 0;
         self.manual_table_sorts.clear();
-        self.filter = None;
+        self.filter = None; self.clear_structured_filters();
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
         self.fk_breadcrumbs.clear();
@@ -440,7 +440,7 @@ impl AppState {
         self.grid.set_editable(false);
         self.table_page = 0;
         self.manual_table_sorts.clear();
-        self.filter = None;
+        self.filter = None; self.clear_structured_filters();
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
         self.result_grid = None;

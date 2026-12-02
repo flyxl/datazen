@@ -1,4 +1,6 @@
 //! Typed vocabulary for live native migration tools.
+use crate::native_transfer_scope::{SourceSelection, SourceSelectionReview};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransferSide {
     Source,
@@ -39,10 +41,19 @@ pub struct TransferCatalog {
     pub choice: TransferChoice,
     pub tables: Vec<String>,
     pub columns: Vec<String>,
+    pub column_types: Vec<TransferColumnType>,
+    pub primary_keys: Vec<String>,
     /// Opaque physical identity; the worker checks it again before executing.
     pub identity: String,
     pub read_only: bool,
     pub sql_scope: Option<NativeSqlScope>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransferColumnType {
+    pub column: String,
+    pub source_native_type: String,
+    pub suggested_targets: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,8 +69,136 @@ pub struct NativeTransferRequest {
     pub source: TransferEndpoint,
     pub target: TransferEndpoint,
     pub columns: Vec<(String, String)>,
-    /// Required for server-to-server writes, supplied by the read-only review.
+    pub options: NativeDatabaseTransferOptions,
+    pub source_selection: SourceSelection,
+    /// Required for server and scoped writes, issued by the read-only review.
     pub reviewed_schema: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeTransferReview {
+    pub fingerprint: String,
+    pub source_selection: SourceSelectionReview,
+}
+
+/// Settings for inserting data into an existing database table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeDatabaseTransferOptions {
+    pub batch_size: u32,
+    pub stop_on_error: bool,
+}
+
+impl Default for NativeDatabaseTransferOptions {
+    fn default() -> Self {
+        Self {
+            batch_size: 500,
+            stop_on_error: true,
+        }
+    }
+}
+
+/// Only a native save dialog may mint this destination. Its native path
+/// remains owned by the Transfer window's host adapter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeSqlFileDestination {
+    pub token: String,
+    pub display_name: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeSqlFileEncoding {
+    #[default]
+    Utf8,
+    Utf8Bom,
+    Utf16Le,
+    Utf16Be,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeSqlFileCompression {
+    #[default]
+    None,
+    Gzip,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeSqlFileMode {
+    Structure,
+    #[default]
+    Data,
+    StructureAndData,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NativeSqlFileWriteMode {
+    #[default]
+    Insert,
+    TruncateInsert,
+    DropCreateInsert,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeSqlFileOptions {
+    pub batch_size: u32,
+    pub stop_on_error: bool,
+    pub write_mode: NativeSqlFileWriteMode,
+    pub confirmed_destructive: bool,
+    pub use_target_default_collation: bool,
+}
+
+impl Default for NativeSqlFileOptions {
+    fn default() -> Self {
+        Self {
+            batch_size: 500,
+            stop_on_error: true,
+            write_mode: NativeSqlFileWriteMode::Insert,
+            confirmed_destructive: false,
+            use_target_default_collation: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeSqlFileTableMapping {
+    pub source_table: String,
+    pub target_table: String,
+    /// None resolves identity mappings from the verified source schema.
+    pub columns: Option<Vec<(String, String)>>,
+    pub source_selection: SourceSelection,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeSqlFileTransferRequest {
+    pub source: TransferEndpoint,
+    pub destination: NativeSqlFileDestination,
+    pub dialect: Option<String>,
+    pub encoding: NativeSqlFileEncoding,
+    pub compression: NativeSqlFileCompression,
+    pub database: Option<String>,
+    pub schema: Option<String>,
+    /// The explicitly selected base tables in the verified source scope.
+    pub tables: Vec<NativeSqlFileTableMapping>,
+    pub mode: NativeSqlFileMode,
+    pub options: NativeSqlFileOptions,
+    pub reviewed_schema: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeSqlFileReview {
+    pub fingerprint: String,
+    pub statements: Vec<String>,
+    pub estimated_rows: Option<u64>,
+    pub tables: Vec<NativeSqlFileTableReview>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeSqlFileTableReview {
+    pub source_table: String,
+    pub target_table: String,
+    pub source_selection: SourceSelectionReview,
 }
 
 /// A read-only request. Unlike transfer, it carries no mappings or write mode.
@@ -141,4 +280,34 @@ pub struct NativeMigrationHistoryRow {
     pub conflict_count: u64,
     pub rollback_outcome: String,
     pub error_summary: Option<String>,
+    /// Opaque revision of the selected unknown run, including its redacted endpoints.
+    pub recovery_revision: Option<[u8; 32]>,
+}
+
+/// A history recovery can only prepare an explicit, new comparison.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeSyncHistoryRecovery {
+    Restored {
+        source: TransferCatalog,
+        target: TransferCatalog,
+    },
+    ReviewScope {
+        source: Option<TransferCatalog>,
+        target: Option<TransferCatalog>,
+        reason: NativeSyncHistoryReview,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeSyncHistoryReview {
+    MissingProfile,
+    ChangedProfile,
+    UnavailableScope,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeSyncHistoryError {
+    ChangedRun,
+    MissingConnection,
+    Unavailable,
 }

@@ -359,7 +359,7 @@ mod monitor_occurrence_tests {
     use sha2::{Digest, Sha256};
 
     fn payload() -> serde_json::Value {
-        let workflow_revision = crate::monitor::grants::revision("id: actual-monitor-workflow");
+        let workflow_revision = datazen::monitor::domain::revision("id: actual-monitor-workflow");
         let scopes = json!([{
             "target": {
                 "connectionId": "connection-1",
@@ -410,7 +410,7 @@ mod monitor_occurrence_tests {
 
     #[test]
     fn workflow_revision_accepts_the_production_digest_without_relaxing_other_text() {
-        let actual = crate::monitor::grants::revision("actual persisted workflow");
+        let actual = datazen::monitor::domain::revision("actual persisted workflow");
         assert!(super::monitor_workflow_revision(&json!(actual)));
         assert!(super::monitor_workflow_revision(&json!(format!(
             "sha256:{}",

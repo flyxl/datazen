@@ -1,0 +1,274 @@
+//! Native settings wire the existing model profile editor to the host store.
+use datazen_ui_api::{
+    native_ai_profiles::{NativeAiProfileEdit, NativeAiProfileError, NativeAiProfiles},
+    AiModelProfile, AiSettingsConfig, ProviderListItem,
+};
+use rune::{El, TextEdit};
+
+use super::{
+    ai::{
+        model_profile_dialog::{
+            ModelProfileDialog, ModelProfileDialogHost, ModelProfileDialogSlots,
+        },
+        model_profile_form::{ModelFormSelect, ModelProfileFormSlots},
+        use_model_profile_draft::ModelProfileDraft,
+    },
+    ai_settings_section::{AiSettingsSection, AiSettingsSectionState},
+};
+use crate::{i18n::t, AppState, Section};
+
+#[derive(Default)]
+pub(crate) struct NativeAiSettings {
+    settings: Option<AiSettingsConfig>,
+    error: Option<NativeAiProfileError>,
+    view: AiSettingsSectionState,
+    draft: ModelProfileDraft,
+    dropdown: Option<ModelFormSelect>,
+    open_epoch: u64,
+}
+
+impl NativeAiSettings {
+    pub(crate) fn configured(&self) -> bool {
+        self.settings
+            .as_ref()
+            .is_some_and(|settings| !settings.profiles.is_empty())
+    }
+
+    fn apply(&mut self, result: NativeAiProfiles) -> bool {
+        match result {
+            Ok(settings) => {
+                let changed =
+                    self.error.take().is_some() || self.settings.as_ref() != Some(&settings);
+                self.settings = Some(settings);
+                changed
+            }
+            Err(error) => {
+                let changed = self.settings.take().is_some() || self.error != Some(error);
+                self.error = Some(error);
+                changed
+            }
+        }
+    }
+
+    fn error_label(&self) -> Option<&'static str> {
+        self.error.map(|error| {
+            t(match error {
+                NativeAiProfileError::Unsupported | NativeAiProfileError::Unreadable => {
+                    "settings.ai.nativeModelReadFailed"
+                }
+                NativeAiProfileError::Unwritable => "settings.ai.nativeModelSaveFailed",
+                NativeAiProfileError::Invalid => "settings.ai.nativeModelInvalid",
+                NativeAiProfileError::Stale => "settings.ai.nativeModelMissing",
+            })
+        })
+    }
+}
+
+fn owns_model_settings(state: &AppState) -> bool {
+    state.active == Section::Settings
+        && state.settings_section() == "ai"
+        && state.desktop.supports_native_ai_profiles()
+}
+
+impl AppState {
+    pub(crate) fn refresh_native_ai_profiles(&mut self) -> bool {
+        if !self.desktop.supports_native_ai_profiles() {
+            return false;
+        }
+        self.native_ai_profiles
+            .apply(self.desktop.read_native_ai_profiles())
+    }
+
+    pub(crate) fn compact_workflow_available(&self) -> bool {
+        self.native_ai_profiles.configured() || self.ai_chat_panel.is_configured()
+    }
+
+    pub(crate) fn retire_native_ai_profile_dialog(&mut self) -> bool {
+        let was_open = self.native_ai_profiles.view.dialog_open;
+        if was_open {
+            self.close_model_profile_dialog();
+        }
+        was_open
+    }
+
+    fn open_native_ai_profile_dialog(&mut self, profile: Option<AiModelProfile>) {
+        if !owns_model_settings(self) {
+            return;
+        }
+        let ui = &mut self.native_ai_profiles;
+        match &profile {
+            Some(profile)
+                if ui
+                    .settings
+                    .as_ref()
+                    .is_some_and(|settings| settings.profiles.contains(profile)) =>
+            {
+                ui.view.begin_edit_model(profile)
+            }
+            Some(_) => return,
+            None => ui.view.begin_add_model(),
+        }
+        ui.open_epoch = ui.open_epoch.wrapping_add(1);
+        ui.error = None;
+        ui.dropdown = None;
+        ui.draft.reseed(profile.as_ref(), "", &[]);
+    }
+
+    fn edit_native_ai_profiles(&mut self, edit: NativeAiProfileEdit) -> bool {
+        if !owns_model_settings(self) {
+            return false;
+        }
+        match self.desktop.edit_native_ai_profiles(edit) {
+            Ok(settings) => {
+                self.native_ai_profiles.apply(Ok(settings));
+                true
+            }
+            Err(error) => {
+                self.native_ai_profiles.error = Some(error);
+                false
+            }
+        }
+    }
+}
+
+impl ModelProfileDialogHost for AppState {
+    fn model_profile_dialog_draft(&mut self) -> &mut ModelProfileDraft {
+        &mut self.native_ai_profiles.draft
+    }
+
+    fn model_profile_dialog_providers(&self) -> Vec<ProviderListItem> {
+        Vec::new()
+    }
+
+    fn save_model_profile(&mut self, profile: AiModelProfile) -> bool {
+        if !self.native_ai_profiles.view.dialog_open {
+            return false;
+        }
+        let existing_id = self
+            .native_ai_profiles
+            .view
+            .editing_profile
+            .as_ref()
+            .map(|row| row.id.clone());
+        self.edit_native_ai_profiles(NativeAiProfileEdit::Save {
+            profile,
+            existing_id,
+        })
+    }
+
+    fn close_model_profile_dialog(&mut self) {
+        let ui = &mut self.native_ai_profiles;
+        ui.view.close_model_dialog();
+        ui.view.editing_profile = None;
+        ui.draft = ModelProfileDraft::default();
+        ui.dropdown = None;
+        ui.error = None;
+    }
+}
+
+pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
+    let ui = &state.native_ai_profiles;
+    AiSettingsSection::new("settings-native-ai", &ui.view)
+        .models_only()
+        .settings_config(ui.settings.as_ref())
+        .is_configured(ui.configured())
+        .config_error(ui.error_label())
+        .on_add_model(|s: &mut AppState| s.open_native_ai_profile_dialog(None))
+        .on_edit_model(|s, profile| s.open_native_ai_profile_dialog(Some(profile)))
+        .on_duplicate_model(|s, profile| {
+            s.edit_native_ai_profiles(NativeAiProfileEdit::Duplicate(profile.id));
+        })
+        .on_set_default(|s, profile| {
+            s.edit_native_ai_profiles(NativeAiProfileEdit::SetDefault(profile.id));
+        })
+        .on_delete_model(|s, id| {
+            s.edit_native_ai_profiles(NativeAiProfileEdit::Delete(id));
+        })
+        .model_dialog(|s, _, layer| ModelProfileDialog::new(dialog_slots()).build(s, layer))
+        .build(state, dark, layer)
+}
+
+fn dialog_slots() -> ModelProfileDialogSlots<AppState> {
+    ModelProfileDialogSlots {
+        open: |s| s.native_ai_profiles.view.dialog_open,
+        open_epoch: |s| s.native_ai_profiles.open_epoch,
+        profile: |s| s.native_ai_profiles.view.editing_profile.as_ref(),
+        dark: AppState::dark_theme,
+        form: ModelProfileFormSlots {
+            draft: |s| &s.native_ai_profiles.draft,
+            draft_mut: AppState::model_profile_dialog_draft,
+            open: |s| s.native_ai_profiles.dropdown,
+            set_open: |s, value| s.native_ai_profiles.dropdown = value,
+            validating: |_| false,
+            config_error: |s| s.native_ai_profiles.error_label().map(str::to_owned),
+            fetching_remote_models: |_| false,
+            remote_models: |_| &[],
+            providers: |_| &[],
+            validate_ok: |_| false,
+            on_set_tab: |s, tab| s.native_ai_profiles.draft.tab = tab,
+            on_provider_change: |s, provider| {
+                s.native_ai_profiles
+                    .draft
+                    .handle_provider_change(provider, &[])
+            },
+            on_protocol_change: |s, protocol| {
+                s.native_ai_profiles.draft.handle_protocol_change(&protocol)
+            },
+            on_fetch_models: None,
+            on_toggle_manual_model: |s| {
+                let draft = &mut s.native_ai_profiles.draft;
+                draft.manual_model_input = !draft.manual_model_input;
+            },
+            on_model_change: |s, value| s.native_ai_profiles.draft.model = TextEdit::new(value),
+            on_validate: None,
+            on_apply_preset: |s, preset| s.native_ai_profiles.draft.apply_preset(preset),
+            on_egress_change: |s, value| s.native_ai_profiles.draft.set_gate_data_egress(value),
+            on_gate_max_sample_rows: |s, value| {
+                s.native_ai_profiles.draft.set_gate_max_sample_rows(value)
+            },
+            on_gate_max_tool_rounds: |s, value| {
+                s.native_ai_profiles.draft.set_gate_max_tool_rounds(value)
+            },
+            on_gate_api_retries: |s, value| s.native_ai_profiles.draft.set_gate_api_retries(value),
+            on_gate_max_tool_tokens: |s, value| {
+                s.native_ai_profiles.draft.set_gate_max_tool_tokens(value)
+            },
+            on_gate_max_tool_result_bytes: |s, value| {
+                s.native_ai_profiles
+                    .draft
+                    .set_gate_max_tool_result_bytes(value)
+            },
+            on_gate_max_tool_duration_secs: |s, value| {
+                s.native_ai_profiles
+                    .draft
+                    .set_gate_max_tool_duration_secs(value)
+            },
+            on_db_policy_change: |s, value| {
+                s.native_ai_profiles.draft.set_gate_db_tool_policy(value)
+            },
+            on_mcp_policy_change: |s, value| {
+                s.native_ai_profiles.draft.set_gate_mcp_tool_policy(value)
+            },
+            on_toggle_default: |s| {
+                let draft = &mut s.native_ai_profiles.draft;
+                draft.is_default = !draft.is_default;
+            },
+            on_toggle_sql_confirm: |s| {
+                let draft = &mut s.native_ai_profiles.draft;
+                draft.set_gate_require_sql_confirm(!draft.safety_gate.require_sql_confirm);
+            },
+            // ModelProfileDialog supplies the four dialog actions itself.
+            on_cancel: |_| {},
+            on_save: |_| {},
+            on_cancel_high_risk: |_| {},
+            on_confirm_high_risk: |_| {},
+            name_edit: |s| &mut s.native_ai_profiles.draft.name,
+            api_key_edit: |s| &mut s.native_ai_profiles.draft.api_key,
+            endpoint_edit: |s| &mut s.native_ai_profiles.draft.endpoint,
+            model_edit: |s| &mut s.native_ai_profiles.draft.model,
+            max_tokens_edit: |s| &mut s.native_ai_profiles.draft.max_tokens,
+            cli_path_edit: |s| &mut s.native_ai_profiles.draft.local_cli_path,
+            cli_workspace_edit: |s| &mut s.native_ai_profiles.draft.local_cli_workspace,
+        },
+    }
+}

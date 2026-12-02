@@ -32,15 +32,15 @@ impl ScriptDialect {
             && check_sql(sql, true, false).is_ok()
     }
 
-    pub(super) fn statement_count(self, sql: &str) -> Result<usize, String> {
+    pub(super) fn script_statements(self, sql: &str) -> Result<Vec<String>, String> {
         match self {
-            Self::Sqlite => sqlite_statement_count(sql),
-            Self::Postgres => postgres_statement_count(sql),
+            Self::Sqlite => sqlite_statements(sql),
+            Self::Postgres => postgres_statements(sql),
         }
     }
 }
 
-fn postgres_statement_count(sql: &str) -> Result<usize, String> {
+fn postgres_statements(sql: &str) -> Result<Vec<String>, String> {
     // This is the same splitter as the PostgreSQL resource stream. In
     // particular, ordinary, escaped, and dollar-quoted semicolons do not create tabs.
     let statements = datazen_driver_api::sql_dump::split_sql_statements(sql);
@@ -55,10 +55,10 @@ fn postgres_statement_count(sql: &str) -> Result<usize, String> {
     }) {
         return Err("The PostgreSQL script may contain only non-mutating SELECT statements.".into());
     }
-    Ok(statements.len())
+    Ok(statements)
 }
 
-fn sqlite_statement_count(sql: &str) -> Result<usize, String> {
+fn sqlite_statements(sql: &str) -> Result<Vec<String>, String> {
     let ranges = datazen_driver_sqlite::sqlite_statement_ranges(sql)
         .map_err(|_| "The SQLite script is not complete.")?;
     if !(2..=20).contains(&ranges.len()) {
@@ -71,7 +71,7 @@ fn sqlite_statement_count(sql: &str) -> Result<usize, String> {
     }) {
         return Err("The SQLite script may contain only SELECT statements.".into());
     }
-    Ok(ranges.len())
+    Ok(ranges.into_iter().map(|range| sql[range].trim().to_owned()).collect())
 }
 
 // The existing native renderer draws one fixed-width integer bar per row.
@@ -140,6 +140,8 @@ struct Page {
     has_metadata: bool,
     column_types: ColumnTypes,
     has_rows: bool,
+    observed_sql: Option<String>,
+    conflicting_sql: bool,
     summary: Option<StatementSummary>,
     truncated: bool,
     chart_columns: Option<Vec<bool>>,
@@ -181,6 +183,7 @@ pub(super) struct CollectedPage {
     pub(super) affected_rows: Option<u64>,
     pub(super) truncated_to: Option<u32>,
     pub(super) chartable_values: bool,
+    pub(super) observed_sql: Option<String>,
 }
 
 pub(super) struct ResultPages {
@@ -260,6 +263,13 @@ impl ResultPages {
                 Ok(())
             };
         };
+        if self.script {
+            match &page.observed_sql {
+                Some(sql) if sql != chunk.sql.trim() => page.conflicting_sql = true,
+                None => page.observed_sql = Some(chunk.sql.trim().to_owned()),
+                Some(_) => {}
+            }
+        }
         // Some result providers return a whole artifact chunk. Keep only
         // the requested prefix regardless of chunk boundaries, but consume
         // terminal metadata and all completion artifacts normally.
@@ -324,6 +334,7 @@ impl ResultPages {
                     },
                     affected_rows,
                     chartable_values,
+                    observed_sql: page.observed_sql.filter(|_| !page.conflicting_sql),
                     truncated_to: display_limit.filter(|_| page.truncated),
                 }
             })

@@ -2011,7 +2011,6 @@ pub async fn consume_and_verify_reviewed_plan(
     effective_target_database: Option<&str>,
     effective_target_schema: Option<&str>,
 ) -> Result<ReviewedPlan, SchemaDiffApiError> {
-    let driver = target.driver.as_ref();
     let handle = &target.handle;
     let config = &target.config;
     let reviewed = super::reviewed::consume(
@@ -2027,6 +2026,25 @@ pub async fn consume_and_verify_reviewed_plan(
     .await
     .map_err(SchemaDiffApiError::Validation)?;
 
+    verify_target_reviewed_snapshot(
+        target,
+        &reviewed,
+        effective_target_database,
+        effective_target_schema,
+    )
+    .await?;
+    Ok(reviewed)
+}
+
+async fn verify_target_reviewed_snapshot(
+    target: &SchemaDiffEndpoint,
+    reviewed: &ReviewedPlan,
+    effective_target_database: Option<&str>,
+    effective_target_schema: Option<&str>,
+) -> Result<(), SchemaDiffApiError> {
+    let driver = target.driver.as_ref();
+    let handle = &target.handle;
+    let config = &target.config;
     if has_table_drop_statement(&reviewed.plan) {
         if !reviewed.has_complete_target_dependency_catalog {
             return Err(SchemaDiffApiError::Validation(
@@ -2121,7 +2139,7 @@ pub async fn consume_and_verify_reviewed_plan(
             ));
         }
     }
-    Ok(reviewed)
+    Ok(())
 }
 
 /// 部署前对源侧快照的再次验证（源端点由宿主按
@@ -2133,17 +2151,58 @@ pub async fn revalidate_source_snapshot(
     let Some(snapshot) = reviewed.source_snapshot.as_ref() else {
         return Ok(());
     };
-    let driver = source.driver.as_ref();
-    let handle = &source.handle;
-    let config = &source.config;
     super::reviewed::validate_source_connection_snapshot(
         snapshot,
         &snapshot.session,
-        &handle.pool_id,
-        config,
+        &source.handle.pool_id,
+        &source.config,
     )
     .map_err(SchemaDiffApiError::Validation)?;
+    revalidate_source_catalog(source, snapshot).await
+}
 
+/// Verify the catalog when a detached host has reopened both authorized scopes.
+/// The host must consume its review, bind both original physical identities and
+/// authorize the new handles before calling this from its deployment guard.
+pub async fn verify_reopened_reviewed_plan(
+    source: &SchemaDiffEndpoint,
+    target: &SchemaDiffEndpoint,
+    reviewed: &ReviewedPlan,
+) -> Result<(), SchemaDiffApiError> {
+    let snapshot = reviewed.source_snapshot.as_ref().ok_or_else(|| {
+        SchemaDiffApiError::Validation("The reviewed source scope is unavailable".into())
+    })?;
+    if reviewed.is_expired()
+        || target.config.read_only
+        || reviewed.target_identity != super::reviewed::identity(&target.config)
+        || reviewed.target_database_scope
+            != schema_catalog_scope(&target.config.database_type, target.config.database.as_deref())
+        || reviewed.target_schema_scope != target.config.schema
+        || snapshot.identity != super::reviewed::identity(&source.config)
+        || snapshot.database_scope != source.config.database
+        || snapshot.schema_scope != source.config.schema
+    {
+        return Err(SchemaDiffApiError::Validation(
+            "The reviewed database scope changed; compare again".into(),
+        ));
+    }
+    verify_target_reviewed_snapshot(
+        target,
+        reviewed,
+        target.config.database.as_deref(),
+        target.config.schema.as_deref(),
+    )
+    .await?;
+    revalidate_source_catalog(source, snapshot).await
+}
+
+async fn revalidate_source_catalog(
+    source: &SchemaDiffEndpoint,
+    snapshot: &super::reviewed::ReviewedSourceSnapshot,
+) -> Result<(), SchemaDiffApiError> {
+    let driver = source.driver.as_ref();
+    let handle = &source.handle;
+    let config = &source.config;
     for (table, table_snapshot) in &snapshot.table_snapshots {
         let (relation, database, schema) = resolve_reviewed_table_snapshot(
             &config.database_type,

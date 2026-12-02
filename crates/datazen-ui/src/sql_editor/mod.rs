@@ -12,6 +12,7 @@ pub(crate) mod find_dock;
 mod find_paint;
 mod regex_paint;
 pub(crate) mod regex_find;
+pub(crate) mod alias_columns;
 pub(crate) mod builtin_snippets;
 mod from_completion;
 pub(crate) mod format_draft;
@@ -32,6 +33,14 @@ pub(crate) mod select_next_occurrence;
 mod bracket_pairs;
 mod syntax_theme;
 mod view;
+#[cfg(datazen_native_query_soft_wrap)]
+pub(crate) mod wrap_preview;
+
+/// Whether this native binary can draw and edit a wrapped Query.
+pub(crate) const fn native_soft_wrap_renderer_available() -> bool {
+    cfg!(datazen_native_query_soft_wrap)
+}
+
 mod whole_word;
 mod whole_word_data;
 

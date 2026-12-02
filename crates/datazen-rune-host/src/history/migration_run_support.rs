@@ -5,6 +5,7 @@ use datazen::migration::data_transfer::{
     model::{TableExecutionOutcome, TransferExecutionResult},
 };
 use datazen_ui_api::native_transfer::{MigrationOperation, NativeMigrationHistoryRow};
+use sha2::{Digest, Sha256};
 
 pub(crate) const READ_ERROR: &str = "Could not read migration run history.";
 
@@ -142,7 +143,7 @@ fn is_history_timestamp(value: &str) -> bool {
     chrono::DateTime::parse_from_rfc3339(value).is_ok()
 }
 
-fn to_history_row(run: MigrationRunRecord) -> Result<NativeMigrationHistoryRow, String> {
+pub(crate) fn to_history_row(run: MigrationRunRecord) -> Result<NativeMigrationHistoryRow, String> {
     if !is_history_id(&run.id)
         || !is_history_timestamp(&run.started_at)
         || !matches!(run.phase.as_str(), "execute" | "finished" | "interrupted")
@@ -176,6 +177,14 @@ fn to_history_row(run: MigrationRunRecord) -> Result<NativeMigrationHistoryRow, 
         return Err(READ_ERROR.to_owned());
     }
 
+    let recovery_revision = if run.operation == MigrationOperation::DataSync.as_str()
+        && run.outcome == "unknown"
+    {
+        let encoded = serde_json::to_vec(&run).map_err(|_| READ_ERROR.to_owned())?;
+        Some(Sha256::digest(encoded).into())
+    } else {
+        None
+    };
     let error_summary = run.error_summary.filter(|summary| matches!(summary.as_str(),
         "Transfer outcome could not be confirmed. Check the target before trying again."
             | "Transfer stopped before the write began."
@@ -203,6 +212,7 @@ fn to_history_row(run: MigrationRunRecord) -> Result<NativeMigrationHistoryRow, 
         conflict_count: run.conflict_count,
         rollback_outcome: run.rollback_outcome,
         error_summary,
+        recovery_revision,
     })
 }
 

@@ -228,12 +228,20 @@ pub fn resolve_keys(vm: &EndpointsBarVm) -> ResolvedKeys {
         source_label: vm
             .source_label_key
             .as_deref()
-            .unwrap_or(if transfer { "transfer.source" } else { "sync.source" })
+            .unwrap_or(if transfer {
+                "transfer.source"
+            } else {
+                "sync.source"
+            })
             .to_owned(),
         target_label: vm
             .target_label_key
             .as_deref()
-            .unwrap_or(if transfer { "transfer.target" } else { "sync.target" })
+            .unwrap_or(if transfer {
+                "transfer.target"
+            } else {
+                "sync.target"
+            })
             .to_owned(),
         source_placeholder: vm
             .source_placeholder_key
@@ -345,6 +353,8 @@ impl<S: 'static> BarCallbacks<S> {
 pub struct MigrationEndpointsBar<S: 'static> {
     vm: EndpointsBarVm,
     cb: BarCallbacks<S>,
+    stack_grid: bool,
+    source_only: bool,
 }
 
 #[allow(dead_code)] // reusable component; wired by later callers/tasks
@@ -353,6 +363,8 @@ impl<S: 'static> MigrationEndpointsBar<S> {
         Self {
             vm,
             cb: BarCallbacks::default(),
+            stack_grid: false,
+            source_only: false,
         }
     }
 
@@ -368,34 +380,22 @@ impl<S: 'static> MigrationEndpointsBar<S> {
         self
     }
 
-    pub fn on_source_database_change(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_source_database_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.cb.source_db_change = Some(Rc::new(f));
         self
     }
 
-    pub fn on_target_database_change(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_target_database_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.cb.target_db_change = Some(Rc::new(f));
         self
     }
 
-    pub fn on_source_schema_change(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_source_schema_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.cb.source_schema_change = Some(Rc::new(f));
         self
     }
 
-    pub fn on_target_schema_change(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_target_schema_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.cb.target_schema_change = Some(Rc::new(f));
         self
     }
@@ -424,7 +424,22 @@ impl<S: 'static> MigrationEndpointsBar<S> {
         self
     }
 
+    pub fn stack_grid(mut self, stack: bool) -> Self {
+        self.stack_grid = stack;
+        self
+    }
+
+    pub fn source_only(mut self, source_only: bool) -> Self {
+        self.source_only = source_only;
+        self
+    }
+
     pub fn build(self, dark: bool) -> El {
+        let (root, layer) = self.build_inner(dark);
+        rune_kit::root(root, layer)
+    }
+
+    pub fn build_inner(self, dark: bool) -> (El, Vec<El>) {
         let k: &'static Kit = crate::ui::kit::kit(dark);
         let keys = resolve_keys(&self.vm);
         let prefix = self.vm.test_id_prefix.clone();
@@ -449,7 +464,7 @@ impl<S: 'static> MigrationEndpointsBar<S> {
             &self.cb,
             &mut layer,
         );
-        let target = build_endpoint(
+        let target = (!self.source_only).then(|| build_endpoint(
             k,
             &self.vm,
             &keys,
@@ -464,23 +479,30 @@ impl<S: 'static> MigrationEndpointsBar<S> {
             ),
             &self.cb,
             &mut layer,
-        );
+        ));
 
         let root = if is_grid {
-            let grid = row()
+            let (grid, source, target) = if self.stack_grid {
+                (col(), source.w_full().grow(0.0), target.map(|target| target.w_full().grow(0.0)))
+            } else {
+                (row(), source.w(0.0), target.map(|target| target.w(0.0)))
+            };
+            let grid = grid
                 .key(format!("{prefix}-grid"))
+                .w_full()
                 .items_start()
                 .gap(24.0)
                 .min_w(0.0)
                 .child(source)
-                .child(target);
+                .children(target);
             let mut card = col()
                 .key(prefix.clone())
                 .min_w(0.0)
                 .gap(24.0)
-                .radius(8.0)
+                .radius(12.0)
                 .border(1.0, k.c.border_base)
-                .fill(k.c.layer_02)
+                .border_layout()
+                .fill(crate::ui::theme::colors(dark).surface_alt)
                 .px(24.0)
                 .py(24.0)
                 .child(grid);
@@ -512,7 +534,7 @@ impl<S: 'static> MigrationEndpointsBar<S> {
             if show_swap {
                 bar = bar.child(build_swap_button(k, &self.vm, &keys, &self.cb).mt(20.0));
             }
-            bar = bar.child(target);
+            bar = bar.children(target);
             if show_compare {
                 let mut compare_col = col()
                     .key(format!("{prefix}-compare-col"))
@@ -530,14 +552,13 @@ impl<S: 'static> MigrationEndpointsBar<S> {
                             .wrap(),
                     );
                 }
-                compare_col =
-                    compare_col.child(build_compare_button(k, &self.vm, &self.cb, dark));
+                compare_col = compare_col.child(build_compare_button(k, &self.vm, &self.cb, dark));
                 bar = bar.child(compare_col);
             }
             bar
         };
 
-        rune_kit::root(root, layer)
+        (root, layer)
     }
 }
 
@@ -581,9 +602,10 @@ fn build_select<S: 'static>(
     let mut select = Select::new(key, &labels)
         .values(&values)
         .current(current_label)
-        .placeholder(placeholder)
-        .label(label)
-        .open(open);
+        .placeholder(t(placeholder))
+        .label(t(label))
+        .open(open)
+        .disabled(options.is_empty() || cb.change_for(slot).is_none());
     // kit needs both hooks: no toggle is a dead control, no close leaves the
     // keyboard dismissal layer unmounted (see ui/select.rs module doc).
     let toggle = cb
@@ -595,11 +617,14 @@ fn build_select<S: 'static>(
     let close_on_dismiss = close.clone();
     select = select.on_close(move |s: &mut S| close_on_dismiss(s));
     if let Some(change) = cb.change_for(slot).cloned() {
-        select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-            change(s, value.to_owned())
-        });
+        select = select
+            .on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| change(s, value.to_owned()));
     }
-    select.build(k, layer)
+    select
+        .build(k, layer)
+        .h(36.0)
+        .radius(9.0)
+        .layer_opacity(1.0)
 }
 
 /// React `EndpointColumn`: label, connection select, optional database block,
@@ -618,14 +643,14 @@ fn build_endpoint<S: 'static>(
 ) -> El {
     let mut column = col().key(test_id.to_owned()).min_w(0.0).grow(1.0);
     column = column.child(
-        text(t(label_key))
+        text(t(label_key).to_uppercase())
             .key(format!("{test_id}-label"))
-            .font(k.ty.ui)
+            .font(rune::TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.4))
             .color(k.c.text_muted)
             .mb(4.0),
     );
 
-    let conn_options = effective_options(vm, &ep.options, &keys.empty_connection_label);
+    let conn_options = effective_options(vm, &ep.options, t(&keys.empty_connection_label));
     column = column.child(build_select(
         k,
         format!("{test_id}-connection-field"),
@@ -751,13 +776,15 @@ fn build_swap_button<S: 'static>(
                 .child(icon(&ICON_ARROW_UP, 14.0).color(ink).a11y_hidden())
         });
     button = button.disabled(
-        vm.busy
-            || (vm.source.connection_id.is_empty() && vm.target.connection_id.is_empty()),
+        vm.busy || (vm.source.connection_id.is_empty() && vm.target.connection_id.is_empty()),
     );
     if let Some(swap) = cb.swap.clone() {
         button = button.on_press(move |s: &mut S| swap(s));
     }
-    button.build(k).key(format!("{}-swap", vm.test_id_prefix)).shrink()
+    button
+        .build(k)
+        .key(format!("{}-swap", vm.test_id_prefix))
+        .shrink()
 }
 
 /// React's primary compare button: a spinner while busy, otherwise the refresh

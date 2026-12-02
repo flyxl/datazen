@@ -220,6 +220,7 @@ schema = ["dep:tokio", "dep:datazen-infra", "execution"]
 # 端口，tracing 记估计回退告警，driver-api 提供驱动与方言契约。
 "table-browsing" = [
     "dep:async-trait",
+    "dep:sqlparser",
     "dep:serde_json",
     "dep:tracing",
     "dep:datazen-driver-api",

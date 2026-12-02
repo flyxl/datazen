@@ -75,6 +75,8 @@ const pack = {
    */
   'query.historyShowingOf': 'Showing {shown} of {total} — narrow the filters to see the rest',
   'query.historyLoading': 'Loading…',
+  'query.historyOpenConnectionUnavailable': 'This query’s saved connection is no longer available.',
+  'query.historyOpenTargetUnsupported': 'This query’s saved database or schema cannot be opened here.',
   'query.historyLoadFailed': 'Could not read query history.',
   'query.historyClearConfirm': 'Delete all query history?',
   'query.historyClear': 'Clear all',
@@ -604,6 +606,7 @@ const pack = {
   'filter.anyColumnScope':
     'Searches {searchable} column(s); {skipped} skipped (cannot be searched as text)',
   'filter.rawPlaceholder': "WHERE predicate, e.g. total > 100 AND status = 'paid'",
+  'filter.rawPreviewOnly': 'Preview only. Nothing runs and the table is unchanged. Enter comparisons or NULL checks joined by AND, OR, or NOT.',
   'filter.rawHint':
     'Advanced: one boolean WHERE expression. Validated and assembled by the server; no DML/DDL, no multi-statement, no ORDER BY/LIMIT.',
   'filter.rawBadge': 'SQL',

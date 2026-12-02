@@ -1,0 +1,20 @@
+[package]
+name = "datazen-local-jobs"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "SQLite persistence for local DataZen job hosts"
+
+[dependencies]
+datazen = { workspace = true, features = ["jobs", "backup"] }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+async-trait = { workspace = true }
+
+[dev-dependencies]
+datazen = { workspace = true, features = ["monitor"] }
+
+[lints]
+workspace = true

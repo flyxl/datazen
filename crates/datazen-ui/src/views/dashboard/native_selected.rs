@@ -11,7 +11,8 @@ use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
 
 #[derive(Default)]
 pub(crate) struct Selection {
-    board: Option<String>,
+    pub(super) board: Option<String>,
+    pub(super) query_refresh: super::query_refresh::RefreshState,
     expanded: Option<ExpandedChart>,
     expand_serial: u64,
 }
@@ -245,8 +246,14 @@ fn expanded_chart(state: &AppState, chart: &ExpandedChart, title: &str, theme: t
 fn tile(state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, theme: tok::Theme, dark: bool, k: &Kit) -> El {
     let mut tile = col().key(format!("dashboard-exact-widget-{}", widget.id))
         .w_full().gap(6.0).padding(8.0).radius(k.radius.md).fill(k.c.bg_base)
-        .border(1.0, k.c.border_base)
-        .child(text(widget.title.clone()).font(k.ty.body).color(k.c.text_base).truncate());
+        .border(1.0, k.c.border_base);
+    let title = text(widget.title.clone()).font(k.ty.body).color(k.c.text_base).truncate();
+    tile = if widget.source == NativeDashboardWidgetSource::RetainedQueryChart {
+        tile.child(row().w_full().center_y().gap(6.0).child(title.grow(1.0).min_w(0.0))
+            .child(super::query_refresh::button(state, board, widget, dark, k)))
+    } else {
+        tile.child(title)
+    };
     match widget.source {
         NativeDashboardWidgetSource::SavedWorkflowTable => {
             let Some(run_id) = widget.captured_run_id.as_deref() else {
@@ -275,10 +282,13 @@ fn tile(state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, t
             };
         }
         NativeDashboardWidgetSource::RetainedQueryChart => {
-            tile = tile.child(match state.desktop.read_native_dashboard_query_chart(board, &widget.id, &widget.workflow_id) {
+            tile = tile.children(super::query_refresh::failure(state, &widget.id, k)).child(match state.desktop.read_native_dashboard_query_chart(board, &widget.id, &widget.workflow_id) {
                 Ok(chart) => super::query_result_chart::mount(&chart, dark),
                 Err(NativeDashboardCaptureError::NoLongerRetained) => notice(
                     k, "dashboard-exact-query-result-expired", "dashboard.nativeQueryCaptureRemoved", false,
+                ),
+                Err(NativeDashboardCaptureError::PermissionDenied) => notice(
+                    k, "dashboard-exact-query-result-denied", "dashboard.nativeQueryRefreshDenied", true,
                 ),
                 Err(_) => notice(
                     k, "dashboard-exact-query-result-error", "dashboard.nativeAttachStaleQuery", true,

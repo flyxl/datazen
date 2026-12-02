@@ -83,13 +83,38 @@ pub fn len() -> usize {
 }
 
 fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
+    if let Some((zh, en)) = match key {
+        "transfer.previewScopeChanged" => Some((
+            "传输范围已变更。请审阅更新后的预览，再确认执行。",
+            "The transfer scope changed. Review the updated preview before executing.",
+        )),
+        "transfer.profile.saved" => Some(("传输配置已保存", "Transfer profile saved")),
+        "transfer.profile.loaded" => Some(("传输配置已加载", "Transfer profile loaded")),
+        "transfer.destination.filePickerFailed" => Some(("无法打开 SQL 文件保存对话框", "Could not open the SQL file save dialog.")),
+        _ => None,
+    } {
+        return Some(if locale == BuiltinLanguage::English { en } else { zh });
+    }
+
     let native = match key {
+        "sync.nativeSqlPreview" => Some(("SQL 预览", "SQL preview")),
+        "sync.nativeRereview" => Some(("请重新生成预览后再执行。", "Refresh the preview before executing again.")),
+        "schemaDiff.changedColumn" => Some(("变更列", "Changed column")),
+        "schemaDiff.indexMissing" => Some(("目标缺少的索引", "Indexes missing on target (ADD)")),
+        "schemaDiff.indexExtra" => Some(("目标多出的索引", "Extra indexes on target (DROP)")),
+        "migrationHistory.syncReconcileRunChanged" => Some(("这条运行记录已变更。请重新打开历史记录后再试。", "This run has changed. Reopen the history and try again.")),
+        "migrationHistory.syncReconcileUnavailable" => Some(("无法准备新的数据比较。请重试。", "Could not prepare a new Data Sync comparison. Try again.")),
         "import.nativeTableFileError" => Some(("无法打开所选文件。", "Could not open the selected file.")),
         "import.nativeTablePreviewError" => Some(("无法启动导入预览。", "Could not start the import preview.")),
         "import.nativeTableRunError" => Some(("无法启动导入。", "Could not start the import.")),
         "workflow.csvTooLarge" => Some(("已加载的工作流结果过大，无法保存为 CSV。", "The loaded workflow rows are too large to save as CSV.")),
         "workflow.csvUnavailable" => Some(("已加载的工作流结果已不可用。", "The loaded workflow rows are no longer available.")),
         "workflow.csvPickerUnavailable" => Some(("无法打开文件选择器。", "The file picker was unavailable.")),
+        "ai.nativeChatUnavailable" => Some(("此版本尚未接入 AI 对话。", "AI chat is unavailable in this build.")),
+        "settings.ai.nativeModelReadFailed" => Some(("无法读取模型配置。", "Could not read the model profiles.")),
+        "settings.ai.nativeModelSaveFailed" => Some(("无法保存模型配置。", "Could not save the model profiles.")),
+        "settings.ai.nativeModelInvalid" => Some(("请输入有效的模型信息。", "Enter a valid model.")),
+        "settings.ai.nativeModelMissing" => Some(("模型配置已更改，请重新打开设置。", "The model profile changed. Reopen Settings.")),
         "navigator.connection.rename" => Some(("重命名连接", "Rename Connection")),
         "navigator.folder.changed" => Some(("分组已变更或无法保存。请取消并重新打开；本次修改未保存。", "Folders changed or could not be saved. Cancel and reopen this dialog. Your edit was not saved.")),
         "dashboard.nativeAttachNoCapture" => Some(("无法验证此运行的已保存历史记录，未添加组件。", "The saved history for this run could not be verified. No widget was added.")),
@@ -97,6 +122,8 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "dashboard.nativeWorkflowCaptureError" => Some(("无法确认关联运行的原始结果。", "Could not verify the original result for this widget.")),
         "dashboard.nativeAttachStaleQuery" => Some(("无法验证当前查询结果，请关闭后重新打开。", "The selected query result is unavailable. Close this dialog and try again.")),
         "dashboard.nativeAttachQuerySaveError" => Some(("未能保存查询图表。", "Could not save the query chart.")),
+        "dashboard.nativeQueryRefreshDenied" => Some(("原查询的连接或权限已变化，无法刷新图表。", "The query connection or permission has changed. The chart could not be refreshed.")),
+        "dashboard.nativeQueryRefreshFailed" => Some(("无法刷新查询图表。请重试。", "Could not refresh the query chart. Try again.")),
         "dashboard.nativeQueryCaptureRemoved" => Some(("原始查询结果已不再保留。", "The original query result is no longer retained.")),
         "dashboard.nativeAttachStaleRun" => Some(("工作流运行已变化，请关闭后重新打开。", "The workflow run changed. Close this dialog and try again.")),
         "dashboard.nativeAttachBoardChanged" => Some(("目标看板已变化，请关闭后重新打开。", "The target dashboard changed. Close this dialog and try again.")),
@@ -189,6 +216,11 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "settings.nativeMcpClientInventoryInvalid" => Some((
             "已保存的 MCP 客户端配置无效，未显示清单。",
             "Saved MCP client configurations are invalid. The inventory was not displayed.",
+        )),
+        "settings.editorSoftWrap" => Some(("自动换行", "Soft Wrap")),
+        "settings.editorSoftWrapHint" => Some((
+            "在 SQL 编辑器中自动换行，不改动 SQL 文本。",
+            "Wrap long lines in the SQL editor without changing the SQL text.",
         )),
         "settings.nativeLogLevelSaveFailed" => Some((
             "无法保存日志级别，已保留原有设置。",

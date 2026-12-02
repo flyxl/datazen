@@ -68,7 +68,7 @@ mod tests {
         };
         let target = TransferCatalog {
             choice: TransferChoice { connection_id: "target".into(), table: Some("target table".into()) },
-            tables: vec!["target table".into()], columns: vec!["id".into()], identity: "target-id".into(),
+            tables: vec!["target table".into()], columns: vec!["id".into()], column_types: Vec::new(), primary_keys: vec!["id".into()], identity: "target-id".into(),
             read_only: true, sql_scope: None,
         };
         state.native_transfer.target.catalog = Some(target.clone());
@@ -102,7 +102,7 @@ mod tests {
         assert!(rt.state.native_transfer.source.loading);
         assert!(rt.state.native_transfer.source.error.is_none());
         rt.state.native_transfer.schema_catalog_read_completed(fresh, TransferSide::Source, Ok(TransferCatalog {
-            choice: TransferChoice { table: Some("named table".into()), ..source.clone() }, tables: vec!["named table".into()], columns: vec!["id".into()],
+            choice: TransferChoice { table: Some("named table".into()), ..source.clone() }, tables: vec!["named table".into()], columns: vec!["id".into()], column_types: Vec::new(), primary_keys: vec!["id".into()],
             identity: "source-id".into(), read_only: true, sql_scope: None,
         }));
         assert!(!rt.state.native_transfer.source.loading);

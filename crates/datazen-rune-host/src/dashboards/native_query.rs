@@ -1,6 +1,6 @@
 use datazen::dashboard::application::create::create_widget_from_sql;
 use datazen::dashboard::domain::types::ChartConfig;
-use datazen_ui_api::{NativeDashboardCaptureError, NativeQueryArtifact};
+use datazen_ui_api::{NativeDashboardCaptureError, NativeDashboardQueryRefresh, NativeQueryArtifact};
 
 use super::*;
 
@@ -13,17 +13,45 @@ pub(super) struct DashboardQueryCapture {
     pub(super) widget_id: String,
     pub(super) workflow_id: String,
     source: NativeQueryArtifact,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refreshed_source: Option<NativeQueryArtifact>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refresh_binding: Option<String>,
+}
+
+pub(crate) struct QueryRefreshRecord {
+    pub attachment: NativeQueryArtifact,
+    pub displayed_source: NativeQueryArtifact,
+    pub binding: Option<String>,
 }
 
 impl DashboardQueryCapture {
     pub(super) fn is_valid(&self) -> bool {
-        !self.source.execution_id.is_empty()
-            && !self.source.artifact_id.is_empty()
-            && !self.source.columns.is_empty()
+        valid_query_source(&self.source)
             && self.source.row_count > 0
-            && self.source.statement_index == 0
-            && self.source.writable_keys.is_empty()
+            && self.refreshed_source.as_ref().is_none_or(|source| {
+                valid_query_source(source) && source.statement_index == 0
+            })
+            && self.refresh_binding.as_ref().is_none_or(|binding| {
+                binding.len() == 64 && binding.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
     }
+
+    fn displayed_source(&self) -> &NativeQueryArtifact {
+        self.refreshed_source.as_ref().unwrap_or(&self.source)
+    }
+
+    fn matches(&self, request: &NativeDashboardQueryRefresh) -> bool {
+        self.board_id == request.board_id
+            && self.widget_id == request.widget_id
+            && self.workflow_id == request.workflow_id
+    }
+}
+
+fn valid_query_source(source: &NativeQueryArtifact) -> bool {
+    !source.execution_id.is_empty() && !source.artifact_id.is_empty()
+        && (source.row_count == 0 || !source.columns.is_empty())
+        && source.writable_keys.is_empty()
 }
 
 impl FileDashboardStore {
@@ -38,6 +66,7 @@ impl FileDashboardStore {
         title: &str,
         config: ChartConfig,
         database: Option<String>,
+        refresh_binding: String,
     ) -> Result<NativeWorkflowDashboardBinding, NativeWorkflowDashboardBindError> {
         use NativeWorkflowDashboardBindError as Error;
 
@@ -151,6 +180,8 @@ impl FileDashboardStore {
             widget_id: widget_id.clone(),
             workflow_id: definition.id.clone(),
             source,
+            refreshed_source: None,
+            refresh_binding: Some(refresh_binding),
         });
         if !Self::catalog_is_valid(&candidate) {
             return Err(Error::InvalidCatalog);
@@ -200,8 +231,68 @@ impl FileDashboardStore {
             .and_then(|row| row.chart_config_json.as_deref())
             .and_then(|config| serde_json::from_str(config).ok())
             .ok_or(Error::Unavailable)?;
-        Ok((capture.source.clone(), config))
+        Ok((capture.displayed_source().clone(), config))
     }
+    pub(crate) fn query_refresh_record(
+        &self,
+        request: &NativeDashboardQueryRefresh,
+    ) -> Result<QueryRefreshRecord, NativeDashboardCaptureError> {
+        use NativeDashboardCaptureError as Error;
+        let current = self.state.lock().map_err(|_| Error::Unavailable)?;
+        if !self.known_board_shape || !Self::catalog_is_valid(&current) {
+            return Err(Error::Unavailable);
+        }
+        let capture = current.query_captures.iter().find(|capture| capture.matches(request))
+            .ok_or(Error::IdentityMismatch)?;
+        if !current.dashboards.iter().any(|board| board.id == request.board_id && board.enabled)
+            || !current.widgets.iter().any(|widget| widget.id == request.widget_id && widget.enabled)
+        {
+            return Err(Error::PermissionDenied);
+        }
+        Ok(QueryRefreshRecord {
+            attachment: capture.source.clone(),
+            displayed_source: capture.displayed_source().clone(),
+            binding: capture.refresh_binding.clone(),
+        })
+    }
+
+    pub(crate) fn update_query_refresh(
+        &self,
+        request: &NativeDashboardQueryRefresh,
+        previous: &QueryRefreshRecord,
+        source: NativeQueryArtifact,
+        binding: String,
+    ) -> Result<(), NativeDashboardCaptureError> {
+        use NativeDashboardCaptureError as Error;
+        let mut current = self.state.lock().map_err(|_| Error::Unavailable)?;
+        if !current.dashboards.iter().any(|board| board.id == request.board_id && board.enabled)
+            || !current.widgets.iter().any(|widget| widget.id == request.widget_id && widget.enabled)
+        {
+            return Err(Error::PermissionDenied);
+        }
+        let mut candidate = current.clone();
+        let capture = candidate.query_captures.iter_mut().find(|capture| capture.matches(request))
+            .ok_or(Error::IdentityMismatch)?;
+        if capture.source != previous.attachment || capture.displayed_source() != &previous.displayed_source
+            || capture.refresh_binding != previous.binding
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        capture.refreshed_source = Some(source);
+        capture.refresh_binding = Some(binding);
+        if !Self::catalog_is_valid(&candidate) {
+            return Err(Error::IdentityMismatch);
+        }
+        self.publish_workflow_binding(&current, &candidate).map_err(|error| {
+            match error {
+                NativeWorkflowDashboardBindError::CatalogChanged => Error::IdentityMismatch,
+                _ => Error::Unavailable,
+            }
+        })?;
+        *current = candidate;
+        Ok(())
+    }
+
 }
 
 /// Stage the two records generated by the domain before publishing a board.

@@ -13,7 +13,7 @@
 //! | snapshot sync (130–157) | `sync_auto_context` from the live editor / result grid |
 //! | draft bridge (221–249) | `handle_draft_request`, re-issued on the transitions below |
 //! | unmount cancel (371–379) | `cancel_in_flight` once, on the mounted → unmounted transition |
-//! | `loadConfig` (166–168) | — the host seeds `is_configured` directly once T088 lands |
+//! | `loadConfig` (166–168) | read persisted model profiles for the Workflow tab on mount |
 //!
 //! # What the host does NOT own yet (T088)
 //!
@@ -21,9 +21,8 @@
 //! source for: the live connection id, the host-owned memory switch,
 //! the editor / result snapshot, the draft the host holds, and the
 //! consumed-draft acks. It deliberately does **not** write `database`,
-//! `database_type`, `sql_dialect` or `is_configured` — no Rune source
-//! exists for any of them (the settings page's `ai` section is still a
-//! placeholder, the workspace tracks no current database) — and it does
+//! `database_type`, `sql_dialect` or the live chat capability. The model
+//! profiles read enables local workflow history independently, and it does
 //! **not** drain the `sent_messages` / `cancelled_request_ids` /
 //! `memory_create_requests` outboxes: those have no host consumer until
 //! T088 wires the real store, and draining them would destroy the
@@ -127,8 +126,11 @@ impl crate::AppState {
     /// every section so leaving the workspace cancels the in-flight
     /// run exactly once; the prop writes run only while mounted.
     pub fn sync_ai_chat_panel(&mut self, tx: &mut Tx) -> bool {
-        let history_changed = self.sync_compact_workflow_history();
         let mounted = self.active == Section::Workspace && self.ai_chat_open;
+        let profiles_changed = mounted && !self.ai_chat_mounted && self.refresh_native_ai_profiles();
+        let editor_retired = !(self.active == Section::Settings && self.settings_section() == "ai")
+            && self.retire_native_ai_profile_dialog();
+        let history_changed = self.sync_compact_workflow_history() || profiles_changed || editor_retired;
         if !mounted {
             if self.ai_chat_mounted {
                 self.ai_chat_mounted = false;

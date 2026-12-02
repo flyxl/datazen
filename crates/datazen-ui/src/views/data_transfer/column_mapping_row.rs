@@ -177,6 +177,8 @@ pub struct ColumnMappingRowVm {
     pub create_new: bool,
     pub show_target_type: bool,
     pub source_type: Option<String>,
+    pub suggested_target_type: Option<String>,
+    pub type_text_updates_live: bool,
     pub target_options: Vec<TargetOption>,
     pub target_select_open: bool,
     pub disabled: bool,
@@ -189,6 +191,8 @@ impl Default for ColumnMappingRowVm {
             create_new: false,
             show_target_type: false,
             source_type: None,
+            suggested_target_type: None,
+            type_text_updates_live: false,
             target_options: Vec::new(),
             target_select_open: false,
             disabled: false,
@@ -508,7 +512,7 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
             format!("data-transfer-target-type-{source}"),
             edit,
             self.on_target_native_type_edit.clone(),
-            Some("VARCHAR(255)"),
+            self.vm.suggested_target_type.as_deref().or(Some("VARCHAR(255)")),
             TextStyle {
                 size: 11.0,
                 ..k.ty.mono
@@ -541,9 +545,14 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
     ) -> El {
         let disabled = self.vm.disabled;
         let change = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
+        let colors = crate::ui::theme::colors(self.dark);
         let mut field = TextField::new(key, edit)
             .text_style(style)
             .height(40.0)
+            .pad_x(10.0)
+            .radius(8.0)
+            .fill(colors.surface)
+            .border(1.0, colors.edge)
             .disabled(disabled);
         if let Some(placeholder) = placeholder {
             field = field.placeholder(placeholder.to_owned());
@@ -552,7 +561,7 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
             field = field.on_edit(move |s: &mut S| edit_fn(s));
         }
         if let Some(edit_fn) = on_edit {
-            field = field.on_submit(move |s: &mut S, _tx: &mut Tx| {
+            let commit = move |s: &mut S, _tx: &mut Tx| {
                 if disabled {
                     return;
                 }
@@ -579,7 +588,12 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
                         },
                     );
                 }
-            });
+            };
+            field = if self.vm.type_text_updates_live {
+                field.on_change(commit)
+            } else {
+                field.on_submit(commit)
+            };
         }
         field.build(self.dark)
     }

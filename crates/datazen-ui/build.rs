@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
+    configure_native_soft_wrap(&manifest);
     let locales = manifest.join("../../packages/frontend/src/locales");
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
 
@@ -230,4 +231,32 @@ fn rust_string(text: &str) -> String {
     }
     out.push('"');
     out
+}
+
+
+fn configure_native_soft_wrap(manifest: &Path) {
+    println!("cargo:rustc-check-cfg=cfg(datazen_native_query_soft_wrap)");
+    println!("cargo:rustc-check-cfg=cfg(datazen_native_query_soft_wrap_test_witness)");
+    if std::env::var_os("CARGO_FEATURE_NATIVE_QUERY_SOFT_WRAP").is_none() {
+        return;
+    }
+    // No other platform's existing build is changed ahead of its acceptance.
+    assert_eq!(std::env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("linux"),
+        "Native query soft wrap is currently verified for Linux packages only");
+    let workspace = manifest.join("../..");
+    let verifier = workspace.join("packaging/native/prepare-rune-soft-wrap.sh");
+    for dependency in [
+        verifier.clone(),
+        workspace.join("packaging/native/provider/rune-soft-wrap.patch"),
+        workspace.join("vendor/rune"),
+    ] {
+        println!("cargo:rerun-if-changed={}", dependency.display());
+    }
+    let status = std::process::Command::new("bash").arg(&verifier).arg("--verify")
+        .status().expect("cannot verify staged Native Rune provider");
+    assert!(status.success(), "stage the exact reviewed Rune provider before building Linux Native soft wrap");
+    println!("cargo:rustc-cfg=datazen_native_query_soft_wrap");
+    if std::env::var_os("CARGO_FEATURE_NATIVE_QUERY_SOFT_WRAP_TEST_WITNESS").is_some() {
+        println!("cargo:rustc-cfg=datazen_native_query_soft_wrap_test_witness");
+    }
 }

@@ -1,6 +1,4 @@
-//! Live Windows/Linux titlebar menu. The React chrome uses the system menu
-//! instead on macOS. Unported host actions are omitted rather than shown as
-//! functioning controls.
+//! Live Windows/Linux titlebar menus and the macOS system Tools menu.
 
 use rune::{row, text, ChromeInsets, Color, El, Key, KeyEvent, TextStyle, Tx};
 
@@ -12,6 +10,11 @@ use crate::native_transfer_state::NativeTool;
 use crate::state_def::AppState;
 use crate::types::Section;
 use crate::views::appearance_section::ThemeMode;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::install_tools;
 
 const REPORT_ISSUE: &str = "https://github.com/flyxl/datazen/issues/new";
 
@@ -75,16 +78,29 @@ fn theme(state: &AppState) -> MenuBarTheme {
 }
 
 fn menus(state: &AppState) -> Vec<MenuBarMenu> {
-    let native_tools = state.desktop.supports_native_transfer();
+    supported_menus(
+        theme(state),
+        state.desktop.supports_native_transfer(),
+        state.supports_tools_backup(),
+        state.has_query_shortcut_context(),
+    )
+}
+
+fn supported_menus(
+    theme: MenuBarTheme,
+    native_tools: bool,
+    backup: bool,
+    query_shortcuts: bool,
+) -> Vec<MenuBarMenu> {
     let keep = |id: &str| match id {
         "new-connection" | "open-settings" | "theme-light" | "theme-dark" | "theme-system"
         | "workflow" | "dashboard" | "fullscreen" | "help-docs" | "help-report" => true,
         "schema-diff" | "data-sync" | "data-transfer" => native_tools,
         "import-connections" => true,
-        "backup" => state.supports_tools_backup(),
+        "backup" => backup,
         _ => false,
     };
-    let mut menus = build_menus(theme(state));
+    let mut menus = build_menus(theme);
     for menu in &mut menus {
         // Keep the original group boundaries without orphaned or doubled
         // separators when the intervening unsupported actions are hidden.
@@ -102,7 +118,7 @@ fn menus(state: &AppState) -> Vec<MenuBarMenu> {
                     }
                 }
                 items.extend(separator.take());
-                if item.id == "new-connection" && state.has_query_shortcut_context() {
+                if item.id == "new-connection" && query_shortcuts {
                     // File still offers the explicit action, but Ctrl+N now
                     // belongs to the connected SQL workspace.
                     item.shortcut = None;
@@ -171,20 +187,26 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
             MenuBarTheme::System => ThemeMode::System,
         }),
         MenuBarAction::OpenSchemaDiff => {
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             if crate::app::native_sync_window::open_schema_or_focus(state, tx) {
                 return;
             }
             open_embedded_schema_diff(state);
         }
         MenuBarAction::OpenDataSync => {
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             if crate::app::native_sync_window::open_or_focus(state, tx) {
                 return;
             }
             open_embedded_data_sync(state);
         }
-        MenuBarAction::OpenDataTransfer => native_tool(state, NativeTool::Transfer),
+        MenuBarAction::OpenDataTransfer => {
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            if crate::app::native_sync_window::open_transfer_or_focus(state, tx) {
+                return;
+            }
+            open_embedded_data_transfer(state);
+        }
         MenuBarAction::OpenBackup { restore: false } => state.open_native_backup_tool(),
         MenuBarAction::ToggleFullscreen => tx.toggle_full_screen(),
         MenuBarAction::OpenDocs => {
@@ -213,6 +235,10 @@ pub(crate) fn open_embedded_schema_diff(state: &mut AppState) {
 
 pub(crate) fn open_embedded_data_sync(state: &mut AppState) {
     native_tool(state, NativeTool::SyncPreview);
+}
+
+pub(crate) fn open_embedded_data_transfer(state: &mut AppState) {
+    native_tool(state, NativeTool::Transfer);
 }
 
 fn native_tool(state: &mut AppState, tool: NativeTool) {

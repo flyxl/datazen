@@ -16,6 +16,8 @@ type EditorScroll = Rc<Cell<[f32; 2]>>;
 pub(crate) struct QueryEditorViewport {
     pub anchor: String,
     pub offset: EditorScroll,
+    #[cfg(datazen_native_query_soft_wrap)]
+    pub(crate) wrap_activation: Rc<()>,
 }
 
 impl QueryEditorViewport {
@@ -71,6 +73,8 @@ pub(crate) struct QueryEditorTabs {
     results: HashMap<u32, RetainedResults>,
     running_result: Option<(u32, u32)>,
     scroll_mount: Option<u32>,
+    #[cfg(datazen_native_query_soft_wrap)]
+    wrap_activation: Rc<()>,
     pending_scroll: Option<[f32; 2]>,
     snippets_menu: Option<u32>,
     pub(crate) context_point: Option<rune::PointerPress>,
@@ -285,6 +289,11 @@ impl AppState {
         self.sql.goto_lease = None;
         self.sql.focused = false;
         self.query_editor_tabs.scroll_mount = None;
+        #[cfg(datazen_native_query_soft_wrap)]
+        {
+            self.query_editor_tabs.wrap_activation = Rc::new(());
+            self.sql.wrap_preview = Default::default();
+        }
         if self.query_editor_tabs.active.is_some() && self.query_editor_tabs.pending_scroll.is_none() {
             self.query_editor_tabs.pending_scroll = Some(self.query_editor_tabs.scroll.get());
         }
@@ -324,6 +333,8 @@ impl AppState {
         Some(QueryEditorViewport {
             anchor: scroll_anchor(self.query_editor_tabs.active?),
             offset: self.query_editor_tabs.scroll.clone(),
+            #[cfg(datazen_native_query_soft_wrap)]
+            wrap_activation: Rc::clone(&self.query_editor_tabs.wrap_activation),
         })
     }
 

@@ -148,14 +148,14 @@ fn form_slots() -> ModelProfileFormSlots<AuditState> {
         on_protocol_change: |s: &mut AuditState, value| {
             s.draft.handle_protocol_change(&value);
         },
-        on_fetch_models: |_s: &mut AuditState| {},
+        on_fetch_models: Some(|_s: &mut AuditState| {}),
         on_toggle_manual_model: |s: &mut AuditState| {
             s.draft.manual_model_input = !s.draft.manual_model_input;
         },
         on_model_change: |s: &mut AuditState, value| {
             s.draft.model = TextEdit::new(value);
         },
-        on_validate: |_s: &mut AuditState| {},
+        on_validate: Some(|_s: &mut AuditState| {}),
         on_apply_preset: |s: &mut AuditState, kind| s.draft.apply_preset(kind),
         on_egress_change: |s: &mut AuditState, level| s.draft.set_gate_data_egress(level),
         on_gate_max_sample_rows: |s: &mut AuditState, rows| {
