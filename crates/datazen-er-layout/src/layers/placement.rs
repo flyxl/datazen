@@ -26,7 +26,7 @@ pub(super) fn compact(
                 // An inner dummy segment takes precedence over an alignment
                 // that would cross it in the pair of adjacent layers.
                 let inner:Vec<_>=scan[rank].iter().filter(|&&v|v>=real).flat_map(|&v|
-                    neighbors[v].iter().filter(move |&&(u,_)|u>=real).map(|&(u,_)|(u,v))).collect();
+                    neighbors[v].iter().filter(move |&&(u,_)|u>=real).map(move |&(u,_)|(u,v))).collect();
                 let mut last=None;
                 for &v in &scan[rank] {
                     let mut adjacent:Vec<_>=neighbors[v].iter().map(|&(u,_)|u).collect();
