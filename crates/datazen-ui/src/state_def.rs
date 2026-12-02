@@ -171,6 +171,7 @@ pub struct AppState {
     pub(crate) global_query_history: crate::global_query_history_state::GlobalQueryHistoryState,
     /// A3: last honest notice from a toolbar action without a host capability.
     pub query_notice: Option<String>,
+    pub(crate) result_message: crate::native_result_message::NativeResultMessage,
     /// A5: table/chart presentation of the query result workspace.
     pub result_view: ResultView,
     /// A5: the result find bar's search text.
@@ -635,9 +636,8 @@ pub struct AppState {
     /// production reader yet.
     #[allow(dead_code)]
     pub running_close_outcome: Option<(RunningExecutionCloseRequest, bool)>,
-    /// T071: whether the prompt's copy control has copied the SQL (the
-    /// dialog's copied mark; the next ask resets it).
-    pub running_close_sql_copied: bool,
+    /// Deadline for the running-close prompt's copied feedback.
+    pub(crate) running_close_sql_copied_until: Option<f64>,
     /// T009-S7: the AI assistant aside's open state. React's
     /// `ContentView` holds `aiChatOpen` in `useState(false)`; the Rune
     /// copy lives here so the toggle, the mount and the host sync all
@@ -761,6 +761,7 @@ impl Default for AppState {
             workflow_format: Default::default(),
             native_query_format: Default::default(),
             query_notice: None,
+            result_message: Default::default(),
             result_view: ResultView::Table,
             result_find: TextEdit::new(String::new()),
             result_find_replace: TextEdit::new(String::new()),
@@ -1011,7 +1012,7 @@ impl Default for AppState {
             running_close_request: None,
             running_close_epoch: 0,
             running_close_outcome: None,
-            running_close_sql_copied: false,
+            running_close_sql_copied_until: None,
             ai_chat_open: false,
             ai_chat_panel: AiChatPanelState::new(String::new()),
             native_ai_profiles: Default::default(),

@@ -24,9 +24,10 @@ use crate::views::query::query_editor_section::ExecutionStrategy;
 use confirm::confirm_spec;
 use risk::{assess, RiskMode};
 use sql::{
-    missing_params, statement_ranges, substitute_params, suspicious_pg_double_quote,
-    transaction_analysis,
+    missing_params, statement_ranges, substitute_params, transaction_analysis,
 };
+
+pub(crate) use self::sql::suspicious_pg_double_quote;
 
 const PRODUCTION_GROUP: &str = "preset:production";
 

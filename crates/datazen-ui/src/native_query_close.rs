@@ -96,6 +96,14 @@ impl AppState {
         }
     }
 
+    pub(crate) fn expire_running_close_copy(&mut self, now: f64) -> bool {
+        if self.running_close_sql_copied_until.is_some_and(|deadline| deadline <= now) {
+            self.running_close_sql_copied_until = None;
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn finish_running_query(&mut self, generation: u32, terminal: bool) {
         if self
             .native_query
@@ -113,6 +121,7 @@ impl AppState {
             .is_some_and(|request| request.pane_id == generation.to_string())
         {
             self.running_close_request = None;
+            self.running_close_sql_copied_until = None;
         }
         if query.close_after_stop {
             if terminal {

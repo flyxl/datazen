@@ -25,6 +25,7 @@ from query_row_limit import QueryRowLimitJourney
 from redis_replay import add_redis_arguments, configure_redis, register_redis_ui_cases
 from scenarios import fixture, query_steps, tap, type_text, visible
 from schema_diff import SchemaDiffJourney
+from shell_dialogs import ShellDialogJourneys
 from sql_selection import SqlSelectionJourneys
 from sql_comments import SqlLineCommentJourney
 from sql_bracket_pairs import SqlBracketPairJourney
@@ -36,7 +37,7 @@ from transfer import TransferJourneys
 from workflow import WorkflowJourney
 
 
-class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourney, OfflineJourneys, GridDragJourney, TableFieldFilterJourney, QueryHistoryJourney, QueryResultsLayoutJourney, SavedTunnelJourneys, QueryRowLimitJourney, WorkflowJourney, TcpSqlJourneys, TcpMetadataJourneys, TcpTransferJourneys, TransferJourneys, SchemaDiffJourney, DataSyncJourneys, MigrationHistoryJourneys, CsvImportJourneys, SqlSelectionJourneys, SqlLineCommentJourney, SqlBracketPairJourney, SqlGoToLineJourney, unittest.TestCase):
+class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourney, OfflineJourneys, GridDragJourney, TableFieldFilterJourney, QueryHistoryJourney, QueryResultsLayoutJourney, SavedTunnelJourneys, QueryRowLimitJourney, WorkflowJourney, TcpSqlJourneys, TcpMetadataJourneys, TcpTransferJourneys, TransferJourneys, SchemaDiffJourney, ShellDialogJourneys, DataSyncJourneys, MigrationHistoryJourneys, CsvImportJourneys, SqlSelectionJourneys, SqlLineCommentJourney, SqlBracketPairJourney, SqlGoToLineJourney, unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="datazen-native-e2e-")
         self.addCleanup(tmp.cleanup)
