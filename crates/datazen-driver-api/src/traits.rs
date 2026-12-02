@@ -495,6 +495,20 @@ pub trait DatabaseDriver: Send + Sync {
         schema: Option<&str>,
     ) -> Result<TableSchema, DriverError>;
 
+    /// Read exact ordinary tables in one authorized namespace and coherent
+    /// snapshot for an ER diagram. A successful response is complete (one
+    /// entry per unique requested name, stable table and column order).
+    /// This is not a general Structure cache, DDL or dependency read.
+    async fn read_er_catalog(
+        &self,
+        _handle: &ConnectionHandle,
+        _database: &str,
+        _schema: Option<&str>,
+        _tables: &[String],
+    ) -> Result<Vec<ErTableMetadata>, DriverError> {
+        Err(DriverError::Unsupported("ER catalog snapshot is unsupported".into()))
+    }
+
     async fn get_columns(
         &self,
         handle: &ConnectionHandle,
