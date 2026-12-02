@@ -189,6 +189,7 @@ use rune::{Env, Runtime};
                 data: Some(datazen_ui_api::TableStructure {
                     ddl: String::new(),
                     columns: Vec::new(),
+                    primary_keys: Vec::new(),
                     indexes: Vec::new(),
                     foreign_keys: vec![datazen_ui_api::ForeignKeySpec {
                         name: "fk_job".into(),

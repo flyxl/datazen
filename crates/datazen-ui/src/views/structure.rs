@@ -22,7 +22,7 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 
 use crate::graph_canvas::{
     GraphAction, GraphAnchor, GraphColumn, GraphEdge, GraphNode, GraphPalette, GraphPoint,
-    GraphPort, GraphView, GraphViewport, CARD_WIDTH, render_graph,
+    GraphBadge, GraphDecorations, GraphPort, GraphView, GraphViewport, CARD_WIDTH, render_decorated_graph,
 };
 use std::rc::Rc;
 
@@ -122,51 +122,89 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     let decorate = Rc::new(move |id: &str, card: El| match decorations.get(id) {
         Some(target) => super::er::open_table::bind_target(target.clone(), card), None => card,
     });
-    let canvas = render_graph(&graph, GraphPalette {
-        background: theme.control_off, card: palette::er_box_fill(dark), text: theme.text,
-        muted: theme.text_secondary, accent: crate::ui::theme::accent(dark),
-    }, GraphPort { event: actions, decorate_node: Some(decorate) }).h(420.0).radius(8.0);
+    let accent = crate::ui::theme::accent(dark);
+    let mut decor = GraphDecorations {
+        heading_fill: Some(theme.control_off), border: Some(theme.separator),
+        edge: Some(rune::oklch(0.77, 0.115, 232.0)), column_count: true,
+        ..GraphDecorations::default()
+    };
+    let declared = decor.edge.unwrap_or(accent);
+    for node in &graph.nodes {
+        let Some(data) = state.structures.get(&node.id).and_then(|entry| entry.data.as_ref()) else { continue };
+        for column in &node.columns {
+            let mut badges = Vec::new();
+            if data.primary_keys.contains(&column.id) {
+                badges.push(GraphBadge { label: "PK", color: rune::oklch(0.73, 0.16, 85.0) });
+            }
+            if data.foreign_keys.iter().any(|fk| fk.columns.contains(&column.id)) {
+                badges.push(GraphBadge { label: "FK", color: accent });
+            }
+            if !badges.is_empty() {
+                decor.badges.insert(GraphAnchor { node: node.id.clone(), column: Some(column.id.clone()) }, badges);
+            }
+        }
+    }
+    let canvas = render_decorated_graph(&graph, GraphPalette {
+        background: theme.bg, card: theme.card, text: theme.text,
+        muted: theme.text_secondary, accent,
+    }, GraphPort { event: actions, decorate_node: Some(decorate) }, &decor)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let canvas = if no_matches {
+        canvas.child(text(t("select.noMatches")).key("er-search-no-matches")
+            .font(type_::LABEL).color(theme.text_secondary).absolute(18.0, 58.0))
+    } else { canvas };
     let fit_nodes = graph.nodes;
     let fit_owner = state.er_graph_epoch;
-    col().key("er-page").w_full().gap(8.0)
-        .child(row().key("er-toolbar").w_full().h(28.0).gap(8.0).center_y()
-            .child(text(format!("ER · {database}/{schema}")).font(type_::LABEL).color(theme.text_secondary))
+    col().key("er-page").w_full().grow(1.0).min_h(0.0)
+        .child(canvas)
+        // Panels are pinned over the graph plot, rather than taking a second row
+        // from it. Their targets remain outside the graph's transformed world.
+        .child(row().key("er-toolbar").absolute(12.0, 12.0).gap(6.0).center_y()
             .child(TextField::new("er-diagram-search", &state.er_search)
-                .label(t("erDiagram.searchTables")).placeholder(t("erDiagram.searchTables")).width(190.0)
-                .on_edit(|state: &mut AppState| &mut state.er_search).build(dark))
-            .child(er_button("er-diagram-zoom-in", t("erDiagram.zoomIn"), theme, |s| {
+                .label(t("erDiagram.searchTables")).placeholder(t("common.search")).width(160.0)
+                .on_edit(|state: &mut AppState| &mut state.er_search).build(dark)))
+        .child(row().key("er-diagram-stats").pin(None, Some(12.0), Some(12.0), None)
+            .h(32.0).center_y().gap(8.0).px(8.0).radius(6.0).fill(theme.card)
+            .child(text(t("erDiagram.tableCount").replace("{count}", &table_count.to_string()))
+                .key("er-table-count").font(type_::LABEL).color(theme.text_secondary))
+            .child(text(relationship_count).key("er-relationship-count")
+                .font(type_::LABEL).color(theme.text_secondary))
+            .child(er_button("er-close", "×", t("common.close"), theme, AppState::close_er)))
+        .child(col().key("er-viewport-controls").pin(Some(12.0), None, None, Some(12.0))
+            .gap(1.0).radius(6.0).fill(theme.card)
+            .child(er_button("er-diagram-zoom-in", "+", t("erDiagram.zoomIn"), theme, |s| {
                 let view = GraphViewport { pan_x:s.er_pan.0, pan_y:s.er_pan.1, zoom:s.er_zoom };
-                apply_er_viewport(s, view.zoom_at(1.2, 0.0, 0.0));
+                let [w,h] = s.er_graph_interaction.size();
+                apply_er_viewport(s, view.zoom_at(1.2, w/2.0, h/2.0));
             }))
-            .child(er_button("er-diagram-zoom-out", t("erDiagram.zoomOut"), theme, |s| {
+            .child(er_button("er-diagram-zoom-out", "−", t("erDiagram.zoomOut"), theme, |s| {
                 let view = GraphViewport { pan_x:s.er_pan.0, pan_y:s.er_pan.1, zoom:s.er_zoom };
-                apply_er_viewport(s, view.zoom_at(1.0/1.2, 0.0, 0.0));
+                let [w,h] = s.er_graph_interaction.size();
+                apply_er_viewport(s, view.zoom_at(1.0/1.2, w/2.0, h/2.0));
             }))
-            .child(er_button("er-diagram-fit-view", t("erDiagram.fitView"), theme, move |s| {
+            .child(er_button("er-diagram-relayout", "⟲", t("erDiagram.relayout"), theme, |s| {
+                s.er_positions.clear();
+                s.er_graph_epoch = s.er_graph_epoch.wrapping_add(1);
+            }))
+            .child(er_button("er-diagram-fit-view", "↗", t("erDiagram.fitView"), theme, move |s| {
                 if s.er_graph_epoch == fit_owner {
                     let viewport = s.er_graph_interaction.fit(&fit_nodes);
                     apply_er_viewport(s, viewport);
                 }
-            }))
-            .child(er_button("er-diagram-relayout", t("erDiagram.relayout"), theme, |s| {
-                s.er_positions.clear();
-                // Invalidate old routed pointer callbacks without losing fit size.
-                s.er_graph_epoch = s.er_graph_epoch.wrapping_add(1);
-            }))
-            .child(er_button("er-close", t("common.close"), theme, AppState::close_er)))
-        .child(row().key("er-diagram-stats").w_full().gap(10.0)
-            .child(text(t("erDiagram.tableCount").replace("{count}", &table_count.to_string()))
-                .key("er-table-count").font(type_::LABEL).color(theme.text_secondary))
-            .child(text(relationship_count).key("er-relationship-count")
-                .font(type_::LABEL).color(theme.text_secondary)))
-        .child(if no_matches { canvas.child(text(t("select.noMatches")).key("er-search-no-matches")
-            .font(type_::LABEL).color(theme.text_secondary)) } else { canvas })
+            })))
+        .child(row().key("er-relationship-legend-dock").pin(Some(62.0), None, Some(62.0), Some(12.0))
+            .center()
+            .child(row().key("er-relationship-legend").h(28.0).gap(7.0).center_y().px(9.0).radius(6.0)
+                .fill(theme.card)
+                .child(row().size(18.0, 2.0).fill(declared).a11y_hidden())
+                .child(text(t("erDiagram.legendDeclared")).font(type_::LABEL).color(theme.text_secondary))))
+
 }
 
-fn er_button(key: &str, label: &str, theme: tok::Theme, press: impl Fn(&mut AppState) + 'static) -> El {
+fn er_button(key: &str, glyph: &str, label: &str, theme: tok::Theme, press: impl Fn(&mut AppState) + 'static) -> El {
     row().key(key.to_owned()).h(24.0).px(8.0).center_y().radius(6.0).fill(theme.control_off)
         .role("button").focusable(true).label(label.to_owned())
-        .child(text(label.to_owned()).font(type_::LABEL).color(theme.text)).on_press(press)
+        .child(text(glyph.to_owned()).font(type_::LABEL).color(theme.text)).on_press(press)
 }
 
 /// A table tab shows the view switcher above either the data grid or the DDL.
