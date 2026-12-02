@@ -146,7 +146,7 @@ class QueryHistoryJourney:
         button = lambda action: f"history-entry-card-row-action-action-{action}"
 
         copied = self.replay([*prefix, tap(3, button("copy"))], until=3.6)
-        self.expect_rendered(copied, key=button("copy"), text="Copied")
+        self.expect_rendered(copied, within=button("copy"), text="Copied")
         opened = self.replay([*prefix, tap(3, button("open"))], until=6)
         self.expect_rendered(opened, key="sql-editor-scroll")
         self.assertFalse(visible(opened, key="global-query-history"))
