@@ -163,8 +163,8 @@ mod tests {
         let m = GraphMetrics { width: 260., header: 36., row: 24., footer: 2. };
         let graph = graph_input(&nodes, &edges, m).unwrap();
         let side = |v| match v {
-            PortSide::Right => "right", PortSide::Left => "left",
-            PortSide::Top => "top", PortSide::Bottom => "bottom",
+            PortSide::Right => "Right", PortSide::Left => "Left",
+            PortSide::Top => "Top", PortSide::Bottom => "Bottom",
         };
         let observed = json!({
             "nodes": graph.nodes.iter().map(|n| json!({
@@ -182,9 +182,9 @@ mod tests {
         assert_eq!(observed, expected["graph"]);
         let options = profile();
         assert_eq!(json!({
-            "direction": match options.direction { Direction::Right => "right", Direction::Down => "down" },
-            "node_spacing": options.node_spacing, "layer_spacing": options.layer_spacing,
-            "component_spacing": options.component_spacing, "margin": options.margin,
+            "direction": match options.direction { Direction::Right => "Right", Direction::Down => "Down" },
+            "nodeSpacing": options.node_spacing, "layerSpacing": options.layer_spacing,
+            "componentSpacing": options.component_spacing, "margin": options.margin,
         }), expected["options"]);
         let routes = place(&mut nodes, &edges, m, &BTreeMap::new()).unwrap();
         let route = &routes["inventory-0"];
