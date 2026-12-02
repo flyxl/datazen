@@ -23,8 +23,9 @@
 //! 5. **Coordinates** — each rank is a strip on the rank axis sized by its
 //!    widest node plus [`RANK_SEP`]; within a rank nodes stack on the order
 //!    axis with [`NODE_SEP`] between actual heights, so a tall table never
-//!    overlaps the node below it. The margin pins the first strip and the
-//!    first stack, so nothing sits on the canvas edge.
+//!    overlaps the node below it. When earlier ranks provide linked neighbours,
+//!    their weighted centres can pull a node along the order axis without
+//!    changing that order or the minimum gap. The margin pins the outer edge.
 //!
 //! The engine reports centres, like dagre does; the caller converts to
 //! top-left corners. A validation pass keeps the React fallback honest: the
@@ -286,6 +287,22 @@ pub fn layered_centres(
         let mut stack_offset = ER_LAYOUT_MARGIN;
         for &i in members_now {
             let (w, h) = (ordered[i].width, ordered[i].height);
+            let cross_extent = if horizontal { h } else { w };
+            let mut weighted_cross = 0.0;
+            let mut total_weight = 0.0;
+            // reverse contains only the cycle-broken DAG. All its sources are
+            // in earlier ranks and already placed. Iterate canonical edge order
+            // rather than HashMap order, including for floating-point sums.
+            for &(source, weight) in &reverse[i] {
+                if let Some(&(x, y)) = centres.get(ids[source]) {
+                    weighted_cross += (if horizontal { y } else { x }) * weight;
+                    total_weight += weight;
+                }
+            }
+            if total_weight > 0.0 {
+                let desired_start = weighted_cross / total_weight - cross_extent * 0.5;
+                stack_offset = stack_offset.max(desired_start);
+            }
             let centre = if horizontal {
                 (rank_offset + w / 2.0, stack_offset + h / 2.0)
             } else {
@@ -295,7 +312,7 @@ pub fn layered_centres(
                 return Err(LayeredFailure::Unranks);
             }
             centres.insert(ids[i].to_owned(), centre);
-            stack_offset += if horizontal { h } else { w } + NODE_SEP;
+            stack_offset += cross_extent + NODE_SEP;
         }
         rank_offset += rank_span + RANK_SEP;
     }

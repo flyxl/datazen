@@ -2797,6 +2797,11 @@ class OfflineJourneys:
             return next(node["rect"] for node in snapshot["elements"]
                         if node.get("key") == wanted and not node.get("exiting"))
 
+        i_rect = geometry(stats, "er-box-inventory")
+        w_rect = geometry(stats, "er-box-warehouse")
+        self.assertAlmostEqual(i_rect[1] + i_rect[3] / 2, w_rect[1] + w_rect[3] / 2, delta=2)
+        self.assertLess(geometry(stats, "er-box-customers")[1], i_rect[1])
+
         for key, caption in [
             ("er-badge-customers-0-PK", "PK"), ("er-badge-inventory-1-FK", "FK"),
             ("er-badge-inventory-2-FK", "FK"), ("er-badge-warehouse-0-PK", "PK"),
