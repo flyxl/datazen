@@ -287,7 +287,7 @@ pub fn render_decorated_graph<S:'static>(
     let mut world=col().key(format!("{prefix}-diagram-world")).absolute(viewport.pan_x,viewport.pan_y)
         .origin(0.0,0.0).scale(viewport.zoom).w_full().h_full();
     let card_bounds:Vec<_>=view.nodes.iter()
-        .map(|n|label_placement::Rect(n.position.x,n.position.y,CARD_WIDTH,n.height())).collect();
+        .map(|n|label_placement::Rect(n.position.x,n.position.y,m.width,n.height_with(m))).collect();
     let mut chip_bounds=Vec::new();
     for edge in &view.edges {
         let Some(points)=edge_points_with(view,edge,m) else{continue;};
@@ -443,7 +443,7 @@ mod tests {
         let edge = GraphEdge { id: "fk".into(), from: anchor("a"), to: anchor("b"),
             label: None, selectable: false, selected: false };
         let graph = GraphView { owner: 1, key_prefix: "er".into(), viewport: GraphViewport::default(),
-            nodes: vec![node("a", 0.0, 0.0), node("b", 370.0, 60.0)], edges: vec![edge.clone()], armed: None };
+            nodes: vec![node("a", 0.0, 0.0), node("b", 370.0, 60.0)], edges: vec![edge.clone()], armed: None, link_preview: None };
         let line = edge_points_with(&graph, &edge, m).unwrap();
         assert_eq!(line.first(), Some(&[260.0, 48.0]));
         assert_eq!(line.last(), Some(&[370.0, 108.0]));
