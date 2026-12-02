@@ -766,16 +766,14 @@ fn the_mount_effect_fills_the_list_and_the_connections() {
     // Headless Rune records the external request without launching a browser.
     use datazen_ui_api::{BuiltinLanguage, Setting};
     for (locale, guide) in [
-        (BuiltinLanguage::English, "workflow-guide.en.md"),
-        (BuiltinLanguage::SimplifiedChinese, "workflow-guide.zh-CN.md"),
+        (BuiltinLanguage::English, "https://flyxl.github.io/datazen/manual.html#workflow"),
+        (BuiltinLanguage::SimplifiedChinese, "https://flyxl.github.io/datazen/zh/manual.html#workflow"),
     ] {
         rt.state.write_ui_setting(Setting::BuiltinLanguage { locale }).unwrap();
         rt.frame(1.0);
         assert!(rt.take_url_requests().is_empty());
         click(&mut rt, "workflow-open-docs");
-        assert_eq!(rt.take_url_requests(), [format!(
-            "https://github.com/flyxl/datazen/blob/main/docs/features/{guide}"
-        )]);
+        assert_eq!(rt.take_url_requests(), [guide]);
     }
 }
 

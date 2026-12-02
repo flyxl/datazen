@@ -85,7 +85,7 @@ class QueryResultsLayoutJourney:
 
     def test_query_chart_axis_panel_scrolls_independently_in_both_themes(self):
         fixture(self.store, self.db)
-        sql = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id"
+        sql = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id;"
         steps = [*query_steps(sql), tap(10.0, "result-workspace-view-chart")]
         axis = "chart-axis-config-scroll"
         strip = "vertical-scrollbar"
@@ -158,7 +158,7 @@ class QueryResultsLayoutJourney:
         board_before = board_path.read_bytes()
         workflows_before = workflow_path.read_bytes() if workflow_path.exists() else None
         original = self.db.read_bytes()
-        sql = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id;"
+        sql = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id"
         open_dialog = [
             *query_steps(sql),
             tap(10.0, "result-workspace-view-chart"),

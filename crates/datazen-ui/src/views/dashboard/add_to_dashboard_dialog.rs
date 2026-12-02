@@ -505,12 +505,16 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
     fn create_branch(self, k: &Kit, dark: bool) -> El {
         let mut field = TextField::new("dashboard-new-panel-name", &self.state.new_name)
             .placeholder(t("dashboard.name"))
-            .height(36.0)
+            .height(40.0)
+            .pad_x(12.0)
+            .radius(k.radius.md)
+            .fill(k.c.surface_float)
+            .border(1.0, k.c.border_base)
             .w_full();
         if let Some(edit) = self.name_edit {
             field = edit(field);
         }
-        let field = field.build(dark);
+        let field = field.build(dark).focus_within_ring(1.0, -1.0, k.c.border_focus);
 
         let key = format!("{}-select-existing", self.key);
         let mut existing_link = text(t("dashboard.selectExisting"))
