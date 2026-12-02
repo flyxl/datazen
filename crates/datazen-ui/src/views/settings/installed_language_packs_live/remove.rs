@@ -12,7 +12,7 @@ use crate::{
     ui::{
         copyable::CopyableError,
         dialog::{focused_enter, Dialog},
-        kit::kit,
+        kit::{kit, solid_danger},
     },
     views::settings::setting_hint::SettingHint,
     AppState,
@@ -213,7 +213,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 .variant(ButtonVariant::Danger)
                 .disabled(removal.error == Some(Error::StaleReview))
                 .on_press_tx(remove.clone())
-                .build(&k)
+                .build(&solid_danger(k))
                 .key(CONFIRM),
             CONFIRM.to_owned(),
             remove,

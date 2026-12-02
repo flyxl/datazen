@@ -241,9 +241,16 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
         return footer.on_press(move |s: &mut AppState| s.answer_workflow_confirm(submit))
             .build(k).key(key);
     }
+    let danger;
+    let button_kit = if submit {
+        danger = crate::ui::kit::solid_danger(k);
+        &danger
+    } else {
+        k
+    };
     footer
         .on_press_tx(move |s: &mut AppState, tx| answer_workflow_history_clear(s, epoch, submit, tx))
-        .build(k).key(key)
+        .build(button_kit).key(key)
         .on_key(move |s: &mut AppState, event, tx| {
             if event.key != rune::Key::Enter
                 || event.mods != rune::Mods::default()
@@ -262,21 +269,19 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
 fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     // The ask is always present while the dialog is mounted (the modal layer
     // checks); a missing ask keeps an empty message out of the tree anyway.
-    let message = state
-        .workflow_confirm_request
-        .as_ref()
-        .map(|request| request.message.clone())
-        .unwrap_or_default();
-    let title = state
-        .workflow_confirm_request
-        .as_ref()
-        .map(|request| request.title.clone())
-        .unwrap_or_else(|| t("workflows.delete").to_owned());
+    let clear_history = history_clear_surface(state).is_some();
+    let (title, message) = if clear_history {
+        (t("workflows.history.clear").to_owned(), t("workflows.history.clearConfirm").to_owned())
+    } else {
+        state.workflow_confirm_request.as_ref()
+            .map(|request| (request.title.clone(), request.message.clone()))
+            .unwrap_or_else(|| (t("workflows.delete").to_owned(), String::new()))
+    };
     let k = kit(dark);
     let dialog = Dialog::new("workflow-confirm-dialog", title)
         .open(true)
         .open_epoch(state.workflow_confirm_epoch)
-        .width(if history_clear_surface(state).is_some() { 512.0 } else { 448.0 })
+        .width(if clear_history { 512.0 } else { 448.0 })
         .fit()
         .body_max_height(448.0)
         .child(

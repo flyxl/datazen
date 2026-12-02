@@ -88,3 +88,12 @@ pub fn kit(dark: bool) -> &'static Kit {
         kit
     })
 }
+
+pub(crate) fn solid_danger(kit: &Kit) -> Kit {
+    let mut danger = kit.clone();
+    danger.c.bg_button_neutral = kit.c.danger.fg;
+    danger.c.danger.fg = kit.c.submit_fg;
+    danger.c.hover = kit.c.hover.alpha(0.12);
+    danger.c.pressed = kit.c.pressed.alpha(0.20);
+    danger
+}
