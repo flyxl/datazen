@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-any-column-') as d:
     pane = capture('empty-any-column',empty,5.4)
     assert not nodes(pane,apply)[0]['focusable']
     assert '6 column(s); 4 skipped' in text_at(pane,'any-column-scope')
-    assert not visible(pane,key='filter-mode-rawSql')
+    assert visible(pane,key='filter-mode-rawSql') and not visible(pane,key='raw-where-apply')
     first = empty+[tap(5.6,inp),type_text(5.95,'722')]
     grid(capture('first-draft',first,6.35),labels)
     initial_sql = text_at(capture('pre-apply-sql',first+[tap(6.6,structured),tap(6.95,preview)],7.6),sql)
