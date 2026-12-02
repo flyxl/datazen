@@ -2,6 +2,9 @@ use datazen::language_packs::LanguagePackManager;
 use datazen_ui_api::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError as Error};
 use std::{fs, io, path::Path};
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use datazen_ui_api::NativeLanguagePackRemovalError as RemoveError;
+
 pub(crate) fn list(profile: &Path) -> Result<Vec<NativeInstalledLanguagePack>, Error> {
     let dir = profile.join("language-packs");
     match fs::symlink_metadata(&dir) {
@@ -14,19 +17,138 @@ pub(crate) fn list(profile: &Path) -> Result<Vec<NativeInstalledLanguagePack>, E
     for entry in fs::read_dir(dir).map_err(|_| Error::UnreadableDirectory)? {
         let entry = entry.map_err(|_| Error::UnreadableDirectory)?;
         let name = entry.file_name().into_string().map_err(|_| Error::InvalidInstalledPack)?;
-        if name.starts_with('.') { continue; }
+        if name.starts_with('.') || name.strip_suffix(".old.bak")
+            .is_some_and(|code| datazen::language_packs::manifest::validate_locale_code(code).is_ok())
+        {
+            continue;
+        }
         let kind = entry.file_type().map_err(|_| Error::UnreadableDirectory)?;
         if kind.is_symlink() { return Err(Error::InvalidInstalledPack); }
         if !kind.is_dir() { continue; }
         if rows.len() >= 128 { return Err(Error::InvalidInstalledPack); }
-        let verified = manager.summary(&name).map_err(|_| Error::InvalidInstalledPack)?;
-        rows.push(NativeInstalledLanguagePack {
-            code: verified.code, label: verified.label, version: verified.version,
-            message_count: verified.message_count, author: verified.author,
-        });
+        rows.push(installed_row(&manager, &name)?);
     }
     rows.sort_by(|a, b| a.code.cmp(&b.code));
     Ok(rows)
+}
+
+fn installed_row(manager: &LanguagePackManager, code: &str) -> Result<NativeInstalledLanguagePack, Error> {
+    use datazen::language_packs::manifest::validate_locale_code;
+    validate_locale_code(code).map_err(|_| Error::InvalidInstalledPack)?;
+
+    let target = manager.packs_dir().join(code);
+    let metadata = fs::symlink_metadata(&target)
+        .map_err(|_| Error::InvalidInstalledPack)?;
+    if !metadata.is_dir() {
+        return Err(Error::InvalidInstalledPack);
+    }
+    let verified = manager.summary(code).map_err(|_| Error::InvalidInstalledPack)?;
+    Ok(NativeInstalledLanguagePack {
+        code: verified.code,
+        label: verified.label,
+        version: verified.version,
+        message_count: verified.message_count,
+        author: verified.author,
+        removal_revision: removal_revision(&target, &metadata).map_err(|_| Error::InvalidInstalledPack)?,
+    })
+}
+
+fn removal_revision(_target: &Path, _metadata: &fs::Metadata) -> io::Result<Option<String>> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use sha2::{Digest, Sha256};
+        use std::os::unix::fs::MetadataExt;
+        let mut hash = Sha256::new();
+        hash.update(_metadata.dev().to_le_bytes());
+        hash.update(_metadata.ino().to_le_bytes());
+        let mut files = fs::read_dir(_target)?.collect::<io::Result<Vec<_>>>()?;
+        files.sort_by_key(|entry| entry.file_name());
+        for entry in files {
+            let file = fs::symlink_metadata(entry.path())?;
+            if !file.is_file() {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid installed pack file"));
+            }
+            hash.update(entry.file_name().as_encoded_bytes());
+            hash.update(file.ino().to_le_bytes());
+            hash.update(file.len().to_le_bytes());
+            hash.update(file.ctime().to_le_bytes());
+            hash.update(file.ctime_nsec().to_le_bytes());
+        }
+        Ok(Some(format!("{:x}", hash.finalize())))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    Ok(None)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn remove(
+    profile: &Path,
+    reviewed: &NativeInstalledLanguagePack,
+    prepare: impl FnOnce() -> Result<(), RemoveError>,
+) -> Result<(), RemoveError> {
+    use datazen::language_packs::manager::CheckedRemovalError;
+    use std::os::unix::fs::PermissionsExt;
+
+    if reviewed.removal_revision.is_none() || datazen_ui_api::BUILTIN_LOCALES
+        .iter().any(|code| code.eq_ignore_ascii_case(&reviewed.code))
+    {
+        return Err(RemoveError::StaleReview);
+    }
+    let catalog = profile.join("language-packs");
+    if !fs::symlink_metadata(&catalog).is_ok_and(|meta| {
+        meta.is_dir() && meta.permissions().mode() & 0o022 == 0
+    }) {
+        return Err(RemoveError::CatalogUnavailable);
+    }
+    LanguagePackManager::new(catalog).remove_checked(&reviewed.code, |manager| {
+        if installed_row(manager, &reviewed.code).as_ref() != Ok(reviewed) {
+            return Err(RemoveError::StaleReview);
+        }
+        let backup = manager.packs_dir().join(format!("{}.old.bak", reviewed.code));
+        match fs::symlink_metadata(backup) {
+            Ok(meta) if meta.is_dir() && meta.permissions().mode() & 0o022 == 0 => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            _ => return Err(RemoveError::CatalogUnavailable),
+        }
+        prepare()
+    }).map_err(|error| match error {
+        CheckedRemovalError::Check(error) => error,
+        CheckedRemovalError::Catalog(_) => RemoveError::CatalogUnavailable,
+    })
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn prepare_removal_settings(
+    profile: &Path, code: &str, was_active: bool,
+) -> Result<Option<serde_json::Value>, RemoveError> {
+    use crate::settings::{settings_path, FileSettingsRepository};
+    let repository = FileSettingsRepository::open(&settings_path(profile));
+    if !was_active {
+        let document = repository.strict_document().map_err(|_| RemoveError::SettingsUnavailable)?;
+        let object = document.as_object().ok_or(RemoveError::SettingsUnavailable)?;
+        if let Some(ui) = object.get("ui") {
+            let ui = ui.as_object().ok_or(RemoveError::SettingsUnavailable)?;
+            if ui.get("nativeCustomLanguage").and_then(serde_json::Value::as_str) == Some(code) {
+                return Err(RemoveError::StaleReview);
+            }
+        }
+        return Ok(None);
+    }
+    let mut stale = false;
+    let updated = repository.update_strict(|object| {
+        let ui = object.get_mut("ui").and_then(serde_json::Value::as_object_mut)
+            .ok_or("The UI settings are invalid.")?;
+        if ui.get("nativeCustomLanguage").and_then(serde_json::Value::as_str) != Some(code) {
+            stale = true;
+            return Err("The active language changed.");
+        }
+        ui.insert("language".into(), serde_json::json!("en"));
+        ui.remove("nativeCustomLanguage");
+        Ok(())
+    });
+    updated.map(Some).map_err(|_| {
+        if stale { RemoveError::StaleReview } else { RemoveError::SettingsUnavailable }
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -69,11 +191,44 @@ mod tests {
         assert_eq!(list(tmp.path()).unwrap(), vec![NativeInstalledLanguagePack {
             code: "ja".into(), label: "Japanese".into(), version: "1.2.3".into(),
             message_count: 2, author: Some("Fixture Author".into()),
+            removal_revision: removal_revision(&ja, &fs::symlink_metadata(&ja).unwrap()).unwrap(),
         }]);
         assert_eq!(fs::read(ja.join("manifest.json")).unwrap(), manifest.to_vec());
         assert_eq!(fs::read(ja.join("core.json")).unwrap(), core.to_vec());
         fs::write(ja.join("core.json"), br#"{"common.ok":[]}"#).unwrap();
         assert_eq!(list(tmp.path()), Err(Error::InvalidInstalledPack));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn reviewed_removal_rejects_replaced_content_and_keeps_other_packs() {
+        let profile = tempfile::tempdir().unwrap();
+        let catalog = profile.path().join("language-packs");
+        let write = |code: &str| {
+            let pack = catalog.join(code);
+            fs::create_dir_all(&pack).unwrap();
+            fs::write(pack.join("manifest.json"), format!(
+                r#"{{"packVersion":1,"code":"{code}","label":"Fixture","version":"1.2.3"}}"#,
+            )).unwrap();
+            fs::write(pack.join("core.json"), br#"{"common.ok":"Old"}"#).unwrap();
+            pack
+        };
+        let target = write("ja");
+        let other = write("ko");
+        let original = list(profile.path()).unwrap().remove(0);
+        let moved = profile.path().join("previous.json");
+        fs::rename(target.join("core.json"), &moved).unwrap();
+        fs::write(target.join("core.json"), br#"{"common.ok":"New"}"#).unwrap();
+        assert_eq!(remove(profile.path(), &original, || panic!("stale review must not change settings")),
+            Err(RemoveError::StaleReview));
+        assert_eq!(fs::read(target.join("core.json")).unwrap(), br#"{"common.ok":"New"}"#);
+        let current = list(profile.path()).unwrap().remove(0);
+        assert_eq!(remove(profile.path(), &current, || Err(RemoveError::SettingsUnavailable)),
+            Err(RemoveError::SettingsUnavailable));
+        assert!(target.is_dir());
+        assert_eq!(remove(profile.path(), &current, || Ok(())), Ok(()));
+        assert!(!target.exists());
+        assert_eq!(fs::read(other.join("core.json")).unwrap(), br#"{"common.ok":"Old"}"#);
     }
 }
 
@@ -220,6 +375,9 @@ fn publish_review(
         .try_fold(0usize, |total, domain| total.checked_add(domain.message_count))
         .ok_or(InstallError::Invalid)?;
     let code = validated.manifest.code;
+    let installed_target = stage.join(&code);
+    let metadata = fs::symlink_metadata(&installed_target).map_err(|_| InstallError::Unreadable)?;
+    let revision = removal_revision(&installed_target, &metadata).map_err(|_| InstallError::Unreadable)?;
     let verified_dir = open(&stage, directory_flags, Mode::empty())
         .map_err(|_| InstallError::Unreadable)?;
     match mkdirat(&profile_dir, "language-packs", Mode::RUSR | Mode::WUSR | Mode::XUSR) {
@@ -246,7 +404,7 @@ fn publish_review(
         })?;
     Ok(NativeInstalledLanguagePack {
         code, label: validated.manifest.label, version: validated.manifest.version,
-        message_count, author: validated.manifest.author,
+        message_count, author: validated.manifest.author, removal_revision: revision,
     })
 }
 

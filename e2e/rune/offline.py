@@ -75,6 +75,99 @@ class OfflineJourneys:
         self.assertEqual(settings.read_bytes(), before)
         self.assertEqual(source.read_bytes(), source_before)
 
+    def _language_pack_for_removal(self, code, label):
+        pack = self.root / "language-packs" / code
+        pack.mkdir(parents=True)
+        (pack / "manifest.json").write_text(json.dumps({
+            "packVersion": 1, "code": code, "label": label, "version": "1.0.0",
+        }), encoding="utf-8")
+        (pack / "core.json").write_text('{"common.cancel":"Cancel"}', encoding="utf-8")
+        return pack
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
+                         "stock reviewed language-pack removal is Linux/macOS only")
+    def test_settings_language_pack_remove_confirms_only_the_reviewed_pack(self):
+        settings = self.root / "settings.json"
+        before = b'{"ui":{"language":"en","themeMode":"dark"},"keep":7}'
+        settings.write_bytes(before)
+        pack = self._language_pack_for_removal("ja", "Japanese")
+        other = self._language_pack_for_removal("ko", "Korean")
+        backup = pack.with_name("ja.old.bak")
+        backup.mkdir()
+        (backup / "sentinel").write_text("previous version", encoding="utf-8")
+        snapshots = {path: path.read_bytes() for path in
+                     [*pack.iterdir(), *other.iterdir(), *backup.iterdir()]}
+        opener = "language-pack-remove-ja"
+        dialog = "language-pack-remove-dialog"
+        cancel = "language-pack-remove-cancel"
+        confirm = "language-pack-remove-confirm"
+        open_review = [SETTINGS, tap(1.8, opener)]
+        review = self.replay(open_review, until=3.2, size="720x660")
+        self.expect_rendered(review, key=dialog)
+        self.expect_rendered(review, text='Remove the "Japanese" language pack from this device?')
+        self.expect_rendered(review, key="language-pack-remove-hint-mark")
+        self.assertTrue(any(node.get("key") == f"{dialog}-close" and node.get("focused")
+                            for node in review["elements"]))
+        panel = self._settled_rect(review, dialog)
+        self.assertGreaterEqual(panel[0], 0)
+        self.assertLessEqual(panel[0] + panel[2], 720)
+        self.assertLess(self._settled_rect(review, cancel)[0], self._settled_rect(review, confirm)[0])
+
+        dismissed = self.replay([*open_review, key(3.4, "Escape")], until=4.7)
+        self.assertFalse(visible(dismissed, key=dialog))
+        self.assertTrue(any(node.get("key") == opener and node.get("focused")
+                            for node in dismissed["elements"]))
+        self.assertEqual(settings.read_bytes(), before)
+        self.assertEqual({path: path.read_bytes() for path in snapshots}, snapshots)
+
+        removed = self.replay([*open_review, key(3.4, "Escape"), key(4.0, "Enter"),
+                               {**key(4.8, "Tab"), "shift": True}, key(5.1, "Enter")], until=6.4)
+        self.assertFalse(visible(removed, key=dialog))
+        self.assertFalse(visible(removed, key=opener))
+        self.assertTrue(any(node.get("key") == "language-pack-remove-ko" and node.get("focused")
+                            for node in removed["elements"]))
+        self.assertFalse(pack.exists())
+        self.assertFalse(backup.exists())
+        self.assertEqual({path: path.read_bytes() for path in other.iterdir()},
+                         {path: content for path, content in snapshots.items() if path.parent == other})
+        self.assertEqual(settings.read_bytes(), before)
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
+                         "stock reviewed language-pack removal is Linux/macOS only")
+    def test_settings_active_language_pack_remove_requires_saved_english_fallback(self):
+        settings = self.root / "settings.json"
+        original = {"ui": {"language": "zh-CN", "nativeCustomLanguage": "ja",
+                           "themeMode": "light", "keep": 7}, "other": 8}
+        settings.write_text(json.dumps(original), encoding="utf-8")
+        pack = self._language_pack_for_removal("ja", "Japanese")
+        opener = "language-pack-remove-ja"
+        dialog = "language-pack-remove-dialog"
+        confirm = "language-pack-remove-confirm"
+        review = [SETTINGS, tap(1.8, opener)]
+        blocked_write = self.root / "settings.json.tmp"
+        blocked_write.mkdir()
+        failed = self.replay([*review, tap(3.4, confirm)], until=4.7)
+        self.expect_rendered(failed, key=dialog)
+        self.expect_rendered(failed, key="language-pack-remove-error")
+        self.expect_rendered(failed, key="language-pack-active-ja")
+        self.assertTrue(pack.is_dir())
+        self.assertEqual(json.loads(settings.read_bytes()), original)
+
+        blocked_write.rmdir()
+        removed = self.replay([*review, tap(3.4, confirm)], until=4.7)
+        self.assertFalse(visible(removed, key=dialog))
+        self.assertFalse(visible(removed, key=opener))
+        self.expect_rendered(removed, text="Appearance", within="settings-nav-appearance")
+        self.assertTrue(any(node.get("key") == "native-language-pack-preview-pick"
+                            and node.get("focused") for node in removed["elements"]))
+        self.assertFalse(pack.exists())
+        expected = {"ui": {"language": "en", "themeMode": "light", "keep": 7}, "other": 8}
+        self.assertEqual(json.loads(settings.read_bytes()), expected)
+        restarted = self.replay([SETTINGS], until=2.0)
+        self.expect_rendered(restarted, text="Appearance", within="settings-nav-appearance")
+        self.expect_rendered(restarted, text="No external language packs installed yet.")
+        self.assertEqual(json.loads(settings.read_bytes()), expected)
+
     @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
                          "stock installed-language sample host is Linux/macOS only")
     def test_settings_installed_language_samples_translate_only_the_preview(self):

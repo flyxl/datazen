@@ -159,6 +159,12 @@ impl SettingHint {
     /// Build the trigger row; the tooltip pushes into `layer` while
     /// open (the kit's portal).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
+        self.build_with_trigger(k, layer, |mark| mark)
+    }
+
+    pub(super) fn build_with_trigger(
+        self, k: &Kit, layer: &mut Vec<El>, configure: impl FnOnce(El) -> El,
+    ) -> El {
         let mark = row()
             .key(format!("{}-mark", self.key))
             .size(16.0, 16.0)
@@ -167,7 +173,7 @@ impl SettingHint {
             .border(1.0, k.c.border_base)
             .child(text("?").font(tok::type_::LABEL).color(k.c.text_muted));
         Tooltip::new(format!("{}-tooltip", self.key))
-            .trigger(mark)
+            .trigger(configure(mark))
             .label(self.label)
             .text(self.text)
             .placement(Placement::Top)
