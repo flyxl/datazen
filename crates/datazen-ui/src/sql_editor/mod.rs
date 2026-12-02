@@ -2,6 +2,8 @@
 
 mod code_editor;
 pub(crate) use code_editor::{completion_overlay, query_canvas_focused, query_panel};
+mod code_editor_scroll;
+pub(crate) use code_editor_scroll::{QUERY_EDITOR, reveal_query_byte};
 mod function_completion;
 pub(crate) mod find_dock;
 mod find_paint;

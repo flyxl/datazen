@@ -10,11 +10,10 @@ use rune::{Chord, KeyEvent, Tx};
 
 use crate::{
     query_editor_tabs::QueryEditorViewport,
-    sql_editor::format_draft::{FormatDraftSnapshot, FormatSourceError},
+    sql_editor::{QUERY_EDITOR, format_draft::{FormatDraftSnapshot, FormatSourceError}, reveal_query_byte},
     state_def::AppState,
 };
 
-const EDITOR: &str = "sql-editor-scroll";
 const POLL_EVERY: Duration = Duration::from_millis(25);
 const UI_DEADLINE_SECONDS: f64 = 3.0;
 
@@ -94,7 +93,7 @@ impl AppState {
             // Do this at invocation, never from a later worker completion.
             self.result_focused = false;
             self.sql.focus();
-            tx.focus(EDITOR, tx.by_keys());
+            tx.focus(QUERY_EDITOR, tx.by_keys());
         }
 
         let (draft, sql) = match self.sql.capture_native_format() {
@@ -189,7 +188,7 @@ impl AppState {
             match delivery.result {
                 Ok(formatted) => {
                     if self.sql.apply_native_format(&pending.draft, formatted) {
-                        tx.scroll_into_view_in(pending.owner.anchor, "sql-caret");
+                        reveal_query_byte(self, tx, self.sql.main_head(), false);
                         return true;
                     }
                     return false;

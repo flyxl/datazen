@@ -282,6 +282,7 @@ pub(super) fn completion_list(
         let scope = editor.completion_scope().cloned();
         let alias_serial = editor.alias_completion_serial();
         let label = item.clone();
+        let identity = editor.identity.clone();
         let mut option = row()
             .key(format!("sql-completion-item-{index}"))
             .w_full()
@@ -303,13 +304,18 @@ pub(super) fn completion_list(
             );
         }
         list = list.child(
-            option.on_press(move |state: &mut crate::AppState| {
-                    if state.catalog_completion_current()
+            option.on_press_tx(move |state: &mut crate::AppState, tx| {
+                    if std::rc::Rc::ptr_eq(&identity, &state.sql.identity)
+                        && state.catalog_completion_current()
                         && state.sql.completion_scope() == scope.as_ref()
                         && state.sql.alias_completion_serial() == alias_serial
                         && state.sql.completion_items().get(index) == Some(&label)
+                        && state.sql.composition().is_none()
                     {
                         state.sql.completion_accept_index(index);
+                        state.sql.focus();
+                        tx.focus(super::QUERY_EDITOR, false);
+                        super::reveal_query_byte(state, tx, state.sql.main_head(), false);
                     }
                 }),
         );

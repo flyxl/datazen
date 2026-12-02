@@ -6,10 +6,9 @@ use rune::{col, row, text, El, Key, KeyEvent, Mods, Tx};
 
 use crate::{i18n::t, ui::{field::TextField, toggle::Checkbox}, AppState};
 
-use super::{model::SqlEditor, view::{editor_font, split_lines}};
+use super::{model::SqlEditor, view::editor_font};
 
 const FIND_INPUT: &str = "sql-find-input";
-const EDITOR_VIEWPORT: &str = "sql-editor-scroll";
 
 fn command(event: &KeyEvent, ch: char) -> bool {
     event.is_command(ch) && !event.mods.alt && (!event.mods.logo || event.mods.cmd)
@@ -59,24 +58,12 @@ fn close(state: &mut AppState, tx: &mut Tx) {
     state.sql.dismiss_find();
     state.result_focused = false;
     state.sql.focus();
-    tx.focus(EDITOR_VIEWPORT, false);
+    tx.focus(super::QUERY_EDITOR, false);
 }
 
-pub(super) fn reveal_selection(editor: &SqlEditor, tx: &mut Tx) {
-    let main = editor.selection().main();
-    if main.from() == main.to() {
-        return;
-    }
-    let byte = main.from();
-    for (line, (start, text)) in split_lines(editor.doc()).iter().copied().enumerate() {
-        if byte >= start && byte < start + text.len() {
-            // The selection painter gives this exact first fragment a key.
-            // Scroll to the actual painted match, not a guessed glyph position
-            // or the 2,800pt full-width logical line.
-            tx.scroll_into_view(format!("sql-selected-{line}-{}", byte - start));
-            break;
-        }
-    }
+pub(super) fn reveal_selection(state: &AppState, tx: &mut Tx) {
+    let main = state.sql.selection().main();
+    super::reveal_query_byte(state, tx, main.from(), false);
 }
 
 fn navigate(state: &mut AppState, tx: &mut Tx, next: bool) {
@@ -91,7 +78,7 @@ fn navigate(state: &mut AppState, tx: &mut Tx, next: bool) {
         state.sql.find_previous_from_bar()
     };
     if found {
-        reveal_selection(&state.sql, tx);
+        reveal_selection(state, tx);
     }
 }
 
@@ -153,7 +140,7 @@ fn replace_next(state: &mut AppState, tx: &mut Tx) {
     if state.sql.find_regex {
         state.begin_query_regex(Operation::ReplaceNext,tx);
     } else if state.sql.replace_current_from_bar() {
-        reveal_selection(&state.sql, tx);
+        reveal_selection(state, tx);
     }
 }
 

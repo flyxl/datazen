@@ -113,7 +113,6 @@ use rune::{Chord, ChordKey, ChordMod, El, Key, KeyEvent, Mods, Tx, row, text};
 use crate::{AppState, i18n::t, query_editor_tabs::QueryEditorViewport, ui::field::TextField};
 use super::{SqlEditor, editor_font};
 
-const EDITOR: &str = "sql-editor-scroll";
 const INPUT: &str = "sql-goto-line-input";
 const GO: &str = "sql-goto-line-go";
 const CLOSE: &str = "sql-goto-line-close";
@@ -185,10 +184,10 @@ fn finish(state: &mut AppState, tx: &mut Tx, identity: &Rc<()>, submit: bool) {
     if !owner { return; }
     state.sql.focus();
     tx.instant();
-    tx.focus(EDITOR, false);
+    tx.focus(super::QUERY_EDITOR, false);
     if let Some(at) = at {
         state.sql.set_main_caret(at);
-        tx.scroll_center_in_instant(EDITOR, "sql-caret");
+        super::reveal_query_byte(state, tx, at, true);
     }
 }
 

@@ -7,7 +7,7 @@ use super::{Sel, Selection, SqlEditor};
 use crate::AppState;
 
 pub(crate) fn query_canvas_focused(tx: &Tx) -> bool {
-    tx.focused() == Some("sql-editor-scroll") || tx.focus_within("query-code-editor")
+    tx.focused() == Some("sql-editor-scroll") || tx.focus_within(super::QUERY_EDITOR)
 }
 
 fn write_selection(field: &mut TextEdit, selection: &Selection) {
@@ -225,7 +225,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     }
     let mut kit = crate::ui::kit::kit(dark).clone();
     kit.c.text_base = palette.foreground.unwrap_or(ink);
-    let field = field.build(&kit).key("query-code-editor");
+    let field = field.build(&kit).key(super::QUERY_EDITOR);
     if !wrap {
         if let Some(v) = &viewport {
             let left = |key| rune::memo::window_layout_in_with(&v.anchor, key, |r| r[0]);
@@ -260,7 +260,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .on_background_press_tx(|s: &mut AppState, tx| {
             s.result_focused = false;
             s.sql.focus();
-            tx.focus("query-code-editor", false);
+            tx.focus(super::QUERY_EDITOR, false);
         })
         .child(scroller);
     let mut panel = col()
@@ -300,7 +300,7 @@ pub(crate) fn completion_overlay(
     if !state.catalog_completion_current() || !state.sql.has_completion() {
         return None;
     }
-    let [x, y, _, caret_height] = cx.caret("query-code-editor")?;
+    let [x, y, _, caret_height] = cx.caret(super::QUERY_EDITOR)?;
     let [vx, vy, vw, vh] = rune::memo::window_layout_with("sql-editor-scroll", |r| r)?;
     if y + caret_height < vy || y >= vy + vh {
         return None;
