@@ -2792,6 +2792,12 @@ class OfflineJourneys:
         edge_key = "er-edge-inventory-0"
         self.expect_rendered(stats, key=edge_key, within="er-canvas")
         self.assertFalse(visible(stats, key="er-edge-inventory-1"), "a composite FK draws one line")
+        self.expect_rendered(stats, key="er-relation-caption-inventory-0", text="region, code", within="er-canvas")
+        for key in ("er-port-inventory-1-left", "er-port-inventory-1-right",
+                    "er-port-warehouse-0-left", "er-port-warehouse-0-right"):
+            self.expect_rendered(stats, key=key, within="er-canvas")
+        self.assertFalse(visible(stats, key="er-port-customers-0-right"),
+                         "unrelated columns do not advertise an FK endpoint")
 
         def geometry(snapshot, wanted):
             return next(node["rect"] for node in snapshot["elements"]

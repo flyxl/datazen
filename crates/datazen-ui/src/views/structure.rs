@@ -70,6 +70,7 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
         nodes.push(node);
     }
     let mut edges = Vec::new();
+    let mut caption_columns = std::collections::BTreeMap::new();
     for source in &nodes {
         let Some(data) = state.structures.get(&source.id).and_then(|entry| entry.data.as_ref()) else { continue; };
         for (index, fk) in data.foreign_keys.iter().enumerate() {
@@ -80,8 +81,15 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
             // pairing; do not fabricate lines when either named endpoint is absent.
             let Some((from, to)) = fk.columns.first().zip(fk.target_columns.first()) else { continue; };
             if !source.columns.iter().any(|col| col.id == *from) || !target.columns.iter().any(|col| col.id == *to) { continue; }
+            let id = format!("{}-{index}", source.id);
+            if fk.columns.len() == fk.target_columns.len()
+                && fk.columns.iter().zip(&fk.target_columns).all(|(a,b)|
+                    source.columns.iter().any(|c| c.id == *a) && target.columns.iter().any(|c| c.id == *b))
+            {
+                caption_columns.insert(id.clone(), fk.columns.clone());
+            }
             edges.push(GraphEdge {
-                id: format!("{}-{index}", source.id),
+                id,
                 from: GraphAnchor { node: source.id.clone(), column: Some(from.clone()) },
                 to: GraphAnchor { node: target.id.clone(), column: Some(to.clone()) },
                 label: None, selectable: false, selected: false,
@@ -106,6 +114,17 @@ fn er_graph(state: &AppState, database: &str, schema: &str) -> (GraphView, usize
         nodes.retain(|node| node.id.to_lowercase().contains(&filter));
         edges.retain(|edge| nodes.iter().any(|n| n.id == edge.from.node)
             && nodes.iter().any(|n| n.id == edge.to.node));
+    }
+    for edge in &mut edges {
+        // React fits authentic captions to the live horizontal clearance and
+        // shows them even with no selection/hover. Self loops have no gap.
+        if edge.from.node==edge.to.node { continue; }
+        let Some((a,b))=nodes.iter().find(|n| n.id==edge.from.node)
+            .zip(nodes.iter().find(|n| n.id==edge.to.node)) else { continue; };
+        let Some(columns)=caption_columns.get(&edge.id) else { continue; };
+        let gap=((a.position.x-b.position.x).abs()-ER_METRICS.width).max(0.0);
+        let caption=super::er::edge_labels::fit_edge_label(columns,gap);
+        if !caption.is_empty(){edge.label=Some(caption);}
     }
     let relationship_count = if unavailable { t("erDiagram.relationCountUnavailable").to_owned() }
         else if loading { t("erDiagram.loading").to_owned() }
@@ -168,6 +187,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         }),
         heading_fill: Some(theme.control_off), border: Some(theme.separator),
         edge: Some(rune::oklch(0.77, 0.115, 232.0)), column_count: true,
+        read_only_ports: true, relationship_label_tone: Some(theme.text_secondary),
         ..GraphDecorations::default()
     };
     let declared = decor.edge.unwrap_or(accent);
