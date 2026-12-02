@@ -109,10 +109,7 @@ impl SqlScopeDialect {
     /// comment forms that the parser treats as whitespace.
     pub fn verify_single_mutation(self, sql: &str) -> Result<(), &'static str> {
         let invalid = "The MCP query tool accepts one INSERT, UPDATE, or DELETE.";
-        if self == Self::MySql && sql.to_ascii_lowercase().contains("/*m!") {
-            return Err(invalid);
-        }
-        if self == Self::MySql && sql.contains("/*!") {
+        if self == Self::MySql && (sql.contains("/*!") || sql.to_ascii_lowercase().contains("/*m!")) {
             return Err(invalid);
         }
         let statements = self.parse(sql).map_err(|_| invalid)?;
@@ -173,13 +170,46 @@ pub fn validate_sql_scope(
     allowed_databases: &[String],
     allowed_namespaces: &[String],
 ) -> Result<SqlScopeTargets, String> {
+    validate_scope(
+        sql, dialect, default_database, default_namespace, allowed_databases, allowed_namespaces, true,
+    )
+}
+
+/// An unqualified INSERT, UPDATE or DELETE target may be a physical table
+/// even if a same-named CTE appears elsewhere in the statement. Resolve every
+/// relation explicitly instead of allowing a CTE alias to mask that target.
+pub fn validate_mutation_scope(
+    sql: &str,
+    dialect: SqlScopeDialect,
+    default_database: Option<&str>,
+    default_namespace: Option<&str>,
+    allowed_databases: &[String],
+    allowed_namespaces: &[String],
+) -> Result<SqlScopeTargets, String> {
+    validate_scope(
+        sql, dialect, default_database, default_namespace, allowed_databases, allowed_namespaces, false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_scope(
+    sql: &str,
+    dialect: SqlScopeDialect,
+    default_database: Option<&str>,
+    default_namespace: Option<&str>,
+    allowed_databases: &[String],
+    allowed_namespaces: &[String],
+    skip_cte_aliases: bool,
+) -> Result<SqlScopeTargets, String> {
     if dialect.family() == ScopeFamily::Database && !allowed_namespaces.is_empty() {
         return Err(
             "MCP SQL scope: this driver has no verifiable namespace level; namespace scope cannot be enforced"
                 .to_string(),
         );
     }
-    let targets = collect_sql_targets(sql, dialect, default_database, default_namespace)?;
+    let targets = collect_sql_targets(
+        sql, dialect, default_database, default_namespace, skip_cte_aliases,
+    )?;
     if !allowed_databases.is_empty() && targets.databases.is_empty() {
         return Err(
             "MCP SQL scope: the actual default database is unknown; refusing SQL".to_string(),
@@ -208,7 +238,7 @@ pub fn attempted_sql_targets(
     default_database: Option<&str>,
     default_namespace: Option<&str>,
 ) -> Option<SqlScopeTargets> {
-    collect_sql_targets(sql, dialect, default_database, default_namespace).ok()
+    collect_sql_targets(sql, dialect, default_database, default_namespace, true).ok()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,6 +261,7 @@ fn collect_sql_targets(
     dialect: SqlScopeDialect,
     default_database: Option<&str>,
     default_namespace: Option<&str>,
+    skip_cte_aliases: bool,
 ) -> Result<SqlScopeTargets, String> {
     let statements = match dialect.parse(sql) {
         Ok(statements) => statements,
@@ -306,7 +337,7 @@ fn collect_sql_targets(
         }
         // A CTE name is not a physical relation. It is skipped globally, which
         // can only be conservative: the CTE shadows a same-named table.
-        if parts.len() == 1 && collector.cte_names.contains(&fold(&parts[0])) {
+        if skip_cte_aliases && parts.len() == 1 && collector.cte_names.contains(&fold(&parts[0])) {
             continue;
         }
         insert_relation_target(
@@ -674,6 +705,20 @@ mod tests {
 
     fn dbs(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_string()).collect()
+    }
+
+    #[test]
+    fn mutation_scope_never_hides_a_physical_target_behind_a_same_named_cte() {
+        let sql = "INSERT INTO destination WITH destination AS (SELECT id FROM allowed.source) SELECT id FROM destination";
+        assert!(validate_mutation_scope(
+            sql,
+            SqlScopeDialect::PostgreSql,
+            Some("db"),
+            None,
+            &dbs(&["db"]),
+            &dbs(&["allowed"]),
+        )
+        .is_err());
     }
 
     #[test]

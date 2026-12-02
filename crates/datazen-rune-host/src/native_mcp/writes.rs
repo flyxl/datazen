@@ -14,7 +14,7 @@ use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::mcp::{
     application::mutation::execute_approved_mutation,
     approval::{approval_preview, McpApprovalDecision, McpApprovalPort},
-    sql_scope::{validate_sql_scope, SqlScopeDialect},
+    sql_scope::{validate_mutation_scope, SqlScopeDialect},
 };
 use datazen_driver_api::ConnectionConfig;
 use datazen_ui_api::native_approvals::ApprovalEvent;
@@ -104,9 +104,7 @@ impl WriteTool {
             .await
             .map_err(|_| "The MCP connection could not be loaded.")?
             .ok_or("The MCP connection could not be loaded.")?;
-        if profile.tunnel_id.is_some() {
-            return Err("This MCP tool does not support a separately saved tunnel.");
-        }
+        crate::live_tunnels::require_direct_native_connection(&profile)?;
         let dialect = SqlScopeDialect::from_driver_id(profile.database_type.as_str())
             .ok_or("The saved connection does not use a supported SQL dialect.")?;
         dialect.verify_single_mutation(&args.sql)?;
@@ -152,7 +150,7 @@ impl WriteTool {
             } else {
                 None
             };
-            let targets = validate_sql_scope(
+            let targets = validate_mutation_scope(
                 &args.sql,
                 dialect,
                 database,
