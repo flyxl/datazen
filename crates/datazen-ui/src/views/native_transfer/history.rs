@@ -220,7 +220,11 @@ mod tests {
 
     fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         let dark = cx.system_dark();
-        crate::views::tools_sync::tools_page(state, crate::ui::theme::app_theme(dark), dark)
+        let mut layer = Vec::new();
+        let page = crate::views::tools_sync::tools_page(
+            state, crate::ui::theme::app_theme(dark), dark, &mut layer,
+        );
+        rune_kit::root(page, layer)
     }
 
     fn click(rt: &mut Runtime<AppState>, key: &str) {

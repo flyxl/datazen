@@ -244,7 +244,9 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .body_scrollbar::<S>("migration-run-history")
             .on_close_tx_with_focused_enter(move |state: &mut S, _| close_action(state))
             .child(self.body(k, dark));
-        dialog.build(k, &mut out);
+        let mut panel_kit = k.clone();
+        panel_kit.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
+        dialog.build(&panel_kit, &mut out);
         out
     }
 
@@ -340,11 +342,11 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(4.0)
+                .gap(0.0)
                 .child(
                     text(format!("{} · {}", run.status, run.phase))
                         .key(format!("migration-run-status-{}", run.id))
-                        .font(k.ty.text_small)
+                        .font(k.ty.text_small.lh(16.0))
                         .color(k.c.text_base)
                         .spans(vec![Span::new(0, run.status.len()).weight(700.0)])
                         .wrap(),
@@ -352,7 +354,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                 .child(
                     text(format_last_connected(Some(&run.started_at)))
                         .key(format!("migration-run-time-{}", run.id))
-                        .font(k.ty.text_small)
+                        .font(k.ty.text_small.lh(16.0))
                         .color(k.c.text_muted),
                 ),
         );
@@ -370,9 +372,8 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         let display = rollback_display(run);
         let mut detail = col()
             .key("migration-run-detail")
-            .w_full()
             .min_w(0.0)
-            .gap(6.0)
+            .gap(0.0)
             .mx(12.0)
             .my(12.0)
             .radius(4.0)
@@ -386,7 +387,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                     run.outcome
                 ))
                 .key("migration-run-detail-outcome")
-                .font(k.ty.text_small)
+                .font(k.ty.text_small.lh(16.0))
                 .color(k.c.text_base)
                 .wrap(),
             )
@@ -399,7 +400,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                     run.conflict_count
                 ))
                 .key("migration-run-detail-counts")
-                .font(k.ty.text_small)
+                .font(k.ty.text_small.lh(16.0))
                 .color(k.c.text_base)
                 .wrap(),
             );
@@ -456,23 +457,19 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .key("migration-history-rollback-outcome")
             .w_full()
             .min_w(0.0)
-            .gap(6.0)
+            .gap(0.0)
             .center_y()
             // Rune has no data-* API; `label` mirrors data-outcome.
             .label(run.rollback_outcome.clone());
         wrap = wrap.child(
             text(format!("{}: ", t("migrationHistory.rollback")))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
+                .font(k.ty.text_small.lh(16.0))
+                .color(k.c.text_base),
         );
         wrap = wrap.child(
             text(display.label.clone())
                 .key("migration-history-rollback-label")
-                .font(if display.localized {
-                    k.ty.ui
-                } else {
-                    k.ty.text_small
-                })
+                .font(k.ty.text_small.lh(16.0))
                 .color(if display.uncertain {
                     k.c.warning.fg
                 } else {

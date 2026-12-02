@@ -176,7 +176,7 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
     panel
 }
 
-pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, root_layer: &mut Vec<El>) -> El {
     let transfer = &state.native_transfer;
     let mut tools = row()
         .gap(8.0)
@@ -211,15 +211,21 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     if state.native_tools_backup_open && state.supports_tools_backup() {
         return page.child(backup_section(state, theme));
     }
+    let title = match transfer.tool {
+        NativeTool::SchemaDiff => "common.schemaDiff",
+        NativeTool::SyncPreview => "common.dataSyncTitle",
+        NativeTool::Transfer => "common.dataTransfer",
+    };
+    let (title, history_layer) = history::header(state, theme, dark, t(title), None);
+    root_layer.extend(history_layer);
+    let page = page.child(title);
     match transfer.tool {
-        NativeTool::SchemaDiff => return schema_diff_view(page, state, theme, dark, None),
-        NativeTool::SyncPreview => return sync_preview_view(page, state, theme, dark, None),
+        NativeTool::SchemaDiff => return schema_diff_content(page, state, theme, dark),
+        NativeTool::SyncPreview => return sync_preview_content(page, state, theme, dark),
         NativeTool::Transfer => {}
     }
-    let (title, mut layer) = history::header(state, theme, dark, t("common.dataTransfer"), None);
-    let mut page = page
-        .child(title)
-        .child(label(
+    let mut layer = Vec::new();
+    let mut page = page.child(label(
             "native-transfer-scope",
             "Insert into an existing table. No schema changes or overwrites.",
             theme,

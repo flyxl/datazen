@@ -17,9 +17,9 @@ use rune::tok::{self, type_};
 use rune::{col, row, text, text_input, Color, Cx, El};
 use rune::{FileDialogOptions, TextEdit, Tx};
 
-pub fn tools_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub fn tools_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     if state.desktop.supports_native_transfer() {
-        return super::native_transfer::view(state, theme, dark);
+        return super::native_transfer::view(state, theme, dark, layer);
     }
     let entry = |key: &str, label: &str, tool: Tool, active: bool| {
         row()

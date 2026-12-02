@@ -69,7 +69,7 @@ pub fn page_body(
         Section::Connections => connection_list(state, theme, dark),
         Section::Workspace => workspace_body(state, theme, dark, layer),
         Section::Settings => settings_page(state, theme, dark, layer),
-        Section::Tools => tools_page(state, theme, dark),
+        Section::Tools => tools_page(state, theme, dark, layer),
         Section::Dashboards => dashboards_page(state, theme, dark),
         // T145: the workflow window's page port — the lite editor that stood
         // here until this port swapped the whole section.
