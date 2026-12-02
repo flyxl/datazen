@@ -485,6 +485,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
     dirty |= state.tick_global_query_history(now);
     dirty |= crate::native_result_message::poll(state, now);
+    dirty |= crate::native_app_archive::poll(state, tx);
     dirty |= state.expire_running_close_copy(now);
     let covered = state.app_approval_active() || shell_dialog_blocks_keys(state);
     dirty |= crate::shell_feedback::poll(state, now, tx, covered);
@@ -617,7 +618,8 @@ fn scroll_shell_dialog(state: &AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn shell_dialog_blocks_keys(state: &AppState) -> bool {
-    crate::native_result_message::active(state)
+    crate::native_app_archive::active(state)
+        || crate::native_result_message::active(state)
         || crate::views::navigator::connection_export_live::active(state)
         || state.running_close_request.is_some()
         || state.import_dialog_open

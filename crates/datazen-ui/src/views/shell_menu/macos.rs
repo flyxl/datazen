@@ -17,25 +17,24 @@ pub(crate) fn install_tools(mut app: App<AppState>, desktop: &dyn DesktopAdapter
         })
         .unwrap_or_default();
     let transfer = desktop.supports_native_transfer();
-    let tools = with_language(locale, || {
+    let menus = with_language(locale, || {
         supported_menus(
             MenuBarTheme::System,
             transfer,
             transfer && desktop.supports_native_backup(),
             false,
+            desktop.supports_native_app_archive(),
         )
-        .into_iter()
-        .find(|menu| menu.id == "tools")
     });
-    if let Some(tools) = tools {
-        for item in tools.items {
-            if item.separator {
-                app = app.menu_item(MenuItem::separator().menu(&tools.label));
-            } else if let Some(action) = tool_action(&item.id) {
+    for menu in menus {
+        for item in menu.items {
+            if menu.id == "tools" && item.separator {
+                app = app.menu_item(MenuItem::separator().menu(&menu.label));
+            } else if let Some(action) = native_action(&item.id) {
                 app = app.menu_item(
                     MenuItem::new(item.label, action)
                         .id(item.id)
-                        .menu(&tools.label),
+                        .menu(&menu.label),
                 );
             }
         }
@@ -43,8 +42,10 @@ pub(crate) fn install_tools(mut app: App<AppState>, desktop: &dyn DesktopAdapter
     app
 }
 
-fn tool_action(id: &str) -> Option<fn(&mut AppState, &mut Tx)> {
+fn native_action(id: &str) -> Option<fn(&mut AppState, &mut Tx)> {
     Some(match id {
+        "export-config" => |state, tx| dispatch(state, "export-config", tx),
+        "import-config" => |state, tx| dispatch(state, "import-config", tx),
         "schema-diff" => |state, tx| dispatch(state, "schema-diff", tx),
         "data-sync" => |state, tx| dispatch(state, "data-sync", tx),
         "data-transfer" => |state, tx| dispatch(state, "data-transfer", tx),

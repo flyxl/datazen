@@ -1,0 +1,142 @@
+"""Exercise app-data ZIPs from the stock DataZen Native File menu."""
+import argparse
+import json
+from pathlib import Path
+import sqlite3
+import unittest
+from zipfile import ZipFile
+
+import run as native
+from scenarios import IN_WINDOW_TOOLS_MENU, fixture, native_menu, tap, visible
+
+
+NOTICE = "result-message-dialog"
+
+
+class AppDataArchive(native.NativeJourneys):
+    def setUp(self):
+        super().setUp()
+        self.profile = self.root / "profile"
+        self.profile.mkdir()
+        self.store = self.profile / "connections.json"
+        self.env["DATAZEN_NATIVE_CONNECTIONS"] = str(self.store)
+        self.db = self.profile / "customers.sqlite"
+        fixture(self.store, self.db)
+        self.config = self.profile / "settings.json"
+        self.saved = {"ui": {"language": "en", "queryMaxRows": 37}}
+        self.config.write_text(json.dumps(self.saved), encoding="utf-8")
+        self.archive = self.root / "app-data.zip"
+        self.log = self.profile / "logs" / "fixture.log"
+        self.log.parent.mkdir(exist_ok=True)
+        self.log.write_text("fixture log\n", encoding="utf-8")
+
+    def menu(self, action):
+        if IN_WINDOW_TOOLS_MENU:
+            index = {"export-config": 2, "import-config": 3}[action]
+            return [tap(.5, "menu-bar-file-trigger"), tap(1.1, f"menu-bar-file-item{index}")]
+        return [native_menu(1.1, action)]
+
+    def pick(self, action, path):
+        return [*self.menu(action), {"t": 1.8, "type": "file-dialog", "path": str(path)}]
+
+    def add_encrypted_password(self):
+        rows = json.loads(self.store.read_text(encoding="utf-8"))["connections"]
+        rows[0]["password"] = "archive-fixture-password"
+        self.write_tcp_profiles(rows)
+        self.key = self.profile / ".key"
+        self.assertTrue(self.key.is_file())
+
+    def test_success_cancel_and_deferred_restore(self):
+        self.add_encrypted_password()
+        key_before = self.key.read_bytes()
+        stored_before = json.loads(self.store.read_text(encoding="utf-8"))
+        self.assertNotEqual(stored_before["connections"][0]["password"], "archive-fixture-password")
+
+        cancelled_picker = self.replay([
+            *self.menu("export-config"), {"t": 1.8, "type": "file-dialog-cancel"},
+        ], until=2.7, size="960x640")
+        self.assertFalse(visible(cancelled_picker, key=NOTICE))
+        self.assertFalse(self.archive.exists())
+
+        exported = self.replay(self.pick("export-config", self.archive), until=3.3, size="960x640")
+        self.assertTrue(visible(exported, key=NOTICE))
+        self.assertTrue(visible(exported, key="result-message-ok", within=NOTICE))
+        self.assertFalse(visible(exported, key="result-message-copy", within=NOTICE))
+        with ZipFile(self.archive) as archive:
+            self.assertEqual(json.loads(archive.read("settings.json")), self.saved)
+            self.assertEqual(json.loads(archive.read("connections.json")), stored_before)
+            self.assertNotIn(".key", archive.namelist())
+            self.assertNotIn("customers.sqlite", archive.namelist())
+            self.assertFalse(any(name.startswith("logs/") for name in archive.namelist()))
+
+        changed = {"ui": {"language": "en", "queryMaxRows": 92}}
+        self.config.write_text(json.dumps(changed), encoding="utf-8")
+        marker = self.profile / ".rune-app-restore"
+        review = self.pick("import-config", self.archive)
+        preview = self.replay(review, until=2.7, size="960x640")
+        self.assertTrue(visible(preview, key="app-data-restore-confirm"))
+        self.assertTrue(visible(preview, key="confirm-dialog-ok", within="app-data-restore-confirm"))
+        cancelled = self.replay([
+            *review, {"t": 2.55, "type": "key", "name": "Escape"},
+        ], until=3.3)
+        self.assertFalse(visible(cancelled, key="app-data-restore-confirm"))
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), changed)
+        self.assertFalse(marker.exists())
+
+        with sqlite3.connect(self.db) as database:
+            database.execute("CREATE TABLE archive_preserve (value TEXT)")
+            database.execute("INSERT INTO archive_preserve VALUES ('external')")
+        self.store.write_text('{"connections":[]}', encoding="utf-8")
+        prepared = self.replay([*review, tap(2.55, "confirm-dialog-ok")], until=3.8)
+        # The virtual desktop finishes a recording instead of exiting/relaunching.
+        self.assertTrue(visible(prepared, text="Restarting DataZen…"))
+        self.assertTrue(marker.is_dir())
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), changed)
+
+        restored = self.replay([], until=1.8, size="960x640")
+        self.assertTrue(visible(restored, key=NOTICE))
+        self.assertTrue(visible(restored, text="App data imported successfully.", within=NOTICE))
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), self.saved)
+        self.assertEqual(json.loads(self.store.read_text(encoding="utf-8")), stored_before)
+        self.assertEqual(self.key.read_bytes(), key_before)
+        self.assertEqual(self.log.read_text(encoding="utf-8"), "fixture log\n")
+        with sqlite3.connect(self.db) as database:
+            self.assertEqual(database.execute("SELECT value FROM archive_preserve").fetchone(), ("external",))
+        self.assertFalse(marker.exists())
+
+    def test_invalid_archive_and_key_mismatch_show_copyable_result(self):
+        self.add_encrypted_password()
+        self.replay(self.pick("export-config", self.archive), until=3.3)
+        malformed = self.root / "malformed.zip"
+        with ZipFile(malformed, "w") as archive:
+            archive.writestr("../outside.json", "{}")
+
+        for selected, message in [
+            (malformed, "The ZIP does not contain supported DataZen Native app data or is damaged."),
+            (self.archive, "DataZen could not decrypt saved credentials with the current encryption keys."),
+        ]:
+            self.key.write_bytes(b"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+            before = self.store.read_bytes()
+            failed = self.replay([
+                *self.pick("import-config", selected), tap(2.55, "confirm-dialog-ok"),
+            ], until=3.8, size="960x640")
+            self.assertTrue(visible(failed, text=message, within=NOTICE))
+            self.assertTrue(visible(failed, key="result-message-copy", within=NOTICE))
+            self.assertFalse((self.profile / ".rune-app-restore").exists())
+            self.assertFalse((self.profile / "outside.json").exists())
+            self.assertEqual(self.store.read_bytes(), before)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--artifacts", type=Path)
+    args, tests = parser.parse_known_args()
+    native.BINARY = args.binary.resolve(strict=True)
+    native.ARTIFACTS = args.artifacts
+    if native.ARTIFACTS:
+        native.ARTIFACTS.mkdir(parents=True, exist_ok=True)
+    unittest.main(argv=[__file__, *(tests or [
+        "AppDataArchive.test_success_cancel_and_deferred_restore",
+        "AppDataArchive.test_invalid_archive_and_key_mismatch_show_copyable_result",
+    ])], verbosity=2)

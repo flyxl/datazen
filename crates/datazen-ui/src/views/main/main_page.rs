@@ -90,6 +90,7 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if main_load_failed(state) {
         let mut layer = modal_layer(state, theme, dark);
         crate::native_result_message::mount(state, dark, &mut layer);
+        crate::native_app_archive::mount(state, dark, &mut layer);
         return col()
             .key("datazen-root")
             .w_full()
@@ -126,6 +127,7 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let page = connection_page(state, cx);
     let mut notices = Vec::new();
     crate::native_result_message::mount(state, dark, &mut notices);
+    crate::native_app_archive::mount(state, dark, &mut notices);
     page.children(notices).children(running_execution_close_host(state, dark))
 }
 

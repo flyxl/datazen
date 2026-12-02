@@ -104,6 +104,7 @@ fn menus(state: &AppState) -> Vec<MenuBarMenu> {
         state.desktop.supports_native_transfer(),
         state.supports_tools_backup(),
         state.has_query_shortcut_context(),
+        state.desktop.supports_native_app_archive(),
     )
 }
 
@@ -112,12 +113,14 @@ fn supported_menus(
     native_tools: bool,
     backup: bool,
     query_shortcuts: bool,
+    profile_archive: bool,
 ) -> Vec<MenuBarMenu> {
     let keep = |id: &str| match id {
         "new-connection" | "open-settings" | "theme-light" | "theme-dark" | "theme-system"
         | "workflow" | "dashboard" | "fullscreen" | "help-docs" | "help-report" => true,
         "schema-diff" | "data-sync" | "data-transfer" => native_tools,
         "import-connections" => true,
+        "export-config" | "import-config" => profile_archive,
         "backup" => backup,
         _ => false,
     };
@@ -194,7 +197,8 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
 // File pointer actions and their shortcuts must respect the same
 // foreground connection draft before opening another dialog.
 fn can_open_file_dialog(state: &AppState) -> bool {
-    state.connection_rename.is_none()
+    !crate::native_app_archive::active(state)
+        && state.connection_rename.is_none()
         && !state.connection_dialog_open
         && !state.import_dialog_open
         && !state.native_object_search_is_current()
@@ -241,6 +245,12 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
         MenuBarAction::EmitMenuAction(id) => match id.as_str() {
             "new-connection" if can_open_file_dialog(state) => state.open_connection_dialog(),
             "import-connections-file" if can_open_file_dialog(state) => state.open_import_dialog(),
+            "export-config" if can_open_file_dialog(state) => {
+                crate::native_app_archive::choose(state, crate::native_app_archive::Intent::Export, tx);
+            }
+            "import-config" if can_open_file_dialog(state) => {
+                crate::native_app_archive::choose(state, crate::native_app_archive::Intent::Import, tx);
+            }
             "open-settings" => state.open_settings(None),
             "workflow" => state.select(Section::Workflows),
             "dashboard" => state.select(Section::Dashboards),
