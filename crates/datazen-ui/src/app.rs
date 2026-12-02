@@ -400,7 +400,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let mut dirty = crate::views::home_copy_tick(state, now);
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     { dirty |= native_sync_window::poll_open(state, tx); }
-    dirty |= state.tick_global_query_history();
+    dirty |= state.tick_global_query_history(now);
     dirty |= state.poll_native_legacy_snippets();
     dirty |= crate::views::navigator::connection_export_live::poll(state, now, tx);
     dirty |= state.retire_unmounted_workflow_csv();
