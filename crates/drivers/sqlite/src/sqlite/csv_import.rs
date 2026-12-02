@@ -13,6 +13,7 @@ pub struct CsvImportTarget {
     pub identity: String,
     pub ddl: String,
     pub columns: Vec<String>,
+    pub column_types: Vec<String>,
 }
 
 impl SqliteDriver {
@@ -160,16 +161,18 @@ async fn inspect(
     .await
     .map_err(|_| "Could not read the SQLite target catalog.")?
     .ok_or("Choose an existing ordinary SQLite table with no triggers.")?;
-    let columns = sqlx::query_scalar(
-        "SELECT name FROM pragma_table_xinfo(?, 'main') WHERE hidden = 0 ORDER BY cid",
+    let (columns, column_types) = sqlx::query_as::<_, (String, String)>(
+        "SELECT name, type FROM pragma_table_xinfo(?, 'main') WHERE hidden = 0 ORDER BY cid",
     )
     .bind(table)
     .fetch_all(connection)
     .await
-    .map_err(|_| "Could not read the SQLite target columns.")?;
+    .map_err(|_| "Could not read the SQLite target columns.")?
+    .into_iter().unzip();
     Ok(CsvImportTarget {
         identity,
         ddl,
         columns,
+        column_types,
     })
 }

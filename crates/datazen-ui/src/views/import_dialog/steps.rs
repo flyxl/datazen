@@ -3,7 +3,7 @@
 //! mapping table/warnings, and the conflict-strategy / commit-mode settings.
 //! Preview, progress and result live in [`super::preview`].
 
-use rune::{col, icon, row, text, tok, El, TextCase};
+use rune::{col, icon, row, text, tok, El, ScrollSpec, TextCase};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use super::{
@@ -12,8 +12,9 @@ use super::{
 };
 use crate::components::connection::connection_import_fields::import_file_display_name;
 use crate::i18n::t;
-use crate::icons::{ICON_LOADER2, ICON_TABLE, ICON_X};
+use crate::icons::{ICON_ALERT_TRIANGLE, ICON_FILE_TEXT, ICON_LOADER2};
 use crate::ui::copyable::CopyableError;
+use crate::ui::dialog::focused_enter;
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 use crate::ui::toggle::{Checkbox, RadioGroup, RadioItem};
@@ -42,12 +43,18 @@ pub fn build_file_and_format<S: 'static>(
         .unwrap_or_else(|| t("import.selectFile").to_owned());
     let mut pick = Button::new(file_name)
         .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
-        .icon(&ICON_TABLE)
+        .control_size(ControlSize::Large)
+        .icon(&ICON_FILE_TEXT)
         .disabled(busy)
         .on_press(emit(on_action, ImportAction::PickFile));
     if !vm.parse_error_message.is_empty() && vm.file.is_none() {
         pick = pick.help(vm.parse_error_message.clone());
+    }
+    let pick_key = format!("{ROOT}-select-file");
+    let mut pick = pick.build(k).key(pick_key.clone());
+    if !busy {
+        let choose = emit(on_action, ImportAction::PickFile);
+        pick = focused_enter(pick, pick_key, move |state, _| choose(state));
     }
     let mut file_row = row()
         .key(format!("{ROOT}-file-row"))
@@ -55,7 +62,7 @@ pub fn build_file_and_format<S: 'static>(
         .gap(8.0)
         .flex_wrap()
         .center_y()
-        .child(pick.build(k).key(format!("{ROOT}-select-file")));
+        .child(pick);
 
     if let Some(format) = vm.format() {
         file_row = file_row.child(
@@ -63,24 +70,32 @@ pub fn build_file_and_format<S: 'static>(
                 .key(format!("{ROOT}-format"))
                 .font(tok::type_::LABEL)
                 .color(k.c.text_weak)
-                .text_case(TextCase::Uppercase),
+                .text_case(TextCase::Uppercase)
+                .px(8.0)
+                .py(2.0)
+                .radius(4.0)
+                .fill(k.c.layer_02),
         );
-        file_row = file_row.child(
-            Button::new(t("import.replaceFile"))
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .disabled(busy)
-                .on_press(emit(on_action, ImportAction::PickFile))
-                .build(k)
-                .key(format!("{ROOT}-replace-file")),
-        );
+        let replace_key = format!("{ROOT}-replace-file");
+        let mut replace = Button::new(t("import.replaceFile"))
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::Large)
+            .disabled(busy)
+            .on_press(emit(on_action, ImportAction::PickFile))
+            .build(k)
+            .key(replace_key.clone());
+        if !busy {
+            let choose = emit(on_action, ImportAction::PickFile);
+            replace = focused_enter(replace, replace_key, move |state, _| choose(state));
+        }
+        file_row = file_row.child(replace);
     }
 
     let options = match vm.format() {
-        Some(super::ImportFormat::Csv) => csv_options(vm, on_action, dark, layer),
-        Some(super::ImportFormat::Json) => encoding_only(vm, on_action, dark, layer),
-        Some(super::ImportFormat::Xlsx) => sheet_only(vm, on_action, dark, layer),
-        None => row().key(format!("{ROOT}-no-format")),
+        Some(super::ImportFormat::Csv) => Some(csv_options(vm, on_action, dark, layer)),
+        Some(super::ImportFormat::Json) => Some(encoding_only(vm, on_action, dark, layer)),
+        Some(super::ImportFormat::Xlsx) => Some(sheet_only(vm, on_action, dark, layer)),
+        None => None,
     };
     col()
         .key(format!("{ROOT}-file-section"))
@@ -88,7 +103,7 @@ pub fn build_file_and_format<S: 'static>(
         .min_w(0.0)
         .gap(8.0)
         .child(file_row)
-        .child(options)
+        .children(options)
 }
 
 fn csv_options<S: 'static>(
@@ -131,11 +146,12 @@ fn csv_options<S: 'static>(
             112.0,
             vm.open_select == OpenSelect::Encoding,
             OpenSelect::Encoding,
-            on_action,
+            if vm.sqlite_csv_only { &None } else { on_action },
             |value| ImportAction::SetEncoding(value.to_owned()),
             dark,
             layer,
         ),
+        dark,
     ));
     options = options.child(labelled(
         t("import.delimiter"),
@@ -154,15 +170,18 @@ fn csv_options<S: 'static>(
             vm.open_select == OpenSelect::Delimiter,
             OpenSelect::Delimiter,
             on_action,
-            |value| ImportAction::SetDelimiter(match value {
-                "," => super::Delimiter::Comma,
-                ";" => super::Delimiter::Semicolon,
-                "\t" => super::Delimiter::Tab,
-                _ => super::Delimiter::Auto,
-            }),
+            |value| {
+                ImportAction::SetDelimiter(match value {
+                    "," => super::Delimiter::Comma,
+                    ";" => super::Delimiter::Semicolon,
+                    "\t" => super::Delimiter::Tab,
+                    _ => super::Delimiter::Auto,
+                })
+            },
             dark,
             layer,
         ),
+        dark,
     ));
     options = options.child(labelled(
         t("import.quoteChar"),
@@ -180,6 +199,7 @@ fn csv_options<S: 'static>(
             dark,
             layer,
         ),
+        dark,
     ));
     options = options.child(labelled(
         t("import.emptyUnquotedAs"),
@@ -196,24 +216,31 @@ fn csv_options<S: 'static>(
             vm.open_select == OpenSelect::Empty,
             OpenSelect::Empty,
             on_action,
-            |value| ImportAction::SetEmptyUnquotedAs(match value {
-                "empty" => super::EmptyUnquotedAs::Empty,
-                _ => super::EmptyUnquotedAs::Null,
-            }),
+            |value| {
+                ImportAction::SetEmptyUnquotedAs(match value {
+                    "empty" => super::EmptyUnquotedAs::Empty,
+                    _ => super::EmptyUnquotedAs::Null,
+                })
+            },
             dark,
             layer,
         ),
+        dark,
     ));
 
     let first_row = vm.first_row_is_header;
     let mut header = Checkbox::new(format!("{ROOT}-first-row-header"), first_row)
+        .disabled(vm.sqlite_csv_only || busy(vm))
         .label(t("import.firstRowIsHeader"));
     if let Some(callback) = on_action.clone() {
-        header = header.on_toggle(move |s: &mut S| {
-            callback(s, ImportAction::SetFirstRowIsHeader(!first_row))
-        });
+        header = header
+            .on_toggle(move |s: &mut S| callback(s, ImportAction::SetFirstRowIsHeader(!first_row)));
     }
     options.child(header.build(k))
+}
+
+fn busy(vm: &ImportDialogVm) -> bool {
+    vm.phase == super::WizardPhase::Running
 }
 
 fn encoding_only<S: 'static>(
@@ -244,6 +271,7 @@ fn encoding_only<S: 'static>(
                 dark,
                 layer,
             ),
+            dark,
         ))
 }
 
@@ -285,11 +313,17 @@ fn sheet_only<S: 'static>(
                 dark,
                 layer,
             ),
+            dark,
         ))
 }
 
-fn labelled(label: &str, control: El) -> El {
-    row().gap(6.0).center_y().child(text(label).wrap()).child(control)
+fn labelled(label: &str, control: El, dark: bool) -> El {
+    let k = kit(dark);
+    row()
+        .gap(6.0)
+        .center_y()
+        .child(text(label).font(k.ty.text_xsmall).color(k.c.text_weak))
+        .child(control)
 }
 
 /// Target table + match mode, target-column diagnostics, the mapping table
@@ -302,7 +336,10 @@ pub fn build_target_and_mapping<S: 'static>(
     layer: &mut Vec<El>,
 ) -> El {
     let k = kit(dark);
-    let has_columns = vm.parsed.as_ref().is_some_and(|parsed| !parsed.columns.is_empty());
+    let has_columns = vm
+        .parsed
+        .as_ref()
+        .is_some_and(|parsed| !parsed.columns.is_empty());
     if !has_columns {
         return row().key(format!("{ROOT}-no-target"));
     }
@@ -335,16 +372,26 @@ pub fn build_target_and_mapping<S: 'static>(
     }
 
     if let (Some(plan), Some(targets)) = (vm.mapping_plan(), vm.targets.columns.as_ref()) {
-        section = section.child(build_mapping_table(vm, &plan, targets, on_action, dark, layer));
+        section = section.child(build_mapping_table(
+            vm, &plan, targets, on_action, dark, layer,
+        ));
         section = section.child(
             text(
                 t("import.summary")
-                    .replace("{sources}", &vm.parsed.as_ref().map_or(0, |p| p.columns.len()).to_string())
+                    .replace(
+                        "{sources}",
+                        &vm.parsed
+                            .as_ref()
+                            .map_or(0, |p| p.columns.len())
+                            .to_string(),
+                    )
                     .replace("{mapped}", &plan.mapped_count().to_string())
                     .replace("{skipped}", &plan.skipped_count().to_string())
                     .replace("{unwritten}", &plan.untargeted.len().to_string()),
             )
             .key("import-summary")
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_muted)
             .wrap(),
         );
         if !plan.conflicts.is_empty() {
@@ -358,7 +405,8 @@ pub fn build_target_and_mapping<S: 'static>(
                 "import-conflict-warning",
                 format!(
                     "{} {}",
-                    t("import.conflictWarning").replace("{count}", &plan.conflicts.len().to_string()),
+                    t("import.conflictWarning")
+                        .replace("{count}", &plan.conflicts.len().to_string()),
                     detail
                 ),
                 dark,
@@ -413,44 +461,51 @@ fn build_target_controls<S: 'static>(
         .gap(8.0)
         .flex_wrap()
         .center_y();
-    row = row.child(labelled(t("import.targetTable"), {
-        if vm.table_options.is_empty() {
-            let mut field = TextField::new(format!("{ROOT}-target-table"), &vm.target_table_edit)
-                .height(28.0)
-                .width(224.0)
-                .placeholder(t("import.tableNamePlaceholder"));
-            if let Some(vm_edit) = vm_edit.clone() {
-                field = field.on_edit(move |s: &mut S| &mut vm_edit(s).target_table_edit);
+    row = row.child(labelled(
+        t("import.targetTable"),
+        {
+            if vm.table_options.is_empty() {
+                let mut field =
+                    TextField::new(format!("{ROOT}-target-table"), &vm.target_table_edit)
+                        .height(28.0)
+                        .width(224.0)
+                        .placeholder(t("import.tableNamePlaceholder"));
+                if let Some(vm_edit) = vm_edit.clone() {
+                    field = field.on_edit(move |s: &mut S| &mut vm_edit(s).target_table_edit);
+                } else {
+                    field = field.disabled(true);
+                }
+                field.build(dark)
             } else {
-                field = field.disabled(true);
+                let labels: Vec<String> =
+                    vm.table_options.iter().map(|o| o.label.clone()).collect();
+                let values: Vec<String> =
+                    vm.table_options.iter().map(|o| o.value.clone()).collect();
+                let current_label = vm
+                    .table_options
+                    .iter()
+                    .find(|o| o.value == vm.target_table)
+                    .map(|o| o.label.clone())
+                    .unwrap_or_default();
+                make_select(
+                    &format!("{ROOT}-target-table"),
+                    &labels,
+                    &values,
+                    &vm.target_table,
+                    t("import.targetTable"),
+                    224.0,
+                    vm.open_select == OpenSelect::TargetTable,
+                    OpenSelect::TargetTable,
+                    if vm.sqlite_csv_only { &None } else { on_action },
+                    |value| ImportAction::SetTargetTable(value.to_owned()),
+                    dark,
+                    layer,
+                )
+                .label(current_label)
             }
-            field.build(dark)
-        } else {
-            let labels: Vec<String> = vm.table_options.iter().map(|o| o.label.clone()).collect();
-            let values: Vec<String> = vm.table_options.iter().map(|o| o.value.clone()).collect();
-            let current_label = vm
-                .table_options
-                .iter()
-                .find(|o| o.value == vm.target_table)
-                .map(|o| o.label.clone())
-                .unwrap_or_default();
-            make_select(
-                &format!("{ROOT}-target-table"),
-                &labels,
-                &values,
-                &vm.target_table,
-                t("import.targetTable"),
-                224.0,
-                vm.open_select == OpenSelect::TargetTable,
-                OpenSelect::TargetTable,
-                on_action,
-                |value| ImportAction::SetTargetTable(value.to_owned()),
-                dark,
-                layer,
-            )
-            .label(current_label)
-        }
-    }));
+        },
+        dark,
+    ));
     let modes = strings(&["auto", "name", "position"]);
     let mode_labels = vec![
         t("import.matchMode.auto").to_owned(),
@@ -472,15 +527,18 @@ fn build_target_controls<S: 'static>(
             176.0,
             vm.open_select == OpenSelect::MatchMode,
             OpenSelect::MatchMode,
-            on_action,
-            |value| ImportAction::SetMappingMode(match value {
-                "name" => MappingMode::Name,
-                "position" => MappingMode::Position,
-                _ => MappingMode::Auto,
-            }),
+            if vm.sqlite_csv_only { &None } else { on_action },
+            |value| {
+                ImportAction::SetMappingMode(match value {
+                    "name" => MappingMode::Name,
+                    "position" => MappingMode::Position,
+                    _ => MappingMode::Auto,
+                })
+            },
             dark,
             layer,
         ),
+        dark,
     ))
 }
 
@@ -498,15 +556,23 @@ fn build_mapping_table<S: 'static>(
         .w_full()
         .min_w(0.0)
         .border(1.0, k.c.border_muted)
-        .radius(6.0);
+        .radius(6.0)
+        .max_h(224.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
     table = table.child(
         row()
             .key(format!("{ROOT}-mapping-header"))
             .w_full()
-            .gap(8.0)
-            .child(cell(t("import.sourceColumn"), true, dark))
-            .child(cell(t("import.targetColumn"), true, dark))
-            .child(cell(t("import.sampleValue"), true, dark)),
+            .h(28.0)
+            .center_y()
+            .fill(k.c.layer_02)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
+            .sticky_top(0.0)
+            .child(mapping_cell(t("import.sourceColumn"), 0.275, true, dark))
+            .child(mapping_cell(t("import.targetColumn"), 0.56, true, dark))
+            .child(mapping_cell(t("import.sampleValue"), 0.165, true, dark)),
     );
     for entry in &plan.entries {
         let sample = vm
@@ -522,9 +588,11 @@ fn build_mapping_table<S: 'static>(
             .unwrap_or_else(|| "—".to_owned());
         let none_label = t("import.dontImport").to_owned();
         let labels: Vec<String> = std::iter::once(none_label)
-            .chain(targets.iter().map(|column| {
-                format!("{} ({})", column.name, column.data_type)
-            }))
+            .chain(
+                targets
+                    .iter()
+                    .map(|column| format!("{} ({})", column.name, column.data_type)),
+            )
             .collect();
         let mut values = vec!["__none__".to_owned()];
         values.extend(targets.iter().map(|column| column.name.clone()));
@@ -542,10 +610,14 @@ fn build_mapping_table<S: 'static>(
             192.0,
             matches!(&vm.open_select, OpenSelect::Override(name) if name == &source),
             OpenSelect::Override(source.clone()),
-            on_action,
+            if vm.sqlite_csv_only { &None } else { on_action },
             move |value| ImportAction::SetOverride {
                 source: source.clone(),
-                target: if value == "__none__" { None } else { Some(value.to_owned()) },
+                target: if value == "__none__" {
+                    None
+                } else {
+                    Some(value.to_owned())
+                },
             },
             dark,
             layer,
@@ -554,26 +626,32 @@ fn build_mapping_table<S: 'static>(
             row()
                 .key(format!("{ROOT}-mapping-row-{}", entry.source))
                 .w_full()
-                .gap(8.0)
+                .h(32.0)
                 .center_y()
-                .child(cell(entry.source.clone(), false, dark))
-                .child(select)
-                .child(cell(sample, false, dark)),
+                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
+                .child(mapping_cell(entry.source.clone(), 0.275, false, dark))
+                .child(row().w_frac(0.56).min_w(0.0).px(8.0).child(select))
+                .child(mapping_cell(sample, 0.165, false, dark)),
         );
     }
     table
 }
 
-fn cell(content: impl Into<String>, header: bool, dark: bool) -> El {
-    let mut el = text(content).grow(1.0).min_w(0.0).wrap();
-    if header {
-        el = el.color(kit(dark).c.text_weak);
-    }
-    el
+fn mapping_cell(content: impl Into<String>, width: f32, header: bool, dark: bool) -> El {
+    let k = kit(dark);
+    let (font, ink) = if header {
+        (k.ty.text_xsmall_medium, k.c.text_weak)
+    } else {
+        (k.ty.text_xsmall, k.c.text_base)
+    };
+    row()
+        .w_frac(width)
+        .min_w(0.0)
+        .px(8.0)
+        .child(text(content).w_full().font(font).color(ink).truncate())
 }
 
-/// React's warning banners: same text/keys, kit warning tokens. The upstream
-/// AlertTriangle glyph is not in the registry; a registry X stands in.
+/// Warning banners use the theme's warning tokens and the shared alert glyph.
 fn warning(key: &str, message: String, dark: bool) -> El {
     let k = kit(dark);
     row()
@@ -583,8 +661,13 @@ fn warning(key: &str, message: String, dark: bool) -> El {
         .center_y()
         .border(1.0, k.c.warning.border)
         .radius(6.0)
-        .child(icon(&ICON_X, 14.0).color(k.c.warning.icon))
-        .child(text(message).key(format!("{key}-text")).color(k.c.warning.fg).wrap())
+        .child(icon(&ICON_ALERT_TRIANGLE, 14.0).color(k.c.warning.icon))
+        .child(
+            text(message)
+                .key(format!("{key}-text"))
+                .color(k.c.warning.fg)
+                .wrap(),
+        )
 }
 
 /// The two radio groups from React's execution-settings section. Only shown
@@ -594,52 +677,92 @@ pub fn build_execution<S: 'static>(
     on_action: &Option<ImportActionFn<S>>,
     dark: bool,
 ) -> El {
-    let has_rows = vm.parsed.as_ref().is_some_and(|parsed| !parsed.rows.is_empty());
+    let has_rows = vm
+        .parsed
+        .as_ref()
+        .is_some_and(|parsed| !parsed.rows.is_empty());
     if !has_rows || vm.phase != super::WizardPhase::Config || vm.targets.columns.is_none() {
         return row().key(format!("{ROOT}-no-execution"));
     }
     let k = kit(dark);
     let on_error = RadioGroup::new(format!("{ROOT}-conflict-strategy"))
+        .spacing(4.0, 4.0)
         .label(t("import.conflictStrategy"))
         .item(
-            RadioItem::new(t("import.conflictStrategy.stop"), vm.on_error == super::OnError::Stop)
-                .on_select(press(on_action, ImportAction::SetOnError(super::OnError::Stop))),
+            RadioItem::new(
+                t("import.conflictStrategy.stop"),
+                vm.on_error == super::OnError::Stop,
+            )
+            .on_select(press(
+                on_action,
+                ImportAction::SetOnError(super::OnError::Stop),
+            )),
         )
         .item(
-            RadioItem::new(t("import.conflictStrategy.skip"), vm.on_error == super::OnError::Skip)
-                .on_select(press(on_action, ImportAction::SetOnError(super::OnError::Skip))),
+            RadioItem::new(
+                t("import.conflictStrategy.skip"),
+                vm.on_error == super::OnError::Skip,
+            )
+            .disabled(vm.sqlite_csv_only)
+            .on_select(press(
+                on_action,
+                ImportAction::SetOnError(super::OnError::Skip),
+            )),
         );
 
     let commit = RadioGroup::new(format!("{ROOT}-commit-mode"))
+        .spacing(4.0, 4.0)
         .label(t("import.commitMode"))
         .item(
             RadioItem::new(
                 t("import.commitMode.transaction"),
                 vm.commit_mode == super::CommitMode::Transaction,
             )
-            .on_select(press(on_action, ImportAction::SetCommitMode(super::CommitMode::Transaction))),
+            .on_select(press(
+                on_action,
+                ImportAction::SetCommitMode(super::CommitMode::Transaction),
+            )),
         )
         .item(
             RadioItem::new(
                 t("import.commitMode.autocommit"),
                 vm.commit_mode == super::CommitMode::Autocommit,
             )
-            .on_select(press(on_action, ImportAction::SetCommitMode(super::CommitMode::Autocommit))),
+            .disabled(vm.sqlite_csv_only)
+            .on_select(press(
+                on_action,
+                ImportAction::SetCommitMode(super::CommitMode::Autocommit),
+            )),
         );
-    let note = if vm.commit_mode == super::CommitMode::Transaction {
-        t("import.transactionNote")
+    let note = t(if vm.commit_mode == super::CommitMode::Transaction {
+        "import.transactionNote"
     } else {
-        t("import.autocommitNote")
-    };
-    col()
+        "import.autocommitNote"
+    });
+    row()
         .key(format!("{ROOT}-execution"))
         .w_full()
-        .gap(8.0)
-        .child(row().w_full().gap(16.0).flex_wrap().child(on_error.build(k)).child(commit.build(k)))
-        .child(text(note).color(k.c.text_weak).wrap())
+        .gap(12.0)
+        .child(on_error.build(k).grow(1.0).min_w(0.0))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(4.0)
+                .child(commit.build(k))
+                .child(
+                    text(note)
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                ),
+        )
 }
 
-fn press<S: 'static>(on_action: &Option<ImportActionFn<S>>, action: ImportAction) -> impl Fn(&mut S) + Clone {
+fn press<S: 'static>(
+    on_action: &Option<ImportActionFn<S>>,
+    action: ImportAction,
+) -> impl Fn(&mut S) + Clone {
     emit(on_action, action)
 }
 

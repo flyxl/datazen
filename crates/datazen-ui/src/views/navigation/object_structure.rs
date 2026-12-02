@@ -436,6 +436,16 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if let Some(item) = batch_item(state, request) {
         menu = menu.item(item);
     }
+    if matches!(&request.target, Target::Table(target) if crate::views::native_table_import::available(state, target)) {
+        let import = request.lease.clone();
+        menu = menu.item(Item::new(t("common.importData")).on_select_tx(move |state, tx| {
+            let Some(request) = consume(state, &import).filter(|request| current(state, request))
+                else { return; };
+            if let Target::Table(target) = request.target {
+                crate::views::native_table_import::open(state, target, request.opener, tx);
+            }
+        }));
+    }
     let _ = menu
         .on_close(move |state| { let _ = consume(state, &close); })
         .build(kit(dark), layer);

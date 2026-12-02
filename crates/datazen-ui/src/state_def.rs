@@ -423,6 +423,7 @@ pub struct AppState {
     pub import_target: TextEdit,
     pub import_error: Option<String>,
     pub(crate) native_csv: crate::native_csv_state::NativeCsvState,
+    pub(crate) table_csv_import: crate::views::native_table_import::TableImport,
     /// The backup job and its last snapshot.
     pub(crate) backup_picker_open: bool,
     pub backup_job: Option<u64>,
@@ -888,6 +889,7 @@ impl Default for AppState {
             import_target: TextEdit::new(String::new()),
             import_error: None,
             native_csv: Default::default(),
+            table_csv_import: Default::default(),
             backup_picker_open: false,
             backup_job: None,
             backup_snapshot: None,

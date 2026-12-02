@@ -479,6 +479,23 @@ struct LiveSession {
     read_only: bool,
 }
 
+fn csv_opened_identity(
+    live: &Mutex<LiveSession>, choice: &CsvImportChoice,
+) -> Result<Option<String>, String> {
+    let Some(target) = &choice.bound_table else { return Ok(None); };
+    let current = live.lock().map_err(|_| bound_structure::STALE)?;
+    if current.read_only {
+        return Err("The CSV import target is read-only.".into());
+    }
+    if target.connection != choice.connection_id || target.table != choice.table
+        || target.database != "main" || target.schema != "main"
+        || bound_structure::resolve(target, &current).is_none() || bound_structure::is_view(target, &current)
+    {
+        return Err(bound_structure::STALE.into());
+    }
+    current.sqlite_backup_identity.clone().map(Some).ok_or_else(|| bound_structure::STALE.into())
+}
+
 /// Snapshot the SQL session at host dispatch. Include the driver handle
 /// identity as well as generation so a same-ID successor is not conflated
 /// with the original pool.
@@ -1507,11 +1524,15 @@ impl LiveAdapter {
                             HostAnswer::NativeTransferRead { epoch, side, result }
                         }
                         HostJob::ReviewNativeCsv { epoch, choice } => {
-                            let result = runtime.block_on(live_csv_import::review(&worker_service, choice));
+                            let result = csv_opened_identity(&worker_session, &choice).and_then(|identity| {
+                                runtime.block_on(live_csv_import::review(&worker_service, choice, identity.as_deref()))
+                            });
                             HostAnswer::NativeCsvReviewed { epoch, result }
                         }
                         HostJob::AppendNativeCsv { epoch, review } => {
-                            let result = runtime.block_on(live_csv_import::append(&worker_service, review));
+                            let result = csv_opened_identity(&worker_session, &review.choice).and_then(|identity| {
+                                runtime.block_on(live_csv_import::append(&worker_service, review, identity.as_deref()))
+                            });
                             HostAnswer::NativeCsvAppended { epoch, result }
                         }
                         HostJob::PreviewNativeSync { epoch, request } => {

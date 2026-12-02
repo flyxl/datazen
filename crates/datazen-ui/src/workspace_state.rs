@@ -1138,10 +1138,18 @@ impl AppState {
                 self.finish_native_transfer_worker(epoch, result);
             }
             AdapterDelivery::NativeCsvReviewed { epoch, result } => {
-                self.csv_reviewed(epoch, result);
+                if crate::views::native_table_import::owns_delivery(self, epoch) {
+                    crate::views::native_table_import::reviewed(self, result);
+                } else {
+                    self.csv_reviewed(epoch, result);
+                }
             }
             AdapterDelivery::NativeCsvAppended { epoch, result } => {
-                self.csv_appended(epoch, result);
+                if crate::views::native_table_import::owns_delivery(self, epoch) {
+                    crate::views::native_table_import::appended(self, result);
+                } else {
+                    self.csv_appended(epoch, result);
+                }
             }
             AdapterDelivery::NativeSyncPreviewed { epoch, result } => {
                 self.native_transfer.sync_completed(epoch, result);

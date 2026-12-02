@@ -3,9 +3,9 @@
 //! finished-run report (completed / stopped / cancelled, per-row failures and
 //! the refresh-failed notice).
 
-use rune::{col, rich, row, text, El, Span, TextStyle};
+use rune::{col, rich, row, text, El, Span};
 
-use super::{ImportDialogVm, ImportRunResult, PREVIEW_ROWS, ROOT, RunStatus};
+use super::{ImportDialogVm, ImportRunResult, RunStatus, PREVIEW_ROWS, ROOT};
 use crate::i18n::t;
 use crate::icons::ICON_X;
 use crate::ui::copyable::CopyableError;
@@ -27,23 +27,29 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
         .replace("{count}", &count.to_string())
         .replace("{total}", &parsed.rows.len().to_string());
 
-    let mut table = col()
-        .key("import-preview")
-        .w_full()
-        .min_w(0.0)
-        .border(1.0, k.c.border_muted)
-        .radius(6.0);
+    let width = rune::memo::layout_size("import-preview").map_or(728.0, |[width, _]| width);
+    let mut table = col().w(width.max(parsed.columns.len() as f32 * 76.0));
     let mut header = row()
         .key(format!("{ROOT}-preview-header"))
         .w_full()
-        .gap(8.0);
+        .h(28.0)
+        .fill(k.c.layer_02)
+        .sticky_top(0.0);
     for column in &parsed.columns {
         header = header.child(
-            text(column.clone())
+            row()
                 .grow(1.0)
                 .min_w(0.0)
-                .font(TextStyle::new(12.0, 600.0))
-                .color(k.c.text_weak),
+                .px(8.0)
+                .center_y()
+                .border_sides([0.0, 1.0, 1.0, 0.0], k.c.border_muted)
+                .child(
+                    text(column.clone())
+                        .w_full()
+                        .truncate()
+                        .font(k.ty.text_xsmall_medium)
+                        .color(k.c.text_weak),
+                ),
         );
     }
     table = table.child(header);
@@ -51,7 +57,12 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
         let mut body = row()
             .key(format!("{ROOT}-preview-row-{r}"))
             .w_full()
-            .gap(8.0);
+            .h(24.0)
+            .fill(if r % 2 == 0 {
+                k.c.surface_base
+            } else {
+                k.c.surface_weak
+            });
         for c in 0..parsed.columns.len() {
             let cell = values.get(c).cloned().unwrap_or(super::CellValue::Null);
             let content = if cell.is_null() {
@@ -60,11 +71,19 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
                 text(cell.display())
             }
             .key(format!("{ROOT}-preview-cell-{r}-{c}"))
-            .grow(1.0)
-            .min_w(0.0)
-            .wrap()
+            .w_full()
+            .truncate()
+            .font(k.ty.text_xsmall)
             .color(k.c.text_weak);
-            body = body.child(content);
+            body = body.child(
+                row()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .px(8.0)
+                    .center_y()
+                    .border_sides([0.0, 1.0, 1.0, 0.0], k.c.border_muted)
+                    .child(content),
+            );
         }
         table = table.child(body);
     }
@@ -73,8 +92,23 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
         .w_full()
         .min_w(0.0)
         .gap(6.0)
-        .child(text(label).color(k.c.text_weak).wrap())
-        .child(table)
+        .child(
+            text(label)
+                .font(k.ty.text_xsmall_medium)
+                .color(k.c.text_weak)
+                .wrap(),
+        )
+        .child(
+            col()
+                .key("import-preview")
+                .w_full()
+                .min_w(0.0)
+                .max_h(176.0)
+                .border(1.0, k.c.border_muted)
+                .radius(6.0)
+                .scroll_xy()
+                .child(table),
+        )
 }
 
 /// React `busy && progress` — shown only while running.
@@ -95,7 +129,12 @@ pub fn build_progress(vm: &ImportDialogVm, dark: bool) -> Option<El> {
             .min_w(0.0)
             .border(1.0, k.c.border_muted)
             .radius(6.0)
-            .child(text(message).key(format!("{ROOT}-progress-text")).color(k.c.text_base).wrap()),
+            .child(
+                text(message)
+                    .key(format!("{ROOT}-progress-text"))
+                    .color(k.c.text_base)
+                    .wrap(),
+            ),
     )
 }
 
@@ -114,8 +153,8 @@ pub fn build_result<S: 'static>(vm: &ImportDialogVm, dark: bool) -> Option<El> {
         .child(status_banner::<S>(result, dark));
 
     if !result.failed_rows.is_empty() {
-        let label = t("import.result.failedRows")
-            .replace("{count}", &result.failed_rows.len().to_string());
+        let label =
+            t("import.result.failedRows").replace("{count}", &result.failed_rows.len().to_string());
         let mut table = col()
             .key(format!("{ROOT}-failed-rows"))
             .w_full()
@@ -138,13 +177,24 @@ pub fn build_result<S: 'static>(vm: &ImportDialogVm, dark: bool) -> Option<El> {
                     .gap(8.0)
                     .child(text((failure.row_index + 1).to_string()).w(32.0))
                     .child(
-                        text(failure.source_line.map_or_else(|| "—".to_owned(), |line| line.to_string()))
-                            .w(96.0),
+                        text(
+                            failure
+                                .source_line
+                                .map_or_else(|| "—".to_owned(), |line| line.to_string()),
+                        )
+                        .w(96.0),
                     )
-                    .child(text(failure.message.clone()).grow(1.0).min_w(0.0).color(k.c.danger.fg)),
+                    .child(
+                        text(failure.message.clone())
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .color(k.c.danger.fg),
+                    ),
             );
         }
-        section = section.child(text(label).color(k.c.text_weak).wrap()).child(table);
+        section = section
+            .child(text(label).color(k.c.text_weak).wrap())
+            .child(table);
     }
 
     if vm.refresh_failed {
@@ -209,5 +259,10 @@ fn warning(message: String, dark: bool) -> El {
         .border(1.0, k.c.warning.border)
         .radius(6.0)
         .child(rune::icon(&ICON_X, 14.0).color(k.c.warning.icon))
-        .child(text(message).key(format!("{ROOT}-refresh-failed-text")).color(k.c.warning.fg).wrap())
+        .child(
+            text(message)
+                .key(format!("{ROOT}-refresh-failed-text"))
+                .color(k.c.warning.fg)
+                .wrap(),
+        )
 }

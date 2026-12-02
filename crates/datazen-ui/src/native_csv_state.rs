@@ -16,6 +16,7 @@ pub(crate) struct NativeCsvState {
     pub inserted: Option<usize>,
     pending: Option<Pending>,
     epoch: u32,
+    next_epoch: u32,
 }
 
 impl NativeCsvState {
@@ -25,6 +26,11 @@ impl NativeCsvState {
 }
 
 impl AppState {
+    pub(crate) fn next_csv_epoch(&mut self) -> u32 {
+        self.native_csv.next_epoch = self.native_csv.next_epoch.wrapping_add(1);
+        self.native_csv.next_epoch
+    }
+
     pub(crate) fn pick_csv_profile(&mut self, id: &str) {
         if self.import_step == 1 && !self.native_csv.busy() {
             self.native_csv.profile = Some(id.to_owned());
@@ -44,8 +50,10 @@ impl AppState {
             connection_id,
             source_path: self.import_source.text.trim().to_owned(),
             table: self.import_target.text.trim().to_owned(),
+            options: datazen_ui_api::CsvParseOptions { delimiter: ",".into(), ..Default::default() },
+            bound_table: None,
         };
-        self.native_csv.epoch = self.native_csv.epoch.wrapping_add(1);
+        self.native_csv.epoch = self.next_csv_epoch();
         self.native_csv.pending = Some(Pending::Review);
         self.native_csv.review = None;
         self.import_step = 2;
@@ -88,7 +96,7 @@ impl AppState {
         let Some(review) = self.native_csv.review.take() else {
             return;
         };
-        self.native_csv.epoch = self.native_csv.epoch.wrapping_add(1);
+        self.native_csv.epoch = self.next_csv_epoch();
         self.native_csv.pending = Some(Pending::Append);
         let epoch = self.native_csv.epoch;
         if !self

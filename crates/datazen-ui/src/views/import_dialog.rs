@@ -1,25 +1,12 @@
-//! `ImportDialog`, ported 1:1 from
-//! `packages/frontend/src/windows/connection/ImportDialog.tsx` (DBR-01).
+//! Table import form based on `packages/frontend/src/windows/connection/ImportDialog.tsx`.
 //!
 //! React is a wizard with five surfaces in one dialog: file/format options,
 //! target table + column mapping, a preview with diagnostics, conflict/commit
 //! settings, and a batched execution report. The Rune port keeps that whole
 //! structure as a host-owned [`ImportDialogVm`] and emits [`ImportAction`]s;
 //! the host picks files, parses them, loads target columns and runs the import
-//! through its own ports, then feeds the results back into the VM. No fake
-//! IPC, no threads, no giant SQL string built here.
-//!
-//! ## Reuse / removal stages
-//!
-//! * `lib/importMapping.ts` is ported verbatim in [`mapping`] (pure) and stays.
-//! * `lib/importData.ts` / `lib/importExecution.ts` and the IPC commands have
-//!   no Rune port: the host parses and executes, feeding [`ImportParseResult`]
-//!   / [`ImportRunResult`] into the VM. Remove that boundary when those ports
-//!   land and the dialog can own its pipeline.
-//! * React's `AlertTriangle` / `FileText` glyphs are not in the Rune icon
-//!   registry. Warning banners keep their text, keys and palette tokens; the
-//!   file button reuses the registry's table glyph. Swap them when the shared
-//!   icon task adds those two glyphs.
+//! through its own ports, then feeds the results back into the VM. The native
+//! Navigator uses this form with the bounded SQLite CSV worker.
 //!
 //! ## Keys
 //!
@@ -28,11 +15,11 @@
 //! `import-mapping-table`, `import-summary`, `import-conflict-warning`,
 //! `import-duplicate-warning`, `import-preview`, `import-progress`,
 //! `import-result`. Added keys are prefixed `import-` and documented at each
-//! builder. All copy uses exact locale-pack keys; no new key is invented.
+//! builder.
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit};
+use rune::{col, text, El, TextEdit};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
@@ -331,6 +318,9 @@ pub enum OpenSelect {
 #[allow(dead_code)] // VM surface; owned by the host until the panel store lands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportDialogVm {
+    /// The native SQLite appends are scoped to one table and exact CSV headers.
+    pub sqlite_csv_only: bool,
+    pub body_height_limit: Option<f32>,
     pub file: Option<LoadedFile>,
     pub encoding: String,
     pub delimiter: Delimiter,
@@ -360,6 +350,8 @@ pub struct ImportDialogVm {
 impl Default for ImportDialogVm {
     fn default() -> Self {
         Self {
+            sqlite_csv_only: false,
+            body_height_limit: None,
             file: None,
             encoding: "utf-8".to_owned(),
             delimiter: Delimiter::Auto,
@@ -423,6 +415,17 @@ impl ImportDialogVm {
         }
         let targets = self.targets.columns.as_ref()?;
         let target_names: Vec<String> = targets.iter().map(|column| column.name.clone()).collect();
+        if self.sqlite_csv_only {
+            return Some(MappingPlan {
+                entries: parsed.columns.iter().map(|name| MappingEntry {
+                    source: name.clone(),
+                    target: target_names.contains(name).then(|| name.clone()),
+                }).collect(),
+                unmapped: parsed.columns.iter().filter(|name| !target_names.contains(name)).cloned().collect(),
+                untargeted: target_names.into_iter().filter(|name| !parsed.columns.contains(name)).collect(),
+                conflicts: Vec::new(),
+            });
+        }
         Some(plan_import_mapping(
             &parsed.columns,
             &target_names,
@@ -506,7 +509,6 @@ fn emit<S: 'static>(on_action: &Option<ImportActionFn<S>>, action: ImportAction)
 /// Build one of the wizard's selects. Rune's Select needs the open state and
 /// an option label/value pair from the caller; the kit matches `current`
 /// against labels, so the matching label is derived from the wire value.
-#[allow(dead_code)] // rendering helper; delete with the host wiring.
 pub fn make_select<S: 'static>(
     key: &str,
     labels: &[String],
@@ -532,6 +534,7 @@ pub fn make_select<S: 'static>(
         .current(Some(current_label.as_str()))
         .label(label)
         .width(width)
+        .disabled(on_action.is_none())
         .open(open);
     if let Some(callback) = on_action.clone() {
         let toggle = callback.clone();
@@ -557,11 +560,22 @@ pub fn make_select<S: 'static>(
 
 /// Render the import dialog into `layer`. The Dialog base supplies the
 /// full-window scrim/layer (T223 pattern), header and scrolling body.
-#[allow(dead_code)] // consumer: content_view_dialogs slot (host wiring not landed).
 pub fn build<S: 'static>(
     vm: &ImportDialogVm,
     on_action: Option<ImportActionFn<S>>,
     vm_edit: Option<ImportVmFn<S>>,
+    dark: bool,
+    layer: &mut Vec<El>,
+) {
+    let close = emit(&on_action, ImportAction::Close);
+    build_with_close(vm, on_action, vm_edit, move |state, _| close(state), dark, layer);
+}
+
+pub(crate) fn build_with_close<S: 'static>(
+    vm: &ImportDialogVm,
+    on_action: Option<ImportActionFn<S>>,
+    vm_edit: Option<ImportVmFn<S>>,
+    close: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
     dark: bool,
     layer: &mut Vec<El>,
 ) {
@@ -570,14 +584,9 @@ pub fn build<S: 'static>(
     // mid-flight. Rune needs a close handler to mount, so it simply emits no
     // action in that phase. Copy the phase so the handler is 'static.
     let phase = vm.phase;
-    let dismiss = {
-        let on_action = on_action.clone();
-        move |s: &mut S| {
-            if phase != WizardPhase::Running {
-                if let Some(callback) = &on_action {
-                    callback(s, ImportAction::Close);
-                }
-            }
+    let dismiss = move |s: &mut S, tx: &mut rune::Tx| {
+        if phase != WizardPhase::Running {
+            close(s, tx);
         }
     };
 
@@ -593,7 +602,9 @@ pub fn build<S: 'static>(
         .key(format!("{ROOT}-wizard"))
         .w_full()
         .min_w(0.0)
-        .gap(16.0)
+        .px(20.0)
+        .py(16.0)
+        .gap(if phase == WizardPhase::Done { 14.0 } else { 16.0 })
         .child(steps::build_file_and_format(vm, &on_action, dark, layer));
     if needs_mapping {
         body = body.child(
@@ -611,17 +622,27 @@ pub fn build<S: 'static>(
                 .build::<S>(k),
         );
     }
-    if vm.file.is_none() && !vm.local_error.is_empty() {
+    if (vm.file.is_none() || vm.sqlite_csv_only) && !vm.local_error.is_empty() {
         body = body.child(
             CopyableError::new(format!("{ROOT}-pick-error"), vm.local_error.clone())
                 .build::<S>(k),
         );
     }
+    if vm.sqlite_csv_only && vm.targets.loading {
+        body = body.child(text(t("import.loadingTargets")).key(format!("{ROOT}-reviewing")));
+    }
 
-    body = body
-        .child(steps::build_target_and_mapping(vm, &on_action, &vm_edit, dark, layer))
-        .child(preview::build_preview(vm, dark))
-        .child(steps::build_execution(vm, &on_action, dark));
+    if let Some(parsed) = &vm.parsed {
+        if !parsed.columns.is_empty() {
+            body = body.child(steps::build_target_and_mapping(vm, &on_action, &vm_edit, dark, layer));
+        }
+        if !parsed.rows.is_empty() {
+            body = body.child(preview::build_preview(vm, dark));
+            if vm.phase == WizardPhase::Config && vm.targets.columns.is_some() {
+                body = body.child(steps::build_execution(vm, &on_action, dark));
+            }
+        }
+    }
     if let Some(progress) = preview::build_progress(vm, dark) {
         body = body.child(progress);
     }
@@ -631,11 +652,34 @@ pub fn build<S: 'static>(
 
     let mut dialog = Dialog::new(ROOT, t("common.importData"))
         .open(true)
-        .description(t("import.description"))
+        .description(t(if vm.sqlite_csv_only { "import.nativeCsvDescription" } else { "import.description" }))
         .fit()
-        .width(DIALOG_WIDTH)
-        .body_max_height(440.0)
-        .child(row().key(format!("{ROOT}-body")).w_full().min_w(0.0).child(body));
+        .width(if vm.sqlite_csv_only { 768.0 } else { DIALOG_WIDTH })
+        .body_max_height(vm.body_height_limit.unwrap_or(448.0))
+        .body_pad((0.0, 0.0))
+        .body_scrollbar::<S>(&format!("{ROOT}-wizard"))
+        .child(body);
+
+    let mut dialog_kit = k.clone();
+    dialog_kit.c.bg_base = k.c.surface_weak;
+    dialog_kit.c.bg_icon_button_contrast = k.c.bg_accent;
+    let cancel = |label| {
+        let key = format!("{ROOT}-cancel");
+        let button = Button::new(label).variant(ButtonVariant::Outline)
+            .control_size(ControlSize::ExtraLarge).on_press_tx(dismiss.clone())
+            .build(k).key(key.clone());
+        crate::ui::dialog::focused_enter(button, key, dismiss.clone())
+    };
+    let confirm = |button: Button, action: ImportAction, enabled| {
+        let key = format!("{ROOT}-confirm");
+        let button = button.on_press(emit(&on_action, action.clone())).build(&dialog_kit).key(key.clone());
+        if enabled {
+            let activated = emit(&on_action, action);
+            crate::ui::dialog::focused_enter(button, key, move |state, _| activated(state))
+        } else {
+            button
+        }
+    };
 
     // Footer mirrors React's three phases while keeping T223's stable keys.
     match vm.phase {
@@ -645,38 +689,30 @@ pub fn build<S: 'static>(
                     Button::new(t("import.cancelImport"))
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::ExtraLarge)
+                        .disabled(vm.sqlite_csv_only)
                         .on_press(emit(&on_action, ImportAction::CancelImport))
                         .build(k)
                         .key(format!("{ROOT}-cancel")),
                 )
                 .footer(
                     Button::new(t("import.importing"))
-                        .variant(ButtonVariant::Contrast)
+                        .variant(ButtonVariant::Submit)
                         .control_size(ControlSize::ExtraLarge)
                         .icon(&ICON_LOADER2)
                         .disabled(true)
-                        .build(k)
+                        .build(&dialog_kit)
                         .key(format!("{ROOT}-confirm")),
                 );
         }
         WizardPhase::Done => {
             dialog = dialog
-                .footer(
-                    Button::new(t("common.close"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::ExtraLarge)
-                        .on_press(emit(&on_action, ImportAction::Close))
-                        .build(k)
-                        .key(format!("{ROOT}-cancel")),
-                )
-                .footer(
+                .footer(cancel(t("common.close")))
+                .footer(confirm(
                     Button::new(t("import.importAnother"))
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::ExtraLarge)
-                        .on_press(emit(&on_action, ImportAction::ResetForAnother))
-                        .build(k)
-                        .key(format!("{ROOT}-confirm")),
-                );
+                        .variant(ButtonVariant::Submit)
+                        .control_size(ControlSize::ExtraLarge),
+                    ImportAction::ResetForAnother, true,
+                ));
         }
         WizardPhase::Config => {
             let label = if row_count > 0 {
@@ -685,23 +721,16 @@ pub fn build<S: 'static>(
                 t("import.import").to_owned()
             };
             let mut primary = Button::new(label)
-                .variant(ButtonVariant::Contrast)
+                .variant(ButtonVariant::Submit)
                 .control_size(ControlSize::ExtraLarge)
                 .disabled(!vm.can_start());
             if needs_mapping {
                 primary = primary.help(t("import.needsMapping"));
             }
             dialog = dialog
-                .footer(
-                    Button::new(t("common.cancel"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::ExtraLarge)
-                        .on_press(emit(&on_action, ImportAction::Close))
-                        .build(k)
-                        .key(format!("{ROOT}-cancel")),
-                )
-                .footer(primary.on_press(emit(&on_action, ImportAction::Start)).build(k).key(format!("{ROOT}-confirm")));
+                .footer(cancel(t("common.cancel")))
+                .footer(confirm(primary, ImportAction::Start, vm.can_start()));
         }
     }
-    dialog.on_close::<S>(dismiss).build(k, layer);
+    dialog.on_close_tx_with_focused_enter::<S>(dismiss).build(&dialog_kit, layer);
 }

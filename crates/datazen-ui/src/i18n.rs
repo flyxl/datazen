@@ -84,6 +84,10 @@ pub fn len() -> usize {
 
 fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
     let native = match key {
+        "import.nativeCsvDescription" => Some(("向所选 SQLite 表导入带表头的 UTF-8 CSV，最多 100 行、20 列。", "Import up to 100 rows and 20 columns from a UTF-8 CSV with headers into the selected SQLite table.")),
+        "import.nativeCsvFileError" => Some(("无法打开所选 CSV 文件。", "Could not open the selected CSV file.")),
+        "import.nativeCsvPreviewError" => Some(("无法启动 CSV 预览。", "Could not start the CSV preview.")),
+        "import.nativeCsvRunError" => Some(("无法启动 CSV 导入。", "Could not start the CSV import.")),
         "workflow.csvTooLarge" => Some(("已加载的工作流结果过大，无法保存为 CSV。", "The loaded workflow rows are too large to save as CSV.")),
         "workflow.csvUnavailable" => Some(("已加载的工作流结果已不可用。", "The loaded workflow rows are no longer available.")),
         "workflow.csvPickerUnavailable" => Some(("无法打开文件选择器。", "The file picker was unavailable.")),
