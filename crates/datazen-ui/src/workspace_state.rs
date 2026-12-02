@@ -1112,30 +1112,6 @@ impl AppState {
         self.result_view = view;
     }
 
-    /// A5: apply the current find-bar text to the result grid.
-    pub fn apply_result_find(&mut self) {
-        let needle = self.result_find.text.clone();
-        if let Some(grid) = self.result_grid.as_mut() {
-            if grid.find_needle() != needle {
-                grid.set_find_needle(&needle);
-            }
-        }
-    }
-
-    /// A5: move to the next find hit in the result grid.
-    pub fn result_find_next(&mut self) {
-        if let Some(grid) = self.result_grid.as_mut() {
-            grid.find_next();
-        }
-    }
-
-    /// A5: move to the previous find hit in the result grid.
-    pub fn result_find_prev(&mut self) {
-        if let Some(grid) = self.result_grid.as_mut() {
-            grid.find_prev();
-        }
-    }
-
     /// A host job's answer arrived on the poll path. The loading marker of
     /// the finished request always clears; the state itself is written only
     /// when the delivery's generation is still the current one.

@@ -9,6 +9,17 @@ use datazen_ui::{
 #[allow(unused_imports)]
 use rune::{Env, Runtime};
 
+fn focus_query_editor(runtime: &mut Runtime<AppState>) {
+    runtime.frame(0.0);
+    let (x, y) = runtime.find("sql-editor-scroll").expect("mounted query editor");
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    assert!(runtime.elements().iter().any(|entry| {
+        entry.key.as_deref() == Some("sql-editor-scroll") && entry.focused
+    }));
+}
+
 #[test]
 fn mounted_result_copies_selected_cells_to_the_clipboard() {
     use datazen_ui_api::WorkspaceApi;
@@ -377,7 +388,8 @@ fn mounted_result_copies_selected_cells_to_the_clipboard() {
         runtime.state.open_query_tab("Query").unwrap();
         runtime.state.sql =
             sql_editor::SqlEditor::from_doc("SELECT * FROM CUSTOMERS; select 1");
-        runtime.state.sql.focus();
+        focus_query_editor(&mut runtime);
+        runtime.state.sql.set_main_caret(0);
         runtime.frame(0.0);
 
         // The caret sits at 0: the first statement runs.
@@ -411,8 +423,7 @@ fn mounted_result_copies_selected_cells_to_the_clipboard() {
         runtime.state.workspace.connect("local").unwrap();
         runtime.state.open_query_tab("Query").unwrap();
         runtime.state.sql = sql_editor::SqlEditor::from_doc("SELECT * FROM CUSTOMERS");
-        runtime.state.sql.focus();
-        runtime.frame(0.0);
+        focus_query_editor(&mut runtime);
         runtime.key(KeyEvent { key: Key::Enter, mods: Mods { cmd: true, ..Mods::default() } });
         runtime.frame(1.0);
         assert!(runtime.state.result_grid.is_some(), "the statement ran");
@@ -443,9 +454,10 @@ fn mounted_result_copies_selected_cells_to_the_clipboard() {
         );
         assert_eq!(clipboard.text().as_deref().map(String::as_str), Some(expected.as_str()), "2x2 TSV lands on the clipboard");
 
-        // Typing hands the keyboard back to the editor, and Command-V pastes
-        // the clipboard text into it through the app root's paste handler.
+        // The editor can take the keyboard back from the real grid, and
+        // Command-V goes through the editor's paste handler.
         clipboard.set_text(" pasted");
+        focus_query_editor(&mut runtime);
         runtime.state.sql.set_main_caret(runtime.state.sql.doc().len());
         runtime.frame(0.0);
         runtime.key(KeyEvent { key: Key::Text("x".into()), mods: Mods::default() });

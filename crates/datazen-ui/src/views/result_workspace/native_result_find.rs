@@ -16,8 +16,7 @@ use super::result_find_bar::{
     self, FindAction, FindHostPort, PlanItemVm, ResultFindBarVm, CLOSE_KEY, COLUMN_KEY,
     MATCH_CASE_KEY, NEEDLE_KEY as INPUT, OPERATOR_KEY, REPLACEMENT_KEY,
 };
-use super::result_table_view::cells::{plan_replacements, GridValue};
-use super::result_table_view::cells::{FindOperator, FindQuery};
+use super::result_table_view::cells::{plan_replacements, FindOperator, FindQuery};
 
 const TOGGLE: &str = "result-find-toggle";
 
@@ -262,7 +261,7 @@ fn replace_plan(state: &AppState, grid: &DataGrid) -> Vec<PlanItemVm> {
     let rows: Vec<_> = (0..grid.rows)
         .map(|row| {
             (0..grid.cols)
-                .map(|col| GridValue::Text(grid.cell(row, col)))
+                .map(|col| grid.cell(row, col))
                 .collect()
         })
         .collect();

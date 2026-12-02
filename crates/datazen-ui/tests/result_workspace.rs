@@ -1,186 +1,352 @@
-//! T526: `ResultWorkspace` — view resolution/chartability helpers, error and
-//! empty branches, toolbar view switching, host actions and rect geometry at
-//! both window sizes in both themes. Every command is a recorded
-//! [`ResultWorkspaceAction`]; no fake IPC or clipboard write.
-
-use std::cell::RefCell;
-use std::rc::Rc;
-
-use rune::{col, Cx, El, Env, Runtime};
-
-use datazen_ui::i18n::t;
-use datazen_ui::views::result_workspace::result_workspace::{
-    build, can_render_result_chart, chart_data_point_actions, is_chartable_result, resolve_view,
-    FallbackReason, ResultWorkspaceAction, ResultWorkspaceActionFn, ResultWorkspaceView,
-    ResultWorkspaceVm, WorkspaceResultVm, CHART_SLOT_KEY, EMPTY_KEY, ERROR_KEY, FIND_SLOT_KEY,
-    ROOT_KEY, SUMMARY_SLOT_KEY, TABLE_SLOT_KEY, VIEW_CHART_KEY, VIEW_TABLE_KEY,
+use datazen_ui::test_support::{
+    i18n::t, sql_editor::SqlEditor, view, AdapterDelivery, AdapterJob, AppState, ColumnFilter,
+    ColumnSort, ConnectionProfile, DesktopAdapter, Env, NativeQueryPage, QueryExecutionStats,
+    Runtime, TablePage, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
 };
+use rune::{ElementInfo, Key, KeyEvent, Mods};
 
-const MIN: (f32, f32) = (960.0, 640.0);
-const DESIGN: (f32, f32) = (1440.0, 816.0);
+struct QueryHost;
 
-#[derive(Clone)]
-struct Scene {
-    vm: ResultWorkspaceVm,
-    actions: Rc<RefCell<Vec<ResultWorkspaceAction>>>,
-    dark: bool,
-}
+impl DesktopAdapter for QueryHost {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
 
-fn chartable() -> WorkspaceResultVm {
-    WorkspaceResultVm {
-        columns: vec![("label".to_owned(), "text".to_owned()), ("amount".to_owned(), "int4".to_owned())],
-        rows: vec![vec!["one".to_owned(), "1".to_owned()]],
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn begin_job(&mut self, job: AdapterJob) -> bool {
+        matches!(job, AdapterJob::RunQuery { .. })
     }
 }
 
-fn vm() -> ResultWorkspaceVm {
-    ResultWorkspaceVm {
-        result: Some(chartable()),
-        view: ResultWorkspaceView::Table,
-        has_chart_config: true,
-        ..Default::default()
-    }
-}
-
-fn scene(vm: ResultWorkspaceVm, dark: bool) -> Scene {
-    Scene { vm, actions: Rc::new(RefCell::new(Vec::new())), dark }
-}
-
-fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    let mut layer = Vec::new();
-    let actions = s.actions.clone();
-    let on_action: Option<ResultWorkspaceActionFn<Scene>> =
-        Some(Rc::new(move |_st, action| actions.borrow_mut().push(action)));
-    build(&s.vm, &on_action, s.dark, &mut layer);
-    col().w_full().h_full().children(layer)
-}
-
-fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
-    let dark = scene.dark;
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
-    rt.frame(0.0);
+fn open_query(size: (f32, f32), dark: bool) -> Runtime<AppState> {
+    let mut state = AppState::default();
+    state.workspace.connect("local").unwrap();
+    state.desktop_connection = Some("local".into());
+    state.desktop = Box::new(QueryHost);
+    state.open_query_tab("Results").unwrap();
+    let mut rt = Runtime::new(
+        state,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
+    rt.on_key = Some(datazen_ui::app_key);
     rt
 }
 
-fn element(rt: &Runtime<Scene>, key: &str) -> rune::ElementInfo {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-        .unwrap_or_else(|| panic!("{key} is laid out"))
-}
-
-fn has_key(rt: &Runtime<Scene>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
-}
-
-fn click(rt: &mut Runtime<Scene>, key: &str) {
+fn settled(rt: &mut Runtime<AppState>) {
+    rt.invalidate();
+    rt.settle_all();
     rt.frame(0.0);
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
+}
+
+fn tap(rt: &mut Runtime<AppState>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("visible {key}"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    rt.frame(0.0);
+    settled(rt);
 }
 
-#[test]
-fn view_resolution_and_chartability_match_react() {
-    let mut state = vm();
-    assert_eq!(resolve_view(&state).view, ResultWorkspaceView::Table);
-    assert!(resolve_view(&state).chart_available);
-    state.view = ResultWorkspaceView::Chart;
-    assert_eq!(resolve_view(&state).view, ResultWorkspaceView::Chart);
-    assert!(can_render_result_chart(state.result.as_ref()));
-
-    let mut empty = vm();
-    empty.result = Some(WorkspaceResultVm { rows: Vec::new(), ..chartable() });
-    empty.view = ResultWorkspaceView::Chart;
-    let resolution = resolve_view(&empty);
-    assert_eq!(resolution.view, ResultWorkspaceView::Table);
-    assert!(!resolution.chart_available);
-    assert_eq!(resolution.fallback_reason, Some(FallbackReason::EmptyResult));
-    assert!(!is_chartable_result(empty.result.as_ref()));
-
-    let mut text_only = vm();
-    text_only.result = Some(WorkspaceResultVm {
-        columns: vec![("a".to_owned(), "text".to_owned()), ("b".to_owned(), "category".to_owned())],
-        rows: vec![vec!["one".to_owned(), "x".to_owned()]],
+fn result(
+    rt: &mut Runtime<AppState>,
+    sql: &str,
+    reply: Result<NativeQueryPage, String>,
+    stats: Option<QueryExecutionStats>,
+) {
+    rt.state.sql = SqlEditor::from_doc(sql);
+    settled(rt);
+    tap(rt, "sql-run");
+    let generation = rt
+        .state
+        .query_loading
+        .expect("Run accepted by the query port");
+    assert_eq!(generation, rt.state.query_generation);
+    rt.state.deliver_host_job(AdapterDelivery::QueryPage {
+        generation,
+        page: reply,
+        execution_stats: stats,
+        artifact: None,
     });
-    text_only.view = ResultWorkspaceView::Chart;
-    let resolution = resolve_view(&text_only);
-    assert_eq!(resolution.view, ResultWorkspaceView::Table);
-    assert_eq!(resolution.fallback_reason, Some(FallbackReason::NotChartable));
-
-    let mut none = vm();
-    none.result = None;
-    none.view = ResultWorkspaceView::Chart;
-    assert_eq!(resolve_view(&none).fallback_reason, Some(FallbackReason::EmptyResult));
+    settled(rt);
+    assert_eq!(rt.state.query_loading, None);
 }
 
-#[test]
-fn error_and_empty_branches_render_their_contracts() {
-    let mut failed = vm();
-    failed.error = "query failed".to_owned();
-    let rt = runtime(scene(failed, true), MIN);
-    assert!(has_key(&rt, ERROR_KEY));
-    assert_eq!(element(&rt, "result-workspace-error-text").text.as_deref(), Some("query failed"));
-    assert_eq!(element(&rt, ERROR_KEY).role, "alert");
-    assert!(!has_key(&rt, ROOT_KEY));
-
-    let mut empty = vm();
-    empty.result = None;
-    let rt = runtime(scene(empty, false), DESIGN);
-    assert!(has_key(&rt, EMPTY_KEY));
-    assert_eq!(element(&rt, EMPTY_KEY).role, "status");
-    assert_eq!(element(&rt, "result-workspace-empty-text").text.as_deref(), Some(t("sqlFile.noResults")));
-    assert!(!has_key(&rt, VIEW_TABLE_KEY));
+fn page(columns: &[(&str, &str)], rows: &[&[&str]]) -> NativeQueryPage {
+    NativeQueryPage {
+        page: TablePage {
+            table: "result".into(),
+            columns: columns.iter().map(|(name, _)| (*name).into()).collect(),
+            rows: rows
+                .iter()
+                .map(|row| row.iter().map(|value| (*value).into()).collect())
+                .collect(),
+            page: 0,
+            page_size: (rows.len() as u32).max(1),
+            total_rows: rows.len() as u32,
+            sort: None,
+            filter: None,
+            primary_key: Vec::new(),
+            read_only: None,
+        },
+        column_types: columns.iter().map(|(_, kind)| (*kind).into()).collect(),
+        null_cells: Vec::new(),
+    }
 }
 
-#[test]
-fn toolbar_switches_views_and_respects_chart_availability() {
-    let mut rt = runtime(scene(vm(), true), DESIGN);
-    assert!(has_key(&rt, ROOT_KEY));
-    assert!(has_key(&rt, TABLE_SLOT_KEY));
-    assert!(has_key(&rt, SUMMARY_SLOT_KEY));
-    assert!(has_key(&rt, FIND_SLOT_KEY));
-    assert!(!has_key(&rt, CHART_SLOT_KEY));
-    assert_eq!(element(&rt, VIEW_TABLE_KEY).label.as_deref(), Some(t("chart.viewTable")));
-    assert_eq!(element(&rt, VIEW_CHART_KEY).label.as_deref(), Some(t("chart.viewChart")));
-    assert!(element(&rt, VIEW_CHART_KEY).focusable, "a chartable result enables the chart button");
-    click(&mut rt, VIEW_CHART_KEY);
-    assert_eq!(*rt.state.actions.borrow(), vec![ResultWorkspaceAction::SetView(ResultWorkspaceView::Chart)]);
-
-    let mut text_only = vm();
-    text_only.result = Some(WorkspaceResultVm {
-        columns: vec![("a".to_owned(), "text".to_owned())],
-        rows: vec![vec!["x".to_owned()]],
-    });
-    let rt = runtime(scene(text_only, false), MIN);
-    assert!(!element(&rt, VIEW_CHART_KEY).focusable, "a non-chartable result disables the chart button");
-    assert_eq!(element(&rt, VIEW_CHART_KEY).help.as_deref(), Some(t("chart.notChartableTooltip")));
+fn element(rt: &Runtime<AppState>, key: &str) -> ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|entry| !entry.exiting && entry.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("mounted {key}"))
 }
 
-#[test]
-fn chart_data_point_order_and_geometry() {
-    assert_eq!(
-        chart_data_point_actions(1),
-        [
-            ResultWorkspaceAction::SetView(ResultWorkspaceView::Table),
-            ResultWorkspaceAction::RowDetail(1),
-        ],
-        "chart data point switches to table before forwarding the row"
+fn text_within(rt: &Runtime<AppState>, key: &str, expected: &str) {
+    let path = element(rt, key).path;
+    let prefix = format!("{path}/");
+    let actual: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|entry| {
+            (!entry.exiting && (entry.path == path || entry.path.starts_with(&prefix)))
+                .then_some(entry.text)
+                .flatten()
+        })
+        .collect();
+    assert!(
+        actual.iter().any(|value| value == expected),
+        "{expected:?} within {key}, got {actual:?}"
     );
+}
 
-    for (width, height) in [MIN, DESIGN] {
-        for dark in [true, false] {
-            for view in [ResultWorkspaceView::Table, ResultWorkspaceView::Chart] {
-                let mut state = vm();
-                state.view = view;
-                let rt = runtime(scene(state, dark), (width, height));
-                for el in rt.elements().into_iter().filter(|e| !e.exiting) {
-                    let [x, y, ew, eh] = el.rect;
-                    assert!(x >= -0.5 && x + ew <= width + 0.5, "{width}x{height} dark={dark}: {:?} {:?} horizontal", el.key, el.rect);
-                    assert!(y >= -0.5 && y + eh <= height + 0.5, "{width}x{height} dark={dark}: {:?} {:?} vertical", el.key, el.rect);
-                }
-            }
+fn match_count(rt: &Runtime<AppState>, matched: u32, total: u32) {
+    let expected = t("resultFind.matchCount")
+        .replace("{matched}", &matched.to_string())
+        .replace("{total}", &total.to_string());
+    text_within(rt, "result-find-count", &expected);
+}
+
+fn fits(rt: &Runtime<AppState>, key: &str, size: (f32, f32)) {
+    // The live grid may lay out a larger scroll body than its clipped viewport.
+    let [x, y, width, height] = element(rt, key).visible;
+    assert!(x >= 0.0 && y >= 0.0 && width > 0.0 && height > 0.0);
+    assert!(
+        x + width <= size.0 + 0.5 && y + height <= size.1 + 0.5,
+        "{key}: {x}, {y}, {width}, {height}"
+    );
+}
+
+#[test]
+fn statement_header_typed_cells_and_read_only_affordances_use_the_live_grid() {
+    let mut rt = open_query((1440.0, 900.0), true);
+    let mut reply = page(
+        &[("name", "TEXT"), ("value", "INTEGER"), ("missing", "TEXT")],
+        &[&["Ada", "3", ""]],
+    );
+    reply.null_cells = vec![vec![false, false, true]];
+    result(
+        &mut rt,
+        "SELECT name, value, missing FROM samples",
+        Ok(reply),
+        Some(QueryExecutionStats {
+            affected_rows: None,
+            elapsed_ms: 17,
+            truncated_to: Some(1),
+            native_chart_ready: false,
+        }),
+    );
+    text_within(&rt, "result-head-type-1", "INTEGER");
+    text_within(&rt, "result-cell-0-0", "Ada");
+    text_within(&rt, "result-cell-0-1", "3");
+    text_within(&rt, "result-cell-0-2", "NULL");
+    text_within(
+        &rt,
+        "query-result-statement",
+        "SELECT name, value, missing FROM samples",
+    );
+    text_within(
+        &rt,
+        "result-grid-readonly-reason",
+        t("query.gridReadOnly.unknownOrigin"),
+    );
+    assert!(rt.find("result-truncated").is_some());
+    assert!(rt.find("data-table-export").is_none());
+    assert!(rt.find("result-grid").is_some());
+}
+
+#[test]
+fn chart_controls_and_data_point_click_route_through_the_retained_query_result() {
+    let mut rt = open_query((1440.0, 900.0), true);
+    result(
+        &mut rt,
+        "SELECT name, score FROM samples",
+        Ok(page(
+            &[("name", "TEXT"), ("score", "INTEGER")],
+            &[&["Ada", "3"], &["Lin", "7"]],
+        )),
+        None,
+    );
+    let selected = rt.state.selected_query_result;
+    let generation = rt.state.query_generation;
+    assert!(element(&rt, "result-workspace-view-chart").focusable);
+    tap(&mut rt, "result-workspace-view-chart");
+    assert!(rt.find("result-chart").is_some());
+    assert!(rt.find("result-grid").is_none());
+    tap(&mut rt, "result-workspace-view-table");
+    text_within(&rt, "result-cell-1-0", "Lin");
+    tap(&mut rt, "result-workspace-view-chart");
+    tap(&mut rt, "chart-type-bar");
+    tap(&mut rt, "bar-chart-hit-1");
+    text_within(&rt, "result-cell-1-0", "Lin");
+    assert_eq!(rt.state.result_grid.as_ref().unwrap().focus(), (1, 0));
+    assert_eq!(rt.state.query_generation, generation);
+    assert_eq!(rt.state.selected_query_result, selected);
+}
+
+#[test]
+fn chart_availability_uses_only_the_first_fifty_real_samples() {
+    let mut rt = open_query((1440.0, 900.0), true);
+    let mut rows = vec![&["1"][..]; 50];
+    rows.push(&["not numeric"]);
+    result(
+        &mut rt,
+        "SELECT sample FROM samples",
+        Ok(page(&[("sample", "TEXT")], &rows)),
+        None,
+    );
+    assert!(element(&rt, "result-workspace-view-chart").focusable);
+    rows[49] = &["not numeric"];
+    result(
+        &mut rt,
+        "SELECT other_sample FROM samples",
+        Ok(page(&[("sample", "TEXT")], &rows)),
+        None,
+    );
+    let chart = element(&rt, "result-workspace-view-chart");
+    assert!(!chart.focusable);
+    assert_eq!(chart.help.as_deref(), Some(t("chart.notChartableTooltip")));
+    assert!(rt.find("result-grid").is_some());
+}
+
+#[test]
+fn empty_error_and_command_results_fit_both_window_sizes_and_themes() {
+    for size in [(960.0, 640.0), (1440.0, 900.0)] {
+        for dark in [false, true] {
+            let mut rt = open_query(size, dark);
+            result(
+                &mut rt,
+                "SELECT id FROM samples WHERE 0",
+                Ok(page(&[("id", "INTEGER")], &[])),
+                None,
+            );
+            fits(&rt, "result-grid-empty", size);
+            let chart = element(&rt, "result-workspace-view-chart");
+            assert!(!chart.focusable);
+            assert_eq!(chart.help.as_deref(), Some(t("chart.emptyResultTooltip")));
+
+            result(
+                &mut rt,
+                "UPDATE samples SET value = 1",
+                Ok(page(&[], &[])),
+                Some(QueryExecutionStats {
+                    affected_rows: Some(2),
+                    elapsed_ms: 17,
+                    truncated_to: None,
+                    native_chart_ready: false,
+                }),
+            );
+            fits(&rt, "execution-summary-card", size);
+            text_within(
+                &rt,
+                "execution-summary-rows",
+                &t("query.rowsAffectedCount").replace("{count}", "2"),
+            );
+            text_within(&rt, "execution-summary-elapsed", "17 ms");
+            assert!(rt.find("result-grid").is_none());
+
+            result(
+                &mut rt,
+                "SELECT missing FROM samples",
+                Err("the statement failed: SqlError".into()),
+                None,
+            );
+            fits(&rt, "result-workspace-error", size);
+            assert!(rt.find("query-error-message-copy").is_some());
+            assert!(rt.find("result-grid").is_none());
         }
     }
+}
+
+#[test]
+fn find_filters_the_mounted_grid_by_column_case_and_operator() {
+    let mut rt = open_query((1440.0, 900.0), false);
+    let mut reply = page(
+        &[("name", "TEXT"), ("note", "TEXT")],
+        &[
+            &["Needle", "other"],
+            &["beta", "needle tail"],
+            &["gamma", ""],
+        ],
+    );
+    reply.null_cells = vec![vec![false; 2], vec![false; 2], vec![false, true]];
+    result(&mut rt, "SELECT name, note FROM samples", Ok(reply), None);
+    let generation = rt.state.query_generation;
+    tap(&mut rt, "result-find-toggle");
+    rt.key(KeyEvent {
+        key: Key::Text("Needle".into()),
+        mods: Mods::default(),
+    });
+    settled(&mut rt);
+    match_count(&rt, 2, 3);
+    tap(&mut rt, "result-find-match-case");
+    match_count(&rt, 1, 3);
+    tap(&mut rt, "result-find-column");
+    tap(&mut rt, "result-find-column-option-note");
+    match_count(&rt, 0, 3);
+    assert!(rt.find("result-find-no-matches").is_some());
+    tap(&mut rt, "result-find-match-case");
+    text_within(&rt, "result-cell-0-0", "beta");
+    tap(&mut rt, "result-find-operator");
+    tap(&mut rt, "result-find-operator-option-notContains");
+    text_within(&rt, "result-cell-0-0", "Needle");
+    text_within(&rt, "result-cell-1-0", "gamma");
+    text_within(&rt, "result-cell-1-1", "NULL");
+    tap(&mut rt, "result-find-column");
+    tap(&mut rt, "result-find-column-option-any");
+    match_count(&rt, 1, 3);
+    text_within(&rt, "result-cell-0-0", "gamma");
+
+    tap(&mut rt, "result-find-column");
+    tap(&mut rt, "result-find-column-option-note");
+    tap(&mut rt, "result-find-operator");
+    tap(&mut rt, "result-find-operator-option-prefix");
+    text_within(&rt, "result-cell-0-0", "beta");
+    tap(&mut rt, "result-find-operator");
+    tap(&mut rt, "result-find-operator-option-suffix");
+    match_count(&rt, 0, 3);
+
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    settled(&mut rt);
+    assert!(rt.find("result-find-bar").is_none());
+    text_within(&rt, "result-cell-1-0", "beta");
+    assert_eq!(rt.state.query_generation, generation);
 }
