@@ -27,9 +27,11 @@ impl NativeQuery {
 
 impl AppState {
     pub(crate) fn native_query_selected(&self) -> bool {
-        self.native_query
-            .as_ref()
-            .is_some_and(|query| self.tabs.selected().is_some_and(|tab| tab.id == query.tab))
+        self.tabs.selected().is_some_and(|tab| self.native_query_running_in(tab.id))
+    }
+
+    pub(crate) fn native_query_running_in(&self, id: u32) -> bool {
+        self.native_query.as_ref().is_some_and(|query| query.tab == id)
     }
 
     pub(crate) fn maybe_confirm_running_tab_close(&mut self, id: u32) -> bool {
