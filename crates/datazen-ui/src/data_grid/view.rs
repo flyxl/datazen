@@ -788,7 +788,7 @@ fn filter_bar(
                 .label(format!("{column}: {contains}")).build(dark));
         let bar = bar.child(quick);
         let Some(owner) = owner else { return bar; };
-        use crate::components::{filter::{FilterCondition, FilterConnector, FilterValue},
+        use crate::components::{filter::{FilterCondition, FilterConditionChip, FilterConnector, FilterValue},
             filter_editor::{FilterColumn, FilterEditor}};
         let columns: Vec<_> = (0..state.grid.cols).filter_map(|index|
             state.grid.column_name(index).map(|name| FilterColumn {
@@ -796,15 +796,18 @@ fn filter_bar(
             })).collect();
         let applied_plan = super::filter_sql::applied(state);
         let draft_plan = super::filter_sql::draft(state);
-        let chips = |items: &[datazen_ui_api::FilterCondition]| items.iter().map(|f|
-            FilterCondition::new(f.column.as_str(), f.operator.as_str(), FilterValue::Single(
-                f.value.as_ref().map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())).unwrap_or_default()
-            )).connector(f.connector.map(|c| match c {
-                datazen_ui_api::FilterConnector::And => FilterConnector::And,
-                datazen_ui_api::FilterConnector::Or => FilterConnector::Or,
-            }))).collect::<Vec<_>>();
-        let applied = chips(&applied_plan);
-        let draft = draft_plan.as_ref().map(|f|chips(f)).unwrap_or_default();
+        let chip = |f: &datazen_ui_api::FilterCondition| {
+            let value = f.value.as_ref().map(|v| FilterValue::Single(
+                v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())
+            )).unwrap_or(FilterValue::None);
+            FilterCondition::new(f.column.as_str(), f.operator.as_str(), value)
+                .connector(f.connector.map(|c| match c {
+                    datazen_ui_api::FilterConnector::And => FilterConnector::And,
+                    datazen_ui_api::FilterConnector::Or => FilterConnector::Or,
+                }))
+        };
+        let applied = applied_plan.iter().map(chip).collect::<Vec<_>>();
+        let draft = draft_plan.as_ref().map(|f|f.iter().map(chip).collect::<Vec<_>>()).unwrap_or_default();
         let column = state.grid.column_name(state.grid.filter_panel_column).unwrap_or("-");
         let connection = |c| match c {
             datazen_ui_api::FilterConnector::And => FilterConnector::And,
@@ -819,6 +822,8 @@ fn filter_bar(
                 if super::filter_sql::panel_owner(s) == Some(owner) {
                     s.grid.filter_panel_value = rune::TextEdit::new(String::new());
                     s.grid.filter_extra.clear();
+                    s.grid.filter_first_present = false;
+                    s.grid.filter_editing = None;
                     s.grid.filter_panel_operator = 0;
                     s.grid.filter_picker = None;
                     s.filter_editor = rune::TextEdit::new(String::new());
@@ -845,15 +850,46 @@ fn filter_bar(
                 .label(format!("{column}: {}", super::filter_sql::operator_label(state.grid.filter_panel_operator))).build(dark);
             let operator = picker(state, owner, Picker::Operator(None), layer, k);
             let add = Button::new(t("filter.add")).variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState| {
-                    if super::filter_sql::panel_owner(s) == Some(owner) {
-                        s.grid.filter_extra.push(super::filter_sql::Draft::new());
-                    }
-                }).build(k).key("filter-add");
-            let mut controls = row().gap(6.0).items_center().min_w(0.0)
-                .child(column_button).child(operator);
-            if super::filter_sql::needs_value(state.grid.filter_panel_operator) { controls = controls.child(field); }
-            let mut body = col().gap(6.0).child(controls);
+                .control_size(ControlSize::Small).disabled(vm.loading)
+                .on_press(move |s: &mut crate::AppState| super::filter_sql::add_row(s,owner))
+                .build(k).key("filter-add");
+            let condition_chip = |index: usize, condition: datazen_ui_api::FilterCondition| {
+                let field = if index == 0 { "filter-condition-value".to_owned() }
+                    else { format!("filter-condition-value-{}", index-1) };
+                let needs_input = condition.value.is_some();
+                FilterConditionChip::new(format!("filter-chip-{index}"), chip(&condition)).disabled(vm.loading)
+                    .on_edit_tx(move |s: &mut crate::AppState, tx| {
+                        if super::filter_sql::panel_owner(s) == Some(owner) && super::filter_sql::panel_open(s)
+                            && s.table_loading.is_none() {
+                            s.grid.filter_editing = Some(index);
+                            let target = if needs_input { field.clone() } else if index == 0 {
+                                "filter-condition-operator-trigger".to_owned()
+                            } else { format!("filter-condition-operator-{}-trigger", index - 1) };
+                            tx.focus(target, tx.by_keys());
+                        }
+                    })
+                    .on_remove(move |s: &mut crate::AppState| super::filter_sql::remove_row(s,owner,index))
+                    .build(dark)
+            };
+            let mut body = col().gap(6.0);
+            if state.grid.filter_first_present {
+                if let Some(rule) = super::filter_sql::draft_row(state, 0).ok().flatten()
+                    .filter(|_| state.grid.filter_editing != Some(0))
+                {
+                    body = body.child(condition_chip(0,rule));
+                } else {
+                    let mut controls = row().gap(6.0).items_center().min_w(0.0).child(column_button).child(operator);
+                    if super::filter_sql::needs_value(state.grid.filter_panel_operator) { controls = controls.child(field); }
+                    let remove = Button::new(t("common.remove")).variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
+                        .disabled(vm.loading)
+                        .on_press(move |s: &mut crate::AppState| super::filter_sql::remove_row(s,owner,0))
+                        .build(k).key("filter-condition-remove-first");
+                    body = body.child(controls.child(remove));
+                }
+            } else {
+                body = body.child(text(t("filter.noActive")).key("filter-no-active")
+                    .font(label_style()).color(muted));
+            }
             if draft_plan.is_err() { body = body.child(text(t("filter.incomplete"))
                 .key("filter-structured-error").font(label_style()).color(muted)); }
             for (i, extra) in state.grid.filter_extra.iter().enumerate() {
@@ -877,6 +913,13 @@ fn filter_bar(
                         .key(key.as_str()).checked(extra.connector.unwrap_or(state.grid.filter_draft_logic) == option);
                     connector = connector.child(crate::ui::dialog::focused_enter(button, key, move |s,_| update(s)));
                 }
+                if let Some(rule) = super::filter_sql::draft_row(state, i+1).ok().flatten()
+                    .filter(|_| state.grid.filter_editing != Some(i+1))
+                {
+                    body = body.child(row().gap(6.0).items_center().min_w(0.0)
+                        .child(connector).child(condition_chip(i+1,rule)));
+                    continue;
+                }
                 let column = picker(state, owner, Picker::Column(Some(i)), layer, k);
                 let operator = picker(state, owner, Picker::Operator(Some(i)), layer, k);
                 let value = TextField::new(&format!("filter-condition-value-{i}"), &extra.value)
@@ -885,9 +928,9 @@ fn filter_bar(
                     .on_submit(move |s: &mut crate::AppState, _| super::filter_sql::apply_panel(s, owner))
                     .height(28.0).grow().border(1.0,k.c.border_base).label(label).build(dark);
                 let remove = Button::new(t("common.remove")).variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
-                    .on_press(move |s: &mut crate::AppState| {
-                        if super::filter_sql::panel_owner(s) == Some(owner) && i < s.grid.filter_extra.len() { s.grid.filter_picker = None; s.grid.filter_extra.remove(i); }
-                    }).build(k).key(format!("filter-condition-remove-{i}"));
+                    .disabled(vm.loading)
+                    .on_press(move |s: &mut crate::AppState| super::filter_sql::remove_row(s,owner,i+1))
+                    .build(k).key(format!("filter-condition-remove-{i}"));
                 let mut line = row().gap(6.0).items_center().min_w(0.0).child(connector).child(column).child(operator);
                 if super::filter_sql::needs_value(extra.operator) { line = line.child(value); }
                 body = body.child(line.child(remove));

@@ -108,6 +108,17 @@ impl FilterConditionChip {
         self
     }
 
+    /// An owned editor may request focus for the field it mounts on expansion.
+    pub(crate) fn on_edit_tx<S: 'static>(
+        mut self, f: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+    ) -> Self {
+        let key = format!("{}-edit", self.key);
+        self.edit = Some(Box::new(move |e| {
+            crate::ui::dialog::focused_enter(e.on_press_tx(f.clone()), key, f)
+        }));
+        self
+    }
+
     /// Called when the remove button is pressed (React `onRemove`).
     ///
     /// React's native `<button>` also fires on Enter; Rune presses a focused
