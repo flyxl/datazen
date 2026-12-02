@@ -73,7 +73,22 @@ with tempfile.TemporaryDirectory(prefix='datazen-r41-raw-preview-') as d:
     assert 'LIKE' not in statement
     after=capture('raw-preview-escape-focus',legal+[key(9.7,'Escape')],10.35)
     check_old_grid(after)
-    assert not visible(after,key='filter-sql-preview-dialog') and nodes(after,preview)[0]['focused']
+    assert not visible(after,key='filter-sql-preview-dialog')
+    field_path = nodes(after, inp)[0]['path']
+    assert any(row.get('key')=='input' and row.get('focused')
+               and row.get('path','').startswith(field_path+'/') for row in after['elements'])
+    pointer = draft+[tap(8.75,preview)]
+    assert visible(capture('raw-pointer-preview-open',pointer,9.55),key=data)
+    pointer_closed = capture('raw-pointer-preview-refocus',pointer+[key(9.7,'Escape')],10.35)
+    assert not visible(pointer_closed,key='filter-sql-preview-dialog') and nodes(pointer_closed,preview)[0]['focused']
+    keyboard = draft+[key(8.65,'Tab')]
+    button = nodes(capture('raw-preview-button-tab-focus',keyboard,8.85),preview)[0]
+    assert button['focusable'] and button['focused']
+    keyboard += [key(9.1,'Enter')]
+    assert visible(capture('raw-button-enter-preview',keyboard,9.95),key=data)
+    keyboard_closed = capture('raw-button-enter-escape-refocus',keyboard+[key(10.1,'Escape')],10.75)
+    assert not visible(keyboard_closed,key='filter-sql-preview-dialog') and nodes(keyboard_closed,preview)[0]['focused']
+
     final=text_at(capture('structured-preview-still-applied',legal+[key(9.7,'Escape'),
         tap(10.15,structured),tap(10.5,'filter-preview-sql')],11.2),data)
     assert old==final and ' LIKE ' in final

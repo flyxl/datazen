@@ -221,6 +221,7 @@ pub struct FilterEditor<'a, S: 'static> {
     mode: FilterPanelMode,
     raw_where_supported: bool,
     raw_preview_only: bool,
+    on_submit_raw_preview: Option<Rc<dyn Fn(&mut S, String)>>,
     any_column_skipped_count: usize,
     any_column_searchable_count: usize,
     applied_raw_where: Option<&'a str>,
@@ -268,6 +269,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             mode: FilterPanelMode::Structured,
             raw_where_supported: false,
             raw_preview_only: false,
+            on_submit_raw_preview: None,
             any_column_skipped_count: 0,
             any_column_searchable_count: 0,
             applied_raw_where: None,
@@ -353,6 +355,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
     pub(crate) fn raw_preview_only(mut self) -> Self {
         self.raw_where_supported = true;
         self.raw_preview_only = true;
+        self
+    }
+
+    pub(crate) fn on_submit_raw_preview(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
+        self.on_submit_raw_preview = Some(Rc::new(f));
         self
     }
 
@@ -902,7 +909,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             let editing = Rc::clone(host);
             input = input.on_edit(move |s: &mut S| &mut editing(s).raw_where_edit);
             if self.raw_preview_only {
-                if let Some(preview) = self.on_apply_raw_where.clone() {
+                if let Some(preview) = self.on_submit_raw_preview.clone() {
                     let submitting = Rc::clone(host);
                     let loading = self.loading;
                     input = input.on_submit(move |s: &mut S, _| {
@@ -925,13 +932,19 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                 on_apply(s, value);
             }) as Rc<dyn Fn(&mut S)>
         });
-        field = field.child(small_ghost_button(
-            if self.raw_preview_only { "raw-where-preview" } else { "raw-where-apply" },
-            None,
-            if self.raw_preview_only { t("filter.previewSqlTitle") } else { t("filter.apply") },
-            !can_apply,
-            raw_apply,
-        ));
+        let apply = if self.raw_preview_only {
+            let button = small_ghost_button::<S>("raw-where-preview", None,
+                t("filter.previewSqlTitle"), !can_apply, raw_apply.clone())
+                .focusable(can_apply).focus_highlight(k.c.hover);
+            if let Some(press) = raw_apply.filter(|_| can_apply) {
+                crate::ui::dialog::focused_enter(button, "raw-where-preview".into(), move |s, _| press(s))
+            } else {
+                button
+            }
+        } else {
+            small_ghost_button("raw-where-apply", None, t("filter.apply"), !can_apply, raw_apply)
+        };
+        field = field.child(apply);
         pane = pane.child(field);
         let hint = if self.raw_preview_only {
             t("filter.rawPreviewOnly").to_string()

@@ -822,7 +822,10 @@ fn filter_bar(
             .host_state(&state.grid.filter_editor_host)
             .host_mut(|s| &mut s.grid.filter_editor_host)
             .raw_preview_only()
-            .on_apply_raw_where(move |s, value| super::filter_sql::preview_raw(s, owner, value))
+            .on_apply_raw_where(move |s, value| super::filter_sql::preview_raw(s, owner, value,
+                super::filter_sql::PreviewOpener::RawButton))
+            .on_submit_raw_preview(move |s, value| super::filter_sql::preview_raw(s, owner, value,
+                super::filter_sql::PreviewOpener::RawInput))
             .on_mode_change(move |s, mode| super::filter_sql::set_mode(s, owner, mode))
             .on_apply_any_column(move |s, value| super::filter_sql::apply_any_column(s, owner, &value))
             .on_open_change(move |s, open| super::filter_sql::set_panel(s, owner, open))
