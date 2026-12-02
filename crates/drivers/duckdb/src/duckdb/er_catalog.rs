@@ -18,6 +18,23 @@ WITH selected AS (
   JOIN duckdb_constraints() k ON k.database_name=s.database_name AND k.schema_name=s.schema_name
        AND k.table_name=s.table_name AND k.table_oid=s.table_oid
   WHERE k.constraint_type IN ('PRIMARY KEY','FOREIGN KEY')
+), resolved_targets AS (
+  SELECT DISTINCT f.database_name, f.schema_name, f.table_oid, f.constraint_index,
+         target.database_name AS target_catalog, target.schema_name AS target_schema,
+         target.table_name AS target_table, key.constraint_column_names AS target_columns
+  FROM source_constraints f
+  JOIN duckdb_tables() target ON target.database_name=f.database_name
+       AND target.schema_name=f.schema_name AND NOT target.internal AND NOT target.temporary
+       AND translate(target.table_name,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz') =
+           translate(f.referenced_table,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')
+  JOIN duckdb_constraints() key ON key.database_name=target.database_name
+       AND key.schema_name=target.schema_name AND key.table_oid=target.table_oid
+       AND key.constraint_type IN ('PRIMARY KEY','UNIQUE')
+       AND list_transform(key.constraint_column_names, name ->
+           translate(name,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')) =
+           list_transform(f.referenced_column_names, name ->
+           translate(name,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'))
+  WHERE f.constraint_type='FOREIGN KEY'
 ), meta_rows AS (
   SELECT 1::BIGINT AS kind, c.table_name, c.column_index::BIGINT AS ordinal, c.column_name,
          c.data_type AS info, c.is_nullable AS nullable, NULL::VARCHAR AS left_columns,
@@ -34,15 +51,11 @@ WITH selected AS (
   UNION ALL
   SELECT 3, k.table_name, k.constraint_index::BIGINT, NULL, k.referenced_table, NULL,
          CAST(to_json(k.constraint_column_names) AS VARCHAR),
-         t.table_catalog,t.table_schema,t.table_name,
-         CAST(to_json(k.referenced_column_names) AS VARCHAR)
+         r.target_catalog,r.target_schema,r.target_table,
+         CAST(to_json(r.target_columns) AS VARCHAR)
   FROM source_constraints k
-  LEFT JOIN information_schema.referential_constraints r
-    ON r.constraint_catalog=k.database_name AND r.constraint_schema=k.schema_name
-    AND r.constraint_name=k.constraint_name
-  LEFT JOIN information_schema.table_constraints t
-    ON t.constraint_catalog=r.unique_constraint_catalog AND t.constraint_schema=r.unique_constraint_schema
-    AND t.constraint_name=r.unique_constraint_name AND t.constraint_type IN ('PRIMARY KEY','UNIQUE')
+  LEFT JOIN resolved_targets r ON r.database_name=k.database_name AND r.schema_name=k.schema_name
+       AND r.table_oid=k.table_oid AND r.constraint_index=k.constraint_index
   WHERE k.constraint_type='FOREIGN KEY'
 )
 SELECT * FROM meta_rows ORDER BY kind,table_name,ordinal LIMIT 65537
@@ -122,7 +135,7 @@ fn collect(
                     schema:Some(row.get(8).map_err(driver_error)?),table:row.get(9).map_err(driver_error)?};
                 let columns=names(row.get(6).map_err(driver_error)?)?;
                 let remote=names(row.get(10).map_err(driver_error)?)?;
-                if target.table != raw_table || !valid(&target.table)||!valid(&target.database)
+                if !target.table.eq_ignore_ascii_case(&raw_table) || !valid(&target.table)||!valid(&target.database)
                     || !target.schema.as_deref().is_some_and(valid) || columns.len()!=remote.len()
                 {return Err(metadata_error());}
                 if current.fks.insert(ord,ErForeignKeyMetadata{target,columns,
@@ -207,5 +220,23 @@ mod tests {
         ] {
             assert!(matches!(result, Err(DriverError::InvalidConfig(_))));
         }
+    }
+
+    #[test]
+    fn ascii_identifier_matching_preserves_actual_spelling_without_unicode_fold() {
+        let mut conn=::duckdb::Connection::open_in_memory().unwrap();
+        conn.execute_batch(r#"
+          CREATE SCHEMA "schema.with.dot";
+          CREATE TABLE "schema.with.dot"."Ä.Target"("KeyMixed" INTEGER PRIMARY KEY);
+          CREATE TABLE "schema.with.dot"."ä.Target"("KeyMixed" INTEGER PRIMARY KEY);
+          CREATE TABLE "schema.with.dot".mixed("LocalMixed" INTEGER,
+            FOREIGN KEY(localmixed) REFERENCES "schema.with.dot"."Ä.target"(keymixed));
+        "#).unwrap();
+        let db:String=conn.query_row("SELECT current_database()",[],|row|row.get(0)).unwrap();
+        let rows=collect(&mut conn,&db,"schema.with.dot",&["mixed".into()]).unwrap();
+        let fk=&rows[0].foreign_keys[0];
+        assert_eq!(fk.target.table,"Ä.Target");
+        assert_eq!(fk.columns,["LocalMixed"]);
+        assert_eq!(fk.target_columns,[Some("KeyMixed".into())]);
     }
 }
