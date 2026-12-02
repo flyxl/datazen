@@ -10,6 +10,10 @@ pub(crate) struct NativeQuery {
 }
 
 impl NativeQuery {
+    pub(crate) fn sql(&self) -> &str {
+        &self.sql
+    }
+
     pub fn new(generation: u32, tab: u32, sql: String) -> Self {
         Self {
             generation,

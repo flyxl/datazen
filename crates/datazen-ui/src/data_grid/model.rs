@@ -1,4 +1,5 @@
 mod display;
+mod result_columns;
 
 use std::collections::HashMap;
 
@@ -34,6 +35,8 @@ pub struct DataGrid {
     pub cols: u32,
     edits: HashMap<(u32, u32), String>,
     source: Option<Vec<Vec<String>>>,
+    result_rows: Option<Vec<usize>>,
+    result_nulls: Vec<Vec<bool>>,
     cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
     pub(super) applied_plan: Option<(Option<datazen_ui_api::ColumnFilter>, datazen_ui_api::NativeAppliedTablePlan)>,
     pub(super) filter_panel_column: u32,
@@ -115,6 +118,8 @@ impl DataGrid {
             cols: COL_COUNT,
             edits: HashMap::new(),
             source: None,
+            result_rows: None,
+            result_nulls: Vec::new(),
             cell_copy_kinds: Vec::new(),
             applied_plan: None,
             filter_panel_column: 0,
@@ -326,14 +331,30 @@ impl DataGrid {
         if let Some(value) = self.edits.get(&(row, col)) {
             return value.clone();
         }
-        if let Some(rows) = &self.source {
-            if let Some(record) = rows.get(row as usize) {
-                if let Some(value) = record.get(col as usize) {
-                    return value.clone();
-                }
-            }
-        }
-        format!("r{row}c{col}")
+        self.original(row, col)
+    }
+
+    pub(crate) fn original_row(&self, row: u32) -> usize {
+        self.result_rows.as_ref().and_then(|rows| rows.get(row as usize))
+            .copied().unwrap_or(row as usize)
+    }
+
+    pub(crate) fn result_row_filter(&self) -> Option<&[usize]> {
+        self.result_rows.as_deref()
+    }
+
+    pub(crate) fn set_result_row_filter(&mut self, query: &crate::views::result_workspace::result_table_view::cells::FindQuery) {
+        use crate::views::result_workspace::result_table_view::cells::text_row_matches;
+        let Some(source) = &self.source else { return };
+        self.result_rows = (!query.needle.is_empty()).then(|| {
+            source.iter().enumerate().filter_map(|(index, row)| {
+                text_row_matches(row, &self.columns, query).then_some(index)
+            }).collect()
+        });
+        self.rows = self.result_rows.as_ref().map_or(source.len(), Vec::len) as u32;
+        self.focus = (0, 0);
+        self.clear_selection();
+        self.clear_find();
     }
 
     /// No generated demo fallback: metadata actions must be attached to an actual loaded cell.
@@ -434,7 +455,7 @@ impl DataGrid {
     }
 
     /// The column's index on the loaded page, by name.
-    pub(in crate::data_grid) fn column_index(&self, name: &str) -> Option<u32> {
+    pub(crate) fn column_index(&self, name: &str) -> Option<u32> {
         self.columns
             .iter()
             .position(|column| column == name)
@@ -487,6 +508,8 @@ impl DataGrid {
             self.editor.focused = false;
         }
         self.source = Some(page.rows.clone());
+        self.result_rows = None;
+        self.result_nulls.clear();
         self.cell_copy_kinds.clear();
         self.applied_plan = None;
         self.filter_sql_owner = None;
@@ -745,9 +768,32 @@ impl DataGrid {
 
     /// The loaded page's value at a cell, or the POC fallback when no page is loaded.
     pub fn original(&self, row: u32, col: u32) -> String {
+        self.unfiltered_cell(self.original_row(row), col)
+    }
+
+    pub(crate) fn set_result_nulls(&mut self, nulls: Vec<Vec<bool>>) {
+        self.result_nulls = nulls;
+    }
+
+    pub(crate) fn is_result_null(&self, row: usize, column: u32) -> bool {
+        self.result_nulls.get(row).and_then(|cells| cells.get(column as usize)).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn patch_result_cell(&mut self, row: usize, col: u32, value: String, is_null: bool) {
+        if let Some(cell) = self.source.as_mut().and_then(|rows| rows.get_mut(row))
+            .and_then(|cells| cells.get_mut(col as usize))
+        {
+            *cell = value;
+        }
+        if let Some(cell) = self.result_nulls.get_mut(row).and_then(|cells| cells.get_mut(col as usize)) {
+            *cell = is_null;
+        }
+    }
+
+    pub(crate) fn unfiltered_cell(&self, row: usize, col: u32) -> String {
         self.source
             .as_ref()
-            .and_then(|rows| rows.get(row as usize))
+            .and_then(|rows| rows.get(row))
             .and_then(|record| record.get(col as usize))
             .cloned()
             .unwrap_or_else(|| format!("r{row}c{col}"))

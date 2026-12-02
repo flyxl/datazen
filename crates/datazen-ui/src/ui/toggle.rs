@@ -1,9 +1,7 @@
-//! The DataZen switches: checkbox, switch and radio group over `rune-kit`.
+//! Shared DataZen checkbox, switch and radio group controls.
 //!
-//! Each wrapper adds the DataZen `key` (the kit roots have none) and wraps the kit's handler
-//! setters. Everything else — the 16 point control, the row that makes the label clickable,
-//! the focus ring, the disabled state — is the kit's, so the port keeps one implementation of
-//! how a switch looks and responds.
+//! Checkboxes match the compact native checkbox in the React views.
+//! Switch and radio controls use kit components with stable DataZen keys.
 //!
 //! The radio group is assembled from kit `RadioItem`s rather than kit `RadioGroup`: the kit
 //! group names its rows `item0`, `item1`, … which collides as soon as a view shows two groups.
@@ -14,16 +12,16 @@
 // caller today, so the lib target would otherwise warn about every item.
 #![allow(dead_code)]
 
-use rune::{col, text, El};
+use rune::{col, el, icon, row, text, El};
 use rune_kit::{
-    Checkbox as KitCheckbox, ControlSize, Kit, RadioItem as KitRadioItem, Switch as KitSwitch,
+    ControlSize, Kit, RadioItem as KitRadioItem, Switch as KitSwitch,
 };
 
-type CheckboxBind = Box<dyn FnOnce(KitCheckbox) -> KitCheckbox>;
+type CheckboxBind = Box<dyn FnOnce(El) -> El>;
 type SwitchBind = Box<dyn FnOnce(KitSwitch) -> KitSwitch>;
 type RadioBind = Box<dyn FnOnce(KitRadioItem) -> KitRadioItem>;
 
-/// A row that toggles one boolean: a 16 point box and its label.
+/// A row that toggles one boolean: a compact box and its label.
 pub struct Checkbox {
     key: String,
     checked: bool,
@@ -72,26 +70,61 @@ impl Checkbox {
 
     /// A press anywhere on the row (the box or the label) toggles it.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Checkbox {
-        self.binds.push(Box::new(move |c| c.on_toggle(f)));
+        self.binds.push(Box::new(move |control| control.on_press(f)));
         self
     }
 
     pub fn build(self, k: &Kit) -> El {
-        let mut kit = KitCheckbox::new(self.checked)
-            .disabled(self.disabled)
-            .indeterminate(self.indeterminate);
-        if let Some(label) = self.label.as_deref() {
-            kit = kit.label(label);
+        let active = self.checked || self.indeterminate;
+        let c = &k.c;
+        let (background, border) = if self.disabled {
+            (c.surface_disabled, c.border_disabled)
+        } else if active {
+            (c.bg_accent, c.bg_accent)
+        } else {
+            (c.bg_base, c.text_faint)
+        };
+        let contrast = |foreground: rune::Color| {
+            let fg = foreground.luminance();
+            let bg = background.luminance();
+            (fg.max(bg) + 0.05) / (fg.min(bg) + 0.05)
+        };
+        let ink = if self.disabled {
+            c.text_faint
+        } else if contrast(c.text_base) > contrast(c.text_inverse) {
+            c.text_base
+        } else {
+            c.text_inverse
+        };
+        let mark = if self.indeterminate {
+            el().size(7.0, 2.0).radius(1.0).fill(ink)
+        } else {
+            icon(k.glyph.check, 10.0).color(ink)
+        };
+        let box_el = el().key("control").size(13.0, 13.0).radius(2.5).center()
+            .fill(background).border(1.0, border).a11y_hidden()
+            .children(active.then(|| mark.key("mark")));
+        let mut root = row().key(self.key).role("checkbox").gap(8.0).center_y()
+            .focusable(!self.disabled).disabled(self.disabled)
+            .focus_ring(2.0, 1.0, c.border_focus).child(box_el);
+        root = if self.indeterminate { root.checked_mixed() } else { root.checked(self.checked) };
+        if let Some(label) = self.label {
+            root = root.label(label.clone()).child(
+                col().key("content").a11y_hidden()
+                    .child(text(label).key("label").font(k.ty.text_xsmall).color(c.text_muted))
+                    .children(self.description.as_ref().map(|description| {
+                        text(description.as_str()).key("description").font(k.ty.text_xsmall).color(c.text_muted)
+                    })),
+            );
         }
-        if let Some(description) = self.description.as_deref() {
-            kit = kit.description(description);
+        if let Some(description) = self.description {
+            root = root.description(description);
         }
-        let root = self
-            .binds
-            .into_iter()
-            .fold(kit, |kit, bind| bind(kit))
-            .build(k);
-        root.key(self.key)
+        if self.disabled {
+            root
+        } else {
+            self.binds.into_iter().fold(root, |control, bind| bind(control))
+        }
     }
 }
 

@@ -194,6 +194,74 @@ pub fn verify_result_mapping(
     Some(target)
 }
 
+/// Can this single statement's result be written back?
+///
+/// This is a **capability probe, not a precondition.** Every way it can fail
+/// means "we do not know that these rows came from one real relation", and the
+/// caller renders that as *no source* — the grid stays read-only. None of these
+/// paths may abort the execution: a probe that cannot answer has no business
+/// taking the user's rows away, so everything here degrades to `None` (and a
+/// debug line) instead of bubbling an error.
+pub fn verified_source(
+    execution_id: &crate::shared::id::ExecutionId,
+    statement_index: u32,
+    columns: &[datazen_driver_api::ColumnInfo],
+    completion: &datazen_driver_api::session::ExecutionCompletion,
+    mapping_probe: Option<&(datazen_driver_api::session::SessionContext, serde_json::Value)>,
+    connection_id: &str,
+) -> Option<crate::execution::StatementResultSource> {
+    // One statement, and a context the driver actually confirmed — a batch or
+    // an unobserved context can never name a single writable relation.
+    if completion.statement_results.len() != 1
+        || completion.context_before.confidence != datazen_driver_api::session::ObservationConfidence::Confirmed
+    {
+        return None;
+    }
+    let Some((observed, metadata)) = mapping_probe else {
+        return None;
+    };
+    // The probe must describe the very context this statement ran in; if the
+    // session moved underneath it, the probe says nothing about these rows.
+    if *observed != completion.context_before {
+        tracing::debug!(
+            source = "result_mapping",
+            "session context changed between the probe and the execution"
+        );
+        return None;
+    }
+    let (Some(schema), Some(resolved)) = (metadata.get("schema"), metadata.get("resolvedTarget"))
+    else {
+        tracing::debug!(
+            source = "result_mapping",
+            "driver did not answer the relation probe completely"
+        );
+        return None;
+    };
+    let Ok(schema) = serde_json::from_value::<datazen_driver_api::TableSchema>(schema.clone())
+    else {
+        tracing::debug!(
+            source = "result_mapping",
+            "driver relation metadata was not a readable table schema"
+        );
+        return None;
+    };
+    let relation = verify_result_mapping(
+        ConnectionId::new(connection_id),
+        columns,
+        &schema,
+        resolved,
+    )?;
+    // The context is projected from the driver observation *field by field*; it
+    // must never be rebuilt by serializing one shape and deserializing another.
+    Some(crate::execution::StatementResultSource {
+        execution_id: execution_id.clone(),
+        statement_index,
+        context: crate::execution::runtime::driver_mapping::platform_context(observed),
+        relation: Some(relation),
+        writable_mapping: crate::execution::WritableMapping::Verified,
+    })
+}
+
 #[cfg(test)]
 #[path = "result_mapping_tests.rs"]
 mod tests;

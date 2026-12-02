@@ -106,7 +106,7 @@ mod tools_ops;
 mod tools_sync;
 mod wapps;
 mod workflow;
-mod workspace;
+pub(crate) mod workspace;
 
 pub use ai_chat::*;
 pub use app_root::*;

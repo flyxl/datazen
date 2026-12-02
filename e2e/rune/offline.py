@@ -1280,16 +1280,16 @@ class OfflineJourneys:
                              [(1, "fixture-ada"), (2, "fixture-lin")])
         unchanged_sources()
 
-    def test_query_result_find_moves_between_matches(self):
+    def test_query_result_find_filters_loaded_rows(self):
         fixture(self.store, self.db)
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
         sql = "SELECT customer_name FROM customers ORDER BY id;"
         search = [*query_steps(sql), tap(10.25, "result-find-toggle"),
-                  *fill(10.7, "result-find-input", "fixture-"),
-                  tap(12.0, "result-find-apply")]
+                  *fill(10.7, "result-find-needle", "ada")]
         tree = self.replay(search, until=13)
-        self.expect_rendered(tree, key="result-find-count", text="1 of 2")
-        tree = self.replay([*search, tap(13, "result-find-next")], until=14.2)
-        self.expect_rendered(tree, key="result-find-count", text="2 of 2")
+        self.expect_rendered(tree, key="result-find-count", text="1 of 2 rows")
+        self.expect_rendered(tree, text="fixture-ada", within="result-cell-0-0")
+        self.assertFalse(visible(tree, text="fixture-lin", within="result-table-view"))
 
     def test_native_result_find_is_active_tab_local_and_closes_to_sql_focus(self):
         fixture(self.store, self.db)
@@ -1315,17 +1315,17 @@ class OfflineJourneys:
 
         idle = self.replay(actions, until=9.5)
         self.expect_rendered(idle, key="result-find-toggle", within="result-status-bar")
-        self.assertFalse(visible(idle, key="result-find-toggle", within="result-view-toggle"))
+        self.assertFalse(visible(idle, key="result-find-toggle", within="result-workspace-toolbar"))
         self.assertFalse(visible(idle, key="result-find-bar"))
 
         entered = [*actions, tap(9.8, "result-find-toggle"),
                    {"t": 10.4, "type": "paste", "text": "nEeDlE"}]
         search = self.replay(entered, until=11.15)
-        self.expect_rendered(search, key="result-find-count", text="1 of 3")
+        self.expect_rendered(search, key="result-find-count", text="2 of 2 rows")
         self.expect_rendered(search, text=first[0][0], within="result-cell-0-0")
-        self.expect_rendered(search, key="result-find-input")
+        self.expect_rendered(search, key="result-find-needle")
         wrappers = [n for n in search["elements"]
-                    if n.get("key") == "result-find-input" and not n.get("exiting")]
+                    if n.get("key") == "result-find-needle" and not n.get("exiting")]
         self.assertEqual(len(wrappers), 1)
         input_path = wrappers[0]["path"] + "/value/input"
         editors = [n for n in search["elements"]
@@ -1334,24 +1334,22 @@ class OfflineJourneys:
         self.assertEqual(len(editors), 1)
         self.assertTrue(editors[0]["focusable"] and editors[0]["focused"],
                         "opening Find owns the real TextEdit inside its wrapper")
-        self.expect_rendered(search, key="input", text="nEeDlE", within="result-find-input")
+        self.expect_rendered(search, key="input", text="nEeDlE", within="result-find-needle")
         self.assertFalse(any(n.get("key") == "sql-editor-scroll" and n.get("focused")
                              for n in search["elements"]))
-        for unsupported in ("result-find-column", "result-find-operator",
-                            "result-find-match-case", "result-find-replace-all"):
-            self.assertFalse(visible(search, key=unsupported))
+        for control in ("result-find-column", "result-find-operator", "result-find-match-case"):
+            self.expect_rendered(search, key=control)
+        self.assertFalse(visible(search, key="result-find-replace-all"))
 
-        navigated = [*entered, tap(11.35, "result-find-next")]
-        next_hit = self.replay(navigated, until=12.0)
-        self.expect_rendered(next_hit, key="result-find-count", text="2 of 3")
-        self.expect_rendered(next_hit, text=first[0][1], within="result-cell-0-1")
-        expect_selection = next(n["text"] for n in next_hit["elements"]
-                                if n.get("key") == "result-status-text")
-        self.assertTrue(expect_selection.endswith("selection r0c1..r0c1"), expect_selection)
-        prev_hit = self.replay([*navigated, tap(12.25, "result-find-prev")], until=13.0)
-        self.expect_rendered(prev_hit, key="result-find-count", text="1 of 3")
+        narrowed = [*entered, tap(11.35, "result-find-column"),
+                    tap(11.95, "result-find-column-option-right_hit"),
+                    tap(12.5, "result-find-operator"),
+                    tap(13.1, "result-find-operator-option-prefix")]
+        one = self.replay(narrowed, until=13.7)
+        self.expect_rendered(one, key="result-find-count", text="1 of 2 rows")
+        self.assertFalse(visible(one, text=first[1][0], within="result-table-view"))
 
-        closed = self.replay([*navigated, key(12.25, "Escape")], until=13.0)
+        closed = self.replay([*narrowed, tap(14.4, "result-find-close")], until=15.5)
         self.assertFalse(visible(closed, key="result-find-bar"))
         canvas = [n for n in closed["elements"] if n.get("key") == "sql-editor-scroll" and not n.get("exiting")]
         self.assertEqual(len(canvas), 1)
@@ -1364,8 +1362,9 @@ class OfflineJourneys:
         other_search = [*other, tap(12.25, "result-find-toggle"),
                         {"t": 12.8, "type": "paste", "text": "needle"}]
         no_matches = self.replay(other_search, until=13.6)
-        self.expect_rendered(no_matches, key="result-find-count", text="No matches")
-        self.expect_rendered(no_matches, text=second[0][0], within="result-cell-0-0")
+        self.expect_rendered(no_matches, key="result-find-count", text="0 of 2 rows")
+        self.expect_rendered(no_matches, key="result-find-no-matches")
+        self.assertFalse(visible(no_matches, text=second[0][0], within="result-cell-0-0"))
         returned = self.replay([*other_search, tap(14.0, "query-result-label-1")], until=14.8)
         self.assertFalse(visible(returned, key="result-find-bar"))
         self.expect_rendered(returned, text=first[0][0], within="result-cell-0-0")
@@ -1822,7 +1821,7 @@ class OfflineJourneys:
     def test_sqlite_chart_view_uses_numeric_results_and_returns_to_grid(self):
         fixture(self.store, self.db)
         sql = "SELECT 'Ada' AS label, id AS metric FROM customers ORDER BY id;"
-        chart = [*query_steps(sql), tap(11, "result-view-chart")]
+        chart = [*query_steps(sql), tap(11, "result-workspace-view-chart")]
         settings = self.root / "settings.json"
         for theme in ("light", "dark"):
             with self.subTest(theme=theme):
@@ -1831,21 +1830,21 @@ class OfflineJourneys:
                     encoding="utf-8",
                 )
                 tree = self.replay(chart, until=12.4, size="1440x640")
-                for index in (0, 1):
-                    self.expect_rendered(tree, key=f"result-block-{index}", within="result-chart")
+                self.expect_rendered(tree, key="pie-chart", within="result-chart")
+                self.expect_rendered(tree, key="chart-axis-configurator")
                 self.assertFalse(visible(tree, key="result-grid"))
                 self.assertFalse(visible(tree, key="result-find-toggle"))
                 self.assertFalse(visible(tree, key="result-find-bar"))
 
-                tree = self.replay([*chart, tap(12.8, "result-view-table")], until=14.2,
+                tree = self.replay([*chart, tap(12.8, "result-workspace-view-table")], until=14.2,
                                    size="1440x640")
                 self.expect_rendered(tree, text="Ada", within="result-cell-0-0")
                 self.expect_rendered(tree, text="2", within="result-cell-1-1")
                 self.expect_rendered(tree, key="result-find-toggle", within="result-status-bar")
-                self.assertFalse(visible(tree, key="result-find-toggle", within="result-view-toggle"))
+                self.assertFalse(visible(tree, key="result-find-toggle", within="result-workspace-toolbar"))
                 status = self._settled_rect(tree, "result-status-bar")
                 trigger = self._settled_rect(tree, "result-find-toggle")
-                switch = self._settled_rect(tree, "result-view-toggle")
+                switch = self._settled_rect(tree, "result-workspace-toolbar")
                 self.assertGreaterEqual(trigger[1] + .25, switch[1] + switch[3])
                 self.assertAlmostEqual(trigger[0] + trigger[2], status[0] + status[2] - 8,
                                        delta=.5)
@@ -1873,21 +1872,22 @@ class OfflineJourneys:
         initial = [*query_steps(statement)[:-2],
                    {"t": 4.9, "type": "paste", "text": statement},
                    tap(8, "sql-run")]
-        chart_steps = [*initial, tap(10.8, "result-view-chart")]
+        chart_steps = [*initial, tap(10.8, "result-workspace-view-chart")]
         chart = self.replay(chart_steps, until=12.2)
-        self.expect_rendered(chart, key="result-block-0", within="result-chart")
-        self.expect_rendered(chart, key="result-block-1", within="result-chart")
+        self.expect_rendered(chart, key="pie-chart", within="result-chart")
         self.assertFalse(visible(chart, key="result-grid"))
         self.assertFalse(visible(chart, key="data-table-export"))
-        to_table = [*chart_steps, tap(12.4, "result-view-table")]
+        to_table = [*chart_steps, tap(12.4, "result-workspace-view-table")]
         review = [*to_table, tap(14.2, "data-table-export")]
         dialog = self.replay(review, until=15.7)
         self.expect_rendered(dialog, key="data-export-dialog")
-        self.expect_rendered(dialog, text="CSV · 2 × 4", within="data-export-dialog")
+        self.expect_rendered(dialog, key="data-export-dialog-summary", within="data-export-dialog")
+        self.expect_rendered(dialog, text="NULL", within="result-cell-0-2")
+        self.assertFalse(visible(dialog, text="NULL", within="result-cell-0-3"))
         self.expect_rendered(dialog, text="12", within="result-cell-0-1")
         self.assertFalse(list(self.root.rglob("*.csv")))
         cancelled = self.replay([
-            *review, tap(16, "query-csv-dialog-confirm"),
+            *review, tap(16, "data-export-dialog-footer-export"),
             {"t": 17.2, "type": "file-dialog-cancel"},
         ], until=19)
         self.expect_rendered(cancelled, key="query-csv-cancelled", within="result-workspace")
@@ -1899,7 +1899,7 @@ class OfflineJourneys:
         # Distinct new and old tab contents: the save is of the first retained
         # result, not the editor's current SQL, a fresh DB read, or the later tab.
         saved = self.replay([
-            *restore, tap(24.6, "query-csv-dialog-confirm"),
+            *restore, tap(24.6, "data-export-dialog-footer-export"),
             {"t": 25.7, "type": "file-dialog", "path": str(destination)},
         ], until=29, timeout=95)
         self.expect_rendered(saved, key="query-csv-saved", within="result-workspace")
@@ -1920,7 +1920,7 @@ class OfflineJourneys:
 
         overwrite.write_bytes(b"existing value")
         refused = self.replay([
-            *review, tap(16, "query-csv-dialog-confirm"),
+            *review, tap(16, "data-export-dialog-footer-export"),
             {"t": 17.2, "type": "file-dialog", "path": str(overwrite)},
         ], until=20, timeout=80)
         self.expect_rendered(refused, key="query-csv-error", within="result-workspace")
@@ -2305,6 +2305,7 @@ class OfflineJourneys:
 
     def test_sqlite_query_retains_rows_across_result_batches(self):
         fixture(self.store, self.db)
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
         sql = ("WITH RECURSIVE n(i) AS(SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<600) "
                "SELECT i, 'batch-'||i AS marker FROM n;")
         with sqlite3.connect(self.db) as connection:
@@ -2312,18 +2313,12 @@ class OfflineJourneys:
         self.assertEqual((len(expected), expected[-1]), (600, (600, "batch-600")))
         tree = self.replay([
             *query_steps(sql), tap(10.45, "result-find-toggle"),
-            *fill(11.0, "result-find-input", expected[-1][1]),
-            tap(12.5, "result-find-apply"),
+            *fill(11.0, "result-find-needle", expected[-1][1]),
         ], until=14.0)
-        self.expect_rendered(tree, key="result-grid-status", text="result · 600 rows × 2 cols")
-        self.expect_rendered(tree, key="result-find-count", text="1 of 1")
-        self.expect_rendered(tree, key="result-status-text")
-        # The status prefix is localized; check the exact global cell address.
-        self.assertTrue(any(
-            node.get("key") == "result-status-text"
-            and (node.get("text") or "").endswith(" · 600 rows × 2 cols · selection r599c1..r599c1")
-            for node in tree["elements"]
-        ))
+        self.expect_result_grid_shape(tree, 600, 2)
+        self.expect_rendered(tree, key="result-find-count", text="1 of 600 rows")
+        self.expect_rendered(tree, text=expected[-1][1], within="result-cell-0-1")
+        self.assertFalse(visible(tree, key="result-cell-1-1"))
 
     def test_sqlite_dirty_count_reverts_one_cell_and_commits_only_remaining_edits(self):
         fixture(self.store, self.db)

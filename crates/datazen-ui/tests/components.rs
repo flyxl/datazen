@@ -38,6 +38,22 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
+#[test]
+fn checkbox_fill_tracks_the_supplied_theme_for_both_states() {
+    fn probe(checked: &bool, _: &mut Cx<bool>) -> El {
+        let mut kit = datazen_ui::ui::kit::kit(false).clone();
+        kit.c.bg_accent = kit.c.warning.fg;
+        kit.c.bg_base = kit.c.surface_raised;
+        datazen_ui::ui::toggle::Checkbox::new("theme-checkbox", *checked).build(&kit)
+    }
+    let kit = datazen_ui::ui::kit::kit(false);
+    for (checked, expected) in [(true, kit.c.warning.fg), (false, kit.c.surface_raised)] {
+        let mut rt = Runtime::new(checked, probe, (80.0, 80.0), env());
+        rt.frame(0.0);
+        assert_eq!(element(&rt, "control").fill, expected);
+    }
+}
+
 // ---- Select -------------------------------------------------------------------------------
 
 #[derive(Default)]

@@ -506,6 +506,13 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
         self.assertFalse(visible(restarted, key="settings-error"))
         self.assertEqual(config.read_bytes(), changed_bytes)
 
+    def expect_result_grid_shape(self, tree, rows, columns):
+        for key, expected in (("result-status-text", rows), ("result-status-columns", columns)):
+            self.expect_rendered(tree, key=key)
+            labels = [node.get("text", "") for node in tree["elements"]
+                      if node.get("key") == key and not node.get("exiting")]
+            self.assertEqual([text.split()[0] for text in labels if text.strip()], [str(expected)])
+
     def expect_rendered(self, tree, *, key=None, text=None, within=None):
         self.assertTrue(
             visible(tree, key=key, text=text, within=within),

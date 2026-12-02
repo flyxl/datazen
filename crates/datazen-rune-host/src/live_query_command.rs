@@ -1,6 +1,14 @@
 //! Receipt-scoped SQL command output for the live Rune workspace.
 use super::{ConnectionId, Counter, ExecutionTarget, LiveSession, RuntimeConnectionUseCases};
 use datazen::application::ConnectionUseCases;
+use datazen::execution::application::requests::{
+    CloseMode, CloseSessionRequest, CommandCall, ExecuteAtTargetRequest, ExecuteInSessionRequest,
+    OpenSessionRequest,
+};
+use datazen::execution::{
+    IdempotentOperation, RuntimeResultBinding, SessionHandle, WritableMapping,
+};
+use datazen::shared::context::OwnerRef;
 use std::sync::{Arc, Mutex};
 
 pub(super) async fn explain_query_observed(
@@ -53,6 +61,7 @@ pub(super) async fn explain_query_observed(
         "explain",
         sql,
         None,
+        false,
         stop,
         note_execution,
         |output| {
@@ -82,53 +91,144 @@ pub(super) async fn consume_query_command(
     command: &'static str,
     sql: &str,
     published_row_limit: Option<u32>,
+    retain_writable: bool,
     stop: &std::sync::atomic::AtomicBool,
     note_execution: impl Fn(bool),
-    mut consume: impl FnMut(serde_json::Value) -> Result<(), String>,
+    consume: impl FnMut(serde_json::Value) -> Result<(), String>,
 ) -> Result<Option<PublishedQueryArtifact>, String> {
     let ctx = crate::host_request_context().clone();
-    let token = runtime
-        .issue_submission_token(
-            &ctx,
-            datazen::execution::IdempotentOperation::ExecuteAtTarget,
-            None,
-        )
-        .await
-        .map_err(|error| error.to_string())?;
+    let target = ExecutionTarget::new(
+        ConnectionId::new(connection.clone()),
+        datazen::connection::domain::NamespaceTarget::new(database, None, None, Vec::new()),
+    );
     let mut input = serde_json::json!({ "sql": sql });
     if let Some(rows) = published_row_limit {
         input["publishedRowLimit"] = serde_json::json!(rows);
     }
+    let handle = if retain_writable {
+        open_for_result(runtime, target.clone()).await.ok()
+    } else {
+        None
+    };
+    let receipt = async {
+        if let Some(handle) = &handle {
+            let session = runtime.get_session(&ctx, handle.clone()).await?;
+            let token = runtime
+                .issue_submission_token(&ctx, IdempotentOperation::ExecuteInSession, Some(handle))
+                .await?;
+            input["verifyResultWrite"] = true.into();
+            runtime
+                .execute_in_session(
+                    &ctx,
+                    ExecuteInSessionRequest {
+                        handle: handle.clone(),
+                        expected_context_revision: Some(session.context_revision),
+                        call: CommandCall {
+                            command: command.into(),
+                            input,
+                        },
+                        idempotency_key: token.idempotency_key,
+                    },
+                )
+                .await
+        } else {
+            let token = runtime
+                .issue_submission_token(&ctx, IdempotentOperation::ExecuteAtTarget, None)
+                .await?;
+            runtime
+                .execute_at_target(
+                    &ctx,
+                    ExecuteAtTargetRequest {
+                        target,
+                        expected_config_revision: Counter::new(profiles.revision_of(&connection)),
+                        call: CommandCall {
+                            command: command.into(),
+                            input,
+                        },
+                        idempotency_key: token.idempotency_key,
+                    },
+                )
+                .await
+        }
+    }
+    .await;
+    let result = match receipt {
+        Ok(receipt) => {
+            capture(
+                runtime,
+                &receipt.execution_id,
+                stop,
+                note_execution,
+                consume,
+            )
+            .await
+        }
+        Err(error) => Err(error.to_string()),
+    };
+    if let Some(handle) = handle {
+        if !result
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .is_some_and(|artifact| artifact.write.is_some())
+        {
+            close_result_session(runtime, handle).await;
+        }
+    }
+    result
+}
+
+async fn open_for_result(
+    runtime: &RuntimeConnectionUseCases,
+    target: ExecutionTarget,
+) -> Result<SessionHandle, datazen::shared::error::ApiError> {
+    let ctx = crate::host_request_context();
+    let token = runtime
+        .issue_submission_token(ctx, IdempotentOperation::OpenSession, None)
+        .await?;
     let receipt = runtime
-        .execute_at_target(
-            &ctx,
-            datazen::execution::application::requests::ExecuteAtTargetRequest {
-                target: ExecutionTarget::new(
-                    ConnectionId::new(connection.clone()),
-                    datazen::connection::domain::NamespaceTarget::new(
-                        database,
-                        None,
-                        None,
-                        Vec::new(),
-                    ),
-                ),
-                expected_config_revision: Counter::new(profiles.revision_of(&connection)),
-                call: datazen::execution::application::requests::CommandCall {
-                    command: command.into(),
-                    input,
+        .open_session(
+            ctx,
+            OpenSessionRequest {
+                initial_target: target,
+                owner: OwnerRef::ClientSession {
+                    client_instance_id: ctx.client_instance_id.clone(),
+                    purpose: "native-query-result".into(),
                 },
                 idempotency_key: token.idempotency_key,
             },
         )
-        .await
-        .map_err(|error| error.to_string())?;
+        .await?;
+    Ok(receipt.session.handle)
+}
+
+pub(super) async fn close_result_session(
+    runtime: &RuntimeConnectionUseCases,
+    handle: SessionHandle,
+) {
+    let _ = runtime
+        .close_session(
+            crate::host_request_context(),
+            CloseSessionRequest::new(handle, CloseMode::RollbackAndClose),
+        )
+        .await;
+}
+
+async fn capture(
+    runtime: &RuntimeConnectionUseCases,
+    execution: &datazen::shared::id::ExecutionId,
+    stop: &std::sync::atomic::AtomicBool,
+    note_execution: impl Fn(bool),
+    mut consume: impl FnMut(serde_json::Value) -> Result<(), String>,
+) -> Result<Option<PublishedQueryArtifact>, String> {
+    let ctx = crate::host_request_context();
     // The serial host worker is occupied by this query. Read cancellation
     // intent outside its job queue and apply it only to this exact receipt.
     use datazen::execution::CancelDisposition;
     use std::sync::atomic::Ordering;
     let view = loop {
         let view = runtime
-            .get_execution(&ctx, receipt.execution_id.clone())
+            .get_execution(&ctx, execution.clone())
             .await
             .map_err(|error| error.to_string())?;
         if view.state.is_terminal() {
@@ -136,9 +236,7 @@ pub(super) async fn consume_query_command(
             break view;
         }
         if stop.swap(false, Ordering::AcqRel) {
-            let receipt = runtime
-                .cancel_execution(&ctx, receipt.execution_id.clone())
-                .await;
+            let receipt = runtime.cancel_execution(&ctx, execution.clone()).await;
             if !receipt.is_ok_and(|receipt| {
                 matches!(
                     receipt.disposition,
@@ -164,8 +262,9 @@ pub(super) async fn consume_query_command(
             .map_err(|error| error.to_string())?;
         if view.artifact_ids.len() == 1 && first.complete {
             retained = Some(PublishedQueryArtifact {
-                execution_id: receipt.execution_id.as_str().to_owned(),
+                execution_id: execution.as_str().to_owned(),
                 artifact_id: artifact.as_str().to_owned(),
+                write: None,
             });
         }
         for index in 0..first.published_chunk_count.get() {
@@ -178,6 +277,24 @@ pub(super) async fn consume_query_command(
                     .map_err(|error| error.to_string())?
             };
             if let Some(output) = chunk.output {
+                if output["kind"] == "statementMetadata"
+                    && chunk.source.writable_mapping == WritableMapping::Verified
+                {
+                    if let Some((artifact, binding)) =
+                        retained.as_mut().zip(view.runtime_binding.as_ref())
+                    {
+                        if let Ok(keys) =
+                            serde_json::from_value::<Vec<String>>(output["primaryKeys"].clone())
+                        {
+                            if !keys.is_empty() {
+                                artifact.write = Some(WritableResult {
+                                    binding: binding.clone(),
+                                    keys,
+                                });
+                            }
+                        }
+                    }
+                }
                 consume(output)?;
             }
         }
@@ -188,4 +305,10 @@ pub(super) async fn consume_query_command(
 pub(super) struct PublishedQueryArtifact {
     pub execution_id: String,
     pub artifact_id: String,
+    pub write: Option<WritableResult>,
+}
+
+pub(super) struct WritableResult {
+    pub binding: RuntimeResultBinding,
+    pub keys: Vec<String>,
 }

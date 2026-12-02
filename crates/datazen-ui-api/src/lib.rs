@@ -1818,12 +1818,52 @@ pub struct WorkflowCsvTable {
 /// A successful, retained native query result. It refers to existing published
 /// data; saving this result must not reconnect or run its SQL again.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NativeQueryCsvSource {
+pub struct NativeQueryArtifact {
     pub execution_id: String,
     pub artifact_id: String,
     pub statement_index: u32,
     pub columns: Vec<String>,
     pub row_count: u32,
+    pub writable_keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativeQueryEdit {
+    pub row: usize,
+    pub column: String,
+    pub value: serde_json::Value,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativeQueryEdits {
+    pub result_id: u32,
+    pub execution_id: String,
+    pub preview: bool,
+    pub cells: Vec<NativeQueryEdit>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NativeQueryEditsOutcome {
+    pub applied: usize,
+    pub plan: Option<Vec<String>>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeQueryExportRequest {
+    pub source: NativeQueryArtifact,
+    pub format: native_batch_export::DataFormat,
+    pub columns: Vec<usize>,
+    /// Original artifact row indexes. None means the complete retained result.
+    pub rows: Option<Vec<usize>>,
+    pub database_type: Option<String>,
+}
+
+/// One ordered statement with its own export receipt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeQueryScriptPage {
+    pub page: NativeQueryPage,
+    pub artifact: Option<NativeQueryArtifact>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1931,11 +1971,13 @@ pub enum NativeTableRowCount {
 pub struct NativeQueryPage {
     pub page: TablePage,
     pub column_types: Vec<String>,
+    /// Row-major SQL NULL provenance for the visible cells.
+    pub null_cells: Vec<Vec<bool>>,
 }
 
 impl From<TablePage> for NativeQueryPage {
     fn from(page: TablePage) -> Self {
-        Self { page, column_types: Vec::new() }
+        Self { page, column_types: Vec::new(), null_cells: Vec::new() }
     }
 }
 
@@ -2961,6 +3003,14 @@ pub trait DesktopAdapter {
     }
 
     /// Automatically show a suitable native query result in Chart view.
+    fn read_native_safe_mode(&self) -> Result<bool, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn write_native_safe_mode(&mut self, _enabled: bool) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
     fn read_native_auto_chart_on_query(&self) -> Result<bool, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
@@ -3542,9 +3592,17 @@ pub enum AdapterJob {
         table: WorkflowCsvTable,
         destination: std::path::PathBuf,
     },
-    SaveNativeQueryCsv {
+    CommitNativeQueryEdits(NativeQueryEdits),
+    ReleaseNativeQueryResult { execution_id: String },
+    SaveNativeChart {
         result_id: u32,
-        source: NativeQueryCsvSource,
+        png: bool,
+        svg: String,
+        destination: std::path::PathBuf,
+    },
+    SaveNativeQueryExport {
+        result_id: u32,
+        request: NativeQueryExportRequest,
         destination: std::path::PathBuf,
     },
     /// Load the newest persisted query history for one open connection.
@@ -3707,14 +3765,22 @@ pub enum AdapterDelivery {
         generation: u32,
         page: Result<NativeQueryPage, String>,
         execution_stats: Option<QueryExecutionStats>,
-        csv_source: Option<NativeQueryCsvSource>,
+        artifact: Option<NativeQueryArtifact>,
     },
     HistorySqlSaved { export_id: u64, result: Result<(), String> },
     WorkflowCsvSaved {
         export_id: u64,
         result: Result<(), String>,
     },
-    NativeQueryCsvSaved {
+    NativeQueryEditsCommitted {
+        result_id: u32,
+        outcome: NativeQueryEditsOutcome,
+    },
+    NativeChartSaved {
+        result_id: u32,
+        result: Result<(), String>,
+    },
+    NativeQueryExportSaved {
         result_id: u32,
         result: Result<(), String>,
     },
@@ -3725,7 +3791,7 @@ pub enum AdapterDelivery {
     /// Ordered result pages from one explicitly submitted SELECT script.
     QueryScriptPages {
         generation: u32,
-        pages: Result<Vec<NativeQueryPage>, String>,
+        pages: Result<Vec<NativeQueryScriptPage>, String>,
     },
     /// A workflow run's step report (or its failure sentence) (T8).
     WorkflowRun {

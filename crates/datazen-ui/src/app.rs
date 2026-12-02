@@ -268,6 +268,24 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // or Escape hands the keys back to the editor, and so does any key
         // the grid does not answer.
         if state.result_focused {
+            let find = Chord::new(ChordKey::Char('f')).with(ChordMod::Primary);
+            if tx.focused() == Some("result-data-grid-scroll") && find.matches_tx(ev, tx) {
+                crate::views::result_workspace::native_result_find::open(state, tx);
+                return true;
+            }
+            if tx.focused() == Some("result-data-grid-scroll")
+                && ev.mods == rune::Mods::default() && ev.key == Key::Enter
+            {
+                if let Some((row, column)) = state.result_grid.as_ref().filter(|grid| grid.has_selection())
+                    .map(|grid| grid.focus())
+                {
+                    let edit = crate::views::result_workspace::live_write::editable_column(state, column);
+                    if edit {
+                        crate::views::result_workspace::live_write::start_edit(state, tx, row, column);
+                        return true;
+                    }
+                }
+            }
             if matches!(ev.key, Key::Escape) {
                 if let Some(grid) = state.result_grid.as_mut() {
                     grid.clear_selection();

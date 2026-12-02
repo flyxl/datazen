@@ -192,7 +192,7 @@ pub const MAX_CHART_ROWS: usize = 1000;
 
 type ChangeFn<S> = Rc<dyn Fn(&mut S, ChartConfig)>;
 type ActionFn<S> = Rc<dyn Fn(&mut S)>;
-type ExportFn<S> = Rc<dyn Fn(&mut S, ExportFormat)>;
+type ExportFn<S> = Rc<dyn Fn(&mut S, &mut rune::Tx, ExportFormat)>;
 type DataPointClickFn<S> = Rc<dyn Fn(&mut S, usize)>;
 
 // ---- Lean mirrors ------------------------------------------------------------
@@ -352,7 +352,7 @@ fn truncate(result: &StatementResult) -> Cow<'_, StatementResult> {
 /// React `renderConfig`: a grouped config folds to its pivot series (the
 /// transform's `seriesKeys`) with the grouping cleared; an ungrouped config
 /// passes through.
-fn render_config(config: &ChartConfig, series_keys: &[String]) -> ChartConfig {
+pub(crate) fn render_config(config: &ChartConfig, series_keys: &[String]) -> ChartConfig {
     match config.group_by.as_deref() {
         None => config.clone(),
         Some(_) => ChartConfig {
@@ -390,9 +390,11 @@ pub struct ChartView<'a, S: 'static> {
     pipeline: &'a dyn ChartPipeline,
     config: &'a ChartConfig,
     expanded: bool,
+    modal_expansion: bool,
     split_view: bool,
     palette_epoch: u32,
     export_open: bool,
+    show_export: bool,
     on_change: Option<ChangeFn<S>>,
     on_toggle_split: Option<ActionFn<S>>,
     on_expand: Option<ActionFn<S>>,
@@ -418,9 +420,11 @@ impl<'a, S: 'static> ChartView<'a, S> {
             pipeline,
             config,
             expanded: false,
+            modal_expansion: false,
             split_view: false,
             palette_epoch: 0,
             export_open: false,
+            show_export: true,
             on_change: None,
             on_toggle_split: None,
             on_expand: None,
@@ -437,6 +441,11 @@ impl<'a, S: 'static> ChartView<'a, S> {
     /// React `expanded` — the overlay state, owned by the caller.
     pub fn expanded(mut self, expanded: bool) -> Self {
         self.expanded = expanded;
+        self
+    }
+
+    pub(crate) fn modal_expansion(mut self, modal: bool) -> Self {
+        self.modal_expansion = modal;
         self
     }
 
@@ -458,6 +467,11 @@ impl<'a, S: 'static> ChartView<'a, S> {
     /// per the T059 immediate-mode split).
     pub fn export_open(mut self, open: bool) -> Self {
         self.export_open = open;
+        self
+    }
+
+    pub(crate) fn show_export(mut self, show: bool) -> Self {
+        self.show_export = show;
         self
     }
 
@@ -504,6 +518,11 @@ impl<'a, S: 'static> ChartView<'a, S> {
     /// (with its clock) are the caller's; both the toolbar dropdown and the
     /// overlay's buttons route here.
     pub fn on_export(mut self, f: impl Fn(&mut S, ExportFormat) + 'static) -> Self {
+        self.on_export = Some(Rc::new(move |state, _, format| f(state, format)));
+        self
+    }
+
+    pub fn on_export_tx(mut self, f: impl Fn(&mut S, &mut rune::Tx, ExportFormat) + 'static) -> Self {
         self.on_export = Some(Rc::new(f));
         self
     }
@@ -592,7 +611,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
             .min_w(0.0)
             .min_h(0.0) // React `min-h-0`
             .child(self.toolbar(dark, layer))
-            .child(self.body(k, dark, &derived));
+            .children((!self.expanded || !self.modal_expansion).then(|| self.body(k, dark, &derived)));
         if self.expanded {
             layer.push(self.overlay(k, dark, &derived));
         }
@@ -603,7 +622,8 @@ impl<'a, S: 'static> ChartView<'a, S> {
     fn toolbar(&self, dark: bool, layer: &mut Vec<El>) -> El {
         let mut toolbar = ChartToolbar::<S>::new(self.config)
             .split_view(self.split_view)
-            .export_open(self.export_open);
+            .export_open(self.export_open)
+            .show_export(self.show_export);
         if let Some(on_change) = self.on_change.clone() {
             toolbar = toolbar.on_change(move |s: &mut S, c| on_change(s, c));
         }
@@ -620,7 +640,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
             toolbar = toolbar.on_export_close(move |s: &mut S| on_export_close(s));
         }
         if let Some(on_export) = self.on_export.clone() {
-            toolbar = toolbar.on_export(move |s: &mut S, f| on_export(s, f));
+            toolbar = toolbar.on_export_tx(move |s: &mut S, tx, format| on_export(s, tx, format));
         }
         toolbar.build(dark, layer)
     }
@@ -758,11 +778,13 @@ impl<'a, S: 'static> ChartView<'a, S> {
         if let Some(on_close) = self.on_close.clone() {
             close = close.on_press(move |s: &mut S| on_close(s));
         }
-        col()
+        let overlay = col()
             .key(OVERLAY_KEY)
             // React `fixed inset-0 top-10 z-50`: pinned to the window's edges
             // with the 40pt top inset; the layer's tail position is the z-50.
             .pin(Some(0.0), Some(OVERLAY_TOP), Some(0.0), Some(0.0))
+            .role("dialog")
+            .label(t("chart.expandTitle"))
             .fill(k.alpha(c.bg_base, OVERLAY_BG_ALPHA)) // `bg-surface/95`
             .child(
                 row()
@@ -779,9 +801,9 @@ impl<'a, S: 'static> ChartView<'a, S> {
                             .color(c.text_strong), // React `text-fg`
                     )
                     .child(el().key(OVERLAY_SPACER_KEY).grow(1.0).min_w(0.0))
-                    .child(self.export_button(k, OVERLAY_PNG_KEY, ExportFormat::Png))
-                    .child(self.export_button(k, OVERLAY_SVG_KEY, ExportFormat::Svg))
-                    .child(separator(c.border_base))
+                    .children(self.show_export.then(|| self.export_button(k, OVERLAY_PNG_KEY, ExportFormat::Png)))
+                    .children(self.show_export.then(|| self.export_button(k, OVERLAY_SVG_KEY, ExportFormat::Svg)))
+                    .children(self.show_export.then(|| separator(c.border_base)))
                     .child(close),
             )
             .child(
@@ -806,7 +828,12 @@ impl<'a, S: 'static> ChartView<'a, S> {
                                 false, // the overlay canvas carries no click handler
                             )),
                     ),
-            )
+            );
+        if let Some(on_close) = self.on_close.clone().filter(|_| self.modal_expansion) {
+            overlay.modal(false, move |state: &mut S| on_close(state))
+        } else {
+            overlay
+        }
     }
 
     /// One overlay export button: React's `rounded px-2 py-1 text-xs
@@ -836,7 +863,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
                     .group_color(c.text_weak), // `hover:text-fg-secondary`
             );
         if let Some(on_export) = self.on_export.clone() {
-            button = button.on_press(move |s: &mut S| on_export(s, format));
+            button = button.on_press_tx(move |s: &mut S, tx| on_export(s, tx, format));
         }
         button
     }

@@ -179,6 +179,22 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     let mut hints = Vec::new();
     let title = section_title(k, &mut hints, "settings-behavior-title".into(), t("settings.behavior"), None);
     let body = col().key("settings-section-behavior").w_full().gap(20.0).child(title);
+    let body = body.children(state.desktop.read_native_safe_mode().ok().map(|enabled| {
+        row().key("settings-safe-mode-row").center_y().gap(12.0)
+            .child(col().grow(1.0).min_w(0.0)
+                .child(text(t("settings.safeMode")).font(LABEL).color(k.c.text_base))
+                .child(text(t("settings.safeModeHint")).font(CAPTION).color(k.c.text_muted).wrap()))
+            .child(crate::ui::toggle::Switch::new("settings-safe-mode", enabled)
+                .label(t("settings.safeMode")).hide_label().standard()
+                .on_toggle(|state: &mut AppState| {
+                    if let Ok(enabled) = state.desktop.read_native_safe_mode() {
+                        state.settings_error = state.desktop.write_native_safe_mode(!enabled).err();
+                    }
+                }).build(k))
+    }));
+    let body = body.children(state.settings_error.as_deref().map(|error| {
+        text(error).key("settings-behavior-error").role("status").font(CAPTION).color(k.c.danger.fg).wrap()
+    }));
     let workflow_available = state.desktop.supports_native_workflow_retention();
     let query_available = state.desktop.supports_native_query_retention();
     let combined_available = state.desktop.supports_native_combined_retention();

@@ -609,6 +609,7 @@ fn build_el<S: 'static>(
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
+        .items_center()
         .child(plot);
 
     // The label row (the showValues gate, React 26-32).

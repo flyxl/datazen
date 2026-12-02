@@ -56,8 +56,8 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 42,
-    "unverified": 87,
+    "partial": 43,
+    "unverified": 86,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 7,
@@ -65,6 +65,29 @@
     "passed": 5
   },
   "scopedEvidence": {
+    "mac-query-results-ports-and-theme-20261202": {
+      "nativeBaseCommit": "6504415857daf3de01086669a43316f0a3767bfe",
+      "nativeBinarySha256": "4b68c44a0141e2d8a15a6df46d24662647a5ff8c52b506b4186000b6873f4843",
+      "reactSourceCommit": "f6424fe79041b8c01df7a36261c37a500e61cb87",
+      "environment": "macOS arm64，英文，1×，960×640 亮暗截图，1440×900 和 1440×640 实际交互。React 挂载实际结果工作区与导出弹框，Rune 使用隔离 SQLite 和 PostgreSQL 测试库。",
+      "layout": "核对结果表、查找、图表与导出表单的亮暗截图。结果表外框和行号使用主题色，数据行的列分割线使用主题强调边框色，并在亮暗截图核对实际像素。复选框底色、边框、焦点与高对比勾线随主题变化。实测固定分栏拖动及重启恢复，亮暗窄窗均可拖动图表左侧配置区的独立纵向滚动条，48 行 × 18 列查询结果可见横竖滚动条。",
+      "behavior": {
+        "QUERY.results": "真实 SQLite 验证按列筛选、600 行跨批次结果、保留语句 CSV，以及图表普通视图 PNG 与全屏矢量 SVG。真实 PostgreSQL 验证写回前可预览原会话的限定 UPDATE，提交后仅目标行变更。",
+        "R37": "查询结果从实际工具栏进入共享导出弹框。验证列复选框、键盘、取消、目标路径异常与回焦，核对投影 CSV 和带原生数字、空值的 JSON 内容。"
+      },
+      "scope": "本轮查询结果入口与主题状态验收。R37 的独立表数据网格与详情入口继续纳入整项验收。"
+    },
+    "mac-query-result-workspace-20261201": {
+      "nativeBaseCommit": "f6424fe79041b8c01df7a36261c37a500e61cb87",
+      "nativeBinarySha256": "2039137c79ab156a776e0b048a4201b4f6bc8519b25a8bccf8b34ba7f499635f",
+      "reactSourceCommit": "f6424fe79041b8c01df7a36261c37a500e61cb87",
+      "environment": "macOS arm64，英文，1x，960×640 亮暗。React Chromium 挂载实际 ResultWorkspace 组件及同一 SQLite 查询的匹配结果，Rune 从真实查询入口执行。",
+      "layout": "表格和图表各两组同宽同高并排截图。核对表格与图表切换、类型表头、窄窗轴配置和图表全屏。Rune 仍使用本机网格的状态栏和图例样式。",
+      "behavior": {
+        "QUERY.results": "真实 SQLite 验证单结果、多结果切换、空结果、错误、固定分栏、查找回焦和图表全屏。另验证异步结果归属原 SQL 编辑器标签、网格选区复制，以及第二条语句和保留历史结果的 CSV 行列正确，原文件与只读数据库未改动。"
+      },
+      "scope": "亮暗定向验收。查询结果写回需要原执行会话绑定，图表 PNG/SVG 导出与通用导出弹框尚未接通。"
+    },
     "mac-navigator-readonly-types-values-20261201": {
       "reactSourceCommit": "e9acbc37a93672f0d0ebf043786c92fdb4ac4f67",
       "nativeSourceTreeBeforeTaskUpdate": "b58835e19c33b3c1d14cd869dafde74740e3e1b1",
@@ -11762,13 +11785,15 @@
       "dark": "after_light",
       "evidence": [
         "auto-chart",
-        "latest-cloud-combined"
+        "latest-cloud-combined",
+        "mac-query-result-workspace-20261201",
+        "mac-query-results-ports-and-theme-20261202"
       ],
-      "notes": "Auto Chart 已验证单项，原结果列类型修复仍待构建验收。",
+      "notes": "结果表、图表与共享导出已接入实际查询页。完成行列状态和 SQL 摘要、筛选、主题分割线、复选框和图表左侧配置区滚动，验证基于原执行会话的 PostgreSQL 写回、PNG/SVG 与结果导出。证据按已验证的查询结果场景记录。",
       "workstream": {
         "development": "settings_browsing_parity",
         "integrationVerification": "e2e",
-        "latest": "真实 Auto Chart 回归通过；内部列类型/代数断言未运行。",
+        "latest": "真实 Rune 旅程覆盖原会话写回、PNG/SVG、通用导出和窄窗滚动；同一 SQLite 结果亮暗对比覆盖表格、查找、图表、导出弹框。",
         "unverifiedCandidateCommits": []
       }
     },
@@ -13253,10 +13278,12 @@
         "components/DataTable/DataExportDialog.tsx:329"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "partial",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Generic same UI once; independent of database export R34"
+      "evidence": [
+        "mac-query-results-ports-and-theme-20261202"
+      ],
+      "notes": "共享导出弹框的查询结果入口已在亮暗实测。表数据网格、行详情入口与整项通过证据仍开放。"
     },
     {
       "id": "R38",

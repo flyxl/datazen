@@ -8,7 +8,6 @@ use crate::constants::*;
 use crate::icons::{self, section_icon};
 use crate::state_def::{AppState, StructureState, WidgetBarsState};
 use crate::types::{ResultView, Section, TableView, Tool};
-use crate::views::result_workspace::native_result_find;
 use crate::{splitter, sql_editor};
 use datazen_ui_api::{
     ColumnDraft, ConnectionProfile, DashboardWidget, MemoryWorkspace, ProgressSnapshot, QueryApi,
@@ -25,8 +24,9 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 // first port — the manifest-icon-or-puzzle glyph the wapp page shell,
 // default cards, navigator and tab bar reuse).
 mod native_explain;
-mod native_query_export;
+pub(crate) mod native_query_export;
 mod query_result_layout;
+mod query_results;
 mod query_history;
 mod query_library;
 mod query_snippets_menu;
@@ -292,7 +292,7 @@ pub fn query_workspace(
     let editor_h =
         splitter::splitter_size(state, QUERY_EDITOR_HEIGHT_KEY, QUERY_EDITOR_HEIGHT_DEFAULT) as f32;
 
-    let loading = state.query_loading.is_some().then(|| {
+    let loading = state.query_loading_for_editor().then(|| {
         row()
             .key("query-loading")
             .w_full()
@@ -329,6 +329,9 @@ pub fn query_workspace(
     let uses_table_result = selected_error.is_none()
         && command_stats.is_none() && explain.is_none()
         && state.effective_result_view() == ResultView::Table && state.result_grid.is_some();
+    let uses_chart_result = selected_error.is_none()
+        && command_stats.is_none() && explain.is_none()
+        && state.effective_result_view() == ResultView::Chart && state.result_grid.is_some();
     let explicit_split = state.layout_size(QUERY_EDITOR_HEIGHT_KEY).is_some()
         || state.splitter_preview.as_ref().is_some_and(|(region, _)| region == QUERY_EDITOR_HEIGHT_KEY);
     let live_table = uses_table_result && selected_result.is_some() && state.desktop_connection.is_some();
@@ -338,7 +341,7 @@ pub fn query_workspace(
         (true, ..) => None,
         (false, Some((tab, key, copied)), _, _) => {
             use crate::ui::{copyable::CopyableError, kit::kit};
-            Some(col().key("result-workspace").w_full().px(8.0).py(6.0).child(
+            Some(col().key("result-workspace-error").w_full().px(16.0).py(6.0).child(
                 CopyableError::new("query-error-message", t(key))
                     .copy_button(true)
                     .copied(copied)
@@ -363,10 +366,10 @@ pub fn query_workspace(
             Some(col().key("result-workspace").w_full()
                 .child(build::<AppState>(&summary, None, None, dark)))
         }
-        (false, None, None, Some(grid)) => Some(result_workspace(
+        (false, None, None, Some(grid)) => Some(query_results::mount(
             state, grid, theme, dark, elapsed_ms,
             execution_stats.and_then(|stats| stats.truncated_to),
-            adaptive_table,
+            adaptive_table, layer,
         )),
         (false, None, None, None) => None,
     };
@@ -396,12 +399,19 @@ pub fn query_workspace(
             state.editor_font_family(),
             state.sql_syntax_theme(),
         ));
-    let editor = if split && !auto_table { editor.h(editor_h).shrink() } else { editor.grow(1.0) };
+    let editor = if uses_chart_result && explicit_split {
+        editor.h(editor_h.min(query_result_layout::chart_editor_max().unwrap_or(editor_h))).shrink()
+    } else if split && !auto_table && !uses_chart_result {
+        editor.h(editor_h).shrink()
+    } else {
+        editor.grow(1.0)
+    };
 
     query_context_menu::mount(state, dark, layer);
     query_history::mount_menu(state, dark, layer);
     query_snippets_menu::mount(state, dark, layer);
     native_query_export::dialog(state, dark, layer);
+    super::result_workspace::live_write::preview(state, dark, layer);
     let mut main = col()
         .key("query-main")
         .grow(1.0)
@@ -413,7 +423,7 @@ pub fn query_workspace(
         .children(notice);
 
     if split {
-        let rendered_editor = uses_table_result.then(|| {
+        let rendered_editor = (uses_table_result || uses_chart_result).then(|| {
             rune::memo::layout_with("query-editor-pane", |rect| rect[3].round() as u32)
         }).flatten().filter(|height| *height >= QUERY_EDITOR_HEIGHT_MIN);
         let axis = splitter::SplitAxis::Horizontal;
@@ -431,13 +441,15 @@ pub fn query_workspace(
         main = main
             .child(editor_split.h(6.0).fill(theme.separator.alpha(0.25)))
             .children(loading);
-        let tabs = query_result_tabs_bar(state, theme, explain_owner);
-        if let Some(grid) = state.result_grid.as_ref().filter(|_| adaptive_table) {
+        let tabs = query_results::tabs(state, dark, explain_owner);
+        if uses_chart_result {
+            main = main.child(query_result_layout::chart_host(!explicit_split, tabs, result_body));
+        } else if let Some(grid) = state.result_grid.as_ref().filter(|_| adaptive_table) {
             main = main.child(query_result_layout::table_host(
                 state, grid, dark, auto_table, tabs, result_body,
             ));
         } else {
-            main = main.child(tabs).children(explain).children(result_body);
+            main = main.children(tabs).children(explain).children(result_body);
         }
     } else {
         main = main.child(
@@ -667,7 +679,7 @@ fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picke
             .child(rune::icon(&icons::ICON_SEARCH, 14.0).color(theme.text_secondary))
             .on_press_tx(crate::sql_editor::find_dock::open),
     );
-    if state.native_query_selected() || state.query_loading.is_some() {
+    if state.native_query_selected() || state.query_loading_for_editor() {
         bar = bar.child(
             text(if state.uses_alternate_execute_shortcut() {
                 t("query.nativeExecuteShortcut.runningModR")
@@ -692,78 +704,6 @@ fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picke
         .child(row().key("query-toolbar-scroll").grow(1.0).min_w(0.0).h_full()
             .scroll_x().child(bar))
         .child(query_library::controls(state, theme, dark))
-}
-
-fn query_result_tabs_bar(
-    state: &AppState, theme: tok::Theme, explain_owner: Option<native_explain::PlanOwner>,
-) -> El {
-    let mut bar = row()
-        .key("query-result-tabs")
-        .w_full()
-        .h(28.0)
-        .gap(4.0)
-        .center_y()
-        .px(4.0);
-    if state.query_result_tabs.is_empty() {
-        bar = bar.child(
-            text("Results")
-                .key("query-result-tabs-empty")
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
-        );
-        return bar;
-    }
-    for tab in &state.query_result_tabs {
-        let id = tab.id;
-        let selected = explain_owner.is_none() && state.selected_query_result == Some(id);
-        let label = if tab.pinned {
-            format!("📌 {}", tab.label)
-        } else {
-            tab.label.clone()
-        };
-        bar = bar.child(
-            row()
-                .key(format!("query-result-tab-{id}"))
-                .h(22.0)
-                .px(8.0)
-                .gap(6.0)
-                .center_y()
-                .radius(6.0)
-                .fill(if selected {
-                    theme.card
-                } else {
-                    theme.control_off
-                })
-                .child(text(label).key(format!("query-result-label-{id}")).font(type_::LABEL).color(theme.text))
-                .child(
-                    text(if tab.pinned { "Unpin" } else { "Pin" })
-                        .key(format!("query-result-pin-{id}"))
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary)
-                        .on_press(move |s: &mut AppState| s.toggle_pin_query_result_tab(id)),
-                )
-                .child(
-                    text("×")
-                        .key(format!("query-result-close-{id}"))
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary)
-                        .on_press(move |s: &mut AppState| {
-                            let _ = s.close_query_result_tab(id);
-                        }),
-                )
-                .on_press(move |s: &mut AppState| {
-                    if explain_owner != native_explain::selected_owner(s) {
-                        return;
-                    }
-                    if s.select_query_result_tab(id) {
-                        if let Some(owner) = explain_owner {
-                            owner.close(s);
-                        }
-                    }
-                }),
-        );
-    }
-    bar
 }
 
 fn query_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
@@ -883,264 +823,6 @@ fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
 }
 
 /// A5: the result workspace — table/chart toggle, find bar, status and body.
-fn result_workspace(
-    state: &AppState,
-    grid: &crate::data_grid::DataGrid,
-    theme: tok::Theme,
-    dark: bool,
-    elapsed_ms: Option<u64>,
-    truncated_to: Option<u32>,
-    adaptive_table: bool,
-) -> El {
-    let toggle = result_view_toggle(state, theme);
-    let find_bar = native_result_find::panel(state, grid, dark);
-    let status = result_status_bar(state, grid, theme, dark, elapsed_ms);
-    let body = match state.effective_result_view() {
-        ResultView::Table if adaptive_table => crate::data_grid::flexible_query_result_panel(
-            state, grid, theme.text, theme.text_secondary, theme.control_off, dark,
-        ),
-        ResultView::Table => crate::data_grid::result_panel(
-            state,
-            grid,
-            crate::data_grid::GridSlot::Result,
-            theme.text,
-            theme.text_secondary,
-            theme.control_off,
-            dark,
-        ),
-        ResultView::Chart => result_chart_view(grid, theme),
-    };
-    let workspace = col().key("result-workspace").w_full().gap(6.0);
-    let workspace = if adaptive_table { workspace.grow(1.0).min_h(0.0) } else { workspace };
-    workspace
-        .child(toggle)
-        .children(native_query_export::status(state, theme))
-        .children(find_bar)
-        .child(status)
-        .children(truncated_to.map(|limit| {
-            let message = t("query.resultTruncated").replace("{limit}", &limit.to_string());
-            text(message).key("result-truncated").role("status").font(type_::LABEL)
-                .color(crate::ui::kit::kit(dark).c.warning.fg)
-        }))
-        .child(body)
-}
-
-fn result_view_toggle(state: &AppState, theme: tok::Theme) -> El {
-    let entry = |key: &str, label: &str, view: ResultView, active: bool| {
-        row()
-            .key(key)
-            .h(24.0)
-            .px(10.0)
-            .center_y()
-            .radius(6.0)
-            .fill(if active {
-                crate::ui::theme::accent(true)
-            } else {
-                theme.control_off
-            })
-            .child(text(label).font(type_::LABEL).color(theme.text))
-            .on_press(move |state: &mut AppState| state.set_result_view(view))
-    };
-    row()
-        .key("result-view-toggle")
-        .w_full()
-        .h(28.0)
-        .gap(6.0)
-        .center_y()
-        .child(entry(
-            "result-view-table",
-            t("chart.viewTable"),
-            ResultView::Table,
-            state.effective_result_view() == ResultView::Table,
-        ))
-        .child(entry(
-            "result-view-chart",
-            t("chart.viewChart"),
-            ResultView::Chart,
-            state.effective_result_view() == ResultView::Chart,
-        ))
-        .children(native_query_export::trigger(state, theme))
-}
-
-fn result_duration(key: &'static str, elapsed_ms: u64, theme: tok::Theme) -> El {
-    text(format!("{elapsed_ms} ms")).key(key).font(type_::LABEL).color(theme.text_secondary)
-}
-
-/// A5: status bar for the result workspace (rows/cols/state/selection).
-fn result_status_bar(
-    state: &AppState,
-    grid: &crate::data_grid::DataGrid,
-    theme: tok::Theme,
-    dark: bool,
-    elapsed_ms: Option<u64>,
-) -> El {
-    let exec = if state.query_loading.is_some() {
-        t("query.running").to_owned()
-    } else {
-        t("main.ready").to_owned()
-    };
-    let (r0, r1, c0, c1) = grid.rect();
-    let selection = if !grid.has_selection() {
-        "none".to_owned()
-    } else if grid.focus() == (0, 0)
-        && grid.anchor == (0, 0)
-        && r0 == 0
-        && r1 == 0
-        && c0 == 0
-        && c1 == 0
-    {
-        // no explicit multi-selection info beyond focus; show focus cell
-        let (fr, fc) = grid.focus();
-        format!("r{fr}c{fc}")
-    } else {
-        format!("r{r0}c{c0}..r{r1}c{c1}")
-    };
-    let line = format!(
-        "{} · {} rows × {} cols · selection {selection}",
-        exec, grid.rows, grid.cols
-    );
-    row()
-        .key("result-status-bar")
-        .w_full()
-        .h(24.0)
-        .px(8.0)
-        .gap(12.0)
-        .center_y()
-        .radius(6.0)
-        .fill(theme.control_off)
-        // Like the original result table, keep Find at the end of the
-        // status row, separate from the Table/Chart controls above.
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(12.0)
-                .center_y()
-                .child(
-                    text(line)
-                        .key("result-status-text")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary)
-                        .truncate(),
-                )
-                .children(elapsed_ms.map(|ms| result_duration("query-result-duration", ms, theme))),
-        )
-        .children(native_result_find::toggle(state, dark))
-}
-
-/// A5: derive chart bars from a result grid (label, numeric value).
-fn result_chart_bars(grid: &crate::data_grid::DataGrid) -> Option<Vec<(String, u32)>> {
-    if grid.rows == 0 || grid.cols == 0 {
-        return None;
-    }
-    // Value column: first column with any parseable numeric value.
-    let mut value_col: Option<u32> = None;
-    for c in 0..grid.cols {
-        let has_num = (0..grid.rows).any(|r| grid.cell(r, c).trim().parse::<f64>().is_ok());
-        if has_num {
-            value_col = Some(c);
-            break;
-        }
-    }
-    let value_col = value_col?;
-    // Label column: first column different from value, else row index.
-    let label_col = if grid.cols > 1 {
-        (0..grid.cols).find(|&c| c != value_col).unwrap_or(0)
-    } else {
-        value_col
-    };
-    let mut bars = Vec::new();
-    for r in 0..grid.rows {
-        let label = if label_col == value_col {
-            format!("r{r}")
-        } else {
-            let v = grid.cell(r, label_col);
-            if v.is_empty() {
-                format!("r{r}")
-            } else {
-                v
-            }
-        };
-        let value = grid
-            .cell(r, value_col)
-            .trim()
-            .parse::<f64>()
-            .unwrap_or(0.0)
-            .abs()
-            .round() as u32;
-        bars.push((label, value));
-    }
-    Some(bars)
-}
-
-/// A5: chart view of the result grid, using the same bar-chart primitive style.
-fn result_chart_view(grid: &crate::data_grid::DataGrid, theme: tok::Theme) -> El {
-    let Some(bars) = result_chart_bars(grid) else {
-        return col()
-            .key("result-chart")
-            .w_full()
-            .h(220.0)
-            .px(12.0)
-            .py(10.0)
-            .radius(8.0)
-            .fill(theme.control_off)
-            .child(
-                text("Chart unavailable: no numeric data".to_owned())
-                    .font(type_::LABEL)
-                    .color(theme.text_secondary),
-            );
-    };
-    let max = bars
-        .iter()
-        .map(|(_, value)| *value)
-        .max()
-        .unwrap_or(1)
-        .max(1);
-    let mut chart = row()
-        .key("result-chart")
-        .w_full()
-        .h(220.0)
-        .gap(10.0)
-        .px(8.0)
-        .py(8.0)
-        .radius(8.0)
-        .fill(theme.control_off);
-    for (index, (label, value)) in bars.iter().enumerate() {
-        let height = if *value == 0 {
-            2.0
-        } else {
-            12.0 + (*value as f32 / max as f32) * 160.0
-        };
-        let short_label = if label.chars().count() > 8 {
-            let mut s: String = label.chars().take(7).collect();
-            s.push('…');
-            s
-        } else {
-            label.clone()
-        };
-        chart = chart.child(
-            col()
-                .key(format!("result-bar-{index}"))
-                .w(56.0)
-                .gap(4.0)
-                .child(
-                    row()
-                        .key(format!("result-block-{index}"))
-                        .w(34.0)
-                        .h(height)
-                        .radius(3.0)
-                        .fill(palette::chart_bar_accent(false)),
-                )
-                .child(
-                    text(format!("{short_label} {value}"))
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary),
-                ),
-        );
-    }
-    chart
-}
-
 pub fn query_selected(state: &AppState) -> bool {
     state
         .tabs

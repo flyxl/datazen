@@ -14,6 +14,7 @@ pub mod bar_chart_renderer;
 pub mod line_chart_renderer;
 pub mod pie_chart_renderer;
 pub mod scatter_chart_renderer;
+mod export;
 
 use std::rc::Rc;
 

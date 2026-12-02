@@ -112,7 +112,7 @@ class SqlSelectionJourneys:
         self.expect_rendered(repeated, text="shortcut-picked", within="result-cell-0-0")
         self.assertEqual(len({node["key"] for node in repeated["elements"]
                               if (node.get("key") or "").startswith("query-result-tab-")
-                              and not node.get("exiting")}), 1)
+                              and not node.get("exiting")}), 0)
         self.assertEqual(self.sql_customer_rows(), original)
         self.assertEqual(self.db.read_bytes(), db_bytes)
         self.assertEqual(json.loads(settings.read_text(encoding="utf-8")), expected)
@@ -140,7 +140,7 @@ class SqlSelectionJourneys:
             self.expect_rendered(blocked, text=value, within="result-cell-0-0")
             self.assertEqual(len({node["key"] for node in blocked["elements"]
                                   if (node.get("key") or "").startswith("query-result-tab-")
-                                  and not node.get("exiting")}), 1)
+                                  and not node.get("exiting")}), 0)
             ran = self.replay([*results, {**key(10.9, "Enter", cmd=True), "shift": True}], until=12.9)
             self.expect_rendered(ran, text=value, within="result-cell-0-0")
             self.assertEqual(len({node["key"] for node in ran["elements"]
@@ -483,7 +483,7 @@ class SqlSelectionJourneys:
         ]
         tree = self.replay(actions, until=14.4)
         self.expect_rendered(tree, text=expected, within="result-workspace")
-        self.expect_rendered(tree, key="result-grid-status", text="result · 1 rows × 1 cols")
+        self.expect_result_grid_shape(tree, 1, 1)
         self.assertFalse(visible(tree, text="unselected sibling", within="result-workspace"))
         self.assertEqual(self.sql_customer_rows(), original)
 
@@ -646,7 +646,7 @@ class SqlSelectionJourneys:
         actions = [*query_steps(sql)[:-1], key(9.7, "Enter", cmd=True)]
         tree = self.replay(actions, until=12.3)
         self.expect_rendered(tree, text=expected, within="result-workspace")
-        self.expect_rendered(tree, key="result-grid-status", text="result · 1 rows × 1 cols")
+        self.expect_result_grid_shape(tree, 1, 1)
         self.assertEqual(self.sql_customer_rows(), original)
 
     def test_native_sql_editor_key_navigation_selects_and_runs_only_visible_line(self):
@@ -736,7 +736,7 @@ class SqlSelectionJourneys:
             self.expect_rendered(tree, text=names[chosen], within="result-data-grid-header")
             self.assertFalse(visible(tree, text=names[1-chosen], within="result-data-grid-header"))
             self.expect_rendered(tree, text=str(expected[chosen]), within="result-cell-0-0")
-            self.expect_rendered(tree, key="result-grid-status", text="result · 1 rows × 1 cols")
+            self.expect_result_grid_shape(tree, 1, 1)
 
         expect_tab(self.replay(actions, until=9.5), 0)
         second = [*actions, tap(9.8, "query-result-label-2")]

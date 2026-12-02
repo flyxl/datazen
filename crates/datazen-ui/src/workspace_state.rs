@@ -356,9 +356,12 @@ impl AppState {
 
     fn park_selected_query_result_grid(&mut self) {
         self.reset_native_result_find();
+        self.query_export_dialog = None;
         let grid = self.result_grid.take();
         if let Some(id) = self.selected_query_result {
             if let Some(tab) = self.query_result_tabs.iter_mut().find(|t| t.id == id) {
+                tab.chart.dismiss_overlays();
+                tab.result_edits.dismiss();
                 tab.grid = grid;
                 return;
             }
@@ -397,11 +400,14 @@ impl AppState {
             label,
             generation,
             execution_stats: None,
+            executed_sql: String::new(),
+            result_edits: Default::default(),
             error_key: None,
             error_copied_until: None,
-            csv_source: None,
-            csv_status: None,
+            artifact: None,
+            export_status: None,
             auto_chart: false,
+            chart: Default::default(),
             grid: None,
             pinned: false,
         });
@@ -441,7 +447,8 @@ impl AppState {
             self.result_grid = None;
             self.selected_query_result = None;
         }
-        self.query_result_tabs.remove(index);
+        let dropped = self.query_result_tabs.remove(index);
+        self.release_result_resources([dropped]);
         if was_selected {
             self.selected_query_result = self.query_result_tabs.last().map(|t| t.id);
             self.restore_selected_query_result_grid();
@@ -523,6 +530,8 @@ impl AppState {
         self.load_result_page(result.page.columns, result.page.rows);
         if let Some(grid) = self.result_grid.as_mut() {
             grid.set_query_column_types(result.column_types);
+            grid.set_result_nulls(result.null_cells);
+            grid.size_query_columns();
         }
     }
 
@@ -617,9 +626,14 @@ impl AppState {
     /// generation, and a late delivery finds only the stale check.
     pub fn cancel_query(&mut self) {
         if self.desktop.supports_native_query_stop() {
-            if let Some(generation) = self.native_query.as_ref().map(|query| query.generation) {
+            if let Some(generation) = self.native_query.as_ref()
+                .filter(|_| self.native_query_selected()).map(|query| query.generation)
+            {
                 self.request_running_query_stop(generation, false);
             }
+            return;
+        }
+        if self.query_loading.is_some() && !self.query_loading_for_editor() {
             return;
         }
         self.next_query_generation();
@@ -753,13 +767,23 @@ impl AppState {
         if started {
             self.query_notice = None;
             self.query_loading = Some(generation);
+            self.bind_query_result_delivery(generation);
             self.native_query = Some(crate::native_query_close::NativeQuery::new(generation, tab_id, sql));
         } else {
             self.query_action_notice("The SELECT script could not start.");
         }
     }
 
-    fn deliver_query_script(&mut self, generation: u32, pages: Result<Vec<NativeQueryPage>, String>) {
+    fn deliver_query_script(&mut self, generation: u32, pages: Result<Vec<datazen_ui_api::NativeQueryScriptPage>, String>) {
+        let executed = self.native_query.as_ref()
+            .filter(|query| query.generation == generation)
+            .and_then(|query| {
+                let sql = query.sql();
+                self.desktop.editor_statement_ranges(sql)?.ok().map(|ranges| {
+                    ranges.into_iter().map(|range| sql.get(range).unwrap_or_default().trim().to_owned()).collect::<Vec<_>>()
+                })
+            }).unwrap_or_default();
+        let mut statements = executed.into_iter();
         self.finish_running_query(generation, false);
         if self.query_loading == Some(generation) {
             self.query_loading = None;
@@ -776,12 +800,20 @@ impl AppState {
         };
         let mut pages = pages.into_iter();
         let Some(first) = pages.next() else { return };
-        self.deliver_query_result_with_stats(generation, first, None);
+        self.deliver_query_result_with_stats(generation, first.page, None);
         let first_id = self.selected_query_result;
+        if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| Some(tab.id) == first_id) {
+            tab.artifact = first.artifact;
+            tab.executed_sql = statements.next().unwrap_or_default();
+        }
         for page in pages {
             self.park_selected_query_result_grid();
             self.selected_query_result = Some(self.add_query_result_tab(None));
-            self.load_native_query_result(page);
+            self.load_native_query_result(page.page);
+            if let Some(tab) = self.query_result_tabs.last_mut() {
+                tab.artifact = page.artifact;
+                tab.executed_sql = statements.next().unwrap_or_default();
+            }
         }
         if let Some(first_id) = first_id {
             self.select_query_result_tab(first_id);
@@ -818,6 +850,9 @@ impl AppState {
         self.query_notice = None;
         self.park_selected_query_result_grid();
         let tab_id = self.ensure_query_result_tab_for_generation(generation);
+        if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| tab.id == tab_id) {
+            tab.executed_sql.clone_from(&sql);
+        }
         self.selected_query_result = Some(tab_id);
         self.restore_selected_query_result_grid();
         self.result_focused = false;
@@ -833,6 +868,7 @@ impl AppState {
         };
         if started {
             self.query_loading = Some(generation);
+            self.bind_query_result_delivery(generation);
             if native {
                 if let Some(tab) = self.tabs.selected() {
                     self.native_query = Some(crate::native_query_close::NativeQuery::new(
@@ -1043,13 +1079,18 @@ impl AppState {
     }
 
     pub(crate) fn effective_result_view(&self) -> crate::types::ResultView {
-        if self.selected_query_result.is_some_and(|id| {
-            self.query_result_tabs.iter().any(|tab| tab.id == id && tab.auto_chart)
-        }) {
-            crate::types::ResultView::Chart
-        } else {
-            self.result_view
+        use crate::types::ResultView;
+        let requested = self.query_result_tabs.iter()
+            .find(|tab| Some(tab.id) == self.selected_query_result)
+            .map_or(self.result_view, |tab| {
+                if tab.auto_chart { ResultView::Chart } else { tab.chart.view }
+            });
+        if requested == ResultView::Chart && !self.result_grid.as_ref()
+            .is_some_and(crate::views::result_workspace::live_chart::available)
+        {
+            return ResultView::Table;
         }
+        requested
     }
 
     /// A5: switch the query result presentation (table/chart).
@@ -1058,6 +1099,12 @@ impl AppState {
             .find(|tab| Some(tab.id) == self.selected_query_result)
         {
             tab.auto_chart = false;
+            tab.chart.view = view;
+            if view != crate::types::ResultView::Chart {
+                tab.chart.dismiss_overlays();
+            } else {
+                tab.result_edits.dismiss();
+            }
         }
         if view != crate::types::ResultView::Table {
             self.reset_native_result_find();
@@ -1396,7 +1443,7 @@ impl AppState {
                 }
             }
             AdapterDelivery::QueryScriptPages { generation, pages } => {
-                self.deliver_query_script(generation, pages);
+                self.deliver_to_query_editor(generation, |state| state.deliver_query_script(generation, pages));
                 self.refresh_query_history_if_open();
             }
             AdapterDelivery::HistorySqlSaved { export_id, result } => {
@@ -1405,35 +1452,33 @@ impl AppState {
             AdapterDelivery::WorkflowCsvSaved { export_id, result } => {
                 self.finish_workflow_csv(export_id, result);
             }
-            AdapterDelivery::NativeQueryCsvSaved { result_id, result } => {
-                if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| tab.id == result_id) {
-                    use crate::state_def::NativeQueryCsvStatus;
-                    if matches!(tab.csv_status, Some(NativeQueryCsvStatus::Saving)) {
-                        tab.csv_status = Some(match result {
-                            Ok(()) => NativeQueryCsvStatus::Saved,
-                            Err(error) => NativeQueryCsvStatus::Failed(error),
-                        });
-                    }
-                }
+            AdapterDelivery::NativeQueryEditsCommitted { result_id, outcome } => {
+                crate::views::result_workspace::live_write::delivered(self, result_id, outcome);
             }
-            AdapterDelivery::QueryPage { generation, page, execution_stats, csv_source } => {
+            AdapterDelivery::NativeChartSaved { result_id, result } => {
+                crate::views::result_workspace::live_chart::finish_export(self, result_id, result);
+            }
+            AdapterDelivery::NativeQueryExportSaved { result_id, result } => {
+                crate::views::workspace::native_query_export::finish(self, result_id, result);
+            }
+            AdapterDelivery::QueryPage { generation, page, execution_stats, artifact } => {
                 self.finish_running_query(generation, false);
                 if self.query_loading == Some(generation) {
                     self.query_loading = None;
                 }
-                match page {
+                self.deliver_to_query_editor(generation, |state| match page {
                     Ok(page) => {
-                        self.deliver_query_result_with_stats(generation, page, execution_stats);
-                        if self.query_generation == generation {
-                            if let Some(tab) = self.query_result_tabs.iter_mut()
+                        state.deliver_query_result_with_stats(generation, page, execution_stats);
+                        if state.query_generation == generation {
+                            if let Some(tab) = state.query_result_tabs.iter_mut()
                                 .find(|tab| tab.generation == Some(generation))
                             {
-                                tab.csv_source = csv_source;
+                                tab.artifact = artifact;
                             }
                         }
                     }
-                    Err(error) => self.deliver_query_failure(generation, &error),
-                }
+                    Err(error) => state.deliver_query_failure(generation, &error),
+                });
                 self.refresh_query_history_if_open();
             }
             AdapterDelivery::NativeWorkflowRun { generation, results } => {

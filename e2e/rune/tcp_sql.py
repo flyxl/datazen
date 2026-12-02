@@ -259,8 +259,7 @@ class TcpSqlJourneys:
                 tree = self.replay(actions, until=11.8)
                 self.assertFalse(visible(tree, key="query-error-message"))
                 self.expect_rendered(tree, text="probe", within="result-data-grid-header")
-                self.expect_rendered(tree, key="result-grid-status",
-                                     text=f"result · {len(kept)} rows × 1 cols")
+                self.expect_result_grid_shape(tree, len(kept), 1)
                 for index, value in enumerate(kept):
                     self.expect_rendered(tree, text=value, within=f"result-cell-{index}-0")
                 self.assertFalse(visible(tree, key=f"result-cell-{len(kept)}-0"))
@@ -289,16 +288,14 @@ class TcpSqlJourneys:
         actions[-2] = {"t": 5, "type": "paste", "text": sql}
         tree = self.replay([
             *actions, tap(10.45, "result-find-toggle"),
-            *fill(11.0, "result-find-input", marker),
-            tap(12.5, "result-find-apply"),
+            *fill(11.0, "result-find-needle", marker),
         ], until=14.2)
 
-        self.expect_rendered(tree, key="result-grid-status", text="result · 600 rows × 2 cols")
+        self.expect_result_grid_shape(tree, 600, 2)
         self.expect_rendered(tree, text="batch_marker", within="result-data-grid-header")
-        self.expect_rendered(tree, key="result-find-count", text="1 of 1")
-        selection = next(node["text"] for node in tree["elements"]
-                         if node.get("key") == "result-status-text")
-        self.assertTrue(selection.endswith(" · 600 rows × 2 cols · selection r599c1..r599c1"))
+        self.expect_rendered(tree, key="result-find-count", text="1 of 600 rows")
+        self.expect_rendered(tree, text=marker, within="result-cell-0-1")
+        self.assertFalse(visible(tree, key="result-cell-1-1"))
         duration = next((node.get("text", "") for node in tree["elements"]
                          if node.get("key") == "query-result-duration"), "")
         self.assertRegex(duration, r"^\d+ ms$")
@@ -340,11 +337,11 @@ class TcpSqlJourneys:
                 if peer != index:
                     self.assertFalse(visible(tree, text=labels[peer], within="result-data-grid-header"))
             if values[index] is None:
-                self.expect_rendered(tree, key="result-grid-status", text="result · 0 rows × 1 cols")
+                self.expect_result_grid_shape(tree, 0, 1)
                 self.assertFalse(visible(tree, key="result-cell-0-0"))
             else:
                 self.expect_rendered(tree, text=values[index], within="result-cell-0-0")
-                self.expect_rendered(tree, key="result-grid-status", text="result · 1 rows × 1 cols")
+                self.expect_result_grid_shape(tree, 1, 1)
 
         expect_page(self.replay(actions, until=11), 0)
         second = [*actions, tap(10, "query-result-label-2")]
@@ -423,9 +420,43 @@ class TcpSqlJourneys:
         ], until=15)
         self.expect_rendered(tree, text="picked_only", within="result-data-grid-header")
         self.expect_rendered(tree, text=expected, within="result-cell-0-0")
-        self.expect_rendered(tree, key="result-grid-status", text="result · 1 rows × 1 cols")
+        self.expect_result_grid_shape(tree, 1, 1)
         self.assertFalse(visible(tree, text="unselected sibling", within="result-workspace"))
         self.assertEqual(database.query(snapshot), old)
+
+    def run_postgres_retained_result_write(self, config):
+        database = DisposableSql("postgresql", config)
+        table = f"rune_result_write_{uuid.uuid4().hex[:12]}"
+        self.addCleanup(database.query, f"DROP TABLE IF EXISTS {table};")
+        database.query(f"""
+            CREATE TABLE {table} (id integer PRIMARY KEY, label text NOT NULL);
+            INSERT INTO {table} VALUES (1, 'first untouched'), (2, 'second unchanged');
+        """)
+        database.write_profile(self)
+        (self.root / "settings.json").write_text(json.dumps({
+            "safeMode": False, "ui": {"language": "en"}
+        }), encoding="utf-8")
+        sql = f"SELECT id, label FROM {table};"
+        steps = query_steps(sql, "e2e-tcp-sql")
+        steps[-2] = {"t": 5.0, "type": "paste", "text": sql}
+        changed = "retained session write"
+        target = "result-cell-1-1"
+        stage = [*steps, tap(10.0, target), key(10.6, "Enter"),
+                 {"t": 11.2, "type": "paste", "text": changed},
+                 key(11.6, "Enter")]
+        staged = self.replay(stage, until=12.3)
+        self.expect_rendered(staged, key="result-pending-changes")
+        preview = self.replay([*stage, tap(12.8, "result-edit-preview")], until=15.0)
+        self.expect_rendered(preview, key="result-edit-plan")
+        self.expect_rendered(preview, text=f'UPDATE "public"."{table}" SET "label" = $1 WHERE "id" = $2',
+                             within="result-edit-plan")
+        self.assertEqual(database.query(f"SELECT label FROM {table} WHERE id=2;"), "second unchanged")
+
+        committed = self.replay([*stage, tap(12.8, "result-edit-commit")], until=15.5)
+        self.expect_rendered(committed, key="result-edit-notice")
+        self.expect_rendered(committed, text=changed, within=target)
+        self.assertEqual(database.query(f"SELECT label FROM {table} ORDER BY id;"),
+                         f"first untouched\n{changed}")
 
     def run_legacy_postgres_stop_query(self, config):
         """Migrate SQ-001: Stop cancels the real active statement without closing the editor."""
@@ -678,6 +709,11 @@ def with_tcp_journeys(suite, configs):
 
             setattr(suite, "test_mysql_editor_explain_without_writing", explain)
         if engine == "postgresql":
+            def retained_write(self, config=config):
+                return self.run_postgres_retained_result_write(config)
+
+            setattr(suite, "test_postgresql_retained_result_bound_write", retained_write)
+
             def confirm_close(self, config=config):
                 return self.run_legacy_close_running_query(config, confirm=True)
 

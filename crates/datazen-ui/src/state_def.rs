@@ -21,7 +21,7 @@ use crate::views::{
 use std::cell::Cell;
 
 #[derive(Debug)]
-pub(crate) enum NativeQueryCsvStatus {
+pub(crate) enum NativeQueryExportStatus {
     ChoosingFile,
     Saving,
     Saved,
@@ -29,7 +29,7 @@ pub(crate) enum NativeQueryCsvStatus {
     Failed(String),
 }
 
-impl NativeQueryCsvStatus {
+impl NativeQueryExportStatus {
     pub(crate) fn busy(&self) -> bool {
         matches!(self, Self::ChoosingFile | Self::Saving)
     }
@@ -43,11 +43,14 @@ pub struct QueryResultTab {
     pub label: String,
     pub generation: Option<u32>,
     pub execution_stats: Option<datazen_ui_api::QueryExecutionStats>,
+    pub(crate) executed_sql: String,
+    pub(crate) result_edits: crate::views::result_workspace::live_write::ResultEdits,
     pub error_key: Option<&'static str>,
     pub error_copied_until: Option<f64>,
-    pub(crate) csv_source: Option<datazen_ui_api::NativeQueryCsvSource>,
-    pub(crate) csv_status: Option<NativeQueryCsvStatus>,
+    pub(crate) artifact: Option<datazen_ui_api::NativeQueryArtifact>,
+    pub(crate) export_status: Option<NativeQueryExportStatus>,
     pub(crate) auto_chart: bool,
+    pub(crate) chart: crate::views::result_workspace::live_chart::ChartState,
     pub grid: Option<DataGrid>,
     pub pinned: bool,
 }
@@ -146,11 +149,17 @@ pub struct AppState {
     /// T1: the result grid holds the keyboard after a result cell is pressed;
     /// typing, Escape or pressing the editor surface hands it back.
     pub result_focused: bool,
+    pub(crate) result_edit_input: TextEdit,
     /// A3: result sub-tabs for query executions (including pinned tabs).
     pub query_result_tabs: Vec<QueryResultTab>,
     pub selected_query_result: Option<u32>,
     pub next_query_result_id: u32,
-    pub(crate) query_csv_dialog: Option<u32>,
+    pub(crate) query_chart_renderers: std::cell::RefCell<Option<(
+        u32,
+        crate::components::chart::renderers::NativeChartRenderers,
+    )>>,
+    pub(crate) query_export_dialog: Option<u32>,
+    pub(crate) query_export_form: crate::components::data_table::data_export_dialog::DataExportVm,
     /// A3: favorites/history/snippets sidebar inside the query workspace.
     pub query_sidebar_panel: QuerySidebarPanel,
     /// Session-only disclosure. An idle editor starts with the full pane.
@@ -163,7 +172,11 @@ pub struct AppState {
     pub result_view: ResultView,
     /// A5: the result find bar's search text.
     pub result_find: TextEdit,
+    pub(crate) result_find_replace: TextEdit,
     pub(crate) result_find_owner: Option<(u32, u32)>,
+    pub(crate) result_find_query: crate::views::result_workspace::result_find_bar::ResultFindQueryVm,
+    pub(crate) result_find_column_open: bool,
+    pub(crate) result_find_operator_open: bool,
     /// The query generation: bumped by every run and every cancel. A result page
     /// from a generation that is not the current one is dropped.
     pub query_generation: u32,
@@ -712,10 +725,13 @@ impl Default for AppState {
             recent_connection_ids: Vec::new(),
             result_grid: None,
             result_focused: false,
+            result_edit_input: TextEdit::new(String::new()),
             query_result_tabs: Vec::new(),
+            query_chart_renderers: Default::default(),
             selected_query_result: None,
             next_query_result_id: 1,
-            query_csv_dialog: None,
+            query_export_dialog: None,
+            query_export_form: Default::default(),
             query_sidebar_panel: QuerySidebarPanel::Favorites,
             query_sidebar_open: false,
             query_history: Default::default(),
@@ -726,7 +742,11 @@ impl Default for AppState {
             query_notice: None,
             result_view: ResultView::Table,
             result_find: TextEdit::new(String::new()),
+            result_find_replace: TextEdit::new(String::new()),
             result_find_owner: None,
+            result_find_query: Default::default(),
+            result_find_column_open: false,
+            result_find_operator_open: false,
             query_generation: 0,
             read_generation: 0,
             table_loading: None,

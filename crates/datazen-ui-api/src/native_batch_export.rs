@@ -40,6 +40,14 @@ pub enum DataFormat {
 }
 
 impl DataFormat {
+    pub fn file_extension(self) -> &'static str {
+        match self {
+            Self::Markdown => "md",
+            Self::SqlInsert | Self::SqlUpdate => "sql",
+            other => other.value(),
+        }
+    }
+
     /// The stored value behind the option (React's `option.value`).
     pub fn value(self) -> &'static str {
         match self {

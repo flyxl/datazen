@@ -18,7 +18,7 @@ mod model;
 mod quick_look;
 mod quick_look_binary;
 mod quick_look_structured;
-mod scrollbars;
+pub(crate) mod scrollbars;
 mod view;
 
 #[cfg(test)]

@@ -77,18 +77,39 @@ impl FindQuery {
 }
 
 fn cell_matches(value: &GridValue, needle: &str, operator: FindOperator, match_case: bool) -> bool {
-    let text = value.cell_text();
-    let (text, needle) = if match_case {
-        (text, needle.to_owned())
-    } else {
-        (text.to_lowercase(), needle.to_lowercase())
+    text_matches(&value.cell_text(), needle, operator, match_case)
+}
+
+fn text_matches(text: &str, needle: &str, operator: FindOperator, match_case: bool) -> bool {
+    let folded_text;
+    let folded_needle;
+    let (text, needle) = if match_case { (text, needle) } else {
+        folded_text = text.to_lowercase();
+        folded_needle = needle.to_lowercase();
+        (folded_text.as_str(), folded_needle.as_str())
     };
     match operator {
-        FindOperator::Contains => text.contains(&needle),
-        FindOperator::NotContains => !text.contains(&needle),
-        FindOperator::Prefix => text.starts_with(&needle),
-        FindOperator::Suffix => text.ends_with(&needle),
+        FindOperator::Contains => text.contains(needle),
+        FindOperator::NotContains => !text.contains(needle),
+        FindOperator::Prefix => text.starts_with(needle),
+        FindOperator::Suffix => text.ends_with(needle),
     }
+}
+
+fn row_matches(columns: &[String], query: &FindQuery, matches: impl Fn(usize) -> bool) -> bool {
+    let checked = columns.iter().enumerate()
+        .filter(|(_, name)| query.column.as_ref().is_none_or(|wanted| wanted == *name));
+    if query.column.is_none() && query.operator == FindOperator::NotContains {
+        checked.map(|(index, _)| index).all(matches)
+    } else {
+        checked.map(|(index, _)| index).any(matches)
+    }
+}
+
+pub(crate) fn text_row_matches(row: &[String], columns: &[String], query: &FindQuery) -> bool {
+    row_matches(columns, query, |index| row.get(index).is_some_and(|text| {
+        text_matches(text, &query.needle, query.operator, query.match_case)
+    }))
 }
 
 /// React `filterResultRows`: original row indexes that match the query.
@@ -103,24 +124,11 @@ pub fn filter_rows(
     }
     // Any-column notContains means the ROW holds no matching cell, so every
     // column must fail — React `rowMatches` uses `every` here, not `some`.
-    let every_column = query.column.is_none() && query.operator == FindOperator::NotContains;
     rows.iter()
         .enumerate()
-        .filter(|(_, row)| {
-            let matches = |(index, name): (usize, &String)| {
-                if query.column.as_deref().is_some_and(|wanted| wanted != name) {
-                    return false;
-                }
-                row.get(index).is_some_and(|value| {
-                    cell_matches(value, &query.needle, query.operator, query.match_case)
-                })
-            };
-            if every_column {
-                columns.iter().enumerate().all(matches)
-            } else {
-                columns.iter().enumerate().any(matches)
-            }
-        })
+        .filter(|(_, row)| row_matches(columns, query, |index| row.get(index).is_some_and(|value| {
+            cell_matches(value, &query.needle, query.operator, query.match_case)
+        })))
         .map(|(index, _)| index)
         .collect()
 }
@@ -137,16 +145,27 @@ pub fn replace_text(text: &str, query: &FindQuery, replacement: &str) -> String 
     if needle.is_empty() {
         return text.to_owned();
     }
-    let mut result = String::new();
-    let mut rest = text.to_owned();
-    loop {
-        let Some(at) = rest.to_lowercase().find(&needle) else { break };
-        let end = at + needle.len();
-        result.push_str(&rest[..at]);
-        result.push_str(replacement);
-        rest = rest[end..].to_owned();
+    let mut folded = String::new();
+    let mut boundaries = Vec::new();
+    for (offset, character) in text.char_indices() {
+        boundaries.push((folded.len(), offset));
+        folded.extend(character.to_lowercase());
     }
-    result.push_str(&rest);
+    boundaries.push((folded.len(), text.len()));
+    let original = |folded_offset| {
+        boundaries.binary_search_by_key(&folded_offset, |entry| entry.0)
+            .ok().map(|index| boundaries[index].1)
+    };
+    let mut result = String::new();
+    let mut previous = 0;
+    for (offset, hit) in folded.match_indices(&needle) {
+        if let Some((start, end)) = original(offset).zip(original(offset + hit.len())) {
+            result.push_str(&text[previous..start]);
+            result.push_str(replacement);
+            previous = end;
+        }
+    }
+    result.push_str(&text[previous..]);
     result
 }
 

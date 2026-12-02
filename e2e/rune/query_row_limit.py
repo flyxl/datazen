@@ -48,8 +48,7 @@ class QueryRowLimitJourney:
 
         def check_query(statement, expected, truncated):
             tree = self.replay(query_steps(statement), until=10.6)
-            self.expect_rendered(tree, key="result-grid-status",
-                                 text=f"result · {len(expected)} rows × 1 cols")
+            self.expect_result_grid_shape(tree, len(expected), 1)
             for i, cell in enumerate(expected):
                 self.expect_rendered(tree, text=cell, within=f"result-cell-{i}-0")
             self.assertFalse(visible(tree, key=f"result-cell-{len(expected)}-0"))
@@ -165,8 +164,7 @@ class QueryRowLimitJourney:
             self.assertNotIn("limitSelectResults", settings)
 
         def check_rows(tree, values):
-            self.expect_rendered(tree, key="result-grid-status",
-                                 text=f"result · {len(values)} rows × 1 cols")
+            self.expect_result_grid_shape(tree, len(values), 1)
             for index, value in enumerate(values):
                 self.expect_rendered(tree, text=value, within=f"result-cell-{index}-0")
             self.assertFalse(visible(tree, key=f"result-cell-{len(values)}-0"))
@@ -228,7 +226,7 @@ class QueryRowLimitJourney:
 
         def prefix(tree):
             self.expect_rendered(tree, key="result-grid", within="result-workspace")
-            self.expect_rendered(tree, key="result-grid-status", text="result · 2 rows × 2 cols")
+            self.expect_result_grid_shape(tree, 2, 2)
             for row, values in enumerate(exact):
                 for col, value in enumerate(values):
                     self.expect_rendered(tree, text=str(value), within=f"result-cell-{row}-{col}")

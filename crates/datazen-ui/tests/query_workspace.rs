@@ -1,4 +1,55 @@
 use datazen_ui::test_support::*;
+
+#[test]
+fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid() {
+    use datazen_ui_api::{
+        AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile,
+        DesktopAdapter, QueryApi, TablePage, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
+    };
+
+    struct DeferredQuery;
+    impl DesktopAdapter for DeferredQuery {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            matches!(job, AdapterJob::RunQuery { .. })
+        }
+    }
+
+    let mut rt = runtime();
+    rt.state.workspace.connect("local").unwrap();
+    rt.state.desktop = Box::new(DeferredQuery);
+    let first = rt.state.open_query_tab("First").unwrap();
+    let second = rt.state.open_query_tab("Second").unwrap();
+    rt.state.load_result_page(vec!["second".into()], vec![vec!["keep this row".into()]]);
+    assert!(rt.state.select_tab(first));
+    assert!(rt.state.result_grid.is_none(), "the second tab's rows stay with it");
+
+    rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT 1");
+    rt.state.run_query();
+    let generation = rt.state.query_generation;
+    assert_eq!(rt.state.query_loading, Some(generation));
+    assert!(rt.state.select_tab(second));
+    let page = rt.state.workspace.execute("SELECT 1").unwrap();
+    rt.state.deliver_host_job(AdapterDelivery::QueryPage {
+        generation,
+        page: Ok(page.into()),
+        execution_stats: None,
+        artifact: None,
+    });
+    assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "keep this row");
+    assert!(rt.state.select_tab(first));
+    assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+}
 use datazen_ui::constants::{QUERY_EDITOR_HEIGHT_DEFAULT, QUERY_EDITOR_HEIGHT_KEY};
 
 #[test]

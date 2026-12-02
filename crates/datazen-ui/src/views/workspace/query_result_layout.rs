@@ -3,8 +3,28 @@ use crate::{data_grid, AppState};
 use rune::{col, El};
 
 pub(super) const KEY: &str = "query-results-host";
-const FRAME_KEY: &str = "result-data-grid-scroll-scroll-area";
+const FRAME_KEY: &str = "result-grid";
 const MIN_ESTIMATE: f32 = 140.0;
+const CHART_PANE_MIN: f32 = 180.0;
+
+pub(super) fn chart_host(automatic: bool, tabs: Option<El>, body: Option<El>) -> El {
+    let host = col().key(KEY).w_full().min_h(CHART_PANE_MIN);
+    let host = if automatic {
+        let height = rune::memo::layout_with("query-main", |rect| rect[3] * 0.5)
+            .unwrap_or(220.0).max(CHART_PANE_MIN);
+        host.h(height).shrink()
+    } else {
+        host.grow(1.0)
+    };
+    host.children(tabs).children(body)
+}
+
+pub(super) fn chart_editor_max() -> Option<f32> {
+    rune::memo::layout_with("query-main", |rect| {
+        (rect[3] - CHART_PANE_MIN - 42.0)
+            .max(crate::constants::QUERY_EDITOR_HEIGHT_MIN as f32)
+    })
+}
 
 /// Keep the same result/tab/viewport path when dragging changes the sizing
 /// policy. Otherwise Rune gives the grid new identities for scroll and input.
@@ -13,7 +33,7 @@ pub(super) fn table_host(
     grid: &data_grid::DataGrid,
     dark: bool,
     automatic: bool,
-    tabs: El,
+    tabs: Option<El>,
     body: Option<El>,
 ) -> El {
     let frame = rune::memo::layout_size(FRAME_KEY);
@@ -37,7 +57,7 @@ pub(super) fn table_host(
         let floor = (chrome + data_grid::query_result_viewport_floor(state, dark)).max(MIN_ESTIMATE);
         host.grow(1.0).min_h(floor)
     };
-    host.child(tabs).children(body)
+    host.children(tabs).children(body)
 }
 
 fn automatic_height(chrome: f32, grid: f32, cap: Option<f32>) -> f32 {

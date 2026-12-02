@@ -1,29 +1,52 @@
 //! Save one complete, previously published native result. This path never executes SQL.
+use base64::Engine as _;
 use datazen::shared::id::{ArtifactId, Counter};
 use datazen_driver_api::resource::ResultChunk;
+use datazen_ui::platform::export_format::{format_rows_as_text, format_rows_as_xlsx};
+use datazen_ui::platform::export_plan::{ExportDataFormat, ProvidedColumn};
+use datazen_ui_api::native_batch_export::DataFormat;
 use datazen_ui_api::{
-    apply_csv_formula_guard, serialize_cells, NativeQueryCsvSource, SerializeFormat,
+    apply_csv_formula_guard, serialize_cells, NativeQueryExportRequest, SerializeFormat,
 };
 use std::path::Path;
 
 use super::RuntimeConnectionUseCases;
 
 const UNAVAILABLE: &str = "The retained query result is no longer available.";
-const TOO_LARGE: &str = "This retained query result is too large to save as CSV.";
+const TOO_LARGE: &str = "This retained query result is too large to export.";
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(super) async fn save(
     runtime: &RuntimeConnectionUseCases,
-    source: NativeQueryCsvSource,
+    request: NativeQueryExportRequest,
+    committed: &[datazen_ui_api::NativeQueryEdit],
     destination: &Path,
 ) -> Result<(), String> {
+    let NativeQueryExportRequest {
+        source,
+        format,
+        columns,
+        rows: selected_rows,
+        database_type,
+    } = request;
+    let extension = format.file_extension();
     if !destination.is_absolute()
         || !destination
             .extension()
             .and_then(|suffix| suffix.to_str())
-            .is_some_and(|suffix| suffix.eq_ignore_ascii_case("csv"))
+            .is_some_and(|suffix| suffix.eq_ignore_ascii_case(extension))
     {
-        return Err("Choose a new .csv file.".into());
+        return Err(format!("Choose a new .{extension} file."));
+    }
+    if matches!(format, DataFormat::Parquet | DataFormat::SqlUpdate) {
+        return Err("This format is unavailable for a retained query result.".into());
+    }
+    if !valid_indexes(&columns, source.columns.len())
+        || selected_rows
+            .as_ref()
+            .is_some_and(|rows| !valid_indexes(rows, source.row_count as usize))
+    {
+        return Err(UNAVAILABLE.into());
     }
     let context = crate::host_request_context();
     let artifact_id = ArtifactId::new(source.artifact_id);
@@ -95,12 +118,78 @@ pub(super) async fn save(
     if !has_columns || rows.len() != source.row_count as usize {
         return Err(UNAVAILABLE.into());
     }
-    let report = retained_csv(&source.columns, rows);
+    for edit in committed {
+        let Some(column) = source.columns.iter().position(|name| name == &edit.column) else {
+            return Err(UNAVAILABLE.into());
+        };
+        let cell = rows
+            .get_mut(edit.row)
+            .and_then(|row| row.get_mut(column))
+            .ok_or(UNAVAILABLE)?;
+        cell.clone_from(&edit.value);
+    }
+    let columns_to_write: Vec<_> = columns
+        .iter()
+        .map(|&index| source.columns[index].clone())
+        .collect();
+    let rows = rows
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| {
+            selected_rows
+                .as_ref()
+                .is_none_or(|rows| rows.binary_search(index).is_ok())
+        })
+        .map(|(_, row)| {
+            row.into_iter()
+                .enumerate()
+                .filter_map(|(index, cell)| columns.binary_search(&index).is_ok().then_some(cell))
+                .collect()
+        })
+        .collect();
+    let report = format_result(format, columns_to_write, rows, database_type.as_deref())?;
     if report.len() as u64 > MAX_BYTES {
         return Err(TOO_LARGE.into());
     }
-    crate::jobs::save_new_file(destination, &report)
-        .map_err(|_| "Could not save the result. Choose a new writable .csv file.".into())
+    crate::jobs::save_new_bytes(destination, &report)
+        .map_err(|_| format!("Could not save the result. Choose a new writable .{extension} file."))
+}
+
+fn valid_indexes(indexes: &[usize], len: usize) -> bool {
+    indexes.last().is_some_and(|&index| index < len)
+        && indexes.windows(2).all(|pair| pair[0] < pair[1])
+}
+
+fn format_result(
+    format: DataFormat,
+    columns: Vec<String>,
+    rows: Vec<Vec<serde_json::Value>>,
+    database_type: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    if format == DataFormat::Csv {
+        return Ok(retained_csv(&columns, rows).into_bytes());
+    }
+    let columns: Vec<_> = columns
+        .into_iter()
+        .map(|name| ProvidedColumn { name })
+        .collect();
+    let error = |_| "Could not format the retained query result.".to_owned();
+    let format = match format {
+        DataFormat::Tsv => ExportDataFormat::Tsv,
+        DataFormat::Json => ExportDataFormat::Json,
+        DataFormat::Markdown => ExportDataFormat::Markdown,
+        DataFormat::SqlInsert => ExportDataFormat::SqlInsert,
+        DataFormat::Xlsx => {
+            let report = format_rows_as_xlsx(&columns, &rows).map_err(error)?;
+            return base64::engine::general_purpose::STANDARD
+                .decode(report.data_base64)
+                .map_err(|_| "Could not encode the retained query result.".into());
+        }
+        _ => return Err("This format is unavailable for a retained query result.".into()),
+    };
+    format_rows_as_text("query_result", &columns, &rows, format, database_type, None)
+        .map(|report| report.content.into_bytes())
+        .map_err(error)
 }
 
 // A Workflow export supplies an immutable snapshot of the retained statement,
@@ -112,14 +201,14 @@ pub(super) fn save_workflow_rows(
     destination: &Path,
 ) -> Result<(), String> {
     if !destination.is_absolute()
-        || !destination.extension().and_then(|suffix| suffix.to_str())
+        || !destination
+            .extension()
+            .and_then(|suffix| suffix.to_str())
             .is_some_and(|suffix| suffix.eq_ignore_ascii_case("csv"))
     {
         return Err("Choose a new .csv file.".into());
     }
-    if columns.is_empty() || rows.is_empty()
-        || rows.iter().any(|row| row.len() != columns.len())
-    {
+    if columns.is_empty() || rows.is_empty() || rows.iter().any(|row| row.len() != columns.len()) {
         return Err("The loaded workflow rows are no longer available.".into());
     }
 
@@ -128,11 +217,15 @@ pub(super) fn save_workflow_rows(
     struct Budget(u64);
     impl std::io::Write for Budget {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0 = self.0.checked_sub(bytes.len() as u64)
+            self.0 = self
+                .0
+                .checked_sub(bytes.len() as u64)
                 .ok_or_else(|| std::io::Error::other("workflow CSV input limit"))?;
             Ok(bytes.len())
         }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
     serde_json::to_writer(Budget(MAX_BYTES), &(columns, &rows))
         .map_err(|_| "The loaded workflow rows are too large to save as CSV.")?;

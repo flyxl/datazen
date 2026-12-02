@@ -335,7 +335,7 @@ pub struct DataExportRequest {
 pub type CloseFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 pub type ScopeFn<S> = Rc<dyn Fn(&mut S, ExportScope) + 'static>;
 pub type FormatFn<S> = Rc<dyn Fn(&mut S, DataFormat) + 'static>;
-pub type ExportFn<S> = Rc<dyn Fn(&mut S, DataExportRequest) + 'static>;
+type ExportFn<S> = Rc<dyn Fn(&mut S, &mut Tx, DataExportRequest) + 'static>;
 pub type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
 /// Builder for the dialog, generic over the app state `S` that owns the VM.
@@ -346,7 +346,7 @@ pub type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 pub struct DataExportDialog<'a, S: 'static> {
     key: &'a str,
     vm: &'a DataExportVm,
-    close: Option<CloseFn<S>>,
+    close: Option<CopyFn<S>>,
     scope: Option<ScopeFn<S>>,
     scope_open: Option<CloseFn<S>>,
     scope_close: Option<CloseFn<S>>,
@@ -389,6 +389,11 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
 
     #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.close = Some(Rc::new(move |state, _| f(state)));
+        self
+    }
+
+    pub fn on_close_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.close = Some(Rc::new(f));
         self
     }
@@ -436,6 +441,11 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
     /// runs it (streaming or provided), writing the outcome into the VM.
     #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn on_export(mut self, f: impl Fn(&mut S, DataExportRequest) + 'static) -> Self {
+        self.export = Some(Rc::new(move |state, _, request| f(state, request)));
+        self
+    }
+
+    pub fn on_export_tx(mut self, f: impl Fn(&mut S, &mut Tx, DataExportRequest) + 'static) -> Self {
         self.export = Some(Rc::new(f));
         self
     }
@@ -535,9 +545,9 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         // close all close the dialog even mid-run (only the footer's
         // secondary button is disabled while exporting).
         let close = self.close.clone();
-        dialog = dialog.on_close(move |state: &mut S| {
+        dialog = dialog.on_close_tx_with_focused_enter(move |state: &mut S, tx| {
             if let Some(close) = &close {
-                close(state);
+                close(state, tx);
             }
         });
         dialog.build(&k, layer);
@@ -555,7 +565,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular);
             if let Some(cb) = self.close.clone() {
-                close = close.on_press(move |s: &mut S| cb(s));
+                close = close.on_press_tx(move |s: &mut S, tx| cb(s, tx));
             }
             return vec![close.build(k).key(format!("{key}-footer-close"))];
         }
@@ -588,7 +598,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             .control_size(ControlSize::Regular)
             .disabled(exporting);
         if let Some(cb) = self.close.clone() {
-            cancel = cancel.on_press(move |s: &mut S| cb(s));
+            cancel = cancel.on_press_tx(move |s: &mut S, tx| cb(s, tx));
         }
         buttons.push(cancel.build(k).key(format!("{key}-footer-cancel")));
 
@@ -598,7 +608,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             t("export.export")
         };
         let mut export = Button::new(label)
-            .variant(ButtonVariant::Contrast)
+            .variant(ButtonVariant::Submit)
             .control_size(ControlSize::Regular)
             .disabled(vm.export_disabled());
         if let Some(cb) = self.export.clone() {
@@ -611,7 +621,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 database_type: vm.database_type.clone(),
                 db_session_id: vm.db_session_id.clone(),
             };
-            export = export.on_press(move |s: &mut S| cb(s, request.clone()));
+            export = export.on_press_tx(move |s: &mut S, tx| cb(s, tx, request.clone()));
         }
         buttons.push(export.build(k).key(format!("{key}-footer-export")));
         buttons
@@ -767,6 +777,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             .w_full()
             .min_w(0.0)
             .gap(4.0)
+            .child(text(t("export.format")).font(k.ty.text_xsmall).color(k.c.text_muted))
             .child(select.build(k, layer));
         // The disabled formats' reasons, each shown once, on screen the
         // whole time the range makes them unavailable (DBR-06).
@@ -775,7 +786,10 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 text(t(reason))
                     .key(format!("{key}-format-reason-{i}"))
                     .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                    .color(k.c.text_faint)
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap(),
             );
         }
         block
@@ -826,6 +840,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             .w_full()
             .min_w(0.0)
             .gap(4.0)
+            .child(text(t("export.range")).font(k.ty.text_xsmall).color(k.c.text_muted))
             .child(select.build(k, layer))
     }
 
@@ -838,9 +853,11 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         let clear_all = self.picker_clear_all?;
         let reset_default = self.picker_reset_default?;
 
+        let mut seen = std::collections::HashSet::new();
         let columns: Vec<ExportColumnPickerColumn> = vm
             .columns
             .iter()
+            .filter(|column| seen.insert(column.name.as_str()))
             .map(|c| {
                 let mut column = ExportColumnPickerColumn::new(c.name.clone());
                 if let Some(col_type) = &c.col_type {

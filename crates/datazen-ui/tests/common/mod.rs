@@ -534,7 +534,10 @@ impl DesktopAdapter for JobAdapter {
             | AdapterJob::ReadGlobalQueryHistory { .. }
             | AdapterJob::SaveHistorySql { .. }
             | AdapterJob::SaveWorkflowCsv { .. }
-            | AdapterJob::SaveNativeQueryCsv { .. }
+            | AdapterJob::CommitNativeQueryEdits(_)
+            | AdapterJob::ReleaseNativeQueryResult { .. }
+            | AdapterJob::SaveNativeChart { .. }
+            | AdapterJob::SaveNativeQueryExport { .. }
             | AdapterJob::ReadKv(_)
             | AdapterJob::CloseKv { .. } => return false,
             AdapterJob::RunWorkflow { generation, .. } => AdapterDelivery::WorkflowRun {
@@ -655,7 +658,7 @@ impl DesktopAdapter for JobAdapter {
             AdapterJob::RunQuery { generation, .. } => AdapterDelivery::QueryPage {
                 generation,
                 execution_stats: None,
-                csv_source: None,
+                artifact: None,
                 page: Ok(TablePage {
                     table: "result".into(),
                     columns: vec!["job".into()],
