@@ -454,6 +454,44 @@ class OfflineJourneys:
                             for e in cancelled["elements"]))
         self.assertEqual(path.read_bytes(), initial, "Escape leaves the profile untouched")
 
+    def test_behavior_safe_mode_is_default_on_and_persists_on_restart(self):
+        """The real Behavior switch owns only the native safety preference."""
+        config = self.root / "settings.json"
+        ui = {"language": "en", "themeMode": "light"}
+        sentinel = {"exact": ["leave", 17, {"ordered": True}]}
+        config.write_text(json.dumps({"ui": ui, "unrelatedFixture": sentinel}), encoding="utf-8")
+        before = config.read_bytes()
+        route = [SETTINGS, tap(1.4, "settings-nav-behavior")]
+        switch = "settings-safe-mode"
+
+        def checked(tree, expected):
+            def walk(node):
+                if node.get("key") == switch:
+                    return node.get("states", [])
+                for child in node.get("children", []):
+                    result = walk(child)
+                    if result is not None:
+                        return result
+                return None
+            self.expect_rendered(tree, key=switch, within="settings-safe-mode-row")
+            self.assertIn("checked" if expected else "unchecked", walk(tree["accessibility"]) or [])
+            self.assertFalse(visible(tree, key="settings-behavior-error"))
+
+        checked(self.replay(route, until=3.3, size="960x640"), True)
+        self.assertEqual(config.read_bytes(), before, "default read must not persist anything")
+        checked(self.replay([*route, tap(2.7, switch)], until=4.0, size="960x640"), False)
+        self.assertEqual(json.loads(config.read_text(encoding="utf-8")),
+                         {"ui": ui, "unrelatedFixture": sentinel, "safeMode": False})
+        saved = config.read_bytes()
+        checked(self.replay(route, until=3.3), False)
+        self.assertEqual(config.read_bytes(), saved, "fresh process must read the canonical key without rewriting")
+        checked(self.replay([*route, tap(2.7, switch)], until=4.0), True)
+        self.assertEqual(json.loads(config.read_text(encoding="utf-8")),
+                         {"ui": ui, "unrelatedFixture": sentinel, "safeMode": True})
+        restored = config.read_bytes()
+        checked(self.replay(route, until=3.3), True)
+        self.assertEqual(config.read_bytes(), restored)
+
     def test_settings_theme_persists_after_relaunch(self):
         path = self.root / "settings.json"
         path.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}}),
