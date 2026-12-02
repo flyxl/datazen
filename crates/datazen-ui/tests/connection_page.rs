@@ -175,9 +175,21 @@ fn every_section_stays_reachable_after_the_port() {
         "the composed rail still selects a section"
     );
     assert!(
-        key_set(&rt).contains("tab-strip"),
-        "Workspace now mounts the tab strip"
+        !key_set(&rt).contains("tab-strip"),
+        "Workspace without a tab leaves the header space to its home"
     );
+    rt.update(|state, _| {
+        state.open_query_tab("First query");
+    });
+    rt.frame(0.0);
+    assert!(key_set(&rt).contains("tab-strip"));
+    rt.update(|state, _| {
+        let id = state.tabs.selected().expect("open query").id;
+        state.close_tab(id);
+    });
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(!key_set(&rt).contains("tab-strip"));
 }
 
 #[test]
