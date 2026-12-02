@@ -226,7 +226,7 @@ pub(crate) fn query_trigger(
             .on_press(move |state: &mut AppState| state.open_query_dashboard(on_press.clone()))
             .build(kit(dark)).key(KEY),
         KEY.to_owned(),
-        move |state, _| state.open_query_dashboard(source.clone()),
+        move |state: &mut AppState, _| state.open_query_dashboard(source.clone()),
     ))
 }
 

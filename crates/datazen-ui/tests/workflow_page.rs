@@ -2606,7 +2606,10 @@ fn the_confirm_dialogs_escape_resolves_the_ask_cancel() {
 
 #[test]
 fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
-    use datazen_ui_api::{AdapterDelivery, AdapterJob, DesktopAdapter};
+    use datazen_ui_api::{
+        AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
+        TablePage, DESKTOP_NOT_IMPLEMENTED,
+    };
     use std::{cell::RefCell, rc::Rc};
 
     #[derive(Default)]
@@ -2616,6 +2619,17 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     }
     struct ExportRecorder(Rc<RefCell<Captured>>);
     impl DesktopAdapter for ExportRecorder {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
         fn supports_workflow_csv(&self) -> bool { true }
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             assert!(matches!(&job, AdapterJob::SaveWorkflowCsv { .. }), "no SQL or Query export");
