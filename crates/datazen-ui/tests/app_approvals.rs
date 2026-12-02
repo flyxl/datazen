@@ -294,8 +294,11 @@ fn ai_protection_escape_exact_apply_and_receipt_follow_the_app_host() {
     inside_viewport(&rt, "ai-write-proposal-dialog", size);
     assert!(visible(&rt, "ai-write-proposal-production-warning"));
     click(&mut rt, "ai-write-proposal-allow");
+    frame(&mut rt);
     fixture.quiet();
     press(&mut rt, Key::Escape);
+    // Rune polls before dispatching input. The next poll sends the AI decision.
+    frame(&mut rt);
     let (decision, reply) = fixture.take_decision();
     assert!(
         matches!(decision, ApprovalDecision::DenyAiWrite { proposal_id } if proposal_id == "protected")
@@ -309,11 +312,13 @@ fn ai_protection_escape_exact_apply_and_receipt_follow_the_app_host() {
     frame(&mut rt);
     focus(&mut rt, "ai-write-proposal-allow");
     press(&mut rt, Key::Enter);
+    frame(&mut rt);
     let (decision, reply) = fixture.take_decision();
     assert!(matches!(decision, ApprovalDecision::ApplyAiWrite {
         proposal_id, connection_id, database, sql
     } if proposal_id == "exact" && connection_id == "fixture-profile" && database == "fixture-db" && sql == SQL));
     click(&mut rt, "ai-write-proposal-allow");
+    frame(&mut rt);
     fixture.quiet();
     reply
         .send(Ok(ApprovalOutcome::AiWriteApplied { row_count: Some(1) }))
@@ -344,6 +349,8 @@ fn concurrent_approvals_give_mcp_keyboard_priority_and_restore_focus() {
     assert!(!visible(&rt, "mcp-approval-host-approval"));
     assert!(visible(&rt, "ai-write-proposal-dialog"));
     press(&mut rt, Key::Escape);
+    // Rune polls before dispatching input. The next poll sends the AI decision.
+    frame(&mut rt);
     let (decision, reply) = fixture.take_decision();
     assert!(
         matches!(decision, ApprovalDecision::DenyAiWrite { proposal_id } if proposal_id == "ai-next")
