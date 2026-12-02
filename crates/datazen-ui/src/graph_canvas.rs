@@ -106,11 +106,16 @@ pub struct GraphDecorations {
     pub relationship_label_tone: Option<Color>,
     pub relation_caption_help: HashMap<String,String>,
     pub collapse: Option<GraphCollapseStyle>,
+    /// Paint only: do not repack the graph or remove selectable nodes/edges.
+    pub search_tones: HashMap<String, GraphSearchTone>,
     /// Size from the canvas's actual last draw; omitted for consumers without viewport decoration.
     pub viewport_size: Option<[f32; 2]>,
     pub dots: Option<Color>,
     pub minimap: Option<GraphMinimapStyle>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphSearchTone { Dimmed, Highlighted }
 
 #[derive(Clone)]
 pub struct GraphCollapseStyle {
@@ -328,7 +333,8 @@ fn dotted_background(color:Color,size:[f32;2],view:GraphViewport)->Option<Shape>
 }
 
 fn render_minimap<S:'static>(view:&GraphView, style:&GraphMinimapStyle, metrics:GraphMetrics,
-    viewport_size:[f32;2], event:GraphEventHandler<S>)->Option<El>{
+    viewport_size:[f32;2], event:GraphEventHandler<S>,
+    search_tones:&HashMap<String,GraphSearchTone>)->Option<El>{
     if viewport_size[0]<390.0||viewport_size[1]<255.0{return None;}
     let size=[200.0_f32.min(viewport_size[0]*0.33),150.0_f32.min(viewport_size[1]*0.35)];
     let map=minimap::Minimap::new(&view.nodes,metrics,size)?;
@@ -337,7 +343,11 @@ fn render_minimap<S:'static>(view:&GraphView, style:&GraphMinimapStyle, metrics:
     for n in &view.nodes{
         let [x,y]=map.project([n.position.x,n.position.y]);
         let [w,h]=[metrics.width*map.scale,n.height_with(metrics)*map.scale];
-        let tone=if n.selected{style.viewport}else{style.nodes};
+        // During search, the minimap accents matches only. With no
+        // query the ordinary owned selection receives the accent again.
+        let accent=search_tones.get(&n.id)
+            .map_or(n.selected,|tone|*tone==GraphSearchTone::Highlighted);
+        let tone=if accent{style.viewport}else{style.nodes};
         shape=shape.fill(vec![[x,y],[x+w,y],[x+w,y+h],[x,y+h]],tone);
     }
     if let Some(rect)=map.rectangle(view.viewport,viewport_size){
@@ -433,6 +443,9 @@ pub fn render_decorated_graph<S:'static>(
     }
     for n in &view.nodes {
         let id=n.id.clone();let select=id.clone();let h=port.event.clone();
+        let search=decor.search_tones.get(&id).copied();
+        let highlighted=search==Some(GraphSearchTone::Highlighted);
+        let head_ink=if highlighted{palette.accent}else{palette.text};
         let mut header=row().h(m.header).w_full().px(8.0).center_y().gap(4.0);
         if let Some(style)=decor.collapse.as_ref().filter(|_|!n.columns.is_empty()){
             let action_id=id.clone();let handler=port.event.clone();
@@ -447,9 +460,9 @@ pub fn render_decorated_graph<S:'static>(
                 .on_press_tx(toggle.clone());
             header=header.child(crate::ui::dialog::focused_enter(button,key,toggle));
         }
-        header=header.child(text(n.title.clone()).key(format!("{prefix}-title-{id}")).font(type_::TITLE).color(palette.text).grow(1.0).truncate());
+        header=header.child(text(n.title.clone()).key(format!("{prefix}-title-{id}")).font(type_::TITLE).color(head_ink).grow(1.0).truncate());
         if let Some(fill) = decor.heading_fill {
-            header = header.radius(6.0).fill(fill);
+            header = header.radius(6.0).fill(if highlighted{fill.mix(palette.accent,0.15)}else{fill});
         }
         if decor.column_count {
             header = header.child(text(n.columns.len().to_string()).font(type_::LABEL).color(palette.muted));
@@ -461,8 +474,9 @@ pub fn render_decorated_graph<S:'static>(
                 .on_press_tx(move |s,tx|emit(&h,s,tx,owner,GraphAction::RemoveNode{node:id.clone()})));
         }
         let mut card=col().key(format!("{prefix}-box-{id}")).absolute(n.position.x,n.position.y)
-            .w(m.width).h(n.height_with(m)).radius(8.0).fill(palette.card)
-            .border(1.0,if n.selected{palette.accent}else{decor.border.unwrap_or(Color::TRANSPARENT)})
+            .w(m.width).h(n.height_with(m)).radius(8.0)
+            .fill(if highlighted{palette.card.mix(palette.accent,0.05)}else{palette.card})
+            .border(1.0,if n.selected||highlighted{palette.accent}else{decor.border.unwrap_or(Color::TRANSPARENT)})
             .role("button").label(n.title.clone()).checked(n.selected).focusable(true)
             .on_press_tx(move |s,tx|emit(&h,s,tx,owner,GraphAction::Select{node:select.clone()})).child(header);
         let h=port.event.clone();let pos=n.position;let key=id.clone();
@@ -520,6 +534,7 @@ pub fn render_decorated_graph<S:'static>(
                 card=card.child(cell);
             }
         }
+        if search==Some(GraphSearchTone::Dimmed){card=card.opacity(0.30);}
         world=world.child(match &port.decorate_node{Some(decorate)=>decorate(&id,card),None=>card});
     }
     if decor.read_only_ports {
@@ -527,7 +542,8 @@ pub fn render_decorated_graph<S:'static>(
         let outline=palette.card.mix(palette.text,0.65);
         let dot=|id:&str,slot:&str,side:&str,x:f32,y:f32,r:f32| row()
             .key(format!("{prefix}-port-{id}-{slot}-{side}")).absolute(x-r,y-r)
-            .size(r*2.0,r*2.0).radius(r).fill(ink).border(0.8,outline).a11y_hidden();
+            .size(r*2.0,r*2.0).radius(r).fill(ink).border(0.8,outline).a11y_hidden()
+            .opacity(if decor.search_tones.get(id)==Some(&GraphSearchTone::Dimmed){0.30}else{1.0});
         for n in &view.nodes {
             let id=&n.id;
             let left=n.position.x;let right=left+m.width;
@@ -563,7 +579,7 @@ pub fn render_decorated_graph<S:'static>(
             .size((p.start.x-p.end.x).abs()+6.0,(p.start.y-p.end.y).abs()+6.0));
     }
     if let (Some(size),Some(style))=(decor.viewport_size,decor.minimap.as_ref()){
-        layers.extend(render_minimap(view,style,m,size,port.event.clone()));
+        layers.extend(render_minimap(view,style,m,size,port.event.clone(),&decor.search_tones));
     }
     let pan=port.event.clone();let measure=port.event.clone();let wheel=port.event.clone();let pinch=port.event.clone();
     col().key(format!("{prefix}-canvas")).w_full().h_full().clip_soft(0.0).fill(palette.background)
