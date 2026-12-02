@@ -806,8 +806,12 @@ fn filter_bar(
         let applied = chips(&applied_plan);
         let draft = draft_plan.as_ref().map(|f|chips(f)).unwrap_or_default();
         let column = state.grid.column_name(state.grid.filter_panel_column).unwrap_or("-");
-        let editor = FilterEditor::<crate::AppState>::new(&columns, &applied, FilterConnector::And,
-            &draft, FilterConnector::And, open)
+        let connection = |c| match c {
+            datazen_ui_api::FilterConnector::And => FilterConnector::And,
+            datazen_ui_api::FilterConnector::Or => FilterConnector::Or,
+        };
+        let editor = FilterEditor::<crate::AppState>::new(&columns, &applied, connection(state.structured_logic),
+            &draft, connection(state.grid.filter_draft_logic), open)
             .loading(vm.loading)
             .on_open_change(move |s, open| super::filter_sql::set_panel(s, owner, open))
             .on_add(move |s, _| super::filter_sql::set_panel(s, owner, true))
@@ -828,7 +832,7 @@ fn filter_bar(
                 .control_size(ControlSize::Small).on_press(move |s: &mut crate::AppState|
                     super::filter_sql::set_panel(s, owner, false)).build(k).key("filter-collapse");
             let apply = Button::new(t("filter.apply")).variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small).disabled(vm.loading || draft_plan.as_ref().is_err() || draft_plan.as_ref().ok() == Some(&applied_plan))
+                .control_size(ControlSize::Small).disabled(vm.loading || draft_plan.as_ref().is_err() || (draft_plan.as_ref().ok() == Some(&applied_plan) && state.grid.filter_draft_logic == state.structured_logic))
                 .on_press(move |s: &mut crate::AppState| {
                     super::filter_sql::apply_panel(s, owner);
                 }).build(k).key("filter-apply");
@@ -855,19 +859,22 @@ fn filter_bar(
             for (i, extra) in state.grid.filter_extra.iter().enumerate() {
                 let label = state.grid.column_name(extra.column).unwrap_or("-");
                 let mut connector = row().key(format!("filter-condition-connector-{i}")).gap(2.0);
+                if extra.connector.is_none() {
+                    connector = connector.layer_opacity(0.7).description(t("filter.connectorInherited"));
+                }
                 for option in [datazen_ui_api::FilterConnector::And, datazen_ui_api::FilterConnector::Or] {
                     let update = move |s: &mut crate::AppState| {
                         if super::filter_sql::panel_owner(s) == Some(owner) && super::filter_sql::panel_open(s)
                             && s.table_loading.is_none()
                         {
-                            if let Some(row) = s.grid.filter_extra.get_mut(i) { row.connector = option; }
+                            if let Some(row) = s.grid.filter_extra.get_mut(i) { row.connector = Some(option); }
                         }
                     };
                     let key = format!("filter-condition-{}-{i}", option.as_str());
                     let button = Button::new(option.as_str().to_ascii_uppercase())
-                        .variant(if extra.connector == option { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
+                        .variant(if extra.connector.unwrap_or(state.grid.filter_draft_logic) == option { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
                         .control_size(ControlSize::Small).disabled(vm.loading).on_press(update).build(k)
-                        .key(key.as_str()).checked(extra.connector == option);
+                        .key(key.as_str()).checked(extra.connector.unwrap_or(state.grid.filter_draft_logic) == option);
                     connector = connector.child(crate::ui::dialog::focused_enter(button, key, move |s,_| update(s)));
                 }
                 let column = picker(state, owner, Picker::Column(Some(i)), layer, k);
@@ -885,7 +892,44 @@ fn filter_bar(
                 if super::filter_sql::needs_value(extra.operator) { line = line.child(value); }
                 body = body.child(line.child(remove));
             }
-            body = body.child(row().gap(6.0).child(add).child(col().grow(1.0))
+            let explicit = super::filter_sql::has_explicit_logic(state);
+            let mut actions = row().gap(6.0).items_center();
+            for option in [datazen_ui_api::FilterConnector::And, datazen_ui_api::FilterConnector::Or] {
+                let update = move |s: &mut crate::AppState| {
+                    if super::filter_sql::panel_owner(s) == Some(owner) && super::filter_sql::panel_open(s)
+                        && s.table_loading.is_none() && !super::filter_sql::has_explicit_logic(s)
+                    {
+                        s.grid.filter_draft_logic = option;
+                    }
+                };
+                let key = format!("filter-logic-{}", option.as_str());
+                let active = state.grid.filter_draft_logic == option;
+                let mut control = Button::new(t(if option == datazen_ui_api::FilterConnector::And { "filter.and" } else { "filter.or" }))
+                    .variant(if active { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
+                    .control_size(ControlSize::Small).disabled(vm.loading || explicit)
+                    .on_press(update).build(k).key(key.as_str()).checked(active);
+                if explicit { control = control.description(t("filter.globalLogicDisabledHint")); }
+                if !explicit && !vm.loading {
+                    control = crate::ui::dialog::focused_enter(control, key, move |s,_| update(s));
+                }
+                actions = actions.child(control);
+            }
+            if explicit {
+                let reset = move |s: &mut crate::AppState| {
+                    if super::filter_sql::panel_owner(s) == Some(owner) && super::filter_sql::panel_open(s) && s.table_loading.is_none() {
+                        for row in &mut s.grid.filter_extra { row.connector = None; }
+                    }
+                };
+                let label = t("filter.connectorReset").replace("{logic}", &state.grid.filter_draft_logic.as_str().to_ascii_uppercase());
+                let key = "filter-connector-reset";
+                let button = Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
+                    .disabled(vm.loading).on_press(reset).build(k).key(key);
+                actions = actions.child(crate::ui::dialog::focused_enter(button, key.into(), move |s,tx| {
+                    reset(s);
+                    tx.focus(format!("filter-logic-{}", s.grid.filter_draft_logic.as_str()), tx.by_keys());
+                }));
+            }
+            body = body.child(actions.child(add).child(col().grow(1.0))
                 .children(super::filter_sql::trigger(state, dark)).child(hide).child(apply));
             panel = panel.child(bar).children(editor.build_with_body(dark,
                 Some(body.key("filter-body").w_full().px(8.0).py(6.0))));

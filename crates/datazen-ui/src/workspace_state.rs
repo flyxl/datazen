@@ -79,7 +79,7 @@ impl AppState {
             page_size: self.table_page_size(),
             sort: sort.clone(),
             filter: self.filter.clone(),
-            structured: self.structured_filter.clone(),
+            structured: self.effective_structured_filter(),
         };
         if self.desktop.begin_job(job) {
             self.table_read_error = None;
@@ -295,7 +295,7 @@ impl AppState {
 
     /// The filter bar's Enter: read the editor, target the chosen column, return to page 1.
     pub fn apply_filter(&mut self) {
-        self.structured_filter.clear();
+        self.clear_structured_filters();
         if let Some(tab) = self.tabs.selected() {
             self.bound_value_filters.remove(&tab.id);
         }
@@ -1215,7 +1215,7 @@ impl AppState {
                         self.manual_table_sorts.clear();
                         self.table_freeze.clear_session();
                         self.table_field_filter.clear_session();
-                        self.filter = None; self.structured_filter.clear();
+                        self.filter = None; self.clear_structured_filters();
                         self.filter_column = 0;
                         self.filter_editor = TextEdit::new(String::new());
                         let kv = self
@@ -1534,7 +1534,7 @@ impl AppState {
         self.active = Section::Workspace;
         self.close_er();
         self.table_page = 0;
-        self.filter = None; self.structured_filter.clear();
+        self.filter = None; self.clear_structured_filters();
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
         let selected = self
