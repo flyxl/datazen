@@ -48,11 +48,11 @@ pub(crate) fn place(
             id: edge.id.clone(),
             source: Endpoint { node: edge.from.node.clone(), port: Some(source) },
             target: Endpoint { node: edge.to.node.clone(), port: Some(target) },
-            weight: 1,
+            weight: 2,
         });
     }
-    let options = Options { direction: Direction::Right, node_spacing: 32.0,
-        layer_spacing: 104.0, component_spacing: 44.0, margin: 16.0 };
+    let options = Options { direction: Direction::Right, node_spacing: 40.0,
+        layer_spacing: 110.0, component_spacing: 40.0, margin: 24.0 };
     let layout = datazen_er_layout::layout(&input, &options).map_err(|_| ())?;
     let positions: HashMap<_, _> = layout.nodes.into_iter()
         .map(|n| (n.id, [n.x as f32, n.y as f32])).collect();
