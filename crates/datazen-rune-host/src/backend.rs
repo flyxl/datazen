@@ -397,6 +397,22 @@ impl HostSessionBackend {
             .ok_or_else(|| rc::ProviderError::SessionNotFound(format!("resource {id}")))
     }
 
+    async fn probe_result_mapping(
+        &self, resource: &HostResource, config: &ConnectionConfig, input: &serde_json::Value,
+    ) -> Option<(ds::SessionContext, serde_json::Value)> {
+        use datazen::execution::application::result_mapping::result_relation_candidate;
+        let candidate = result_relation_candidate(input.get("sql")?.as_str()?)?;
+        let driver = self.registry.get(&config.database_type).await?;
+        let handle = resource.provider.connection_handle(&resource.handle).ok()?;
+        let observed = resource.provider.observe_session(&resource.handle).await.ok()?;
+        let metadata = driver.execute_command(
+            &handle,
+            "get_table_schema",
+            serde_json::json!({"relationSql": candidate.relation_sql}),
+        ).await.ok()?;
+        Some((observed.context, metadata.data))
+    }
+
     /// The plaintext config for a connection, straight from the file store.
     async fn config(&self, connection_id: &str) -> Result<ConnectionConfig, rc::ProviderError> {
         let scope = crate::host_connection_scope();
@@ -551,7 +567,16 @@ impl SessionBackend for HostSessionBackend {
         };
         let cancel_handle = uuid::Uuid::new_v4().to_string();
         request.cancel_handle_sink.publish(&cancel_handle);
+        let probe = input.get("verifyResultWrite").and_then(serde_json::Value::as_bool) == Some(true);
+        if let Some(object) = input.as_object_mut() {
+            object.remove("verifyResultWrite");
+        }
         let call = dr::CommandCall::new(request.command.command.clone(), input);
+        let mapping_probe = if probe && !config.read_only && call.command == "query" {
+            self.probe_result_mapping(&resource, &config, &call.input).await
+        } else {
+            None
+        };
         let result = match call.command.as_str() {
             "platform.beginTransaction" => resource
                 .provider
@@ -623,16 +648,32 @@ impl SessionBackend for HostSessionBackend {
             });
         if let Some(completion) = &completion {
             for (index, statement) in completion.statement_results.iter().enumerate() {
-                sink_adapter
-                    .write_output(serde_json::json!({
-                        "kind":"statementMetadata",
-                        "statementIndex":index,
-                        "columns":statement.columns,
-                        "rowsAffected":statement.rows_affected,
-                        "truncated":statement.truncated
-                    }))
-                    .await
-                    .map_err(map::error)?;
+                let mut output = serde_json::json!({
+                    "kind":"statementMetadata",
+                    "statementIndex":index,
+                    "columns":statement.columns,
+                    "rowsAffected":statement.rows_affected,
+                    "truncated":statement.truncated
+                });
+                if let Some(source) = datazen::execution::application::result_mapping::verified_source(
+                    &request.execution_id,
+                    index as u32,
+                    &statement.columns,
+                    completion,
+                    mapping_probe.as_ref(),
+                    &resource.connection_id,
+                ) {
+                    if let Some(keys) = mapping_probe.as_ref().and_then(|(_, probe)| {
+                        serde_json::from_value::<datazen_driver_api::TableSchema>(probe["schema"].clone())
+                            .ok().map(|schema| schema.effective_primary_keys())
+                    }) {
+                        output["primaryKeys"] = serde_json::json!(keys);
+                    }
+                    sink_adapter.sink.publish_statement_output(&sink_adapter.id, output, source)
+                        .map_err(|_| rc::ProviderError::ProtocolError("result provenance publication failed".into()))?;
+                } else {
+                    sink_adapter.write_output(output).await.map_err(map::error)?;
+                }
             }
         }
         let mut driver_handles = completion

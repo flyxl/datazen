@@ -16,20 +16,12 @@
 //! chart / summary / find-bar areas are honest keyed slots the host fills with
 //! the already-ported child views.
 //!
-//! ## Local stand-ins (removal stage)
-//!
-//! The VM mirrors the props and `resolveResultWorkspaceView` / chartability are
-//! pure ports of the React helpers. No production host mounts this shell yet,
-//! so every reusable item carries a per-item `#[allow(dead_code)]` with removal
-//! stage "drop when the query result host wires the workspace".
-
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, icon, row, text, El};
 
 use crate::i18n::t;
-use crate::icons::{ICON_TABLE, ICON_TERMINAL};
+use crate::icons::{ICON_BAR_CHART_3, ICON_TABLE_2};
 use crate::ui::copyable::CopyableError;
 use crate::ui::kit::kit;
 
@@ -225,29 +217,42 @@ fn view_button<S: 'static>(
     view: ResultWorkspaceView,
     dark: bool,
 ) -> El {
-    let mut button = Button::new(label.to_owned())
-        .variant(if active {
-            ButtonVariant::Neutral
-        } else {
-            ButtonVariant::Ghost
-        })
-        .control_size(ControlSize::Small)
-        .icon(if view == ResultWorkspaceView::Table {
-            &ICON_TABLE
-        } else {
-            &ICON_TERMINAL
-        })
-        .disabled(disabled)
-        .build(kit(dark))
+    let k = kit(dark);
+    let ink = if active { k.c.text_accent } else { k.c.text_muted };
+    let mut button = row()
         .key(key.to_owned())
+        .role("button")
         .label(label.to_owned())
-        .checked(active);
+        .checked(active)
+        .focus_selected(active)
+        .disabled(disabled)
+        .h(20.0)
+        .px(8.0)
+        .gap(4.0)
+        .radius(4.0)
+        .center_y()
+        .child(icon(if view == ResultWorkspaceView::Table { &ICON_TABLE_2 } else { &ICON_BAR_CHART_3 }, 12.0)
+            .color(ink).a11y_hidden())
+        .child(text(label.to_owned()).font(rune::TextStyle::new(12.0, if active { 500.0 } else { 400.0 }))
+            .color(ink).a11y_hidden());
+    if active {
+        button = button.fill(k.alpha(k.c.bg_accent, 0.2));
+    } else if disabled {
+        button = button.opacity(0.4);
+    } else {
+        button = button.hover(k.c.surface_raised);
+    }
     if let Some(help) = help {
         button = button.help(help.to_owned());
     }
     if !disabled {
         if let Some(callback) = on_action.clone() {
-            button = button.on_press(move |s: &mut S| callback(s, ResultWorkspaceAction::SetView(view)));
+            let keyboard = callback.clone();
+            button = crate::ui::dialog::focused_enter(
+                button.focusable(true).on_press(move |s: &mut S| callback(s, ResultWorkspaceAction::SetView(view))),
+                key.to_owned(),
+                move |s, _| keyboard(s, ResultWorkspaceAction::SetView(view)),
+            );
         }
     }
     button
@@ -293,10 +298,23 @@ pub fn build<S: 'static>(
     }
 
     let resolution = resolve_view(vm);
-    // React: no result or zero rows -> emptyResultTooltip; otherwise the
-    // result is non-chartable -> notChartableTooltip.
+    let rows_empty = vm.result.as_ref().is_none_or(|result| result.rows.is_empty());
+    layer.push(mount(resolution, rows_empty, on_action, None,
+        col().child(row().key(SUMMARY_SLOT_KEY).h(0.0).a11y_hidden())
+            .child(row().key(FIND_SLOT_KEY).h(0.0).a11y_hidden()), dark).h_full());
+}
+
+/// Mount the controlled shell around the real table or chart.
+pub(crate) fn mount<S: 'static>(
+    resolution: ViewResolution,
+    rows_empty: bool,
+    on_action: &Option<ResultWorkspaceActionFn<S>>,
+    header_actions: Option<El>,
+    body: El,
+    dark: bool,
+) -> El {
+    let k = kit(dark);
     let chart_help = if !resolution.chart_available {
-        let rows_empty = vm.result.as_ref().map_or(true, |result| result.rows.is_empty());
         Some(if rows_empty {
             t("chart.emptyResultTooltip")
         } else {
@@ -305,14 +323,12 @@ pub fn build<S: 'static>(
     } else {
         None
     };
-    let toolbar = row()
-        .key("result-workspace-toolbar")
-        .w_full()
-        .h(36.0)
-        .min_w(0.0)
+    let switcher = row()
         .center_y()
-        .px(8.0)
-        .gap(4.0)
+        .px(2.0)
+        .gap(2.0)
+        .radius(6.0)
+        .fill(k.c.page)
         .child(view_button::<S>(
             VIEW_TABLE_KEY,
             t("chart.viewTable"),
@@ -333,6 +349,19 @@ pub fn build<S: 'static>(
             ResultWorkspaceView::Chart,
             dark,
         ));
+    let toolbar = row()
+        .key("result-workspace-toolbar")
+        .w_full()
+        .h(33.0)
+        .min_w(0.0)
+        .center_y()
+        .px(8.0)
+        .shrink()
+        .fill(k.c.layer_01)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+        .child(switcher)
+        .children(header_actions.map(|actions| row().grow(1.0).min_w(0.0)
+            .justify_end().center_y().child(actions)));
 
     let content = if resolution.view == ResultWorkspaceView::Table {
         col()
@@ -349,15 +378,12 @@ pub fn build<S: 'static>(
             .min_h(0.0)
             .min_w(0.0)
     };
-    let root = col()
+    col()
         .key(ROOT_KEY)
         .w_full()
-        .h_full()
+        .grow(1.0)
         .min_h(0.0)
         .min_w(0.0)
         .child(toolbar)
-        .child(content)
-        .child(row().key(SUMMARY_SLOT_KEY).h(0.0).a11y_hidden())
-        .child(row().key(FIND_SLOT_KEY).h(0.0).a11y_hidden());
-    layer.push(root);
+        .child(content.child(body))
 }

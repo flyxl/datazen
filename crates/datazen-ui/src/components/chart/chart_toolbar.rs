@@ -41,7 +41,7 @@
 //!
 //! ## Deliberate deviations
 //!
-//! * The three display toggles are the shared `ui::toggle::Checkbox` (16pt kit
+//! * The three display toggles are the shared `ui::toggle::Checkbox` (compact
 //!   control + kit label) instead of React's 12pt `<input>`: one switch
 //!   implementation for the whole app, the same consolidation
 //!   `DataTableSelectionBar` documented. React's `text-xs text-fg-secondary`
@@ -162,7 +162,7 @@ impl ExportFormat {
 
 type ChangeFn<S> = Rc<dyn Fn(&mut S, ChartConfig)>;
 type ActionFn<S> = Rc<dyn Fn(&mut S)>;
-type ExportFn<S> = Rc<dyn Fn(&mut S, ExportFormat)>;
+type ExportFn<S> = Rc<dyn Fn(&mut S, &mut rune::Tx, ExportFormat)>;
 
 /// The strip above the chart. React's props are required; here the callbacks
 /// are `Option` so a probe can render any branch — a production caller wires
@@ -172,6 +172,7 @@ pub struct ChartToolbar<'a, S: 'static> {
     config: &'a ChartConfig,
     split_view: bool,
     export_open: bool,
+    show_export: bool,
     on_change: Option<ChangeFn<S>>,
     on_expand: Option<ActionFn<S>>,
     on_toggle_split: Option<ActionFn<S>>,
@@ -186,6 +187,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
             config,
             split_view: false,
             export_open: false,
+            show_export: true,
             on_change: None,
             on_expand: None,
             on_toggle_split: None,
@@ -204,6 +206,11 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
     /// React `exportOpen` (the dropdown's `useState`, owned by the caller).
     pub fn export_open(mut self, open: bool) -> Self {
         self.export_open = open;
+        self
+    }
+
+    pub(super) fn show_export(mut self, show: bool) -> Self {
+        self.show_export = show;
         self
     }
 
@@ -241,6 +248,11 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
     /// The export request: the seam that replaces React's `handleExport`
     /// (`exportChartAsPng`/`exportChartAsSvg` on the DOM chart element).
     pub fn on_export(mut self, f: impl Fn(&mut S, ExportFormat) + 'static) -> Self {
+        self.on_export = Some(Rc::new(move |state, _, format| f(state, format)));
+        self
+    }
+
+    pub fn on_export_tx(mut self, f: impl Fn(&mut S, &mut rune::Tx, ExportFormat) + 'static) -> Self {
         self.on_export = Some(Rc::new(f));
         self
     }
@@ -326,6 +338,9 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
         }
 
         // ---- Export dropdown -----------------------------------------------
+        if !self.show_export {
+            return bar;
+        }
         let mut menu = Menu::<S>::new(EXPORT_KEY)
             .trigger(self.export_trigger(k))
             .open(self.export_open)
@@ -336,9 +351,9 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
         for format in [ExportFormat::Png, ExportFormat::Svg] {
             let on_export = self.on_export.clone();
             menu = menu.item(
-                Item::new(format.menu_label()).on_select(move |s: &mut S| {
+                Item::new(format.menu_label()).on_select_tx(move |s: &mut S, tx| {
                     if let Some(on_export) = &on_export {
-                        on_export(s, format);
+                        on_export(s, tx, format);
                     }
                 }),
             );
@@ -402,7 +417,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
     }
 
     /// One display toggle: React's `<label><input …/>{t(key)}</label>` as the
-    /// shared kit checkbox.
+    /// shared checkbox.
     fn display_toggle(&self, k: &Kit, key: &str, label: &str, checked: bool, which: Toggle) -> El {
         let mut checkbox = Checkbox::new(key, checked).label(label);
         if let Some(on_change) = self.on_change.as_ref() {

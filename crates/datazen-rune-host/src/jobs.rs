@@ -180,8 +180,14 @@ fn history_export_appends_an_extension_but_never_replaces_a_file() {
 /// Results require a user-picked destination, and cannot replace an existing
 /// file. Atomic no-clobber applies even if the path changes after selection.
 pub(super) fn save_new_file(path: &Path, body: &str) -> io::Result<()> {
+    save_new_bytes(path, body.as_bytes())
+}
+
+pub(super) fn save_new_bytes(path: &Path, body: &[u8]) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| io::Error::other("missing save directory"))?;
-    stage_body(parent, body)?.persist_noclobber(path).map_err(|error| error.error)?;
+    let mut staged = NamedTempFile::new_in(parent)?;
+    staged.write_all(body)?;
+    staged.persist_noclobber(path).map_err(|error| error.error)?;
     Ok(())
 }
 

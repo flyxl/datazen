@@ -9,6 +9,35 @@ use datazen_ui::{
 #[allow(unused_imports)]
 use rune::{Env, Runtime};
 
+#[test]
+fn mounted_result_copies_selected_cells_to_the_clipboard() {
+    use datazen_ui_api::WorkspaceApi;
+    use rune::{Key, KeyEvent, Mods};
+
+    let clipboard = rune::clipboard::memory();
+    let mut rt = runtime();
+    rt.use_clipboard(&clipboard);
+    rt.on_key = Some(datazen_ui::app_key);
+    rt.state.workspace.connect("local").unwrap();
+    rt.state.open_query_tab("Copy").unwrap();
+    rt.state.load_result_page(
+        vec!["name".into(), "score".into()],
+        vec![vec!["Ada".into(), "12".into()], vec!["Lin".into(), "-2".into()]],
+    );
+    rt.settle_all();
+    rt.frame(0.0);
+    let (x, y) = rt.find("result-cell-0-0").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    let shift = Mods { shift: true, ..Mods::default() };
+    rt.key(KeyEvent { key: Key::Right, mods: shift });
+    rt.key(KeyEvent { key: Key::Down, mods: shift });
+    rt.key(KeyEvent { key: Key::Command('c'), mods: Mods::default() });
+    rt.frame(0.0);
+    assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("Ada\t12\nLin\t-2"));
+}
+
     #[test]
     fn the_filter_bar_narrows_the_page_and_resets_to_the_first_page() {
         use datazen_ui_api::WorkspaceApi;
@@ -240,10 +269,11 @@ use rune::{Env, Runtime};
                 rows: vec![vec![stamp.into(), stamp.into()]], page: 0, page_size: 1, total_rows: 1,
                 sort: None, filter: None, primary_key: Vec::new(), read_only: None,
             },
+            null_cells: Vec::new(),
             column_types: types.iter().map(|name| (*name).into()).collect(),
         };
         let deliver = |generation, page| AdapterDelivery::QueryPage {
-            generation, page: Ok(page), execution_stats: None, csv_source: None,
+            generation, page: Ok(page), execution_stats: None, artifact: None,
         };
         let mut rt = runtime();
         rt.state.workspace.connect("local").unwrap();
@@ -268,7 +298,7 @@ use rune::{Env, Runtime};
                 page(&["TIMESTAMPTZ", "TEXT"]),
                 page(&["TEXT", ""]),
                 page(&["BAD_LENGTH"]),
-            ]),
+            ].into_iter().map(|page| datazen_ui_api::NativeQueryScriptPage { page, artifact: None }).collect()),
         });
         let first = rt.state.selected_query_result.unwrap();
         let following: Vec<_> = rt.state.query_result_tabs.iter().filter(|tab| tab.generation.is_none())
@@ -758,7 +788,7 @@ use rune::{Env, Runtime};
     }
 
 #[test]
-fn native_result_find_counts_cells_without_rerunning_and_resets_by_tab() {
+fn native_result_find_filters_rows_without_rerunning_and_resets_by_tab() {
     use datazen_ui::app_key;
     use datazen_ui_api::WorkspaceApi;
     use rune::{Key, KeyEvent, Mods};
@@ -794,12 +824,12 @@ fn native_result_find_counts_cells_without_rerunning_and_resets_by_tab() {
     runtime.settle_all();
     runtime.frame(0.0);
     let grid = runtime.state.result_grid.as_ref().unwrap();
-    assert_eq!(grid.find_hit_count(), 3, "three cells, not repeated text occurrences or rows");
-    assert_eq!(grid.current_find_hit(), Some((0, 0)));
-    click(&mut runtime, "result-find-next");
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().current_find_hit(), Some((0, 1)));
-    click(&mut runtime, "result-find-prev");
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().current_find_hit(), Some((0, 0)));
+    assert_eq!(grid.rows, 2, "two rows match, even with three matching cells");
+    click(&mut runtime, "result-find-column");
+    click(&mut runtime, "result-find-column-option-b");
+    let grid = runtime.state.result_grid.as_ref().unwrap();
+    assert_eq!(grid.rows, 1, "the filter applies to the selected column");
+    assert_eq!(grid.cell(0, 1), "needle needle");
     assert_eq!(runtime.state.query_generation, first_generation);
     assert_eq!(runtime.state.query_result_tabs.len(), 1);
 
@@ -807,7 +837,7 @@ fn native_result_find_counts_cells_without_rerunning_and_resets_by_tab() {
     runtime.settle_all();
     runtime.frame(0.0);
     assert!(runtime.find("result-find-bar").is_none());
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().find_hit_count(), 0);
+    assert_eq!(runtime.state.result_grid.as_ref().unwrap().rows, 2);
     assert!(!runtime.state.result_find.focused);
 
     click(&mut runtime, "result-find-toggle");
@@ -827,7 +857,7 @@ fn native_result_find_counts_cells_without_rerunning_and_resets_by_tab() {
     runtime.frame(0.0);
     assert!(runtime.find("result-find-bar").is_none());
     let grid = runtime.state.result_grid.as_ref().unwrap();
-    assert_eq!(grid.find_hit_count(), 0, "the returned tab never leaks a hidden highlight");
+    assert_eq!(grid.rows, 2, "the returned tab shows its full retained result");
     assert_eq!(grid.cell(0, 0), "NeEdLe", "Find never changes retained cells");
     assert_eq!(runtime.state.query_generation, second_generation);
 }

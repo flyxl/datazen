@@ -3,6 +3,7 @@
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use rune::{el, Color, Drag, El, Live, Phase, ScrollPos, Tx, WheelEvent};
+use rune_kit::Kit;
 
 pub(super) const STRIP: f32 = 9.0;
 const INSET: f32 = 2.0;
@@ -181,6 +182,13 @@ pub(super) fn attach<S: 'static>(
         }))
         .child(horizontal.view::<S>(Axis::X, &target, at.clone(), ink, hover, auto_hide))
         .child(vertical.view::<S>(Axis::Y, &target, at, ink, hover, auto_hide))
+}
+
+pub(crate) fn vertical_panel<S: 'static>(viewport: El, viewport_key: &str, body_key: &str, kit: &Kit) -> El {
+    let y = rune::memo::layout_size(&area_key(viewport_key))
+        .zip(rune::memo::layout_size(body_key))
+        .is_some_and(|([_, available], [_, content])| content > available + 0.5);
+    attach::<S>(viewport, Gutters { x: false, y }, kit.c.layer_02, kit.c.border_strong, kit.c.text_faint, false)
 }
 
 fn wheel_over_track(key: &str, at: ScrollPos, wheel: WheelEvent, tx: &mut Tx) -> bool {

@@ -13,6 +13,7 @@ name = "datazen-rune"
 path = "src/main.rs"
 
 [dependencies]
+swash = "0.2"
 datazen-ui-api = { workspace = true }
 datazen-sql = { workspace = true, features = ["schema"] }
 rune = { workspace = true }

@@ -551,20 +551,19 @@ class GridDragJourney:
                 self.expect_rendered(table, key="grid-readonly")
                 check_grid(table, "", table_height)
                 result = self.replay(query, until=10.5)
-                self.expect_rendered(result, key="result-grid-status", text="result · 51 rows × 2 cols")
+                self.expect_result_grid_shape(result, 51, 2)
                 check_grid(result, "result-", query_height)
                 if wire != "relaxed":
                     continue
                 self.assertFalse(visible(result, key="result-cell-50-1"))
                 last = self.replay([
                     *query, tap(10.45, "result-find-toggle"),
-                    *fill(11.0, "result-find-input", expected[-1][1]),
-                    tap(12.5, "result-find-apply"),
+                    *fill(11.0, "result-find-needle", expected[-1][1]),
                 ], until=14.0)
-                self.expect_rendered(last, key="result-find-count", text="1 of 1")
-                self.expect_rendered(last, text=expected[-1][1], within="result-cell-50-1")
+                self.expect_rendered(last, key="result-find-count", text="1 of 51")
+                self.expect_rendered(last, text=expected[-1][1], within="result-cell-0-1")
                 viewport = self._settled_rect(last, "result-data-grid-scroll")
-                hit = self._settled_rect(last, "result-cell-50-1")
+                hit = self._settled_rect(last, "result-cell-0-1")
                 sticky = self._settled_rect(last, "result-data-grid-header")
                 self.assertEqual(hit[3], 40)
                 self.assertAlmostEqual(sticky[1], viewport[1], delta=.25)

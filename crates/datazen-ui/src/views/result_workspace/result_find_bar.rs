@@ -227,7 +227,16 @@ fn option_row<S: 'static>(
         .px(6.0)
         .center_y()
         .child(text(label).font(k.ty.text_small).color(k.c.text_base));
-    el = el.on_press(emit(host, action));
+    let trigger = match action {
+        FindAction::SetColumn(_) => COLUMN_KEY,
+        FindAction::SetOperator(_) => OPERATOR_KEY,
+        _ => key,
+    }.to_owned();
+    let choose = emit(host, action);
+    el = el.on_press_tx(move |state: &mut S, tx| {
+        choose(state);
+        tx.return_focus(trigger.clone(), tx.by_keys() || tx.focus_visible());
+    });
     el
 }
 
@@ -239,14 +248,27 @@ pub fn build<S: 'static>(
     dark: bool,
     host: &FindHostPort<S>,
 ) -> El {
+    let needle = TextEdit::new(vm.query.needle.clone());
+    build_with_input(vm, dark, host, &needle, None, |_, _| {})
+}
+
+pub(crate) fn build_with_input<S: 'static>(
+    vm: &ResultFindBarVm,
+    dark: bool,
+    host: &FindHostPort<S>,
+    needle: &TextEdit,
+    replacement_input: Option<&TextEdit>,
+    on_close: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+) -> El {
     let k = kit(dark);
     let mut root = col()
         .key(BAR_KEY)
         .w_full()
         .gap(3.0)
-        .child(
-            row().key("execution-summary-anchor").w_full().min_w(0.0)
-        );
+        .px(8.0)
+        .py(6.0)
+        .fill(k.c.layer_02)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
 
     // ── Find row ────────────────────────────────────────────────────────────
     let mut find_row = row().key("result-find-find-row").w_full().min_w(0.0).gap(6.0).center_y();
@@ -254,12 +276,15 @@ pub fn build<S: 'static>(
 
     // Needle field: edits the bound TextEdit; Escape closes, Enter walks to the
     // replacement when one is available (React's onKeyDown).
-    let needle = TextEdit::new(vm.query.needle.clone());
-    let mut needle_field = TextField::new(NEEDLE_KEY, &needle)
+    let mut needle_field = TextField::new(NEEDLE_KEY, needle)
         .height(24.0)
         .width(176.0)
+        .label(t("resultFind.open"))
         .placeholder(t("resultFind.placeholder"));
     if let Some(accessor) = host.needle_edit.clone() {
+        let current_needle = Rc::clone(&accessor);
+        let on_input = host.on_action.clone();
+        let close = on_close.clone();
         needle_field = needle_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
         let emit_close = emit(host, FindAction::Close);
         let emit_replace = emit(host, vm.plan.first().map(|item| FindAction::ReplaceNext {
@@ -269,8 +294,15 @@ pub fn build<S: 'static>(
         let needle_after = needle.text.clone();
         let emit_search = emit(host, FindAction::SetNeedle(needle_after.clone()));
         needle_field = needle_field
-            .on_key(move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| {
+            .on_change(move |s: &mut S, _| {
+                let needle = current_needle(s).text.clone();
+                if let Some(action) = &on_input {
+                    action(s, FindAction::SetNeedle(needle));
+                }
+            })
+            .on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
                 if event.key == Key::Escape {
+                    close(s, tx);
                     emit_close(s);
                     true
                 } else if event.key == Key::Enter {
@@ -345,7 +377,11 @@ pub fn build<S: 'static>(
         .focusable(true)
         .help(t("resultFind.close"))
         .child(icon(&ICON_X, 14.0).color(k.c.text_muted));
-    close = close.on_press(emit(host, FindAction::Close));
+    let emit_close = emit(host, FindAction::Close);
+    close = close.on_press_tx(move |s: &mut S, tx| {
+        on_close(s, tx);
+        emit_close(s);
+    });
     find_row = find_row.child(close);
     root = root.child(find_row);
 
@@ -359,7 +395,8 @@ pub fn build<S: 'static>(
             FindAction::SetColumn(None),
             dark,
         ));
-        for name in &vm.columns {
+        let mut seen = std::collections::HashSet::new();
+        for name in vm.columns.iter().filter(|name| seen.insert(name.as_str())) {
             menu = menu.child(option_row(
                 &format!("result-find-column-option-{name}"),
                 name.clone(),
@@ -393,17 +430,25 @@ pub fn build<S: 'static>(
             .gap(6.0)
             .center_y();
         replace_row = replace_row.child(icon(&ICON_COPY, 14.0).color(k.c.text_muted));
-        let replacement = TextEdit::new(vm.replacement.clone());
-        let mut replacement_field = TextField::new(REPLACEMENT_KEY, &replacement)
+        let fallback = TextEdit::new(vm.replacement.clone());
+        let replacement = replacement_input.unwrap_or(&fallback);
+        let mut replacement_field = TextField::new(REPLACEMENT_KEY, replacement)
             .height(24.0)
             .width(176.0)
             .disabled(vm.busy)
             .placeholder(t("resultFind.replacementPlaceholder"));
         if let Some(accessor) = host.replacement_edit.clone() {
-            replacement_field = replacement_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
+            let current = Rc::clone(&accessor);
+            let action = host.on_action.clone();
+            replacement_field = replacement_field
+                .on_edit(rune::edit_access(move |s: &mut S| accessor(s)))
+                .on_change(move |s: &mut S, _| {
+                    let input = current(s).text.clone();
+                    if let Some(action) = &action {
+                        action(s, FindAction::SetReplacement(input));
+                    }
+                });
         }
-        let submit_emit = emit(host, FindAction::SetReplacement(replacement.text.clone()));
-        replacement_field = replacement_field.on_submit(move |s: &mut S, _tx: &mut Tx| submit_emit(s));
         replace_row = replace_row.child(replacement_field.build(dark));
         replace_row = replace_row.child(
             text(vm.plan_count_text())

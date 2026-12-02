@@ -986,7 +986,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
                 primary_key: Vec::new(), read_only: Some("test result".into()),
             }.into()),
             execution_stats: None,
-            csv_source: None,
+            artifact: None,
         });
         rt.frame(0.05);
     };

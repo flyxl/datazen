@@ -44,11 +44,32 @@ struct ParkedDraft {
 }
 
 #[derive(Default)]
+struct RetainedResults {
+    tabs: Vec<crate::state_def::QueryResultTab>,
+    selected: Option<u32>,
+    grid: Option<crate::data_grid::DataGrid>,
+    view: crate::types::ResultView,
+    focused: bool,
+    find: rune::TextEdit,
+    find_owner: Option<(u32, u32)>,
+    find_query: crate::views::result_workspace::result_find_bar::ResultFindQueryVm,
+    find_replace: rune::TextEdit,
+    find_column_open: bool,
+    find_operator_open: bool,
+    export_dialog: Option<u32>,
+    export_form: crate::components::data_table::data_export_dialog::DataExportVm,
+    edit_input: rune::TextEdit,
+    notice: Option<String>,
+}
+
+#[derive(Default)]
 pub(crate) struct QueryEditorTabs {
     active: Option<u32>,
     scroll: EditorScroll,
     connection: Option<String>,
     parked: HashMap<u32, ParkedDraft>,
+    results: HashMap<u32, RetainedResults>,
+    running_result: Option<(u32, u32)>,
     scroll_mount: Option<u32>,
     pending_scroll: Option<[f32; 2]>,
     snippets_menu: Option<u32>,
@@ -66,6 +87,63 @@ pub(crate) struct TabCloseMenu {
 }
 
 impl AppState {
+    fn replace_query_results(&mut self, next: RetainedResults) -> RetainedResults {
+        RetainedResults {
+            tabs: std::mem::replace(&mut self.query_result_tabs, next.tabs),
+            selected: std::mem::replace(&mut self.selected_query_result, next.selected),
+            grid: std::mem::replace(&mut self.result_grid, next.grid),
+            view: std::mem::replace(&mut self.result_view, next.view),
+            focused: std::mem::replace(&mut self.result_focused, next.focused),
+            find: std::mem::replace(&mut self.result_find, next.find),
+            find_owner: std::mem::replace(&mut self.result_find_owner, next.find_owner),
+            find_query: std::mem::replace(&mut self.result_find_query, next.find_query),
+            find_replace: std::mem::replace(&mut self.result_find_replace, next.find_replace),
+            find_column_open: std::mem::replace(&mut self.result_find_column_open, next.find_column_open),
+            find_operator_open: std::mem::replace(&mut self.result_find_operator_open, next.find_operator_open),
+            export_dialog: std::mem::replace(&mut self.query_export_dialog, next.export_dialog),
+            export_form: std::mem::replace(&mut self.query_export_form, next.export_form),
+            edit_input: std::mem::replace(&mut self.result_edit_input, next.edit_input),
+            notice: std::mem::replace(&mut self.query_notice, next.notice),
+        }
+    }
+
+    pub(crate) fn bind_query_result_delivery(&mut self, generation: u32) {
+        self.query_editor_tabs.running_result = self.query_editor_tabs.active.map(|tab| (generation, tab));
+    }
+
+    pub(crate) fn query_loading_for_editor(&self) -> bool {
+        self.query_loading.is_some_and(|generation| {
+            self.query_editor_tabs.running_result
+                .filter(|(owner, _)| *owner == generation)
+                .is_none_or(|(_, editor)| self.query_editor_tabs.active == Some(editor))
+        })
+    }
+
+    pub(crate) fn deliver_to_query_editor(&mut self, generation: u32, deliver: impl FnOnce(&mut Self)) {
+        let Some((_, owner)) = self.query_editor_tabs.running_result.filter(|(current, _)| *current == generation) else {
+            deliver(self);
+            return;
+        };
+        self.query_editor_tabs.running_result = None;
+        if self.query_editor_tabs.active == Some(owner) {
+            deliver(self);
+        } else if self.tabs.tabs().iter().any(|tab| tab.id == owner && tab.kind == TabKind::Query) {
+            let destination = self.query_editor_tabs.results.remove(&owner).unwrap_or_default();
+            let visible = self.replace_query_results(destination);
+            deliver(self);
+            let destination = self.replace_query_results(visible);
+            self.query_editor_tabs.results.insert(owner, destination);
+        }
+    }
+
+    pub(crate) fn retained_query_result_mut(&mut self, id: u32) -> Option<&mut crate::state_def::QueryResultTab> {
+        if let Some(index) = self.query_result_tabs.iter().position(|tab| tab.id == id) {
+            return self.query_result_tabs.get_mut(index);
+        }
+        self.query_editor_tabs.results.values_mut()
+            .find_map(|results| results.tabs.iter_mut().find(|tab| tab.id == id))
+    }
+
     /// These point-anchored overlays share a single Query keyboard surface.
     /// Clearing the old request also invalidates its delayed callbacks.
     pub(crate) fn dismiss_query_point_menus(&mut self) {
@@ -129,6 +207,19 @@ impl AppState {
             }
         }
 
+        self.query_export_dialog = None;
+        self.reset_native_result_find();
+        for tab in &mut self.query_result_tabs {
+            tab.chart.dismiss_overlays();
+            tab.result_edits.dismiss();
+        }
+        let results = next.and_then(|id| self.query_editor_tabs.results.remove(&id)).unwrap_or_default();
+        let previous_results = self.replace_query_results(results);
+        if let Some(id) = previous.filter(|id| self.tabs.tabs().iter().any(|tab| tab.id == *id)) {
+            self.query_editor_tabs.results.insert(id, previous_results);
+        } else {
+            self.release_result_resources(previous_results.tabs);
+        }
         self.query_editor_tabs.active = next;
         self.query_editor_tabs.scroll_mount = None;
         if let Some(id) = next {
@@ -149,6 +240,9 @@ impl AppState {
             self.query_editor_tabs.tab_close_menu = None;
         }
         self.query_editor_tabs.parked.remove(&tab);
+        if let Some(results) = self.query_editor_tabs.results.remove(&tab) {
+            self.release_result_resources(results.tabs);
+        }
     }
 
     pub(crate) fn reset_query_editor_tabs(&mut self) {
@@ -156,10 +250,31 @@ impl AppState {
         self.cancel_query_regex();
         self.cancel_regex_marks();
         self.sql = SqlEditor::from_doc("");
-        self.query_editor_tabs = QueryEditorTabs::default();
+        let results = std::mem::take(&mut self.query_editor_tabs).results;
+        let current = self.replace_query_results(RetainedResults::default());
+        self.release_result_resources(current.tabs);
+        for (_, result) in results {
+            self.release_result_resources(result.tabs);
+        }
+        self.query_export_dialog = None;
+    }
+
+    pub(crate) fn release_result_resources(&mut self, tabs: impl IntoIterator<Item = crate::state_def::QueryResultTab>) {
+        for source in tabs.into_iter().filter_map(|tab| tab.artifact)
+            .filter(|source| !source.writable_keys.is_empty())
+        {
+            self.desktop.begin_job(datazen_ui_api::AdapterJob::ReleaseNativeQueryResult {
+                execution_id: source.execution_id,
+            });
+        }
     }
 
     pub(crate) fn cancel_query_editor_input(&mut self) {
+        self.query_export_dialog = None;
+        if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| Some(tab.id) == self.selected_query_result) {
+            tab.chart.dismiss_overlays();
+            tab.result_edits.dismiss();
+        }
         self.cancel_native_query_format();
         self.cancel_query_regex();
         self.cancel_regex_marks();

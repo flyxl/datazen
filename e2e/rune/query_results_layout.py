@@ -1,4 +1,5 @@
 """Stock native query/result divider, retained SQLite rows and real geometry."""
+import csv
 import json
 import sqlite3
 from contextlib import closing
@@ -7,6 +8,143 @@ from scenarios import fixture, query_steps, tap, type_text, visible
 
 
 class QueryResultsLayoutJourney:
+    def _result_grid_frame(self, tree):
+        panel = self._settled_rect(tree, "result-grid")
+        frame = self._settled_rect(tree, "result-data-grid-scroll-scroll-area")
+        self.assertAlmostEqual(frame[0], panel[0] + 1, delta=.25)
+        self.assertAlmostEqual(frame[1], panel[1], delta=.25)
+        self.assertAlmostEqual(frame[0] + frame[2] + 1, panel[0] + panel[2], delta=.25)
+        self.assertAlmostEqual(frame[1] + frame[3] + 1, panel[1] + panel[3], delta=.25)
+        return panel, frame
+
+    def test_script_csv_exports_only_the_selected_statement(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
+        original = self.db.read_bytes()
+        sql = "SELECT customer_name AS first_name FROM customers WHERE id=1;\nSELECT 42 AS second_metric;"
+        steps = [
+            *query_steps(sql)[:-2],
+            {"t": 4.8, "type": "paste", "text": sql},
+            tap(6.0, "sql-run-script"),
+            tap(8.0, "query-result-tab-2"),
+            tap(9.4, "data-table-export"),
+        ]
+        destination = self.root / "selected-statement.csv"
+        saved = self.replay([
+            *steps,
+            tap(10.8, "data-export-dialog-footer-export"),
+            {"t": 12.0, "type": "file-dialog", "path": str(destination)},
+        ], until=14.2)
+        self.expect_rendered(saved, key="query-csv-saved")
+        self.expect_rendered(saved, text="42", within="result-cell-0-0")
+        self.assertFalse(visible(saved, text="fixture-ada", within="result-table-view"))
+        with destination.open(newline="", encoding="utf-8") as stream:
+            self.assertEqual(list(csv.reader(stream)), [["second_metric"], ["42"]])
+        self.assertEqual(self.db.read_bytes(), original)
+
+    def test_query_result_export_respects_selected_columns_and_returns_focus(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
+        sql = "SELECT id, customer_name FROM customers ORDER BY id;"
+        destination = self.root / "projected.csv"
+        opened = [*query_steps(sql), tap(10.0, "data-table-export")]
+        review = self.replay(opened, until=11.4)
+        box = "data-export-dialog-columns-column-id-checkbox"
+        self.expect_rendered(review, key=box)
+        saved = self.replay([
+            *opened, tap(11.5, box), {"t": 12.05, "type": "key", "name": " "}, {"t": 12.6, "type": "key", "name": " "},
+            tap(13.5, "data-export-dialog-footer-export"),
+            {"t": 14.6, "type": "file-dialog", "path": str(destination)},
+            {"t": 17.0, "type": "key", "name": "Escape"},
+        ], until=18.0)
+        self.expect_rendered(saved, key="query-csv-saved")
+        self.assertFalse(visible(saved, key="data-export-dialog"))
+        self.assertTrue(any(n.get("key") == "data-table-export" and n.get("focused") for n in saved["elements"]))
+        with destination.open(newline="", encoding="utf-8") as stream:
+            self.assertEqual(list(csv.reader(stream)), [["customer_name"], ["fixture-ada"], ["fixture-lin"]])
+
+    def test_query_result_export_json_preserves_result_types(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
+        sql = "SELECT id, customer_name, NULL AS missing FROM customers ORDER BY id;"
+        destination = self.root / "query-result.json"
+        saved = self.replay([
+            *query_steps(sql), tap(10.0, "data-table-export"),
+            tap(11.0, "data-export-dialog-format-field-trigger"), tap(11.9, "option2"),
+            tap(13.0, "data-export-dialog-footer-export"),
+            {"t": 14.2, "type": "file-dialog", "path": str(destination)},
+        ], until=17.2)
+        self.expect_rendered(saved, key="data-export-dialog-success")
+        self.assertEqual(json.loads(destination.read_text(encoding="utf-8")), [
+            {"id": 1, "customer_name": "fixture-ada", "missing": None},
+            {"id": 2, "customer_name": "fixture-lin", "missing": None},
+        ])
+
+    def test_query_chart_axis_panel_scrolls_independently_in_both_themes(self):
+        fixture(self.store, self.db)
+        sql = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id;"
+        steps = [*query_steps(sql), tap(10.0, "result-workspace-view-chart")]
+        axis = "chart-axis-config-scroll"
+        strip = "vertical-scrollbar"
+        target = "chart-axis-color-mono"
+
+        def rect_in(tree, key, within):
+            return next(node["rect"] for node in tree["elements"]
+                        if node.get("key") == key and within in node["path"]
+                        and not node.get("exiting"))
+
+        drag = {"t": 11.9, "type": "drag",
+                "key": "chart-axis-config-scroll-scroll-area/vertical-scrollbar/thumb",
+                "dy": 390, "dur": .45}
+        for theme in ("light", "dark"):
+            with self.subTest(theme=theme):
+                (self.root / "settings.json").write_text(json.dumps({
+                    "ui": {"language": "en", "themeMode": theme}
+                }), encoding="utf-8")
+                initial = self.replay(steps, until=11.6, size="960x640")
+                viewport = rect_in(initial, axis, "chart-axis-configurator")
+                track = rect_in(initial, strip, "chart-axis-config-scroll-scroll-area")
+                self.assertGreater(track[3], 60)
+                self.assertAlmostEqual(track[0], viewport[0] + viewport[2], delta=1)
+                self.assertGreater(rect_in(initial, target, axis)[1], viewport[1] + viewport[3])
+
+                scrolled = self.replay([*steps, drag], until=14.0, size="960x640")
+                option = rect_in(scrolled, target, axis)
+                self.assertGreaterEqual(option[1], viewport[1])
+                self.assertLessEqual(option[1] + option[3], viewport[1] + viewport[3] + 1)
+                self.expect_rendered(scrolled, key="pie-chart")
+
+    def test_query_chart_writes_png_and_vector_svg(self):
+        from struct import unpack
+        from xml.etree import ElementTree
+
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
+        sql = "SELECT customer_name AS label, id AS metric FROM customers ORDER BY id;"
+        chart = [*query_steps(sql), tap(10.0, "result-workspace-view-chart")]
+        png = self.root / "chart.png"
+        svg = self.root / "chart.svg"
+        saved = self.replay([
+            *chart, tap(11.4, "chart-export-button"), tap(12.25, "chart-export-item0"),
+            {"t": 13.6, "type": "file-dialog", "path": str(png)},
+            tap(16.0, "chart-toolbar-expand"), tap(17.4, "chart-view-expand-svg"),
+            {"t": 18.7, "type": "file-dialog", "path": str(svg)},
+        ], until=21.5)
+        self.expect_rendered(saved, key="chart-export-saved")
+        contents = png.read_bytes()
+        self.assertEqual(contents[:8], b"\x89PNG\r\n\x1a\n")
+        width, height = unpack(">II", contents[16:24])
+        self.assertGreater(width, 120)
+        self.assertGreater(height, 100)
+        root = ElementTree.parse(svg).getroot()
+        namespace = "{http://www.w3.org/2000/svg}"
+        self.assertTrue(root.findall(f".//{namespace}polygon"))
+        self.assertFalse(root.findall(f".//{namespace}image"))
+        self.assertIn("fixture-ada", [node.text for node in root.findall(f".//{namespace}title")])
+
     def test_pinned_query_split_resizes_real_result_grid_and_survives_restart(self):
         fixture(self.store, self.db)
         with closing(sqlite3.connect(self.db)) as db, db:
@@ -34,7 +172,7 @@ class QueryResultsLayoutJourney:
             editor = self._settled_rect(tree, "query-editor-pane")
             main = self._settled_rect(tree, "query-main")
             host = self._settled_rect(tree, "result-workspace")
-            frame = self._settled_rect(tree, "result-data-grid-scroll-scroll-area")
+            panel, frame = self._result_grid_frame(tree)
             viewport = self._settled_rect(tree, "result-data-grid-scroll")
             sticky = self._settled_rect(tree, "result-data-grid-header")
             divider = self._settled_rect(tree, "splitter:query-editor-height")
@@ -43,14 +181,13 @@ class QueryResultsLayoutJourney:
             self.assertGreaterEqual(editor[3], 120)
             self.assertAlmostEqual(sticky[1], viewport[1], delta=.25)
             self.assertGreaterEqual(viewport[3], sticky[3] + 32)
-            self.expect_rendered(tree, key="result-grid-status", text="result · 96 rows × 2 cols")
-            self.expect_rendered(tree, key="result-status-text")
-            return editor, host, frame, main
+            self.expect_rendered(tree, key="result-status-text", text="96 rows")
+            return editor, host, panel, frame, main
 
         def fits(tree):
-            editor, host, frame, main = sizes(tree)
+            editor, host, panel, frame, main = sizes(tree)
             self.assertAlmostEqual(host[1] + host[3], main[1] + main[3], delta=.25)
-            self.assertAlmostEqual(frame[1] + frame[3], host[1] + host[3], delta=.25)
+            self.assertAlmostEqual(panel[1] + panel[3], host[1] + host[3], delta=.25)
             status = self._settled_rect(tree, "content-status-bar")
             self.assertAlmostEqual(status[1], main[1] + main[3], delta=.25)
             return editor, frame
@@ -74,7 +211,7 @@ class QueryResultsLayoutJourney:
         editor, frame = fits(tall)
         self.assertAlmostEqual(editor[3], previous_editor[3] - 80, delta=1)
         self.assertAlmostEqual(frame[3], previous_frame[3] + 80, delta=1)
-        self.expect_rendered(tall, key="result-status-text", text="Ready · 96 rows × 2 cols · selection r1c1..r1c1")
+        self.expect_rendered(tall, key="result-status-text", text="96 rows")
         self.assertAlmostEqual(saved_height(), editor[3], delta=1)
         self.expect_rendered(tall, text=rows[1][1], within="result-cell-1-1")
         self.assertEqual(fits(self.replay(execute, until=10.4)), (editor, frame))
@@ -95,9 +232,9 @@ class QueryResultsLayoutJourney:
             {"t": 11.25, "type": "paste", "text": rows[-1][1]},
         ], until=12.5, size="1440x640")
         fits(found)
-        key = "result-cell-95-1"
+        key = "result-cell-0-1"
         self.expect_rendered(found, text=rows[-1][1], within=key)
-        self.expect_rendered(found, key="result-find-count", text="1 of 1")
+        self.expect_rendered(found, key="result-find-count", text="1 of 96 rows")
         cell = self._settled_rect(found, key)
         viewport = self._settled_rect(found, "result-data-grid-scroll")
         header = self._settled_rect(found, "result-data-grid-header")
@@ -129,13 +266,16 @@ class QueryResultsLayoutJourney:
         def sql(n):
             return f"SELECT id, customer_name FROM customers WHERE id <= {n} ORDER BY id;"
 
-        def geometry(tree, count):
+        def geometry(tree, count, *, visible_count=None):
+            visible_count = count if visible_count is None else visible_count
             main = self._settled_rect(tree, "query-main")
             editor = self._settled_rect(tree, "query-editor-pane")
             divider = self._settled_rect(tree, "splitter:query-editor-height")
             pane = self._settled_rect(tree, "query-results-host")
-            tabs = self._settled_rect(tree, "query-result-tabs")
-            frame = self._settled_rect(tree, "result-data-grid-scroll-scroll-area")
+            toolbar = self._settled_rect(tree, "result-workspace-toolbar")
+            tabs = ([node["rect"] for node in tree["elements"] if node.get("key") == "query-result-tabs"
+                     and not node.get("exiting")] or [None])[0]
+            panel, frame = self._result_grid_frame(tree)
             header = self._settled_rect(tree, "result-data-grid-header")
             status = self._settled_rect(tree, "content-status-bar")
             end = lambda rect: rect[1] + rect[3]
@@ -143,19 +283,21 @@ class QueryResultsLayoutJourney:
             self.assertEqual(divider[3], 6)
             self.assertAlmostEqual(end(editor), divider[1], delta=.25)
             self.assertAlmostEqual(end(divider), pane[1], delta=.25)
-            self.assertAlmostEqual(pane[1], tabs[1], delta=.25)
-            self.assertAlmostEqual(end(frame), end(pane), delta=.25)
+            first = tabs if tabs is not None else toolbar
+            self.assertAlmostEqual(pane[1], first[1], delta=.25)
+            self.assertAlmostEqual(end(panel), end(pane), delta=.25)
             self.assertAlmostEqual(end(pane), end(main), delta=.25)
             self.assertAlmostEqual(end(main), status[1], delta=.25)
             chrome = pane[3] - frame[3]
-            self.assertGreater(chrome, tabs[3] + 50, "count/status/controls are inside the cap")
-            content = header[3] + (32 * count if count else 112)
+            self.assertGreater(chrome, (tabs[3] if tabs is not None else 0) + 50,
+                               "count/status/controls are inside the cap")
+            content = header[3] + (32 * visible_count if visible_count else 112)
             half = main[3] / 2
             self.assertAlmostEqual(pane[3], min(half, max(140, chrome + content)), delta=.25)
             # SQLite reports projection metadata from a returned row. The
             # same driver in the original host reports zero columns when empty.
             columns = 2 if count else 0
-            self.expect_rendered(tree, key="result-grid-status", text=f"result · {count} rows × {columns} cols")
+            self.expect_result_grid_shape(tree, count, columns)
             self.assertEqual(visible(tree, key="result-grid-empty"), count == 0)
             return pane[3], half
 
@@ -189,18 +331,19 @@ class QueryResultsLayoutJourney:
         ]
         switching = self.replay([*second, tap(15.5, "query-result-tab-1")], until=16.2)
         one, _ = geometry(switching, 1)
-        self.assertEqual(one, results["1440x900"][1])
+        tabs = self._settled_rect(switching, "query-result-tabs")
+        self.assertEqual(one, results["1440x900"][1] + tabs[3])
         self.expect_rendered(switching, key="query-result-tab-2")
 
-        # A real off-screen Find still reveals the last row in the capped
-        # pane; optional controls use part of that same pane, not extra height.
+        # Find retains the original statement count and sizes the grid to the
+        # matching rows, including the last row of an otherwise capped result.
         found = self.replay([
             *query_steps(sql(96)), tap(10.55, "result-find-toggle"),
             {"t": 11.25, "type": "paste", "text": "auto-row-96"},
         ], until=12.5, size="1440x640")
-        self.assertEqual(geometry(found, 96)[0], results["1440x640"][96])
-        key = "result-cell-95-1"
-        self.expect_rendered(found, key="result-find-count", text="1 of 1")
+        self.assertLess(geometry(found, 96, visible_count=1)[0], results["1440x640"][96])
+        key = "result-cell-0-1"
+        self.expect_rendered(found, key="result-find-count", text="1 of 96 rows")
         self.expect_rendered(found, text="auto-row-96", within=key)
         cell = self._settled_rect(found, key)
         viewport = self._settled_rect(found, "result-data-grid-scroll")

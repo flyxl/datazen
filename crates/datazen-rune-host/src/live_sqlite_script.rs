@@ -136,6 +136,7 @@ impl ColumnTypes {
 struct Page {
     columns: Vec<String>,
     rows: Vec<Vec<String>>,
+    null_cells: Vec<Vec<bool>>,
     has_metadata: bool,
     column_types: ColumnTypes,
     has_rows: bool,
@@ -155,6 +156,7 @@ impl Page {
                 self.chart_columns = Some(row.iter().map(|cell| exact_bar_value(cell.as_ref())).collect());
             }
         }
+        self.null_cells.push(row.iter().map(|cell| matches!(cell, None | Some(Cell::Null))).collect());
         self.rows.push(row.into_iter().map(super::cell_to_text).collect());
     }
 
@@ -318,6 +320,7 @@ impl ResultPages {
                             read_only: Some("query result".into()),
                         },
                         column_types,
+                        null_cells: page.null_cells,
                     },
                     affected_rows,
                     chartable_values,

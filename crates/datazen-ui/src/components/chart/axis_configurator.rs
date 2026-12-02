@@ -88,7 +88,7 @@ type ChangeFn<S> = Rc<dyn Fn(&mut S, ChartConfig) + 'static>;
 type CollapsedFn<S> = Rc<dyn Fn(&mut S, bool) + 'static>;
 /// Per-select open state, keyed by the select key (React owns it inside each
 /// `Select`; one shared bool would open every listbox at once).
-type OpenFn<S> = Rc<dyn for<'b> Fn(&'b mut S, &str) -> &'b mut bool + 'static>;
+type OpenFn<S> = Rc<dyn Fn(&mut S, &str, bool) + 'static>;
 type PickFn<S> = Rc<dyn Fn(&mut S, &str) + 'static>;
 type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
@@ -222,14 +222,14 @@ fn select_el<S: 'static>(
         let owned_key = key.to_owned();
         let a = accessor.clone();
         let key = owned_key.clone();
-        select = select.open(is_open).on_toggle(move |s: &mut S| *a(s, &key) = true);
+        select = select.open(is_open).on_toggle(move |s: &mut S| a(s, &key, true));
         let a = accessor.clone();
         let key = owned_key.clone();
-        select = select.on_close(move |s: &mut S| *a(s, &key) = false);
+        select = select.on_close(move |s: &mut S| a(s, &key, false));
         let a = accessor.clone();
         select = select.on_choose(move |s: &mut S, chosen: &str, _tx: &mut Tx| {
             pick(s, chosen);
-            *a(s, &owned_key) = false;
+            a(s, &owned_key, false);
         });
     } else {
         // An enabled select needs a toggle to be a live control, not a dead one.
@@ -313,9 +313,17 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
     /// Per-select open state accessor and its current values (React keeps this
     /// inside each `Select`).
     pub fn select_open(
-        mut self,
+        self,
         values: HashMap<String, bool>,
         f: impl for<'b> Fn(&'b mut S, &str) -> &'b mut bool + 'static,
+    ) -> Self {
+        self.on_select_open(values, move |state, key, open| *f(state, key) = open)
+    }
+
+    pub(crate) fn on_select_open(
+        mut self,
+        values: HashMap<String, bool>,
+        f: impl Fn(&mut S, &str, bool) + 'static,
     ) -> Self {
         self.open_values = values;
         self.select_open = Some(Rc::new(f));
@@ -343,38 +351,30 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             );
         }
 
-        let mut panel = col()
-            .key("chart-axis-configurator")
-            .w(PANEL_WIDTH)
-            .h_full()
-            .min_h(0.0)
-            .border(1.0, k.c.border_base)
+        const VIEWPORT: &str = "chart-axis-config-scroll";
+        const CONTENT: &str = "chart-axis-config-content";
+        let header = row()
+            .key("chart-axis-config-header")
+            .w_full()
+            .h(28.0)
+            .gap(6.0)
+            .center_y()
+            .padding(8.0)
             .child(
-                row()
-                    .key("chart-axis-config-header")
-                    .w_full()
-                    .h(28.0)
-                    .gap(6.0)
-                    .center_y()
-                    .padding(8.0)
-                    .child(
-                        text(t("chart.configPanel"))
-                            .key("chart-axis-config-title")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_base),
-                    )
-                    .child(
-                        row()
-                            .w_full()
-                            .child(icon_button(
-                                "chart-axis-config-collapse",
-                                &ICON_CHEVRON_DOWN,
-                                t("chart.configPanel").to_owned(),
-                                dark,
-                                toggle_action,
-                            )),
-                    ),
-            );
+                text(t("chart.configPanel"))
+                    .key("chart-axis-config-title")
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted)
+                    .grow(1.0)
+                    .truncate(),
+            )
+            .child(icon_button(
+                "chart-axis-config-collapse",
+                &ICON_CHEVRON_DOWN,
+                t("chart.configPanel").to_owned(),
+                dark,
+                toggle_action,
+            ));
 
         let mut body = col().key("chart-axis-config-body").w_full().gap(12.0).padding(12.0);
 
@@ -721,7 +721,12 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             );
         }
 
-        panel.child(body)
+        let viewport = col().key(VIEWPORT).w_full().h_full().min_h(0.0)
+            .scroll(rune::ScrollSpec { stick_bottom: false })
+            .child(col().key(CONTENT).w_full().child(header).child(body));
+        col().key("chart-axis-configurator").w(PANEL_WIDTH).h_full().min_h(0.0)
+            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+            .child(crate::data_grid::scrollbars::vertical_panel::<S>(viewport, VIEWPORT, CONTENT, k))
     }
 }
 

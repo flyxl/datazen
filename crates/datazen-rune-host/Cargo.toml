@@ -20,6 +20,7 @@ native-query-regex = ["dep:datazen-regex-worker", "dep:crossbeam-queue"]
 native-sql-formatter = ["dep:crossbeam-queue", "dep:datazen-sql-formatter"]
 
 [dependencies]
+resvg = { version = "0.45", default-features = false }
 datazen-ui = { path = "../datazen-ui" }
 datazen-ui-api = { path = "../datazen-ui-api" }
 # The optional native formatter is Rust only and uses a capacity-one mailbox.

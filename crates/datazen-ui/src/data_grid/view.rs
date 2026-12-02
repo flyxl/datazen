@@ -56,6 +56,7 @@ pub fn grid_of<'a>(state: &'a crate::AppState, slot: GridSlot) -> &'a DataGrid {
 
 #[derive(Clone, Copy)]
 struct CellPaint {
+    query_result: bool,
     dark: bool,
     alternating_rows: bool,
     show_row_numbers: bool,
@@ -91,9 +92,14 @@ impl CellPaint {
                 });
         Self {
             dark,
+            query_result: slot == GridSlot::Result,
             sqlite_number_ink: sqlite_table.then(|| palette::sqlite_table_number_ink(dark)),
             sqlite_sort_indicators: sqlite_table && state.can_cycle_table_sort(),
-            table_pinned: if sqlite_table { freeze::frozen_columns(state) } else { None },
+            table_pinned: if sqlite_table {
+                freeze::frozen_columns(state)
+            } else {
+                (slot == GridSlot::Result).then_some(0)
+            },
             table_header_lease: if sqlite_table { freeze::header_lease(state) } else { None },
             table_viewport_width: None,
             alternating_rows: !shared || state.desktop.read_native_grid_alternating_rows().unwrap_or(true),
@@ -145,7 +151,14 @@ impl CellPaint {
     }
 
     fn row_background(self, row_index: u32, gp: palette::GridPalette) -> rune::Color {
-        if !self.alternating_rows || row_index % 2 == 0 {
+        if self.query_result {
+            let colors = &crate::ui::kit::kit(self.dark).c;
+            if self.alternating_rows && row_index % 2 == 1 {
+                colors.surface_base.mix(colors.surface_raised, 0.5)
+            } else {
+                colors.surface_base
+            }
+        } else if !self.alternating_rows || row_index % 2 == 0 {
             gp.zebra_even
         } else if self.dark {
             gp.zebra_odd_dark
@@ -157,6 +170,8 @@ impl CellPaint {
 
 const EMPTY_QUERY_RESULT_HEIGHT: f32 = 112.0;
 const STANDARD_QUERY_ROW_HEIGHT: f32 = 32.0;
+const RESULT_FRAME_MARGIN: f32 = 4.0;
+const RESULT_FRAME_BORDER: f32 = 1.0;
 
 /// Height estimate for the outer sheet before the whole Query pane is capped.
 /// React estimates regular rows at the standard density even when the user's
@@ -170,12 +185,31 @@ pub(crate) fn query_result_auto_grid_height(
     } else {
         (grid.rows as f32 * STANDARD_QUERY_ROW_HEIGHT).max(paint.row_height)
     };
-    let strip = if grid.sheet_data_width() + paint.gutter_width() > frame_width {
+    let grid_width = frame_width - 2.0 * RESULT_FRAME_BORDER;
+    let strip = if grid.sheet_data_width() + paint.gutter_width() > grid_width {
         scrollbars::STRIP
     } else {
         0.0
     };
-    ROW_H + body + strip
+    grid_header_height(grid, GridSlot::Result) + body + strip + RESULT_FRAME_BORDER
+}
+
+fn grid_column_type(grid: &DataGrid, slot: GridSlot, column: u32) -> Option<&str> {
+    match slot {
+        GridSlot::Table => grid.column_type(column),
+        GridSlot::Result => grid.query_column_type(column),
+        GridSlot::SyncPreview => None,
+    }
+}
+
+fn grid_header_height(grid: &DataGrid, slot: GridSlot) -> f32 {
+    if slot == GridSlot::Result {
+        41.0
+    } else if (0..grid.cols).any(|column| grid_column_type(grid, slot, column).is_some()) {
+        TYPED_TABLE_HEADER_H
+    } else {
+        ROW_H
+    }
 }
 
 /// The scrolling sheet the table page and the query result share: a sticky header
@@ -193,13 +227,7 @@ fn sheet(
         .then(|| (grid.table_scroll_y(), grid.table_viewport_width()));
     let scroll_key = slot.key("data-grid-scroll");
     let data_width = grid.sheet_data_width();
-    let header_h = if slot == GridSlot::Table
-        && (0..grid.cols).any(|column| grid.column_type(column).is_some())
-    {
-        TYPED_TABLE_HEADER_H
-    } else {
-        ROW_H
-    };
+    let header_h = grid_header_height(grid, slot);
     let classic = slot != GridSlot::SyncPreview;
     // Measure the unpadded area, not the viewport inset by the bar itself.
     // Table Data follows the actual layout; fixed result grids keep their
@@ -209,14 +237,14 @@ fn sheet(
             [rect[2], fixed_height.unwrap_or(rect[3])]
         })
     }).flatten();
-    let query_empty = slot == GridSlot::Result && fixed_height.is_none() && grid.rows == 0;
+    let query_empty = slot == GridSlot::Result && grid.rows == 0;
     let body_h = if query_empty { EMPTY_QUERY_RESULT_HEIGHT } else { grid.rows as f32 * paint.row_height };
     let gutters = scrollbars::Gutters::for_content(
         frame,
         [paint.gutter_width() + data_width, header_h + body_h],
     );
     paint.table_viewport_width = frame.map(|[width, _]| (width - gutters.right()).max(0.0));
-    if !paint.show_row_numbers && slot == GridSlot::Table && grid.displayed_count() > 0 {
+    if slot == GridSlot::Result || (!paint.show_row_numbers && slot == GridSlot::Table && grid.displayed_count() > 0) {
         // Only real row background is selectable, not cells or virtual
         // pads. Leave the classic vertical strip to the actual scrollbar.
         let viewport_width = frame.map_or(0.0, |[width, _]| width) - gutters.right();
@@ -236,14 +264,16 @@ fn sheet(
     } else {
         slot.key(&format!("data-grid-rows-{}", paint.row_height as i64))
     };
-    let sheet = col()
-        .key(slot.key("data-grid-sheet"))
-        .w(width)
+    let sheet = col().key(slot.key("data-grid-sheet")).w(width)
         .child(header_row(grid, slot, ink, paint, header_h).sticky_top(0.0));
     let sheet = if query_empty {
-        sheet.child(row().key("result-grid-empty").w_full().h(EMPTY_QUERY_RESULT_HEIGHT)
+        let filtered = grid.result_row_filter().is_some();
+        let k = crate::ui::kit::kit(paint.dark);
+        sheet.child(row().key(if filtered { "result-find-no-matches" } else { "result-grid-empty" })
+            .w_full().h(EMPTY_QUERY_RESULT_HEIGHT)
             .justify_center().center_y().role("status")
-            .child(text(crate::i18n::t("sqlFile.noResults")).font(label_style()).color(ink)))
+            .child(text(t(if filtered { "resultFind.noRows" } else { "sqlFile.noResults" }))
+                .font(k.ty.text_small).color(k.c.text_muted)))
     } else {
         sheet.child(
             col()
@@ -257,7 +287,7 @@ fn sheet(
                         Cow::Owned(slot.key(&format!("grid-row-{index}")))
                     },
                     move |state: &crate::AppState, index| {
-                        paint_row(grid_of(state, slot), slot, index as u32, ink, paint)
+                        paint_row(state, grid_of(state, slot), slot, index as u32, ink, paint)
                     },
                 )
                 .virtual_rows_version(1u32),
@@ -295,7 +325,7 @@ fn sheet(
     };
     let viewport = viewport
         .fill(well)
-        .radius(8.0)
+        .radius(if slot == GridSlot::Result { 0.0 } else { 8.0 })
         .role("grid")
         .label(grid.table_label())
         .a11y_value(format!("{} rows × {} columns", grid.rows, grid.displayed_count()))
@@ -609,7 +639,10 @@ pub(crate) fn flexible_query_result_panel(
 pub(crate) fn query_result_viewport_floor(state: &crate::AppState, dark: bool) -> f32 {
     // Sticky header, one full density-adjusted row and room for a real
     // horizontal gutter if the columns overflow.
-    ROW_H + CellPaint::for_slot(state, GridSlot::Result, dark).row_height + scrollbars::STRIP
+    let header = state.result_grid.as_ref()
+        .map_or(ROW_H, |grid| grid_header_height(grid, GridSlot::Result));
+    header + CellPaint::for_slot(state, GridSlot::Result, dark).row_height + scrollbars::STRIP
+        + RESULT_FRAME_BORDER
 }
 
 fn result_panel_with_height(
@@ -624,14 +657,23 @@ fn result_panel_with_height(
 ) -> El {
     let panel = col().key("result-grid").w_full().gap(8.0);
     let panel = if fixed_height.is_none() { panel.grow(1.0).min_h(0.0) } else { panel };
-    panel
-        .child(
-            text(format!("{} · {} rows × {} cols", grid.table_label(), grid.rows, grid.cols))
-                .font(label_style())
-                .color(muted)
-                .key("result-grid-status"),
-        )
-        .child(sheet(grid, slot, ink, well, fixed_height, CellPaint::for_slot(state, slot, dark)))
+    let sheet = sheet(grid, slot, ink, well, fixed_height, CellPaint::for_slot(state, slot, dark));
+    if slot == GridSlot::Result {
+        let kit = crate::ui::kit::kit(dark);
+        let border = RESULT_FRAME_BORDER;
+        let corners = [0.0, 0.0, kit.radius.md, kit.radius.md];
+        let frame = col().w_full().pr(RESULT_FRAME_MARGIN);
+        let frame = if fixed_height.is_none() { frame.grow(1.0).min_h(0.0) } else { frame };
+        frame.child(panel
+            .px(border).pb(border)
+            .corners(corners).clip_corners(corners)
+            .border_sides([0.0, border, border, border], kit.c.border_base)
+            .child(sheet))
+    } else {
+        panel.child(text(format!("{} · {} rows × {} cols", grid.table_label(), grid.rows, grid.cols))
+            .font(label_style()).color(muted).key("result-grid-status"))
+            .child(sheet)
+    }
 }
 
 /// The status line above the grid: page shape, column window, selection, dirty cells.
@@ -904,7 +946,12 @@ fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
 
 fn header_row(grid: &DataGrid, slot: GridSlot, ink: rune::Color, paint: CellPaint, header_h: f32) -> El {
     let gp = palette::grid_palette(paint.dark);
-    let mut line = row().key(slot.key("data-grid-header")).h(header_h).fill(gp.header_bg);
+    let k = crate::ui::kit::kit(paint.dark);
+    let mut line = row().key(slot.key("data-grid-header")).h(header_h).w_full()
+        .fill(if slot == GridSlot::Result { k.c.layer_02 } else { gp.header_bg });
+    if slot == GridSlot::Result {
+        line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
+    }
     if paint.show_row_numbers {
         let gutter = row()
             .key(slot.key("head-rownum"))
@@ -912,8 +959,12 @@ fn header_row(grid: &DataGrid, slot: GridSlot, ink: rune::Color, paint: CellPain
             .h(header_h)
             .px(6.0)
             .center_y()
-            .fill(gp.header_gutter_bg)
-            .child(text("#").font(label_style()).color(ink));
+            .child(text("#").font(label_style()).color(if slot == GridSlot::Result { k.c.text_faint } else { ink }));
+        let gutter = if slot == GridSlot::Result {
+            gutter.justify_center().border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+        } else {
+            gutter.fill(gp.header_gutter_bg)
+        };
         line = line.child(paint.pin_gutter(gutter));
     }
     let mut cursor = 0u32;
@@ -931,7 +982,7 @@ fn header_row(grid: &DataGrid, slot: GridSlot, ink: rune::Color, paint: CellPain
     line
 }
 
-fn paint_row(grid: &DataGrid, slot: GridSlot, row_index: u32, ink: rune::Color, paint: CellPaint) -> El {
+fn paint_row(state: &crate::AppState, grid: &DataGrid, slot: GridSlot, row_index: u32, ink: rune::Color, paint: CellPaint) -> El {
     let cols = paint.columns(grid);
     let gp = palette::grid_palette(paint.dark);
     let mut line = row()
@@ -942,6 +993,12 @@ fn paint_row(grid: &DataGrid, slot: GridSlot, row_index: u32, ink: rune::Color, 
     if paint.show_row_numbers {
         // The existing A4 numbering stays global and 1-based.
         let num = grid.page().saturating_mul(grid.page_size()).saturating_add(row_index + 1);
+        let k = crate::ui::kit::kit(paint.dark);
+        let number_ink = if slot != GridSlot::Result { ink } else if row_selected {
+            k.c.bg_accent
+        } else {
+            k.c.text_faint
+        };
         let mut gutter = row()
             .key(slot.key(&format!("rownum-{row_index}")))
             .role("rowheader")
@@ -950,11 +1007,21 @@ fn paint_row(grid: &DataGrid, slot: GridSlot, row_index: u32, ink: rune::Color, 
             .px(6.0)
             .center_y()
             .fill(if row_selected { gp.selected } else { gp.gutter_bg })
-            .child(text(num.to_string()).font(label_style()).color(ink));
-        if slot == GridSlot::Table {
-            gutter = gutter.on_press(move |state: &mut crate::AppState| {
-                state.grid.select_row(row_index);
-            });
+            .child(text(num.to_string()).font(label_style()).color(number_ink));
+        if slot == GridSlot::Result {
+            gutter = gutter.justify_center()
+                .fill(if row_selected { gp.selected } else { paint.row_background(row_index, gp) })
+                .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_strong)
+                .on_press_tx(move |state: &mut crate::AppState, tx| {
+                    if let Some(grid) = state.result_grid.as_mut() {
+                        grid.select_row(row_index);
+                        state.result_focused = true;
+                        state.sql.focused = false;
+                        tx.focus("result-data-grid-scroll", tx.by_keys());
+                    }
+                });
+        } else if slot == GridSlot::Table {
+            gutter = gutter.on_press(move |state: &mut crate::AppState| state.grid.select_row(row_index));
         }
         line = line.child(paint.pin_gutter(gutter));
     }
@@ -964,21 +1031,27 @@ fn paint_row(grid: &DataGrid, slot: GridSlot, row_index: u32, ink: rune::Color, 
         if display > cursor {
             line = line.child(el().w(grid.span_width(cursor, display)).h(paint.row_height));
         }
-        line = line.child(cell(grid, slot, row_index, (display, raw), ink, paint));
+        line = line.child(cell(state, grid, slot, row_index, (display, raw), ink, paint));
         cursor = display + 1;
     }
     if cursor < grid.displayed_count() {
         line = line.child(el().w(grid.span_width(cursor, grid.displayed_count())).h(paint.row_height));
     }
     if paint.row_tail_width > 0.0 {
-        line = line.child(
-            el().key(format!("grid-row-background-{row_index}"))
-                .w(paint.row_tail_width)
-                .h(paint.row_height)
-                .fill(if row_selected { gp.selected } else { paint.row_background(row_index, gp) })
-                .a11y_hidden()
-                .on_press(move |state: &mut crate::AppState| state.grid.select_row(row_index)),
-        );
+        let tail = el().key(slot.key(&format!("grid-row-background-{row_index}")))
+            .w(paint.row_tail_width).h(paint.row_height)
+            .fill(if row_selected { gp.selected } else { paint.row_background(row_index, gp) }).a11y_hidden();
+        line = line.child(if slot == GridSlot::Table {
+            tail.on_press(move |state: &mut crate::AppState| state.grid.select_row(row_index))
+        } else { tail });
+    }
+    if slot == GridSlot::Result {
+        let edge = crate::ui::kit::kit(paint.dark).c.border_base.alpha(0.3);
+        line = line.child(el()
+            .pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .h(1.0)
+            .fill(edge)
+            .a11y_hidden());
     }
     line
 }
@@ -1008,10 +1081,11 @@ fn header_cell(
         (false, Some(false)) => format!("{name} ↑"),
         _ => name.clone(),
     };
-    let sql_type = if slot == GridSlot::Table { grid.column_type(col_index) } else { None };
+    let sql_type = grid_column_type(grid, slot, col_index);
     let content = if sql_type.is_some() || show_glyph {
         let block = if show_glyph { col().w(sort_label_room) } else { col().w_full() };
-        let mut title = text(label).font(TextStyle::new(12.0, 500.0).lh(16.0)).color(ink).truncate();
+        let title_ink = if slot == GridSlot::Result { crate::ui::kit::kit(paint.dark).c.text_muted } else { ink };
+        let mut title = text(label).font(TextStyle::new(12.0, 500.0).lh(16.0)).color(title_ink).truncate();
         if show_glyph {
             title = title.help(name.clone());
         }
@@ -1036,9 +1110,14 @@ fn header_cell(
         .role("columnheader")
         .w(w)
         .h(header_h)
-        .px(TABLE_HEADER_PAD)
+        .px(if slot == GridSlot::Result { 12.0 } else { TABLE_HEADER_PAD })
         .center_y()
         .child(content);
+    if slot == GridSlot::Result {
+        let k = crate::ui::kit::kit(paint.dark);
+        cell = cell.border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+            .child(result_column_resize(col_index, name.clone(), k.c.border_focus));
+    }
     if paint.sqlite_sort_indicators {
         cell = cell.label(name).sorted(direction.map(|descending| !descending));
     }
@@ -1070,6 +1149,23 @@ fn header_cell(
     paint.pin(cell, grid, display)
 }
 
+fn result_column_resize(column: u32, name: String, highlight: rune::Color) -> El {
+    el().key(format!("result-head-resize-{column}"))
+        .pin(None, Some(0.0), Some(0.0), Some(0.0))
+        .w(6.0)
+        .role("separator")
+        .label(name)
+        .hover(highlight.alpha(0.45))
+        .on_drag(move |state: &mut crate::AppState, drag, _| {
+            let Some(grid) = state.result_grid.as_mut() else { return };
+            match drag.phase {
+                rune::Phase::Down => drag.data = grid.col_w(column),
+                rune::Phase::Up if drag.cancelled() => grid.set_col_w(column, drag.data.round() as u32),
+                _ => grid.set_col_w(column, (drag.data + drag.dx).max(60.0).round() as u32),
+            }
+        })
+}
+
 /// A hit can be a text child of a cell. Resolve the enclosing key in the
 /// presented tree instead of inferring a column from scroll offsets.
 fn table_cell_at(hit: &rune::Picked) -> Option<(u32, u32)> {
@@ -1080,6 +1176,7 @@ fn table_cell_at(hit: &rune::Picked) -> Option<(u32, u32)> {
 }
 
 fn cell(
+    state: &crate::AppState,
     grid: &DataGrid,
     slot: GridSlot,
     row_index: u32,
@@ -1094,7 +1191,13 @@ fn cell(
     let current_hit = grid.is_current_find_hit(row_index, col_index);
     let any_hit = grid.is_find_hit(row_index, col_index);
     let gp = palette::grid_palette(dark);
-    let fill = if current_hit {
+    use crate::views::result_workspace::live_write;
+    let pending_text = (slot == GridSlot::Result)
+        .then(|| live_write::pending_text(state, row_index, col_index)).flatten();
+    let fill = if pending_text.is_some() {
+        let k = crate::ui::kit::kit(dark);
+        k.alpha(k.c.warning.bg, 0.3)
+    } else if current_hit {
         gp.find_current
     } else if any_hit {
         gp.find_hit
@@ -1113,7 +1216,7 @@ fn cell(
         .role("gridcell")
         .w(w)
         .h(paint.row_height)
-        .px(8.0)
+        .px(if slot == GridSlot::Result { 10.0 } else { 8.0 })
         .center_y()
         .fill(fill);
     if let Some(lease) = paint.table_header_lease.filter(|_| grid.has_loaded_cell(row_index, col_index)) {
@@ -1193,13 +1296,24 @@ fn cell(
                 }
             });
     } else if slot == GridSlot::Result {
-        box_el = box_el.on_press_tx(move |state: &mut crate::AppState, tx| {
+        let edge = crate::ui::kit::kit(dark).c.border_strong;
+        box_el = box_el.border_sides([0.0, 1.0, 0.0, 0.0], edge)
+            .on_press_tx(move |state: &mut crate::AppState, tx| {
             if let Some(grid) = state.result_grid.as_mut() {
-                grid.select(row_index, col_index);
+                grid.click_cell(row_index, col_index, tx.mods().shift);
                 state.result_focused = true;
+                state.sql.focused = false;
                 tx.focus("result-data-grid-scroll", false);
             }
-        });
+            });
+        if live_write::editable_column(state, col_index) {
+            box_el = box_el.on_double_press_tx(move |state, tx| {
+                live_write::start_edit(state, tx, row_index, col_index);
+            });
+        }
+        if let Some(editor) = live_write::editor(state, row_index, col_index, w, paint.row_height, dark) {
+            return box_el.child(editor);
+        }
     }
     box_el = paint.pin(box_el, grid, display);
     if active && grid.editing {
@@ -1225,15 +1339,25 @@ fn cell(
                 .build(dark),
         )
     } else {
-        let raw = grid.cell(row_index, col_index);
-        // The legacy body stores text for both SQL NULL and undecodable values.
-        // Do not guess what an empty string originally meant. Only paint an
-        // existing, nonempty string with its known declared numeric family.
-        let number_ink = paint.sqlite_number_ink
-            .filter(|_| !raw.is_empty() && grid.is_declared_numeric(col_index));
-        let mut label = text(raw).font(label_style()).color(number_ink.unwrap_or(ink));
+        let sql_null = slot == GridSlot::Result && pending_text.is_none()
+            && grid.is_result_null(grid.original_row(row_index), col_index);
+        let raw = pending_text.unwrap_or_else(|| grid.cell(row_index, col_index));
+        let number_ink = if slot == GridSlot::Result {
+            grid.query_column_type(col_index)
+                .filter(|_| !raw.is_empty())
+                .filter(|ty| crate::support::cell_types::resolve_cell_type(Some(ty), None)
+                    == crate::support::cell_types::CellType::Number)
+                .map(|ty| palette::table_header_type_ink(ty, dark))
+        } else {
+            paint.sqlite_number_ink.filter(|_| !raw.is_empty() && grid.is_declared_numeric(col_index))
+        };
+        let mut label = if sql_null {
+            text("NULL").font(label_style().italic()).color(crate::ui::kit::kit(dark).c.text_faint)
+        } else {
+            text(raw).font(label_style()).color(number_ink.unwrap_or(ink))
+        };
         if number_ink.is_some() {
-            label = label.key("table-cell-number-value");
+            label = label.key(slot.key("table-cell-number-value"));
         }
         box_el.child(label)
     }

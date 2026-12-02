@@ -1,48 +1,80 @@
-//! Query grid CSV export. The selected result, not editor text or live session,
+//! Export the selected result through the shared grid export dialog. The selected result, not editor text or live session,
 //! owns both the published data reference and all asynchronous feedback.
+use crate::components::{
+    connection::batch_export_dialog::DataExportCapability,
+    data_table::{
+        data_export_dialog::{
+            DataExportColumn, DataExportDialog, DataExportRequest, DataExportStatus,
+        },
+        data_export_dialog_options::ExportScope,
+    },
+};
 use crate::i18n::t;
-use crate::state_def::{AppState, NativeQueryCsvStatus, QueryResultTab};
+use crate::state_def::{AppState, NativeQueryExportStatus, QueryResultTab};
 use crate::types::ResultView;
-use crate::ui::{dialog::Dialog, kit::kit};
-use datazen_ui_api::AdapterJob;
+use crate::ui::kit::kit;
+use datazen_ui_api::{AdapterJob, NativeQueryExportRequest};
 use rune::tok::{self, type_};
 use rune::{text, El, FileDialogOptions, Tx};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 fn active(state: &AppState) -> Option<&QueryResultTab> {
     let id = state.selected_query_result?;
     let tab = state.query_result_tabs.iter().find(|tab| tab.id == id)?;
-    tab.csv_source.is_some().then_some(tab)
+    tab.artifact.is_some().then_some(tab)
 }
 
-pub(super) fn trigger(state: &AppState, theme: tok::Theme) -> Option<El> {
+pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
     if state.effective_result_view() != ResultView::Table {
         return None;
     }
-    let tab = active(state)?;
+    let tab = active(state).filter(|tab| {
+        tab.artifact
+            .as_ref()
+            .is_some_and(|source| source.row_count > 0)
+    })?;
     let id = tab.id;
-    let control = super::toolbar_button("data-table-export", t("export.export"), theme);
-    if tab
-        .csv_status
+    let busy = tab
+        .export_status
         .as_ref()
-        .is_some_and(NativeQueryCsvStatus::busy)
-    {
-        return Some(control);
-    }
-    Some(control.on_press(move |state: &mut AppState| {
-        state.query_csv_dialog = Some(id);
-    }))
+        .is_some_and(NativeQueryExportStatus::busy);
+    let label = t("export.export");
+    let open = move |state: &mut AppState, _: &mut Tx| {
+        if state.selected_query_result == Some(id)
+            && state.active == crate::Section::Workspace
+            && super::query_selected(state)
+        {
+            open_dialog(state, id);
+        }
+    };
+    let control = Button::new(label)
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Small)
+        .icon(&crate::icons::ICON_DOWNLOAD)
+        .disabled(busy)
+        .build(kit(dark))
+        .key("data-table-export")
+        .help(label);
+    Some(if busy {
+        control
+    } else {
+        crate::ui::dialog::focused_enter(
+            control.on_press_tx(open),
+            "data-table-export".into(),
+            open,
+        )
+    })
 }
 
 pub(super) fn status(state: &AppState, theme: tok::Theme) -> Option<El> {
-    let (key, message) = match active(state)?.csv_status.as_ref()? {
-        NativeQueryCsvStatus::ChoosingFile => return None,
-        NativeQueryCsvStatus::Saving => ("query-csv-saving", t("export.exporting").to_owned()),
-        NativeQueryCsvStatus::Saved => ("query-csv-saved", t("export.success").to_owned()),
-        NativeQueryCsvStatus::Cancelled => {
+    let (key, message) = match active(state)?.export_status.as_ref()? {
+        NativeQueryExportStatus::ChoosingFile => return None,
+        NativeQueryExportStatus::Saving => ("query-csv-saving", t("export.exporting").to_owned()),
+        NativeQueryExportStatus::Saved => ("query-csv-saved", t("export.success").to_owned()),
+        NativeQueryExportStatus::Cancelled => {
             ("query-csv-cancelled", "No file was written.".to_owned())
         }
-        NativeQueryCsvStatus::Failed(error) => ("query-csv-error", error.clone()),
+        NativeQueryExportStatus::Failed(error) => ("query-csv-error", error.clone()),
     };
     Some(
         text(message)
@@ -53,75 +85,213 @@ pub(super) fn status(state: &AppState, theme: tok::Theme) -> Option<El> {
     )
 }
 
-pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(tab) = active(state).filter(|tab| state.query_csv_dialog == Some(tab.id)) else {
+fn open_dialog(state: &mut AppState, id: u32) {
+    let Some(source) = active(state).and_then(|tab| tab.artifact.as_ref()) else {
         return;
     };
-    let Some(source) = tab.csv_source.as_ref() else {
+    let grid = state.result_grid.as_ref();
+    let columns = source
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let column = DataExportColumn::new(name.clone());
+            match grid.and_then(|grid| grid.query_column_type(index as u32)) {
+                Some(label) => column.with_type(label),
+                None => column,
+            }
+        })
+        .collect();
+    let selected = grid.and_then(|grid| grid.selected_row());
+    let row_count = grid.map_or(source.row_count as usize, |grid| grid.rows as usize);
+    let form = &mut state.query_export_form;
+    form.open = true;
+    form.open_epoch = form.open_epoch.wrapping_add(1);
+    form.table_name = "query_result".into();
+    form.capability = DataExportCapability::LoadedOnly;
+    form.rows_len = row_count;
+    form.selected_rows_len = usize::from(selected.is_some());
+    form.columns = columns;
+    form.reset_on_open();
+    state.query_export_dialog = Some(id);
+}
+
+pub(crate) fn finish(state: &mut AppState, id: u32, result: Result<(), String>) {
+    let Some(tab) = state.retained_query_result_mut(id) else {
+        return;
+    };
+    if !matches!(tab.export_status, Some(NativeQueryExportStatus::Saving)) {
+        return;
+    }
+    tab.export_status = Some(match &result {
+        Ok(()) => NativeQueryExportStatus::Saved,
+        Err(error) => NativeQueryExportStatus::Failed(error.clone()),
+    });
+    if state.query_export_dialog == Some(id) {
+        let form = &mut state.query_export_form;
+        match result {
+            Ok(()) => form.status = DataExportStatus::Success,
+            Err(error) => {
+                form.status = DataExportStatus::Form;
+                form.error = Some(error);
+            }
+        }
+    }
+}
+
+pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+    let Some(tab) = active(state).filter(|tab| state.query_export_dialog == Some(tab.id)) else {
         return;
     };
     let id = tab.id;
-    let k = kit(dark);
-    let close = |state: &mut AppState| state.query_csv_dialog = None;
-    let cancel = Button::new(t("common.cancel").to_owned())
-        .build(k)
-        .key("query-csv-dialog-cancel")
-        .on_press(close);
-    let confirm = Button::new(t("export.export").to_owned())
-        .variant(ButtonVariant::Submit)
-        .build(k)
-        .key("query-csv-dialog-confirm")
-        .on_press_tx(move |state: &mut AppState, tx: &mut Tx| choose_path(state, tx, id));
-    Dialog::new("data-export-dialog", t("export.export"))
-        .open(true)
-        .width(400.0)
-        .height(210.0)
-        .child(text(format!(
-            "CSV · {} × {}",
-            source.row_count,
-            source.columns.len()
-        )))
-        .footer(cancel)
-        .footer(confirm)
-        .on_close(close)
-        .build(k, layer);
+    DataExportDialog::new("data-export-dialog", &state.query_export_form)
+        .on_close_tx(close)
+        .on_scope_change(|state, scope| {
+            state.query_export_form.scope = scope;
+            state.query_export_form.scope_open = false;
+        })
+        .on_scope_open(|state| {
+            let form = &mut state.query_export_form;
+            form.scope_open = !form.scope_open;
+            form.format_open = false;
+        })
+        .on_scope_close(|state| state.query_export_form.scope_open = false)
+        .on_format_change(|state, format| {
+            state.query_export_form.format = format;
+            state.query_export_form.format_open = false;
+        })
+        .on_format_open(|state| {
+            let form = &mut state.query_export_form;
+            form.format_open = !form.format_open;
+            form.scope_open = false;
+        })
+        .on_format_close(|state| state.query_export_form.format_open = false)
+        .picker_is_selected(|state, name| {
+            state
+                .query_export_form
+                .selected_cols
+                .iter()
+                .any(|col| col == name)
+        })
+        .picker_on_toggle(|state, name| {
+            let columns = &mut state.query_export_form.selected_cols;
+            if let Some(index) = columns.iter().position(|col| col == &name) {
+                columns.remove(index);
+            } else {
+                columns.push(name.into());
+            }
+        })
+        .picker_on_select_all(select_all_columns)
+        .picker_on_clear_all(|state| state.query_export_form.selected_cols.clear())
+        .picker_on_reset_default(select_all_columns)
+        .on_export_tx(move |state, tx, request| choose_path(state, tx, id, request))
+        .build(state, dark, layer);
 }
 
-fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32) {
-    if state.query_csv_dialog.take() != Some(id) || state.selected_query_result != Some(id) {
+fn select_all_columns(state: &mut AppState) {
+    let form = &mut state.query_export_form;
+    form.selected_cols = form
+        .columns
+        .iter()
+        .map(|column| column.name.clone())
+        .collect();
+}
+
+fn close(state: &mut AppState, tx: &mut Tx) {
+    state.query_export_dialog = None;
+    tx.return_focus("data-table-export", tx.by_keys() || tx.focus_visible());
+}
+
+fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRequest) {
+    if state.query_export_dialog != Some(id)
+        || state.selected_query_result != Some(id)
+        || state.query_export_form.export_disabled()
+    {
         return;
     }
     let Some(tab) = state.query_result_tabs.iter_mut().find(|tab| tab.id == id) else {
         return;
     };
-    let Some(source) = tab.csv_source.clone() else {
+    let Some(source) = tab.artifact.clone() else {
         return;
     };
-    tab.csv_status = Some(NativeQueryCsvStatus::ChoosingFile);
-    let options = FileDialogOptions {
+    let columns = source
+        .columns
+        .iter()
+        .enumerate()
+        .filter_map(|(index, name)| options.columns.contains(name).then_some(index))
+        .collect();
+    let rows = match options.scope {
+        ExportScope::CurrentPage => state
+            .result_grid
+            .as_ref()
+            .and_then(|grid| grid.result_row_filter())
+            .map(<[usize]>::to_vec),
+        ExportScope::Selected => {
+            let Some(row) = state
+                .result_grid
+                .as_ref()
+                .and_then(|grid| grid.selected_row().map(|row| grid.original_row(row)))
+            else {
+                return;
+            };
+            Some(vec![row])
+        }
+        _ => return,
+    };
+    let request = NativeQueryExportRequest {
+        source,
+        columns,
+        rows,
+        format: options.format,
+        database_type: state
+            .desktop_connection
+            .as_ref()
+            .zip(state.desktop_connections.as_ref())
+            .and_then(|(id, profiles)| profiles.iter().find(|profile| &profile.id == id))
+            .map(|profile| profile.engine.clone()),
+    };
+    state.query_export_form.status = DataExportStatus::Exporting;
+    state.query_export_form.error = None;
+    tab.export_status = Some(NativeQueryExportStatus::ChoosingFile);
+    let extension = options.format.file_extension();
+    let picker = FileDialogOptions {
         title: t("export.export").to_owned(),
-        file_name: Some("query_result.csv".into()),
+        file_name: Some(format!("query_result.{extension}")),
         ..Default::default()
     }
-    .filter("CSV", &["csv"]);
-    tx.save_file(options, move |state: &mut AppState, response, _| {
+    .filter(options.format.label(), &[extension]);
+    tx.save_file(picker, move |state: &mut AppState, response, tx| {
         let Some(index) = state.query_result_tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
-        state.query_result_tabs[index].csv_status = Some(match response {
-            Ok(Some(destination)) => {
-                if state.desktop.begin_job(AdapterJob::SaveNativeQueryCsv {
+        if state.query_export_dialog != Some(id) || state.selected_query_result != Some(id) {
+            state.query_result_tabs[index].export_status = None;
+            return;
+        }
+        let error = match response {
+            Ok(Some(destination))
+                if state.desktop.begin_job(AdapterJob::SaveNativeQueryExport {
                     result_id: id,
-                    source,
-                    destination,
-                }) {
-                    NativeQueryCsvStatus::Saving
-                } else {
-                    NativeQueryCsvStatus::Failed("The native result export did not start.".into())
-                }
+                    request,
+                    destination: destination.clone(),
+                }) =>
+            {
+                state.query_result_tabs[index].export_status = Some(NativeQueryExportStatus::Saving);
+                return;
             }
-            Ok(None) => NativeQueryCsvStatus::Cancelled,
-            Err(_) => NativeQueryCsvStatus::Failed("The file picker was unavailable.".into()),
-        });
+            Ok(Some(_)) => "The native result export did not start.",
+            Ok(None) => {
+                state.query_result_tabs[index].export_status = Some(NativeQueryExportStatus::Cancelled);
+                state.query_export_form.status = DataExportStatus::Form;
+                tx.return_focus("data-export-dialog-footer-export", true);
+                return;
+            }
+            Err(_) => "The file picker was unavailable.",
+        };
+        state.query_result_tabs[index].export_status =
+            Some(NativeQueryExportStatus::Failed(error.into()));
+        state.query_export_form.status = DataExportStatus::Form;
+        state.query_export_form.error = Some(error.into());
     });
 }

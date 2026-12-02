@@ -25,8 +25,9 @@ use crate::i18n::t;
 use crate::ui::kit::kit;
 use crate::ui::table::{CellValue, Column, DataTable, Row};
 
-mod cells;
+pub(crate) mod cells;
 mod header;
+pub(crate) mod live;
 
 pub use cells::{filter_rows, FindQuery, GridValue};
 #[allow(unused_imports)] // find/replace seam; consumer: the result-workspace host + tests; drop when the find port lands.

@@ -40,7 +40,7 @@ use datazen_ui_api::native_kv::{native_kv_driver, KvRead, KvReply, NativeKvDrive
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionDraft,
     ConnectionProbeError, ConnectionProfile, DashboardWidget, DatabaseNode, DesktopAdapter,
-    NativeQueryCsvSource, NativeQueryPage, NativeTablePage, NativeTableRowCount, ProgressSnapshot,
+    NativeQueryArtifact, NativeQueryPage, NativeQueryScriptPage, NativeTablePage, NativeTableRowCount, ProgressSnapshot,
     QueryExecutionStats, SchemaNode,
     Snippet, TablePage, TableStructure, ValueSearchHit, Workflow, WorkflowStepResult,
     DESKTOP_NOT_IMPLEMENTED,
@@ -94,6 +94,10 @@ mod live_sql_format;
 mod live_regex;
 #[path = "live_query_command.rs"]
 mod live_query_command;
+#[path = "live_result_write.rs"]
+mod live_result_write;
+#[path = "live_chart_export.rs"]
+mod live_chart_export;
 #[path = "live_query_export.rs"]
 mod live_query_export;
 #[path = "live_sqlite_script.rs"]
@@ -277,9 +281,17 @@ enum HostJob {
         table: datazen_ui_api::WorkflowCsvTable,
         destination: std::path::PathBuf,
     },
-    SaveNativeQueryCsv {
+    CommitNativeQueryEdits(datazen_ui_api::NativeQueryEdits),
+    ReleaseNativeQueryResult { execution_id: String },
+    SaveNativeChart {
         result_id: u32,
-        source: NativeQueryCsvSource,
+        png: bool,
+        svg: String,
+        destination: PathBuf,
+    },
+    SaveNativeQueryExport {
+        result_id: u32,
+        request: datazen_ui_api::NativeQueryExportRequest,
         destination: PathBuf,
     },
     ReadQueryHistory {
@@ -419,20 +431,28 @@ enum HostAnswer {
         generation: u32,
         page: Result<NativeQueryPage, String>,
         execution_stats: Option<QueryExecutionStats>,
-        csv_source: Option<NativeQueryCsvSource>,
+        artifact: Option<NativeQueryArtifact>,
     },
     HistorySqlSaved { export_id: u64, result: Result<(), String> },
     WorkflowCsvSaved {
         export_id: u64,
         result: Result<(), String>,
     },
-    NativeQueryCsvSaved {
+    NativeQueryEditsCommitted {
+        result_id: u32,
+        outcome: datazen_ui_api::NativeQueryEditsOutcome,
+    },
+    NativeChartSaved {
+        result_id: u32,
+        result: Result<(), String>,
+    },
+    NativeQueryExportSaved {
         result_id: u32,
         result: Result<(), String>,
     },
     QueryScriptPages {
         generation: u32,
-        pages: Result<Vec<NativeQueryPage>, String>,
+        pages: Result<Vec<NativeQueryScriptPage>, String>,
     },
     QueryExplained {
         generation: u32,
@@ -857,6 +877,7 @@ impl LiveAdapter {
         let worker_session = Arc::clone(&session);
         let worker_runtime = Arc::clone(&runtime);
         let worker_profiles = Arc::clone(&profiles);
+        let worker_settings = Arc::clone(&settings_document);
         let worker_registry = Arc::clone(&registry);
         let worker_workflows = Arc::clone(&workflows);
         let worker_dashboard_store = Arc::clone(&dashboard_store);
@@ -1019,8 +1040,20 @@ impl LiveAdapter {
                                         export_id,
                                         result: Err("The result export worker did not start.".into()),
                                     },
-                                HostJob::SaveNativeQueryCsv { result_id, .. } =>
-                                    HostAnswer::NativeQueryCsvSaved {
+                                HostJob::ReleaseNativeQueryResult { .. } => continue,
+                                HostJob::CommitNativeQueryEdits(request) => HostAnswer::NativeQueryEditsCommitted {
+                                    result_id: request.result_id, outcome: datazen_ui_api::NativeQueryEditsOutcome {
+                                        error: Some("The query write worker did not start.".into()),
+                                        ..Default::default()
+                                    },
+                                },
+                                HostJob::SaveNativeChart { result_id, .. } =>
+                                    HostAnswer::NativeChartSaved {
+                                        result_id,
+                                        result: Err("The chart export worker did not start.".into()),
+                                    },
+                                HostJob::SaveNativeQueryExport { result_id, .. } =>
+                                    HostAnswer::NativeQueryExportSaved {
                                         result_id,
                                         result: Err("The result export worker did not start.".into()),
                                     },
@@ -1046,7 +1079,7 @@ impl LiveAdapter {
                                     generation,
                                     page: Err(format!("the job runtime did not start: {error}")),
                                     execution_stats: None,
-                                    csv_source: None,
+                                    artifact: None,
                                 },
                                 HostJob::ValueSearch { generation, .. } => {
                                     HostAnswer::ValueSearched {
@@ -1081,7 +1114,10 @@ impl LiveAdapter {
                 let mut query_retention = crate::history::query_retention_worker::Controller::default();
                 #[cfg(target_os = "linux")]
                 let mut combined_retention = crate::history::combined_retention_worker::Controller::default();
+                let mut result_leases = live_result_write::Leases::default();
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
+                    let current = live_result_write::attachment(&worker_session);
+                    runtime.block_on(result_leases.prune(&worker_runtime, current.as_deref()));
                     let answer = match job {
                         #[cfg(target_os = "linux")]
                         HostJob::QueryRetention(owner, request, reply) => {
@@ -1404,13 +1440,38 @@ impl LiveAdapter {
                             );
                             HostAnswer::WorkflowCsvSaved { export_id, result }
                         }
-                        HostJob::SaveNativeQueryCsv { result_id, source, destination } => {
+                        HostJob::ReleaseNativeQueryResult { execution_id } => {
+                            runtime.block_on(result_leases.release(&worker_runtime, &execution_id));
+                            continue;
+                        }
+                        HostJob::CommitNativeQueryEdits(request) => {
+                            let result_id = request.result_id;
+                            let safe = worker_settings.lock().map_or(true, |settings| native_safe_mode(&settings));
+                            let outcome = if safe {
+                                datazen_ui_api::NativeQueryEditsOutcome {
+                                    error: Some("Safe Mode is enabled.".into()),
+                                    ..Default::default()
+                                }
+                            } else {
+                                runtime.block_on(result_leases.commit(
+                                    &worker_runtime, &worker_profiles, &worker_registry, &worker_session, request,
+                                ))
+                            };
+                            HostAnswer::NativeQueryEditsCommitted { result_id, outcome }
+                        }
+                        HostJob::SaveNativeChart { result_id, png, svg, destination } => {
+                            let result = live_chart_export::save(&svg, png, &destination);
+                            HostAnswer::NativeChartSaved { result_id, result }
+                        }
+                        HostJob::SaveNativeQueryExport { result_id, request, destination } => {
+                            let edits = result_leases.edits(&request.source.execution_id);
                             let result = runtime.block_on(live_query_export::save(
                                 &worker_runtime,
-                                source,
+                                request,
+                                edits,
                                 &destination,
                             ));
-                            HostAnswer::NativeQueryCsvSaved { result_id, result }
+                            HostAnswer::NativeQueryExportSaved { result_id, result }
                         }
                         HostJob::ReadQueryHistory { generation, connection_id } => {
                             let database = worker_session.lock().ok().and_then(|session| {
@@ -1510,7 +1571,7 @@ impl LiveAdapter {
                                     HostAnswer::QueryScriptPages { generation, pages: Err(error.into()) }
                                 } else {
                                     HostAnswer::QueryPage {
-                                        generation, page: Err(error.into()), execution_stats: None, csv_source: None,
+                                        generation, page: Err(error.into()), execution_stats: None, artifact: None,
                                     }
                                 };
                                 if answer_tx.send(answer).is_err() { break; }
@@ -1553,10 +1614,21 @@ impl LiveAdapter {
                                 }
                             };
                             let elapsed_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
-                            let (pages, artifact) = match output {
+                            let (pages, mut artifact) = match output {
                                 Ok((pages, artifact)) => (Ok(pages), artifact),
                                 Err(error) => (Err(error), None),
                             };
+                            let mut writable_keys = Vec::new();
+                            if let Some(write) = artifact.as_mut().and_then(|artifact| artifact.write.take()) {
+                                if let Some(owner) = current {
+                                    writable_keys.clone_from(&write.keys);
+                                    result_leases.remember(owner, write);
+                                } else {
+                                    runtime.block_on(live_query_command::close_result_session(
+                                        &worker_runtime, write.binding.handle,
+                                    ));
+                                }
+                            }
                             let execution_stats = if script {
                                 None
                             } else {
@@ -1588,7 +1660,19 @@ impl LiveAdapter {
                             if script {
                                 HostAnswer::QueryScriptPages {
                                     generation,
-                                    pages: pages.map(|pages| pages.into_iter().map(|result| result.page).collect()),
+                                    pages: pages.map(|pages| pages.into_iter().enumerate().map(|(index, result)| {
+                                        let artifact = artifact.as_ref()
+                                            .filter(|_| result.truncated_to.is_none() && result.page.page.total_rows > 0)
+                                            .map(|artifact| NativeQueryArtifact {
+                                                execution_id: artifact.execution_id.clone(),
+                                                artifact_id: artifact.artifact_id.clone(),
+                                                statement_index: index as u32,
+                                                columns: result.page.page.columns.clone(),
+                                                row_count: result.page.page.total_rows,
+                                                writable_keys: Vec::new(),
+                                            });
+                                        NativeQueryScriptPage { page: result.page, artifact }
+                                    }).collect()),
                                 }
                             } else {
                                 let page = first_query_page(pages);
@@ -1596,16 +1680,17 @@ impl LiveAdapter {
                                 // in an otherwise complete retained artifact.
                                 let fully_displayed = execution_stats
                                     .is_none_or(|stats| stats.truncated_to.is_none());
-                                let csv_source = artifact.filter(|_| fully_displayed).zip(page.as_ref().ok())
+                                let artifact = artifact.filter(|_| fully_displayed).zip(page.as_ref().ok())
                                     .filter(|(_, result)| !result.page.columns.is_empty())
-                                    .map(|(artifact, result)| NativeQueryCsvSource {
+                                    .map(|(artifact, result)| NativeQueryArtifact {
                                         execution_id: artifact.execution_id,
                                         artifact_id: artifact.artifact_id,
                                         statement_index: 0,
                                         columns: result.page.columns.clone(),
                                         row_count: result.page.total_rows,
+                                        writable_keys,
                                     });
-                                HostAnswer::QueryPage { generation, page, execution_stats, csv_source }
+                                HostAnswer::QueryPage { generation, page, execution_stats, artifact }
                             }
                         }
                     };
@@ -3519,7 +3604,7 @@ async fn run_query_observed(
     Vec<live_sqlite_script::CollectedPage>,
     Option<live_query_command::PublishedQueryArtifact>,
 ), String> {
-    let (connection, database, dialect) = {
+    let (connection, database, dialect, writable) = {
         let session = session.lock().expect("the live session lock");
         if !session.is_open() {
             return Err("the live session is not open".into());
@@ -3537,7 +3622,10 @@ async fn run_query_observed(
         } else {
             session.database.clone()
         };
-        (session.connection.clone().unwrap_or_default(), database, dialect)
+        let writable = !session.read_only && session.driver.as_ref().is_some_and(|driver| {
+            driver.command_definitions().iter().any(|command| command.id == "get_table_schema")
+        });
+        (session.connection.clone().unwrap_or_default(), database, dialect, writable)
     };
     let page_count = if script {
         dialect
@@ -3552,11 +3640,21 @@ async fn run_query_observed(
     let display_limit = configured_limit.filter(|_| single_read);
     let probe = display_limit.and_then(|rows| rows.checked_add(1));
     let mut pages = live_sqlite_script::ResultPages::new(page_count, script, display_limit, single_read);
-    let artifact = live_query_command::consume_query_command(
-        runtime, profiles, connection, database, "query", sql, probe, stop,
+    let retain = writable && !script
+        && datazen::execution::application::result_mapping::result_relation_candidate(sql).is_some();
+    let mut artifact = live_query_command::consume_query_command(
+        runtime, profiles, connection, database, "query", sql, probe, retain, stop,
         note_execution, |output| pages.push(output),
     ).await?;
-    Ok((pages.finish()?, artifact))
+    let pages = pages.finish();
+    if !pages.as_ref().is_ok_and(|pages| pages.first().is_some_and(|result| {
+        result.truncated_to.is_none() && !result.page.page.rows.is_empty()
+    })) {
+        if let Some(write) = artifact.as_mut().and_then(|artifact| artifact.write.take()) {
+            live_query_command::close_result_session(runtime, write.binding.handle).await;
+        }
+    }
+    Ok((pages?, artifact))
 }
 
 /// Take the persisted app setting as part of this job's snapshot. Unknown or
@@ -3749,6 +3847,10 @@ fn effective_native_select_limit(settings: &serde_json::Value) -> datazen_ui_api
         None => native,
     };
     datazen_ui_api::NativeSelectLimit { explicit, effective_rows }
+}
+
+fn native_safe_mode(settings: &serde_json::Value) -> bool {
+    settings.get("safeMode").and_then(serde_json::Value::as_bool).unwrap_or(true)
 }
 
 impl LiveAdapter {
@@ -4801,8 +4903,12 @@ impl DesktopAdapter for LiveAdapter {
                 HostJob::SaveHistorySql { export_id, body, destination },
             AdapterJob::SaveWorkflowCsv { export_id, table, destination } =>
                 HostJob::SaveWorkflowCsv { export_id, table, destination },
-            AdapterJob::SaveNativeQueryCsv { result_id, source, destination } =>
-                HostJob::SaveNativeQueryCsv { result_id, source, destination },
+            AdapterJob::CommitNativeQueryEdits(request) => HostJob::CommitNativeQueryEdits(request),
+            AdapterJob::ReleaseNativeQueryResult { execution_id } => HostJob::ReleaseNativeQueryResult { execution_id },
+            AdapterJob::SaveNativeChart { result_id, png, svg, destination } =>
+                HostJob::SaveNativeChart { result_id, png, svg, destination },
+            AdapterJob::SaveNativeQueryExport { result_id, request, destination } =>
+                HostJob::SaveNativeQueryExport { result_id, request, destination },
             AdapterJob::ReadQueryHistory {
                 generation,
                 connection_id,
@@ -4983,9 +5089,9 @@ impl DesktopAdapter for LiveAdapter {
                     self.query_stops.remove(&generation);
                     deliveries.push(AdapterDelivery::QueryScriptPages { generation, pages });
                 }
-                HostAnswer::QueryPage { generation, page, execution_stats, csv_source } => {
+                HostAnswer::QueryPage { generation, page, execution_stats, artifact } => {
                     self.query_stops.remove(&generation);
-                    deliveries.push(AdapterDelivery::QueryPage { generation, page, execution_stats, csv_source });
+                    deliveries.push(AdapterDelivery::QueryPage { generation, page, execution_stats, artifact });
                 }
                 HostAnswer::HistorySqlSaved { export_id, result } => {
                     deliveries.push(AdapterDelivery::HistorySqlSaved { export_id, result });
@@ -4993,8 +5099,14 @@ impl DesktopAdapter for LiveAdapter {
                 HostAnswer::WorkflowCsvSaved { export_id, result } => {
                     deliveries.push(AdapterDelivery::WorkflowCsvSaved { export_id, result });
                 }
-                HostAnswer::NativeQueryCsvSaved { result_id, result } => {
-                    deliveries.push(AdapterDelivery::NativeQueryCsvSaved { result_id, result });
+                HostAnswer::NativeQueryEditsCommitted { result_id, outcome } => {
+                    deliveries.push(AdapterDelivery::NativeQueryEditsCommitted { result_id, outcome });
+                }
+                HostAnswer::NativeChartSaved { result_id, result } => {
+                    deliveries.push(AdapterDelivery::NativeChartSaved { result_id, result });
+                }
+                HostAnswer::NativeQueryExportSaved { result_id, result } => {
+                    deliveries.push(AdapterDelivery::NativeQueryExportSaved { result_id, result });
                 }
             }
         }
@@ -5253,6 +5365,17 @@ impl DesktopAdapter for LiveAdapter {
     fn write_native_select_limit(&mut self, enabled: bool) -> Result<(), String> {
         self.save_data_browsing_preference(
             "limitSelectResults", serde_json::Value::Bool(enabled), "Could not save the SELECT result limit.",
+        )
+    }
+
+    fn read_native_safe_mode(&self) -> Result<bool, String> {
+        self.settings_document.lock().map(|settings| native_safe_mode(&settings))
+            .map_err(|_| "Could not read the Safe Mode setting.".into())
+    }
+
+    fn write_native_safe_mode(&mut self, enabled: bool) -> Result<(), String> {
+        self.save_data_browsing_preference(
+            "safeMode", serde_json::Value::Bool(enabled), "Could not save the Safe Mode setting.",
         )
     }
 
@@ -7850,7 +7973,7 @@ mod tests {
         for _ in 0..300 {
             for answer in adapter.poll_jobs() {
                 let (i, error) = match answer {
-                    AdapterDelivery::QueryPage { generation: 20, page, csv_source: None, .. } => (0, page.err()),
+                    AdapterDelivery::QueryPage { generation: 20, page, artifact: None, .. } => (0, page.err()),
                     AdapterDelivery::QueryScriptPages { generation: 21, pages } => (1, pages.err()),
                     _ => continue,
                 };
