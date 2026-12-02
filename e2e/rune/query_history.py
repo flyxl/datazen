@@ -7,6 +7,27 @@ from scenarios import fixture, query_steps, tap, visible
 
 
 class QueryHistoryJourney:
+    def test_select_snippet_typed_prefix_and_placeholder_navigation(self):
+        """Public Query canvas: typed SELECT fragment, editing, backward stops."""
+        fixture(self.store, self.db)
+        start = query_steps("sel*")[:-1]
+        tab = lambda at, shift=False: {**key(at, "Tab"), "shift": shift}
+        opened = [*start, tab(5.6)]
+        first = self.replay(opened, until=6.2)
+        self.expect_rendered(first, text="table_name")
+        self.expect_rendered(first, key="sql-selected-1-5", text="table_name")
+
+        edited = [*opened, {"t": 6.4, "type": "type", "text": "orders", "every": .06},
+                  tab(7.1)]
+        second = self.replay(edited, until=7.6)
+        self.expect_rendered(second, key="sql-selected-2-6", text="condition")
+
+        back = [*edited, tab(7.9, shift=True)]
+        self.expect_rendered(self.replay(back, until=8.6), key="sql-selected-1-5", text="orders")
+
+        reverted = [*opened, key(6.6, "z", cmd=True)]
+        self.expect_rendered(self.replay(reverted, until=7.3), text="sel*")
+
     def test_connections_home_global_history_is_read_only_and_searches_saved_rows(self):
         """Follow the real Connections Home entry without opening or running SQL."""
         fixture(self.store, self.db)

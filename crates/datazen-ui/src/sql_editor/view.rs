@@ -198,11 +198,12 @@ pub(crate) fn panel_with_completion_scope(
 }
 
 fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    // Like the original Query editor, accept the selected completion on Tab
-    // only when it applies; Rune's ordinary Tab traversal gets other presses.
+    // The active snippet owns Tab before ordinary completion. Preserve Rune
+    // focus traversal when no snippet stop, prefix or completion applies.
     // This focused callback runs before Rune traverses, unlike the app fallback.
     if ev.key == Key::Tab
-        && ev.mods == rune::Mods::default()
+        && (ev.mods == rune::Mods::default()
+            || ev.mods == (rune::Mods { shift: true, ..rune::Mods::default() }))
         && tx.focused() == Some("sql-editor-scroll")
         && state.sql.focused()
         && !state.result_focused
@@ -211,7 +212,9 @@ fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut
         && state.snippet_edit_owner().is_some()
         && state.query_editor_matches_connection()
         && state.catalog_completion_current()
-        && state.sql.try_accept_completion()
+        && (super::builtin_snippets::step(&mut state.sql, ev.mods.shift)
+            || (!ev.mods.shift && (super::builtin_snippets::expand_select_all(&mut state.sql)
+                || state.sql.try_accept_completion())))
     {
         tx.scroll_into_view_in("sql-editor-scroll", "sql-caret");
         return true;
