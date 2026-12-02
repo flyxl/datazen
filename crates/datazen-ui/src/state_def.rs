@@ -216,6 +216,7 @@ pub struct AppState {
     /// Which side of the selected table tab the workspace shows.
     pub table_view: TableView,
     /// The ER diagram's open schema, as (database, schema).
+    pub(crate) er_metadata: crate::views::er::metadata::State,
     pub er_schema: Option<(String, String)>,
     pub(crate) er_open_menu: crate::views::er::open_table::State,
     #[cfg(not(target_arch = "wasm32"))]
@@ -786,6 +787,7 @@ impl Default for AppState {
             desktop_connection: None,
             collapsed: std::collections::BTreeSet::new(),
             table_view: TableView::Data,
+            er_metadata: Default::default(),
             er_schema: None,
             er_open_menu: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]

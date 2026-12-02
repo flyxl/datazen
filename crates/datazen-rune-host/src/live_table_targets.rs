@@ -59,6 +59,15 @@ impl LiveTableTargets {
         self.export.get(database)?.get(relation)
     }
 
+    pub(super) fn sqlite_er_tables(&self, database: &str, schema: &str)
+        -> Option<std::collections::BTreeSet<&str>>
+    {
+        let relations = self.export.get(database)?;
+        Some(relations.iter().filter(|(identity, relation)|
+            identity.schema == schema && !relation.is_view && relation.physical_schema.is_none()
+        ).map(|(identity, _)| identity.name.as_str()).collect())
+    }
+
     pub fn resolve(&self, table: &str) -> Result<TableTarget, String> {
         match self.by_name.get(table) {
             Some(Some(target)) => Ok(target.clone()),
