@@ -1,5 +1,5 @@
 //! Shared native graph canvas: view model, geometry and gestures, with no SQL or database policy.
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
 use rune::{Color, El, Phase, Shape, Tx, canvas, col, row, text, tok::type_};
 
 pub const CARD_WIDTH: f32 = 200.0;
@@ -69,6 +69,8 @@ pub enum GraphAction {
     Select{node:String}, ToggleColumn{anchor:GraphAnchor}, RemoveNode{node:String},
     ActivateAnchor{anchor:GraphAnchor}, SelectEdge{edge:String}, Link{from:GraphAnchor,to:GraphAnchor},
     Move{node:String,position:GraphPoint}, Viewport{viewport:GraphViewport}, Measure{size:[f32;2]},
+    MeasureCanvas{rect:[f32;4]}, MeasureAnchor{anchor:GraphAnchor,rect:[f32;4]},
+    DragAnchor{from:GraphAnchor,phase:GraphDrag,point:[f32;2],distance:f32,available:Rc<[GraphAnchor]>},
     DragNode{node:String,position:GraphPoint,zoom:f32,phase:GraphDrag,delta:GraphPoint},
     DragViewport{viewport:GraphViewport,phase:GraphDrag,delta:GraphPoint},
 }
@@ -82,12 +84,14 @@ pub struct GraphPort<S:'static> { pub event:GraphEventHandler<S>, pub decorate_n
 
 #[derive(Default)]
 pub struct GraphInteraction {
-    owner:Option<u64>, size:[f32;2], drag:Option<DragOrigin>, pub armed:Option<GraphAnchor>,
+    owner:Option<u64>, size:[f32;2], canvas:[f32;4], anchors:HashMap<GraphAnchor,[f32;4]>,
+    drag:Option<DragOrigin>, pub armed:Option<GraphAnchor>,
 }
-enum DragOrigin { Node(String,GraphPoint,f32), Viewport(GraphViewport) }
+enum DragOrigin { Node(String,GraphPoint,f32), Viewport(GraphViewport), Anchor(GraphAnchor) }
 impl GraphInteraction {
     pub fn size(&self)->[f32;2] { self.size }
     pub fn reset(&mut self){*self=Self::default();}
+    pub fn gesture_active(&self)->bool{self.drag.is_some()}
     pub fn fit(&self,nodes:&[GraphNode])->GraphViewport { GraphViewport::fit(self.size,nodes) }
     /// Refuse stale gestures; the consumer supplies the current owner, not the captured owner.
     pub fn reduce(&mut self,current:u64,event:GraphEvent)->Option<GraphAction>{
@@ -95,13 +99,33 @@ impl GraphInteraction {
         if self.owner!=Some(current){self.reset();self.owner=Some(current);}
         match event.action {
             GraphAction::Measure{size}=>{self.size=size;None}
+            GraphAction::MeasureCanvas{rect}=>{self.canvas=rect;self.size=[rect[2],rect[3]];None}
+            GraphAction::MeasureAnchor{anchor,rect}=>{self.anchors.insert(anchor,rect);None}
+            GraphAction::DragAnchor{from,phase,point,distance,available}=>match phase {
+                GraphDrag::Begin=>{self.drag=Some(DragOrigin::Anchor(from));None}
+                GraphDrag::Move=>None,
+                GraphDrag::End|GraphDrag::Cancel=>{
+                    if !matches!(&self.drag,Some(DragOrigin::Anchor(active))if *active==from){return None;}
+                    self.drag=None;
+                    if phase==GraphDrag::Cancel||distance<4.0||!contains(self.canvas,point){return None;}
+                    let mut hits=available.iter().filter(|anchor| **anchor!=from
+                        && self.anchors.get(*anchor).is_some_and(|rect|contains(*rect,point)));
+                    let to=hits.next()?.clone();
+                    if hits.next().is_some(){return None;}
+                    self.armed=None;
+                    Some(GraphAction::Link{from,to})
+                }
+            },
             GraphAction::ActivateAnchor{anchor}=>match self.armed.take(){
                 Some(from) if from!=anchor=>Some(GraphAction::Link{from,to:anchor}),
                 Some(_)=>None, None=>{self.armed=Some(anchor);None}
             },
             GraphAction::DragNode{node,position,zoom,phase,delta}=>match phase {
                 GraphDrag::Begin=>{self.drag=Some(DragOrigin::Node(node,position,zoom));None}
-                GraphDrag::End=>{self.drag=None;None}
+                GraphDrag::End=>{
+                    if matches!(&self.drag, Some(DragOrigin::Node(id,_,_)) if *id==node) { self.drag=None; }
+                    None
+                }
                 phase=>{
                     let Some(DragOrigin::Node(id,origin,z))=&self.drag else{return None;};
                     if *id!=node{return None;}
@@ -112,7 +136,10 @@ impl GraphInteraction {
             },
             GraphAction::DragViewport{viewport,phase,delta}=>match phase {
                 GraphDrag::Begin=>{self.drag=Some(DragOrigin::Viewport(viewport));None}
-                GraphDrag::End=>{self.drag=None;None}
+                GraphDrag::End=>{
+                    if matches!(&self.drag, Some(DragOrigin::Viewport(_))) { self.drag=None; }
+                    None
+                }
                 phase=>{
                     let Some(DragOrigin::Viewport(origin))=self.drag.as_ref() else{return None;};
                     let mut viewport=*origin;
@@ -123,6 +150,10 @@ impl GraphInteraction {
             action=>Some(action),
         }
     }
+}
+
+fn contains([x,y,w,h]:[f32;4],[px,py]:[f32;2])->bool {
+    w>0.0 && h>0.0 && px>=x && px<=x+w && py>=y && py<=y+h
 }
 
 pub fn edge_points(view:&GraphView,edge:&GraphEdge)->Option<Vec<[f32;2]>> {
@@ -165,6 +196,10 @@ fn emit<S:'static>(h:&GraphEventHandler<S>,s:&mut S,tx:&mut Tx,owner:u64,action:
 /// This same Rune element tree serves mounted ER and Query Builder.
 pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPort<S>)->El {
     let owner=view.owner;let viewport=view.viewport;let prefix=&view.key_prefix;
+    let available:Rc<[GraphAnchor]>=view.nodes.iter().filter(|n|n.summary.is_none())
+        .flat_map(|node|node.columns.iter().filter(|column|column.linkable)
+            .map(move |column|GraphAnchor{node:node.id.clone(),column:Some(column.id.clone())}))
+        .collect::<Vec<_>>().into();
     let mut world=col().key(format!("{prefix}-diagram-world")).absolute(viewport.pan_x,viewport.pan_y)
         .origin(0.0,0.0).scale(viewport.zoom).w_full().h_full();
     for edge in &view.edges {
@@ -214,7 +249,9 @@ pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPo
             node:key.clone(),position:pos,zoom:viewport.zoom,phase:phase(d),delta:GraphPoint{x:d.dx,y:d.dy},
         }));
         if let Some(summary)=&n.summary {
-            card=card.child(row().px(8.0).h(ROW).child(text(summary.clone()).font(type_::LABEL).color(palette.muted)));
+            let status=if n.columns.is_empty(){"pending"}else{"collapsed"};
+            card=card.child(row().px(8.0).h(ROW).child(text(summary.clone())
+                .key(format!("{prefix}-{status}-{id}")).font(type_::LABEL).color(palette.muted)));
         }else{
             for(i,c)in n.columns.iter().enumerate() {
                 let anchor=GraphAnchor{node:id.clone(),column:Some(c.id.clone())};
@@ -232,10 +269,20 @@ pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPo
                     cell=cell.child(text(kind.clone()).font(type_::LABEL).color(palette.muted).truncate());
                 }
                 if c.linkable {
-                    let h=port.event.clone();let armed=view.armed.as_ref()==Some(&anchor);
+                    let h=port.event.clone();let paint=h.clone();let drag=h.clone();
+                    let armed=view.armed.as_ref()==Some(&anchor);
+                    let a=anchor.clone();let from=anchor.clone();let available=available.clone();
                     cell=cell.child(row().key(format!("{prefix}-anchor-{id}-{i}")).role("button")
                         .label(format!("Link {}.{}",n.title,c.label)).checked(armed).focusable(true)
-                        .child(text(if armed{"●"}else{"○"}).color(palette.accent))
+                        .size(22.0,ROW).center().child(text(if armed{"●"}else{"○"}).color(palette.accent))
+                        .on_drawn_layout_tx(move |s,rect,tx|{
+                            emit(&paint,s,tx,owner,GraphAction::MeasureAnchor{anchor:a.clone(),rect});
+                            tx.live_only();
+                        })
+                        .on_drag(move |s,d,tx|emit(&drag,s,tx,owner,GraphAction::DragAnchor{
+                            from:from.clone(),phase:phase(d),point:d.window_point(),
+                            distance:d.dx.hypot(d.dy),available:available.clone(),
+                        }))
                         .on_press_tx(move |s,tx|emit(&h,s,tx,owner,GraphAction::ActivateAnchor{anchor:anchor.clone()})));
                 }
                 card=card.child(cell);
@@ -248,14 +295,68 @@ pub fn render_graph<S:'static>(view:&GraphView,palette:GraphPalette,port:GraphPo
         .on_drag(move |s,d,tx|emit(&pan,s,tx,owner,GraphAction::DragViewport{
             viewport,phase:phase(d),delta:GraphPoint{x:d.dx,y:d.dy},
         }))
-        .on_drawn_layout_tx(move |s,[_,_,w,h],tx|emit(&measure,s,tx,owner,GraphAction::Measure{size:[w,h]}))
+        .on_drawn_layout_tx(move |s,rect,tx|{
+            emit(&measure,s,tx,owner,GraphAction::MeasureCanvas{rect});
+            tx.live_only();
+        })
         .on_wheel(move |s,e,tx|{
             let adjusted=if e.mods.cmd||e.mods.ctrl{viewport.zoom_at((-e.dy*0.003).exp(),e.x,e.y)}
                 else{GraphViewport{pan_x:viewport.pan_x-e.dx,pan_y:viewport.pan_y-e.dy,..viewport}};
             emit(&wheel,s,tx,owner,GraphAction::Viewport{viewport:adjusted});true
         })
         .on_magnify(move |s,e,tx|{
-            emit(&pinch,s,tx,owner,GraphAction::Viewport{viewport:viewport.zoom_at((e.delta).exp(),e.x,e.y)});true
+            emit(&pinch,s,tx,owner,GraphAction::Viewport{viewport:viewport.zoom_at(1.0+e.delta,e.x,e.y)});true
         })
         .child(world)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn node(id:&str,x:f32,y:f32)->GraphNode {
+        GraphNode { id:id.into(), title:id.into(), position:GraphPoint{x,y}, summary:None,
+            columns:vec![GraphColumn{id:"id".into(),label:"id".into(),kind:None,checked:None,linkable:true}],
+            selected:false,removable:false }
+    }
+    fn anchor(node:&str)->GraphAnchor { GraphAnchor{node:node.into(),column:Some("id".into())} }
+    #[test]
+    fn anchor_geometry_moves_with_card_and_ignores_forged_columns() {
+        let edges=vec![GraphEdge{id:"edge".into(),from:anchor("a"),to:anchor("b"),label:None,selected:false,selectable:false}];
+        let mut g=GraphView{owner:7,key_prefix:"test".into(),viewport:GraphViewport::default(),
+            nodes:vec![node("a",5.,2.),node("b",350.,12.)],edges,armed:None};
+        let old=edge_points(&g,&g.edges[0]).unwrap();
+        assert_eq!((old[0],*old.last().unwrap()),([205.,40.5],[350.,50.5]));
+        g.nodes[0].position.y+=80.;
+        let moved=edge_points(&g,&g.edges[0]).unwrap();
+        assert_eq!(moved[0],[205.,120.5]);
+        assert_eq!(moved.last(),old.last());
+        g.edges[0].from.column=Some("forged".into());
+        assert!(edge_points(&g,&g.edges[0]).is_none());
+    }
+    #[test]
+    fn fit_keeps_both_cards_visible_on_regular_and_narrow_canvases() {
+        let nodes=[node("a",0.,0.),node("b",550.,280.)];
+        for size in [[1000.,600.],[520.,400.]] {
+            let v=GraphViewport::fit(size,&nodes);
+            for n in &nodes {
+                let x=n.position.x*v.zoom+v.pan_x;let y=n.position.y*v.zoom+v.pan_y;
+                assert!(x>=0. && y>=0.);
+                assert!(x+CARD_WIDTH*v.zoom<=size[0] && y+n.height()*v.zoom<=size[1]);
+            }
+        }
+    }
+    #[test]
+    fn old_owner_cannot_move_or_end_current_drag_and_cancel_restores_origin() {
+        let mut r=GraphInteraction::default();
+        let at=GraphPoint{x:100.,y:30.};
+        let drag=|owner,phase| GraphEvent{owner,action:GraphAction::DragNode{node:"a".into(),
+            position:at,zoom:2.,phase,delta:GraphPoint{x:40.,y:20.}}};
+        assert_eq!(r.reduce(5,drag(5,GraphDrag::Begin)),None);
+        assert_eq!(r.reduce(5,drag(4,GraphDrag::End)),None);
+        assert!(r.gesture_active());
+        assert_eq!(r.reduce(5,drag(5,GraphDrag::Move)),Some(GraphAction::Move{
+            node:"a".into(),position:GraphPoint{x:120.,y:40.}}));
+        assert_eq!(r.reduce(5,drag(5,GraphDrag::Cancel)),Some(GraphAction::Move{node:"a".into(),position:at}));
+        assert!(!r.gesture_active());
+    }
 }

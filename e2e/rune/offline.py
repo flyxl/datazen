@@ -2789,6 +2789,34 @@ class OfflineJourneys:
                              within="er-diagram-stats")
         self.expect_rendered(stats, key="er-relationship-count", text=f"{links} 个已声明外键",
                              within="er-diagram-stats")
+        edge_key = "er-edge-inventory-0"
+        self.expect_rendered(stats, key=edge_key, within="er-canvas")
+        self.assertFalse(visible(stats, key="er-edge-inventory-1"), "a composite FK draws one line")
+
+        def geometry(snapshot, wanted):
+            return next(node["rect"] for node in snapshot["elements"]
+                        if node.get("key") == wanted and not node.get("exiting"))
+
+        drag = {**tap(6.2, "er-title-inventory"), "type": "drag", "dx": 45, "dy": 110, "dur": .7}
+        moved = self.replay([*opened, drag], until=8.1)
+        self.expect_rendered(moved, key=edge_key, within="er-canvas")
+        self.assertNotEqual(geometry(moved, edge_key), geometry(stats, edge_key),
+                            "edge path bounds move with its actual endpoint")
+        self.assertEqual(geometry(moved, "er-box-warehouse"), geometry(stats, "er-box-warehouse"))
+        self.assertNotEqual(geometry(moved, "er-box-inventory"), geometry(stats, "er-box-inventory"))
+        for theme in ("light", "dark"):
+            (self.root / "settings.json").write_text(
+                json.dumps({"ui": {"themeMode": theme, "language": "zh-CN"}}), encoding="utf-8")
+            fit = self.replay([*opened, tap(6.4, "er-diagram-fit-view")], until=8, size="960x640")
+            canvas = geometry(fit, "er-canvas")
+            for key in ("er-box-inventory", "er-box-warehouse", edge_key):
+                self.expect_rendered(fit, key=key, within="er-canvas")
+                x, y, w, h = geometry(fit, key)
+                self.assertGreaterEqual(x, canvas[0] - 2)
+                self.assertLessEqual(x + w, canvas[0] + canvas[2] + 2)
+                self.assertGreaterEqual(y, canvas[1] - 2)
+                self.assertLessEqual(y + h, canvas[1] + canvas[3] + 2)
+
 
         def states(node, expected_key):
             if node.get("key") == expected_key:
