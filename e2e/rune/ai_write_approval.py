@@ -73,7 +73,7 @@ class AiWriteApprovalJourney(native.NativeJourneys):
         worker.start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        endpoint = f"http://127.0.0.1:{server.server_port}"
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1"
         profile = [
             tap(.5, "rail-settings"), tap(1.3, "settings-nav-ai"), tap(2.0, "add-ai-model-button"),
             *fill(2.8, "ai-profile-form-name", "Local write approval fixture"),
@@ -94,7 +94,7 @@ class AiWriteApprovalJourney(native.NativeJourneys):
             *fill(4.6, INPUT, "Prepare the customer change for review."),
             key(5.4, "Enter"),
         ]
-        light = self.replay(opened, until=7.3, size="960x640")
+        light = self.replay(opened, until=7.3, size="960x640", snap=snapshot("ai-write-light"))
         self.assert_review(light)
         self.assertEqual(self.customer_ids(), [1, 2])
 
@@ -106,16 +106,17 @@ class AiWriteApprovalJourney(native.NativeJourneys):
         profile_json = json.loads(self.store.read_text())
         profile_json["connections"][0]["group"] = "preset:production"
         self.store.write_text(json.dumps(profile_json), encoding="utf-8")
-        protected = self.replay([*opened, tap(7.4, ALLOW)], until=8.3, size="960x640")
+        self.write_theme("dark")
+        protected = self.replay([*opened, tap(7.4, ALLOW)], until=8.3, size="960x640",
+                                snap=snapshot("ai-write-protected-dark"))
         self.assert_review(protected)
         self.expect_rendered(protected, key="ai-write-proposal-production-warning", within=DIALOG)
         self.assertEqual(self.customer_ids(), [1, 2])
         del profile_json["connections"][0]["group"]
         self.store.write_text(json.dumps(profile_json), encoding="utf-8")
 
-        self.write_theme("dark")
         applied = self.replay([*opened, key(7.3, "Tab"), key(7.6, "Enter")],
-                              until=8.9, size="960x640")
+                              until=8.9, size="960x640", snap=snapshot("ai-write-applied-dark"))
         self.assertFalse(visible(applied, key=DIALOG))
         self.expect_rendered(applied, key="ai-write-applied-receipt")
         self.assert_focused(applied, INPUT)
@@ -153,6 +154,10 @@ class AiWriteApprovalJourney(native.NativeJourneys):
 
 def fill(at, field, value):
     return [tap(at, field), key(at + .1, "a", cmd=True), {"t": at + .2, "type": "paste", "text": value}]
+
+
+def snapshot(name):
+    return native.ARTIFACTS / f"{name}.png" if native.ARTIFACTS else None
 
 
 def main():
