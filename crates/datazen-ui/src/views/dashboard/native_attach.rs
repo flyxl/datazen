@@ -3,8 +3,13 @@
 //! Workflow history store; no reruns and no copied row payload.
 use std::collections::BTreeMap;
 
-use datazen_ui_api::{NativeWorkflowDashboardBindError, NativeWorkflowDashboardTarget};
+use datazen_ui_api::{
+    ChartConfig, NativeQueryArtifact, NativeWorkflowDashboardBindError, NativeWorkflowDashboardTarget,
+};
 use rune::El;
+use rune_kit::{Button, ButtonVariant, ControlSize};
+
+use crate::{i18n::t, icons::ICON_GAUGE, ui::{dialog::focused_enter, kit::kit}, types::ResultView};
 
 use crate::{state_def::AppState, types::Section};
 use super::add_to_dashboard_dialog::{
@@ -17,10 +22,34 @@ struct SuccessfulRun {
     run_id: String,
 }
 
+#[derive(Clone)]
+struct QueryAttachment {
+    pane_id: u32,
+    result_id: u32,
+    artifact: NativeQueryArtifact,
+    title: String,
+    config: ChartConfig,
+}
+
+impl QueryAttachment {
+    fn is_current(&self, state: &AppState) -> bool {
+        state.active == Section::Workspace && crate::views::query_selected(state)
+            && state.tabs.selected().is_some_and(|pane| pane.id == self.pane_id)
+            && state.selected_query_result == Some(self.result_id)
+            && state.effective_result_view() == ResultView::Chart
+            && state.query_loading.is_none()
+            && state.query_result_tabs.iter().any(|tab| {
+                tab.id == self.result_id && tab.artifact.as_ref() == Some(&self.artifact)
+            })
+            && state.desktop.can_attach_native_query_dashboard(&self.artifact)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct AttachState {
     pub(crate) dialog: AddToDashboardState,
     run: Option<SuccessfulRun>,
+    query: Option<QueryAttachment>,
     // From the actual generation-gated native job, never inferred from
     // the newest history record or from a possibly duplicate workflow name.
     provenance: BTreeMap<String, String>,
@@ -63,6 +92,18 @@ impl AppState {
             workflow_id,
             run_id,
         });
+        self.load_dashboard_attach_choices();
+    }
+
+    fn open_query_dashboard(&mut self, source: QueryAttachment) {
+        if self.workflow_add_dashboard.dialog.open || !source.is_current(self) {
+            return;
+        }
+        self.workflow_add_dashboard.query = Some(source);
+        self.load_dashboard_attach_choices();
+    }
+
+    fn load_dashboard_attach_choices(&mut self) {
         self.workflow_add_dashboard.dialog.begin_open();
         match self.desktop.list_native_dashboard_boards() {
             Ok(boards) => {
@@ -79,6 +120,7 @@ impl AppState {
     pub fn close_add_to_dashboard(&mut self) {
         self.workflow_add_dashboard.dialog.close();
         self.workflow_add_dashboard.run = None;
+        self.workflow_add_dashboard.query = None;
     }
 
     fn fail_dashboard_attach(&mut self, error: &'static str) {
@@ -89,8 +131,7 @@ impl AppState {
 
     fn confirm_dashboard_attach(&mut self, choice: AddToDashboardTarget) {
         let dialog = &self.workflow_add_dashboard.dialog;
-        if self.active != Section::Workflows || !dialog.open || !dialog.can_confirm()
-            || choice != dialog.confirm() {
+        if !active(self) || !dialog.can_confirm() || choice != dialog.confirm() {
             return;
         }
         let target = match choice {
@@ -103,6 +144,27 @@ impl AppState {
             }
             AddToDashboardTarget::New { name } => NativeWorkflowDashboardTarget::New { name },
         };
+        if let Some(query) = self.workflow_add_dashboard.query.take() {
+            if !query.is_current(self) {
+                self.fail_dashboard_attach("dashboard.nativeAttachStaleQuery");
+                return;
+            }
+            match self.desktop.bind_native_query_dashboard(target, &query.artifact, &query.title, query.config) {
+                Ok(binding) => {
+                    self.close_add_to_dashboard();
+                    self.select_exact_dashboard(&binding.board.id);
+                }
+                Err(error) => {
+                    use NativeWorkflowDashboardBindError::*;
+                    self.fail_dashboard_attach(match error {
+                        BoardNotFound | CatalogChanged => "dashboard.nativeAttachBoardChanged",
+                        CaptureUnavailable => "dashboard.nativeAttachStaleQuery",
+                        _ => "dashboard.nativeAttachQuerySaveError",
+                    });
+                }
+            }
+            return;
+        }
         let captured = self.workflow_add_dashboard.run.take();
         let Some(captured) = captured.filter(|captured| {
             self.active_workflow_run_panel().is_some_and(|run| {
@@ -133,13 +195,52 @@ impl AppState {
     }
 }
 
+pub(crate) fn active(state: &AppState) -> bool {
+    state.workflow_add_dashboard.dialog.open
+        && matches!(state.active, Section::Workflows | Section::Workspace)
+}
+
+pub(crate) fn query_trigger(
+    state: &AppState,
+    config: &crate::components::chart::chart_canvas::ChartConfig,
+    dark: bool,
+) -> Option<El> {
+    let pane = state.tabs.selected()?;
+    let result_id = state.selected_query_result?;
+    let result = state.query_result_tabs.iter().find(|tab| tab.id == result_id)?;
+    let source = QueryAttachment {
+        pane_id: pane.id,
+        result_id,
+        artifact: result.artifact.clone()?,
+        title: pane.title.clone(),
+        config: super::query_result_chart::to_api_config(config),
+    };
+    if !source.is_current(state) || config.y_axes.is_empty() {
+        return None;
+    }
+    const KEY: &str = "query-add-to-dashboard";
+    let on_press = source.clone();
+    Some(focused_enter(
+        Button::new(t("query.addToDashboard")).variant(ButtonVariant::Ghost)
+            .control_size(ControlSize::Small).icon(&ICON_GAUGE)
+            .on_press(move |state: &mut AppState| state.open_query_dashboard(on_press.clone()))
+            .build(kit(dark)).key(KEY),
+        KEY.to_owned(),
+        move |state, _| state.open_query_dashboard(source.clone()),
+    ))
+}
+
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    AddToDashboardDialog::<AppState>::new("workflow-add-dashboard-dialog", &state.workflow_add_dashboard.dialog)
+    let key = if state.active == Section::Workspace {
+        "query-add-dashboard-dialog"
+    } else {
+        "workflow-add-dashboard-dialog"
+    };
+    AddToDashboardDialog::<AppState>::new(key, &state.workflow_add_dashboard.dialog)
         .on_close(AppState::close_add_to_dashboard)
         .on_select(|state, id| state.workflow_add_dashboard.dialog.select(&id))
         .on_begin_new(|state, epoch| {
-            state.active == Section::Workflows
-                && state.workflow_add_dashboard.dialog.begin_create_new_at(epoch)
+            active(state) && state.workflow_add_dashboard.dialog.begin_create_new_at(epoch)
         })
         .on_back_existing(|state| state.workflow_add_dashboard.dialog.back_to_existing())
         .on_toggle_picker(|state| state.workflow_add_dashboard.dialog.toggle_picker())

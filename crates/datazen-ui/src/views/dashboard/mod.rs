@@ -22,3 +22,4 @@ pub mod widget_editor_drawer;
 
 pub(crate) mod native_selected;
 pub(crate) mod native_attach;
+pub(crate) mod query_result_chart;

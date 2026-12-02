@@ -100,6 +100,11 @@ mod live_result_write;
 mod live_chart_export;
 #[path = "live_query_export.rs"]
 mod live_query_export;
+#[path = "live/query_dashboard.rs"]
+mod query_dashboard;
+#[cfg(test)]
+#[path = "live/query_dashboard_tests.rs"]
+mod query_dashboard_tests;
 #[path = "live_sqlite_script.rs"]
 mod live_sqlite_script;
 #[path = "live_sync.rs"]
@@ -732,6 +737,7 @@ pub struct LiveAdapter {
     /// The dashboard rows' file store (N13); the widget use case runs over
     /// it and the registry.
     dashboard_store: Arc<crate::dashboards::FileDashboardStore>,
+    query_dashboard: Arc<query_dashboard::QueryDashboard>,
     /// The profiles handle the runtime was assembled with (N13): the
     /// workflow and widget query paths carry the same config revision the
     /// runtime's sessions were opened with.
@@ -897,6 +903,8 @@ impl LiveAdapter {
         let worker_registry = Arc::clone(&registry);
         let worker_workflows = Arc::clone(&workflows);
         let worker_dashboard_store = Arc::clone(&dashboard_store);
+        let query_dashboard = Arc::new(query_dashboard::QueryDashboard::default());
+        let worker_query_dashboard = Arc::clone(&query_dashboard);
         let worker_prompt_data_dir = data_dir.to_path_buf();
         let saved_delete_supported = cfg!(unix) && file_repository.is_some();
         let connected_delete_owner = Arc::new(Mutex::new(None));
@@ -1700,6 +1708,7 @@ impl LiveAdapter {
                                 // in an otherwise complete retained artifact.
                                 let fully_displayed = execution_stats
                                     .is_none_or(|stats| stats.truncated_to.is_none());
+                                let dashboard_eligible = artifact.as_ref().is_some_and(|artifact| artifact.dashboard_eligible);
                                 let artifact = artifact.filter(|_| fully_displayed).zip(page.as_ref().ok())
                                     .filter(|(_, result)| !result.page.columns.is_empty())
                                     .map(|(artifact, result)| NativeQueryArtifact {
@@ -1710,6 +1719,9 @@ impl LiveAdapter {
                                         row_count: result.page.total_rows,
                                         writable_keys,
                                     });
+                                if let Some(source) = artifact.as_ref().filter(|source| dashboard_eligible && source.row_count > 0) {
+                                    worker_query_dashboard.remember(source, &sql);
+                                }
                                 HostAnswer::QueryPage { generation, page, execution_stats, artifact }
                             }
                         }
@@ -1778,6 +1790,7 @@ impl LiveAdapter {
             import_stash,
             import_next_handle: std::sync::atomic::AtomicU64::new(1),
             dashboard_store,
+            query_dashboard,
             profiles,
         }
     }
@@ -3673,6 +3686,9 @@ async fn run_query_observed(
         if let Some(write) = artifact.as_mut().and_then(|artifact| artifact.write.take()) {
             live_query_command::close_result_session(runtime, write.binding.handle).await;
         }
+    }
+    if let Some(artifact) = &mut artifact {
+        artifact.dashboard_eligible = single_read;
     }
     Ok((pages?, artifact))
 }
@@ -5686,6 +5702,29 @@ impl DesktopAdapter for LiveAdapter {
         self.dashboard_store.read_native_dashboard(self.workflows.store(), id)
     }
 
+    fn can_attach_native_query_dashboard(&self, source: &NativeQueryArtifact) -> bool {
+        self.query_dashboard.sql(source).is_some()
+    }
+
+    fn bind_native_query_dashboard(
+        &mut self,
+        target: datazen_ui_api::NativeWorkflowDashboardTarget,
+        source: &NativeQueryArtifact,
+        title: &str,
+        config: datazen_ui_api::ChartConfig,
+    ) -> Result<datazen_ui_api::NativeWorkflowDashboardBinding, datazen_ui_api::NativeWorkflowDashboardBindError> {
+        self.attach_query_dashboard(target, source, title, config)
+    }
+
+    fn read_native_dashboard_query_chart(
+        &self,
+        board_id: &str,
+        widget_id: &str,
+        workflow_id: &str,
+    ) -> Result<Arc<datazen_ui_api::NativeDashboardQueryChart>, datazen_ui_api::NativeDashboardCaptureError> {
+        self.dashboard_query_chart(board_id, widget_id, workflow_id)
+    }
+
     fn read_native_dashboard_capture(
         &self,
         board_id: &str,
@@ -6973,7 +7012,7 @@ mod tests {
         opened_sqlite_adapter(dir, "live.db", false)
     }
 
-    fn opened_sqlite_adapter(dir: &std::path::Path, filename: &str, read_only: bool) -> LiveAdapter {
+    pub(super) fn opened_sqlite_adapter(dir: &std::path::Path, filename: &str, read_only: bool) -> LiveAdapter {
         let database = dir.join(filename);
         create_sqlite_file(&database);
         let store_path = dir.join("connections.json");

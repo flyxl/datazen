@@ -265,6 +265,7 @@ async fn capture(
                 execution_id: execution.as_str().to_owned(),
                 artifact_id: artifact.as_str().to_owned(),
                 write: None,
+                dashboard_eligible: false,
             });
         }
         for index in 0..first.published_chunk_count.get() {
@@ -306,6 +307,7 @@ pub(super) struct PublishedQueryArtifact {
     pub execution_id: String,
     pub artifact_id: String,
     pub write: Option<WritableResult>,
+    pub dashboard_eligible: bool,
 }
 
 pub(super) struct WritableResult {

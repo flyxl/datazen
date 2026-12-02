@@ -11,6 +11,8 @@
 //! multi-tenant hosts; this store ignores it — the adapter only ever passes
 //! the one scope.
 
+mod native_query;
+
 use async_trait::async_trait;
 use datazen_ui_api::{
     NativeDashboardBoard, NativeDashboardCatalogError, NativeWorkflowDashboardBindError,
@@ -223,6 +225,8 @@ struct DashboardDocument {
     widgets: Vec<WidgetRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     workflow_captures: Vec<DashboardWorkflowCapture>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    query_captures: Vec<native_query::DashboardQueryCapture>,
 }
 
 /// The dashboard store: one JSON file of dashboard and widget rows. The
@@ -318,7 +322,7 @@ impl FileDashboardStore {
         }
         // Only persisted board and widget rows belong to one registry
         // snapshot. Release its lock before touching the workflow registry.
-        let (board, mut widgets, captures) = {
+        let (board, mut widgets, captures, query_widgets) = {
             let current = self.state.lock().map_err(|_| Error::Unavailable)?;
             if !Self::catalog_is_valid(&current) {
                 return Err(Error::InvalidCatalog);
@@ -331,7 +335,9 @@ impl FileDashboardStore {
             let captures = current.workflow_captures.iter().filter(|capture| capture.board_id == id)
                 .map(|capture| (capture.widget_id.clone(), capture.run_id.clone()))
                 .collect::<std::collections::HashMap<_, _>>();
-            (NativeDashboardBoard { id: board.id.clone(), name: board.name.clone() }, widgets, captures)
+            let query_widgets = current.query_captures.iter().filter(|capture| capture.board_id == id)
+                .map(|capture| capture.widget_id.clone()).collect::<HashSet<_>>();
+            (NativeDashboardBoard { id: board.id.clone(), name: board.name.clone() }, widgets, captures, query_widgets)
         };
         widgets.sort_by_key(|row| row.sort_order);
         let mut native_ids = std::collections::HashMap::new();
@@ -348,6 +354,8 @@ impl FileDashboardStore {
                 }
                 Some(record) if record.visibility == WorkflowVisibility::User
                     && row.view_mode == "table" => NativeDashboardWidgetSource::SavedWorkflowTable,
+                Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
+                    && query_widgets.contains(&row.id) => NativeDashboardWidgetSource::RetainedQueryChart,
                 Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
                     && id == DEFAULT_DASHBOARD_ID && row.view_mode == "chart"
                     && uuid::Uuid::parse_str(&row.id).is_ok()
@@ -391,6 +399,12 @@ impl FileDashboardStore {
                         && widgets.get(capture.widget_id.as_str()).is_some_and(|row| {
                             row.dashboard_id == capture.board_id && row.workflow_id == capture.workflow_id
                                 && row.view_mode == "table"
+                        })
+                }) && document.query_captures.iter().all(|capture| {
+                    linked.insert(capture.widget_id.as_str()) && capture.is_valid()
+                        && widgets.get(capture.widget_id.as_str()).is_some_and(|row| {
+                            row.dashboard_id == capture.board_id && row.workflow_id == capture.workflow_id
+                                && row.view_mode == "chart"
                         })
                 })
             }
@@ -611,7 +625,7 @@ fn known_dashboard_document(text: &str, require_empty: bool) -> bool {
     let Ok(serde_json::Value::Object(document)) = serde_json::from_str(text) else {
         return false;
     };
-    document.iter().all(|(key, value)| matches!(key.as_str(), "dashboards" | "widgets" | "workflow_captures")
+    document.iter().all(|(key, value)| matches!(key.as_str(), "dashboards" | "widgets" | "workflow_captures" | "query_captures")
         && value.as_array().is_some_and(|rows| !require_empty || rows.is_empty()))
 }
 
@@ -664,6 +678,7 @@ impl DashboardRepository for FileDashboardStore {
         document.dashboards.retain(|record| record.id != id);
         document.widgets.retain(|widget| widget.dashboard_id != id);
         document.workflow_captures.retain(|link| link.board_id != id);
+        document.query_captures.retain(|link| link.board_id != id);
         self.persist(&document)
     }
 
@@ -733,6 +748,10 @@ impl DashboardRepository for FileDashboardStore {
             link.widget_id != row.id || (link.board_id == row.dashboard_id
                 && link.workflow_id == row.workflow_id && row.view_mode == "table")
         });
+        document.query_captures.retain(|link| {
+            link.widget_id != row.id || (link.board_id == row.dashboard_id
+                && link.workflow_id == row.workflow_id && row.view_mode == "chart")
+        });
         self.persist(&document)
     }
 
@@ -744,6 +763,7 @@ impl DashboardRepository for FileDashboardStore {
         let mut document = self.state.lock().expect("the dashboard store lock");
         document.widgets.retain(|widget| widget.id != id);
         document.workflow_captures.retain(|link| link.widget_id != id);
+        document.query_captures.retain(|link| link.widget_id != id);
         self.persist(&document)
     }
 
@@ -1061,6 +1081,7 @@ mod native_first_board_tests {
             dashboards: vec![dashboard_rules::dashboard_to_record(&empty_dashboard("outside", "Foreign board"))],
             widgets: Vec::new(),
             workflow_captures: Vec::new(),
+            query_captures: Vec::new(),
         };
         let bytes = serde_json::to_vec(&foreign).unwrap();
         std::fs::write(&file, &bytes).unwrap();
@@ -1087,6 +1108,7 @@ mod native_dashboard_catalog_tests {
             ],
             widgets: Vec::new(),
             workflow_captures: Vec::new(),
+            query_captures: Vec::new(),
         };
         let bytes = serde_json::to_vec(&document).unwrap();
         std::fs::write(&path, &bytes).unwrap();
@@ -1123,6 +1145,7 @@ mod native_dashboard_catalog_tests {
             ],
             widgets: Vec::new(),
             workflow_captures: Vec::new(),
+            query_captures: Vec::new(),
         };
         let data = serde_json::to_vec(&document).unwrap();
         let unknown = br#"{"dashboards":[],"widgets":[],"unknown":["retain"]}"#;
@@ -1167,6 +1190,7 @@ mod native_dashboard_binding_tests {
             ],
             widgets: Vec::new(),
             workflow_captures: Vec::new(),
+            query_captures: Vec::new(),
         }
     }
 

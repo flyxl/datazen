@@ -24,8 +24,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 /// window keeps its plain layout.
 pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     let mut layer = Vec::new();
-    let attach_open = state.active == crate::types::Section::Workflows
-        && state.workflow_add_dashboard.dialog.open;
+    let attach_open = super::dashboard::native_attach::active(state);
     let dialog = if state.import_dialog_open {
         Some(import_dialog(state, theme, dark))
     } else if state.connection_dialog_open {

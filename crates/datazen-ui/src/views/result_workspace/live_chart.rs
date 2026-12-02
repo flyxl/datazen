@@ -167,7 +167,9 @@ impl ChartPipeline for QueryChartPipeline {
     }
 }
 
-pub(crate) fn build(state: &AppState, grid: &DataGrid, dark: bool, layer: &mut Vec<El>) -> El {
+pub(crate) fn build(
+    state: &AppState, grid: &DataGrid, dark: bool, layer: &mut Vec<El>,
+) -> (El, Option<El>) {
     let id = state.selected_query_result;
     let tab = state
         .query_result_tabs
@@ -330,13 +332,15 @@ pub(crate) fn build(state: &AppState, grid: &DataGrid, dark: bool, layer: &mut V
     let body = view.build(dark, &mut chart_layers);
     layer.extend(chart_layers);
     layer.append(&mut overlays.borrow_mut());
-    col()
+    let action = crate::views::dashboard::native_attach::query_trigger(state, &config, dark);
+    let surface = col()
         .key("result-chart")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .children(export_status(chart, dark))
-        .child(body)
+        .child(body);
+    (surface, action)
 }
 
 fn export_status(chart: &ChartState, dark: bool) -> Option<El> {

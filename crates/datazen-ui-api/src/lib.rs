@@ -1817,7 +1817,8 @@ pub struct WorkflowCsvTable {
 
 /// A successful, retained native query result. It refers to existing published
 /// data; saving this result must not reconnect or run its SQL again.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeQueryArtifact {
     pub execution_id: String,
     pub artifact_id: String,
@@ -2157,6 +2158,7 @@ pub enum NativeWorkflowDashboardBindError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeDashboardWidgetSource {
     SavedWorkflowTable,
+    RetainedQueryChart,
     LegacyDefaultChart { native_id: u64 },
     MissingWorkflow,
     UnsupportedWidget,
@@ -2177,6 +2179,12 @@ pub enum NativeDashboardCaptureError {
     NoLongerRetained,
     IdentityMismatch,
     NotTabular,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativeDashboardQueryChart {
+    pub config: ChartConfig,
+    pub table: dashboard_types::NativeWorkflowDashboardTable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -3337,6 +3345,30 @@ pub trait DesktopAdapter {
         _id: &str,
     ) -> Result<Option<NativeDashboardReadback>, NativeDashboardCatalogError> {
         Err(NativeDashboardCatalogError::Unsupported)
+    }
+
+    /// Whether this receipt names a supported, completed native query result.
+    fn can_attach_native_query_dashboard(&self, _source: &NativeQueryArtifact) -> bool {
+        false
+    }
+
+    fn bind_native_query_dashboard(
+        &mut self,
+        _target: NativeWorkflowDashboardTarget,
+        _source: &NativeQueryArtifact,
+        _title: &str,
+        _config: ChartConfig,
+    ) -> Result<NativeWorkflowDashboardBinding, NativeWorkflowDashboardBindError> {
+        Err(NativeWorkflowDashboardBindError::Unsupported)
+    }
+
+    fn read_native_dashboard_query_chart(
+        &self,
+        _board_id: &str,
+        _widget_id: &str,
+        _workflow_id: &str,
+    ) -> Result<std::sync::Arc<NativeDashboardQueryChart>, NativeDashboardCaptureError> {
+        Err(NativeDashboardCaptureError::Unavailable)
     }
 
     /// Read a retained exact original run for one persisted widget. This
