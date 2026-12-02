@@ -205,7 +205,7 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
         let columns = (((available + GAP) / (MIN + GAP)).floor() as usize).max(1);
         report = report.child(
             col().key(GRID).w_full().min_w(0.0).gap(GAP).equal_columns(columns)
-                .children(readback.widgets.iter().map(|widget| tile(state, id, widget, theme, k).min_w(0.0))),
+                .children(readback.widgets.iter().map(|widget| tile(state, id, widget, theme, dark, k).min_w(0.0))),
         );
     }
     let page = page.child(report);
@@ -242,7 +242,7 @@ fn expanded_chart(state: &AppState, chart: &ExpandedChart, title: &str, theme: t
             .child(body))
 }
 
-fn tile(state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, theme: tok::Theme, k: &Kit) -> El {
+fn tile(state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, theme: tok::Theme, dark: bool, k: &Kit) -> El {
     let mut tile = col().key(format!("dashboard-exact-widget-{}", widget.id))
         .w_full().gap(6.0).padding(8.0).radius(k.radius.md).fill(k.c.bg_base)
         .border(1.0, k.c.border_base)
@@ -273,6 +273,17 @@ fn tile(state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, t
                     k, "dashboard-exact-capture-read-error", "dashboard.nativeWorkflowCaptureError", true,
                 )),
             };
+        }
+        NativeDashboardWidgetSource::RetainedQueryChart => {
+            tile = tile.child(match state.desktop.read_native_dashboard_query_chart(board, &widget.id, &widget.workflow_id) {
+                Ok(chart) => super::query_result_chart::mount(&chart, dark),
+                Err(NativeDashboardCaptureError::NoLongerRetained) => notice(
+                    k, "dashboard-exact-query-result-expired", "dashboard.nativeQueryCaptureRemoved", false,
+                ),
+                Err(_) => notice(
+                    k, "dashboard-exact-query-result-error", "dashboard.nativeAttachStaleQuery", true,
+                ),
+            });
         }
         NativeDashboardWidgetSource::LegacyDefaultChart { native_id } => {
             // Preserve the old bars if already cached. An explicit request

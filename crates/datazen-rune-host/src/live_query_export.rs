@@ -48,76 +48,7 @@ pub(super) async fn save(
     {
         return Err(UNAVAILABLE.into());
     }
-    let context = crate::host_request_context();
-    let artifact_id = ArtifactId::new(source.artifact_id);
-    let first = runtime
-        .read_artifact_chunk(context, artifact_id.clone(), Counter::ZERO)
-        .await
-        .map_err(|_| UNAVAILABLE)?;
-    if !first.complete || first.published_chunk_count.get() == 0 {
-        return Err(UNAVAILABLE.into());
-    }
-    if first.published_byte_length.get() > MAX_BYTES {
-        return Err(TOO_LARGE.into());
-    }
-    let mut has_columns = false;
-    let mut rows = Vec::new();
-    for index in 0..first.published_chunk_count.get() {
-        let chunk = if index == 0 {
-            first.clone()
-        } else {
-            runtime
-                .read_artifact_chunk(context, artifact_id.clone(), Counter::new(index))
-                .await
-                .map_err(|_| UNAVAILABLE)?
-        };
-        if !chunk.complete || chunk.source.execution_id.as_str() != source.execution_id {
-            return Err(UNAVAILABLE.into());
-        }
-        if chunk.source.statement_index != source.statement_index {
-            continue;
-        }
-        let Some(output) = chunk.output else {
-            continue;
-        };
-        if output["kind"] == "statementMetadata" {
-            let columns = output["columns"].as_array().ok_or(UNAVAILABLE)?;
-            if columns.len() != source.columns.len()
-                || !columns
-                    .iter()
-                    .zip(&source.columns)
-                    .all(|(column, name)| column["name"].as_str() == Some(name.as_str()))
-            {
-                return Err(UNAVAILABLE.into());
-            }
-            has_columns = true;
-        } else if let Ok(chunk) = serde_json::from_value::<ResultChunk>(output) {
-            if chunk.statement_index != source.statement_index as usize {
-                return Err(UNAVAILABLE.into());
-            }
-            for row in chunk.rows {
-                if row.len() != source.columns.len() {
-                    return Err(UNAVAILABLE.into());
-                }
-                rows.push(
-                    row.into_iter()
-                        .map(|cell| {
-                            cell.map(serde_json::to_value)
-                                .transpose()
-                                .map(|cell| cell.unwrap_or_default())
-                        })
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(|_| UNAVAILABLE)?,
-                );
-                if rows.len() > source.row_count as usize {
-                    return Err(UNAVAILABLE.into());
-                }
-            }
-        }
-    }
-    if !has_columns || rows.len() != source.row_count as usize {
-        return Err(UNAVAILABLE.into());
-    }
+    let mut rows = retained_table(runtime, &source, source.row_count as usize).await?.rows;
     for edit in committed {
         let Some(column) = source.columns.iter().position(|name| name == &edit.column) else {
             return Err(UNAVAILABLE.into());
@@ -153,6 +84,103 @@ pub(super) async fn save(
     }
     crate::jobs::save_new_bytes(destination, &report)
         .map_err(|_| format!("Could not save the result. Choose a new writable .{extension} file."))
+}
+
+/// Read the exact original artifact with its ordinal columns. Readback uses
+/// the same ownership, integrity and size gates as the regular export.
+pub(super) async fn retained_table(
+    runtime: &RuntimeConnectionUseCases,
+    source: &datazen_ui_api::NativeQueryArtifact,
+    max_rows: usize,
+) -> Result<datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable, String> {
+    use datazen_ui_api::dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable};
+
+    let context = crate::host_request_context();
+    let artifact_id = ArtifactId::new(&source.artifact_id);
+    let first = runtime
+        .read_artifact_chunk(context, artifact_id.clone(), Counter::ZERO)
+        .await
+        .map_err(|_| UNAVAILABLE)?;
+    if !first.complete || first.published_chunk_count.get() == 0 {
+        return Err(UNAVAILABLE.into());
+    }
+    if first.published_byte_length.get() > MAX_BYTES {
+        return Err(TOO_LARGE.into());
+    }
+    let mut columns = None;
+    let mut rows = Vec::new();
+    let mut row_count = 0;
+    for index in 0..first.published_chunk_count.get() {
+        let chunk = if index == 0 {
+            first.clone()
+        } else {
+            runtime
+                .read_artifact_chunk(context, artifact_id.clone(), Counter::new(index))
+                .await
+                .map_err(|_| UNAVAILABLE)?
+        };
+        if !chunk.complete || chunk.source.execution_id.as_str() != source.execution_id {
+            return Err(UNAVAILABLE.into());
+        }
+        if chunk.source.statement_index != source.statement_index {
+            continue;
+        }
+        let Some(output) = chunk.output else {
+            continue;
+        };
+        if output["kind"] == "statementMetadata" {
+            let header = output["columns"].as_array().ok_or(UNAVAILABLE)?;
+            if header.len() != source.columns.len()
+                || !header
+                    .iter()
+                    .zip(&source.columns)
+                    .all(|(column, name)| column["name"].as_str() == Some(name.as_str()))
+            {
+                return Err(UNAVAILABLE.into());
+            }
+            columns = Some(header.iter().zip(&source.columns).map(|(field, name)| {
+                NativeWorkflowDashboardColumn {
+                    name: name.clone(),
+                    data_type: field["dataType"].as_str().unwrap_or_default().to_owned(),
+                    nullable: field["nullable"].as_bool().unwrap_or(true),
+                }
+            }).collect());
+        } else if let Ok(chunk) = serde_json::from_value::<ResultChunk>(output) {
+            if chunk.statement_index != source.statement_index as usize {
+                return Err(UNAVAILABLE.into());
+            }
+            for row in chunk.rows {
+                if row.len() != source.columns.len() {
+                    return Err(UNAVAILABLE.into());
+                }
+                row_count += 1;
+                if row_count > source.row_count as usize {
+                    return Err(UNAVAILABLE.into());
+                }
+                if rows.len() == max_rows {
+                    continue;
+                }
+                rows.push(
+                    row.into_iter()
+                        .map(|cell| {
+                            cell.map(serde_json::to_value)
+                                .transpose()
+                                .map(|cell| cell.unwrap_or_default())
+                        })
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| UNAVAILABLE)?,
+                );
+            }
+        }
+    }
+    if row_count != source.row_count as usize {
+        return Err(UNAVAILABLE.into());
+    }
+    Ok(NativeWorkflowDashboardTable {
+        columns: columns.ok_or(UNAVAILABLE)?,
+        rows,
+        truncated: row_count > max_rows,
+    })
 }
 
 fn valid_indexes(indexes: &[usize], len: usize) -> bool {

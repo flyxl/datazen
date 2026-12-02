@@ -179,10 +179,10 @@ pub(super) fn mount(
             state.set_result_view(view);
         }
     };
-    let surface = if view == ResultView::Chart {
+    let (surface, actions) = if view == ResultView::Chart {
         live_chart::build(state, grid, dark, layer)
     } else {
-        result_table_view::mount(
+        (result_table_view::mount(
             state,
             grid,
             theme,
@@ -190,7 +190,7 @@ pub(super) fn mount(
             elapsed_ms,
             truncated_to,
             adaptive_table,
-        )
+        ), native_query_export::trigger(state, dark))
     };
     let content = col()
         .w_full()
@@ -203,7 +203,7 @@ pub(super) fn mount(
         live_chart::available(grid),
         grid.total_rows() == 0,
         set_view,
-        native_query_export::trigger(state, dark),
+        actions,
         content,
         dark,
     )
