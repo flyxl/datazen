@@ -1,14 +1,14 @@
 //! Active ER metadata is a single scoped result, never the Structure cache.
 use crate::AppState;
 use datazen_ui_api::native_er_catalog::{Column, ForeignKey, Pending, Request, Table};
-use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::mpsc::TryRecvError};
+use std::{borrow::Cow, cell::Cell, collections::{BTreeMap, BTreeSet}, sync::mpsc::TryRecvError};
 
 #[derive(Default)]
 pub(crate) enum State {
     #[default]
     Legacy,
     Pending(Request, Pending),
-    Ready(Request, BTreeMap<String, Table>),
+    Ready(Request, BTreeMap<String, Table>, Cell<bool>),
     Unavailable,
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
             let epoch = request.epoch;
             let tables = request.tables.len();
             state.er_metadata = reply.result.ok().and_then(|result| complete(&request, result))
-                .map(|output| State::Ready(request, output)).unwrap_or(State::Unavailable);
+                .map(|output| State::Ready(request, output, Cell::new(false))).unwrap_or(State::Unavailable);
             #[cfg(not(target_arch = "wasm32"))]
             if matches!(state.er_metadata, State::Ready(..)) {
                 log_timing("ui_metadata_accepted", epoch, tables, 0);
@@ -86,7 +86,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
 
 pub(crate) fn current(state: &AppState, tables: &[String]) -> bool {
     match &state.er_metadata {
-        State::Ready(request, _) | State::Pending(request, _) => matches(state, request) && request.tables == tables,
+        State::Ready(request, _, _) | State::Pending(request, _) => matches(state, request) && request.tables == tables,
         State::Legacy => true,
         State::Unavailable => false,
     }
@@ -98,7 +98,7 @@ pub(crate) fn pending(state: &AppState) -> bool {
 
 pub(crate) fn table<'a>(state: &'a AppState, name: &str) -> Result<Option<Cow<'a, Table>>, ()> {
     match &state.er_metadata {
-        State::Ready(_, tables) => {
+        State::Ready(_, tables, _) => {
             tables.get(name).map(|table| Some(Cow::Borrowed(table))).ok_or(())
         }
         State::Pending(_, _) => Ok(None),
@@ -138,9 +138,9 @@ fn log_timing(phase: &str, epoch: u64, nodes: usize, elapsed_us: u128) {
 
 pub(crate) fn timing<T>(state: &AppState, phase: &str, nodes: usize, f: impl FnOnce() -> T) -> T {
     #[cfg(not(target_arch = "wasm32"))]
-    if let State::Ready(request, _) = &state.er_metadata {
+    if let State::Ready(request, _, sampled) = &state.er_metadata {
         use std::time::Instant;
-        if timing_enabled() {
+        if timing_enabled() && !sampled.replace(true) {
             let start = Instant::now();
             let result = f();
             log_timing(phase, request.epoch, nodes, start.elapsed().as_micros());
