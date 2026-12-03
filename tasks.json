@@ -11399,6 +11399,31 @@
       "manifestSha256": "9f355c2abd50eb1c7798948124947c928d0f6cf9e034962f8df0acffa33fdf67",
       "receiptSha256": "50c484dad6a2a667c721214c3f9079f64b26830b0ca78d593f3ca858922502da",
       "scope": "固定 React 5fc019e，隔离 EN Light 1440×900：仅挂载合成目标，接受五次合成目录读取及恰好一页明确的归档表格数据；随后守卫拒绝独立的非目录 execute_at_target 并退出 1，无禁止修改调用、外部请求拦截或 JS 异常记录。未验证 Detail、布局或字段，未启动 960，未执行 SQL、连接真实后端或写入；仅拦截证据，等级不变。"
+    },
+    "db-er-linux-c5d2a696-sqlite-main-declared-scoped-complete": {
+      "nativePublishedCommit": "c5d2a6960ae5b497af6fe439d2e98381f0a0b8ee",
+      "nativeElfSha256": "6e6a912f0a93c1f6b9818d10b69d7d9a3e39414860a40bfd232399b8b71ab0e7",
+      "reactReference": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "retainedNativeCommits": {
+        "independentTabAndMinimap": "39a05813effc84c06654ad49616c5000832b53ac",
+        "primaryNodeOpen": "372fbe1c037f42437056365b0cb5093b38dc65f3"
+      },
+      "scope": "Linux Native、SQLite main、声明外键：此定向范围浅色及深色验收完成，未将 DB.er 整体判为通过。真实只读合成库的数据库行菜单、空态、独立标签归属与保留、节点精确开表、复制名称、聚焦一跳、缩放/平移、图例与工具条均有定向证据，阶段性 React 对照使用实际挂载组件和合成边界；不要求算法或坐标逐像素一致。当前已发布提交对应的诊断 ELF 在浅色/深色 960×640 各真实挂载同一压力夹具的 200 张表、415 条声明外键和 1,415 列；完整集合无缺项、重复或混入，输入库及配置未修改，无 SQLite 附属文件。这不是新性能基准、正式包或其他驱动验收。剪贴板只用程序内隔离内存，旧导出响应只用回放，不声称 OS 剪贴板或 OS 文件选择器验收；Smart Prediction、真实用户数据和整项等级均未涉入。",
+      "stressFixtureSha256": "0de88288d68c739fcb7b76ef9d9b8cd0a5fe726bd977bc6b3e993fe4db3c6072",
+      "receiptSha256": {
+        "ownedTabDark": "d69bd61e725f7aadb994aa815b73e433e04558fbcc2bc3a124216a73c61257e8",
+        "ownedTabLight": "608d7a9ae9c6cfe27add1e07721bf4ae32eb5c78c2228941abae50d190a53b86",
+        "minimapDark": "c52d75141626d86008312ae0b88fe87cfe81d57c5d400400e908b84c95b70fbc",
+        "minimapLight": "e7e99af155135a5dc9a7ed1486e228209b699fb65023c03fd3a0b38625d0ae23",
+        "primaryNodeOpenDark": "568c7278515f1ffb8a512943043473a20abcb15fe3bb73e6568b8f5d8ea2bbed",
+        "primaryNodeOpenLight": "68f3ed264289aceaea3ed3a300a958984c25ae41fdae1aa09a586e414cb0b619",
+        "copyFocusDark": "1bd2de77a3a99d5052d94a14113fcab232f47951a7574d251d72a582f9e1fd76",
+        "copyFocusLight": "3ca6c36735a9a9a0de70cdb9f72ccaa9ad2b94c84dac8d1189529ef2a9c6e2fb",
+        "reactCopyFocusDark": "3f498edeb4c88d65725841fc9c5161cef3636e460adaac9c79563211fd9e86db",
+        "isolatedClipboard": "77844d51052e6565ea8fd4d407259b0b54583b7a7ba07bc8a1fe3195fd6b0070",
+        "staleExportReplay": "16d2680732dd16692a144073b6cc2dfa8c1f7c4a8c98c5c3f02ec265f6db9940",
+        "currentLargeGraphBothThemes": "ea0f9ab532632c84ccaa76c6e2bb50a8025e30d8d508b1deaf09576b75fbcb42"
+      }
     }
   },
   "tasks": [
@@ -11740,16 +11765,10 @@
       "dark": "after_light",
       "evidence": [
         "mac-er-readonly-14761d38-published",
-        "linux-sqlite-null-er-5a121d4c-published"
+        "linux-sqlite-null-er-5a121d4c-published",
+        "db-er-linux-c5d2a696-sqlite-main-declared-scoped-complete"
       ],
-      "notes": "历史发布版已实测从 SQLite ER 进入目标数据和结构，保持只读；画布、连线、缩放、布局和异常状态仍未验收。",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "er-linux-verification",
-          "scope": "Match React Copy Name and one-hop Focus this table in the owner-bound Rune SQLite ER node menu, preserving the ER tab and Query drafts."
-        }
-      }
+      "notes": "历史发布版已实测从 SQLite ER 进入目标数据和结构，保持只读；画布、连线、缩放、布局和异常状态仍未验收。"
     },
     {
       "id": "DB.objects",
