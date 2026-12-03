@@ -11527,6 +11527,18 @@
       "scopedJourneys": 2,
       "actualCutsPerTheme": 5,
       "scope": "Cloud Linux Native 浅深两主题各五项，均在真实工作表 Query Library → History 和两条隔离的只读 SQLite 连接中验证。成功和失败均归属于准确连接和数据库，重启后保留；恢复草稿不运行 SQL 或增加历史；主动重跑才增加一条；第二条连接历史保持空白。合成数据库未改且禁网络。诊断构建的工作表代码路径兼容，不是最新整包、React 对照、全局 R24、收藏、片段、其他驱动或整项通过。"
+    },
+    "linux-e342931-query-editor-indent-two-spaces-undo-both": {
+      "exactTask": "QUERY.editor",
+      "statusScope": "linux_native_diagnostic_indentation_undo_only",
+      "candidateProductCommit": "e342931d3234582cbf9231a9ceb0e6e3b312d1cb",
+      "validatedClaimCommit": "d751eb1e1fef6d21860925c4a5af599f8fb5e1bc",
+      "linuxDiagnosticELFSHA256": "c73d421e72e0063bdb2ced84839abb4df0d0dd372bb8948581e24e9505da181b",
+      "darkReceiptSHA256": "57996a7451045d102b4198ccdd222b44ba3c111191e74557422960309e6e82a2",
+      "lightReceiptSHA256": "141eabbc1407ee4406be3988bba8189c52be35aad2dac704d1af78d661c26e02",
+      "viewport": "960x640",
+      "actualCutsPerTheme": 4,
+      "scope": "Cloud Linux Native 浅深各四项，隔离的真实只读 SQLite 双工作表。焦点在编辑器时，Mod+] 仅给连续选中的两行各加两个空格；未缩进止于选区边界的第三行。一次 Undo 恢复原稿、选区及编辑器焦点；另一标签的中文草稿不受影响。没有执行 SQL、生成结果或历史，合成数据库未改。仅已核对兼容路径的诊断构建，未验证 React、软换行、IME、其他键位、正式包或整个编辑器。"
     }
   },
   "tasks": [
@@ -11956,16 +11968,10 @@
       "dark": "after_light",
       "evidence": [
         "stock-four-wiring-6225562-published",
-        "linux-c2c4008-query-editor-idle-hint-default-and-saved-ctrl"
+        "linux-c2c4008-query-editor-idle-hint-default-and-saved-ctrl",
+        "linux-e342931-query-editor-indent-two-spaces-undo-both"
       ],
-      "notes": "Linux 空白编辑器提示已实测默认 Ctrl+Enter、改绑 Ctrl+R；本证据不包含按键执行，也未覆盖完整编辑器、焦点、IME 或布局。 [开发进度，非验收] 2f51a26、6a59b81、840c457、8e19362：选择行、Home、垂直新增多光标和删除行已编译并发布。Mod+] 两空格缩进是独立源码候选 579287a，待编译。 50c942f：函数补全说明已编译并发布，不是参数提示。 [开发进度，非验收] Mod+] 两空格缩进后续已在 ef09410 编译发布，定向用例未跑。",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "query-editor-linux-verification",
-          "scope": "Verify focused Mod+] adds exactly two spaces to selected SQL lines and one Undo restores the original draft on Cloud Linux. No SQL execution; excludes soft wrap, IME, Settings, and other editor actions."
-        }
-      }
+      "notes": "Linux 空白编辑器提示已实测默认 Ctrl+Enter、改绑 Ctrl+R；本证据不包含按键执行，也未覆盖完整编辑器、焦点、IME 或布局。 [开发进度，非验收] 2f51a26、6a59b81、840c457、8e19362：选择行、Home、垂直新增多光标和删除行已编译并发布。Mod+] 两空格缩进是独立源码候选 579287a，待编译。 50c942f：函数补全说明已编译并发布，不是参数提示。 [开发进度，非验收] Mod+] 两空格缩进后续已在 ef09410 编译发布，定向用例未跑。"
     },
     {
       "id": "QUERY.wrap",
@@ -12407,7 +12413,14 @@
         "8ca698e9-set-browsing-default-table-sort-open-cancel",
         "linux-78ace76-settings-grid-density-dark-light-keyboard-restart"
       ],
-      "notes": "Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。"
+      "notes": "Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "settings-linux-verification",
+          "scope": "Verify the Settings Data Browsing Max Results chooser on Cloud Linux: focused keyboard open, Escape with no write, choose one preset, and restart persistence in a synthetic profile. Excludes Grid Density, all other settings, and SQL execution."
+        }
+      }
     },
     {
       "id": "SET.editor",
