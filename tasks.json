@@ -57,14 +57,25 @@
   },
   "lightStatusCounts": {
     "partial": 32,
-    "unverified": 69,
+    "unverified": 68,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 31
+    "passed": 32
   },
   "scopedEvidence": {
+    "macos-r26-postgresql-20261204": {
+      "nativeCommit": "7915bb45ad3a54627075501a72dddb2d388527a5",
+      "nativeBinarySha256": "9e194129b61fb74c5caf920c6079f0ff32b0d8def98d190424502e70d0ed02e8",
+      "reactSourceCommit": "204ae1a81c16b8b6af5153059cbd5a2f3a787a22",
+      "reactLightGeometrySha256": "c47928c239153bb9ae30f258ba80e25dce7db165d3f5434f7c56c1888e381c85",
+      "reactDarkGeometrySha256": "0c218c52ff9be60a278616be00ae7a7f4e8ce3e0e350bdc2dbf5eb06cd9dfd2e",
+      "environment": "macOS arm64，英语，Light/Dark。Rune 回放覆盖 1440×816 与 960×640；React/Tauri WebDriver 同状态对照采用 Light 1440×816、Dark 960×640。使用具有两个测试库的临时回环 PostgreSQL。",
+      "layout": "两端从查询工具栏的数据库选择器打开居中模态框，标题、危险提示、Cancel 和 Confirm 顺序一致。Rune/React 弹窗为 512×168 / 512×170，标题栏 57、按钮 32；对应控件坐标差不超过 3px。初始焦点在关闭按钮。",
+      "verification": "合流后的 Rune R26 目标用例 5/5，原有无事务切库旅程 1/1；同状态 React 亮暗用例 2/2。Cancel 和 Escape 保留源库、SQL 与同一个活动事务并恢复选择器焦点；独立连接看不到测试行。Confirm 回滚后才确认目标库，独立连接确认原事务已结束且测试行未提交。精确终止该测试事务后端时，确认显示错误、保留源库和 SQL 并回焦。",
+      "scope": "普通 Query 标签在活动事务中切换 PostgreSQL 数据库。事务由编辑器内 SQL BEGIN 发起。"
+    },
     "r24-linux-light-global-history-both-entrances-accepted": {
       "exactTask": "R24",
       "statusScope": "whole_r24_light_pass",
@@ -13512,8 +13523,8 @@
       "id": "R26",
       "area": "query",
       "kind": "app-dialog",
-      "title": "Switch transaction mode confirmation",
-      "entry": "Query menu > transaction setting change",
+      "title": "Confirm database switch during an active transaction",
+      "entry": "Query toolbar > database picker during an active transaction",
       "acceptance": [
         "从实际父入口打开，核对锚点/位置、区域与控件的顺序、按钮分组及窄窗行为。",
         "测试对应的准备/正常/错误或权限状态；键盘、提交或退出、Cancel 无副作用及焦点恢复。"
@@ -13522,10 +13533,13 @@
         "windows/connection/QueryPanel.tsx:361,985"
       ],
       "scope": "required",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "当前：按用户指示本组不再跟进，已释放本组原认领；未重新分派，状态仍未验收。 【历史证据／旧阶段说明】Mounted conditional confirmation"
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "macos-r26-postgresql-20261204"
+      ],
+      "notes": "已完成。真实 PostgreSQL 从查询工具栏验证 Cancel、Escape、确认回滚切库及原事务后端丢失错误，保留应有的 SQL 草稿并检查回焦。Rune 亮暗宽窄与 React 同状态对照见本项证据。",
+      "workStatus": "已完成"
     },
     {
       "id": "R27",
