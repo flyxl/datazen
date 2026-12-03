@@ -284,7 +284,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 let matches = alternate.matches_tx(ev, tx);
                 if matches || old_run {
                     if matches && !tx.key_repeat() && state.owns_query_execution_shortcut(tx) {
-                        state.run_query();
+                        state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor);
                     }
                     // A retired Mod+Enter must not reach the ordinary Enter
                     // handler (newline), and a held Mod+R must not re-run.
@@ -301,8 +301,12 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     .with(ChordMod::Shift)
                     .matches_tx(ev, tx)
                     && state.owns_results_rerun_shortcut(tx);
-                if !tx.key_repeat() && (state.owns_query_execution_shortcut(tx) || results_rerun) {
-                    state.run_query();
+                if !tx.key_repeat() {
+                    if results_rerun {
+                        state.run_query();
+                    } else if state.owns_query_execution_shortcut(tx) {
+                        state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor);
+                    }
                 }
                 // A reserved modified Enter is never an editor newline.
                 return true;
@@ -535,6 +539,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // the dialog is mounted at the app root, not inside a section.
     dirty = state.sync_ai_write_proposals() || dirty;
     dirty |= state.retire_invalid_query_snippet_menu();
+    dirty |= state.retire_stale_query_ask(tx);
     dirty |= state.retire_stale_query_favorite();
     dirty |= crate::views::installed_language_packs_live::poll_removal_hint(state, tx);
     dirty |= crate::data_grid::detail::poll(state, tx);

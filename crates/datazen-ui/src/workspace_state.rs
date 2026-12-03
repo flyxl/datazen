@@ -938,6 +938,14 @@ impl AppState {
     /// remain; unpinned prior tabs are kept for switching). A synchronous
     /// failure restores the previously selected result so the UI stays as it was.
     pub fn run_query(&mut self) {
+        self.run_query_with_canonical_policy(false);
+    }
+
+    pub(crate) fn run_query_ask_canonical(&mut self) {
+        self.run_query_with_canonical_policy(true);
+    }
+
+    fn run_query_with_canonical_policy(&mut self, canonical_only: bool) {
         if self.connect_loading.is_some() || !self.bind_query_editor_for_execution() {
             return;
         }
@@ -948,7 +956,14 @@ impl AppState {
         }
         let sql = match self
             .sql
-            .query_execution_text(|sql| self.desktop.editor_statement_ranges(sql))
+            .query_execution_text(|sql| {
+                let answer = self.desktop.editor_statement_ranges(sql);
+                if canonical_only {
+                    Some(crate::query_editor_tabs::execution_ask::canonical_ranges(sql, answer))
+                } else {
+                    answer
+                }
+            })
         {
             Ok(Some(sql)) => sql,
             Ok(None) => return,
