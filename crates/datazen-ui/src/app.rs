@@ -541,6 +541,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty = state.sync_ai_write_proposals() || dirty;
     dirty |= state.retire_invalid_query_snippet_menu();
     dirty |= state.retire_stale_query_ask(tx);
+    dirty |= state.poll_query_database_switch(tx);
     dirty |= state.retire_stale_query_favorite();
     dirty |= crate::views::installed_language_packs_live::poll_removal_hint(state, tx);
     dirty |= crate::data_grid::detail::poll(state, tx);

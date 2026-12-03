@@ -62,6 +62,7 @@ pub(super) async fn explain_query_observed(
         sql,
         None,
         false,
+        None,
         stop,
         note_execution,
         |output| {
@@ -92,6 +93,7 @@ pub(super) async fn consume_query_command(
     sql: &str,
     published_row_limit: Option<u32>,
     retain_writable: bool,
+    editor_handle: Option<&SessionHandle>,
     stop: &std::sync::atomic::AtomicBool,
     note_execution: impl Fn(bool),
     consume: impl FnMut(serde_json::Value) -> Result<(), String>,
@@ -111,17 +113,19 @@ pub(super) async fn consume_query_command(
         None
     };
     let receipt = async {
-        if let Some(handle) = &handle {
-            let session = runtime.get_session(&ctx, handle.clone()).await?;
+        if let Some(session_handle) = editor_handle.or(handle.as_ref()) {
+            let session = runtime.get_session(&ctx, session_handle.clone()).await?;
             let token = runtime
-                .issue_submission_token(&ctx, IdempotentOperation::ExecuteInSession, Some(handle))
+                .issue_submission_token(&ctx, IdempotentOperation::ExecuteInSession, Some(session_handle))
                 .await?;
-            input["verifyResultWrite"] = true.into();
+            if retain_writable && editor_handle.is_none() {
+                input["verifyResultWrite"] = true.into();
+            }
             runtime
                 .execute_in_session(
                     &ctx,
                     ExecuteInSessionRequest {
-                        handle: handle.clone(),
+                        handle: session_handle.clone(),
                         expected_context_revision: Some(session.context_revision),
                         call: CommandCall {
                             command: command.into(),
@@ -178,9 +182,39 @@ pub(super) async fn consume_query_command(
     result
 }
 
+pub(super) async fn open_for_editor(
+    runtime: &RuntimeConnectionUseCases,
+    target: &datazen_ui_api::NativeQueryDatabase,
+    editor: datazen::shared::id::EditorSessionId,
+) -> Result<SessionHandle, datazen::shared::error::ApiError> {
+    let ctx = crate::host_request_context();
+    open_query_session(
+        runtime,
+        ExecutionTarget::new(
+            ConnectionId::new(target.connection_id.clone()),
+            datazen::connection::domain::NamespaceTarget::new(
+                Some(target.database.clone()), None, None, Vec::new(),
+            ),
+        ),
+        OwnerRef::Editor { client_instance_id: ctx.client_instance_id.clone(), editor_session_id: editor },
+    ).await
+}
+
 async fn open_for_result(
     runtime: &RuntimeConnectionUseCases,
     target: ExecutionTarget,
+) -> Result<SessionHandle, datazen::shared::error::ApiError> {
+    let ctx = crate::host_request_context();
+    open_query_session(runtime, target, OwnerRef::ClientSession {
+        client_instance_id: ctx.client_instance_id.clone(),
+        purpose: "native-query-result".into(),
+    }).await
+}
+
+async fn open_query_session(
+    runtime: &RuntimeConnectionUseCases,
+    target: ExecutionTarget,
+    owner: OwnerRef,
 ) -> Result<SessionHandle, datazen::shared::error::ApiError> {
     let ctx = crate::host_request_context();
     let token = runtime
@@ -191,10 +225,7 @@ async fn open_for_result(
             ctx,
             OpenSessionRequest {
                 initial_target: target,
-                owner: OwnerRef::ClientSession {
-                    client_instance_id: ctx.client_instance_id.clone(),
-                    purpose: "native-query-result".into(),
-                },
+                owner,
                 idempotency_key: token.idempotency_key,
             },
         )

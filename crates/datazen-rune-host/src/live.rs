@@ -89,6 +89,7 @@ mod live_csv_import;
 mod live_prompts;
 #[path = "live_query_command.rs"]
 mod live_query_command;
+mod editor_transactions;
 #[path = "live_query_export.rs"]
 mod live_query_export;
 #[cfg(all(
@@ -365,6 +366,10 @@ enum HostJob {
     ReadGlobalQueryHistory {
         epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
         request: datazen_ui_api::GlobalQueryHistoryRequest,
+    },
+    EndEditorTransaction {
+        tab: u32,
+        confirmation: Option<editor_transactions::Confirmation>,
     },
     RunQuery {
         generation: u32,
@@ -687,6 +692,7 @@ impl QueuedSqlAdmission {
 /// session generation through the worker queue, even when names repeat.
 struct ScopedQueryOwner {
     session_generation: u32,
+    editor_tab: Option<u32>,
 }
 
 impl ScopedQueryOwner {
@@ -740,6 +746,7 @@ mod connection_share_export;
 mod folder_port;
 
 pub struct LiveAdapter {
+    editor_transactions: Arc<editor_transactions::Transactions>,
     #[cfg(target_os = "linux")]
     query_retention_reply: Option<(
         datazen_ui_api::native_query_retention::Owner,
@@ -1047,6 +1054,8 @@ impl LiveAdapter {
         let worker_service = Arc::new(ConnectionService::new(repository));
         let session = Arc::new(Mutex::new(LiveSession::default()));
         let worker_session = Arc::clone(&session);
+        let editor_transactions = Arc::new(editor_transactions::Transactions::default());
+        let worker_transactions = Arc::clone(&editor_transactions);
         let worker_runtime = Arc::clone(&runtime);
         let worker_profiles = Arc::clone(&profiles);
         let worker_settings = Arc::clone(&settings_document);
@@ -1267,6 +1276,10 @@ impl LiveAdapter {
                                     generation,
                                     result: Err("The query plan could not be prepared.".into()),
                                 },
+                                HostJob::EndEditorTransaction { confirmation, .. } => {
+                                    if let Some(request) = confirmation { let _ = request.reply.send(false); }
+                                    continue;
+                                }
                                 HostJob::RunQuery { generation, script: true, .. } => HostAnswer::QueryScriptPages {
                                     generation,
                                     pages: Err("the query worker did not start".into()),
@@ -1325,7 +1338,26 @@ impl LiveAdapter {
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     let current = live_result_write::attachment(&worker_session);
                     runtime.block_on(result_leases.prune(&worker_runtime, current.as_deref()));
+                    let attached_generation = worker_session.lock().ok()
+                        .filter(|live| live.is_open()).map(|live| live.generation);
+                    runtime.block_on(worker_transactions.prune(&worker_runtime, attached_generation));
                     let answer = match job {
+                        HostJob::EndEditorTransaction { tab, confirmation } => {
+                            if let Some(request) = confirmation {
+                                let current = worker_session.lock().is_ok_and(|live| {
+                                    live.generation == request.pin.generation
+                                        && live.allows_query_database(&request.pin.target)
+                                        && live.allows_query_database(&request.target)
+                                });
+                                let switched = current && runtime.block_on(worker_transactions.switch(
+                                    &worker_runtime, tab, request.pin, request.target,
+                                ));
+                                let _ = request.reply.send(switched);
+                            } else {
+                                runtime.block_on(worker_transactions.release(&worker_runtime, tab));
+                            }
+                            continue;
+                        }
                         #[cfg(target_os = "linux")]
                         HostJob::QueryRetention(owner, request, reply) => {
                             let _ = reply.send(query_retention.handle(&worker_query_history, owner, request));
@@ -1802,7 +1834,7 @@ impl LiveAdapter {
                             use std::sync::atomic::Ordering;
                             let error = if stop.load(Ordering::Acquire) {
                                 Some("The query was cancelled before execution.")
-                            } else if !session.allows(&worker_session) || owner.is_some_and(|owner| {
+                            } else if !session.allows(&worker_session) || owner.as_ref().is_some_and(|owner| {
                                 !worker_session.lock().is_ok_and(|live| {
                                     target.as_ref().is_some_and(|target| owner.allows(&live, target))
                                 })
@@ -1824,24 +1856,39 @@ impl LiveAdapter {
                                 continue;
                             }
                             let started = std::time::Instant::now();
-                            let output = runtime.block_on(run_query_observed(
-                                &worker_runtime,
-                                &worker_profiles,
-                                &worker_session,
-                                &sql,
-                                script,
-                                target.as_ref(),
-                                configured_limit,
-                                &stop,
-                                |terminal| {
-                                    let answer = if terminal {
-                                        HostAnswer::QueryTerminal { generation }
-                                    } else {
-                                        HostAnswer::QueryStopRejected { generation }
-                                    };
-                                    let _ = answer_tx.send(answer);
-                                },
-                            ));
+                            let output = runtime.block_on(async {
+                                let editor = owner.as_ref().and_then(|owner| {
+                                    Some((owner.editor_tab?, owner.session_generation, target.as_ref()?))
+                                });
+                                let pin = if let Some((tab, generation, target)) = editor {
+                                    worker_transactions.for_query(&worker_runtime, tab, generation, target, &sql).await?
+                                } else {
+                                    None
+                                };
+                                let output = run_query_observed(
+                                    &worker_runtime,
+                                    &worker_profiles,
+                                    &worker_session,
+                                    &sql,
+                                    script,
+                                    target.as_ref(),
+                                    configured_limit,
+                                    pin.as_ref().map(|pin| &pin.handle),
+                                    &stop,
+                                    |terminal| {
+                                        let answer = if terminal {
+                                            HostAnswer::QueryTerminal { generation }
+                                        } else {
+                                            HostAnswer::QueryStopRejected { generation }
+                                        };
+                                        let _ = answer_tx.send(answer);
+                                    },
+                                ).await;
+                                if let Some(((tab, _, _), pin)) = editor.zip(pin.as_ref()) {
+                                    worker_transactions.after_query(&worker_runtime, tab, pin).await;
+                                }
+                                output
+                            });
                             // N9: the executed statement lands in the history
                             // — success and failure alike, with its own
                             // timing. A failed history write never costs the
@@ -1946,13 +1993,18 @@ impl LiveAdapter {
                             }
                         }
                     };
+                    let attached_generation = worker_session.lock().ok()
+                        .filter(|live| live.is_open()).map(|live| live.generation);
+                    runtime.block_on(worker_transactions.prune(&worker_runtime, attached_generation));
                     if answer_tx.send(answer).is_err() {
                         break;
                     }
                 }
+                runtime.block_on(worker_transactions.prune(&worker_runtime, None));
             })
             .expect("the live job worker starts");
         Self {
+            editor_transactions,
             folders: None,
             connection_share_export: Default::default(),
             rename_repository: file_repository,
@@ -4010,6 +4062,7 @@ async fn run_query(
             false,
             None,
             None,
+            None,
             &stop,
             |_| {},
         )
@@ -4037,6 +4090,7 @@ async fn run_query_observed(
     script: bool,
     target: Option<&datazen_ui_api::NativeQueryDatabase>,
     configured_limit: Option<u32>,
+    editor_handle: Option<&datazen::execution::SessionHandle>,
     stop: &std::sync::atomic::AtomicBool,
     note_execution: impl Fn(bool),
 ) -> Result<
@@ -4096,7 +4150,8 @@ async fn run_query_observed(
     let probe = display_limit.and_then(|rows| rows.checked_add(1));
     let mut pages =
         live_sqlite_script::ResultPages::new(page_count, script, display_limit, single_read);
-    let retain = writable
+    let retain = editor_handle.is_none()
+        && writable
         && !script
         && datazen::execution::application::result_mapping::result_relation_candidate(sql)
             .is_some();
@@ -4109,6 +4164,7 @@ async fn run_query_observed(
         sql,
         probe,
         retain,
+        editor_handle,
         stop,
         note_execution,
         |output| pages.push(output),
@@ -5666,21 +5722,89 @@ impl DesktopAdapter for LiveAdapter {
         target: datazen_ui_api::NativeQueryDatabase,
         script: bool,
     ) -> bool {
-        let (owner, session) = {
-            let Ok(live) = self.session.lock() else {
-                return false;
-            };
-            if !live.allows_query_database(&target) {
-                return false;
-            }
+        let (owner, admission) = {
+            let Ok(live) = self.session.lock() else { return false; };
+            if !live.allows_query_database(&target) { return false; }
             (
-                ScopedQueryOwner {
-                    session_generation: live.generation,
-                },
+                ScopedQueryOwner { session_generation: live.generation, editor_tab: None },
                 QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live)),
             )
         };
-        self.enqueue_query(generation, sql, script, Some(target), Some(owner), session)
+        self.enqueue_query(generation, sql, script, Some(target), Some(owner), admission)
+    }
+
+    fn begin_owned_native_query(
+        &mut self,
+        tab: u32,
+        generation: u32,
+        sql: String,
+        target: datazen_ui_api::NativeQueryDatabase,
+        attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
+        script: bool,
+    ) -> bool {
+        let (target, owner, admission) = {
+            let Ok(live) = self.session.lock() else { return false; };
+            if let Some(attachment) = attachment.as_ref() {
+                if navigator_objects::attachment(&live).as_ref() != Some(attachment) {
+                    return false;
+                }
+            }
+            let Some(snapshot) = QueuedSqlAdmission::snapshot(&live) else { return false; };
+            if live.allows_query_database(&target) {
+                let owner = ScopedQueryOwner { session_generation: live.generation, editor_tab: Some(tab) };
+                (Some(target), Some(owner), QueuedSqlAdmission::ExactSql(Some(snapshot)))
+            } else if attachment.is_some()
+                && live.query_databases.is_none()
+                && live.connection.as_deref() == Some(target.connection_id.as_str())
+                && live.database.as_deref() == Some(target.database.as_str())
+            {
+                (None, None, QueuedSqlAdmission::ExactAsk {
+                    owner: snapshot, default_database: target.database,
+                })
+            } else {
+                return false;
+            }
+        };
+        self.enqueue_query(generation, sql, script, target, owner, admission)
+    }
+
+    fn native_query_transaction_open(&self, tab: u32, source: &datazen_ui_api::NativeQueryDatabase) -> bool {
+        let Some(pin) = self.editor_transactions.pin(tab) else { return false; };
+        self.session.lock().is_ok_and(|live| {
+            pin.generation == live.generation && &pin.target == source
+        })
+    }
+
+    fn rollback_native_query_for_switch(
+        &mut self,
+        tab: u32,
+        source: &datazen_ui_api::NativeQueryDatabase,
+        database: &str,
+    ) -> Option<std::sync::mpsc::Receiver<bool>> {
+        let pin = self.editor_transactions.pin(tab)?;
+        let target = datazen_ui_api::NativeQueryDatabase {
+            connection_id: source.connection_id.clone(),
+            database: database.to_owned(),
+        };
+        if &pin.target != source || !self.session.lock().is_ok_and(|live| {
+            live.generation == pin.generation && live.allows_query_database(&target)
+        }) {
+            return None;
+        }
+        let (reply, receive) = std::sync::mpsc::channel();
+        let confirmation = editor_transactions::Confirmation { pin, target, reply };
+        self.jobs.lock().ok()?.send(HostJob::EndEditorTransaction {
+            tab, confirmation: Some(confirmation),
+        }).ok()?;
+        Some(receive)
+    }
+
+    fn retire_native_query_transaction(&mut self, tab: u32) {
+        if self.editor_transactions.pin(tab).is_some() {
+            if let Ok(jobs) = self.jobs.lock() {
+                let _ = jobs.send(HostJob::EndEditorTransaction { tab, confirmation: None });
+            }
+        }
     }
 
     fn begin_native_query_ask(
@@ -5700,7 +5824,7 @@ impl DesktopAdapter for LiveAdapter {
                 (QueuedSqlAdmission::snapshot(&live), live.database.clone())
             else { return false; };
             let (target, owner) = if live.allows_query_database(&target) {
-                (Some(target), Some(ScopedQueryOwner { session_generation: live.generation }))
+                (Some(target), Some(ScopedQueryOwner { session_generation: live.generation, editor_tab: None }))
             } else if live.query_databases.is_none()
                 && live.connection.as_deref() == Some(target.connection_id.as_str())
                 && live.database.as_deref() == Some(target.database.as_str())
@@ -9971,7 +10095,7 @@ mod tests {
                     stop,
                     script: false,
                     target: Some(target.clone()),
-                    owner: Some(ScopedQueryOwner { session_generation }),
+                    owner: Some(ScopedQueryOwner { session_generation, editor_tab: None }),
                     configured_limit: None,
                 })
                 .unwrap();

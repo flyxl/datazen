@@ -502,6 +502,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     query_history::mount_menu(state, dark, layer);
     query_snippets_menu::mount(state, dark, layer);
     native_query_export::dialog(state, dark, layer);
+    crate::query_database_switch::mount(state, dark, layer);
     crate::query_editor_tabs::execution_ask::mount(state, dark, layer);
     super::result_workspace::live_write::preview(state, dark, layer);
     let mut main = col()
@@ -689,7 +690,7 @@ fn build_query_database_picker(
         })
         .on_close(|state: &mut AppState| state.query_database_picker_tab = None)
         .on_choose(move |state: &mut AppState, value: &str, _tx: &mut Tx| {
-            state.choose_query_database(tab, value);
+            state.choose_query_database(tab, value, _tx);
         });
     Some(select.build(kit(dark), layer))
 }
