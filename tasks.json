@@ -13295,7 +13295,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted conditional"
+      "notes": "Mounted conditional",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "query-linux-verification",
+          "scope": "Wire the Rune Query toolbar ordinary Run Ask chooser and bind one dispatch to the same Query tab, draft, and database session. Verify exact Current and Entire read-only execution, selection bypass, and zero dispatch on Cancel, Escape, and stale ownership with synthetic SQLite and the pinned React reference. Excludes R03, explicit Run Script, Run Selection, Results rerun, and Editor Pro."
+        }
+      }
     },
     {
       "id": "R29",
