@@ -113,11 +113,15 @@ fn has(rt: &Runtime<AuditState>, key: &str) -> bool {
 }
 
 fn text_of(rt: &Runtime<AuditState>, key: &str) -> String {
-    rt.elements()
-        .into_iter()
-        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
-        .and_then(|e| e.text)
-        .unwrap_or_default()
+    let elements = rt.elements();
+    let Some(root) = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)) else {
+        return String::new();
+    };
+    let path = format!("{}/", root.path);
+    elements.iter()
+        .filter(|e| !e.exiting && (e.path == root.path || e.path.starts_with(&path)))
+        .filter_map(|e| e.text.as_deref())
+        .collect::<Vec<_>>().join(" ")
 }
 
 fn settle(rt: &mut Runtime<AuditState>) {

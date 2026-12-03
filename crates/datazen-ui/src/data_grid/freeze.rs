@@ -738,6 +738,7 @@ mod tests {
             NativeTablePage, NativeTableRowCount};
         use rune::{Env, Runtime};
         let mut state = customer_table();
+        state.save_builtin_language("en");
         state.grid.load_native_table_page(&NativeTablePage {
             page: TablePage {
                 table: "customers".into(),
@@ -745,7 +746,7 @@ mod tests {
                 // A deliberately nonauthoritative display surrogate cannot power the modal.
                 rows: vec![vec!["1".into(), "[0,128,255]".into(), "sibling".into()]],
                 page: 0, page_size: 25, total_rows: 1, sort: None, filter: None,
-                primary_key: vec!["id".into()], read_only: Some("fixture".into()),
+                primary_key: vec!["id".into()], read_only: None,
             },
             column_types: vec!["INTEGER".into(), "BLOB".into(), "TEXT".into()],
             row_count: NativeTableRowCount::Exact(1), bounded_offset: false, applied_plan: None,
@@ -780,7 +781,7 @@ mod tests {
         for (key, expected) in [("detail-owned-field-0-scalar", "1"),
             ("detail-owned-field-1-binary-size", "3 bytes")] {
             assert!(rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key)
-                && e.text.as_deref() == Some(expected)));
+                && e.text.as_deref() == Some(expected)), "{key} should display {expected}");
         }
         middle(&mut rt, "detail-owned-field-1-binary-size");
         assert!(rt.find("table-detail-quick-look").is_some());
@@ -888,13 +889,13 @@ mod tests {
         state.grid.load_native_table_page(&NativeTablePage {
             page: TablePage {
                 table: "customers".into(), columns: vec!["id".into(), "memo".into()],
-                rows: vec![vec!["1".into(), raw.clone()]],
-                page: 0, page_size: 25, total_rows: 1, sort: None, filter: None,
+                rows: vec![vec!["1".into(), raw.clone()], vec!["2".into(), "second row ".repeat(25)]],
+                page: 0, page_size: 25, total_rows: 2, sort: None, filter: None,
                 primary_key: vec!["id".into()], read_only: None,
             },
             column_types: vec!["INTEGER".into(), "TEXT".into()],
-            row_count: NativeTableRowCount::Exact(1), bounded_offset: false, applied_plan: None,
-            cell_copy_kinds: vec![vec![Unsupported, Text]],
+            row_count: NativeTableRowCount::Exact(2), bounded_offset: false, applied_plan: None,
+            cell_copy_kinds: vec![vec![Unsupported, Text], vec![Unsupported, Text]],
         });
         let mut rt = Runtime::new(state, crate::view, (960.0, 640.0),
             Env { system_dark: false, scale: 1.0 });
@@ -924,6 +925,18 @@ mod tests {
         click(&mut rt, "table-detail-quick-look-cancel");
         rt.state.grid.set_editable(true);
         rt.invalidate(); rt.frame(0.0);
+        let (x, y) = rt.find("cell-1-1").expect("unselected memo cell");
+        rt.button_down(x, y, rune::PointerButton::Middle);
+        rt.frame(0.0);
+        rt.button_up(x, y, rune::PointerButton::Middle);
+        rt.frame(0.0); rt.settle_all(); rt.frame(0.0);
+        assert!(rt.find("table-cell-quick-look-editor").is_some());
+        assert!(rt.find("table-cell-quick-look-save").is_some());
+        assert_eq!(rt.state.grid.focus(), (0, 1));
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rt.settle_all(); rt.frame(0.0);
+        assert!(rt.find("table-cell-quick-look").is_none());
+        assert!(rt.state.grid.commit_batch().is_none());
         for via_escape in [false, true] {
             click(&mut rt, &opener);
             edit_click(&mut rt);

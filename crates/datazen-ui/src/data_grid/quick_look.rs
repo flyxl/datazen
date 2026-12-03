@@ -1,13 +1,11 @@
-//! R39 Detail Quick Look core for the owned SQLite Table Data route.
-//! No grid/menu/keyboard event or modal is registered by this module.
-#![allow(dead_code)] // The reviewed Detail owner will wire the handoff separately.
+//! Quick Look for the owned table grid and row detail routes.
 
-use rune::{col, text, El, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
+use rune::{col, text, text_input, El, TextEdit, TextStyle, Tx};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::{
     i18n::t,
-    ui::{dialog::Dialog, kit::kit},
+    ui::{dialog::{Dialog, focused_enter}, kit::kit},
     AppState,
     components::data_table::detail_panel::{OwnedValue, owned_quick_look_key},
 };
@@ -75,7 +73,7 @@ impl Live<'_> {
 
     pub(super) fn snapshot(&self) -> Snapshot { self.delivered.snapshot() }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn binary_bytes(&self) -> Option<&[u8]> {
         match self.delivered { Delivered::Binary(bytes) => Some(bytes), Delivered::Text(_) => None }
     }
@@ -178,6 +176,8 @@ pub(super) struct Look {
     payload: Snapshot,
     structured: Option<Structured>,
     edit: Option<TextEdit>,
+    pub(super) image: Option<super::quick_look_binary::PreviewImage>,
+    image_ready: bool,
 }
 
 impl Look {
@@ -207,21 +207,37 @@ impl Slot {
             Delivered::Text(raw) => classify(live.declared_type, raw)?,
             Delivered::Binary(_) => None,
         };
-        let edit = match (editable, &structured, live.delivered) {
-            (true, None, Delivered::Text(raw)) => Some(TextEdit::new(raw)),
+        let edit = match (editable, live.delivered) {
+            (true, Delivered::Text(raw)) => Some(TextEdit::new(raw)),
             _ => None,
+        };
+        let image = match live.delivered {
+            Delivered::Binary(bytes) => super::quick_look_binary::load_image(bytes),
+            Delivered::Text(_) => None,
         };
         self.serial = self.serial.checked_add(1)?;
         let ticket = Ticket(self.serial);
         self.value = Some(Look {
             ticket, owner: live.owner, column: live.column.to_owned(),
             declared_type: live.declared_type.to_owned(), payload: live.snapshot(), structured, edit,
+            image, image_ready: false,
         });
         Some(ticket)
     }
 
     pub(super) fn current(&self, live: &Live<'_>) -> Option<&Look> {
         self.value.as_ref().filter(|look| look.matches(live))
+    }
+
+    pub(super) fn poll_image(&mut self, tx: &mut Tx) -> bool {
+        let Some(look) = self.value.as_mut().filter(|look| !look.image_ready) else { return false };
+        let Some(preview) = &look.image else { return false };
+        if !preview.image.is_ready() {
+            tx.wake_after(std::time::Duration::from_millis(32));
+            return false;
+        }
+        look.image_ready = true;
+        true
     }
 
     pub(super) fn edit(
@@ -289,37 +305,50 @@ pub(super) fn mount<S: 'static>(
     request_close: impl Fn(&mut S, Ticket, &mut Tx) + Clone + 'static,
     send_intent: impl Fn(&mut S, Ticket, Intent) + Clone + 'static,
     editable: bool, save_enabled: bool,
-    edit_target: impl for<'a> Fn(&'a mut S, Ticket) -> &'a mut TextEdit + 'static,
-    request_save: impl Fn(&mut S, Ticket, &mut Tx) + 'static,
+    edit_target: impl for<'a> Fn(&'a mut S, Ticket) -> &'a mut TextEdit + Clone + 'static,
+    request_save: impl Fn(&mut S, Ticket, &mut Tx) + Clone + 'static,
     export_supported: bool, export_binary: bool,
     export_feedback: Option<&'static str>,
-    request_binary: impl Fn(&mut S, Ticket, &mut Tx) + 'static,
+    request_binary: impl Fn(&mut S, Ticket, &mut Tx) + Clone + 'static,
 ) -> bool {
     let Some(look) = slot.current(live) else { return false; };
     let ticket = look.ticket();
     let modal = modal_key(look.owner.field.source);
-    let k = kit(dark);
+    let mut appearance = kit(dark).clone();
+    appearance.c.bg_base = appearance.c.surface_weak;
+    appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
+    appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
+    let k = &appearance;
     let on_cancel = request_close.clone();
     let plain = |raw: &str| col().w_full().min_w(0.0).padding(12.0)
-        .radius(6.0).fill(k.c.bg_deep).border(1.0, k.c.border_base)
+        .radius(9.0).fill(k.c.surface_base).border(1.0, k.c.border_base)
         .child(text(raw.to_owned()).key(format!("{modal}-content"))
             .min_w(0.0).font(k.ty.mono).color(k.c.text_base).wrap());
     let edit = look.edit.as_ref().filter(|_| editable);
     let body = if let Some(edit) = edit {
-        TextArea::new(edit).width(None).rows(12).max_height(280.0)
-            .label(look.column.clone())
-            .on_edit(move |state: &mut S| edit_target(state, ticket))
-            .build(&k).key(format!("{modal}-editor"))
+        let newline = edit_target.clone();
+        col().key(format!("{modal}-editor")).w_full().h(224.0)
+            .radius(9.0).fill(k.c.surface_base).border(1.0, k.c.border_base)
+            .focus_within_ring(1.0, -1.0, k.c.border_focus).scroll_xy()
+            .child(text_input(edit, TextStyle::new(12.0, 400.0).mono().lh(16.0))
+                .key("input").label(look.column.clone()).w_full().min_h(222.0).padding(12.0)
+                .color(k.c.text_base).caret(k.c.text_base, k.selection())
+                .on_edit(move |state: &mut S| edit_target(state, ticket))
+                .on_submit(move |state: &mut S, _| newline(state, ticket).insert("\n")))
     } else { match &look.structured {
         Some(view) => view.render(dark, &format!("{modal}-json"), move |state, intent| send_intent(state, ticket, intent)),
         None => match &look.payload {
             Snapshot::Text(raw) => plain(raw),
             Snapshot::Binary(bytes) => {
-                let save = export_supported.then(|| Button::new(t("detail.binarySaveFile"))
-                    .variant(ButtonVariant::Ghost).control_size(ControlSize::Regular)
-                    .disabled(!export_binary).build(&k).key(format!("{modal}-binary-save"))
-                    .on_press_tx(move |state: &mut S, tx| request_binary(state, ticket, tx)));
-                let Some(body) = super::quick_look_binary::render(bytes, &format!("{modal}-binary"), dark, save)
+                let save = export_supported.then(|| {
+                    modal_button(k, format!("{modal}-binary-save"), t("detail.binarySaveFile"),
+                        ButtonVariant::GhostMuted, !export_binary,
+                        move |state, tx| request_binary(state, ticket, tx))
+                        .h(24.0).px(8.0)
+                });
+                let Some(body) = super::quick_look_binary::render(
+                    bytes, &format!("{modal}-binary"), dark, save, look.image.as_ref(),
+                )
                 else { return false; };
                 body.children(export_feedback.map(|message| text(t(message).to_owned()).role("status")
                     .key(format!("{modal}-binary-save-status"))))
@@ -328,24 +357,37 @@ pub(super) fn mount<S: 'static>(
     }};
     // Fit small hex payloads; allow the inner 360pt hex viewport to
     // reach its own cap without the generic outer body cropping it first.
-    let max_body = if matches!(&look.payload, Snapshot::Binary(_)) { 424.0 } else { 280.0 };
+    let max_body = if matches!(&look.payload, Snapshot::Binary(_)) { 467.0 } else { 280.0 };
     let mut dialog = Dialog::new(modal, &look.column)
         .open(true).open_epoch(ticket.0).fit().width(672.0).body_max_height(max_body)
+        .header_pad((21.0, 18.0)).body_pad((21.0, 17.0))
+        .footer_pad((21.0, 12.0)).footer_height(61.0)
         .description(format!("{} · {}", t("detail.quickLook"), look.declared_type))
         .child(body)
-        .footer(Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::ExtraLarge)
-            .build(&k).key(format!("{modal}-cancel"))
-            .on_press_tx(move |state: &mut S, tx| on_cancel(state, ticket, tx)))
+        .footer(modal_button(k, format!("{modal}-cancel"), t("common.cancel"),
+            ButtonVariant::Outline, false, move |state, tx| on_cancel(state, ticket, tx)))
         .on_close_tx_with_focused_enter(move |state: &mut S, tx| request_close(state, ticket, tx));
     if edit.is_some() {
-        dialog = dialog.footer(Button::new(t("detail.save")).variant(ButtonVariant::Submit)
-            .disabled(!save_enabled).control_size(ControlSize::ExtraLarge)
-            .build(&k).key(format!("{modal}-save"))
-            .on_press_tx(move |state: &mut S, tx| request_save(state, ticket, tx)));
+        dialog = dialog.footer(modal_button(k, format!("{modal}-save"), t("detail.save"),
+            ButtonVariant::Submit, !save_enabled, move |state, tx| request_save(state, ticket, tx)));
     }
-    dialog.build(&k, layer);
+    dialog.build(k, layer);
     true
+}
+
+fn modal_button<S: 'static>(
+    k: &Kit, key: String, label: &str, variant: ButtonVariant, disabled: bool,
+    activate: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+) -> El {
+    let label_text = label.to_owned();
+    let button = Button::new(label)
+        .variant(variant).disabled(disabled).control_size(ControlSize::Large)
+        .label_with(move |_, ink| text(label_text).font(TextStyle::new(13.0, 600.0).lh(20.0)).color(ink))
+        .build(k).key(key.clone()).h(36.0).px(18.0).radius(9.0);
+    if disabled {
+        return button;
+    }
+    focused_enter(button.on_press_tx(activate.clone()), key, activate)
 }
 
 #[cfg(test)]

@@ -2548,7 +2548,7 @@ impl NativeNewQueryShortcut {
 
 /// Validate the actual POSIX picker spelling before Path components can
 /// normalize a trailing slash or '/.'. The chosen leaf must not be rewritten.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn is_owned_binary_picker_destination(path: &std::path::Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
     let Some(rest) = path.as_os_str().as_bytes().strip_prefix(b"/") else {

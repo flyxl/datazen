@@ -61,7 +61,7 @@ pub(super) fn row_action(pack: &NativeInstalledLanguagePack, active: bool, dark:
     let open = move |state: &mut AppState, tx: &mut Tx| {
         let preview = &mut state.language_pack_preview;
         if preview.pending.is_some()
-            || preview.review.is_some()
+            || preview.install.is_open()
             || preview.removal.pending.is_some()
         {
             return;

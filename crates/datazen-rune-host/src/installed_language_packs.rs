@@ -277,7 +277,9 @@ fn inspect_picked(
         code: review.manifest.code,
         label: review.manifest.label,
         version: review.manifest.version,
+        author: review.manifest.author,
         messages: review.domains.iter().map(|domain| domain.message_count).sum(),
+        domains: review.domains.into_iter().map(|domain| (domain.domain, domain.message_count)).collect(),
         sha256: hash,
     }, bytes))
 }

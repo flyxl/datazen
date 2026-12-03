@@ -1,11 +1,13 @@
-//! One explicitly selected destination. Linux only: anonymous staging in
-//! the selected directory and atomic no-clobber publication as its leaf.
+//! One explicitly selected destination with atomic no-clobber publication.
 use datazen_ui_api::{is_owned_binary_picker_destination, NativeBinaryFileSaveOutcome as Outcome, NATIVE_BINARY_PREVIEW_CELL_BYTES};
-use rustix::fs::{linkat, open, openat, AtFlags, Mode, OFlags, CWD};
+use rustix::fs::{open, openat, Mode, OFlags};
 use std::{
-    fs::{self, File}, io::{self, Write}, os::fd::AsRawFd,
+    ffi::OsStr, fs::File, io::{self, Write},
     path::{Component, Path, PathBuf}, sync::mpsc::{self, Receiver},
 };
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 pub(crate) fn start(destination: PathBuf, bytes: Vec<u8>) -> io::Result<Receiver<Outcome>> {
     if !is_owned_binary_picker_destination(&destination) || bytes.len() > NATIVE_BINARY_PREVIEW_CELL_BYTES
@@ -20,8 +22,30 @@ pub(crate) fn start(destination: PathBuf, bytes: Vec<u8>) -> io::Result<Receiver
     Ok(receive)
 }
 
+#[cfg(target_os = "linux")]
 fn fd_path(file: &File) -> PathBuf {
+    use std::os::fd::AsRawFd;
     PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+
+#[cfg(target_os = "linux")]
+fn verify_directory(file: &File, expected: &Path) -> io::Result<()> {
+    if std::fs::read_link(fd_path(file))? == expected {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::InvalidInput.into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn verify_directory(file: &File, expected: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = rustix::fs::getpath(file)?;
+    if path.as_bytes() == expected.as_os_str().as_bytes() {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::InvalidInput.into())
+    }
 }
 
 fn publish(path: &Path, bytes: &[u8]) -> io::Result<Outcome> {
@@ -37,30 +61,36 @@ fn publish(path: &Path, bytes: &[u8]) -> io::Result<Outcome> {
         }
     }
     let parent_fd = File::from(fd);
-    let parent_link = fd_path(&parent_fd);
-    if fs::read_link(&parent_link)? != parent {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+    verify_directory(&parent_fd, parent)?;
+    publish_in(&parent_fd, parent, leaf, bytes)?;
+    Ok(if parent_fd.sync_all().is_ok() { Outcome::Saved } else { Outcome::PublishedDurabilityUnknown })
+}
+
+#[cfg(target_os = "linux")]
+fn publish_in(parent_fd: &File, parent: &Path, leaf: &OsStr, bytes: &[u8]) -> io::Result<()> {
+    use rustix::fs::{linkat, AtFlags, CWD};
 
     // O_TMPFILE never exposes a partially-written name. No named-temp
     // fallback, no racy cleanup and no filesystem type assumption.
-    let mut file = File::from(openat(&parent_fd, ".", OFlags::WRONLY | OFlags::TMPFILE |
+    let mut file = File::from(openat(parent_fd, ".", OFlags::WRONLY | OFlags::TMPFILE |
         OFlags::CLOEXEC, Mode::RUSR | Mode::WUSR)?);
     file.write_all(bytes)?;
     file.sync_all()?;
-    if fs::read_link(&parent_link)? != parent {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+    verify_directory(parent_fd, parent)?;
     // Publish into the same verified directory inode; a concurrent rename
     // after validation could move that inode, never redirect us to a
     // replacement at the old path. Atomic no-clobber applies to its leaf.
-    linkat(CWD, fd_path(&file), &parent_fd, leaf, AtFlags::SYMLINK_FOLLOW)?;
-    Ok(if parent_fd.sync_all().is_ok() { Outcome::Saved } else { Outcome::PublishedDurabilityUnknown })
+    linkat(CWD, fd_path(&file), parent_fd, leaf, AtFlags::SYMLINK_FOLLOW)?;
+    Ok(())
 }
+
+#[cfg(target_os = "macos")]
+use macos::publish_in;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::os::unix::fs::symlink;
 
     // Run only in a deliberately admitted synthetic temp filesystem with

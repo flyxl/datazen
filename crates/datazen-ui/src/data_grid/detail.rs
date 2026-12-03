@@ -2,7 +2,11 @@
 use std::{cell::RefCell, rc::Rc};
 use rune::{El, Tx};
 
-use super::{freeze::{header_lease, HeaderLease}, quick_look::{self, FieldOwner, Source, Ticket}};
+use super::{
+    freeze::{header_lease, HeaderLease},
+    model::QuickLookWrite,
+    quick_look::{self, FieldOwner, Source, Ticket},
+};
 use crate::{
     components::data_table::detail_panel::{owned_quick_look_key, DetailPanel, DetailPanelState, OwnedField},
     AppState,
@@ -18,11 +22,11 @@ pub(crate) struct TableDetail {
     detached_look_edit: rune::TextEdit,
     look: quick_look::Slot,
     look_field: Option<FieldOwner>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     picker: Option<Ticket>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     binary_write: Option<(Ticket, std::sync::mpsc::Receiver<datazen_ui_api::NativeBinaryFileSaveOutcome>)>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     binary_feedback: Option<(Ticket, &'static str)>,
     grid_focus: Option<HeaderLease>,
     retired_modal: Option<&'static str>,
@@ -31,7 +35,7 @@ pub(crate) struct TableDetail {
 
 impl TableDetail {
     fn retire_look(&mut self) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             self.picker = None;
             self.binary_feedback = None;
@@ -156,9 +160,9 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             tx.blur();
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     { retired |= poll_binary(state, tx); }
-    retired
+    retired | state.table_detail.look.poll_image(tx)
 }
 
 fn search_target(state: &mut AppState, lease: HeaderLease, serial: u64) -> &mut DetailPanelState {
@@ -201,23 +205,35 @@ pub(crate) fn blocks_grid_keys(state: &AppState) -> bool {
         .is_some_and(|live| state.table_detail.look.current(&live).is_some())
 }
 
-fn can_edit(
+fn write_origin(
     state: &AppState, field: FieldOwner, replacement: Option<&str>,
-) -> bool {
-    if current_field(state, field).is_none() || !state.desktop.supports_native_cell_preview() {
-        return false;
+) -> Option<QuickLookWrite> {
+    let lease = current_field(state, field)?;
+    if !state.desktop.supports_native_cell_preview() {
+        return None;
     }
-    if !matches!(field.source, Source::Detail)
-        && (state.grid.focus() != (field.row, field.raw) || state.grid.selected_row().is_some())
-    {
-        return false;
-    }
-    let Some((row, revision)) = state.grid.detail_row_owner() else { return false; };
-    if row != field.row { return false; }
-    let Some(name) = state.grid.column_name(field.raw) else { return false; };
+    quick_look::live(&state.grid, lease, field)?;
+    let origin = if matches!(field.source, Source::GridMiddle { .. }) {
+        QuickLookWrite::Clicked
+    } else {
+        if !matches!(field.source, Source::Detail)
+            && (state.grid.focus() != (field.row, field.raw) || state.grid.selected_row().is_some())
+        {
+            return None;
+        }
+        let (row, revision) = state.grid.detail_row_owner()?;
+        if row != field.row { return None; }
+        QuickLookWrite::Selected(revision)
+    };
+    let name = state.grid.column_name(field.raw)?;
     let crate::components::data_table::detail_panel::OwnedValue::Text(text) =
-        state.grid.detail_value(row, field.raw) else { return false; };
-    state.grid.can_stage_owned_text(row, revision, field.raw, name, text, replacement.unwrap_or(text))
+        state.grid.detail_value(field.row, field.raw) else { return None; };
+    state.grid.can_stage_owned_text(field.row, origin, field.raw, name, text, replacement.unwrap_or(text))
+        .then_some(origin)
+}
+
+fn can_edit(state: &AppState, field: FieldOwner, replacement: Option<&str>) -> bool {
+    write_origin(state, field, replacement).is_some()
 }
 
 fn look_edit_target(state: &mut AppState, ticket: Ticket) -> &mut rune::TextEdit {
@@ -242,18 +258,17 @@ fn save_look(state: &mut AppState, ticket: Ticket, tx: &mut Tx) {
     let Some(live) = quick_look::live(&state.grid, lease, field) else { return; };
     let Some(edit) = state.table_detail.look.edit(ticket, &live) else { return; };
     let replacement = edit.text.clone();
-    if !can_edit(state, field, Some(&replacement)) { return; }
-    let Some((row, revision)) = state.grid.detail_row_owner() else { return; };
+    let Some(origin) = write_origin(state, field, Some(&replacement)) else { return; };
     let Some(name) = state.grid.column_name(field.raw).map(str::to_owned) else { return; };
     let crate::components::data_table::detail_panel::OwnedValue::Text(text) =
-        state.grid.detail_value(row, field.raw) else { return; };
+        state.grid.detail_value(field.row, field.raw) else { return; };
     let expected = text.to_owned();
     let changed = replacement != expected;
     let Some(restore) = state.table_detail.look.close(ticket, &live, tx.by_keys()) else { return; };
     state.table_detail.look_field = None;
     // Nothing intervenes between revalidation and staging. This is the same
     // local draft map as Inline Edit, never Preview or Commit to the adapter.
-    if !state.grid.stage_owned_quick_look_text(row, revision, field.raw, &name, &expected, replacement) {
+    if !state.grid.stage_owned_quick_look_text(field.row, origin, field.raw, &name, &expected, replacement) {
         return;
     }
     if changed && matches!(field.source, Source::Detail) {
@@ -291,7 +306,7 @@ fn close_look(state: &mut AppState, ticket: Ticket, tx: &mut Tx) {
     let Some(live) = quick_look::live(&state.grid, lease, field) else { return; };
     if let Some(restore) = state.table_detail.look.close(ticket, &live, tx.by_keys()) {
         state.table_detail.look_field = None;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             state.table_detail.picker = None;
             state.table_detail.binary_feedback = None;
@@ -379,7 +394,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
                 .is_some_and(|edit| can_edit(state, field, Some(&edit.text)));
             quick_look::mount(&state.table_detail.look, &live, dark, layer, close_look,
                 apply_look_intent, editable, save_enabled, look_edit_target, save_look,
-                cfg!(target_os = "linux") && state.desktop.supports_owned_binary_file_save(),
+                state.desktop.supports_owned_binary_file_save(),
                 binary_can_pick(state), binary_feedback(state, &live), request_binary_save);
         }
     }
@@ -470,7 +485,8 @@ pub(super) fn open_grid_middle(
         raw, source: Source::GridMiddle { selected: painted_selection, restore_grid, display } };
     let Some(live) = quick_look::live(&state.grid, lease, field) else { return; };
     // Includes bounded JSON syntax/type checks at the actual event.
-    if state.table_detail.look.open(live, false).is_some() {
+    let editable = can_edit(state, field, None);
+    if state.table_detail.look.open(live, editable).is_some() {
         state.table_detail.look_field = Some(field);
     }
 }
@@ -495,7 +511,7 @@ pub(super) fn grid_shortcut(state: &mut AppState, ev: &rune::KeyEvent, tx: &mut 
 }
 
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn current_binary(state: &AppState, ticket: Ticket) -> Option<Vec<u8>> {
     let field = state.table_detail.look_field?;
     let live = quick_look::live(&state.grid, current_field(state, field)?, field)?;
@@ -503,18 +519,28 @@ fn current_binary(state: &AppState, ticket: Ticket) -> Option<Vec<u8>> {
     Some(live.binary_bytes()?.to_vec())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn request_binary_save(state: &mut AppState, ticket: Ticket, tx: &mut Tx) {
     use super::binary_save;
     if !binary_can_pick(state) {
         return;
     }
     let Some(bytes) = current_binary(state, ticket) else { return; };
+    let name = state.table_detail.look_field
+        .and_then(|field| quick_look::live(&state.grid, current_field(state, field)?, field))
+        .and_then(|live| state.table_detail.look.current(&live))
+        .map(|look| {
+            let stem = look.column.replace(|c: char| c.is_control() || c == '/' || c == '\\', "_");
+            let ext = look.image.as_ref().map_or("bin", |image| image.extension);
+            format!("{stem}.{ext}")
+        });
     state.table_detail.picker = Some(ticket);
     state.table_detail.binary_feedback = None;
     let options = rune::FileDialogOptions {
-        title: crate::i18n::t("detail.binarySaveFile").to_owned(),
-        file_name: Some("value.bin".into()), ..Default::default()
+        title: crate::i18n::with_language(state.builtin_language(), || {
+            crate::i18n::t("detail.binarySaveFile").to_owned()
+        }),
+        file_name: name, ..Default::default()
     };
     tx.save_file(options, move |state: &mut AppState, answer, tx| {
         if state.table_detail.picker != Some(ticket) { return; }
@@ -522,7 +548,7 @@ fn request_binary_save(state: &mut AppState, ticket: Ticket, tx: &mut Tx) {
         let current = current_binary(state, ticket);
         let path = match answer {
             Ok(choice) => match binary_save::approved_destination(choice.as_deref(), &bytes, current.as_deref()) {
-                Ok(Some(_)) => choice.expect("approved path"),
+                Ok(Some(path)) => path.to_path_buf(),
                 Ok(None) => return,
                 Err(()) => {
                     state.table_detail.binary_feedback = Some((ticket, "detail.binaryPickerUnavailable"));
@@ -544,7 +570,7 @@ fn request_binary_save(state: &mut AppState, ticket: Ticket, tx: &mut Tx) {
     });
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn poll_binary(state: &mut AppState, tx: &mut Tx) -> bool {
     use datazen_ui_api::NativeBinaryFileSaveOutcome as Outcome;
     use std::sync::mpsc::TryRecvError;
@@ -569,22 +595,22 @@ fn poll_binary(state: &mut AppState, tx: &mut Tx) -> bool {
     true
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn binary_can_pick(state: &AppState) -> bool {
     state.desktop.supports_owned_binary_file_save()
         && state.table_detail.picker.is_none() && state.table_detail.binary_write.is_none()
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn binary_can_pick(_: &AppState) -> bool { false }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn binary_feedback(state: &AppState, live: &quick_look::Live<'_>) -> Option<&'static str> {
     state.table_detail.binary_feedback.filter(|(ticket, _)|
         state.table_detail.look.current(live).is_some_and(|look| look.ticket() == *ticket))
         .map(|(_, status)| status)
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn binary_feedback(_: &AppState, _: &quick_look::Live<'_>) -> Option<&'static str> { None }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn request_binary_save(_: &mut AppState, _: Ticket, _: &mut Tx) {}

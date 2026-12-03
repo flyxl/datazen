@@ -16,6 +16,12 @@ pub const COL_COUNT: u32 = 200;
 /// Minimum window built for one mounted row, besides the pinned prefix.
 pub const COL_WINDOW: u32 = 12;
 
+#[derive(Clone, Copy)]
+pub(super) enum QuickLookWrite {
+    Selected(u64),
+    Clicked,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Selection {
     None,
@@ -428,7 +434,7 @@ impl DataGrid {
     pub(super) fn grid_binary(&self, row: u32, raw: u32) -> Option<&[u8]> {
         if self.displayed_index(raw).is_none()
             || self.edits.contains_key(&(row, raw))
-            || self.read_only_reason().is_none() || !self.has_loaded_cell(row, raw)
+            || !self.has_loaded_cell(row, raw)
             || !self.column_type(raw).is_some_and(|ty| ty.eq_ignore_ascii_case("BLOB"))
         { return None; }
         let NativeCellCopyKind::BinaryPreview(bytes) =
@@ -752,30 +758,34 @@ impl DataGrid {
     /// Existing local draft path only. The modal independently proves the
     /// live Table lease and ticket before calling this focused staging seam.
     pub(super) fn can_stage_owned_text(
-        &self, row: u32, row_revision: u64, raw: u32,
+        &self, row: u32, origin: QuickLookWrite, raw: u32,
         expected_column: &str, expected_source: &str, replacement: &str,
     ) -> bool {
         const MAX_BYTES: usize = 16 * 1024;
-        let plain = |value: &str| {
+        let bounded_text = |value: &str| {
             value.len() <= MAX_BYTES && !value.contains('\0')
-                && !matches!(value.trim_start().as_bytes().first(), Some(b'{' | b'['))
+                && (!matches!(value.trim_start().as_bytes().first(), Some(b'{' | b'['))
+                    || super::quick_look_structured::admits_structure(value))
         };
-        self.editable && self.read_only.is_none() && !self.editing
-            && self.detail_row_owner() == Some((row, row_revision))
+        let live_origin = match origin {
+            QuickLookWrite::Selected(revision) => self.detail_row_owner() == Some((row, revision)),
+            QuickLookWrite::Clicked => self.has_loaded_cell(row, raw),
+        };
+        live_origin && self.editable && self.read_only.is_none() && !self.editing
             && self.displayed_index(raw).is_some() && !self.pk.is_empty()
             && self.column_name(raw) == Some(expected_column)
             && !self.is_primary_key(expected_column)
             && self.column_type(raw).is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
-            && plain(expected_source) && plain(replacement)
+            && bounded_text(expected_source) && bounded_text(replacement)
             && matches!(self.detail_value(row, raw),
                 crate::components::data_table::detail_panel::OwnedValue::Text(text) if text == expected_source)
     }
 
     pub(super) fn stage_owned_quick_look_text(
-        &mut self, row: u32, row_revision: u64, raw: u32,
+        &mut self, row: u32, origin: QuickLookWrite, raw: u32,
         expected_column: &str, expected_source: &str, replacement: String,
     ) -> bool {
-        if !self.can_stage_owned_text(row, row_revision, raw, expected_column, expected_source, &replacement) {
+        if !self.can_stage_owned_text(row, origin, raw, expected_column, expected_source, &replacement) {
             return false;
         }
         if replacement != expected_source {
