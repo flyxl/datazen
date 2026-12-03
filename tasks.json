@@ -56,15 +56,54 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 34,
+    "partial": 33,
     "unverified": 69,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 29
+    "passed": 30
   },
   "scopedEvidence": {
+    "r72-linux-light-cleanup-confirmation-accepted": {
+      "exactTask": "R72",
+      "statusScope": "whole_r72_light_pass",
+      "publishedFocusCommit": "2e4b589601e4646248c620b2e1e17b2ac717ccb5",
+      "nativeFocusCandidate": "429a8d05840d34f14a8bdf92582ea694a6cd5d3f",
+      "nativeFocusELFSHA256": "f5b63c2e9c036a75f7ecad6e59449594b13d9c702dd75918e4ade9762ad2e035",
+      "nativeFocusReceiptSHA256": {
+        "960": {
+          "returned-cancel": "7e3cac307d6f1dcfd72ac336bccfc491a530dfcb3817066d10d532d08f161d0a",
+          "cancel": "9ad34ca0262dadf757522e6805389acd08d5b69eeda8396d5c6517df3f4c095a",
+          "returned-escape": "2ce3083159051e514bdc8af60dc2f084a4923d279442379bd2f5edbf744459d0",
+          "escape": "5affb7b1c0561e244807c7a74ea8ca5ecac1c731d1309005d6c79eb6d3000a05"
+        },
+        "1440": {
+          "returned-cancel": "26d6b2b9e236ff6b83b1974aff67b5b513f849ca8f07871261b9dec13562b92d",
+          "cancel": "78c6cce5572416bc23ec662e10c6d12ad1be5b3d9a9d130fa79ac3bf21e00f1c",
+          "returned-escape": "ed862a62af041144406be6961419b2d7916784b6a057065d642077f272cb1caf",
+          "escape": "14e41ccc3d899b25cc92f5c61cefd4aec2b8ec6d20429f4bae118fdf3d6611d0"
+        }
+      },
+      "nativeRetentionBaseline": "e342931d3234582cbf9231a9ceb0e6e3b312d1cb",
+      "nativeRetentionBaselineReceiptSHA256": {
+        "960-default": "ea99af09f03cbf7cf1fc2fad70bda068df72947c5ebc8e4cc24a21d1c80eacf6",
+        "960-modal": "1abd3a2a7743503a3fe911fcc0279b6ce89e1a3c255221ba3267a651158f8ef7",
+        "960-cancel": "0d09ee15aec6399c13468a8ae8a4bcd5a4857a6fabe136da77f3e573d43ea396",
+        "960-escape": "3fd1fda61fdc38133549e90331aa406c657c37d126f52db9cca3ba33d2f2ba1d",
+        "960-commit-one": "7ddc9247395d8c36635b28affd2b3e3cc671a69a9dc4554b2304a60e8ce5c773",
+        "960-invalid-zero": "34b013fa3f989505b2295e7455d6198d333119e0e757d68f827feea421f3519a",
+        "960-malformed-six": "7137c1d15b54a827536b515553b62f96f7531377a8cd468eb2b6c6674193774c",
+        "1440-default": "55d2f07e5c818e2a40aec5652fb54e4e268f06bca0fb5004b30243d273af9a3b",
+        "1440-modal": "2df24b456c5ec0c0efb8f88fdf7982b1e04eaa883ee2a3d69bccce59bce4cc1a",
+        "1440-cancel": "c9671bdb172a72c652040fdd65573f16461392c1be7829c5198199a065abfb97",
+        "1440-escape": "f5a7d1a3834576d4ca234ecb282deea59d09fd9caaba672160ec108d945c0039"
+      },
+      "reactReferenceCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "reactLightReceiptSHA256": "1b8dc81b5f14fa3d59917511508bd88c30d8b8da5adb8e369cf4c35e887553e6",
+      "acceptedDifference": "用户确认保留 Rune 默认两个复选框均不勾选；React 默认两项均勾选。通过显式选中等价范围对照，不改变清理默认或授权。",
+      "scope": "仅浅色、Cloud Linux、真实 Settings → Behavior → History cleanup。960×640 和 1440×900 居中、初焦 Close、Cancel 和危险操作顺序一致，无裁切。Rune 真实独立合成 Query/Workflow 历史：1 日已确认联合清理各删 4 条，互不相关文件不变；0 日和损坏历史拒绝，无改写；3 日复核、取消与 Escape 无改写。已发布焦点修复的同产物源码，两宽共 8 次：取消和 Escape 回到 Review，随后 Enter 只打开新的审阅，不执行删除。React 真实组件用隔离历史传输验证同状态布局、输入、确认、取消、错误；不是实际 Tauri 或真实用户档案。保留早期 Query/Workflow 单项、陈旧拒绝与 Busy 部分结果历史证据；未重跑深色，不涵盖整个 Behavior。"
+    },
     "mac-r39-r64-r66-app-parity-20261203": {
       "nativeSourceTreeBeforeTaskUpdate": "fb32767efbd84b334f0eb337d9d58f0254ddf3c2",
       "nativeWindowBuildBaseCommit": "f61eadee2eff8de570b2da09e1d73a3ae3c39abd",
@@ -14561,23 +14600,17 @@
         "windows/settings/DataCleanupSection.tsx:50"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
         "linux-bfe588-r72-workflow-only-retention-and-clear-scoped",
         "linux-d180-r72-query-only-finite-confirm-cancel-reopen-zero",
         "linux-d180-r72-query-stale-same-id-confirm-refused",
         "linux-ac26-r72-combined-finite-confirm-cancel-reopen-zero",
-        "linux-ac26-r72-combined-workflow-busy-query-only-partial-result"
+        "linux-ac26-r72-combined-workflow-busy-query-only-partial-result",
+        "r72-linux-light-cleanup-confirmation-accepted"
       ],
-      "notes": "Mounted; valid fixture, cancel visual before deletion；已发布 bfe588 Linux 已定向验证仅 Workflow 清理：UTC 警告、Cancel/Escape/无 scope/非法草稿无写，确认 7/30/90/12 天和 Clear 后只变合成运行历史、正常重开。Query/联合、窄窗、焦点/权限以及 React 同态仍未验收。 已发布 d180同一冻结 ELF 的独立 Query-only 7 天路径通过：显示 UTC/1，取消和 Escape 不写，仅确认删除旧行，新进程复核 0；Workflow 历史/定义和旁字段未改。不是联合清理或整项验收。 同一 d180 再获独立同 ID 陈旧拒绝：真实审阅后合成 peer 在锁下改单行，确认拒绝且保留整个新文件和未注册 DB；首次观察器在 exec 前的误报保留，不是产品 RED。 官方 ac26 Linux stock 的联合清理正向与 Workflow Busy 部分结果 2/2（五＋两个实际切点）。只验证局部真实功能；Native 联合有限保留区间 7–365 天，React 的 1–6 天差异仍未对齐，不标整项或 React/视觉通过。",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "settings-cleanup-linux-verification",
-          "scope": "Complete the R72 cleanup confirmation in Light only from the real Settings Data Cleanup entry against pinned React and Rune using disposable synthetic query/workflow histories. Verify wide and narrow layout, checkbox and retention validity, confirm, Cancel/Escape no writes and focus, and real supported failure/stale paths; preserve safe defaults pending comparison. Excludes Safe Mode, global Query History, other settings, and real profile deletion."
-        }
-      }
+      "notes": "Mounted; valid fixture, cancel visual before deletion；已发布 bfe588 Linux 已定向验证仅 Workflow 清理：UTC 警告、Cancel/Escape/无 scope/非法草稿无写，确认 7/30/90/12 天和 Clear 后只变合成运行历史、正常重开。Query/联合、窄窗、焦点/权限以及 React 同态仍未验收。 已发布 d180同一冻结 ELF 的独立 Query-only 7 天路径通过：显示 UTC/1，取消和 Escape 不写，仅确认删除旧行，新进程复核 0；Workflow 历史/定义和旁字段未改。不是联合清理或整项验收。 同一 d180 再获独立同 ID 陈旧拒绝：真实审阅后合成 peer 在锁下改单行，确认拒绝且保留整个新文件和未注册 DB；首次观察器在 exec 前的误报保留，不是产品 RED。 官方 ac26 Linux stock 的联合清理正向与 Workflow Busy 部分结果 2/2（五＋两个实际切点）。只验证局部真实功能；Native 联合有限保留区间 7–365 天，React 的 1–6 天差异仍未对齐，不标整项或 React/视觉通过。"
     },
     {
       "id": "R73",
