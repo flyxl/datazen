@@ -71,17 +71,38 @@ pub(crate) fn active(s: &AppState) -> bool {
     s.er_open_menu.menu.as_ref().is_some_and(|(owner, _)|
         target(s, &owner.database, &owner.schema, &owner.table).as_ref() == Some(owner))
 }
+fn owns_database_menu(s: &AppState, owner: &NativeStructureTarget, nonce: u64, epoch: u64) -> bool {
+    s.database_row_er_foreground() && s.er_graph_epoch == epoch && s.er_open_menu.nonce == nonce
+        && s.er_open_menu.menu.as_ref().is_some_and(|(shown, _)| shown == owner)
+        && target(s, &owner.database, &owner.schema, &owner.table).as_ref() == Some(owner)
+}
+
 pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
     if !active(s) { return; }
     let Some((owner, point)) = &s.er_open_menu.menu else { return; };
     let owner = owner.clone();
     let nonce = s.er_open_menu.nonce;
-    let _ = context_menu::<AppState>("er-open-table", el().size(0.0, 0.0).a11y_hidden(), Some(*point))
+    let open_owner = owner.clone();
+    let mut menu = context_menu::<AppState>("er-open-table", el().size(0.0, 0.0).a11y_hidden(), Some(*point))
         .item(Item::new(t("schemaTree.openTable")).on_select(move |s| {
             if !active(s) || s.er_open_menu.nonce != nonce { return; }
-            s.open_bound_table_tab(owner.clone());
-        }))
-        .on_close(move |s| { if s.er_open_menu.nonce == nonce { s.er_open_menu.close(); } })
+            s.open_bound_table_tab(open_owner.clone());
+        }));
+    if s.database_row_er_foreground() {
+        let epoch = s.er_graph_epoch;
+        let copy_owner = owner.clone();
+        menu = menu.item(Item::new(t("common.copyName")).on_select_tx(move |s, tx| {
+            if owns_database_menu(s, &copy_owner, nonce, epoch) {
+                tx.copy(copy_owner.table.clone());
+            }
+        })).item(Item::new(t("erDiagram.focusTable")).on_select(move |s| {
+            if !owns_database_menu(s, &owner, nonce, epoch) { return; }
+            if let Some((_, relation)) = super::metadata::bulk_target(s, &owner.table) {
+                s.focus_database_er_table(relation.clone());
+            }
+        }));
+    }
+    let _ = menu.on_close(move |s| { if s.er_open_menu.nonce == nonce { s.er_open_menu.close(); } })
         .build(kit(dark), layer);
 }
 
