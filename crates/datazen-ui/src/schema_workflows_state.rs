@@ -23,12 +23,22 @@ use rune::{
     FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
 };
 
-// Only the explicitly opened database-row view may cover a selected query.
-pub(crate) struct ErDatabaseRowOrigin {
+/// One owned SQLite database-row tab. A parked tab keeps its identity, not
+/// the mounted canvas, active clipboard surface or asynchronous read lease.
+pub(crate) struct ErDatabaseTab {
+    id: u32,
     owner: datazen_ui_api::native_sql_close::Owner,
     scope: (String, String),
-    selected_tab: Option<u32>,
     opener: String,
+    lease: std::rc::Rc<()>,
+    mounted: bool,
+}
+
+fn er_close_neighbor(tabs: &[datazen_ui_api::Tab], id: u32) -> Option<u32> {
+    let index = tabs.iter().position(|tab| tab.id == id)?;
+    tabs.get(index + 1)
+        .or_else(|| index.checked_sub(1).and_then(|left| tabs.get(left)))
+        .map(|tab| tab.id)
 }
 
 impl AppState {
@@ -113,41 +123,113 @@ impl AppState {
         };
         if let Some(schema) = schema {
             let database = database.name.clone();
-            let _ = self.open_er_for_schema(&database, &schema, None);
+            let existing = self.er_database_tab.as_ref().filter(|tab| {
+                tab.scope.0 == database && tab.scope.1 == schema && self.er_database_tab_current(tab)
+            }).map(|tab| tab.id);
+            if let Some(id) = existing {
+                self.select_tab(id);
+            } else {
+                let _ = self.mount_er_schema(&database, &schema);
+            }
         }
     }
 
-    /// Open an explicitly bound ER schema. The Navigator branch supplies its
-    /// already-validated owner; never choose a different database as fallback.
-    pub(crate) fn open_er_for_schema(
+    /// Open or select the exact SQLite database-row tab. Do not select a
+    /// fallback schema or take ownership of legacy toolbar-only routes.
+    pub(crate) fn open_sqlite_database_er_tab(
         &mut self,
         database: &str,
-        schema: &str,
-        return_focus: Option<(datazen_ui_api::native_sql_close::Owner, String)>,
-    ) -> bool {
+        owner: datazen_ui_api::native_sql_close::Owner,
+        opener: String,
+    ) -> Option<u32> {
+        let scope = (database.to_owned(), database.to_owned());
+        if self.active != Section::Workspace || self.native_kv.is_some()
+            || !self.er_database_scope_current(&owner, &scope)
+        {
+            return None;
+        }
+        let _ = self.retire_stale_database_row_er();
+        if let Some(tab) = &self.er_database_tab {
+            let id = tab.id;
+            return self.select_tab(id).then_some(id);
+        }
+        let title = crate::i18n::with_language(self.builtin_language(), || crate::i18n::t("common.erDiagram").to_owned());
+        let id = self.tabs.open(TabKind::Object, &title)?;
+        self.er_database_tab = Some(ErDatabaseTab {
+            id, owner, scope, opener, lease: std::rc::Rc::new(()), mounted: false,
+        });
+        self.sync_grid_to_selected_tab();
+        Some(id)
+    }
+
+    fn er_database_scope_current(&self, owner: &datazen_ui_api::native_sql_close::Owner, scope: &(String, String)) -> bool {
+        if scope.0 != "main" || scope.1 != "main"
+            || self.desktop_connection.as_ref() != Some(&owner.connection_id)
+            || self.navigator_value_search_session_generation != Some(owner.session_generation)
+            || self.desktop.native_sql_close_owner().as_ref() != Some(owner)
+        {
+            return false;
+        }
+        self.desktop_catalog.as_ref().is_some_and(|catalog| {
+            let [database] = catalog.databases.as_slice() else { return false; };
+            database.name == scope.0
+                && database.schemas.iter().filter(|schema| schema.name == scope.1).count() == 1
+        })
+    }
+
+    fn er_database_tab_current(&self, tab: &ErDatabaseTab) -> bool {
+        self.tabs.tabs().iter().any(|t| t.id == tab.id && t.kind == TabKind::Object)
+            && self.er_database_scope_current(&tab.owner, &tab.scope)
+    }
+
+    pub(crate) fn database_er_tab_id(&self) -> Option<u32> {
+        self.er_database_tab.as_ref().map(|tab| tab.id)
+    }
+
+    pub(crate) fn database_er_tab_lease(&self, id: u32) -> Option<std::rc::Rc<()>> {
+        self.er_database_tab.as_ref()
+            .filter(|tab| tab.id == id && self.er_database_tab_current(tab))
+            .map(|tab| tab.lease.clone())
+    }
+
+    pub(crate) fn activate_database_er_tab(&mut self, id: u32, lease: &std::rc::Rc<()>) -> bool {
+        self.active == Section::Workspace && self.native_kv.is_none()
+            && self.database_er_tab_lease(id).is_some_and(|current| std::rc::Rc::ptr_eq(&current, lease))
+            && self.select_tab(id)
+    }
+
+    /// Called on the ordinary workspace selection path, after Query parking.
+    /// Inactive ER must not leave er_schema populated: other grid views use
+    /// that field to discriminate their mounted input/selection owners.
+    pub(crate) fn sync_er_to_selected_tab(&mut self) {
+        let target = self.er_database_tab.as_ref().filter(|tab| {
+            self.tabs.selected().is_some_and(|selected| selected.id == tab.id)
+                && self.er_database_tab_current(tab)
+        });
+        if let Some(tab) = target {
+            if !tab.mounted {
+                let scope = tab.scope.clone();
+                let mounted = self.mount_er_schema(&scope.0, &scope.1);
+                if let Some(tab) = self.er_database_tab.as_mut() {
+                    tab.mounted = mounted;
+                }
+            }
+            return;
+        }
+        if let Some(tab) = self.er_database_tab.as_mut() {
+            tab.mounted = false;
+        }
+        self.clear_er_view();
+    }
+
+    fn mount_er_schema(&mut self, database: &str, schema: &str) -> bool {
         let catalog = self.catalog();
         let Some(tables) = catalog.databases.iter().find(|db| db.name == database)
             .and_then(|db| db.schemas.iter().find(|node| node.name == schema))
             .map(|node| node.tables.clone())
         else { return false; };
-        self.er_open_menu.close();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.er_native_export.clear();
+        self.clear_er_view();
         self.er_schema = Some((database.to_owned(), schema.to_owned()));
-        self.er_database_row_origin = return_focus.map(|(owner, opener)| ErDatabaseRowOrigin {
-            owner,
-            scope: (database.to_owned(), schema.to_owned()),
-            selected_tab: self.tabs.selected().map(|tab| tab.id),
-            opener,
-        });
-        self.er_selected = None;
-        self.er_search.clear();
-        self.er_zoom = 1.0;
-        self.er_pan = (0.0, 0.0);
-        self.er_positions.clear();
-        self.er_collapsed_overrides.clear();
-        self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
-        self.er_graph_interaction.reset();
         self.er_auto_fit_pending = !tables.is_empty();
         self.active = Section::Workspace;
         if !crate::views::er::metadata::begin(self, &tables) {
@@ -157,64 +239,87 @@ impl AppState {
     }
 
     pub(crate) fn database_row_er_foreground(&self) -> bool {
-        let Some(origin) = &self.er_database_row_origin else { return false; };
-        if self.active != Section::Workspace || self.native_kv.is_some()
-            || self.tabs.selected().map(|tab| tab.id) != origin.selected_tab
-            || self.er_schema.as_ref() != Some(&origin.scope)
-            || self.desktop_connection.as_ref() != Some(&origin.owner.connection_id)
-            || self.navigator_value_search_session_generation != Some(origin.owner.session_generation)
-            || self.desktop.native_sql_close_owner().as_ref() != Some(&origin.owner)
-        {
-            return false;
-        }
-        self.desktop_catalog.as_ref().is_some_and(|catalog| {
-            let [database] = catalog.databases.as_slice() else { return false; };
-            database.name == origin.scope.0
-                && database.schemas.iter().filter(|schema| schema.name == origin.scope.1).count() == 1
-        })
+        self.active == Section::Workspace && self.native_kv.is_none()
+            && self.er_database_tab.as_ref().is_some_and(|tab| {
+                tab.mounted && self.tabs.selected().is_some_and(|selected| selected.id == tab.id)
+                    && self.er_schema.as_ref() == Some(&tab.scope) && self.er_database_tab_current(tab)
+            })
     }
 
     pub(crate) fn visible_er_schema(&self) -> Option<&(String, String)> {
         if self.active != Section::Workspace || self.native_kv.is_some() {
             return None;
         }
-        if self.er_database_row_origin.is_some() {
+        if self.er_database_tab.as_ref().is_some_and(|tab| {
+            tab.mounted || self.tabs.selected().is_some_and(|selected| selected.id == tab.id)
+        }) {
             return self.er_schema.as_ref().filter(|_| self.database_row_er_foreground());
         }
         self.er_schema.as_ref().filter(|_| !crate::views::query_selected(self))
     }
 
     pub(crate) fn retire_stale_database_row_er(&mut self) -> bool {
-        if self.er_database_row_origin.is_some() && !self.database_row_er_foreground() {
-            self.close_er();
-            return true;
-        }
-        false
+        let stale = self.er_database_tab.as_ref().filter(|tab| !self.er_database_tab_current(tab)).map(|tab| tab.id);
+        stale.is_some_and(|id| self.close_database_er_tab(id))
     }
 
-    pub(crate) fn close_er_with_focus(&mut self, epoch: u64, tx: &mut Tx) {
-        if self.er_graph_epoch != epoch || self.visible_er_schema().is_none() {
+    pub(crate) fn close_database_er_tab(&mut self, id: u32) -> bool {
+        let Some(tab) = self.er_database_tab.take_if(|tab| tab.id == id) else { return false; };
+        let active = self.tabs.selected().is_some_and(|selected| selected.id == id);
+        // React picks the tab occupying the removed position (the right
+        // neighbor), or the last tab on its left when closing the last.
+        let next = active.then(|| er_close_neighbor(self.tabs.tabs(), id)).flatten();
+        let removed = self.tabs.close(id);
+        if tab.mounted {
+            self.clear_er_view();
+        }
+        if let Some(next) = next {
+            self.tabs.select(next);
+        }
+        if active {
+            self.sync_grid_to_selected_tab();
+        }
+        removed
+    }
+
+    pub(crate) fn close_database_er_tab_with_focus(&mut self, id: u32, lease: &std::rc::Rc<()>, tx: &mut Tx) {
+        let Some(tab) = self.er_database_tab.as_ref().filter(|tab| {
+            tab.id == id && std::rc::Rc::ptr_eq(&tab.lease, lease) && self.er_database_tab_current(tab)
+        }) else { return; };
+        if self.active != Section::Workspace || self.native_kv.is_some() {
             return;
         }
-        let return_focus = self.er_database_row_origin.take().map(|origin| origin.opener);
-        self.close_er();
-        if let Some(key) = return_focus {
+        let opener = tab.opener.clone();
+        if self.close_database_er_tab(id) {
+            let key = self.tabs.selected().map(|tab| format!("tab-{}", tab.id)).unwrap_or(opener);
             tx.focus(key, tx.by_keys());
         }
     }
 
+    pub(crate) fn close_er_with_focus(&mut self, epoch: u64, _tx: &mut Tx) {
+        if self.er_graph_epoch == epoch && self.visible_er_schema().is_some() && !self.database_row_er_foreground() {
+            self.clear_er_view();
+        }
+    }
+
+    /// Session teardown removes any parked SQLite ER descriptor too.
     pub fn close_er(&mut self) {
+        self.er_database_tab = None;
+        self.clear_er_view();
+    }
+
+    fn clear_er_view(&mut self) {
         self.er_layered_cache.clear();
         self.er_metadata = Default::default();
         self.er_open_menu.close();
         #[cfg(not(target_arch = "wasm32"))]
         self.er_native_export.clear();
         self.er_schema = None;
-        self.er_database_row_origin = None;
         self.er_selected = None;
         self.er_search.clear();
         self.er_zoom = 1.0;
         self.er_pan = (0.0, 0.0);
+        self.er_positions.clear();
         self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
         self.er_graph_interaction.reset();
         self.er_auto_fit_pending = false;

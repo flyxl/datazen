@@ -181,8 +181,10 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             .child(col().key("er-empty-schema").w_full().grow(1.0).min_h(0.0).center()
                 .child(text(t("erDiagram.noTables")).key("er-empty-schema-label")
                     .font(type_::LABEL).color(theme.text_secondary)))
-            .child(row().key("er-empty-close-holder").pin(None, Some(12.0), Some(12.0), None)
-                .child(er_close_button(theme, state.er_graph_epoch)));
+            .children((!state.database_row_er_foreground()).then(|| {
+                row().key("er-empty-close-holder").pin(None, Some(12.0), Some(12.0), None)
+                    .child(er_close_button(theme, state.er_graph_epoch))
+            }));
     }
     let (graph, table_count, relationship_count, ready, relation_caption_help, routes) = er_graph(state, database, schema);
     // React dims, rather than hides: neighbors and their valid declared
@@ -320,7 +322,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             .child(stats_separator())
             .child(text(relationship_count).key("er-relationship-count")
                 .font(type_::LABEL).color(theme.text_secondary))
-            .child(er_close_button(theme, state.er_graph_epoch)))
+            .children((!state.database_row_er_foreground()).then(|| er_close_button(theme, state.er_graph_epoch))))
         .child(col().key("er-viewport-controls").pin(Some(12.0), None, None, Some(12.0))
             .gap(1.0).radius(6.0).fill(theme.card)
             .child(er_button("er-diagram-zoom-in", "+", t("erDiagram.zoomIn"), theme, |s| {

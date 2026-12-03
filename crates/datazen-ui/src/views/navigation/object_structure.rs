@@ -401,10 +401,10 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     let Some(request) = consume(state, &lease) else { return; };
                     if request.owner != Authority::Sqlite(owner.clone()) || !current(state, &request) { return; }
                     let Target::Database(database) = request.target else { return; };
-                    if has_exact_database_er_schema(state, &database)
-                        && state.open_er_for_schema(&database, &database, Some((owner.clone(), request.opener)))
-                    {
-                        tx.focus("er-close", tx.by_keys());
+                    if let Some(id) = state.open_sqlite_database_er_tab(&database, owner.clone(), request.opener) {
+                        let tab = format!("tab-{id}");
+                        tx.scroll_into_view_in("tab-strip", tab);
+                        tx.focus(format!("tab-close-{id}"), tx.by_keys());
                     }
                 }));
             }

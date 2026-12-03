@@ -1774,7 +1774,7 @@ impl AppState {
         self.sync_query_editor_to_selected_tab();
         self.sql.clear_catalog_completion();
         self.active = Section::Workspace;
-        self.close_er();
+        self.sync_er_to_selected_tab();
         self.table_page = 0;
         self.filter = None; self.clear_structured_filters();
         self.filter_column = 0;
@@ -1807,6 +1807,9 @@ impl AppState {
     }
 
     pub(crate) fn close_tab_now(&mut self, id: u32) -> bool {
+        if self.database_er_tab_id() == Some(id) {
+            return self.close_database_er_tab(id);
+        }
         let previous = self.tabs.selected().map(|tab| tab.id);
         if !self.tabs.close(id) {
             return false;

@@ -308,12 +308,20 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
         .h(48.0)
         .center_y()
         .fill(theme.bg);
-    let er_covers_query = super::query_selected(state) && state.database_row_er_foreground();
+    let er_id = state.database_er_tab_id();
+    let er = er_id.and_then(|id| state.database_er_tab_lease(id).map(|lease| (id, lease)));
+    // Give the real ER tab a reachable horizontal viewport without changing
+    // the strip for workspaces with no owned ER tab.
+    if er.is_some() {
+        strip = strip.min_w(0.0).scroll_x();
+    }
     for tab in state.tabs.tabs() {
         let id = tab.id;
-        // Keep logical selection and the real tab actions; only its active
-        // paint belongs to the view currently covering the query.
-        let selected = !er_covers_query && state.tabs.selected().is_some_and(|open| open.id == id);
+        let er_lease = er.as_ref().filter(|(er, _)| *er == id).map(|(_, lease)| lease.clone());
+        if er_id == Some(id) && er_lease.is_none() {
+            continue;
+        }
+        let selected = state.tabs.selected().is_some_and(|open| open.id == id);
         let underline = if selected {
             crate::ui::theme::accent(true)
         } else {
@@ -333,15 +341,17 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
             } else {
                 theme.bg
             })
-            .on_press(move |state: &mut AppState| {
-                state.select_tab(id);
-            })
             .children(super::navigator::native_monitor::tab_icon(state, id))
             .child(text(tab.title.clone()).font(type_::LABEL).color(theme.text))
             .child({
                 let key = format!("tab-close-{id}");
-                let activate = move |state: &mut AppState, _: &mut rune::Tx| {
-                    state.close_tab_with_return_focus(id, format!("tab-close-{id}"));
+                let er_lease = er_lease.clone();
+                let activate = move |state: &mut AppState, tx: &mut rune::Tx| {
+                    if let Some(lease) = &er_lease {
+                        state.close_database_er_tab_with_focus(id, lease, tx);
+                    } else {
+                        state.close_tab_with_return_focus(id, format!("tab-close-{id}"));
+                    }
                 };
                 let close = row()
                     .key(key.clone())
@@ -353,7 +363,7 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
                     .label(format!("Close {}", tab.title))
                     .focusable(true)
                     .child(text("×").font(type_::LABEL).color(theme.text_secondary))
-                    .on_press_tx(activate);
+                    .on_press_tx(activate.clone());
                 crate::ui::dialog::focused_enter(close, key, activate)
             })
             .child(
@@ -364,6 +374,19 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
                     .h(2.0)
                     .fill(underline),
             );
+        let tab_item = if let Some(lease) = er_lease {
+            let key = format!("tab-{id}");
+            let activate = move |state: &mut AppState, tx: &mut rune::Tx| {
+                if state.activate_database_er_tab(id, &lease) {
+                    tx.scroll_into_view_in("tab-strip", format!("tab-{id}"));
+                }
+            };
+            crate::ui::dialog::focused_enter(tab_item.focus_selected(selected).on_press_tx(activate.clone()), key, activate)
+        } else {
+            tab_item.on_press(move |state: &mut AppState| {
+                state.select_tab(id);
+            })
+        };
         let tab_item = if context && tab.kind == TabKind::Query {
             let session = state.query_editor_tabs.tab_session.clone();
             tab_item.on_secondary_press(move |s: &mut AppState, point, _| {
