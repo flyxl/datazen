@@ -57,12 +57,12 @@
   },
   "lightStatusCounts": {
     "partial": 34,
-    "unverified": 70,
+    "unverified": 69,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 28
+    "passed": 29
   },
   "scopedEvidence": {
     "mac-r39-r64-r66-app-parity-20261203": {
@@ -11551,6 +11551,25 @@
       "viewport": "960x640",
       "actualCutsPerTheme": 5,
       "scope": "Cloud Linux Native 浅色、深色各五项通过。真实 Settings → Data Browsing 的 Max Results 可获得键盘焦点，以 Enter 打开选择器而不写设置；Escape 精确回焦且不写；键盘选择 2000 替代 1000 后只保存对应偏好，重启显示 2000。仅隔离合成设置和兼容诊断构建，未执行 SQL；不证明运行上限、React 对照、其他设置或整个页面通过。"
+    },
+    "linux-129ca9b-r28-light-matched-layout-controls-error-accepted": {
+      "exactTask": "R28",
+      "statusScope": "light_only_full_dialog_acceptance",
+      "candidateProductCommit": "129ca9bbcee725d286c44f926d165a8acd0ddef2",
+      "linuxDiagnosticELFSHA256": "ec14e44c03a6abe043a5d35b3fd5534a09b97b89d96abbb8bfc5d864a2cc7291",
+      "nativeLight960ReceiptSHA256": "c3ebcb09f0c45b9a9dc3f3cc50fd8c7df05f533be1711d6d2fc284091528de42",
+      "nativeLight1440ReceiptSHA256": "9fb39c181b67708ea1f1f2eaa46924d021e2e162f52ca9c6eb91045b3b0ee906",
+      "nativeLightResidualReceiptSHA256": "a982c05bf3932c4090f31d917dd6660a35c0b2e53508b0b8443f5b6084cd5e24",
+      "combinedLightAcceptanceSHA256": "0b49311df6b992b167b71835820ad3221e2f28f4a662aef68555a7a7fb7d1df2",
+      "reactReferenceCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "reactMatchedLayoutReceiptSHA256": "326eafbe3b7353c11f571c2c7bc26e8b03b1e811181bb0aeb51f05e1dcba8dce",
+      "reactErrorReceiptSHA256": "c5f8c155075a7ca37f66a87402cf24cee35f866592a2ce423a7c4e8c123483aa",
+      "lightNativeCases": 26,
+      "lightViewports": [
+        "960x640",
+        "1440x900"
+      ],
+      "scope": "按用户要求本轮仅封账浅色，原深色状态和历史证据保留不变。真实 Rune 普通 Run Ask 在隔离的只读 SQLite 界面通过 26/26；固定 React 用真实 QueryPanel 和 CodeMirror（类型化合成传输，未运行 SQL）。浅色宽窄都在视口中心，宽 448 px，标题关闭、说明、两张执行卡和右侧 Cancel 的顺序与分组一致、无剪裁；高度差 15.5 px 及当前语句预览分号属显示差异。默认焦点是关闭，Enter 或 Space 不误执行；正反 Tab 能到关闭、当前、整段和取消，键盘及指针选择只提交一次，取消／退出原发起控件回焦且无写。隔离测试覆盖格式错误提示、真实 SQLite 第二语句错误、跨标签归属、原稿和旁标签不受影响。未验证额外注入的宿主竞态、其他数据库驱动、真实权限或父级四模式持久化。"
     }
   },
   "tasks": [
@@ -13402,19 +13421,13 @@
         "windows/connection/query/ExecutionStrategyAskModal.tsx:38"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
-        "linux-b3d5613-r28-ordinary-run-sqlite-light-dark-react-pair"
+        "linux-b3d5613-r28-ordinary-run-sqlite-light-dark-react-pair",
+        "linux-129ca9b-r28-light-matched-layout-controls-error-accepted"
       ],
-      "notes": "Mounted conditional",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "query-linux-verification",
-          "scope": "Complete R28 Ask dialog acceptance on Cloud Linux against pinned React: matched wide and narrow Light/Dark layouts, actual ordinary Run entry, full keyboard and dismissal controls, prepare/normal and applicable error or permission states, stale-owner rejection, single submit, and opener focus. Track parent execution-strategy and persistence differences separately without assuming whole-row parity."
-        }
-      }
+      "notes": "Mounted conditional"
     },
     {
       "id": "R29",
