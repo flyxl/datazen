@@ -12636,7 +12636,7 @@
       "workstream": {
           "claim": {
             "owner": "public-linux-verification",
-            "scope": "React reference comparison for the running-query tab close confirmation."
+            "scope": "Rune Native confirmation sequencing and rejection verification for closing a running query tab."
           }
       }
     },
