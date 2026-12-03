@@ -576,17 +576,26 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
         rt.state.ai_chat_open,
         "the real drawer button still opens the drawer"
     );
-    assert_eq!(
-        rect(&rt, "content-view")[1],
-        body[1] + 24.0,
-        "drawer layout is not changed"
+    assert_eq!(rect(&rt, "content-view"), view, "the outer lane stays flush");
+    let query_with_drawer = rect(&rt, "query-tab");
+    let drawer = rect(&rt, "ai-chat-aside");
+    assert!(
+        key_set(&rt).contains("ai-not-configured-settings"),
+        "the drawer exposes AI settings for this unconfigured session"
     );
+    assert_eq!(query_with_drawer[0], query[0]);
+    assert_eq!(query_with_drawer[1], query[1]);
+    assert!(query_with_drawer[2] > 0.0 && query_with_drawer[2] < query[2]);
+    assert_eq!(query_with_drawer[0] + query_with_drawer[2], drawer[0]);
+    assert_eq!(drawer[0] + drawer[2], page[0] + page[2]);
+    assert_eq!(rect(&rt, "content-status-bar"), footer);
     click(&mut rt, "conn-toolbar-ai");
     assert!(!rt.state.ai_chat_open);
+    assert!(!key_set(&rt).contains("ai-chat-aside"));
     assert_eq!(
-        rect(&rt, "content-view"),
-        view,
-        "closing the drawer restores plain Query"
+        rect(&rt, "query-tab"),
+        query,
+        "closing restores the query width"
     );
     click(&mut rt, &format!("tab-{table}"));
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(table));
