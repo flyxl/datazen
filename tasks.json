@@ -14583,7 +14583,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "One restart decision; resolver fixture, no actual update"
+      "notes": "One restart decision; resolver fixture, no actual update",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "settings-update-linux-verification",
+          "scope": "Complete the entire R73 restart decision in Light on Cloud Linux from both real Settings Update and Workspace rail entrances, using an isolated updater resolver fixture only. Compare matching ready/disabled/error states, narrow layout, actions, keyboard, Escape/Cancel and focus restoration to pinned React; intercept and verify exactly one explicit restart request without downloading, applying or restarting a real app. No Dark, Settings General overhaul, or other update tasks."
+        }
+      }
     },
     {
       "id": "R74",
