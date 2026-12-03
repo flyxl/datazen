@@ -3,11 +3,15 @@
 use chrono::{DateTime, Utc};
 use datazen_ui_api::native_combined_retention::{Choice, Error, Nonce, Outcome, Owner, Request, ScopeResult};
 use datazen_ui_api::native_query_retention::Surface;
-use rune::{col, row, text, El, Key, KeyEvent, Mods, TextEdit};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune::{col, row, text, El, Key, KeyEvent, Mods, TextEdit, Tx};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use super::{control, setting_row, Dialog, AppState, Section, CAPTION, LABEL, PRESETS};
-use crate::{i18n::t, ui::{field::TextField, kit::kit, toggle::Checkbox}};
+use crate::{i18n::t, ui::{dialog::focused_enter, field::TextField, kit::kit, toggle::Checkbox}};
+
+const REVIEW: &str = "data-cleanup-both-review";
+const CANCEL: &str = "data-cleanup-both-cancel";
+const CLOSE: &str = "data-cleanup-both-confirm-close";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode { Days(u16), Custom, ClearAll }
@@ -51,6 +55,7 @@ pub(crate) struct CombinedRetention {
     in_flight: Option<InFlight>,
     preview: Option<Preview>,
     deferred_cancel: Option<DeferredCancel>,
+    dismissed_focus: Option<(Owner, bool)>,
     feedback: Option<Feedback>,
 }
 
@@ -58,7 +63,7 @@ impl Default for CombinedRetention {
     fn default() -> Self {
         Self {
             explicit_workflow_scope: false, selected: false, mode: Mode::Days(30), custom: TextEdit::new("30"),
-            epoch: 0, serial: 0, in_flight: None, preview: None, deferred_cancel: None, feedback: None,
+            epoch: 0, serial: 0, in_flight: None, preview: None, deferred_cancel: None, dismissed_focus: None, feedback: None,
         }
     }
 }
@@ -158,6 +163,24 @@ impl AppState {
         true
     }
 
+    pub(crate) fn restore_combined_retention_focus(&mut self, tx: &mut Tx) -> bool {
+        let visible = is_current(self);
+        let form = &mut self.settings_content.combined_retention;
+        let Some((owner, ring)) = form.dismissed_focus else { return false; };
+        if !visible || owner.epoch != form.epoch || owner.operation_serial != form.serial
+            || !matches!(tx.focused(), None | Some(CANCEL | CLOSE | REVIEW))
+        {
+            form.dismissed_focus = None;
+            return false;
+        }
+        // Review is disabled until the exact cancellation is drained. Asking
+        // during dismissal alone would focus a disabled/old presentation.
+        if form.locked() { return false; }
+        form.dismissed_focus = None;
+        tx.focus(REVIEW, ring);
+        true
+    }
+
     pub(crate) fn poll_combined_retention(&mut self) -> bool {
         let retry_cancel = is_current(self) && self.settings_content.combined_retention.deferred_cancel
             .as_ref().is_some_and(|cancel| cancel.one_retry);
@@ -226,7 +249,7 @@ fn ask(state: &mut AppState, epoch: u64) {
     state.dispatch_combined_retention(owner, Phase::Review { finite }, Request::Review { choice }, true);
 }
 
-fn answer(state: &mut AppState, owner: Owner, yes: bool) {
+fn answer(state: &mut AppState, owner: Owner, yes: bool, tx: Option<&mut Tx>) {
     if !is_current(state) { return; }
     let form = &mut state.settings_content.combined_retention;
     if owner.surface != Surface::Settings || form.epoch != owner.epoch || form.in_flight.is_some()
@@ -244,6 +267,9 @@ fn answer(state: &mut AppState, owner: Owner, yes: bool) {
             state.cancel_combined_review(owner, preview.nonce);
         }
     } else {
+        if let Some(tx) = tx {
+            form.dismissed_focus = Some((owner, tx.by_keys() || tx.focus_visible()));
+        }
         state.cancel_combined_review(owner, preview.nonce);
     }
 }
@@ -367,7 +393,10 @@ pub(super) fn view(state: &AppState, dark: bool, scope_row: Option<El>) -> El {
     let review = Button::new(t("settings.nativeCombinedRetention.review"))
         .variant(ButtonVariant::Submit).disabled(busy)
         .on_press(move |s: &mut AppState| ask(s, epoch))
-        .build(k).key("data-cleanup-both-review");
+        .build(k).key(REVIEW);
+    let review = if busy { review } else {
+        focused_enter(review, REVIEW.to_owned(), move |s, _| ask(s, epoch))
+    };
     let mut result = row().w_full().gap(12.0).center_y().child(review);
     if let Some(cancel) = form.deferred_cancel.as_ref().filter(|_| form.in_flight.is_none()) {
         let owner = cancel.owner;
@@ -443,14 +472,17 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         None => t("settings.nativeCombinedRetention.confirmAll").to_owned(),
     }.replace("{query}", &preview.query_count.to_string())
         .replace("{workflow}", &preview.workflow_count.to_string());
+    let cancel = Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Small)
+        .on_press_tx(move |s: &mut AppState, tx| answer(s, owner, false, Some(tx)))
+        .build(k).key(CANCEL).h(32.0);
     Dialog::new("data-cleanup-both-confirm", t("settings.dataCleanup.confirmTitle"))
         .open(true).open_epoch(owner.operation_serial).width(496.0).fit().body_max_height(180.0)
-        .on_close(move |s: &mut AppState| answer(s, owner, false))
+        .on_close_tx(move |s: &mut AppState, tx| answer(s, owner, false, Some(tx)))
         .child(text(message).key("data-cleanup-both-confirm-message")
             .font(LABEL).color(k.c.text_muted).w_full().wrap())
-        .footer(control(k, "data-cleanup-both-cancel", t("common.cancel"), ButtonVariant::Ghost,
-            move |s: &mut AppState| answer(s, owner, false)))
+        .footer(cancel)
         .footer(control(k, "data-cleanup-both-accept", t("settings.nativeCombinedRetention.delete"), ButtonVariant::Danger,
-            move |s: &mut AppState| answer(s, owner, true)))
+            move |s: &mut AppState| answer(s, owner, true, None)))
         .build(k, layer);
 }
