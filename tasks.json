@@ -11675,7 +11675,13 @@
       "evidence": [
         "titlebar"
       ],
-      "notes": "Linux Light 标题中心与 Settings 返回已有定向证据；整体窗口布局与暂后置平台未验收。"
+      "notes": "Linux Light 标题中心与 Settings 返回已有定向证据；整体窗口布局与暂后置平台未验收。",
+      "workstream": {
+        "claim": {
+          "owner": "shell-nav-light",
+          "scope": "已保留，排队，前置阶段完成后再启动。 SHELL.nav 后验普通启动和功能区回程的主窗口结构、相对居中、长标题和窄窗/缩放/焦点；不重做 Navigator 或 Settings shell。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      }
     },
     {
       "id": "SHELL.nav",
@@ -11708,8 +11714,13 @@
         "latest": "Linux 已实测去左栏 Tools 并保留真实菜单，已发布；Mac/Windows 未实测，桌面独立新窗口仍是另一关。",
         "unverifiedCandidateCommits": [
           "94ae35d9ee57e65c6273eb9c77a88408088e0429"
-        ]
-      }
+        ],
+        "claim": {
+          "owner": "shell-nav-light",
+          "scope": "已分派，首阶段。 先验真实侧栏与 File/Edit/View/Tools/Help 的路由、数据库树可见性、菜单锚点及键盘/关闭焦点；不接管 Navigator。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "SHELL.states",
@@ -11727,7 +11738,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": ""
+      "notes": "",
+      "workstream": {
+        "claim": {
+          "owner": "shell-workspace-light",
+          "scope": "已分派，首阶段。 先验实际工作区 loading/error/空/禁用、失焦与关闭、反馈/焦点和快捷键冲突；不变更 R03 或 SET.shell 的单项归属。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "SHELL.split",
@@ -11747,7 +11765,13 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": ""
+      "notes": "",
+      "workstream": {
+        "claim": {
+          "owner": "shell-workspace-light",
+          "scope": "已保留，排队，前置阶段完成后再启动。 SHELL.states 后验真实多标签、面板尺寸/溢出、分栏拖拽、激活关闭恢复、Dashboard/Settings 回程以及陈旧面板隔离；不做软换行。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      }
     },
     {
       "id": "DB.home",
@@ -12778,8 +12802,13 @@
           "5034be7329bc6750b69c84e1efad11ac74c987fc",
           "7cf6215b4ad5e5a0c8112442add181349e64e781",
           "c94ad78fa90f09df254b3e8d22ec18d24d785482"
-        ]
-      }
+        ],
+        "claim": {
+          "owner": "migration-windows-light",
+          "scope": "已分派，首阶段。 先验 Tools/对象上下文的实际第二个原生窗口和独立 ID、单实例/同窗口回焦、A/B 预填及主窗保留，再按能力在自有夹具中验可实际提交的完整同步流程；嵌入页和只读预览不算。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "WIN.transfer",
@@ -12803,7 +12832,13 @@
         "linux-d10a99a-stock-compile-transfer-terminal-persist-published",
         "linux-4605219-stock-compile-transfer-history-mounted-published"
       ],
-      "notes": "旧源码盘点有嵌入的部分工作流，独立窗口和匹配模式待核。"
+      "notes": "旧源码盘点有嵌入的部分工作流，独立窗口和匹配模式待核。",
+      "workstream": {
+        "claim": {
+          "owner": "migration-windows-light",
+          "scope": "已保留，排队，前置阶段完成后再启动。 WIN.sync 后验实际独立 Transfer 窗口、单实例与预填，并用隔离夹具覆盖源/目标、表/字段映射、选项、预览、确认、进度、错误和完成；不用嵌入占位抵债。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      }
     },
     {
       "id": "WIN.schemadiff",
@@ -12828,7 +12863,13 @@
         "linux-271d58a-stock-compile-schema-diff-headless-published",
         "linux-1805e26-frozen-cddd-schema-diff-target-only-recovery-independent-pass"
       ],
-      "notes": "旧源码盘点为部分嵌入实现；单实例、完整对比与部署未接受。"
+      "notes": "旧源码盘点为部分嵌入实现；单实例、完整对比与部署未接受。",
+      "workstream": {
+        "claim": {
+          "owner": "migration-windows-light",
+          "scope": "已保留，排队，前置阶段完成后再启动。 同批迁移工具阶段验实际独立 Schema Compare，单实例/预填、对象差异、过滤/忽略、计划/部署、保存设置、错误/空态；部署只在隔离夹具。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      }
     },
     {
       "id": "WIN.backup",
@@ -12852,8 +12893,13 @@
         "latest": "真 SQLite 备份候选已备份：明确选路径且校验原连接，取消不写，去掉 demo/default fallback；未编译/运行验收。",
         "unverifiedCandidateCommits": [
           "28ca1f2dba7f4b697bab764a564a2fa9eead2887"
-        ]
-      }
+        ],
+        "claim": {
+          "owner": "backup-restore-light",
+          "scope": "已分派，首阶段。 先验真实独立 Backup 入口和连接预填、参数/路径选择、进度、成功、错误和取消；仅隔离自有夹具，不用 Settings 导出替代。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "WIN.restore",
@@ -12871,7 +12917,13 @@
       "light": "gap_to_recheck",
       "dark": "after_light",
       "evidence": [],
-      "notes": "普通导入不代替数据库 Restore。"
+      "notes": "普通导入不代替数据库 Restore。",
+      "workstream": {
+        "claim": {
+          "owner": "backup-restore-light",
+          "scope": "已保留，排队，前置阶段完成后再启动。 WIN.backup 后验真实独立 Restore 入口、源/目标、确认、失败及取消；只还原至可丢弃隔离夹具，不用普通导入替代。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      }
     },
     {
       "id": "WIN.onboarding",
@@ -12889,7 +12941,14 @@
       "light": "gap_to_recheck",
       "dark": "after_light",
       "evidence": [],
-      "notes": "旧源码盘点未见正式启动时挂载，需按当前整合版本复查；未视为已移植。"
+      "notes": "旧源码盘点未见正式启动时挂载，需按当前整合版本复查；未视为已移植。",
+      "workstream": {
+        "claim": {
+          "owner": "onboarding-window-light",
+          "scope": "已分派，独立首阶段。 先验全新 HOME 的真实启动流程、示例、手动连接、导入、可选 AI、完成/跳过及再启动；不替换成自制页面或接管 Settings。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "R01",
@@ -15412,7 +15471,7 @@
   "execution": {
     "mode": "公开仓在云端按范围并行开发，云端构建与实际验收串行。涉及用户 Mac 先征求同意；私有 Editor Pro 继续暂停。",
     "rule": "所有已准备且可共存的公开版候选合一批编译打包，使用同一构建逐项串行验收；冲突或未准备好的单项注明原因，不计通过。",
-    "priority": "先把正式版占位替换成真实实现，通过对应验收后移除旧占位。各独立源码线可并行；同机验证串行。Rune WASM 新标签暂停。",
+    "priority": "先把正式版占位替换成真实实现，通过对应验收后移除旧占位。各独立源码线可并行；同机验证串行。Rune WASM 新标签暂停。 当前只做浅色：优先完成 SHELL.nav、SHELL.states、SHELL.split、WIN.main、WIN.sync、WIN.transfer、WIN.schemadiff、WIN.backup、WIN.restore、WIN.onboarding。 首阶段并行责任范围为 SHELL.nav、SHELL.states、WIN.sync、WIN.backup、WIN.onboarding；其余五项仅保留责任人并排队，按依赖启动。最后才做 QUERY.wrap 和 R73，两项均延后、不取消、不改既有验收等级；R73 既有 claim 和历史照旧。",
     "lanes": {
       "cloudLinux": {
         "owner": "e2e",
