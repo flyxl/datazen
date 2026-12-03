@@ -7,6 +7,7 @@
 //! root modal layer (`views/modals.rs`); interaction keys/tests are preserved.
 
 mod recent;
+pub(super) use recent::recent_queries_card;
 
 use super::*;
 use super::home::{

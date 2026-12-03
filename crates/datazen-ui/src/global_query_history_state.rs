@@ -6,6 +6,7 @@ use datazen_ui_api::{
     GlobalQueryHistoryRequest,
 };
 use rune::{El, FileDialogOptions, TextEdit, Tx};
+use datazen_ui_api::native_navigator_objects::Attachment;
 use crate::components::history::{global_query_history_dialog::visible_entries, history_query::{build_sql_export, export_file_name}};
 use datazen_ui_api::native_query_retention::{Choice, Nonce, Outcome, Owner, Request, Surface};
 
@@ -20,6 +21,7 @@ use crate::{state_def::AppState, types::Section};
 
 pub(crate) struct GlobalQueryHistoryState {
     vm: GlobalHistoryVm,
+    connected_owner: Option<Attachment>,
     search: TextEdit,
     epoch: GlobalQueryHistoryEpoch,
     clear: Option<ClearFlight>,
@@ -41,6 +43,7 @@ impl Default for GlobalQueryHistoryState {
     fn default() -> Self {
         Self {
             vm: GlobalHistoryVm::default(),
+            connected_owner: None,
             search: TextEdit::new(""),
             clear: None,
             clear_serial: 0,
@@ -135,13 +138,42 @@ fn history_schema_supported(row: &GlobalHistoryEntry) -> bool {
 }
 
 impl AppState {
+    /// The connected no-panel Home owns this entry only while the exact
+    /// live attachment is present. Never take over a tab, ER view or driver home.
+    pub(crate) fn connected_global_history_owner(&self) -> Option<Attachment> {
+        if self.active != Section::Workspace || self.tabs.selected().is_some()
+            || self.visible_er_schema().is_some() || self.home_slot.is_some()
+            || self.native_kv.is_some() || self.ai_chat_open || self.connect_loading.is_some()
+            || self.desktop_catalog.is_none() || !self.desktop.supports_global_query_history()
+        {
+            return None;
+        }
+        let owner = self.desktop.native_navigator_objects_attachment()?;
+        (self.desktop_connection.as_deref() == Some(owner.connection.as_str())).then_some(owner)
+    }
+
+    fn global_history_origin_current(&self, owner: Option<&Attachment>) -> bool {
+        match owner {
+            Some(owner) => self.connected_global_history_owner().as_ref() == Some(owner),
+            None => self.active == Section::Connections && self.home_slot.is_none(),
+        }
+    }
+
     pub(crate) fn global_query_history_active(&self) -> bool {
-        self.global_query_history.vm.open && self.active == Section::Connections
-            && self.home_slot.is_none()
+        self.global_query_history.vm.open
+            && self.global_history_origin_current(self.global_query_history.connected_owner.as_ref())
     }
 
     pub(crate) fn open_global_query_history(&mut self) {
-        if self.active != Section::Connections || self.home_slot.is_some()
+        self.open_global_query_history_for(None);
+    }
+
+    pub(crate) fn open_connected_global_query_history(&mut self, painted: &Attachment) {
+        self.open_global_query_history_for(Some(painted.clone()));
+    }
+
+    fn open_global_query_history_for(&mut self, owner: Option<Attachment>) {
+        if !self.global_history_origin_current(owner.as_ref())
             || !self.desktop.supports_global_query_history() || self.global_query_history.vm.open
         {
             return;
@@ -152,6 +184,10 @@ impl AppState {
         let history = &mut self.global_query_history;
         let open_epoch = history.invalidate().0;
         history.vm = GlobalHistoryVm { open: true, open_epoch, connections, ..Default::default() };
+        if let Some(attachment) = owner.as_ref() {
+            history.vm.query.connection_id = attachment.connection.clone();
+        }
+        history.connected_owner = owner;
         history.search = TextEdit::new("");
         self.read_global_query_history();
     }
@@ -161,6 +197,7 @@ impl AppState {
         let history = &mut self.global_query_history;
         history.invalidate();
         history.vm = GlobalHistoryVm::default();
+        history.connected_owner = None;
         history.picking = None;
         history.saving = None;
         history.copied_until = None;
