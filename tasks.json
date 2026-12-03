@@ -11794,7 +11794,14 @@
         "linux-sqlite-null-er-5a121d4c-published",
         "db-er-linux-c5d2a696-sqlite-main-declared-scoped-complete"
       ],
-      "notes": "历史发布版已实测从 SQLite ER 进入目标数据和结构，保持只读；画布、连线、缩放、布局和异常状态仍未验收。"
+      "notes": "历史发布版已实测从 SQLite ER 进入目标数据和结构，保持只读；画布、连线、缩放、布局和异常状态仍未验收。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "er-linux-verification",
+          "scope": "Prepare the Rune SQLite ER Smart Prediction foundation: prove metadata snapshot completeness and exact qualified relation identities, and verify synthetic 4-table and 200-table fixtures. Excludes mounted Settings preference UI, SET.editor, Editor Pro, and other drivers."
+        }
+      }
     },
     {
       "id": "DB.objects",
