@@ -11,7 +11,7 @@ fn the_live_rail_matches_the_chromium_rows_at_both_widths() {
         Section::Connections,
         Section::Workflows,
         Section::Dashboards,
-        Section::Workspace,
+        Section::WorkspacePages,
         Section::Wapps,
     ];
     for (width, expanded) in [(40.0, false), (112.0, true)] {
@@ -36,7 +36,9 @@ fn the_live_rail_matches_the_chromium_rows_at_both_widths() {
             assert_eq!(button.rect, [x, y + index as f32 * 40.0, w - 1.0, 40.0]);
             let label_id = format!("{id}-label");
             assert_eq!(
-                elements.iter().any(|node| node.key.as_deref() == Some(label_id.as_str())),
+                elements
+                    .iter()
+                    .any(|node| node.key.as_deref() == Some(label_id.as_str())),
                 expanded,
                 "{} label follows the persisted mode",
                 section.key()
@@ -46,7 +48,11 @@ fn the_live_rail_matches_the_chromium_rows_at_both_widths() {
         assert_eq!(item("rail-settings").rect, [x, y + h - 80.0, w - 1.0, 40.0]);
         let toggle = item("rail-toggle");
         assert_eq!(toggle.rect, [x, y + h - 40.0, w - 1.0, 40.0]);
-        let label = t(if expanded { "connWin.collapseSidebar" } else { "connWin.expandSidebar" });
+        let label = t(if expanded {
+            "connWin.collapseSidebar"
+        } else {
+            "connWin.expandSidebar"
+        });
         assert_eq!(toggle.label.as_deref(), Some(label));
     }
 }
@@ -69,17 +75,29 @@ fn the_rail_icons_are_the_react_lucide_set() {
         "gauge"
     );
     assert_eq!(
-        datazen_ui::icons::section_icon(Section::Workspace).name,
+        datazen_ui::icons::section_icon(Section::WorkspacePages).name,
         "layout-grid"
     );
-    assert_eq!(datazen_ui::icons::section_icon(Section::Wapps).name, "puzzle");
-    assert_eq!(datazen_ui::icons::section_icon(Section::Tools).name, "wrench");
+    assert_eq!(
+        datazen_ui::icons::section_icon(Section::Wapps).name,
+        "puzzle"
+    );
+    assert_eq!(
+        datazen_ui::icons::section_icon(Section::Tools).name,
+        "wrench"
+    );
     assert_eq!(
         datazen_ui::icons::section_icon(Section::Settings).name,
         "settings"
     );
-    assert_eq!(datazen_ui::icons::ICON_PANEL_LEFT_CLOSE.name, "panel-left-close");
-    assert_eq!(datazen_ui::icons::ICON_PANEL_LEFT_OPEN.name, "panel-left-open");
+    assert_eq!(
+        datazen_ui::icons::ICON_PANEL_LEFT_CLOSE.name,
+        "panel-left-close"
+    );
+    assert_eq!(
+        datazen_ui::icons::ICON_PANEL_LEFT_OPEN.name,
+        "panel-left-open"
+    );
 }
 
 #[test]
@@ -224,7 +242,7 @@ fn the_connection_dialog_is_a_modal_over_the_page() {
     runtime.frame(0.0);
     assert_eq!(
         runtime.state.active,
-        Section::Workspace,
+        Section::WorkspacePages,
         "the rail answers again once the dialog is gone"
     );
 }

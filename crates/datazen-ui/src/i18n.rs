@@ -55,12 +55,16 @@ pub fn translate_for_view<'a>(
 ) -> &'a str {
     let tables: [&[(&str, &str)]; 2] = [&EN, &ZH_CN];
     let generated = tables.iter().any(|table| {
-        table.binary_search_by(|(candidate, _)| (*candidate).cmp(key)).is_ok()
+        table
+            .binary_search_by(|(candidate, _)| (*candidate).cmp(key))
+            .is_ok()
     });
     if generated {
         if let Some(pack) = snapshot.filter(|pack| {
-            !pack.code.is_empty() && !datazen_ui_api::BUILTIN_LOCALES.iter()
-                .any(|reserved| reserved.eq_ignore_ascii_case(&pack.code))
+            !pack.code.is_empty()
+                && !datazen_ui_api::BUILTIN_LOCALES
+                    .iter()
+                    .any(|reserved| reserved.eq_ignore_ascii_case(&pack.code))
         }) {
             if let Some(value) = pack.messages.get(key) {
                 return value;
@@ -90,10 +94,17 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         )),
         "transfer.profile.saved" => Some(("传输配置已保存", "Transfer profile saved")),
         "transfer.profile.loaded" => Some(("传输配置已加载", "Transfer profile loaded")),
-        "transfer.destination.filePickerFailed" => Some(("无法打开 SQL 文件保存对话框", "Could not open the SQL file save dialog.")),
+        "transfer.destination.filePickerFailed" => Some((
+            "无法打开 SQL 文件保存对话框",
+            "Could not open the SQL file save dialog.",
+        )),
         _ => None,
     } {
-        return Some(if locale == BuiltinLanguage::English { en } else { zh });
+        return Some(if locale == BuiltinLanguage::English {
+            en
+        } else {
+            zh
+        });
     }
 
     let native = match key {
@@ -345,6 +356,10 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "配色方案可选择浅色、深色或跟随系统。此版本使用内置主题。",
             "Choose Light, Dark, or System under Color scheme. This build uses the built-in theme pack.",
         )),
+        "workspace.nativeReadOnly" => Some((
+            "可以查看已启用扩展提供的页面。请在 React 版中打开这些页面。",
+            "Pages from enabled extensions are listed here. Open them in the React app.",
+        )),
         "settings.nativeTunnels.scope" => Some((
             "可新建和编辑 HTTP 代理。其他类型只读；不支持测试或绑定连接。",
             "Create or edit HTTP proxies. Other types are read-only. Testing and connection binding are unavailable.",
@@ -397,18 +412,28 @@ mod tests {
         let key = "common.cancel";
         let fallback = BuiltinLanguage::English;
         let mut pack = datazen_ui_api::LanguagePackMessages {
-            code: "ja".into(), label: "Japanese".into(), ..Default::default()
+            code: "ja".into(),
+            label: "Japanese".into(),
+            ..Default::default()
         };
         pack.messages.insert(key.into(), "キャンセル".into());
-        pack.messages.insert("not.a.key".into(), "unexpected".into());
+        pack.messages
+            .insert("not.a.key".into(), "unexpected".into());
         assert_eq!(translate_for_view(Some(&pack), fallback, key), "キャンセル");
-        assert_eq!(translate_for_view(Some(&pack), fallback, "not.a.key"), "not.a.key");
-        assert_eq!(translate_for_view(Some(&pack), fallback, "common.save"),
-                   translate_for_view(None, fallback, "common.save"));
+        assert_eq!(
+            translate_for_view(Some(&pack), fallback, "not.a.key"),
+            "not.a.key"
+        );
+        assert_eq!(
+            translate_for_view(Some(&pack), fallback, "common.save"),
+            translate_for_view(None, fallback, "common.save")
+        );
         assert_ne!(translate_for_view(None, fallback, key), "キャンセル");
         pack.code = "en".into();
-        assert_eq!(translate_for_view(Some(&pack), fallback, key),
-                   translate_for_view(None, fallback, key));
+        assert_eq!(
+            translate_for_view(Some(&pack), fallback, key),
+            translate_for_view(None, fallback, key)
+        );
     }
 
     use super::*;

@@ -28,12 +28,31 @@ fn rail_selected_fill(dark: bool, accent: Color) -> Color {
 
 const RAIL_ITEM_HEIGHT: f32 = 40.0;
 
+fn rail_control(item: El, press: impl Fn(&mut AppState) + Copy + 'static) -> El {
+    item.focusable(true)
+        .on_press(press)
+        .on_key(move |state, event, tx| {
+            if event.key != rune::Key::Enter || event.mods != rune::Mods::default() {
+                return false;
+            }
+            if !tx.key_repeat() {
+                press(state);
+            }
+            true
+        })
+}
+
 pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool) -> El {
     let colors = crate::ui::theme::colors(dark);
-    let selected = state.active == section;
+    let selected = state.active == section
+        || (section == Section::Connections && state.active == Section::Workspace);
     let label = section.label();
-    let fg = if selected { colors.accent } else { colors.fg_secondary };
-    let mut item = row()
+    let fg = if selected {
+        colors.accent
+    } else {
+        colors.fg_secondary
+    };
+    let item = row()
         .key(format!("rail-{}", section.key()))
         .w_full()
         .h(RAIL_ITEM_HEIGHT)
@@ -42,9 +61,16 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
         .gap(if expanded { 10.0 } else { 0.0 })
         .radius(0.0)
         .role("tab")
+        .focus_selected(selected)
         .label(label)
-        .help(label)
-        .on_press(move |state: &mut AppState| state.select(section));
+        .help(label);
+    let mut item = rail_control(item, move |state| {
+        if section == Section::Connections {
+            state.select_databases();
+        } else {
+            state.select(section);
+        }
+    });
     if selected {
         item = item.fill(rail_selected_fill(dark, colors.accent));
     } else {
@@ -52,8 +78,14 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
     }
     // On the inactive original button, :hover changes icon and label ink as
     // well as its fill. Do not apply the inactive hover style to selected rows.
-    let glyph = rune::icon(section_icon(section), 16.0).color(fg).a11y_hidden();
-    let glyph = if selected { glyph } else { glyph.group_color(colors.fg) };
+    let glyph = rune::icon(section_icon(section), 16.0)
+        .color(fg)
+        .a11y_hidden();
+    let glyph = if selected {
+        glyph
+    } else {
+        glyph.group_color(colors.fg)
+    };
     if expanded {
         let name = text(label)
             .key(format!("rail-{}-label", section.key()))
@@ -62,7 +94,11 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
             .grow(1.0)
             .min_w(0.0)
             .truncate();
-        let name = if selected { name } else { name.group_color(colors.fg) };
+        let name = if selected {
+            name
+        } else {
+            name.group_color(colors.fg)
+        };
         item.child(glyph).child(name)
     } else {
         item.justify_center().child(glyph)
@@ -80,15 +116,10 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
         Section::Connections,
         Section::Workflows,
         Section::Dashboards,
-        Section::Workspace,
+        Section::WorkspacePages,
         Section::Wapps,
     ] {
         items = items.child(rail_item(state, section, expanded, dark));
-    }
-    // Windows/Linux already expose the real Tools menu in the titlebar.
-    // Keep the only existing entry on hosts without a mounted Tools menu.
-    if !super::shell_menu::in_window_menu() && state.desktop.supports_native_transfer() {
-        items = items.child(rail_item(state, Section::Tools, expanded, dark));
     }
     let (toggle_icon, toggle_label) = if expanded {
         (&ICON_PANEL_LEFT_CLOSE, t("connWin.collapseSidebar"))
@@ -105,27 +136,23 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
         .hover_group()
         .role("button")
         .label(toggle_label)
-        .help(toggle_label)
-        .on_press(AppState::toggle_sidebar_expanded);
+        .help(toggle_label);
+    let toggle = rail_control(toggle, AppState::toggle_sidebar_expanded);
     let glyph = rune::icon(toggle_icon, 16.0)
         .color(colors.fg_secondary)
         .group_color(colors.fg)
         .a11y_hidden();
     let toggle = if expanded {
-        toggle
-            .px(12.0)
-            .gap(10.0)
-            .child(glyph)
-            .child(
-                text(toggle_label)
-                    .key("rail-toggle-label")
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(colors.fg_secondary)
-                    .group_color(colors.fg)
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .truncate(),
-            )
+        toggle.px(12.0).gap(10.0).child(glyph).child(
+            text(toggle_label)
+                .key("rail-toggle-label")
+                .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                .color(colors.fg_secondary)
+                .group_color(colors.fg)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
     } else {
         toggle.justify_center().child(glyph)
     };
@@ -167,7 +194,11 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
         detail_open: crate::data_grid::detail::is_open(state),
         new_query_label,
         new_query_aria,
-        title: state.active.label().to_owned(),
+        title: if show_new_query {
+            String::new()
+        } else {
+            state.active.label().to_owned()
+        },
         ..Default::default()
     };
     let mut toolbar = ContentToolbar::<AppState>::new(&vm);
@@ -186,20 +217,23 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
         });
         toolbar = toolbar.on_ai_chat(|state: &mut AppState| state.toggle_ai_chat());
     }
-    toolbar = toolbar.on_er_diagram(AppState::open_er)
+    toolbar = toolbar
+        .on_er_diagram(AppState::open_er)
         .on_batch_export_tx(super::navigator::native_batch_export::open_toolbar);
     if let Some(toggle) = crate::data_grid::detail::toggle_for(state) {
         toolbar = toolbar.on_detail_tx(toggle);
     }
-    toolbar.build(theme).children(state.native_object_search_is_available().then(|| {
-        crate::ui::nav::nav_toolbar_button(
-            super::navigator::native_object_search::OPEN_KEY,
-            &crate::icons::ICON_SEARCH,
-            t("objectSearch.native.title"),
-            theme,
-            AppState::open_native_object_search,
-        )
-    }))
+    toolbar
+        .build(theme)
+        .children(state.native_object_search_is_available().then(|| {
+            crate::ui::nav::nav_toolbar_button(
+                super::navigator::native_object_search::OPEN_KEY,
+                &crate::icons::ICON_SEARCH,
+                t("objectSearch.native.title"),
+                theme,
+                AppState::open_native_object_search,
+            )
+        }))
 }
 
 /// The session object tree: databases, schemas and tables from the port's
@@ -213,30 +247,54 @@ pub fn tab_strip(state: &AppState, theme: tok::Theme) -> El {
 }
 
 pub(super) fn tab_strip_with_context(
-    state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>,
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    layer: &mut Vec<El>,
 ) -> El {
-    use crate::ui::{kit::kit, menu::{context_menu, Item}};
+    use crate::ui::{
+        kit::kit,
+        menu::{context_menu, Item},
+    };
     if let Some(menu) = state.query_editor_tabs.tab_close_menu.as_ref() {
         let lease = menu.lease.clone();
         let dismiss = move |s: &mut AppState| {
-            if s.query_editor_tabs.tab_close_menu.as_ref()
+            if s.query_editor_tabs
+                .tab_close_menu
+                .as_ref()
                 .is_some_and(|menu| std::rc::Rc::ptr_eq(&menu.lease, &lease))
-            { s.query_editor_tabs.tab_close_menu = None; }
+            {
+                s.query_editor_tabs.tab_close_menu = None;
+            }
         };
         let id = menu.id;
         let run_dismiss = dismiss.clone();
         let menu_lease = menu.lease.clone();
-        let _ = context_menu::<AppState>("connection-tab-context", rune::el().size(0., 0.).a11y_hidden(), Some(menu.point))
-            .item(Item::new(t("connWin.closeTab"))
+        let _ = context_menu::<AppState>(
+            "connection-tab-context",
+            rune::el().size(0., 0.).a11y_hidden(),
+            Some(menu.point),
+        )
+        .item(
+            Item::new(t("connWin.closeTab"))
                 .disabled(!state.can_context_close_query_tab(id))
                 .on_select(move |s: &mut AppState| {
-                    let current = s.query_editor_tabs.tab_close_menu.as_ref()
-                        .is_some_and(|menu| menu.id == id && std::rc::Rc::ptr_eq(&menu.lease, &menu_lease));
+                    let current = s
+                        .query_editor_tabs
+                        .tab_close_menu
+                        .as_ref()
+                        .is_some_and(|menu| {
+                            menu.id == id && std::rc::Rc::ptr_eq(&menu.lease, &menu_lease)
+                        });
                     run_dismiss(s);
-                    if current && s.can_context_close_query_tab(id) { s.close_tab(id); }
-                }))
-            .on_close(dismiss).close_on_select(false)
-            .build(kit(dark), layer);
+                    if current && s.can_context_close_query_tab(id) {
+                        s.close_tab(id);
+                    }
+                }),
+        )
+        .on_close(dismiss)
+        .close_on_select(false)
+        .build(kit(dark), layer);
     }
     tab_strip_internal(state, theme, true)
 }
@@ -307,17 +365,26 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
             let session = state.query_editor_tabs.tab_session.clone();
             tab_item.on_secondary_press(move |s: &mut AppState, point, _| {
                 if std::rc::Rc::ptr_eq(&session, &s.query_editor_tabs.tab_session)
-                    && s.active == Section::Workspace && s.native_kv.is_none()
-                    && s.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query)
+                    && s.active == Section::Workspace
+                    && s.native_kv.is_none()
+                    && s.tabs
+                        .tabs()
+                        .iter()
+                        .any(|tab| tab.id == id && tab.kind == TabKind::Query)
                 {
                     s.dismiss_query_point_menus();
                     s.set_query_snippet_menu_owner(None);
-                    s.query_editor_tabs.tab_close_menu = Some(crate::query_editor_tabs::TabCloseMenu {
-                        id, point, lease: std::rc::Rc::new(()),
-                    });
+                    s.query_editor_tabs.tab_close_menu =
+                        Some(crate::query_editor_tabs::TabCloseMenu {
+                            id,
+                            point,
+                            lease: std::rc::Rc::new(()),
+                        });
                 }
             })
-        } else { tab_item };
+        } else {
+            tab_item
+        };
         strip = strip.child(tab_item);
     }
     strip
@@ -362,7 +429,9 @@ pub fn content_status_bar(state: &AppState, dark: bool) -> El {
 }
 
 pub(super) fn content_status_bar_with_live_table_paint(
-    state: &AppState, dark: bool, live_table_data: bool,
+    state: &AppState,
+    dark: bool,
+    live_table_data: bool,
 ) -> El {
     // Kept in this file because the T0-03 sweep pins the call count here.
     let connected_label = t("conn.connected").to_owned();
@@ -375,10 +444,19 @@ pub(super) fn content_status_bar_with_live_table_paint(
     let connection_name = profile.map(|c| c.name.clone());
     let database_label = profile.map(|c| crate::views::backup::db_label(&c.engine));
     // The first catalog item need not be the database the user opened.
-    let current_database = state.query_database_selection()
+    let current_database = state
+        .query_database_selection()
         .map(|(_, context)| context.current.database)
-        .or_else(|| state.selected_bound_table().map(|target| target.database.clone()))
-        .or_else(|| state.available_navigator_value_search().map(|scope| scope.database));
+        .or_else(|| {
+            state
+                .selected_bound_table()
+                .map(|target| target.database.clone())
+        })
+        .or_else(|| {
+            state
+                .available_navigator_value_search()
+                .map(|scope| scope.database)
+        });
 
     let mut table_name: Option<String> = None;
     let mut column_count = 0u64;
@@ -417,7 +495,12 @@ pub(super) fn content_status_bar_with_live_table_paint(
         total_rows,
         total_rows_kind,
         has_kv_slot: false,
-        mod_key: if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }.to_owned(),
+        mod_key: if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            "Ctrl"
+        }
+        .to_owned(),
         key_sep: if cfg!(target_os = "macos") { "" } else { "+" }.to_owned(),
         connected_label,
         shortcuts_override: None,

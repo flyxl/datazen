@@ -9,7 +9,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from scenarios import open_tool_steps, fixture, query_steps, tap, type_text, visible
+from scenarios import IN_WINDOW_TOOLS_MENU, fixture, native_menu, open_tool_steps, query_steps, tap, type_text, visible
 
 OPEN = (tap(.5, "conn-open-e2e-sqlite"), tap(3, "tree-table-customers"))
 SETTINGS = tap(.5, "rail-settings")
@@ -645,11 +645,12 @@ class OfflineJourneys:
         checked(self.replay(route, until=2.6), True)
         chart = self.replay(positive, until=10.6)
         self.expect_rendered(chart, key="result-chart")
-        self.expect_rendered(chart, text="alpha 2", within="result-bar-0")
-        self.expect_rendered(chart, text="beta 5", within="result-bar-1")
+        self.expect_rendered(chart, key="pie-chart", within="result-chart")
+        self.expect_rendered(chart, text="alpha", within="pie-chart-legend")
+        self.expect_rendered(chart, text="beta", within="pie-chart-legend")
         self.assertFalse(visible(chart, key="result-grid"))
         self.assertFalse(visible(chart, key="data-table-export"))
-        override = self.replay([*positive, tap(10.8, "result-view-table")], until=11.9)
+        override = self.replay([*positive, tap(10.8, "result-workspace-view-table")], until=11.9)
         self.expect_rendered(override, text="2", within="result-cell-0-1")
         self.assertFalse(visible(override, key="result-chart"))
         self.assertEqual(json.loads(config.read_bytes()), enabled)
@@ -1185,7 +1186,7 @@ class OfflineJourneys:
         self.assertFalse(list(self.root.rglob("*.csv")))
         # Reenter the normal UI while the picker remains pending. The table
         # is deliberately named "customers" in both genuinely opened stores.
-        switched = [*picked, tap(7, "settings-back"), tap(7.55, "rail-connections"), tap(8.35, "conn-open-export-alt"),
+        switched = [*picked, tap(7, "settings-back"), tap(7.55, "rail-connections"), tap(8.35, "nav-conn-export-alt"),
                     tap(10.4, "tree-table-customers")]
         self.expect_rendered(self.replay(switched, until=12), text="wrong-connection-sentinel")
         return_to_export = [*switched, tap(12.2, "rail-settings"),
@@ -1220,7 +1221,7 @@ class OfflineJourneys:
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
             json.dumps({"ui": {"language": "en"}}), encoding="utf-8")
-        driver_menu = sys.platform.startswith("linux") or sys.platform == "win32"
+        driver_menu = IN_WINDOW_TOOLS_MENU
         settings = [SETTINGS, DATA_SETTINGS]
         if driver_menu:
             settings.append(tap(2.5, "menu-bar-tools-trigger"))
@@ -1274,12 +1275,11 @@ class OfflineJourneys:
 
         actions = [*tools, {"t": 8.2, "type": "file-dialog", "path": str(destination)},
                    tap(11.5, "backup-refresh"), tap(12.1, "rail-connections")]
-        # Reopen via the actual menu when present, or the same public Tools
-        # surface on hosts without an in-window menubar. This is one process.
+        # Reopen from the platform's public Tools menu in the same process.
         if menu_key:
             actions += [tap(12.8, "menu-bar-tools-trigger"), tap(13.6, menu_key)]
         else:
-            actions += [tap(12.8, "rail-tools"), tap(13.6, "native-tool-backup")]
+            actions.append(native_menu(13.6, "backup"))
         actions.append(tap(14.4, "backup-refresh"))
         finished = self.replay(actions, until=15.8)
         self.expect_rendered(finished, key="backup-section")
@@ -1335,8 +1335,7 @@ class OfflineJourneys:
             self.assertFalse(list(self.root.rglob("*.sql")), "no file was written")
             unchanged_sources()
 
-        has_menu = sys.platform.startswith("linux") or sys.platform == "win32"
-        if has_menu:
+        if IN_WINDOW_TOOLS_MENU:
             menu = self.replay([tap(.5, "menu-bar-tools-trigger")], until=1.4)
             self.expect_rendered(menu, key="menu-bar-tools-menu")
             entries = {e["key"] for e in menu["elements"]
@@ -1344,12 +1343,11 @@ class OfflineJourneys:
                        and visible(menu, text="Backup Database", within=e["key"])}
             self.assertEqual(len(entries), 1)
             backup_key, = entries
-        else:
-            backup_key = "native-tool-backup"
 
         def open_backup(t):
-            trigger = "menu-bar-tools-trigger" if has_menu else "rail-tools"
-            return [tap(t, trigger), tap(t + .7, backup_key)]
+            if IN_WINDOW_TOOLS_MENU:
+                return [tap(t, "menu-bar-tools-trigger"), tap(t + .7, backup_key)]
+            return [native_menu(t + .7, "backup")]
 
         disconnected = self.replay(open_backup(.5), until=2.2)
         self.expect_rendered(disconnected, key="backup-source-unavailable")
@@ -1367,8 +1365,6 @@ class OfflineJourneys:
         # error instead of inventing an error-injection script event.
         busy = [*OPEN, tap(4.5, "rail-settings"), tap(5.3, "settings-nav-dataBrowsing"),
                 tap(6.2, "export-start")]
-        if not has_menu:
-            busy.append(tap(7.0, "settings-back"))
         busy.extend([*open_backup(7.8), tap(9.4, "backup-start")])
         busy_tree = self.replay([*busy, {"t": 10.4, "type": "file-dialog-cancel"}], until=11.5)
         self.expect_rendered(busy_tree, text="The save dialog is unavailable; nothing was written.",
@@ -1378,7 +1374,7 @@ class OfflineJourneys:
         # The replay's real Runtime file-dialog callback remains pending
         # across navigation. Open a different SQLite connection through the
         # normal UI and verify it really returned its own row before answering.
-        switched = [*picker, tap(7.0, "rail-connections"), tap(8.0, "conn-open-backup-alt"),
+        switched = [*picker, tap(7.0, "rail-connections"), tap(8.0, "nav-conn-backup-alt"),
                     tap(10.4, "tree-table-customers")]
         other_tree = self.replay(switched, until=12.0)
         self.expect_rendered(other_tree, text="second-readonly-source")

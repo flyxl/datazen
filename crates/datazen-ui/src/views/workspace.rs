@@ -25,12 +25,13 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 // default cards, navigator and tab bar reuse).
 mod native_explain;
 pub(crate) mod native_query_export;
-mod query_result_layout;
-mod query_results;
+mod pages_route;
+mod query_context_menu;
 mod query_history;
 mod query_library;
+mod query_result_layout;
+mod query_results;
 mod query_snippets_menu;
-mod query_context_menu;
 pub mod wapp_icon;
 // T067: the host-side shell around a sandboxed wapp page — the lazy entry
 // resolve with its per-wapp cache, the 10s load watchdog, the reload/retry
@@ -59,15 +60,11 @@ pub mod workspace_view;
 // resolve-then-open `openWappPage` the navigator, cards and deep link share.
 pub mod workspace_pages;
 
-pub fn page_body(
-    state: &AppState,
-    theme: tok::Theme,
-    dark: bool,
-    layer: &mut Vec<El>,
-) -> El {
+pub fn page_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     match state.active {
         Section::Connections => connection_list(state, theme, dark),
         Section::Workspace => workspace_body(state, theme, dark, layer),
+        Section::WorkspacePages => pages_route::view(state, dark),
         Section::Settings => settings_page(state, theme, dark, layer),
         Section::Tools => tools_page(state, theme, dark, layer),
         Section::Dashboards => dashboards_page(state, theme, dark),
@@ -83,16 +80,14 @@ pub fn page_body(
 /// The workspace is driven by the tabs: a query tab shows the SQL editor above the
 /// results, a loaded table page shows the grid, and anything else is an empty state.
 /// The old standalone editor and demo-grid sections are no longer product pages.
-pub fn workspace_body(
-    state: &AppState,
-    theme: tok::Theme,
-    dark: bool,
-    layer: &mut Vec<El>,
-) -> El {
+pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     if let Some(workbench) = &state.native_kv {
         return super::native_kv::workbench_view(workbench, theme, dark);
     }
-    let table_selected = state.tabs.selected().is_some_and(|tab| tab.kind == TabKind::Table);
+    let table_selected = state
+        .tabs
+        .selected()
+        .is_some_and(|tab| tab.kind == TabKind::Table);
     let content = if query_selected(state) {
         query_workspace(state, theme, dark, layer)
     } else if let Some((database, schema)) = &state.er_schema {
@@ -100,7 +95,10 @@ pub fn workspace_body(
         er_view(state, database, schema, theme, dark)
     } else if let Some(error) = state.table_read_error.as_ref().filter(|_| table_selected) {
         col().key("table-read-error").w_full().padding(16.0).child(
-            text(error.clone()).font(type_::LABEL).color(theme.text).w_full(),
+            text(error.clone())
+                .font(type_::LABEL)
+                .color(theme.text)
+                .w_full(),
         )
     } else if let Some(owner) = state.selected_bound_table() {
         if state.bound_structure_is_current(owner) {
@@ -116,8 +114,15 @@ pub fn workspace_body(
         workspace_empty(theme)
     };
     let content = if let Some(notice) = super::navigator_saved_delete::workspace_notice(state) {
-        col().key("workspace-saved-delete-feedback").w_full().h_full()
-            .child(super::notice_row("workspace-saved-delete-notice", notice, theme))
+        col()
+            .key("workspace-saved-delete-feedback")
+            .w_full()
+            .h_full()
+            .child(super::notice_row(
+                "workspace-saved-delete-notice",
+                notice,
+                theme,
+            ))
             .child(col().grow(1.0).min_h(0.0).w_full().child(content))
     } else {
         content
@@ -178,7 +183,9 @@ pub(super) fn live_sqlite_table_page(state: &AppState) -> bool {
     {
         return false;
     }
-    let Some(tab) = state.tabs.selected() else { return false };
+    let Some(tab) = state.tabs.selected() else {
+        return false;
+    };
     if tab.kind != TabKind::Table
         || !state.grid.has_page()
         || state.grid.table_label() != tab.title.as_str()
@@ -188,7 +195,9 @@ pub(super) fn live_sqlite_table_page(state: &AppState) -> bool {
     }
     state.desktop_connection.as_ref().is_some_and(|id| {
         state.desktop_connections.as_ref().is_some_and(|profiles| {
-            profiles.iter().any(|profile| &profile.id == id && profile.engine == "sqlite")
+            profiles
+                .iter()
+                .any(|profile| &profile.id == id && profile.engine == "sqlite")
         })
     })
 }
@@ -201,9 +210,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .unwrap_or_default();
     let bound = state.selected_bound_table().is_some();
     let body = match state.table_view {
-        TableView::Columns if bound => {
-            super::bound_columns_view(state, theme)
-        }
+        TableView::Columns if bound => super::bound_columns_view(state, theme),
         TableView::Data => {
             // React's DataTable scroll area inherits the parent bg-surface.
             // Give this table canvas that role without changing the status
@@ -223,7 +230,11 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 viewport,
                 dark,
                 live_sqlite,
-                if bound { None } else { crate::data_grid::field_filter::mount(state, dark, layer) },
+                if bound {
+                    None
+                } else {
+                    crate::data_grid::field_filter::mount(state, dark, layer)
+                },
                 layer,
             )
         }
@@ -255,7 +266,11 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
     // surface-alt strip. Each real action takes its own label width + 20pt
     // insets; the focusable pressed control uses a 2pt bottom indicator
     // instead of tinting the whole selected tab.
-    let mut strip = row().key("table-view-switcher").w_full().h(37.0).shrink()
+    let mut strip = row()
+        .key("table-view-switcher")
+        .w_full()
+        .h(37.0)
+        .shrink()
         .fill(k.c.layer_02)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     let selected = state.tabs.selected().map(|tab| tab.id);
@@ -266,13 +281,29 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
         }
         let mounted_owner = bound.cloned();
         let active = state.table_view == view;
-        let mut tab = row().key(key).h(36.0).px(20.0).shrink().center_y()
-            .role("button").label(label).checked(active).focusable(true)
+        let mut tab = row()
+            .key(key)
+            .h(36.0)
+            .px(20.0)
+            .shrink()
+            .center_y()
+            .role("button")
+            .label(label)
+            .checked(active)
+            .focusable(true)
             .focus_ring(2.0, 2.5, k.c.border_focus)
             .child(
-                text(label).key(format!("{key}-label"))
-                    .font(rune::TextStyle::new(13.0, if active { 500.0 } else { 400.0 }))
-                    .color(if active { k.c.text_base } else { k.c.text_muted })
+                text(label)
+                    .key(format!("{key}-label"))
+                    .font(rune::TextStyle::new(
+                        13.0,
+                        if active { 500.0 } else { 400.0 },
+                    ))
+                    .color(if active {
+                        k.c.text_base
+                    } else {
+                        k.c.text_muted
+                    })
                     .a11y_hidden(),
             )
             .on_press(move |state: &mut AppState| {
@@ -280,9 +311,12 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
             });
         if active {
             tab = tab.fill(k.c.page).child(
-                row().key(format!("{key}-active-indicator"))
+                row()
+                    .key(format!("{key}-active-indicator"))
                     .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                    .h(2.0).fill(k.c.bg_accent).a11y_hidden(),
+                    .h(2.0)
+                    .fill(k.c.bg_accent)
+                    .a11y_hidden(),
             );
         } else {
             tab = tab.hover(k.c.surface_raised);
@@ -295,9 +329,7 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
 /// E1: the honest state of one table's structure read — a read in flight,
 /// its failure sentence, or the "not loaded" hint for an entry that never
 /// landed. None when the four segments are there to draw.
-pub fn query_workspace(
-    state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>,
-) -> El {
+pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     let editor_h =
         splitter::splitter_size(state, QUERY_EDITOR_HEIGHT_KEY, QUERY_EDITOR_HEIGHT_DEFAULT) as f32;
 
@@ -322,43 +354,63 @@ pub fn query_workspace(
         )
     });
 
-    let selected_result = state.selected_query_result.and_then(|id| {
-        state.query_result_tabs.iter().find(|tab| tab.id == id)
-    });
+    let selected_result = state
+        .selected_query_result
+        .and_then(|id| state.query_result_tabs.iter().find(|tab| tab.id == id));
     let execution_stats = selected_result.and_then(|tab| tab.execution_stats);
     let selected_error = selected_result.and_then(|tab| {
-        tab.error_key.map(|key| (tab.id, key, tab.error_copied_until.is_some()))
+        tab.error_key
+            .map(|key| (tab.id, key, tab.error_copied_until.is_some()))
     });
     let elapsed_ms = execution_stats.map(|stats| stats.elapsed_ms);
-    let command_stats = execution_stats.and_then(|stats| {
-        stats.affected_rows.map(|count| (count, stats.elapsed_ms))
-    });
+    let command_stats = execution_stats
+        .and_then(|stats| stats.affected_rows.map(|count| (count, stats.elapsed_ms)));
     let explain_owner = native_explain::selected_owner(state);
     let explain = native_explain::panel(state, theme, dark);
     let uses_table_result = selected_error.is_none()
-        && command_stats.is_none() && explain.is_none()
-        && state.effective_result_view() == ResultView::Table && state.result_grid.is_some();
+        && command_stats.is_none()
+        && explain.is_none()
+        && state.effective_result_view() == ResultView::Table
+        && state.result_grid.is_some();
     let uses_chart_result = selected_error.is_none()
-        && command_stats.is_none() && explain.is_none()
-        && state.effective_result_view() == ResultView::Chart && state.result_grid.is_some();
+        && command_stats.is_none()
+        && explain.is_none()
+        && state.effective_result_view() == ResultView::Chart
+        && state.result_grid.is_some();
     let explicit_split = state.layout_size(QUERY_EDITOR_HEIGHT_KEY).is_some()
-        || state.splitter_preview.as_ref().is_some_and(|(region, _)| region == QUERY_EDITOR_HEIGHT_KEY);
-    let live_table = uses_table_result && selected_result.is_some() && state.desktop_connection.is_some();
+        || state
+            .splitter_preview
+            .as_ref()
+            .is_some_and(|(region, _)| region == QUERY_EDITOR_HEIGHT_KEY);
+    let live_table =
+        uses_table_result && selected_result.is_some() && state.desktop_connection.is_some();
     let adaptive_table = live_table || (uses_table_result && explicit_split);
     let auto_table = live_table && !explicit_split;
-    let result_body = match (explain_owner.is_some(), selected_error, command_stats, &state.result_grid) {
+    let result_body = match (
+        explain_owner.is_some(),
+        selected_error,
+        command_stats,
+        &state.result_grid,
+    ) {
         (true, ..) => None,
         (false, Some((tab, key, copied)), _, _) => {
             use crate::ui::{copyable::CopyableError, kit::kit};
-            Some(col().key("result-workspace-error").w_full().px(16.0).py(6.0).child(
-                CopyableError::new("query-error-message", t(key))
-                    .copy_button(true)
-                    .copied(copied)
-                    .on_copy_tx(move |s: &mut AppState, tx| {
-                        s.mark_query_error_copied(tab, tx.clock());
-                    })
-                    .build::<AppState>(kit(dark)),
-            ))
+            Some(
+                col()
+                    .key("result-workspace-error")
+                    .w_full()
+                    .px(16.0)
+                    .py(6.0)
+                    .child(
+                        CopyableError::new("query-error-message", t(key))
+                            .copy_button(true)
+                            .copied(copied)
+                            .on_copy_tx(move |s: &mut AppState, tx| {
+                                s.mark_query_error_copied(tab, tx.clock());
+                            })
+                            .build::<AppState>(kit(dark)),
+                    ),
+            )
         }
         (false, None, Some((affected_rows, execution_time_ms)), _) => {
             use crate::views::result_workspace::execution_summary_card::{
@@ -372,13 +424,22 @@ pub fn query_workspace(
                 },
                 copied: false,
             };
-            Some(col().key("result-workspace").w_full()
-                .child(build::<AppState>(&summary, None, None, dark)))
+            Some(
+                col()
+                    .key("result-workspace")
+                    .w_full()
+                    .child(build::<AppState>(&summary, None, None, dark)),
+            )
         }
         (false, None, None, Some(grid)) => Some(query_results::mount(
-            state, grid, theme, dark, elapsed_ms,
+            state,
+            grid,
+            theme,
+            dark,
+            elapsed_ms,
             execution_stats.and_then(|stats| stats.truncated_to),
-            adaptive_table, layer,
+            adaptive_table,
+            layer,
         )),
         (false, None, None, None) => None,
     };
@@ -409,13 +470,19 @@ pub fn query_workspace(
             state.sql_syntax_theme(),
             {
                 #[cfg(datazen_native_query_soft_wrap)]
-                { state.native_editor_soft_wrap_policy() == Some(true) }
+                {
+                    state.native_editor_soft_wrap_policy() == Some(true)
+                }
                 #[cfg(not(datazen_native_query_soft_wrap))]
-                { false }
+                {
+                    false
+                }
             },
         ));
     let editor = if uses_chart_result && explicit_split {
-        editor.h(editor_h.min(query_result_layout::chart_editor_max().unwrap_or(editor_h))).shrink()
+        editor
+            .h(editor_h.min(query_result_layout::chart_editor_max().unwrap_or(editor_h)))
+            .shrink()
     } else if split && !auto_table && !uses_chart_result {
         editor.h(editor_h).shrink()
     } else {
@@ -433,24 +500,39 @@ pub fn query_workspace(
         .min_w(0.0)
         .min_h(0.0)
         .h_full()
-        .child(query_toolbar(state, theme, dark, build_query_database_picker(state, theme, dark, layer)))
+        .child(query_toolbar(
+            state,
+            theme,
+            dark,
+            build_query_database_picker(state, theme, dark, layer),
+        ))
         .child(editor)
         .children(notice);
 
     if split {
-        let rendered_editor = (uses_table_result || uses_chart_result).then(|| {
-            rune::memo::layout_with("query-editor-pane", |rect| rect[3].round() as u32)
-        }).flatten().filter(|height| *height >= QUERY_EDITOR_HEIGHT_MIN);
+        let rendered_editor = (uses_table_result || uses_chart_result)
+            .then(|| rune::memo::layout_with("query-editor-pane", |rect| rect[3].round() as u32))
+            .flatten()
+            .filter(|height| *height >= QUERY_EDITOR_HEIGHT_MIN);
         let axis = splitter::SplitAxis::Horizontal;
         let editor_split = if let Some(height) = rendered_editor {
             splitter::splitter_handle_at_layout(
-                state, QUERY_EDITOR_HEIGHT_KEY, axis, QUERY_EDITOR_HEIGHT_MIN,
-                QUERY_EDITOR_HEIGHT_MAX, QUERY_EDITOR_HEIGHT_DEFAULT, height,
+                state,
+                QUERY_EDITOR_HEIGHT_KEY,
+                axis,
+                QUERY_EDITOR_HEIGHT_MIN,
+                QUERY_EDITOR_HEIGHT_MAX,
+                QUERY_EDITOR_HEIGHT_DEFAULT,
+                height,
             )
         } else {
             splitter::splitter_handle(
-                state, QUERY_EDITOR_HEIGHT_KEY, axis, QUERY_EDITOR_HEIGHT_MIN,
-                QUERY_EDITOR_HEIGHT_MAX, QUERY_EDITOR_HEIGHT_DEFAULT,
+                state,
+                QUERY_EDITOR_HEIGHT_KEY,
+                axis,
+                QUERY_EDITOR_HEIGHT_MIN,
+                QUERY_EDITOR_HEIGHT_MAX,
+                QUERY_EDITOR_HEIGHT_DEFAULT,
             )
         };
         main = main
@@ -458,10 +540,19 @@ pub fn query_workspace(
             .children(loading);
         let tabs = query_results::tabs(state, dark, explain_owner);
         if uses_chart_result {
-            main = main.child(query_result_layout::chart_host(!explicit_split, tabs, result_body));
+            main = main.child(query_result_layout::chart_host(
+                !explicit_split,
+                tabs,
+                result_body,
+            ));
         } else if let Some(grid) = state.result_grid.as_ref().filter(|_| adaptive_table) {
             main = main.child(query_result_layout::table_host(
-                state, grid, dark, auto_table, tabs, result_body,
+                state,
+                grid,
+                dark,
+                auto_table,
+                tabs,
+                result_body,
             ));
         } else {
             main = main.children(tabs).children(explain).children(result_body);
@@ -475,10 +566,12 @@ pub fn query_workspace(
                 .center_y()
                 .justify_center()
                 .child(
-                    text(query_idle_execute_hint(state.uses_alternate_execute_shortcut()))
-                        .key("query-idle-hint")
-                        .color(crate::ui::kit::kit(dark).c.text_muted)
-                        .font(rune::TextStyle::new(12.0, 400.0)),
+                    text(query_idle_execute_hint(
+                        state.uses_alternate_execute_shortcut(),
+                    ))
+                    .key("query-idle-hint")
+                    .color(crate::ui::kit::kit(dark).c.text_muted)
+                    .font(rune::TextStyle::new(12.0, 400.0)),
                 ),
         );
     }
@@ -488,25 +581,39 @@ pub fn query_workspace(
         return workspace.child(main);
     }
 
-    let width = splitter::splitter_size(
-        state, QUERY_SIDEBAR_WIDTH_KEY, QUERY_SIDEBAR_WIDTH_DEFAULT,
-    );
-    let pane = col().key("query-sidebar-pane").w(width as f32).h_full()
+    let width =
+        splitter::splitter_size(state, QUERY_SIDEBAR_WIDTH_KEY, QUERY_SIDEBAR_WIDTH_DEFAULT);
+    let pane = col()
+        .key("query-sidebar-pane")
+        .w(width as f32)
+        .h_full()
         .child(query_sidebar(state, theme, dark));
     // History and Favorites are right drawers in the original Query tab.
     // The existing inner Snippets tab remains a saved-only pane.
     use crate::types::QuerySidebarPanel::{Favorites, History, Snippets};
     match state.query_sidebar_panel {
-        Favorites | History => workspace.child(main)
+        Favorites | History => workspace
+            .child(main)
             .child(splitter::splitter_handle_reversed(
-                state, QUERY_SIDEBAR_WIDTH_KEY, splitter::SplitAxis::Vertical,
-                QUERY_SIDEBAR_WIDTH_MIN, QUERY_SIDEBAR_WIDTH_MAX, QUERY_SIDEBAR_WIDTH_DEFAULT,
-            )).child(pane),
-        Snippets => workspace.child(pane)
+                state,
+                QUERY_SIDEBAR_WIDTH_KEY,
+                splitter::SplitAxis::Vertical,
+                QUERY_SIDEBAR_WIDTH_MIN,
+                QUERY_SIDEBAR_WIDTH_MAX,
+                QUERY_SIDEBAR_WIDTH_DEFAULT,
+            ))
+            .child(pane),
+        Snippets => workspace
+            .child(pane)
             .child(splitter::splitter_handle(
-                state, QUERY_SIDEBAR_WIDTH_KEY, splitter::SplitAxis::Vertical,
-                QUERY_SIDEBAR_WIDTH_MIN, QUERY_SIDEBAR_WIDTH_MAX, QUERY_SIDEBAR_WIDTH_DEFAULT,
-            )).child(main),
+                state,
+                QUERY_SIDEBAR_WIDTH_KEY,
+                splitter::SplitAxis::Vertical,
+                QUERY_SIDEBAR_WIDTH_MIN,
+                QUERY_SIDEBAR_WIDTH_MAX,
+                QUERY_SIDEBAR_WIDTH_DEFAULT,
+            ))
+            .child(main),
     }
 }
 
@@ -514,14 +621,23 @@ pub fn query_workspace(
 fn query_idle_execute_hint(alternate: bool) -> String {
     use rune::{Chord, ChordKey, ChordMod};
 
-    let key = if alternate { ChordKey::Char('r') } else { ChordKey::Enter };
+    let key = if alternate {
+        ChordKey::Char('r')
+    } else {
+        ChordKey::Enter
+    };
     let shortcut = Chord::new(key).with(ChordMod::Primary).label();
     t("query.nativeExecuteShortcut.idleLinux").replace("{shortcut}", &shortcut)
 }
 
 #[cfg(not(target_os = "linux"))]
 fn query_idle_execute_hint(alternate: bool) -> String {
-    t(if alternate { "query.nativeExecuteShortcut.idleModR" } else { "query.shortcutHint" }).to_owned()
+    t(if alternate {
+        "query.nativeExecuteShortcut.idleModR"
+    } else {
+        "query.shortcutHint"
+    })
+    .to_owned()
 }
 
 fn toolbar_button(key: &'static str, label: &str, theme: tok::Theme) -> El {
@@ -536,7 +652,10 @@ fn toolbar_button(key: &'static str, label: &str, theme: tok::Theme) -> El {
 }
 
 fn build_query_database_picker(
-    state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>,
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    layer: &mut Vec<El>,
 ) -> Option<El> {
     use crate::ui::kit::kit;
     use rune_kit::Select;
@@ -544,8 +663,11 @@ fn build_query_database_picker(
     let (tab, context) = state.query_database_selection()?;
     if state.native_query.is_some() || state.query_loading.is_some() {
         // Preserve the current value and toolbar geometry while a query owns the target.
-        return Some(toolbar_button("query-context-database-current", &context.current.database,
-                                   theme));
+        return Some(toolbar_button(
+            "query-context-database-current",
+            &context.current.database,
+            theme,
+        ));
     }
     let select = Select::new("query-context-database", &context.choices)
         .current(Some(context.current.database.as_str()))
@@ -590,8 +712,8 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
         // The focused editor takes Enter for editing or execution before
         // Format dispatch. When active, the alternate Execute chord takes
         // priority as well; do not advertise either as a Format binding.
-        let alternate_execute = rune::Chord::new(rune::ChordKey::Char('r'))
-            .with(rune::ChordMod::Primary);
+        let alternate_execute =
+            rune::Chord::new(rune::ChordKey::Char('r')).with(rune::ChordMod::Primary);
         if chord.key() == rune::ChordKey::Enter
             || (state.uses_alternate_execute_shortcut()
                 && chord.same_keys(&alternate_execute, rune::KeyPlatform::current()))
@@ -633,14 +755,22 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
         })
 }
 
-fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Option<El>) -> El {
+fn query_toolbar(
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    database_picker: Option<El>,
+) -> El {
     let mut bar = row()
         .key("query-toolbar-content")
         .h_full()
         .gap(8.0)
         .px(12.0)
         .center_y()
-        .child(toolbar_button("sql-run", t("query.run"), theme).on_press(|s: &mut AppState| s.run_query()));
+        .child(
+            toolbar_button("sql-run", t("query.run"), theme)
+                .on_press(|s: &mut AppState| s.run_query()),
+        );
     if state.desktop.supports_native_query_script() {
         bar = bar.child(
             toolbar_button("sql-run-script", t("query.runSelectScript"), theme)
@@ -653,7 +783,8 @@ fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picke
                 .on_press(|s: &mut AppState| s.cancel_query()),
         );
     }
-    bar = bar.children(database_picker)
+    bar = bar
+        .children(database_picker)
         .child(query_format_toolbar_button(state, theme, dark))
         // React's query error panel has a separate AI action,
         // t("query.explainError"); the toolbar's Explain is explain.title.
@@ -686,11 +817,22 @@ fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picke
     // CodeMirror finds from its editor shortcut. Keep the same shortcut
     // reachable from the Native toolbar for users who discover actions by eye.
     let find_label = t("query.nativeFind.open");
-    let chord = if cfg!(target_os = "macos") { "⌘F" } else { "Ctrl+F" };
+    let chord = if cfg!(target_os = "macos") {
+        "⌘F"
+    } else {
+        "Ctrl+F"
+    };
     bar = bar.child(
-        row().key("sql-find-open").role("button").focusable(true).label(find_label)
+        row()
+            .key("sql-find-open")
+            .role("button")
+            .focusable(true)
+            .label(find_label)
             .help(format!("{find_label} ({chord})"))
-            .w(26.0).h(24.0).center().radius(4.0)
+            .w(26.0)
+            .h(24.0)
+            .center()
+            .radius(4.0)
             .child(rune::icon(&icons::ICON_SEARCH, 14.0).color(theme.text_secondary))
             .on_press_tx(crate::sql_editor::find_dock::open),
     );
@@ -701,9 +843,9 @@ fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picke
             } else {
                 "Command+Enter runs the statement at the cursor"
             })
-                .key("query-running-shortcut-hint")
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
+            .key("query-running-shortcut-hint")
+            .font(type_::LABEL)
+            .color(theme.text_secondary),
         );
     }
     // Keep every existing action reachable on narrow panes instead of
@@ -716,8 +858,15 @@ fn query_toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picke
         .h(36.0)
         .fill(theme.control_track)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
-        .child(row().key("query-toolbar-scroll").grow(1.0).min_w(0.0).h_full()
-            .scroll_x().child(bar))
+        .child(
+            row()
+                .key("query-toolbar-scroll")
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .scroll_x()
+                .child(bar),
+        )
         .child(query_library::controls(state, theme, dark))
 }
 

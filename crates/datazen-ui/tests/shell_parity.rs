@@ -55,11 +55,17 @@ fn shell_ts_is_x_class_and_the_rune_root_carries_its_four_concerns() {
             assert_eq!(label, "Tools");
             continue;
         }
-        assert!(!label.starts_with("nav."), "rail label is localized: {label}");
+        assert!(
+            !label.starts_with("nav."),
+            "rail label is localized: {label}"
+        );
         assert_ne!(label, section.key(), "rail label is not a key echo");
     }
     let databases = element_by_key(&rt, &format!("rail-{}", Section::Connections.key()));
-    assert_eq!(databases.label.as_deref(), Some(Section::Connections.label()));
+    assert_eq!(
+        databases.label.as_deref(),
+        Some(Section::Connections.label())
+    );
 
     // Platform hook concern: the self-drawn titlebar is the 40pt OS-chrome band
     // (Rune supplies the window-control inset through `Cx`, no React hook).
@@ -73,14 +79,14 @@ fn shell_ts_is_x_class_and_the_rune_root_carries_its_four_concerns() {
     // UI store concern: one shared AppState drives both the rail selection and
     // the titlebar. Pressing a rail item moves state and the titlebar follows.
     let (x, y) = rt
-        .find(&format!("rail-{}", Section::Workspace.key()))
+        .find(&format!("rail-{}", Section::WorkspacePages.key()))
         .expect("workspace rail");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
-    assert_eq!(rt.state.active, Section::Workspace);
+    assert_eq!(rt.state.active, Section::WorkspacePages);
     let label = element_by_key(&rt, "datazen-titlebar-label");
-    assert_eq!(label.text.as_deref(), Some(Section::Workspace.label()));
+    assert_eq!(label.text.as_deref(), Some(Section::WorkspacePages.label()));
 }
 
 #[test]

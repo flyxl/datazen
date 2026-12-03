@@ -151,8 +151,7 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
     }
 
     /// The per-item host slot the press routes through (React's
-    /// `openWappPage`); without it the items render but their presses
-    /// no-op — the not-yet-wired host's case.
+    /// `openWappPage`). Hosts without page execution display disabled items.
     pub fn on_open_page(mut self, slot: OpenWappPageSlot<S>) -> Self {
         self.on_open_page = Some(slot);
         self
@@ -211,6 +210,7 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
     fn empty_state(&self, k: &'static rune_kit::Kit) -> El {
         let mut empty = col()
             .key("workspace-navigator-empty")
+            .w_full()
             .grow(1.0)
             .min_h(0.0)
             .center()
@@ -223,7 +223,10 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
                     // React: `text-xs leading-relaxed text-fg-muted` (1.625
                     // × 12 = 19.5pt line height).
                     .font(TextStyle::new(12.0, 400.0).lh(19.5))
-                    .color(k.c.text_muted),
+                    .color(k.c.text_muted)
+                    .w_full()
+                    .wrap()
+                    .align(rune::Align::Center),
             );
         if let Some(slot) = &self.on_open_extensions {
             let slot = Rc::clone(slot);
@@ -254,7 +257,9 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
             .role("navigation")
             .grow(1.0)
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .px(8.0) // px-2
             .pb(8.0) // pb-2
             .children(self.pages.iter().map(|page| self.item(k, dark, page)))
@@ -268,7 +273,11 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
     fn item(&self, k: &'static rune_kit::Kit, dark: bool, page: &WorkspacePageEntry) -> El {
         let active = self.active_key == Some(page.key.as_str());
         let item_key = format!("workspace-nav-item-{}", page.key);
-        let title_color = if active { k.c.text_accent } else { k.c.text_muted };
+        let title_color = if active {
+            k.c.text_accent
+        } else {
+            k.c.text_muted
+        };
 
         let mut icon = WappIcon::new(Some(&page.wapp_id), page.icon.as_deref())
             .key(format!("{item_key}-icon"))
@@ -281,17 +290,14 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
 
         // React: `<span class="min-w-0">` — the shrinkable text column
         // (`block truncate` lines clip at the row's remaining width).
-        let mut lines = col()
-            .min_w(0.0)
-            .grow(1.0)
-            .child(
-                text(page.title.clone())
-                    .key(format!("{item_key}-title"))
-                    // React: `block truncate text-xs font-medium`.
-                    .font(TextStyle::new(12.0, 500.0))
-                    .color(title_color)
-                    .truncate(),
-            );
+        let mut lines = col().min_w(0.0).grow(1.0).child(
+            text(page.title.clone())
+                .key(format!("{item_key}-title"))
+                // React: `block truncate text-xs font-medium`.
+                .font(TextStyle::new(12.0, 500.0))
+                .color(title_color)
+                .truncate(),
+        );
         // React: `{page.description ? <span class="block truncate
         // text-[10px] text-fg-muted">{page.description}</span> : null}` — a
         // truthiness check, so an empty string renders nothing either.
@@ -316,16 +322,21 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
             .mb(2.0) // mb-0.5
             // React: `title={page.description ?? page.title}` — the hover
             // tooltip (nullish: an empty description stays empty).
-            .help(page.description.clone().unwrap_or_else(|| page.title.clone()))
+            .help(
+                page.description
+                    .clone()
+                    .unwrap_or_else(|| page.title.clone()),
+            )
             // React: `<button type="button">`.
             .role("button")
-            .focusable(true)
+            .disabled(self.on_open_page.is_none())
+            .focusable(self.on_open_page.is_some())
             .child(icon)
             .child(lines);
         if active {
             // React: `bg-accent/20`.
             item = item.fill(k.alpha(k.c.bg_accent, 0.2));
-        } else {
+        } else if self.on_open_page.is_some() {
             // React: `hover:bg-surface-raised` — the standard hover overlay;
             // `transition-colors` and `hover:text-fg` have no counterpart.
             item = item.hover(k.c.surface_raised);

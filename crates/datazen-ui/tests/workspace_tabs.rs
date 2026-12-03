@@ -409,7 +409,7 @@ fn a_query_tab_keeps_the_editor_above_an_empty_result() {
 }
 
 #[test]
-fn a_query_tab_stays_in_the_workspace_and_off_the_connections_page() {
+fn switching_between_databases_and_workspace_preserves_the_query_tab() {
     let mut runtime = runtime();
     runtime.state.select(Section::Workspace);
     runtime.frame(0.0);
@@ -420,32 +420,44 @@ fn a_query_tab_stays_in_the_workspace_and_off_the_connections_page() {
     assert!(runtime.find("sql-editor-field").is_some());
     assert!(runtime.find("tab-strip").is_some());
 
+    let query = runtime.state.tabs.selected().expect("open query").id;
     let (x, y) = runtime
-        .find("rail-connections")
-        .expect("connections navigation");
+        .find("rail-workspace")
+        .expect("Workspace navigation");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
 
-    assert_eq!(runtime.state.active, Section::Connections);
-    assert!(runtime.find("connection-local").is_some());
+    assert_eq!(runtime.state.active, Section::WorkspacePages);
+    assert!(runtime.find("workspace-view").is_some());
+    assert!(runtime.find("datazen-navigator").is_none());
     assert!(
         runtime.find("sql-editor-field").is_none(),
-        "the editor belongs to the workspace"
+        "the editor belongs to Databases"
     );
     assert!(
         runtime.find("query-results").is_none(),
-        "the results area belongs to the workspace"
+        "the results area belongs to Databases"
     );
     assert!(
         runtime.find("tab-strip").is_none(),
-        "tabs are a workspace control"
+        "database tabs stay in Databases"
     );
     assert_eq!(
         runtime.state.tabs.tabs().len(),
         1,
         "the query tab itself is kept"
     );
+
+    let (x, y) = runtime
+        .find("rail-connections")
+        .expect("Databases navigation");
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    assert_eq!(runtime.state.active, Section::Workspace);
+    assert_eq!(runtime.state.tabs.selected().map(|tab| tab.id), Some(query));
+    assert!(runtime.find("sql-editor-field").is_some());
 }
 
 #[test]

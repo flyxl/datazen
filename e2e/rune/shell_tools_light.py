@@ -6,6 +6,7 @@ import sys
 import unittest
 
 import run
+from offline import key
 from scenarios import IN_WINDOW_TOOLS_MENU, fixture, open_tool_steps, tap
 
 
@@ -27,8 +28,7 @@ class ShellFooterJourneys(run.NativeJourneys):
             self.assertFalse(present.intersection(keys), present.intersection(keys))
 
         def check_rail(tree):
-            if IN_WINDOW_TOOLS_MENU:
-                absent(tree, "rail-tools", "rail-tools-label")
+            absent(tree, "rail-tools", "rail-tools-label")
 
         home = self.replay([], until=1.8)
         check_rail(home)
@@ -62,15 +62,22 @@ class ShellFooterJourneys(run.NativeJourneys):
         self.assertAlmostEqual(x + w / 2, mx + mw / 2, delta=1)
 
         opened = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "tree-table-customers")]
+        def active_mode(tree, active, inactive):
+            modes = {n.get("key"): n.get("itemSelected", False) for n in tree["elements"]
+                     if not n.get("exiting")}
+            self.assertTrue(modes[active])
+            self.assertFalse(modes[inactive])
+
         def panel(tree):
             check_rail(tree)
+            active_mode(tree, "rail-connections", "rail-workspace")
             self.expect_rendered(tree, within="cell-0-1", text="fixture-ada")
             self.expect_rendered(tree, key="status-connection-label", text="Connected")
             context = next(n["text"] for n in tree["elements"]
                            if n.get("key") == "status-context" and not n.get("exiting"))
             for s in ["SQLite", "Rune SQLite E2E", "customers", "2 rows"]:
                 self.assertIn(s, context)
-            absent(tree, "connections-shortcut-footer")
+            absent(tree, "connections-shortcut-footer", "content-toolbar-title", "workspace-view")
             bar = self._settled_rect(tree, "content-status-bar")
             self.assertAlmostEqual(bar[3], 40, delta=.5)
             self.assertAlmostEqual(bar[1] + bar[3], tree["viewport"][1], delta=.5)
@@ -80,6 +87,15 @@ class ShellFooterJourneys(run.NativeJourneys):
             self.assertLessEqual(label[0] + label[2], ctx[0] + 1)
             self.assertLessEqual(ctx[0] + ctx[2], hint[0] + 1)
         panel(self.replay(opened, until=5.1))
+        workspace = [*opened, tap(5.4, "rail-dashboards"), key(5.85, "Tab"), key(6.3, "Enter")]
+        snap = self.replay(workspace, until=7.3)
+        active_mode(snap, "rail-workspace", "rail-connections")
+        self.expect_rendered(snap, key="workspace-view")
+        self.expect_rendered(snap, key="workspace-open-extensions")
+        absent(snap, "datazen-navigator", "tab-strip", "content-status-bar", "data-grid")
+        from_workspace = [*workspace, tap(7.6, "rail-connections")]
+        panel(self.replay(from_workspace, until=8.5))
+
         path = list(opened)
         for i, (route, surface) in enumerate([
             ("rail-workflows", "workflow-workspace"), ("rail-dashboards", "dashboards-page"),
@@ -113,7 +129,7 @@ class ShellFooterJourneys(run.NativeJourneys):
         absent(settings, "content-status-bar", "datazen-navigator", "connections-shortcut-footer")
         sx, sy, sw, sh = self._settled_rect(settings, "settings-page")
         self.assertAlmostEqual(sy + sh, settings["viewport"][1], delta=1)
-        back = [*path, tap(11.7, "settings-back"), tap(12.9, "rail-workspace")]
+        back = [*path, tap(11.7, "settings-back"), tap(12.9, "rail-connections")]
         panel(self.replay(back, until=14.1))
         self.assertEqual(self.db.read_bytes(), original)
 
