@@ -105,7 +105,31 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
             });
         }
     }
+    // Focus is the induced graph of one exact relation and its direct
+    // parent/child tables. Use the complete qualified catalog, not display
+    // names or a transitive traversal. Header counts remain database-wide.
+    let drawable_relationships = edges.len();
+    let visible = state.database_er_focus().and_then(|focus| {
+        let focused = nodes_by_identity.get(focus)?;
+        let mut names = std::collections::BTreeSet::from([focused.id.clone()]);
+        for (source, info) in &facts {
+            for fk in &info.foreign_keys {
+                if &info.relation == focus {
+                    if let Some(target) = nodes_by_identity.get(&fk.target) {
+                        names.insert(target.id.clone());
+                    }
+                } else if &fk.target == focus {
+                    names.insert((*source).to_owned());
+                }
+            }
+        }
+        Some(names)
+    });
     drop(nodes_by_identity);
+    if let Some(visible) = visible {
+        nodes.retain(|node| visible.contains(&node.id));
+        edges.retain(|edge| visible.contains(&edge.from.node) && visible.contains(&edge.to.node));
+    }
     // Don't repeatedly solve partially loaded diagrams. Once all catalog
     // reads resolve, use the same exact cache for every presentation repaint.
     let placed = (!loading && !unavailable).then(|| super::er::metadata::timing(
@@ -135,9 +159,9 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
     let relationship_count = if layout_unavailable { t("erDiagram.layoutUnavailable").to_owned() }
         else if unavailable { t("erDiagram.relationCountUnavailable").to_owned() }
         else if loading { t("erDiagram.loading").to_owned() }
-        else if declared != edges.len() {
+        else if declared != drawable_relationships {
             t("erDiagram.declaredAndShown").replace("{declared}", &declared.to_string())
-                .replace("{drawn}", &edges.len().to_string())
+                .replace("{drawn}", &drawable_relationships.to_string())
         }
         else { t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string()) };
     let graph = GraphView {
@@ -191,7 +215,11 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     // relationships remain understandable. Search paint does not own an edge
     // hover, a selection, or a new viewport.
     let query = state.er_search.text.trim().to_lowercase();
-    let search_tones = if query.is_empty() { std::collections::HashMap::new() } else {
+    let search_tones = if query.is_empty() {
+        state.database_er_focus().filter(|focus| graph.nodes.iter().any(|n| n.id == focus.table))
+            .map(|focus| [(focus.table.clone(), GraphSearchTone::Highlighted)].into_iter().collect())
+            .unwrap_or_default()
+    } else {
         graph.nodes.iter().map(|node| (node.id.clone(),
             if node.title.to_lowercase().contains(&query) { GraphSearchTone::Highlighted }
             else { GraphSearchTone::Dimmed })).collect()

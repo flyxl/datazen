@@ -32,6 +32,7 @@ pub(crate) struct ErDatabaseTab {
     opener: String,
     lease: std::rc::Rc<()>,
     mounted: bool,
+    focus: Option<datazen_ui_api::native_er_catalog::Identity>,
 }
 
 fn er_close_neighbor(tabs: &[datazen_ui_api::Tab], id: u32) -> Option<u32> {
@@ -156,7 +157,7 @@ impl AppState {
         let title = crate::i18n::with_language(self.builtin_language(), || crate::i18n::t("common.erDiagram").to_owned());
         let id = self.tabs.open(TabKind::Object, &title)?;
         self.er_database_tab = Some(ErDatabaseTab {
-            id, owner, scope, opener, lease: std::rc::Rc::new(()), mounted: false,
+            id, owner, scope, opener, lease: std::rc::Rc::new(()), mounted: false, focus: None,
         });
         self.sync_grid_to_selected_tab();
         Some(id)
@@ -244,6 +245,24 @@ impl AppState {
                 tab.mounted && self.tabs.selected().is_some_and(|selected| selected.id == tab.id)
                     && self.er_schema.as_ref() == Some(&tab.scope) && self.er_database_tab_current(tab)
             })
+    }
+
+    pub(crate) fn database_er_focus(&self) -> Option<&datazen_ui_api::native_er_catalog::Identity> {
+        self.database_row_er_foreground().then(|| self.er_database_tab.as_ref()?.focus.as_ref()).flatten()
+    }
+
+    pub(crate) fn focus_database_er_table(&mut self, relation: datazen_ui_api::native_er_catalog::Identity) {
+        if !self.database_row_er_foreground() {
+            return;
+        }
+        let Some(tab) = self.er_database_tab.as_mut() else { return; };
+        if tab.focus.as_ref() != Some(&relation) {
+            tab.focus = Some(relation);
+            // Disarm old canvas callbacks and pending export pickers even
+            // when two focused nodes induce the same visible graph. Leave
+            // mounted metadata, pins, search and camera as the user set them.
+            self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
+        }
     }
 
     pub(crate) fn visible_er_schema(&self) -> Option<&(String, String)> {
