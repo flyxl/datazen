@@ -12250,7 +12250,14 @@
         "wave4",
         "pilot-p3-1d080656-settings-keyboard-schema-diff-published"
       ],
-      "notes": "下拉按触发区左边和宽度定位，1440/窄窗有证据；帮助内容与 React 不完全等同，行高/布局及主题包/System 仍核验。 [开发进度，非验收] 6a59b81：当前 Appearance 选择器归属修复已发布。"
+      "notes": "下拉按触发区左边和宽度定位，1440/窄窗有证据；帮助内容与 React 不完全等同，行高/布局及主题包/System 仍核验。 [开发进度，非验收] 6a59b81：当前 Appearance 选择器归属修复已发布。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "settings-linux-verification",
+          "scope": "Verify the Rune Settings Appearance Light-to-System keyboard selection and restart persistence against pinned React, and Escape dismissal without a settings write."
+        }
+      }
     },
     {
       "id": "SET.browsing",
