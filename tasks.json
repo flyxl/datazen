@@ -14563,7 +14563,14 @@
         "linux-ac26-r72-combined-finite-confirm-cancel-reopen-zero",
         "linux-ac26-r72-combined-workflow-busy-query-only-partial-result"
       ],
-      "notes": "Mounted; valid fixture, cancel visual before deletion；已发布 bfe588 Linux 已定向验证仅 Workflow 清理：UTC 警告、Cancel/Escape/无 scope/非法草稿无写，确认 7/30/90/12 天和 Clear 后只变合成运行历史、正常重开。Query/联合、窄窗、焦点/权限以及 React 同态仍未验收。 已发布 d180同一冻结 ELF 的独立 Query-only 7 天路径通过：显示 UTC/1，取消和 Escape 不写，仅确认删除旧行，新进程复核 0；Workflow 历史/定义和旁字段未改。不是联合清理或整项验收。 同一 d180 再获独立同 ID 陈旧拒绝：真实审阅后合成 peer 在锁下改单行，确认拒绝且保留整个新文件和未注册 DB；首次观察器在 exec 前的误报保留，不是产品 RED。 官方 ac26 Linux stock 的联合清理正向与 Workflow Busy 部分结果 2/2（五＋两个实际切点）。只验证局部真实功能；Native 联合有限保留区间 7–365 天，React 的 1–6 天差异仍未对齐，不标整项或 React/视觉通过。"
+      "notes": "Mounted; valid fixture, cancel visual before deletion；已发布 bfe588 Linux 已定向验证仅 Workflow 清理：UTC 警告、Cancel/Escape/无 scope/非法草稿无写，确认 7/30/90/12 天和 Clear 后只变合成运行历史、正常重开。Query/联合、窄窗、焦点/权限以及 React 同态仍未验收。 已发布 d180同一冻结 ELF 的独立 Query-only 7 天路径通过：显示 UTC/1，取消和 Escape 不写，仅确认删除旧行，新进程复核 0；Workflow 历史/定义和旁字段未改。不是联合清理或整项验收。 同一 d180 再获独立同 ID 陈旧拒绝：真实审阅后合成 peer 在锁下改单行，确认拒绝且保留整个新文件和未注册 DB；首次观察器在 exec 前的误报保留，不是产品 RED。 官方 ac26 Linux stock 的联合清理正向与 Workflow Busy 部分结果 2/2（五＋两个实际切点）。只验证局部真实功能；Native 联合有限保留区间 7–365 天，React 的 1–6 天差异仍未对齐，不标整项或 React/视觉通过。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "settings-cleanup-linux-verification",
+          "scope": "Complete the R72 cleanup confirmation in Light only from the real Settings Data Cleanup entry against pinned React and Rune using disposable synthetic query/workflow histories. Verify wide and narrow layout, checkbox and retention validity, confirm, Cancel/Escape no writes and focus, and real supported failure/stale paths; preserve safe defaults pending comparison. Excludes Safe Mode, global Query History, other settings, and real profile deletion."
+        }
+      }
     },
     {
       "id": "R73",
