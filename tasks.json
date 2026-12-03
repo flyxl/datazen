@@ -11679,9 +11679,10 @@
       "workstream": {
         "claim": {
           "owner": "shell-nav-light",
-          "scope": "已保留，排队，前置阶段完成后再启动。 SHELL.nav 后验普通启动和功能区回程的主窗口结构、相对居中、长标题和窄窗/缩放/焦点；不重做 Navigator 或 Settings shell。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
+          "scope": "已启动，可与仍在处理的 SHELL.nav 分开取证。 验普通启动和功能区回程的主窗口结构、相对居中、长标题和窄窗/缩放/焦点；不重做 Navigator 或 Settings shell。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
         }
-      }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "SHELL.nav",
@@ -15471,7 +15472,7 @@
   "execution": {
     "mode": "公开仓在云端按范围并行开发，云端构建与实际验收串行。涉及用户 Mac 先征求同意；私有 Editor Pro 继续暂停。",
     "rule": "所有已准备且可共存的公开版候选合一批编译打包，使用同一构建逐项串行验收；冲突或未准备好的单项注明原因，不计通过。",
-    "priority": "先把正式版占位替换成真实实现，通过对应验收后移除旧占位。各独立源码线可并行；同机验证串行。Rune WASM 新标签暂停。 当前只做浅色：优先完成 SHELL.nav、SHELL.states、SHELL.split、WIN.main、WIN.sync、WIN.transfer、WIN.schemadiff、WIN.backup、WIN.restore、WIN.onboarding。 首阶段并行责任范围为 SHELL.nav、SHELL.states、WIN.sync、WIN.backup、WIN.onboarding；其余五项仅保留责任人并排队，按依赖启动。最后才做 QUERY.wrap 和 R73，两项均延后、不取消、不改既有验收等级；R73 既有 claim 和历史照旧。",
+    "priority": "先把正式版占位替换成真实实现，通过对应验收后移除旧占位。各独立源码线可并行；同机验证串行。Rune WASM 新标签暂停。 当前只做浅色：优先完成 SHELL.nav、SHELL.states、SHELL.split、WIN.main、WIN.sync、WIN.transfer、WIN.schemadiff、WIN.backup、WIN.restore、WIN.onboarding。 首阶段并行责任范围为 SHELL.nav、SHELL.states、WIN.sync、WIN.backup、WIN.onboarding；WIN.main 已单独启动，SHELL.nav 仍在处理；其余四项仅保留责任人并排队，按依赖启动。最后才做 QUERY.wrap 和 R73，两项均延后、不取消、不改既有验收等级；R73 既有 claim 和历史照旧。",
     "lanes": {
       "cloudLinux": {
         "owner": "e2e",
