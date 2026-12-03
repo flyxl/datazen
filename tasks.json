@@ -11465,6 +11465,18 @@
         "R77": "从 macOS Tools 菜单打开 Data Transfer 和 Schema Compare 真窗，关闭系统键盘导航时验证初始焦点、Tab、空格和回车。未勾选按 Escape 不写入，勾选后关闭按工具分别持久化，重开保持。弹框关闭回到来源控件，关闭独立窗后主窗口恢复键盘焦点。另用正式菜单回放覆盖设置写入失败、内容保留和恢复写入。",
         "regressions": "76 项 Rune 定向回归、3 项正式入口回放及 5 个真实 SQLite 滚动和状态场景通过。"
       }
+    },
+    "linux-78ace76-settings-grid-density-dark-light-keyboard-restart": {
+      "exactTask": "SET.browsing",
+      "statusScope": "linux_native_diagnostic_grid_density_keyboard_restart_only",
+      "candidateProductCommit": "78ace7629c15e1292d000647bffa9a211367dbb9",
+      "linuxDiagnosticELFSHA256": "93e2e6504fe53c1bdf0e6d48e2628d717fece1719e01cb694b14bb9cb4fd8cd6",
+      "darkReceiptSHA256": "67b609d1b99f782ac3a9c7d45d48f247b9e2133b6578b703d07c1e602fa84368",
+      "lightReceiptSHA256": "827dc40de0ea89912736b79e8c129cdc6ab00b114d302e21f737a0c6918a1595",
+      "viewport": "1440x900",
+      "freshNativeProcessesPerTheme": 8,
+      "screenshotsPerTheme": 8,
+      "scope": "Cloud Linux Native 浅色和深色定向通过：从实际设置入口按 Tab 15 次到达 Grid Density。普通 Enter 打开菜单且不写设置；Escape 精确回焦且保持设置字节不变。Home 聚焦 Compact 不写入，Enter 只修改 gridDensity；全新进程仍显示 Compact，实际只读 SQLite 三行仍准确，行距在两种主题均从 28 px 降到 22 px。未改数据库、连接文件和其他偏好。仅为诊断 Basic 构建的此条验证；未做 React 比较、正式包、其他驱动或整页验收。"
     }
   },
   "tasks": [
@@ -12334,16 +12346,10 @@
         "linux-1805e26-stock-workflow-step-order-latest-peer-restart-published",
         "linux-49aa726-held-settings-browsing-row-count-keyboard-persistence",
         "linux-1e000-settings-default-table-sort-return-cancel-persistence",
-        "8ca698e9-set-browsing-default-table-sort-open-cancel"
+        "8ca698e9-set-browsing-default-table-sort-open-cancel",
+        "linux-78ace76-settings-grid-density-dark-light-keyboard-restart"
       ],
-      "notes": "Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "settings-linux-verification",
-          "scope": "Prepare and verify Grid Density keyboard Compact selection, Escape no-write, real grid/restart after current Linux build."
-        }
-      }
+      "notes": "Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。"
     },
     {
       "id": "SET.editor",
