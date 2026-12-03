@@ -4,6 +4,7 @@ use crate::structure;
 
 #[path = "parameter_limit.rs"]
 mod parameter_limit;
+mod backup_ddl;
 mod csv_import;
 mod er_catalog;
 mod schema;
@@ -535,6 +536,29 @@ impl DatabaseDriver for SqliteDriver {
 
     async fn get_databases(&self, _handle: &ConnectionHandle) -> Result<Vec<String>, DriverError> {
         Ok(vec!["main".into()])
+    }
+
+    async fn dump_database_with_progress(
+        &self,
+        handle: &ConnectionHandle,
+        database: &str,
+        opts: &BackupDumpOptions,
+        on_progress: &mut (dyn FnMut(DumpProgress) + Send),
+    ) -> Result<String, DriverError> {
+        if opts.create_database {
+            return Err(DriverError::NotSupported(
+                "Backup option 'create' (CREATE DATABASE) is not supported for this driver".into(),
+            ));
+        }
+        let secondary = if opts.data_only {
+            None
+        } else {
+            Some(self.read_backup_secondary_ddl(handle, database).await?)
+        };
+        datazen_driver_api::sql_dump::dump_sql_database_with_verified_secondary_ddl(
+            self, handle, database, opts, on_progress, secondary,
+        )
+        .await
     }
 
     async fn get_tables(
