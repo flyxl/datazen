@@ -156,7 +156,8 @@ fn collect(
         if found.len()!=table.columns.len()||
             primary_keys.iter().chain(table.fks.values().flat_map(|f| &f.columns))
             .any(|field|!found.contains(field.as_str())){return Err(metadata_error());}
-        Ok(ErTableMetadata {relation:ErRelationIdentity{database:db.into(),schema:Some(schema.into()),table:name},
+        Ok(ErTableMetadata {
+            prediction: datazen_driver_api::ErPredictionMetadata::Unsupported,relation:ErRelationIdentity{database:db.into(),schema:Some(schema.into()),table:name},
             columns:table.columns.into_values().collect(),primary_keys,foreign_keys:table.fks.into_values().collect()})
     }).collect()
 }

@@ -191,6 +191,7 @@ fn decode(rows: Vec<Vec<Option<Value>>>, db: &str, schema: &str, tables: &[Strin
             Ok(ErForeignKeyMetadata { target:fk.target, columns,target_columns })
         }).collect::<Result<Vec<_>,DriverError>>()?;
         Ok(ErTableMetadata {
+            prediction: datazen_driver_api::ErPredictionMetadata::Unsupported,
             relation:ErRelationIdentity { database:db.to_owned(),schema:Some(schema.to_owned()),table },
             columns:source.columns.into_values().collect(),primary_keys:source.pk.into_values().collect(),foreign_keys,
         })

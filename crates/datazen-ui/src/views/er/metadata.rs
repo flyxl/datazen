@@ -143,6 +143,7 @@ pub(crate) fn table<'a>(state: &'a AppState, name: &str) -> Result<Option<Cow<'a
         State::Legacy => match state.structures.get(name) {
             Some(entry) if entry.error.is_some() => Err(()),
             Some(entry) if !entry.loading => Ok(entry.data.as_ref().zip(legacy_id(name)).map(|(source, relation)| Cow::Owned(Table {
+                prediction: datazen_ui_api::native_er_catalog::PredictionMetadata::Unsupported,
                 relation,
                 columns: source.columns.iter().map(|column| Column {
                     name: column.name.clone(), sql_type: column.sql_type.clone(),
@@ -227,7 +228,8 @@ mod tests {
         };
         let request = Request { attachment, epoch: 7, database: "main".into(), display_schema: "main".into(),
             tables: vec!["left".into(), "right".into()] };
-        let row = |name: &str| Table { relation: Identity { database: "main".into(), schema: None, table: name.into() }, columns: vec![Column { name: "id".into(),
+        let row = |name: &str| Table {
+                prediction: datazen_ui_api::native_er_catalog::PredictionMetadata::Unsupported, relation: Identity { database: "main".into(), schema: None, table: name.into() }, columns: vec![Column { name: "id".into(),
             sql_type: "INTEGER".into() }], primary_keys: vec!["id".into()], foreign_keys: vec![] };
         assert!(complete(&request, vec![row("left")]).is_none());
         assert!(complete(&request, vec![row("left"), row("left")]).is_none());

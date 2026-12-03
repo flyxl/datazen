@@ -1147,6 +1147,7 @@ pub use query_exec_actions::{
     GENERIC_FAILURE_KEY, QUERY_ERROR_QUOTA_CODE, QUERY_EXEC_ACTIONS_GAP,
     QUERY_EXEC_ACTIONS_SURFACE, QUOTA_MESSAGE_KEY, REFRESH_CONNECTION_EVENT,
 };
+pub use relation_prediction::from_er_catalog::from_verified_catalog;
 pub use relation_prediction::{
     is_generic_key_name, normalize_data_type, normalize_identifier, predict_relations,
     related_table_boost_map, related_table_hints, singularize, split_identifier_words,

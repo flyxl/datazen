@@ -163,6 +163,7 @@ mod tests {
             Request { attachment: owner(), epoch: s.er_graph_epoch, database: "fixture".into(),
                 display_schema: "shown".into(), tables: vec![" shared.name ".into()] },
             [(" shared.name ".into(), Table {
+                prediction: datazen_ui_api::native_er_catalog::PredictionMetadata::Unsupported,
                 relation: Identity { database: "fixture".into(), schema: Some("physical".into()),
                     table: " shared.name ".into() },
                 columns: vec![Column { name: "id".into(), sql_type: "INTEGER".into() }],

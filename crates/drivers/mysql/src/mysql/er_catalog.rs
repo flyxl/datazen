@@ -430,6 +430,7 @@ fn assemble(database: &str, table: &str, mut rows: TableEvidence) -> Result<ErTa
     }).collect();
     if columns.is_empty() { return Err(incomplete()); }
     Ok(ErTableMetadata {
+            prediction: datazen_driver_api::ErPredictionMetadata::Unsupported,
         relation: ErRelationIdentity { database: database.to_owned(), schema: None, table: table.to_owned() },
         columns, primary_keys, foreign_keys,
     })
