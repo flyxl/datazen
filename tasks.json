@@ -11514,6 +11514,19 @@
       "freshNativeProcessesPerTheme": 7,
       "screenshotsPerTheme": 7,
       "scope": "Cloud Linux Native 浅色和深色定向通过。真实 Settings → Prompts 验证全局 nl2sql 用户自定义系统模板：Cancel 不改现有覆盖文件，重开恢复旧文；Save 仅改变目标覆盖，保留 SQLite 专属与 Diagnose 两条合成覆盖以及其他偏好、连接信息。全新进程重开后准确恢复多行、中文和字面量 {{schema}}。使用隔离诊断构建且禁网络；未做 Reset、账户、AI 调用、React 对照、正式包或整页验收。"
+    },
+    "linux-e342931-worksheet-history-sqlite-dark-light": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_diagnostic_worksheet_history_only",
+      "candidateProductCommit": "e342931d3234582cbf9231a9ceb0e6e3b312d1cb",
+      "validatedClaimCommit": "954bf21c457a4ddc75e429873d843a7cff9d900e",
+      "linuxDiagnosticELFSHA256": "c73d421e72e0063bdb2ced84839abb4df0d0dd372bb8948581e24e9505da181b",
+      "darkReceiptSHA256": "593a06fbf402746e23575e9854434ff7be66fa052710f19760c9195481ba3124",
+      "lightReceiptSHA256": "a99bb9a0e42ed312c93aedc222b8d6e8f24d1c068667dbcc19372575aa66f6d5",
+      "viewport": "960x640",
+      "scopedJourneys": 2,
+      "actualCutsPerTheme": 5,
+      "scope": "Cloud Linux Native 浅深两主题各五项，均在真实工作表 Query Library → History 和两条隔离的只读 SQLite 连接中验证。成功和失败均归属于准确连接和数据库，重启后保留；恢复草稿不运行 SQL 或增加历史；主动重跑才增加一条；第二条连接历史保持空白。合成数据库未改且禁网络。诊断构建的工作表代码路径兼容，不是最新整包、React 对照、全局 R24、收藏、片段、其他驱动或整项通过。"
     }
   },
   "tasks": [
@@ -11945,7 +11958,14 @@
         "stock-four-wiring-6225562-published",
         "linux-c2c4008-query-editor-idle-hint-default-and-saved-ctrl"
       ],
-      "notes": "Linux 空白编辑器提示已实测默认 Ctrl+Enter、改绑 Ctrl+R；本证据不包含按键执行，也未覆盖完整编辑器、焦点、IME 或布局。 [开发进度，非验收] 2f51a26、6a59b81、840c457、8e19362：选择行、Home、垂直新增多光标和删除行已编译并发布。Mod+] 两空格缩进是独立源码候选 579287a，待编译。 50c942f：函数补全说明已编译并发布，不是参数提示。 [开发进度，非验收] Mod+] 两空格缩进后续已在 ef09410 编译发布，定向用例未跑。"
+      "notes": "Linux 空白编辑器提示已实测默认 Ctrl+Enter、改绑 Ctrl+R；本证据不包含按键执行，也未覆盖完整编辑器、焦点、IME 或布局。 [开发进度，非验收] 2f51a26、6a59b81、840c457、8e19362：选择行、Home、垂直新增多光标和删除行已编译并发布。Mod+] 两空格缩进是独立源码候选 579287a，待编译。 50c942f：函数补全说明已编译并发布，不是参数提示。 [开发进度，非验收] Mod+] 两空格缩进后续已在 ef09410 编译发布，定向用例未跑。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "query-editor-linux-verification",
+          "scope": "Verify focused Mod+] adds exactly two spaces to selected SQL lines and one Undo restores the original draft on Cloud Linux. No SQL execution; excludes soft wrap, IME, Settings, and other editor actions."
+        }
+      }
     },
     {
       "id": "QUERY.wrap",
@@ -12059,19 +12079,15 @@
       "dark": "after_light",
       "evidence": [
         "latest-cloud-combined",
-        "menu-picker-followup-edef819e-published"
+        "menu-picker-followup-edef819e-published",
+        "linux-e342931-worksheet-history-sqlite-dark-light"
       ],
       "notes": " [开发进度，非验收] 6a59b81：调整本地查询历史关闭归属；840c457：恢复 SQLite 连接菜单 scoped 查询历史入口。",
-      "workStatus": "处理中",
       "workstream": {
         "development": "narrow_query_toolbar",
         "integrationVerification": "e2e",
         "latest": "真正新建查询、聚焦保存为收藏、格式化通过测试；不代表全部历史/收藏入口对齐。",
-        "unverifiedCandidateCommits": [],
-        "claim": {
-          "owner": "query-linux-verification",
-          "scope": "Verify worksheet-only Query Library History on Cloud Linux with two isolated read-only SQLite connections: success and error recorded under the exact owner across restart; restoring draft does not run SQL; the other connection stays empty. Excludes R24 global History, favorites, snippets, and other Query or Settings work."
-        }
+        "unverifiedCandidateCommits": []
       }
     },
     {
