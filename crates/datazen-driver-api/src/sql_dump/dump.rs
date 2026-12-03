@@ -360,7 +360,37 @@ pub async fn dump_sql_database_with_progress<D, F>(
     handle: &ConnectionHandle,
     database: &str,
     opts: &BackupDumpOptions,
+    on_progress: F,
+) -> Result<String, DriverError>
+where
+    D: DatabaseDriver + ?Sized,
+    F: FnMut(DumpProgress),
+{
+    dump_sql_database_with_verified_secondary_ddl(driver, handle, database, opts, on_progress, None)
+        .await
+}
+
+/// A driver-verified, single secondary schema definition. SQL is emitted, not executed.
+pub struct VerifiedBackupDdl {
+    pub name: String,
+    pub sql: String,
+}
+
+/// Secondary definitions obtained from an authoritative provider catalog.
+pub struct VerifiedBackupSecondaryDdl {
+    pub indexes: Vec<VerifiedBackupDdl>,
+    pub views: Vec<VerifiedBackupDdl>,
+}
+
+/// Optional provider path for strict index and view definitions, emitted after
+/// base tables/data. Drivers that don't opt in keep the original view path.
+pub async fn dump_sql_database_with_verified_secondary_ddl<D, F>(
+    driver: &D,
+    handle: &ConnectionHandle,
+    database: &str,
+    opts: &BackupDumpOptions,
     mut on_progress: F,
+    secondary: Option<VerifiedBackupSecondaryDdl>,
 ) -> Result<String, DriverError>
 where
     D: DatabaseDriver + ?Sized,
@@ -435,8 +465,25 @@ where
         }
     }
 
-    let total = (base_tables.len() + views.len()) as u32;
-    for (idx, table) in base_tables.iter().chain(views.iter()).enumerate() {
+    let verified = secondary.as_ref().filter(|_| !opts.data_only);
+    if let Some(secondary) = verified {
+        let listed: std::collections::BTreeSet<_> = views.iter().map(|view| &view.name).collect();
+        let received: std::collections::BTreeSet<_> =
+            secondary.views.iter().map(|view| &view.name).collect();
+        if listed != received || received.len() != secondary.views.len() {
+            return Err(DriverError::QueryFailed(
+                "Backup views changed between metadata reads.".into(),
+            ));
+        }
+    }
+    let view_count = if let Some(secondary) = verified {
+        secondary.indexes.len() + secondary.views.len()
+    } else {
+        views.len()
+    };
+    let total = (base_tables.len() + view_count) as u32;
+    let ordinary_views = if verified.is_none() { views.as_slice() } else { &[] };
+    for (idx, table) in base_tables.iter().chain(ordinary_views).enumerate() {
         let current = idx as u32 + 1;
         dump_one_object(
             driver,
@@ -452,6 +499,21 @@ where
             },
         )
         .await?;
+    }
+
+    if let Some(secondary) = verified {
+        for (idx, ddl) in secondary.indexes.iter().chain(&secondary.views).enumerate() {
+            on_progress(DumpProgress {
+                current: (base_tables.len() + idx + 1) as u32,
+                total,
+                object_name: ddl.name.clone(),
+                phase: DumpPhase::Object,
+            });
+            out.push_str(&ddl.sql);
+            // A separating newline prevents a trailing SQL line comment from
+            // swallowing the delimiter. Drivers supply un-delimited SQL.
+            out.push_str("\n;\n\n");
+        }
     }
 
     if !opts.data_only && opts.routines {
