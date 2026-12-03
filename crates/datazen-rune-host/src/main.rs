@@ -4,6 +4,9 @@
 //! store, N3 the sqlite session and the live catalog, the data paths on the
 //! same adapter seam.
 
+#[cfg(target_os = "linux")]
+mod first_run;
+
 use std::collections::BTreeMap;
 use std::io::{self, IsTerminal};
 
@@ -59,6 +62,8 @@ fn main() {
 
     let path = datazen_rune_host::default_connections_path();
     let data_dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    #[cfg(target_os = "linux")]
+    let first_run = first_run::Fresh::inspect(data_dir);
     if !datazen_rune_host::logging::init(data_dir) {
         eprintln!("Could not initialize native console diagnostics.");
     }
@@ -70,6 +75,38 @@ fn main() {
             std::process::exit(1);
         }
     };
+    #[cfg(target_os = "linux")]
+    if let Some(mut fresh) = first_run {
+        let root = data_dir.to_owned();
+        let sample_available = fresh.sample_parent().is_some();
+        use datazen_ui::app::native_onboarding::Choice;
+        datazen_ui::app::native_onboarding::first_run(
+            sample_available,
+            |name, path| {
+                let manual = datazen_rune_host::onboarding_sample::ManualSqlite::probe(name, path).map_err(|_| ())?;
+                Ok(std::sync::Arc::new(manual))
+            },
+            move |version, choice| {
+                if !matches!(&choice, Choice::Skip) {
+                    let (parent, root) = fresh.sample_parent().ok_or(())?;
+                    let committed = match choice {
+                        Choice::Sample => datazen_rune_host::onboarding_sample::publish(parent, root, version),
+                        Choice::Manual(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::ManualSqlite>().ok_or(())?.publish(parent, root, version),
+                        Choice::Skip => unreachable!(),
+                    }.map_err(|_| ())?;
+                    if !committed.parent_synced {
+                        eprintln!("The onboarding profile was published, but syncing its parent directory failed.");
+                    }
+                    Ok(Some(committed.connection_id))
+                } else {
+                    fresh.finish(version).map(|()| None).map_err(|_| ())
+                }
+            },
+            move || Box::new(datazen_rune_host::LiveAdapter::with_file_repository(repository, &root)),
+            |main| datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(main)),
+        ).run();
+        return;
+    }
     // T9: the app is constructed, not run — the tray installs over the
     // handle between the two. A busless desktop logs the absence and the
     // window interface continues.

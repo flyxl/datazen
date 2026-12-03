@@ -88,6 +88,21 @@ pub fn len() -> usize {
 
 fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
     if let Some((zh, en)) = match key {
+        "onboarding.native.manualSQLite" => Some(("连接现有 SQLite 文件", "Connect an existing SQLite file")),
+        "onboarding.native.manualName" => Some(("连接名称", "Connection name")),
+        "onboarding.native.manualPath" => Some(("SQLite 文件的绝对路径", "Absolute SQLite file path")),
+        "onboarding.native.manualReadOnly" => Some(("以只读方式打开现有本地文件。", "Existing local file, read-only")),
+        "onboarding.native.manualOpen" => Some(("打开 DataZen 时将保存此连接。不运行 SQL。", "Open DataZen to save this connection. No SQL will run.")),
+        "onboarding.native.manualFailed" => Some(("无法以只读方式验证此文件。请检查路径和文件后重试。", "Could not verify this file read-only. Check the path and file, then try again.")),
+        "onboarding.native.skipHint" => Some(("跳过设置以打开工作区，之后仍可添加连接。", "Skip setup to open your workspace. You can add connections later.")),
+        "onboarding.native.sampleUnavailable" => Some(("样例需要尚未创建的配置目录，且其上级目录必须存在。你仍可跳过设置。", "Sample setup needs a new profile folder with an existing parent. You can still skip setup.")),
+        "onboarding.native.saveFailure" => Some(("无法保存设置。请检查配置目录后重试。", "Could not save setup. Check the profile and try again.")),
+        "onboarding.native.sampleDeferred" => Some(("点击“打开 DataZen”前不会保存任何内容。", "Nothing is saved until you choose Open DataZen.")),
+        "onboarding.native.sampleDescription" => Some(("打开 DataZen 后将创建样例并填入查询。查询不会自动执行。", "Open DataZen to create the sample and prefill a query. The query will not run automatically.")),
+        "onboarding.native.samplePending" => Some(("Sample Playground（将创建）", "Sample Playground (will be created)")),
+        "onboarding.native.sampleStorage" => Some(("本地 SQLite 数据库", "Local SQLite database")),
+        "onboarding.native.skipDescription" => Some(("打开 DataZen，不创建连接。你可以稍后添加。", "Open DataZen without creating a connection. You can add one later.")),
+        "onboarding.native.skipStorage" => Some(("仅本地设置", "Local settings only")),
         "transfer.previewScopeChanged" => Some((
             "传输范围已变更。请审阅更新后的预览，再确认执行。",
             "The transfer scope changed. Review the updated preview before executing.",

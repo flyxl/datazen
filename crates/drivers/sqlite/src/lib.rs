@@ -25,6 +25,7 @@ mod resource_capabilities;
 mod schema_object_sql;
 mod sql_target;
 mod sqlite;
+mod read_only_probe;
 mod structure;
 mod sync_adapter;
 mod type_normalizer;
@@ -32,6 +33,9 @@ pub use migration::{SqliteMigrationCapabilities, SqliteMigrationRenderer};
 use resource::SqliteResourceProvider;
 pub use schema_object_sql::SqliteSchemaObjectSql;
 pub use sqlite::*;
+pub use read_only_probe::{
+    ExistingSqliteReadOnlyProbe, ExistingSqliteReadOnlyProbeError, probe_existing_read_only,
+};
 pub use sync_adapter::SqliteSyncAdapter;
 pub use type_normalizer::SqliteTypeNormalizer;
 

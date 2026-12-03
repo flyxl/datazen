@@ -32,6 +32,8 @@
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub(crate) mod native_sync_window;
+#[cfg(target_os = "linux")]
+pub mod native_onboarding;
 pub(crate) mod query_favorite;
 mod query_shortcuts;
 
