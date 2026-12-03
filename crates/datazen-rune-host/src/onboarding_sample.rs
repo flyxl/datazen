@@ -6,6 +6,9 @@ use datazen_driver_api::{ConnectionConfig, SslMode};
 
 #[path = "first_run/sample_publish.rs"]
 mod sample_publish;
+#[path = "first_run/import_dbx.rs"]
+mod import_dbx;
+pub use import_dbx::ImportPreview;
 
 pub const SAMPLE_CONNECTION_NAME: &str = "Sample Playground";
 
@@ -55,6 +58,10 @@ impl ManualSqlite {
 }
 
 fn publish_connection(parent: &File, root: &Path, version: i32, manual: Option<&ManualSqlite>) -> io::Result<SampleCompletion> {
+    publish_connection_with(parent, root, version, manual, || Ok(()))
+}
+
+fn publish_connection_with(parent: &File, root: &Path, version: i32, manual: Option<&ManualSqlite>, verify_export: impl FnOnce() -> io::Result<()>) -> io::Result<SampleCompletion> {
     let id = uuid::Uuid::new_v4().to_string();
     let result = sample_publish::publish(parent, root, version, manual.is_none(), |staged, sample_database| {
         let database = manual.map_or(sample_database, |manual| manual.path.as_path());
@@ -99,7 +106,7 @@ fn publish_connection(parent: &File, root: &Path, version: i32, manual: Option<&
                 return Err(io::Error::other("The SQLite source changed after testing"));
             }
         }
-        Ok(())
+        verify_export()
     })?;
     Ok(SampleCompletion {
         connection_id: id,

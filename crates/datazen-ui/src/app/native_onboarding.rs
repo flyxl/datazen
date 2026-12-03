@@ -11,9 +11,12 @@ use rune::TextEdit;
 use crate::ui::kit::kit;
 use rune::{App, AppHandle, AppSpec, Cx, El, WindowSpec, col, row, text};
 
-type Proof = std::sync::Arc<dyn std::any::Any + Send + Sync>;
+mod import;
+pub use import::{ImportPorts, PickedImport};
 
-pub enum Choice { Skip, Sample, Manual(Proof) }
+pub type Proof = std::sync::Arc<dyn std::any::Any + Send + Sync>;
+
+pub enum Choice { Skip, Sample, Manual(Proof), Import(Proof) }
 
 type Save = Box<dyn FnMut(i32, Choice) -> Result<Option<String>, ()>>;
 type Show = Box<dyn FnOnce(bool, Option<String>)>;
@@ -48,6 +51,7 @@ struct Journey {
     sample_requested: bool,
     manual_requested: bool,
     manual: ManualDraft,
+    import: import::ImportDraft,
     probe: Option<Probe>,
     probe_epoch: u64,
     probe_busy: bool,
@@ -62,6 +66,9 @@ fn open(s: &mut Journey) {
         if !s.manual.valid() { s.error = true; return; }
         let Some((_, _, proof)) = &s.manual.checked else { return; };
         Choice::Manual(proof.clone())
+    } else if s.import.requested {
+        let Some(proof) = &s.import.tested else { return; };
+        Choice::Import(proof.clone())
     } else { Choice::Skip };
     let sample = matches!(&choice, Choice::Sample);
     let Some(Ok(id)) = s.save.as_mut().map(|save| save(completed_onboarding_state().version, choice)) else {
@@ -80,7 +87,7 @@ fn view(s: &Journey, cx: &mut Cx<Journey>) -> El {
 fn content(s: &Journey, width: f32) -> El {
     let dark = false;
     let k = kit(dark);
-    // Import and AI are not wired in this slice.
+    // AI and external client discovery are not wired in this slice.
     // Bare Rune text takes the window's default ink, not the local Light kit.
     // Set semantic ink on the raw text in both steps; buttons already paint
     // their labels from the Light kit supplied to build().
@@ -90,7 +97,13 @@ fn content(s: &Journey, width: f32) -> El {
         .child(text(t("onboarding.native.skipHint"))
             .key("onboarding-welcome-intro").wrap().color(k.c.text_muted));
     let welcome = if s.sample_available {
-        welcome.child(Button::new(t("onboarding.native.manualSQLite"))
+        welcome.child(Button::new(t("onboarding.native.importDbx"))
+            .on_press(|s: &mut Journey| {
+                s.import.reset();
+                s.import.requested = true;
+                s.state = wizard_reducer(&s.state, &WizardAction::EnterImport);
+            }).build(k).key("onboarding-entry-import"))
+            .child(Button::new(t("onboarding.native.manualSQLite"))
             .on_press(|s: &mut Journey| {
                 s.manual_requested = true;
                 s.manual = ManualDraft::default();
@@ -118,14 +131,14 @@ fn content(s: &Journey, width: f32) -> El {
         .child(Button::new(t("onboarding.common.continue").to_owned())
             .on_press(|s: &mut Journey| s.state = wizard_reducer(&s.state, &WizardAction::Finish { ai_label: None }))
             .build(&k).key("onboarding-sample-continue"));
-    let footer = if (s.sample_requested || s.manual_requested) && s.state.step == Step::S1 {
+    let footer = if (s.sample_requested || s.manual_requested || s.import.requested) && s.state.step == Step::S1 {
         WizardFooter::<Journey>::new(Step::S1)
-            .on_back(|s| { s.sample_requested = false; reset_manual(s); s.state = WizardState::initial(); })
-            .on_skip(|s| { s.sample_requested = false; reset_manual(s); s.state = wizard_reducer(&WizardState::initial(), &WizardAction::Skip); })
+            .on_back(|s| { s.sample_requested = false; reset_manual(s); s.import.reset(); s.state = WizardState::initial(); })
+            .on_skip(|s| { s.sample_requested = false; reset_manual(s); s.import.reset(); s.state = wizard_reducer(&WizardState::initial(), &WizardAction::Skip); })
             .build(dark)
     } else { footer };
     let wizard = OnboardingWizard::<Journey>::new().step(s.state.step).entry(s.state.entry).welcome(welcome)
-        .sample(sample).manual(manual_step(s)).done(done).footer(footer).build();
+        .sample(sample).manual(manual_step(s)).import(import::step(s)).done(done).footer(footer).build();
     let rail_width = light_rail_width(width);
     row().key("onboarding-wizard").w_full().h_full().fill(k.c.surface_base)
         .child(light_brand_rail(rail_width))
@@ -247,6 +260,9 @@ fn review_setup(s: &Journey, dark: bool, width: f32) -> El {
             t("onboarding.native.samplePending"),
             t("onboarding.native.sampleStorage"),
         )
+    } else if s.import.requested {
+        let name = s.import.preview.as_ref().map_or("", |item| item.name.as_str());
+        (t("onboarding.native.manualOpen"), name, t("onboarding.native.manualReadOnly"))
     } else if s.manual_requested {
         (t("onboarding.native.manualOpen"), s.manual.name.text.trim(), t("onboarding.native.manualReadOnly"))
     } else {
@@ -294,12 +310,13 @@ fn review_setup(s: &Journey, dark: bool, width: f32) -> El {
     actions = actions.child(Button::new(t("onboarding.s3.openBtn").to_owned())
         .variant(ButtonVariant::Submit).control_size(ControlSize::ExtraLarge)
         .on_press(open).build(&action_kit).key("onboard-open-datazen"));
-    if s.sample_requested || s.manual_requested {
+    if s.sample_requested || s.manual_requested || s.import.requested {
         actions = actions.child(Button::new(t("onboarding.common.back").to_owned())
             .variant(ButtonVariant::Outline).control_size(ControlSize::ExtraLarge)
             .on_press(|s: &mut Journey| {
                 s.sample_requested = false;
                 reset_manual(s);
+                s.import.reset();
                 s.error = false;
                 s.state = WizardState::initial();
             }).build(k).key("onboarding-sample-back"));
@@ -309,6 +326,7 @@ fn review_setup(s: &Journey, dark: bool, width: f32) -> El {
 
 pub fn first_run(
     sample_available: bool,
+    import: ImportPorts,
     probe: impl Fn(&str, &str) -> Result<Proof, ()> + Send + Sync + 'static,
     save: impl FnMut(i32, Choice) -> Result<Option<String>, ()> + 'static,
     adapter: impl FnOnce() -> Box<dyn DesktopAdapter> + Send + 'static,
@@ -331,6 +349,7 @@ pub fn first_run(
     let child = child.init(move || Journey {
         save: Some(Box::new(save)),
         probe: Some(std::sync::Arc::new(probe)),
+        import: import::ImportDraft::new(import),
         child: Some(child_handle.clone()),
         sample_available,
         locale: Some(locale),
