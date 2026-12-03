@@ -11742,7 +11742,14 @@
         "mac-er-readonly-14761d38-published",
         "linux-sqlite-null-er-5a121d4c-published"
       ],
-      "notes": "历史发布版已实测从 SQLite ER 进入目标数据和结构，保持只读；画布、连线、缩放、布局和异常状态仍未验收。"
+      "notes": "历史发布版已实测从 SQLite ER 进入目标数据和结构，保持只读；画布、连线、缩放、布局和异常状态仍未验收。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "er-linux-verification",
+          "scope": "Verify the Rune ER Diagram empty-schema state and entry/exit against React using an isolated SQLite fixture."
+        }
+      }
     },
     {
       "id": "DB.objects",
