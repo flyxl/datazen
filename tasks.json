@@ -12503,7 +12503,14 @@
         "wave4",
         "linux-49aa726-held-settings-prompts-driver-keyboard-scope"
       ],
-      "notes": "垂直拖动和英文 Reset 有已验证范围，不代替整页对比。"
+      "notes": "垂直拖动和英文 Reset 有已验证范围，不代替整页对比。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "settings-linux-verification",
+          "scope": "Verify synthetic user-prompt Save, Cancel, and restart persistence in Rune Settings on Cloud Linux. Excludes Reset, accounts, and actual AI calls."
+        }
+      }
     },
     {
       "id": "SET.mcpServer",
@@ -13290,6 +13297,13 @@
     },
     {
       "id": "R26",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "query-context-linux-verification",
+          "scope": "Prepare owner-bound confirmation for switching the ordinary Query database context during an active transaction, reusing the existing R26 confirmation components. Verify Cancel and Escape in a mounted controlled synthetic two-context fixture with no switch, rollback, or editor mutation. Stock SQLite advertises only main; the two-context adapter is a test witness, not stock SQLite support. Excludes real databases, Begin/Commit controls, Results, R28, and all other ownership scopes."
+        }
+      },
       "area": "query",
       "kind": "app-dialog",
       "title": "Switch transaction mode confirmation",
