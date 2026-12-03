@@ -139,7 +139,7 @@ mod tests {
             let options = BackupDumpOptions { schema_only, ..Default::default() };
             let script = driver.dump_database(&handle, "main", &options).await.unwrap();
             assert!(!script.contains("skipped DDL"));
-            assert_eq!(script.contains("synthetic-only-canary"), !schema_only);
+            assert_eq!(script.contains("INSERT INTO"), !schema_only);
             assert!(script.find("CREATE TABLE").unwrap() < script.find("CREATE UNIQUE INDEX").unwrap());
             assert!(script.find("CREATE UNIQUE INDEX").unwrap() < script.find("CREATE VIEW").unwrap());
             let mut target = SqliteConnection::connect("sqlite::memory:").await.unwrap();
@@ -149,6 +149,13 @@ mod tests {
             let count: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "视;图" WHERE tag = 'a;b'"#)
                 .fetch_one(&mut target).await.unwrap();
             assert_eq!(count, expected_rows);
+            let restored_label: Option<String> =
+                sqlx::query_scalar("SELECT label FROM fixture WHERE id = 1")
+                    .fetch_optional(&mut target).await.unwrap();
+            assert_eq!(
+                restored_label.as_deref(),
+                if schema_only { None } else { Some("synthetic-only-canary") },
+            );
             let index: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM sqlite_schema WHERE type = 'index' AND name = ?")
                 .bind("索;引").fetch_one(&mut target).await.unwrap();
