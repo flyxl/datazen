@@ -90,25 +90,7 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
         .is_some_and(|tab| tab.kind == TabKind::Table);
     let content = if let Some((database, schema)) = state.visible_er_schema() {
         super::er::open_table::mount(state, dark, layer);
-        let diagram = er_view(state, database, schema, theme, dark);
-        if query_selected(state) && state.database_row_er_foreground() {
-            // This describes the active pane, not another persistent tab.
-            // Keeping it outside the tab strip leaves every real tab's width
-            // and keyboard order untouched, even when the strip is crowded.
-            col().key("er-foreground-pane").w_full().h_full().min_h(0.0)
-                .child(
-                    row().key("er-foreground-indicator").w_full().min_w(0.0)
-                        .h(28.0).px(12.0).gap(8.0).center_y()
-                        .fill(theme.control_off)
-                        .child(col().w(3.0).h(14.0).radius(1.5)
-                            .fill(crate::ui::theme::accent(dark)).a11y_hidden())
-                        .child(text(t("common.erDiagram")).key("er-foreground-title")
-                            .font(type_::LABEL).color(theme.text).grow(1.0).min_w(0.0).truncate()),
-                )
-                .child(diagram)
-        } else {
-            diagram
-        }
+        er_view(state, database, schema, theme, dark)
     } else if query_selected(state) {
         query_workspace(state, theme, dark, layer)
     } else if let Some(error) = state.table_read_error.as_ref().filter(|_| table_selected) {
