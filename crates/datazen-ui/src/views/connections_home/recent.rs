@@ -5,7 +5,7 @@ use rune::{col, icon, row, text, El, TextCase, TextStyle};
 
 /// Recent queries entry. Only the native host exposes the persisted dialog;
 /// the non-data adapter retains its previous empty placeholder.
-pub(super) fn recent_queries_card(state: &AppState, theme: tok::Theme) -> El {
+pub(in crate::views) fn recent_queries_card(state: &AppState, theme: tok::Theme) -> El {
     let available = state.desktop.supports_global_query_history();
     let mut view_all = row()
         .key("connections-recent-view-all")
@@ -20,12 +20,19 @@ pub(super) fn recent_queries_card(state: &AppState, theme: tok::Theme) -> El {
                 .color(crate::ui::theme::accent(true)),
         );
     if available {
+        let connected = state.connected_global_history_owner();
         view_all = view_all
             .role("button")
             .label(t("connWin.home.viewAll"))
             .focusable(true)
             .focus_ring(2.0, 0.0, crate::ui::theme::accent(true))
-            .on_press(AppState::open_global_query_history);
+            .on_press(move |state: &mut AppState| {
+                if let Some(owner) = connected.as_ref() {
+                    state.open_connected_global_query_history(owner);
+                } else {
+                    state.open_global_query_history();
+                }
+            });
     }
     let card = col()
         .key("connections-recent-queries")
