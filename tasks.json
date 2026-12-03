@@ -12643,7 +12643,7 @@
       "workstream": {
           "claim": {
             "owner": "public-linux-verification",
-            "scope": "Rune Native confirmation sequencing and rejection verification for closing a running query tab."
+            "scope": "Align Rune Native focused Enter on the running-query close confirmation and verify stop sequencing."
           }
       }
     },
