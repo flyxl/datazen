@@ -308,9 +308,12 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
         .h(48.0)
         .center_y()
         .fill(theme.bg);
+    let er_covers_query = super::query_selected(state) && state.database_row_er_foreground();
     for tab in state.tabs.tabs() {
         let id = tab.id;
-        let selected = state.tabs.selected().is_some_and(|open| open.id == id);
+        // Keep logical selection and the real tab actions; only its active
+        // paint belongs to the view currently covering the query.
+        let selected = !er_covers_query && state.tabs.selected().is_some_and(|open| open.id == id);
         let underline = if selected {
             crate::ui::theme::accent(true)
         } else {
