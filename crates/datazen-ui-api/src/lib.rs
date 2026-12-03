@@ -3097,6 +3097,12 @@ pub trait DesktopAdapter {
         None
     }
 
+    fn migration_limitations_dismissed(&self, _tool: native_transfer::MigrationOperation) -> bool {
+        false
+    }
+
+    fn dismiss_migration_limitations(&mut self, _tool: native_transfer::MigrationOperation) {}
+
     /// Remember the exact SQLite request shown by the Transfer confirmation.
     fn retain_native_transfer_confirmation(
         &mut self,

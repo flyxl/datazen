@@ -94,6 +94,7 @@ pub(crate) fn view(
     if tool == NativeTool::SyncPreview {
         super::wizard_sync::mount_dialogs(state, dark, height, &mut layer);
     }
+    super::limitations::mount(state, dark, &mut layer);
     let compact = matches!(step, Endpoints | Setup)
         || (tool == NativeTool::SchemaDiff && step == Objects)
         || (tool == NativeTool::Transfer && step == Result);

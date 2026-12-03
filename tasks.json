@@ -56,13 +56,13 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 35,
-    "unverified": 71,
+    "partial": 34,
+    "unverified": 70,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 26
+    "passed": 28
   },
   "scopedEvidence": {
     "mac-r39-r64-r66-app-parity-20261203": {
@@ -11450,6 +11450,21 @@
         "nativeKeyboardEscapeSystemAndProcessRestart": "78c6412d669ce3894093c450d3e636b3bf54181f7463361aff9abc812c923b1b",
         "reactKeyboardEscapeSystemAndFixtureReload": "5ca716d399dd28f744f3a406326b0159a2324be6d43b114cbdf85445ad8bffa4"
       }
+    },
+    "mac-rune-table-ddl-limitations-20261203": {
+      "nativeBaseCommit": "5e201c1211bb312a24691cc2468106cf8baf7246",
+      "nativeBinarySha256": "7f37bdda22940b95b390f84ba49ff8e386d047b48964ec1ced406e5e03d5b64f",
+      "nativeWindowVerificationBinarySha256": "6d7c6bf25ca8bcb8b4809ece91689f08563a9b5e810a1f55c338c9c6ea64e0ba",
+      "reactSourceCommit": "e79c92e5f21dd1e9e7cb6fe28812142f2cee4a86",
+      "runeSubmoduleCommit": "2e4999f67064dd351e504bbdaaf71f0b601e2114",
+      "comparisonArchiveSha256": "39b8a7d19e18570aa08cb867e289718c05534fead6ffdcaaf6d33c6b5996838b",
+      "environment": "macOS 15.7.3 arm64，英文，亮暗主题，1440×900 和 960×640，1×。Rune 从正式 Navigator 和 Tools 入口使用真实 SQLite 与隔离设置。React 使用仓库的实际工作区与工具窗组件和同一 DDL 夹具，Rune 截图由正式二进制离屏采集。",
+      "layout": "核对 12 对亮暗、宽窄截图及 DDL 加载和错误截图。核对标题、复制图标、行号、长行滚动、说明条目顺序、复选框与关闭按钮，紧凑布局无文字遮挡。",
+      "verification": {
+        "DB.table-ddl": "真实 SQLite 目录 DDL 与显示和 macOS 通用剪贴板回读一致（1,276 字节）。验证工具栏与右键复制、只读数据无变更、刷新、加载、错误及双向滚动。横向滚动固定行号。",
+        "R77": "从 macOS Tools 菜单打开 Data Transfer 和 Schema Compare 真窗，关闭系统键盘导航时验证初始焦点、Tab、空格和回车。未勾选按 Escape 不写入，勾选后关闭按工具分别持久化，重开保持。弹框关闭回到来源控件，关闭独立窗后主窗口恢复键盘焦点。另用正式菜单回放覆盖设置写入失败、内容保留和恢复写入。",
+        "regressions": "76 项 Rune 定向回归、3 项正式入口回放及 5 个真实 SQLite 滚动和状态场景通过。"
+      }
     }
   },
   "tasks": [
@@ -11725,23 +11740,20 @@
         "windows/connection/PanelContentRenderer.tsx"
       ],
       "scope": "required",
-      "light": "partial",
-      "dark": "after_light",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
-        "latest-cloud-combined"
+        "latest-cloud-combined",
+        "mac-rune-table-ddl-limitations-20261203"
       ],
-      "notes": " [开发进度，非验收] Copy DDL 的物理会话归属原型已在隔离候选上完成编译，但没有接通复制入口，原型未推送。",
+      "notes": "从 Navigator 打开真实 SQLite 表，验收 DDL 查看、复制、刷新、长行滚动、加载和错误。macOS 系统剪贴板逐字节回读通过。",
       "workstream": {
         "development": "table_structure_parity",
         "integrationVerification": "e2e",
-        "latest": "宽窄真实 SQLite 的 DDL 标题/复制反馈通过；未证实系统剪贴板读回或其余状态。",
-        "unverifiedCandidateCommits": [],
-        "claim": {
-          "owner": "mac-rune-ddl-limitations-parity",
-          "scope": "Table DDL official entry, loaded and failed states, refresh, long SQL scrolling, clipboard copy, and React light/dark wide/compact verification."
-        }
+        "latest": "从 Navigator 打开真实 SQLite 表，验收 DDL 查看、复制、刷新、长行滚动、加载和错误。macOS 系统剪贴板逐字节回读通过。",
+        "unverifiedCandidateCommits": []
       },
-      "workStatus": "处理中"
+      "workStatus": "已完成"
     },
     {
       "id": "DB.view",
@@ -14531,16 +14543,15 @@
         "windows/schema-diff/SchemaDiffWindow.tsx:785"
       ],
       "scope": "required",
-      "light": "unverified",
-      "dark": "after_light",
-      "evidence": [],
-      "notes": "Shared LimitationsDialog template with feature-specific text and dismissal; once",
-      "workStatus": "处理中",
+      "light": "passed",
+      "dark": "passed",
+      "evidence": [
+        "mac-rune-table-ddl-limitations-20261203"
+      ],
+      "notes": "从正式 Tools 菜单验收 Data Transfer 与 Schema Compare 独立窗口的首次说明、关闭、按工具记忆、异常和键盘回焦。关闭 macOS 系统键盘导航时，复选框仍可通过 Tab 到达并用空格操作。",
+      "workStatus": "已完成",
       "workstream": {
-        "claim": {
-          "owner": "mac-rune-ddl-limitations-parity",
-          "scope": "Shared Transfer and Schema Compare limitations dialog, first open and remembered dismissal, keyboard focus, and React light/dark wide/compact verification."
-        }
+        "latest": "从正式 Tools 菜单验收 Data Transfer 与 Schema Compare 独立窗口的首次说明、关闭、按工具记忆、异常和键盘回焦。关闭 macOS 系统键盘导航时，复选框仍可通过 Tab 到达并用空格操作。"
       }
     },
     {

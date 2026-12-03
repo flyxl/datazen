@@ -717,12 +717,15 @@ fn mounted_result_copies_selected_cells_to_the_clipboard() {
     }
 
     #[test]
-    fn the_ddl_view_shows_the_port_string_and_an_empty_state() {
+    fn the_mounted_ddl_view_copies_the_definition_and_reports_an_empty_result() {
         use datazen_ui_api::WorkspaceApi;
 
         let mut runtime = runtime();
+        let clipboard = rune::clipboard::memory();
+        runtime.use_clipboard(&clipboard);
         runtime.state.workspace.connect("local").unwrap();
         runtime.state.open_table_tab("customers").unwrap();
+        let expected = runtime.state.structures["customers"].data.as_ref().unwrap().ddl.clone();
         runtime.frame(0.0);
         assert!(runtime.find("view-data").is_some());
         assert!(runtime.find("view-ddl").is_some());
@@ -731,9 +734,28 @@ fn mounted_result_copies_selected_cells_to_the_clipboard() {
         let (x, y) = runtime.find("view-ddl").unwrap();
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
+        runtime.settle_all();
         runtime.frame(0.0);
         assert!(runtime.find("table-ddl").is_some(), "the DDL string has its own page");
         assert!(runtime.find("data-grid").is_none(), "the grid leaves");
+        assert!(!expected.is_empty());
+        let (x, y) = runtime.find("table-ddl-copy").unwrap();
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(0.0);
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some(expected.as_str()));
+
+        clipboard.set_text("previous text");
+        let (x, y) = runtime.find("table-ddl").unwrap();
+        runtime.secondary_down(x, y);
+        runtime.secondary_up(x, y);
+        runtime.settle_all();
+        runtime.frame(0.0);
+        let (x, y) = runtime.find("table-ddl-context-item0").expect("DDL has a context Copy action");
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(0.0);
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some(expected.as_str()));
 
         let (x, y) = runtime.find("view-data").unwrap();
         runtime.pointer_down(x, y);
@@ -741,12 +763,13 @@ fn mounted_result_copies_selected_cells_to_the_clipboard() {
         runtime.frame(0.0);
         assert!(runtime.find("data-grid").is_some());
 
-        // The analytics table has no DDL: its own empty state.
+        // The analytics table has no DDL: show the load error and no DDL copy action.
         runtime.state.set_table_view(datazen_ui::TableView::Ddl);
         runtime.state.open_table_tab("catalog").unwrap();
         runtime.settle_all();
         runtime.frame(0.0);
-        assert!(runtime.find("table-ddl-empty").is_some(), "an empty DDL string is an empty state");
+        assert!(runtime.find("table-ddl-error").is_some());
+        assert!(runtime.find("table-ddl-copy").is_none());
         assert!(runtime.find("table-ddl").is_none());
     }
 

@@ -97,6 +97,7 @@ pub(crate) enum SyncRecoveryScope {
 
 #[derive(Default)]
 pub(crate) struct NativeTransferState {
+    pub(crate) limitations: Option<bool>,
     pub(crate) schema_config: crate::native_schema_config::SchemaConfigForm,
     pub(crate) schema_objects: crate::native_schema_objects_state::SchemaObjectsForm,
     pub(crate) schema_deployment: crate::native_schema_deploy_state::SchemaDeployForm,

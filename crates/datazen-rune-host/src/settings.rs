@@ -18,6 +18,38 @@ pub(crate) fn settings_path(data_dir: &Path) -> PathBuf {
     data_dir.join("settings.json")
 }
 
+fn limitations_key(tool: datazen_ui_api::native_transfer::MigrationOperation) -> Option<&'static str> {
+    use datazen_ui_api::native_transfer::MigrationOperation;
+    match tool {
+        MigrationOperation::DataTransfer => Some(datazen_ui_api::TRANSFER_LIMITATIONS_DISMISSED_KEY),
+        MigrationOperation::SchemaDiff => Some(datazen_ui_api::SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY),
+        MigrationOperation::DataSync => None,
+    }
+}
+
+pub(crate) fn migration_limitations_dismissed(
+    data_dir: &Path,
+    tool: datazen_ui_api::native_transfer::MigrationOperation,
+) -> bool {
+    let Some(key) = limitations_key(tool) else { return false; };
+    FileSettingsRepository::open(&settings_path(data_dir)).strict_document().is_ok_and(
+        |document| document.get(key).and_then(serde_json::Value::as_str) == Some("1"),
+    )
+}
+
+pub(crate) fn dismiss_migration_limitations(
+    data_dir: &Path,
+    tool: datazen_ui_api::native_transfer::MigrationOperation,
+) {
+    let Some(key) = limitations_key(tool) else { return; };
+    if FileSettingsRepository::open(&settings_path(data_dir)).update_strict(|document| {
+        document.insert(key.into(), serde_json::Value::String("1".into()));
+        Ok(())
+    }).is_err() {
+        tracing::warn!(tool = tool.as_str(), "Could not remember migration limitations dismissal");
+    }
+}
+
 /// A missing file is fresh; a present file must be a valid JSON object.
 /// In particular, whitespace in a real file is not permission to overwrite it.
 pub(crate) fn read_log_document(data_dir: &Path) -> Result<serde_json::Value, ()> {

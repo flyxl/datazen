@@ -27,13 +27,17 @@ def native_menu(t, item):
     return {"t": t, "menu": item}
 
 
-def open_tool_steps(start, select, tool):
+def open_tool_steps(start, select, tool, *, dismiss_limitations=True):
     """Open an action from the platform's Tools menu."""
     if IN_WINDOW_TOOLS_MENU:
         # Stock migration entries are enabled, with a separator after each.
         item = {"schema-diff": 0, "data-sync": 2, "data-transfer": 4}[tool]
-        return [tap(start, "menu-bar-tools-trigger"), tap(select, f"menu-bar-tools-item{item}")]
-    return [native_menu(select, tool)]
+        steps = [tap(start, "menu-bar-tools-trigger"), tap(select, f"menu-bar-tools-item{item}")]
+    else:
+        steps = [native_menu(select, tool)]
+    if dismiss_limitations and tool in ("data-transfer", "schema-diff"):
+        steps.append(tap(select + .45, f"{tool}-limitations-close"))
+    return steps
 
 
 def type_text(t, text):
