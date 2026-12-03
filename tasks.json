@@ -12136,13 +12136,20 @@
         "windows/settings/SettingsContent.tsx; windows/settings/settingsSections.ts"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "partial",
       "dark": "after_light",
       "evidence": [
         "titlebar",
         "pilot-p1-42c309d0-workflow-menu-settings-switch-published"
       ],
-      "notes": "左栏样式已认可，不改；返回/板块焦点只做过针对性验证。"
+      "notes": "左栏样式已认可，不改；返回/板块焦点只做过针对性验证。",
+      "workstream": {
+        "claim": {
+          "owner": "mac-rune-workspace-parity",
+          "scope": "Mounted Settings frame, scroll and keyboard routes, and preservation of the original Query, Workflow and Dashboard state on return."
+        }
+      }
     },
     {
       "id": "SET.general",
@@ -12830,6 +12837,7 @@
         "windows/connection/navigator/NavigatorDialogs.tsx:55"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "partial",
       "dark": "after_light",
       "evidence": [
@@ -12849,7 +12857,13 @@
         "5fc019e-r11-react-titlebar-x-960-1440-read-guarded",
         "497e2e10-r11-linux-native-titlebar-x-readonly-postclassification"
       ],
-      "notes": "Linux d88 实测创建、取消回焦与陈旧拒绝；d15 Stock 又验证 960×640 未分组已有 New Group → New Connection 两个真实有序动作（分别 6/3 个子进程）。新连接只验证空白表单和取消不写，Connect/Test/Save 未触发。React/Tauri 同状态布局、权限失败和其余并发未验。 本次新增两组修改前实拍：R11 尺寸、控件、强调色仍有差异；旧功能证据、任务状态不变。 17c 改后已对照两种尺寸：旧的大幅尺寸及配色差异消失；候选未发布，保留旧红证据和任务状态。 17c 补充创建、取消、焦点和重启 1/1；不是全部错误路径验收。 冻结 17c Linux Native 实际未分组入口。仅阻碍合成配置目录自己的锁路径，真实保存失败显示错误并保留草稿；三份合成文件的内容和文件标识保持，Cancel 回焦。移除障碍后从真实入口重新审阅并明确确认，只新增一个测试分组，不修改原连接或数据库。未测试普通 OS 权限拒绝、React 失败回焦、深色或发布。"
+      "notes": "Linux d88 实测创建、取消回焦与陈旧拒绝；d15 Stock 又验证 960×640 未分组已有 New Group → New Connection 两个真实有序动作（分别 6/3 个子进程）。新连接只验证空白表单和取消不写，Connect/Test/Save 未触发。React/Tauri 同状态布局、权限失败和其余并发未验。 本次新增两组修改前实拍：R11 尺寸、控件、强调色仍有差异；旧功能证据、任务状态不变。 17c 改后已对照两种尺寸：旧的大幅尺寸及配色差异消失；候选未发布，保留旧红证据和任务状态。 17c 补充创建、取消、焦点和重启 1/1；不是全部错误路径验收。 冻结 17c Linux Native 实际未分组入口。仅阻碍合成配置目录自己的锁路径，真实保存失败显示错误并保留草稿；三份合成文件的内容和文件标识保持，Cancel 回焦。移除障碍后从真实入口重新审阅并明确确认，只新增一个测试分组，不修改原连接或数据库。未测试普通 OS 权限拒绝、React 失败回焦、深色或发布。",
+      "workstream": {
+        "claim": {
+          "owner": "mac-rune-workspace-parity",
+          "scope": "New Group from the Navigator toolbar and Ungrouped menu, including save, rejection, dismissal and keyboard focus in both themes and window sizes."
+        }
+      }
     },
     {
       "id": "R12",
@@ -12865,6 +12879,7 @@
         "windows/connection/navigator/NavigatorDialogs.tsx:95"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "partial",
       "dark": "after_light",
       "evidence": [
@@ -12876,7 +12891,13 @@
         "c896650-r12-scoped-rename-edges",
         "37b8e5a2-react5fc-r12-group-rename-escape-discard"
       ],
-      "notes": "Mounted 历史发布版已实测按 ID 重命名、重启、取消和输入焦点；异常、重复／未改值和同状态布局仍未验收。 Linux Native 同一隔离合成设置：实际分组菜单进入重命名，编辑后分别 Cancel 和 Escape，均回到原分组而非邻组。合成连接配置和 SQLite 字节完全保留；未覆盖同状态布局、异常权限或整项验收。候选尚未推送。 本次补充：已补同状态截图，弹窗和控件空间分配明显不同。保留旧功能通过与 ec831 焦点证据；本次仍不接受浅色对齐。 c896650 两种尺寸已复拍主布局对齐；早期失配证据和任务状态保留。"
+      "notes": "Mounted 历史发布版已实测按 ID 重命名、重启、取消和输入焦点；异常、重复／未改值和同状态布局仍未验收。 Linux Native 同一隔离合成设置：实际分组菜单进入重命名，编辑后分别 Cancel 和 Escape，均回到原分组而非邻组。合成连接配置和 SQLite 字节完全保留；未覆盖同状态布局、异常权限或整项验收。候选尚未推送。 本次补充：已补同状态截图，弹窗和控件空间分配明显不同。保留旧功能通过与 ec831 焦点证据；本次仍不接受浅色对齐。 c896650 两种尺寸已复拍主布局对齐；早期失配证据和任务状态保留。",
+      "workstream": {
+        "claim": {
+          "owner": "mac-rune-workspace-parity",
+          "scope": "Rename Group from its real menu, with existing-group merge, blank and unchanged input, stale or failed writes, persistence and focus."
+        }
+      }
     },
     {
       "id": "R13",
@@ -13255,6 +13276,7 @@
         "windows/connection/query/QueryTransactionModals.tsx:280"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "partial",
       "dark": "after_light",
       "evidence": [
@@ -13273,7 +13295,13 @@
         "5fc019e-r31-react-1440-blank-origin-denial-shape",
         "5fc019e-r31-react-1440-draft-before-execute-guard"
       ],
-      "notes": "d88 宽窗 Cancel 失焦原失败与旧 Escape 证据保留。d15 原样用例两种视口实测指针 Cancel 回编辑器、紧凑有效 Unicode 提交及重启；另实测紧凑 Escape 带草稿独占回焦、不写。宽窗 Escape、React/Tauri 同状态布局、权限/其他失败与完整任务待验。 正式 ef09410 的 1440×900：从编辑器实际右键进入 Add to Favorites，预览完整 Unicode SQL 而非选区；Escape 保持草稿与选区并回焦，合成数据字节不改。 正式 ef09410 的合成目录权限失败：首次保存错误保留标题和 SQL，不生成文件；恢复该合成目录权限后重试，只生成一份收藏并关闭弹窗。 同状态 Tauri 结构对照及其他失败路径未完成。 本次补充：已补选区语义与同内容结构两个对照，不再将旧 Native 的整档预览功能记录误作 React 对齐；原 Escape/权限/重启功能证据保留。 c896650 四组确认语义、主要结构及 Escape；仍留焦点描边及底部按钮差异、未发布。 4bc3aec 四组复核焦点描边与底部按钮，主要布局一致；保留两端 Escape 回焦差异、旧权限证据和整项状态。候选未发布。 4bc3aec 新增三条实际收藏入口定向 3/3，含选区明确保存与重开；无整项变更。"
+      "notes": "d88 宽窗 Cancel 失焦原失败与旧 Escape 证据保留。d15 原样用例两种视口实测指针 Cancel 回编辑器、紧凑有效 Unicode 提交及重启；另实测紧凑 Escape 带草稿独占回焦、不写。宽窗 Escape、React/Tauri 同状态布局、权限/其他失败与完整任务待验。 正式 ef09410 的 1440×900：从编辑器实际右键进入 Add to Favorites，预览完整 Unicode SQL 而非选区；Escape 保持草稿与选区并回焦，合成数据字节不改。 正式 ef09410 的合成目录权限失败：首次保存错误保留标题和 SQL，不生成文件；恢复该合成目录权限后重试，只生成一份收藏并关闭弹窗。 同状态 Tauri 结构对照及其他失败路径未完成。 本次补充：已补选区语义与同内容结构两个对照，不再将旧 Native 的整档预览功能记录误作 React 对齐；原 Escape/权限/重启功能证据保留。 c896650 四组确认语义、主要结构及 Escape；仍留焦点描边及底部按钮差异、未发布。 4bc3aec 四组复核焦点描边与底部按钮，主要布局一致；保留两端 Escape 回焦差异、旧权限证据和整项状态。候选未发布。 4bc3aec 新增三条实际收藏入口定向 3/3，含选区明确保存与重开；无整项变更。",
+      "workstream": {
+        "claim": {
+          "owner": "mac-rune-workspace-parity",
+          "scope": "Favorite name dialog from the native query editor context menu and Save shortcut, including exact SQL payload, long preview, outgoing focus and failed-write retry."
+        }
+      }
     },
     {
       "id": "R32",
@@ -13493,10 +13521,17 @@
         "components/filter/FilterSqlPreviewDialog.tsx:71"
       ],
       "scope": "required",
+      "workStatus": "处理中",
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted [开发进度，非验收] ba0eaa4：已应用 SQLite 筛选计划的 SQL 预览已编译并发布。不是编辑态通用筛选器，专用回归尚未运行。"
+      "notes": "Mounted [开发进度，非验收] ba0eaa4：已应用 SQLite 筛选计划的 SQL 预览已编译并发布。不是编辑态通用筛选器，专用回归尚未运行。",
+      "workstream": {
+        "claim": {
+          "owner": "mac-rune-workspace-parity",
+          "scope": "Filter SQL preview on the real table entry, including applied plan ownership, loading and errors, clipboard, and focus in both themes and window sizes."
+        }
+      }
     },
     {
       "id": "R42",
