@@ -18,9 +18,7 @@
 //!
 //! `StatementTargetVm` mirrors the few `StatementTargetInfo` fields the modal
 //! reads; preview truncation and the two interpolated labels are pure ports of
-//! their React helpers. No production host mounts this modal yet, so every
-//! reusable item carries a per-item `#[allow(dead_code)]` with the removal stage
-//! "drop when the SQL execution host wires the strategy ask".
+//! their React helpers. The ordinary Run host owns routing, lease and focus.
 
 use std::rc::Rc;
 
@@ -95,16 +93,16 @@ pub enum ExecutionStrategyAction {
 }
 
 #[allow(dead_code)] // host port; remove when the execution host wires the modal.
-pub type ExecutionStrategyActionFn<S> = Rc<dyn Fn(&mut S, ExecutionStrategyAction) + 'static>;
+pub type ExecutionStrategyActionFn<S> = Rc<dyn Fn(&mut S, &mut Tx, ExecutionStrategyAction) + 'static>;
 
 fn emit<S: 'static>(
     on_action: &Option<ExecutionStrategyActionFn<S>>,
     action: ExecutionStrategyAction,
-) -> impl Fn(&mut S) + Clone {
+) -> impl Fn(&mut S, &mut Tx) + Clone {
     let callback = on_action.clone();
-    move |s: &mut S| {
+    move |s: &mut S, tx: &mut Tx| {
         if let Some(callback) = &callback {
-            callback(s, action);
+            callback(s, tx, action);
         }
     }
 }
@@ -148,16 +146,17 @@ fn option_card<S: 'static>(
         );
     if let Some(on_action) = on_action.clone() {
         let press = on_action.clone();
-        card = card.on_press(move |s: &mut S| press(s, action));
-        let keyed = on_action;
-        card = card.on_key(move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| {
+        card = card.on_press_tx(move |s: &mut S, tx| press(s, tx, action));
+        let key = key.to_owned();
+        card = card.on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
             let space = matches!(&event.key, Key::Text(value) if value.as_str() == " ");
-            if event.key == Key::Enter || space {
-                keyed(s, action);
-                true
-            } else {
-                false
+            if (event.key != Key::Enter && !space) || event.mods != rune::Mods::default()
+                || !tx.by_keys() || tx.focused() != Some(key.as_str())
+            {
+                return false;
             }
+            if !tx.key_repeat() { on_action(s, tx, action); }
+            true
         });
     }
     card
@@ -212,7 +211,10 @@ pub fn build<S: 'static>(
         .control_size(ControlSize::Small)
         .build(k)
         .key(CANCEL_KEY)
-        .on_press(emit(on_action, ExecutionStrategyAction::Cancel));
+        .on_press_tx(emit(on_action, ExecutionStrategyAction::Cancel));
+    let cancel = crate::ui::dialog::focused_enter(
+        cancel, CANCEL_KEY.to_owned(), emit(on_action, ExecutionStrategyAction::Cancel),
+    );
     body = body.child(
         row()
             .key("execution-strategy-cancel-row")
@@ -231,6 +233,6 @@ pub fn build<S: 'static>(
     .body_max_height(360.0)
     .body_pad((16.0, 16.0))
     .child(body)
-    .on_close(emit(on_action, ExecutionStrategyAction::Cancel))
+    .on_close_tx_with_focused_enter(emit(on_action, ExecutionStrategyAction::Cancel))
     .build(k, layer);
 }

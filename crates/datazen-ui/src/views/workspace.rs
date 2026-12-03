@@ -496,6 +496,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     query_history::mount_menu(state, dark, layer);
     query_snippets_menu::mount(state, dark, layer);
     native_query_export::dialog(state, dark, layer);
+    crate::query_editor_tabs::execution_ask::mount(state, dark, layer);
     super::result_workspace::live_write::preview(state, dark, layer);
     let mut main = col()
         .key("query-main")
@@ -764,16 +765,42 @@ fn query_toolbar(
     dark: bool,
     database_picker: Option<El>,
 ) -> El {
+    use crate::query_editor_tabs::execution_ask::{Opener, RUN_KEY, STRATEGY_KEY};
+    let ordinary_run = |s: &mut AppState, tx: &mut rune::Tx| s.request_query_run_ask(tx, Opener::Toolbar);
+    let run = crate::ui::dialog::focused_enter(
+        toolbar_button(RUN_KEY, t("query.run"), theme)
+            .role("button").focusable(true)
+            .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
+            .on_press_tx(ordinary_run),
+        RUN_KEY.to_owned(),
+        ordinary_run,
+    );
     let mut bar = row()
         .key("query-toolbar-content")
         .h_full()
         .gap(8.0)
         .px(12.0)
         .center_y()
-        .child(
-            toolbar_button("sql-run", t("query.run"), theme)
-                .on_press(|s: &mut AppState| s.run_query()),
-        );
+        .child(run);
+    if state.query_ask_enabled() || state.query_ask_available() {
+        let label = if state.query_ask_enabled() {
+            t("query.executionStrategy.ask")
+        } else {
+            t("query.executionStrategy.currentStatement")
+        };
+        let button = toolbar_button(STRATEGY_KEY, label, theme).role("button")
+            .help(t("query.executionStrategy.title"));
+        if state.query_loading.is_none() && state.native_query.is_none() {
+            let toggle = |s: &mut AppState, _: &mut rune::Tx| s.toggle_query_ask();
+            bar = bar.child(crate::ui::dialog::focused_enter(
+                button.focusable(true).focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
+                    .on_press_tx(toggle),
+                STRATEGY_KEY.to_owned(), toggle,
+            ));
+        } else {
+            bar = bar.child(button);
+        }
+    }
     if state.desktop.supports_native_query_script() {
         bar = bar.child(
             toolbar_button("sql-run-script", t("query.runSelectScript"), theme)

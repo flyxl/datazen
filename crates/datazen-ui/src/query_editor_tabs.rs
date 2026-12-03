@@ -9,6 +9,8 @@ use rune::Tx;
 
 use crate::{state_def::AppState, types::Section, sql_editor::SqlEditor};
 
+pub(crate) mod execution_ask;
+
 type EditorScroll = Rc<Cell<[f32; 2]>>;
 
 /// The callback and its internal scroll anchor belong to the same draft.
@@ -82,6 +84,7 @@ pub(crate) struct QueryEditorTabs {
     pub(crate) context_epoch: u64,
     pub(crate) tab_session: Rc<()>,
     pub(crate) tab_close_menu: Option<TabCloseMenu>,
+    execution_ask: execution_ask::Ask,
 }
 
 pub(crate) struct TabCloseMenu {
@@ -195,6 +198,7 @@ impl AppState {
         }
 
         self.cancel_query_editor_input();
+        self.query_editor_tabs.execution_ask.clear();
         if let Some(offset) = self.query_editor_tabs.pending_scroll.take() {
             // The new viewport can report its first layout before app_poll.
             // If it is left again that same frame, keep the intended offset.
@@ -254,7 +258,9 @@ impl AppState {
         self.cancel_query_regex();
         self.cancel_regex_marks();
         self.sql = SqlEditor::from_doc("");
+        let ask_enabled = self.query_editor_tabs.execution_ask.enabled;
         let results = std::mem::take(&mut self.query_editor_tabs).results;
+        self.query_editor_tabs.execution_ask.enabled = ask_enabled;
         let current = self.replace_query_results(RetainedResults::default());
         self.release_result_resources(current.tabs);
         for (_, result) in results {
