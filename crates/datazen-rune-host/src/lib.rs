@@ -10,7 +10,7 @@ pub mod dashboards;
 pub mod favorites;
 pub mod history;
 mod workflow_run_history;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod binary_file_save;
 pub mod jobs;
 pub mod live;

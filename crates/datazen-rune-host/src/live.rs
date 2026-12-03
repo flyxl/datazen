@@ -2849,10 +2849,10 @@ async fn read_table(
     // The filter editor previews the accepted page, including its initial unfiltered read.
     // A Navigator value search is a distinct owner and must never supply that preview.
     let retain_applied_plan = bound.is_none() && value_search.is_none() && driver_type == "sqlite";
-    // R39 binary provenance is only the ordinary read-only SQLite Table,
-    // not new qualified/bound or Navigator value-search routes.
+    // Retain original binary bytes for ordinary SQLite table reads, without
+    // crossing into bound tables or a Navigator value-search read.
     let allow_binary_preview =
-        bound.is_none() && value_search.is_none() && read_only && driver_type == "sqlite";
+        bound.is_none() && value_search.is_none() && driver_type == "sqlite";
     let filters = if let Some(search) = value_search {
         Some(navigator_values::filters(search))
     } else {
@@ -5582,7 +5582,7 @@ impl DesktopAdapter for LiveAdapter {
         Some(Delivery { request, outcome })
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn begin_owned_binary_file_save(
         &mut self,
         destination: std::path::PathBuf,
@@ -5594,7 +5594,7 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn supports_owned_binary_file_save(&self) -> bool {
-        cfg!(target_os = "linux")
+        cfg!(any(target_os = "linux", target_os = "macos"))
     }
 
     fn supports_native_cell_preview(&self) -> bool {

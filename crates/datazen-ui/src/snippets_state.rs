@@ -294,26 +294,25 @@ impl AppState {
             && target.name == draft.name.text && target.metadata.as_ref().map(|m| m.description.as_str()).unwrap_or("") == draft.description.text);
         if self.supports_async_snippets() {
             self.native_snippet_add.may_refresh_after_error = false;
-            if sql.is_empty() {
-                self.native_snippet_add.error = Some(crate::i18n::with_language(
-                    self.builtin_language(), || t("query.snippets.templateRequired"),
-                ).to_owned());
-                return;
-            }
             let keep_legacy_prefix = target.as_ref().is_some_and(|row| row.name == name);
-            if !keep_legacy_prefix && !datazen_ui_api::native_legacy_snippets::valid_settings_prefix(&name) {
-                self.native_snippet_add.error = Some(crate::i18n::with_language(
-                    self.builtin_language(), || t("query.snippets.prefixInvalid"),
-                ).to_owned());
-                return;
-            }
-            if !keep_legacy_prefix
-                && crate::components::sql_editor::snippets::builtin_sql_snippets()
-                    .iter().any(|row| row.prefix.eq_ignore_ascii_case(&name))
-            {
-                self.native_snippet_add.error = Some(crate::i18n::with_language(
-                    self.builtin_language(), || t("query.snippets.prefixDuplicate"),
-                ).to_owned());
+            let error_key = if !keep_legacy_prefix && !datazen_ui_api::native_legacy_snippets::valid_settings_prefix(&name) {
+                Some("query.snippets.prefixInvalid")
+            } else if !keep_legacy_prefix && (
+                self.native_editor_snippets().iter()
+                    .any(|row| Some(row) != target.as_ref() && row.name.eq_ignore_ascii_case(&name))
+                    || crate::components::sql_editor::snippets::builtin_sql_snippets()
+                        .iter().any(|row| row.prefix.eq_ignore_ascii_case(&name))
+            ) {
+                Some("query.snippets.prefixDuplicate")
+            } else if sql.is_empty() {
+                Some("query.snippets.templateRequired")
+            } else {
+                None
+            };
+            if let Some(error_key) = error_key {
+                self.native_snippet_add.error = Some(
+                    crate::i18n::with_language(self.builtin_language(), || t(error_key)).to_owned(),
+                );
                 return;
             }
             let request = if let Some(expected) = target {

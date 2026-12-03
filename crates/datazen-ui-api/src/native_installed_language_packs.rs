@@ -30,7 +30,9 @@ pub struct NativeLanguagePackPreview {
     pub code: String,
     pub label: String,
     pub version: String,
+    pub author: Option<String>,
     pub messages: usize,
+    pub domains: Vec<(String, usize)>,
     pub sha256: String,
 }
 

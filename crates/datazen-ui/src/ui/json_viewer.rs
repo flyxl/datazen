@@ -1,8 +1,7 @@
 //! The JSON viewer: one raw text source rendered as tree/raw/pretty/minify.
 //!
-//! This is a reusable base ported from `packages/ui/src/JsonViewer.tsx`. No
-//! `views/` caller uses it yet; it exists so later tasks can compose it instead
-//! of re-implementing JSON display by hand.
+//! This reusable viewer is ported from `packages/ui/src/JsonViewer.tsx` and powers
+//! the table's Quick Look for structured values.
 //!
 //! ## What it owns
 //!
@@ -49,7 +48,6 @@
 //!
 //! `path` is `root` for the document root, then `.<name>` for object members and
 //! `[i]` for array items (for example `root.a[0]`).
-// No `views/` caller uses this yet; it is a reusable base for later migration tasks.
 #![allow(dead_code)]
 
 use std::{collections::BTreeSet, rc::Rc};
@@ -187,8 +185,8 @@ impl JsonViewer {
         self
     }
 
-    // This consumer exposes three live modes only, no selectable text
-    // or built-in selection-copy path, and collision-free opaque tree keys.
+    // This consumer supplies a validated projection and uses collision-free
+    // opaque tree keys without the built-in selection-copy path.
     pub(crate) fn restricted_read_only(mut self, validated: Rc<Value>) -> Self {
         self.validated_value = Some(validated);
         self
@@ -208,8 +206,7 @@ impl JsonViewer {
         let available_modes: Vec<JsonDisplayMode> = if parse_error.is_some() {
             vec![JsonDisplayMode::Raw]
         } else {
-            JsonDisplayMode::ALL.iter().copied().filter(|mode|
-                self.validated_value.is_none() || *mode != JsonDisplayMode::Minify).collect()
+            JsonDisplayMode::ALL.to_vec()
         };
         let active_mode = if available_modes.contains(&self.mode) {
             self.mode
@@ -265,7 +262,11 @@ impl JsonViewer {
     ) -> El {
         let mut bar = row()
             .key(format!("{}-mode-bar", self.key))
-            .gap(4.0)
+            .gap(2.0)
+            .padding(2.0)
+            .self_start()
+            .radius(k.radius.md)
+            .border(1.0, k.c.border_base)
             .items_start();
         for mode in modes {
             let selected = *mode == active;
@@ -283,9 +284,7 @@ impl JsonViewer {
                         .color(if selected { k.c.text_accent } else { k.c.text_muted }),
                 );
             if selected {
-                btn = btn
-                    .fill(k.alpha(k.c.bg_accent, 0.15))
-                    .border(1.0, k.c.border_active);
+                btn = btn.fill(k.alpha(k.c.bg_accent, 0.15));
             } else {
                 btn = btn.hover(k.c.hover);
             }
@@ -297,18 +296,26 @@ impl JsonViewer {
         bar
     }
 
-    fn build_text_body(&self, k: &Kit, content: &str) -> El {
-        col()
-            .key(format!("{}-text", self.key))
+    fn scroll_body(&self, k: &Kit, suffix: &str) -> El {
+        let body = col()
+            .key(format!("{}-{suffix}", self.key))
             .w_full()
-            .grow(1.0)
             .min_h(0.0)
             .max_h(360.0)
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .fill(k.c.layer_01)
             .border(1.0, k.c.border_base)
             .radius(k.radius.md)
-            .padding(8.0)
+            .padding(8.0);
+        if self.grow || self.height.is_some() {
+            body.grow(1.0)
+        } else {
+            body
+        }
+    }
+
+    fn build_text_body(&self, k: &Kit, content: &str) -> El {
+        self.scroll_body(k, "text")
             .child(
                 text(content.to_owned())
                     .font(k.ty.mono)
@@ -320,18 +327,7 @@ impl JsonViewer {
 
     fn build_tree_body(&self, k: &Kit, value: &Value) -> El {
         let nodes = self.build_tree_node(k, "root", None, value, 0);
-        col()
-            .key(format!("{}-tree", self.key))
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .max_h(360.0)
-            .scroll(rune::ScrollSpec { stick_bottom: false })
-            .fill(k.c.layer_01)
-            .border(1.0, k.c.border_base)
-            .radius(k.radius.md)
-            .padding(8.0)
-            .child(col().w_full().gap(2.0).child(nodes))
+        self.scroll_body(k, "tree").child(col().w_full().gap(2.0).child(nodes))
     }
 
     fn is_expanded(&self, path: &str, depth: usize) -> bool {

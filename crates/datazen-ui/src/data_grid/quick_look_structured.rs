@@ -58,7 +58,7 @@ fn looks_structured(value: &str) -> bool {
     matches!(value.trim_start().as_bytes().first(), Some(b'{' | b'['))
 }
 
-fn admits_structure(value: &str) -> bool {
+pub(super) fn admits_structure(value: &str) -> bool {
     if value.len() > QUICK_LOOK_MAX_BYTES || !looks_structured(value) { return false; }
     let mut parser = serde_json::Deserializer::from_str(value);
     let mut remaining = 256;
@@ -98,7 +98,7 @@ impl Structured {
     /// revalidated. No renderer callback acts on a stored path by itself.
     pub(super) fn apply(&mut self, intent: Intent) -> bool {
         match intent {
-            Intent::Mode(mode) if mode != JsonDisplayMode::Minify && mode != self.mode => {
+            Intent::Mode(mode) if mode != self.mode => {
                 self.mode = mode; true
             }
             Intent::Toggle(path) if self.mode == JsonDisplayMode::Tree
@@ -116,7 +116,7 @@ impl Structured {
     ) -> El {
         let send_mode = send.clone();
         JsonViewer::new(key, &self.raw)
-            .restricted_read_only(Rc::clone(&self.parsed)).height(236.0)
+            .restricted_read_only(Rc::clone(&self.parsed))
             .mode(self.mode).toggled(&self.toggled)
             .on_mode(move |state: &mut S, mode| send_mode(state, Intent::Mode(mode)))
             .on_toggle(move |state: &mut S, path| send(state, Intent::Toggle(path)))
@@ -160,7 +160,7 @@ mod tests {
         assert!(!v.apply(Intent::Toggle("root.unknown".into())));
         assert!(v.apply(Intent::Mode(JsonDisplayMode::Raw)));
         assert!(!v.apply(Intent::Toggle("root.~61".into())));
-        assert!(!v.apply(Intent::Mode(JsonDisplayMode::Minify)));
+        assert!(v.apply(Intent::Mode(JsonDisplayMode::Minify)));
         assert!(Structured::from_delivery("BLOB", OwnedValue::Text(raw)).is_none());
         assert!(Structured::from_delivery("TEXT", OwnedValue::Null).is_none());
         assert!(Structured::from_delivery("TEXT", OwnedValue::Text("{}")).is_some());

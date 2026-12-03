@@ -55,25 +55,37 @@ class OfflineJourneys:
             archive.writestr("core.json", messages)
         source_before = source.read_bytes()
         target = self.root / "language-packs" / "ja" / "core.json"
-        picked = [SETTINGS, tap(1.5, "native-language-pack-preview-pick"),
-                  {"t": 2.2, "type": "file-dialog", "path": str(source)}]
-        review = self.replay(picked, until=3.3)
-        self.expect_rendered(review, key="native-language-pack-install-review")
-        self.expect_rendered(review, key="native-language-pack-review-name", text="Japanese")
+        opener = "native-language-pack-preview-pick"
+        dialog = "install-language-pack-dialog"
+        choose = [SETTINGS, tap(1.5, opener), tap(2.2, "language-pack-install-pick")]
+        picked = [*choose, {"t": 2.9, "type": "file-dialog", "path": str(source)}]
+        review = self.replay(picked, until=3.7)
+        self.expect_rendered(review, key="language-pack-review")
+        self.expect_rendered(review, key="language-pack-review-name", text="Japanese")
+        self.expect_rendered(review, text="core · 1", within="language-pack-review-domains")
+        self.expect_rendered(review, key="language-pack-review-file", text=source.name)
         self.assertFalse(target.exists(), "review never installs")
-        cancelled = self.replay([*picked, key(3.5, "Escape")], until=4.7)
-        self.assertFalse(visible(cancelled, key="native-language-pack-install-review"))
+        returned = self.replay([*picked, key(4.0, "Enter")], until=4.75)
+        self.expect_rendered(returned, key="language-pack-install-pick")
+        self.assertFalse(visible(returned, key="language-pack-review"))
+        self.assertFalse(target.exists())
+        cancelled = self.replay([*picked, key(4.0, "Escape")], until=4.75)
+        self.assertFalse(visible(cancelled, key=dialog))
+        self.assertTrue(any(node.get("key") == opener and node.get("focused")
+                            and not node.get("exiting") for node in cancelled["elements"]))
         self.assertFalse(target.exists())
         self.assertEqual(settings.read_bytes(), before)
 
-        installed = [*picked, tap(3.5, "native-language-pack-install-confirm")]
-        result = self.replay([*installed, tap(4.8, "native-language-sample-ja")], until=6.2)
-        self.assertFalse(visible(result, key="native-language-pack-install-review"))
+        installed = [*picked, key(4.0, "Tab"), key(4.4, "Enter")]
+        result = self.replay([*installed, tap(5.5, "native-language-sample-ja")], until=6.5)
+        self.assertFalse(visible(result, key=dialog))
         self.expect_rendered(result, key="native-language-sample-text-cancel", text="キャンセル")
         self.expect_rendered(result, text="Appearance", within="settings-nav-appearance")
         self.assertEqual(target.read_bytes(), messages)
         self.assertEqual(settings.read_bytes(), before)
         self.assertEqual(source.read_bytes(), source_before)
+        self.expect_rendered(self.replay(installed, until=5.1), key="language-pack-install-error")
+        self.assertEqual(target.read_bytes(), messages, "reinstall must preserve the installed package")
 
     def _language_pack_for_removal(self, code, label):
         pack = self.root / "language-packs" / code
@@ -1711,9 +1723,9 @@ class OfflineJourneys:
         edit = [*narrow, tap(3.55, "snippet-edit-1")]
         opened = self.replay(edit, until=4.5, size="960x640")
         self.expect_rendered(opened, text="Edit Snippet", within="snippet-edit-dialog")
-        self.expect_rendered(opened, key="snippet-edit-identity", text=second["name"])
+        prefix_key = "snippet-name-input" if sys.platform in ("linux", "darwin") else "snippet-edit-identity"
+        self.expect_rendered(opened, text=second["name"], within=prefix_key)
         self.expect_rendered(opened, key="snippet-sql-input", text=second["sql"])
-        self.assertFalse(visible(opened, key="snippet-name-input"))
         self.assertEqual(store.read_bytes(), before)
         unchanged = self.replay([*edit, tap(4.6, "snippet-save")], until=5.4, size="960x640")
         self.assertFalse(visible(unchanged, key="snippet-edit-dialog"))
@@ -1725,7 +1737,7 @@ class OfflineJourneys:
         self.assertFalse(visible(cancelled, key="snippet-edit-dialog"))
         self.assertEqual(store.read_bytes(), before)
         save = [*draft, tap(5.65, "snippet-save")]
-        obstruction = store.with_suffix(".json.tmp")
+        obstruction = store.with_suffix(".json.lock" if sys.platform in ("linux", "darwin") else ".json.tmp")
         obstruction.mkdir()
         failed = self.replay(save, until=6.45, size="960x640")
         self.expect_rendered(failed, key="snippet-add-error", within="snippet-edit-dialog")
@@ -1735,9 +1747,12 @@ class OfflineJourneys:
 
         saved = self.replay(save, until=6.45, size="960x640")
         self.assertFalse(visible(saved, key="snippet-edit-dialog"))
-        self.assertEqual(json.loads(store.read_bytes()), [first, {**second, "sql": changed_sql}])
+        retained, updated = json.loads(store.read_bytes())
+        self.assertEqual(retained, first)
+        self.assertEqual(updated["name"], second["name"])
+        self.assertEqual(updated["sql"], changed_sql)
         restarted = self.replay(edit, until=4.5, size="960x640")
-        self.expect_rendered(restarted, key="snippet-edit-identity", text=second["name"])
+        self.expect_rendered(restarted, text=second["name"], within=prefix_key)
         self.expect_rendered(restarted, key="snippet-sql-input", text=changed_sql)
         self.assertEqual(settings.read_bytes(), settings_before)
         self.assertFalse(self.db.exists())
@@ -1747,9 +1762,9 @@ class OfflineJourneys:
         target = self.root / "snippets.json"
         sentinel = b'[ { "name": "Existing snippet", "sql": "SELECT 1;" } ]\n'
         target.write_bytes(sentinel)
-        blocked = target.with_suffix(".json.tmp")
+        blocked = target.with_suffix(".json.lock" if sys.platform in ("linux", "darwin") else ".json.tmp")
         blocked.mkdir()
-        name, sql = "Disk retry snippet", "SELECT 314;"
+        name, sql = "disk_retry_snippet", "SELECT 314;"
         actions = [SETTINGS, tap(1.4, "settings-nav-editor"), tap(2.3, "snippet-add"),
                    *fill(3.2, "snippet-name-input", name),
                    *fill(4.6, "snippet-sql-input", sql), tap(5.85, "snippet-save")]
@@ -1768,9 +1783,9 @@ class OfflineJourneys:
         saved = self.replay(actions, until=6.6)
         self.assertFalse(visible(saved, key="snippet-edit-dialog"))
         self.expect_rendered(saved, text=name, within="snippet-row-1")
-        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), [
-            {"name": "Existing snippet", "sql": "SELECT 1;"}, {"name": name, "sql": sql},
-        ])
+        retained, written = json.loads(target.read_text(encoding="utf-8"))
+        self.assertEqual(retained, {"name": "Existing snippet", "sql": "SELECT 1;"})
+        self.assertEqual((written["name"], written["sql"]), (name, sql))
 
     def test_settings_snippet_survives_restart_then_can_be_deleted(self):
         settings = self.root / "settings.json"
@@ -1782,7 +1797,7 @@ class OfflineJourneys:
         pending_add = self.replay(add, until=3)
         self.expect_rendered(pending_add, key="snippet-edit-dialog")
         self.expect_rendered(pending_add, text="Add Snippet", within="snippet-edit-dialog")
-        draft = [*add, *fill(3.2, "snippet-name-input", "Rune local snippet"),
+        draft = [*add, *fill(3.2, "snippet-name-input", "rune_local_snippet"),
                  *fill(4.6, "snippet-sql-input", "SELECT 42;")]
         canceled_add = self.replay([*draft, key(5.85, "Escape")], until=6.6)
         self.assertFalse(visible(canceled_add, key="snippet-edit-dialog"))
@@ -1791,13 +1806,13 @@ class OfflineJourneys:
         self.assertFalse(visible(added, key="snippet-edit-dialog"))
         self.assertIn("SELECT 42;", target.read_text(encoding="utf-8"))
         tree = self.replay([SETTINGS, editor], until=3)
-        self.expect_rendered(tree, text="Rune local snippet", within="settings-snippets")
+        self.expect_rendered(tree, text="rune_local_snippet", within="settings-snippets")
         untouched = (target.read_bytes(), target.stat().st_mtime_ns)
         opened = [SETTINGS, editor, tap(2.5, "snippet-delete-0")]
         pending = self.replay(opened, until=3.55)
         self.expect_rendered(pending, key="confirm-dialog")
         self.expect_rendered(pending, text="Delete Snippet", within="confirm-dialog")
-        self.expect_rendered(pending, text='Are you sure you want to delete snippet "Rune local snippet"?',
+        self.expect_rendered(pending, text='Are you sure you want to delete snippet "rune_local_snippet"?',
                              within="confirm-dialog")
         self.expect_rendered(pending, key="confirm-dialog-ok")
         self.expect_rendered(pending, key="confirm-dialog-cancel")
@@ -1805,15 +1820,15 @@ class OfflineJourneys:
         for dismiss in (tap(3.8, "confirm-dialog-cancel"), key(3.8, "Escape")):
             canceled = self.replay([*opened, dismiss], until=4.75)
             self.assertFalse(visible(canceled, key="confirm-dialog"))
-            self.expect_rendered(canceled, text="Rune local snippet", within="settings-snippets")
+            self.expect_rendered(canceled, text="rune_local_snippet", within="settings-snippets")
             self.assertEqual((target.read_bytes(), target.stat().st_mtime_ns), untouched)
         tree = self.replay([*opened, tap(3.8, "confirm-dialog-ok")], until=4.75)
         self.assertFalse(visible(tree, key="confirm-dialog"))
-        self.assertFalse(visible(tree, text="Rune local snippet", within="settings-snippets"))
+        self.assertFalse(visible(tree, text="rune_local_snippet", within="settings-snippets"))
         self.assertNotIn("SELECT 42;", target.read_text(encoding="utf-8"))
         self.assertEqual(json.loads(target.read_text(encoding="utf-8")), [])
         restarted = self.replay([SETTINGS, editor], until=3)
-        self.assertFalse(visible(restarted, text="Rune local snippet", within="settings-snippets"))
+        self.assertFalse(visible(restarted, text="rune_local_snippet", within="settings-snippets"))
         self.assertFalse(visible(restarted, key="confirm-dialog"))
         self.assertEqual((settings.read_bytes(), settings.stat().st_mtime_ns), original_settings)
 

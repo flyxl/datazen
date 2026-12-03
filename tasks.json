@@ -56,15 +56,31 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 37,
-    "unverified": 72,
+    "partial": 35,
+    "unverified": 71,
     "gap_to_recheck": 9,
     "candidate_only": 3,
-    "pending_desktop_validation": 7,
+    "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 25
+    "passed": 26
   },
   "scopedEvidence": {
+    "mac-r39-r64-r66-app-parity-20261203": {
+      "nativeSourceTreeBeforeTaskUpdate": "fb32767efbd84b334f0eb337d9d58f0254ddf3c2",
+      "nativeWindowBuildBaseCommit": "f61eadee2eff8de570b2da09e1d73a3ae3c39abd",
+      "nativeWindowBinarySha256": "7ee10549a22af6d8988437792dc237d39183c27f1abde5c1d486aac4574195cd",
+      "runeSubmoduleCommit": "2e4999f67064dd351e504bbdaaf71f0b601e2114",
+      "comparisonArchiveSha256": "cae77df9ddca0ed1c33a14c82dbd7b6b5138cb341b99907f546f7505fa7815db",
+      "environment": "macOS 15.7.3 arm64，英文，亮暗主题，1440×900 和 960×640，1×。Rune 使用正式入口、隔离的真实 SQLite 和文件存储，系统文件面板由受控结果回放。React 使用仓库实际组件和隔离夹具。",
+      "layout": "共 42 对同状态截图，核验文本、JSON、图片与二进制预览，语言包选档与预览，以及片段新增、编辑和错误提示。复拍并核对窄窗内容、主题及底部按钮。",
+      "verification": {
+        "R39": "从表格与 Detail 打开 Quick Look，验证文本、JSON、图片与字节预览。可写文本保存只暂存，取消时 SQLite 数据保持原样；受控保存回执验证原始字节、已有文件保护和应用内回焦。macOS 保存面板实测留用户确认。",
+        "R64": "从设置实际入口打开，通过受控选档回执验证 ZIP 审阅、显式确认安装、重复和无效包错误、取消及应用内回焦。macOS 打开面板实测留用户确认。",
+        "R66": "从编辑器设置入口新增、修改和重启复查 SQL 片段，验证前缀校验、重复项、存储写入错误、取消及回焦。复核紧凑窗口出现错误后 SQL 区与按钮仍可操作。",
+        "regressions": "React 四种主题和尺寸组合共 12 项，Rune 四种组合的相关回放通过。最新定向原生设置与语言包回归 6 项、网格挂载回归 12 项通过。正式 Rune 测试窗口已独立启动。"
+      },
+      "closure": "按用户要求先关闭开发任务。R39 与 R64 的 macOS 系统文件面板选择、取消和键盘回焦保留为待用户手测，亮暗验收状态均标记为待桌面验证。"
+    },
     "mac-r41-r11-r12-r31-settings-shell-20261203": {
       "nativeBaseCommit": "0e4b297a163f618a6e40795b8f9d9aa7110842a4",
       "nativeSourceTreeBeforeTaskUpdate": "b1194a62eb5afce67be1eb8f2f8c503415e8ae62",
@@ -13500,8 +13516,8 @@
         "components/DataTable/QuickLookDialog.tsx:184"
       ],
       "scope": "required",
-      "light": "unverified",
-      "dark": "after_light",
+      "light": "pending_desktop_validation",
+      "dark": "pending_desktop_validation",
       "evidence": [
         "b3583907-r39-linux-ordinary-quick-look-keyboard-middle-960",
         "b3583907-r39-linux-ordinary-quick-look-context-960-focus-ring-fail",
@@ -13513,16 +13529,11 @@
         "d2fa813a-r39-linux-native-detail-space-1440-guarded",
         "d2fa813a-r39-linux-native-detail-projection-960-guarded",
         "d2fa813a-r39-linux-native-detail-projection-1440-guarded",
-        "5fc019e-r39-react-table-baseline-1440-noncatalog-guard-stop"
+        "5fc019e-r39-react-table-baseline-1440-noncatalog-guard-stop",
+        "mac-r39-r64-r66-app-parity-20261203"
       ],
-      "notes": "Mounted; value representations are variants",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "mac-rune-workspace-parity",
-          "scope": "Native table grid and row detail Quick Look: text, JSON and binary, read-only and edit staging, save-file ownership, errors and keyboard focus."
-        }
-      }
+      "notes": "Mounted; value representations are variants 应用层亮暗及宽窄对照、预览、暂存与受控保存回执均已验证。按用户要求关闭开发任务，macOS 保存面板的选择、取消和键盘回焦留用户手测。",
+      "workStatus": "已完成"
     },
     {
       "id": "R40",
@@ -14171,22 +14182,17 @@
         "selector language-pack-install-open"
       ],
       "scope": "required",
-      "light": "partial",
-      "dark": "after_light",
+      "light": "pending_desktop_validation",
+      "dark": "pending_desktop_validation",
       "evidence": [
         "mac-language-pack-preview-55217014-published",
         "mac-language-pack-install-32a6895b-published",
         "mac-transfer-schema-language-guards-264f3f7-published",
-        "linux-bfe588-r64-native-reviewed-install-shared-catalog-lock"
+        "linux-bfe588-r64-native-reviewed-install-shared-catalog-lock",
+        "mac-r39-r64-r66-app-parity-20261203"
       ],
-      "notes": "Mounted, local package fixture 历史发布版已实测合成语言包安装、取消、预览（受控选择器）；真实系统选择器、异常状态、完整布局及更广行为仍未验收。 bfe588 Linux 仅实测共享目录锁的合成安装：占用时不写并提示重选，释放后独立重选/审阅/确认可安装，不改变应用语言；仍未走真实系统 picker 或全路径。",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "mac-rune-workspace-parity",
-          "scope": "Native language pack install: ZIP picker, read-only review, explicit install, cancellation, conflicts, responsive dual-theme UI and keyboard focus."
-        }
-      }
+      "notes": "Mounted, local package fixture 历史发布版已实测合成语言包安装、取消、预览（受控选择器）；真实系统选择器、异常状态、完整布局及更广行为仍未验收。 bfe588 Linux 仅实测共享目录锁的合成安装：占用时不写并提示重选，释放后独立重选/审阅/确认可安装，不改变应用语言；仍未走真实系统 picker 或全路径。 亮暗及宽窄对照、受控选档、预览、显式安装和异常回归通过。按用户要求关闭开发任务，macOS 打开面板的选择、取消和键盘回焦留用户手测。",
+      "workStatus": "已完成"
     },
     {
       "id": "R65",
@@ -14225,22 +14231,17 @@
         "windows/settings/SnippetEditDialog.tsx:92"
       ],
       "scope": "required",
-      "light": "partial",
-      "dark": "after_light",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
         "linux-d15af06-r66-snippet-owned-edit-and-add-disk-fixture",
         "linux-5f97-r66-busy-original-compact-mount-harness-no-verdict",
         "linux-5f97-r66-owned-busy-explicit-refresh-and-later-merge",
-        "4bc3aec-r66-light-snippet-add-edit"
+        "4bc3aec-r66-light-snippet-add-edit",
+        "mac-r39-r64-r66-app-parity-20261203"
       ],
-      "notes": "Linux Light 实测 Settings 的所属行编辑、取消/未变无写、受控写入失败保留草稿、仅目标持久化重开；Add 失败无幽灵行、恢复后新进程保存。真实 React/Tauri 布局、权限/peer 竞争、同对话框重试、Delete 和完整验收仍开放。 5f97 的真实锁竞争已观察 Busy/原草稿、Refresh 无写且不动草稿、另一次明确 Save 合并且重启保留；只确认无关 peer 的磁盘内容，未验证 UI 中 peer 刷新或一般并发。 四组同状态新增和编辑实拍留下字段及布局缺口；没有为对齐增造空输入，未改变旧功能证据和验收状态。",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "mac-rune-workspace-parity",
-          "scope": "Native Settings snippet form: add/edit, dark/light and narrow/wide parity, validation, owned writes, cancellation and keyboard focus."
-        }
-      }
+      "notes": "Linux Light 实测 Settings 的所属行编辑、取消/未变无写、受控写入失败保留草稿、仅目标持久化重开；Add 失败无幽灵行、恢复后新进程保存。真实 React/Tauri 布局、权限/peer 竞争、同对话框重试、Delete 和完整验收仍开放。 5f97 的真实锁竞争已观察 Busy/原草稿、Refresh 无写且不动草稿、另一次明确 Save 合并且重启保留；只确认无关 peer 的磁盘内容，未验证 UI 中 peer 刷新或一般并发。 四组同状态新增和编辑实拍留下字段及布局缺口；没有为对齐增造空输入，未改变旧功能证据和验收状态。 亮暗及宽窄对照与设置入口回归通过，覆盖新增、编辑、重启持久化、校验错误、写入失败、取消和回焦。按用户要求关闭开发任务。",
+      "workStatus": "已完成"
     },
     {
       "id": "R67",

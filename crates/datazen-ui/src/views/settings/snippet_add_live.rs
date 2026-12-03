@@ -1,13 +1,11 @@
-//! The Editor Settings custom snippet list and dialog, backed by Native's name/SQL store.
-//! Existing names are identity keys. Description, Rename, Builtin and Import/Export
-//! do not mount here until the Native-backed capabilities are available.
+//! The Editor Settings custom snippet list and the production add/edit dialog.
 use rune::{col, icon, row, text, text_input, El, TextStyle};
 use rune_kit::{Kit, Placement};
 
 use crate::i18n::t;
 use crate::icons::{ICON_CODE_2, ICON_PENCIL, ICON_PLUS, ICON_TRASH};
 use crate::state_def::AppState;
-use crate::ui::{dialog::Dialog, field::TextField, kit::kit, tooltip::Tooltip};
+use crate::ui::{dialog::{Dialog, focused_enter}, field::TextField, kit::kit, tooltip::Tooltip};
 
 const TEMPLATE_MIN_HEIGHT: f32 = 118.0;
 const TEMPLATE_MAX_HEIGHT: f32 = 320.0;
@@ -31,9 +29,10 @@ pub(super) fn section(state: &AppState, k: &Kit) -> El {
         .child(icon(&ICON_PLUS, 14.0).color(k.c.submit_fg))
         .child(text(add).font(CAPTION).color(k.c.submit_fg));
     actions = actions.child(if busy { add_button.disabled(true) } else {
-        add_button.on_press(move |s: &mut AppState| {
+        let open = move |s: &mut AppState, _: &mut rune::Tx| {
             if s.native_snippet_add.epoch == epoch { s.open_native_snippet_add(); }
-        })
+        };
+        focused_enter(add_button.on_press_tx(open), "snippet-add".to_owned(), open)
     });
     let custom = t("query.snippets.custom");
     let caption = TextStyle::new(11.0, 500.0).lh(16.5).tracking(0.55);
@@ -75,9 +74,10 @@ pub(super) fn section(state: &AppState, k: &Kit) -> El {
                 .w(28.0).px(0.0).help(edit)
                 .child(icon(&ICON_PENCIL, 14.0).color(k.c.text_muted));
             let edit_button = if busy { edit_button.disabled(true) } else {
-                edit_button.on_press(move |s: &mut AppState| {
+                let open = move |s: &mut AppState, _: &mut rune::Tx| {
                     if s.native_snippet_add.epoch == epoch { s.open_native_snippet_edit(&edit_target); }
-                })
+                };
+                focused_enter(edit_button.on_press_tx(open.clone()), format!("snippet-edit-{index}"), open)
             };
             let delete_button = button(k, &format!("snippet-delete-{index}"), delete, false)
                 .w(28.0).px(0.0).help(delete)
@@ -141,11 +141,12 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     let name = if owned { t("query.snippets.prefix") } else { t("settings.nativeSnippet.name") };
     let sql = t("query.snippets.template");
     let field = |label: &str, editor: El, help: Option<El>| {
-        let marker = text(format!("{label} *")).font(CAPTION).color(k.c.text_muted);
-        let label_row = if let Some(help) = help {
-            row().gap(4.0).center_y().child(marker).child(help)
-        } else { marker };
-        col().w_full().gap(6.0).child(label_row).child(editor)
+        let label_row = row().gap(4.0).center_y()
+            .child(text(label.to_owned()).font(CAPTION).color(k.c.text_muted))
+            .child(text("*").font(CAPTION).color(k.c.danger.fg))
+            .children(help);
+        col().w_full().gap(6.0).child(label_row)
+            .child(editor.focus_within_ring(1.0, -1.0, k.c.border_focus))
     };
     let mut hints = Vec::new();
     let prefix_help = owned.then(|| snippet_help(state, k, epoch, "snippet-prefix-help", name,
@@ -156,8 +157,10 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     if owned { body = body.pt(10.0).pb(8.0); }
     if let Some(error) = &draft.error {
         body = body.child(
-            text(error.clone()).key("snippet-add-error").w_full().wrap()
-                .font(CAPTION).color(k.c.danger.fg),
+            col().key("snippet-add-error-box").w_full().padding(8.0).radius(6.0)
+                .fill(k.c.danger.fg.alpha(0.15))
+                .child(text(error.clone()).key("snippet-add-error").role("status").w_full().wrap()
+                    .font(CAPTION).color(k.c.danger.fg)),
         );
     }
     if busy {
@@ -180,6 +183,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 .radius(radius).fill(k.c.surface_base).border(1.0, k.c.border_base)
                 .disabled(writing)
                 .on_edit(|s: &mut AppState| &mut s.native_snippet_add.name)
+                .on_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
                 .build(dark),
             prefix_help,
         )
@@ -195,6 +199,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         input.disabled(true)
     } else {
         input.on_edit(|s: &mut AppState| &mut s.native_snippet_add.sql)
+            .on_input_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
             .on_submit(move |s: &mut AppState, _| {
                 if s.on_editor_settings() && s.native_snippet_add.open
                     && s.native_snippet_add.epoch == epoch && !s.native_snippet_write_pending()
@@ -214,7 +219,8 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 .radius(radius).fill(k.c.surface_base).border(1.0, k.c.border_base)
                 .disabled(writing)
                 .on_edit(|s: &mut AppState| &mut s.native_snippet_add.description)
-                .build(dark)));
+                .on_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
+                .build(dark).focus_within_ring(1.0, -1.0, k.c.border_focus)));
     }
     let input = if owned {
         col().key("snippet-template-resizable").w_full().min_w(0.0)
@@ -229,22 +235,24 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     let cancel_button = button(k, "snippet-cancel", cancel, false)
         .child(text(cancel).font(CAPTION).color(k.c.text_muted));
     let cancel_button = if owned { cancel_button.h(36.0).px(18.0) } else { cancel_button };
+    let close = move |s: &mut AppState, _: &mut rune::Tx| s.close_native_snippet_add(epoch);
     let cancel_button = if writing { cancel_button.disabled(true) } else {
-        cancel_button.on_press(move |s: &mut AppState| s.close_native_snippet_add(epoch))
+        focused_enter(cancel_button.on_press_tx(close), "snippet-cancel".to_owned(), close)
     };
     let save_button = button(k, "snippet-save", save, true)
         .child(text(save).font(CAPTION).color(k.c.submit_fg));
     let save_button = if owned { save_button.h(36.0).px(18.0) } else { save_button };
     let save_button = if busy { save_button.disabled(true) } else {
-        save_button.on_press(move |s: &mut AppState| s.submit_native_snippet_add(epoch))
+        let submit = move |s: &mut AppState, _: &mut rune::Tx| s.submit_native_snippet_add(epoch);
+        focused_enter(save_button.on_press_tx(submit), "snippet-save".to_owned(), submit)
     };
     let mut dialog = Dialog::new("snippet-edit-dialog", title)
-        .open(true).open_epoch(epoch).width(576.0).fit().body_max_height(360.0)
-        .header_pad((21.0, 16.0)).body_pad((21.0, 16.0)).footer_pad((21.0, 12.0))
+        .open(true).open_epoch(epoch).width(576.0).fit().body_max_height(420.0)
+        .header_pad((21.0, 17.5)).body_pad((21.0, 17.0)).footer_pad((21.0, 12.0))
         .child(body);
-    if owned { dialog = dialog.footer_height(60.0); }
+    if owned { dialog = dialog.footer_height(61.0); }
     if !writing {
-        dialog = dialog.on_close(move |s: &mut AppState| s.close_native_snippet_add(epoch));
+        dialog = dialog.on_close_tx_with_focused_enter(close);
     }
     if state.supports_async_snippets() && draft.may_refresh_after_error {
         let label = t("settings.nativeSnippet.refresh");
@@ -256,6 +264,13 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     }
     dialog.footer(cancel_button).footer(save_button).build(&panel, layer);
     layer.extend(hints);
+}
+
+fn clear_form_error(state: &mut AppState, epoch: u64) {
+    let draft = &mut state.native_snippet_add;
+    if draft.open && draft.epoch == epoch && !draft.may_refresh_after_error {
+        draft.error = None;
+    }
 }
 
 fn template_resize_height(start: f32, dy: f32) -> f32 {

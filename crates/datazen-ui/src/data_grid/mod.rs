@@ -7,7 +7,7 @@
 //! Cell text, the selection rectangle and the editor live on the grid, not on the row element.
 //! A row that scrolls away is destroyed. The values are not.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod binary_save;
 pub(crate) mod detail;
 pub(crate) mod field_filter;
