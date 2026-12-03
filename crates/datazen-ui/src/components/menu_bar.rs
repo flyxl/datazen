@@ -444,13 +444,30 @@ impl<'a, S: 'static> MenuBar<'a, S> {
 
     /// Builds the bar. The open menu's dropdown renders into `layer`
     /// through the T0-07 wrapper; the returned element is the bar row.
+    const TRIGGER_PADDING: f32 = 8.0;
+    const TRIGGER_GAP: f32 = 2.0;
+
+    /// Natural width of the actual localized top-level menu triggers. Round
+    /// each shaped label up so the chrome has room even at a fractional scale.
+    pub(crate) fn trigger_strip_width(menus: &[MenuBarMenu], dark: bool) -> f32 {
+        let style = kit(dark).ty.text_xsmall;
+        menus
+            .iter()
+            .map(|entry| {
+                rune::text::measure(&entry.label, &[], style, None).0
+                    + 2.0 * Self::TRIGGER_PADDING
+            })
+            .sum::<f32>()
+            + menus.len().saturating_sub(1) as f32 * Self::TRIGGER_GAP
+    }
+
     pub fn build(self, _s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let mut bar = row()
             .role("menubar")
             .key("menu-bar")
             .items_center()
-            .gap(2.0)
+            .gap(Self::TRIGGER_GAP)
             .label(t("menu.appName"));
 
         for menu in self.menus {
@@ -465,7 +482,7 @@ impl<'a, S: 'static> MenuBar<'a, S> {
                 .role("menuitem")
                 .key(format!("{key}-trigger"))
                 .radius(k.radius.sm)
-                .px(8.0)
+                .px(Self::TRIGGER_PADDING)
                 .py(2.0)
                 .focusable(true)
                 .label(menu.label.clone())

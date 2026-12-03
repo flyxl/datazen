@@ -32,22 +32,49 @@ pub(super) fn titlebar_padding(insets: ChromeInsets) -> (f32, f32) {
     (insets.leading + 12.0, right)
 }
 
-/// The React Windows/Linux chrome reserves 140pt on the right for its
-/// absolutely positioned web captions. Keep the real native controls where
-/// the platform put them and give only the title's strip the missing reserve.
-pub(super) fn titlebar_reference_reserve(right_pad: f32) -> El {
-    let missing = if cfg!(any(target_os = "windows", target_os = "linux")) {
-        (140.0 - right_pad).max(0.0)
+/// Use the wider of the two real control footprints on *both* sides of the
+/// title. The outer alignment of the controls stays unchanged. The middle
+/// can shrink to zero and ellipsize without spilling over either side.
+pub(super) fn titlebar_frame(
+    chrome: ChromeInsets,
+    height: f32,
+    fill: Color,
+    controls: (El, f32),
+    title: El,
+    theme: El,
+    keep_reference_reserve: bool,
+) -> El {
+    let (left_pad, right_pad) = titlebar_padding(chrome);
+    let title_right_pad = if keep_reference_reserve && in_window_menu() {
+        right_pad.max(140.0)
     } else {
-        // macOS already takes its leading traffic-light inset from the host
-        // (zero in fullscreen) and uses the original 14pt trailing padding.
-        0.0
+        right_pad
     };
-    row().key("titlebar-reference-reserve").w(missing).min_w(0.0).shrink()
+    let (left, left_width) = controls;
+    let side = (left_pad + left_width).max(title_right_pad + THEME_SLOT_WIDTH) + 4.0;
+    row()
+        .key("datazen-titlebar")
+        .window_drag()
+        .w_full()
+        .h(height)
+        .center_y()
+        .fill(fill)
+        .child(row().w(side).min_w(side).center_y().pl(left_pad).child(left))
+        .child(title)
+        .child(
+            row()
+                .w(side)
+                .min_w(side)
+                .center_y()
+                .justify_end()
+                .pr(right_pad)
+                .child(theme),
+        )
 }
 
-/// The remaining strip centers the title between the actual left and right
-/// controls. Keep the label independently addressable for shell tooling.
+pub(super) const THEME_SLOT_WIDTH: f32 = 32.0;
+
+/// Preserve the shell tooling keys and let the title shrink independently.
 pub(super) fn titlebar_label(label: impl Into<String>, ink: Color) -> El {
     row()
         .key("datazen-titlebar-title")
@@ -139,13 +166,14 @@ fn open(state: &mut AppState, id: &str) {
     state.titlebar_menu.open_menu = Some(id.to_owned());
 }
 
-pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
+pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -> (El, f32) {
     let host = row().key("menu-bar-host").h(28.0).center_y().min_w(0.0);
     if !in_window_menu() {
-        return host;
+        return (host, 0.0);
     }
     let entries = menus(state);
-    host.child(
+    let width = MenuBar::<AppState>::trigger_strip_width(&entries, dark);
+    let host = host.child(
         MenuBar::new(&entries, state.titlebar_menu.open_menu.as_deref())
             .controlled_submenu(state.titlebar_menu.open_submenu.as_deref(), |state: &mut AppState, id, open| {
                 if open {
@@ -167,7 +195,8 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
                 }
             })
             .build(state, dark, layer),
-    )
+    );
+    (host, width)
 }
 
 // File pointer actions and their shortcuts must respect the same
