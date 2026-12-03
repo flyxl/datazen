@@ -53,6 +53,7 @@ fn dashboard_snapshot() -> DashboardWorkspaceSnapshot {
         }),
         user_workflows: vec![WorkflowListItem {
             id: "wf-1".to_string(),
+            saved_id: Some("saved-wf-1".to_string()),
             name: "Nightly ETL".to_string(),
             description: None,
             variables: Vec::new(),
@@ -100,6 +101,10 @@ fn dashboard_snapshots_round_trip_every_field() {
     );
     assert_eq!(restored.user_workflows.len(), 1);
     assert_eq!(restored.user_workflows[0].name, "Nightly ETL");
+    assert_eq!(
+        restored.user_workflows[0].saved_id.as_deref(),
+        Some("saved-wf-1")
+    );
     assert!(!restored.history_open);
     assert!(restored.history_widget.is_none());
     assert!(restored.renaming);

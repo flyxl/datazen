@@ -160,6 +160,7 @@ fn the_grid_reads_its_shape_and_current_cell_to_the_accessibility_tree() {
 #[test]
 fn twenty_thousand_rows_mount_a_window_and_two_hundred_columns_build_one_window_of_cells() {
     use datazen_ui::app_key;
+    use datazen_ui::data_grid::ROW_H;
     use datazen_ui_api::WorkspaceApi;
     use serde_json::Value;
 
@@ -242,13 +243,31 @@ fn twenty_thousand_rows_mount_a_window_and_two_hundred_columns_build_one_window_
     cells.sort_unstable();
     cells.dedup();
 
-    // 20,000 rows mount a 21-row window at the top of the list: the first
-    // frame's window over the 380-point sheet at the 28-point row height,
-    // whatever the list's length — not the list.
+    let rect = |key: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|node| !node.exiting && node.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing geometry for {key}"))
+            .rect
+    };
+    let [_, top, _, height] = rect("data-grid-scroll");
+    let [_, first_row_top, _, row_height] = rect("grid-row-0");
+    assert_eq!(row_height, ROW_H);
+    let visible_rows = ((top + height - first_row_top) / row_height).ceil() as usize;
+    let viewport_rows = (height / row_height).ceil() as usize;
+    // At the top of the grid Rune can mount at most two extra viewports
+    // after the visible rows. The table pane follows the measured window.
+    assert!(visible_rows > 0);
     assert_eq!(
         rows,
-        (0..21).collect::<Vec<u32>>(),
-        "20,000 rows mount a 21-row window, not the list"
+        (0..rows.len() as u32).collect::<Vec<_>>(),
+        "the mounted rows form a contiguous window from the top"
+    );
+    assert!(
+        (visible_rows..=visible_rows + 2 * viewport_rows).contains(&rows.len()),
+        "20,000 rows mount only the visible {visible_rows} rows and bounded overscan, got {}",
+        rows.len()
     );
 
     // A 200-column page builds one column window per row: 12 cells at rest —

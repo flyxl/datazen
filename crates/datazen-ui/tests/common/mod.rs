@@ -518,7 +518,24 @@ impl DesktopAdapter for JobAdapter {
 
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let delivery = match job {
-            AdapterJob::NativePrompts { .. }
+            // This fixture serves database panels and their shared host jobs.
+            // Decline jobs owned by other ports without queuing a delivery.
+            AdapterJob::PreviewTableRead { .. }
+            | AdapterJob::RecoverNativeSyncHistory { .. }
+            | AdapterJob::NativeDataSync { .. }
+            | AdapterJob::SaveNativeSchemaConfig { .. }
+            | AdapterJob::ReadNativeSchemaObjects { .. }
+            | AdapterJob::CompareNativeUnifiedSchemaTable { .. }
+            | AdapterJob::PrepareNativeUnifiedSchemaPlan { .. }
+            | AdapterJob::DeployNativeUnifiedSchemaPlan { .. }
+            | AdapterJob::PrepareNativeSchemaPlan { .. }
+            | AdapterJob::DeployNativeSchemaPlan { .. }
+            | AdapterJob::NativeDatabaseTransfer { .. }
+            | AdapterJob::ReviewNativeTransferSqlFile { .. }
+            | AdapterJob::RunNativeTransferSqlFile { .. }
+            | AdapterJob::NativeMigrationProfiles { .. }
+            | AdapterJob::RefreshNativeDashboardQuery(_)
+            | AdapterJob::NativePrompts { .. }
             | AdapterJob::ReadSqliteSchemaCatalog { .. }
             | AdapterJob::ReadNamedSqliteTransferTable { .. }
             | AdapterJob::ReadNativeTransfer { .. }
