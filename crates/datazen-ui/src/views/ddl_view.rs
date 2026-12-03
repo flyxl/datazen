@@ -31,6 +31,8 @@ use crate::ui::copyable::CopyableError;
 use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
+pub(crate) mod table;
+
 /// React's copy feedback lifetime: `setTimeout(..., 2000)`.
 const COPIED_MS: u64 = 2000;
 

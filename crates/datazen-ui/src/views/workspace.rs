@@ -238,15 +238,14 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 layer,
             )
         }
-        TableView::Ddl => ddl_view(state, &title, theme),
+        TableView::Ddl => super::ddl_view::table::view(state, &title, dark, layer),
         TableView::Columns => columns_view(state, &title, theme, dark),
         TableView::Indexes => indexes_view(state, &title, theme),
         TableView::ForeignKeys => foreign_keys_view(state, &title, theme),
     };
     let workspace = col().key("table-workspace").w_full();
-    let workspace = if state.table_view == TableView::Data {
-        // Only Table Data has a scroll viewport to consume the remaining
-        // workspace height. Structure and DDL keep their own layout.
+    let workspace = if matches!(state.table_view, TableView::Data | TableView::Ddl) {
+        // Let the grid and DDL code each scroll within the remaining height.
         workspace.grow(1.0).min_h(0.0)
     } else {
         workspace
@@ -281,6 +280,9 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
         }
         let mounted_owner = bound.cloned();
         let active = state.table_view == view;
+        let activate = move |state: &mut AppState, _: &mut Tx| {
+            state.set_mounted_table_view(selected, mounted_owner.as_ref(), view);
+        };
         let mut tab = row()
             .key(key)
             .h(36.0)
@@ -306,9 +308,10 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
                     })
                     .a11y_hidden(),
             )
-            .on_press(move |state: &mut AppState| {
-                state.set_mounted_table_view(selected, mounted_owner.as_ref(), view);
-            });
+            .on_press_tx(activate.clone());
+        if view == TableView::Ddl {
+            tab = crate::ui::dialog::focused_enter(tab, key.to_owned(), activate);
+        }
         if active {
             tab = tab.fill(k.c.page).child(
                 row()

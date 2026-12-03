@@ -54,10 +54,8 @@
 //!   port's root is a `scroll_xy()` viewport over the lines — the same
 //!   surface the engine's editor panel uses — so the content scrolls
 //!   inside the block.
-//! * **The gutter is a sibling column**, right-aligned numbers on the
-//!   React-verbatim washes (`#111827`/`#f1f5f9` bg, `#9ca3af`/`#64748b`
-//!   ink, `#374151`/`#cbd5e1` right rule), 44pt wide. CodeMirror sizes
-//!   it to the digit count; a fixed width is the honest rune surface.
+//! * **The gutter follows the digit count** and stays visible as the code
+//!   scrolls horizontally. Its rows use the editor's line height.
 //! * **`cm-content`'s `padding: 12px 0`** is the code column's `py(12)`;
 //!   the mono 13px step is the engine's [`editor_font`] (13pt).
 //! * **Selection keeps the engine's look.** `cm-selectionBackground`
@@ -69,14 +67,11 @@
 //!   forwards to the focused block through the host wiring — the
 //!   component exposes [`SqlCodeBlockState::handle_ime`] for it.
 
-// The production consumers are the NL2SQL panel / DDL view / Data
-// Transfer wiring tasks; until then the component tests are the only
-// callers.
 #![allow(dead_code)]
 
 use std::rc::Rc;
 
-use rune::{col, row, text, Align, Color, El, KeyEvent, Tx};
+use rune::{col, row, text, Align, Color, El, KeyEvent, Span, Tx};
 
 use crate::components::sql_editor::contracts::{resolve_cm_dialect, CmSqlDialect};
 use crate::sql_editor::{
@@ -251,7 +246,11 @@ impl<'a, S: 'static> SqlCodeBlock<'a, S> {
     pub fn build(self, dark: bool) -> El {
         let editable = self.on_change.is_some() && self.state_access.is_some();
         let editor = &self.state.editor;
-        let spans = highlight_sql(editor.doc(), dark);
+        // Give unclassified SQL the app's foreground as well. Rune's
+        // implicit text color can follow the OS instead of the app theme.
+        let mut spans = vec![Span::new(0, editor.doc().len())
+            .color(crate::ui::theme::colors(dark).fg)];
+        spans.extend(highlight_sql(editor.doc(), dark));
         let carets: Vec<(usize, bool)> = editor
             .selection()
             .ranges()
@@ -263,17 +262,21 @@ impl<'a, S: 'static> SqlCodeBlock<'a, S> {
         // The gutter column: one right-aligned number per line, on the
         // React washes, ruled on its right edge.
         let lines = split_lines(editor.doc());
+        let digits = lines.len().to_string().len() as f32;
         let mut gutters = col()
             .key("sql-code-block-gutters")
-            .w(44.0)
+            .w((digits * 8.0 + 8.0).max(20.0) + 1.0)
+            .sticky_left(0.0)
             .fill(gutter_bg(dark))
             .border_sides([0.0, 1.0, 0.0, 0.0], gutter_rule(dark))
+            .pr(3.0)
             .py(12.0);
         for (index, _) in lines.iter().enumerate() {
             gutters = gutters.child(
                 text((index + 1).to_string())
                     .key(format!("sql-code-block-gutter-{index}"))
                     .font(editor_font())
+                    .h(18.0)
                     .color(gutter_fg(dark))
                     .align(Align::End),
             );
@@ -283,8 +286,7 @@ impl<'a, S: 'static> SqlCodeBlock<'a, S> {
         // engine's line rows (the highlighted spans, the carets).
         let mut content = col()
             .key("sql-code-block-content")
-            .grow(1.0)
-            .min_w(0.0)
+            .pl(6.0)
             .py(12.0);
         for (index, (start, line)) in lines.iter().enumerate() {
             content = content.child(line_row(index, *start, line, &spans, &carets, editor, dark));
@@ -295,8 +297,7 @@ impl<'a, S: 'static> SqlCodeBlock<'a, S> {
             .w_full()
             .h_full()
             .scroll_xy()
-            .child(gutters)
-            .child(content);
+            .child(row().child(gutters).child(content));
 
         if editable {
             if let Some(access) = self.state_access.clone() {

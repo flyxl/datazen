@@ -8,6 +8,7 @@ use rune::{col, row, text, El, ScrollSpec};
 
 mod endpoint_pair;
 mod history;
+pub(crate) mod limitations;
 mod named_compare_tables;
 mod schema_diff_endpoints;
 mod sqlite_transfer_tables;
@@ -278,6 +279,7 @@ pub(super) fn view(
     };
     let (title, history_layer) = history::header(state, theme, dark, t(title), None);
     root_layer.extend(history_layer);
+    limitations::mount(state, dark, root_layer);
     let page = page.child(title);
     match transfer.tool {
         NativeTool::SchemaDiff => schema_diff_content(page, state, theme, dark, true),

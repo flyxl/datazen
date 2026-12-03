@@ -1047,6 +1047,7 @@ impl AppState {
     /// request — a table open, a view switch, an ER open — starts one, so a
     /// delivery from a read the table's entry has moved past is dropped.
     pub fn next_structure_generation(&mut self) -> u32 {
+        self.table_ddl_context = None;
         self.structure_generation += 1;
         self.structure_generation
     }

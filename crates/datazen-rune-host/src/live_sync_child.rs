@@ -190,6 +190,7 @@ pub(super) struct Port {
     alive: Arc<AtomicBool>,
     profiles: Vec<ConnectionProfile>,
     settings: Vec<Setting>,
+    data_dir: PathBuf,
     tool: Tool,
     transfer_confirmation: TransferConfirmation,
     schema_review: Option<ReviewSlot>,
@@ -232,6 +233,7 @@ impl Port {
         worker: UnboundedSender<HostJob>,
         profiles: Vec<ConnectionProfile>,
         settings: Vec<Setting>,
+        data_dir: PathBuf,
         tool: Tool,
     ) -> Self {
         let (reply, answers) = mpsc::channel();
@@ -242,6 +244,7 @@ impl Port {
             alive: Arc::new(AtomicBool::new(true)),
             profiles,
             settings,
+            data_dir,
             tool,
             transfer_confirmation: TransferConfirmation::default(),
             schema_review: None,
@@ -347,6 +350,14 @@ impl DesktopAdapter for Port {
     }
     fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
         Ok(self.settings.clone())
+    }
+    fn migration_limitations_dismissed(&self, tool: MigrationOperation) -> bool {
+        self.tool.operation() == tool && crate::settings::migration_limitations_dismissed(&self.data_dir, tool)
+    }
+    fn dismiss_migration_limitations(&mut self, tool: MigrationOperation) {
+        if self.tool.operation() == tool {
+            crate::settings::dismiss_migration_limitations(&self.data_dir, tool);
+        }
     }
     fn begin_native_data_sync_explain(
         &mut self,

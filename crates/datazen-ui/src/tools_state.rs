@@ -49,6 +49,9 @@ impl AppState {
     ) {
         self.native_tools_backup_open = false;
         self.set_native_tool(tool);
+        if self.native_transfer.tool == tool {
+            crate::views::native_transfer::limitations::open(self);
+        }
     }
 
     /// The import wizard's step 1: a source is required to move on.

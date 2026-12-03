@@ -4632,8 +4632,9 @@ impl LiveAdapter {
                     host: None,
                 })
                 .collect();
-        let mut port =
-            live_sync_child::Port::new(worker, profiles, self.read_ui_settings().unwrap_or_default(), tool);
+        let mut port = live_sync_child::Port::new(
+            worker, profiles, self.read_ui_settings().unwrap_or_default(), self.data_dir.clone(), tool,
+        );
         if tool == live_sync_child::Tool::Transfer {
             port = port.with_sql_file_dialects(futures_executor::block_on(
                 live_transfer_sql_file::dialects(&self.registry),
@@ -6269,6 +6270,14 @@ impl DesktopAdapter for LiveAdapter {
             .map_err(|_| FAILURE.to_owned())?;
         *cache = stored;
         Ok(())
+    }
+
+    fn migration_limitations_dismissed(&self, tool: datazen_ui_api::native_transfer::MigrationOperation) -> bool {
+        crate::settings::migration_limitations_dismissed(&self.data_dir, tool)
+    }
+
+    fn dismiss_migration_limitations(&mut self, tool: datazen_ui_api::native_transfer::MigrationOperation) {
+        crate::settings::dismiss_migration_limitations(&self.data_dir, tool);
     }
 
     fn read_ui_settings(&self) -> Result<Vec<datazen_ui_api::Setting>, String> {

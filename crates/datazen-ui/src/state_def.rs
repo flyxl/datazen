@@ -407,6 +407,7 @@ pub struct AppState {
     /// table open, a view switch, an ER open). A structure delivery from a
     /// generation the table's entry has moved past is dropped.
     pub structure_generation: u32,
+    pub(crate) table_ddl_context: Option<(u32, rune::PointerPress)>,
     /// E1: the loaded structures, per table — the four-part answer the
     /// structure views and the outbound FK navigation read. Render
     /// functions read this map only, never the adapter.
@@ -901,6 +902,7 @@ impl Default for AppState {
             inbound_generation: 0,
             inbound_loading: None,
             structure_generation: 0,
+            table_ddl_context: None,
             bound_table_tabs: Default::default(),
             bound_value_filters: Default::default(),
             bound_table: None,

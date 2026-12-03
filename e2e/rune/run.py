@@ -17,6 +17,7 @@ from favorites import FavoritesJourney
 from field_filter import TableFieldFilterJourney
 from grid_drag import GridDragJourney
 from migration_history import MigrationHistoryJourneys
+from migration_limitations import MigrationLimitationsJourneys
 from offline import OfflineJourneys
 from native_tunnels import SavedTunnelJourneys
 from query_history import QueryHistoryJourney
@@ -36,7 +37,7 @@ from transfer import TransferJourneys
 from workflow import WorkflowJourney
 
 
-class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourney, OfflineJourneys, GridDragJourney, TableFieldFilterJourney, QueryHistoryJourney, QueryResultsLayoutJourney, SavedTunnelJourneys, QueryRowLimitJourney, WorkflowJourney, TcpSqlJourneys, TcpMetadataJourneys, TcpTransferJourneys, TransferJourneys, SchemaDiffJourney, DataSyncJourneys, MigrationHistoryJourneys, CsvImportJourneys, SqlSelectionJourneys, SqlLineCommentJourney, SqlBracketPairJourney, SqlGoToLineJourney, unittest.TestCase):
+class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourney, OfflineJourneys, GridDragJourney, TableFieldFilterJourney, QueryHistoryJourney, QueryResultsLayoutJourney, SavedTunnelJourneys, QueryRowLimitJourney, WorkflowJourney, TcpSqlJourneys, TcpMetadataJourneys, TcpTransferJourneys, TransferJourneys, SchemaDiffJourney, DataSyncJourneys, MigrationHistoryJourneys, MigrationLimitationsJourneys, CsvImportJourneys, SqlSelectionJourneys, SqlLineCommentJourney, SqlBracketPairJourney, SqlGoToLineJourney, unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="datazen-native-e2e-")
         self.addCleanup(tmp.cleanup)

@@ -151,7 +151,7 @@ fn open_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
         state.native_sync_child_lifetime = Some(guard);
         state.desktop = port;
         state.active = Section::Tools;
-        state.set_native_tool(tool.body());
+        state.show_native_transfer_tool(tool.body());
         state.sync_desktop_connections();
         state.list_migration_profiles();
         state
