@@ -1415,6 +1415,8 @@ impl AppState {
                 if self.connect_loading == Some(generation) {
                     self.connect_loading = None;
                 }
+                #[cfg(target_os = "linux")]
+                let onboarding_connection = crate::app::native_onboarding::take_sample_open(self, generation, &id);
                 if generation != self.read_generation {
                     return;
                 }
@@ -1474,6 +1476,12 @@ impl AppState {
                             self.query_database_targets.clear();
                             self.desktop_error = None;
                             self.kv_next_page();
+                            return;
+                        }
+                        #[cfg(target_os = "linux")]
+                        if let Some(prefill) = onboarding_connection.filter(|_| from_connections) {
+                            if prefill { crate::app::native_onboarding::prefill_sample(self, &id); }
+                            // Do not automatically preview any table or run a query.
                             return;
                         }
                         if self.finish_history_row_open(generation, &id, from_connections) { return; }
