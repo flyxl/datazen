@@ -11902,7 +11902,7 @@
       "workstream": {
         "claim": {
           "owner": "er-linux-verification",
-          "scope": "Prepare the Rune SQLite ER Smart Prediction foundation: prove metadata snapshot completeness and exact qualified relation identities, and verify synthetic 4-table and 200-table fixtures. Excludes mounted Settings preference UI, SET.editor, Editor Pro, and other drivers."
+          "scope": "Complete the existing DB.er row for Native SQLite only: owned qualified metadata and Smart Prediction overlay on the actual ER canvas, including cache, typed drawing and PNG/SVG export; verify against React in Light and Dark and measure the mounted 200-table journey. Actual mounted OFF/ON/restart verification depends on the real persisted preference from separately owned SET.editor; do not force a default or substitute a test-only setting. Excludes SET.editor preference implementation, Editor Pro, QueryBuilder and all other drivers."
         }
       }
     },
