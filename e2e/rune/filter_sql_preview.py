@@ -43,10 +43,13 @@ def main():
     p.add_argument("--binary", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--theme", required=True, choices=("light", "dark"))
+    p.add_argument("--size", choices=("1440x900", "960x640"),
+                   help="override the default viewport for the selected theme")
     args = p.parse_args()
     exe, out = args.binary.resolve(strict=True), args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    receipts = {"theme": args.theme, "binarySha256": sha(exe), "cases": {}}
+    size = args.size or ("1440x900" if args.theme == "light" else "960x640")
+    receipts = {"theme": args.theme, "size": size, "binarySha256": sha(exe), "cases": {}}
     with tempfile.TemporaryDirectory(prefix="datazen-r41-") as folder:
         root = Path(folder)
         store, db, settings = root/"connections.json", root/"fixture.sqlite", root/"settings.json"
@@ -69,7 +72,6 @@ def main():
             def capture(name, seq, at):
                 script, tree, png = [out/(name+x) for x in (".input.json", ".tree.json", ".png")]
                 script.write_text(json.dumps(seq))
-                size = "1440x900" if args.theme == "light" else "960x640"
                 cmd = [str(exe), "--script", str(script), "--tree", str(tree), "--snap", str(png),
                        "--theme", args.theme, "--size", size, "--scale", "1", "--realtime",
                        "--at", str(at)]

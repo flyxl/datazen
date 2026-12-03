@@ -78,6 +78,10 @@ pub(crate) fn build_live_favorite<S: 'static>(
     let k = &modal_kit;
     let mut field = TextField::new(TITLE_INPUT_KEY, &favorite.favorite_name)
         .height(32.0)
+        .pad_x(8.0)
+        .radius(4.0)
+        .fill(k.c.surface_weak)
+        .border(1.0, k.c.border_base)
         .placeholder(t("query.favoriteTitlePlaceholder"));
     if let Some(accessor) = host.favorite_name_edit.clone() {
         let edit_accessor = accessor.clone();
@@ -96,15 +100,8 @@ pub(crate) fn build_live_favorite<S: 'static>(
             });
     }
     let disabled = !can_save_favorite(favorite.favorite_name.text.as_str());
-    let mut field = field.build(dark);
-    if !dark {
-        // The bound input owns focus inside this row. Paint the field edge,
-        // not an unconditional outline or a new focusable control.
-        field = field
-            .radius(4.0)
-            .border(1.0, k.c.border_base)
-            .focus_within_ring(1.0, -1.0, k.c.border_focus);
-    }
+    // The bound input owns focus inside this row.
+    let field = field.build(dark).focus_within_ring(1.0, -1.0, k.c.border_focus);
 
     let body = col()
         .key("query-favorite-dialog-body")

@@ -660,6 +660,11 @@ fn settings_deep_link_keeps_the_original_workspace_and_selected_tab() {
     rt.frame(0.0);
     assert!(key_set(&rt).contains("settings-section-ai"));
 
+    rt.state.open_settings(Some("unknown-section"));
+    rt.invalidate();
+    rt.frame(0.0);
+    assert!(key_set(&rt).contains("settings-section-general"));
+
     rt.state.open_settings(Some("dataBrowsing"));
     rt.invalidate();
     rt.frame(0.0);

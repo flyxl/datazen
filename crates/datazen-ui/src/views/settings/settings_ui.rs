@@ -96,7 +96,14 @@ pub fn setting_row(
         .w(LABEL_COLUMN_WIDTH)
         .gap(4.0)
         .center_y()
-        .child(text(label.to_owned()).font(TEXT_SM).color(k.c.text_muted)); // text-fg-secondary
+        .child(
+            text(label.to_owned())
+                .font(TEXT_SM)
+                .color(k.c.text_muted)
+                .min_w(0.0)
+                .shrink()
+                .wrap(),
+        );
     if let Some(hint) = hint {
         label_col = label_col.child(
             SettingHint::new(format!("{key}-hint"), label.to_owned(), hint.to_owned()).build(k, layer),
