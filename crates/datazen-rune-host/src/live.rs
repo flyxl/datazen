@@ -2525,7 +2525,8 @@ async fn open_connection_config(
     } else {
         None
     };
-    let query_databases = if databases.len() > 1
+    let query_databases = if config.database.as_deref().is_none_or(|name| name.trim().is_empty())
+        && databases.len() > 1
         && driver
             .schema_object_sql()
             .is_some_and(|provider| provider.supports_cross_database_objects())
