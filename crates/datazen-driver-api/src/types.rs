@@ -462,9 +462,28 @@ pub struct ErRelationIdentity {
     pub table: String,
 }
 
+/// Only unconditional, simple-column indexes can establish table-wide identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErPredictionIndex {
+    pub name: String,
+    pub unique: bool,
+    pub columns: Vec<String>,
+}
+
+/// Incomplete/unsupported must never be interpreted as known-empty facts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ErPredictionMetadata {
+    Unsupported,
+    Incomplete,
+    Complete {
+        indexes: Vec<ErPredictionIndex>,
+    },
+}
+
 /// A diagram-only catalog projection, never a migration/Structure snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErTableMetadata {
+    pub prediction: ErPredictionMetadata,
     pub relation: ErRelationIdentity,
     pub columns: Vec<ErColumnMetadata>,
     pub primary_keys: Vec<String>,

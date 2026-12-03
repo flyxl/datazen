@@ -122,6 +122,7 @@ pub(crate) async fn read(
         let keys: BTreeSet<_> = primary_keys.iter().map(String::as_str).collect();
         for column in &mut rows.columns { column.is_primary_key = keys.contains(column.name.as_str()); }
         Ok(ErTableMetadata {
+            prediction: datazen_driver_api::ErPredictionMetadata::Unsupported,
             relation: ErRelationIdentity { database: database.into(), schema: Some(schema.into()), table: name },
             columns: rows.columns,
             primary_keys,

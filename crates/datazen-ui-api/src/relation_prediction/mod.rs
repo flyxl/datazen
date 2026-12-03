@@ -39,6 +39,7 @@
 //! `predictRelations(toPredictionTablesFromSchemas(...))`, so the view ports
 //! wire through here now that the engine has landed.
 
+pub mod from_er_catalog;
 mod from_table_schema;
 mod normalize;
 mod predict_relations;

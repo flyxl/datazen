@@ -2,7 +2,7 @@
 use super::SqliteDriver;
 use datazen_driver_api::{
     validate_schema_target, ConnectionHandle, DriverError, ErColumnMetadata, ErForeignKeyMetadata,
-    ErRelationIdentity, ErTableMetadata, SchemaScope,
+    ErPredictionIndex, ErPredictionMetadata, ErRelationIdentity, ErTableMetadata, SchemaScope,
 };
 use futures_util::TryStreamExt;
 use sqlx::{Row, SqliteConnection, SqlitePool};
@@ -49,9 +49,9 @@ async fn read_pool(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    // Two read statements on one connection and transaction: both result
+    // Batched reads on one connection and transaction: all result
     // sets see the same schema snapshot. The job caller owns/rechecks the
-    // session and namespace; neither query opens or attaches a database.
+    // session and namespace; no query opens or attaches a database.
     let mut tx = pool.begin().await.map_err(|_| unavailable())?;
     let result = read_connection(&mut tx, database, names).await?;
     tx.commit().await.map_err(|_| unavailable())?;
@@ -80,6 +80,8 @@ struct TableRows {
     key_order: BTreeMap<i64, String>,
     foreign_keys: BTreeMap<i64, ErForeignKeyMetadata>,
     last_cid: Option<i64>,
+    incomplete: bool,
+    indexes: BTreeMap<String, ErPredictionIndex>,
 }
 
 async fn read_connection(
@@ -92,9 +94,9 @@ async fn read_connection(
     // sqlite_schema master names are BINARY identities. CROSS JOIN puts
     // that manifest before the parameterized virtual metadata table.
     let columns = format!(
-        "SELECT t.name AS owner, p.cid, p.name, p.type, p.\"notnull\", p.pk \
+        "SELECT t.name AS owner, p.cid, p.hidden, p.name, p.type, p.\"notnull\", p.pk \
          FROM {catalog}.sqlite_schema AS t CROSS JOIN pragma_table_xinfo(t.name, ?) AS p \
-         WHERE t.type = 'table' AND t.name COLLATE BINARY IN ({binds}) AND p.hidden = 0 \
+         WHERE t.type = 'table' AND t.name COLLATE BINARY IN ({binds}) \
          ORDER BY t.name COLLATE BINARY, p.cid"
     );
     let foreign_keys = format!(
@@ -118,6 +120,10 @@ async fn read_connection(
         }
         let owner: &str = row.try_get("owner").map_err(|_| unavailable())?;
         let slot = result.get_mut(owner).ok_or_else(unavailable)?;
+        if row.try_get::<i64, _>("hidden").map_err(|_| unavailable())? != 0 {
+            slot.incomplete = true;
+            continue;
+        }
         let cid: i64 = row.try_get("cid").map_err(|_| unavailable())?;
         let key: i64 = row.try_get("pk").map_err(|_| unavailable())?;
         let name: String = row.try_get("name").map_err(|_| unavailable())?;
@@ -175,7 +181,50 @@ async fn read_connection(
         relation.columns.push(from);
         relation.target_columns.push(to);
     }
+    drop(rows);
+    // One batch on the same read snapshot. Exclude partial/expression indexes
+    // as a whole: never turn part of an index into a false identity.
+    let indexes = format!(r#"
+        SELECT t.name AS owner, i.name AS idx, i."unique" AS uq, x.seqno, x.cid, x.name AS col
+        FROM {catalog}.sqlite_schema AS t CROSS JOIN pragma_index_list(t.name, ?) AS i
+        CROSS JOIN pragma_index_xinfo(i.name, ?) AS x
+        WHERE t.type='table' AND t.name COLLATE BINARY IN ({binds}) AND i.partial=0 AND x.key=1
+        ORDER BY t.name COLLATE BINARY, i.name COLLATE BINARY, x.seqno"#);
+    let mut query = sqlx::query(&indexes).bind(database).bind(database);
+    for &name in &names { query = query.bind(name); }
+    let mut rows = query.fetch(&mut *conn);
+    let mut excluded = BTreeSet::new();
+    let mut count = 0;
+    let complete = loop {
+        let row = match rows.try_next().await {
+            Ok(Some(row)) => row,
+            Ok(None) => break true,
+            Err(_) => break false,
+        };
+        count += 1;
+        if count > MAX_COLUMNS { break false; }
+        let owner: String = row.try_get("owner").map_err(|_| unavailable())?;
+        let idx: String = row.try_get("idx").map_err(|_| unavailable())?;
+        let col: Option<String> = row.try_get("col").map_err(|_| unavailable())?;
+        let cid: i64 = row.try_get("cid").map_err(|_| unavailable())?;
+        let slot = result.get_mut(owner.as_str()).ok_or_else(unavailable)?;
+        let key = (owner, idx.clone());
+        if cid < 0 || col.is_none() {
+            slot.indexes.remove(&idx);
+            excluded.insert(key);
+            continue;
+        }
+        if excluded.contains(&key) { continue; }
+        let unique = row.try_get::<i64, _>("uq").map_err(|_| unavailable())? != 0;
+        let index = slot.indexes.entry(idx.clone()).or_insert_with(|| ErPredictionIndex { name: idx, unique, columns: Vec::new() });
+        if row.try_get::<i64, _>("seqno").map_err(|_| unavailable())? != index.columns.len() as i64 { break false; }
+        index.columns.extend(col);
+    };
+    drop(rows);
     Ok(result.into_iter().map(|(name, slot)| ErTableMetadata {
+        prediction: if complete && !slot.incomplete { ErPredictionMetadata::Complete {
+            indexes: slot.indexes.into_values().collect(),
+        } } else { ErPredictionMetadata::Incomplete },
         relation: ErRelationIdentity { database: database.into(), schema: None, table: name.to_owned() },
         columns: slot.columns,
         primary_keys: slot.key_order.into_values().collect(),

@@ -62,6 +62,16 @@ pub(super) async fn read(
     if actual != expected || tables.len() != expected.len()
         || tables.iter().any(|table| table.relation.database != request.database || table.relation.schema != schema) { return Err(Error::Unavailable); }
     let projected = tables.into_iter().map(|table| Table {
+        prediction: match table.prediction {
+            datazen_driver_api::ErPredictionMetadata::Unsupported => datazen_ui_api::native_er_catalog::PredictionMetadata::Unsupported,
+            datazen_driver_api::ErPredictionMetadata::Incomplete => datazen_ui_api::native_er_catalog::PredictionMetadata::Incomplete,
+            datazen_driver_api::ErPredictionMetadata::Complete { indexes } => datazen_ui_api::native_er_catalog::PredictionMetadata::Complete {
+                nullable: table.columns.iter().map(|col| (col.name.clone(), col.nullable)).collect(),
+                indexes: indexes.into_iter().map(|i| datazen_ui_api::native_er_catalog::PredictionIndex {
+                    name: i.name, unique: i.unique, columns: i.columns,
+                }).collect(),
+            },
+        },
         relation: identity(table.relation),
         columns: table.columns.into_iter().map(|col| Column { name: col.name, sql_type: col.data_type }).collect(),
         primary_keys: table.primary_keys,
