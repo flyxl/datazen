@@ -208,6 +208,12 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             && state.workflow_yaml_focused()
             && sql_editor::on_key(&mut state.workflow_yaml, ev, tx);
     }
+    // The selected query stays owned while the explicit database-row ER
+    // view is in front. Only the mounted controls and global shortcuts above
+    // get keys; the hidden editor/result/grid must not receive the fallback.
+    if state.database_row_er_foreground() {
+        return false;
+    }
     if query_selected(state) {
         if sql_editor::goto_line::holds_focus(state, tx) {
             return true;
@@ -489,6 +495,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.deliver_host_job(delivery);
         dirty = true;
     }
+    dirty |= state.retire_stale_database_row_er();
     if state.native_transfer.migration_history_pending()
         || state.native_transfer.database_transfer.busy()
         || state.native_transfer.sql_file.busy()
@@ -585,6 +592,7 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
         return crate::sql_editor::on_ime(&mut state.workflow_yaml, ev);
     }
     let handled = state.active == Section::Workspace
+        && !state.database_row_er_foreground()
         && query_selected(state)
         && !state.native_query_favorite_active()
         && state.query_snippet_menu_owner().is_none()

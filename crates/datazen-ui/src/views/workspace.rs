@@ -88,11 +88,11 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
         .tabs
         .selected()
         .is_some_and(|tab| tab.kind == TabKind::Table);
-    let content = if query_selected(state) {
-        query_workspace(state, theme, dark, layer)
-    } else if let Some((database, schema)) = &state.er_schema {
+    let content = if let Some((database, schema)) = state.visible_er_schema() {
         super::er::open_table::mount(state, dark, layer);
         er_view(state, database, schema, theme, dark)
+    } else if query_selected(state) {
+        query_workspace(state, theme, dark, layer)
     } else if let Some(error) = state.table_read_error.as_ref().filter(|_| table_selected) {
         col().key("table-read-error").w_full().padding(16.0).child(
             text(error.clone())
