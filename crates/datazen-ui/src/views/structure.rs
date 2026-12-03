@@ -166,8 +166,8 @@ fn er_ready_empty(state: &AppState, database: &str, schema: &str) -> bool {
         && super::er::metadata::current(state, &[])
 }
 
-fn er_close_button(theme: tok::Theme) -> El {
-    let action = |state: &mut AppState, tx: &mut Tx| state.close_er_with_focus(tx);
+fn er_close_button(theme: tok::Theme, epoch: u64) -> El {
+    let action = move |state: &mut AppState, tx: &mut Tx| state.close_er_with_focus(epoch, tx);
     let el = row().key("er-close").h(24.0).px(8.0).center_y().radius(6.0).fill(theme.control_off)
         .role("button").focusable(true).label(t("common.close").to_owned())
         .child(text("×").font(type_::LABEL).color(theme.text))
@@ -182,7 +182,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
                 .child(text(t("erDiagram.noTables")).key("er-empty-schema-label")
                     .font(type_::LABEL).color(theme.text_secondary)))
             .child(row().key("er-empty-close-holder").pin(None, Some(12.0), Some(12.0), None)
-                .child(er_close_button(theme)));
+                .child(er_close_button(theme, state.er_graph_epoch)));
     }
     let (graph, table_count, relationship_count, ready, relation_caption_help, routes) = er_graph(state, database, schema);
     // React dims, rather than hides: neighbors and their valid declared
@@ -196,8 +196,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     };
     let table_names: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
     let actions = Rc::new(move |s: &mut AppState, event: crate::graph_canvas::GraphEvent, tx: &mut Tx| {
-        if s.active != Section::Workspace || s.er_schema.is_none() || super::query_selected(s)
-            || event.owner != s.er_graph_epoch { tx.live_only(); return; }
+        if s.visible_er_schema().is_none() || event.owner != s.er_graph_epoch { tx.live_only(); return; }
         if let GraphAction::MeasureCanvas { rect } = &event.action {
             let changed = s.er_graph_interaction.size() != [rect[2], rect[3]];
             s.er_graph_interaction.reduce_for(ER_CAMERA, s.er_graph_epoch, event);
@@ -292,8 +291,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         Some(row().key(format!("er-initial-fit-{owner}")).a11y_hidden()
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .on_drawn_layout_tx(move |s: &mut AppState, rect, tx| {
-                if s.er_graph_epoch == owner && s.er_auto_fit_pending && s.active == Section::Workspace
-                    && s.er_schema.is_some() && !super::query_selected(s)
+                if s.er_graph_epoch == owner && s.er_auto_fit_pending && s.visible_er_schema().is_some()
                     && rect[2] > 0.0 && rect[3] > 0.0
                 {
                     apply_er_viewport(s, GraphViewport::fit_graph(ER_CAMERA, [rect[2],rect[3]], &initial_nodes, ER_METRICS, &initial_routes));
@@ -322,7 +320,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             .child(stats_separator())
             .child(text(relationship_count).key("er-relationship-count")
                 .font(type_::LABEL).color(theme.text_secondary))
-            .child(er_close_button(theme)))
+            .child(er_close_button(theme, state.er_graph_epoch)))
         .child(col().key("er-viewport-controls").pin(Some(12.0), None, None, Some(12.0))
             .gap(1.0).radius(6.0).fill(theme.card)
             .child(er_button("er-diagram-zoom-in", "+", t("erDiagram.zoomIn"), theme, |s| {

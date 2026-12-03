@@ -23,6 +23,14 @@ use rune::{
     FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
 };
 
+// Only the explicitly opened database-row view may cover a selected query.
+pub(crate) struct ErDatabaseRowOrigin {
+    owner: datazen_ui_api::native_sql_close::Owner,
+    scope: (String, String),
+    selected_tab: Option<u32>,
+    opener: String,
+}
+
 impl AppState {
     pub fn host_workflows(&self) -> Vec<Workflow> {
         self.desktop
@@ -126,7 +134,12 @@ impl AppState {
         #[cfg(not(target_arch = "wasm32"))]
         self.er_native_export.clear();
         self.er_schema = Some((database.to_owned(), schema.to_owned()));
-        self.er_return_focus = return_focus;
+        self.er_database_row_origin = return_focus.map(|(owner, opener)| ErDatabaseRowOrigin {
+            owner,
+            scope: (database.to_owned(), schema.to_owned()),
+            selected_tab: self.tabs.selected().map(|tab| tab.id),
+            opener,
+        });
         self.er_selected = None;
         self.er_search.clear();
         self.er_zoom = 1.0;
@@ -143,13 +156,50 @@ impl AppState {
         true
     }
 
-    pub(crate) fn close_er_with_focus(&mut self, tx: &mut Tx) {
-        let return_focus = self.er_return_focus.take();
+    pub(crate) fn database_row_er_foreground(&self) -> bool {
+        let Some(origin) = &self.er_database_row_origin else { return false; };
+        if self.active != Section::Workspace || self.native_kv.is_some()
+            || self.tabs.selected().map(|tab| tab.id) != origin.selected_tab
+            || self.er_schema.as_ref() != Some(&origin.scope)
+            || self.desktop_connection.as_ref() != Some(&origin.owner.connection_id)
+            || self.navigator_value_search_session_generation != Some(origin.owner.session_generation)
+            || self.desktop.native_sql_close_owner().as_ref() != Some(&origin.owner)
+        {
+            return false;
+        }
+        self.desktop_catalog.as_ref().is_some_and(|catalog| {
+            let [database] = catalog.databases.as_slice() else { return false; };
+            database.name == origin.scope.0
+                && database.schemas.iter().filter(|schema| schema.name == origin.scope.1).count() == 1
+        })
+    }
+
+    pub(crate) fn visible_er_schema(&self) -> Option<&(String, String)> {
+        if self.active != Section::Workspace || self.native_kv.is_some() {
+            return None;
+        }
+        if self.er_database_row_origin.is_some() {
+            return self.er_schema.as_ref().filter(|_| self.database_row_er_foreground());
+        }
+        self.er_schema.as_ref().filter(|_| !crate::views::query_selected(self))
+    }
+
+    pub(crate) fn retire_stale_database_row_er(&mut self) -> bool {
+        if self.er_database_row_origin.is_some() && !self.database_row_er_foreground() {
+            self.close_er();
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn close_er_with_focus(&mut self, epoch: u64, tx: &mut Tx) {
+        if self.er_graph_epoch != epoch || self.visible_er_schema().is_none() {
+            return;
+        }
+        let return_focus = self.er_database_row_origin.take().map(|origin| origin.opener);
         self.close_er();
-        if let Some((owner, key)) = return_focus {
-            if self.desktop.native_sql_close_owner().as_ref() == Some(&owner) {
-                tx.focus(key, tx.by_keys());
-            }
+        if let Some(key) = return_focus {
+            tx.focus(key, tx.by_keys());
         }
     }
 
@@ -160,7 +210,7 @@ impl AppState {
         #[cfg(not(target_arch = "wasm32"))]
         self.er_native_export.clear();
         self.er_schema = None;
-        self.er_return_focus = None;
+        self.er_database_row_origin = None;
         self.er_selected = None;
         self.er_search.clear();
         self.er_zoom = 1.0;
