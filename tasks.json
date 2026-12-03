@@ -12477,7 +12477,12 @@
         "0c6188b0-query-wrap-editor-setting-durable-off-mounted-opt-in"
       ],
       "notes": "软换行已有隔离验证，未能给正式版全页验收。 官方 5f97 已复验键位 Reset 定向路径：只重置现有支持的自定义配置、恢复默认标签并重启保持；未知 override 不显示 Reset、不改字节。未执行快捷键或 SQL，不代表 Editor 全页。 [开发进度，非验收] 5d3dd79：Execute/New Query 选择器的 Enter 已发布，单独的重启回归源码 633a587 尚未运行。",
+      "workStatus": "处理中",
       "workstream": {
+        "claim": {
+          "owner": "settings-linux-verification",
+          "scope": "Implement only the live Settings Editor FK Prediction preference required by DB.er: reuse the existing top-level enableFkPrediction, persisted default OFF, and expose the latest committed revision bound to its settings owner. As part of the existing DB.er closure, verify actual Light no-write/read, ON/OFF, and restart. Excludes soft wrap, shortcuts, IME, other settings, and standalone acceptance."
+        },
         "development": "settings_wrap_wiring",
         "integrationVerification": "e2e",
         "latest": "底层 6 项探针已通过，调试版 Query 呈现 4 个换行行仅证实基线，未做拖选或持久化；按用户要求先推正式占位替换。",
