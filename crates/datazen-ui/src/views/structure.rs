@@ -197,6 +197,13 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             else { GraphSearchTone::Dimmed })).collect()
     };
     let table_names: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
+    // Use the same captured qualified owner as secondary press. Never let
+    // an old painted card acquire a replacement connection's table.
+    let decorations: Rc<std::collections::BTreeMap<String, datazen_ui_api::NativeStructureTarget>> =
+        Rc::new(graph.nodes.iter().filter_map(|n| super::er::open_table::target(state, database, schema, &n.id)
+            .map(|target| (n.id.clone(), target))).collect());
+    let primary_targets = Rc::clone(&decorations);
+    let primary_node_click = state.database_row_er_foreground() && !decorations.is_empty();
     let actions = Rc::new(move |s: &mut AppState, event: crate::graph_canvas::GraphEvent, tx: &mut Tx| {
         if s.visible_er_schema().is_none() || event.owner != s.er_graph_epoch { tx.live_only(); return; }
         if let GraphAction::MeasureCanvas { rect } = &event.action {
@@ -214,6 +221,11 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
                 s.er_positions.insert(node, (position.x.max(0.0), position.y.max(0.0)));
             }
             GraphAction::Select { node } if table_names.contains(&node) => s.er_selected = Some(node),
+            GraphAction::OpenNode { node } if primary_node_click => {
+                if let Some(target) = primary_targets.get(&node) {
+                    super::er::open_table::open_primary(s, target);
+                }
+            }
             GraphAction::ToggleCollapse { node } if table_names.contains(&node) => {
                 let count=super::er::metadata::table(s, &node).ok().flatten().map_or(0,|data|data.columns.len());
                 if count>0{
@@ -225,11 +237,6 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             _ => {}
         }
     });
-    // Borrow-free renderer binder: build the existing exact SQLite menu
-    // handler while the current AppState is available. The callback rechecks it.
-    let decorations: Rc<std::collections::BTreeMap<String, datazen_ui_api::NativeStructureTarget>> =
-        Rc::new(graph.nodes.iter().filter_map(|n| super::er::open_table::target(state, database, schema, &n.id)
-            .map(|target| (n.id.clone(), target))).collect());
     let decorate = Rc::new(move |id: &str, card: El| match decorations.get(id) {
         Some(target) => super::er::open_table::bind_target(target.clone(), card), None => card,
     });
@@ -248,6 +255,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         heading_fill: Some(theme.control_off), border: Some(theme.separator),
         edge: Some(rune::oklch(0.77, 0.115, 232.0)), column_count: true,
         read_only_ports: true, relationship_label_tone: Some(theme.text_secondary), relation_caption_help,
+        primary_node_click,
         search_tones,
         collapse: Some(GraphCollapseStyle { expand:t("erDiagram.expand").to_owned(), collapse:t("erDiagram.collapse").to_owned() }),
         ..GraphDecorations::default()
