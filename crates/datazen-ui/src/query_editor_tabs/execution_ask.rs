@@ -19,6 +19,7 @@ pub(crate) use plan::canonical_ranges;
 
 pub(crate) const RUN_KEY: &str = "sql-run";
 pub(crate) const STRATEGY_KEY: &str = "editor-execution-strategy-button";
+const CLOSE_KEY: &str = "execution-strategy-ask-modal-close";
 
 #[derive(Clone, Copy)]
 pub(crate) enum Opener { Toolbar, Editor }
@@ -173,9 +174,10 @@ impl AppState {
         let pending = Pending { draft, owner, generation: self.query_generation,
             doc, selection, current, count: ranges.len() as u32, opener };
         if !pending.owns(self) { return; }
-        let focus = if pending.current.is_some() { modal::CURRENT_KEY } else { modal::ENTIRE_KEY };
         self.query_editor_tabs.execution_ask.pending.arm(pending);
-        tx.focus(focus, false);
+        // Match React's initial dismiss control. Enter must not execute SQL
+        // before the user explicitly focuses one of the execution choices.
+        tx.focus(CLOSE_KEY, false);
     }
 
     fn finish_query_ask(&mut self, tx: &mut Tx, token: &Rc<()>, action: ExecutionStrategyAction) {
@@ -214,7 +216,7 @@ impl AppState {
 
 fn ask_controls_focused(tx: &Tx) -> bool {
     matches!(tx.focused(), Some(modal::CURRENT_KEY | modal::ENTIRE_KEY | modal::CANCEL_KEY))
-        || tx.focused() == Some("execution-strategy-ask-modal-close")
+        || tx.focused() == Some(CLOSE_KEY)
 }
 
 pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
