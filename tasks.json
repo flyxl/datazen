@@ -11747,7 +11747,7 @@
       "workstream": {
         "claim": {
           "owner": "er-linux-verification",
-          "scope": "Verify the Rune ER Diagram empty-schema state and entry/exit against React using an isolated SQLite fixture."
+          "scope": "Implement and verify an independent owner-bound Rune SQLite ER tab against React: open, switch, reselect, close, and disconnect without changing Query drafts."
         }
       }
     },
