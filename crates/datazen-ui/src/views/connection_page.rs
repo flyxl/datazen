@@ -367,12 +367,15 @@ fn connection_titlebar(
     layer: &mut Vec<El>,
 ) -> El {
     let c = crate::ui::theme::colors(dark);
-    let (left_pad, right_pad) = super::shell_menu::titlebar_padding(chrome);
-    let mut left = row().key("rune-titlebar-left").gap(4.0).center_y();
+    const BACK_WIDTH: f32 = 28.0;
+    const CONTROL_GAP: f32 = 4.0;
+    let mut left = row().key("rune-titlebar-left").gap(CONTROL_GAP).center_y();
+    let mut left_width = 0.0;
 
     // React shows the back arrow only on the settings view. Rune's settings is
     // a Section, so the same control appears when that Section is active.
     if state.active == Section::Settings {
+        left_width += BACK_WIDTH + CONTROL_GAP;
         let back = |state: &mut AppState, tx: &mut Tx| {
             state.leave_settings();
             tx.focus("rail-settings", tx.by_keys() || tx.focus_visible());
@@ -381,7 +384,7 @@ fn connection_titlebar(
             row()
                 .key("settings-back")
                 .h(28.0)
-                .w(28.0)
+                .w(BACK_WIDTH)
                 .center()
                 .radius(if dark { 10.0 } else { 9.0 })
                 .hover(c.surface_raised)
@@ -400,22 +403,14 @@ fn connection_titlebar(
             back,
         ));
     }
-    left = left.child(super::shell_menu::titlebar_menu(state, dark, layer));
-
-    row()
-        .key("datazen-titlebar")
-        .window_drag()
-        .w_full()
-        .h(TITLEBAR_HEIGHT)
-        .center_y()
-        .pl(left_pad)
-        .pr(right_pad)
-        .fill(c.titlebar)
-        .child(left)
-        .child(super::shell_menu::titlebar_label(
-            connection_caption(state),
-            c.titlebar_fg,
-        ))
-        .child(super::shell_menu::titlebar_reference_reserve(right_pad))
-        .child(theme_toggle_slot(state, dark, layer))
+    let (menu, menu_width) = super::shell_menu::titlebar_menu(state, dark, layer);
+    super::shell_menu::titlebar_frame(
+        chrome,
+        TITLEBAR_HEIGHT,
+        c.titlebar,
+        (left.child(menu), left_width + menu_width),
+        super::shell_menu::titlebar_label(connection_caption(state), c.titlebar_fg),
+        theme_toggle_slot(state, dark, layer),
+        true,
+    )
 }

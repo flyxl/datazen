@@ -424,7 +424,7 @@ pub fn theme_toggle_slot(state: &AppState, dark: bool, layer: &mut Vec<El>) -> E
     let k = crate::ui::kit::kit(dark);
     row()
         .key("datazen-theme-toggle")
-        .w(32.0)
+        .w(super::shell_menu::THEME_SLOT_WIDTH)
         .h(32.0)
         .center_y()
         .child(
