@@ -11747,7 +11747,7 @@
       "workstream": {
         "claim": {
           "owner": "er-linux-verification",
-          "scope": "Implement and verify an independent owner-bound Rune SQLite ER tab against React: open, switch, reselect, close, and disconnect without changing Query drafts."
+          "scope": "Match React primary node click in the owner-bound Rune SQLite ER tab: open the exact table while preserving the ER tab and Query drafts."
         }
       }
     },
