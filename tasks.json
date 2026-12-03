@@ -12285,7 +12285,7 @@
       "workstream": {
           "claim": {
             "owner": "settings-linux-verification",
-            "scope": "Compare React and Rune Settings Safe Mode keyboard and persistence behavior."
+            "scope": "Align the Rune Settings Safe Mode switch's focused Enter behavior with React and verify persistence."
           }
       }
     },
