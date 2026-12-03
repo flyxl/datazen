@@ -65,6 +65,16 @@
     "passed": 20
   },
   "scopedEvidence": {
+    "mac-r67-r71-dark-settings-20261203": {
+      "nativeSourceCommit": "3a83d3bb8b7d0ecbb65af84b1a708966962ee6fb",
+      "reactSourceCommit": "3a83d3bb8b7d0ecbb65af84b1a708966962ee6fb",
+      "nativeBinarySha256": "db6fbf1d309f3f26bbb1ba6556e99cfca0cc0808ad7e77b96c63da8a33edbbb6",
+      "runeSubmoduleCommit": "2e4999f67064dd351e504bbdaaf71f0b601e2114",
+      "comparisonArchiveSha256": "36a87eed85ecd38ceb8774147ccc5b1459ffc74e77e45f766e335e5c334ab6c1",
+      "environment": "macOS 15.7.3 arm64，英语，暗色，1440×900 与 960×640，1×。Rune 正式宿主和隔离的真实磁盘配置。React 正式 SettingsContent 在 Chromium 中使用隔离的兼容持久化夹具。",
+      "layout": "四对同状态截图。均居中，面板 512px，动作按钮 32px，警告图标、正文换行与按钮顺序一致。面板、危险确认按钮的背景采样一致。Rune 面板高少 2px，Cancel 和 Close 的字色稍亮，字重及圆角存在细微差异。正文完整，无重叠或裁切。",
+      "verification": "Rune 32/32，React 28/28。两尺寸中从实际 Settings 入口操作。鼠标 Cancel、Escape、聚焦 Close 或 Cancel 时 Enter 均不写入且回原控件。鼠标确认和聚焦 Confirm 后 Enter 仅改目标，Rune 重启复核持久化，React 重载复核夹具。R67 遇不安全权限的锁侧车文件拒绝写入，R71 遇 0400 文件的实际写权限拒绝。两者显示错误、原值不变并回焦。"
+    },
     "mac-rune-dialog-closeout-20261202": {
       "nativeBaseCommit": "f651f9eb06aa960d8865fc3f5e4447018beedc6c",
       "nativeWindowVerificationBinarySha256": "b3a5992415e3587366155c6e32d832371f712c4628ed240224ce27d52906a09f",
@@ -14163,9 +14173,9 @@
         "windows/settings/SqlSnippetsCard.tsx:106"
       ],
       "scope": "required",
-      "workStatus": "处理中",
+      "workStatus": "已完成",
       "light": "passed",
-      "dark": "after_light",
+      "dark": "passed",
       "evidence": [
         "linux-d15af06-r67-snippet-delete-confirm-cancel-escape-and-restart",
         "linux-5f97-r67-original-empty-child-argv-harness-no-verdict",
@@ -14181,15 +14191,10 @@
         "2f47d44-r67-compact-exact-react-confirm-key-activation-pair",
         "6c73e0f-r67-confirm-enter-and-space-compact-postfix",
         "2edf52b-r67-matched-compact-focused-dismissals",
-        "2edf52b-r67-1200x768-intermediate-long-light"
+        "2edf52b-r67-1200x768-intermediate-long-light",
+        "mac-r67-r71-dark-settings-20261203"
       ],
-      "notes": "Linux d15 的 1440×900 实际行 Delete：确认前取消/Escape 不写并回原行；仅真实确认删除，重启保持。窄窗、React/Tauri 同状态布局及错误/权限尚未验收。 5f97 复验实测同名片段 SQL 在确认前被 peer 替换后，旧 Delete 被拒、两行保留；另一次实际 Refresh 显示新 SQL 且无重试或写入，原文件字面值保留。 同一 5f97 冻结 ELF 再验普通实际九步：Add 明确保存后才创建 0600 所属锁，取消/退出不写、只确认才删目标，保存和删除分别重开验证。 真实 Settings 中创建合成片段并重启，确认框 Cancel/Escape 都保留文件与设置，Confirm 仅删除目标，重启生效。没有验收窄窗、Tauri 同状态布局和其余错误。 本次补充：已补宽窄同状态实拍，面板尺寸、控件布局和危险按钮表现仍不一致。不改变旧功能记录或整项状态。 新候选 c896650 已复拍当前警告状态：宽窄布局和危险 affordance 的原有主要差异消除，仍保留 2px 高度和字体等微差；Escape 无写。候选未发布，不改变任务状态或其他待验功能。 4bc3aec 新增锁竞争、无写及焦点、显式重试和重启证据；不等同于权限或整项验收，候选未发布。 两尺寸实际 Settings 删除片段浅色复拍：Native 512×168 对 React 512×170，面板和确认色样及 32px 按钮对齐。Native 真正点击 Cancel 回到原行，React 旧基准为实际 Escape；都未确认删除或写入，非同退出键的焦点对等验收。 1440×900 隔离合成片段：真实确认遇到不安全的 0644 锁文件模式时拒绝且不写入，保留两行并回焦；测试将锁恢复 0600 不触发写入，必须重新打开并明确确认才只删目标，旁支不透明字段保留，重启验证。是所有权安全拒绝，不是系统 EACCES；未验收窄窗异常或深色。 窄窗 960×640 长片段名，Native 与 React 正文均为两行；面板 512×186 对 512×188。Native Escape 回原行且不写入，Tab 确实聚焦 Confirm，普通 Enter 未触发，实际空格确认只删除目标并验证重启，保留旁支字段。React 此证据只实测 Escape，不作双方 Enter 对照；命名 Space 被脚本解析器拒绝的观察不计产品结果。 另一个同尺寸真实 React 验证：Tab 到同一长片段警告的 Confirm 后，普通 Enter 和空格各产生一次可信按钮 click；捕获阶段故意阻止其进入应用，IPC、片段和弹窗不变。这是按钮激活证据，不是 React 删除或持久化。与已验证的 Native 2f47 对照，聚焦 Confirm 的 Enter 未激活，空格可以，键盘行为仍未对齐。 窄窗 9 个实际切片：当 Confirm 获得焦点时，Enter 与独立空格均只删除目标并经重启验证；仅重复 Enter 不触发。Escape/鼠标 Cancel 不写且回焦。焦点在 Close 或 Cancel 时按 Enter 仍无反应，不能记为完整键盘等价；重复标志来自脚本，不是物理长按。 与实际 React 配对的 960×640 长片段名：Close 或 Tab 到 Cancel 后 Enter，均关闭并回到原删除按钮，未写入。Confirm 未在这两条轨迹重复；6c73 已验证同一 Confirm 流程和重启，2edf 未改变保存/拒绝路径。 1200×768 中间窗口真实浅色长名称对照，两侧正文两行完整无溢出，布局与按钮顺序一致，剩微小尺寸/字体差异；Native 只捕获，React 独立 Escape，未写入。结合 1440×900、支持的 960×640 下限与既有安全写入、重启和焦点证据，本行只将 Light 标为通过；深色及双主题整项仍未结。",
-      "workstream": {
-        "claim": {
-          "owner": "mac-rune-dark-verification",
-          "scope": "Dark theme React parity and native confirmation, cancel, keyboard focus, and persistence for deleting one SQL snippet."
-        }
-      }
+      "notes": "Linux d15 的 1440×900 实际行 Delete：确认前取消/Escape 不写并回原行；仅真实确认删除，重启保持。窄窗、React/Tauri 同状态布局及错误/权限尚未验收。 5f97 复验实测同名片段 SQL 在确认前被 peer 替换后，旧 Delete 被拒、两行保留；另一次实际 Refresh 显示新 SQL 且无重试或写入，原文件字面值保留。 同一 5f97 冻结 ELF 再验普通实际九步：Add 明确保存后才创建 0600 所属锁，取消/退出不写、只确认才删目标，保存和删除分别重开验证。 真实 Settings 中创建合成片段并重启，确认框 Cancel/Escape 都保留文件与设置，Confirm 仅删除目标，重启生效。没有验收窄窗、Tauri 同状态布局和其余错误。 本次补充：已补宽窄同状态实拍，面板尺寸、控件布局和危险按钮表现仍不一致。不改变旧功能记录或整项状态。 新候选 c896650 已复拍当前警告状态：宽窄布局和危险 affordance 的原有主要差异消除，仍保留 2px 高度和字体等微差；Escape 无写。候选未发布，不改变任务状态或其他待验功能。 4bc3aec 新增锁竞争、无写及焦点、显式重试和重启证据；不等同于权限或整项验收，候选未发布。 两尺寸实际 Settings 删除片段浅色复拍：Native 512×168 对 React 512×170，面板和确认色样及 32px 按钮对齐。Native 真正点击 Cancel 回到原行，React 旧基准为实际 Escape；都未确认删除或写入，非同退出键的焦点对等验收。 1440×900 隔离合成片段：真实确认遇到不安全的 0644 锁文件模式时拒绝且不写入，保留两行并回焦；测试将锁恢复 0600 不触发写入，必须重新打开并明确确认才只删目标，旁支不透明字段保留，重启验证。是所有权安全拒绝，不是系统 EACCES；未验收窄窗异常或深色。 窄窗 960×640 长片段名，Native 与 React 正文均为两行；面板 512×186 对 512×188。Native Escape 回原行且不写入，Tab 确实聚焦 Confirm，普通 Enter 未触发，实际空格确认只删除目标并验证重启，保留旁支字段。React 此证据只实测 Escape，不作双方 Enter 对照；命名 Space 被脚本解析器拒绝的观察不计产品结果。 另一个同尺寸真实 React 验证：Tab 到同一长片段警告的 Confirm 后，普通 Enter 和空格各产生一次可信按钮 click；捕获阶段故意阻止其进入应用，IPC、片段和弹窗不变。这是按钮激活证据，不是 React 删除或持久化。与已验证的 Native 2f47 对照，聚焦 Confirm 的 Enter 未激活，空格可以，键盘行为仍未对齐。 窄窗 9 个实际切片：当 Confirm 获得焦点时，Enter 与独立空格均只删除目标并经重启验证；仅重复 Enter 不触发。Escape/鼠标 Cancel 不写且回焦。焦点在 Close 或 Cancel 时按 Enter 仍无反应，不能记为完整键盘等价；重复标志来自脚本，不是物理长按。 与实际 React 配对的 960×640 长片段名：Close 或 Tab 到 Cancel 后 Enter，均关闭并回到原删除按钮，未写入。Confirm 未在这两条轨迹重复；6c73 已验证同一 Confirm 流程和重启，2edf 未改变保存/拒绝路径。 1200×768 中间窗口真实浅色长名称对照，两侧正文两行完整无溢出，布局与按钮顺序一致，剩微小尺寸/字体差异；Native 只捕获，React 独立 Escape，未写入。结合 1440×900、支持的 960×640 下限与既有安全写入、重启和焦点证据，本行只将 Light 标为通过；深色及双主题整项仍未结。 macOS 暗色两尺寸与 React 对照通过。鼠标及键盘确认仅删除目标片段，旁支和未知字段在重启后完整保留。取消、Escape、Close/Cancel Enter 均无写并回原删除按钮。不安全的锁文件权限在两尺寸下都拒绝写入并回焦。亮暗已通过。"
     },
     {
       "id": "R68",
@@ -14264,9 +14269,9 @@
         "windows/settings/PromptSettingsSection.tsx:86"
       ],
       "scope": "required",
-      "workStatus": "处理中",
+      "workStatus": "已完成",
       "light": "passed",
-      "dark": "after_light",
+      "dark": "passed",
       "evidence": [
         "linux-bfe588-r71-light-en-reset-global-only-cancel-escape",
         "linux-50c942f-settings-prompt-reset-global-only",
@@ -14279,15 +14284,10 @@
         "2edf52b-r71-matched-3-keyboard-dismissals",
         "5fc019e-r71-confirm-focused-enter-reference-activation",
         "2edf52b-r71-1200x768-transition-light-no-write",
-        "aab61c7-r71-confirm-focused-enter-seven-cuts"
+        "aab61c7-r71-confirm-focused-enter-seven-cuts",
+        "mac-r67-r71-dark-settings-20261203"
       ],
-      "notes": "Mounted confirmation；bfe588 Linux Light/English 实测 Cancel/Escape 无写，只有 Confirm 删除全局 nl2sql，保留 SQLite override 与设置并显示内置默认。历史两次护栏中止不是产品失败；对照/窄窗、焦点、权限及并发留待验证。 真实 Settings Light/English 确认框，Cancel/Escape 不写；Confirm 仅移除全局 NL2SQL override 并恢复默认，SQLite 对应覆盖和其他设置未改变。没有验收窄窗、同状态布局、SQLite 降级、焦点和其余异常。 本次补充：已补宽窄同状态实拍，面板尺寸、控件布局和危险按钮表现仍不一致。不改变旧功能记录或整项状态。 新候选 c896650 已复拍当前警告状态：宽窄布局和危险 affordance 的原有主要差异消除，仍保留 2px 高度和字体等微差；Escape 无写。候选未发布，不改变任务状态或其他待验功能。 真实 960×640 提示词重置权限场景：普通用户对自有 0400 文件的写打开明确被内核拒绝（EACCES）。实际审阅并 Confirm 一次，显示错误而非成功；原覆盖项和旁支、重置入口及设置保持不变，重启仍可读。不涉及数据库、AI 或网络，非整项验收。 同尺寸实际 Global NL2SQL 弹窗：初始聚焦 Close，Tab 到 Cancel 后，React 的校准 Enter 闭合并回到同一个 Reset 控件，Native 保持打开且仍聚焦 Cancel。Escape 两侧都关闭并回焦。未确认重置、未写文件或调变更 IPC；首次 React 合成按键校准失败不计产品行为。 960×640 Global NL2SQL 重置弹窗真实对照：聚焦 Close/Cancel 后 Enter，及 Escape，三种均关闭并回到同一 Reset 控件；两侧无写入、未确认重置。仅补关闭路径，不改变整项状态。 React 实际 Global NL2SQL 重置弹窗中，聚焦 Confirm 后 Enter 产生一次可信按钮激活，捕获阶段拦截，未进入确认处理器，IPC 不变。只证明浏览器按钮语义，不算真实删除、Native affirmative 或持久化。 1200×768 英文浅色实际 Global NL2SQL 弹窗：居中 512px，Native 高 168 对 React 170，正文完整一行无裁剪，按钮顺序、高度、面板和确认色样一致。实测 Escape 两侧均回到原 Reset，未确认或写入。不是完整重置键盘操作验收。 私有 aab61c7 英文浅色：实际七段验证，Tab 到 Cancel 后 Enter 不写并回到原 Reset；两次 Tab 到 Confirm，重复 Enter 不写且保留焦点；普通 Enter 只删全局 NL2SQL，保留 SQLite NL2SQL 和全局 Diagnose 的原值，设置和连接配置不变，重启无额外写入。确认成功会移除原 Reset，不声称成功后回焦。结合经核对的 1440/1200/960 浅色对照、三种关闭与回焦、内核权限失败和 SQLite 局部回退；目标仅增加专用确认 Enter，R71 只通过浅色，深色/双主题未结。",
-      "workstream": {
-        "claim": {
-          "owner": "mac-rune-dark-verification",
-          "scope": "Dark theme React parity and native confirmation, cancel, keyboard focus, and persistence for resetting a prompt override."
-        }
-      }
+      "notes": "Mounted confirmation；bfe588 Linux Light/English 实测 Cancel/Escape 无写，只有 Confirm 删除全局 nl2sql，保留 SQLite override 与设置并显示内置默认。历史两次护栏中止不是产品失败；对照/窄窗、焦点、权限及并发留待验证。 真实 Settings Light/English 确认框，Cancel/Escape 不写；Confirm 仅移除全局 NL2SQL override 并恢复默认，SQLite 对应覆盖和其他设置未改变。没有验收窄窗、同状态布局、SQLite 降级、焦点和其余异常。 本次补充：已补宽窄同状态实拍，面板尺寸、控件布局和危险按钮表现仍不一致。不改变旧功能记录或整项状态。 新候选 c896650 已复拍当前警告状态：宽窄布局和危险 affordance 的原有主要差异消除，仍保留 2px 高度和字体等微差；Escape 无写。候选未发布，不改变任务状态或其他待验功能。 真实 960×640 提示词重置权限场景：普通用户对自有 0400 文件的写打开明确被内核拒绝（EACCES）。实际审阅并 Confirm 一次，显示错误而非成功；原覆盖项和旁支、重置入口及设置保持不变，重启仍可读。不涉及数据库、AI 或网络，非整项验收。 同尺寸实际 Global NL2SQL 弹窗：初始聚焦 Close，Tab 到 Cancel 后，React 的校准 Enter 闭合并回到同一个 Reset 控件，Native 保持打开且仍聚焦 Cancel。Escape 两侧都关闭并回焦。未确认重置、未写文件或调变更 IPC；首次 React 合成按键校准失败不计产品行为。 960×640 Global NL2SQL 重置弹窗真实对照：聚焦 Close/Cancel 后 Enter，及 Escape，三种均关闭并回到同一 Reset 控件；两侧无写入、未确认重置。仅补关闭路径，不改变整项状态。 React 实际 Global NL2SQL 重置弹窗中，聚焦 Confirm 后 Enter 产生一次可信按钮激活，捕获阶段拦截，未进入确认处理器，IPC 不变。只证明浏览器按钮语义，不算真实删除、Native affirmative 或持久化。 1200×768 英文浅色实际 Global NL2SQL 弹窗：居中 512px，Native 高 168 对 React 170，正文完整一行无裁剪，按钮顺序、高度、面板和确认色样一致。实测 Escape 两侧均回到原 Reset，未确认或写入。不是完整重置键盘操作验收。 私有 aab61c7 英文浅色：实际七段验证，Tab 到 Cancel 后 Enter 不写并回到原 Reset；两次 Tab 到 Confirm，重复 Enter 不写且保留焦点；普通 Enter 只删全局 NL2SQL，保留 SQLite NL2SQL 和全局 Diagnose 的原值，设置和连接配置不变，重启无额外写入。确认成功会移除原 Reset，不声称成功后回焦。结合经核对的 1440/1200/960 浅色对照、三种关闭与回焦、内核权限失败和 SQLite 局部回退；目标仅增加专用确认 Enter，R71 只通过浅色，深色/双主题未结。 macOS 暗色两尺寸与 React 对照通过。鼠标及键盘确认仅重置全局 NL2SQL，SQLite NL2SQL 和全局 Diagnose 覆盖不变，重启验证。取消、Escape、Close/Cancel Enter 均无写并回原 Reset。0400 覆盖文件在两尺寸下均明确拒绝写入并回焦。确认成功时原 Reset 控件随覆盖项消失。亮暗已通过。"
     },
     {
       "id": "R72",
