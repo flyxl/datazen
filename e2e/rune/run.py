@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import selectors
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -72,7 +73,8 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
         )
         self.assertEqual(result.returncode, 0, "Native fixture credential setup failed")
 
-    def replay(self, actions, *, until=1, exit_code=0, timeout=75, trace=None, size="1440x900"):
+    def replay(self, actions, *, until=1, exit_code=0, timeout=75, trace=None, size="1440x900",
+               marker_callbacks=None):
         self.replays += 1
         script, tree = self.root / "input.json", self.root / "tree.json"
         tree.unlink(missing_ok=True)
@@ -81,9 +83,12 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
                    "--size", size, "--scale", "1", "--realtime", "--at", str(until)]
         if trace is not None:
             command.extend(("--trace", str(trace)))
-        result = subprocess.run(
-            command, env=self.env, cwd=self.root, capture_output=True, text=True, timeout=timeout,
-        )
+        if marker_callbacks is None:
+            result = subprocess.run(
+                command, env=self.env, cwd=self.root, capture_output=True, text=True, timeout=timeout,
+            )
+        else:
+            result = self._replay_with_markers(command, marker_callbacks, timeout)
         self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
         if exit_code != 0:
             self.assertFalse(tree.exists(), "startup failure must happen before rendering")
@@ -95,6 +100,42 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
                 json.dumps(parsed, ensure_ascii=False, indent=2), encoding="utf-8"
             )
         return parsed
+
+    def _replay_with_markers(self, command, callbacks, timeout):
+        from time import monotonic
+
+        pending = dict(callbacks)
+        deadline = monotonic() + timeout
+        with tempfile.TemporaryFile(dir=self.root) as errors, selectors.DefaultSelector() as poller:
+            with subprocess.Popen(
+                command, env=self.env, cwd=self.root, stdout=subprocess.PIPE, stderr=errors,
+            ) as child:
+                output = child.stdout
+                poller.register(output, selectors.EVENT_READ)
+                try:
+                    buffer = b""
+                    while pending:
+                        remaining = deadline - monotonic()
+                        self.assertGreater(remaining, 0, "Native replay markers timed out")
+                        self.assertTrue(poller.select(remaining), "Native replay marker did not arrive")
+                        chunk = os.read(output.fileno(), 4096)
+                        self.assertTrue(chunk, "Native replay exited before all markers")
+                        buffer += chunk
+                        while b"\n" in buffer:
+                            line, buffer = buffer.split(b"\n", 1)
+                            if line.startswith(b"rune-mark "):
+                                _, name, _ = line.decode().split()
+                                if name in pending:
+                                    pending.pop(name)()
+                    stdout, _ = child.communicate(timeout=max(.1, deadline - monotonic()))
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                errors.seek(0)
+                return subprocess.CompletedProcess(
+                    command, child.returncode, stdout.decode(errors="replace"),
+                    errors.read().decode(errors="replace"),
+                )
 
     @unittest.skipUnless(os.name == "posix", "stock replay streams markers over a POSIX pipe")
     def test_mounted_settings_page_size_merges_latest_disk_write_and_restarts(self):

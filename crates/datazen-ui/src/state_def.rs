@@ -110,6 +110,7 @@ pub struct AppState {
         crate::support::value_presentation::registry::ValuePresentationRegistry,
     pub tabs: Tabs,
     pub query_database_picker_tab: Option<u32>,
+    pub(crate) query_database_switch: crate::query_database_switch::DatabaseSwitch,
     pub(crate) query_plan: Option<NativeExplainState>,
     pub query_database_targets: std::collections::HashMap<u32, datazen_ui_api::NativeQueryDatabase>,
     /// The page the workspace last opened for the selected table tab.
@@ -717,6 +718,7 @@ impl Default for AppState {
             value_presentation_registry: Default::default(),
             tabs: Tabs::new(),
             query_database_picker_tab: None,
+            query_database_switch: Default::default(),
             query_plan: None,
             query_database_targets: Default::default(),
             table_page: 0,

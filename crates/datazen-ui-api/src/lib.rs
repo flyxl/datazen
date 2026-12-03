@@ -3000,6 +3000,37 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// Execute for a specific query tab so open transactions cannot cross tabs.
+    fn begin_owned_native_query(
+        &mut self,
+        _tab: u32,
+        generation: u32,
+        sql: String,
+        target: NativeQueryDatabase,
+        attachment: Option<native_navigator_objects::Attachment>,
+        script: bool,
+    ) -> bool {
+        match attachment {
+            Some(attachment) => self.begin_native_query_ask(generation, sql, target, attachment, script),
+            None => self.begin_native_query_at(generation, sql, target, script),
+        }
+    }
+
+    fn native_query_transaction_open(&self, _tab: u32, _source: &NativeQueryDatabase) -> bool {
+        false
+    }
+
+    fn rollback_native_query_for_switch(
+        &mut self,
+        _tab: u32,
+        _source: &NativeQueryDatabase,
+        _database: &str,
+    ) -> Option<std::sync::mpsc::Receiver<bool>> {
+        None
+    }
+
+    fn retire_native_query_transaction(&mut self, _tab: u32) {}
+
     /// Submit ordinary Run's Ask decision only for its originally captured
     /// live attachment and physical database. Unavailable adapters refuse.
     fn begin_native_query_ask(

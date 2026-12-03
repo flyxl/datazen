@@ -1,10 +1,13 @@
 """Native PostgreSQL editor routing and connection lifecycle E2E."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
+import unittest
 from time import monotonic, sleep
 import uuid
 
 from offline import key
+from pg_transaction_switch import run_r26, run_r26_rollback_failure
 from scenarios import tap, type_text, visible
 
 
@@ -352,6 +355,29 @@ def register_pg_editor_context_cases(suite, config, fixture_factory):
         run.__name__ = name
         run.__doc__ = journey.__doc__
         setattr(suite, name, run)
+
+    def transaction_switch(theme, size, layout_only):
+        return case(lambda self, primary, alternate: run_r26(
+            self, primary, alternate, theme, size, layout_only=layout_only,
+        ))
+
+    for theme, size, layout_only in (
+        ("light", "1440x816", False),
+        ("light", "960x640", True),
+        ("dark", "960x640", False),
+        ("dark", "1440x816", True),
+    ):
+        suffix = "_layout" if layout_only else ""
+        name = f"test_postgresql_r26_transaction_switch_{theme}{suffix}"
+        test = transaction_switch(theme, size, layout_only)
+        test.__name__ = name
+        setattr(suite, name, test)
+
+    failure = unittest.skipUnless(os.name == "posix", "stock replay markers use a POSIX pipe")(
+        case(run_r26_rollback_failure),
+    )
+    failure.__name__ = "test_postgresql_r26_transaction_switch_rollback_failure"
+    setattr(suite, failure.__name__, failure)
 
     run_from_completion = case(run_legacy_postgres_from_completion_selected_database)
     from_name = "test_postgresql_legacy_from_completion_applies_selected_catalog_relation"

@@ -811,21 +811,6 @@ impl AppState {
             })
     }
 
-    pub(crate) fn choose_query_database(&mut self, expected_tab: u32, database: &str) {
-        self.query_database_picker_tab = None;
-        if self.native_query.is_some() || self.query_loading.is_some() {
-            return;
-        }
-        let Some((tab, mut context)) = self.query_database_selection() else {
-            return;
-        };
-        if tab == expected_tab && context.choices.iter().any(|choice| choice == database) {
-            context.current.database = database.to_owned();
-            self.query_database_targets.insert(tab, context.current);
-            self.sql.clear_catalog_completion();
-        }
-    }
-
     /// Run the entire document explicitly. Plain Run and its keyboard
     /// shortcut still use only the selected/caret statement.
     pub fn run_query_script(&mut self) {
@@ -840,7 +825,7 @@ impl AppState {
         if self.connect_loading.is_some() || !self.desktop.supports_native_query_script() {
             return;
         }
-        if self.native_query.is_some() || self.query_loading.is_some() {
+        if self.query_database_switch.busy() || self.native_query.is_some() || self.query_loading.is_some() {
             self.query_action_notice("A query is still running.");
             return;
         }
@@ -859,10 +844,10 @@ impl AppState {
         let generation = self.next_query_generation();
         self.query_database_picker_tab = None;
         let started = if let Some(owner) = ask_owner {
-            self.desktop.begin_native_query_ask(generation, sql.clone(), owner.target, owner.attachment, true)
+            self.desktop.begin_owned_native_query(tab_id, generation, sql.clone(), owner.target, Some(owner.attachment), true)
         } else if let Some(target) = self.query_database_target() {
             self.desktop
-                .begin_native_query_at(generation, sql.clone(), target, true)
+                .begin_owned_native_query(tab_id, generation, sql.clone(), target, None, true)
         } else {
             self.desktop
                 .begin_native_query_script(generation, sql.clone())
@@ -957,9 +942,10 @@ impl AppState {
 
     fn run_query_with_owner(&mut self, ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>) {
         let canonical_only = ask_owner.is_some();
-        if self.connect_loading.is_some() || !self.bind_query_editor_for_execution() {
+        if self.query_database_switch.busy() || self.connect_loading.is_some() || !self.bind_query_editor_for_execution() {
             return;
         }
+        let Some(editor_tab) = self.tabs.selected().map(|tab| tab.id) else { return; };
         let native = self.desktop.supports_native_query_stop();
         if native && self.native_query.is_some() {
             self.query_action_notice("A query is still running.");
@@ -1004,10 +990,10 @@ impl AppState {
         self.query_database_picker_tab = None;
         let target = self.query_database_target();
         let started = if let Some(owner) = ask_owner {
-            self.desktop.begin_native_query_ask(generation, sql.clone(), owner.target, owner.attachment, false)
+            self.desktop.begin_owned_native_query(editor_tab, generation, sql.clone(), owner.target, Some(owner.attachment), false)
         } else if let Some(target) = target.as_ref() {
             self.desktop
-                .begin_native_query_at(generation, sql.clone(), target.clone(), false)
+                .begin_owned_native_query(editor_tab, generation, sql.clone(), target.clone(), None, false)
         } else {
             self.desktop.begin_job(AdapterJob::RunQuery {
                 generation,
@@ -1853,6 +1839,7 @@ impl AppState {
         self.table_field_filter.drop_tab(id);
         self.discard_query_editor_tab(id);
         self.query_database_targets.remove(&id);
+        self.desktop.retire_native_query_transaction(id);
         if self
             .query_plan
             .as_ref()
