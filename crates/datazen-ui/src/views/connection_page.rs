@@ -43,12 +43,12 @@
 
 use super::*;
 
-use crate::views::appearance_section::ThemeMode;
 use crate::constants::*;
 use crate::i18n::t;
+use crate::splitter;
 use crate::state_def::AppState;
 use crate::types::Section;
-use crate::splitter;
+use crate::views::appearance_section::ThemeMode;
 use datazen_ui_api::WorkspaceApi;
 use rune::tok::{self, type_};
 use rune::{col, row, text, Cx, El};
@@ -100,25 +100,27 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                     |state| state.navigator_hidden = false,
                 ));
             } else {
-                body = body
-                .child(navigator_panel(state, theme, dark))
-                .child(splitter::splitter_handle(
-                    state,
-                    NAVIGATOR_WIDTH_KEY,
-                    splitter::SplitAxis::Vertical,
-                    NAVIGATOR_WIDTH_MIN,
-                    NAVIGATOR_WIDTH_MAX,
-                    NAVIGATOR_WIDTH_DEFAULT,
-                ));
+                body = body.child(navigator_panel(state, theme, dark)).child(
+                    splitter::splitter_handle(
+                        state,
+                        NAVIGATOR_WIDTH_KEY,
+                        splitter::SplitAxis::Vertical,
+                        NAVIGATOR_WIDTH_MIN,
+                        NAVIGATOR_WIDTH_MAX,
+                        NAVIGATOR_WIDTH_DEFAULT,
+                    ),
+                );
             }
         }
         // These React modes mount their page directly, outside the database
         // ContentView. Each existing Rune page owns its own controls and
         // any padding, with no generic database title or status footer.
         let embedded = match state.active {
-            Section::Workflows | Section::Dashboards | Section::Wapps | Section::Tools => {
-                Some(page_body(state, theme, dark, &mut layer))
-            }
+            Section::Workflows
+            | Section::Dashboards
+            | Section::WorkspacePages
+            | Section::Wapps
+            | Section::Tools => Some(page_body(state, theme, dark, &mut layer)),
             _ => None,
         };
         if let Some(page) = embedded {
@@ -144,14 +146,10 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .on_paste(|state: &mut AppState, text, tx| {
             // Same routing as the React page's focused editor/grid: an OS paste
             // lands here when no platform text field owns the focus.
-            if state.active == Section::Settings {
+            if state.active != Section::Workspace {
                 return;
             }
-            if state.active == Section::Workspace
-                && !query_selected(state)
-                && state.grid.has_page()
-                && state.grid.is_editable()
-            {
+            if !query_selected(state) && state.grid.has_page() && state.grid.is_editable() {
                 state.grid.paste_tsv(text);
             } else if query_selected(state) && state.sql.focused() {
                 // CodeMirror reveals the resulting selection after input.paste.
@@ -203,14 +201,23 @@ fn plain_content_view(vm: &crate::views::content_view::ContentViewVm) -> bool {
 }
 
 /// React’s populated disconnected landing occupies the full content lane.
-pub(super) fn plain_connections_home(state: &AppState, vm: &crate::views::content_view::ContentViewVm) -> bool {
-    state.active == Section::Connections && state.home_slot.is_none()
-        && state.desktop_connections.is_some() && !state.visible_connections().is_empty()
-        && state.connect_loading.is_none() && plain_content_view(vm)
+pub(super) fn plain_connections_home(
+    state: &AppState,
+    vm: &crate::views::content_view::ContentViewVm,
+) -> bool {
+    state.active == Section::Connections
+        && state.home_slot.is_none()
+        && state.desktop_connections.is_some()
+        && !state.visible_connections().is_empty()
+        && state.connect_loading.is_none()
+        && plain_content_view(vm)
 }
 
 /// React's plain table pane starts immediately below its toolbar and tabs.
-pub(super) fn plain_live_sqlite_table(state: &AppState, vm: &crate::views::content_view::ContentViewVm) -> bool {
+pub(super) fn plain_live_sqlite_table(
+    state: &AppState,
+    vm: &crate::views::content_view::ContentViewVm,
+) -> bool {
     super::workspace::live_sqlite_table_page(state) && plain_content_view(vm)
 }
 
@@ -252,9 +259,18 @@ pub fn connection_content_with_vm(
     let plain_home = plain_connections_home(state, vm);
     // The status belongs to the database content lane, outside panel scroll.
     // Never add outer padding or empty-slot gaps below a live panel footer.
-    let flush_panel = state.active == Section::Workspace && vm.has_active_panel && plain_content_view(vm);
-    let page_inset = if plain_query || plain_table || plain_home || flush_panel { 0.0 } else { 24.0 };
-    let sibling_gap = if plain_query || plain_home || flush_panel { 0.0 } else { 16.0 };
+    let flush_panel =
+        state.active == Section::Workspace && vm.has_active_panel && plain_content_view(vm);
+    let page_inset = if plain_query || plain_table || plain_home || flush_panel {
+        0.0
+    } else {
+        24.0
+    };
+    let sibling_gap = if plain_query || plain_home || flush_panel {
+        0.0
+    } else {
+        16.0
+    };
     col()
         .key("datazen-page")
         .grow(1.0)
@@ -267,7 +283,9 @@ pub fn connection_content_with_vm(
         // Thread the single overlay layer through the ContentView port down to
         // `page_body`, so workspace select listboxes mount into the same layer
         // `connection_page` mounts once at the root (no second scrim).
-        .child(crate::views::content_view::build(state, theme, dark, vm, layer))
+        .child(crate::views::content_view::build(
+            state, theme, dark, vm, layer,
+        ))
         // seg1's object/document view slots. Their local `Vec<El>`s are output
         // containers for the views' root elements (each builder pushes one
         // `root`), not modal layers — no scrim is mounted from them. The one
@@ -300,33 +318,40 @@ fn connection_caption(state: &AppState) -> String {
     match state.active {
         Section::Settings => t("win.settings").to_owned(),
         Section::Workflows => t("win.workflow").to_owned(),
-        Section::Dashboards => state.desktop.native_dashboard_board()
-            .ok().flatten()
+        Section::Dashboards => state
+            .desktop
+            .native_dashboard_board()
+            .ok()
+            .flatten()
             .map(|board| format!("{} - DataZen", board.name))
             .unwrap_or_else(|| t("win.dashboard").to_owned()),
-        Section::Wapps | Section::Tools => state.active.label().to_owned(),
+        Section::WorkspacePages | Section::Wapps | Section::Tools => {
+            state.active.label().to_owned()
+        }
         Section::Connections | Section::Workspace => {
             let connection_id = if state.active == Section::Workspace && state.session_open() {
                 state.desktop_connection.as_deref().or_else(|| {
-                    state.workspace.session().map(|session| session.connection_id.as_str())
+                    state
+                        .workspace
+                        .session()
+                        .map(|session| session.connection_id.as_str())
                 })
             } else {
                 None
             };
-            connection_id.and_then(|id| {
-                let profiles = state.desktop_connections.as_deref()
-                    .unwrap_or_else(|| state.workspace.connections());
-                profiles.iter().find(|profile| profile.id == id)
-            }).map(|profile| {
-                let driver_label = crate::views::backup::db_label(&profile.engine);
-                format!("{} - {driver_label} - DataZen", profile.name)
-            }).unwrap_or_else(|| {
-                if state.active == Section::Workspace {
-                    t("nav.workspacePages")
-                } else {
-                    t("win.connections")
-                }.to_owned()
-            })
+            connection_id
+                .and_then(|id| {
+                    let profiles = state
+                        .desktop_connections
+                        .as_deref()
+                        .unwrap_or_else(|| state.workspace.connections());
+                    profiles.iter().find(|profile| profile.id == id)
+                })
+                .map(|profile| {
+                    let driver_label = crate::views::backup::db_label(&profile.engine);
+                    format!("{} - {driver_label} - DataZen", profile.name)
+                })
+                .unwrap_or_else(|| t("win.connections").to_owned())
         }
     }
 }
@@ -341,10 +366,7 @@ fn connection_titlebar(
 ) -> El {
     let c = crate::ui::theme::colors(dark);
     let (left_pad, right_pad) = super::shell_menu::titlebar_padding(chrome);
-    let mut left = row()
-        .key("rune-titlebar-left")
-        .gap(4.0)
-        .center_y();
+    let mut left = row().key("rune-titlebar-left").gap(4.0).center_y();
 
     // React shows the back arrow only on the settings view. Rune's settings is
     // a Section, so the same control appears when that Section is active.
@@ -372,7 +394,6 @@ fn connection_titlebar(
     }
     left = left.child(super::shell_menu::titlebar_menu(state, dark, layer));
 
-
     row()
         .key("datazen-titlebar")
         .window_drag()
@@ -383,7 +404,10 @@ fn connection_titlebar(
         .pr(right_pad)
         .fill(c.titlebar)
         .child(left)
-        .child(super::shell_menu::titlebar_label(connection_caption(state), c.titlebar_fg))
+        .child(super::shell_menu::titlebar_label(
+            connection_caption(state),
+            c.titlebar_fg,
+        ))
         .child(super::shell_menu::titlebar_reference_reserve(right_pad))
         .child(theme_toggle_slot(state, dark, layer))
 }

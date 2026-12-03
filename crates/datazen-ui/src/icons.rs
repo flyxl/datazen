@@ -738,8 +738,8 @@ pub fn settings_section_icon(section: &str) -> Option<&'static rune::Icon> {
 
 pub fn section_icon(section: Section) -> &'static rune::Icon {
     match section {
-        Section::Connections => &ICON_CONNECTIONS,
-        Section::Workspace => &ICON_WORKSPACE,
+        Section::Connections | Section::Workspace => &ICON_CONNECTIONS,
+        Section::WorkspacePages => &ICON_WORKSPACE,
         Section::Settings => &ICON_SETTINGS,
         Section::Tools => &ICON_TOOLS,
         Section::Dashboards => &ICON_DASHBOARDS,
@@ -839,7 +839,6 @@ pub static ICON_SUN: rune::Icon = rune::Icon {
     view: 24.0,
     body: "<circle stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" cx=\"12\" cy=\"12\" r=\"4\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M12 2v2\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M12 20v2\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"m4.93 4.93 1.41 1.41\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"m17.66 17.66 1.41 1.41\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M2 12h2\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M20 12h2\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"m6.34 17.66-1.41 1.41\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"m19.07 4.93-1.41 1.41\"/>",
 };
-
 
 /// Lucide Skull, used by the process-list termination control.
 pub static ICON_SKULL: rune::Icon = rune::Icon {

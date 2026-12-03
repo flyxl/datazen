@@ -82,7 +82,11 @@ fn the_port_composes_the_connection_page_shell() {
     rt.frame(0.0);
     rt.frame(0.0);
     let keys = key_set(&rt);
-    for key in ["connection-dialog", "connection-dialog-title", "connection-form"] {
+    for key in [
+        "connection-dialog",
+        "connection-dialog-title",
+        "connection-form",
+    ] {
         assert!(
             keys.contains(key),
             "the dialog host mounts {key:?}: {keys:?}"
@@ -97,6 +101,7 @@ fn every_section_stays_reachable_after_the_port() {
     let bodies: &[(Section, &str)] = &[
         (Section::Connections, "connection-list"),
         (Section::Workspace, "workspace-empty"),
+        (Section::WorkspacePages, "workspace-view"),
         (Section::Settings, "settings-page"),
         (Section::Tools, "tools-page"),
         (Section::Dashboards, "dashboards-page"),
@@ -127,7 +132,10 @@ fn every_section_stays_reachable_after_the_port() {
         ] {
             assert_eq!(keys.contains(key), database, "{section:?}: {key}");
         }
-        assert_eq!(keys.contains("workflow-sidebar"), *section == Section::Workflows);
+        assert_eq!(
+            keys.contains("workflow-sidebar"),
+            *section == Section::Workflows
+        );
         assert_eq!(
             keys.contains("datazen-rail"),
             *section != Section::Settings,
@@ -141,16 +149,26 @@ fn every_section_stays_reachable_after_the_port() {
             .expect("the title band is composed on every section");
         let expected_title = match (*section, rt.state.builtin_language()) {
             (Section::Settings, datazen_ui_api::BuiltinLanguage::English) => "Settings - DataZen",
-            (Section::Connections, datazen_ui_api::BuiltinLanguage::English) => "Connections - DataZen",
+            (
+                Section::Connections | Section::Workspace,
+                datazen_ui_api::BuiltinLanguage::English,
+            ) => "Connections - DataZen",
             (Section::Workflows, datazen_ui_api::BuiltinLanguage::English) => "Workflow - DataZen",
-            (Section::Dashboards, datazen_ui_api::BuiltinLanguage::English) => "Dashboards - DataZen",
+            (Section::Dashboards, datazen_ui_api::BuiltinLanguage::English) => {
+                "Dashboards - DataZen"
+            }
             (Section::Settings, _) => "偏好设置 - DataZen",
-            (Section::Connections | Section::Workflows | Section::Dashboards, _) =>
-                datazen_ui::i18n::t(match section {
-                    Section::Connections => "win.connections",
-                    Section::Workflows => "win.workflow",
-                    _ => "win.dashboard",
-                }),
+            (
+                Section::Connections
+                | Section::Workspace
+                | Section::Workflows
+                | Section::Dashboards,
+                _,
+            ) => datazen_ui::i18n::t(match section {
+                Section::Connections | Section::Workspace => "win.connections",
+                Section::Workflows => "win.workflow",
+                _ => "win.dashboard",
+            }),
             _ => section.label(),
         };
         assert_eq!(
@@ -164,19 +182,19 @@ fn every_section_stays_reachable_after_the_port() {
     let mut rt = runtime();
     rt.frame(0.0);
     let (x, y) = rt
-        .find(&format!("rail-{}", Section::Workspace.key()))
+        .find(&format!("rail-{}", Section::WorkspacePages.key()))
         .expect("workspace rail item");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
     assert_eq!(
         rt.state.active,
-        Section::Workspace,
+        Section::WorkspacePages,
         "the composed rail still selects a section"
     );
     assert!(
-        key_set(&rt).contains("tab-strip"),
-        "Workspace now mounts the tab strip"
+        key_set(&rt).contains("workspace-view"),
+        "Workspace mounts the extensions page browser"
     );
 }
 
@@ -192,24 +210,37 @@ fn switching_to_workflow_and_back_preserves_the_database_navigator_state() {
     for (key, section) in [
         ("rail-workflows", Section::Workflows),
         ("rail-connections", Section::Connections),
-        ("rail-workspace", Section::Workspace),
+        ("rail-workspace", Section::WorkspacePages),
+        ("rail-connections", Section::Connections),
     ] {
-        let (x, y) = rt.find(key).expect("route is reachable through the mode rail");
+        let (x, y) = rt
+            .find(key)
+            .expect("route is reachable through the mode rail");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.0);
         rt.frame(0.0);
         assert_eq!(rt.state.active, section);
-        let asides: Vec<_> = rt.elements().into_iter()
+        let asides: Vec<_> = rt
+            .elements()
+            .into_iter()
             .filter(|e| !e.exiting && e.key.as_deref() == Some("datazen-navigator"))
             .collect();
-        if section == Section::Workflows {
-            assert!(asides.is_empty(), "Workflow owns only its dedicated sidebar");
-            assert!(key_set(&rt).contains("workflow-sidebar"));
+        if matches!(section, Section::Workflows | Section::WorkspacePages) {
+            assert!(asides.is_empty(), "each non-database mode owns its sidebar");
+            let sidebar = if section == Section::Workflows {
+                "workflow-sidebar"
+            } else {
+                "workspace-navigator"
+            };
+            assert!(key_set(&rt).contains(sidebar), "missing {sidebar}");
             assert!(!key_set(&rt).contains("splitter:navigator-width"));
         } else {
             assert_eq!(asides.len(), 1, "one database navigator per database route");
-            assert!((asides[0].rect[2] - 310.0).abs() <= 0.5, "saved width resumes");
+            assert!(
+                (asides[0].rect[2] - 310.0).abs() <= 0.5,
+                "saved width resumes"
+            );
         }
         assert_eq!(rt.state.navigator_filter.text, "local");
         assert!(rt.state.collapsed.contains("catalog-fixture"));
@@ -222,8 +253,13 @@ fn embedded_workflow_is_flush_to_the_rail_and_keeps_its_own_controls() {
     use datazen_ui_api::WorkspaceApi;
 
     let mut rt = runtime();
-    rt.state.workspace.connect("local").expect("memory database session");
-    rt.state.open_table_tab("customers").expect("an open database tab");
+    rt.state
+        .workspace
+        .connect("local")
+        .expect("memory database session");
+    rt.state
+        .open_table_tab("customers")
+        .expect("an open database tab");
     rt.frame(0.0);
     assert!(key_set(&rt).contains("content-status-bar"));
     let selected = rt.state.tabs.selected().expect("the table tab").id;
@@ -231,14 +267,23 @@ fn embedded_workflow_is_flush_to_the_rail_and_keeps_its_own_controls() {
     click(&mut rt, "rail-workflows");
 
     let keys = key_set(&rt);
-    for key in ["content-toolbar", "content-toolbar-title", "content-status-bar",
-                "status-connection-label", "datazen-navigator"] {
-        assert!(!keys.contains(key), "workflow has no database chrome: {key}");
+    for key in [
+        "content-toolbar",
+        "content-toolbar-title",
+        "content-status-bar",
+        "status-connection-label",
+        "datazen-navigator",
+    ] {
+        assert!(
+            !keys.contains(key),
+            "workflow has no database chrome: {key}"
+        );
     }
 
     let elements = rt.elements();
     let rect = |key: &str| {
-        elements.iter()
+        elements
+            .iter()
             .find(|e| !e.exiting && e.key.as_deref() == Some(key))
             .unwrap_or_else(|| panic!("missing workflow geometry {key}"))
             .rect
@@ -251,9 +296,14 @@ fn embedded_workflow_is_flush_to_the_rail_and_keeps_its_own_controls() {
     assert!(close(wx, rx + rw) && close(wy, ry) && close(wh, rh));
     assert!(close(wx + ww, 1440.0), "workflow reaches the right edge");
     assert!(close(tx, wx) && close(ty, wy) && close(tw, ww));
-    assert!(close(th, 41.0), "24pt controls + 16pt padding + one layout border");
-    assert!(close(sx, wx) && close(sy, ty + th) && close(sy + sh, wy + wh),
-            "workflow sidebar fills the area below its own toolbar");
+    assert!(
+        close(th, 41.0),
+        "24pt controls + 16pt padding + one layout border"
+    );
+    assert!(
+        close(sx, wx) && close(sy, ty + th) && close(sy + sh, wy + wh),
+        "workflow sidebar fills the area below its own toolbar"
+    );
 
     click(&mut rt, "workflow-side-tab-history");
     assert!(key_set(&rt).contains("workflow-history-list"));
@@ -261,7 +311,7 @@ fn embedded_workflow_is_flush_to_the_rail_and_keeps_its_own_controls() {
     click(&mut rt, "workflow-create");
     assert!(key_set(&rt).contains("workflow-form-root"));
     click(&mut rt, "workflow-editor-cancel");
-    click(&mut rt, "rail-workspace");
+    click(&mut rt, "rail-connections");
     let keys = key_set(&rt);
     assert!(keys.contains("datazen-navigator") && keys.contains("content-status-bar"));
     assert!(!keys.contains("workflow-sidebar"));
@@ -273,19 +323,35 @@ fn dashboard_and_extensions_own_their_full_page_and_keep_their_controls() {
     use datazen_ui_api::WorkspaceApi;
 
     let mut rt = runtime();
-    rt.state.workspace.connect("local").expect("memory database session");
-    let stored_tab = rt.state.open_table_tab("customers").expect("database table tab");
+    rt.state
+        .workspace
+        .connect("local")
+        .expect("memory database session");
+    let stored_tab = rt
+        .state
+        .open_table_tab("customers")
+        .expect("database table tab");
     rt.frame(0.0);
 
     let assert_owned_page = |rt: &Runtime<AppState>, page: &str| {
         let keys = key_set(rt);
-        for key in ["content-toolbar", "content-toolbar-title", "content-status-bar",
-                    "status-connection-label", "datazen-navigator", "splitter:navigator-width"] {
-            assert!(!keys.contains(key), "{page}: no foreign database chrome {key}");
+        for key in [
+            "content-toolbar",
+            "content-toolbar-title",
+            "content-status-bar",
+            "status-connection-label",
+            "datazen-navigator",
+            "splitter:navigator-width",
+        ] {
+            assert!(
+                !keys.contains(key),
+                "{page}: no foreign database chrome {key}"
+            );
         }
         let elements = rt.elements();
         let rect = |key: &str| {
-            elements.iter()
+            elements
+                .iter()
                 .find(|e| !e.exiting && e.key.as_deref() == Some(key))
                 .unwrap_or_else(|| panic!("missing {key}"))
                 .rect
@@ -302,7 +368,10 @@ fn dashboard_and_extensions_own_their_full_page_and_keep_their_controls() {
     rt.invalidate();
     rt.frame(0.0);
     click(&mut rt, "widget-save");
-    let widget = rt.state.host_widgets().into_iter()
+    let widget = rt
+        .state
+        .host_widgets()
+        .into_iter()
         .find(|widget| widget.title == "Still a real widget")
         .expect("existing widget save runs");
     assert!(key_set(&rt).contains(&format!("widget-{}", widget.id)));
@@ -313,7 +382,10 @@ fn dashboard_and_extensions_own_their_full_page_and_keep_their_controls() {
     assert_owned_page(&rt, "extension-management-page");
     let keys = key_set(&rt);
     assert!(keys.contains("extension-page-title") && keys.contains("extension-search-input"));
-    assert!(keys.contains("extension-page-error"), "unsupported host list remains visible");
+    assert!(
+        keys.contains("extension-page-error"),
+        "unsupported host list remains visible"
+    );
     click(&mut rt, "extension-filter-theme");
     assert_eq!(rt.state.wapp_filter.key(), "extension-filter-theme");
     click(&mut rt, "extension-install-button");
@@ -321,7 +393,7 @@ fn dashboard_and_extensions_own_their_full_page_and_keep_their_controls() {
     click(&mut rt, "extension-install-cancel");
     assert!(!key_set(&rt).contains("install-wapp-dialog"));
 
-    click(&mut rt, "rail-workspace");
+    click(&mut rt, "rail-connections");
     let keys = key_set(&rt);
     assert!(keys.contains("datazen-navigator") && keys.contains("content-status-bar"));
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(stored_tab));
@@ -350,7 +422,10 @@ fn tabs_and_toolbar_follow_the_content_workspace_contract() {
         .filter(|e| !e.exiting)
         .find(|e| e.key.as_deref() == Some("tab-strip"))
         .expect("tab strip is mounted on Workspace");
-    assert_eq!(strip.role, "tablist", "the tab strip keeps its tablist role");
+    assert_eq!(
+        strip.role, "tablist",
+        "the tab strip keeps its tablist role"
+    );
     let keys = key_set(&rt);
     for key in [
         format!("tab-{first}"),
@@ -410,7 +485,9 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is reachable"));
     rt.pointer_move(x, y);
     rt.frame(1.0 / 60.0);
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} remains reachable after pointer move"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} remains reachable after pointer move"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle_route(rt);
@@ -429,7 +506,9 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
     };
     let mut rt = runtime();
     rt.state.set_layout_size(NAVIGATOR_WIDTH_KEY, 280).unwrap();
-    rt.state.set_layout_size(SIDEBAR_RAIL_WIDTH_KEY, 40).unwrap();
+    rt.state
+        .set_layout_size(SIDEBAR_RAIL_WIDTH_KEY, 40)
+        .unwrap();
     settle_route(&mut rt);
     let landing = rect(&rt, "content-view");
     let nav = rect(&rt, "datazen-navigator");
@@ -454,13 +533,35 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
     let tabs = rect(&rt, "tab-strip");
     let query = rect(&rt, "query-tab");
     let footer = rect(&rt, "content-status-bar");
-    assert_eq!(view, page, "no outer inset or invisible-sibling gaps on plain Query");
-    assert_eq!(page[0], divider[0] + divider[2], "keep the real resizable divider");
+    assert_eq!(
+        view, page,
+        "no outer inset or invisible-sibling gaps on plain Query"
+    );
+    assert_eq!(
+        page[0],
+        divider[0] + divider[2],
+        "keep the real resizable divider"
+    );
     assert_eq!(page[1], titlebar[1] + titlebar[3]);
     assert_eq!(content_toolbar, [page[0], page[1], page[2], 48.0]);
-    assert_eq!(tabs, [page[0], content_toolbar[1] + content_toolbar[3], page[2], 48.0]);
-    assert_eq!([query[0], query[1], query[2]], [page[0], tabs[1] + tabs[3], page[2]]);
-    assert_eq!(query[1] + query[3], footer[1], "retain the single status bar below Query");
+    assert_eq!(
+        tabs,
+        [
+            page[0],
+            content_toolbar[1] + content_toolbar[3],
+            page[2],
+            48.0
+        ]
+    );
+    assert_eq!(
+        [query[0], query[1], query[2]],
+        [page[0], tabs[1] + tabs[3], page[2]]
+    );
+    assert_eq!(
+        query[1] + query[3],
+        footer[1],
+        "retain the single status bar below Query"
+    );
     assert_eq!(footer, [page[0], body[1] + body[3] - 40.0, page[2], 40.0]);
     for key in ["db-object-host", "doc-view-host"] {
         let slot = rect(&rt, key);
@@ -471,14 +572,29 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
     assert_eq!(rect(&rt, "splitter:navigator-width"), divider);
 
     click(&mut rt, "conn-toolbar-ai");
-    assert!(rt.state.ai_chat_open, "the real drawer button still opens the drawer");
-    assert_eq!(rect(&rt, "content-view")[1], body[1] + 24.0, "drawer layout is not changed");
+    assert!(
+        rt.state.ai_chat_open,
+        "the real drawer button still opens the drawer"
+    );
+    assert_eq!(
+        rect(&rt, "content-view")[1],
+        body[1] + 24.0,
+        "drawer layout is not changed"
+    );
     click(&mut rt, "conn-toolbar-ai");
     assert!(!rt.state.ai_chat_open);
-    assert_eq!(rect(&rt, "content-view"), view, "closing the drawer restores plain Query");
+    assert_eq!(
+        rect(&rt, "content-view"),
+        view,
+        "closing the drawer restores plain Query"
+    );
     click(&mut rt, &format!("tab-{table}"));
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(table));
-    assert_eq!(rect(&rt, "content-view"), table_box, "non-Query tab retains its shell");
+    assert_eq!(
+        rect(&rt, "content-view"),
+        table_box,
+        "non-Query tab retains its shell"
+    );
     assert_eq!(rt.state.layout_size(NAVIGATOR_WIDTH_KEY), Some(280));
     assert_eq!(rt.state.layout_size(SIDEBAR_RAIL_WIDTH_KEY), Some(40));
 }
@@ -526,12 +642,10 @@ fn settings_back_restores_the_actual_screen_and_preserves_its_state() {
 fn settings_deep_link_keeps_the_original_workspace_and_selected_tab() {
     let mut rt = runtime();
     rt.frame(0.0);
-    click(&mut rt, "rail-workspace");
     let tab = rt
         .state
-        .tabs
-        .open(TabKind::Table, "customers")
-        .expect("retained workspace tab");
+        .open_table_tab("customers")
+        .expect("retained database tab");
     rt.state.open_settings(Some("ai"));
     rt.invalidate();
     rt.frame(0.0);
@@ -544,7 +658,10 @@ fn settings_deep_link_keeps_the_original_workspace_and_selected_tab() {
     click(&mut rt, "settings-back");
 
     assert_eq!(rt.state.active, Section::Workspace);
-    assert_eq!(rt.state.tabs.selected().map(|selected| selected.id), Some(tab));
+    assert_eq!(
+        rt.state.tabs.selected().map(|selected| selected.id),
+        Some(tab)
+    );
     assert!(key_set(&rt).contains(&format!("tab-{tab}")));
 }
 
@@ -563,7 +680,11 @@ fn the_connection_page_fits_both_windows_in_both_themes() {
             rt.frame(0.0);
 
             let keys = key_set(&rt);
-            for key in ["rune-connection-page", "datazen-body", "content-status-bar-absent"] {
+            for key in [
+                "rune-connection-page",
+                "datazen-body",
+                "content-status-bar-absent",
+            ] {
                 assert!(
                     keys.contains(key),
                     "{width}x{height} dark={dark}: shell key {key:?} missing"
@@ -598,7 +719,12 @@ fn general_language_keeps_the_real_combobox_through_the_local_field_skin() {
         }
 
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
@@ -641,10 +767,22 @@ fn general_language_keeps_the_real_combobox_through_the_local_field_skin() {
     for (dark, theme) in [(false, "light"), (true, "dark")] {
         let mut state = AppState::default();
         state.desktop = Box::new(SettingsFixture(MemoryWorkspace::new()));
-        state.write_ui_setting(Setting::ThemeMode { mode: theme.into() }).unwrap();
-        state.write_ui_setting(Setting::BuiltinLanguage { locale: BuiltinLanguage::English }).unwrap();
+        state
+            .write_ui_setting(Setting::ThemeMode { mode: theme.into() })
+            .unwrap();
+        state
+            .write_ui_setting(Setting::BuiltinLanguage {
+                locale: BuiltinLanguage::English,
+            })
+            .unwrap();
         let mut rt = Runtime::new(
-            state, view, (1440.0, 900.0), Env { scale: 1.0, system_dark: !dark },
+            state,
+            view,
+            (1440.0, 900.0),
+            Env {
+                scale: 1.0,
+                system_dark: !dark,
+            },
         );
         rt.frame(0.0);
         press(&mut rt, "rail-settings");
@@ -659,26 +797,40 @@ fn general_language_keeps_the_real_combobox_through_the_local_field_skin() {
         assert!(field.focusable);
         assert_eq!(field.expanded, Some(false));
         assert_eq!(field.rect, [650.0, 103.5, 496.0, 36.0]);
-        assert_eq!(field.fill.hex(), if dark { "#0a0d14ff" } else { "#ffffffff" });
+        assert_eq!(
+            field.fill.hex(),
+            if dark { "#0a0d14ff" } else { "#ffffffff" }
+        );
 
         press(&mut rt, TRIGGER);
         assert!(key_set(&rt).contains(LISTBOX));
         assert_eq!(node(&rt, TRIGGER).expanded, Some(true));
 
-        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
         settle(&mut rt);
         assert!(!key_set(&rt).contains(LISTBOX));
         assert_eq!(rt.state.builtin_language(), BuiltinLanguage::English);
 
         press(&mut rt, TRIGGER);
-        let choice = rt.elements().into_iter()
+        let choice = rt
+            .elements()
+            .into_iter()
             .find(|e| !e.exiting && e.role == "option" && e.label.as_deref() == Some("简体中文"))
             .expect("the actual Chinese option is visible");
         // Match the option by its observed label, with its own listbox path.
         press(&mut rt, &choice.path);
-        assert_eq!(rt.state.builtin_language(), BuiltinLanguage::SimplifiedChinese);
+        assert_eq!(
+            rt.state.builtin_language(),
+            BuiltinLanguage::SimplifiedChinese
+        );
         assert_eq!(node(&rt, TRIGGER).expanded, Some(false));
         assert!(!key_set(&rt).contains(LISTBOX));
-        assert_eq!(node(&rt, "datazen-titlebar-label").text.as_deref(), Some("偏好设置 - DataZen"));
+        assert_eq!(
+            node(&rt, "datazen-titlebar-label").text.as_deref(),
+            Some("偏好设置 - DataZen")
+        );
     }
 }

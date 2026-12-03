@@ -101,8 +101,7 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
     }
 
     /// The `onOpen` prop — the per-card host slot (the entry React hands
-    /// the caller); without it the cards render but their presses no-op —
-    /// the not-yet-wired host's case.
+    /// the caller). Hosts without page execution display disabled cards.
     pub fn on_open(mut self, slot: OpenPageSlot<S>) -> Self {
         self.on_open = Some(slot);
         self
@@ -140,7 +139,9 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .child(self.cards_body(k, dark))
     }
 
@@ -263,22 +264,20 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             .border(1.0, k.c.border_base) // border border-edge
             .fill(k.c.layer_01) // bg-surface-alt
             .padding(16.0) // p-4
-            // React: `hover:-translate-y-px hover:border-accent
-            // hover:bg-surface-raised hover:shadow-lg` — the standard hover
-            // overlay at `surface_raised` (the connection cards'
-            // precedent); the translate and the shadow have no counterpart.
-            .hover(k.c.surface_raised)
             .child(icon_well)
             .child(lines)
             .child(col().key(format!("{card_key}-spacer")).grow(1.0).min_h(0.0))
             .child(meta)
             // React: `<button type="button">`.
             .role("button")
-            .focusable(true);
+            .disabled(self.on_open.is_none())
+            .focusable(self.on_open.is_some());
         if let Some(slot) = &self.on_open {
             let slot = Rc::clone(slot);
             let page = Rc::new(page.clone());
-            card = card.on_press(move |state: &mut S| slot(state, &page));
+            card = card
+                .hover(k.c.surface_raised)
+                .on_press(move |state: &mut S| slot(state, &page));
         }
         card
     }
@@ -308,8 +307,10 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
                     // text-fg-muted` (max-w-xs = 20rem = 320pt).
                     .font(TextStyle::new(12.0, 400.0).lh(19.5))
                     .color(k.c.text_muted)
+                    .w_full()
                     .max_w(320.0)
-                    .wrap(),
+                    .wrap()
+                    .align(rune::Align::Center),
             );
         if let Some(slot) = &self.on_open_extensions {
             let slot = Rc::clone(slot);

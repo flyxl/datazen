@@ -21,6 +21,18 @@ use rune::{
 };
 
 impl AppState {
+    pub(crate) fn select_databases(&mut self) {
+        if self.active == Section::Workspace {
+            return;
+        }
+        let has_content = self.session_open() || self.tabs.selected().is_some();
+        self.select(if has_content {
+            Section::Workspace
+        } else {
+            Section::Connections
+        });
+    }
+
     pub fn select(&mut self, section: Section) {
         if section == Section::Settings {
             self.navigator_connection_menu = None;
@@ -73,15 +85,11 @@ impl AppState {
                 self.refresh_widget_bars();
             }
         }
-        if section == Section::Wapps
+        if matches!(section, Section::Wapps | Section::WorkspacePages)
             && (!self.wapps_loaded || (entering && self.desktop.wapp_listing_is_read_only()))
         {
-            // T072: React's mount effect (`WappManagementPage.tsx:141-143`:
-            // `useEffect(() => { if (!loaded) void fetch(); }, [loaded])`) —
-            // the wapp store fetches the moment the page mounts, which the
-            // rail's entry into the section is here. The native read-only
-            // profile can change externally, so a new rail entry refreshes
-            // without throwing away the last verified snapshot.
+            // Both modes use the same installed list. The native profile
+            // can change externally, so refresh when entering either page.
             self.fetch_wapps();
         }
         if section == Section::Workflows {
@@ -136,7 +144,8 @@ impl AppState {
         }
         self.active = Section::Settings;
         if self.settings_section() == "general" {
-            self.installed_language_packs = Some(self.desktop.read_native_installed_language_packs());
+            self.installed_language_packs =
+                Some(self.desktop.read_native_installed_language_packs());
         }
     }
 
@@ -227,7 +236,9 @@ impl AppState {
     /// same job path that opened it (N3); the memory port's catalog is the
     /// port's own truth and needs no ask.
     pub fn refresh_catalog(&mut self) {
-        if self.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(self) {
+        if self.sql_close_request.is_some()
+            || crate::views::navigator_saved_delete::closing_live(self)
+        {
             return;
         }
         self.sql_close_notice = None;
@@ -284,7 +295,9 @@ impl AppState {
     /// memory port's while it does not. The adapter's read is memory-speed —
     /// the host caches its document.
     pub fn open_connection(&mut self, id: &str) {
-        if self.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(self) {
+        if self.sql_close_request.is_some()
+            || crate::views::navigator_saved_delete::closing_live(self)
+        {
             return;
         }
         self.sql_close_notice = None;
@@ -315,7 +328,8 @@ impl AppState {
         self.collapsed.clear();
         self.table_page = 0;
         self.manual_table_sorts.clear();
-        self.filter = None; self.clear_structured_filters();
+        self.filter = None;
+        self.clear_structured_filters();
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
         self.fk_breadcrumbs.clear();
@@ -343,10 +357,14 @@ impl AppState {
     }
     pub(crate) fn navigator_uses_native_sql_disconnect(&self) -> bool {
         self.desktop.supports_native_sql_close()
-            && self.native_kv.is_none() && self.desktop_connection.as_ref().is_some_and(|id| {
-            self.desktop.native_sql_close_owner().is_some()
-                || self.visible_connections().iter().any(|row| row.id == *id && row.engine.eq_ignore_ascii_case("sqlite"))
-        })
+            && self.native_kv.is_none()
+            && self.desktop_connection.as_ref().is_some_and(|id| {
+                self.desktop.native_sql_close_owner().is_some()
+                    || self
+                        .visible_connections()
+                        .iter()
+                        .any(|row| row.id == *id && row.engine.eq_ignore_ascii_case("sqlite"))
+            })
     }
 
     pub(crate) fn sql_disconnect_idle(&self) -> bool {
@@ -363,7 +381,10 @@ impl AppState {
             && self.query_drafts_allow_sql_disconnect()
     }
 
-    pub(crate) fn owns_sql_close_target(&self, owner: &datazen_ui_api::native_sql_close::Owner) -> bool {
+    pub(crate) fn owns_sql_close_target(
+        &self,
+        owner: &datazen_ui_api::native_sql_close::Owner,
+    ) -> bool {
         self.native_kv.is_none()
             && self.desktop_connection.as_deref() == Some(owner.connection_id.as_str())
             && self.navigator_value_search_session_generation == Some(owner.session_generation)
@@ -376,21 +397,27 @@ impl AppState {
     ) {
         use datazen_ui_api::native_sql_close::{Outcome, Request};
 
-        if self.sql_close_request.is_some() || crate::views::navigator_saved_delete::closing_live(self) {
+        if self.sql_close_request.is_some()
+            || crate::views::navigator_saved_delete::closing_live(self)
+        {
             return;
         }
         let Some(owner) = owner else {
-            self.sql_close_notice = Some("This SQLite connection could not be disconnected.".into());
+            self.sql_close_notice =
+                Some("This SQLite connection could not be disconnected.".into());
             return;
         };
         if !self.owns_sql_close_target(&owner)
             || self.desktop.native_sql_close_owner().as_ref() != Some(&owner)
         {
-            self.sql_close_notice = Some("The connection changed before it could be disconnected.".into());
+            self.sql_close_notice =
+                Some("The connection changed before it could be disconnected.".into());
             return;
         }
         if !self.sql_disconnect_idle() {
-            self.sql_close_notice = Some("Finish running work and save or close your drafts before disconnecting.".into());
+            self.sql_close_notice = Some(
+                "Finish running work and save or close your drafts before disconnecting.".into(),
+            );
             return;
         }
         let Some(request_id) = self.sql_close_request_id.checked_add(1) else {
@@ -405,38 +432,53 @@ impl AppState {
                 self.sql_close_request = Some(request);
             }
             Err(Outcome::Busy) => self.sql_close_notice = Some("The connection is busy.".into()),
-            Err(_) => self.sql_close_notice = Some("The disconnect request could not be started.".into()),
+            Err(_) => {
+                self.sql_close_notice = Some("The disconnect request could not be started.".into())
+            }
         }
     }
 
     pub(crate) fn poll_navigator_sql_disconnect(&mut self) -> bool {
         use datazen_ui_api::native_sql_close::Outcome;
 
-        let Some(delivery) = self.desktop.poll_native_sql_close() else { return false; };
+        let Some(delivery) = self.desktop.poll_native_sql_close() else {
+            return false;
+        };
         if self.sql_close_request.as_ref() != Some(&delivery.request) {
             return false;
         }
         self.sql_close_request = None;
         if !self.owns_sql_close_target(&delivery.request.owner)
-            || self.desktop.native_sql_close_owner().is_some_and(|current| current != delivery.request.owner)
+            || self
+                .desktop
+                .native_sql_close_owner()
+                .is_some_and(|current| current != delivery.request.owner)
         {
             return true;
         }
         // The host is not allowed to remove drafts. An input that somehow
         // arrived outside the pending surface must still keep its document.
         if !self.sql_disconnect_idle() {
-            self.sql_close_notice = Some("The session changed while disconnecting; your drafts were kept.".into());
+            self.sql_close_notice =
+                Some("The session changed while disconnecting; your drafts were kept.".into());
             return true;
         }
         match delivery.outcome {
             Outcome::Closed => self.disconnect(),
             Outcome::DetachedCleanupUnconfirmed => {
                 self.disconnect();
-                self.desktop_error = Some("The session was detached, but driver cleanup could not be confirmed.".into());
+                self.desktop_error = Some(
+                    "The session was detached, but driver cleanup could not be confirmed.".into(),
+                );
             }
-            Outcome::Stale => self.sql_close_notice = Some("The connection changed before it could be disconnected.".into()),
-            Outcome::Busy | Outcome::Unavailable =>
-                self.sql_close_notice = Some("The host did not confirm disconnecting this session.".into()),
+            Outcome::Stale => {
+                self.sql_close_notice =
+                    Some("The connection changed before it could be disconnected.".into())
+            }
+            Outcome::Busy | Outcome::Unavailable => {
+                self.sql_close_notice =
+                    Some("The host did not confirm disconnecting this session.".into())
+            }
         }
         true
     }
@@ -468,7 +510,8 @@ impl AppState {
         self.grid.set_editable(false);
         self.table_page = 0;
         self.manual_table_sorts.clear();
-        self.filter = None; self.clear_structured_filters();
+        self.filter = None;
+        self.clear_structured_filters();
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
         self.result_grid = None;
@@ -499,7 +542,10 @@ impl AppState {
         self.fk_breadcrumbs.clear();
     }
     // Keep the full identity on the tab for scoped Navigator and ER reads.
-    pub(crate) fn open_bound_table_tab(&mut self, target: datazen_ui_api::NativeStructureTarget) -> Option<u32> {
+    pub(crate) fn open_bound_table_tab(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+    ) -> Option<u32> {
         self.open_bound_table_tab_with_value_filter(target, None)
     }
 
@@ -511,8 +557,11 @@ impl AppState {
         if self.desktop_connection.as_deref() != Some(target.connection.as_str())
             || self.navigator_value_search_session_generation != Some(target.session)
             || self.connect_loading.is_some()
-            || self.grid.editing || self.grid.dirty_cells() != 0
-        { return None; }
+            || self.grid.editing
+            || self.grid.dirty_cells() != 0
+        {
+            return None;
+        }
         let id = self.tabs.open(TabKind::Table, &target.table)?;
         self.bound_table_tabs.insert(id, target);
         if let Some(filter) = filter {
@@ -523,7 +572,12 @@ impl AppState {
         Some(id)
     }
 
-    pub(crate) fn rebind_scoped_table_tabs(&mut self, connection: &str, session: u32, catalog: &datazen_ui_api::Catalog) {
+    pub(crate) fn rebind_scoped_table_tabs(
+        &mut self,
+        connection: &str,
+        session: u32,
+        catalog: &datazen_ui_api::Catalog,
+    ) {
         let mut retired = Vec::new();
         self.bound_table_tabs.retain(|id, target| {
             if target.connection == connection && target.is_present_in(catalog) {

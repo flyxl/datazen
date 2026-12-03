@@ -10,8 +10,8 @@
 //! labels, text, fill, opacity, focusability) of the real view — nothing is
 //! asked of the modules under test directly.
 
-use datazen_ui::test_support::*;
 use datazen_ui::i18n::t;
+use datazen_ui::test_support::*;
 use datazen_ui::views::{WappPageSummaryVm, WappSummaryVm, WAPP_API_VERSION};
 use rune::{Key, KeyEvent, Mods};
 
@@ -60,7 +60,10 @@ fn page_runtime(wapps: Vec<WappSummaryVm>, size: (f32, f32), dark: bool) -> Runt
         state,
         view,
         size,
-        Env { system_dark: dark, scale: 1.0 },
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     rt.frame(0.0);
@@ -161,31 +164,42 @@ fn the_header_counts_the_installed_and_renders_one_card_per_wapp() {
         "the default Workspace filter hides the theme-only wapp"
     );
     assert_eq!(
-        element(&rt, "extension-card-acme.bill-audit-name").text.as_deref(),
+        element(&rt, "extension-card-acme.bill-audit-name")
+            .text
+            .as_deref(),
         Some("Bill Audit"),
         "the card carries the wapp's name"
     );
     assert_eq!(
-        element(&rt, "extension-card-acme.bill-audit-version-text").text.as_deref(),
+        element(&rt, "extension-card-acme.bill-audit-version-text")
+            .text
+            .as_deref(),
         Some("v1.0.0"),
         "the version chip renders React's `v{{version}}`"
     );
     // The permission badge, one per requested permission string.
     assert_eq!(
-        element(&rt, "extension-card-acme.bill-audit-badge-permission-context:connections")
-            .label
-            .as_deref(),
+        element(
+            &rt,
+            "extension-card-acme.bill-audit-badge-permission-context:connections"
+        )
+        .label
+        .as_deref(),
         Some("context:connections"),
         "the permission badge renders the permission string"
     );
     // The description line React's `p.description` renders.
     assert_eq!(
-        element(&rt, "extension-card-acme.bill-audit-description").text.as_deref(),
+        element(&rt, "extension-card-acme.bill-audit-description")
+            .text
+            .as_deref(),
         Some("Compare bills against quotas"),
     );
     // The byline with the manifest's author.
     assert_eq!(
-        element(&rt, "extension-card-acme.bill-audit-byline").text.as_deref(),
+        element(&rt, "extension-card-acme.bill-audit-byline")
+            .text
+            .as_deref(),
         Some("by Acme"),
     );
 }
@@ -195,18 +209,28 @@ fn a_wapp_without_an_author_shows_its_id_as_the_byline() {
     // React: `wapp.author ? `by ${wapp.author}` : wapp.id`
     // (`WappManagementPage.tsx:231-233`) — the missing and the empty author
     // both fall back to the id the card shows instead.
-    let no_author = WappSummaryVm { author: None, ..wapp() };
+    let no_author = WappSummaryVm {
+        author: None,
+        ..wapp()
+    };
     let rt = page_runtime(vec![no_author], (1440.0, 900.0), true);
     assert_eq!(
-        element(&rt, "extension-card-acme.bill-audit-byline").text.as_deref(),
+        element(&rt, "extension-card-acme.bill-audit-byline")
+            .text
+            .as_deref(),
         Some("acme.bill-audit"),
         "a missing author falls back to the id"
     );
 
-    let empty_author = WappSummaryVm { author: Some(String::new()), ..wapp() };
+    let empty_author = WappSummaryVm {
+        author: Some(String::new()),
+        ..wapp()
+    };
     let rt = page_runtime(vec![empty_author], (1440.0, 900.0), true);
     assert_eq!(
-        element(&rt, "extension-card-acme.bill-audit-byline").text.as_deref(),
+        element(&rt, "extension-card-acme.bill-audit-byline")
+            .text
+            .as_deref(),
         Some("acme.bill-audit"),
         "an empty author falls back to the id"
     );
@@ -218,22 +242,38 @@ fn the_chips_carry_the_counts_of_the_whole_installed_list() {
     // list, whatever the search shows (`WappManagementPage.tsx:157-164`, the
     // `t(..., { count: counts[f] })` at `362-369`) — the fixture's three
     // wapps split 2 workspace / 1 theme so a swapped pair cannot pass.
-    let afi = WappSummaryVm { id: "acme.afi".into(), name: "AFI Pricing".into(), ..wapp() };
+    let afi = WappSummaryVm {
+        id: "acme.afi".into(),
+        name: "AFI Pricing".into(),
+        ..wapp()
+    };
     let rt = page_runtime(vec![wapp(), afi, theme_wapp()], (1440.0, 900.0), true);
 
     assert_eq!(
         element(&rt, "extension-filter-all").label.as_deref(),
-        Some(t("extensions.page.filterAll").replace("{count}", "3").as_str()),
+        Some(
+            t("extensions.page.filterAll")
+                .replace("{count}", "3")
+                .as_str()
+        ),
         "the all chip counts every installed wapp"
     );
     assert_eq!(
         element(&rt, "extension-filter-workspace").label.as_deref(),
-        Some(t("extensions.page.filterWorkspace").replace("{count}", "2").as_str()),
+        Some(
+            t("extensions.page.filterWorkspace")
+                .replace("{count}", "2")
+                .as_str()
+        ),
         "the workspace chip counts the workspace kind"
     );
     assert_eq!(
         element(&rt, "extension-filter-theme").label.as_deref(),
-        Some(t("extensions.page.filterTheme").replace("{count}", "1").as_str()),
+        Some(
+            t("extensions.page.filterTheme")
+                .replace("{count}", "1")
+                .as_str()
+        ),
         "the theme chip counts the theme kind"
     );
 }
@@ -246,7 +286,11 @@ fn the_filter_defaults_to_workspace_and_switches_through_all_and_theme_chips() {
     // tree's fill is the observation channel; React asserts bg-accent).
     let mut rt = page_runtime(vec![wapp(), theme_wapp()], (1440.0, 900.0), true);
 
-    assert_eq!(cards(&rt).len(), 1, "the default filter lists the workspace wapp only");
+    assert_eq!(
+        cards(&rt).len(),
+        1,
+        "the default filter lists the workspace wapp only"
+    );
     assert_ne!(
         element(&rt, "extension-filter-workspace").fill,
         rune::Color::TRANSPARENT,
@@ -270,12 +314,19 @@ fn the_filter_defaults_to_workspace_and_switches_through_all_and_theme_chips() {
     // there, so the selection reads once the transition settles.
     rt.settle_all();
     rt.frame(0.0);
-    assert_eq!(cards(&rt).len(), 1, "the theme view lists the theme-only wapp");
+    assert_eq!(
+        cards(&rt).len(),
+        1,
+        "the theme view lists the theme-only wapp"
+    );
     assert!(
         has_key(&rt, "extension-card-acme.midnight-name"),
         "the theme wapp is the one listed"
     );
-    assert!(!has_key(&rt, "extension-card-acme.bill-audit-name"), "the workspace wapp is out");
+    assert!(
+        !has_key(&rt, "extension-card-acme.bill-audit-name"),
+        "the workspace wapp is out"
+    );
     assert_ne!(
         element(&rt, "extension-filter-theme").fill,
         rune::Color::TRANSPARENT,
@@ -302,13 +353,21 @@ fn the_all_view_groups_into_workspace_and_theme_sections() {
     let mut rt = page_runtime(vec![theme_wapp(), wapp(), both], (1440.0, 900.0), true);
     click(&mut rt, "extension-filter-all");
 
-    assert!(has_key(&rt, "extension-group-workspace"), "the workspace group mounts");
+    assert!(
+        has_key(&rt, "extension-group-workspace"),
+        "the workspace group mounts"
+    );
     assert_eq!(
-        element(&rt, "extension-group-workspace-header").text.as_deref(),
+        element(&rt, "extension-group-workspace-header")
+            .text
+            .as_deref(),
         Some(t("extensions.page.groupWorkspace")),
         "the workspace group's header reads the table"
     );
-    assert!(has_key(&rt, "extension-group-theme"), "the theme group mounts");
+    assert!(
+        has_key(&rt, "extension-group-theme"),
+        "the theme group mounts"
+    );
     assert_eq!(
         element(&rt, "extension-group-theme-header").text.as_deref(),
         Some(t("extensions.page.groupTheme")),
@@ -346,7 +405,11 @@ fn empty_groups_stay_hidden_and_single_kind_filters_keep_the_flat_grid() {
     let mut rt = page_runtime(
         vec![
             wapp(),
-            WappSummaryVm { id: "acme.afi".into(), name: "AFI Pricing".into(), ..wapp() },
+            WappSummaryVm {
+                id: "acme.afi".into(),
+                name: "AFI Pricing".into(),
+                ..wapp()
+            },
         ],
         (1440.0, 900.0),
         true,
@@ -376,7 +439,11 @@ fn the_search_narrows_cards_across_name_id_and_description() {
     let mut rt = page_runtime(
         vec![
             wapp(),
-            WappSummaryVm { id: "acme.afi".into(), name: "AFI Pricing".into(), ..wapp() },
+            WappSummaryVm {
+                id: "acme.afi".into(),
+                name: "AFI Pricing".into(),
+                ..wapp()
+            },
         ],
         (1440.0, 900.0),
         true,
@@ -390,12 +457,23 @@ fn the_search_narrows_cards_across_name_id_and_description() {
     // A needle nobody carries narrows to nothing (and the empty state takes
     // the grid's place, exactly as React's `filtered.length === 0`).
     search(&mut rt, "midnight");
-    assert_eq!(cards(&rt).len(), 0, "an id nobody carries narrows to nothing");
-    assert!(has_key(&rt, "extension-page-empty"), "the empty state mounts");
+    assert_eq!(
+        cards(&rt).len(),
+        0,
+        "an id nobody carries narrows to nothing"
+    );
+    assert!(
+        has_key(&rt, "extension-page-empty"),
+        "the empty state mounts"
+    );
 
     // The description carries the match, whatever the case.
     search(&mut rt, "QUOTAS");
-    assert_eq!(cards(&rt).len(), 2, "the search is case-insensitive over the description");
+    assert_eq!(
+        cards(&rt).len(),
+        2,
+        "the search is case-insensitive over the description"
+    );
 }
 
 #[test]
@@ -426,12 +504,18 @@ fn entering_the_section_fetches_the_unloaded_store_once() {
     // re-entering fetches nothing (the `!loaded` guard).
     let mut state = AppState::default();
     state.select(Section::Wapps);
-    assert!(state.wapps_loaded, "entering the section ran the store's fetch");
+    assert!(
+        state.wapps_loaded,
+        "entering the section ran the store's fetch"
+    );
     let mut rt = Runtime::new(
         state,
         view,
         (1440.0, 900.0),
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     rt.frame(0.0);
@@ -474,7 +558,10 @@ fn the_uninstall_confirm_asks_by_name_and_the_answers_route() {
     assert!(!has_key(&rt, "wapp-remove-dialog"), "no ask, no dialog");
 
     click(&mut rt, "extension-card-acme.bill-audit-uninstall");
-    assert!(has_key(&rt, "wapp-remove-dialog"), "the ask opened the confirm");
+    assert!(
+        has_key(&rt, "wapp-remove-dialog"),
+        "the ask opened the confirm"
+    );
     // The dialog's mount reveal has to land before a press reaches it, as
     // the live window's frames would (the rail-modals suite settles the
     // same way before pressing inside a dialog).
@@ -482,7 +569,11 @@ fn the_uninstall_confirm_asks_by_name_and_the_answers_route() {
     rt.frame(0.0);
     assert_eq!(
         element(&rt, "wapp-remove-dialog-message").text.as_deref(),
-        Some(t("extensions.page.uninstallMessage").replace("{name}", "Bill Audit").as_str()),
+        Some(
+            t("extensions.page.uninstallMessage")
+                .replace("{name}", "Bill Audit")
+                .as_str()
+        ),
         "the message names the wapp"
     );
     assert_eq!(
@@ -498,8 +589,14 @@ fn the_uninstall_confirm_asks_by_name_and_the_answers_route() {
 
     // Cancel keeps the wapp: no error, the card stays, the dialog leaves.
     click(&mut rt, "extension-remove-cancel");
-    assert!(!has_key(&rt, "wapp-remove-dialog"), "the cancel settled the ask");
-    assert!(has_key(&rt, "extension-card-acme.bill-audit-name"), "the wapp stays");
+    assert!(
+        !has_key(&rt, "wapp-remove-dialog"),
+        "the cancel settled the ask"
+    );
+    assert!(
+        has_key(&rt, "extension-card-acme.bill-audit-name"),
+        "the wapp stays"
+    );
     assert!(!has_key(&rt, "extension-page-error"), "cancel runs nothing");
 
     // Confirm runs the store's remove — the seam's honest failure branch,
@@ -508,7 +605,10 @@ fn the_uninstall_confirm_asks_by_name_and_the_answers_route() {
     rt.settle_all();
     rt.frame(0.0);
     click(&mut rt, "extension-remove-confirm");
-    assert!(!has_key(&rt, "wapp-remove-dialog"), "the confirm settled the ask");
+    assert!(
+        !has_key(&rt, "wapp-remove-dialog"),
+        "the confirm settled the ask"
+    );
     assert_eq!(
         element(&rt, "extension-page-error").text.as_deref(),
         Some(
@@ -527,16 +627,16 @@ fn escape_is_the_cancel_answer_and_a_settled_ask_cannot_settle_twice() {
 
     click(&mut rt, "extension-card-acme.bill-audit-uninstall");
     escape(&mut rt);
-    assert!(!has_key(&rt, "wapp-remove-dialog"), "Escape took the ask down");
+    assert!(
+        !has_key(&rt, "wapp-remove-dialog"),
+        "Escape took the ask down"
+    );
     assert!(has_key(&rt, "extension-card-acme.bill-audit-name"));
     assert!(
         rt.state.wapp_remove_request.is_none(),
         "Escape answered cancel"
     );
-    assert!(
-        rt.state.wapp_action_error.is_none(),
-        "Escape ran no remove"
-    );
+    assert!(rt.state.wapp_action_error.is_none(), "Escape ran no remove");
 
     // A settled ask cannot settle twice: the stray answer lands on nothing.
     rt.state.answer_remove_wapp(true);
@@ -619,7 +719,10 @@ fn api_mismatched_cards_are_dimmed_and_gated() {
     // renders dimmed with the mismatch badge, and its toggle/open actions
     // are blocked. The dim is the tree's opacity channel; the gate is the
     // focusability channel (React asserts `disabled`).
-    let mismatched = WappSummaryVm { api_version: WAPP_API_VERSION + 1, ..wapp() };
+    let mismatched = WappSummaryVm {
+        api_version: WAPP_API_VERSION + 1,
+        ..wapp()
+    };
     let rt = page_runtime(vec![mismatched], (1440.0, 900.0), true);
 
     let card = element(&rt, "extension-card-acme.bill-audit");
@@ -643,7 +746,10 @@ fn api_mismatched_cards_are_dimmed_and_gated() {
         !has_key(&rt, "extension-card-acme.bill-audit-open"),
         "the Open action is not rendered on a mismatch"
     );
-    assert!(has_key(&rt, "extension-card-acme.bill-audit-uninstall"), "uninstall stays");
+    assert!(
+        has_key(&rt, "extension-card-acme.bill-audit-uninstall"),
+        "uninstall stays"
+    );
 }
 
 #[test]
@@ -652,7 +758,10 @@ fn a_disabled_wapp_is_dimmed_like_a_mismatched_one() {
     // `const dimmed = apiMismatch || !wapp.enabled`) — the mismatch half is
     // pinned above; the enabled half dims the disabled card at the same
     // 60%, its uninstall still live (React dims, it does not disable).
-    let disabled = WappSummaryVm { enabled: false, ..wapp() };
+    let disabled = WappSummaryVm {
+        enabled: false,
+        ..wapp()
+    };
     let rt = page_runtime(vec![disabled], (1440.0, 900.0), true);
 
     let card = element(&rt, "extension-card-acme.bill-audit");
@@ -676,12 +785,16 @@ fn theme_only_cards_carry_the_hint_and_no_open_action() {
     click(&mut rt, "extension-filter-theme");
 
     assert_eq!(
-        element(&rt, "extension-card-acme.midnight-theme-hint").text.as_deref(),
+        element(&rt, "extension-card-acme.midnight-theme-hint")
+            .text
+            .as_deref(),
         Some(t("extensions.page.themeHint")),
         "the settings hint renders"
     );
     assert_eq!(
-        element(&rt, "extension-card-acme.midnight-badge-theme").label.as_deref(),
+        element(&rt, "extension-card-acme.midnight-badge-theme")
+            .label
+            .as_deref(),
         Some(t("extensions.page.themeBadge")),
         "the theme badge renders"
     );
@@ -702,7 +815,8 @@ fn the_open_action_switches_to_the_workspace_section() {
 
     click(&mut rt, "extension-card-acme.bill-audit-open");
     assert_eq!(
-        rt.state.active, Section::Workspace,
+        rt.state.active,
+        Section::WorkspacePages,
         "the Open press switches the window to the workspace"
     );
     assert!(
@@ -726,14 +840,20 @@ fn the_install_press_hands_the_t022_dialog_the_page_hosts() {
     // own suite (`install_wapp_dialog.rs`).
     let mut rt = page_runtime(vec![wapp()], (1440.0, 900.0), true);
 
-    assert!(!has_key(&rt, "install-wapp-dialog"), "the dialog starts closed");
+    assert!(
+        !has_key(&rt, "install-wapp-dialog"),
+        "the dialog starts closed"
+    );
     assert_eq!(
         element(&rt, "extension-install-button").label.as_deref(),
         Some(t("extensions.page.install")),
         "the install press carries its label"
     );
     click(&mut rt, "extension-install-button");
-    assert!(has_key(&rt, "install-wapp-dialog"), "the install press opened it");
+    assert!(
+        has_key(&rt, "install-wapp-dialog"),
+        "the install press opened it"
+    );
     assert!(
         rt.state.install_wapp_open,
         "the open press landed in the state"
@@ -744,8 +864,18 @@ fn the_install_press_hands_the_t022_dialog_the_page_hosts() {
 fn the_stock_extensions_install_button_keeps_the_primary_md_geometry_and_real_dialog() {
     for dark in [false, true] {
         let state = AppState::default();
-        let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env { system_dark: dark, scale: 1.0 });
-        rt.state.set_layout_size(SIDEBAR_RAIL_WIDTH_KEY, 40).unwrap();
+        let mut rt = Runtime::new(
+            state,
+            view,
+            (1440.0, 900.0),
+            Env {
+                system_dark: dark,
+                scale: 1.0,
+            },
+        );
+        rt.state
+            .set_layout_size(SIDEBAR_RAIL_WIDTH_KEY, 40)
+            .unwrap();
         rt.frame(0.0);
         // Exercise the mounted page and its honest stock-host failure branch.
         // Do not seed an installed list or pretend package installation works.
@@ -766,8 +896,10 @@ fn the_stock_extensions_install_button_keeps_the_primary_md_geometry_and_real_di
         let [lx, _, lw, _] = label.rect;
         assert!(near(y, header[1]) && near(h, 36.0) && near(x + w, header[0] + header[2]));
         assert!(near(gw, 16.0) && near(gh, 16.0) && near(gy, y + 10.0));
-        assert!(near(gx, x + 18.0) && near(lx, gx + gw + 8.0)
-                && near(x + w, lx + lw + 18.0), "18px pads around the actual icon and label");
+        assert!(
+            near(gx, x + 18.0) && near(lx, gx + gw + 8.0) && near(x + w, lx + lw + 18.0),
+            "18px pads around the actual icon and label"
+        );
         let theme = datazen_ui::ui::kit::kit(dark);
         assert_eq!(button.fill, theme.c.bg_accent);
         assert_eq!(label.text_color, Some(theme.c.submit_fg));
@@ -780,7 +912,10 @@ fn the_stock_extensions_install_button_keeps_the_primary_md_geometry_and_real_di
             rt.settle_all();
             rt.frame(1.0 / 60.0);
             assert!(rt.state.install_wapp_open && has_key(&rt, "install-wapp-dialog"));
-            assert!(has_key(&rt, "extension-install-picks"), "real package-select stage");
+            assert!(
+                has_key(&rt, "extension-install-picks"),
+                "real package-select stage"
+            );
             if dismiss_with_escape {
                 escape(&mut rt);
             } else {
@@ -791,7 +926,10 @@ fn the_stock_extensions_install_button_keeps_the_primary_md_geometry_and_real_di
             assert!(!rt.state.install_wapp_open && !has_key(&rt, "install-wapp-dialog"));
             assert_eq!(rt.state.active, Section::Wapps);
             assert!(has_key(&rt, "extension-page-error"));
-            assert!(rt.state.wapps.is_empty(), "Cancel/Escape does not claim an install");
+            assert!(
+                rt.state.wapps.is_empty(),
+                "Cancel/Escape does not claim an install"
+            );
         }
     }
 }
@@ -819,7 +957,10 @@ fn the_page_fits_both_window_sizes_and_both_themes() {
                 "the content column keeps React's max-w-5xl: {:?}",
                 content.rect
             );
-            for key in ["extension-card-acme.bill-audit", "extension-card-acme.midnight"] {
+            for key in [
+                "extension-card-acme.bill-audit",
+                "extension-card-acme.midnight",
+            ] {
                 let card = element(&rt, key);
                 assert!(
                     card.rect[0] >= -0.5 && card.rect[0] + card.rect[2] <= w + 0.5,
@@ -848,7 +989,10 @@ fn the_remove_confirm_fits_both_window_sizes_and_both_themes() {
                 state,
                 view,
                 (w, h),
-                Env { system_dark: dark, scale: 1.0 },
+                Env {
+                    system_dark: dark,
+                    scale: 1.0,
+                },
             );
             rt.frame(0.0);
             rt.frame(0.0);
@@ -892,7 +1036,9 @@ fn no_i18n_key_echoes_into_the_rendered_tree() {
         .filter(|e| !e.exiting)
         .filter(|e| {
             e.text.as_deref().is_some_and(|t| t.contains("extensions."))
-                || e.label.as_deref().is_some_and(|t| t.contains("extensions."))
+                || e.label
+                    .as_deref()
+                    .is_some_and(|t| t.contains("extensions."))
         })
         .map(|e| e.key.clone().unwrap_or_default())
         .collect::<Vec<_>>();

@@ -50,8 +50,11 @@ impl AppState {
     /// `("Wapp package", ["zip"])`), `tx.open_folder` for the directory
     /// pick, whose filters do not apply.
     pub fn begin_install_wapp_pick(&mut self, kind: WappPackageKind, tx: &mut Tx) {
-        if self.install_wapp_inspecting || self.install_wapp_installing
-            || (self.desktop.wapp_listing_is_read_only() && (kind != WappPackageKind::Zip || !self.desktop.supports_wapp_zip_review())) {
+        if self.install_wapp_inspecting
+            || self.install_wapp_installing
+            || (self.desktop.wapp_listing_is_read_only()
+                && (kind != WappPackageKind::Zip || !self.desktop.supports_wapp_zip_review()))
+        {
             // React: `if (inspecting || installing) return;`
             return;
         }
@@ -89,10 +92,15 @@ impl AppState {
         match result {
             Ok(None) => {}
             Ok(Some(path)) if self.desktop.supports_wapp_zip_review() => {
-                if self.desktop.begin_wapp_zip_review(self.install_wapp_epoch, path.into()) {
+                if self
+                    .desktop
+                    .begin_wapp_zip_review(self.install_wapp_epoch, path.into())
+                {
                     self.install_wapp_inspecting = true;
                 } else {
-                    self.install_wapp_inspect_failed(t("extensions.native.reviewFailed").to_owned());
+                    self.install_wapp_inspect_failed(
+                        t("extensions.native.reviewFailed").to_owned(),
+                    );
                 }
             }
             Ok(Some(_path)) => {
@@ -116,8 +124,14 @@ impl AppState {
         }
     }
 
-    pub(crate) fn deliver_wapp_review(&mut self, answer: datazen_ui_api::WappReviewDelivery) -> bool {
-        if !self.install_wapp_open || !self.install_wapp_inspecting || self.install_wapp_epoch != answer.epoch {
+    pub(crate) fn deliver_wapp_review(
+        &mut self,
+        answer: datazen_ui_api::WappReviewDelivery,
+    ) -> bool {
+        if !self.install_wapp_open
+            || !self.install_wapp_inspecting
+            || self.install_wapp_epoch != answer.epoch
+        {
             return false;
         }
         self.install_wapp_inspecting = false;
@@ -126,11 +140,16 @@ impl AppState {
                 pick_token: String::new(), // review never grants installation
                 package_label: p.label,
                 manifest: crate::views::WappManifestVm {
-                    name: p.name, version: p.version, author: p.author,
-                    description: p.description, permissions: p.permissions,
+                    name: p.name,
+                    version: p.version,
+                    author: p.author,
+                    description: p.description,
+                    permissions: p.permissions,
                 },
             }),
-            None => self.install_wapp_inspect_failed(t("extensions.native.reviewFailed").to_owned()),
+            None => {
+                self.install_wapp_inspect_failed(t("extensions.native.reviewFailed").to_owned())
+            }
         }
         true
     }
@@ -159,7 +178,12 @@ impl AppState {
     /// select step with the error showing there (`backToSelect()` then
     /// `setError(...)` in the catch).
     pub fn confirm_install_wapp(&mut self) {
-        if self.install_wapp_preview.as_ref().is_none_or(|p| p.pick_token.is_empty()) || self.install_wapp_installing {
+        if self
+            .install_wapp_preview
+            .as_ref()
+            .is_none_or(|p| p.pick_token.is_empty())
+            || self.install_wapp_installing
+        {
             // React: `if (!pickToken || !manifest || installing) return;`
             return;
         }
@@ -227,24 +251,34 @@ impl AppState {
         self.wapps_loaded = true;
         match delivery.result {
             Ok(wapps) => self.wapps_loaded(
-                wapps.into_iter().map(|wapp| WappSummaryVm {
-                    id: wapp.id,
-                    name: wapp.name,
-                    version: wapp.version,
-                    api_version: wapp.api_version,
-                    author: wapp.author,
-                    description: wapp.description,
-                    icon: wapp.icon,
-                    enabled: wapp.enabled,
-                    permissions: wapp.permissions.into_iter()
-                        .map(|permission| permission.as_str().to_owned()).collect(),
-                    pages: wapp.pages.into_iter().map(|page| WappPageSummaryVm {
-                        id: page.id,
-                        title: page.title,
-                        icon: page.icon,
-                    }).collect(),
-                    themes: wapp.themes.into_iter().map(|theme| theme.id).collect(),
-                }).collect(),
+                wapps
+                    .into_iter()
+                    .map(|wapp| WappSummaryVm {
+                        id: wapp.id,
+                        name: wapp.name,
+                        version: wapp.version,
+                        api_version: wapp.api_version,
+                        author: wapp.author,
+                        description: wapp.description,
+                        icon: wapp.icon,
+                        enabled: wapp.enabled,
+                        permissions: wapp
+                            .permissions
+                            .into_iter()
+                            .map(|permission| permission.as_str().to_owned())
+                            .collect(),
+                        pages: wapp
+                            .pages
+                            .into_iter()
+                            .map(|page| WappPageSummaryVm {
+                                id: page.id,
+                                title: page.title,
+                                icon: page.icon,
+                            })
+                            .collect(),
+                        themes: wapp.themes.into_iter().map(|theme| theme.id).collect(),
+                    })
+                    .collect(),
             ),
             Err(problem) => self.wapps_list_problem = Some(problem),
         }
@@ -375,11 +409,9 @@ impl AppState {
     /// `openWappPage` (`windows/workspace/workspacePages.ts:76-83`): resolve
     /// the wapp (enabled, with pages — the first page the tab would carry),
     /// then the host switch the caller makes of the answer
-    /// (`onOpenInWorkspace()` → the workspace mode). The workspace tab the
-    /// resolve opens (`workspaceTabKey(wappId, pageId)` keyed, with the
-    /// page's title/icon/version) is the workspace-tabs seam — this build's
-    /// workspace carries table/query tabs only, so the switch lands without
-    /// it and the resolve's gate still refuses a disabled or page-less wapp.
+    /// (`onOpenInWorkspace()` → the workspace mode). The native host's
+    /// extension listing is read-only, so only a host that offers the
+    /// action can navigate here from an enabled extension.
     pub fn open_wapp_page(&mut self, wapp_id: &str) -> bool {
         if self.desktop.wapp_listing_is_read_only() {
             return false;
@@ -390,10 +422,7 @@ impl AppState {
         if !wapp.enabled || wapp.pages.is_empty() {
             return false;
         }
-        // The first page exists by the gate above; the tab it would open is
-        // the seam's payload (the page's id and title).
-        let _ = wapp.pages.first();
-        self.select(Section::Workspace);
+        self.select(Section::WorkspacePages);
         true
     }
 

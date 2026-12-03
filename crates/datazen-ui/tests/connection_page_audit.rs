@@ -66,7 +66,12 @@ fn the_port_keeps_the_contract_key_families_composed() {
     rt.invalidate();
     rt.frame(0.0);
     let keys = key_set(&rt);
-    for key in ["tab-strip", "content-toolbar", "datazen-page", "content-status-bar"] {
+    for key in [
+        "tab-strip",
+        "content-toolbar",
+        "datazen-page",
+        "content-status-bar",
+    ] {
         assert!(
             keys.contains(key),
             "Workspace contract key {key:?} is missing: {keys:?}"
@@ -74,12 +79,10 @@ fn the_port_keeps_the_contract_key_families_composed() {
     }
 }
 
-/// The tab strip is a Workspace-only mount (React ContentView). Assert both
-/// sides of that branch through observable keys, using an explicit invalidate
-/// and a second frame after the rail press so the observation cannot trail the
-/// state change.
+/// Database tabs appear after opening database content and stay out of
+/// Workspace mode.
 #[test]
-fn the_tab_strip_mounts_only_on_workspace_after_the_port() {
+fn the_database_tab_strip_stays_in_databases() {
     let mut rt = runtime();
     rt.frame(0.0);
     let keys = key_set(&rt);
@@ -88,11 +91,7 @@ fn the_tab_strip_mounts_only_on_workspace_after_the_port() {
         "Connections has no tab strip: {keys:?}"
     );
 
-    let (x, y) = rt
-        .find(&format!("rail-{}", Section::Workspace.key()))
-        .expect("workspace rail item");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
+    rt.state.open_query_tab("Query").expect("query tab");
     rt.invalidate();
     rt.frame(0.0);
     rt.frame(0.0);
@@ -100,7 +99,7 @@ fn the_tab_strip_mounts_only_on_workspace_after_the_port() {
     let keys = key_set(&rt);
     assert!(
         keys.contains("tab-strip") && !keys.contains("tab-strip-absent"),
-        "Workspace mounts the tab strip: {keys:?}"
+        "opening a database query mounts the tab strip: {keys:?}"
     );
 }
 
@@ -157,8 +156,7 @@ fn the_composed_page_fills_both_windows_in_both_themes() {
             // ElementInfo.rect is [x, y, w, h]; the right edge is x + w.
             let root = by_key("datazen-root");
             assert!(
-                root.rect[0].abs() <= 0.5
-                    && (root.rect[0] + root.rect[2] - width).abs() <= 0.5,
+                root.rect[0].abs() <= 0.5 && (root.rect[0] + root.rect[2] - width).abs() <= 0.5,
                 "{width}x{height} dark={dark}: root {:?} does not span the window",
                 root.rect
             );
@@ -177,8 +175,7 @@ fn the_composed_page_fills_both_windows_in_both_themes() {
 
             let body = by_key("datazen-body");
             assert!(
-                body.rect[0].abs() <= 0.5
-                    && (body.rect[0] + body.rect[2] - width).abs() <= 0.5,
+                body.rect[0].abs() <= 0.5 && (body.rect[0] + body.rect[2] - width).abs() <= 0.5,
                 "{width}x{height} dark={dark}: body {:?} does not span the window",
                 body.rect
             );
