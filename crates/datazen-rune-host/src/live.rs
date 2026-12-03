@@ -617,6 +617,7 @@ struct QueuedSqlOwner {
 enum QueuedSqlAdmission {
     Legacy,
     ExactSql(Option<QueuedSqlOwner>),
+    ExactAsk { owner: QueuedSqlOwner, default_database: String },
     Unavailable,
 }
 
@@ -674,6 +675,10 @@ impl QueuedSqlAdmission {
             Self::ExactSql(expected) => live
                 .lock()
                 .is_ok_and(|session| &Self::snapshot(&session) == expected),
+            Self::ExactAsk { owner, default_database } => live.lock().is_ok_and(|session| {
+                Self::snapshot(&session).as_ref() == Some(owner)
+                    && session.database.as_ref() == Some(default_database)
+            }),
         }
     }
 }
@@ -5678,6 +5683,40 @@ impl DesktopAdapter for LiveAdapter {
         self.enqueue_query(generation, sql, script, Some(target), Some(owner), session)
     }
 
+    fn begin_native_query_ask(
+        &mut self,
+        generation: u32,
+        sql: String,
+        target: datazen_ui_api::NativeQueryDatabase,
+        attachment: datazen_ui_api::native_navigator_objects::Attachment,
+        script: bool,
+    ) -> bool {
+        let (target, owner, admission) = {
+            let Ok(live) = self.session.lock() else { return false; };
+            if navigator_objects::attachment(&live).as_ref() != Some(&attachment) {
+                return false;
+            }
+            let (Some(snapshot), Some(default_database)) =
+                (QueuedSqlAdmission::snapshot(&live), live.database.clone())
+            else { return false; };
+            let (target, owner) = if live.allows_query_database(&target) {
+                (Some(target), Some(ScopedQueryOwner { session_generation: live.generation }))
+            } else if live.query_databases.is_none()
+                && live.connection.as_deref() == Some(target.connection_id.as_str())
+                && live.database.as_deref() == Some(target.database.as_str())
+            {
+                // No picker scope: use exactly the original attached handle;
+                // never reroute to another database or construct a default.
+                (None, None)
+            } else {
+                return false;
+            };
+            let admission = QueuedSqlAdmission::ExactAsk { owner: snapshot, default_database };
+            (target, owner, admission)
+        };
+        self.enqueue_query(generation, sql, script, target, owner, admission)
+    }
+
     fn supports_native_explain(&self) -> bool {
         self.session
             .lock()
@@ -7763,6 +7802,35 @@ mod tests {
         *live.lock().unwrap() = LiveSession::default();
         assert!(!baseline.allows(&live));
         assert!(QueuedSqlAdmission::ExactSql(None).allows(&live));
+    }
+
+    #[test]
+    fn run_ask_job_rejects_changed_default_database_and_same_id_successor() {
+        let registry = host_registry();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let driver = runtime.block_on(registry.get(&"sqlite".into())).unwrap();
+        // No actual connection or SQL. Only the queued owner identity is modeled.
+        let session = |db: &str, pool: &str| LiveSession {
+            connection: Some("fixture".into()),
+            database: Some(db.into()),
+            generation: 9,
+            driver: Some(Arc::clone(&driver)),
+            handle: Some(ConnectionHandle { id: "fixed-id".into(), pool_id: pool.into() }),
+            ..LiveSession::default()
+        };
+        let live = Mutex::new(session("main", "first"));
+        let owner = QueuedSqlAdmission::snapshot(&live.lock().unwrap()).unwrap();
+        let admission = QueuedSqlAdmission::ExactAsk { owner, default_database: "main".into() };
+        assert!(admission.allows(&live));
+        *live.lock().unwrap() = session("other", "first");
+        assert!(!admission.allows(&live));
+        *live.lock().unwrap() = session("main", "successor");
+        assert!(!admission.allows(&live));
+        *live.lock().unwrap() = LiveSession::default();
+        assert!(!admission.allows(&live));
     }
 
     fn temp_dir(tag: &str) -> PathBuf {

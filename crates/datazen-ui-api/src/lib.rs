@@ -2999,6 +2999,19 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// Submit ordinary Run's Ask decision only for its originally captured
+    /// live attachment and physical database. Unavailable adapters refuse.
+    fn begin_native_query_ask(
+        &mut self,
+        _generation: u32,
+        _sql: String,
+        _target: NativeQueryDatabase,
+        _attachment: native_navigator_objects::Attachment,
+        _script: bool,
+    ) -> bool {
+        false
+    }
+
     fn supports_native_explain(&self) -> bool {
         false
     }

@@ -829,6 +829,14 @@ impl AppState {
     /// Run the entire document explicitly. Plain Run and its keyboard
     /// shortcut still use only the selected/caret statement.
     pub fn run_query_script(&mut self) {
+        self.run_query_script_with_owner(None);
+    }
+
+    pub(crate) fn run_query_ask_script(&mut self, owner: crate::query_editor_tabs::execution_ask::AskOwner) {
+        self.run_query_script_with_owner(Some(owner));
+    }
+
+    fn run_query_script_with_owner(&mut self, ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>) {
         if self.connect_loading.is_some() || !self.desktop.supports_native_query_script() {
             return;
         }
@@ -850,7 +858,9 @@ impl AppState {
         let sql = self.sql.doc().to_owned();
         let generation = self.next_query_generation();
         self.query_database_picker_tab = None;
-        let started = if let Some(target) = self.query_database_target() {
+        let started = if let Some(owner) = ask_owner {
+            self.desktop.begin_native_query_ask(generation, sql.clone(), owner.target, owner.attachment, true)
+        } else if let Some(target) = self.query_database_target() {
             self.desktop
                 .begin_native_query_at(generation, sql.clone(), target, true)
         } else {
@@ -938,14 +948,15 @@ impl AppState {
     /// remain; unpinned prior tabs are kept for switching). A synchronous
     /// failure restores the previously selected result so the UI stays as it was.
     pub fn run_query(&mut self) {
-        self.run_query_with_canonical_policy(false);
+        self.run_query_with_owner(None);
     }
 
-    pub(crate) fn run_query_ask_canonical(&mut self) {
-        self.run_query_with_canonical_policy(true);
+    pub(crate) fn run_query_ask_canonical(&mut self, owner: crate::query_editor_tabs::execution_ask::AskOwner) {
+        self.run_query_with_owner(Some(owner));
     }
 
-    fn run_query_with_canonical_policy(&mut self, canonical_only: bool) {
+    fn run_query_with_owner(&mut self, ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>) {
+        let canonical_only = ask_owner.is_some();
         if self.connect_loading.is_some() || !self.bind_query_editor_for_execution() {
             return;
         }
@@ -992,7 +1003,9 @@ impl AppState {
         // delivery lands (dropped when its generation went stale, as in Q5).
         self.query_database_picker_tab = None;
         let target = self.query_database_target();
-        let started = if let Some(target) = target.as_ref() {
+        let started = if let Some(owner) = ask_owner {
+            self.desktop.begin_native_query_ask(generation, sql.clone(), owner.target, owner.attachment, false)
+        } else if let Some(target) = target.as_ref() {
             self.desktop
                 .begin_native_query_at(generation, sql.clone(), target.clone(), false)
         } else {
@@ -1013,7 +1026,7 @@ impl AppState {
             }
             return;
         }
-        if target.is_some() || native {
+        if canonical_only || target.is_some() || native {
             // A Native worker can reject an otherwise supported request
             // (e.g. the channel closed). Never report demo execution in
             // place of the declined live command.

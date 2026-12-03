@@ -22,6 +22,25 @@ pub(crate) fn canonical_ranges(
     }
 }
 
+pub(super) fn supports_exact_ranges(result: Option<Result<Vec<Range<usize>>, String>>) -> bool {
+    matches!(result, Some(Ok(ranges)) if ranges.is_empty())
+}
+
+/// Label only the non-whitespace portion; never change the canonical SQL range.
+pub(super) fn display_lines(doc: &str, range: Range<usize>) -> Option<(u32, u32)> {
+    let raw = doc.get(range.clone())?;
+    let left = raw.len() - raw.trim_start().len();
+    let right = raw.trim_end().len();
+    if left >= right {
+        return None;
+    }
+    let line = |offset| {
+        u32::try_from(doc[..offset].bytes().filter(|&b| b == b'\n').count())
+            .ok()?.checked_add(1)
+    };
+    Some((line(range.start + left)?, line(range.start + right)?))
+}
+
 fn valid_ranges(doc: &str, ranges: &[Range<usize>]) -> bool {
     let mut end = 0;
     for r in ranges {
@@ -97,6 +116,30 @@ mod tests {
         assert!(plan(sql, &[0..9, 14..sql.len()], 1).is_err());
         assert!(plan(sql, &[0..14, 13..sql.len()], 1).is_err());
         assert!(plan(sql, &[0..14, 15..99], 1).is_err());
+    }
+
+    #[test]
+    fn ask_requires_a_positive_empty_nonexecuting_resolver_witness() {
+        assert!(supports_exact_ranges(Some(Ok(vec![]))));
+        assert!(!supports_exact_ranges(None));
+        assert!(!supports_exact_ranges(Some(Err("unavailable".into()))));
+        assert!(!supports_exact_ranges(Some(Ok(vec![0..1]))));
+    }
+
+    #[test]
+    fn display_lines_ignore_trimmed_lf_and_crlf_without_moving_utf8_anchors() {
+        let d = "SELECT 17;\r\n  SELECT '窗'; \r\n\r\n SELECT '多\n行'  \r\n";
+        let mut spans = d.match_indices(';').map(|(i,_)| i);
+        let p = spans.next().unwrap();
+        let q = spans.next().unwrap();
+        assert_eq!(display_lines(d, 0..p), Some((1, 1)));
+        assert_eq!(display_lines(d, p + 1..q), Some((2, 2)));
+        assert_eq!(display_lines(d, q + 1..d.len()), Some((4, 5)));
+        assert_eq!(display_lines(d, p + 1..p + 3), None);
+        let multibyte = d.find('窗').unwrap();
+        assert_eq!(display_lines(d, multibyte + 1..q), None);
+        let lf = "SELECT 17;\nSELECT 29;";
+        assert_eq!(display_lines(lf, 10..20), Some((2, 2)));
     }
 
     #[test]
