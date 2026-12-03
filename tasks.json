@@ -13343,7 +13343,14 @@
         "2edf52b-r24-mounted-home-history-private-memory-copy",
         "37b8e5a2-react5fc-r24-global-history-search-reset-escape"
       ],
-      "notes": "Mounted twice by responsive/variant home; clear confirmation inline within this dialog, not extra 历史发布版的主页 View All 已实际打开全局历史，验证已有数据、筛选、退出和重开；空态、失败、分页和同状态布局仍未验收。 加入四组同状态初始对照：高度与真实操作仍有差距；后续调高度不是补齐命令，状态不变。 17c 四组复拍验证新高度，窄窗剩 4px；React 真实全局历史操作仍待接线。 实测 201 条的截断提示与搜索；按现有只读路径描述，不把缺少真实操作写成已验。 单个实际 Rust 挂载用例 1/1，通过真实文件仓库的首页 View All 历史入口。鼠标复制、Tab 到对应行后 Enter 各自复制完全相同的原始 SQL（含 Unicode/首尾空白）；Escape 关闭不复制。历史和配置不写，不创建或访问数据库。仅进程内测试剪贴板，未触碰操作系统剪贴板；不包含其他历史动作、被抢占情况或 R24 整体验收。"
+      "notes": "Mounted twice by responsive/variant home; clear confirmation inline within this dialog, not extra 历史发布版的主页 View All 已实际打开全局历史，验证已有数据、筛选、退出和重开；空态、失败、分页和同状态布局仍未验收。 加入四组同状态初始对照：高度与真实操作仍有差距；后续调高度不是补齐命令，状态不变。 17c 四组复拍验证新高度，窄窗剩 4px；React 真实全局历史操作仍待接线。 实测 201 条的截断提示与搜索；按现有只读路径描述，不把缺少真实操作写成已验。 单个实际 Rust 挂载用例 1/1，通过真实文件仓库的首页 View All 历史入口。鼠标复制、Tab 到对应行后 Enter 各自复制完全相同的原始 SQL（含 Unicode/首尾空白）；Escape 关闭不复制。历史和配置不写，不创建或访问数据库。仅进程内测试剪贴板，未触碰操作系统剪贴板；不包含其他历史动作、被抢占情况或 R24 整体验收。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "global-history-linux-verification",
+          "scope": "Complete the full R24 Global Query History dialog in Light only from real Connections Home View All in Native and pinned React. Match wide/narrow layout, filter/search and list limits, populated/empty/read error, exposed row and selection/export controls, inline clear review/Cancel/Confirm and keyboard/focus restoration; use only disposable history files and an isolated picker, never execute opened SQL or mutate a real profile. Excludes worksheet Query.history, Query execution, O04, R03, Data Cleanup R72 and Dark."
+        }
+      }
     },
     {
       "id": "R25",
