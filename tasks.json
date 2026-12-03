@@ -11539,6 +11539,18 @@
       "viewport": "960x640",
       "actualCutsPerTheme": 4,
       "scope": "Cloud Linux Native 浅深各四项，隔离的真实只读 SQLite 双工作表。焦点在编辑器时，Mod+] 仅给连续选中的两行各加两个空格；未缩进止于选区边界的第三行。一次 Undo 恢复原稿、选区及编辑器焦点；另一标签的中文草稿不受影响。没有执行 SQL、生成结果或历史，合成数据库未改。仅已核对兼容路径的诊断构建，未验证 React、软换行、IME、其他键位、正式包或整个编辑器。"
+    },
+    "linux-e342931-settings-max-results-keyboard-preset-restart": {
+      "exactTask": "SET.browsing",
+      "statusScope": "linux_native_diagnostic_max_results_keyboard_restart_only",
+      "candidateProductCommit": "e342931d3234582cbf9231a9ceb0e6e3b312d1cb",
+      "validatedClaimCommit": "63965603f99e3c751251e6393fe071764b3d82dd",
+      "linuxDiagnosticELFSHA256": "c73d421e72e0063bdb2ced84839abb4df0d0dd372bb8948581e24e9505da181b",
+      "darkReceiptSHA256": "d43964891921804872d74e61b906738bd8e995561f0da53603a7c272883e074d",
+      "lightReceiptSHA256": "4faa60da59c507955960e3ab7ad80ec585e042128b1815957ada8087ff87b90a",
+      "viewport": "960x640",
+      "actualCutsPerTheme": 5,
+      "scope": "Cloud Linux Native 浅色、深色各五项通过。真实 Settings → Data Browsing 的 Max Results 可获得键盘焦点，以 Enter 打开选择器而不写设置；Escape 精确回焦且不写；键盘选择 2000 替代 1000 后只保存对应偏好，重启显示 2000。仅隔离合成设置和兼容诊断构建，未执行 SQL；不证明运行上限、React 对照、其他设置或整个页面通过。"
     }
   },
   "tasks": [
@@ -12411,16 +12423,10 @@
         "linux-49aa726-held-settings-browsing-row-count-keyboard-persistence",
         "linux-1e000-settings-default-table-sort-return-cancel-persistence",
         "8ca698e9-set-browsing-default-table-sort-open-cancel",
-        "linux-78ace76-settings-grid-density-dark-light-keyboard-restart"
+        "linux-78ace76-settings-grid-density-dark-light-keyboard-restart",
+        "linux-e342931-settings-max-results-keyboard-preset-restart"
       ],
-      "notes": "Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "settings-linux-verification",
-          "scope": "Verify the Settings Data Browsing Max Results chooser on Cloud Linux: focused keyboard open, Escape with no write, choose one preset, and restart persistence in a synthetic profile. Excludes Grid Density, all other settings, and SQL execution."
-        }
-      }
+      "notes": "Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。"
     },
     {
       "id": "SET.editor",
@@ -13401,7 +13407,14 @@
       "evidence": [
         "linux-b3d5613-r28-ordinary-run-sqlite-light-dark-react-pair"
       ],
-      "notes": "Mounted conditional"
+      "notes": "Mounted conditional",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "query-linux-verification",
+          "scope": "Complete R28 Ask dialog acceptance on Cloud Linux against pinned React: matched wide and narrow Light/Dark layouts, actual ordinary Run entry, full keyboard and dismissal controls, prepare/normal and applicable error or permission states, stale-owner rejection, single submit, and opener focus. Track parent execution-strategy and persistence differences separately without assuming whole-row parity."
+        }
+      }
     },
     {
       "id": "R29",
