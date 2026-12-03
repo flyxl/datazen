@@ -224,7 +224,11 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
     /// Build into the app's layer. A closed dialog mounts nothing (the base's
     /// rule, matching `rune_kit::Dialog`).
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
-        let k = kit(dark);
+        let mut appearance = kit(dark).clone();
+        appearance.c.bg_base = appearance.c.surface_weak;
+        appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
+        appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
+        let k = &appearance;
         let statements = self.statements();
         let has_error = self.error.is_some_and(|message| !message.is_empty());
         let has_preview = self.preview.is_some();
@@ -232,21 +236,21 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         let mut dialog = Dialog::new(ROOT_KEY, t("filter.previewSqlTitle"))
             .open(self.open)
             .open_epoch(self.open_epoch)
-            .width(640.0)
+            .width(576.0)
             .fit()
             .body_max_height(BODY_MAX_HEIGHT)
             .description(t("filter.previewSqlDescription"))
-            .header_pad((20.0, 14.0))
-            .body_pad((20.0, 14.0))
-            .footer_pad((20.0, 12.0))
-            .footer_height(56.0);
+            .header_pad((21.0, 18.0))
+            .body_pad((21.0, 17.0))
+            .footer_pad((21.0, 12.0))
+            .footer_height(61.0);
 
         // React renders the error banner independently of the statements, so a
         // stale preview would still be shown next to a fresh failure.
         if has_error {
             let banner = Banner::new("filter-sql-preview-error", self.error.unwrap_or_default())
                 .variant(BannerVariant::Boxed)
-                .build(&k)
+                .build(k)
                 .unwrap_or_else(|| col().key("filter-sql-preview-error"));
             dialog = dialog.child(banner);
         }
@@ -255,7 +259,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         for statement in &statements {
             let label = text(statement.label.clone())
                 .key(format!("{}-label", statement.key))
-                .font(k.ty.text_xsmall)
+                .font(rune::TextStyle::new(12.0, 500.0).lh(16.0))
                 .color(k.c.text_muted);
             // `<pre className="max-h-48 overflow-auto ... whitespace-pre-wrap
             // break-words">`: monospace, selectable, wrapping, capped and
@@ -266,15 +270,15 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
                 .min_w(0.0)
                 .max_h(PRE_MAX_HEIGHT)
                 .scroll(ScrollSpec { stick_bottom: false })
-                .radius(k.radius.sm)
-                .fill(k.c.layer_01)
+                .radius(9.0)
+                .fill(k.c.surface_weak)
                 .border(1.0, k.c.border_muted)
-                .px(12.0)
-                .py(8.0)
+                .px(13.0)
+                .py(9.0)
                 .child(
                     text(statement.sql.clone())
                         .key(format!("{}-text", statement.key))
-                        .font(k.ty.mono)
+                        .font(k.ty.mono.lh(16.0))
                         .color(k.c.text_base)
                         .selectable(true)
                         .wrap_anywhere(),
@@ -308,9 +312,17 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         dialog = dialog.child(body);
 
         // Footer, React order: secondary Close then primary Copy.
-        let mut close = Button::new(t("common.close"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Regular).build(&k).key("filter-sql-preview-close");
+        let footer_button = |label: &str, variant| {
+            let label = label.to_owned();
+            Button::new(label.clone())
+                .variant(variant)
+                .control_size(ControlSize::Large)
+                .label_with(move |_, ink| {
+                    text(label).key("label").font(rune::TextStyle::new(13.0, 600.0).lh(20.0)).color(ink)
+                })
+        };
+        let mut close = footer_button(t("common.close"), ButtonVariant::Outline)
+            .build(k).key("filter-sql-preview-close").h(36.0).px(18.0).radius(9.0);
         if let Some(handler) = self.on_close.clone() {
             let pointer = handler.clone();
             close = crate::ui::dialog::focused_enter(
@@ -325,13 +337,12 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             t("common.copy")
         };
         let glyph = if self.copied { &ICON_CHECK } else { &ICON_COPY };
-        let copy = Button::new(label)
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Regular)
+        let copy = footer_button(label, ButtonVariant::Submit)
             .icon(glyph)
             .disabled(!has_preview)
-            .build(&k)
-            .key("filter-sql-preview-copy");
+            .build(k)
+            .key("filter-sql-preview-copy")
+            .h(36.0).px(18.0).gap(8.0).radius(9.0);
         let mut copy = copy;
         if has_preview {
             let composed = self.copy_all_text();
@@ -360,6 +371,6 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
                 handler(s, tx);
             }
         });
-        dialog.build(&k, layer);
+        dialog.build(k, layer);
     }
 }

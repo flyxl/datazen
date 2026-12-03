@@ -185,3 +185,29 @@ fn settings_nav_is_tabbable_with_dom_button_activation() {
     settle(&mut rt);
     assert_eq!(rt.state.settings_section(), "editor");
 }
+
+#[test]
+fn settings_back_returns_keyboard_focus_to_the_settings_rail() {
+    use rune::{Key, KeyEvent, Mods};
+
+    let mut rt = runtime();
+    rt.state.open_settings(Some("editor"));
+    settle(&mut rt);
+    let focused = |rt: &Runtime<AppState>, key: &str| {
+        rt.elements().into_iter().any(|node| {
+            !node.exiting && node.focused && node.focus_visible && node.key.as_deref() == Some(key)
+        })
+    };
+    for _ in 0..48 {
+        if focused(&rt, "settings-back") {
+            break;
+        }
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        settle(&mut rt);
+    }
+    assert!(focused(&rt, "settings-back"));
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    settle(&mut rt);
+    assert_eq!(rt.state.active, Section::Connections);
+    assert!(focused(&rt, "rail-settings"));
+}

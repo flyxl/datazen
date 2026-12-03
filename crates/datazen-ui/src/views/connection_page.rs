@@ -51,7 +51,7 @@ use crate::types::Section;
 use crate::views::appearance_section::ThemeMode;
 use datazen_ui_api::WorkspaceApi;
 use rune::tok::{self, type_};
-use rune::{col, row, text, Cx, El};
+use rune::{col, row, text, Cx, El, Tx};
 
 /// Title band height, matching the native `Titlebar` chrome and the old
 /// `app::TITLEBAR_HEIGHT`. The port owns its own geometry now.
@@ -371,7 +371,11 @@ fn connection_titlebar(
     // React shows the back arrow only on the settings view. Rune's settings is
     // a Section, so the same control appears when that Section is active.
     if state.active == Section::Settings {
-        left = left.child(
+        let back = |state: &mut AppState, tx: &mut Tx| {
+            state.leave_settings();
+            tx.focus("rail-settings", tx.by_keys() || tx.focus_visible());
+        };
+        left = left.child(crate::ui::dialog::focused_enter(
             row()
                 .key("settings-back")
                 .h(28.0)
@@ -383,14 +387,16 @@ fn connection_titlebar(
                 .role("button")
                 .label(t("common.back"))
                 .focusable(true)
-                .on_press(AppState::leave_settings)
+                .on_press_tx(back)
                 .child(
                     rune::icon(&crate::icons::ICON_ARROW_LEFT, 16.0)
                         .key("settings-back-icon")
                         .color(c.fg_secondary)
                         .group_color(c.fg),
                 ),
-        );
+            "settings-back".to_owned(),
+            back,
+        ));
     }
     left = left.child(super::shell_menu::titlebar_menu(state, dark, layer));
 

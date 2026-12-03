@@ -280,6 +280,10 @@ class ConnectionLandingJourney:
                               key(3.2, "Escape")], until=4.3)
         self.assertFalse(visible(cancel, key="navigator-rename-group-dialog"))
         self.assertEqual(self.store.read_bytes(), untouched)
+        self.assertTrue(any(
+            node.get("key") == row("old") and node.get("focused") and not node.get("exiting")
+            for node in cancel["elements"]
+        ), "cancelling a rename returns focus to the original group")
 
         create = self.replay([tap(.8, "navigator-new-group"),
                               *fill(1.6, "navigator-new-group-dialog-input", " new "),
@@ -296,6 +300,10 @@ class ConnectionLandingJourney:
                                tap(3.6, "navigator-rename-group-dialog-ok")], until=4.6)
         self.assertFalse(visible(renamed, key=row("old")))
         self.expect_rendered(renamed, key=row("new"))
+        self.assertTrue(any(
+            node.get("key") == row("new") and node.get("focused") and not node.get("exiting")
+            for node in renamed["elements"]
+        ), "renaming into an existing group moves focus to the surviving group")
         document["groups"] = ["new", "unrelated"]
         document["connections"][0]["group"] = "new"
         self.assertEqual(json.loads(self.store.read_bytes()), document)

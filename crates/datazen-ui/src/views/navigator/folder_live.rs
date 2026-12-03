@@ -209,6 +209,26 @@ fn cancel_ungrouped_create(state: &mut AppState, token: &str, tx: &mut Tx) {
     }
 }
 
+fn rename_with_focus(state: &mut AppState, event: Action, token: &str, tx: &mut Tx) {
+    if !owner_current(state) || state.native_folders.token.as_deref() != Some(token) {
+        return;
+    }
+    let name = match &event {
+        Action::RenameGroup { new, .. } => new.clone(),
+        Action::CloseRename => {
+            let Some(name) = state.native_folders.vm.renaming_group.clone() else { return };
+            name
+        }
+        _ => return,
+    };
+    let focus_in_dialog = tx.focused().is_none_or(|key|
+        key == "input" || key.starts_with("navigator-rename-group-dialog"));
+    action(state, event, token);
+    if focus_in_dialog && state.native_folders.token.is_none() {
+        tx.focus(row_key(&name), tx.by_keys() || tx.focus_visible());
+    }
+}
+
 pub(crate) fn mount(s:&AppState, dark:bool, layer:&mut Vec<El>) {
     if !owner_current(s) { return; }
     if let Some((target,point,serial)) = &s.native_folders.menu {
@@ -259,11 +279,13 @@ pub(crate) fn mount(s:&AppState, dark:bool, layer:&mut Vec<El>) {
             Rc::new(move |state: &mut AppState, tx: &mut Tx| cancel_ungrouped_create(state, &token, tx))
                 as navigator_dialogs::DismissTx<AppState>
         });
-        navigator_dialogs::build_report_with_new_group_dismiss(&s.native_folders.vm,
+        let rename_token = token.clone();
+        navigator_dialogs::build_report_with_folder_focus(&s.native_folders.vm,
             Some(Rc::new(|s: &mut AppState| &mut s.native_folders.vm.new_group_name)),
             Some(Rc::new(|s: &mut AppState| &mut s.native_folders.vm.rename_value)), None,
             Some(Rc::new(move |s,event| action(s,event,&token))), &[], dark, layer,
-            s.native_folders.error.then(|| t("navigator.folder.changed")), dismiss);
+            s.native_folders.error.then(|| t("navigator.folder.changed")), dismiss,
+            Some(Rc::new(move |state, tx, event| rename_with_focus(state, event, &rename_token, tx))));
     }
 }
 

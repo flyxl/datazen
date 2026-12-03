@@ -203,7 +203,11 @@ class QueryShortcutJourneys(native.NativeJourneys):
         modal = [*choose, chord(5.9, "s"), key(6.65, "Enter"), chord(7.0, "n"), chord(7.2, "s")]
         waiting = self.replay(modal, until=8)
         self.expect_rendered(waiting, key=FAVORITE)
-        self.expect_rendered(waiting, key="query-favorite-sql", text=sql.strip())
+        preview = node(waiting, "query-favorite-sql")
+        # The preview follows React's whitespace layout. Its accessible
+        # label and the persisted favorite keep the original SQL spacing.
+        self.assertEqual(preview["text"], "select 1; SELECT '保存' AS marker;")
+        self.assertEqual(preview["label"], sql.strip())
         title_path = node(waiting, FAVORITE_TITLE)["path"] + "/"
         self.assertTrue(any(row.get("focused") and row["path"].startswith(title_path)
                             for row in waiting["elements"]))
