@@ -146,7 +146,9 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .on_paste(|state: &mut AppState, text, tx| {
             // Same routing as the React page's focused editor/grid: an OS paste
             // lands here when no platform text field owns the focus.
-            if state.active != Section::Workspace {
+            // A focused ER text field receives its own paste before
+            // this window fallback. Never lend that fallback to a hidden tab.
+            if state.active != Section::Workspace || state.database_row_er_foreground() {
                 return;
             }
             if !query_selected(state) && state.grid.has_page() && state.grid.is_editable() {
