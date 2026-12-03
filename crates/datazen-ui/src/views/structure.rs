@@ -154,7 +154,36 @@ fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
     state.er_zoom = viewport.zoom;
 }
 
+fn er_ready_empty(state: &AppState, database: &str, schema: &str) -> bool {
+    state.desktop_connection.is_some()
+        && state.connect_loading.is_none()
+        && state.er_schema.as_ref().is_some_and(|(db, name)| db == database && name == schema)
+        && state.desktop_catalog.as_ref()
+            .and_then(|catalog| catalog.databases.iter().find(|db| db.name == database))
+            .and_then(|db| db.schemas.iter().find(|entry| entry.name == schema))
+            .is_some_and(|entry| entry.tables.is_empty())
+        && !super::er::metadata::pending(state)
+        && super::er::metadata::current(state, &[])
+}
+
+fn er_close_button(theme: tok::Theme) -> El {
+    let action = |state: &mut AppState, tx: &mut Tx| state.close_er_with_focus(tx);
+    let el = row().key("er-close").h(24.0).px(8.0).center_y().radius(6.0).fill(theme.control_off)
+        .role("button").focusable(true).label(t("common.close").to_owned())
+        .child(text("×").font(type_::LABEL).color(theme.text))
+        .on_press_tx(action);
+    crate::ui::dialog::focused_enter(el, "er-close".into(), action)
+}
+
 pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme, dark: bool) -> El {
+    if er_ready_empty(state, database, schema) {
+        return col().key("er-page").w_full().grow(1.0).min_h(0.0)
+            .child(col().key("er-empty-schema").w_full().grow(1.0).min_h(0.0).center()
+                .child(text(t("erDiagram.noTables")).key("er-empty-schema-label")
+                    .font(type_::LABEL).color(theme.text_secondary)))
+            .child(row().key("er-empty-close-holder").pin(None, Some(12.0), Some(12.0), None)
+                .child(er_close_button(theme)));
+    }
     let (graph, table_count, relationship_count, ready, relation_caption_help, routes) = er_graph(state, database, schema);
     // React dims, rather than hides: neighbors and their valid declared
     // relationships remain understandable. Search paint does not own an edge
@@ -293,7 +322,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             .child(stats_separator())
             .child(text(relationship_count).key("er-relationship-count")
                 .font(type_::LABEL).color(theme.text_secondary))
-            .child(er_button("er-close", "×", t("common.close"), theme, AppState::close_er)))
+            .child(er_close_button(theme)))
         .child(col().key("er-viewport-controls").pin(Some(12.0), None, None, Some(12.0))
             .gap(1.0).radius(6.0).fill(theme.card)
             .child(er_button("er-diagram-zoom-in", "+", t("erDiagram.zoomIn"), theme, |s| {

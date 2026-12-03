@@ -84,9 +84,6 @@ impl AppState {
     /// Open the ER diagram for the current schema: the selected table's schema,
     /// else the first.
     pub fn open_er(&mut self) {
-        self.er_open_menu.close();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.er_native_export.clear();
         let catalog = self.catalog();
         let bound = self.selected_bound_table();
         let database = if let Some(owner) = bound {
@@ -107,28 +104,55 @@ impl AppState {
             }).or_else(|| database.schemas.first().map(|schema| schema.name.clone()))
         };
         if let Some(schema) = schema {
-            let tables = database
-                .schemas
-                .iter()
-                .find(|node| node.name == schema)
-                .map(|node| node.tables.clone())
-                .unwrap_or_default();
-            self.er_schema = Some((database.name.clone(), schema));
-            self.er_selected = None;
-            self.er_search.clear();
-            self.er_zoom = 1.0;
-            self.er_pan = (0.0, 0.0);
-            self.er_positions.clear();
-            self.er_collapsed_overrides.clear();
-            self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
-            self.er_graph_interaction.reset();
-            self.er_auto_fit_pending = true;
-            self.active = Section::Workspace;
-            if !crate::views::er::metadata::begin(self, &tables) {
-                for table in tables { self.begin_structure_read(&table); }
+            let database = database.name.clone();
+            let _ = self.open_er_for_schema(&database, &schema, None);
+        }
+    }
+
+    /// Open an explicitly bound ER schema. The Navigator branch supplies its
+    /// already-validated owner; never choose a different database as fallback.
+    pub(crate) fn open_er_for_schema(
+        &mut self,
+        database: &str,
+        schema: &str,
+        return_focus: Option<(datazen_ui_api::native_sql_close::Owner, String)>,
+    ) -> bool {
+        let catalog = self.catalog();
+        let Some(tables) = catalog.databases.iter().find(|db| db.name == database)
+            .and_then(|db| db.schemas.iter().find(|node| node.name == schema))
+            .map(|node| node.tables.clone())
+        else { return false; };
+        self.er_open_menu.close();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.er_native_export.clear();
+        self.er_schema = Some((database.to_owned(), schema.to_owned()));
+        self.er_return_focus = return_focus;
+        self.er_selected = None;
+        self.er_search.clear();
+        self.er_zoom = 1.0;
+        self.er_pan = (0.0, 0.0);
+        self.er_positions.clear();
+        self.er_collapsed_overrides.clear();
+        self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
+        self.er_graph_interaction.reset();
+        self.er_auto_fit_pending = !tables.is_empty();
+        self.active = Section::Workspace;
+        if !crate::views::er::metadata::begin(self, &tables) {
+            for table in tables { self.begin_structure_read(&table); }
+        }
+        true
+    }
+
+    pub(crate) fn close_er_with_focus(&mut self, tx: &mut Tx) {
+        let return_focus = self.er_return_focus.take();
+        self.close_er();
+        if let Some((owner, key)) = return_focus {
+            if self.desktop.native_sql_close_owner().as_ref() == Some(&owner) {
+                tx.focus(key, tx.by_keys());
             }
         }
     }
+
     pub fn close_er(&mut self) {
         self.er_layered_cache.clear();
         self.er_metadata = Default::default();
@@ -136,6 +160,7 @@ impl AppState {
         #[cfg(not(target_arch = "wasm32"))]
         self.er_native_export.clear();
         self.er_schema = None;
+        self.er_return_focus = None;
         self.er_selected = None;
         self.er_search.clear();
         self.er_zoom = 1.0;
