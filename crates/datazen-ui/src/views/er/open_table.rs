@@ -1,4 +1,4 @@
-//! Stock ER table-node menu. Only adapter-authorized read-only targets are exposed.
+//! ER node activation and menu. Only adapter-authorized read-only targets are exposed.
 use crate::{AppState, i18n::t, types::Section, ui::{kit::kit, menu::{context_menu, Item}}};
 use datazen_ui_api::NativeStructureTarget;
 use rune::{el, El, PointerPress};
@@ -7,9 +7,21 @@ use rune::{el, El, PointerPress};
 pub(crate) struct State {
     nonce: u64,
     menu: Option<(NativeStructureTarget, PointerPress)>,
+    // Explicit bound subtab selections, keyed by both the live ID and owner.
+    // Data is the default, so only Structure needs a retained entry.
+    structure_tabs: std::collections::HashMap<u32, NativeStructureTarget>,
 }
 impl State {
     pub(crate) fn close(&mut self) { self.menu = None; }
+    pub(crate) fn forget_tab(&mut self, id: u32) { self.structure_tabs.remove(&id); }
+    pub(crate) fn clear_table_views(&mut self) { self.structure_tabs.clear(); }
+    pub(crate) fn remember_view(&mut self, id: u32, target: NativeStructureTarget, view: crate::types::TableView) {
+        if view == crate::types::TableView::Columns {
+            self.structure_tabs.insert(id, target);
+        } else {
+            self.forget_tab(id);
+        }
+    }
 }
 
 pub(crate) fn target(s: &AppState, database: &str, schema: &str, table: &str) -> Option<NativeStructureTarget> {
@@ -21,6 +33,29 @@ pub(crate) fn target(s: &AppState, database: &str, schema: &str, table: &str) ->
     let (request, relation) = super::metadata::bulk_target(s, table)?;
     s.desktop.native_er_table_target(&request.attachment, database, schema, relation)
 }
+pub(crate) fn open_primary(s: &mut AppState, owner: &NativeStructureTarget) {
+    if !s.database_row_er_foreground() || active(s)
+        || target(s, &owner.database, &owner.schema, &owner.table).as_ref() != Some(owner)
+    {
+        return;
+    }
+    // Table display titles can repeat. Reuse only the exact bound identity
+    // and an actual live table tab, never a same-titled unbound workspace tab.
+    let existing = s.tabs.tabs().iter().find(|tab| tab.kind == datazen_ui_api::TabKind::Table
+        && s.bound_table_tabs.get(&tab.id) == Some(owner)).map(|tab| tab.id);
+    if let Some(id) = existing {
+        use crate::types::TableView;
+        s.table_view = if s.er_open_menu.structure_tabs.get(&id) == Some(owner) {
+            TableView::Columns
+        } else {
+            TableView::Data
+        };
+        s.select_tab(id);
+    } else {
+        s.open_bound_table_tab(owner.clone());
+    }
+}
+
 pub(crate) fn bind(s: &AppState, db: &str, schema: &str, table: &str, node: El) -> El {
     let Some(owner) = target(s, db, schema, table) else { return node; };
     bind_target(owner, node)

@@ -283,6 +283,11 @@ impl AppState {
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
         self.table_view = view;
+        let bound = self.tabs.selected().zip(self.selected_bound_table())
+            .map(|(tab, owner)| (tab.id, owner.clone()));
+        if let Some((id, owner)) = bound {
+            self.er_open_menu.remember_view(id, owner, view);
+        }
         // E1: a view switch re-asks for the selected table's structure —
         // the views render the cache, and the switch is the refresh (the
         // DDL drafts' apply refetches through the same path).
@@ -498,6 +503,7 @@ impl AppState {
         crate::views::navigator::native_objects::clear(self);
         self.tabs = Tabs::new();
         self.bound_table_tabs.clear();
+        self.er_open_menu.clear_table_views();
         self.bound_value_filters.clear();
         self.navigator_search_database = None;
         self.navigator_relation_action = None;
@@ -579,6 +585,9 @@ impl AppState {
         catalog: &datazen_ui_api::Catalog,
     ) {
         let mut retired = Vec::new();
+        // Rebinding replaces the exact session ownership, including of any
+        // retained table subtabs used by ER primary activation.
+        self.er_open_menu.clear_table_views();
         self.bound_table_tabs.retain(|id, target| {
             if target.connection == connection && target.is_present_in(catalog) {
                 target.session = session;

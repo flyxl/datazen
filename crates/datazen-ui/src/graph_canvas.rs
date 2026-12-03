@@ -181,6 +181,8 @@ pub struct GraphDecorations {
     /// Paint only: do not repack the graph or remove selectable nodes/edges.
     pub search_tones: HashMap<String, GraphSearchTone>,
     pub header_accessory: Option<GraphHeaderAccessory>,
+    /// Opt in to a distinct primary click, never an ordinary press or drag.
+    pub primary_node_click: bool,
     /// Size from the canvas's actual last draw; omitted for consumers without viewport decoration.
     pub viewport_size: Option<[f32; 2]>,
     pub dots: Option<Color>,
@@ -212,7 +214,7 @@ pub struct GraphBadge {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphAction {
-    Select{node:String}, ToggleColumn{anchor:GraphAnchor}, RemoveNode{node:String},
+    Select{node:String}, OpenNode{node:String}, ToggleColumn{anchor:GraphAnchor}, RemoveNode{node:String},
     ToggleCollapse{node:String},
     ActivateAnchor{anchor:GraphAnchor}, SelectEdge{edge:String}, Link{from:GraphAnchor,to:GraphAnchor},
     Move{node:String,position:GraphPoint}, Viewport{viewport:GraphViewport}, Measure{size:[f32;2]},
@@ -581,9 +583,25 @@ pub fn render_decorated_graph<S:'static>(
             .filter(|_|unique_node(view,&id).is_some()).and_then(|make|make(&id));
         let has_accessory=accessory.is_some();
         let drag_handler=port.event.clone();let pos=n.position;let drag_id=id.clone();
-        let drag=move |s:&mut S,d:&mut rune::Drag,tx:&mut Tx|emit(&drag_handler,s,tx,owner,GraphAction::DragNode{
-            node:drag_id.clone(),position:pos,zoom:viewport.zoom,phase:phase(d),delta:GraphPoint{x:d.dx,y:d.dy},
-        });
+        let primary_node_click=decor.primary_node_click&&!has_accessory;
+        let drag=move |s:&mut S,d:&mut rune::Drag,tx:&mut Tx|{
+            let phase=phase(d);
+            emit(&drag_handler,s,tx,owner,GraphAction::DragNode{
+                node:drag_id.clone(),position:pos,zoom:viewport.zoom,phase,delta:GraphPoint{x:d.dx,y:d.dy},
+            });
+            if !primary_node_click || tx.button()!=rune::PointerButton::Primary { return; }
+            let within_slop=d.dx.hypot(d.dy)<=4.0;
+            match phase {
+                GraphDrag::Begin=>d.data=1.0,
+                GraphDrag::Move if !within_slop=>d.data=0.0,
+                GraphDrag::End if within_slop && d.data==1.0 && contains([0.0,0.0,d.w,d.h],[d.x,d.y])=>{
+                    d.data=0.0;
+                    emit(&drag_handler,s,tx,owner,GraphAction::OpenNode{node:drag_id.clone()});
+                }
+                GraphDrag::End|GraphDrag::Cancel=>d.data=0.0,
+                _=>{}
+            }
+        };
 
         let mut header=row().h(m.header).w_full().px(8.0).center_y().gap(4.0);
         if let Some(style)=decor.collapse.as_ref().filter(|_|!n.columns.is_empty()){

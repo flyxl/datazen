@@ -1817,6 +1817,7 @@ impl AppState {
         crate::views::navigator::native_objects::close_tab(self, id);
         crate::views::navigator::native_monitor::close_tab(self, id);
         self.bound_table_tabs.remove(&id);
+        self.er_open_menu.forget_tab(id);
         self.bound_value_filters.remove(&id);
         self.manual_table_sorts.remove(&id);
         self.table_freeze.drop_tab(id);
