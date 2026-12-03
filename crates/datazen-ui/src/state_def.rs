@@ -218,6 +218,7 @@ pub struct AppState {
     /// The ER diagram's open schema, as (database, schema).
     pub(crate) er_metadata: crate::views::er::metadata::State,
     pub er_schema: Option<(String, String)>,
+    pub(crate) er_return_focus: Option<(datazen_ui_api::native_sql_close::Owner, String)>,
     pub(crate) er_open_menu: crate::views::er::open_table::State,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) er_native_export: crate::views::er::native_export::State,
@@ -789,6 +790,7 @@ impl Default for AppState {
             table_view: TableView::Data,
             er_metadata: Default::default(),
             er_schema: None,
+            er_return_focus: None,
             er_open_menu: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             er_native_export: Default::default(),

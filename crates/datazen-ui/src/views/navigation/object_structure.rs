@@ -321,6 +321,14 @@ fn batch_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
     }))
 }
 
+/// The existing SQLite single-database context menu binds main to its
+/// exact loaded main schema. Do not guess an attached/visible default.
+fn has_exact_database_er_schema(state: &AppState, database: &str) -> bool {
+    database == "main" && state.desktop_catalog.as_ref()
+        .and_then(|catalog| catalog.databases.iter().find(|db| db.name == database))
+        .is_some_and(|db| db.schemas.iter().filter(|schema| schema.name == database).count() == 1)
+}
+
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state.navigator_table_structure_menu.as_ref() else { return; };
     if !current(state, request) { return; }
@@ -385,6 +393,22 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     state.select_query_sidebar(QuerySidebarPanel::History);
                 }
             }));
+        if let (Target::Database(database), Authority::Sqlite(owner)) = (&request.target, &request.owner) {
+            if has_exact_database_er_schema(state, database) {
+                let lease = request.lease.clone();
+                let owner = owner.clone();
+                menu = menu.item(Item::new(t("schemaTree.viewErDiagram")).on_select_tx(move |state, tx| {
+                    let Some(request) = consume(state, &lease) else { return; };
+                    if request.owner != Authority::Sqlite(owner.clone()) || !current(state, &request) { return; }
+                    let Target::Database(database) = request.target else { return; };
+                    if has_exact_database_er_schema(state, &database)
+                        && state.open_er_for_schema(&database, &database, Some((owner.clone(), request.opener)))
+                    {
+                        tx.focus("er-close", tx.by_keys());
+                    }
+                }));
+            }
+        }
         if let Some(item) = batch_item(state, request) {
             menu = menu.item(item);
         }
