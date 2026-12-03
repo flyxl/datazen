@@ -13482,7 +13482,14 @@
         "d2fa813a-r39-linux-native-detail-projection-1440-guarded",
         "5fc019e-r39-react-table-baseline-1440-noncatalog-guard-stop"
       ],
-      "notes": "Mounted; value representations are variants"
+      "notes": "Mounted; value representations are variants",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "mac-rune-workspace-parity",
+          "scope": "Native table grid and row detail Quick Look: text, JSON and binary, read-only and edit staging, save-file ownership, errors and keyboard focus."
+        }
+      }
     },
     {
       "id": "R40",
@@ -14139,7 +14146,14 @@
         "mac-transfer-schema-language-guards-264f3f7-published",
         "linux-bfe588-r64-native-reviewed-install-shared-catalog-lock"
       ],
-      "notes": "Mounted, local package fixture 历史发布版已实测合成语言包安装、取消、预览（受控选择器）；真实系统选择器、异常状态、完整布局及更广行为仍未验收。 bfe588 Linux 仅实测共享目录锁的合成安装：占用时不写并提示重选，释放后独立重选/审阅/确认可安装，不改变应用语言；仍未走真实系统 picker 或全路径。"
+      "notes": "Mounted, local package fixture 历史发布版已实测合成语言包安装、取消、预览（受控选择器）；真实系统选择器、异常状态、完整布局及更广行为仍未验收。 bfe588 Linux 仅实测共享目录锁的合成安装：占用时不写并提示重选，释放后独立重选/审阅/确认可安装，不改变应用语言；仍未走真实系统 picker 或全路径。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "mac-rune-workspace-parity",
+          "scope": "Native language pack install: ZIP picker, read-only review, explicit install, cancellation, conflicts, responsive dual-theme UI and keyboard focus."
+        }
+      }
     },
     {
       "id": "R65",
@@ -14186,7 +14200,14 @@
         "linux-5f97-r66-owned-busy-explicit-refresh-and-later-merge",
         "4bc3aec-r66-light-snippet-add-edit"
       ],
-      "notes": "Linux Light 实测 Settings 的所属行编辑、取消/未变无写、受控写入失败保留草稿、仅目标持久化重开；Add 失败无幽灵行、恢复后新进程保存。真实 React/Tauri 布局、权限/peer 竞争、同对话框重试、Delete 和完整验收仍开放。 5f97 的真实锁竞争已观察 Busy/原草稿、Refresh 无写且不动草稿、另一次明确 Save 合并且重启保留；只确认无关 peer 的磁盘内容，未验证 UI 中 peer 刷新或一般并发。 四组同状态新增和编辑实拍留下字段及布局缺口；没有为对齐增造空输入，未改变旧功能证据和验收状态。"
+      "notes": "Linux Light 实测 Settings 的所属行编辑、取消/未变无写、受控写入失败保留草稿、仅目标持久化重开；Add 失败无幽灵行、恢复后新进程保存。真实 React/Tauri 布局、权限/peer 竞争、同对话框重试、Delete 和完整验收仍开放。 5f97 的真实锁竞争已观察 Busy/原草稿、Refresh 无写且不动草稿、另一次明确 Save 合并且重启保留；只确认无关 peer 的磁盘内容，未验证 UI 中 peer 刷新或一般并发。 四组同状态新增和编辑实拍留下字段及布局缺口；没有为对齐增造空输入，未改变旧功能证据和验收状态。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "mac-rune-workspace-parity",
+          "scope": "Native Settings snippet form: add/edit, dark/light and narrow/wide parity, validation, owned writes, cancellation and keyboard focus."
+        }
+      }
     },
     {
       "id": "R67",
