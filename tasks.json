@@ -11477,6 +11477,31 @@
       "freshNativeProcessesPerTheme": 8,
       "screenshotsPerTheme": 8,
       "scope": "Cloud Linux Native 浅色和深色定向通过：从实际设置入口按 Tab 15 次到达 Grid Density。普通 Enter 打开菜单且不写设置；Escape 精确回焦且保持设置字节不变。Home 聚焦 Compact 不写入，Enter 只修改 gridDensity；全新进程仍显示 Compact，实际只读 SQLite 三行仍准确，行距在两种主题均从 28 px 降到 22 px。未改数据库、连接文件和其他偏好。仅为诊断 Basic 构建的此条验证；未做 React 比较、正式包、其他驱动或整页验收。"
+    },
+    "linux-b3d5613-r28-ordinary-run-sqlite-light-dark-react-pair": {
+      "exactTask": "R28",
+      "statusScope": "published_ordinary_run_sqlite_ask_only",
+      "officialProductCommit": "b3d56137bf9a26ccf2874d5a61ccfdb1b129ea92",
+      "candidateProductCommit": "e342931d3234582cbf9231a9ceb0e6e3b312d1cb",
+      "linuxDiagnosticELFSHA256": "c73d421e72e0063bdb2ced84839abb4df0d0dd372bb8948581e24e9505da181b",
+      "nativeDarkReceiptSHA256": "24288207722001aa7cb7fd528293f9879b70ea425620adc261a000a72852b33c",
+      "nativeLightReceiptSHA256": [
+        "df4ae73fb3bfc0649f5dd0448b15d569c1481d5be6590ae3f683afaf72a6da4c",
+        "eedf58429923bb4025b7433a74c5ed9da0ed920a77f2add1c73b963bd5c33f54",
+        "8103c8bd9247de228e5a3cf6a555b3c315599a2dfdcf08340c13f3687746523f",
+        "a2c9711c9b757ddffb52a2908b69990fdd5d2d2d3e68a141971f038e87509199"
+      ],
+      "reactReferenceCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "reactWitnessLogSHA256": "351eb8efc21fe304d039dc19cf00f804e1a1ce7cfcf8c82cf06741d6a345b0e3",
+      "reactReceiptsManifestSHA256": "e60bddafe8d7a4022c94a48224bb7112d7566f4d4434e139396ca5d300c8ca02",
+      "viewport": "960x640",
+      "scopedCases": {
+        "nativeLight": 12,
+        "nativeDark": 10,
+        "reactLight": 6,
+        "reactDark": 6
+      },
+      "scope": "公开 b3d5613 与 Linux 诊断候选 e342931 的产品树一致（除 tasks.json 核对所有 Git 路径与对象）。真实 Rune 普通 Run Ask 使用隔离的只读 SQLite；浅色 12 项、深色 10 项。验证当前语句、整段、取消、Escape、选中文本／单语句绕过、空文稿，以及切换标签与返回时旧选择器不提交；Rune 焦点按入口回到键盘编辑器或指针 Run。固定 React 5fc019e 的实际 QueryPanel、CodeMirror 及执行选择器浅深各 6 项；Current 仅提交第 2 行、Entire 提交两行、Cancel／Escape 零请求并回到 Run 样式按钮，选中文本／单语句绕过。React 只观察合成类型化客户端请求，不执行数据库；记录有未配置元数据的诊断。未验证注入宿主会话竞态、PostgreSQL、四种模式持久化、正式包或整项验收。"
     }
   },
   "tasks": [
@@ -13319,15 +13344,10 @@
       "scope": "required",
       "light": "unverified",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted conditional",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "query-linux-verification",
-          "scope": "Wire the Rune Query toolbar ordinary Run Ask chooser and bind one dispatch to the same Query tab, draft, and database session. Verify exact Current and Entire read-only execution, selection bypass, and zero dispatch on Cancel, Escape, and stale ownership with synthetic SQLite and the pinned React reference. Excludes R03, explicit Run Script, Run Selection, Results rerun, and Editor Pro."
-        }
-      }
+      "evidence": [
+        "linux-b3d5613-r28-ordinary-run-sqlite-light-dark-react-pair"
+      ],
+      "notes": "Mounted conditional"
     },
     {
       "id": "R29",
