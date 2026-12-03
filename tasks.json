@@ -11958,7 +11958,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": ""
+      "notes": "当前：公开 Native View 的 Data、Structure 已挂载；绑定 View 的 DDL 标签目前隐藏。底层已有类型化 DDL 能力，不等于该入口有完整 DDL UI。"
     },
     {
       "id": "DB.create-table",
@@ -11998,7 +11998,7 @@
         "linux-sqlite-null-er-5a121d4c-published",
         "db-er-linux-c5d2a696-sqlite-main-declared-scoped-complete"
       ],
-      "notes": "历史发布版已实测从 SQLite ER 进入目标数据和结构，保持只读；画布、连线、缩放、布局和异常状态仍未验收。",
+      "notes": "当前：公开 Native 当前挂载声明外键图；预测元数据基础已发布。整合预测与图例的本地候选 246da2b 有范围明确的浅色实测，未发布、未部署，验收决定未定。 【历史证据／旧阶段说明】历史发布版已实测从 SQLite ER 进入目标数据和结构，保持只读；画布、连线、缩放、布局和异常状态仍未验收。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
@@ -12118,7 +12118,7 @@
         "9fecb4d7-query-wrap-adjacent-visual-rows-caret-v2-mounted-opt-in",
         "9fecb4d7-query-wrap-primary-click-v3-mounted-opt-in"
       ],
-      "notes": "旧 isolated 实现及设置开关不代表已经接入正式版；新版 Rune 首次 Mac 编译与新接线未通过。 [开发进度，非验收] 原生 SQL 软换行和 Settings 开关仍未接入；仅有几何原型及同一已绘制布局的坐标接口方案，未运行。",
+      "notes": "当前：公开 Linux Debian 构建配方明确应用 Rune 补丁并启用软换行 feature；不启用该 feature 的 stock 构建不能等同，其他平台也未据此验收。精确安装包、IME、缩放窗口与重启的完整验证尚未通过。 【历史证据／旧阶段说明】旧 isolated 实现及设置开关不代表已经接入正式版；新版 Rune 首次 Mac 编译与新接线未通过。 [开发进度，非验收] 原生 SQL 软换行和 Settings 开关仍未接入；仅有几何原型及同一已绘制布局的坐标接口方案，未运行。",
       "workstream": {
         "development": "narrow_query_toolbar",
         "integrationVerification": "e2e",
@@ -12527,7 +12527,7 @@
         "linux-78ace76-settings-grid-density-dark-light-keyboard-restart",
         "linux-e342931-settings-max-results-keyboard-preset-restart"
       ],
-      "notes": "Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。"
+      "notes": "当前：公开 Data Browsing 已挂载多项真实控件及定向验收；时间、连接池及阈值相关字段仍有缺口，未达全页验收。 【历史证据／旧阶段说明】Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。"
     },
     {
       "id": "SET.editor",
@@ -12558,7 +12558,7 @@
         "linux-5f97-settings-editor-shortcut-reset-owned-defaults-restart",
         "0c6188b0-query-wrap-editor-setting-durable-off-mounted-opt-in"
       ],
-      "notes": "软换行已有隔离验证，未能给正式版全页验收。 官方 5f97 已复验键位 Reset 定向路径：只重置现有支持的自定义配置、恢复默认标签并重启保持；未知 override 不显示 Reset、不改字节。未执行快捷键或 SQL，不代表 Editor 全页。 [开发进度，非验收] 5d3dd79：Execute/New Query 选择器的 Enter 已发布，单独的重启回归源码 633a587 尚未运行。",
+      "notes": "当前：公开 Settings → Editor 已挂载部分真实控件；FK Prediction 现有设置模型尚无公开 Native Editor 开关与持久接线。软换行见 QUERY.wrap，不代表 Editor 全页通过。 【历史证据／旧阶段说明】软换行已有隔离验证，未能给正式版全页验收。 官方 5f97 已复验键位 Reset 定向路径：只重置现有支持的自定义配置、恢复默认标签并重启保持；未知 override 不显示 Reset、不改字节。未执行快捷键或 SQL，不代表 Editor 全页。 [开发进度，非验收] 5d3dd79：Execute/New Query 选择器的 Enter 已发布，单独的重启回归源码 633a587 尚未运行。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
@@ -13426,7 +13426,7 @@
         "37b8e5a2-react5fc-r24-global-history-search-reset-escape",
         "r24-linux-light-global-history-both-entrances-accepted"
       ],
-      "notes": "Mounted twice by responsive/variant home; clear confirmation inline within this dialog, not extra 历史发布版的主页 View All 已实际打开全局历史，验证已有数据、筛选、退出和重开；空态、失败、分页和同状态布局仍未验收。 加入四组同状态初始对照：高度与真实操作仍有差距；后续调高度不是补齐命令，状态不变。 17c 四组复拍验证新高度，窄窗剩 4px；React 真实全局历史操作仍待接线。 实测 201 条的截断提示与搜索；按现有只读路径描述，不把缺少真实操作写成已验。 单个实际 Rust 挂载用例 1/1，通过真实文件仓库的首页 View All 历史入口。鼠标复制、Tab 到对应行后 Enter 各自复制完全相同的原始 SQL（含 Unicode/首尾空白）；Escape 关闭不复制。历史和配置不写，不创建或访问数据库。仅进程内测试剪贴板，未触碰操作系统剪贴板；不包含其他历史动作、被抢占情况或 R24 整体验收。"
+      "notes": "当前：浅色验收已通过并发布（5757bba）：未连接首页和已连接且无活动标签的 View All，实际两尺寸与固定 React 对照；保留 Rune 的明确错误、删除即时刷新及取消焦点。深色未在本轮验收；已连接首页的直接预览行另计，不属于该弹窗。 【历史证据／旧阶段说明】Mounted twice by responsive/variant home; clear confirmation inline within this dialog, not extra 历史发布版的主页 View All 已实际打开全局历史，验证已有数据、筛选、退出和重开；空态、失败、分页和同状态布局仍未验收。 加入四组同状态初始对照：高度与真实操作仍有差距；后续调高度不是补齐命令，状态不变。 17c 四组复拍验证新高度，窄窗剩 4px；React 真实全局历史操作仍待接线。 实测 201 条的截断提示与搜索；按现有只读路径描述，不把缺少真实操作写成已验。 单个实际 Rust 挂载用例 1/1，通过真实文件仓库的首页 View All 历史入口。鼠标复制、Tab 到对应行后 Enter 各自复制完全相同的原始 SQL（含 Unicode/首尾空白）；Escape 关闭不复制。历史和配置不写，不创建或访问数据库。仅进程内测试剪贴板，未触碰操作系统剪贴板；不包含其他历史动作、被抢占情况或 R24 整体验收。"
     },
     {
       "id": "R25",
@@ -13465,7 +13465,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted conditional confirmation"
+      "notes": "当前：按用户指示本组不再跟进，已释放本组原认领；未重新分派，状态仍未验收。 【历史证据／旧阶段说明】Mounted conditional confirmation"
     },
     {
       "id": "R27",
@@ -13508,7 +13508,7 @@
         "linux-b3d5613-r28-ordinary-run-sqlite-light-dark-react-pair",
         "linux-129ca9b-r28-light-matched-layout-controls-error-accepted"
       ],
-      "notes": "Mounted conditional"
+      "notes": "当前：浅色验收已通过并发布（d79853e；焦点修复 129ca9b）：普通 Run Ask 弹窗实际两尺寸、选择项、键盘、取消与错误已核对。深色沿用旧状态；不是父任务完整执行策略验收。 【历史证据／旧阶段说明】Mounted conditional"
     },
     {
       "id": "R29",
@@ -14640,7 +14640,7 @@
         "linux-ac26-r72-combined-workflow-busy-query-only-partial-result",
         "r72-linux-light-cleanup-confirmation-accepted"
       ],
-      "notes": "Mounted; valid fixture, cancel visual before deletion；已发布 bfe588 Linux 已定向验证仅 Workflow 清理：UTC 警告、Cancel/Escape/无 scope/非法草稿无写，确认 7/30/90/12 天和 Clear 后只变合成运行历史、正常重开。Query/联合、窄窗、焦点/权限以及 React 同态仍未验收。 已发布 d180同一冻结 ELF 的独立 Query-only 7 天路径通过：显示 UTC/1，取消和 Escape 不写，仅确认删除旧行，新进程复核 0；Workflow 历史/定义和旁字段未改。不是联合清理或整项验收。 同一 d180 再获独立同 ID 陈旧拒绝：真实审阅后合成 peer 在锁下改单行，确认拒绝且保留整个新文件和未注册 DB；首次观察器在 exec 前的误报保留，不是产品 RED。 官方 ac26 Linux stock 的联合清理正向与 Workflow Busy 部分结果 2/2（五＋两个实际切点）。只验证局部真实功能；Native 联合有限保留区间 7–365 天，React 的 1–6 天差异仍未对齐，不标整项或 React/视觉通过。"
+      "notes": "当前：浅色验收已通过并发布（2483bba；焦点修复 2e4b589）：实际两尺寸确认、取消／Escape、回焦与提出全新审阅；用户指定默认两项均不勾选，保留该差异。深色未在本轮验收。 【历史证据／旧阶段说明】Mounted; valid fixture, cancel visual before deletion；已发布 bfe588 Linux 已定向验证仅 Workflow 清理：UTC 警告、Cancel/Escape/无 scope/非法草稿无写，确认 7/30/90/12 天和 Clear 后只变合成运行历史、正常重开。Query/联合、窄窗、焦点/权限以及 React 同态仍未验收。 已发布 d180同一冻结 ELF 的独立 Query-only 7 天路径通过：显示 UTC/1，取消和 Escape 不写，仅确认删除旧行，新进程复核 0；Workflow 历史/定义和旁字段未改。不是联合清理或整项验收。 同一 d180 再获独立同 ID 陈旧拒绝：真实审阅后合成 peer 在锁下改单行，确认拒绝且保留整个新文件和未注册 DB；首次观察器在 exec 前的误报保留，不是产品 RED。 官方 ac26 Linux stock 的联合清理正向与 Workflow Busy 部分结果 2/2（五＋两个实际切点）。只验证局部真实功能；Native 联合有限保留区间 7–365 天，React 的 1–6 天差异仍未对齐，不标整项或 React/视觉通过。"
     },
     {
       "id": "R73",
@@ -14660,7 +14660,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "One restart decision; resolver fixture, no actual update",
+      "notes": "当前：暂缓。公开 Native 有相关界面组件，但没有可用于该路径的签名更新发布通道及 Native 宿主。已有任务认领不表示正在运行或通过验收；未执行真实更新或重启。 【历史证据／旧阶段说明】One restart decision; resolver fixture, no actual update",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
