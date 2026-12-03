@@ -14,7 +14,7 @@ use crate::{
 };
 
 mod plan;
-use plan::{entry, plan, Entry, OneShot};
+use plan::{display_lines, entry, plan, supports_exact_ranges, Entry, OneShot};
 pub(crate) use plan::canonical_ranges;
 
 pub(crate) const RUN_KEY: &str = "sql-run";
@@ -33,10 +33,16 @@ impl Ask {
     pub(super) fn clear(&mut self) { self.pending.clear(); }
 }
 
+/// The physical SQL route and its exact attachment at chooser/bypass time.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct AskOwner {
+    pub(crate) attachment: Attachment,
+    pub(crate) target: NativeQueryDatabase,
+}
+
 struct Pending {
     draft: QueryEditorViewport,
-    attachment: Attachment,
-    target: NativeQueryDatabase,
+    owner: AskOwner,
     generation: u32,
     doc: String,
     selection: Selection,
@@ -49,8 +55,7 @@ impl Pending {
     fn same_focus_owner(&self, s: &AppState) -> bool {
         self.draft.owns_current_query(s)
             && !s.database_row_er_foreground()
-            && s.desktop.native_navigator_objects_attachment().as_ref() == Some(&self.attachment)
-            && s.query_database_target().as_ref() == Some(&self.target)
+            && s.query_ask_owner().as_ref() == Some(&self.owner)
     }
 
     fn owns(&self, s: &AppState) -> bool {
@@ -59,19 +64,21 @@ impl Pending {
             && s.query_loading.is_none() && s.native_query.is_none()
             && s.sql.composition().is_none()
             && s.query_generation == self.generation
-            && s.desktop.supports_native_query_script()
+            && s.query_supports_ask_ranges()
             && s.sql.doc() == self.doc.as_str()
             && s.sql.selection() == &self.selection
     }
 
     fn vm(&self) -> ExecutionStrategyAskVm {
-        let line = |offset| self.doc[..offset].bytes().filter(|&b| b == b'\n').count() as u32 + 1;
         ExecutionStrategyAskVm {
             open: true,
-            current_statement: self.current.clone().map(|r| StatementTargetVm {
-                sql: self.doc[r.clone()].trim().to_owned(),
-                from_line: line(r.start),
-                to_line: line(r.end),
+            current_statement: self.current.clone().and_then(|r| {
+                let (from_line, to_line) = display_lines(&self.doc, r.clone())?;
+                Some(StatementTargetVm {
+                    sql: self.doc[r].trim().to_owned(),
+                    from_line,
+                    to_line,
+                })
             }),
             statement_count: self.count,
             entire_script: self.doc.trim().to_owned(),
@@ -80,10 +87,30 @@ impl Pending {
 }
 
 impl AppState {
-    pub(crate) fn query_ask_available(&self) -> bool {
+    fn query_ask_owner(&self) -> Option<AskOwner> {
+        if self.connect_loading.is_some() || !self.query_editor_matches_connection() {
+            return None;
+        }
+        let attachment = self.desktop.native_navigator_objects_attachment()?;
+        let default = self.desktop.native_from_catalog_target()?;
+        if self.desktop_connection.as_deref() != Some(default.connection_id.as_str())
+            || attachment.connection != default.connection_id
+            || attachment.default_database.as_ref() != Some(&default.database)
+        {
+            return None;
+        }
+        let target = self.query_database_target().unwrap_or(default);
+        (target.connection_id == attachment.connection).then_some(AskOwner { attachment, target })
+    }
+
+    fn query_supports_ask_ranges(&self) -> bool {
         self.desktop.supports_native_query_script()
-            && self.desktop.native_navigator_objects_attachment().is_some()
-            && self.query_database_target().is_some()
+            // This probes the existing pure resolver, not SQL execution.
+            && supports_exact_ranges(self.desktop.editor_statement_ranges(""))
+    }
+
+    pub(crate) fn query_ask_available(&self) -> bool {
+        self.query_ask_owner().is_some() && self.query_supports_ask_ranges()
     }
 
     pub(crate) fn query_ask_enabled(&self) -> bool { self.query_editor_tabs.execution_ask.enabled }
@@ -117,7 +144,8 @@ impl AppState {
             return;
         }
         let draft = self.query_editor_viewport().filter(|owner| owner.owns_current_query(self));
-        let ready = draft.is_some() && self.query_ask_available()
+        let owner = self.query_ask_owner();
+        let ready = draft.is_some() && owner.is_some() && self.query_supports_ask_ranges()
             && self.query_loading.is_none() && self.native_query.is_none()
             && self.sql.composition().is_none() && !self.database_row_er_foreground();
         match entry(self.query_ask_enabled(), ready) {
@@ -125,12 +153,10 @@ impl AppState {
             Entry::Refuse => return,
             Entry::Ask => {}
         }
-        let (Some(draft), Some(attachment), Some(target)) = (
-            draft, self.desktop.native_navigator_objects_attachment(), self.query_database_target(),
-        ) else { return; };
+        let (Some(draft), Some(owner)) = (draft, owner) else { return; };
         // Keep the existing single-selection restriction for ordinary Run.
         if self.sql.selection().ranges().iter().any(|r| r.from() < r.to()) {
-            self.run_query_ask_canonical();
+            self.run_query_ask_canonical(owner);
             return;
         }
         let doc = self.sql.doc().to_owned();
@@ -141,10 +167,10 @@ impl AppState {
         };
         let current = match plan(&doc, &ranges, selection.main().head) {
             Ok(Some(current)) => current,
-            Ok(None) => { self.run_query_ask_canonical(); return; }
+            Ok(None) => { self.run_query_ask_canonical(owner); return; }
             Err(()) => return,
         };
-        let pending = Pending { draft, attachment, target, generation: self.query_generation,
+        let pending = Pending { draft, owner, generation: self.query_generation,
             doc, selection, current, count: ranges.len() as u32, opener };
         if !pending.owns(self) { return; }
         let focus = if pending.current.is_some() { modal::CURRENT_KEY } else { modal::ENTIRE_KEY };
@@ -168,10 +194,10 @@ impl AppState {
                     Some(canonical_ranges(doc, self.desktop.editor_statement_ranges(doc)))
                 });
                 if current.ok().flatten().as_deref() == Some(expected) {
-                    self.run_query_ask_canonical();
+                    self.run_query_ask_canonical(p.owner);
                 }
             }
-            ExecutionStrategyAction::ExecuteEntire => self.run_query_script(),
+            ExecutionStrategyAction::ExecuteEntire => self.run_query_ask_script(p.owner),
         }
     }
 
