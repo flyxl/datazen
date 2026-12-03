@@ -109,6 +109,7 @@ fn menus(state: &AppState) -> Vec<MenuBarMenu> {
         theme(state),
         state.desktop.supports_native_transfer(),
         state.supports_tools_backup(),
+        state.desktop.supports_native_connection_export(),
         state.has_query_shortcut_context(),
     )
 }
@@ -117,6 +118,7 @@ fn supported_menus(
     theme: MenuBarTheme,
     native_tools: bool,
     backup: bool,
+    connection_export: bool,
     query_shortcuts: bool,
 ) -> Vec<MenuBarMenu> {
     let keep = |id: &str| match id {
@@ -124,6 +126,7 @@ fn supported_menus(
         | "workflow" | "dashboard" | "fullscreen" | "help-docs" | "help-report" => true,
         "schema-diff" | "data-sync" | "data-transfer" => native_tools,
         "import-connections" => true,
+        "export-connections" => connection_export,
         "backup" => backup,
         _ => false,
     };
@@ -208,6 +211,15 @@ fn can_open_file_dialog(state: &AppState) -> bool {
         && !state.native_object_search_is_current()
 }
 
+fn can_open_connection_export(state: &AppState) -> bool {
+    can_open_file_dialog(state)
+        && !state.install_wapp_open
+        && state.wapp_remove_request.is_none()
+        && state.workflow_confirm_request.is_none()
+        && state.sql_close_request.is_none()
+        && !super::navigation::saved_delete::blocks_keys(state)
+}
+
 fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
     match route_menu_action(id) {
         MenuBarAction::SetTheme(mode) => state.save_theme_mode(match mode {
@@ -249,6 +261,9 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
         MenuBarAction::EmitMenuAction(id) => match id.as_str() {
             "new-connection" if can_open_file_dialog(state) => state.open_connection_dialog(),
             "import-connections-file" if can_open_file_dialog(state) => state.open_import_dialog(),
+            "export-connections" if can_open_connection_export(state) => {
+                super::navigator::connection_export_live::open(state);
+            }
             "open-settings" => state.open_settings(None),
             "workflow" => state.select(Section::Workflows),
             "dashboard" => state.select(Section::Dashboards),
@@ -304,4 +319,23 @@ pub(crate) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool
     state.theme_toggle_open = false;
     dispatch(state, id, tx);
     true
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_connection_export_tracks_only_its_own_capability() {
+        for enabled in [false, true] {
+            let menus = supported_menus(MenuBarTheme::Light, false, false, enabled, false);
+            let file = menus.iter().find(|menu| menu.id == "file").unwrap();
+            assert_eq!(
+                file.items.iter().filter(|item| item.id == "export-connections").count(),
+                usize::from(enabled),
+            );
+            assert!(file.items.iter().any(|item| item.id == "import-connections"));
+        }
+    }
 }
