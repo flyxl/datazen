@@ -11735,8 +11735,13 @@
         "development": "table_structure_parity",
         "integrationVerification": "e2e",
         "latest": "宽窄真实 SQLite 的 DDL 标题/复制反馈通过；未证实系统剪贴板读回或其余状态。",
-        "unverifiedCandidateCommits": []
-      }
+        "unverifiedCandidateCommits": [],
+        "claim": {
+          "owner": "mac-rune-ddl-limitations-parity",
+          "scope": "Table DDL official entry, loaded and failed states, refresh, long SQL scrolling, clipboard copy, and React light/dark wide/compact verification."
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "DB.view",
@@ -14522,7 +14527,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Shared LimitationsDialog template with feature-specific text and dismissal; once"
+      "notes": "Shared LimitationsDialog template with feature-specific text and dismissal; once",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "mac-rune-ddl-limitations-parity",
+          "scope": "Shared Transfer and Schema Compare limitations dialog, first open and remembered dismissal, keyboard focus, and React light/dark wide/compact verification."
+        }
+      }
     },
     {
       "id": "R78",
