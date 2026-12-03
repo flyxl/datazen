@@ -11440,6 +11440,16 @@
         "staleExportReplay": "16d2680732dd16692a144073b6cc2dfa8c1f7c4a8c98c5c3f02ec265f6db9940",
         "currentLargeGraphBothThemes": "ea0f9ab532632c84ccaa76c6e2bb50a8025e30d8d508b1deaf09576b75fbcb42"
       }
+    },
+    "set-appearance-linux-c5d2a696-keyboard-system-scoped-complete": {
+      "nativePublishedCommit": "c5d2a6960ae5b497af6fe439d2e98381f0a0b8ee",
+      "nativeElfSha256": "6e6a912f0a93c1f6b9818d10b69d7d9a3e39414860a40bfd232399b8b71ab0e7",
+      "reactReference": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "scope": "Cloud Linux 960×640，隔离合成配置：Native 和固定 React 各通过 4 项定向检查。强制 Light 后以 Tab/Enter 打开颜色方案；Native 11 次 Tab、焦点进入 Light 选项，React 12 次 Tab、DOM 焦点留在触发器并用 aria-activedescendant 标记 Light。Escape 无写入，焦点返回或保留在同一触发器。两次方向键向下后按 Enter，Native 只更改 ui.themeMode=system，保留无关设置及连接配置；读取运行环境的深色偏好，真实退出后由新进程读回 System 并显示深色，无额外写入。实际挂载的 React 则通过隔离浏览器设置夹具保存 preferences.theme.mode=system，新页面读回并应用受控的深色偏好。React 对照不代表 Tauri 或桌面文件持久化；未修改宿主 OS 主题，未验收主题包、帮助、完整视口布局、正式包或 SET.appearance 整项等级。 这是 c5d2a696 的历史定向实测；未在随后更新的 d81d8eaf 主机和设置代码上重新验收。",
+      "receiptSha256": {
+        "nativeKeyboardEscapeSystemAndProcessRestart": "78c6412d669ce3894093c450d3e636b3bf54181f7463361aff9abc812c923b1b",
+        "reactKeyboardEscapeSystemAndFixtureReload": "5ca716d399dd28f744f3a406326b0159a2324be6d43b114cbdf85445ad8bffa4"
+      }
     }
   },
   "tasks": [
@@ -12264,14 +12274,15 @@
       "evidence": [
         "wave3",
         "wave4",
-        "pilot-p3-1d080656-settings-keyboard-schema-diff-published"
+        "pilot-p3-1d080656-settings-keyboard-schema-diff-published",
+        "set-appearance-linux-c5d2a696-keyboard-system-scoped-complete"
       ],
-      "notes": "下拉按触发区左边和宽度定位，1440/窄窗有证据；帮助内容与 React 不完全等同，行高/布局及主题包/System 仍核验。 [开发进度，非验收] 6a59b81：当前 Appearance 选择器归属修复已发布。",
+      "notes": "下拉按触发区左边和宽度定位，1440/窄窗有证据；帮助内容与 React 不完全等同，行高/布局及主题包/System 仍核验。 [开发进度，非验收] 6a59b81：当前 Appearance 选择器归属修复已发布。 用户报告 macOS 上「跟随系统」不生效。该报告尚未由独立 macOS 验收复现；已有 Linux 与固定 React 的定向结果不代表 macOS 通过。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
           "owner": "settings-linux-verification",
-          "scope": "Verify the Rune Settings Appearance Light-to-System keyboard selection and restart persistence against pinned React, and Escape dismissal without a settings write."
+          "scope": "Diagnose and fix the user-reported Rune macOS Follow System appearance failure; distinguish initial palette resolution from live system appearance changes. Retain the verified Linux and pinned React evidence as scoped only; macOS acceptance remains pending."
         }
       }
     },
