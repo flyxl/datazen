@@ -11502,6 +11502,18 @@
         "reactDark": 6
       },
       "scope": "公开 b3d5613 与 Linux 诊断候选 e342931 的产品树一致（除 tasks.json 核对所有 Git 路径与对象）。真实 Rune 普通 Run Ask 使用隔离的只读 SQLite；浅色 12 项、深色 10 项。验证当前语句、整段、取消、Escape、选中文本／单语句绕过、空文稿，以及切换标签与返回时旧选择器不提交；Rune 焦点按入口回到键盘编辑器或指针 Run。固定 React 5fc019e 的实际 QueryPanel、CodeMirror 及执行选择器浅深各 6 项；Current 仅提交第 2 行、Entire 提交两行、Cancel／Escape 零请求并回到 Run 样式按钮，选中文本／单语句绕过。React 只观察合成类型化客户端请求，不执行数据库；记录有未配置元数据的诊断。未验证注入宿主会话竞态、PostgreSQL、四种模式持久化、正式包或整项验收。"
+    },
+    "linux-e342931-settings-prompts-save-cancel-restart": {
+      "exactTask": "SET.prompts",
+      "statusScope": "linux_native_diagnostic_prompts_save_cancel_restart_only",
+      "candidateProductCommit": "e342931d3234582cbf9231a9ceb0e6e3b312d1cb",
+      "linuxDiagnosticELFSHA256": "c73d421e72e0063bdb2ced84839abb4df0d0dd372bb8948581e24e9505da181b",
+      "darkReceiptSHA256": "bb6c7ead948d2b4f8ee6fbba1aca2bfa786ec17c8f448e5f94e1019745d77499",
+      "lightReceiptSHA256": "ea8a2e49534d218d6e534fb0d32c510a6d7ff0be5aaaa954400c6c49bfe0a63b",
+      "viewport": "1440x900",
+      "freshNativeProcessesPerTheme": 7,
+      "screenshotsPerTheme": 7,
+      "scope": "Cloud Linux Native 浅色和深色定向通过。真实 Settings → Prompts 验证全局 nl2sql 用户自定义系统模板：Cancel 不改现有覆盖文件，重开恢复旧文；Save 仅改变目标覆盖，保留 SQLite 专属与 Diagnose 两条合成覆盖以及其他偏好、连接信息。全新进程重开后准确恢复多行、中文和字面量 {{schema}}。使用隔离诊断构建且禁网络；未做 Reset、账户、AI 调用、React 对照、正式包或整页验收。"
     }
   },
   "tasks": [
@@ -12050,11 +12062,16 @@
         "menu-picker-followup-edef819e-published"
       ],
       "notes": " [开发进度，非验收] 6a59b81：调整本地查询历史关闭归属；840c457：恢复 SQLite 连接菜单 scoped 查询历史入口。",
+      "workStatus": "处理中",
       "workstream": {
         "development": "narrow_query_toolbar",
         "integrationVerification": "e2e",
         "latest": "真正新建查询、聚焦保存为收藏、格式化通过测试；不代表全部历史/收藏入口对齐。",
-        "unverifiedCandidateCommits": []
+        "unverifiedCandidateCommits": [],
+        "claim": {
+          "owner": "query-linux-verification",
+          "scope": "Verify worksheet-only Query Library History on Cloud Linux with two isolated read-only SQLite connections: success and error recorded under the exact owner across restart; restoring draft does not run SQL; the other connection stays empty. Excludes R24 global History, favorites, snippets, and other Query or Settings work."
+        }
       }
     },
     {
@@ -12501,16 +12518,10 @@
       "evidence": [
         "wave3",
         "wave4",
-        "linux-49aa726-held-settings-prompts-driver-keyboard-scope"
+        "linux-49aa726-held-settings-prompts-driver-keyboard-scope",
+        "linux-e342931-settings-prompts-save-cancel-restart"
       ],
-      "notes": "垂直拖动和英文 Reset 有已验证范围，不代替整页对比。",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "settings-linux-verification",
-          "scope": "Verify synthetic user-prompt Save, Cancel, and restart persistence in Rune Settings on Cloud Linux. Excludes Reset, accounts, and actual AI calls."
-        }
-      }
+      "notes": "垂直拖动和英文 Reset 有已验证范围，不代替整页对比。"
     },
     {
       "id": "SET.mcpServer",
