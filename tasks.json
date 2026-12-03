@@ -56,15 +56,58 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 33,
+    "partial": 32,
     "unverified": 69,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 30
+    "passed": 31
   },
   "scopedEvidence": {
+    "r24-linux-light-global-history-both-entrances-accepted": {
+      "exactTask": "R24",
+      "statusScope": "whole_r24_light_pass",
+      "nativeConnectedCandidate": "c22713af91ade06091ce0ca1bdeda1dca5af06dd",
+      "nativeConnectedELFSHA256": "e15f6dba244759b3e5bb49ca06c609bf394d3c3c906190a3e96c9b95a9d53a17",
+      "nativeConnectedReceiptSHA256": {
+        "light-960-initial": "0e5a6a8074a074b1dbad616cab3cba617c893f42cb6caafc21219877b165200a",
+        "light-960-picker": "da1d4457c1b6d7f397c8e58f49b855b33cab0300da8e2a523da2978090d4165d",
+        "light-960-all": "eaf2afc461b0cf896690811aeb224d7c647ea0a327947f99774621f01b4adb9b",
+        "light-960-other": "06526fce77061fc1cfc194e1204101d45e4216522e54787ce37c7d1e40f8a8fe",
+        "light-960-occupied": "051f0d4cbe2e91c764c9ff2be0e2b11ffe83555ef6ca8a2cd371b69a09b90a29",
+        "light-960-escape": "9d23c7aef41bfb0666b491bdf3d0d1ce46931ed4d784e00fe37acd972ef9b018",
+        "light-960-stale-picker": "00f72789525b752cc8e94b7d1f48fde50f0c56698aa87c1e2f01c4e829c8c299",
+        "light-1440-initial": "cfa4b01676c7cf802ff40a4f1405b95f096ab87a57333d071990b6a2d5763685",
+        "light-1440-picker": "a22c9ae056c22427c5f7f1e3bc8e838cb9dd3a7811df7a534019f3875eab122c",
+        "light-1440-all": "1a1cefe07ecca5b3086dc7980d825bca16bea006fab251fd42fae7795c35628a",
+        "light-1440-other": "e3ced1e9e98e0c42ea8f68994c073780212cb48e5b89bcf6036122ceb2fca8b9",
+        "light-1440-occupied": "6b4a3cba7d98140b5dfd49cd838b7cceac10ed5bc1ae1f907d7c9138f831f729",
+        "light-1440-escape": "b2014ae1ee40e8741eeec661f32367e088500be69a0780a4d9f4a892a7f1c611",
+        "light-1440-stale-picker": "6c42be001dbc4f0823250675bafede9b1f295dbc7a6ada410e5e96269ad6f232"
+      },
+      "nativeDisconnectedReceiptSHA256": {
+        "native-960-review": "8efb88c4bc1e2a87685a0409805886a8f508f49a07a01e56d519018ec1df8cd3",
+        "native-960-cancel": "4ce2e868ebd1870797d382761c3491881cbd8d156f5e2e9cd6e16c6d7774abb2",
+        "native-960-escape": "66d22a8b51d3b46a886a55700fc664e37c72de330847dc984811df0712de445f",
+        "native-960-confirm": "2ca01301b6b7585c97bfa02176018295ea2aa45c09942aa9d74fb9988b1a3d76",
+        "native-960-empty": "051b3de9d02a4f4157ab9f6853c737f3b178e90c9d2b8a761d105b7c5cccd958",
+        "native-960-favorite": "53a243009fd86460e2eeadc076969595ce6b579a2bba8fbadd70c98a9f39b499",
+        "native-960-delete": "56a19ff48fc1dba2c82564d6e8b0af41897902bd9441559ec6fe2dec9850999d",
+        "native-1440-review": "a57bb382166882d677c3829f70e035b07965b8ed7423e14208a9f903b1633f0a",
+        "native-1440-cancel": "213826980d36081c71d05134213dca4ca52603680b3566c4e34f2b8b675a947e",
+        "native-1440-escape": "59209c316d01bf5c30515ef8586cc8d34462d5d1c31648508e83078f9fc3ce36",
+        "native-1440-confirm": "872d7aabf023532dcaeb13764d91caf372637d098121a7badfa1fdfbd2ae4a82",
+        "native-1440-empty": "71fcf32db1deee322df2a0d6fe3187a1ce2ba68815d49915b0d9a6a562c2b8d8",
+        "native-1440-favorite": "2c89d284468e07a26fc01ec62b57748ad8291307db8bf195d3bc90693df8976d",
+        "native-1440-delete": "39335c4cb0e034b929ed1bb0caf006319ded4957024914553e2c8b0a22077fd1"
+      },
+      "nativeDisconnectedLayoutReceiptSHA256": "2db592d4f0fd6af0ca6cf18629fcfc3375027e2bf0128cf7191bc71a457db23c",
+      "reactReferenceCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "reactDisconnectedReceiptSHA256": "750adad658c2c7a1b167bc73065dabc6b98754fb44dbbd614b0ec829e3d3d33c",
+      "reactConnectedReceiptSHA256": "1965a335acf69fc779255551c51e808189cb98f60f7aa1d15c5dc7be0aedea89",
+      "scope": "浅色、Cloud Linux。真实无会话首页和已连接无活动标签页的 View All；有活动标签不覆盖。固定 React 真实组件对照 960×640 / 1440×900，两侧宽 768 且居中，宽窗高 511 匹配，窄窗高差 4 px，内联 Delete→Cancel 无裁切。实际当前／全部／其他连接、搜索/重置、空态/读错、收藏/删除、清空 Confirm、Cancel/Escape 无副作用与回焦、选择导出和取消/过期文件选择、Open 只填草稿不执行；201 条截断和进程内精确剪贴板累积证据保留。Rune 保留首读按当前连接、清空取消回搜索、即时删除更新和明确读错；React 用受控历史/剪贴板/文件选择与 Open 传输，不是实际 Tauri。连接首页直接预览/快捷行操作不属于本弹窗；不含 Dark、实际系统剪贴板、同 ID 人工并发，未在此候选额外重跑不支持目标。"
+    },
     "r72-linux-light-cleanup-confirmation-accepted": {
       "exactTask": "R72",
       "statusScope": "whole_r72_light_pass",
@@ -13372,7 +13415,7 @@
         "components/history/GlobalQueryHistoryDialog.tsx:209,214"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
         "mac-global-history-logging-editor-044038b-published",
@@ -13380,16 +13423,10 @@
         "17c9235-r24-light-history-height-recheck",
         "17c9235-r24-retained-201-truncation-search",
         "2edf52b-r24-mounted-home-history-private-memory-copy",
-        "37b8e5a2-react5fc-r24-global-history-search-reset-escape"
+        "37b8e5a2-react5fc-r24-global-history-search-reset-escape",
+        "r24-linux-light-global-history-both-entrances-accepted"
       ],
-      "notes": "Mounted twice by responsive/variant home; clear confirmation inline within this dialog, not extra 历史发布版的主页 View All 已实际打开全局历史，验证已有数据、筛选、退出和重开；空态、失败、分页和同状态布局仍未验收。 加入四组同状态初始对照：高度与真实操作仍有差距；后续调高度不是补齐命令，状态不变。 17c 四组复拍验证新高度，窄窗剩 4px；React 真实全局历史操作仍待接线。 实测 201 条的截断提示与搜索；按现有只读路径描述，不把缺少真实操作写成已验。 单个实际 Rust 挂载用例 1/1，通过真实文件仓库的首页 View All 历史入口。鼠标复制、Tab 到对应行后 Enter 各自复制完全相同的原始 SQL（含 Unicode/首尾空白）；Escape 关闭不复制。历史和配置不写，不创建或访问数据库。仅进程内测试剪贴板，未触碰操作系统剪贴板；不包含其他历史动作、被抢占情况或 R24 整体验收。",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "global-history-linux-verification",
-          "scope": "Complete the full R24 Global Query History dialog in Light only from real Connections Home View All in Native and pinned React. Match wide/narrow layout, filter/search and list limits, populated/empty/read error, exposed row and selection/export controls, inline clear review/Cancel/Confirm and keyboard/focus restoration; use only disposable history files and an isolated picker, never execute opened SQL or mutate a real profile. Excludes worksheet Query.history, Query execution, O04, R03, Data Cleanup R72 and Dark."
-        }
-      }
+      "notes": "Mounted twice by responsive/variant home; clear confirmation inline within this dialog, not extra 历史发布版的主页 View All 已实际打开全局历史，验证已有数据、筛选、退出和重开；空态、失败、分页和同状态布局仍未验收。 加入四组同状态初始对照：高度与真实操作仍有差距；后续调高度不是补齐命令，状态不变。 17c 四组复拍验证新高度，窄窗剩 4px；React 真实全局历史操作仍待接线。 实测 201 条的截断提示与搜索；按现有只读路径描述，不把缺少真实操作写成已验。 单个实际 Rust 挂载用例 1/1，通过真实文件仓库的首页 View All 历史入口。鼠标复制、Tab 到对应行后 Enter 各自复制完全相同的原始 SQL（含 Unicode/首尾空白）；Escape 关闭不复制。历史和配置不写，不创建或访问数据库。仅进程内测试剪贴板，未触碰操作系统剪贴板；不包含其他历史动作、被抢占情况或 R24 整体验收。"
     },
     {
       "id": "R25",
@@ -13413,13 +13450,6 @@
     },
     {
       "id": "R26",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "query-context-linux-verification",
-          "scope": "Prepare owner-bound confirmation for switching the ordinary Query database context during an active transaction, reusing the existing R26 confirmation components. Verify Cancel and Escape in a mounted controlled synthetic two-context fixture with no switch, rollback, or editor mutation. Stock SQLite advertises only main; the two-context adapter is a test witness, not stock SQLite support. Excludes real databases, Begin/Commit controls, Results, R28, and all other ownership scopes."
-        }
-      },
       "area": "query",
       "kind": "app-dialog",
       "title": "Switch transaction mode confirmation",
