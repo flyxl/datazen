@@ -88,6 +88,12 @@ pub fn len() -> usize {
 
 fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
     if let Some((zh, en)) = match key {
+        "onboarding.native.importDbx" => Some(("从 DBX 文件导入", "Import from a DBX file")),
+        "onboarding.native.importScope" => Some(("只支持包含一个无凭据 SQLite 连接的 DBX 纯文本 JSON 导出。选择导出文件不会读取数据库。", "Only plaintext DBX JSON with one credential-free SQLite connection is supported. Selecting the export will not read the database.")),
+        "onboarding.native.pickDbx" => Some(("选择 DBX JSON 导出文件", "Choose a DBX JSON export")),
+        "onboarding.native.importFailed" => Some(("无法预览此导出。请使用只包含一个无凭据 SQLite 连接的 DBX JSON 文件。", "Could not preview this export. Choose DBX JSON with one credential-free SQLite connection.")),
+        "onboarding.native.pickerUnavailable" => Some(("无法打开系统文件选择器。", "Could not open the system file picker.")),
+        "onboarding.native.testImportedFile" => Some(("只读验证此 SQLite 文件", "Test this SQLite file read-only")),
         "onboarding.native.manualSQLite" => Some(("连接现有 SQLite 文件", "Connect an existing SQLite file")),
         "onboarding.native.manualName" => Some(("连接名称", "Connection name")),
         "onboarding.native.manualPath" => Some(("SQLite 文件的绝对路径", "Absolute SQLite file path")),

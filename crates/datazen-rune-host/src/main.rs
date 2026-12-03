@@ -79,9 +79,23 @@ fn main() {
     if let Some(mut fresh) = first_run {
         let root = data_dir.to_owned();
         let sample_available = fresh.sample_parent().is_some();
-        use datazen_ui::app::native_onboarding::Choice;
+        use datazen_rune_host::onboarding_sample::{ImportPreview, ManualSqlite};
+        use datazen_ui::app::native_onboarding::{Choice, ImportPorts, PickedImport};
         datazen_ui::app::native_onboarding::first_run(
             sample_available,
+            ImportPorts {
+                inspect: |path| {
+                    let preview = ImportPreview::inspect(&path).map_err(|_| ())?;
+                    let name = preview.name.clone();
+                    let database = preview.database.clone();
+                    Ok(PickedImport { name, database, token: std::sync::Arc::new(preview) })
+                },
+                test: |token| {
+                    let preview = token.clone().downcast::<ImportPreview>().map_err(|_| ())?;
+                    let proof = preview.test().map_err(|_| ())?;
+                    Ok(std::sync::Arc::new((preview, proof)))
+                },
+            },
             |name, path| {
                 let manual = datazen_rune_host::onboarding_sample::ManualSqlite::probe(name, path).map_err(|_| ())?;
                 Ok(std::sync::Arc::new(manual))
@@ -92,6 +106,10 @@ fn main() {
                     let committed = match choice {
                         Choice::Sample => datazen_rune_host::onboarding_sample::publish(parent, root, version),
                         Choice::Manual(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::ManualSqlite>().ok_or(())?.publish(parent, root, version),
+                        Choice::Import(proof) => {
+                            let (preview, verified) = proof.downcast_ref::<(std::sync::Arc<ImportPreview>, ManualSqlite)>().ok_or(())?;
+                            preview.publish(verified, parent, root, version)
+                        }
                         Choice::Skip => unreachable!(),
                     }.map_err(|_| ())?;
                     if !committed.parent_synced {
