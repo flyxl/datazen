@@ -11675,7 +11675,7 @@
       "evidence": [
         "titlebar"
       ],
-      "notes": "Linux Light 标题中心与 Settings 返回已有定向证据；整体窗口布局与暂后置平台未验收。",
+      "notes": "Linux Light 标题中心与 Settings 返回已有定向证据；整体窗口布局与暂后置平台未验收。 标题栏源码已单独发布并读回 0edd11978387f314ced153bc4793c21a56082a12；对应标题栏改动在合并构建 804eeafa59863868eb2b24f8d8967718b07476ee（ELF SHA-256 9a921b1b271973139162fe4e6b4a0e63d9658e97699396ee98d8b9300b4d44f1）通过 Cloud Linux Light 实际回放 18/18（960×640、1440×900，各 9 个；证据清单 SHA-256 a39b4b1d0aae7b501483a4a3238df1642e39f2b0520e1869299c3e7a75409519）。无桌面回放缩放固定为 1；验证窗口内容范围内标题居中、长标题视觉省略且不遮导航，以及应用内 Tools 菜单焦点。未验证系统 DPI 缩放、操作系统窗口焦点／激活或真实桌面窗口行为；仍为局部证据。",
       "workstream": {
         "claim": {
           "owner": "shell-nav-light",
@@ -11739,7 +11739,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "",
+      "notes": "Cloud Linux Light 960×640：Native c22713af91ade06091ce0ca1bdeda1dca5af06dd 实际验证连接列表空态、运行中列表读取错误、Retry 后同一进程恢复；失败的 Retry 仍保留焦点。固定 React 5fc019e2962b4750e5dd62fa1b7162ca0e50a8df 的实际 MainPage（类型化合成传输，不是 Tauri）验证启动加载及空态，也通过真实点击 Retry 验证读取失败与恢复；React 失败后未保留 Retry 焦点，Native 启动瞬时加载未见。React 错误／恢复凭证 SHA-256 bcfbfbc5e71f0c188d9818b2579629a3670e686b7b7de0dd42c61d682f346de3。Native 合并构建 804eeafa59863868eb2b24f8d8967718b07476ee 的实际新建连接对话框 4/4：应用内 Mod+,／Mod+N 不穿过对话框，保持同一未保存草稿；Escape／取消无写入并恢复原发起项焦点，关闭后正常 Mod+N 可再次打开。隔离配置凭证 SHA-256 2ec4f4f739542407a3a379c70c60a8d02048a447b1b64baddcfb34ea05a73d14。未验证真实 OS 快捷键／窗口失焦与激活、未完成任务关闭、工具提示、toast 或其他桌面反馈；不代表整项验收。",
       "workstream": {
         "claim": {
           "owner": "shell-workspace-light",
