@@ -11804,7 +11804,7 @@
       "evidence": [
         "mac-new-folder-home-membership-ac2f1f4-published"
       ],
-      "notes": "已有发布版本的挂载测试验证主页分组和成员关系；无连接、连接中、错误、完整连接主页和窄窗布局仍未验收。",
+      "notes": "已有发布版本的挂载测试验证主页分组和成员关系；无连接、连接中、错误、完整连接主页和窄窗布局仍未验收。 补充官方 d54433fc324f80855d7bb1310912a16fe6fc4199 的干净 Basic，Cloud Linux Native 浅色、合成 SQLite：960×640 和 1440×900 各有两项定向画面，共 8 个定向场景。真实路由验证连接横幅、名称、状态，主工作区 New Query、真实两表 ER、连接范围查询历史、未连接与已选中状态，以及第二连接的重连；首轮重连失败仅是测试定位器，修正后实际通过。未运行真实 KV，未覆盖完整 Recent 面板，也未完成与 React 连接主页的完整视觉对照；不关项。 0118354f5f2a17c62a7de114f3764591ddb524c1 的最终 Basic 回放补充仅限 Data Tab 上述工具栏／页脚与键盘路径，不扩大连接主页的 d544 验证范围，不视为整个 React 连接主页或完整桌面的等价验收。",
       "workstream": {
         "claim": {
           "owner": "connection-home-layout-light",
@@ -11898,7 +11898,7 @@
         "linux-sqlite-null-er-5a121d4c-published",
         "mac-memory-clipboard-5a121d4c-table-data"
       ],
-      "notes": "历史发布版已验收真实只读 SQLite 数据表、挂载复制及内存剪贴板。系统剪贴板、写操作、排序筛选分页、错误及布局仍未验收。",
+      "notes": "历史发布版已验收真实只读 SQLite 数据表、挂载复制及内存剪贴板。系统剪贴板、写操作、排序筛选分页、错误及布局仍未验收。 补充官方 d54433fc324f80855d7bb1310912a16fe6fc4199 的干净 Basic，Cloud Linux Native 浅色、合成 SQLite：960×640 与 1440×900 各有两项定向画面，数据表共 8/8。真实 Refresh 保留过滤、排序及第 2 页；另验证未保存编辑保护、选择、空态及读取错误。配对布局：Native 网格起点 y=128.8（此前 y=178），固定 React 为 y=103.5；仅为局部对齐证据，未实现完整视觉等价，不关项。 补充 0118354f5f2a17c62a7de114f3764591ddb524c1 的 Basic，Cloud Linux Native 浅色、合成 SQLite：实际 960×640／1440×900 工具栏与页脚对齐；960 网格起点 y=98.8，对照 React y=103.5，差 4.7pt。验证真实 Field／FK 控件、选中状态、窄窗 dock 换行及保留原 Refresh／未保存编辑保护测试。应用键盘回放修正为正确逻辑事件后 Tab／Enter 打开／关闭 3/3；首轮只送原始物理事件未能形成应用层有效回放，不判为产品失败。Native 有意保留真实元数据入口；未验证 Saved Views、AI 或完整桌面对照，仍部分完成、不关项。",
       "workstream": {
         "claim": {
           "owner": "table-data-layout-light",
