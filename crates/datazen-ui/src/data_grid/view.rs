@@ -367,8 +367,6 @@ pub fn panel(
         .grow(1.0)
         .min_h(0.0)
         .gap(if live_sqlite { 2.0 } else { 8.0 });
-    let filter = filter_bar(state, ink, muted, well, dark, live_sqlite, layer);
-    let (panel, legacy_filter) = if live_sqlite { (panel.child(filter), None) } else { (panel, Some(filter)) };
     let status = || text(status_line(grid)).font(label_style()).color(muted)
         .key("data-grid-status");
     let active_selection = grid.has_selection();
@@ -404,10 +402,15 @@ pub fn panel(
     let pager = footer(state, ink, muted, live_sqlite, status_in_pager);
     let banners = status_banner(state, muted, well, live_sqlite);
     let changes = pending_changes_bar(state, muted, well);
-    let fk = (state.selected_bound_table().is_none())
-        .then(|| fk_bar(state, ink, muted, well, live_sqlite, fk_field_filter));
+    let (toolbar_controls, fk_details) = if state.selected_bound_table().is_none() {
+        fk_parts(state, ink, muted, well, live_sqlite, fk_field_filter)
+    } else {
+        (None, None)
+    };
+    let filter = filter_bar(state, ink, muted, well, dark, live_sqlite, toolbar_controls, layer);
     if live_sqlite {
-        let panel = panel.children(banners).children(changes).children(fk).children(status_top);
+        let panel = panel.child(filter).children(banners).children(changes)
+            .children(fk_details).children(status_top);
         // The scroll frame and pager share one enclosed data surface.
         let k = crate::ui::kit::kit(dark);
         panel.child(
@@ -419,7 +422,7 @@ pub fn panel(
         )
     } else {
         panel.children(status_top).children(banners).children(changes)
-            .children(legacy_filter).children(fk).child(data).child(pager)
+            .child(filter).children(fk_details).child(data).child(pager)
     }
 }
 
@@ -511,17 +514,12 @@ fn pending_changes_bar(
 }
 
 /// T5: foreign-key navigation bar with A4 breadcrumb trail.
-fn fk_bar(
+fn fk_parts(
     state: &crate::AppState, ink: rune::Color, muted: rune::Color, well: rune::Color,
     compact: bool, field_filter: Option<El>,
-) -> El {
-    let mut bar = row()
-        .key("fk-navigation")
-        .w_full()
-        .h(28.0)
-        .gap(8.0)
-        .center_y();
-    if compact { bar = bar.min_w(0.0).px(8.0); }
+) -> (Option<El>, Option<El>) {
+    let mut bar = row().key("fk-navigation").h(28.0).center_y();
+    bar = if compact { bar.gap(4.0) } else { bar.w_full().gap(8.0) };
     if let Some((key, index)) = state.outbound_fk_of_focus() {
         let target = key
             .target_columns
@@ -539,14 +537,25 @@ fn fk_bar(
         let mut caption = text(format!("\u{2192} {} · {}", key.target_table, target))
             .font(label_style()).color(ink);
         if compact {
-            jump = jump.shrink();
+            let target_label = format!("{} · {}", key.target_table, target);
+            jump = jump.max_w(108.0).role("button").focusable(true)
+                .label(target_label.clone()).help(target_label);
             caption = caption.min_w(0.0).truncate();
+            jump = crate::ui::dialog::focused_enter(jump, "fk-go-to".into(),
+                |state: &mut crate::AppState, _| { state.go_to_referenced_row(); });
         }
         bar = bar.child(jump.child(caption));
     }
     let inbound_open = state.inbound_refs.is_some();
-    bar = bar.child(
-        row()
+    let reference_label = if inbound_open { "Referenced by \u{00d7}" } else { "Referenced by\u{2026}" };
+    let see_references = move |state: &mut crate::AppState| {
+        if inbound_open {
+            state.close_inbound_refs();
+        } else {
+            state.load_inbound_refs();
+        }
+    };
+    let references = row()
             .key("fk-referenced-by")
             .h(24.0)
             .px(8.0)
@@ -554,30 +563,37 @@ fn fk_bar(
             .radius(6.0)
             .fill(well)
             .child(
-                text(if inbound_open { "Referenced by \u{00d7}" } else { "Referenced by\u{2026}" })
+                text(reference_label)
                     .font(label_style())
                     .color(ink),
             )
-            .on_press(move |state: &mut crate::AppState| {
-                if inbound_open {
-                    state.close_inbound_refs();
-                } else {
-                    state.load_inbound_refs();
-                }
-            }),
-    );
-    if let Some(trigger) = field_filter {
-        bar = bar.child(el().grow(1.0).min_w(0.0)).child(trigger);
+            .on_press(see_references);
+    bar = bar.child(if compact {
+        crate::ui::dialog::focused_enter(
+            references.role("button").label(reference_label).focusable(true),
+            "fk-referenced-by".into(), move |state, _| see_references(state),
+        )
+    } else {
+        references
+    }).children(field_filter);
+    let loading = state.inbound_loading.is_some();
+    let loading_notice = || text("scanning the references…")
+        .key("fk-inbound-loading").font(label_style()).color(muted);
+    if loading && !compact {
+        bar = bar.child(loading_notice());
     }
-    if state.inbound_loading.is_some() {
-        bar = bar.child(
-            text("scanning the references…".to_owned())
-                .key("fk-inbound-loading")
-                .font(label_style())
-                .color(muted),
-        );
+    let details_open = !state.fk_breadcrumbs.is_empty() || state.inbound_refs.is_some() || (compact && loading);
+    let mut column = col().key("fk-bar").w_full().gap(4.0);
+    // Legacy keeps its existing wrapper, ordering and geometry.
+    let toolbar = if compact {
+        Some(bar)
+    } else {
+        column = column.child(bar);
+        None
+    };
+    if compact && loading {
+        column = column.child(loading_notice());
     }
-    let mut column = col().key("fk-bar").w_full().gap(4.0).child(bar);
     // A4: breadcrumb trail of FK navigation steps.
     if !state.fk_breadcrumbs.is_empty() {
         let mut crumbs = row().key("fk-breadcrumbs").w_full().h(24.0).gap(4.0).center_y();
@@ -639,7 +655,7 @@ fn fk_bar(
         }
         column = column.child(list);
     }
-    column
+    (toolbar, (!compact || details_open).then_some(column))
 }
 
 /// The query result area: the same sheet as the table page, without the filter
@@ -787,6 +803,7 @@ fn filter_bar(
     well: rune::Color,
     dark: bool,
     live_sqlite: bool,
+    toolbar_controls: Option<El>,
     layer: &mut Vec<El>,
 ) -> El {
     let column = state.grid.column_name(state.filter_column).unwrap_or("-");
@@ -839,15 +856,17 @@ fn filter_bar(
                 .child(crate::views::table_filter_toolbar::manual_toggle(&vm, dark,
                 move |s: &mut crate::AppState| super::filter_sql::set_panel(s, owner, !open)));
         }
-        let bar = bar.h(33.0).px(8.0).fill(k.c.layer_01)
+        // Real trailing controls use the same lane. With an unusually narrow
+        // details pane they wrap together instead of obscuring the filter.
+        let bar = bar.min_h(33.0).px(8.0).py(2.0).flex_wrap().fill(k.c.layer_01)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base).border_layout();
-        let quick = row().min_w(0.0).grow(1.0).gap(8.0).center_y()
-            .child(chip.max_w(200.0).label(format!("in: {column}")).child(label.truncate()))
-            .child(count)
+        let quick = row().min_w(212.0).grow(1.0).gap(6.0).center_y()
+            .child(chip.max_w(86.0).label(format!("in: {column}")).child(label.truncate()))
+            .child(count.max_w(44.0).truncate())
             .child(field.height(28.0).grow().pad_x(8.0).radius(4.0)
                 .fill(k.c.layer_01).border(1.0, k.c.border_base).placeholder(contains)
                 .label(format!("{column}: {contains}")).build(dark));
-        let bar = bar.child(quick);
+        let bar = bar.child(quick).children(toolbar_controls);
         let Some(owner) = owner else { return bar; };
         use crate::components::{filter::{FilterCondition, FilterConditionChip, FilterConnector, FilterValue},
             filter_editor::{FilterColumn, FilterEditor, FilterPanelMode}};
