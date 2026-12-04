@@ -12131,11 +12131,11 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "补充 Cloud Linux Native 浅色 Redis Console 局部实测（https://github.com/flyxl/datazen/commit/aa6c5fa136469601e95baf81fcb3a3dc98f06039）：两种宽度实际连接隔离只读 Redis，验证切库、DB0／DB2 的 GET、长行横滚时输入区固定及 Pub/Sub 空闲态，无 DB 写入。未验证真实订阅、纵向溢出或多行写；Overview 首屏及真实 DB 标签仍未对齐，不代表 Redis 工作台整项验收。",
+      "notes": "补充 Cloud Linux Native 浅色 Redis Console 局部实测（https://github.com/flyxl/datazen/commit/aa6c5fa136469601e95baf81fcb3a3dc98f06039）：两种宽度实际连接隔离只读 Redis，验证切库、DB0／DB2 的 GET、长行横滚时输入区固定及 Pub/Sub 空闲态，无 DB 写入。未验证真实订阅、纵向溢出或多行写；Overview 首屏及真实 DB 标签仍未对齐，不代表 Redis 工作台整项验收。 补充 Cloud Linux Native 浅色 Redis Overview 局部实测（https://github.com/flyxl/datazen/commit/9fe6cd3fbcf828adeac72477906409be58269e36）：隔离真实只读 Redis 在 960×640／1440×900 验证首屏、DB0／DB2 选择与返回；另有真实 Cluster、TLS（含负例）、SCAN 访问拒绝后 Retry 和既有 Monitor 入口的独立验收，夹具不变。保留前述 Console 证据。真实 DB 标签生命周期尚待实现与验收；不代表整个工作台等价或通过。",
       "workstream": {
         "claim": {
           "owner": "redis-workbench-layout-light",
-          "scope": "Cloud Linux 浅色：保留已连接 Redis DB0 Console 的既有布局验收及真实工具路由，续验现有真实 Redis INFO／slowlog 的连接首屏、显式选择 DB0／DB2、返回 Overview 和跨连接会话隔离；使用隔离只读 Redis 与固定 React 对照。不实现假 DB 标签或统计，不改 Navigator、新命令、权限、写入、Pub/Sub／Monitor、cluster、驱动或其他面板能力。"
+          "scope": "Cloud Linux 浅色：保留已连接 Redis DB0 Console 的既有布局验收及真实工具路由，续验现有真实 Redis INFO／slowlog 的连接首屏、显式选择 DB0／DB2、返回 Overview 和跨连接会话隔离；使用隔离只读 Redis 与固定 React 对照。不实现假 DB 标签或统计，不改 Navigator、新命令、权限、写入、Pub/Sub／Monitor、cluster、驱动或其他面板能力。 下一批仅接续真实可切换、去重、关闭的 DB 标签；当前连接内隔离 DB0／DB2，会话外不继承。"
         }
       },
       "workStatus": "处理中"
