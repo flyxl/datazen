@@ -118,6 +118,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         control(key, label, theme).on_press(move |s: &mut AppState| s.kv_tool(op.clone()))
     };
     let layout_console = panel.section == Section::Console;
+    let layout_pubsub = panel.section == Section::PubSub;
     let command = TextField::new("native-kv-console-input", &panel.command).height(28.0);
     let command = if layout_console {
         command
@@ -253,6 +254,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             );
     }
     let channel = TextField::new("native-kv-channel", &panel.channel)
+        .label("Channels")
         .height(28.0)
         .width(200.0)
         .on_edit(|s: &mut AppState| {
@@ -263,6 +265,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         })
         .build(dark);
     let patterns = TextField::new("native-kv-channel-patterns", &panel.patterns)
+        .label("Patterns")
         .height(28.0)
         .width(160.0)
         .on_edit(|s: &mut AppState| {
@@ -272,9 +275,9 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                 .unwrap_or(&mut s.native_kv_unused_input)
         })
         .build(dark);
-    let message = TextField::new("native-kv-message", &panel.message)
+    let message = TextField::new("native-kv-message", &panel.message).label("Message")
         .height(28.0)
-        .width(300.0)
+        .width(if layout_pubsub { 200.0 } else { 300.0 })
         .on_edit(|s: &mut AppState| {
             s.native_kv
                 .as_mut()
@@ -282,14 +285,17 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                 .unwrap_or(&mut s.native_kv_unused_input)
         })
         .build(dark);
-    let mut pubsub = row()
-        .gap(6.0)
-        .flex_wrap()
-        .child(text("Channels").color(theme.text))
-        .child(channel)
-        .child(text("Patterns").color(theme.text))
-        .child(patterns)
-        .child(
+    let controls = row().gap(6.0).center_y().flex_wrap();
+    let (inputs, mut pubsub) = if layout_pubsub {
+        (Some(row().w_full().gap(8.0).flex_wrap()
+            .child(col().gap(4.0).child(text("Channels").color(theme.text)).child(channel))
+            .child(col().gap(4.0).child(text("Patterns").color(theme.text)).child(patterns))),
+         controls)
+    } else {
+        (None, controls.child(text("Channels").color(theme.text)).child(channel)
+            .child(text("Patterns").color(theme.text)).child(patterns))
+    };
+    pubsub = pubsub.child(
             control("native-kv-subscribe", "Subscribe", theme).on_press(|s: &mut AppState| {
                 event(s, |p| KvTool::Subscribe {
                     channels: p.channel.text.clone(),
@@ -759,10 +765,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             .child(console_completions::set_review(state, theme));
     }
     if panel.section.shows(Section::Monitor) {
-        root = root
-            .child(text("Server and monitoring").color(theme.text))
-            .child(
-                row()
+        let controls = row()
                     .gap(6.0)
                     .flex_wrap()
                     .child(button("native-kv-overview", "Overview", KvTool::Overview))
@@ -792,13 +795,26 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                         "native-kv-monitor-stop",
                         "Stop monitor",
                         KvTool::MonitorStop,
-                    )),
-            );
+                    ));
+        let heading = text("Server and monitoring").color(theme.text);
+        if panel.section == Section::Monitor {
+            return root
+                .gap(0.0)
+                .child(tool_header("native-kv-monitor-toolbar", dark).child(heading).child(controls))
+                .child(tool_output(panel, theme).key("native-kv-monitor-output-scroll").padding(12.0));
+        }
+        root = root.child(heading).child(controls);
     }
     if panel.section.shows(Section::PubSub) {
-        root = root
-            .child(text("Pub/Sub: comma-separated channels or patterns").color(theme.text))
-            .child(pubsub);
+        let heading = text("Pub/Sub: comma-separated channels or patterns").color(theme.text).wrap();
+        if layout_pubsub {
+            return root
+                .gap(0.0)
+                .child(tool_header("native-kv-pubsub-toolbar", dark).child(heading)
+                    .children(inputs).child(pubsub))
+                .child(tool_output(panel, theme).key("native-kv-pubsub-output-scroll").padding(12.0));
+        }
+        root = root.child(heading).child(pubsub);
     }
     if panel.section == Section::All {
         root = root
@@ -808,6 +824,13 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             .child(review);
     }
     root.child(tool_output(panel, theme))
+}
+
+fn tool_header(key: &'static str, dark: bool) -> El {
+    let kit = crate::ui::kit::kit(dark);
+    col().key(key).w_full().min_w(0.0).gap(8.0).padding(12.0)
+        .fill(kit.c.layer_01)
+        .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
 }
 
 fn tool_output(panel: &ToolPanel, theme: Theme) -> El {
