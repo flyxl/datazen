@@ -53,6 +53,9 @@ enum Origin {
 struct Hit {
     key: String,
     origin: Origin,
+    // All receives a bounded preview in the same typed batch as this key.
+    // String Value keeps its previous key-only presentation.
+    preview: Option<String>,
 }
 
 enum Pending {
@@ -91,6 +94,7 @@ pub(super) struct Search {
     seen: BTreeSet<(Origin, String)>,
     error: Option<Error>,
     local_limit: bool,
+    all_scanned: Option<u64>,
     reconnect: bool,
 }
 
@@ -100,6 +104,7 @@ impl Search {
         self.seen.clear();
         self.error = None;
         self.local_limit = false;
+        self.all_scanned = None;
     }
 
     fn draft(&self) -> &TextEdit {
@@ -154,11 +159,17 @@ impl Search {
         requested_lease: Option<u64>,
         lease: u64,
         outcome: Outcome,
+        all_scanned: Option<u64>,
         hits: impl Iterator<Item = Hit>,
     ) {
         if requested_lease.is_some_and(|expected| expected != lease) {
             self.require_reconnect(Error::Invalid);
             return;
+        }
+        // The host validates this cumulative count. Do not sum batches or
+        // substitute a local cap for the server’s scanned-key count.
+        if let Some(scanned) = all_scanned {
+            self.all_scanned = Some(scanned);
         }
         for hit in hits {
             let identity = (hit.origin, hit.key.clone());
@@ -182,8 +193,10 @@ impl Search {
     }
 
     fn accept_batch(&mut self, requested_lease: Option<u64>, batch: Batch) {
-        self.accept_hits(requested_lease, batch.lease, batch.outcome,
-            batch.hits.into_iter().map(|hit| Hit { key: hit.key, origin: Origin::StringValue }));
+        self.accept_hits(requested_lease, batch.lease, batch.outcome, None,
+            batch.hits.into_iter().map(|hit| Hit {
+                key: hit.key, origin: Origin::StringValue, preview: None,
+            }));
     }
 
     fn completed_cancel(&mut self) {
@@ -252,12 +265,13 @@ impl Search {
             (AllAction::Cancel { .. }, Ok(AllReply::Cancelled)) => self.completed_cancel(),
             (action @ (AllAction::Start { .. } | AllAction::Next { .. }), Ok(AllReply::Batch(batch))) => {
                 let expected = match action { AllAction::Next { lease } => Some(lease), _ => None };
-                self.accept_hits(expected, batch.lease, batch.outcome, batch.hits.into_iter().map(|hit| {
+                self.accept_hits(expected, batch.lease, batch.outcome, Some(batch.scanned_keys),
+                    batch.hits.into_iter().map(|hit| {
                     let origin = match hit.origin {
                         AllOrigin::Key => Origin::Key,
                         AllOrigin::StringValue => Origin::StringValue,
                     };
-                    Hit { key: hit.key, origin }
+                    Hit { key: hit.key, origin, preview: Some(hit.preview) }
                 }));
             }
             (_, Err(error)) => self.failed_operation(operation, error),
@@ -590,6 +604,56 @@ fn status(search: &Search) -> &'static str {
     }
 }
 
+/// Preserve printable characters from the bounded receipt without letting
+/// line breaks or control characters escape the single preview line.
+fn preview_line(preview: &str) -> String {
+    let mut label = String::with_capacity(preview.len());
+    for ch in preview.chars() {
+        if ch.is_control() {
+            label.extend(ch.escape_default());
+        } else {
+            label.push(ch);
+        }
+    }
+    label
+}
+
+fn all_facts(search: &Search, dark: bool) -> Option<El> {
+    let scanned = search.all_scanned.filter(|_| search.mode == Mode::All)?;
+    let k = crate::ui::kit::kit(dark);
+    Some(row().key("native-kv-search-all-facts").w_full().min_w(0.0)
+        .px(6.0).py(3.0).gap(8.0).center_y().flex_wrap().fill(k.c.layer_01)
+        .child(text(format!("{scanned} scanned")).key("native-kv-search-all-scanned")
+            .font(k.ty.mono).color(k.c.text_muted))
+        .child(text(format!("{} hits shown", search.hits.len())).key("native-kv-search-all-shown")
+            .font(type_::LABEL).color(k.c.text_muted)))
+}
+
+fn all_result(
+    key_id: &str, idx: usize, hit: &Hit, label: String, origin_label: &str,
+    aria: String, theme: tok::Theme, dark: bool,
+) -> El {
+    let k = crate::ui::kit::kit(dark);
+    let ink = match hit.origin {
+        Origin::Key => k.c.text_accent,
+        Origin::StringValue => k.c.success.fg,
+    };
+    let preview = preview_line(hit.preview.as_deref().unwrap_or_default());
+    col().key(key_id).w_full().min_w(0.0).h(54.0).px(12.0).py(6.0).gap(2.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+        .hover(k.c.surface_raised).role("button").focusable(true)
+        .label(aria)
+        .child(row().w_full().min_w(0.0).gap(5.0).center_y()
+            .child(text(label).font(k.ty.mono).color(theme.text)
+                .min_w(0.0).grow(1.0).shrink().truncate())
+            .child(row().key(format!("native-kv-search-origin-chip-{idx}"))
+                .px(5.0).h(17.0).center_y().radius(4.0).fill(k.alpha(ink, 0.12))
+                .child(text(origin_label.to_owned()).key(format!("native-kv-search-origin-{idx}"))
+                    .font(k.ty.text_xsmall).color(ink))))
+        .child(text(preview).key(format!("native-kv-search-preview-{idx}"))
+            .w_full().min_w(0.0).font(k.ty.mono).color(theme.text_secondary).truncate())
+}
+
 pub(super) fn left_view(
     vm: &KvWorkbench, theme: tok::Theme, dark: bool, console: bool, key_view: El,
 ) -> El {
@@ -681,7 +745,7 @@ pub(super) fn left_view(
         actions = actions.child(control("native-kv-value-stop", "Stop", theme)
             .on_press(move |s: &mut AppState| stop(s, &owner, run)));
     }
-    let mut results = col().gap(4.0).w_full();
+    let mut results = col().gap(if mode == Mode::All { 0.0 } else { 4.0 }).w_full();
     for (idx, hit) in search.hits.iter().enumerate() {
         let owner = owner.clone();
         let key = hit.key.clone();
@@ -701,16 +765,14 @@ pub(super) fn left_view(
         let origin = hit.origin;
         let origin_label = match origin { Origin::Key => "Key", Origin::StringValue => "String value" };
         let aria = if mode == Mode::All { format!("{label} ({origin_label})") } else { label.clone() };
-        let name = text(label).color(theme.text).min_w(0.0).truncate();
-        let mut item = row().key(&key_id).w_full().min_w(0.0).h(28.0).px(8.0).center_y()
-            .fill(theme.control_off).radius(6.0).role("button").focusable(true)
-            .label(aria);
-        if mode == Mode::All {
-            item = item.gap(5.0).child(name.grow(1.0)).child(text(origin_label).key(format!("native-kv-search-origin-{idx}"))
-                .font(type_::LABEL).color(theme.text_secondary).truncate());
+        let item = if mode == Mode::All {
+            all_result(&key_id, idx, hit, label, origin_label, aria, theme, dark)
         } else {
-            item = item.child(name);
-        }
+            row().key(&key_id).w_full().min_w(0.0).h(28.0).px(8.0).center_y()
+                .fill(theme.control_off).radius(6.0).role("button").focusable(true)
+                .label(aria)
+                .child(text(label).color(theme.text).min_w(0.0).truncate())
+        };
         results = results.child(item.on_press(move |s: &mut AppState| open_hit(s, &owner, mode, run, &key, origin)));
     }
     base.key("native-kv-list").child(controls).child(search_row)
@@ -721,6 +783,7 @@ pub(super) fn left_view(
         } else {
             "String values only. The scan and per-value sample are bounded."
         }).font(type_::LABEL).color(theme.text_secondary).wrap())
+        .children(all_facts(search, dark))
         .child(text(status(search)).key("native-kv-value-status").color(theme.text).wrap())
         .child(actions)
         .child(col().key("native-kv-value-results").grow(1.0).min_h(0.0).w_full()
@@ -870,6 +933,43 @@ mod tests {
         assert_eq!(search.settle_mode(), Some((Mode::Value, true)));
         assert_eq!(search.mode, Mode::Value);
         assert!(search.hits.is_empty() && search.pending.is_none());
+    }
+
+
+    #[test]
+    fn all_presentation_uses_only_accepted_cumulative_stats_and_exact_previews() {
+        let hit = |key: &str, origin, preview: &str| AllHit {
+            key: key.into(), origin, preview: preview.into(),
+        };
+        let mut search = Search { mode: Mode::All, ..Search::default() };
+        assert_eq!(search.all_scanned, None);
+        search.complete_all(AllAction::Start { query: "sample".into() }, Ok(AllReply::Batch(AllBatch {
+            lease: 5, scanned_keys: 0, outcome: Outcome::More, hits: vec![],
+        })));
+        assert_eq!(search.all_scanned, Some(0));
+        search.complete_all(AllAction::Next { lease: 5 }, Ok(AllReply::Batch(AllBatch {
+            lease: 5, scanned_keys: 4, outcome: Outcome::More,
+            hits: vec![
+                hit("same", AllOrigin::Key, "same"),
+                hit("same", AllOrigin::StringValue, "preview 界\n"),
+            ],
+        })));
+        search.complete_all(AllAction::Next { lease: 5 }, Ok(AllReply::Batch(AllBatch {
+            lease: 5, scanned_keys: 9, outcome: Outcome::Limit,
+            hits: vec![hit("same", AllOrigin::StringValue, "duplicate cannot overwrite")],
+        })));
+        assert_eq!(search.all_scanned, Some(9));
+        assert_eq!(search.hits.len(), 2);
+        assert_eq!(search.hits[0].preview.as_deref(), Some("same"));
+        assert_eq!(search.hits[1].preview.as_deref(), Some("preview 界\n"));
+        assert_eq!(preview_line("preview 界\n"), r"preview 界\n");
+        assert!(status(&search).contains("partial"));
+        search.apply_mode(Mode::Value);
+        assert_eq!(search.all_scanned, None);
+        assert!(search.hits.is_empty());
+        search.accept_batch(None, batch(7, Outcome::Complete, &["value-key"]));
+        assert_eq!(search.all_scanned, None);
+        assert!(search.hits[0].preview.is_none());
     }
 
 }
