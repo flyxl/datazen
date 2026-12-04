@@ -743,9 +743,82 @@ pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme) -> El {
     }
     list
 }
+/// A distinct ordinary-table route. Only a loaded live session whose simple
+/// table name resolves uniquely can label an empty foreign-key result as fact.
+fn connected_foreign_keys_owner(state: &AppState, title: &str) -> bool {
+    state.active == Section::Workspace
+        && state.table_view == TableView::ForeignKeys
+        && state.selected_bound_table().is_none()
+        && state.desktop_connection.is_some()
+        && state.navigator_value_search_session_generation.is_some()
+        && state.connect_loading.is_none()
+        && state.grid.has_page()
+        && state.grid.table_label() == title
+        && state.tabs.selected().is_some_and(|tab| tab.kind == TabKind::Table && tab.title == title)
+        && state.desktop_catalog.as_ref().is_some_and(|catalog| {
+            let mut matches = catalog.databases.iter().flat_map(|db| &db.schemas)
+                .flat_map(|schema| schema.tables.iter().map(|name| (name, true))
+                    .chain(schema.views.iter().map(|name| (name, false))))
+                .filter(|(name, _)| name.as_str() == title);
+            matches.next().is_some_and(|(_, table)| table) && matches.next().is_none()
+        })
+}
+
+fn connected_foreign_key_rows(title: &str, keys: &[datazen_ui_api::ForeignKeySpec], theme: tok::Theme) -> El {
+    let mut view = col().key("fks-list").w_full().min_w(0.0).fill(theme.card);
+    if keys.is_empty() {
+        return view.child(row().key("fks-empty").w_full().min_h(88.0).px(12.0).center()
+            .child(text(t("fk.noForeignKeys")).font(type_::LABEL).color(theme.text_secondary).wrap()));
+    }
+    let headings = [
+        ("name", t("fk.constraintName"), 1.0),
+        ("source", t("fk.localColumn"), 1.3),
+        ("target-table", t("fk.refTable"), 1.2),
+        ("target-columns", t("fk.refColumn"), 1.3),
+    ];
+    let cell = |key: String, label: String, weight: f32, ink: Color| {
+        row().key(key).grow(weight).min_w(0.0).h_full().px(12.0).center_y()
+            .child(text(label.clone()).font(type_::LABEL).color(ink).min_w(0.0).truncate().help(label))
+    };
+    let separator = |line: El| line.border_sides([0.0, 0.0, 1.0, 0.0], theme.card_border)
+        .border_layout();
+    let count = t("common.foreignKeyCount").replace("{count}", &keys.len().to_string());
+    view = view.child(row().key("connected-fk-summary").w_full().h(40.0).px(12.0).gap(8.0).center_y()
+        .child(text(title.to_owned()).font(type_::LABEL).color(theme.text).min_w(0.0).truncate())
+        .child(text(count).font(type_::LABEL).color(theme.text_secondary).min_w(0.0).truncate()));
+    let mut header = separator(row().key("fks-header").w_full().h(34.0).fill(theme.bg));
+    for (id, heading, weight) in headings {
+        header = header.child(cell(format!("connected-fk-header-{id}"), heading.to_owned(), weight, theme.text_secondary));
+    }
+    view = view.child(header);
+    for (index, key) in keys.iter().enumerate() {
+        // Preserve the delivered order. An unknown reference is not evidence
+        // for any implicit parent key, nor for a fabricated target schema.
+        let target_columns = if key.target_columns.is_empty() {
+            "—".to_owned()
+        } else {
+            key.target_columns.iter()
+                .map(|name| if name.is_empty() { "—" } else { name.as_str() })
+                .collect::<Vec<_>>().join(", ")
+        };
+        let mut line = separator(row().key(format!("fk-row-{index}")).w_full().h(34.0));
+        for ((id, _, weight), label) in headings.into_iter().zip([
+            key.name.clone(), key.columns.join(", "), key.target_table.clone(), target_columns,
+        ]) {
+            line = line.child(cell(format!("connected-fk-{id}-{index}"), label, weight, theme.text));
+        }
+        view = view.child(line);
+    }
+    view
+}
+
 pub fn foreign_keys_view(state: &AppState, title: &str, theme: tok::Theme) -> El {
-    // E1: the cache is the only read — the job's foreign-key segment
-    // renders.
+    if connected_foreign_keys_owner(state, title) && structure_notice(state, title).is_none() {
+        if let Some(structure) = table_structure(state, title) {
+            return connected_foreign_key_rows(title, &structure.foreign_keys, theme);
+        }
+    }
+    // Legacy and loading/error routes retain their original presentation.
     let keys = table_structure(state, title)
         .map(|data| data.foreign_keys.as_slice())
         .unwrap_or_default();

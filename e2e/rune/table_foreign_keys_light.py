@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Standalone ordinary Navigator Foreign Keys replay on synthetic SQLite."""
+import argparse
+from contextlib import closing
+from hashlib import file_digest
+import json
+from pathlib import Path
+import sqlite3
+import unittest
+
+import run
+from scenarios import fixture, tap, visible
+
+
+class ConnectedForeignKeysLight(run.NativeJourneys):
+    def test_exact_composite_relationship_and_loaded_empty(self):
+        fixture(self.store, self.db)
+        profiles = json.loads(self.store.read_text())
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}}))
+        with closing(sqlite3.connect(self.db)) as seed:
+            seed.executescript("""
+                CREATE TABLE parent_fk (tenant TEXT NOT NULL, code INTEGER NOT NULL,
+                    PRIMARY KEY (code, tenant));
+                CREATE TABLE child_fk (local_tenant TEXT, local_code INTEGER,
+                    FOREIGN KEY (local_code, local_tenant) REFERENCES parent_fk (code, tenant));
+                CREATE TABLE no_fks (unique_code TEXT UNIQUE);
+                INSERT INTO parent_fk VALUES ('owned', 7);
+                INSERT INTO child_fk VALUES ('owned', 7);
+                INSERT INTO no_fks VALUES ('unique-is-not-a-reference');
+            """)
+            self.assertEqual(seed.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+            self.assertEqual([(row[1], row[2], row[3], row[4])
+                              for row in seed.execute("PRAGMA foreign_key_list(child_fk)")],
+                             [(0, "parent_fk", "local_code", "code"),
+                              (1, "parent_fk", "local_tenant", "tenant")])
+        for width, height in ((960, 640), (1440, 900)):
+            for read_only in (False, True):
+                with self.subTest(width=width, read_only=read_only):
+                    profiles["connections"][0]["readOnly"] = read_only
+                    self.store.write_text(json.dumps(profiles))
+                    protected = {p: p.read_bytes() for p in (self.db, self.store, settings)}
+                    routes = [tap(.65, "conn-open-e2e-sqlite"), tap(3.25, "tree-table-child_fk"),
+                              tap(5.15, "view-fks")]
+                    tree = self.replay(routes, until=7.5, size=f"{width}x{height}")
+                    self.assertFalse(visible(tree, key="fks-empty"))
+                    self.assertFalse(visible(tree, key="fks-structure-notice"))
+                    fields = ("name", "source", "target-table", "target-columns")
+                    for field, expected in zip(fields[1:],
+                            ("local_code, local_tenant", "parent_fk", "code, tenant")):
+                        self.expect_rendered(tree, text=expected, within=f"connected-fk-{field}-0")
+                    previous = None
+                    for field in fields:
+                        head = self._settled_rect(tree, f"connected-fk-header-{field}")
+                        cell = self._settled_rect(tree, f"connected-fk-{field}-0")
+                        self.assertAlmostEqual(head[0], cell[0], delta=.5)
+                        self.assertAlmostEqual(head[2], cell[2], delta=.5)
+                        self.assertGreater(cell[2], 60)
+                        if previous is not None:
+                            self.assertGreaterEqual(head[0] + .5, previous)
+                        previous = head[0] + head[2]
+                    self.assertLessEqual(previous, width + .5)
+                    self.assertFalse(visible(tree, key="fk-row-1"))
+                    self.assertFalse(visible(tree, text="ON DELETE", within="fks-list"))
+                    self.assertFalse(visible(tree, text="ON UPDATE", within="fks-list"))
+                    empty = self.replay([routes[0], tap(3.25, "tree-table-no_fks"), routes[2]],
+                                        until=7.5, size=f"{width}x{height}")
+                    self.expect_rendered(empty, key="fks-empty")
+                    self.assertFalse(visible(empty, key="fks-structure-notice"))
+                    self.assertFalse(visible(empty, key="fk-row-0"))
+                    self.assertFalse(visible(empty, text="parent_fk", within="fks-list"))
+                    for path, before in protected.items():
+                        self.assertEqual(path.read_bytes(), before)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser()
+    cli.add_argument("--binary", required=True, type=Path)
+    cli.add_argument("--sha256", required=True)
+    cli.add_argument("--artifacts", required=True, type=Path)
+    args = cli.parse_args()
+    run.BINARY = args.binary.resolve(strict=True)
+    with run.BINARY.open("rb") as stream:
+        if file_digest(stream, "sha256").hexdigest() != args.sha256:
+            cli.error("binary SHA-256 mismatch")
+    run.ARTIFACTS = args.artifacts.resolve()
+    run.ARTIFACTS.mkdir()
+    suite = unittest.TestSuite([ConnectedForeignKeysLight("test_exact_composite_relationship_and_loaded_empty")])
+    raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
