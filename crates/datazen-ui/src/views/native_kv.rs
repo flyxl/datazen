@@ -29,6 +29,10 @@ mod tools;
 #[path = "native_kv_tree.rs"]
 mod tree;
 
+#[path = "native_kv_string_search.rs"]
+mod string_search;
+pub(crate) use string_search::poll as poll_string_search;
+
 const MAX_KEYS: usize = 1024;
 
 #[derive(Clone)]
@@ -226,6 +230,9 @@ pub(crate) struct KvWorkbench {
     parked: BTreeMap<u32, DatabasePane>,
     tab_sequence: u64,
     tool_view_epoch: u64,
+    string_view_epoch: u64,
+    string_search: string_search::Search,
+    string_search_reconnect: bool,
     picker_sequence: u64,
     pending_picker: Option<DatabasePicker>,
     cluster: bool,
@@ -280,6 +287,9 @@ impl KvWorkbench {
             parked: BTreeMap::new(),
             tab_sequence: 0,
             tool_view_epoch: 0,
+            string_view_epoch: 0,
+            string_search: string_search::Search::default(),
+            string_search_reconnect: false,
             picker_sequence: 0,
             pending_picker: None,
             cluster: false,
@@ -379,6 +389,7 @@ impl KvWorkbench {
 
     fn replace_database_pane(&mut self, mut incoming: DatabasePane, keep_previous: bool) {
         self.retire_database_picker();
+        self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
         // Swap out once into the old lease, then move in only the new
         // database tools; connection-wide Pub/Sub inputs never move.
         self.tools.swap_database_tools(&mut self.pane.tools);
@@ -446,6 +457,7 @@ impl KvWorkbench {
         if self.overview_visible != visible {
             self.overview_epoch = self.overview_epoch.wrapping_add(1);
             self.retire_database_picker();
+            self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
             self.overview_visible = visible;
             self.overview_result = None;
         }
@@ -661,6 +673,7 @@ impl AppState {
     }
 
     pub(crate) fn close_kv_workbench(&mut self) {
+        string_search::retire(self);
         if let Some(workbench) = self.native_kv.take() {
             self.desktop.begin_job(AdapterJob::CloseKv {
                 connection_id: workbench.connection_id,
@@ -709,6 +722,8 @@ impl AppState {
     pub(crate) fn retire_kv_database_picker(&mut self) {
         if let Some(vm) = self.native_kv.as_mut() {
             vm.retire_database_picker();
+            // This AppState hook runs at the confirmed Workspace hide seams.
+            vm.string_view_epoch = vm.string_view_epoch.wrapping_add(1);
         }
     }
 
