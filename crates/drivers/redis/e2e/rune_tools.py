@@ -13,7 +13,7 @@ import time
 import zipfile
 
 from rune_standalone import element, tap
-from rune_tools_common import Lab, OPEN, TOOLS, enter, output
+from rune_tools_common import Lab, OPEN_CONNECTION, OPEN_DB, TOOLS, enter, output
 from rune_console_checks import binary_view, console_batch, console_completion, console_set
 
 
@@ -28,10 +28,10 @@ def standalone(lab):
     assert lab.cli(port, "XADD", "native-stream", "*", "origin", "original")
     lab.store(port)
 
-    db_one = lab.replay("db-one", [*OPEN, tap(3, "native-kv-db-next"), tap(5, "native-kv-key-0")], 7)
+    db_one = lab.replay("db-one", [*OPEN_DB, tap(3, "native-kv-db-next"), tap(5, "native-kv-key-0")], 7)
     assert element(db_one, "native-kv-context")["text"] == "Redis · DB 1"
     assert element(db_one, "native-kv-value")["text"] == lab.cli(port, "GET", "native-key", db=1)
-    basics = lab.replay("lookup-collection", OPEN, 3)
+    basics = lab.replay("lookup-collection", OPEN_DB, 3)
     buttons = {n.get("label"): n["key"] for n in basics["elements"]
                if n.get("key", "").startswith("native-kv-key-")}
     for key, value, check in (
@@ -40,7 +40,7 @@ def standalone(lab):
         ("native-zset", "12", ("ZSCORE", "native-zset", "native-member")),
         ("native-stream", "field=saved", ("XLEN", "native-stream")),
     ):
-        tree = lab.replay(key, [*OPEN, tap(3.3, buttons[key]), tap(4.4, "native-kv-edit-collection-0"),
+        tree = lab.replay(key, [*OPEN_DB, tap(3.3, buttons[key]), tap(4.4, "native-kv-edit-collection-0"),
                                 *enter(5.2, "native-kv-edit-input", value), tap(6.6, "native-kv-save")], 8.2)
         assert element(tree, "native-kv-edit-notice")["text"] == "Saved to Redis."
         assert lab.cli(port, *check) == {
@@ -110,13 +110,13 @@ def search(lab):
     lab.cli(port, "SET", "cache:item:first", "found-target-needle")
     lab.cli(port, "SET", "cache:item:second", "no match")
     lab.cli(port, "SET", "outside", "excluded-target-needle")
-    expanded = [*OPEN, tap(3.2, "native-kv-tree-toggle")]
+    expanded = [*OPEN_DB, tap(3.2, "native-kv-tree-toggle")]
     tree = lab.replay("tree-expanded", expanded, 4.6)
     assert element(tree, "native-kv-folder-cache:item:")["label"]
     collapsed = lab.replay("tree-collapsed", [*expanded, tap(4.7, "native-kv-folder-cache:")], 6.3)
     assert not any(n.get("key") == "native-kv-folder-cache:item:" for n in collapsed["elements"])
     result = output(lab.replay("value-search", [
-        *OPEN, *enter(3, "native-kv-pattern", "cache:*"), tap(4.5, "native-kv-pattern-apply"),
+        *OPEN_DB, *enter(3, "native-kv-pattern", "cache:*"), tap(4.5, "native-kv-pattern-apply"),
         tap(5.7, "native-kv-tool-toggle"), *enter(6.7, "native-kv-value-search", "target-needle"),
         tap(8.3, "native-kv-value-search-start"),
     ], 10))
@@ -132,7 +132,7 @@ def lifecycle(lab):
     lab.store(port)
 
     def select(name):
-        return [*OPEN, *enter(3.2, "native-kv-pattern", name),
+        return [*OPEN_DB, *enter(3.2, "native-kv-pattern", name),
                 tap(4.7, "native-kv-pattern-apply"), tap(6.2, "native-kv-key-0")]
 
     create = [*TOOLS, *enter(4.1, "native-kv-manage-key", "created"),
@@ -186,7 +186,7 @@ def topology(lab):
     lab.start(sentinel, sentinel=master)
     lab.store(sentinel, options={"topology": "sentinel", "sentinelNodes": [f"127.0.0.1:{sentinel}"],
                                  "sentinelMasterName": "native-test"})
-    tree = lab.replay("sentinel", [*OPEN, tap(4, "native-kv-key-0")], 6.5)
+    tree = lab.replay("sentinel", [*OPEN_DB, tap(4, "native-kv-key-0")], 6.5)
     assert element(tree, "native-kv-value")["text"] == "sentinel-value"
     pubsub_on_saved_profile(lab, "sentinel-pubsub")
 
@@ -200,7 +200,7 @@ def topology(lab):
         time.sleep(.15)
     assert lab.cli(port, "SET", "cluster-key", "cluster-value") == "OK"
     lab.store(port, options={"topology": "cluster"})
-    tree = lab.replay("cluster", [*OPEN, tap(4, "native-kv-key-0"), tap(5, "native-kv-db-next")], 6.8)
+    tree = lab.replay("cluster", [*OPEN_DB, tap(4, "native-kv-key-0"), tap(5, "native-kv-db-next")], 6.8)
     assert element(tree, "native-kv-context")["text"] == "Redis · DB 0"
     assert element(tree, "native-kv-value")["text"] == "cluster-value"
     pubsub_on_saved_profile(lab, "cluster-pubsub")
@@ -222,16 +222,25 @@ def workbench_layout(lab):
     assert element(tree, "native-kv-context")["text"] == "Redis · DB 2"
     assert element(tree, "native-kv-console-prompt")["text"] == "db2>"
     assert element(tree, "native-kv-key-0")["label"] == "db2-key"
-    scoped = lab.replay("tools-console-tab", [*OPEN, tap(3.2, "native-kv-tab-console")], 5)
+    scoped = lab.replay("tools-console-tab", [*OPEN_DB, tap(3.2, "native-kv-tab-console")], 5)
     controls = {n.get("key") for n in scoped["elements"]}
     assert {"native-kv-console-input", "native-kv-keys"} <= controls
     assert "native-kv-info" not in controls and "native-kv-subscribe" not in controls
-    scoped = lab.replay("tools-pubsub-tab", [*OPEN, tap(3.2, "native-kv-tab-pubsub")], 5)
+    scoped = lab.replay("tools-pubsub-tab", [*OPEN_DB, tap(3.2, "native-kv-tab-pubsub")], 5)
     controls = {n.get("key") for n in scoped["elements"]}
     assert {"native-kv-subscribe", "native-kv-keys"} <= controls
     assert "native-kv-console-input" not in controls
-    overview = lab.replay("tools-overview-shortcut", [*OPEN, tap(3.2, "native-kv-quick-overview")], 5)
-    assert "Redis version:" in output(overview)
+    landing = lab.replay("tools-overview-default", OPEN_CONNECTION, 5)
+    assert element(landing, "native-kv-overview-page")
+    assert "Redis version:" in element(landing, "native-kv-overview-summary")["text"]
+    overview = lab.replay("tools-overview-shortcut", [*OPEN_DB, tap(3.2, "native-kv-quick-overview")], 5)
+    assert "Redis version:" in element(overview, "native-kv-overview-summary")["text"]
+    monitor = lab.replay("db-local-monitor-overview", [
+        *OPEN_DB, tap(3.2, "native-kv-tab-monitor"),
+        tap(4.3, "native-kv-overview"),
+    ], 6)
+    assert element(monitor, "native-kv-keys")
+    assert "Redis version:" in output(monitor)
     print("PASS: key browser remains visible with tools tabs, direct DB selection and quick overview")
 
 
@@ -245,7 +254,7 @@ def server_folders(lab):
     lab.store(port)
     assert lab.cli(port, "SET", "demo?:branch:leaf", "server-folder-leaf") == "OK"
     assert lab.cli(port, "SET", "demox:branch:other", "different-namespace") == "OK"
-    actions = [*OPEN, tap(3.6, "native-kv-server-folders")]
+    actions = [*OPEN_DB, tap(3.6, "native-kv-server-folders")]
     tree = lab.replay("server-folder-root", actions, 5.1)
     assert element(tree, "native-kv-server-folder-0")["label"] == "demo?:"
     assert element(tree, "native-kv-server-folder-1")["label"] == "demox:"
@@ -274,7 +283,7 @@ def key_filters(lab):
         return {n.get("label") for n in tree["elements"]
                 if n.get("key", "").startswith("native-kv-key-")}
 
-    type_filter = [*OPEN, tap(3.2, "native-kv-type-filter")]
+    type_filter = [*OPEN_DB, tap(3.2, "native-kv-type-filter")]
     assert names(lab.replay("key-filter-type", type_filter, 4.7)) == {"permanent", "expires"}
     both = [*type_filter, tap(4.8, "native-kv-persistent-filter")]
     assert names(lab.replay("key-filter-persistent", both, 6.2)) == {"permanent"}
@@ -323,16 +332,16 @@ def cluster_multishard(lab):
     # Connect through the non-anchor seed. Browse cursors must remain on the
     # legacy browse shard; exact lookup must still route to the other primary.
     lab.store(remote_port, options={"topology": "cluster"})
-    first = lab.replay("cluster-two-primaries-first", OPEN, 4)
+    first = lab.replay("cluster-two-primaries-first", OPEN_DB, 4)
     keys = lambda tree: {n.get("label") for n in tree["elements"]
                          if n.get("key", "").startswith("native-kv-key-")}
     initial = keys(first)
     assert initial and initial <= set(near), initial
-    later = lab.replay("cluster-two-primaries-next", [*OPEN, tap(4, "native-kv-more")], 5.8)
+    later = lab.replay("cluster-two-primaries-next", [*OPEN_DB, tap(4, "native-kv-more")], 5.8)
     expanded = keys(later)
     assert len(expanded) > len(initial) and expanded <= set(near)
     remote_key = lab.replay("cluster-two-primaries-exact", [
-        *OPEN, *enter(3.3, "native-kv-pattern", remote), tap(5, "native-kv-pattern-apply"),
+        *OPEN_DB, *enter(3.3, "native-kv-pattern", remote), tap(5, "native-kv-pattern-apply"),
         tap(6.3, "native-kv-key-0"),
     ], 7.7)
     assert element(remote_key, "native-kv-value")["text"] == "on-other-shard"
@@ -340,7 +349,7 @@ def cluster_multishard(lab):
                    if shard(f"literal?[{i}]*") != anchor)
     assert lab.cli(remote_port, "SET", literal, "literal-name") == "OK"
     opened = lab.replay("cluster-two-primaries-literal", [
-        *OPEN, *enter(3.3, "native-kv-pattern", literal), tap(5, "native-kv-exact"),
+        *OPEN_DB, *enter(3.3, "native-kv-pattern", literal), tap(5, "native-kv-exact"),
     ], 6.7)
     assert element(opened, "native-kv-value")["text"] == "literal-name"
     topology_result = json.loads(output(lab.replay("cluster-topology-tool", [
@@ -358,7 +367,7 @@ def cluster_multishard(lab):
                        "~*", "+@all", "-memory", "-object") == "OK"
     lab.store(remote_port, options={"topology": "cluster"},
               username="browse-fixture", password=password)
-    scoped = [*OPEN, *enter(3.3, "native-kv-pattern", remote), tap(5, "native-kv-pattern-apply"),
+    scoped = [*OPEN_DB, *enter(3.3, "native-kv-pattern", remote), tap(5, "native-kv-pattern-apply"),
               tap(6.3, "native-kv-key-0"), tap(7.8, "native-kv-tool-toggle")]
     props = json.loads(output(lab.replay("cluster-acl-degradation", [
         *scoped, tap(9, "native-kv-key-properties"),
@@ -375,10 +384,10 @@ def batch_delete(lab):
     names = ("red-delete-a", "red-delete-b", "red-keep")
     for key in names:
         assert lab.cli(port, "SET", key, "original") == "OK"
-    basics = lab.replay("lookup-marked-delete", OPEN, 3)
+    basics = lab.replay("lookup-marked-delete", OPEN_DB, 3)
     buttons = {n.get("label"): n["key"] for n in basics["elements"]
                if n.get("key", "").startswith("native-kv-key-")}
-    marked = [*OPEN, tap(3, buttons[names[0]]), tap(4, "native-kv-tool-toggle"),
+    marked = [*OPEN_DB, tap(3, buttons[names[0]]), tap(4, "native-kv-tool-toggle"),
               tap(5, "native-kv-mark-export"), tap(6, "native-kv-tool-toggle"),
               tap(7, buttons[names[1]]), tap(8, "native-kv-tool-toggle"),
               tap(9, "native-kv-mark-export"), tap(10, "native-kv-review-marked")]
@@ -445,12 +454,12 @@ def removals(lab):
     assert lab.cli(port, "RPUSH", "list-key", "discard", "retain") == "2"
     assert lab.cli(port, "SADD", "set-key", "discard", "retain") == "2"
     assert lab.cli(port, "ZADD", "zset-key", "2", "discard", "3", "retain") == "2"
-    basics = lab.replay("lookup-removals", OPEN, 3)
+    basics = lab.replay("lookup-removals", OPEN_DB, 3)
     buttons = {n.get("label"): n["key"] for n in basics["elements"]
                if n.get("key", "").startswith("native-kv-key-")}
 
     def remove(key, label, confirmation="REMOVE"):
-        selected = [*OPEN, tap(3, buttons[key])]
+        selected = [*OPEN_DB, tap(3, buttons[key])]
         editor = lab.replay("remove-controls-" + key, selected, 4.4)
         edit_key = next(n["key"] for n in editor["elements"] if n.get("label") == label)
         return element(lab.replay("remove-save-" + key, [*selected, tap(4.6, edit_key),
@@ -479,12 +488,12 @@ def additions(lab):
     assert lab.cli(port, "HSET", "hash-key", "keep", "original") == "1"
     assert lab.cli(port, "RPUSH", "list-key", "first") == "1"
     assert lab.cli(port, "ZADD", "zset-key", "2", "keep") == "1"
-    basics = lab.replay("lookup-additions", OPEN, 3)
+    basics = lab.replay("lookup-additions", OPEN_DB, 3)
     buttons = {n.get("label"): n["key"] for n in basics["elements"]
                if n.get("key", "").startswith("native-kv-key-")}
 
     def add(key, label, value):
-        selected = [*OPEN, tap(3, buttons[key])]
+        selected = [*OPEN_DB, tap(3, buttons[key])]
         editor = lab.replay("controls-" + key, selected, 4.5)
         edit_key = next(n["key"] for n in editor["elements"] if n.get("label") == label)
         return element(lab.replay("save-" + key, [*selected, tap(4.5, edit_key),
@@ -512,7 +521,7 @@ def stream_groups(lab):
     assert lab.cli(port, "XGROUP", "CREATE", "stream-key", "workers", "0") == "OK"
     assert existing in lab.cli(port, "XREADGROUP", "GROUP", "workers", "reader", "COUNT", "1",
                                "STREAMS", "stream-key", ">")
-    opened = [*OPEN, tap(3, "native-kv-key-0"), tap(4, "native-kv-tool-toggle")]
+    opened = [*OPEN_DB, tap(3, "native-kv-key-0"), tap(4, "native-kv-tool-toggle")]
     pending = [*opened, *enter(5.1, "native-kv-stream-group", "workers")]
     result = output(lab.replay("stream-pending", [*pending, tap(6.7, "native-kv-stream-pending")], 8))
     assert existing in result and "reader" in result, result
@@ -538,15 +547,15 @@ def inspection(lab):
     assert lab.cli(port, "XGROUP", "CREATE", "stream-key", "workers", "0") == "OK"
     assert msg in lab.cli(port, "XREADGROUP", "GROUP", "workers", "reader", "COUNT", "1",
                           "STREAMS", "stream-key", ">")
-    basics = lab.replay("lookup-inspection", OPEN, 3)
+    basics = lab.replay("lookup-inspection", OPEN_DB, 3)
     buttons = {n.get("label"): n["key"] for n in basics["elements"]
                if n.get("key", "").startswith("native-kv-key-")}
-    stream = [*OPEN, tap(3, buttons["stream-key"]), tap(4.0, "native-kv-tool-toggle")]
+    stream = [*OPEN_DB, tap(3, buttons["stream-key"]), tap(4.0, "native-kv-tool-toggle")]
     assert "workers" in output(lab.replay("stream-groups", [*stream, tap(5, "native-kv-stream-groups")], 6.5))
     consumers = [*stream, *enter(5.1, "native-kv-stream-group", "workers"),
                  tap(6.6, "native-kv-stream-consumers")]
     assert "reader" in output(lab.replay("stream-consumers", consumers, 8.0))
-    plain = [*OPEN, tap(3, buttons["plain-key"]), tap(4.0, "native-kv-tool-toggle")]
+    plain = [*OPEN_DB, tap(3, buttons["plain-key"]), tap(4.0, "native-kv-tool-toggle")]
     props = output(lab.replay("key-props", [*plain, tap(5, "native-kv-key-properties")], 6.5))
     assert "encoding" in props, props
     bundle = lab.root / "batch.zip"
@@ -585,10 +594,10 @@ def tls(lab):
                      "--tls-ca-cert-file", str(ca)], ca=ca)
     assert lab.cli(port, "SET", "tls-key", "verified-tls", ca=ca) == "OK"
     lab.store(port, options={"tls": {"enabled": True, "caPath": str(ca)}})
-    tree = lab.replay("tls", [*OPEN, tap(4.5, "native-kv-key-0")], 6)
+    tree = lab.replay("tls", [*OPEN_DB, tap(4.5, "native-kv-key-0")], 6)
     assert element(tree, "native-kv-value")["text"] == "verified-tls"
     lab.store(port, options={"tls": {"enabled": True}})
-    untrusted = lab.replay("tls-untrusted", OPEN, 6)
+    untrusted = lab.replay("tls-untrusted", OPEN_CONNECTION, 6)
     assert not any(n.get("key") == "native-kv-key-0" for n in untrusted["elements"])
     print("PASS: native TLS with a trusted CA; an untrusted CA is rejected")
 
@@ -606,10 +615,10 @@ def tls(lab):
     assert lab.cli(port, "SET", "mtls-key", "verified-mutual-tls", ca=ca, client_identity=identity) == "OK"
     lab.store(port, options={"tls": {"enabled": True, "caPath": str(ca),
                                     "certPath": str(client_cert), "keyPath": str(client_key)}})
-    tree = lab.replay("tls-mutual", [*OPEN, tap(4.5, "native-kv-key-0")], 6)
+    tree = lab.replay("tls-mutual", [*OPEN_DB, tap(4.5, "native-kv-key-0")], 6)
     assert element(tree, "native-kv-value")["text"] == "verified-mutual-tls"
     lab.store(port, options={"tls": {"enabled": True, "caPath": str(ca)}})
-    without_identity = lab.replay("tls-missing-client-identity", OPEN, 6)
+    without_identity = lab.replay("tls-missing-client-identity", OPEN_CONNECTION, 6)
     assert not any(n.get("key") == "native-kv-key-0" for n in without_identity["elements"])
     print("PASS: native mutual TLS with a client certificate; connections without a certificate are rejected")
 
@@ -628,7 +637,7 @@ def tls(lab):
         time.sleep(.15)
     assert lab.cli(cluster, "SET", "tls-cluster-key", "verified-cluster-tls", ca=ca) == "OK"
     lab.store(cluster, options={"topology": "cluster", "tls": {"enabled": True, "caPath": str(ca)}})
-    tree = lab.replay("tls-cluster-native", [*OPEN, tap(4.5, "native-kv-key-0")], 6.5)
+    tree = lab.replay("tls-cluster-native", [*OPEN_DB, tap(4.5, "native-kv-key-0")], 6.5)
     assert element(tree, "native-kv-value")["text"] == "verified-cluster-tls"
     monitored = lab.replay("tls-cluster-monitor", [
         *TOOLS, tap(4.2, "native-kv-monitor-start"),
@@ -649,7 +658,7 @@ def redis_json(lab):
     seeded = lab.cli(port, "JSON.SET", "profile", "$", '{"name":"before"}')
     assert seeded == "OK", "Test requires RedisJSON commands: " + seeded
     assert lab.cli(port, "EXPIRE", "profile", "120") == "1"
-    tree = lab.replay("redis-json", [*OPEN, tap(3.3, "native-kv-key-0"),
+    tree = lab.replay("redis-json", [*OPEN_DB, tap(3.3, "native-kv-key-0"),
         tap(4.4, "native-kv-edit-collection-0"),
         *enter(5.1, "native-kv-edit-input", '{"name":"after"}'),
         tap(6.8, "native-kv-save")], 8.3)

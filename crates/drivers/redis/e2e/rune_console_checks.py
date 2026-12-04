@@ -3,7 +3,7 @@ import json
 import subprocess
 
 from rune_standalone import element, tap
-from rune_tools_common import OPEN, TOOLS, enter, output
+from rune_tools_common import OPEN_DB, TOOLS, enter, output
 
 
 def console_completion(lab):
@@ -32,7 +32,7 @@ def binary_view(lab):
     result = subprocess.check_output([lab.args.cli, "-h", "127.0.0.1", "-p", str(port),
                                       "-x", "--raw", "SET", "native-binary"], input=data, timeout=8)
     assert result.strip() == b"OK"
-    selected = [*OPEN, tap(3, "native-kv-key-0")]
+    selected = [*OPEN_DB, tap(3, "native-kv-key-0")]
     preview = element(lab.replay("binary-raw", selected, 4.6), "native-kv-value")["text"]
     assert "Binary string (4 bytes)" in preview and "gaF4Bw==" in preview, preview
     tools = [*selected, tap(4.4, "native-kv-tool-toggle")]
