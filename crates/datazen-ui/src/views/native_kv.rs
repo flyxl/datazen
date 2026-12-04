@@ -33,6 +33,9 @@ mod tree;
 mod string_search;
 pub(crate) use string_search::poll as poll_string_search;
 
+#[path = "native_kv_split.rs"]
+mod split;
+
 const MAX_KEYS: usize = 1024;
 
 #[derive(Clone)]
@@ -1025,9 +1028,9 @@ pub(super) fn workbench_tab_strip(state: &AppState, dark: bool) -> Option<El> {
     )
 }
 
-pub(crate) fn workbench_view(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
+pub(crate) fn workbench_view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     match state.driver {
-        NativeKvDriver::Redis => render::redis_workbench(state, theme, dark),
+        NativeKvDriver::Redis => render::redis_workbench(app, state, theme, dark),
     }
 }
 
