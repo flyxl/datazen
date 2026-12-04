@@ -1240,3 +1240,112 @@ mod database_tab_tests {
     }
 
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct KvDatabaseStatus<'a> {
+    database: u32,
+    scan: Option<(usize, u64)>,
+    selection: Option<(&'a str, &'a str)>,
+}
+
+impl KvWorkbench {
+    fn database_status(&self) -> Option<KvDatabaseStatus<'_>> {
+        let (database, _, _) = self.database_tabs().find(|(_, _, selected)| *selected)?;
+        let pane = &self.pane;
+        // This is the cached actual SCAN, not an INFO total. Folder counts and
+        // cursors describe an independent stream and are deliberately omitted.
+        let scan = (pane.started && pane.server_folders.is_none())
+            .then_some((pane.keys.len(), pane.cursor));
+        let selection = pane.selected.as_deref().zip(pane.detail.as_ref())
+            .map(|(key, detail)| (key, detail.key_type.as_str()));
+        Some(KvDatabaseStatus { database, scan, selection })
+    }
+}
+
+/// Borrow only the supported facts; the shared status bar owns their layout.
+impl KvDatabaseStatus<'_> {
+    pub(super) fn projection<'a>(
+        &'a self,
+        database_label: &'a str,
+    ) -> super::content_status_bar::KvStatusProjection<'a> {
+        use super::content_status_bar::{KvStatusProjection, KvStatusSelection};
+        KvStatusProjection {
+            database_label,
+            loaded: self.scan.map(|(loaded, _)| loaded),
+            loaded_label: "loaded",
+            cursor: self.scan.map(|(_, cursor)| cursor),
+            cursor_label: "cursor",
+            selection: self.selection.map(|(key, key_type)| KvStatusSelection {
+                key,
+                key_type: Some(key_type),
+            }),
+        }
+    }
+
+    pub(super) fn database_label(&self) -> String {
+        format!("db{}", self.database)
+    }
+}
+
+pub(super) fn workbench_status(state: &AppState) -> Option<KvDatabaseStatus<'_>> {
+    let kv = state.native_kv.as_ref()?;
+    let (owner, generation) = kv.tab_owner();
+    if state.active != crate::types::Section::Workspace
+        || state.connect_loading.is_some()
+        || state.desktop_connection.as_deref() != Some(owner)
+        || state.navigator_value_search_session_generation != Some(generation)
+    {
+        return None;
+    }
+    kv.database_status()
+}
+
+#[cfg(test)]
+mod database_status_tests {
+    use super::*;
+
+    #[test]
+    fn footer_projects_only_active_scanned_database_and_fresh_detail() {
+        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "owner".into(), 2);
+        vm.databases = vec![0, 2];
+        assert!(vm.database_status().is_none());
+        let initial = vm.activate_database(0, true).unwrap();
+        assert_eq!(vm.database_status().unwrap().scan, None);
+        vm.receive(initial, Err("initial SCAN refused".into()));
+        assert_eq!(vm.database_status().unwrap().scan, None);
+        let scan = vm.next_page().unwrap();
+        vm.receive(scan, Ok(KvReply::Page(datazen_ui_api::native_kv::KvPage {
+            cursor: 7,
+            keys: vec![KvKey { key: "db0-key".into(), key_type: "string".into(), ttl: -1 }],
+            truncated: false,
+            writable: false,
+            db_index: 0,
+            databases: vec![0, 2],
+            cluster: false,
+        })));
+        let detail = vm.select("db0-key".into());
+        assert_eq!(vm.database_status().unwrap().selection, None);
+        vm.receive(detail, Ok(KvReply::Detail(KvDetail {
+            key_type: "string".into(),
+            ttl: -1,
+            preview: "sample".into(),
+            string_edit: None,
+            hash_fields: vec![],
+            collection_edits: vec![],
+        })));
+        assert_eq!(vm.database_status(), Some(KvDatabaseStatus {
+            database: 0, scan: Some((1, 7)), selection: Some(("db0-key", "string")),
+        }));
+        vm.server_folders = Some(folders::State::default());
+        assert!(vm.database_status().unwrap().scan.is_none());
+        vm.server_folders = None;
+        vm.activate_database(2, true);
+        assert_eq!(vm.database_status(), Some(KvDatabaseStatus {
+            database: 2, scan: None, selection: None,
+        }));
+        vm.activate_database(0, true);
+        assert_eq!(vm.database_status().unwrap().scan, Some((1, 7)));
+        vm.set_overview_visible(true);
+        assert!(vm.database_status().is_none());
+    }
+}
