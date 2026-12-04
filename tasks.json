@@ -11969,7 +11969,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": ""
+      "notes": "",
+      "workstream": {
+        "claim": {
+          "owner": "connected-fk-layout-light",
+          "scope": "Cloud Linux 浅色：仅对齐普通已连接工作区的 Foreign Keys 页签布局与空态，使用已实际下发的字段分列显示目标表和目标列；保持真实引用行、目标关系绑定及现有操作。不猜测 schema、隐式引用列或 ON UPDATE／DELETE 值，不扩展宿主、驱动或 DTO，不接管 Indexes、DDL 或其他任务。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "DB.table-ddl",
