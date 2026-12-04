@@ -29,7 +29,7 @@ fn old_selection_and_reconnected_session_cannot_overwrite_detail() {
     assert_eq!(vm.detail_request, Some(second.request_id));
     vm.receive(second, reply("correct"));
     vm.receive(first, reply("late"));
-    assert_eq!(vm.detail.expect("current value").preview, "correct");
+    assert_eq!(vm.detail.as_ref().expect("current value").preview, "correct");
 }
 
 #[test]
