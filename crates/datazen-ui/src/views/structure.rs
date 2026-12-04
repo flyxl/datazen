@@ -691,9 +691,86 @@ pub fn column_drafts_section(state: &AppState, title: &str, theme: tok::Theme, d
     section
 }
 
+fn connected_indexes_owner(state: &AppState, title: &str) -> bool {
+    state.active == Section::Workspace
+        && state.table_view == TableView::Indexes
+        && state.selected_bound_table().is_none()
+        && state.desktop_connection.is_some()
+        && state.navigator_value_search_session_generation.is_some()
+        && state.connect_loading.is_none()
+        && state.grid.has_page()
+        && state.grid.table_label() == title
+        && state.tabs.selected().is_some_and(|tab| tab.kind == TabKind::Table && tab.title == title)
+        && state.desktop_catalog.as_ref().is_some_and(|catalog| {
+            let mut matches = catalog.databases.iter().flat_map(|db| &db.schemas)
+                .flat_map(|schema| schema.tables.iter().map(|name| (name, true))
+                    .chain(schema.views.iter().map(|name| (name, false))))
+                .filter(|(name, _)| name.as_str() == title);
+            matches.next().is_some_and(|(_, table)| table) && matches.next().is_none()
+        })
+}
+
+/// The content pane owns the maximum, not a fixed-size detached dialog.
+fn connected_index_scroll_height() -> f32 {
+    let pane = rune::memo::layout_size("content-view-panes");
+    let tabs = rune::memo::layout_size("table-view-switcher");
+    match (pane, tabs) {
+        (Some([_, pane_height]), Some([_, tabs_height])) =>
+            (pane_height - tabs_height - 40.0 - 34.0).max(0.0),
+        _ => 180.0,
+    }
+}
+
+fn connected_index_rows(title: &str, indexes: &[datazen_ui_api::IndexSpec], theme: tok::Theme) -> El {
+    let count = t("common.indexCount").replace("{count}", &indexes.len().to_string());
+    let mut view = col().key("indexes-list").w_full().min_w(0.0).fill(theme.card)
+        .child(row().key("connected-index-summary").w_full().h(40.0).px(12.0).gap(8.0).center_y()
+            .child(text(title.to_owned()).font(type_::LABEL).color(theme.text).min_w(0.0).truncate())
+            .child(text(count).font(type_::LABEL).color(theme.text_secondary).min_w(0.0).truncate()));
+    if indexes.is_empty() {
+        return view.child(row().key("indexes-empty").w_full().min_h(88.0).px(12.0).center()
+            .child(text(t("indexes.noIndexes")).font(type_::LABEL).color(theme.text_secondary).wrap()));
+    }
+    let fields = [
+        ("name", t("indexes.colName"), 1.3, 0.0),
+        ("columns", t("indexes.colColumns"), 2.0, 0.0),
+        ("unique", t("indexes.colUnique"), 0.0, 90.0),
+    ];
+    let cell = |key: String, label: String, weight: f32, width: f32, ink: Color| {
+        let item = row().key(key).h_full().px(12.0).center_y()
+            .child(text(label.clone()).font(type_::LABEL).color(ink).min_w(0.0).truncate().help(label));
+        if weight > 0.0 { item.grow(weight).min_w(0.0) } else { item.w(width).min_w(width) }
+    };
+    let separator = |line: El| line.border_sides([0.0, 0.0, 1.0, 0.0], theme.card_border)
+        .border_layout();
+    let mut header = separator(row().key("indexes-header").w_full().h(34.0).fill(theme.bg));
+    for (id, heading, weight, width) in fields {
+        header = header.child(cell(format!("connected-index-header-{id}"),
+            heading.to_owned(), weight, width, theme.text_secondary));
+    }
+    let mut rows = col().key("connected-indexes-rows").w_full().min_w(0.0);
+    for (index, item) in indexes.iter().enumerate() {
+        let mut line = separator(row().key(format!("index-row-{index}")).w_full().h(34.0));
+        for ((id, _, weight, width), label) in fields.into_iter().zip([
+            item.name.clone(), item.columns.join(", "), if item.unique { "YES".into() } else { "NO".into() },
+        ]) {
+            line = line.child(cell(format!("connected-index-{id}-{index}"), label, weight, width, theme.text));
+        }
+        rows = rows.child(line);
+    }
+    view.child(header).child(col().key("connected-indexes-scroll").w_full()
+        .max_h(connected_index_scroll_height()).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(rows))
+}
+
 /// The index list: name, columns in index order, uniqueness.
 pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme) -> El {
-    // E1: the cache is the only read — the job's indexes segment renders.
+    if connected_indexes_owner(state, title) && structure_notice(state, title).is_none() {
+        if let Some(structure) = table_structure(state, title) {
+            return connected_index_rows(title, &structure.indexes, theme);
+        }
+    }
+    // Preserve legacy, bound, loading, and error presentation.
     let indexes = table_structure(state, title)
         .map(|data| data.indexes.as_slice())
         .unwrap_or_default();
