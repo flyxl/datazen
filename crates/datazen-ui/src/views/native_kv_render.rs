@@ -420,22 +420,22 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base);
     if let Some(key) = &state.selected {
         header = header.child(text(key.clone()).key("native-kv-selected")
-            .font(type_::TITLE).min_w(0.0).truncate().help(key.clone()));
+            .font(type_::TITLE).color(kit.c.text_base).min_w(0.0).truncate().help(key.clone()));
     } else {
-        header = header.child(text("Key details").font(type_::LABEL).color(theme.text));
+        header = header.child(text("Key details").font(type_::LABEL).color(kit.c.text_base));
     }
     let mut body = col().key("native-kv-detail-content").w_full().gap(8.0).padding(12.0);
     if state.detail_request.is_some() {
-        body = body.child(text("Loading value…").key("native-kv-detail-loading"));
+        body = body.child(text("Loading value…").key("native-kv-detail-loading").color(kit.c.text_muted));
     } else if let Some(error) = &state.detail_error {
-        body = body.child(text(error.clone()).key("native-kv-detail-error").w_full().wrap());
+        body = body.child(text(error.clone()).key("native-kv-detail-error").w_full().color(kit.c.text_base).wrap());
     } else if let Some(value) = &state.detail {
         header = header.child(row().w_full().gap(8.0).center_y().flex_wrap()
-            .child(text(value.key_type.clone()).key("native-kv-type"))
-            .child(text(ttl(value.ttl)).key("native-kv-ttl")));
+            .child(text(value.key_type.clone()).key("native-kv-type").color(kit.c.text_muted))
+            .child(text(ttl(value.ttl)).key("native-kv-ttl").color(kit.c.text_muted)));
         body = body.child(text(value.preview.clone()).key("native-kv-value").color(theme.text));
     } else {
-        body = body.child(text("Select a key to preview its value.").w_full().wrap());
+        body = body.child(text("Select a key to preview its value.").w_full().color(kit.c.text_muted).wrap());
     }
     if let Some(message) = &state.edit_notice {
         body = body.child(text(message.clone()).key("native-kv-edit-notice").w_full().wrap());
