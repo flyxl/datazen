@@ -2,6 +2,7 @@
 
 use rune::{row, text, ChromeInsets, Color, El, Key, KeyEvent, TextStyle, Tx};
 
+use crate::components::connection::connection_share_dialog::ImportSource;
 use crate::components::menu_bar::{
     build_menus, next_menu_id, route_menu_action, MenuBar, MenuBarAction, MenuBarItem,
     MenuBarMenu, MenuBarTheme,
@@ -110,6 +111,7 @@ fn menus(state: &AppState) -> Vec<MenuBarMenu> {
         state.desktop.supports_native_transfer(),
         state.supports_tools_backup(),
         state.desktop.supports_native_connection_export(),
+        state.desktop.supports_native_connection_import(),
         state.has_query_shortcut_context(),
     )
 }
@@ -119,6 +121,7 @@ fn supported_menus(
     native_tools: bool,
     backup: bool,
     connection_export: bool,
+    app_import: bool,
     query_shortcuts: bool,
 ) -> Vec<MenuBarMenu> {
     let keep = |id: &str| match id {
@@ -140,12 +143,8 @@ fn supported_menus(
             if item.separator && !items.is_empty() {
                 separator = Some(item);
             } else if keep(&item.id) {
-                if item.id == "import-connections" {
-                    // Only file import has a mounted native dialog and a live parse/confirm port.
+                if item.id == "import-connections" && !app_import {
                     item.children.retain(|child| child.id == "import-connections-file");
-                    if item.children.is_empty() {
-                        continue;
-                    }
                 }
                 items.extend(separator.take());
                 if item.id == "new-connection" && query_shortcuts {
@@ -207,7 +206,7 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
 fn can_open_file_dialog(state: &AppState) -> bool {
     state.connection_rename.is_none()
         && !state.connection_dialog_open
-        && !state.import_dialog_open
+        && !super::navigator::connection_export_live::active(state)
         && !state.native_object_search_is_current()
 }
 
@@ -218,6 +217,14 @@ fn can_open_connection_export(state: &AppState) -> bool {
         && state.workflow_confirm_request.is_none()
         && state.sql_close_request.is_none()
         && !super::navigation::saved_delete::blocks_keys(state)
+}
+
+fn share_menu_opener(tx: &Tx, fallback: &str) -> String {
+    if in_window_menu() {
+        // The clicked submenu item unmounts before the dialog appears.
+        return "menu-bar-file-trigger".to_owned();
+    }
+    tx.focused().unwrap_or(fallback).to_owned()
 }
 
 fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
@@ -260,9 +267,24 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
         }
         MenuBarAction::EmitMenuAction(id) => match id.as_str() {
             "new-connection" if can_open_file_dialog(state) => state.open_connection_dialog(),
-            "import-connections-file" if can_open_file_dialog(state) => state.open_import_dialog(),
+            id if id.starts_with("import-connections-") && can_open_connection_export(state) => {
+                let source = match id {
+                    "import-connections-file" => ImportSource::File,
+                    "import-connections-dbx" => ImportSource::Dbx,
+                    "import-connections-navicat" => ImportSource::Navicat,
+                    "import-connections-datagrip" => ImportSource::DataGrip,
+                    "import-connections-dbeaver" => ImportSource::Dbeaver,
+                    "import-connections-tableplus" => ImportSource::TablePlus,
+                    _ => return,
+                };
+                if source == ImportSource::File || state.desktop.supports_native_connection_import() {
+                    let opener = share_menu_opener(tx, "navigator-import");
+                    super::navigator::connection_export_live::open_import(state, source, opener);
+                }
+            }
             "export-connections" if can_open_connection_export(state) => {
-                super::navigator::connection_export_live::open(state);
+                let opener = share_menu_opener(tx, "navigator-export");
+                super::navigator::connection_export_live::open_export_from(state, opener);
             }
             "open-settings" => state.open_settings(None),
             "workflow" => state.select(Section::Workflows),
@@ -329,7 +351,7 @@ mod tests {
     #[test]
     fn file_connection_export_tracks_only_its_own_capability() {
         for enabled in [false, true] {
-            let menus = supported_menus(MenuBarTheme::Light, false, false, enabled, false);
+            let menus = supported_menus(MenuBarTheme::Light, false, false, enabled, false, false);
             let file = menus.iter().find(|menu| menu.id == "file").unwrap();
             assert_eq!(
                 file.items.iter().filter(|item| item.id == "export-connections").count(),

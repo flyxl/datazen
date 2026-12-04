@@ -438,6 +438,7 @@ pub struct DetailPanel<'a, S> {
     open: bool,
     columns: &'a [Column],
     row: Option<&'a Value>,
+    header_action: Option<El>,
     owned_fields: Option<Option<&'a [OwnedField<'a>]>>,
     search_epoch: Option<u64>,
     owned_row: Option<(u32, u64, u64)>,
@@ -467,6 +468,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             open: false,
             columns: &[],
             row: None,
+            header_action: None,
             owned_fields: None,
             search_epoch: None,
             owned_row: None,
@@ -511,6 +513,11 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
 
     /// Dedicated read-only Table input. None means no selected row and
     /// never falls through to the legacy missing-field-as-NULL path.
+    pub(crate) fn header_action(mut self, action: Option<El>) -> Self {
+        self.header_action = action;
+        self
+    }
+
     pub(crate) fn owned_read_only(mut self, row: Option<&'a [OwnedField<'a>]>, search_epoch: u64) -> Self {
         self.owned_fields = Some(row);
         self.search_epoch = Some(search_epoch);
@@ -631,20 +638,21 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
     /// Build the aside (and the presentation dialog's layer element while it
     /// is open). `None` — a closed drawer — mounts nothing, as React's
     /// `if (!open) return null`.
-    pub fn build(self, dark: bool, layer: &mut Vec<El>) -> Option<El> {
+    pub fn build(mut self, dark: bool, layer: &mut Vec<El>) -> Option<El> {
         if !self.open {
             return None;
         }
         let k = kit(dark);
         let multi = multi_row(self.row_index, self.selected_rows);
 
+        let header_action = self.header_action.take();
         let mut aside = col()
             .key("detail-panel")
             .w(ASIDE_W)
             .h_full()
             .fill(k.c.layer_01)
             .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
-            .child(self.header(&k, multi));
+            .child(self.header(&k, multi, header_action));
 
         // The mounted Table Detail is a fixed-width peer of the grid.
         // Preserve the old sizing for the generic renderer.
@@ -717,7 +725,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
 
     /// The title row: `DETAIL` on the left, the bulk-edit badge when
     /// `multiRow`.
-    fn header(&self, k: &Kit, multi: bool) -> El {
+    fn header(&self, k: &Kit, multi: bool, action: Option<El>) -> El {
         let mut header = row()
             .key("detail-panel-header")
             .h(HEADER_H)
@@ -746,7 +754,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                     .fill(k.alpha(k.c.text_accent, 0.15)),
             );
         }
-        header
+        header.children(action)
     }
 
     fn search_key(&self, control: &str) -> String {

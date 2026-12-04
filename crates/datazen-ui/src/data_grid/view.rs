@@ -370,24 +370,33 @@ pub fn panel(
     let status = || text(status_line(grid)).font(label_style()).color(muted)
         .key("data-grid-status");
     let active_selection = grid.has_selection();
+    let export = super::native_export::trigger(
+        state, dark, "table-data-export",
+        crate::components::data_table::data_export_dialog_options::ExportScope::CurrentPage,
+        None,
+    );
     let (status_top, status_in_pager, fk_field_filter) = if live_sqlite {
         // Keep selection feedback near cells and idle counts near pagination.
         // Field Filter stays reachable even when no grid cell is selected.
-        (
-            active_selection.then(|| row().key("table-grid-selection-bar")
-                .w_full().min_w(0.0).px(8.0).center_y().child(status().min_w(0.0).truncate())),
-            (!active_selection).then(|| status().min_w(0.0).truncate()),
-            field_filter_trigger,
-        )
+        let controls = (active_selection || export.is_some()).then(|| {
+            let status = if active_selection {
+                status().grow(1.0).min_w(0.0).truncate()
+            } else {
+                col().grow(1.0)
+            };
+            row().key("table-grid-selection-bar").w_full().min_w(0.0).px(8.0).center_y()
+                .gap(8.0).child(status).children(export)
+        });
+        (controls, (!active_selection).then(|| status().min_w(0.0).truncate()), field_filter_trigger)
     } else {
-        let status = if let Some(trigger) = field_filter_trigger {
+        let status = if field_filter_trigger.is_some() || export.is_some() {
             let mut row = row().key("table-grid-selection-bar").w_full().min_w(0.0).center_y();
             let mut status = status().grow(1.0).min_w(0.0);
-            if super::detail::is_open(state) {
+            if super::detail::is_open(state) || export.is_some() {
                 row = row.gap(8.0);
                 status = status.truncate();
             }
-            row.child(status).child(trigger)
+            row.child(status).children(field_filter_trigger).children(export)
         } else {
             status()
         };
@@ -503,7 +512,7 @@ fn pending_changes_bar(
             .color(muted),
         );
     if state.desktop.supports_native_cell_preview() && state.commit_loading.is_none() {
-        bar = bar.child(row()
+        let preview = row()
             .key("pending-preview")
             .h(24.0)
             .px(8.0)
@@ -512,7 +521,14 @@ fn pending_changes_bar(
             .focusable(true)
             .label(t("tableData.preview"))
             .child(text(t("tableData.preview")).font(label_style()).color(muted))
-            .on_press(|state: &mut crate::AppState| state.request_cell_preview()));
+            .on_press_tx(crate::AppState::request_cell_preview);
+        bar = bar.child(crate::ui::dialog::focused_enter(
+            preview, "pending-preview".into(), crate::AppState::request_cell_preview,
+        ));
+        if state.cell_preview_loading() {
+            bar = bar.child(text(t("common.loading")).key("pending-preview-loading")
+                .role("status").font(label_style()).color(muted));
+        }
     }
     Some(bar)
 }
@@ -1069,7 +1085,10 @@ fn filter_bar(
                 }));
             }
             body = body.child(actions.child(add).child(col().grow(1.0))
-                .children(super::filter_sql::trigger(state, dark)).child(hide).child(apply));
+                .children(super::filter_sql::trigger(state, dark))
+                .children(super::native_export::trigger(state, dark, "table-filter-export",
+                    crate::components::data_table::data_export_dialog_options::ExportScope::FilteredTable, None))
+                .child(hide).child(apply));
             panel = panel.child(bar).children(editor.build_with_body(dark,
                 Some(body.key("filter-body").w_full().px(8.0).py(6.0))));
         } else {
@@ -1686,7 +1705,7 @@ fn cell(
                     state.grid.select(row_index, col_index);
                 }
                 if !state.grid.editing {
-                    state.grid.begin_edit();
+                    super::input::begin_cell_edit(&mut state.grid, tx);
                 }
             });
     } else if slot == GridSlot::Result {
@@ -1721,7 +1740,7 @@ fn cell(
                 .on_key(|state: &mut crate::AppState, key, tx| {
                     if matches!(key.key, rune::Key::Escape) {
                         state.grid.cancel_edit();
-                        tx.blur();
+                        tx.return_focus("data-grid-scroll", tx.by_keys());
                         true
                     } else {
                         false
@@ -1729,7 +1748,7 @@ fn cell(
                 })
                 .on_submit(|state: &mut crate::AppState, tx| {
                     state.commit_grid_edit();
-                    tx.blur();
+                    tx.return_focus("data-grid-scroll", tx.by_keys());
                 })
                 .build(dark),
         )

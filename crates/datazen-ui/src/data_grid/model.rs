@@ -453,6 +453,8 @@ impl DataGrid {
         }
     }
 
+    pub(super) fn primary_key_columns(&self) -> &[String] { &self.pk }
+
     pub fn column_name(&self, col: u32) -> Option<&str> {
         self.columns.get(col as usize).map(String::as_str)
     }

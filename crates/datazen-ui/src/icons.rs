@@ -415,6 +415,12 @@ pub static ICON_CIRCLE_CHECK: rune::Icon = rune::Icon {
     body: "<path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M21.801 10A10 10 0 1 1 17 3.335\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"m9 11 3 3L22 4\"/>",
 };
 
+pub static ICON_CIRCLE_ALERT: rune::Icon = rune::Icon {
+    name: "circle-alert",
+    view: 24.0,
+    body: "<circle stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" cx=\"12\" cy=\"12\" r=\"10\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" d=\"M12 8v4m0 4h.01\"/>",
+};
+
 pub static ICON_LOADER2: rune::Icon = rune::Icon {
     name: "loader-2",
     view: 24.0,

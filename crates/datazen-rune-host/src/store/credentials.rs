@@ -109,29 +109,72 @@ impl FileConnectionRepository {
 
     pub(super) fn save_config(
         &self,
-        mut config: ConnectionConfig,
+        config: ConnectionConfig,
     ) -> Result<(), ConnectionRepositoryError> {
         self.update(|state| {
-            if let Some(password) = config.password.as_deref().filter(|p| !p.is_empty()) {
-                let key = self
-                    .sealing_key(state, Some(&config.id))
-                    .map_err(ConnectionRepositoryError::BackendUnavailable)?;
-                config.password = Some(
-                    seal(password, &key).map_err(ConnectionRepositoryError::BackendUnavailable)?,
-                );
-            }
-            if let Some(existing) = state
-                .connections
-                .iter_mut()
-                .find(|row| row.config().id == config.id)
-            {
-                existing.replace_config(config)?;
-            } else {
-                state
-                    .connections
-                    .push(StoredConnection::from_config(config)?);
-            }
+            self.save_config_into(state, config)?;
             Ok(true)
+        })
+    }
+
+    fn save_config_into(
+        &self,
+        state: &mut StoreFile,
+        mut config: ConnectionConfig,
+    ) -> Result<(), ConnectionRepositoryError> {
+        if let Some(password) = config.password.as_deref().filter(|p| !p.is_empty()) {
+            let key = self
+                .sealing_key(state, Some(&config.id))
+                .map_err(ConnectionRepositoryError::BackendUnavailable)?;
+            config.password = Some(
+                seal(password, &key).map_err(ConnectionRepositoryError::BackendUnavailable)?,
+            );
+        }
+        if let Some(existing) = state.connections.iter_mut().find(|row| row.config().id == config.id) {
+            existing.replace_config(config)?;
+        } else {
+            state.connections.push(StoredConnection::from_config(config)?);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn import_shared_connections(
+        &self,
+        scope: &super::ConnectionScope,
+        parsed: datazen::connection_import::ParsedImport,
+    ) -> Result<datazen_ui_api::ConnectionImportResult, ConnectionRepositoryError> {
+        super::check_scope(scope)?;
+        self.transaction(|state| {
+            let existing: std::collections::HashSet<_> = state.connections.iter()
+                .map(|row| row.config().id.clone())
+                .collect();
+            let mut result = datazen_ui_api::ConnectionImportResult {
+                imported: 0,
+                overwritten: 0,
+                groups_added: 0,
+                skipped: Some(parsed.skipped),
+            };
+            for config in parsed.connections {
+                if existing.contains(&config.id) {
+                    result.overwritten += 1;
+                } else {
+                    result.imported += 1;
+                }
+                self.save_config_into(state, config)?;
+            }
+            let mut groups: std::collections::BTreeSet<String> =
+                state.groups.iter().flatten().cloned().collect();
+            for row in &state.connections {
+                groups.extend(row.config().group.iter().cloned());
+            }
+            let groups_before = groups.len();
+            groups.extend(parsed.groups);
+            result.groups_added = groups.len().saturating_sub(groups_before) as u64;
+            let changed = result.imported + result.overwritten + result.groups_added > 0;
+            if changed {
+                state.groups = Some(groups.into_iter().collect());
+            }
+            Ok((result, changed))
         })
     }
 

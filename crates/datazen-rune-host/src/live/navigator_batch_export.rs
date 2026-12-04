@@ -299,11 +299,17 @@ fn shared_request(spec: &Spec, relations: &[ExportRelation]) -> ExportTablesRequ
     }
 }
 
-struct Source {
+pub(super) struct Source {
     driver: Arc<dyn DatabaseDriver>,
     handle: ConnectionHandle,
     cancel: CancelToken,
     current: Arc<AtomicUsize>,
+}
+
+impl Source {
+    pub(super) fn new(driver: Arc<dyn DatabaseDriver>, handle: ConnectionHandle, cancel: CancelToken) -> Self {
+        Self { driver, handle, cancel, current: Arc::new(AtomicUsize::new(0)) }
+    }
 }
 
 #[async_trait::async_trait]

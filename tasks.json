@@ -56,15 +56,39 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 30,
-    "unverified": 68,
+    "partial": 28,
+    "unverified": 67,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 34
+    "passed": 37
   },
   "scopedEvidence": {
+    "macos-r06-light-20261204-local": {
+      "exactTask": "R06",
+      "statusScope": "local_macos_light_user_accepted",
+      "sourceBaseCommit": "b103c8f5da83f9858088e4d5b8518479f2d5f47a",
+      "layout": "从正式连接分享入口和 macOS File 菜单打开导入、导出。React 对照覆盖三个浅色窗口下的初始、选择加密文件及密码校验，按钮和说明区域顺序一致。",
+      "verification": "macOS File 菜单打开真实 NSOpenPanel 和 NSSavePanel，验证取消、无文件写入及键盘回焦。正式连接分享入口使用受控的文件选择返回完成加密文件往返，并验证错误密码、重复导入和无效目标。",
+      "remaining": "macOS 系统文件面板内的选择及保存确认未实测。用户于 2026-12-04 确认关闭 R06。"
+    },
+    "macos-r37-light-20261204-local": {
+      "exactTask": "R37",
+      "statusScope": "local_macos_light_passed",
+      "sourceBaseCommit": "293a24e1eeab1d0232470446df595ac01b7d80ad",
+      "layout": "表数据网格、行详情、查询结果和筛选面板在 1440×900、1200×768、960×640 与实际 React 导出弹框对照，区域及控件顺序一致。",
+      "verification": "只读 SQLite 下的当前页、选中行、详情、整表及当前筛选结果内容已独立核对。保留查询结果导出指定列 CSV、JSON 数字和空值。取消不写，目标拒绝和冲突时无副作用，Escape 和错误后回焦通过。",
+      "nativeBinarySHA256": "afe2d3766a0264898bb75f221ff6e800288f0da18e939bf1c4c8598a5c67e8a8"
+    },
+    "macos-r43-light-20261204-local": {
+      "exactTask": "R43",
+      "statusScope": "local_macos_light_passed",
+      "sourceBaseCommit": "293a24e1eeab1d0232470446df595ac01b7d80ad",
+      "nativeBinarySHA256": "afe2d3766a0264898bb75f221ff6e800288f0da18e939bf1c4c8598a5c67e8a8",
+      "layout": "SQLite 表数据和 PostgreSQL 可编辑结果共用预览。相同指纹、参数和 SQL 的 React 浅色截图覆盖 1440×900、1200×768、960×640，均无裁切。",
+      "verification": "两种入口真实绑定 SQL 和关闭回焦通过。独立连接确认预览和取消不写，SQLite 可回滚并明确提交。PostgreSQL 直接编辑、替换均使用原执行会话，且只提交预期行。"
+    },
     "macos-r14-light-20261204": {
       "exactTask": "R14",
       "statusScope": "local_macos_light_passed",
@@ -13177,14 +13201,15 @@
         "components/connection/ConnectionShareDialog.tsx:108"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
         "stock-four-wiring-6225562-published",
         "menu-picker-followup-edef819e-published",
-        "post-navigator-89f3efc3-import-shortcut-grid-published"
+        "post-navigator-89f3efc3-import-shortcut-grid-published",
+        "macos-r06-light-20261204-local"
       ],
-      "notes": "One shared surface with two modes; child picker counted separately 历史发布版已实测连接导入入口、取消和解析／过期保护（受控文件选择）；成功导入和导出、系统选择器、失败和布局仍未验收。"
+      "notes": "按用户确认关闭 R06。系统面板的选文件及保存确认保留为待验证项。"
     },
     {
       "id": "R07",
@@ -13873,12 +13898,13 @@
         "components/DataTable/DataExportDialog.tsx:329"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
-        "mac-query-results-ports-and-theme-20261202"
+        "mac-query-results-ports-and-theme-20261202",
+        "macos-r37-light-20261204-local"
       ],
-      "notes": "共享导出弹框的查询结果入口已在亮暗实测。表数据网格、行详情入口与整项通过证据仍开放。"
+      "notes": "浅色通过。查询结果、表数据、筛选和行详情均使用同一正式导出弹框。"
     },
     {
       "id": "R38",
@@ -14015,10 +14041,12 @@
         "windows/connection/PendingPlanDialog.tsx:39"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Two mounted callsites, same reusable surface"
+      "evidence": [
+        "macos-r43-light-20261204-local"
+      ],
+      "notes": "浅色通过。表数据和可编辑查询结果的正式绑定 SQL 预览与提交均已验收。"
     },
     {
       "id": "R44",

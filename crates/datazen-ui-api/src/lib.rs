@@ -5,7 +5,9 @@
 
 pub mod native_ai_profiles;
 pub mod native_batch_export;
+pub mod native_grid_export;
 pub mod native_connection_export;
+pub mod native_connection_import;
 pub mod native_connection_folders;
 mod native_mcp_inventory;
 pub mod native_navigator_objects;
@@ -1882,10 +1884,17 @@ pub struct NativeQueryEdits {
     pub cells: Vec<NativeQueryEdit>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeQueryEditPlan {
+    pub table: String,
+    pub fingerprint: String,
+    pub updates: Vec<(String, Vec<String>)>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NativeQueryEditsOutcome {
     pub applied: usize,
-    pub plan: Option<Vec<String>>,
+    pub plan: Option<NativeQueryEditPlan>,
     pub error: Option<String>,
 }
 
@@ -2817,8 +2826,36 @@ pub trait DesktopAdapter {
         None
     }
 
+    fn supports_native_connection_import(&self) -> bool {
+        false
+    }
+
+    fn detect_native_connection_import_path(&self, _client: &str) -> Option<(String, bool)> {
+        None
+    }
+
+    fn begin_native_connection_import(
+        &mut self,
+        _request: native_connection_import::Request,
+    ) -> Result<(), native_connection_import::Failure> {
+        Err(native_connection_import::Failure::Unavailable)
+    }
+
+    fn poll_native_connection_import(&mut self) -> Option<native_connection_import::Delivery> {
+        None
+    }
+
     fn supports_native_saved_delete(&self) -> bool {
         false
+    }
+
+    fn supports_native_grid_export(&self) -> bool { false }
+
+    fn begin_native_grid_export(
+        &mut self,
+        _request: native_grid_export::Request,
+    ) -> Result<native_batch_export::Job, String> {
+        Err("Table data export is unavailable.".into())
     }
 
     fn native_batch_export_destination(
@@ -4648,6 +4685,7 @@ pub struct CellEditReview {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellEditPreview {
     pub review: CellEditReview,
+    pub plan_fingerprint: String,
     pub updates: Vec<(String, Vec<String>)>,
     pub warnings: Vec<(String, String)>,
 }

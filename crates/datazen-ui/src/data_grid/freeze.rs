@@ -284,6 +284,14 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 super::detail::open_grid_look(s, lease, row, display, raw, restore, tx);
             }));
         }
+        if super::native_export::can_context_export(state) {
+            popup = popup.item(Item::new(t("export.export")).on_select_tx(move |s: &mut AppState, tx| {
+                if current_menu(s).is_none_or(|m| m.nonce != nonce) { return; }
+                s.table_freeze.dismiss();
+                super::native_export::open(s, tx, "data-grid-scroll",
+                    crate::components::data_table::data_export_dialog_options::ExportScope::CurrentPage, None);
+            }));
+        }
         if let Some(import) = table_import::item(state, nonce) {
             popup = popup.item(import);
         }

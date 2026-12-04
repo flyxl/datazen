@@ -1,7 +1,10 @@
 use datazen_ui_api::{DesktopAdapter, Setting};
 use rune::{App, MenuItem, Tx};
 
-use crate::{i18n::with_language, AppState};
+use crate::{
+    i18n::{t, with_language},
+    AppState,
+};
 
 use super::{dispatch, supported_menus, MenuBarTheme};
 
@@ -17,11 +20,17 @@ pub(crate) fn install_tools(mut app: App<AppState>, desktop: &dyn DesktopAdapter
         })
         .unwrap_or_default();
     let transfer = desktop.supports_native_transfer();
+    let import = desktop.supports_native_connection_import();
+    let export = desktop.supports_native_connection_export();
+    if import || export {
+        app = with_language(locale, || install_connection_share(app, import, export));
+    }
     let tools = with_language(locale, || {
         supported_menus(
             MenuBarTheme::System,
             transfer,
             transfer && desktop.supports_native_backup(),
+            false,
             false,
             false,
         )
@@ -42,6 +51,47 @@ pub(crate) fn install_tools(mut app: App<AppState>, desktop: &dyn DesktopAdapter
         }
     }
     app
+}
+
+fn install_connection_share(mut app: App<AppState>, import: bool, export: bool) -> App<AppState> {
+    let file = t("menu.file");
+    if export {
+        let id = "export-connections";
+        app = app.menu_item(
+            MenuItem::new(t("common.exportConnections"), |state, tx| {
+                dispatch(state, "export-connections", tx);
+            })
+            .id(id)
+            .menu(file),
+        );
+    }
+    if import {
+        for (id, label) in [
+            ("import-connections-file", "common.importConnections"),
+            ("import-connections-dbx", "menu.importFromDbx"),
+            ("import-connections-navicat", "menu.importFromNavicat"),
+            ("import-connections-datagrip", "menu.importFromDataGrip"),
+            ("import-connections-dbeaver", "menu.importFromDBeaver"),
+            ("import-connections-tableplus", "menu.importFromTablePlus"),
+        ] {
+            if let Some(action) = connection_import_action(id) {
+                app = app.menu_item(MenuItem::new(t(label), action).id(id).menu(file));
+            }
+        }
+    }
+    app
+}
+
+fn connection_import_action(id: &str) -> Option<fn(&mut AppState, &mut Tx)> {
+    Some(match id {
+        "import-connections-file" => |state, tx| dispatch(state, "import-connections-file", tx),
+        "import-connections-dbx" => |state, tx| dispatch(state, "import-connections-dbx", tx),
+        "import-connections-navicat" => |state, tx| dispatch(state, "import-connections-navicat", tx),
+        "import-connections-datagrip" => |state, tx| dispatch(state, "import-connections-datagrip", tx),
+        "import-connections-dbeaver" => |state, tx| dispatch(state, "import-connections-dbeaver", tx),
+        "import-connections-tableplus" => |state, tx| dispatch(state, "import-connections-tableplus", tx),
+        _ => return None,
+    })
 }
 
 fn tool_action(id: &str) -> Option<fn(&mut AppState, &mut Tx)> {

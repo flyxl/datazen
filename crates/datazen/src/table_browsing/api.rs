@@ -941,6 +941,22 @@ pub async fn preview_table_read_with_order(
     runner: &dyn TargetCommandRunner,
     native_default_order: NativeTableDefaultOrder,
 ) -> Result<TableReadPreviewSql, TableReadError> {
+    preview_table_read_with_projection(
+        driver, request, revision, context, runner, native_default_order, None,
+    ).await
+}
+
+/// Assemble an unbounded export using the table read's filter and sort plan,
+/// projecting the requested columns in display order.
+pub async fn preview_table_read_with_projection(
+    driver: &dyn DatabaseDriver,
+    request: TableReadPreviewRequest,
+    revision: Counter,
+    context: RequestContext,
+    runner: &dyn TargetCommandRunner,
+    native_default_order: NativeTableDefaultOrder,
+    projection: Option<&[String]>,
+) -> Result<TableReadPreviewSql, TableReadError> {
     validate_read_context(&request.context)?;
     if request.page_size == 0 || request.page_size > 10000 {
         return Err(TableReadError::Validation("Invalid table page size".into()));
@@ -1004,9 +1020,21 @@ pub async fn preview_table_read_with_order(
         shape,
     )?;
     let data_sql = if request.unbounded.unwrap_or(false) {
+        let projected_columns;
+        let columns = match projection {
+            Some([]) => return Err(TableReadError::Validation("No export columns selected".into())),
+            Some(names) => {
+                projected_columns = names.iter().map(|name| {
+                    schema.columns.iter().find(|column| &column.name == name).cloned()
+                        .ok_or_else(|| TableReadError::Validation("A selected export column no longer exists".into()))
+                }).collect::<Result<Vec<_>, _>>()?;
+                projected_columns.as_slice()
+            }
+            None => schema.columns.as_slice(),
+        };
         build_unbounded_select_sql(
             &schema.table_name,
-            &schema.columns,
+            columns,
             request.filters,
             &assembled.plan.order,
             &dialect,

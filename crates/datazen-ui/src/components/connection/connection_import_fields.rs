@@ -29,7 +29,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit};
+use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
@@ -134,7 +134,7 @@ pub enum ImportAction {
 
 type VmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ImportVm + 'static>;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
-type ActionFn<S> = Rc<dyn Fn(&mut S, ImportAction) + 'static>;
+type ActionFn<S> = Rc<dyn Fn(&mut S, ImportAction, &mut Tx) + 'static>;
 
 fn field_edit<S: 'static>(
     vm: Option<&VmFn<S>>,
@@ -144,15 +144,6 @@ fn field_edit<S: 'static>(
         let vm = vm.clone();
         Rc::new(rune::edit_access(move |s: &mut S| pick(vm(s)))) as EditFn<S>
     })
-}
-
-fn press<S: 'static>(f: &Option<ActionFn<S>>, a: ImportAction) -> impl Fn(&mut S) {
-    let f = f.clone();
-    move |s: &mut S| {
-        if let Some(cb) = &f {
-            cb(s, a.clone());
-        }
-    }
 }
 
 /// The secondary buttons React renders with `variant="secondary"`. kit's
@@ -165,14 +156,20 @@ fn secondary_button<S: 'static>(
     a: ImportAction,
     k: &rune_kit::Kit,
 ) -> El {
-    let mut button = Button::new(label)
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
+    let disabled = disabled || on_action.is_none();
+    let button = Button::new(label)
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::ExtraLarge)
         .disabled(disabled);
-    if !disabled {
-        button = button.on_press(press(on_action, a));
-    }
-    button.build(k).key(key)
+    let Some(on_action) = on_action.clone().filter(|_| !disabled) else {
+        return button.build(k).key(key);
+    };
+    let activate = move |state: &mut S, tx: &mut Tx| on_action(state, a.clone(), tx);
+    crate::ui::dialog::focused_enter(
+        button.on_press_tx(activate.clone()).build(k).key(key),
+        key.to_owned(),
+        activate,
+    )
 }
 
 /// Builder for the ported component.
@@ -180,6 +177,7 @@ fn secondary_button<S: 'static>(
 pub struct ConnectionImportFields<S: 'static> {
     vm: ImportVm,
     on_vm: Option<VmFn<S>>,
+    fields: Option<(EditFn<S>, EditFn<S>)>,
     on_action: Option<ActionFn<S>>,
 }
 
@@ -189,6 +187,7 @@ impl<S: 'static> ConnectionImportFields<S> {
         ConnectionImportFields {
             vm,
             on_vm: None,
+            fields: None,
             on_action: None,
         }
     }
@@ -203,22 +202,36 @@ impl<S: 'static> ConnectionImportFields<S> {
         self
     }
 
-    pub fn on_action(mut self, f: impl Fn(&mut S, ImportAction) + 'static) -> Self {
+    pub fn on_action(self, f: impl Fn(&mut S, ImportAction) + 'static) -> Self {
+        self.on_action_tx(move |state, action, _| f(state, action))
+    }
+
+    pub(crate) fn on_action_tx(mut self, f: impl Fn(&mut S, ImportAction, &mut Tx) + 'static) -> Self {
         self.on_action = Some(Rc::new(f));
+        self
+    }
+
+    pub(crate) fn on_fields(mut self, path: EditFn<S>, password: EditFn<S>) -> Self {
+        self.fields = Some((path, password));
         self
     }
 
     /// Renders the import body. `dark` selects the kit palette.
     pub fn build(self, dark: bool) -> El {
-        let ConnectionImportFields { vm, on_vm, on_action } = self;
+        let ConnectionImportFields { vm, on_vm, fields, on_action } = self;
         let k = kit(dark);
         // React: `inline ? 'space-y-2.5' : 'space-y-2'` and a 12.5px/12px label.
         // kit has no 12.5pt type token, so both label sizes map to `text_xsmall`;
         // only the field gap differs observably.
-        let field_gap = if vm.inline { 10.0 } else { 8.0 };
-        let label_font = k.ty.text_xsmall;
-        let data_edit = field_edit(on_vm.as_ref(), |vm| &mut vm.data_path);
-        let password_edit = field_edit(on_vm.as_ref(), |vm| &mut vm.password);
+        let field_gap = if vm.inline { 10.0 } else { 4.0 };
+        let label_font = TextStyle::new(12.0, 500.0).lh(16.0);
+        let (data_edit, password_edit) = match fields {
+            Some((data, password)) => (Some(data), Some(password)),
+            None => (
+                field_edit(on_vm.as_ref(), |vm| &mut vm.data_path),
+                field_edit(on_vm.as_ref(), |vm| &mut vm.password),
+            ),
+        };
 
         // React line 32: `space-y-4` on the outer container.
         let mut root = col()
@@ -232,8 +245,8 @@ impl<S: 'static> ConnectionImportFields<S> {
             root = root.child(
                 text(t("connShare.importFormatsHint"))
                     .key("import-formats-hint")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
+                    .font(TextStyle::new(12.0, 400.0).lh(19.5))
+                    .color(k.c.text_faint)
                     .min_w(0.0)
                     .wrap(),
             );
@@ -263,10 +276,10 @@ impl<S: 'static> ConnectionImportFields<S> {
             );
 
             let mut path_field = TextField::new("import-data-path", &vm.data_path)
-                .height(32.0)
-                .pad_x(10.0)
-                .radius(k.radius.sm)
-                .fill(k.c.surface_base)
+                .height(40.0)
+                .pad_x(4.0)
+                .radius(8.0)
+                .fill(k.c.bg_base)
                 .border(1.0, k.c.border_base)
                 .placeholder(t("connShare.dataPathPlaceholder"));
             // Use the component's own disabled state: it skips the `on_edit`
@@ -333,12 +346,13 @@ impl<S: 'static> ConnectionImportFields<S> {
                         .child(
                             text(import_file_display_name(path))
                                 .key("import-selected-file")
-                                .help(path.clone())
-                                .font(k.ty.text_small)
+                                .help(import_file_display_name(path))
+                                .font(TextStyle::new(14.0, 400.0).lh(20.0))
                                 .color(k.c.text_base)
                                 .grow(1.0)
                                 .shrink()
-                                .min_w(0.0),
+                                .min_w(0.0)
+                                .truncate(),
                         )
                         .child(secondary_button(
                             "import-change-file",
@@ -374,10 +388,10 @@ impl<S: 'static> ConnectionImportFields<S> {
                 );
             }
             let mut pf = TextField::new("import-password-input", &vm.password)
-                .height(32.0)
-                .pad_x(10.0)
-                .radius(k.radius.sm)
-                .fill(k.c.surface_base)
+                .height(40.0)
+                .pad_x(4.0)
+                .radius(8.0)
+                .fill(k.c.bg_base)
                 .border(1.0, k.c.border_base)
                 .secure()
                 .placeholder(t("connShare.passwordImportPlaceholder"));

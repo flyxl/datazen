@@ -31,17 +31,33 @@ pub fn on_key(grid: &mut DataGrid, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+pub(super) fn begin_cell_edit(grid: &mut DataGrid, tx: &mut Tx) -> bool {
+    grid.begin_edit();
+    if !grid.is_editing() {
+        return false;
+    }
+    tx.instant();
+    tx.focus("grid-editor", tx.by_keys());
+    true
+}
+
 pub(crate) fn on_table_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if super::detail::toggle_from_grid_space(state, ev, tx)
         || super::detail::grid_shortcut(state, ev, tx) { return true; }
     if state.selected_bound_table().is_some() && ev.is_command('c') {
         return true;
     }
-    if !state.grid.is_projected() {
-        return on_key(&mut state.grid, ev, tx);
-    }
-    if state.grid.displayed_count() == 0 || super::freeze::Owner::current(state).is_none() {
+    let projected = state.grid.is_projected();
+    if projected
+        && (state.grid.displayed_count() == 0 || super::freeze::Owner::current(state).is_none())
+    {
         return false;
+    }
+    if ev.key == Key::Enter && !state.grid.is_editing() && state.grid.is_editable() {
+        return begin_cell_edit(&mut state.grid, tx);
+    }
+    if !projected {
+        return on_key(&mut state.grid, ev, tx);
     }
     let pinned = super::freeze::frozen_columns(state).unwrap_or(0);
     let gutter = if state.desktop.read_native_grid_row_numbers()

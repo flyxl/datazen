@@ -1,6 +1,7 @@
 //! Mounted Navigator composed from the toolbar and tree ports.
 
 use super::navigator::{folder_live, navigator_toolbar, port_host};
+use crate::components::connection::connection_share_dialog::ImportSource;
 use crate::state_def::AppState;
 use rune::tok;
 use rune::{col, El};
@@ -23,7 +24,11 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             on_new_connection: Some(Rc::new(AppState::open_connection_dialog)),
             on_new_group: Some(Rc::new(folder_live::open_new)),
             on_collapse_all: Some(Rc::new(port_host::collapse_all)),
-            on_import: Some(Rc::new(AppState::open_import_dialog)),
+            on_import: Some(Rc::new(|state| {
+                super::navigator::connection_export_live::open_import(
+                    state, ImportSource::File, "navigator-import",
+                );
+            })),
             on_export: state.desktop.supports_native_connection_export().then(|| {
                 Rc::new(super::navigator::connection_export_live::open) as Rc<dyn Fn(&mut AppState)>
             }),

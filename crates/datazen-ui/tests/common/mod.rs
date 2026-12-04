@@ -230,25 +230,10 @@ impl DesktopAdapter for FavoritesHostAdapter {
     }
 }
 
-/// A host adapter that parses and confirms imports (T7).
+/// An adapter recording submissions from the mounted share dialog.
 pub(crate) struct ImportHostAdapter {
-    pub parsed_paths: Rc<RefCell<Vec<String>>>,
-    pub confirmed: Rc<RefCell<Vec<u64>>>,
-}
-
-impl ImportHostAdapter {
-    pub fn new() -> (Self, Rc<RefCell<Vec<String>>>, Rc<RefCell<Vec<u64>>>) {
-        let parsed_paths = Rc::new(RefCell::new(Vec::new()));
-        let confirmed = Rc::new(RefCell::new(Vec::new()));
-        (
-            Self {
-                parsed_paths: Rc::clone(&parsed_paths),
-                confirmed: Rc::clone(&confirmed),
-            },
-            parsed_paths,
-            confirmed,
-        )
-    }
+    pub paths: Rc<RefCell<Vec<std::path::PathBuf>>>,
+    pub reply: Option<datazen_ui_api::native_connection_import::Delivery>,
 }
 
 impl DesktopAdapter for ImportHostAdapter {
@@ -271,34 +256,35 @@ impl DesktopAdapter for ImportHostAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
-    fn parse_connections_import(
-        &mut self,
-        path: &str,
-        _password: &str,
-    ) -> Result<datazen_ui_api::ImportPreview, String> {
-        self.parsed_paths.borrow_mut().push(path.to_owned());
-        Ok(datazen_ui_api::ImportPreview {
-            handle: 42,
-            format: "TablePlus".into(),
-            connections: vec![
-                datazen_ui_api::ImportedConnectionSpec {
-                    name: "warehouse".into(),
-                    engine: "postgres".into(),
-                    address: "db.internal:5432".into(),
-                },
-                datazen_ui_api::ImportedConnectionSpec {
-                    name: "local".into(),
-                    engine: "sqlite".into(),
-                    address: "/tmp/local.db".into(),
-                },
-            ],
-            skipped: Vec::new(),
-        })
+    fn supports_native_connection_import(&self) -> bool {
+        true
     }
 
-    fn confirm_import(&mut self, handle: u64) -> Result<u32, String> {
-        self.confirmed.borrow_mut().push(handle);
-        Ok(2)
+    fn begin_native_connection_import(
+        &mut self,
+        request: datazen_ui_api::native_connection_import::Request,
+    ) -> Result<(), datazen_ui_api::native_connection_import::Failure> {
+        use datazen_ui_api::native_connection_import::{Delivery, Failure, Source};
+        let Source::File(path) = request.source else {
+            panic!("expected a file import");
+        };
+        self.paths.borrow_mut().push(path);
+        let result = if request.password == "import-password" {
+            Ok(datazen_ui_api::ConnectionImportResult {
+                imported: 2,
+                overwritten: 0,
+                groups_added: 0,
+                skipped: None,
+            })
+        } else {
+            Err(Failure::WrongPassword)
+        };
+        self.reply = Some(Delivery { epoch: request.epoch, result });
+        Ok(())
+    }
+
+    fn poll_native_connection_import(&mut self) -> Option<datazen_ui_api::native_connection_import::Delivery> {
+        self.reply.take()
     }
 }
 

@@ -421,7 +421,7 @@ use rune::{Env, Runtime};
                 "connection-save",
                 0,
             ),
-            ("import-dialog", "import-dialog-footer", "import-confirm", 1),
+            ("connection-share-dialog", "connection-share-dialog-footer", "connection-share-dialog-primary", 1),
         ] {
             let mut rt = Runtime::new(
                 AppState::default(),

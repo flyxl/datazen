@@ -196,6 +196,7 @@ pub struct AppState {
     /// is in flight the grid keeps its previous page and the footer says so.
     pub table_loading: Option<u32>,
     pub(crate) table_read_error: Option<String>,
+    pub(crate) native_grid_export: crate::data_grid::native_export::NativeGridExport,
     pub(crate) table_next_probe: Option<crate::workspace_state::TableNextProbe>,
     /// A commit job the host accepted and has not answered yet (N1). The
     /// dirty marks stay until the delivery lands.
@@ -287,11 +288,6 @@ pub struct AppState {
     /// The import dialog (the React share dialog's import mode) is open.
     pub import_dialog_open: bool,
     pub(crate) navigator_connection_export: crate::views::navigator::connection_export_live::Slot,
-    /// The generation of an import dialog open; see
-    /// [`Self::connection_dialog_epoch`].
-    pub import_dialog_epoch: u64,
-    /// The export file the import dialog picked (None until chosen).
-    pub import_file: Option<String>,
     /// T022: the install-wapp dialog (React `InstallWappDialog.tsx`) is open
     /// over the window; the root modal layer (`views/modals.rs`) mounts it.
     pub install_wapp_open: bool,
@@ -383,9 +379,6 @@ pub struct AppState {
     /// T7: the parsed connection import waiting on its confirm, and the
     /// import path's outcome notice. The password serves the encrypted
     /// export formats; the plain ones ignore it.
-    pub import_password: TextEdit,
-    pub import_preview: Option<datazen_ui_api::ImportPreview>,
-    pub import_notice: Option<String>,
     /// T4: the value search's form and state. The value and its mode ride
     /// the job; the hits list is the scan's answer.
     pub navigator_value_search_session_generation: Option<u32>,
@@ -789,6 +782,7 @@ impl Default for AppState {
             read_generation: 0,
             table_loading: None,
             table_read_error: None,
+            native_grid_export: Default::default(),
             table_next_probe: None,
             commit_loading: None,
             edit_preview: Default::default(),
@@ -848,8 +842,6 @@ impl Default for AppState {
             connection_dialog_epoch: 0,
             import_dialog_open: false,
             navigator_connection_export: Default::default(),
-            import_dialog_epoch: 0,
-            import_file: None,
             install_wapp_open: false,
             install_wapp_epoch: 0,
             install_wapp_step: InstallWappStep::Select,
@@ -899,9 +891,6 @@ impl Default for AppState {
             favorite_title: TextEdit::new(String::new()),
             favorite_error: None,
             native_query_favorite: Default::default(),
-            import_password: TextEdit::new(String::new()),
-            import_preview: None,
-            import_notice: None,
             navigator_value_search_session_generation: None,
             native_object_search: Default::default(),
             native_value_search: Default::default(),

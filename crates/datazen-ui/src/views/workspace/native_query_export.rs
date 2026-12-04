@@ -130,6 +130,19 @@ fn open_dialog(state: &mut AppState, id: u32) {
     state.query_export_dialog = Some(id);
 }
 
+pub(crate) fn refocus_failed_export(state: &AppState, delivery: &datazen_ui_api::AdapterDelivery, tx: &mut Tx) {
+    let datazen_ui_api::AdapterDelivery::NativeQueryExportSaved { result_id, result: Err(_) } = delivery else {
+        return;
+    };
+    if state.query_export_dialog == Some(*result_id)
+        && active(state).is_some_and(|tab| {
+            tab.id == *result_id && matches!(tab.export_status, Some(NativeQueryExportStatus::Saving))
+        })
+    {
+        tx.return_focus("data-export-dialog-footer-export", true);
+    }
+}
+
 pub(crate) fn finish(state: &mut AppState, id: u32, result: Result<(), String>) {
     let Some(tab) = state.retained_query_result_mut(id) else {
         return;
@@ -308,6 +321,7 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRe
             Some(NativeQueryExportStatus::Failed(error.into()));
         state.query_export_form.status = DataExportStatus::Form;
         state.query_export_form.error = Some(error.into());
+        tx.return_focus("data-export-dialog-footer-export", true);
     });
 }
 

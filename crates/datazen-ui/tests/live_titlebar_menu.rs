@@ -163,7 +163,6 @@ fn titlebar_help_documentation_requests_the_current_language_manual_once() {
 fn titlebar_import_file_opens_the_real_share_dialog_without_submitting() {
     let mut rt = runtime();
     settle(&mut rt);
-    let epoch = rt.state.import_dialog_epoch;
     click(&mut rt, "menu-bar-file-trigger");
     let parent = "menu-bar-file-item2";
     let leaf = "menu-bar-file-item2-sub-item0";
@@ -176,12 +175,15 @@ fn titlebar_import_file_opens_the_real_share_dialog_without_submitting() {
     click(&mut rt, leaf);
     assert!(!has(&rt, "menu-bar-file-menu"));
     assert!(rt.state.import_dialog_open);
-    assert_eq!(rt.state.import_dialog_epoch, epoch.wrapping_add(1));
-    assert!(has(&rt, "import-confirm"));
-    assert!(rt.state.import_file.is_none() && rt.state.import_preview.is_none());
-    click(&mut rt, "dialog-cancel");
+    assert!(has(&rt, "connection-share-dialog-primary"));
+    assert!(!has(&rt, "import-selected-file"));
+    assert!(rt.file_dialog().is_none());
+    click(&mut rt, "connection-share-dialog-cancel");
     assert!(!rt.state.import_dialog_open);
-    assert!(!has(&rt, "import-confirm"));
+    assert!(!has(&rt, "connection-share-dialog-primary"));
+    assert!(rt.elements().iter().any(|element| {
+        element.focused && element.key.as_deref() == Some("menu-bar-file-trigger")
+    }));
     click(&mut rt, "menu-bar-file-trigger");
     assert!(!has(&rt, leaf), "a reopened File menu must start collapsed");
 }
