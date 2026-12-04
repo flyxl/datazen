@@ -216,11 +216,22 @@ pub(super) fn connected_sql_home(
     }
     let id = state.desktop_connection.as_ref()?;
     let profile = state.desktop_connections.as_ref()?.iter().find(|p| &p.id == id)?;
-    let k = kit(dark);
+    let width = rune::memo::layout_size("connected-home-recent")
+        .map_or(0.0, |[width, _]| width);
+    let (inset, columns) = if width >= 540.0 {
+        (32.0, 4.0)
+    } else if width >= 350.0 {
+        (24.0, 2.0)
+    } else {
+        (16.0, 1.0)
+    };
+    let card_width = ((width - 2.0 * inset).clamp(0.0, 1024.0)
+        - (columns - 1.0) * 12.0) / columns;
     let green = tok::accent(4, dark);
     let banner = row()
         .key("home-connected-banner")
         .w_full()
+        .min_h(90.0)
         .gap(16.0)
         .padding(20.0)
         .center_y()
@@ -265,37 +276,37 @@ pub(super) fn connected_sql_home(
 
     if let Some(generation) = state.navigator_value_search_session_generation {
         let query_id = id.clone();
-        let new_query = Button::new(t("common.newQuery"))
-            .icon(&ICON_PLUS)
-            .on_press(move |state: &mut AppState| {
+        let new_query = connected_quick_action(
+            "home-quick-new-query", t("common.newQuery"), &ICON_PLUS,
+            card_width, true, theme, dark,
+            move |state| {
                 if connected_sql_home_current(state, &query_id, generation) {
                     state.new_query_in_current_database();
                 }
-            })
-            .build(k)
-            .key("home-quick-new-query");
-        let mut quick = row().w_full().center_y().gap(12.0).child(new_query);
+            },
+        );
+        let mut cards = vec![new_query];
         if connected_sql_home_er_available(state) {
             let er_id = id.clone();
-            quick = quick.child(
-                Button::new(t("common.erDiagram"))
-                    .variant(ButtonVariant::Outline)
-                    .icon(&ICON_GIT_FORK)
-                    .on_press(move |state: &mut AppState| {
-                        if connected_sql_home_current(state, &er_id, generation)
-                            && connected_sql_home_er_available(state)
-                        {
-                            state.open_er();
-                        }
-                    })
-                    .build(k)
-                    .key("home-quick-er-diagram"),
-            );
+            cards.push(connected_quick_action(
+                "home-quick-er-diagram", t("common.erDiagram"), &ICON_GIT_FORK,
+                card_width, false, theme, dark,
+                move |state| {
+                    if connected_sql_home_current(state, &er_id, generation)
+                        && connected_sql_home_er_available(state)
+                    {
+                        state.open_er();
+                    }
+                },
+            ));
         }
+        let quick = if columns == 1.0 { col() } else { row() }
+            .key("home-connected-action-cards")
+            .w_full().gap(12.0).children(cards);
         content = content.child(
             col().key("home-connected-actions").w_full().gap(12.0)
                 .child(text(t("connWin.home.quickActions"))
-                    .font(TextStyle::new(12.0, 600.0).tracking(0.7))
+                    .font(TextStyle::new(12.0, 600.0).lh(16.0).tracking(0.7))
                     .color(theme.text_secondary).text_case(TextCase::Uppercase))
                 .child(quick),
         );
@@ -306,6 +317,52 @@ pub(super) fn connected_sql_home(
     Some(
         col().key("connected-home-recent").grow(1.0).min_h(0.0).w_full()
             .scroll(ScrollSpec { stick_bottom: false })
-            .child(col().key("connection-workspace-home").w_full().padding(24.0).child(content)),
+            .child(col().key("connection-workspace-home").w_full().padding(inset).child(content)),
     )
+}
+
+
+fn connected_quick_action(
+    key: &str,
+    label: &str,
+    glyph: &'static rune::Icon,
+    width: f32,
+    primary: bool,
+    theme: rune::tok::Theme,
+    dark: bool,
+    action: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let accent = crate::ui::theme::accent(dark);
+    let bg = if primary { accent.alpha(0.10) } else { theme.card };
+    let hover = if primary { accent.alpha(0.15) } else { theme.control_off };
+    let border = if primary { accent.alpha(0.30) } else { theme.card_border };
+    let glyph_bg = if primary { accent.alpha(0.15) } else { theme.bg };
+    let foreground = if primary { theme.text } else { theme.text_secondary };
+    let action = std::rc::Rc::new(action);
+    let keyboard = action.clone();
+    let card = col().key(key)
+        .h(94.0).min_w(0.0).shrink().padding(16.0)
+        .justify_between().radius(12.0).fill(bg).hover(hover)
+        .border(1.0, border).role("button").label(label)
+        .focusable(true).focus_ring(2.0, 0.0, accent)
+        .on_press(move |state| action(state))
+        .on_key(move |state, key, tx| {
+            let activate = matches!(key.key, rune::Key::Enter)
+                || matches!(&key.key, rune::Key::Text(text) if text == " ");
+            if !activate
+                || key.mods != rune::Mods::default()
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                keyboard(state);
+            }
+            true
+        })
+        .child(row().size(36.0, 36.0).radius(6.0).fill(glyph_bg).center()
+            .child(rune::icon(glyph, 20.0).color(if primary { accent } else { foreground })))
+        .child(text(label).w_full().min_w(0.0)
+            .font(rune::TextStyle::new(14.0, 500.0).lh(20.0))
+            .color(foreground).truncate().help(label));
+    if width > 0.0 { card.w(width) } else { card.w_full() }
 }
