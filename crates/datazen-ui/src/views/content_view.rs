@@ -122,11 +122,13 @@ pub fn build(
         .min_h(0.0);
 
     let plain_home = super::connection_page::plain_connections_home(state, vm);
+    let connected_home = super::connection_page::plain_connected_sql_home(state, vm);
     // A bound inspection tab doesn't expose connection-level actions.
     let scoped_table_inspection = state.active == crate::types::Section::Workspace
         && state.selected_bound_table().is_some();
-    // 48pt toolbar: React omits it entirely on a KV panel.
-    if plain_home || scoped_table_inspection {
+    // React mounts this toolbar only for a selected, non-KV panel.
+    // On the empty SQL Home, the real New Query and ER actions live in its cards.
+    if plain_home || connected_home || scoped_table_inspection {
         root = root.child(row().key("content-toolbar-absent").h(0.0));
     } else if state.native_kv.is_some() && state.active == crate::types::Section::Workspace {
         root = root.child(row().key("content-toolbar-absent").h(0.0));
@@ -145,7 +147,10 @@ pub fn build(
         }))
         .children(super::navigation::saved_object_filter::status(state, theme));
 
-    root = root.child(if state.active == crate::types::Section::Workspace && state.native_kv.is_none() {
+    root = root.child(if state.active == crate::types::Section::Workspace
+        && state.native_kv.is_none()
+        && !connected_home
+    {
         super::chrome::tab_strip_with_context(state, theme, dark, layer)
     } else {
         row().key("tab-strip-absent").h(0.0)

@@ -188,6 +188,15 @@ fn connected_sql_home_active(state: &AppState) -> bool {
         && state.desktop_catalog.is_some()
 }
 
+/// The empty, mounted SQL landing has no panel chrome. Require the exact
+/// live profile that the home can paint, not just a retained session ID.
+pub(super) fn empty_connected_sql_home(state: &AppState) -> bool {
+    connected_sql_home_active(state)
+        && state.tabs.tabs().is_empty()
+        && state.desktop_connection.as_ref().zip(state.desktop_connections.as_ref())
+            .is_some_and(|(id, profiles)| profiles.iter().any(|profile| &profile.id == id))
+}
+
 pub(crate) fn connected_home_recent_owner(state: &AppState)
     -> Option<datazen_ui_api::native_navigator_objects::Attachment>
 {

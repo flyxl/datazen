@@ -215,6 +215,16 @@ pub(super) fn plain_connections_home(
         && plain_content_view(vm)
 }
 
+/// A live connected landing with no visible panel uses its own sole inset.
+pub(super) fn plain_connected_sql_home(
+    state: &AppState,
+    vm: &crate::views::content_view::ContentViewVm,
+) -> bool {
+    !vm.has_active_panel
+        && plain_content_view(vm)
+        && super::connection_workspace_home::empty_connected_sql_home(state)
+}
+
 /// React's plain table pane starts immediately below its toolbar and tabs.
 pub(super) fn plain_live_sqlite_table(
     state: &AppState,
@@ -259,16 +269,17 @@ pub fn connection_content_with_vm(
     let plain_query = plain_query_workspace(state, vm);
     let plain_table = plain_live_sqlite_table(state, vm);
     let plain_home = plain_connections_home(state, vm);
+    let connected_home = plain_connected_sql_home(state, vm);
     // The status belongs to the database content lane, outside panel scroll.
     // Never add outer padding or empty-slot gaps below a live panel footer.
     let flush_panel =
         state.active == Section::Workspace && vm.has_active_panel && plain_content_view(vm);
-    let page_inset = if plain_query || plain_table || plain_home || flush_panel {
+    let page_inset = if plain_query || plain_table || plain_home || connected_home || flush_panel {
         0.0
     } else {
         24.0
     };
-    let sibling_gap = if plain_query || plain_home || flush_panel {
+    let sibling_gap = if plain_query || plain_home || connected_home || flush_panel {
         0.0
     } else {
         16.0
