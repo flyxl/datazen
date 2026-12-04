@@ -23,6 +23,7 @@ pub(crate) fn install_tools(mut app: App<AppState>, desktop: &dyn DesktopAdapter
             transfer,
             transfer && desktop.supports_native_backup(),
             false,
+            false,
         )
         .into_iter()
         .find(|menu| menu.id == "tools")

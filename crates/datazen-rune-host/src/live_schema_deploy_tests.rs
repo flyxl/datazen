@@ -156,8 +156,8 @@ fn schema_config_export_writes_only_reviewed_selection_and_does_not_clobber() {
             require_rollback: true,
         };
         let (worker, mut queue) = tokio::sync::mpsc::unbounded_channel();
-        let mut other = Port::new(worker.clone(), profiles.clone(), Vec::new(), Tool::Transfer);
-        let mut schema = Port::new(worker, profiles, Vec::new(), Tool::Schema);
+        let mut other = Port::new(worker.clone(), profiles.clone(), Vec::new(), dir.path().to_path_buf(), Tool::Transfer);
+        let mut schema = Port::new(worker, profiles, Vec::new(), dir.path().to_path_buf(), Tool::Schema);
         let request = |epoch, name: &str, config| AdapterJob::SaveNativeSchemaConfig {
             epoch,
             endpoints: endpoints.clone(),
@@ -239,8 +239,8 @@ fn schema_deploy_uses_reviewed_sql_and_keeps_existing_rows() {
             })
             .collect::<Vec<_>>();
         let (worker, mut queue) = tokio::sync::mpsc::unbounded_channel();
-        let mut schema = Port::new(worker.clone(), profiles.clone(), Vec::new(), Tool::Schema);
-        let mut other = Port::new(worker, profiles, Vec::new(), Tool::Schema);
+        let mut schema = Port::new(worker.clone(), profiles.clone(), Vec::new(), dir.path().to_path_buf(), Tool::Schema);
+        let mut other = Port::new(worker, profiles, Vec::new(), dir.path().to_path_buf(), Tool::Schema);
         assert!(schema.begin_job(AdapterJob::PrepareNativeSchemaPlan {
             epoch: 4,
             request: fixture.request.clone()
@@ -415,8 +415,8 @@ fn sqlite_schema_objects_discover_views_and_triggers_and_block_opaque_deployment
             target: endpoint(&fixture.request.comparison.target),
         };
         let (worker, mut queue) = tokio::sync::mpsc::unbounded_channel();
-        let mut port = Port::new(worker.clone(), profiles.clone(), Vec::new(), Tool::Schema);
-        let mut other = Port::new(worker, profiles, Vec::new(), Tool::Schema);
+        let mut port = Port::new(worker.clone(), profiles.clone(), Vec::new(), dir.path().to_path_buf(), Tool::Schema);
+        let mut other = Port::new(worker, profiles, Vec::new(), dir.path().to_path_buf(), Tool::Schema);
         assert!(port.begin_job(AdapterJob::ReadNativeSchemaObjects {
             epoch: 1,
             endpoints: endpoints.clone()

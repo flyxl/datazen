@@ -75,14 +75,17 @@ impl StoredConnection {
 
     /// Caller checked the current raw shape and revision under the sidecar;
     /// replace exactly one leaf without passing through the credential path.
-    #[cfg(target_os = "linux")]
-    pub(super) fn set_saved_object_filter(&mut self, filter: serde_json::Map<String, Value>) {
-        let raw = self.raw.as_object_mut().expect("validated stored connection");
-        let options = raw.entry("options").or_insert_with(|| Value::Object(Default::default()));
-        let options = options.as_object_mut().expect("validated stored options");
+    #[cfg(unix)]
+    pub(super) fn set_saved_object_filter(&mut self, filter: serde_json::Map<String, Value>) -> Option<()> {
+        let options = self.raw.as_object_mut()?.entry("options").or_insert(Value::Null);
+        if options.is_null() {
+            *options = Value::Object(Default::default());
+        }
+        let options = options.as_object_mut()?;
         let filter = Value::Object(filter);
         options.insert("objectFilter".into(), filter.clone());
         self.config.options.get_or_insert_with(Default::default).insert("objectFilter".into(), filter);
+        Some(())
     }
 
     pub(super) fn from_config(config: ConnectionConfig) -> Result<Self, ConnectionRepositoryError> {

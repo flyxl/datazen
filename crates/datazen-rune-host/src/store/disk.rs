@@ -8,7 +8,6 @@ use tempfile::NamedTempFile;
 #[cfg(unix)]
 pub(super) enum ExistingChange<T> {
     Reject,
-    #[cfg(target_os = "linux")]
     Keep(T),
     Write(T),
 }
@@ -134,7 +133,6 @@ impl FileConnectionRepository {
         };
         match changed {
             ExistingChange::Reject => Ok(None),
-            #[cfg(target_os = "linux")]
             ExistingChange::Keep(value) => Ok(still_current()?.then_some((value, None))),
             ExistingChange::Write(value) => Ok(self.persist_store(parent, &store, still_current)?
                 .map(|committed| (value, Some(committed)))),

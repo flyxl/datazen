@@ -426,10 +426,11 @@ fn detached_profile_requests_cannot_read_another_tool_or_reply_to_another_window
         live_sync_child::{Port, Tool},
         HostJob,
     };
+    let data_dir = tempfile::tempdir().unwrap();
     let (worker, mut jobs) = tokio::sync::mpsc::unbounded_channel();
-    let mut transfer = Port::new(worker.clone(), Vec::new(), Vec::new(), Tool::Transfer);
-    let mut sync = Port::new(worker.clone(), Vec::new(), Vec::new(), Tool::Sync);
-    let mut schema = Port::new(worker, Vec::new(), Vec::new(), Tool::Schema);
+    let mut transfer = Port::new(worker.clone(), Vec::new(), Vec::new(), data_dir.path().to_path_buf(), Tool::Transfer);
+    let mut sync = Port::new(worker.clone(), Vec::new(), Vec::new(), data_dir.path().to_path_buf(), Tool::Sync);
+    let mut schema = Port::new(worker, Vec::new(), Vec::new(), data_dir.path().to_path_buf(), Tool::Schema);
     let list = |kind| AdapterJob::NativeMigrationProfiles {
         epoch: 7,
         kind,

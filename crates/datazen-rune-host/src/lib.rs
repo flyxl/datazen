@@ -27,7 +27,7 @@ pub mod snippets;
 pub mod store;
 #[cfg(unix)]
 mod saved_delete_controller;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod saved_object_filter_controller;
 pub mod tray;
 mod wapp_listing;

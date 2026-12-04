@@ -55,7 +55,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, text, text_input, Cursor, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle};
+use rune::{col, el, icon, row, text, text_input, Cursor, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, State};
 
 use crate::commands::ai::wire::{
@@ -64,6 +64,7 @@ use crate::commands::ai::wire::{
 };
 use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
 use crate::ui::confirm_dialog::ConfirmKind;
+use crate::ui::dialog::focused_enter;
 use crate::i18n::t;
 use crate::ui::kit::kit;
 use crate::ui::select::Select;
@@ -526,25 +527,18 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
 
         let mut actions = row().gap(4.0).center_y();
         if !is_editing {
-            let mut edit = Button::new(t("settings.prompts.edit"))
-                .variant(ButtonVariant::Outline) // React secondary
-                .control_size(ControlSize::ExtraLarge)
-                .disabled(self.busy);
-            if let Some(f) = &self.on_begin_edit {
-                let f = Rc::clone(f);
-                edit = edit.on_press(move |s: &mut S| f(s, idx));
-            }
-            actions = actions.child(edit.build(k).key(format!("prompt-card-{scenario}-edit")));
+            actions = actions.child(prompt_button(k, format!("prompt-card-{scenario}-edit"),
+                t("settings.prompts.edit"), ButtonVariant::Outline, self.busy,
+                self.on_begin_edit.clone().map(|edit| move |s: &mut S, tx: &mut Tx| {
+                    edit(s, idx);
+                    if tx.by_keys() {
+                        tx.focus("prompt-edit-system", true);
+                    }
+                })));
             if state.can_reset(prompt.scenario) {
-                let mut reset = Button::new(t("settings.prompts.reset"))
-                    .variant(ButtonVariant::Outline) // React secondary
-                    .control_size(ControlSize::ExtraLarge)
-                    .disabled(self.busy);
-                if let Some(f) = &self.on_begin_reset {
-                    let f = Rc::clone(f);
-                    reset = reset.on_press(move |s: &mut S| f(s, idx));
-                }
-                actions = actions.child(reset.build(k).key(format!("prompt-card-{scenario}-reset")));
+                actions = actions.child(prompt_button(k, format!("prompt-card-{scenario}-reset"),
+                    t("settings.prompts.reset"), ButtonVariant::Outline, self.busy,
+                    self.on_begin_reset.clone().map(|reset| move |s: &mut S, _: &mut Tx| reset(s, idx))));
             }
         }
         head = head.child(actions);
@@ -606,22 +600,18 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
                         }),
                 );
             }
-            let mut save = Button::new(t("common.save"))
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::ExtraLarge)
-                .disabled(self.busy);
-            if let Some(f) = &self.on_save {
-                let f = Rc::clone(f);
-                save = save.on_press(move |s: &mut S| f(s));
-            }
-            let mut cancel = Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::ExtraLarge)
-                .disabled(self.busy);
-            if let Some(f) = &self.on_cancel {
-                let f = Rc::clone(f);
-                cancel = cancel.on_press(move |s: &mut S| f(s));
-            }
+            let mut primary = k.clone();
+            primary.c.bg_icon_button_contrast = k.c.bg_accent;
+            primary.c.submit_highlight = k.c.bg_accent.alpha(0.0);
+            let save = prompt_button(&primary, "prompt-edit-save".into(), t("common.save"),
+                ButtonVariant::Submit, self.busy,
+                self.on_save.clone().map(|save| move |s: &mut S, _: &mut Tx| save(s)));
+            let cancel = prompt_button(k, "prompt-edit-cancel".into(), t("common.cancel"),
+                ButtonVariant::Outline, self.busy,
+                self.on_cancel.clone().map(|cancel| move |s: &mut S, tx: &mut Tx| {
+                    cancel(s);
+                    tx.return_focus(format!("prompt-card-{scenario}-edit"), tx.by_keys() || tx.focus_visible());
+                }));
             card = card.child(
                 col().key(format!("prompt-card-{scenario}-form")).w_full().gap(8.0)
                     .child(
@@ -629,11 +619,7 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
                             .child(text(t("settings.prompts.template")).font(TextStyle::new(12.0, 400.0)).color(k.c.text_muted))
                             .child(frame),
                     )
-                    .child(
-                        row().gap(8.0)
-                            .child(save.build(k).key("prompt-edit-save"))
-                            .child(cancel.build(k).key("prompt-edit-cancel")),
-                    ),
+                    .child(row().gap(8.0).child(save).child(cancel)),
             );
         } else {
             let mut preview: String = prompt.system.chars().take(PROMPT_PREVIEW_CUT).collect();
@@ -671,7 +657,26 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
 }
 
 /// The scenario's wire spelling (the card keys).
-fn scenario_key(scenario: PromptScenario) -> &'static str {
+fn prompt_button<S: 'static>(
+    k: &Kit,
+    key: String,
+    label: &str,
+    variant: ButtonVariant,
+    disabled: bool,
+    action: Option<impl Fn(&mut S, &mut Tx) + 'static>,
+) -> El {
+    let button = Button::new(label)
+        .variant(variant)
+        .control_size(ControlSize::ExtraLarge)
+        .disabled(disabled);
+    let Some(action) = action.filter(|_| !disabled) else { return button.build(k).key(key); };
+    let action = Rc::new(action);
+    let press = action.clone();
+    let el = button.on_press_tx(move |state, tx| press(state, tx)).build(k).key(key.clone());
+    focused_enter(el, key, move |state, tx| action(state, tx))
+}
+
+pub(super) fn scenario_key(scenario: PromptScenario) -> &'static str {
     use PromptScenario as P;
     match scenario {
         P::Nl2sql => "nl2sql",

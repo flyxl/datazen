@@ -993,7 +993,7 @@ pub use object_browser_context_menu::{
 };
 pub use object_filter::{
     filter_table_items, get_object_filter, is_system_schema_name, match_name_pattern,
-    matches_table_name_filter, should_show_database, should_show_schema,
+    matches_table_name_filter, object_filter_from_options, should_show_database, should_show_schema,
     with_object_filter_options, ObjectFilterPrefs,
 };
 pub use query_execution_view_model::{
@@ -2720,6 +2720,8 @@ pub trait DesktopAdapter {
     }
 
     fn cancel_native_saved_delete(&mut self, _owner: native_saved_delete::Owner) {}
+
+    fn supports_native_saved_object_filter(&self) -> bool { false }
 
     fn native_saved_object_filter_attachment(
         &self,

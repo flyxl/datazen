@@ -34,7 +34,11 @@ pub struct ObjectFilterPrefs {
 }
 
 pub fn get_object_filter(conn: &ConnectionConfig) -> ObjectFilterPrefs {
-    let Some(raw) = conn.options.as_ref().and_then(|options| options.get("objectFilter")) else {
+    object_filter_from_options(conn.options.as_ref())
+}
+
+pub fn object_filter_from_options(options: Option<&serde_json::Map<String, Value>>) -> ObjectFilterPrefs {
+    let Some(raw) = options.and_then(|options| options.get("objectFilter")) else {
         return ObjectFilterPrefs::default();
     };
     let Some(record) = raw.as_object() else {
