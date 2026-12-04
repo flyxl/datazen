@@ -11924,7 +11924,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": ""
+      "notes": "",
+      "workstream": {
+        "claim": {
+          "owner": "connected-columns-layout-light",
+          "scope": "Cloud Linux 浅色：仅对齐已连接 SQL 工作区表 Structure 的视觉布局，展示已由真实宿主传入的列数据（如主键成员关系），不补造缺失值，保留现有编辑与能力门控；不扩展驱动或 DTO，不接管 Indexes、FK、DDL、Data 或其他任务。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "DB.table-indexes",
