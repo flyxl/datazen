@@ -76,6 +76,17 @@ impl LiveTableTargets {
         (names.len() == expected.len() && expected == manifest).then_some(scope).flatten()
     }
 
+    /// Map one already resolved physical target to the unique catalog relation
+    /// used by the ordinary view. Never synthesize a display schema for None.
+    pub(super) fn ordinary_structure_schema(&self, table: &str, target: &TableTarget) -> Option<String> {
+        let mut matches = self.export.iter().flat_map(|(db, relations)|
+            relations.iter().map(move |(relation, facts)| (db, relation, facts)))
+            .filter(|(_, relation, _)| relation.name == table);
+        let (database, relation, facts) = matches.next()?;
+        (matches.next().is_none() && !facts.is_view && *database == target.database
+            && facts.physical_schema == target.schema).then(|| relation.schema.clone())
+    }
+
     pub fn resolve(&self, table: &str) -> Result<TableTarget, String> {
         match self.by_name.get(table) {
             Some(Some(target)) => Ok(target.clone()),
@@ -93,6 +104,21 @@ impl LiveTableTargets {
 mod er_scope_tests {
     use super::*;
     use datazen_driver_api::{TableInfo, TableType};
+
+    #[test]
+    fn ordinary_fk_scope_uses_unique_display_and_physical_namespaces() {
+        let mut targets = LiveTableTargets::default();
+        let table = TableInfo { name: "same.name".into(), schema: None,
+            table_type: TableType::Table, row_count: None };
+        targets.remember("db", &table);
+        targets.remember_export_relation("db", "display", &table);
+        let resolved = targets.resolve(&table.name).unwrap();
+        assert_eq!(targets.ordinary_structure_schema(&table.name, &resolved).as_deref(), Some("display"));
+        let wrong = TableTarget { database: resolved.database.clone(), schema: Some("display".into()) };
+        assert!(targets.ordinary_structure_schema(&table.name, &wrong).is_none());
+        targets.remember_export_relation("different", "same-display", &table);
+        assert!(targets.ordinary_structure_schema(&table.name, &resolved).is_none());
+    }
 
     #[test]
     fn er_manifest_uses_one_exact_physical_schema_and_literal_table_names() {

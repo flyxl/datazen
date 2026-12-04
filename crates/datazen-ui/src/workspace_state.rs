@@ -63,6 +63,25 @@ pub(crate) struct TablePageSizeOwner {
     table: String,
 }
 
+pub(crate) struct ConnectedFkActions {
+    request: datazen_ui_api::NativeForeignKeyActionsRequest,
+    tab: u32,
+    rows: Option<Vec<datazen_ui_api::NativeForeignKeyActions>>,
+}
+
+impl ConnectedFkActions {
+    fn matches(&self, request: &datazen_ui_api::NativeForeignKeyActionsRequest, tab: u32) -> bool {
+        self.tab == tab && self.request == *request
+    }
+}
+
+fn paired_fk_actions(keys: &[datazen_ui_api::ForeignKeySpec], actions: &[datazen_ui_api::NativeForeignKeyActions]) -> bool {
+    let mut unique = std::collections::HashSet::new();
+    keys.len() == actions.len() && keys.iter().zip(actions).all(|(key, action)|
+        key == &action.key && unique.insert((key.name.as_str(), key.columns.as_slice(),
+            key.target_table.as_str(), key.target_columns.as_slice())))
+}
+
 impl AppState {
     /// Resolve an ordinary table in the live catalog, not in retained grid rows.
     fn table_page_size_owner(&self, title: &str) -> Option<TablePageSizeOwner> {
@@ -1297,6 +1316,47 @@ impl AppState {
         true
     }
 
+    fn connected_fk_request(&self, generation: u32, title: &str)
+        -> Option<(datazen_ui_api::NativeForeignKeyActionsRequest, u32)>
+    {
+        if self.active != Section::Workspace || self.table_view != crate::types::TableView::ForeignKeys
+            || self.connect_loading.is_some() || self.selected_bound_table().is_some()
+            || self.table_read_error.is_some() || !self.grid.has_page() || self.grid.table_label() != title
+        {
+            return None;
+        }
+        let tab = self.tabs.selected().filter(|tab| tab.kind == TabKind::Table && tab.title == title)?;
+        let attachment = self.desktop.native_navigator_objects_attachment()?;
+        if self.desktop_connection.as_deref() != Some(attachment.connection.as_str())
+            || self.navigator_value_search_session_generation != Some(attachment.generation)
+        {
+            return None;
+        }
+        let mut relations = self.desktop_catalog.as_ref()?.databases.iter()
+            .flat_map(|db| db.schemas.iter().flat_map(move |schema| {
+                schema.tables.iter().map(|name| (db, schema, name, true))
+                    .chain(schema.views.iter().map(|name| (db, schema, name, false)))
+            })).filter(|(_, _, name, _)| name.as_str() == title);
+        let (database, schema, _, is_table) = relations.next()?;
+        if !is_table || relations.next().is_some() {
+            return None;
+        }
+        let target = datazen_ui_api::NativeStructureTarget {
+            connection: attachment.connection.clone(), session: attachment.generation,
+            database: database.name.clone(), schema: schema.name.clone(), table: title.to_owned(),
+        };
+        Some((datazen_ui_api::NativeForeignKeyActionsRequest { generation, attachment, target }, tab.id))
+    }
+
+    pub(crate) fn connected_fk_actions_for(&self, title: &str) -> Option<&[datazen_ui_api::NativeForeignKeyActions]> {
+        let entry = self.structures.get(title)?;
+        if entry.loading || entry.error.is_some() { return None; }
+        let (current, tab) = self.connected_fk_request(entry.generation, title)?;
+        let accepted = self.connected_fk_actions.as_ref().filter(|recent| recent.matches(&current, tab))?;
+        let actions = accepted.rows.as_deref()?;
+        paired_fk_actions(&entry.data.as_ref()?.foreign_keys, actions).then_some(actions)
+    }
+
     /// E1: ask for one table's structure as a job — the four reads (DDL,
     /// columns, indexes, foreign keys) travel together and land as one
     /// delivery. A host that declines the job keeps the synchronous reads:
@@ -1304,6 +1364,7 @@ impl AppState {
     /// process's memory port is memory-speed — the same cache fills on the
     /// spot and the render path stays adapter-free either way.
     pub fn begin_structure_read(&mut self, table: &str) {
+        self.connected_fk_actions = None;
         if let Some(owner) = self.selected_bound_table().cloned() {
             if table == owner.table {
                 self.request_bound_structure(owner);
@@ -1316,7 +1377,11 @@ impl AppState {
             generation,
             table: table.to_owned(),
         };
+        let fk_request = self.connected_fk_request(generation, table);
         if self.desktop.begin_job(job) {
+            self.connected_fk_actions = fk_request.map(|(request, tab)| ConnectedFkActions {
+                request, tab, rows: None,
+            });
             self.structures.insert(
                 table.to_owned(),
                 StructureState {
@@ -1581,6 +1646,7 @@ impl AppState {
                         // E1: a new session is a new truth — the structure
                         // cache empties with it.
                         self.structures.clear();
+                        self.connected_fk_actions = None;
                         // E2: the widgets' queries bind the connection —
                         // their bars reload with the new session.
                         self.widget_bars.clear();
@@ -1729,12 +1795,27 @@ impl AppState {
                 // this generation — a newer read (a view switch, a reopen,
                 // the DDL drafts' apply) replaced the entry and the late
                 // answer drops on the floor.
-                let Some(entry) = self.structures.get_mut(&table) else {
-                    return;
-                };
-                if entry.generation != generation {
+                if !self.structures.get(&table).is_some_and(|entry| entry.generation == generation) {
                     return;
                 }
+                // Do not disturb the pending sidecar for a newer or other table.
+                if self.connected_fk_actions.as_ref().is_some_and(|pending|
+                    pending.request.generation == generation && pending.request.target.table == table)
+                {
+                    let mut pending = self.connected_fk_actions.take().expect("matched above");
+                    let actions = self.desktop.take_native_foreign_key_actions(&pending.request);
+                    if self.connected_fk_request(generation, &table)
+                        .is_some_and(|(request, tab)| pending.matches(&request, tab))
+                    {
+                        if let (Ok(data), Some(actions)) = (&structure, actions) {
+                            if paired_fk_actions(&data.foreign_keys, &actions) {
+                                pending.rows = Some(actions);
+                                self.connected_fk_actions = Some(pending);
+                            }
+                        }
+                    }
+                }
+                let entry = self.structures.get_mut(&table).expect("checked above");
                 entry.loading = false;
                 match structure {
                     Ok(data) => {
@@ -1939,6 +2020,7 @@ impl AppState {
                 if self.table_loading == Some(read) { self.table_loading = None; }
             }
         }
+        self.connected_fk_actions = None;
         self.bound_structure = None;
         let previous_bound_read = self.bound_table.take().is_some();
         let bound = self.selected_bound_table().is_some();
@@ -2259,5 +2341,109 @@ mod ordinary_data_page_size_tests {
         state.desktop_catalog.as_mut().unwrap().databases[0].schemas[0].name = "main".into();
         state.navigator_value_search_session_generation = Some(8);
         assert_eq!(state.effective_table_page_size("a"), default);
+    }
+}
+
+#[cfg(test)]
+mod connected_fk_actions_tests {
+    use super::*;
+    use datazen_ui_api::{
+        native_navigator_objects::Attachment, Catalog, ColumnFilter, ColumnSort, ConnectionProfile,
+        DatabaseNode, DesktopAdapter, ForeignKeySpec, NativeForeignKeyActions, NativeForeignKeyActionsRequest,
+        SchemaNode, TablePage, TableStructure,
+    };
+    use std::{cell::RefCell, rc::Rc};
+
+    type Receipt = Rc<RefCell<Option<(NativeForeignKeyActionsRequest, Vec<NativeForeignKeyActions>)>>>;
+
+    struct Port { attachment: Rc<RefCell<Attachment>>, receipt: Receipt }
+
+    impl DesktopAdapter for Port {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("unexpected read") }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("FK actions are read only")
+        }
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            assert!(matches!(job, AdapterJob::ReadStructure { .. }));
+            true
+        }
+        fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
+            Some(self.attachment.borrow().clone())
+        }
+        fn take_native_foreign_key_actions(&mut self, expected: &NativeForeignKeyActionsRequest)
+            -> Option<Vec<NativeForeignKeyActions>>
+        {
+            let (scope, actions) = self.receipt.borrow_mut().take()?;
+            (scope == *expected).then_some(actions)
+        }
+    }
+
+    #[test]
+    fn ordinary_generation_delivery_pairs_only_real_same_attachment_fk_actions() {
+        let attachment = Rc::new(RefCell::new(Attachment {
+            connection: "fixture".into(), generation: 4, attachment_token: "old".into(),
+            engine: "sqlite".into(), quote_char: '"', default_database: Some("main".into()),
+            object_kinds: vec![], object_databases: vec![], database_counts: false,
+            relation_reads: true, batch_export: false, sqlite_csv_import: false,
+            server_status: false, process_list: false, terminate_process: false,
+        }));
+        let receipt = Receipt::default();
+        let mut state = AppState::default();
+        state.desktop = Box::new(Port { attachment: attachment.clone(), receipt: receipt.clone() });
+        state.active = Section::Workspace;
+        state.table_view = crate::types::TableView::ForeignKeys;
+        state.desktop_connection = Some("fixture".into());
+        state.navigator_value_search_session_generation = Some(4);
+        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode {
+            name: "main".into(), schemas: vec![SchemaNode {
+                name: "main".into(), tables: vec!["child".into()], views: vec![],
+            }],
+        }] });
+        state.tabs.open(TabKind::Table, "child").unwrap();
+        state.grid.load_page(&TablePage {
+            table: "child".into(), columns: vec!["foo".into()], rows: vec![], page: 0, page_size: 25,
+            total_rows: 0, sort: None, filter: None, primary_key: vec![], read_only: None,
+        });
+        let key = ForeignKeySpec {
+            name: "relation".into(), columns: vec!["z".into(), "a".into()],
+            target_table: "parent".into(), target_columns: vec!["b".into(), "c".into()],
+        };
+        let action = NativeForeignKeyActions {
+            key: key.clone(), on_update: Some("CASCADE".into()), on_delete: Some("SET NULL".into()),
+        };
+        let deliver = |state: &mut AppState, generation| state.deliver_host_job(AdapterDelivery::StructureRead {
+            generation, table: "child".into(),
+            structure: Ok(TableStructure { foreign_keys: vec![key.clone()], ..Default::default() }),
+        });
+        state.begin_structure_read("child");
+        let old = state.connected_fk_actions.as_ref().unwrap().request.clone();
+        state.begin_structure_read("child");
+        let current = state.connected_fk_actions.as_ref().unwrap().request.clone();
+        assert_ne!(old.generation, current.generation);
+        *receipt.borrow_mut() = Some((current.clone(), vec![action.clone()]));
+        deliver(&mut state, current.generation);
+        deliver(&mut state, old.generation);
+        assert_eq!(state.connected_fk_actions_for("child").unwrap(), [action.clone()]);
+        state.begin_structure_read("child");
+        let missing = state.connected_fk_actions.as_ref().unwrap().request.generation;
+        deliver(&mut state, missing);
+        assert!(state.connected_fk_actions_for("child").is_none());
+        state.begin_structure_read("child");
+        let old_token = state.connected_fk_actions.as_ref().unwrap().request.clone();
+        attachment.borrow_mut().attachment_token = "new".into();
+        *receipt.borrow_mut() = Some((old_token.clone(), vec![action.clone()]));
+        deliver(&mut state, old_token.generation);
+        assert!(state.connected_fk_actions_for("child").is_none());
+        let mut wrong = action.clone();
+        wrong.key.target_columns.reverse();
+        assert!(!paired_fk_actions(std::slice::from_ref(&key), &[wrong]));
+        assert!(!paired_fk_actions(&[key.clone(), key], &[action.clone(), action]));
+        state.desktop_catalog.as_mut().unwrap().databases[0].schemas.push(SchemaNode {
+            name: "conflicting".into(), tables: vec!["child".into()], views: vec![],
+        });
+        state.begin_structure_read("child");
+        assert!(state.connected_fk_actions.is_none());
     }
 }

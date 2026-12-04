@@ -424,6 +424,7 @@ pub struct AppState {
     pub(crate) bound_table: Option<(u32, datazen_ui_api::NativeStructureTarget, Option<Result<datazen_ui_api::NativeTablePage, String>>)>,
     pub(crate) bound_structure: Option<(u32, datazen_ui_api::NativeStructureTarget, Option<Result<datazen_ui_api::TableStructure, String>>)>,
     pub structures: std::collections::BTreeMap<String, StructureState>,
+    pub(crate) connected_fk_actions: Option<crate::workspace_state::ConnectedFkActions>,
     /// E2: the widget-bars generation — bumped by every bars request (a
     /// dashboards open, a widget save, a manual refresh).
     pub widget_bars_generation: u32,
@@ -924,6 +925,7 @@ impl Default for AppState {
             bound_table: None,
             bound_structure: None,
             structures: std::collections::BTreeMap::new(),
+            connected_fk_actions: None,
             widget_bars_generation: 0,
             native_dashboard_selection: Default::default(),
             widget_bars: std::collections::BTreeMap::new(),

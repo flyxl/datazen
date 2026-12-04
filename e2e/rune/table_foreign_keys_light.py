@@ -23,7 +23,7 @@ class ConnectedForeignKeysLight(run.NativeJourneys):
                 CREATE TABLE parent_fk (tenant TEXT NOT NULL, code INTEGER NOT NULL,
                     PRIMARY KEY (code, tenant));
                 CREATE TABLE child_fk (local_tenant TEXT, local_code INTEGER,
-                    FOREIGN KEY (local_code, local_tenant) REFERENCES parent_fk (code, tenant));
+                    FOREIGN KEY (local_code, local_tenant) REFERENCES parent_fk (code, tenant) ON UPDATE CASCADE ON DELETE SET NULL);
                 CREATE TABLE no_fks (unique_code TEXT UNIQUE);
                 INSERT INTO parent_fk VALUES ('owned', 7);
                 INSERT INTO child_fk VALUES ('owned', 7);
@@ -61,13 +61,21 @@ class ConnectedForeignKeysLight(run.NativeJourneys):
                         previous = head[0] + head[2]
                     self.assertLessEqual(previous, width + .5)
                     self.assertFalse(visible(tree, key="fk-row-1"))
-                    self.assertFalse(visible(tree, text="ON DELETE", within="fks-list"))
-                    self.assertFalse(visible(tree, text="ON UPDATE", within="fks-list"))
+                    for field, value in (("on-update", "CASCADE"), ("on-delete", "SET NULL")):
+                        self.expect_rendered(tree, text=value, within=f"connected-fk-{field}-0")
+                        head = self._settled_rect(tree, f"connected-fk-header-{field}")
+                        cell = self._settled_rect(tree, f"connected-fk-{field}-0")
+                        self.assertAlmostEqual(head[0], cell[0], delta=.5)
+                        self.assertGreaterEqual(head[0] + .5, previous)
+                        self.assertLessEqual(head[0] + head[2], width + .5)
+                        previous = head[0] + head[2]
                     empty = self.replay([routes[0], tap(3.25, "tree-table-no_fks"), routes[2]],
                                         until=7.5, size=f"{width}x{height}")
                     self.expect_rendered(empty, key="fks-empty")
                     self.assertFalse(visible(empty, key="fks-structure-notice"))
                     self.assertFalse(visible(empty, key="fk-row-0"))
+                    self.assertFalse(visible(empty, key="connected-fk-header-on-delete"))
+                    self.assertFalse(visible(empty, key="connected-fk-header-on-update"))
                     self.assertFalse(visible(empty, text="parent_fk", within="fks-list"))
                     for path, before in protected.items():
                         self.assertEqual(path.read_bytes(), before)

@@ -841,12 +841,17 @@ fn connected_foreign_keys_owner(state: &AppState, title: &str) -> bool {
         })
 }
 
-fn connected_foreign_key_rows(title: &str, keys: &[datazen_ui_api::ForeignKeySpec], theme: tok::Theme) -> El {
+fn connected_foreign_key_rows(
+    title: &str, keys: &[datazen_ui_api::ForeignKeySpec],
+    actions: Option<&[datazen_ui_api::NativeForeignKeyActions]>, theme: tok::Theme,
+) -> El {
     let mut view = col().key("fks-list").w_full().min_w(0.0).fill(theme.card);
     if keys.is_empty() {
         return view.child(row().key("fks-empty").w_full().min_h(88.0).px(12.0).center()
             .child(text(t("fk.noForeignKeys")).font(type_::LABEL).color(theme.text_secondary).wrap()));
     }
+    let has_update = actions.is_some_and(|rows| rows.iter().any(|row| row.on_update.is_some()));
+    let has_delete = actions.is_some_and(|rows| rows.iter().any(|row| row.on_delete.is_some()));
     let headings = [
         ("name", t("fk.constraintName"), 1.0),
         ("source", t("fk.localColumn"), 1.3),
@@ -867,6 +872,11 @@ fn connected_foreign_key_rows(title: &str, keys: &[datazen_ui_api::ForeignKeySpe
     for (id, heading, weight) in headings {
         header = header.child(cell(format!("connected-fk-header-{id}"), heading.to_owned(), weight, theme.text_secondary));
     }
+    for (id, heading, present) in [("on-update", "ON UPDATE", has_update), ("on-delete", "ON DELETE", has_delete)] {
+        if present {
+            header = header.child(cell(format!("connected-fk-header-{id}"), heading.into(), 1.0, theme.text_secondary));
+        }
+    }
     view = view.child(header);
     for (index, key) in keys.iter().enumerate() {
         // Preserve the delivered order. An unknown reference is not evidence
@@ -884,6 +894,16 @@ fn connected_foreign_key_rows(title: &str, keys: &[datazen_ui_api::ForeignKeySpe
         ]) {
             line = line.child(cell(format!("connected-fk-{id}-{index}"), label, weight, theme.text));
         }
+        let action = actions.and_then(|rows| rows.get(index));
+        for (id, present, rule) in [
+            ("on-update", has_update, action.and_then(|a| a.on_update.as_deref())),
+            ("on-delete", has_delete, action.and_then(|a| a.on_delete.as_deref())),
+        ] {
+            if present {
+                line = line.child(cell(format!("connected-fk-{id}-{index}"),
+                    rule.unwrap_or("—").to_owned(), 1.0, theme.text));
+            }
+        }
         view = view.child(line);
     }
     view
@@ -892,7 +912,8 @@ fn connected_foreign_key_rows(title: &str, keys: &[datazen_ui_api::ForeignKeySpe
 pub fn foreign_keys_view(state: &AppState, title: &str, theme: tok::Theme) -> El {
     if connected_foreign_keys_owner(state, title) && structure_notice(state, title).is_none() {
         if let Some(structure) = table_structure(state, title) {
-            return connected_foreign_key_rows(title, &structure.foreign_keys, theme);
+            return connected_foreign_key_rows(title, &structure.foreign_keys,
+                state.connected_fk_actions_for(title), theme);
         }
     }
     // Legacy and loading/error routes retain their original presentation.
