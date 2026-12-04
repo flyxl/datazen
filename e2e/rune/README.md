@@ -157,6 +157,21 @@ folders. These are UI replays in the same ordinary native binary, not runs
 of the separate driver-contract or Redis crate coverage gate. The combined
 report records enabled engines so compare like-for-like runs.
 
+Run the standalone Light Search All regression separately with an exact
+native binary and local Redis 8 executables. It starts its own authenticated
+loopback Redis; no existing server or profile is used. The UI account is
+read-only. It checks three real SCAN pages, ordered origins/previews, terminal
+controls, and opening a final-page key without an extra SCAN.
+
+```sh
+python3 e2e/rune/redis_search_all_light.py --binary "$BINARY" --sha256 "$ELF_SHA256" \
+  --redis-server "$REDIS_SERVER" --redis-cli "$REDIS_CLI"
+```
+
+The runner uses the normal headless Native renderer. Provide a working local
+Vulkan configuration if required by your environment. An optional new
+`--artifacts` directory retains mounted trees.
+
 ## Migration inventory
 
 These are behavioral mappings, not an assertion that every original test in a
