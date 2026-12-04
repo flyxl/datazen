@@ -113,8 +113,9 @@ class Lab:
         return json.loads(raw)
 
 
-OPEN = [tap(.5, "conn-open-tools")]
-TOOLS = [*OPEN, tap(3.2, "native-kv-tool-toggle")]
+OPEN_CONNECTION = [tap(.5, "conn-open-tools")]
+OPEN_DB = [*OPEN_CONNECTION, tap(1.9, "native-kv-overview-db-0")]
+TOOLS = [*OPEN_DB, tap(3.2, "native-kv-tool-toggle")]
 
 
 def output(tree):

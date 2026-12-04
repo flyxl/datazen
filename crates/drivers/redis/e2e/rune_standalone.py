@@ -132,7 +132,7 @@ def main():
                         (args.artifacts / f"{name}.tree.json").write_text(raw, encoding="utf-8")
                     return json.loads(raw)
 
-                launch = [tap(.5, "conn-open-redis-e2e")]
+                launch = [tap(.5, "conn-open-redis-e2e"), tap(1.9, "native-kv-overview-db-0")]
                 first = replay("first", launch, 3)
                 assert element(first, "native-kv-context")["text"] == "Redis · DB 0 · Read only"
                 assert not any(n.get("key") == "conn-toolbar-new-query" for n in first["elements"])
