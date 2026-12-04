@@ -147,13 +147,13 @@ pub fn build(
         }))
         .children(super::navigation::saved_object_filter::status(state, theme));
 
-    root = root.child(if state.active == crate::types::Section::Workspace
-        && state.native_kv.is_none()
-        && !connected_home
-    {
-        super::chrome::tab_strip_with_context(state, theme, dark, layer)
-    } else {
+    root = root.child(if state.active != crate::types::Section::Workspace || connected_home {
         row().key("tab-strip-absent").h(0.0)
+    } else if state.native_kv.is_some() {
+        super::native_kv::workbench_tab_strip(state, dark)
+            .unwrap_or_else(|| row().key("tab-strip-absent").h(0.0))
+    } else {
+        super::chrome::tab_strip_with_context(state, theme, dark, layer)
     });
 
     let mut main = row()

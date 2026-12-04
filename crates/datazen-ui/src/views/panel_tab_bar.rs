@@ -212,7 +212,7 @@ fn build_tab<S: 'static>(
     let mut select = row()
         .key(select_key.clone())
         .role("tab")
-        .focusable(active)
+        .focusable(active || (index == 0 && active_panel_id.is_none()))
         .focus_selected(active)
         .label(label.clone())
         .h_full()

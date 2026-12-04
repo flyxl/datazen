@@ -1,6 +1,7 @@
 //! Native KV workbench contribution. The frame renders cached state only.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::{Deref, DerefMut};
 
 use datazen_ui_api::{
     native_kv::{
@@ -85,31 +86,46 @@ impl Draft {
     }
 }
 
-pub(crate) struct KvWorkbench {
+/// A descriptor has no active handle, request, payload or draft. It can
+/// eventually be rehydrated by a new session without carrying a live lease.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DatabaseToolRoute {
+    connection: String,
+    generation: u32,
+    pane_id: String,
+    view_epoch: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DatabasePickerKind {
+    Export,
+    Import,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DatabasePicker {
+    kind: DatabasePickerKind,
+    token: u64,
+    route: DatabaseToolRoute,
+}
+
+struct DatabaseTab {
+    database: u32,
+    id: String,
+}
+
+pub(crate) struct DatabasePane {
     db_index: Option<u32>,
     filter: TextEdit,
     pattern: String,
     key_type: RedisKeyType,
     persistent: bool,
-    cluster: bool,
     tree_mode: bool,
     server_folders: Option<folders::State>,
     collapsed_folders: BTreeSet<String>,
-    databases: Vec<u32>,
-    db_picker_open: bool,
-    tools: tools::ToolPanel,
-    overview_visible: bool,
-    overview_epoch: u64,
-    overview_pending: Option<(u64, KvRead)>,
-    overview_result: Option<Result<String, String>>,
-    writable: bool,
     draft: Option<Draft>,
     edit_request: Option<u64>,
     edit_notice: Option<String>,
-    driver: NativeKvDriver,
-    connection_id: String,
-    session_generation: u32,
-    sequence: u64,
     cursor: u64,
     started: bool,
     keys: Vec<KvKey>,
@@ -120,48 +136,23 @@ pub(crate) struct KvWorkbench {
     detail: Option<KvDetail>,
     scan_error: Option<String>,
     detail_error: Option<String>,
+    tools: tools::DatabaseToolState,
 }
 
-impl KvWorkbench {
-    pub(crate) fn navigator_databases(&self) -> impl Iterator<Item = String> + '_ {
-        self.databases.iter().map(|index| format!("db{index}"))
-    }
-
-    pub(crate) fn navigator_database_is_selected(&self, name: &str) -> bool {
-        self.db_index.is_some_and(|index| name == format!("db{index}"))
-    }
-
-
-    pub(crate) fn new(
-        driver: NativeKvDriver,
-        connection_id: String,
-        session_generation: u32,
-    ) -> Self {
+impl DatabasePane {
+    fn new(db_index: Option<u32>) -> Self {
         Self {
-            db_index: None,
+            db_index,
             filter: TextEdit::new(""),
             pattern: "*".into(),
             key_type: RedisKeyType::Any,
             persistent: false,
-            cluster: false,
             tree_mode: false,
             server_folders: None,
             collapsed_folders: BTreeSet::new(),
-            databases: Vec::new(),
-            db_picker_open: false,
-            tools: tools::ToolPanel::default(),
-            overview_visible: true,
-            overview_epoch: 0,
-            overview_pending: None,
-            overview_result: None,
-            writable: false,
             draft: None,
             edit_request: None,
             edit_notice: None,
-            driver,
-            connection_id,
-            session_generation,
-            sequence: 0,
             cursor: 0,
             started: false,
             keys: Vec::new(),
@@ -172,6 +163,257 @@ impl KvWorkbench {
             detail: None,
             scan_error: None,
             detail_error: None,
+            tools: tools::DatabaseToolState::default(),
+        }
+    }
+
+    fn receive_page(&mut self, page: datazen_ui_api::native_kv::KvPage) {
+        self.started = true;
+        self.db_index = Some(page.db_index);
+        self.cursor = page.cursor;
+        for key in page.keys {
+            if self.keys.len() == MAX_KEYS {
+                break;
+            }
+            if self.seen.insert(key.key.clone()) {
+                self.keys.push(key);
+            }
+        }
+    }
+
+    fn receive_detail(&mut self, result: Result<KvReply, String>) {
+        self.detail_request = None;
+        match result {
+            Ok(KvReply::Detail(detail)) => self.detail = Some(detail),
+            Err(error) => self.detail_error = Some(error),
+            _ => self.detail_error = Some("Unexpected key detail response.".into()),
+        }
+    }
+
+    // An inactive but still open tab may finish an owned read. A closed tab's
+    // pane is dropped, so reopening the same database cannot adopt its result.
+    fn receive_parked_read(&mut self, request: KvRead, result: Result<KvReply, String>) {
+        match request.kind {
+            KvReadKind::Scan { .. } if self.scan_request == Some(request.request_id) => {
+                self.scan_request = None;
+                match result {
+                    Ok(KvReply::Page(page)) if Some(page.db_index) == self.db_index => {
+                        self.receive_page(page);
+                    }
+                    Err(error) => self.scan_error = Some(error),
+                    _ => self.scan_error = Some("Unexpected key list response.".into()),
+                }
+            }
+            KvReadKind::Detail { key }
+                if self.detail_request == Some(request.request_id)
+                    && self.selected.as_ref() == Some(&key) =>
+            {
+                self.receive_detail(result);
+            }
+            KvReadKind::Folder { prefix, .. } => {
+                if let Some(folder) = self.server_folders.as_mut() {
+                    folder.receive(request.request_id, &prefix, result);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(crate) struct KvWorkbench {
+    pane: DatabasePane,
+    database_tabs: Vec<DatabaseTab>,
+    parked: BTreeMap<u32, DatabasePane>,
+    tab_sequence: u64,
+    tool_view_epoch: u64,
+    picker_sequence: u64,
+    pending_picker: Option<DatabasePicker>,
+    cluster: bool,
+    databases: Vec<u32>,
+    db_picker_open: bool,
+    tools: tools::ToolPanel,
+    overview_visible: bool,
+    overview_epoch: u64,
+    overview_pending: Option<(u64, KvRead)>,
+    overview_result: Option<Result<String, String>>,
+    writable: bool,
+    driver: NativeKvDriver,
+    connection_id: String,
+    session_generation: u32,
+    sequence: u64,
+}
+
+// Keep existing workbench renderers and input callbacks on the current pane;
+// no layout worker needs to change how it reads the active key state.
+impl Deref for KvWorkbench {
+    type Target = DatabasePane;
+
+    fn deref(&self) -> &Self::Target {
+        &self.pane
+    }
+}
+
+impl DerefMut for KvWorkbench {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.pane
+    }
+}
+
+impl KvWorkbench {
+    pub(crate) fn navigator_databases(&self) -> impl Iterator<Item = String> + '_ {
+        self.databases.iter().map(|index| format!("db{index}"))
+    }
+
+    pub(crate) fn navigator_database_is_selected(&self, name: &str) -> bool {
+        !self.overview_visible && self.db_index.is_some_and(|index| name == format!("db{index}"))
+    }
+
+
+    pub(crate) fn new(
+        driver: NativeKvDriver,
+        connection_id: String,
+        session_generation: u32,
+    ) -> Self {
+        Self {
+            pane: DatabasePane::new(None),
+            database_tabs: Vec::new(),
+            parked: BTreeMap::new(),
+            tab_sequence: 0,
+            tool_view_epoch: 0,
+            picker_sequence: 0,
+            pending_picker: None,
+            cluster: false,
+            databases: Vec::new(),
+            db_picker_open: false,
+            tools: tools::ToolPanel::default(),
+            overview_visible: true,
+            overview_epoch: 0,
+            overview_pending: None,
+            overview_result: None,
+            writable: false,
+            driver,
+            connection_id,
+            session_generation,
+            sequence: 0,
+        }
+    }
+
+    fn tab_owner(&self) -> (&str, u32) {
+        (&self.connection_id, self.session_generation)
+    }
+
+    fn database_tabs(&self) -> impl Iterator<Item = (u32, &str, bool)> {
+        self.database_tabs.iter().map(|tab| (
+            tab.database,
+            tab.id.as_str(),
+            !self.overview_visible && self.pane.db_index == Some(tab.database),
+        ))
+    }
+
+    fn database_tool_route(&self) -> Option<DatabaseToolRoute> {
+        if self.overview_visible || !self.tools.open {
+            return None;
+        }
+        let database = self.pane.db_index?;
+        let tab = self.database_tabs.iter().find(|tab| tab.database == database)?;
+        Some(DatabaseToolRoute {
+            connection: self.connection_id.clone(),
+            generation: self.session_generation,
+            pane_id: tab.id.clone(),
+            view_epoch: self.tool_view_epoch,
+        })
+    }
+
+    fn retire_database_picker(&mut self) {
+        self.pending_picker = None;
+        self.tool_view_epoch = self.tool_view_epoch.wrapping_add(1);
+    }
+
+    fn open_database_picker(&mut self, kind: DatabasePickerKind) -> Option<DatabasePicker> {
+        if (kind == DatabasePickerKind::Import && !self.writable)
+            || self.tools.section != tools::Section::All
+            || self.tools.request.is_some()
+        {
+            return None;
+        }
+        let route = self.database_tool_route()?;
+        self.picker_sequence = self.picker_sequence.checked_add(1)?;
+        let ticket = DatabasePicker { kind, token: self.picker_sequence, route };
+        // A second launch supersedes the first even in the exact same view.
+        self.pending_picker = Some(ticket.clone());
+        Some(ticket)
+    }
+
+    fn take_database_picker(&mut self, ticket: &DatabasePicker, kind: DatabasePickerKind) -> bool {
+        if self.pending_picker.as_ref() != Some(ticket) {
+            return false;
+        }
+        self.pending_picker = None;
+        ticket.kind == kind
+            && self.database_tool_route().as_ref() == Some(&ticket.route)
+            && self.tools.section == tools::Section::All
+            && (kind != DatabasePickerKind::Import || self.writable)
+    }
+
+    fn activate_database(&mut self, db: u32, keep_previous: bool) -> Option<KvRead> {
+        self.db_picker_open = false;
+        self.set_overview_visible(false);
+        if !self.database_tabs.iter().any(|tab| tab.database == db) {
+            self.tab_sequence += 1;
+            self.database_tabs.push(DatabaseTab {
+                database: db,
+                id: format!("kv-{}-{}", self.session_generation, self.tab_sequence),
+            });
+        }
+        if self.pane.db_index != Some(db) {
+            let incoming = self.parked.remove(&db)
+                .unwrap_or_else(|| DatabasePane::new(Some(db)));
+            self.replace_database_pane(incoming, keep_previous);
+        }
+        if self.pane.started {
+            None
+        } else {
+            self.next_page()
+        }
+    }
+
+    fn replace_database_pane(&mut self, mut incoming: DatabasePane, keep_previous: bool) {
+        self.retire_database_picker();
+        // Swap out once into the old lease, then move in only the new
+        // database tools; connection-wide Pub/Sub inputs never move.
+        self.tools.swap_database_tools(&mut self.pane.tools);
+        self.tools.swap_database_tools(&mut incoming.tools);
+        let previous = std::mem::replace(&mut self.pane, incoming);
+        if let Some(db) = previous.db_index {
+            if keep_previous && self.database_tabs.iter().any(|tab| tab.database == db) {
+                self.parked.insert(db, previous);
+            }
+        }
+    }
+
+    fn close_database_tab(&mut self, id: &str) -> Option<KvRead> {
+        let position = self.database_tabs.iter().position(|tab| tab.id == id)?;
+        let db = self.database_tabs[position].database;
+        if self.pane.db_index != Some(db) {
+            self.database_tabs.remove(position);
+            self.parked.remove(&db);
+            return None;
+        }
+        if self.tools.request.is_some() || !self.can_change_view() {
+            return None;
+        }
+        self.database_tabs.remove(position);
+        if self.overview_visible {
+            self.replace_database_pane(DatabasePane::new(Some(db)), false);
+            None
+        } else if let Some(next) = self.database_tabs.get(position)
+            .or_else(|| self.database_tabs.last()).map(|tab| tab.database)
+        {
+            self.activate_database(next, false)
+        } else {
+            self.replace_database_pane(DatabasePane::new(Some(db)), false);
+            self.set_overview_visible(true);
+            self.next_overview()
         }
     }
 
@@ -203,6 +445,7 @@ impl KvWorkbench {
     fn set_overview_visible(&mut self, visible: bool) {
         if self.overview_visible != visible {
             self.overview_epoch = self.overview_epoch.wrapping_add(1);
+            self.retire_database_picker();
             self.overview_visible = visible;
             self.overview_result = None;
         }
@@ -330,28 +573,23 @@ impl KvWorkbench {
                 return self.next_overview();
             }
         }
-        if request.db_index.is_some() && request.db_index != self.db_index {
+        if request.db_index.is_some() && request.db_index != self.pane.db_index {
+            if let Some(pane) = request.db_index.and_then(|db| self.parked.get_mut(&db)) {
+                pane.receive_parked_read(request, result);
+            }
             return None;
         }
         match request.kind {
             KvReadKind::Scan { .. } if self.scan_request == Some(request.request_id) => {
                 self.scan_request = None;
                 match result {
-                    Ok(KvReply::Page(page)) => {
-                        self.started = true;
+                    Ok(KvReply::Page(page))
+                        if request.db_index.is_none() || request.db_index == Some(page.db_index) =>
+                    {
                         self.writable = page.writable;
-                        self.db_index = Some(page.db_index);
-                        self.databases = page.databases;
+                        self.databases.clone_from(&page.databases);
                         self.cluster = page.cluster;
-                        self.cursor = page.cursor;
-                        for key in page.keys {
-                            if self.keys.len() == MAX_KEYS {
-                                break;
-                            }
-                            if self.seen.insert(key.key.clone()) {
-                                self.keys.push(key);
-                            }
-                        }
+                        self.pane.receive_page(page);
                     }
                     Err(message) => self.scan_error = Some(message),
                     _ => self.scan_error = Some("Unexpected key list response.".into()),
@@ -369,12 +607,7 @@ impl KvWorkbench {
                 if self.detail_request == Some(request.request_id)
                     && self.selected.as_ref() == Some(&key) =>
             {
-                self.detail_request = None;
-                match result {
-                    Ok(KvReply::Detail(detail)) => self.detail = Some(detail),
-                    Err(message) => self.detail_error = Some(message),
-                    _ => self.detail_error = Some("Unexpected key detail response.".into()),
-                }
+                self.pane.receive_detail(result);
             }
             KvReadKind::Edit { key, .. }
                 if self.edit_request == Some(request.request_id)
@@ -408,6 +641,9 @@ impl KvWorkbench {
                     Err(error) => error,
                     _ => "Unexpected Redis tool response.".into(),
                 };
+                if matches!(op, KvTool::Console(_) | KvTool::ConsoleBatch(_)) {
+                    self.tools.remember_console_result();
+                }
                 if refresh {
                     self.reset_scan();
                     return self.next_page();
@@ -462,27 +698,78 @@ impl AppState {
         let Some(vm) = self.native_kv.as_mut() else {
             return;
         };
-        if vm.tools.request.is_some() || !vm.databases.contains(&db) {
+        if !vm.databases.contains(&db) || vm.tools.request.is_some() || !vm.can_change_view() {
             return;
         }
-        let may_change = if vm.overview_visible && vm.db_index == Some(db) {
-            vm.can_change_view()
-        } else {
-            vm.can_leave()
+        if let Some(request) = vm.activate_database(db, true) {
+            self.dispatch_kv(request);
+        }
+    }
+
+    pub(crate) fn retire_kv_database_picker(&mut self) {
+        if let Some(vm) = self.native_kv.as_mut() {
+            vm.retire_database_picker();
+        }
+    }
+
+    fn begin_kv_database_picker(&mut self, kind: DatabasePickerKind) -> Option<DatabasePicker> {
+        let vm = self.native_kv.as_mut()?;
+        let (owner, generation) = vm.tab_owner();
+        if self.active != crate::types::Section::Workspace
+            || self.connect_loading.is_some()
+            || self.desktop_connection.as_deref() != Some(owner)
+            || self.navigator_value_search_session_generation != Some(generation)
+        {
+            return None;
+        }
+        vm.open_database_picker(kind)
+    }
+
+    fn finish_kv_database_picker(
+        &mut self,
+        ticket: &DatabasePicker,
+        kind: DatabasePickerKind,
+    ) -> bool {
+        // Consume exact current ticket even on cancel, error, or a now
+        // inaccessible route; a stale ticket never consumes a newer one.
+        self.native_kv.as_mut().is_some_and(|vm| vm.take_database_picker(ticket, kind))
+            && self.active == crate::types::Section::Workspace
+            && self.connect_loading.is_none()
+            && self.desktop_connection.as_deref() == Some(ticket.route.connection.as_str())
+            && self.navigator_value_search_session_generation == Some(ticket.route.generation)
+    }
+
+    fn kv_database_tab_action(
+        &mut self,
+        owner: (&str, u32),
+        action: crate::views::panel_tab_bar::PanelTabAction,
+    ) {
+        use crate::views::panel_tab_bar::PanelTabAction;
+        if self.connect_loading.is_some()
+            || self.active != crate::types::Section::Workspace
+            || self.desktop_connection.as_deref() != Some(owner.0)
+            || self.navigator_value_search_session_generation != Some(owner.1)
+        {
+            return;
+        }
+        let Some(vm) = self.native_kv.as_mut().filter(|vm| vm.tab_owner() == owner) else {
+            return;
         };
-        if !may_change {
-            return;
+        match action {
+            PanelTabAction::Select(id) => {
+                if let Some(database) = vm.database_tabs.iter()
+                    .find(|tab| tab.id == id).map(|tab| tab.database)
+                {
+                    self.kv_choose_db(database);
+                }
+            }
+            PanelTabAction::Close(id) => {
+                if let Some(request) = vm.close_database_tab(&id) {
+                    self.dispatch_kv(request);
+                }
+            }
+            PanelTabAction::ContextMenu(_) => {}
         }
-        vm.db_picker_open = false;
-        vm.set_overview_visible(false);
-        if vm.db_index == Some(db) {
-            return;
-        }
-        vm.db_index = Some(db);
-        vm.reset_scan();
-        vm.tools.output.clear();
-        vm.tools.console_set_review = None;
-        self.kv_next_page();
     }
 
     fn kv_apply_pattern(&mut self) {
@@ -605,13 +892,14 @@ impl AppState {
         if vm.tools.request.is_some() {
             return false;
         }
+        if vm.tools.open != section.is_some()
+            || section.is_some_and(|section| vm.tools.section != section)
+        {
+            vm.retire_database_picker();
+        }
         vm.tools.open = section.is_some();
         if let Some(section) = section {
-            if vm.tools.section != section {
-                vm.tools.output.clear();
-                vm.tools.console_set_review = None;
-            }
-            vm.tools.section = section;
+            vm.tools.change_section(section);
         }
         true
     }
@@ -690,6 +978,38 @@ impl AppState {
     }
 }
 
+/// The KV contribution owns the database projection and translates the
+/// neutral tab action port back into a fenced workbench action.
+pub(super) fn workbench_tab_strip(state: &AppState, dark: bool) -> Option<El> {
+    use super::panel_tab_bar::{self, PanelTabAction, PanelTabVm, PanelType};
+    use std::rc::Rc;
+    let kv = state.native_kv.as_ref()?;
+    let (connection, generation) = kv.tab_owner();
+    let connection_name = state.visible_connections().into_iter()
+        .find(|profile| profile.id == connection)?.name;
+    let active = kv.database_tabs().find(|(_, _, selected)| *selected).map(|(_, id, _)| id);
+    let panels: Vec<_> = kv.database_tabs().map(|(db, id, _)| {
+        let name = format!("db{db}");
+        PanelTabVm {
+            id: id.into(),
+            panel_type: PanelType::RedisDb,
+            database: Some(name.clone()),
+            name,
+            connection_name: connection_name.clone(),
+            session_database: None,
+        }
+    }).collect();
+    let connection = connection.to_owned();
+    panel_tab_bar::build(
+        &panels,
+        active,
+        Some(Rc::new(move |s: &mut AppState, action: PanelTabAction| {
+            s.kv_database_tab_action((&connection, generation), action);
+        })),
+        dark,
+    )
+}
+
 pub(crate) fn workbench_view(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     match state.driver {
         NativeKvDriver::Redis => render::redis_workbench(state, theme, dark),
@@ -765,4 +1085,158 @@ mod overview_tests {
         assert!(vm.receive(overview, Ok(KvReply::Tool("INFO allowed".into()))).is_none());
         assert_eq!(vm.overview_result, Some(Ok("INFO allowed".into())));
     }
+}
+
+#[cfg(test)]
+mod database_tab_tests {
+    use super::*;
+    use datazen_ui_api::native_kv::KvPage;
+
+    fn page(db: u32) -> Result<KvReply, String> {
+        Ok(KvReply::Page(KvPage {
+            cursor: 0,
+            keys: vec![],
+            truncated: false,
+            writable: true,
+            db_index: db,
+            databases: vec![0, 2],
+            cluster: false,
+        }))
+    }
+
+    fn connected() -> KvWorkbench {
+        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "owner".into(), 4);
+        let scan = vm.next_page().unwrap();
+        let overview = vm.receive(scan, page(0)).unwrap();
+        vm.receive(overview, Ok(KvReply::Tool("owned overview".into())));
+        vm
+    }
+
+    #[test]
+    fn database_tabs_deduplicate_and_restore_each_live_pane_before_closing() {
+        let mut vm = connected();
+        assert!(vm.database_tabs.is_empty());
+        assert!(vm.activate_database(0, true).is_none());
+        let db0 = vm.database_tabs[0].id.clone();
+        let read = vm.select("db0-key".into());
+        vm.receive(read, Err("owned DB0 detail error".into()));
+        vm.begin_edit(EditMode::String, "original".into());
+        vm.tools.change_section(tools::Section::Console);
+        vm.tools.output = "DB0 console".into();
+
+        let db2_read = vm.activate_database(2, true).unwrap();
+        assert_eq!(db2_read.db_index, Some(2));
+        assert!(vm.selected.is_none());
+        assert!(vm.tools.output.is_empty());
+        vm.receive(db2_read, page(2));
+        vm.tools.output = "DB2 console".into();
+        let db2 = vm.database_tabs[1].id.clone();
+
+        assert!(vm.activate_database(0, true).is_none());
+        assert_eq!(vm.database_tabs.len(), 2);
+        assert_eq!(vm.database_tabs[0].id, db0);
+        assert_eq!(vm.selected.as_deref(), Some("db0-key"));
+        assert_eq!(vm.detail_error.as_deref(), Some("owned DB0 detail error"));
+        assert!(vm.draft.is_some());
+        assert_eq!(vm.tools.output, "DB0 console");
+        vm.draft.as_mut().unwrap().value.text = "dirty".into();
+        assert!(vm.close_database_tab(&db0).is_none());
+        assert_eq!(vm.database_tabs.len(), 2);
+        vm.draft.as_mut().unwrap().value.text = "original".into();
+
+        assert!(vm.close_database_tab(&db0).is_none());
+        assert_eq!(vm.database_tabs[0].id, db2);
+        assert_eq!(vm.db_index, Some(2));
+        assert_eq!(vm.tools.output, "DB2 console");
+        let overview = vm.close_database_tab(&db2).expect("last close returns to Overview");
+        assert_eq!(overview.kind, KvReadKind::Tool(KvTool::Overview));
+        assert_eq!(vm.tab_owner(), ("owner", 4));
+        assert!(vm.database_tabs.is_empty());
+    }
+
+    #[test]
+    fn inactive_close_reopen_and_connection_owner_reject_stale_delivery() {
+        let mut vm = connected();
+        vm.activate_database(0, true);
+        let db0 = vm.database_tabs[0].id.clone();
+        let stale = vm.select("same-key".into());
+        let scan = vm.activate_database(2, true).unwrap();
+        vm.receive(scan, page(2));
+        vm.close_database_tab(&db0);
+        assert_eq!(vm.db_index, Some(2));
+        let new_scan = vm.activate_database(0, true).unwrap();
+        vm.receive(new_scan, page(0));
+        let fresh = vm.select("same-key".into());
+        assert_ne!(vm.database_tabs[1].id, db0);
+        assert!(stale.request_id < fresh.request_id);
+        vm.receive(stale, Err("closed pane".into()));
+        let mut wrong = fresh.clone();
+        wrong.connection_id = "other".into();
+        vm.receive(wrong, Err("wrong connection".into()));
+        let mut wrong = fresh.clone();
+        wrong.session_generation += 1;
+        vm.receive(wrong, Err("wrong generation".into()));
+        assert_eq!(vm.detail_request, Some(fresh.request_id));
+        assert!(vm.detail_error.is_none());
+        vm.receive(fresh, Err("fresh pane".into()));
+        assert_eq!(vm.detail_error.as_deref(), Some("fresh pane"));
+
+        vm.set_overview_visible(true);
+        assert!(vm.database_tabs().all(|(_, _, selected)| !selected));
+        let reopened = KvWorkbench::new(NativeKvDriver::Redis, "owner".into(), 5);
+        assert!(reopened.database_tabs.is_empty());
+        assert!(reopened.parked.is_empty());
+    }
+
+    #[test]
+    fn picker_token_is_invalid_after_overview_or_same_database_reopen() {
+        let mut vm = connected();
+        vm.writable = false;
+        vm.activate_database(0, true);
+        vm.tools.open = true;
+        let first = vm.database_tool_route().unwrap();
+        vm.set_overview_visible(true);
+        assert!(vm.database_tool_route().is_none());
+        vm.activate_database(0, true);
+        let returned = vm.database_tool_route().unwrap();
+        assert_eq!(first.pane_id, returned.pane_id);
+        assert_ne!(first, returned);
+
+        let id = vm.database_tabs[0].id.clone();
+        vm.close_database_tab(&id);
+        assert!(vm.database_tool_route().is_none());
+        vm.activate_database(0, true);
+        let reopened = vm.database_tool_route().unwrap();
+        assert_eq!(first.generation, reopened.generation);
+        assert_ne!(first.pane_id, reopened.pane_id);
+        assert_ne!(returned, reopened);
+        assert!(!vm.writable);
+    }
+
+
+    #[test]
+    fn only_newest_picker_is_consumed_once_even_before_a_path_is_chosen() {
+        let mut vm = connected();
+        vm.activate_database(0, true);
+        vm.tools.open = true;
+        let first = vm.open_database_picker(DatabasePickerKind::Export).unwrap();
+        let second = vm.open_database_picker(DatabasePickerKind::Import).unwrap();
+        assert_eq!(first.route, second.route);
+        assert!(first.token < second.token);
+        assert!(!vm.take_database_picker(&first, DatabasePickerKind::Export));
+        assert_eq!(vm.pending_picker.as_ref(), Some(&second));
+        // This is the same consume step used on both success and cancellation.
+        assert!(vm.take_database_picker(&second, DatabasePickerKind::Import));
+        assert!(!vm.take_database_picker(&second, DatabasePickerKind::Import));
+
+        let last = vm.open_database_picker(DatabasePickerKind::Export).unwrap();
+        vm.retire_database_picker(); // Workspace hide also uses this transition.
+        assert!(!vm.take_database_picker(&last, DatabasePickerKind::Export));
+        let last = vm.open_database_picker(DatabasePickerKind::Import).unwrap();
+        vm.writable = false;
+        assert!(!vm.take_database_picker(&last, DatabasePickerKind::Import));
+        assert!(vm.pending_picker.is_none());
+        assert!(vm.open_database_picker(DatabasePickerKind::Import).is_none());
+    }
+
 }

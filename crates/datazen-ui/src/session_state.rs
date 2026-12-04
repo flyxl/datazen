@@ -63,6 +63,7 @@ impl AppState {
             self.close_native_object_search();
         }
         if self.active == Section::Workspace && section != Section::Workspace {
+            self.retire_kv_database_picker();
             self.cancel_query_editor_input();
         }
         if self.active == Section::Settings {
@@ -142,6 +143,7 @@ impl AppState {
         if self.active == Section::Workspace {
             self.cancel_query_editor_input();
         }
+        self.retire_kv_database_picker();
         self.active = Section::Settings;
         if self.settings_section() == "general" {
             self.installed_language_packs =
