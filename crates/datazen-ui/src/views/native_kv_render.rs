@@ -219,44 +219,7 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
             .child(keys),
     );
 
-    let mut detail = col()
-        .key("native-kv-detail")
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .gap(8.0);
-    if let Some(key) = &state.selected {
-        detail = detail.child(
-            text(key.clone())
-                .key("native-kv-selected")
-                .font(type_::TITLE),
-        );
-    }
-    if state.detail_request.is_some() {
-        detail = detail.child(text("Loading value…").key("native-kv-detail-loading"));
-    } else if let Some(error) = &state.detail_error {
-        detail = detail.child(text(error.clone()).key("native-kv-detail-error"));
-    } else if let Some(value) = &state.detail {
-        detail = detail
-            .child(text(value.key_type.clone()).key("native-kv-type"))
-            .child(text(ttl(value.ttl)).key("native-kv-ttl"))
-            .child(
-                col().grow(1.0).min_h(0.0).w_full().scroll_xy().child(
-                    text(value.preview.clone())
-                        .key("native-kv-value")
-                        .color(theme.text),
-                ),
-            );
-    } else {
-        detail = detail.child(text("Select a key to preview its value."));
-    }
-
-    if let Some(message) = &state.edit_notice {
-        detail = detail.child(text(message.clone()).key("native-kv-edit-notice").w_full());
-    }
-    if state.writable {
-        detail = detail.child(edit_panel(state, theme, dark));
-    }
+    let detail = || right_detail(state, theme, dark);
 
     let mut picker = row()
         .w_full()
@@ -282,55 +245,14 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
             );
         }
     }
-    let mut nav = row()
-        .w_full()
-        .gap(6.0)
-        .flex_wrap()
-        .key("native-kv-section-tabs");
-    for (key, label, section) in [
-        ("native-kv-tab-details", "Key details", None),
-        (
-            "native-kv-tab-console",
-            "Console",
-            Some(tools::Section::Console),
-        ),
-        (
-            "native-kv-tab-monitor",
-            "Monitor",
-            Some(tools::Section::Monitor),
-        ),
-        (
-            "native-kv-tab-pubsub",
-            "Pub/Sub",
-            Some(tools::Section::PubSub),
-        ),
-    ] {
-        let current = if let Some(section) = section {
-            state.tools.open && state.tools.section == section
-        } else {
-            !state.tools.open
-        };
-        let tab = control(key, label, theme).on_press(move |s: &mut AppState| {
-            s.kv_show_tools(section);
-        });
-        nav = nav.child(if current { tab.fill(theme.hover) } else { tab });
-    }
-    nav = nav.child(
-        control("native-kv-quick-overview", "Open overview", theme).on_press_tx(
-            |s: &mut AppState, tx: &mut rune::Tx| {
-                if s.kv_open_overview() {
-                    tx.focus("native-kv-overview-refresh", tx.by_keys());
-                }
-            },
-        ),
-    );
+    let nav = right_section_tabs(state, theme, dark);
     let connection_header = row().w_full().gap(12.0).center_y();
     let connection_header = if console {
         connection_header.flex_wrap()
     } else {
         connection_header
     };
-    let mut root = col()
+    let root = col()
         .key("native-redis-workbench")
         .w_full()
         .h_full()
@@ -389,23 +311,15 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
                     ),
                 ),
         );
-    let right = if console {
-        col()
-            .key("native-kv-console-pane")
-            .min_w(0.0)
-            .min_h(0.0)
-            .grow(1.0)
-            .gap(8.0)
-            .child(nav)
-            .child(tools::view(state, theme, dark))
-    } else {
-        root = root.child(nav);
-        if state.tools.open {
-            tools::view(state, theme, dark)
-        } else {
-            detail
-        }
-    };
+    // Keep the shared right column header outside each body scroll. The
+    // Console reuses its existing bottom-pinned input and output viewport.
+    let right = col()
+        .key(if console { "native-kv-console-pane" } else { "native-kv-right-pane" })
+        .min_w(0.0)
+        .min_h(0.0)
+        .grow(1.0)
+        .child(nav)
+        .child(if state.tools.open { tools::view(state, theme, dark) } else { detail() });
     root.child(picker).child(
         row()
             .w_full()
@@ -415,6 +329,83 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
             .child(left)
             .child(right),
     )
+}
+
+fn right_section_tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
+    let kit = crate::ui::kit::kit(dark);
+    let mut tabs = row().h_full().key("native-kv-right-tab-list").role("tablist").focus_group();
+    for (key, label, section) in [
+        ("native-kv-tab-details", "Key details", None),
+        ("native-kv-tab-console", "Console", Some(tools::Section::Console)),
+        ("native-kv-tab-pubsub", "Pub/Sub", Some(tools::Section::PubSub)),
+        ("native-kv-tab-monitor", "Monitor", Some(tools::Section::Monitor)),
+    ] {
+        let selected = if let Some(section) = section {
+            state.tools.open && state.tools.section == section
+        } else {
+            !state.tools.open
+        };
+        let choose = move |s: &mut AppState, _: &mut rune::Tx| { s.kv_show_tools(section); };
+        let tab = row().key(key).role("tab").label(label).focusable(true).focus_selected(selected)
+            .h(40.0).px(12.0).center_y().hover(kit.c.surface_raised)
+            .focus_ring(2.0, 0.0, kit.c.border_focus)
+            .child(text(label).font(type_::LABEL)
+                .color(if selected { theme.text } else { theme.text_secondary }))
+            .children(selected.then(|| {
+                row().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(2.0)
+                    .fill(kit.c.bg_accent).a11y_hidden()
+            }))
+            .on_press_tx(choose);
+        tabs = tabs.child(crate::ui::dialog::focused_enter(tab, key.to_owned(), choose));
+    }
+    let overview = control("native-kv-quick-overview", "Open overview", theme).on_press_tx(
+        |s: &mut AppState, tx: &mut rune::Tx| {
+            if s.kv_open_overview() {
+                tx.focus("native-kv-overview-refresh", tx.by_keys());
+            }
+        },
+    );
+    row().key("native-kv-section-tabs").w_full().min_w(0.0).h(40.0).shrink()
+        .fill(kit.c.layer_01)
+        .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
+        .scroll_x()
+        .child(row().h_full().center_y().gap(8.0).child(tabs).child(overview))
+}
+
+fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
+    let kit = crate::ui::kit::kit(dark);
+    let mut header = col().key("native-kv-detail-toolbar").w_full().min_w(0.0).gap(4.0)
+        .px(12.0).py(8.0).fill(kit.c.layer_01)
+        .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base);
+    if let Some(key) = &state.selected {
+        header = header.child(text(key.clone()).key("native-kv-selected")
+            .font(type_::TITLE).min_w(0.0).truncate().help(key.clone()));
+    } else {
+        header = header.child(text("Key details").font(type_::LABEL).color(theme.text));
+    }
+    let mut body = col().key("native-kv-detail-content").w_full().gap(8.0).padding(12.0);
+    if state.detail_request.is_some() {
+        body = body.child(text("Loading value…").key("native-kv-detail-loading"));
+    } else if let Some(error) = &state.detail_error {
+        body = body.child(text(error.clone()).key("native-kv-detail-error").w_full().wrap());
+    } else if let Some(value) = &state.detail {
+        header = header.child(row().w_full().gap(8.0).center_y().flex_wrap()
+            .child(text(value.key_type.clone()).key("native-kv-type"))
+            .child(text(ttl(value.ttl)).key("native-kv-ttl")));
+        body = body.child(text(value.preview.clone()).key("native-kv-value").color(theme.text));
+    } else {
+        body = body.child(text("Select a key to preview its value.").w_full().wrap());
+    }
+    if let Some(message) = &state.edit_notice {
+        body = body.child(text(message.clone()).key("native-kv-edit-notice").w_full().wrap());
+    }
+    if state.writable {
+        body = body.child(edit_panel(state, theme, dark));
+    }
+    col().key("native-kv-detail").w_full().min_w(0.0).min_h(0.0).grow(1.0)
+        .child(header)
+        .child(col().key("native-kv-detail-scroll").w_full().min_w(0.0).min_h(0.0).grow(1.0)
+            .scroll_xy().child(body))
 }
 
 fn edit_panel(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
