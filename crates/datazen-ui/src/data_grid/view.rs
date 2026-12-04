@@ -390,14 +390,26 @@ pub fn panel(
         sheet(grid, GridSlot::Table, ink, viewport, None,
             CellPaint::for_slot(state, GridSlot::Table, dark))
     };
-    panel
+    let pager = footer(state, ink, muted);
+    let panel = panel
         .child(status)
         .child(status_banner(state, muted, well))
         .children(pending_changes_bar(state, muted, well))
         .children(legacy_filter)
-        .children((state.selected_bound_table().is_none()).then(|| fk_bar(state, ink, muted, well)))
-        .child(data)
-        .child(footer(state, ink, muted))
+        .children((state.selected_bound_table().is_none()).then(|| fk_bar(state, ink, muted, well)));
+    if live_sqlite {
+        // The scroll frame and pager share one enclosed data surface.
+        let k = crate::ui::kit::kit(dark);
+        panel.child(
+            col().key("table-data-surface").w_full().grow(1.0).min_h(0.0)
+                .radius(6.0).border(1.0, k.c.border_base).border_layout().fill(viewport)
+                .child(data)
+                .child(col().w_full().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
+                    .border_layout().child(pager)),
+        )
+    } else {
+        panel.child(data).child(pager)
+    }
 }
 
 /// A4: status banner (状态横幅) surfacing load/save/read-only/filter and errors.
@@ -717,6 +729,37 @@ pub(super) fn table_page_text(grid: &DataGrid) -> String {
     }
 }
 
+fn can_refresh_table_data(state: &crate::AppState, owner: (u32, u32)) -> bool {
+    super::filter_sql::panel_owner(state) == Some(owner)
+        && state.table_loading.is_none()
+        && state.connect_loading.is_none()
+        && state.commit_loading.is_none()
+        && !state.grid.is_editing()
+        && state.grid.dirty_cells() == 0
+}
+
+fn table_data_refresh(state: &crate::AppState, owner: (u32, u32), dark: bool) -> El {
+    let k = crate::ui::kit::kit(dark);
+    let enabled = can_refresh_table_data(state, owner);
+    let button = row().key("table-data-refresh")
+        .w(28.0).min_w(28.0).h(28.0).center().radius(4.0)
+        .role("button").label(t("connWin.refresh")).disabled(!enabled)
+        .hover(k.c.surface_raised)
+        .child(rune::icon(&crate::icons::ICON_REFRESH, 14.0)
+            .color(if enabled { k.c.text_muted } else { k.c.border_base }));
+    if !enabled {
+        return button;
+    }
+    let refresh = move |state: &mut crate::AppState, _: &mut rune::Tx| {
+        if can_refresh_table_data(state, owner) {
+            state.reload_table_page();
+        }
+    };
+    crate::ui::dialog::focused_enter(
+        button.focusable(true).on_press_tx(refresh), "table-data-refresh".to_owned(), refresh,
+    )
+}
+
 /// One text filter on one column: a column chip that cycles, a text field, the row count.
 fn filter_bar(
     state: &crate::AppState,
@@ -761,10 +804,8 @@ fn filter_bar(
     if live_sqlite {
         let k = crate::ui::kit::kit(dark);
         let contains = t("filter.contains");
-        // The first Table Data row is the filter toolbar in the original:
-        // 28pt controls, 2pt vertical padding and a 1pt bottom border.
-        // Keep the existing simple contains predicate, not the original
-        // expression editor's grammar or any unconnected toolbar buttons.
+        // The owned refresh leads the Filter control, as in React.
+        // Keep the existing quick-contains semantics and its real field.
         let owner = super::filter_sql::panel_owner(state);
         let open = super::filter_sql::panel_open(state);
         let vm = crate::views::table_filter_toolbar::TableFilterToolbarVm {
@@ -775,7 +816,8 @@ fn filter_bar(
             ..Default::default()
         };
         if let Some(owner) = owner {
-            bar = bar.child(crate::views::table_filter_toolbar::manual_toggle(&vm, dark,
+            bar = bar.child(table_data_refresh(state, owner, dark))
+                .child(crate::views::table_filter_toolbar::manual_toggle(&vm, dark,
                 move |s: &mut crate::AppState| super::filter_sql::set_panel(s, owner, !open)));
         }
         let bar = bar.h(33.0).px(8.0).fill(k.c.layer_01)
