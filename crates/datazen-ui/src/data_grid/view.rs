@@ -400,9 +400,9 @@ pub fn panel(
             CellPaint::for_slot(state, GridSlot::Table, dark))
     };
     let pager = if live_sqlite {
-        table_data_pager(state, ink, muted, dark, status_in_pager)
+        table_data_pager(state, ink, muted, dark, status_in_pager, layer)
     } else {
-        footer(state, ink, muted)
+        footer(state, ink, muted, dark, layer)
     };
     let banners = status_banner(state, muted, well, live_sqlite);
     let changes = pending_changes_bar(state, muted, well);
@@ -1096,7 +1096,7 @@ fn delivered_row_range(page: u32, per_page: u32, rows: u32) -> (u64, u64) {
 
 fn table_data_pager(
     state: &crate::AppState, ink: rune::Color, muted: rune::Color,
-    dark: bool, idle_status: Option<El>,
+    dark: bool, idle_status: Option<El>, layer: &mut Vec<El>,
 ) -> El {
     let grid = &state.grid;
     let (from, to) = delivered_row_range(grid.page(), grid.page_size(), grid.rows);
@@ -1120,7 +1120,7 @@ fn table_data_pager(
                 .child(text(t("tableData.rollback")).font(label_style()).color(ink))
                 .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()));
     }
-    let prev_enabled = grid.has_page() && grid.page() > 0;
+    let prev_enabled = !state.table_page_size_change_in_flight() && grid.has_page() && grid.page() > 0;
     let next_enabled = state.can_next_table_page();
     let step = |id: &'static str, glyph: &'static str, label: &'static str, enabled: bool| {
         row().key(id).role("button").label(label).help(label).disabled(!enabled)
@@ -1147,9 +1147,7 @@ fn table_data_pager(
         table_page_text(grid)
     };
     let controls = row().key("table-pager-controls").center_y().gap(4.0)
-        // Report the effective setting; there is no per-table size editor.
-        .child(text(format!("{} {}", grid.page_size(), t("pagination.perPage")))
-            .key("grid-page-size-readout").font(label_style()).color(muted))
+        .child(table_page_size_control(state, muted, dark, layer))
         .child(prev)
         .child(text(page_label).key("grid-page-label").font(label_style()).color(muted))
         .child(next);
@@ -1157,6 +1155,47 @@ fn table_data_pager(
         .center_y().fill(crate::ui::kit::kit(dark).c.layer_01)
         .child(summary.children(idle_status.map(|status| status.shrink())))
         .child(controls)
+}
+
+fn table_page_size_control(
+    state: &crate::AppState, muted: rune::Color, dark: bool, layer: &mut Vec<El>,
+) -> El {
+    const KEY: &str = "table-page-size";
+    let readout = || text(format!("{} {}", state.grid.page_size(), t("pagination.perPage")))
+        .key("grid-page-size-readout").font(label_style()).color(muted);
+    let Some(lease) = state.table_page_size_control_owner() else { return readout() };
+    let (tab, session, read) = lease;
+    let enabled = state.table_loading.is_none() && state.commit_loading.is_none()
+        && !state.grid.is_editing() && state.grid.dirty_cells() == 0;
+    if !enabled { return readout(); }
+    let labels = ["25", "50", "100", "200", "500"];
+    let current = state.grid.page_size().to_string();
+    let toggle = move |s: &mut crate::AppState| {
+        if s.table_page_size_control_owner() == Some(lease) && s.table_loading.is_none()
+            && s.commit_loading.is_none() && !s.grid.is_editing() && s.grid.dirty_cells() == 0
+        {
+            s.table_page_size_picker = (s.table_page_size_picker != Some(lease)).then_some(lease);
+        }
+    };
+    let select = rune_kit::Select::new(KEY, &labels).width(68.0)
+        .label(t("pagination.perPage")).current(Some(&current))
+        .open(state.table_page_size_picker == Some(lease))
+        .on_toggle(toggle)
+        .on_close(move |s: &mut crate::AppState| {
+            if s.table_page_size_picker == Some(lease) { s.table_page_size_picker = None; }
+        })
+        .on_choose(move |s: &mut crate::AppState, value, _| {
+            if s.table_page_size_picker == Some(lease) && s.table_page_size_control_owner() == Some(lease) {
+                s.table_page_size_picker = None;
+                if let Ok(size) = value.parse() { s.choose_table_page_size(tab, session, read, size); }
+            }
+        })
+        .build(&crate::ui::kit::kit(dark), layer)
+        .h(32.0);
+    let select = crate::ui::dialog::focused_enter(select, KEY.to_owned(),
+        move |s: &mut crate::AppState, _| toggle(s));
+    row().key("grid-page-size-readout").center_y().gap(4.0)
+        .child(text(t("pagination.perPage")).font(label_style()).color(muted)).child(select)
 }
 
 fn fits_empty_page_label(count: NativeTableRowCount, rows: u32, page: u32) -> bool {
@@ -1190,7 +1229,10 @@ mod table_pager_tests {
 }
 
 /// Prev / next paging over the table behind the loaded page, and host job markers.
-fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
+fn footer(
+    state: &crate::AppState, ink: rune::Color, muted: rune::Color,
+    dark: bool, layer: &mut Vec<El>,
+) -> El {
     let grid = &state.grid;
     let mut footer = row()
         .key("grid-footer")
@@ -1252,11 +1294,14 @@ fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
                 .color(muted),
         )
         .child(next)
-        .child(
+        .child(if state.table_page_size_control_owner().is_some() {
+            row().center_y().gap(8.0)
+                .child(table_page_size_control(state, muted, dark, layer))
+                .child(text(table_count_text(grid)).font(label_style()).color(muted))
+        } else {
             text(format!("{} per page · {}", grid.page_size(), table_count_text(grid)))
-                .font(label_style())
-                .color(muted),
-        );
+                .font(label_style()).color(muted)
+        });
     if state.selected_bound_table().is_some() || grid.read_only_reason().is_some() {
         return footer;
     }
