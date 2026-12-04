@@ -169,9 +169,14 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
                     if state.server_folders.is_some() { "Back to scanned list" }
                     else { "Browse server folders" }, theme)
                     .on_press(AppState::kv_toggle_server_folders)),
-        )
-        .child(text(format!("{} keys loaded", state.keys.len()))
+        );
+    if state.server_folders.is_none()
+        && state.scan_error.is_none()
+        && (state.started || !state.keys.is_empty())
+    {
+        left = left.child(text(format!("{} keys loaded", state.keys.len()))
             .key("native-kv-loaded").font(type_::LABEL).color(theme.text));
+    }
     if state.cluster {
         left = left.child(
             text("Cluster browsing covers one shard. Exact names search all shards.")
@@ -192,9 +197,13 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
         };
         left = left.child(control("native-kv-more", label, theme).on_press(AppState::kv_next_page));
     } else if state.server_folders.is_none() && state.scan_error.is_none() && state.keys.is_empty() {
-        left = left.child(
-            text(format!("No keys in DB {}.", state.db_index.unwrap_or(0))).key("native-kv-empty"),
-        );
+        let filtered = state.pattern != "*" || state.key_type.token().is_some() || state.persistent;
+        let label = if filtered {
+            "No matching keys."
+        } else {
+            "No keys found in this scan."
+        };
+        left = left.child(text(label).key("native-kv-empty"));
     }
     if let Some(error) = &state.scan_error {
         left = left.child(text(error.clone()).key("native-kv-scan-error").w_full().wrap());
