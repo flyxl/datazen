@@ -399,7 +399,11 @@ pub fn panel(
         sheet(grid, GridSlot::Table, ink, viewport, None,
             CellPaint::for_slot(state, GridSlot::Table, dark))
     };
-    let pager = footer(state, ink, muted, live_sqlite, status_in_pager);
+    let pager = if live_sqlite {
+        table_data_pager(state, ink, muted, dark, status_in_pager)
+    } else {
+        footer(state, ink, muted)
+    };
     let banners = status_banner(state, muted, well, live_sqlite);
     let changes = pending_changes_bar(state, muted, well);
     let (toolbar_controls, fk_details) = if state.selected_bound_table().is_none() {
@@ -1080,20 +1084,100 @@ fn filter_bar(
     }
 }
 
-/// Prev / next paging over the table behind the loaded page, and host job markers.
-fn footer(
+/// Range of rows actually delivered on this page. Unknown/estimated totals
+/// never invent a range or an exact count; empty pages have no start offset.
+fn delivered_row_range(page: u32, per_page: u32, rows: u32) -> (u64, u64) {
+    if rows == 0 {
+        return (0, 0);
+    }
+    let start = u64::from(page) * u64::from(per_page);
+    (start + 1, start + u64::from(rows))
+}
+
+fn table_data_pager(
     state: &crate::AppState, ink: rune::Color, muted: rune::Color,
-    compact: bool, idle_status: Option<El>,
+    dark: bool, idle_status: Option<El>,
 ) -> El {
+    let grid = &state.grid;
+    let (from, to) = delivered_row_range(grid.page(), grid.page_size(), grid.rows);
+    let total = match grid.row_count() {
+        NativeTableRowCount::Exact(total) => total.to_string(),
+        NativeTableRowCount::Estimated(total) => t("pagination.rowCountEstimated")
+            .replace("{count}", &total.to_string()),
+        NativeTableRowCount::Unknown => t("pagination.rowsUnknown").to_owned(),
+    };
+    let range = format!("{from}–{to} / {total}");
+    let mut summary = row().key("table-pager-summary").grow(1.0).min_w(0.0)
+        .center_y().gap(8.0)
+        .child(text(range.clone()).key("grid-page-range")
+            .font(label_style()).color(muted).min_w(0.0).truncate().help(range));
+    if state.selected_bound_table().is_none() && grid.read_only_reason().is_none() {
+        summary = summary
+            .child(row().key("commit-staged").h(24.0).px(8.0).center_y().radius(6.0)
+                .child(text(t("tableData.commit")).font(label_style()).color(ink))
+                .on_press(|state: &mut crate::AppState| state.commit_staged_edits()))
+            .child(row().key("rollback-staged").h(24.0).px(8.0).center_y().radius(6.0)
+                .child(text(t("tableData.rollback")).font(label_style()).color(ink))
+                .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()));
+    }
+    let prev_enabled = grid.has_page() && grid.page() > 0;
+    let next_enabled = state.can_next_table_page();
+    let step = |id: &'static str, glyph: &'static str, label: &'static str, enabled: bool| {
+        row().key(id).role("button").label(label).help(label).disabled(!enabled)
+            .w(28.0).min_w(28.0).h(28.0).center().radius(6.0)
+            .child(text(glyph).font(label_style()).color(if enabled { ink } else { muted }))
+    };
+    let prev = step("page-prev", "‹", t("pagination.prev"), prev_enabled);
+    let prev = if prev_enabled {
+        crate::ui::dialog::focused_enter(
+            prev.focusable(true).on_press(crate::AppState::prev_table_page),
+            "page-prev".into(), |state: &mut crate::AppState, _| state.prev_table_page(),
+        )
+    } else { prev };
+    let next = step("page-next", "›", t("pagination.next"), next_enabled);
+    let next = if next_enabled {
+        crate::ui::dialog::focused_enter(
+            next.focusable(true).on_press(crate::AppState::next_table_page),
+            "page-next".into(), |state: &mut crate::AppState, _| state.next_table_page(),
+        )
+    } else { next };
+    let controls = row().key("table-pager-controls").center_y().gap(4.0)
+        // Report the effective setting; there is no per-table size editor.
+        .child(text(format!("{} {}", grid.page_size(), t("pagination.perPage")))
+            .key("grid-page-size-readout").font(label_style()).color(muted))
+        .child(prev)
+        .child(text(table_page_text(grid)).key("grid-page-label").font(label_style()).color(muted))
+        .child(next);
+    row().key("grid-footer").w_full().min_w(0.0).h(39.0).px(8.0).gap(8.0)
+        .center_y().fill(crate::ui::kit::kit(dark).c.layer_01)
+        .child(summary.children(idle_status.map(|status| status.shrink())))
+        .child(controls)
+}
+
+#[cfg(test)]
+mod table_pager_tests {
+    use super::delivered_row_range;
+
+    #[test]
+    fn range_uses_delivered_rows_not_a_guessed_page_length() {
+        assert_eq!(delivered_row_range(0, 25, 1), (1, 1));
+        assert_eq!(delivered_row_range(1, 25, 4), (26, 29));
+        assert_eq!(delivered_row_range(3, 25, 0), (0, 0));
+        let (start, end) = delivered_row_range(u32::MAX, u32::MAX, u32::MAX);
+        assert!(start > u64::from(u32::MAX) && end >= start);
+    }
+}
+
+/// Prev / next paging over the table behind the loaded page, and host job markers.
+fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
     let grid = &state.grid;
     let mut footer = row()
         .key("grid-footer")
         .w_full()
-        .h(if compact { 39.0 } else { 28.0 })
+        .h(28.0)
         .gap(8.0)
         .center_y();
-    if compact { footer = footer.px(8.0).min_w(0.0); }
-    if !compact && state.commit_loading.is_some() {
+    if state.commit_loading.is_some() {
         footer = footer.child(
             row()
                 .key("commit-loading")
@@ -1103,7 +1187,7 @@ fn footer(
                 .radius(6.0)
                 .child(text("Saving…").font(label_style()).color(muted)),
         );
-    } else if !compact && state.table_loading.is_some() {
+    } else if state.table_loading.is_some() {
         footer = footer.child(
             row()
                 .key("table-loading")
@@ -1153,7 +1237,7 @@ fn footer(
                 .color(muted),
         );
     if state.selected_bound_table().is_some() || grid.read_only_reason().is_some() {
-        return footer.children(idle_status.map(|status| status.ml(4.0).shrink()));
+        return footer;
     }
     footer = footer
         .child(
@@ -1176,7 +1260,7 @@ fn footer(
                 .child(text(t("tableData.rollback")).font(label_style()).color(ink))
                 .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()),
         );
-    footer.children(idle_status.map(|status| status.ml(4.0).shrink()))
+    footer
 }
 
 fn header_row(grid: &DataGrid, slot: GridSlot, ink: rune::Color, paint: CellPaint, header_h: f32) -> El {
