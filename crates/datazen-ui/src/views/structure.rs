@@ -441,18 +441,84 @@ pub fn notice_row(key: &str, sentence: &str, theme: tok::Theme) -> El {
 /// drafts section. The official list is read-only; drafts are separate.
 pub fn columns_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool) -> El {
     // E1: the cache is the only read — the job's columns segment renders.
-    let columns = state
-        .structures
-        .get(title)
-        .and_then(|entry| entry.data.as_ref())
-        .map(|data| data.columns.clone())
-        .unwrap_or_default();
-    let mut list = read_only_column_rows(&columns, theme);
+    let structure = state.structures.get(title).and_then(|entry| entry.data.as_ref());
+    let mut list = if let Some(owned) = structure.filter(|_| connected_columns_owner(state, title)) {
+        connected_column_rows(owned, theme)
+    } else {
+        read_only_column_rows(structure.map_or(&[], |data| data.columns.as_slice()), theme)
+    };
     if let Some(sentence) = structure_notice(state, title) {
         list = list.child(notice_row("columns-structure-notice", &sentence, theme));
     }
     list.children((state.grid.read_only_reason().is_none())
         .then(|| column_drafts_section(state, title, theme, dark)))
+}
+
+/// The unqualified structure cache is valid here only for the active native
+/// session and a uniquely resolved catalog table. Demos and attached/bound
+/// inspection have distinct routes and retain their own layout.
+fn connected_columns_owner(state: &AppState, title: &str) -> bool {
+    state.active == Section::Workspace
+        && state.table_view == TableView::Columns
+        && state.selected_bound_table().is_none()
+        && state.desktop_connection.is_some()
+        && state.navigator_value_search_session_generation.is_some()
+        && state.connect_loading.is_none()
+        && state.grid.has_page()
+        && state.grid.table_label() == title
+        && state.tabs.selected().is_some_and(|tab| tab.kind == TabKind::Table && tab.title == title)
+        && state.desktop_catalog.as_ref().is_some_and(|catalog| {
+            let mut matches = catalog.databases.iter().flat_map(|db| &db.schemas)
+                .flat_map(|schema| schema.tables.iter().map(|name| (name, true))
+                    .chain(schema.views.iter().map(|name| (name, false))))
+                .filter(|(name, _)| name.as_str() == title);
+            matches.next().is_some_and(|(_, table)| table) && matches.next().is_none()
+        })
+}
+
+/// Structure layout for a delivered connected table. Keep the driver's
+/// column order and treat the primary-key list as exact membership only.
+fn connected_column_rows(structure: &datazen_ui_api::TableStructure, theme: tok::Theme) -> El {
+    let columns = [
+        ("name", t("structView.fieldName"), 2.0, 0.0),
+        ("type", t("structView.type"), 1.0, 0.0),
+        ("nullable", t("structView.nullable"), 0.0, 94.0),
+        ("primary-key", t("structView.primaryKey"), 0.0, 116.0),
+    ];
+    let cell = |key: String, grow: f32, width: f32| {
+        let cell = row().key(key).h_full().px(12.0).center_y();
+        if grow > 0.0 { cell.grow(grow).min_w(0.0) } else { cell.w(width).min_w(width) }
+    };
+    let rule = |row: El| row.border_sides([0.0, 0.0, 1.0, 0.0], theme.card_border)
+        .border_layout();
+    let mut header = rule(row().key("columns-header").w_full().h(34.0).fill(theme.bg));
+    for (id, title, grow, width) in columns {
+        header = header.child(cell(format!("connected-column-header-{id}"), grow, width)
+            .child(text(title).font(type_::LABEL).color(theme.text_secondary).min_w(0.0).truncate()));
+    }
+    let mut list = col().key("columns-list").w_full().fill(theme.card).child(header);
+    for (index, column) in structure.columns.iter().enumerate() {
+        let mut line = rule(row().key(format!("column-row-{index}")).w_full().h(34.0));
+        for (id, value, grow, width) in [
+            ("name", column.name.as_str(), 2.0, 0.0),
+            ("type", column.sql_type.as_str(), 1.0, 0.0),
+            ("nullable", if column.nullable { "YES" } else { "NO" }, 0.0, 94.0),
+        ] {
+            line = line.child(cell(format!("connected-column-{id}-{index}"), grow, width)
+                .child(text(value.to_owned()).font(type_::LABEL).color(theme.text)
+                    .min_w(0.0).truncate().help(value.to_owned())));
+        }
+        let mut identity = cell(format!("connected-column-primary-key-{index}"), 0.0, 116.0);
+        if structure.primary_keys.iter().any(|name| name == &column.name) {
+            identity = identity.child(row().key(format!("connected-column-pk-badge-{index}"))
+                .h(20.0).px(5.0).gap(4.0).center_y().radius(4.0).fill(theme.bg)
+                .help(t("structView.primaryKey"))
+                .child(rune::icon(&icons::ICON_KEY_ROUND, 12.0).color(theme.text_secondary))
+                .child(text("PK").font(type_::LABEL).color(theme.text)));
+        }
+        list = list.child(line.child(identity));
+    }
+    list
 }
 
 fn read_only_column_rows(columns: &[datazen_ui_api::ColumnSpec], theme: tok::Theme) -> El {
