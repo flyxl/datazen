@@ -5,6 +5,11 @@ use rune::{col, El};
 pub(super) const KEY: &str = "query-results-host";
 const FRAME_KEY: &str = "result-grid";
 const MIN_ESTIMATE: f32 = 140.0;
+const REFERENCE_HEADER_STATUS: f32 = 70.0;
+const REFERENCE_ROW: f32 = 32.0;
+const REFERENCE_EMPTY: f32 = 226.0;
+// One steady wide result toolbar (33) plus the actual status strip (32).
+const BASE_CHROME: f32 = 65.0;
 const CHART_PANE_MIN: f32 = 180.0;
 
 pub(super) fn chart_host(automatic: bool, tabs: Option<El>, body: Option<El>) -> El {
@@ -52,7 +57,9 @@ pub(super) fn table_host(
             .or_else(|| rune::memo::layout_with("query-main", |rect| rect[2]))
             .unwrap_or(f32::INFINITY);
         let grid_height = data_grid::query_result_auto_grid_height(state, grid, dark, width);
-        host.h(automatic_height(chrome, grid_height, cap)).shrink()
+        let viewport_floor = data_grid::query_result_viewport_floor(state, dark);
+        host.h(automatic_height(chrome, grid_height, viewport_floor, grid.rows, cap))
+            .shrink()
     } else {
         let floor = (chrome + data_grid::query_result_viewport_floor(state, dark)).max(MIN_ESTIMATE);
         host.grow(1.0).min_h(floor)
@@ -60,8 +67,25 @@ pub(super) fn table_host(
     host.children(tabs).children(body)
 }
 
-fn automatic_height(chrome: f32, grid: f32, cap: Option<f32>) -> f32 {
-    (chrome + grid).max(MIN_ESTIMATE).min(cap.unwrap_or(MIN_ESTIMATE))
+fn automatic_height(
+    chrome: f32,
+    grid: f32,
+    viewport_floor: f32,
+    rows: u32,
+    cap: Option<f32>,
+) -> f32 {
+    let chrome = chrome.max(BASE_CHROME);
+    let reference = if rows == 0 {
+        REFERENCE_EMPTY
+    } else {
+        (REFERENCE_HEADER_STATUS + rows as f32 * REFERENCE_ROW).max(MIN_ESTIMATE)
+    };
+    // Keep the full empty placeholder, or at least one complete real row.
+    // Preserve the real measured extras for Find, narrow messages, and tabs.
+    let essential = chrome + if rows == 0 { grid } else { viewport_floor.min(grid) };
+    (reference + chrome - BASE_CHROME)
+        .max(essential)
+        .min(cap.unwrap_or(MIN_ESTIMATE))
 }
 
 #[cfg(test)]
@@ -69,13 +93,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn automatic_result_uses_content_below_half_and_half_beats_the_floor() {
-        // Default chrome is not compiled into the estimator: it is measured.
-        assert_eq!(automatic_height(100.0, 60.0, Some(362.0)), 160.0);
-        assert_eq!(automatic_height(100.0, 124.0, Some(362.0)), 224.0);
-        assert_eq!(automatic_height(100.0, 3100.0, Some(362.0)), 362.0);
-        assert_eq!(automatic_height(20.0, 60.0, Some(362.0)), 140.0);
-        assert_eq!(automatic_height(20.0, 60.0, Some(72.0)), 72.0);
-        assert_eq!(automatic_height(100.0, 3100.0, None), 140.0);
+    fn automatic_result_respects_reference_real_chrome_and_half_cap() {
+        let height = |chrome, grid, rows, cap| {
+            automatic_height(chrome, grid, 86.0, rows, Some(cap))
+        };
+        assert_eq!(height(65.0, 154.0, 0, 362.0), 226.0);
+        assert_eq!(height(65.0, 74.0, 1, 362.0), 140.0);
+        assert_eq!(height(65.0, 138.0, 3, 362.0), 166.0);
+        assert_eq!(height(99.0, 138.0, 3, 362.0), 200.0);
+        assert_eq!(height(65.0, 3114.0, 96, 362.0), 362.0);
+        assert_eq!(height(65.0, 3114.0, 96, 232.0), 232.0);
+        assert_eq!(height(99.0, 154.0, 0, 72.0), 72.0);
     }
 }

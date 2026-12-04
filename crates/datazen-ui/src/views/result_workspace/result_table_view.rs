@@ -40,6 +40,15 @@ pub(crate) fn mount(
             dark,
         )
     };
+    // At full width retain the real read-only message in the status strip.
+    // Narrow views keep the wrapping message and the existing Find button.
+    let reason = live_write::reason(state);
+    let inline_reason = adaptive
+        && state.desktop_connection.is_some()
+        && state.selected_query_result.is_some()
+        && rune::memo::layout_size("result-table-view")
+            .or_else(|| rune::memo::layout_size("query-main"))
+            .is_some_and(|[width, _]| width >= 880.0);
     col()
         .key("result-table-view")
         .w_full()
@@ -47,7 +56,7 @@ pub(crate) fn mount(
         .min_h(0.0)
         .children(live_write::pending_bar(state, dark))
         .children(native_result_find::panel(state, grid, dark))
-        .children(live_write::reason(state).map(|reason| {
+        .children(reason.filter(|_| !inline_reason).map(|reason| {
             text(t(reason))
                 .key("result-grid-readonly-reason")
                 .w_full()
@@ -64,6 +73,7 @@ pub(crate) fn mount(
             dark,
             elapsed_ms,
             truncated_to,
+            reason.filter(|_| inline_reason),
         ))
         .child(body)
 }
@@ -74,6 +84,7 @@ fn result_status_bar(
     dark: bool,
     elapsed_ms: Option<u64>,
     truncated_to: Option<u32>,
+    inline_reason: Option<&str>,
 ) -> El {
     let kit = crate::ui::kit::kit(dark);
     let sql = state
@@ -149,6 +160,16 @@ fn result_status_bar(
                         .font(kit.ty.text_xsmall)
                         .color(kit.c.warning.fg),
                 )
+        }))
+        .children(inline_reason.map(|reason| {
+            text(t(reason))
+                .key("result-grid-readonly-reason")
+                .font(kit.ty.text_xsmall)
+                .color(kit.c.text_faint)
+                .min_w(0.0)
+                .shrink()
+                .truncate()
+                .help(t(reason))
         }))
         .child(row().grow(1.0).min_w(0.0))
         .children(native_result_find::toggle(state, dark))
