@@ -1699,6 +1699,23 @@ pub struct ForeignKeySpec {
     pub target_columns: Vec<String>,
 }
 
+/// Correlates optional referential actions with one ordinary structure read.
+/// Unlike a bare table name, this includes the exact live attachment and catalog relation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeForeignKeyActionsRequest {
+    pub generation: u32,
+    pub attachment: native_navigator_objects::Attachment,
+    pub target: NativeStructureTarget,
+}
+
+/// The driver's actions for exactly this delivered FK row. Absent is unknown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeForeignKeyActions {
+    pub key: ForeignKeySpec,
+    pub on_update: Option<String>,
+    pub on_delete: Option<String>,
+}
+
 /// One column pairing of an inbound foreign key (T5): another table's
 /// column that references this table's column.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -3063,6 +3080,14 @@ pub trait DesktopAdapter {
 
     /// Completed jobs since the last call, oldest first. The default answers
     /// nothing.
+    /// Consume once, from the most recent poll, alongside the matching
+    /// successful StructureRead. Adapters without this metadata do nothing.
+    fn take_native_foreign_key_actions(
+        &mut self, _request: &NativeForeignKeyActionsRequest,
+    ) -> Option<Vec<NativeForeignKeyActions>> {
+        None
+    }
+
     fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
         Vec::new()
     }

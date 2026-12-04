@@ -390,6 +390,12 @@ enum HostJob {
     },
 }
 
+/// Exact same-read optional extension carried only on the private channel.
+type StructureFkSidecar = (
+    datazen_ui_api::NativeForeignKeyActionsRequest,
+    Vec<datazen_ui_api::NativeForeignKeyActions>,
+);
+
 /// A finished job on the answer channel.
 enum HostAnswer {
     TableReadPreview {
@@ -488,6 +494,7 @@ enum HostAnswer {
     Structure {
         generation: u32,
         table: String,
+        fk_actions: Option<StructureFkSidecar>,
         structure: Result<TableStructure, String>,
     },
     NativeDashboardQueryRefreshed {
@@ -805,6 +812,7 @@ pub struct LiveAdapter {
     )>,
     /// Answers from the worker, drained on the poll path.
     answers: Mutex<std::sync::mpsc::Receiver<HostAnswer>>,
+    structure_fk_sidecars: std::collections::HashMap<(u32, String), Option<StructureFkSidecar>>,
     /// Lists redacted profiles and resolves credentials for the connection worker.
     service: Arc<ConnectionService>,
     /// The shared live session.
@@ -1209,6 +1217,7 @@ impl LiveAdapter {
                                 HostJob::ReadStructure { generation, table, .. } => HostAnswer::Structure {
                                     generation,
                                     table,
+                                    fk_actions: None,
                                     structure: Err(format!(
                                         "the job runtime did not start: {error}"
                                     )),
@@ -1626,16 +1635,21 @@ impl LiveAdapter {
                             continue;
                         }
                         HostJob::ReadStructure { generation, session, table } => {
-                            let structure = if session.allows(&worker_session) {
+                            let result = if session.allows(&worker_session) {
                                 runtime.block_on(read_structure(
                                     &worker_session,
                                     &worker_schemas,
                                     &table,
+                                    generation,
                                 ))
                             } else {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
-                            HostAnswer::Structure { generation, table, structure }
+                            let (structure, fk_actions) = match result {
+                                Ok((structure, actions)) => (Ok(structure), actions),
+                                Err(error) => (Err(error), None),
+                            };
+                            HostAnswer::Structure { generation, table, structure, fk_actions }
                         }
                         HostJob::RefreshNativeDashboardQuery(request) => {
                             let result = runtime.block_on(query_dashboard::refresh(
@@ -2033,6 +2047,7 @@ impl LiveAdapter {
             legacy_snippet_reply: None,
             sql_close: None,
             answers: Mutex::new(answer_rx),
+            structure_fk_sidecars: std::collections::HashMap::new(),
             service,
             session,
             runtime,
@@ -3074,17 +3089,26 @@ async fn read_structure(
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
     table: &str,
-) -> Result<TableStructure, String> {
-    let (driver, handle, target) = {
+    generation: u32,
+) -> Result<(TableStructure, Option<StructureFkSidecar>), String> {
+    let (driver, handle, target, scope) = {
         let session = session.lock().expect("the live session lock");
         if !session.is_open() {
             return Err("the live session is not open".into());
         }
-        (
-            session.driver.clone().expect("checked"),
-            session.handle.clone().expect("checked"),
-            session.table_targets.resolve(table)?,
-        )
+        let target = session.table_targets.resolve(table)?;
+        let scope = session.table_targets.ordinary_structure_schema(table, &target)
+            .zip(navigator_objects::attachment(&session))
+            .map(|(schema, attachment)| datazen_ui_api::NativeForeignKeyActionsRequest {
+                generation,
+                target: datazen_ui_api::NativeStructureTarget {
+                    connection: attachment.connection.clone(), session: attachment.generation,
+                    database: target.database.clone(), schema, table: table.to_owned(),
+                },
+                attachment,
+            });
+        (session.driver.clone().expect("checked"),
+         session.handle.clone().expect("checked"), target, scope)
     };
     // The schema: the shared cache first, the driver on a miss — the same
     // miss path `read_table` warms beside every page read. The guard drops
@@ -3109,7 +3133,49 @@ async fn read_structure(
             schema
         }
     };
-    Ok(structure_with_ddl(driver, handle, table, target, schema, "table").await)
+    let fk_actions = scope.map(|scope| {
+        let actions = schema.foreign_keys.iter().map(|key| datazen_ui_api::NativeForeignKeyActions {
+            key: foreign_key_spec(key),
+            on_update: known_fk_action(&key.on_update),
+            on_delete: known_fk_action(&key.on_delete),
+        }).collect();
+        (scope, actions)
+    });
+    let structure = structure_with_ddl(driver, handle, table, target.clone(), schema, "table").await;
+    let fk_actions = fk_actions.filter(|(scope, _)| {
+        let Ok(current) = session.lock() else { return false; };
+        navigator_objects::attachment(&current).as_ref() == Some(&scope.attachment)
+            && current.table_targets.resolve(table).ok().as_ref() == Some(&target)
+            && current.table_targets.ordinary_structure_schema(table, &target).as_deref()
+                == Some(scope.target.schema.as_str())
+    });
+    Ok((structure, fk_actions))
+}
+
+fn known_fk_action(raw: &str) -> Option<String> {
+    let rule = raw.trim();
+    ["NO ACTION", "RESTRICT", "CASCADE", "SET NULL", "SET DEFAULT"]
+        .iter().any(|action| rule.eq_ignore_ascii_case(action)).then(|| rule.to_owned())
+}
+
+#[cfg(test)]
+#[test]
+fn structure_fk_actions_leave_missing_and_unrecognized_rules_unknown() {
+    for unknown in ["", " ", "UNKNOWN", "NO_ACTION", "-"] {
+        assert_eq!(known_fk_action(unknown), None);
+    }
+    assert_eq!(known_fk_action("CASCADE").as_deref(), Some("CASCADE"));
+    assert_eq!(known_fk_action("NO ACTION").as_deref(), Some("NO ACTION"));
+    assert_eq!(known_fk_action("SET NULL").as_deref(), Some("SET NULL"));
+}
+
+fn foreign_key_spec(key: &datazen_driver_api::ForeignKeyInfo) -> datazen_ui_api::ForeignKeySpec {
+    datazen_ui_api::ForeignKeySpec {
+        name: key.name.clone(),
+        columns: key.columns.clone(),
+        target_table: key.referenced_table.clone(),
+        target_columns: key.referenced_columns.clone(),
+    }
 }
 
 async fn structure_with_ddl(
@@ -3166,12 +3232,7 @@ async fn structure_with_ddl(
         foreign_keys: schema
             .foreign_keys
             .iter()
-            .map(|key| datazen_ui_api::ForeignKeySpec {
-                name: key.name.clone(),
-                columns: key.columns.clone(),
-                target_table: key.referenced_table.clone(),
-                target_columns: key.referenced_columns.clone(),
-            })
+            .map(foreign_key_spec)
             .collect(),
     }
 }
@@ -6181,7 +6242,16 @@ impl DesktopAdapter for LiveAdapter {
         self.jobs.lock().expect("the job channel").send(job).is_ok()
     }
 
+    fn take_native_foreign_key_actions(
+        &mut self, request: &datazen_ui_api::NativeForeignKeyActionsRequest,
+    ) -> Option<Vec<datazen_ui_api::NativeForeignKeyActions>> {
+        let (issued, actions) = self.structure_fk_sidecars
+            .remove(&(request.generation, request.target.table.clone()))??;
+        (issued == *request).then_some(actions)
+    }
+
     fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
+        self.structure_fk_sidecars.clear();
         let answers = self.answers.lock().expect("the answer channel");
         let mut deliveries = Vec::new();
         while let Ok(answer) = answers.try_recv() {
@@ -6305,7 +6375,12 @@ impl DesktopAdapter for LiveAdapter {
                     generation,
                     table,
                     structure,
+                    fk_actions,
                 } => {
+                    // A duplicate consumes the slot instead of guessing
+                    // which of two answers it belongs to.
+                    self.structure_fk_sidecars.entry((generation, table.clone()))
+                        .and_modify(|sidecar| *sidecar = None).or_insert(fk_actions);
                     deliveries.push(AdapterDelivery::StructureRead {
                         generation,
                         table,
