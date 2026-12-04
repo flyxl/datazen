@@ -11804,7 +11804,7 @@
       "evidence": [
         "mac-new-folder-home-membership-ac2f1f4-published"
       ],
-      "notes": "已有发布版本的挂载测试验证主页分组和成员关系；无连接、连接中、错误、完整连接主页和窄窗布局仍未验收。 补充官方 d54433fc324f80855d7bb1310912a16fe6fc4199 的干净 Basic，Cloud Linux Native 浅色、合成 SQLite：960×640 和 1440×900 各有两项定向画面，共 8 个定向场景。真实路由验证连接横幅、名称、状态，主工作区 New Query、真实两表 ER、连接范围查询历史、未连接与已选中状态，以及第二连接的重连；首轮重连失败仅是测试定位器，修正后实际通过。未运行真实 KV，未覆盖完整 Recent 面板，也未完成与 React 连接主页的完整视觉对照；不关项。 0118354f5f2a17c62a7de114f3764591ddb524c1 的最终 Basic 回放补充仅限 Data Tab 上述工具栏／页脚与键盘路径，不扩大连接主页的 d544 验证范围，不视为整个 React 连接主页或完整桌面的等价验收。",
+      "notes": "已有发布版本的挂载测试验证主页分组和成员关系；无连接、连接中、错误、完整连接主页和窄窗布局仍未验收。 补充官方 d54433fc324f80855d7bb1310912a16fe6fc4199 的干净 Basic，Cloud Linux Native 浅色、合成 SQLite：960×640 和 1440×900 各有两项定向画面，共 8 个定向场景。真实路由验证连接横幅、名称、状态，主工作区 New Query、真实两表 ER、连接范围查询历史、未连接与已选中状态，以及第二连接的重连；首轮重连失败仅是测试定位器，修正后实际通过。未运行真实 KV，未覆盖完整 Recent 面板，也未完成与 React 连接主页的完整视觉对照；不关项。 0118354f5f2a17c62a7de114f3764591ddb524c1 的最终 Basic 回放补充仅限 Data Tab 上述工具栏／页脚与键盘路径，不扩大连接主页的 d544 验证范围，不视为整个 React 连接主页或完整桌面的等价验收。 补充 ca8a6ed8d3988f5c74def4a698eb0489c1fd30ef 的 Cloud Linux Native 浅色实测：960×640／1440×900 的连接横幅及 New Query 卡片与固定 React 配对几何一致；760 窄窗实测横幅随换行至 96.5pt，内容完整，卡片 94pt。原固定高度校验器仍记失败，同次实际树和画面离线复核通过，不计作新运行。真实指针及 New Query 的 Enter／ER 的 Space 通过，选中表优先、连接范围历史排除其他连接、断开边界及实际第二连接重连通过。凭证 SHA-256 c66dfcdc4d1934d33b64530bd1f669d937773ead63252b7d07e0fc8241a5f385，760 复核 SHA-256 8184503500b6b2b0c203e88d0b48fb38dce0ddaac54a5a7fadd15cf90b0b48a1。未验证历史预览、完整 Recent Panels 或整页等价，不关项。",
       "workstream": {
         "claim": {
           "owner": "connection-home-layout-light",
@@ -11924,7 +11924,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "",
+      "notes": "补充 ca8a6ed8d3988f5c74def4a698eb0489c1fd30ef 的 Cloud Linux Native 浅色实测：普通入口四个复合主键只读／可写切面，以及 960×640／1440×900 两个可写 ledger 配对切面通过。两个声明主键成员均正确，UNIQUE 不误作主键；现有 Add／Retype 能力门控保留。ledger 凭证 SHA-256 638a79cb77bba2493adb09bf604ef2e405a404076b8153658019d5f0e5fa2603。仅 Structure 布局与现有列值，不代表元数据字段完整等价，不关项。",
       "workstream": {
         "claim": {
           "owner": "connected-columns-layout-light",
@@ -12141,7 +12141,14 @@
         "linux-c2c4008-query-editor-idle-hint-default-and-saved-ctrl",
         "linux-e342931-query-editor-indent-two-spaces-undo-both"
       ],
-      "notes": "Linux 空白编辑器提示已实测默认 Ctrl+Enter、改绑 Ctrl+R；本证据不包含按键执行，也未覆盖完整编辑器、焦点、IME 或布局。 [开发进度，非验收] 2f51a26、6a59b81、840c457、8e19362：选择行、Home、垂直新增多光标和删除行已编译并发布。Mod+] 两空格缩进是独立源码候选 579287a，待编译。 50c942f：函数补全说明已编译并发布，不是参数提示。 [开发进度，非验收] Mod+] 两空格缩进后续已在 ef09410 编译发布，定向用例未跑。"
+      "notes": "Linux 空白编辑器提示已实测默认 Ctrl+Enter、改绑 Ctrl+R；本证据不包含按键执行，也未覆盖完整编辑器、焦点、IME 或布局。 [开发进度，非验收] 2f51a26、6a59b81、840c457、8e19362：选择行、Home、垂直新增多光标和删除行已编译并发布。Mod+] 两空格缩进是独立源码候选 579287a，待编译。 50c942f：函数补全说明已编译并发布，不是参数提示。 [开发进度，非验收] Mod+] 两空格缩进后续已在 ef09410 编译发布，定向用例未跑。",
+      "workstream": {
+        "claim": {
+          "owner": "query-toolbar-layout-light",
+          "scope": "Cloud Linux 浅色：仅对齐已连接查询工作区中实际挂载的 Query 工具栏视觉层级与图标，保留 Run／Format／Explain 等实际操作、焦点与权限，不加 RTL，不接管软换行／窄窗专项 QUERY.wrap、编辑器内部、结果区、驱动、QUERY.history／QUERY.run 或其他任务。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "QUERY.wrap",
