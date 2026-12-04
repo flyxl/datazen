@@ -1192,8 +1192,20 @@ fn table_page_size_control(
         })
         .build(&crate::ui::kit::kit(dark), layer)
         .h(32.0);
-    let select = crate::ui::dialog::focused_enter(select, KEY.to_owned(),
-        move |s: &mut crate::AppState, _| toggle(s));
+    let trigger_key = format!("{KEY}-trigger");
+    let select = select.on_key(move |s: &mut crate::AppState, event, tx| {
+        // The Select field appends "-trigger" to its control ID. Match that
+        // actual focused field even when Escape returned pointer-origin focus.
+        if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+            || tx.focused() != Some(trigger_key.as_str()) || s.table_page_size_picker.is_some()
+        {
+            return false;
+        }
+        if !tx.key_repeat() {
+            toggle(s);
+        }
+        true
+    });
     row().key("grid-page-size-readout").center_y().gap(4.0)
         .child(text(t("pagination.perPage")).font(label_style()).color(muted)).child(select)
 }
