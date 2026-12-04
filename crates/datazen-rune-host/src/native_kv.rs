@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver};
 use datazen_ui_api::native_kv::{
-    KvChange, KvCollectionEdit, KvDetail, KvPage, KvRead, KvReadKind, KvReply, KV_EDIT_MAX_BYTES,
+    KvChange, KvCollectionEdit, KvDetail, KvPage, KvRead, KvReadKind, KvReply, KvTool, KV_EDIT_MAX_BYTES,
     KV_TTL_MAX_SECONDS,
 };
 use serde::Deserialize;
@@ -26,10 +26,14 @@ pub(super) struct KvSessionState {
     pub cluster: bool,
     pub monitor: Option<String>,
     pub subscription: Option<String>,
-    search: Option<tools::Search>,
+    pub(super) search: Option<super::native_kv_string_search::LegacySearch>,
+    pub(super) string_search_standalone: bool,
+    pub(super) string_search: super::native_kv_string_search::Gate,
 }
 
 impl KvSessionState {
+    pub(super) fn legacy_search_active(&self) -> bool { self.search.is_some() }
+
     pub fn new(db: u32, databases: Vec<u32>, cluster: bool) -> Self {
         Self {
             db,
@@ -162,7 +166,11 @@ fn redis_form_nodes(input: &str) -> Result<Vec<String>, String> {
 pub(super) async fn release(previous: LiveSession) {
     if previous.kv.is_some() {
         if let (Some(driver), Some(handle)) = (previous.driver, previous.handle) {
-            tools::stop_owned(driver.as_ref(), &handle, previous.kv_state).await;
+            let mut state = previous.kv_state;
+            super::native_kv_string_search::close_slot(
+                driver.as_ref(), &handle, std::mem::take(&mut state.string_search),
+            ).await;
+            tools::stop_owned(driver.as_ref(), &handle, state).await;
             let _ = driver.disconnect(handle).await;
         }
     }
@@ -264,6 +272,19 @@ pub(super) async fn read(
             .await
             .map(KvReply::Detail),
         KvReadKind::Edit { key, change } => edit(driver.as_ref(), &handle, db, key, change).await,
+        KvReadKind::Tool(op @ (KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop)) => {
+            let output = super::native_kv_string_search::run_legacy(
+                live, request, db, op, driver, handle,
+            ).await?;
+            let output = match output {
+                Some((more, data)) => {
+                    let prefix = if more { "More batches are available." } else { "Value search finished." };
+                    format!("{prefix}\n{}", tools::json_output(&data))
+                }
+                None => "Value search stopped.".into(),
+            };
+            Ok(KvReply::Tool(output))
+        }
         KvReadKind::Tool(op) => tools::run(
             live,
             driver.as_ref(),

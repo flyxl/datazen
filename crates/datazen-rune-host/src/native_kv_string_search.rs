@@ -1,0 +1,802 @@
+//! One physical search slot shared with the legacy tools lane. A painted pane
+//! has no authority: only the active, monotonically attached controller route
+//! can admit a left request. Driver task IDs never cross the UI boundary.
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverError};
+use datazen_ui_api::{
+    NativeKvStringSearchAction as Action, NativeKvStringSearchBatch as Batch,
+    NativeKvStringSearchError as Error, NativeKvStringSearchHit as Hit,
+    NativeKvStringSearchOutcome as Outcome, NativeKvStringSearchOwner as Owner,
+    NativeKvStringSearchReply as Reply, NativeKvStringSearchRequest as Request,
+};
+use datazen_ui_api::native_kv::{KvRead, KvTool};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::LiveSession;
+
+const MAX_KEYS: u64 = 2048;
+const BYTE_BUDGET: u64 = 524288;
+const PEEK: u64 = 4096;
+const COUNT: u64 = 64;
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Default)]
+pub(super) struct Gate {
+    owner: Option<Owner>,
+    last_epoch: Option<u64>,
+    last_request: u64,
+    sequence: u64,
+    active: Option<Slot>,
+    legacy_inflight: bool,
+    quarantined: Option<bool>,
+}
+
+struct Slot {
+    owner: Owner,
+    lease: u64,
+    query: String,
+    continued: bool,
+    pending: Option<u64>,
+    retired: bool,
+    task: Option<String>,
+    cursor: u64,
+    scanned: u64,
+}
+
+pub(super) enum Work {
+    Scan { lease: u64 },
+    Retire { lease: u64, reply: Reply },
+}
+pub(super) enum Admission {
+    Ready(Reply),
+    Work(Work),
+}
+
+impl Gate {
+    pub(super) fn begin_legacy(&mut self) -> Result<()> {
+        if let Some(permission_denied) = self.quarantined { return Err(Error::Quarantined { permission_denied }); }
+        if self.active.is_some() || self.legacy_inflight { return Err(Error::Busy); }
+        self.legacy_inflight = true;
+        Ok(())
+    }
+
+    fn admit(&mut self, request: &Request, legacy_active: bool) -> Result<Admission> {
+        if request.request_id == 0 {
+            return Err(Error::Invalid);
+        }
+        if matches!(&request.action, Action::Attach) {
+            if self.last_epoch.is_some_and(|epoch| request.owner.view_epoch <= epoch)
+                || self.owner.is_some()
+            {
+                return Err(Error::Stale);
+            }
+            self.owner = Some(request.owner.clone());
+            self.last_epoch = Some(request.owner.view_epoch);
+            self.last_request = request.request_id;
+            return Ok(Admission::Ready(Reply::Attached));
+        }
+        if self.owner.as_ref() != Some(&request.owner) || request.request_id <= self.last_request {
+            return Err(Error::Stale);
+        }
+        self.last_request = request.request_id;
+        match &request.action {
+            Action::Attach => unreachable!(),
+            Action::Retire => {
+                self.owner = None;
+                let Some(slot) = self.active.as_mut().filter(|s| s.owner == request.owner) else {
+                    return Ok(Admission::Ready(Reply::Retired));
+                };
+                slot.retired = true;
+                Ok(Admission::Work(Work::Retire { lease: slot.lease, reply: Reply::Retired }))
+            }
+            Action::Cancel { lease } => {
+                let Some(slot) = self.active.as_mut().filter(|s| s.owner == request.owner && !s.retired) else {
+                    return Err(Error::Stale);
+                };
+                if *lease != Some(slot.lease)
+                    && !(lease.is_none() && !slot.continued)
+                {
+                    return Err(Error::Stale);
+                }
+                slot.retired = true;
+                Ok(Admission::Work(Work::Retire { lease: slot.lease, reply: Reply::Cancelled }))
+            }
+            Action::Start { query } => {
+                let query = query.trim();
+                if query.is_empty() || query.len() > 256 { return Err(Error::Invalid); }
+                if let Some(permission_denied) = self.quarantined { return Err(Error::Quarantined { permission_denied }); }
+                if legacy_active || self.legacy_inflight || self.active.is_some() { return Err(Error::Busy); }
+                self.sequence = self.sequence.checked_add(1).ok_or(Error::Unavailable)?;
+                self.active = Some(Slot {
+                    owner: request.owner.clone(), lease: self.sequence, query: query.to_owned(),
+                    continued: false, pending: Some(request.request_id), retired: false, task: None, cursor: 0, scanned: 0,
+                });
+                Ok(Admission::Work(Work::Scan { lease: self.sequence }))
+            }
+            Action::Next { lease } => {
+                if let Some(permission_denied) = self.quarantined { return Err(Error::Quarantined { permission_denied }); }
+                let Some(slot) = self.active.as_mut().filter(|s|
+                    s.lease == *lease && s.owner == request.owner && !s.retired)
+                else { return Err(Error::Stale); };
+                if slot.pending.is_some() { return Err(Error::Busy); }
+                if slot.task.is_none() || slot.cursor == 0 { return Err(Error::Stale); }
+                slot.continued = true;
+                slot.pending = Some(request.request_id);
+                Ok(Admission::Work(Work::Scan { lease: *lease }))
+            }
+        }
+    }
+}
+
+/// Resolve against the true live Redis session, not the claimed DB string.
+fn session_owner(session: &LiveSession, owner: &Owner) -> bool {
+    session.connection.as_deref() == Some(owner.connection_id.as_str())
+        && session.kv == Some((datazen_ui_api::native_kv::NativeKvDriver::Redis, owner.session_generation))
+        && session.kv_state.databases.contains(&owner.db_index)
+}
+
+pub(super) fn admit(live: &Mutex<LiveSession>, request: &Request) -> Result<Admission> {
+    let mut session = live.lock().map_err(|_| Error::Unavailable)?;
+    if !session_owner(&session, &request.owner) { return Err(Error::Stale); }
+    if !session.kv_state.string_search_standalone { return Err(Error::Unavailable); }
+    if request.owner.pane_id.is_empty() || request.owner.pane_id.len() > 128
+        || request.owner.pane_id.chars().any(char::is_control)
+    {
+        return Err(Error::Invalid);
+    }
+    let legacy_active = session.kv_state.legacy_search_active();
+    session.kv_state.string_search.admit(request, legacy_active)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DriverBatch {
+    task_id: String,
+    cursor: u64,
+    scanned_keys: u64,
+    done: bool,
+    limit_hit: bool,
+    cancelled: bool,
+    matched: Vec<DriverHit>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DriverHit { key: String, preview: String, matched_in: String }
+
+impl DriverBatch {
+    fn outcome(&self) -> Result<Outcome> {
+        if self.task_id.is_empty() || self.task_id.len() > 128
+            || self.matched.iter().any(|h| h.matched_in != "value" || h.preview.len() > 512)
+            || self.matched.len() as u64 > self.scanned_keys
+            || (self.cancelled && (self.cursor != 0 || self.limit_hit))
+            || (!self.cancelled && self.done != (self.cursor == 0))
+        {
+            return Err(Error::Failed("Redis returned an invalid search batch.".into()));
+        }
+        Ok(if self.cancelled { Outcome::Cancelled } else if self.limit_hit { Outcome::Limit }
+            else if self.done { Outcome::Complete } else { Outcome::More })
+    }
+}
+
+async fn command(driver: &dyn DatabaseDriver, handle: &ConnectionHandle, name: &'static str, args: Value) -> Result<Value> {
+    tokio::time::timeout(Duration::from_secs(8), driver.execute_command(handle, name, args))
+        .await.map_err(|_| Error::Failed("Redis search request timed out.".into()))?
+        .map(|result| result.data)
+        .map_err(|err| match err {
+            DriverError::AuthenticationFailed(_) => Error::PermissionDenied,
+            DriverError::QueryFailed(message)
+                if message.split(|c: char| !c.is_ascii_alphabetic()).any(|word| matches!(word, "NOPERM" | "NOAUTH" | "NoPermission" | "AuthenticationRequired")) =>
+                    Error::PermissionDenied,
+            _ => Error::Failed("Redis value search failed.".into()),
+        })
+}
+
+struct Route {
+    port: Port,
+    handle: ConnectionHandle,
+}
+enum Port {
+    Driver(Arc<dyn DatabaseDriver>),
+    #[cfg(test)]
+    Recorder(Box<dyn Fn(&'static str, Value) -> Result<Value> + Send + Sync>),
+}
+impl Route {
+    fn current(&self, session: &LiveSession, who: &Owner) -> bool {
+        session_owner(session, who)
+            && session.handle.as_ref().is_some_and(|h|
+                h.id == self.handle.id && h.pool_id == self.handle.pool_id)
+    }
+    async fn submit(&self, name: &'static str, args: Value) -> Result<Value> {
+        match &self.port {
+            Port::Driver(driver) => command(driver.as_ref(), &self.handle, name, args).await,
+            #[cfg(test)]
+            Port::Recorder(record) => record(name, args),
+        }
+    }
+    async fn abort(&self, task: &str) -> Result<()> {
+        let value = self.submit("scan_abort", json!({"taskId":task})).await?;
+        if value["aborted"].as_bool() == Some(true) { Ok(()) }
+        else { Err(Error::Unavailable) }
+    }
+}
+
+pub(super) async fn run(live: &Mutex<LiveSession>, request: &Request, work: Work) -> Result<Reply> {
+    let route = {
+        let session = live.lock().map_err(|_| Error::Unavailable)?;
+        if !session_owner(&session, &request.owner) { return Err(Error::Stale); }
+        Route { port: Port::Driver(session.driver.clone().ok_or(Error::Unavailable)?),
+                handle: session.handle.clone().ok_or(Error::Unavailable)? }
+    };
+    run_route(live, request, work, &route).await
+}
+
+async fn run_route(live: &Mutex<LiveSession>, request: &Request, work: Work, route: &Route) -> Result<Reply> {
+    let lease = match work {
+        Work::Retire { lease, reply } => {
+            retire(live, route, &request.owner, lease).await?;
+            return Ok(reply);
+        }
+        Work::Scan { lease } => lease,
+    };
+    let payload = {
+        let mut session = live.lock().map_err(|_| Error::Unavailable)?;
+        if !route.current(&session, &request.owner) { return Err(Error::Stale); }
+        let gate = &mut session.kv_state.string_search;
+        let current = gate.owner.as_ref() == Some(&request.owner);
+        let slot = gate.active.as_mut().filter(|s| s.lease == lease && s.owner == request.owner
+            && s.pending == Some(request.request_id)).ok_or(Error::Stale)?;
+        if current && !slot.retired {
+            Some((slot.task.clone(), slot.scanned, json!({
+                "dbIndex":slot.owner.db_index, "query":slot.query, "pattern":"*", "mode":"value",
+                "taskId":slot.task, "cursor":slot.cursor, "maxKeys":MAX_KEYS,
+                "byteBudget":BYTE_BUDGET, "perValuePeek":PEEK, "count":COUNT,
+            })))
+        } else {
+            // This reserved dispatch never started. A previous known task
+            // still has to be aborted; no task implies no command ever ran.
+            slot.pending = None;
+            None
+        }
+    };
+    let Some((expected_task, old_scanned, args)) = payload else {
+        retire(live, route, &request.owner, lease).await?;
+        return Err(Error::Stale);
+    };
+    let result = route.submit("scan_values", args).await
+        .and_then(|value| serde_json::from_value::<DriverBatch>(value)
+            .map_err(|_| Error::Failed("Redis returned an invalid search batch.".into())))
+        .and_then(|batch| {
+            let outcome = batch.outcome()?;
+            if batch.scanned_keys < old_scanned
+                || expected_task.as_ref().is_some_and(|id| id != &batch.task_id)
+            {
+                return Err(Error::Failed("Redis returned a mismatched search batch.".into()));
+            }
+            Ok((batch, outcome))
+        });
+    let needs_retire = {
+        let mut session = live.lock().map_err(|_| Error::Unavailable)?;
+        if !route.current(&session, &request.owner) { return Err(Error::Stale); }
+        let gate = &mut session.kv_state.string_search;
+        let still_attached = gate.owner.as_ref() == Some(&request.owner);
+        let slot = gate.active.as_mut().filter(|s| s.lease == lease && s.owner == request.owner
+            && s.pending == Some(request.request_id)).ok_or(Error::Stale)?;
+        slot.pending = None;
+        match result {
+            Ok((batch, outcome)) => {
+                slot.task = Some(batch.task_id);
+                slot.cursor = batch.cursor;
+                slot.scanned = batch.scanned_keys;
+                let display = still_attached && !slot.retired;
+                if outcome == Outcome::More && !display {
+                    slot.retired = true;
+                } else if outcome != Outcome::More {
+                    gate.active = None;
+                }
+                if display {
+                    return Ok(Reply::Batch(Batch { lease, scanned_keys: batch.scanned_keys, outcome,
+                        hits: batch.matched.into_iter().map(|h| Hit { key: h.key, preview: h.preview }).collect() }));
+                }
+                if outcome != Outcome::More { return Err(Error::Stale); }
+                Ok(())
+            }
+            Err(err) => {
+                // Failed first reply may have registered a task before IO. No
+                // token is available, so prohibit either owner until reconnect.
+                if slot.task.is_none() {
+                    let permission_denied = err == Error::PermissionDenied;
+                    gate.quarantined = Some(permission_denied);
+                    gate.active = None;
+                    return Err(Error::Quarantined { permission_denied });
+                }
+                slot.retired = true;
+                Err(err)
+            }
+        }
+    };
+    let cleanup = retire(live, route, &request.owner, lease).await;
+    match needs_retire {
+        Err(err) => {
+            if cleanup.is_err() {
+                let mut session = live.lock().map_err(|_| Error::Unavailable)?;
+                if !route.current(&session, &request.owner) { return Err(Error::Stale); }
+                let gate = &mut session.kv_state.string_search;
+                if let Some(denied) = &mut gate.quarantined {
+                    *denied |= err == Error::PermissionDenied;
+                    return Err(Error::Quarantined { permission_denied: *denied });
+                }
+                cleanup?;
+            }
+            Err(err)
+        }
+        Ok(()) => { cleanup?; Err(Error::Stale) }
+    }
+}
+
+async fn retire(live: &Mutex<LiveSession>, route: &Route, who: &Owner, lease: u64) -> Result<()> {
+    let task = {
+        let mut session = live.lock().map_err(|_| Error::Unavailable)?;
+        if !route.current(&session, who) { return Err(Error::Stale); }
+        let gate = &mut session.kv_state.string_search;
+        if let Some(permission_denied) = gate.quarantined { return Err(Error::Quarantined { permission_denied }); }
+        let Some(slot) = gate.active.as_ref().filter(|s| s.lease == lease && &s.owner == who) else { return Ok(()); };
+        if !slot.retired || slot.pending.is_some() { return Err(Error::Busy); }
+        match slot.task.clone() {
+            Some(task) => task,
+            None => { gate.active = None; return Ok(()); }
+        }
+    };
+    let done = route.abort(&task).await;
+    let mut session = live.lock().map_err(|_| Error::Unavailable)?;
+    if !route.current(&session, who) { return Err(Error::Stale); }
+    let gate = &mut session.kv_state.string_search;
+    if !gate.active.as_ref().is_some_and(|s| s.lease == lease && &s.owner == who
+        && s.retired && s.task.as_deref() == Some(task.as_str()))
+    { return Err(Error::Stale); }
+    match done {
+        Ok(()) => { gate.active = None; Ok(()) }
+        Err(error) => {
+            let permission_denied = error == Error::PermissionDenied;
+            gate.quarantined = Some(permission_denied);
+            Err(Error::Quarantined { permission_denied })
+        }
+    }
+}
+
+/// The right panel retains one displayed batch at a time. Never keep a
+/// failed cursor eligible for a second SCAN; only a validated More reply
+/// reconstructs this private continuation.
+pub(super) struct LegacySearch {
+    db: u32,
+    query: String,
+    pattern: String,
+    task: String,
+    cursor: u64,
+    scanned: u64,
+}
+impl LegacySearch {
+    pub(super) fn into_task(self) -> String { self.task }
+}
+
+fn legacy_current(session: &LiveSession, request: &KvRead, db: u32, route: &Route) -> bool {
+    session.connection.as_deref() == Some(request.connection_id.as_str())
+        && session.kv.map(|(_, generation)| generation) == Some(request.session_generation)
+        && session.kv_state.databases.contains(&db)
+        && session.handle.as_ref().is_some_and(|handle|
+            handle.id == route.handle.id && handle.pool_id == route.handle.pool_id)
+}
+
+fn legacy_error(error: Error) -> String {
+    match error {
+        Error::Busy => "Another Redis value search owns this session.".into(),
+        Error::Stale => "This Redis search no longer owns the active session.".into(),
+        Error::PermissionDenied => "Redis denied permission to read values.".into(),
+        Error::Unavailable | Error::Quarantined { permission_denied: false } =>
+            "Redis search is unavailable. Reconnect before retrying.".into(),
+        Error::Quarantined { permission_denied: true } =>
+            "Redis denied permission to read values. Reconnect before retrying.".into(),
+        Error::Invalid => "Enter a value substring of at most 256 bytes.".into(),
+        Error::Failed(message) => message,
+    }
+}
+
+pub(super) async fn run_legacy(
+    live: &Mutex<LiveSession>, request: &KvRead, db: u32, op: &KvTool,
+    driver: Arc<dyn DatabaseDriver>, handle: ConnectionHandle,
+) -> std::result::Result<Option<(bool, Value)>, String> {
+    let route = Route { port: Port::Driver(driver), handle };
+    run_legacy_route(live, request, db, op, &route).await.map_err(legacy_error)
+}
+
+async fn run_legacy_route(
+    live: &Mutex<LiveSession>, request: &KvRead, db: u32, op: &KvTool, route: &Route,
+) -> Result<Option<(bool, Value)>> {
+    if let KvTool::SearchStart { query, pattern } = op {
+        if query.trim().is_empty() || query.len() > 256 || pattern.len() > 512 {
+            return Err(Error::Invalid);
+        }
+    }
+    if !matches!(op, KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop) {
+        return Err(Error::Invalid);
+    }
+    let prior = {
+        let mut session = live.lock().map_err(|_| Error::Unavailable)?;
+        if !legacy_current(&session, request, db, route) { return Err(Error::Stale); }
+        let state = &mut session.kv_state;
+        if state.search.as_ref().is_some_and(|search| search.db != db) {
+            return Err(Error::Failed("Switch back to the search's logical database first.".into()));
+        }
+        state.string_search.begin_legacy()?;
+        state.search.take()
+    };
+
+    // In flight is held through the actual command and any exact cleanup.
+    // Error tuples carry whether cleanup was absent/ambiguous, requiring a
+    // quarantined handle even though the old cursor has already been dropped.
+    let outcome: std::result::Result<_, (Error, bool)> = async {
+        let (query, pattern, token, cursor, scanned) = match op {
+            KvTool::SearchStop => {
+                if let Some(old) = prior {
+                    route.abort(&old.task).await.map_err(|err| (err, true))?;
+                }
+                return Ok((None, None));
+            }
+            KvTool::SearchStart { query, pattern } => {
+                if let Some(old) = prior {
+                    route.abort(&old.task).await.map_err(|err| (err, true))?;
+                }
+                (query.clone(), pattern.clone(), None, 0, 0)
+            }
+            KvTool::SearchNext => {
+                let old = prior.ok_or((Error::Failed("No further value-search results.".into()), false))?;
+                (old.query, old.pattern, Some(old.task), old.cursor, old.scanned)
+            }
+            _ => unreachable!(),
+        };
+        let raw = route.submit("scan_values", json!({
+            "dbIndex":db, "query":query, "pattern":pattern, "mode":"value",
+            "taskId":token, "cursor":cursor, "maxKeys":MAX_KEYS,
+            "byteBudget":BYTE_BUDGET, "perValuePeek":PEEK, "count":COUNT,
+        })).await;
+        let decoded = raw.and_then(|raw| {
+            let batch = serde_json::from_value::<DriverBatch>(raw.clone())
+                .map_err(|_| Error::Failed("Redis returned an invalid search batch.".into()))?;
+            let outcome = batch.outcome()?;
+            if batch.scanned_keys < scanned || token.as_ref().is_some_and(|id| id != &batch.task_id) {
+                return Err(Error::Failed("Redis returned a mismatched search batch.".into()));
+            }
+            Ok((raw, batch, outcome))
+        });
+        match decoded {
+            Ok((raw, batch, outcome)) => {
+                let more = outcome == Outcome::More;
+                let next = more.then_some(LegacySearch {
+                    db, query, pattern, task: batch.task_id, cursor: batch.cursor, scanned: batch.scanned_keys,
+                });
+                Ok((Some((more, raw)), next))
+            }
+            Err(err) => {
+                // Never use a token from a failed/malformed/mismatched reply.
+                // Clean up only the exact pre-existing token. No token, or no
+                // boolean true abort acknowledgement, requires reconnect.
+                let quarantined = match token {
+                    Some(task) => route.abort(&task).await.is_err(),
+                    None => true,
+                };
+                Err((err, quarantined))
+            }
+        }
+    }.await;
+
+    let mut session = live.lock().map_err(|_| Error::Unavailable)?;
+    if !legacy_current(&session, request, db, route) { return Err(Error::Stale); }
+    let state = &mut session.kv_state;
+    state.string_search.legacy_inflight = false;
+    match outcome {
+        Ok((reply, next)) => { state.search = next; Ok(reply) }
+        Err((err, quarantined)) => {
+            if quarantined {
+                let permission_denied = err == Error::PermissionDenied;
+                state.string_search.quarantined = Some(permission_denied);
+                Err(Error::Quarantined { permission_denied })
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+pub(super) async fn close_slot(driver: &dyn DatabaseDriver, handle: &ConnectionHandle, gate: Gate) {
+    if let Some(task) = gate.active.and_then(|s| s.task) {
+        let _ = command(driver, handle, "scan_abort", json!({"taskId":task})).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env() -> Arc<Mutex<LiveSession>> {
+        let mut session = LiveSession::default();
+        session.connection = Some("owned".into());
+        session.kv = Some((datazen_ui_api::native_kv::NativeKvDriver::Redis, 7));
+        session.handle = Some(handle());
+        session.kv_state.databases = vec![0, 2];
+        session.kv_state.string_search_standalone = true;
+        Arc::new(Mutex::new(session))
+    }
+    fn handle() -> ConnectionHandle { ConnectionHandle { id: "h".into(), pool_id: "p".into() } }
+    fn owner(db: u32, epoch: u64) -> Owner {
+        Owner { connection_id: "owned".into(), session_generation: 7, db_index: db,
+            pane_id: format!("pane-{epoch}"), view_epoch: epoch }
+    }
+    fn req(owner: &Owner, id: u64, action: Action) -> Request {
+        Request { owner: owner.clone(), request_id: id, action }
+    }
+    fn start() -> Action { Action::Start { query: "nEeDlE".into() } }
+    fn ready(r: Result<Admission>) -> Reply {
+        match r { Ok(Admission::Ready(reply)) => reply, _ => panic!("expected immediate reply") }
+    }
+    fn work(r: Result<Admission>) -> Work {
+        match r { Ok(Admission::Work(work)) => work, _ => panic!("expected reserved work") }
+    }
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap()
+    }
+    fn batch(id: &str, cursor: u64, key: &str) -> Value {
+        json!({"taskId":id,"cursor":cursor,"scannedKeys":1,"done":cursor==0,
+               "limitHit":false,"cancelled":false,
+               "matched":[{"key":key,"preview":"nEeDlE","matchedIn":"value"}]})
+    }
+
+    #[test]
+    fn unknown_first_id_retirement_blocks_b_until_exact_abort_of_a() {
+        let live = env(); let a = owner(0, 1); let b = owner(2, 2);
+        assert_eq!(ready(admit(&live, &req(&a, 1, Action::Attach))), Reply::Attached);
+        let request_a = req(&a, 2, start());
+        let first_a = work(admit(&live, &request_a));
+        let during = live.clone(); let old = a.clone(); let new = b.clone();
+        let trace = Arc::new(Mutex::new(Vec::new()));
+        let recorder = trace.clone();
+        let route = Route { handle: handle(), port: Port::Recorder(Box::new(move |cmd, args| {
+            recorder.lock().unwrap().push((cmd, args.clone()));
+            if cmd == "scan_abort" {
+                assert_eq!(args, json!({"taskId":"task-a"}));
+                assert!(matches!(admit(&during, &req(&new, 4, start())), Err(Error::Busy)));
+                return Ok(json!({"aborted":true}));
+            }
+            assert_eq!(cmd, "scan_values");
+            if args["dbIndex"] == 0 {
+                assert!(args["taskId"].is_null());
+                let _queued = work(admit(&during, &req(&old, 3, Action::Retire)));
+                assert_eq!(ready(admit(&during, &req(&new, 1, Action::Attach))), Reply::Attached);
+                assert!(matches!(admit(&during, &req(&new, 2, start())), Err(Error::Busy)));
+                assert!(matches!(admit(&during, &req(&old, 4, Action::Next { lease: 1 })), Err(Error::Stale)));
+                return Ok(batch("task-a", 19, "old-hit"));
+            }
+            assert_eq!(args["dbIndex"], 2);
+            assert!(args["taskId"].is_null());
+            Ok(batch("task-b", 0, "db2-hit"))
+        })) };
+        let rt = runtime();
+        assert_eq!(rt.block_on(run_route(&live, &request_a, first_a, &route)), Err(Error::Stale));
+        let request_b = req(&b, 5, start());
+        let second = work(admit(&live, &request_b));
+        let Reply::Batch(batch) = rt.block_on(run_route(&live, &request_b, second, &route)).unwrap()
+            else { panic!("expected real B batch"); };
+        assert_eq!(batch.outcome, Outcome::Complete); assert_eq!(batch.hits[0].key, "db2-hit");
+        let trace = trace.lock().unwrap();
+        assert_eq!(trace.iter().map(|(cmd, _)| *cmd).collect::<Vec<_>>(),
+                   ["scan_values", "scan_abort", "scan_values"]);
+    }
+
+    #[test]
+    fn known_cancel_never_aborts_b_and_legacy_contends() {
+        let live = env(); let a = owner(0, 1); let b = owner(2, 2);
+        ready(admit(&live, &req(&a, 1, Action::Attach)));
+        live.lock().unwrap().kv_state.string_search.legacy_inflight = true;
+        assert!(matches!(admit(&live, &req(&a, 2, start())), Err(Error::Busy)));
+        live.lock().unwrap().kv_state.string_search.legacy_inflight = false;
+        let events = Arc::new(Mutex::new(Vec::new())); let sent = events.clone();
+        let route = Route { handle: handle(), port: Port::Recorder(Box::new(move |cmd, args| {
+            sent.lock().unwrap().push((cmd, args.clone()));
+            if cmd == "scan_abort" {
+                assert_eq!(args, json!({"taskId":"task-a"}));
+                return Ok(json!({"aborted":true}));
+            }
+            if args["dbIndex"] == 0 { Ok(batch("task-a", 22, "a")) } else { Ok(batch("task-b", 0, "b")) }
+        })) };
+        let rt = runtime(); let ra = req(&a, 3, start()); let wa = work(admit(&live, &ra));
+        let Reply::Batch(a_batch) = rt.block_on(run_route(&live, &ra, wa, &route)).unwrap()
+            else { panic!("expected search batch"); };
+        assert_eq!(live.lock().unwrap().kv_state.string_search.begin_legacy(), Err(Error::Busy));
+        assert!(matches!(admit(&live, &req(&a, 4, Action::Next { lease: a_batch.lease+1 })), Err(Error::Stale)));
+        let cancel = req(&a, 5, Action::Cancel { lease: Some(a_batch.lease) });
+        let w = work(admit(&live, &cancel));
+        let _also_retire = work(admit(&live, &req(&a, 6, Action::Retire)));
+        ready(admit(&live, &req(&b, 1, Action::Attach)));
+        assert!(matches!(admit(&live, &req(&b, 2, start())), Err(Error::Busy)));
+        assert_eq!(rt.block_on(run_route(&live, &cancel, w, &route)), Ok(Reply::Cancelled));
+        let rb = req(&b, 3, start()); let wb = work(admit(&live, &rb));
+        assert!(matches!(admit(&live, &req(&a, 7, Action::Cancel { lease: Some(a_batch.lease) })), Err(Error::Stale)));
+        assert!(matches!(rt.block_on(run_route(&live, &rb, wb, &route)), Ok(Reply::Batch(Batch { outcome: Outcome::Complete, .. }))));
+        assert_eq!(events.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn unknown_token_error_quarantines_instead_of_using_unconditional_abort() {
+        let live=env(); let a=owner(0,1); let b=owner(2,2);
+        ready(admit(&live,&req(&a,1,Action::Attach)));
+        let r=req(&a,2,start()); let w=work(admit(&live,&r));
+        let route=Route { handle:handle(),port:Port::Recorder(Box::new(|cmd,_| {
+            assert_eq!(cmd,"scan_values"); Err(Error::PermissionDenied)
+        })) };
+        assert_eq!(runtime().block_on(run_route(&live,&r,w,&route)),
+                   Err(Error::Quarantined { permission_denied: true }));
+        ready(admit(&live,&req(&a,3,Action::Retire)));
+        ready(admit(&live,&req(&b,1,Action::Attach)));
+        assert!(matches!(admit(&live,&req(&b,2,start())),Err(Error::Quarantined { permission_denied: true })));
+    }
+    #[test]
+    fn continuation_uses_only_the_owned_driver_token_and_limit_is_not_empty_success() {
+        let live = env(); let a = owner(0, 1);
+        ready(admit(&live, &req(&a, 1, Action::Attach)));
+        let trace = Arc::new(Mutex::new(Vec::new())); let recorder = trace.clone();
+        let route = Route { handle: handle(), port: Port::Recorder(Box::new(move |cmd, args| {
+            assert_eq!(cmd, "scan_values");
+            assert_eq!(args["maxKeys"], MAX_KEYS);
+            assert_eq!(args["byteBudget"], BYTE_BUDGET);
+            assert_eq!(args["perValuePeek"], PEEK);
+            let mut seen = recorder.lock().unwrap();
+            seen.push(args.clone());
+            if seen.len() == 1 {
+                assert!(args["taskId"].is_null());
+                assert_eq!(args["cursor"], 0);
+                return Ok(batch("task-a", 33, "first"));
+            }
+            assert_eq!(args["taskId"], "task-a");
+            assert_eq!(args["cursor"], 33);
+            Ok(json!({"taskId":"task-a","cursor":78,"scannedKeys":200,
+                      "done":false,"limitHit":true,"cancelled":false,"matched":[]}))
+        })) };
+        let rt = runtime();
+        let first = req(&a, 2, start()); let w = work(admit(&live, &first));
+        let Reply::Batch(first) = rt.block_on(run_route(&live, &first, w, &route)).unwrap()
+            else { panic!("expected search batch"); };
+        assert_eq!(first.outcome, Outcome::More);
+        let next = req(&a, 3, Action::Next { lease: first.lease });
+        let w = work(admit(&live, &next));
+        let Reply::Batch(last) = rt.block_on(run_route(&live, &next, w, &route)).unwrap()
+            else { panic!("expected search limit"); };
+        assert_eq!(last.outcome, Outcome::Limit);
+        assert!(last.hits.is_empty());
+        assert_eq!(last.scanned_keys, 200);
+        assert!(matches!(admit(&live, &req(&a, 4, Action::Next { lease: first.lease })), Err(Error::Stale)));
+        assert_eq!(trace.lock().unwrap().len(), 2);
+    }
+
+    fn right_request(id: u64) -> KvRead {
+        KvRead { connection_id: "owned".into(), session_generation: 7,
+            request_id: id, db_index: Some(0),
+            kind: datazen_ui_api::native_kv::KvReadKind::Tool(KvTool::SearchNext) }
+    }
+
+    #[test]
+    fn legacy_failed_next_drops_cursor_and_only_aborts_exact_original_token() {
+        for issue in ["wrong", "missing", "timeout", "error"] {
+            for ack in [json!(true), json!(false), json!("true")] {
+                let live = env(); let a = owner(0, 1);
+                ready(admit(&live, &req(&a, 1, Action::Attach)));
+                let trace = Arc::new(Mutex::new(Vec::new()));
+                let recorded = trace.clone();
+                let acknowledged = ack.as_bool() == Some(true);
+                let route = Route { handle: handle(), port: Port::Recorder(Box::new(move |cmd, args| {
+                    let mut events = recorded.lock().unwrap();
+                    events.push((cmd, args.clone()));
+                    match (cmd, events.len()) {
+                        ("scan_values", 1) => Ok(batch("original", 19, "first")),
+                        ("scan_values", 2) => {
+                            assert_eq!(args["taskId"], "original");
+                            assert_eq!(args["cursor"], 19);
+                            match issue {
+                                "wrong" => Ok(batch("replacement", 0, "not-owned")),
+                                "missing" => {
+                                    let mut value = batch("original", 0, "invalid");
+                                    value.as_object_mut().unwrap().remove("taskId");
+                                    Ok(value)
+                                }
+                                "timeout" => Err(Error::Failed("Redis search request timed out.".into())),
+                                _ => Err(Error::PermissionDenied),
+                            }
+                        }
+                        ("scan_abort", 3) => {
+                            assert_eq!(args, json!({"taskId":"original"}));
+                            Ok(json!({"aborted":ack.clone()}))
+                        }
+                        _ => panic!("a stale right cursor dispatched after error"),
+                    }
+                })) };
+                let rt = runtime();
+                let right_start = KvTool::SearchStart { query: "needle".into(), pattern: "*".into() };
+                assert!(matches!(rt.block_on(run_legacy_route(&live, &right_request(1), 0, &right_start, &route)),
+                    Ok(Some((true, _)))));
+                let result = rt.block_on(run_legacy_route(&live, &right_request(2), 0, &KvTool::SearchNext, &route));
+                if acknowledged {
+                    assert!(matches!(result, Err(Error::Failed(_)|Error::PermissionDenied)));
+                } else {
+                    assert_eq!(result, Err(Error::Quarantined { permission_denied: issue == "error" }));
+                    assert!(matches!(admit(&live, &req(&a, 2, start())), Err(Error::Quarantined { .. })));
+                }
+                assert!(rt.block_on(run_legacy_route(&live, &right_request(3), 0, &KvTool::SearchNext, &route)).is_err());
+                assert_eq!(trace.lock().unwrap().len(), 3);
+            }
+        }
+    }
+
+
+    #[test]
+    fn cancelled_driver_terminal_accepts_either_done_bit_without_abort() {
+        for done in [true, false] {
+            let live = env(); let a = owner(0,1);
+            ready(admit(&live,&req(&a,1,Action::Attach)));
+            let first = req(&a,2,start()); let w = work(admit(&live,&first));
+            let route = Route { handle: handle(), port: Port::Recorder(Box::new(move |cmd, _| {
+                assert_eq!(cmd,"scan_values"); // cancelled response is already terminal.
+                Ok(json!({"taskId":"original","cursor":0,"scannedKeys":0,"done":done,
+                          "limitHit":false,"cancelled":true,"matched":[]}))
+            })) };
+            assert!(matches!(runtime().block_on(run_route(&live,&first,w,&route)),
+                Ok(Reply::Batch(Batch { outcome: Outcome::Cancelled, .. }))));
+            let _new = work(admit(&live,&req(&a,3,start())));
+        }
+    }
+
+    #[test]
+    fn typed_and_legacy_explicit_abort_ack_false_or_string_quarantines() {
+        for ack in [json!(false), json!("true")] {
+            for typed in [true, false] {
+                let live = env(); let a = owner(0,1);
+                ready(admit(&live,&req(&a,1,Action::Attach)));
+                let count = Arc::new(Mutex::new(0)); let events = count.clone(); let ack = ack.clone();
+                let route = Route { handle: handle(), port: Port::Recorder(Box::new(move |cmd,args| {
+                    let mut n=events.lock().unwrap();
+                    *n+=1;
+                    match *n {
+                        1 => { assert_eq!(cmd,"scan_values"); Ok(batch("original",5,"first")) }
+                        2 => {
+                            assert_eq!(cmd,"scan_abort");
+                            assert_eq!(args,json!({"taskId":"original"}));
+                            Ok(json!({"aborted":ack.clone()}))
+                        }
+                        _ => panic!("quarantined state dispatched another command"),
+                    }
+                })) };
+                let rt=runtime();
+                if typed {
+                    let first=req(&a,2,start()); let work1=work(admit(&live,&first));
+                    let Reply::Batch(batch)=rt.block_on(run_route(&live,&first,work1,&route)).unwrap()
+                        else { panic!("first batch expected"); };
+                    let cancel=req(&a,3,Action::Cancel {lease:Some(batch.lease)});
+                    let cancel_work=work(admit(&live,&cancel));
+                    assert_eq!(rt.block_on(run_route(&live,&cancel,cancel_work,&route)),
+                        Err(Error::Quarantined { permission_denied:false }));
+                    assert!(matches!(admit(&live,&req(&a,4,Action::Next {lease:batch.lease})),
+                        Err(Error::Quarantined {..})));
+                } else {
+                    let op=KvTool::SearchStart {query:"needle".into(),pattern:"*".into()};
+                    assert!(rt.block_on(run_legacy_route(&live,&right_request(1),0,&op,&route)).is_ok());
+                    assert_eq!(rt.block_on(run_legacy_route(&live,&right_request(2),0,&KvTool::SearchStop,&route)),
+                        Err(Error::Quarantined { permission_denied:false }));
+                }
+                assert_eq!(rt.block_on(run_legacy_route(&live,&right_request(3),0,&KvTool::SearchNext,&route)),
+                    Err(Error::Quarantined { permission_denied:false }));
+                assert_eq!(*count.lock().unwrap(),2);
+            }
+        }
+    }
+
+}

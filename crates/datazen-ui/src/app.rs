@@ -504,6 +504,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         dirty = true;
     }
     state.restore_native_prompt_focus(tx);
+    dirty |= crate::views::native_kv::poll_string_search(state, tx);
     dirty |= state.retire_stale_database_row_er();
     if state.native_transfer.migration_history_pending()
         || state.native_transfer.database_transfer.busy()

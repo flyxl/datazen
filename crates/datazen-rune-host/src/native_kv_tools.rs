@@ -16,15 +16,6 @@ mod archive;
 #[path = "native_kv_overview.rs"]
 mod overview;
 
-#[derive(Clone)]
-pub(super) struct Search {
-    db: u32,
-    query: String,
-    pattern: String,
-    task: Option<String>,
-    cursor: u64,
-}
-
 const MAX_EVENTS: usize = 100;
 
 #[derive(Default)]
@@ -78,7 +69,7 @@ fn target(
         .map_err(|_| "The Redis session is unavailable.".into())
 }
 
-fn json_output(value: &Value) -> String {
+pub(super) fn json_output(value: &Value) -> String {
     let all = serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string());
     let mut chars = all.chars();
     let mut preview: String = chars.by_ref().take(8192).collect();
@@ -127,7 +118,7 @@ pub(super) async fn stop_owned(
     handle: &ConnectionHandle,
     state: KvSessionState,
 ) {
-    if let Some(task) = state.search.and_then(|s| s.task) {
+    if let Some(task) = state.search.map(|s| s.into_task()) {
         let _ = call(driver, handle, "scan_abort", json!({"taskId":task})).await;
     }
     if let Some(id) = state.subscription {
@@ -242,40 +233,8 @@ pub(super) async fn run(
                 Err("Redis did not acknowledge a pending entry for that ID.".into())
             };
         }
-        KvTool::SearchStart { query, pattern } => {
-            if query.trim().is_empty() || query.len() > 256 || pattern.len() > 512 {
-                return Err("Enter a value substring of at most 256 bytes.".into());
-            }
-            stop_search(live, driver, handle).await?;
-            return search_batch(
-                live,
-                driver,
-                handle,
-                Search {
-                    db,
-                    query: query.clone(),
-                    pattern: pattern.clone(),
-                    task: None,
-                    cursor: 0,
-                },
-            )
-            .await;
-        }
-        KvTool::SearchNext => {
-            let search = target(live)?
-                .kv_state
-                .search
-                .clone()
-                .ok_or("No further value-search results.")?;
-            if search.db != db {
-                return Err("Switch back to the search's logical database first.".into());
-            }
-            return search_batch(live, driver, handle, search).await;
-        }
-        KvTool::SearchStop => {
-            stop_search(live, driver, handle).await?;
-            return Ok("Value search stopped.".into());
-        }
+        KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop =>
+            return Err("Redis value search needs the owned search route.".into()),
 
         KvTool::MonitorStart => {
             if target(live)?.kv_state.monitor.is_some() {
@@ -490,46 +449,6 @@ pub(super) async fn run(
     };
     let data = call(driver, handle, command, args).await?;
     Ok(json_output(&data))
-}
-
-async fn stop_search(
-    live: &Arc<Mutex<LiveSession>>,
-    driver: &dyn DatabaseDriver,
-    handle: &ConnectionHandle,
-) -> Result<(), String> {
-    let task = target(live)?.kv_state.search.clone().and_then(|s| s.task);
-    if let Some(task) = task {
-        call(driver, handle, "scan_abort", json!({"taskId":task})).await?;
-    }
-    target(live)?.kv_state.search = None;
-    Ok(())
-}
-
-async fn search_batch(
-    live: &Arc<Mutex<LiveSession>>,
-    driver: &dyn DatabaseDriver,
-    handle: &ConnectionHandle,
-    mut search: Search,
-) -> Result<String, String> {
-    let data = call(driver, handle, "scan_values", json!({
-        "dbIndex":search.db,"query":search.query,"pattern":search.pattern,"mode":"value",
-        "taskId":search.task,"cursor":search.cursor,"maxKeys":2048,"byteBudget":524288,"perValuePeek":4096,"count":64,
-    })).await?;
-    search.task = data["taskId"].as_str().map(str::to_owned);
-    search.cursor = data["cursor"]
-        .as_u64()
-        .ok_or("Invalid Redis value-search cursor.")?;
-    let more = search.cursor != 0
-        && search.task.is_some()
-        && data["limitHit"] != true
-        && data["cancelled"] != true;
-    target(live)?.kv_state.search = more.then_some(search);
-    let prefix = if more {
-        "More batches are available."
-    } else {
-        "Value search finished."
-    };
-    Ok(format!("{prefix}\n{}", json_output(&data)))
 }
 
 fn require_stream_group(key: &str, group: &str) -> Result<(), String> {

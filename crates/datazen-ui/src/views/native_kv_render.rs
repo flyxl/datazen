@@ -260,6 +260,8 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
             .child(keys),
     );
 
+    let left = super::string_search::left_view(state, theme, dark, console, left);
+
     let detail = || right_detail(state, theme, dark);
 
     let mut picker = row()

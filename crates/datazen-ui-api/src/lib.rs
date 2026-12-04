@@ -2610,6 +2610,74 @@ impl NativeErExportFormat {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeKvStringSearchOwner {
+    pub connection_id: String,
+    pub session_generation: u32,
+    pub db_index: u32,
+    pub pane_id: String,
+    pub view_epoch: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NativeKvStringSearchAction {
+    Attach,
+    Retire,
+    Start { query: String },
+    Next { lease: u64 },
+    Cancel { lease: Option<u64> },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeKvStringSearchRequest {
+    pub owner: NativeKvStringSearchOwner,
+    pub request_id: u64,
+    pub action: NativeKvStringSearchAction,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeKvStringSearchHit {
+    pub key: String,
+    pub preview: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeKvStringSearchOutcome { More, Complete, Limit, Cancelled }
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeKvStringSearchBatch {
+    pub lease: u64,
+    pub scanned_keys: u64,
+    pub outcome: NativeKvStringSearchOutcome,
+    pub hits: Vec<NativeKvStringSearchHit>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NativeKvStringSearchReply {
+    Attached,
+    Retired,
+    Cancelled,
+    Batch(NativeKvStringSearchBatch),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NativeKvStringSearchError {
+    Busy,
+    Stale,
+    Unavailable,
+    Invalid,
+    PermissionDenied,
+    /// No safe proof of Redis task retirement; reconnect to obtain a new physical session.
+    Quarantined { permission_denied: bool },
+    Failed(String),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeKvStringSearchDelivery {
+    pub request: NativeKvStringSearchRequest,
+    pub result: Result<NativeKvStringSearchReply, NativeKvStringSearchError>,
+}
+
 /// The desktop host's seam into the shared UI. The desktop process wires it
 /// one use case at a time — H3 fills in `list_connections`, H4
 /// `read_table_page`, H5 `commit_cells` — and until a method is wired it
@@ -2622,6 +2690,14 @@ impl NativeErExportFormat {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
+    /// Optional native Redis left-rail String search. The owner is published by
+    /// the live pane controller, never by a rendering or background callback.
+    fn begin_native_kv_string_search(&mut self, _request: NativeKvStringSearchRequest)
+        -> Option<std::sync::mpsc::Receiver<NativeKvStringSearchDelivery>>
+    {
+        None
+    }
+
     fn begin_native_er_catalog(&mut self, _request: native_er_catalog::Request)
         -> Result<native_er_catalog::Pending, native_er_catalog::Error>
     {

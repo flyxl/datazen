@@ -309,6 +309,47 @@ fn registry() -> &'static TaskRegistry {
 // Batch execution on a connection
 // ---------------------------------------------------------------------------
 
+/// Decode identities from the SCAN wire response before issuing any command
+/// that addresses them. A lossy display conversion must never name a key.
+fn decode_value_scan_page(raw: redis::Value) -> Result<(u64, Vec<String>, u64), DriverError> {
+    let invalid = || DriverError::QueryFailed("Redis returned an invalid value-search SCAN page.".into());
+    let redis::Value::Array(parts) = raw else { return Err(invalid()); };
+    let mut parts = parts.into_iter();
+    let (Some(cursor), Some(redis::Value::Array(raw_keys)), None) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return Err(invalid());
+    };
+    let text_cursor = |text: &str| {
+        if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        text.parse::<u64>().map_err(|_| invalid())
+    };
+    let next_cursor = match cursor {
+        redis::Value::Int(n) => u64::try_from(n).map_err(|_| invalid())?,
+        redis::Value::BulkString(bytes) => text_cursor(std::str::from_utf8(&bytes).map_err(|_| invalid())?)?,
+        redis::Value::SimpleString(text) => text_cursor(&text)?,
+        _ => return Err(invalid()),
+    };
+
+    // SCAN work is charged before filtering, even on an all-skipped page.
+    let scanned = raw_keys.len() as u64;
+    let mut keys = Vec::with_capacity(raw_keys.len());
+    for raw_key in raw_keys {
+        match raw_key {
+            redis::Value::BulkString(bytes) => {
+                if let Ok(key) = String::from_utf8(bytes) {
+                    keys.push(key);
+                }
+            }
+            redis::Value::SimpleString(key) => keys.push(key),
+            _ => return Err(invalid()),
+        }
+    }
+    Ok((next_cursor, keys, scanned))
+}
+
 /// Run one SCAN + pipelined peek batch. Does not touch the task registry.
 pub(crate) async fn scan_values_on<C>(
     conn: &mut C,
@@ -321,10 +362,27 @@ pub(crate) async fn scan_values_on<C>(
 where
     C: redis::aio::ConnectionLike + Send,
 {
-    let (next_cursor, keys) =
-        crate::ops::scan_batch(conn, cursor, guard.count, Some(pattern), None)
+    let (next_cursor, keys, scanned) = if mode == SearchMode::Key {
+        let (next_cursor, keys) =
+            crate::ops::scan_batch(conn, cursor, guard.count, Some(pattern), None)
+                .await
+                .map_err(DriverError::QueryFailed)?;
+        let scanned = keys.len() as u64;
+        (next_cursor, keys, scanned)
+    } else {
+        // Same SCAN command and bounds; only the value path consumes raw
+        // candidate identities before constructing its TYPE/GETRANGE pipes.
+        let raw: redis::Value = redis::cmd("SCAN")
+            .arg(cursor)
+            .arg("COUNT")
+            .arg(guard.count.max(1))
+            .arg("MATCH")
+            .arg(pattern)
+            .query_async(conn)
             .await
-            .map_err(DriverError::QueryFailed)?;
+            .map_err(|error| DriverError::QueryFailed(error.to_string()))?;
+        decode_value_scan_page(raw)?
+    };
 
     let mut matched: Vec<MatchHit> = Vec::new();
     let mut bytes_used: u64 = 0;
@@ -420,7 +478,7 @@ where
     Ok(BatchOutcome {
         matched,
         next_cursor,
-        scanned: keys.len() as u64,
+        scanned,
         bytes_used,
     })
 }
@@ -512,6 +570,58 @@ pub(crate) async fn abort_task(session: &str, requested: Option<&str>) -> JsonVa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn value_scan_page(cursor: redis::Value, raw_keys: Vec<redis::Value>) -> redis::Value {
+        redis::Value::Array(vec![cursor, redis::Value::Array(raw_keys)])
+    }
+
+    #[test]
+    fn value_scan_keeps_valid_key_identity_without_lossy_decoding() {
+        let raw = value_scan_page(
+            redis::Value::BulkString(b"17".to_vec()),
+            vec![
+                redis::Value::BulkString(vec![0xff]),
+                redis::Value::BulkString("clé-界".as_bytes().to_vec()),
+                redis::Value::BulkString("literal-\u{fffd}".as_bytes().to_vec()),
+                redis::Value::BulkString(vec![b'b', 0xc3, 0x28]),
+                redis::Value::BulkString(b"ordinary".to_vec()),
+            ],
+        );
+        let (cursor, keys, scanned) = decode_value_scan_page(raw).unwrap();
+        assert_eq!(cursor, 17);
+        assert_eq!(scanned, 5);
+        assert_eq!(keys, vec!["clé-界", "literal-\u{fffd}", "ordinary"]);
+    }
+
+    #[test]
+    fn value_scan_keeps_nonterminal_cursor_and_cost_when_every_key_is_skipped() {
+        let raw = value_scan_page(
+            redis::Value::BulkString(b"42".to_vec()),
+            vec![
+                redis::Value::BulkString(vec![0xf0, 0x9f]),
+                redis::Value::BulkString(vec![0xfe]),
+            ],
+        );
+        let (cursor, keys, scanned) = decode_value_scan_page(raw).unwrap();
+        assert_eq!((cursor, keys.len(), scanned), (42, 0, 2));
+    }
+
+    #[test]
+    fn value_scan_distinguishes_clean_terminal_and_invalid_protocol_pages() {
+        let (cursor, keys, scanned) =
+            decode_value_scan_page(value_scan_page(redis::Value::Int(0), vec![])).unwrap();
+        assert_eq!((cursor, keys.len(), scanned), (0, 0, 0));
+        for cursor in [
+            redis::Value::Int(-1),
+            redis::Value::BulkString(vec![0xff]),
+            redis::Value::BulkString(b"18446744073709551616".to_vec()),
+        ] {
+            assert!(decode_value_scan_page(value_scan_page(cursor, vec![])).is_err());
+        }
+        assert!(decode_value_scan_page(value_scan_page(
+            redis::Value::Int(0), vec![redis::Value::Int(9)],
+        )).is_err());
+    }
 
     #[test]
     fn guard_clamps_to_bounds() {

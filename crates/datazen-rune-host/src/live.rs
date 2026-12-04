@@ -75,6 +75,8 @@ pub(crate) fn host_registry() -> DriverRegistry {
 mod live_table_targets;
 #[path = "native_kv.rs"]
 mod native_kv;
+#[path = "native_kv_string_search.rs"]
+mod native_kv_string_search;
 #[path = "live/navigator_batch_export.rs"]
 mod navigator_batch_export;
 #[path = "live/navigator_objects.rs"]
@@ -263,6 +265,11 @@ enum HostJob {
         config: datazen_driver_api::ConnectionConfig,
     },
     ReadKv(KvRead),
+    NativeKvStringSearch {
+        request: datazen_ui_api::NativeKvStringSearchRequest,
+        work: native_kv_string_search::Work,
+        reply: std::sync::mpsc::Sender<datazen_ui_api::NativeKvStringSearchDelivery>,
+    },
     CloseSql {
         request: datazen_ui_api::native_sql_close::Request,
         reply: std::sync::mpsc::Sender<datazen_ui_api::native_sql_close::Outcome>,
@@ -1178,6 +1185,12 @@ impl LiveAdapter {
                                 HostJob::ProbeRedis { epoch, .. } => HostAnswer::RedisProbed {
                                     epoch, result: Err("The Redis connection test is unavailable.".into()),
                                 },
+                                HostJob::NativeKvStringSearch { request, reply, .. } => {
+                                    let _ = reply.send(datazen_ui_api::NativeKvStringSearchDelivery {
+                                        request, result: Err(datazen_ui_api::NativeKvStringSearchError::Unavailable),
+                                    });
+                                    continue;
+                                }
                                 HostJob::ReadKv(request) => HostAnswer::KvRead {
                                     request,
                                     result: Err("the job runtime did not start".into()),
@@ -1486,6 +1499,11 @@ impl LiveAdapter {
                                     .map_err(|_| "Redis connection failed. Check the address, credentials and TLS settings.")
                             }).map_err(str::to_owned);
                             HostAnswer::RedisProbed { epoch, result }
+                        }
+                        HostJob::NativeKvStringSearch { request, work, reply } => {
+                            let result = runtime.block_on(native_kv_string_search::run(&worker_session, &request, work));
+                            let _ = reply.send(datazen_ui_api::NativeKvStringSearchDelivery { request, result });
+                            continue;
                         }
                         HostJob::ReadKv(request) => {
                             let result = runtime.block_on(native_kv::read(&worker_session, &request));
@@ -2428,12 +2446,16 @@ async fn open_connection_config(
             indexes.dedup();
             indexes
         };
+        let mut kv_state = native_kv::KvSessionState::new(db, databases, cluster);
+        kv_state.string_search_standalone = !cluster && config.options.as_ref()
+            .and_then(|options| options.get("topology"))
+            .is_none_or(|topology| topology.as_str() == Some("standalone"));
         replace_live_session(
             session,
             LiveSession {
                 generation,
                 kv: Some((kind, generation)),
-                kv_state: native_kv::KvSessionState::new(db, databases, cluster),
+                kv_state,
                 driver: Some(driver),
                 handle: Some(handle),
                 database: Some(format!("db{db}")),
@@ -4861,6 +4883,28 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn begin_native_kv_string_search(&mut self, request: datazen_ui_api::NativeKvStringSearchRequest)
+        -> Option<std::sync::mpsc::Receiver<datazen_ui_api::NativeKvStringSearchDelivery>>
+    {
+        use datazen_ui_api::NativeKvStringSearchDelivery as Delivery;
+        use native_kv_string_search::Admission;
+        let (reply, receiver) = std::sync::mpsc::channel();
+        match native_kv_string_search::admit(&self.session, &request) {
+            Ok(Admission::Ready(response)) => {
+                let _ = reply.send(Delivery { request, result: Ok(response) });
+            }
+            Err(error) => {
+                let _ = reply.send(Delivery { request, result: Err(error) });
+            }
+            Ok(Admission::Work(work)) => {
+                // If a dead worker drops the reply, the caller treats disconnect
+                // as unavailable. Its reserved slot cannot be reused in this adapter.
+                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvStringSearch { request, work, reply });
+            }
+        }
+        Some(receiver)
+    }
+
     fn begin_native_er_catalog(&mut self, request: datazen_ui_api::native_er_catalog::Request)
         -> Result<datazen_ui_api::native_er_catalog::Pending, datazen_ui_api::native_er_catalog::Error>
     {
