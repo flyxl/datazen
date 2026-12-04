@@ -188,6 +188,17 @@ fn connected_sql_home_active(state: &AppState) -> bool {
         && state.desktop_catalog.is_some()
 }
 
+pub(crate) fn connected_home_recent_owner(state: &AppState)
+    -> Option<datazen_ui_api::native_navigator_objects::Attachment>
+{
+    if !connected_sql_home_active(state) {
+        return None;
+    }
+    let owner = state.connected_global_history_owner()?;
+    state.desktop_connections.as_ref()?.iter()
+        .any(|profile| profile.id == owner.connection).then_some(owner)
+}
+
 /// Keep delayed clicks from crossing a disconnect/reconnect or panel switch.
 fn connected_sql_home_current(state: &AppState, connection: &str, generation: u32) -> bool {
     connected_sql_home_active(state)
@@ -312,7 +323,8 @@ pub(super) fn connected_sql_home(
         );
     }
     if state.connected_global_history_owner().is_some() {
-        content = content.child(super::connections_home::recent_queries_card(state, theme));
+        let card = super::connections_home::recent_queries_card(state, theme);
+        content = content.child(card.children(connected_recent_rows(state, theme)));
     }
     Some(
         col().key("connected-home-recent").grow(1.0).min_h(0.0).w_full()
@@ -321,6 +333,35 @@ pub(super) fn connected_sql_home(
     )
 }
 
+
+fn connected_recent_rows(state: &AppState, theme: rune::tok::Theme) -> Option<El> {
+    use crate::global_query_history_state::HomeRecentRows;
+    use rune::tok::type_;
+    let rows = match state.rendered_home_recent_queries()? {
+        HomeRecentRows::Loaded(rows) if !rows.is_empty() => rows,
+        HomeRecentRows::Failed => return Some(text(t("query.historyLoadFailed"))
+            .key("home-recent-preview-error").color(theme.text_secondary).wrap()),
+        _ => return None,
+    };
+    let mut list = col().key("home-recent-preview-rows").w_full().min_w(0.0).gap(8.0);
+    for (index, entry) in rows.iter().enumerate() {
+        let mut meta = row().w_full().min_w(0.0).gap(8.0).center_y();
+        if let Some(database) = &entry.database {
+            meta = meta.child(text(database).min_w(0.0).truncate()
+                .font(type_::LABEL).color(theme.text_secondary));
+        }
+        meta = meta.child(text(format!("{} ms", entry.execution_time_ms))
+            .font(type_::LABEL).color(theme.text_secondary));
+        // No handlers: these summaries never open a query, copy, or execute.
+        list = list.child(col().key(format!("home-recent-preview-row-{index}"))
+            .w_full().min_w(0.0).gap(4.0).padding(12.0).radius(12.0)
+            .border(1.0, theme.card_border).fill(theme.card)
+            .child(meta)
+            .child(text(&entry.sql_preview).key(format!("home-recent-preview-sql-{index}"))
+                .min_w(0.0).truncate().font(type_::LABEL).color(theme.text)));
+    }
+    Some(list)
+}
 
 fn connected_quick_action(
     key: &str,
