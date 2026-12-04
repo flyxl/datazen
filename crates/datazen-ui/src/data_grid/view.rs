@@ -1276,17 +1276,22 @@ fn footer(
     } else {
         next
     };
+    let prev_blocked = state.table_page_size_change_in_flight();
+    let prev = row()
+        .key("page-prev")
+        .role("button")
+        .label(t("pagination.prev"))
+        .disabled(prev_blocked)
+        .h(24.0)
+        .px(8.0)
+        .center_y()
+        .radius(6.0)
+        .child(text("‹ Prev").font(label_style()).color(if prev_blocked { muted } else { ink }));
+    let prev = if prev_blocked { prev } else {
+        prev.on_press(|state: &mut crate::AppState| state.prev_table_page())
+    };
     footer = footer
-        .child(
-            row()
-                .key("page-prev")
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(6.0)
-                .child(text("‹ Prev").font(label_style()).color(ink))
-                .on_press(|state: &mut crate::AppState| state.prev_table_page()),
-        )
+        .child(prev)
         .child(
             text(table_page_text(grid))
                 .key("grid-page-label")
