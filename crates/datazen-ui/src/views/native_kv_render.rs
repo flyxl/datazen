@@ -15,7 +15,99 @@ fn ttl(value: i64) -> String {
     }
 }
 
+fn overview(state: &KvWorkbench, theme: tok::Theme) -> El {
+    let mut databases = row().w_full().gap(8.0).flex_wrap();
+    for &db in &state.databases {
+        databases = databases.child(
+            control(
+                &format!("native-kv-overview-db-{db}"),
+                &format!("DB {db}"),
+                theme,
+            )
+            .on_press_tx(move |s: &mut AppState, tx: &mut rune::Tx| {
+                s.kv_choose_db(db);
+                if s.native_kv.as_ref().is_some_and(|vm| !vm.overview_visible) {
+                    tx.focus("native-kv-pattern", tx.by_keys());
+                }
+            }),
+        );
+    }
+    let mut page = col()
+        .key("native-kv-overview-page")
+        .w_full()
+        .h_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(8.0)
+        .color(theme.text)
+        .child(text("Redis Overview").font(type_::TITLE).color(theme.text))
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .flex_wrap()
+                .child(
+                    control("native-kv-overview-refresh", "Refresh overview", theme)
+                        .on_press(AppState::kv_refresh_overview),
+                )
+                .child(
+                    control("native-kv-disconnect", "Disconnect", theme)
+                        .on_press(|s: &mut AppState| {
+                            if s.kv_can_leave() {
+                                s.disconnect();
+                                s.active = crate::types::Section::Connections;
+                            }
+                        }),
+                ),
+        );
+    if state.cluster {
+        page = page.child(
+            text("Cluster browsing covers one shard. Exact names search all shards.")
+                .key("native-kv-cluster-scope")
+                .color(theme.text)
+                .wrap(),
+        );
+    }
+    if !state.databases.is_empty() {
+        page = page.child(databases);
+    }
+    if let Some(error) = &state.scan_error {
+        page = page.child(
+            text(format!("Key scan failed: {error}"))
+                .key("native-kv-overview-db-error")
+                .color(theme.text)
+                .wrap(),
+        );
+    }
+    if state.overview_result.as_ref().is_some_and(Result::is_err) || state.scan_error.is_some() {
+        page = page.child(
+            control("native-kv-overview-retry", "Retry", theme)
+                .on_press_tx(|s: &mut AppState, tx: &mut rune::Tx| {
+                    s.kv_refresh_overview();
+                    tx.focus("native-kv-overview-refresh", tx.by_keys());
+                }),
+        );
+    }
+    let summary = match &state.overview_result {
+        None => text("Loading overview…").key("native-kv-overview-loading"),
+        Some(Ok(summary)) => text(summary.clone()).key("native-kv-overview-summary"),
+        Some(Err(error)) => text(error.clone()).key("native-kv-overview-error"),
+    };
+    page.child(
+        col()
+            .key("native-kv-overview-scroll")
+            .min_h(0.0)
+            .grow(1.0)
+            .w_full()
+            .scroll_xy()
+            .child(summary.color(theme.text)),
+    )
+}
+
 pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
+    if state.overview_visible {
+        return overview(state, theme);
+    }
     let console = state.tools.open && state.tools.section == tools::Section::Console;
     let keys = match &state.server_folders {
         Some(folder) => folders::view(folder, theme),
@@ -247,11 +339,13 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
         nav = nav.child(if current { tab.fill(theme.hover) } else { tab });
     }
     nav = nav.child(
-        control("native-kv-quick-overview", "Open overview", theme).on_press(|s: &mut AppState| {
-            if s.kv_show_tools(Some(tools::Section::Monitor)) {
-                s.kv_tool(super::KvTool::Overview);
-            }
-        }),
+        control("native-kv-quick-overview", "Open overview", theme).on_press_tx(
+            |s: &mut AppState, tx: &mut rune::Tx| {
+                if s.kv_open_overview() {
+                    tx.focus("native-kv-overview-refresh", tx.by_keys());
+                }
+            },
+        ),
     );
     let connection_header = row().w_full().gap(12.0).center_y();
     let connection_header = if console {
