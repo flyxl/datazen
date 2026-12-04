@@ -281,8 +281,10 @@ fn build_tab<S: 'static>(
         tab = tab.child(
             row()
                 .key(format!("panel-tab-underline-{}", panel.id))
+                // Pin inside this tab; the underline must not participate in
+                // the horizontal label/close layout.
+                .pin(Some(0.0), None, Some(0.0), Some(0.0))
                 .h(UNDERLINE_HEIGHT)
-                .w_full()
                 .fill(k.c.border_focus),
         );
     }
