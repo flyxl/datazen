@@ -664,6 +664,36 @@ fn toolbar_button(key: &'static str, label: &str, theme: tok::Theme) -> El {
         .child(text(label.to_owned()).font(type_::LABEL).color(theme.text))
 }
 
+/// An icon does not replace the button's accessible name or visible-on-hover help.
+fn query_toolbar_icon(
+    key: &'static str,
+    label: &str,
+    glyph: &'static rune::Icon,
+    theme: tok::Theme,
+    dark: bool,
+    primary: bool,
+) -> El {
+    let colors = crate::ui::theme::colors(dark);
+    // The shared green is bright in both themes; white ink is low-contrast
+    // against it in Light, so use the existing dark foreground there.
+    let ink = if primary {
+        if dark { colors.on_accent } else { colors.fg }
+    } else {
+        theme.text
+    };
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .size(26.0, 24.0)
+        .center()
+        .radius(6.0)
+        .fill(if primary { colors.query_run } else { theme.control_off })
+        .hover(if primary { colors.query_run.alpha(0.9) } else { colors.surface_raised })
+        .child(rune::icon(glyph, 14.0).color(ink))
+}
+
 fn build_query_database_picker(
     state: &AppState,
     theme: tok::Theme,
@@ -736,9 +766,7 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
         Some(format!("{label} ({})", chord.label()))
     });
 
-    let button = toolbar_button(KEY, label, theme)
-        .role("button")
-        .label(label)
+    let button = query_toolbar_icon(KEY, label, &icons::ICON_WAND_SPARKLES, theme, dark, false)
         .help(hint.as_deref().unwrap_or(label));
     let Some(owner) = owner else {
         return button.disabled(true).layer_opacity(0.5);
@@ -777,8 +805,8 @@ fn query_toolbar(
     use crate::query_editor_tabs::execution_ask::{Opener, RUN_KEY, STRATEGY_KEY};
     let ordinary_run = |s: &mut AppState, tx: &mut rune::Tx| s.request_query_run_ask(tx, Opener::Toolbar);
     let run = crate::ui::dialog::focused_enter(
-        toolbar_button(RUN_KEY, t("query.run"), theme)
-            .role("button").focusable(true)
+        query_toolbar_icon(RUN_KEY, t("query.run"), &icons::ICON_PLAY, theme, dark, true)
+            .focusable(true)
             .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
             .on_press_tx(ordinary_run),
         RUN_KEY.to_owned(),
@@ -824,13 +852,20 @@ fn query_toolbar(
     }
     bar = bar
         .children(database_picker)
+        .child(
+            row()
+                .key("query-toolbar-format-divider")
+                .size(1.0, 16.0)
+                .fill(theme.separator)
+                .a11y_hidden(),
+        )
         .child(query_format_toolbar_button(state, theme, dark))
         // React's query error panel has a separate AI action,
         // t("query.explainError"); the toolbar's Explain is explain.title.
         .child(
-            toolbar_button("sql-explain", t("explain.title"), theme)
-                .role("button")
-                .label(t("explain.title"))
+            query_toolbar_icon(
+                "sql-explain", t("explain.title"), &icons::ICON_TEXT_SEARCH, theme, dark, false,
+            )
                 .focusable(true)
                 .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
                 .on_press(|s: &mut AppState| {
