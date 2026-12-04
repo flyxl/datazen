@@ -11950,7 +11950,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "",
+      "notes": "补充 6349a4a5d1bd4c31d90c873bdb0e71a4b8f4a5da 的 Cloud Linux Native 浅色 Basic：真实 960×640／1440×900 只读和可写权限夹具 9/9；验证 UNIQUE、普通索引、复合自动索引及列顺序，不补造隐式 rowid 索引；实际空态与 24 行滚轮滚动，SQLite 无 WAL 变化。未验证 Type／Primary、增删改或整项 React 等价，不关项。",
       "workstream": {
         "claim": {
           "owner": "connected-indexes-layout-light",
@@ -11976,7 +11976,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "",
+      "notes": "补充已发布 33b7634034f224cace96798dd17069a95cf6be39 的 Cloud Linux Native 浅色 Basic：真实 960×640／1440×900 只读和可写权限夹具 8/8，保护 pre-WAL SQLite 文件，验证逆序复合列分列及真实空态；独立同夹具 4 个实际 ledger FK／Columns 切面（凭证 SHA-256 436b44b953a711819a1c90a2d5cfac25d8e8208a3d8388e5889c573038767d64）。只展示现有字段，不猜测规则或 schema，不验证写操作或完整 React 等价，不关项。",
       "workstream": {
         "claim": {
           "owner": "connected-fk-layout-light",
