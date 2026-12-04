@@ -1141,12 +1141,17 @@ fn table_data_pager(
             "page-next".into(), |state: &mut crate::AppState, _| state.next_table_page(),
         )
     } else { next };
+    let page_label = if fits_empty_page_label(grid.row_count(), grid.rows, grid.page()) {
+        "Page 1 / 1".to_owned()
+    } else {
+        table_page_text(grid)
+    };
     let controls = row().key("table-pager-controls").center_y().gap(4.0)
         // Report the effective setting; there is no per-table size editor.
         .child(text(format!("{} {}", grid.page_size(), t("pagination.perPage")))
             .key("grid-page-size-readout").font(label_style()).color(muted))
         .child(prev)
-        .child(text(table_page_text(grid)).key("grid-page-label").font(label_style()).color(muted))
+        .child(text(page_label).key("grid-page-label").font(label_style()).color(muted))
         .child(next);
     row().key("grid-footer").w_full().min_w(0.0).h(39.0).px(8.0).gap(8.0)
         .center_y().fill(crate::ui::kit::kit(dark).c.layer_01)
@@ -1154,9 +1159,25 @@ fn table_data_pager(
         .child(controls)
 }
 
+fn fits_empty_page_label(count: NativeTableRowCount, rows: u32, page: u32) -> bool {
+    // Only a delivered empty first page has the single-page display convention.
+    matches!(count, NativeTableRowCount::Exact(0)) && rows == 0 && page == 0
+}
+
 #[cfg(test)]
 mod table_pager_tests {
-    use super::delivered_row_range;
+    use super::{delivered_row_range, fits_empty_page_label, NativeTableRowCount};
+
+    #[test]
+    fn only_exact_empty_first_page_uses_single_page_label() {
+        use NativeTableRowCount::{Estimated, Exact, Unknown};
+        assert!(fits_empty_page_label(Exact(0), 0, 0));
+        assert!(!fits_empty_page_label(Exact(0), 0, 1)); // stale/page overshoot
+        assert!(!fits_empty_page_label(Exact(0), 1, 0)); // inconsistent read
+        assert!(!fits_empty_page_label(Exact(8), 0, 0)); // incomplete page
+        assert!(!fits_empty_page_label(Estimated(0), 0, 0));
+        assert!(!fits_empty_page_label(Unknown, 0, 0));
+    }
 
     #[test]
     fn range_uses_delivered_rows_not_a_guessed_page_length() {
