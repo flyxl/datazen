@@ -24,6 +24,8 @@ pub(crate) struct GlobalQueryHistoryState {
     connected_owner: Option<Attachment>,
     search: TextEdit,
     epoch: GlobalQueryHistoryEpoch,
+    issued_epoch: u64,
+    home_recent: Option<HomeRecent>,
     clear: Option<ClearFlight>,
     clear_serial: u64,
     export_serial: u64,
@@ -34,6 +36,36 @@ pub(crate) struct GlobalQueryHistoryState {
     favorited: Vec<String>,
     picking: Option<u64>,
     saving: Option<(u64, usize)>,
+}
+
+const HOME_RECENT_LIMIT: usize = 3;
+
+pub(crate) struct HomeRecentRow {
+    pub(crate) sql_preview: String,
+    pub(crate) database: Option<String>,
+    pub(crate) execution_time_ms: u64,
+}
+
+pub(crate) enum HomeRecentRows {
+    Pending,
+    Loaded(Vec<HomeRecentRow>),
+    Failed,
+}
+
+struct HomeRecent {
+    owner: Attachment,
+    epoch: GlobalQueryHistoryEpoch,
+    rows: HomeRecentRows,
+}
+
+fn small_preview(text: &str, limit: usize) -> String {
+    let mut chars = text.trim_start().chars();
+    let mut preview: String = chars.by_ref().take(limit)
+        .map(|c| if c.is_control() { ' ' } else { c }).collect();
+    if chars.next().is_some() {
+        preview.push('…');
+    }
+    preview
 }
 
 enum ClearStage { Reviewing, Reviewed(Nonce), Confirming, Canceling }
@@ -56,6 +88,8 @@ impl Default for GlobalQueryHistoryState {
             picking: None,
             saving: None,
             epoch: GlobalQueryHistoryEpoch::default(),
+            issued_epoch: 0,
+            home_recent: None,
         }
     }
 }
@@ -94,9 +128,89 @@ impl GlobalQueryHistoryState {
                 !f.abandoned && f.owner == owner && matches!(&f.stage, ClearStage::Reviewed(current) if current == nonce))
     }
 
+    fn issue_epoch(&mut self) -> GlobalQueryHistoryEpoch {
+        self.issued_epoch = self.issued_epoch.checked_add(1).expect("history request epoch exhausted");
+        GlobalQueryHistoryEpoch(self.issued_epoch)
+    }
+
     fn invalidate(&mut self) -> GlobalQueryHistoryEpoch {
-        self.epoch.0 = self.epoch.0.wrapping_add(1);
+        self.epoch = self.issue_epoch();
         self.epoch
+    }
+
+    fn observe_home(&mut self, current: Option<Attachment>)
+        -> Option<(GlobalQueryHistoryEpoch, GlobalQueryHistoryRequest)>
+    {
+        let Some(owner) = current else {
+            self.home_recent = None;
+            return None;
+        };
+        if self.home_recent.as_ref().is_some_and(|recent| recent.owner == owner) {
+            return None;
+        }
+        let epoch = self.issue_epoch();
+        let request = GlobalQueryHistoryRequest {
+            // An actual attachment id, not the global dialog's "all" sentinel.
+            connection_id: Some(owner.connection.clone()),
+            database: None,
+            schema: None,
+            search: String::new(),
+            range_days: None,
+            order: GlobalQueryHistoryOrder::Recent,
+        };
+        self.home_recent = Some(HomeRecent { owner, epoch, rows: HomeRecentRows::Pending });
+        Some((epoch, request))
+    }
+
+    fn deliver_home(&mut self, current: Option<&Attachment>, epoch: GlobalQueryHistoryEpoch,
+        result: Result<GlobalQueryHistoryPage, String>) -> bool
+    {
+        let Some(recent) = self.home_recent.as_mut().filter(|recent| recent.epoch == epoch) else {
+            return false;
+        };
+        if current != Some(&recent.owner) {
+            self.home_recent = None;
+            return true;
+        }
+        if !matches!(recent.rows, HomeRecentRows::Pending) {
+            return true;
+        }
+        recent.rows = match result {
+            Ok(page) => {
+                let mut ids = std::collections::HashSet::new();
+                // Inspect all returned rows before picking the first three.
+                // A mixed/unknown list is a bad response, not data to salvage.
+                if page.entries.iter().any(|row| row.connection_id != recent.owner.connection
+                    || row.record.id.is_empty() || !ids.insert(row.record.id.as_str()))
+                {
+                    HomeRecentRows::Failed
+                } else {
+                    HomeRecentRows::Loaded(page.entries.into_iter().take(HOME_RECENT_LIMIT)
+                        .map(|row| HomeRecentRow {
+                            sql_preview: small_preview(&row.record.sql, 180),
+                            database: row.record.database.as_deref().filter(|db| !db.is_empty())
+                                .map(|db| small_preview(db, 72)),
+                            execution_time_ms: row.execution_time_ms,
+                        }).collect())
+                }
+            }
+            Err(_) => HomeRecentRows::Failed,
+        };
+        true
+    }
+
+    fn visible_home_rows(&self, current: &Attachment) -> Option<&HomeRecentRows> {
+        self.home_recent.as_ref().filter(|recent| &recent.owner == current).map(|recent| &recent.rows)
+    }
+
+    fn deliver_history(&mut self, current_home: Option<&Attachment>, modal_active: bool,
+        epoch: GlobalQueryHistoryEpoch, result: Result<GlobalQueryHistoryPage, String>)
+    {
+        if self.home_recent.as_ref().is_some_and(|recent| recent.epoch == epoch) {
+            self.deliver_home(current_home, epoch, result);
+        } else if modal_active {
+            self.deliver(epoch, result);
+        }
     }
 
     fn deliver(&mut self, epoch: GlobalQueryHistoryEpoch, result: Result<GlobalQueryHistoryPage, String>) {
@@ -510,6 +624,34 @@ impl AppState {
         true
     }
 
+    pub(crate) fn tick_home_recent_queries(&mut self, tx: &mut Tx) -> bool {
+        let current = crate::views::connected_home_recent_owner(self);
+        let had_recent = self.global_query_history.home_recent.is_some();
+        let owner_absent = current.is_none();
+        let next = self.global_query_history.observe_home(current);
+        let requested = next.is_some();
+        if let Some((epoch, request)) = next {
+            // Recheck the exact painted owner immediately before dispatch.
+            let owner = crate::views::connected_home_recent_owner(self);
+            let current = self.global_query_history.home_recent.as_ref()
+                .is_some_and(|recent| owner.as_ref() == Some(&recent.owner));
+            if !current || !self.desktop.begin_job(AdapterJob::ReadGlobalQueryHistory { epoch, request }) {
+                self.global_query_history.deliver_home(owner.as_ref(), epoch, Err(String::new()));
+            }
+        }
+        if self.global_query_history.home_recent.as_ref()
+            .is_some_and(|recent| matches!(recent.rows, HomeRecentRows::Pending))
+        {
+            tx.wake_after(std::time::Duration::from_millis(40));
+        }
+        requested || (had_recent && owner_absent)
+    }
+
+    pub(crate) fn rendered_home_recent_queries(&self) -> Option<&HomeRecentRows> {
+        let owner = crate::views::connected_home_recent_owner(self)?;
+        self.global_query_history.visible_home_rows(&owner)
+    }
+
     pub(crate) fn tick_global_query_history(&mut self, now: f64) -> bool {
         let mut changed = self.poll_global_history_clear();
         if self.global_query_history.copied_until.is_some_and(|until| now >= until) {
@@ -534,9 +676,9 @@ impl AppState {
         epoch: GlobalQueryHistoryEpoch,
         result: Result<GlobalQueryHistoryPage, String>,
     ) {
-        if self.global_query_history_active() {
-            self.global_query_history.deliver(epoch, result);
-        }
+        let owner = crate::views::connected_home_recent_owner(self);
+        let modal = self.global_query_history_active();
+        self.global_query_history.deliver_history(owner.as_ref(), modal, epoch, result);
     }
 }
 
@@ -616,6 +758,99 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn attachment(connection: &str, generation: u32, token: &str) -> Attachment {
+        Attachment {
+            connection: connection.into(), generation, attachment_token: token.into(),
+            engine: "sqlite".into(), quote_char: '"', default_database: Some("main".into()),
+            object_kinds: vec![], object_databases: vec![], database_counts: false,
+            relation_reads: true, batch_export: false, sqlite_csv_import: false,
+            server_status: false, process_list: false, terminate_process: false,
+        }
+    }
+
+    fn preview_page(rows: &[(&str, &str)]) -> GlobalQueryHistoryPage {
+        use datazen_ui_api::{GlobalQueryHistoryEntry, QueryHistoryRecord};
+        GlobalQueryHistoryPage {
+            total: rows.len() as u64,
+            entries: rows.iter().map(|(owner, id)| GlobalQueryHistoryEntry {
+                connection_id: (*owner).into(),
+                record: QueryHistoryRecord {
+                    id: (*id).into(),
+                    executed_at: "2026-11-29T00:00:00Z".into(),
+                    database: Some("main".into()), sql: format!("SELECT '{id}'"),
+                    success: true, error_message: None,
+                },
+                schema: None, execution_time_ms: 7, rows_affected: Some(1),
+            }).collect(),
+        }
+    }
+
+    #[test]
+    fn home_read_is_exact_and_modal_stays_independent_during_owner_switch() {
+        let mut h = GlobalQueryHistoryState::default();
+        let a = attachment("all", 1, "A");
+        let b = attachment("b", 2, "B");
+        let (stale, a_request) = h.observe_home(Some(a.clone())).unwrap();
+        assert_eq!(a_request.connection_id.as_deref(), Some("all"));
+        assert_eq!(a_request.order, GlobalQueryHistoryOrder::Recent);
+        h.vm.open = true;
+        h.vm.loading = true;
+        let modal = h.invalidate();
+        let (live, b_request) = h.observe_home(Some(b.clone())).unwrap();
+        assert_eq!(b_request.connection_id.as_deref(), Some("b"));
+        assert!(stale.0 < modal.0 && modal.0 < live.0);
+        assert_eq!(h.epoch, modal);
+        assert!(h.observe_home(Some(b.clone())).is_none());
+        h.deliver_history(Some(&b), true, stale, Ok(preview_page(&[("all", "a-secret")])));
+        assert!(h.visible_home_rows(&a).is_none());
+        assert!(matches!(h.visible_home_rows(&b), Some(HomeRecentRows::Pending)));
+        h.deliver_history(Some(&b), true, live, Ok(preview_page(&[
+            ("b", "newest"), ("b", "second"), ("b", "third"), ("b", "fourth"),
+        ])));
+        let Some(HomeRecentRows::Loaded(rows)) = h.visible_home_rows(&b) else { panic!("B not loaded") };
+        assert_eq!(rows.iter().map(|r| r.sql_preview.as_str()).collect::<Vec<_>>(),
+            ["SELECT 'newest'", "SELECT 'second'", "SELECT 'third'"]);
+        assert!(h.vm.loading && h.vm.page.entries.is_empty());
+        h.deliver_history(Some(&b), true, modal, Ok(preview_page(&[("all", "modal-row")])));
+        assert_eq!(h.vm.page.entries[0].entry.id, "modal-row");
+        assert!(matches!(h.visible_home_rows(&b), Some(HomeRecentRows::Loaded(rows)) if rows.len() == 3));
+    }
+
+    #[test]
+    fn home_reentry_and_same_id_reconnect_never_reuse_a_pending_delivery() {
+        let mut h = GlobalQueryHistoryState::default();
+        let first = attachment("same", 1, "old");
+        let old = h.observe_home(Some(first.clone())).unwrap().0;
+        assert!(h.observe_home(None).is_none());
+        let again = h.observe_home(Some(first.clone())).unwrap().0;
+        assert_ne!(old, again);
+        h.deliver_history(Some(&first), false, old, Ok(preview_page(&[("same", "old")])));
+        assert!(matches!(h.visible_home_rows(&first), Some(HomeRecentRows::Pending)));
+        let replacement = attachment("same", 1, "fresh-token");
+        h.deliver_history(Some(&replacement), false, again, Ok(preview_page(&[("same", "earlier")])));
+        assert!(h.visible_home_rows(&first).is_none());
+        let fresh = h.observe_home(Some(replacement.clone())).unwrap().0;
+        h.deliver_history(Some(&replacement), false, fresh, Ok(preview_page(&[])));
+        assert!(matches!(h.visible_home_rows(&replacement), Some(HomeRecentRows::Loaded(rows)) if rows.is_empty()));
+    }
+
+    #[test]
+    fn home_mixed_or_failed_deliveries_publish_no_rows() {
+        let a = attachment("a", 7, "owned");
+        let mut h = GlobalQueryHistoryState::default();
+        for result in [
+            Ok(preview_page(&[("a", "one"), ("a", "two"), ("a", "three"), ("", "unknown")])),
+            Ok(preview_page(&[("a", "one"), ("other", "secret")])),
+            Ok(preview_page(&[("a", "duplicate"), ("a", "duplicate")])),
+            Err("host failure with raw content".into()),
+        ] {
+            h.observe_home(None);
+            let next = h.observe_home(Some(a.clone())).unwrap().0;
+            h.deliver_history(Some(&a), false, next, result);
+            assert!(matches!(h.visible_home_rows(&a), Some(HomeRecentRows::Failed)));
+        }
+    }
 
     #[test]
     fn painted_global_clear_dispatch_rejects_reopened_and_replaced_reviews() {
