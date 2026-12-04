@@ -194,6 +194,16 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     };
     let layout_console = panel.section == Section::Console;
     let layout_pubsub = panel.section == Section::PubSub;
+    let layout_all = panel.section == Section::All;
+    const ALL_SCROLL: &str = "native-kv-all-tools-scroll";
+    // Cap fields against the actual right lane, not the application width.
+    // A conservative first paint gives the scroll viewport time to measure.
+    let all_width = if layout_all {
+        rune::memo::layout_size(ALL_SCROLL).map(|[width, _]| width).unwrap_or(160.0)
+    } else {
+        f32::INFINITY
+    };
+    let field_width = |preferred: f32| preferred.min((all_width - 12.0).max(1.0));
     let command = TextField::new("native-kv-console-input", &panel.command).height(28.0);
     let command = if layout_console {
         command
@@ -202,7 +212,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             .placeholder("Enter a Redis command…")
             .label("Redis command")
     } else {
-        command.width(380.0)
+        command.width(field_width(380.0))
     };
     let command = command
         .on_edit(|s: &mut AppState| {
@@ -331,7 +341,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     let channel = TextField::new("native-kv-channel", &panel.channel)
         .label("Channels")
         .height(28.0)
-        .width(200.0)
+        .width(field_width(200.0))
         .on_edit(|s: &mut AppState| {
             s.native_kv
                 .as_mut()
@@ -342,7 +352,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     let patterns = TextField::new("native-kv-channel-patterns", &panel.patterns)
         .label("Patterns")
         .height(28.0)
-        .width(160.0)
+        .width(field_width(160.0))
         .on_edit(|s: &mut AppState| {
             s.native_kv
                 .as_mut()
@@ -352,7 +362,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         .build(dark);
     let message = TextField::new("native-kv-message", &panel.message).label("Message")
         .height(28.0)
-        .width(if layout_pubsub { 200.0 } else { 300.0 })
+        .width(field_width(if layout_pubsub { 200.0 } else { 300.0 }))
         .on_edit(|s: &mut AppState| {
             s.native_kv
                 .as_mut()
@@ -403,7 +413,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     }
     let search = TextField::new("native-kv-value-search", &panel.search)
         .height(28.0)
-        .width(260.0)
+        .width(field_width(260.0))
         .on_edit(|s: &mut AppState| {
             s.native_kv
                 .as_mut()
@@ -444,7 +454,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     let management = if state.writable {
         let key = TextField::new("native-kv-manage-key", &panel.key_input)
             .height(28.0)
-            .width(220.0)
+            .width(field_width(220.0))
             .on_edit(|s: &mut AppState| {
                 s.native_kv
                     .as_mut()
@@ -454,7 +464,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             .build(dark);
         let value = TextField::new("native-kv-manage-value", &panel.value_input)
             .height(28.0)
-            .width(220.0)
+            .width(field_width(220.0))
             .on_edit(|s: &mut AppState| {
                 s.native_kv
                     .as_mut()
@@ -547,7 +557,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         {
             let group = TextField::new("native-kv-stream-group", &panel.stream_group)
                 .height(28.0)
-                .width(160.0)
+                .width(field_width(160.0))
                 .on_edit(|s: &mut AppState| {
                     s.native_kv
                         .as_mut()
@@ -598,7 +608,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             if state.writable {
                 let id = TextField::new("native-kv-stream-entry", &panel.stream_entry)
                     .height(28.0)
-                    .width(180.0)
+                    .width(field_width(180.0))
                     .on_edit(|s: &mut AppState| {
                         s.native_kv
                             .as_mut()
@@ -754,10 +764,11 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                 .child(
                     row()
                         .gap(5.0)
+                        .flex_wrap()
                         .child(
                             TextField::new("native-kv-delete-confirm", &panel.delete_confirmation)
                                 .height(28.0)
-                                .width(170.0)
+                                .width(field_width(170.0))
                                 .on_edit(|s: &mut AppState| {
                                     s.native_kv
                                         .as_mut()
@@ -806,12 +817,10 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             );
         }
     }
-    let mut root = col()
-        .key("native-kv-tools")
-        .min_w(0.0)
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(8.0);
+    let root = col().key("native-kv-tools").min_w(0.0).gap(8.0);
+    // The All column is a natural-height child of a bounded scroll view.
+    // Any grow(), even with zero weight, sets Rune's flex basis to zero.
+    let mut root = if layout_all { root } else { root.grow(1.0).min_h(0.0) };
     if layout_console {
         let mut footer = col()
             .key("native-kv-console-footer")
@@ -889,12 +898,20 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         }
         root = root.child(heading).child(pubsub);
     }
-    if panel.section == Section::All {
-        root = root
+    if layout_all {
+        // The section tabs are a sibling above this viewport. Scroll the
+        // entire legacy controls stack instead of only its last child.
+        let controls = root.w_full()
             .child(value_search)
             .child(management)
             .child(files)
-            .child(review);
+            .child(review)
+            // Reserve real output height independently of the controls stack.
+            .child(col().key("native-kv-all-output").w_full().h(180.0)
+                .child(tool_output(panel, theme)));
+        return col().key(ALL_SCROLL).w_full().grow(1.0).min_w(0.0).min_h(0.0)
+            .scroll(rune::ScrollSpec { stick_bottom: false })
+            .child(controls);
     }
     root.child(tool_output(panel, theme))
 }
