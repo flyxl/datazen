@@ -82,7 +82,7 @@ pub fn page_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Ve
 /// The old standalone editor and demo-grid sections are no longer product pages.
 pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     if let Some(workbench) = &state.native_kv {
-        return super::native_kv::workbench_view(workbench, theme, dark);
+        return super::native_kv::workbench_view(state, workbench, theme, dark);
     }
     let table_selected = state
         .tabs

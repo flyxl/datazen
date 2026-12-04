@@ -104,7 +104,7 @@ fn overview(state: &KvWorkbench, theme: tok::Theme) -> El {
     )
 }
 
-pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
+pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     if state.overview_visible {
         return overview(state, theme);
     }
@@ -122,7 +122,6 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
     let search_view_epoch = state.tool_view_epoch;
     let mut left = col()
         .key("native-kv-list")
-        .w(if console { 248.0 } else { 310.0 })
         .h_full()
         .gap(4.0)
         .child(
@@ -363,15 +362,7 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
         .grow(1.0)
         .child(nav)
         .child(if state.tools.open { tools::view(state, theme, dark) } else { detail() });
-    root.child(picker).child(
-        row()
-            .w_full()
-            .min_h(0.0)
-            .grow(1.0)
-            .gap(16.0)
-            .child(left)
-            .child(right),
-    )
+    root.child(picker).child(super::split::view(app, state, left, right, theme))
 }
 
 fn right_section_tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
