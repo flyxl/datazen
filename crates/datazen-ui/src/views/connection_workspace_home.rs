@@ -176,3 +176,136 @@ fn kv_field(key: &str, value: &str, theme: rune::tok::Theme) -> El {
                 .color(theme.text),
         )
 }
+
+/// Only the live, empty SQL workspace may own these shortcuts.
+fn connected_sql_home_active(state: &AppState) -> bool {
+    state.has_query_shortcut_context()
+        && state.connect_loading.is_none()
+        && state.tabs.selected().is_none()
+        && state.visible_er_schema().is_none()
+        && state.home_slot.is_none()
+        && !state.ai_chat_open
+        && state.desktop_catalog.is_some()
+}
+
+/// Keep delayed clicks from crossing a disconnect/reconnect or panel switch.
+fn connected_sql_home_current(state: &AppState, connection: &str, generation: u32) -> bool {
+    connected_sql_home_active(state)
+        && state.desktop_connection.as_deref() == Some(connection)
+        && state.navigator_value_search_session_generation == Some(generation)
+}
+
+fn connected_sql_home_er_available(state: &AppState) -> bool {
+    // AppState::open_er picks the first database's first schema on an empty Home.
+    state.desktop_catalog.as_ref().is_some_and(|catalog| {
+        catalog.databases.first().is_some_and(|db| !db.schemas.is_empty())
+    })
+}
+
+pub(super) fn connected_sql_home(
+    state: &AppState,
+    theme: rune::tok::Theme,
+    dark: bool,
+) -> Option<El> {
+    use rune::{ScrollSpec, TextCase, TextStyle, tok};
+    use crate::components::db_type_badge::driver_badge;
+    use crate::icons::{ICON_GIT_FORK, ICON_PLUS};
+
+    if !connected_sql_home_active(state) {
+        return None;
+    }
+    let id = state.desktop_connection.as_ref()?;
+    let profile = state.desktop_connections.as_ref()?.iter().find(|p| &p.id == id)?;
+    let k = kit(dark);
+    let green = tok::accent(4, dark);
+    let banner = row()
+        .key("home-connected-banner")
+        .w_full()
+        .gap(16.0)
+        .padding(20.0)
+        .center_y()
+        .radius(12.0)
+        .border(1.0, theme.card_border)
+        .fill(theme.card)
+        .child(driver_badge(&profile.engine, "home-connected-badge", 48.0, dark))
+        .child(
+            col().grow(1.0).min_w(0.0).gap(4.0)
+                .child(
+                    row().w_full().gap(8.0).center_y()
+                        .child(
+                            text(&profile.name)
+                                .key("home-connected-name")
+                                .min_w(0.0)
+                                .wrap()
+                                .font(TextStyle::new(18.0, 700.0))
+                                .color(theme.text),
+                        )
+                        .child(
+                            row().key("home-connected-status").h(20.0).px(8.0).gap(4.0)
+                                .center_y().radius(10.0)
+                                .fill(crate::ui::palette::status_pill_connected_bg(dark))
+                                .child(el().size(6.0, 6.0).radius(3.0).fill(green))
+                                .child(text(t("connWin.home.status.connected"))
+                                    .font(TextStyle::new(11.0, 500.0)).color(green)),
+                        ),
+                )
+                .child(
+                    text(format!("{} · {}", engine_label(&profile.engine), t("connWin.home.subtitle")))
+                        .font(TextStyle::new(12.0, 400.0))
+                        .color(theme.text_secondary)
+                        .wrap(),
+                ),
+        );
+    let mut content = col()
+        .w_full()
+        .max_w(1024.0)
+        .self_center()
+        .gap(24.0)
+        .child(banner);
+
+    if let Some(generation) = state.navigator_value_search_session_generation {
+        let query_id = id.clone();
+        let new_query = Button::new(t("common.newQuery"))
+            .icon(&ICON_PLUS)
+            .on_press(move |state: &mut AppState| {
+                if connected_sql_home_current(state, &query_id, generation) {
+                    state.new_query_in_current_database();
+                }
+            })
+            .build(k)
+            .key("home-quick-new-query");
+        let mut quick = row().w_full().center_y().gap(12.0).child(new_query);
+        if connected_sql_home_er_available(state) {
+            let er_id = id.clone();
+            quick = quick.child(
+                Button::new(t("common.erDiagram"))
+                    .variant(ButtonVariant::Outline)
+                    .icon(&ICON_GIT_FORK)
+                    .on_press(move |state: &mut AppState| {
+                        if connected_sql_home_current(state, &er_id, generation)
+                            && connected_sql_home_er_available(state)
+                        {
+                            state.open_er();
+                        }
+                    })
+                    .build(k)
+                    .key("home-quick-er-diagram"),
+            );
+        }
+        content = content.child(
+            col().key("home-connected-actions").w_full().gap(12.0)
+                .child(text(t("connWin.home.quickActions"))
+                    .font(TextStyle::new(12.0, 600.0).tracking(0.7))
+                    .color(theme.text_secondary).text_case(TextCase::Uppercase))
+                .child(quick),
+        );
+    }
+    if state.connected_global_history_owner().is_some() {
+        content = content.child(super::connections_home::recent_queries_card(state, theme));
+    }
+    Some(
+        col().key("connected-home-recent").grow(1.0).min_h(0.0).w_full()
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(col().key("connection-workspace-home").w_full().padding(24.0).child(content)),
+    )
+}

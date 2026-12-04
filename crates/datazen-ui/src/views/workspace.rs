@@ -110,6 +110,8 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
         // A retained table page is not active after its last tab is closed.
         crate::data_grid::freeze::mount_menu(state, dark, layer);
         table_workspace(state, theme, dark, layer)
+    } else if let Some(home) = super::connection_workspace_home::connected_sql_home(state, theme, dark) {
+        home
     } else if state.connected_global_history_owner().is_some() {
         col()
             .key("connected-home-recent")
