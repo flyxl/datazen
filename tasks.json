@@ -11686,7 +11686,7 @@
       "evidence": [
         "titlebar"
       ],
-      "notes": "Linux Light 标题中心与 Settings 返回已有定向证据；整体窗口布局与暂后置平台未验收。 标题栏源码已单独发布并读回 0edd11978387f314ced153bc4793c21a56082a12；对应标题栏改动在合并构建 804eeafa59863868eb2b24f8d8967718b07476ee（ELF SHA-256 9a921b1b271973139162fe4e6b4a0e63d9658e97699396ee98d8b9300b4d44f1）通过 Cloud Linux Light 实际回放 18/18（960×640、1440×900，各 9 个；证据清单 SHA-256 a39b4b1d0aae7b501483a4a3238df1642e39f2b0520e1869299c3e7a75409519）。无桌面回放缩放固定为 1；验证窗口内容范围内标题居中、长标题视觉省略且不遮导航，以及应用内 Tools 菜单焦点。未验证系统 DPI 缩放、操作系统窗口焦点／激活或真实桌面窗口行为；仍为局部证据。",
+      "notes": "Linux Light 标题中心与 Settings 返回已有定向证据；整体窗口布局与暂后置平台未验收。 标题栏源码已单独发布并读回 0edd11978387f314ced153bc4793c21a56082a12；对应标题栏改动在合并构建 804eeafa59863868eb2b24f8d8967718b07476ee（ELF SHA-256 9a921b1b271973139162fe4e6b4a0e63d9658e97699396ee98d8b9300b4d44f1）通过 Cloud Linux Light 实际回放 18/18（960×640、1440×900，各 9 个；证据清单 SHA-256 a39b4b1d0aae7b501483a4a3238df1642e39f2b0520e1869299c3e7a75409519）。无桌面回放缩放固定为 1；验证窗口内容范围内标题居中、长标题视觉省略且不遮导航，以及应用内 Tools 菜单焦点。未验证系统 DPI 缩放、操作系统窗口焦点／激活或真实桌面窗口行为；仍为局部证据。 补充 Cloud Linux Light，Native Rune 单侧：125% 应用回放缩放，逻辑 960×640，原始 PNG 1200×800（SHA-256 6e8d6ac7e30a3f3fb30bfe7f759d953b001a1d86cdbdb58383ef327045aee7b6）；长标题截断，File 菜单经 Escape 恢复应用内焦点。不是 React 对照，也不验证真实系统 DPI、桌面窗管或 OS 焦点。",
       "workstream": {
         "claim": {
           "owner": "shell-nav-light",
@@ -11719,7 +11719,7 @@
         "latest-cloud-combined",
         "linux-tools-workflow-followup"
       ],
-      "notes": "已有部分目标切换的独立证据；仍需逐门验证。 [开发进度，非验收] d392243：File 菜单与快捷键共享对话框归属限制，避免已有窗口时迟到操作覆盖草稿。",
+      "notes": "已有部分目标切换的独立证据；仍需逐门验证。 [开发进度，非验收] d392243：File 菜单与快捷键共享对话框归属限制，避免已有窗口时迟到操作覆盖草稿。 当前 Cloud Linux 浅色局部证据：File → Export Connections 在支持时实际 5 个场景通过（同一真实导出对话框、取消／Escape、已有弹窗保护），不打开保存选择器、不输出文件；同版 UI 实际挂载的无能力适配器在两种宽度均不显示入口，Import 保留（2/2）。全屏、外部帮助实际启动和系统菜单／窗管仍未验证。 补充 Light 960：测试专用候选 2b12760 挂载 Help 路由 1/1，记录英文／中文 Documentation 和 Report Issue 的外发 URL 请求；Escape 无请求，未启动浏览器。尚未验证实际全屏、外链落地或真实日志文件宿主。",
       "workstream": {
         "development": "shell_routes_parity",
         "integrationVerification": "e2e",
@@ -11750,7 +11750,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Cloud Linux Light 960×640：Native c22713af91ade06091ce0ca1bdeda1dca5af06dd 实际验证连接列表空态、运行中列表读取错误、Retry 后同一进程恢复；失败的 Retry 仍保留焦点。固定 React 5fc019e2962b4750e5dd62fa1b7162ca0e50a8df 的实际 MainPage（类型化合成传输，不是 Tauri）验证启动加载及空态，也通过真实点击 Retry 验证读取失败与恢复；React 失败后未保留 Retry 焦点，Native 启动瞬时加载未见。React 错误／恢复凭证 SHA-256 bcfbfbc5e71f0c188d9818b2579629a3670e686b7b7de0dd42c61d682f346de3。Native 合并构建 804eeafa59863868eb2b24f8d8967718b07476ee 的实际新建连接对话框 4/4：应用内 Mod+,／Mod+N 不穿过对话框，保持同一未保存草稿；Escape／取消无写入并恢复原发起项焦点，关闭后正常 Mod+N 可再次打开。隔离配置凭证 SHA-256 2ec4f4f739542407a3a379c70c60a8d02048a447b1b64baddcfb34ea05a73d14。未验证真实 OS 快捷键／窗口失焦与激活、未完成任务关闭、工具提示、toast 或其他桌面反馈；不代表整项验收。",
+      "notes": "Cloud Linux Light 960×640：Native c22713af91ade06091ce0ca1bdeda1dca5af06dd 实际验证连接列表空态、运行中列表读取错误、Retry 后同一进程恢复；失败的 Retry 仍保留焦点。固定 React 5fc019e2962b4750e5dd62fa1b7162ca0e50a8df 的实际 MainPage（类型化合成传输，不是 Tauri）验证启动加载及空态，也通过真实点击 Retry 验证读取失败与恢复；React 失败后未保留 Retry 焦点，Native 启动瞬时加载未见。React 错误／恢复凭证 SHA-256 bcfbfbc5e71f0c188d9818b2579629a3670e686b7b7de0dd42c61d682f346de3。Native 合并构建 804eeafa59863868eb2b24f8d8967718b07476ee 的实际新建连接对话框 4/4：应用内 Mod+,／Mod+N 不穿过对话框，保持同一未保存草稿；Escape／取消无写入并恢复原发起项焦点，关闭后正常 Mod+N 可再次打开。隔离配置凭证 SHA-256 2ec4f4f739542407a3a379c70c60a8d02048a447b1b64baddcfb34ea05a73d14。未验证真实 OS 快捷键／窗口失焦与激活、未完成任务关闭、工具提示、toast 或其他桌面反馈；不代表整项验收。 补充 Cloud Linux Light 1440：Native 与固定 React 各 3/3，实际连接列表空态、读取错误及 Retry 恢复；未验证系统级焦点、失焦或激活。",
       "workstream": {
         "claim": {
           "owner": "shell-workspace-light",
@@ -12906,7 +12906,7 @@
       "light": "gap_to_recheck",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Settings 内备份控件不代替单独工具。",
+      "notes": "Settings 内备份控件不代替单独工具。 当前 Cloud Linux 浅色局部证据：真实 SQLite host 隔离夹具覆盖 View／Index 定义及失败回滚；两种窗口内容尺寸验证实际表单，实际父窗队列回放使用受控选择器。备份 DDL 源码已随 b9a21ce 整合发布；独立窗口 UI 仍为未发布候选；未验系统文件选择器或真实桌面窗管，不视作 Backup 整项通过。",
       "workstream": {
         "development": "shell_routes_parity",
         "latest": "真 SQLite 备份候选已备份：明确选路径且校验原连接，取消不写，去掉 demo/default fallback；未编译/运行验收。",
@@ -12960,7 +12960,7 @@
       "light": "gap_to_recheck",
       "dark": "after_light",
       "evidence": [],
-      "notes": "旧源码盘点未见正式启动时挂载，需按当前整合版本复查；未视为已移植。",
+      "notes": "b9a21ce 整合源码已随官方分支发布；以下为已验证的首启子窗局部能力，不代表整项移植完成。 当前 Cloud Linux 浅色局部证据：实际注册首启子窗验证 Sample、已存在的只读 SQLite 手动连接、明文 DBX 导入，以及明确 Open 后写入隔离配置并重启；预检、返回或取消不作为完成。DBX 使用受控选择器回调，不是原生系统文件选择器。AI、更广驱动与格式、真实桌面窗管及完整 React 对齐未验。",
       "workstream": {
         "claim": {
           "owner": "onboarding-window-light",
