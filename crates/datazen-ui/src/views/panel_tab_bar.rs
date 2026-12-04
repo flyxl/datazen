@@ -258,6 +258,9 @@ fn build_tab<S: 'static>(
 
     let mut tab = row()
         .key(format!("panel-tab-{}", panel.id))
+        // The scroll host gives its sole auto-min child the viewport width.
+        // An explicit minimum keeps this tab at its intrinsic content width.
+        .min_w(0.0)
         .h_full()
         .gap(6.0)
         .px(12.0)
