@@ -270,6 +270,11 @@ enum HostJob {
         work: native_kv_string_search::Work,
         reply: std::sync::mpsc::Sender<datazen_ui_api::NativeKvStringSearchDelivery>,
     },
+    NativeKvAllSearch {
+        request: datazen_ui_api::NativeKvAllSearchRequest,
+        work: native_kv_string_search::Work,
+        reply: std::sync::mpsc::Sender<datazen_ui_api::NativeKvAllSearchDelivery>,
+    },
     CloseSql {
         request: datazen_ui_api::native_sql_close::Request,
         reply: std::sync::mpsc::Sender<datazen_ui_api::native_sql_close::Outcome>,
@@ -1185,6 +1190,12 @@ impl LiveAdapter {
                                 HostJob::ProbeRedis { epoch, .. } => HostAnswer::RedisProbed {
                                     epoch, result: Err("The Redis connection test is unavailable.".into()),
                                 },
+                                HostJob::NativeKvAllSearch { request, reply, .. } => {
+                                    let _ = reply.send(datazen_ui_api::NativeKvAllSearchDelivery {
+                                        request, result: Err(datazen_ui_api::NativeKvStringSearchError::Unavailable),
+                                    });
+                                    continue;
+                                }
                                 HostJob::NativeKvStringSearch { request, reply, .. } => {
                                     let _ = reply.send(datazen_ui_api::NativeKvStringSearchDelivery {
                                         request, result: Err(datazen_ui_api::NativeKvStringSearchError::Unavailable),
@@ -1499,6 +1510,11 @@ impl LiveAdapter {
                                     .map_err(|_| "Redis connection failed. Check the address, credentials and TLS settings.")
                             }).map_err(str::to_owned);
                             HostAnswer::RedisProbed { epoch, result }
+                        }
+                        HostJob::NativeKvAllSearch { request, work, reply } => {
+                            let result = runtime.block_on(native_kv_string_search::run_all(&worker_session, &request, work));
+                            let _ = reply.send(datazen_ui_api::NativeKvAllSearchDelivery { request, result });
+                            continue;
                         }
                         HostJob::NativeKvStringSearch { request, work, reply } => {
                             let result = runtime.block_on(native_kv_string_search::run(&worker_session, &request, work));
@@ -4883,6 +4899,26 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn native_kv_all_search_supported(&self, owner: &datazen_ui_api::NativeKvStringSearchOwner) -> bool {
+        native_kv_string_search::all_supported(&self.session, owner)
+    }
+
+    fn begin_native_kv_all_search(&mut self, request: datazen_ui_api::NativeKvAllSearchRequest)
+        -> Option<std::sync::mpsc::Receiver<datazen_ui_api::NativeKvAllSearchDelivery>>
+    {
+        use datazen_ui_api::NativeKvAllSearchDelivery as Delivery;
+        let (reply, receiver) = std::sync::mpsc::channel();
+        match native_kv_string_search::admit_all(&self.session, &request) {
+            Ok(work) => {
+                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvAllSearch { request, work, reply });
+            }
+            Err(error) => {
+                let _ = reply.send(Delivery { request, result: Err(error) });
+            }
+        }
+        Some(receiver)
+    }
+
     fn begin_native_kv_string_search(&mut self, request: datazen_ui_api::NativeKvStringSearchRequest)
         -> Option<std::sync::mpsc::Receiver<datazen_ui_api::NativeKvStringSearchDelivery>>
     {

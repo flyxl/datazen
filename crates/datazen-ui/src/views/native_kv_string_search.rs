@@ -1,5 +1,5 @@
-//! Native workbench's typed, owned String value search. Key SCAN and the
-//! connection-wide text tool have no dependency on this pane controller.
+//! Native workbench’s typed, owned String Value and Search All. Key SCAN
+//! and the connection-wide text tool retain their existing presentation.
 use std::{
     collections::BTreeSet,
     sync::mpsc::{Receiver, TryRecvError},
@@ -7,9 +7,12 @@ use std::{
 };
 
 use datazen_ui_api::{
+    NativeKvAllMatchOrigin as AllOrigin, NativeKvAllSearchAction as AllAction,
+    NativeKvAllSearchDelivery as AllDelivery, NativeKvAllSearchReply as AllReply,
+    NativeKvAllSearchRequest as AllRequest, NativeKvAllSearchTarget as AllTarget,
     NativeKvStringSearchAction as Action, NativeKvStringSearchBatch as Batch,
     NativeKvStringSearchDelivery as Delivery, NativeKvStringSearchError as Error,
-    NativeKvStringSearchHit as Hit, NativeKvStringSearchOutcome as Outcome,
+    NativeKvStringSearchOutcome as Outcome,
     NativeKvStringSearchOwner as Owner, NativeKvStringSearchReply as Reply,
     NativeKvStringSearchRequest as Request,
 };
@@ -33,18 +36,59 @@ enum Phase {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Mode {
+    #[default]
+    Key,
+    Value,
+    All,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Origin {
+    Key,
+    StringValue,
+}
+
+struct Hit {
+    key: String,
+    origin: Origin,
+}
+
+enum Pending {
+    Value(Request, Receiver<Delivery>),
+    All(AllRequest, Receiver<AllDelivery>),
+}
+
+enum Receipt {
+    Value(Delivery),
+    All(AllDelivery),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Operation {
+    Attach,
+    Start,
+    Next,
+    Cancel,
+    Retire,
+}
+
 #[derive(Default)]
 pub(super) struct Search {
     owner: Option<Owner>,
     attached: bool,
-    pending: Option<(Request, Receiver<Delivery>)>,
-    value_mode: bool,
+    all_supported: bool,
+    pending: Option<Pending>,
+    mode: Mode,
+    waiting_mode: Option<(Mode, bool)>,
     draft: TextEdit,
+    all_draft: TextEdit,
     run: u64,
     lease: Option<u64>,
     phase: Phase,
     hits: Vec<Hit>,
-    seen: BTreeSet<String>,
+    seen: BTreeSet<(Origin, String)>,
     error: Option<Error>,
     local_limit: bool,
     reconnect: bool,
@@ -58,6 +102,33 @@ impl Search {
         self.local_limit = false;
     }
 
+    fn draft(&self) -> &TextEdit {
+        if self.mode == Mode::All { &self.all_draft } else { &self.draft }
+    }
+
+    fn draft_mut(&mut self) -> &mut TextEdit {
+        if self.mode == Mode::All { &mut self.all_draft } else { &mut self.draft }
+    }
+
+    fn apply_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+        if !self.reconnect {
+            self.clear_results();
+            self.phase = Phase::Unopened;
+        }
+    }
+
+    fn settle_mode(&mut self) -> Option<(Mode, bool)> {
+        if self.pending.is_some() || self.lease.is_some()
+            || matches!(self.phase, Phase::Loading | Phase::Stopping)
+        {
+            return None;
+        }
+        let (mode, keyboard) = self.waiting_mode.take()?;
+        self.apply_mode(mode);
+        Some((mode, keyboard))
+    }
+
     fn stop_available(&self) -> bool {
         self.attached && !self.reconnect && (self.phase == Phase::Loading || self.lease.is_some())
             && self.phase != Phase::Stopping
@@ -66,7 +137,8 @@ impl Search {
     fn can_start(&self) -> bool {
         self.attached && !self.reconnect && self.lease.is_none() && self.pending.is_none()
             && !matches!(self.phase, Phase::Loading | Phase::Stopping)
-            && !self.draft.text.trim().is_empty() && self.draft.text.trim().len() <= 256
+            && self.waiting_mode.is_none()
+            && !self.draft().text.trim().is_empty() && self.draft().text.trim().len() <= 256
     }
 
     fn require_reconnect(&mut self, error: Error) {
@@ -77,30 +149,84 @@ impl Search {
         self.error = Some(error);
     }
 
-    fn accept_batch(&mut self, requested_lease: Option<u64>, batch: Batch) {
-        if requested_lease.is_some_and(|lease| lease != batch.lease) {
+    fn accept_hits(
+        &mut self,
+        requested_lease: Option<u64>,
+        lease: u64,
+        outcome: Outcome,
+        hits: impl Iterator<Item = Hit>,
+    ) {
+        if requested_lease.is_some_and(|expected| expected != lease) {
             self.require_reconnect(Error::Invalid);
             return;
         }
-        for hit in batch.hits {
+        for hit in hits {
+            let identity = (hit.origin, hit.key.clone());
+            if self.seen.contains(&identity) {
+                continue;
+            }
             if self.hits.len() == MAX_HITS {
                 self.local_limit = true;
                 break;
             }
-            if self.seen.insert(hit.key.clone()) {
-                self.hits.push(hit);
-            }
+            self.seen.insert(identity);
+            self.hits.push(hit);
         }
-        self.phase = match batch.outcome {
+        self.phase = match outcome {
             Outcome::More => Phase::Partial,
             Outcome::Complete => if self.local_limit { Phase::Limited } else { Phase::Complete },
             Outcome::Limit => Phase::Limited,
             Outcome::Cancelled => Phase::Stopped,
         };
-        self.lease = (self.phase == Phase::Partial).then_some(batch.lease);
+        self.lease = (self.phase == Phase::Partial).then_some(lease);
+    }
+
+    fn accept_batch(&mut self, requested_lease: Option<u64>, batch: Batch) {
+        self.accept_hits(requested_lease, batch.lease, batch.outcome,
+            batch.hits.into_iter().map(|hit| Hit { key: hit.key, origin: Origin::StringValue }));
+    }
+
+    fn completed_cancel(&mut self) {
+        self.lease = None;
+        self.phase = Phase::Stopped;
+        self.error = None;
+    }
+
+    fn failed_operation(&mut self, operation: Operation, error: Error) {
+        match error {
+            _ if operation == Operation::Attach => self.attached = false,
+            Error::Stale => {
+                // Only an exact echoed operation calls this reducer. An
+                // already terminal/busy-retired lease cannot be reused.
+                self.clear_results();
+                self.lease = None;
+                self.phase = Phase::Failed;
+                self.error = Some(Error::Stale);
+            }
+            error @ (Error::Busy | Error::Invalid) if operation == Operation::Start => {
+                // Rejected before admission; we acquired no lease to cancel.
+                self.lease = None;
+                self.phase = Phase::Failed;
+                self.error = Some(error);
+            }
+            error @ (Error::Failed(_) | Error::PermissionDenied) => {
+                self.clear_results();
+                self.lease = None;
+                self.phase = Phase::Failed;
+                self.error = Some(error);
+            }
+            error => self.require_reconnect(error),
+        }
     }
 
     fn complete(&mut self, action: Action, result: Result<Reply, Error>) {
+        let operation = match &action {
+            Action::Attach => Operation::Attach,
+            Action::Start { .. } => Operation::Start,
+            Action::Next { .. } => Operation::Next,
+            Action::Cancel { .. } => Operation::Cancel,
+            Action::Retire => Operation::Retire,
+        };
         match (action, result) {
             (Action::Attach, Ok(Reply::Attached)) => {
                 self.attached = true;
@@ -108,51 +234,63 @@ impl Search {
                     self.require_reconnect(Error::Unavailable);
                 }
             }
-            (Action::Attach, _) => self.attached = false,
-            (Action::Cancel { .. }, Ok(Reply::Cancelled)) => {
-                self.lease = None;
-                self.phase = Phase::Stopped;
-                self.error = None;
-            }
+            (Action::Cancel { .. }, Ok(Reply::Cancelled)) => self.completed_cancel(),
             (Action::Start { .. }, Ok(Reply::Batch(batch))) => self.accept_batch(None, batch),
             (Action::Next { lease }, Ok(Reply::Batch(batch))) => self.accept_batch(Some(lease), batch),
-            (_, Err(Error::Stale)) => {
-                // A terminal batch can win the race before Stop is admitted.
-                // No live lease remains for this exact receipt; never offer
-                // another Stop or keep unverifiable hit data.
-                self.clear_results();
-                self.lease = None;
-                self.phase = Phase::Failed;
-                self.error = Some(Error::Stale);
-            }
-            (Action::Start { .. }, Err(error @ (Error::Busy | Error::Invalid))) => {
-                // The host rejected admission without assigning us a lease.
-                self.lease = None;
-                self.phase = Phase::Failed;
-                self.error = Some(error);
-            }
-            (_, Err(error @ (Error::Failed(_) | Error::PermissionDenied))) => {
-                // These typed replies certify that no task lease remains.
-                self.clear_results();
-                self.lease = None;
-                self.phase = Phase::Failed;
-                self.error = Some(error);
-            }
-            // Quarantined/transport failures are not retryable in this physical
-            // session. Busy on Next/Cancel gives no new lease certification.
-            (_, Err(error)) => self.require_reconnect(error),
+            (_, Err(error)) => self.failed_operation(operation, error),
             _ => self.require_reconnect(Error::Invalid),
         }
     }
 
-    fn accept_delivery(&mut self, delivery: Delivery) -> bool {
-        if self.pending.as_ref().is_none_or(|(expected, _)| *expected != delivery.request) {
+    fn complete_all(&mut self, action: AllAction, result: Result<AllReply, Error>) {
+        let operation = match &action {
+            AllAction::Start { .. } => Operation::Start,
+            AllAction::Next { .. } => Operation::Next,
+            AllAction::Cancel { .. } => Operation::Cancel,
+        };
+        match (action, result) {
+            (AllAction::Cancel { .. }, Ok(AllReply::Cancelled)) => self.completed_cancel(),
+            (action @ (AllAction::Start { .. } | AllAction::Next { .. }), Ok(AllReply::Batch(batch))) => {
+                let expected = match action { AllAction::Next { lease } => Some(lease), _ => None };
+                self.accept_hits(expected, batch.lease, batch.outcome, batch.hits.into_iter().map(|hit| {
+                    let origin = match hit.origin {
+                        AllOrigin::Key => Origin::Key,
+                        AllOrigin::StringValue => Origin::StringValue,
+                    };
+                    Hit { key: hit.key, origin }
+                }));
+            }
+            (_, Err(error)) => self.failed_operation(operation, error),
+            _ => self.require_reconnect(Error::Invalid),
+        }
+    }
+
+    fn accept_delivery(&mut self, delivery: Receipt) -> bool {
+        let exact = match (&self.pending, &delivery) {
+            (Some(Pending::Value(expected, _)), Receipt::Value(receipt)) => expected == &receipt.request,
+            (Some(Pending::All(expected, _)), Receipt::All(receipt)) => expected == &receipt.request,
+            _ => false,
+        };
+        if !exact {
             return false;
         }
-        let action = self.pending.take().expect("exact pending receipt").0.action;
-        self.complete(action, delivery.result);
+        self.pending = None;
+        match delivery {
+            Receipt::Value(receipt) => self.complete(receipt.request.action, receipt.result),
+            Receipt::All(receipt) => self.complete_all(receipt.request.action, receipt.result),
+        }
         true
     }
+
+    fn all_cancel_target(&self) -> Option<AllTarget> {
+        if let Some(lease) = self.lease {
+            return Some(AllTarget::Lease(lease));
+        }
+        let Some(Pending::All(request, _)) = &self.pending else { return None; };
+        matches!(request.action, AllAction::Start { .. })
+            .then_some(AllTarget::PendingStart { request_id: request.request_id })
+    }
+
 }
 
 fn pane_owner(vm: &KvWorkbench) -> Option<Owner> {
@@ -185,9 +323,24 @@ fn request(vm: &mut KvWorkbench, owner: Owner, action: Action) -> Option<Request
 fn send(state: &mut AppState, message: Request) {
     let receiver = state.desktop.begin_native_kv_string_search(message.clone());
     let Some(vm) = state.native_kv.as_mut() else { return; };
-    vm.string_search.pending = receiver.map(|receiver| (message.clone(), receiver));
+    vm.string_search.pending = receiver.map(|receiver| Pending::Value(message.clone(), receiver));
     if vm.string_search.pending.is_none() {
         vm.string_search.complete(message.action, Err(Error::Unavailable));
+        vm.string_search_reconnect |= vm.string_search.reconnect;
+    }
+}
+
+fn request_all(vm: &mut KvWorkbench, owner: Owner, action: AllAction) -> Option<AllRequest> {
+    vm.sequence = vm.sequence.checked_add(1)?;
+    Some(AllRequest { owner, request_id: vm.sequence, action })
+}
+
+fn send_all(state: &mut AppState, message: AllRequest) {
+    let receiver = state.desktop.begin_native_kv_all_search(message.clone());
+    let Some(vm) = state.native_kv.as_mut() else { return; };
+    vm.string_search.pending = receiver.map(|receiver| Pending::All(message.clone(), receiver));
+    if vm.string_search.pending.is_none() {
+        vm.string_search.complete_all(message.action, Err(Error::Unavailable));
         vm.string_search_reconnect |= vm.string_search.reconnect;
     }
 }
@@ -229,22 +382,44 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
     let Some(vm) = state.native_kv.as_mut() else { return rebound; };
     let search = &mut vm.string_search;
-    let Some((expected, receiver)) = search.pending.as_ref() else { return rebound; };
-    let delivery = match receiver.try_recv() {
-        Ok(delivery) => delivery,
-        Err(TryRecvError::Empty) => {
-            tx.wake_after(Duration::from_millis(30));
-            return rebound;
+    let Some(pending) = search.pending.as_ref() else {
+        if let Some((mode, keyboard)) = search.settle_mode() {
+            tx.focus(mode_focus(mode), keyboard);
+            return true;
         }
-        Err(TryRecvError::Disconnected) => Delivery {
-            request: expected.clone(),
-            result: Err(Error::Unavailable),
-        },
+        return rebound;
     };
-    if !search.accept_delivery(delivery) {
+    let received = match pending {
+        Pending::Value(expected, receiver) => receiver.try_recv().map(Receipt::Value).or_else(|error| {
+            if error == TryRecvError::Disconnected {
+                Ok(Receipt::Value(Delivery { request: expected.clone(), result: Err(Error::Unavailable) }))
+            } else { Err(error) }
+        }),
+        Pending::All(expected, receiver) => receiver.try_recv().map(Receipt::All).or_else(|error| {
+            if error == TryRecvError::Disconnected {
+                Ok(Receipt::All(AllDelivery { request: expected.clone(), result: Err(Error::Unavailable) }))
+            } else { Err(error) }
+        }),
+    };
+    let Ok(receipt) = received else {
+        tx.wake_after(Duration::from_millis(30));
+        return rebound;
+    };
+    let attached_owner = match &receipt {
+        Receipt::Value(delivery) if delivery.request.action == Action::Attach =>
+            Some(delivery.request.owner.clone()),
+        _ => None,
+    };
+    if !search.accept_delivery(receipt) {
         // An unexpected echo cannot authorize UI or consume a newer operation.
         tx.wake_after(Duration::from_millis(30));
         return rebound;
+    }
+    if let Some(owner) = attached_owner.filter(|_| search.attached) {
+        search.all_supported = state.desktop.native_kv_all_search_supported(&owner);
+    }
+    if let Some((mode, keyboard)) = search.settle_mode() {
+        tx.focus(mode_focus(mode), keyboard);
     }
     vm.string_search_reconnect |= search.reconnect;
     true
@@ -257,34 +432,45 @@ fn current(state: &AppState, owner: &Owner) -> bool {
         })
 }
 
-fn show_value(state: &mut AppState, tx: &mut Tx, owner: &Owner, value: bool) {
+fn mode_focus(mode: Mode) -> &'static str {
+    if mode == Mode::Key { "native-kv-pattern" } else { QUERY }
+}
+
+fn show_mode(state: &mut AppState, tx: &mut Tx, owner: &Owner, mode: Mode) {
     if !current(state, owner) {
         return;
     }
-    if !value {
-        let run = state.native_kv.as_ref().expect("owned workbench").string_search.run;
-        stop(state, owner, run);
-    }
     let search = &mut state.native_kv.as_mut().expect("owned workbench").string_search;
-    search.value_mode = value;
-    if !value && !search.reconnect {
-        search.clear_results();
-        if search.pending.is_none() && search.lease.is_none() {
-            search.phase = Phase::Unopened;
-        }
+    if mode == Mode::All && !search.all_supported {
+        return;
     }
-    tx.focus(if value { QUERY } else { "native-kv-pattern" }, tx.by_keys());
+    if search.mode == mode && search.waiting_mode.is_none() {
+        tx.focus(mode_focus(mode), tx.by_keys());
+        return;
+    }
+    if search.stop_available() {
+        search.waiting_mode = Some((mode, tx.by_keys()));
+        let run = search.run;
+        stop(state, owner, run);
+        return;
+    }
+    if search.phase == Phase::Stopping {
+        search.waiting_mode = Some((mode, tx.by_keys()));
+        return;
+    }
+    search.apply_mode(mode);
+    tx.focus(mode_focus(mode), tx.by_keys());
 }
 
-fn start(state: &mut AppState, owner: &Owner) {
+fn start(state: &mut AppState, owner: &Owner, mode: Mode, run: u64) {
     if !current(state, owner) {
         return;
     }
     let vm = state.native_kv.as_mut().expect("owned workbench");
     let search = &vm.string_search;
-    let query = search.draft.text.trim().to_owned();
-    if !search.value_mode || !search.can_start() || search.draft.is_composing()
-        || !vm.can_change_view()
+    let query = search.draft().text.trim().to_owned();
+    if search.mode != mode || search.run != run || mode == Mode::Key
+        || (mode == Mode::All && !search.all_supported) || !search.can_start() || search.draft().is_composing() || !vm.can_change_view()
     {
         return;
     }
@@ -292,7 +478,11 @@ fn start(state: &mut AppState, owner: &Owner) {
     search.run = search.run.wrapping_add(1);
     search.clear_results();
     search.phase = Phase::Loading;
-    if let Some(message) = request(vm, owner.clone(), Action::Start { query }) {
+    if search.mode == Mode::All {
+        if let Some(message) = request_all(vm, owner.clone(), AllAction::Start { query }) {
+            send_all(state, message);
+        }
+    } else if let Some(message) = request(vm, owner.clone(), Action::Start { query }) {
         send(state, message);
     }
 }
@@ -303,15 +493,19 @@ fn next(state: &mut AppState, owner: &Owner, run: u64) {
     }
     let vm = state.native_kv.as_mut().expect("owned workbench");
     let search = &mut vm.string_search;
-    if !search.value_mode || search.run != run || search.phase != Phase::Partial
-        || search.pending.is_some() || search.local_limit
+    if search.mode == Mode::Key || search.run != run || search.phase != Phase::Partial
+        || search.pending.is_some() || search.local_limit || search.waiting_mode.is_some()
     {
         return;
     }
     let Some(lease) = search.lease else { return; };
     search.phase = Phase::Loading;
     search.error = None;
-    if let Some(message) = request(vm, owner.clone(), Action::Next { lease }) {
+    if search.mode == Mode::All {
+        if let Some(message) = request_all(vm, owner.clone(), AllAction::Next { lease }) {
+            send_all(state, message);
+        }
+    } else if let Some(message) = request(vm, owner.clone(), Action::Next { lease }) {
         send(state, message);
     }
 }
@@ -322,22 +516,38 @@ fn stop(state: &mut AppState, owner: &Owner, run: u64) {
     }
     let vm = state.native_kv.as_mut().expect("owned workbench");
     let search = &mut vm.string_search;
-    if !search.value_mode || search.run != run || !search.stop_available() {
+    if search.mode == Mode::Key || search.run != run || !search.stop_available() {
         return;
     }
     let lease = search.lease;
+    let all_target = if search.mode == Mode::All {
+        let Some(target) = search.all_cancel_target() else {
+            search.require_reconnect(Error::Invalid);
+            vm.string_search_reconnect = true;
+            return;
+        };
+        Some(target)
+    } else {
+        None
+    };
     search.phase = Phase::Stopping;
     search.error = None;
-    if let Some(message) = request(vm, owner.clone(), Action::Cancel { lease }) {
-        // Replace the Start/Next receiver so late hits never paint after Stop.
+    // Replace the active scan receiver so a late batch cannot paint after
+    // Stop. All's pending Start is cancelled with its original request ID.
+    if let Some(target) = all_target {
+        if let Some(message) = request_all(vm, owner.clone(), AllAction::Cancel { target }) {
+            send_all(state, message);
+        }
+    } else if let Some(message) = request(vm, owner.clone(), Action::Cancel { lease }) {
         send(state, message);
     }
 }
 
-fn open_hit(state: &mut AppState, owner: &Owner, run: u64, key: &str) {
+fn open_hit(state: &mut AppState, owner: &Owner, mode: Mode, run: u64, key: &str, origin: Origin) {
     if !current(state, owner) || !state.native_kv.as_ref().is_some_and(|vm| {
         let search = &vm.string_search;
-        search.value_mode && search.run == run && search.seen.contains(key)
+        search.mode == mode && search.run == run && search.waiting_mode.is_none()
+            && search.seen.contains(&(origin, key.to_owned()))
     }) {
         return;
     }
@@ -352,13 +562,19 @@ fn status(search: &Search) -> &'static str {
             "The search lease could not be verified. Reconnect before trying again."
         };
     }
+    let all = search.mode == Mode::All;
     match search.phase {
+        Phase::Unopened if all => "Search key names and String values by a literal substring.",
         Phase::Unopened => "Search String values by a literal substring.",
+        Phase::Loading if all => "Searching key names and String values…",
         Phase::Loading => "Searching String values…",
         Phase::Partial if search.local_limit => "Display limit reached. Stop this search before starting another.",
         Phase::Partial if search.hits.is_empty() => "No matches in the batches read yet. Continue to scan more keys.",
         Phase::Partial => "More batches are available.",
+        Phase::Complete if search.hits.is_empty() && all =>
+            "No matches within the scanned key names and String values.",
         Phase::Complete if search.hits.is_empty() => "No matches within the scanned String values.",
+        Phase::Complete if all => "Search All completed.",
         Phase::Complete => "String value search completed.",
         Phase::Limited => "Search limit reached. These results are partial.",
         Phase::Stopping => "Stopping this value search…",
@@ -381,30 +597,41 @@ pub(super) fn left_view(
     let Some(owner) = pane_owner(vm).filter(|owner| {
         search.attached && search.owner.as_ref() == Some(owner)
     }) else { return key_view; };
-    let key_owner = owner.clone();
-    let value_owner = owner.clone();
-    let controls = row().key("native-kv-search-modes").gap(4.0)
-        .child(control("native-kv-search-mode-key", "Key", theme)
-            .focus_selected(!search.value_mode)
-            .on_press_tx(move |s: &mut AppState, tx| show_value(s, tx, &key_owner, false)))
-        .child(control("native-kv-search-mode-value", "String Value", theme)
-            .focus_selected(search.value_mode)
-            .on_press_tx(move |s: &mut AppState, tx| show_value(s, tx, &value_owner, true)));
+    let mut controls = row().key("native-kv-search-modes").w_full().min_w(0.0).gap(4.0).flex_wrap();
+    for (key, label, mode) in [
+        ("native-kv-search-mode-key", "Key", Mode::Key),
+        ("native-kv-search-mode-value", "String Value", Mode::Value),
+        ("native-kv-search-mode-all", "All", Mode::All),
+    ] {
+        if mode == Mode::All && !search.all_supported {
+            continue;
+        }
+        let owner = owner.clone();
+        controls = controls.child(control(key, label, theme)
+            .focus_selected(search.mode == mode)
+            .on_press_tx(move |s: &mut AppState, tx| show_mode(s, tx, &owner, mode)));
+    }
     let base = col().key("native-kv-search-pane")
         .w(if console { 248.0 } else { 310.0 }).h_full().min_h(0.0).gap(4.0);
-    if !search.value_mode {
+    if search.mode == Mode::Key {
         return base.child(controls).child(key_view.min_h(0.0).shrink().grow(1.0));
     }
     let keydown_owner = owner.clone();
     let edit_owner = owner.clone();
     let run = search.run;
-    let field = TextField::new(QUERY, &search.draft)
-        .height(28.0).label("Search String values").placeholder("Value substring")
+    let mode = search.mode;
+    let (label, placeholder) = if mode == Mode::All {
+        ("Search key names and String values", "Literal substring")
+    } else {
+        ("Search String values", "Value substring")
+    };
+    let field = TextField::new(QUERY, search.draft())
+        .height(28.0).label(label).placeholder(placeholder)
         .on_edit(move |s: &mut AppState| {
             if current(s, &edit_owner) && s.native_kv.as_ref()
-                .is_some_and(|vm| vm.string_search.value_mode)
+                .is_some_and(|vm| vm.string_search.mode == mode)
             {
-                &mut s.native_kv.as_mut().expect("owned workbench").string_search.draft
+                s.native_kv.as_mut().expect("owned workbench").string_search.draft_mut()
             } else {
                 &mut s.native_kv_unused_input
             }
@@ -413,7 +640,7 @@ pub(super) fn left_view(
             if ev.mods != Mods::default() || !matches!(ev.key, Key::Enter | Key::Escape)
                 || !current(s, &keydown_owner)
                 || !s.native_kv.as_ref().is_some_and(|vm| {
-                    vm.string_search.value_mode && !vm.string_search.draft.is_composing()
+                    vm.string_search.mode == mode && !vm.string_search.draft().is_composing()
                 })
             {
                 return false;
@@ -422,12 +649,12 @@ pub(super) fn left_view(
                 return true;
             }
             if ev.key == Key::Enter {
-                start(s, &keydown_owner);
+                start(s, &keydown_owner, mode, run);
             } else if s.native_kv.as_ref().is_some_and(|vm| vm.string_search.stop_available()) {
                 stop(s, &keydown_owner, run);
             } else if let Some(vm) = s.native_kv.as_mut() {
                 if vm.string_search.pending.is_none() {
-                    vm.string_search.draft.clear();
+                    vm.string_search.draft_mut().clear();
                 }
             }
             true
@@ -437,7 +664,7 @@ pub(super) fn left_view(
     let can_start = search.can_start();
     let start_button = control("native-kv-value-start", "Search", theme);
     let start_button = if can_start {
-        start_button.on_press(move |s: &mut AppState| start(s, &start_owner))
+        start_button.on_press(move |s: &mut AppState| start(s, &start_owner, mode, run))
     } else {
         start_button.disabled(true).focusable(false)
     };
@@ -471,17 +698,26 @@ pub(super) fn left_view(
             }
         }
         let key_id = format!("native-kv-value-hit-{idx}");
-        results = results.child(
-            row().key(&key_id).w_full().min_w(0.0).h(28.0).px(8.0).center_y()
-                .fill(theme.control_off).radius(6.0).role("button").focusable(true)
-                .label(label.clone())
-                .child(text(label).color(theme.text).min_w(0.0).truncate())
-                .on_press(move |s: &mut AppState| open_hit(s, &owner, run, &key)),
-        );
+        let origin = hit.origin;
+        let origin_label = match origin { Origin::Key => "Key", Origin::StringValue => "String value" };
+        let aria = if mode == Mode::All { format!("{label} ({origin_label})") } else { label.clone() };
+        let name = text(label).color(theme.text).min_w(0.0).truncate();
+        let mut item = row().key(&key_id).w_full().min_w(0.0).h(28.0).px(8.0).center_y()
+            .fill(theme.control_off).radius(6.0).role("button").focusable(true)
+            .label(aria);
+        if mode == Mode::All {
+            item = item.gap(5.0).child(name.grow(1.0)).child(text(origin_label).key(format!("native-kv-search-origin-{idx}"))
+                .font(type_::LABEL).color(theme.text_secondary).truncate());
+        } else {
+            item = item.child(name);
+        }
+        results = results.child(item.on_press(move |s: &mut AppState| open_hit(s, &owner, mode, run, &key, origin)));
     }
     base.key("native-kv-list").child(controls).child(search_row)
-        .child(text(if search.draft.text.trim().len() > 256 {
+        .child(text(if search.draft().text.trim().len() > 256 {
             "Enter at most 256 bytes."
+        } else if mode == Mode::All {
+            "Key names and String values only. The scan and per-value sample are bounded."
         } else {
             "String values only. The scan and per-value sample are bounded."
         }).font(type_::LABEL).color(theme.text_secondary).wrap())
@@ -494,13 +730,15 @@ pub(super) fn left_view(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use datazen_ui_api::{NativeKvStringSearchHit as StringHit, NativeKvAllSearchBatch as AllBatch,
+        NativeKvAllSearchHit as AllHit};
 
     fn batch(lease: u64, outcome: Outcome, keys: &[&str]) -> Batch {
         Batch {
             lease,
             scanned_keys: keys.len() as u64,
             outcome,
-            hits: keys.iter().map(|key| Hit { key: (*key).into(), preview: String::new() }).collect(),
+            hits: keys.iter().map(|key| StringHit { key: (*key).into(), preview: String::new() }).collect(),
         }
     }
 
@@ -531,7 +769,7 @@ mod tests {
         let mut search = Search { attached: true, draft: TextEdit::new("sample"), ..Search::default() };
         search.accept_batch(None, batch(4, Outcome::More, &["mine"]));
         search.accept_batch(Some(4), batch(5, Outcome::Complete, &["other"]));
-        assert!(search.hits.is_empty() && !search.seen.contains("other"));
+        assert!(search.hits.is_empty() && !search.seen.contains(&(Origin::StringValue, "other".into())));
         assert!(search.reconnect && !search.can_start() && !search.stop_available());
     }
 
@@ -565,15 +803,73 @@ mod tests {
         let (_tx, receiver) = mpsc::channel();
         let mut search = Search {
             attached: true, draft: TextEdit::new("sample"), lease: Some(4),
-            pending: Some((stop.clone(), receiver)), phase: Phase::Stopping, ..Search::default()
+            pending: Some(Pending::Value(stop.clone(), receiver)), phase: Phase::Stopping, ..Search::default()
         };
-        assert!(!search.accept_delivery(Delivery {
+        assert!(!search.accept_delivery(Receipt::Value(Delivery {
             request: old, result: Ok(Reply::Batch(batch(4, Outcome::Complete, &["late"]))),
-        }));
+        })));
         assert!(search.pending.is_some() && !search.can_start() && !search.stop_available());
         assert!(search.hits.is_empty());
-        assert!(search.accept_delivery(Delivery { request: stop.clone(), result: Err(Error::Stale) }));
+        assert!(search.accept_delivery(Receipt::Value(Delivery { request: stop.clone(), result: Err(Error::Stale) })));
         assert!(search.pending.is_none() && search.can_start() && !search.stop_available());
-        assert!(!search.accept_delivery(Delivery { request: stop, result: Ok(Reply::Cancelled) }));
+        assert!(!search.accept_delivery(Receipt::Value(Delivery { request: stop, result: Ok(Reply::Cancelled) })));
     }
+
+    #[test]
+    fn all_uses_typed_origin_and_exact_key_for_stable_dedup_under_retention_cap() {
+        let hit = |key: &str, origin| AllHit { key: key.into(), origin, preview: String::new() };
+        let mut search = Search { mode: Mode::All, ..Search::default() };
+        search.complete_all(AllAction::Start { query: "sample".into() }, Ok(AllReply::Batch(AllBatch {
+            lease: 8, scanned_keys: 2, outcome: Outcome::More,
+            hits: vec![hit("same", AllOrigin::Key), hit("same", AllOrigin::StringValue)],
+        })));
+        let mut hits = vec![hit("same", AllOrigin::StringValue), hit("same", AllOrigin::Key)];
+        hits.extend((0..MAX_HITS).map(|i| hit(&format!("other-{i}"), AllOrigin::Key)));
+        search.complete_all(AllAction::Next { lease: 8 }, Ok(AllReply::Batch(AllBatch {
+            lease: 8, scanned_keys: MAX_HITS as u64 + 2, outcome: Outcome::Complete, hits,
+        })));
+        assert_eq!(search.hits.len(), MAX_HITS);
+        assert_eq!(search.hits[0].key, "same");
+        assert_eq!(search.hits[0].origin, Origin::Key);
+        assert_eq!(search.hits[1].key, "same");
+        assert_eq!(search.hits[1].origin, Origin::StringValue);
+        assert!(search.local_limit && status(&search).contains("partial"));
+        assert!(search.lease.is_none());
+    }
+
+    #[test]
+    fn mode_switch_waits_for_exact_all_pending_start_cancel() {
+        use std::sync::mpsc;
+        let owner = Owner {
+            connection_id: "synthetic".into(), session_generation: 5,
+            db_index: 0, pane_id: "db0".into(), view_epoch: 6,
+        };
+        let opening = AllRequest {
+            owner: owner.clone(), request_id: 7, action: AllAction::Start { query: "sample".into() },
+        };
+        let (_tx, receiver) = mpsc::channel();
+        let mut search = Search {
+            attached: true, all_supported: true, mode: Mode::All, phase: Phase::Loading,
+            waiting_mode: Some((Mode::Value, true)),
+            pending: Some(Pending::All(opening.clone(), receiver)), ..Search::default()
+        };
+        assert!(search.settle_mode().is_none() && !search.can_start());
+        let target = search.all_cancel_target().expect("pending request ID is our target");
+        assert!(matches!(target, AllTarget::PendingStart { request_id: 7 }));
+        let cancel = AllRequest { owner, request_id: 8, action: AllAction::Cancel { target } };
+        let (_tx, receiver) = mpsc::channel();
+        search.pending = Some(Pending::All(cancel.clone(), receiver));
+        search.phase = Phase::Stopping;
+        assert!(!search.accept_delivery(Receipt::All(AllDelivery {
+            request: opening, result: Err(Error::Stale),
+        })));
+        assert!(search.settle_mode().is_none());
+        assert!(search.accept_delivery(Receipt::All(AllDelivery {
+            request: cancel, result: Ok(AllReply::Cancelled),
+        })));
+        assert_eq!(search.settle_mode(), Some((Mode::Value, true)));
+        assert_eq!(search.mode, Mode::Value);
+        assert!(search.hits.is_empty() && search.pending.is_none());
+    }
+
 }
