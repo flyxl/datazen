@@ -692,6 +692,17 @@ class GridDragJourney:
             self.assertFalse(any(n.get("key") == "pending-changes-bar" for n in tree["elements"]))
             self.assertAlmostEqual(pager[1] - bottom(frame), 1, delta=.25)
             self.assertEqual(pager[3], 39)
+            page_range = self._settled_rect(tree, "grid-page-range")
+            group = self._settled_rect(tree, "table-pager-controls")
+            self.assertGreaterEqual(page_range[0], pager[0])
+            self.assertLessEqual(page_range[0] + page_range[2], group[0])
+            self.assertAlmostEqual(group[0] + group[2], pager[0] + pager[2] - 8, delta=.25)
+            end = group[0]
+            for key in ("grid-page-size-readout", "page-prev", "grid-page-label", "page-next"):
+                item = self._settled_rect(tree, key)
+                self.assertGreaterEqual(item[0], end, key)
+                end = item[0] + item[2]
+            self.expect_rendered(tree, key="grid-page-range", text="1–41 / 41")
             self.assertAlmostEqual(bottom(pager) + 1, bottom(surface), delta=.25)
             self.assertAlmostEqual(bottom(surface), bottom(panel), delta=.25)
             self.assertAlmostEqual(bottom(surface), bar[1], delta=.25)
