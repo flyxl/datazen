@@ -21,12 +21,35 @@ impl Section {
     }
 }
 
+// Database-local tool drafts and reviews move with the selected database.
+// Pub/Sub inputs and the existing host subscription stay connection-wide.
+#[derive(Default)]
+pub(super) struct DatabaseToolState {
+    command: TextEdit,
+    history: Vec<String>,
+    queue: Vec<String>,
+    set_review: Option<(String, String)>,
+    index: Option<usize>,
+    unsent: String,
+    output: String,
+    stream_group: TextEdit,
+    stream_entry: TextEdit,
+    codec: RedisValueCodec,
+    export_keys: std::collections::BTreeSet<String>,
+    delete_review: Option<Vec<String>>,
+    delete_confirmation: TextEdit,
+    key_input: TextEdit,
+    search: TextEdit,
+    value_input: TextEdit,
+}
+
 #[derive(Default)]
 pub(super) struct ToolPanel {
     pub open: bool,
     pub section: Section,
     pub request: Option<u64>,
     pub output: String,
+    cached_console_output: String,
     command: TextEdit,
     console_history: Vec<String>,
     console_queue: Vec<String>,
@@ -48,6 +71,58 @@ pub(super) struct ToolPanel {
 }
 
 impl ToolPanel {
+    pub(super) fn swap_database_tools(&mut self, pane: &mut DatabaseToolState) {
+        use std::mem::swap;
+        swap(&mut self.command, &mut pane.command);
+        swap(&mut self.console_history, &mut pane.history);
+        swap(&mut self.console_queue, &mut pane.queue);
+        swap(&mut self.console_set_review, &mut pane.set_review);
+        swap(&mut self.console_index, &mut pane.index);
+        swap(&mut self.console_unsent, &mut pane.unsent);
+        swap(&mut self.stream_group, &mut pane.stream_group);
+        swap(&mut self.stream_entry, &mut pane.stream_entry);
+        swap(&mut self.codec, &mut pane.codec);
+        swap(&mut self.export_keys, &mut pane.export_keys);
+        swap(&mut self.delete_review, &mut pane.delete_review);
+        swap(&mut self.delete_confirmation, &mut pane.delete_confirmation);
+        swap(&mut self.key_input, &mut pane.key_input);
+        swap(&mut self.search, &mut pane.search);
+        swap(&mut self.value_input, &mut pane.value_input);
+        if self.section == Section::Console {
+            self.cached_console_output = std::mem::take(&mut self.output);
+        }
+        swap(&mut self.cached_console_output, &mut pane.output);
+        // Other tools can contain key-scoped output (All). Leave connection-wide
+        // subscription inputs/state intact, but do not paint the prior DB output.
+        self.output = if self.section == Section::Console {
+            std::mem::take(&mut self.cached_console_output)
+        } else {
+            String::new()
+        };
+    }
+
+    pub(super) fn change_section(&mut self, section: Section) {
+        if self.section == section {
+            return;
+        }
+        if self.section == Section::Console {
+            self.cached_console_output = std::mem::take(&mut self.output);
+        }
+        self.output = if section == Section::Console {
+            std::mem::take(&mut self.cached_console_output)
+        } else {
+            String::new()
+        };
+        self.console_set_review = None;
+        self.section = section;
+    }
+
+    pub(super) fn remember_console_result(&mut self) {
+        if self.section != Section::Console {
+            self.cached_console_output.clone_from(&self.output);
+        }
+    }
+
     pub(super) fn clear_marked(&mut self) {
         self.export_keys.clear();
         self.delete_review = None;
@@ -569,10 +644,9 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                 } else {
                     vm.tools.export_keys.iter().cloned().collect()
                 };
-                let route = s
-                    .native_kv
-                    .as_ref()
-                    .map(|vm| (vm.connection_id.clone(), vm.session_generation, vm.db_index));
+                let Some(ticket) = s.begin_kv_database_picker(super::DatabasePickerKind::Export) else {
+                    return;
+                };
                 tx.save_file(
                     rune::FileDialogOptions {
                         title: "Export selected Redis keys".into(),
@@ -581,7 +655,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                     }
                     .filter("Redis ZIP", &["zip"]),
                     move |s: &mut AppState, picked, _| {
-                        if same_route(s, route.as_ref()) {
+                        if s.finish_kv_database_picker(&ticket, super::DatabasePickerKind::Export) {
                             if let Ok(Some(path)) = picked {
                                 s.kv_tool(KvTool::Export {
                                     keys: keys.clone(),
@@ -634,10 +708,9 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         files = files.child(
             control("native-kv-import", "Import ZIP without overwriting", theme).on_press_tx(
                 |s: &mut AppState, tx: &mut rune::Tx| {
-                    let route = s
-                        .native_kv
-                        .as_ref()
-                        .map(|vm| (vm.connection_id.clone(), vm.session_generation, vm.db_index));
+                    let Some(ticket) = s.begin_kv_database_picker(super::DatabasePickerKind::Import) else {
+                        return;
+                    };
                     tx.open_file(
                         rune::FileDialogOptions {
                             title: "Import trusted Redis archive without overwriting existing keys"
@@ -646,7 +719,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                         }
                         .filter("Redis ZIP", &["zip"]),
                         move |s: &mut AppState, picked, _| {
-                            if same_route(s, route.as_ref()) {
+                            if s.finish_kv_database_picker(&ticket, super::DatabasePickerKind::Import) {
                                 if let Ok(Some(path)) = picked {
                                     s.kv_tool(KvTool::Import { path });
                                 }
@@ -850,12 +923,52 @@ fn tool_output(panel: &ToolPanel, theme: Theme) -> El {
         )
 }
 
-fn same_route(state: &AppState, route: Option<&(String, u32, Option<u32>)>) -> bool {
-    state
-        .native_kv
-        .as_ref()
-        .zip(route)
-        .is_some_and(|(vm, (id, session, db))| {
-            &vm.connection_id == id && vm.session_generation == *session && vm.db_index == *db
-        })
+#[cfg(test)]
+mod database_tool_lease_tests {
+    use super::*;
+
+    #[test]
+    fn tool_drafts_and_reviews_restore_only_to_their_own_database() {
+        let mut panel = ToolPanel::default();
+        panel.key_input = TextEdit::new("db0-key");
+        panel.value_input = TextEdit::new("db0-value");
+        panel.search = TextEdit::new("db0-search");
+        panel.stream_group = TextEdit::new("db0-group");
+        panel.stream_entry = TextEdit::new("db0-entry");
+        panel.export_keys.insert("db0-key".into());
+        panel.delete_review = Some(vec!["db0-key".into()]);
+        panel.delete_confirmation = TextEdit::new("DELETE");
+        panel.command = TextEdit::new("GET db0-key");
+        panel.channel = TextEdit::new("shared-channel");
+        panel.patterns = TextEdit::new("shared-.*");
+        panel.message = TextEdit::new("shared-payload");
+        panel.output = "DB0 tools output".into();
+
+        let mut db0 = DatabaseToolState::default();
+        let mut db2 = DatabaseToolState::default();
+        panel.swap_database_tools(&mut db0);
+        panel.swap_database_tools(&mut db2);
+        assert!(panel.key_input.text.is_empty() && panel.value_input.text.is_empty());
+        assert!(panel.search.text.is_empty());
+        assert!(panel.stream_group.text.is_empty() && panel.stream_entry.text.is_empty());
+        assert!(panel.export_keys.is_empty() && panel.delete_review.is_none());
+        assert!(panel.delete_confirmation.text.is_empty() && panel.command.text.is_empty());
+        assert!(panel.output.is_empty());
+        assert_eq!(panel.channel.text, "shared-channel");
+        assert_eq!(panel.patterns.text, "shared-.*");
+        assert_eq!(panel.message.text, "shared-payload");
+
+        panel.key_input = TextEdit::new("db2-key");
+        panel.swap_database_tools(&mut db2);
+        panel.swap_database_tools(&mut db0);
+        assert_eq!(panel.key_input.text, "db0-key");
+        assert_eq!(panel.value_input.text, "db0-value");
+        assert_eq!(panel.search.text, "db0-search");
+        assert_eq!(panel.stream_group.text, "db0-group");
+        assert_eq!(panel.stream_entry.text, "db0-entry");
+        assert!(panel.export_keys.contains("db0-key"));
+        assert_eq!(panel.delete_review.as_ref().unwrap(), &["db0-key".to_string()]);
+        assert_eq!(panel.delete_confirmation.text, "DELETE");
+        assert_eq!(panel.command.text, "GET db0-key");
+    }
 }
