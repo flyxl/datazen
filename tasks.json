@@ -11898,7 +11898,7 @@
         "linux-sqlite-null-er-5a121d4c-published",
         "mac-memory-clipboard-5a121d4c-table-data"
       ],
-      "notes": "历史发布版已验收真实只读 SQLite 数据表、挂载复制及内存剪贴板。系统剪贴板、写操作、排序筛选分页、错误及布局仍未验收。 补充官方 d54433fc324f80855d7bb1310912a16fe6fc4199 的干净 Basic，Cloud Linux Native 浅色、合成 SQLite：960×640 与 1440×900 各有两项定向画面，数据表共 8/8。真实 Refresh 保留过滤、排序及第 2 页；另验证未保存编辑保护、选择、空态及读取错误。配对布局：Native 网格起点 y=128.8（此前 y=178），固定 React 为 y=103.5；仅为局部对齐证据，未实现完整视觉等价，不关项。 补充 0118354f5f2a17c62a7de114f3764591ddb524c1 的 Basic，Cloud Linux Native 浅色、合成 SQLite：实际 960×640／1440×900 工具栏与页脚对齐；960 网格起点 y=98.8，对照 React y=103.5，差 4.7pt。验证真实 Field／FK 控件、选中状态、窄窗 dock 换行及保留原 Refresh／未保存编辑保护测试。应用键盘回放修正为正确逻辑事件后 Tab／Enter 打开／关闭 3/3；首轮只送原始物理事件未能形成应用层有效回放，不判为产品失败。Native 有意保留真实元数据入口；未验证 Saved Views、AI 或完整桌面对照，仍部分完成、不关项。 补充官方 5179074acc745a06fdf3fa0839bb217236b5c1a2 的 Cloud Linux Native 浅色 SQLite 页脚证据：实际 960×640、1440×900及 351pt 窄停靠区共 11/11；验证范围文案、真实上一页／下一页、空态 0–0 / 0 和 Page 1 / 1（两按钮禁用）、过期或错误态无页脚，以及 Refresh 与未保存编辑保护。不假造每标签页页长或全选行。先前 b8 候选的空态 Page 1 / 0 在两提交一起发布前已由 517 修正；未将 b8 单独视作通过。不扩大至其他驱动、完整 Data Tab 或全面 React 对照，仍部分完成、不关项。",
+      "notes": "历史发布版已验收真实只读 SQLite 数据表、挂载复制及内存剪贴板。系统剪贴板、写操作、排序筛选分页、错误及布局仍未验收。 补充官方 d54433fc324f80855d7bb1310912a16fe6fc4199 的干净 Basic，Cloud Linux Native 浅色、合成 SQLite：960×640 与 1440×900 各有两项定向画面，数据表共 8/8。真实 Refresh 保留过滤、排序及第 2 页；另验证未保存编辑保护、选择、空态及读取错误。配对布局：Native 网格起点 y=128.8（此前 y=178），固定 React 为 y=103.5；仅为局部对齐证据，未实现完整视觉等价，不关项。 补充 0118354f5f2a17c62a7de114f3764591ddb524c1 的 Basic，Cloud Linux Native 浅色、合成 SQLite：实际 960×640／1440×900 工具栏与页脚对齐；960 网格起点 y=98.8，对照 React y=103.5，差 4.7pt。验证真实 Field／FK 控件、选中状态、窄窗 dock 换行及保留原 Refresh／未保存编辑保护测试。应用键盘回放修正为正确逻辑事件后 Tab／Enter 打开／关闭 3/3；首轮只送原始物理事件未能形成应用层有效回放，不判为产品失败。Native 有意保留真实元数据入口；未验证 Saved Views、AI 或完整桌面对照，仍部分完成、不关项。 补充官方 5179074acc745a06fdf3fa0839bb217236b5c1a2 的 Cloud Linux Native 浅色 SQLite 页脚证据：实际 960×640、1440×900及 351pt 窄停靠区共 11/11；验证范围文案、真实上一页／下一页、空态 0–0 / 0 和 Page 1 / 1（两按钮禁用）、过期或错误态无页脚，以及 Refresh 与未保存编辑保护。不假造每标签页页长或全选行。先前 b8 候选的空态 Page 1 / 0 在两提交一起发布前已由 517 修正；未将 b8 单独视作通过。不扩大至其他驱动、完整 Data Tab 或全面 React 对照，仍部分完成、不关项。 补充 Cloud Linux Native 浅色 SQLite 局部实测（https://github.com/flyxl/datazen/commit/af18abbc35d8850e78ecb1dea4bb256d5cb9bc83）：960×640／1440×900 共 18/18，含真实滚轮；活动编辑或未提交改动阻止修改页长；覆盖筛选排序与 A/B 标签切换。不代表 Data Tab 整项验收。",
       "workstream": {
         "claim": {
           "owner": "table-data-layout-light",
@@ -11976,7 +11976,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "补充已发布 33b7634034f224cace96798dd17069a95cf6be39 的 Cloud Linux Native 浅色 Basic：真实 960×640／1440×900 只读和可写权限夹具 8/8，保护 pre-WAL SQLite 文件，验证逆序复合列分列及真实空态；独立同夹具 4 个实际 ledger FK／Columns 切面（凭证 SHA-256 436b44b953a711819a1c90a2d5cfac25d8e8208a3d8388e5889c573038767d64）。只展示现有字段，不猜测规则或 schema，不验证写操作或完整 React 等价，不关项。",
+      "notes": "补充已发布 33b7634034f224cace96798dd17069a95cf6be39 的 Cloud Linux Native 浅色 Basic：真实 960×640／1440×900 只读和可写权限夹具 8/8，保护 pre-WAL SQLite 文件，验证逆序复合列分列及真实空态；独立同夹具 4 个实际 ledger FK／Columns 切面（凭证 SHA-256 436b44b953a711819a1c90a2d5cfac25d8e8208a3d8388e5889c573038767d64）。只展示现有字段，不猜测规则或 schema，不验证写操作或完整 React 等价，不关项。 补充 Cloud Linux Native 浅色 SQLite 局部实测（https://github.com/flyxl/datazen/commit/af18abbc35d8850e78ecb1dea4bb256d5cb9bc83）：8/8，真实 CASCADE／SET NULL、空态和只读，未扩大至其他驱动，不代表 Foreign Keys 整项验收。",
       "workstream": {
         "claim": {
           "owner": "connected-fk-layout-light",
@@ -12131,7 +12131,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "",
+      "notes": "补充 Cloud Linux Native 浅色 Redis Console 局部实测（https://github.com/flyxl/datazen/commit/aa6c5fa136469601e95baf81fcb3a3dc98f06039）：两种宽度实际连接隔离只读 Redis，验证切库、DB0／DB2 的 GET、长行横滚时输入区固定及 Pub/Sub 空闲态，无 DB 写入。未验证真实订阅、纵向溢出或多行写；Overview 首屏及真实 DB 标签仍未对齐，不代表 Redis 工作台整项验收。",
       "workstream": {
         "claim": {
           "owner": "redis-workbench-layout-light",
