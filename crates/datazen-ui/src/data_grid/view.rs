@@ -361,28 +361,39 @@ pub fn panel(
     layer: &mut Vec<El>,
 ) -> El {
     let grid = &state.grid;
-    let status = status_line(grid);
     let panel = col()
         .key("data-grid")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(8.0);
+        .gap(if live_sqlite { 2.0 } else { 8.0 });
     let filter = filter_bar(state, ink, muted, well, dark, live_sqlite, layer);
     let (panel, legacy_filter) = if live_sqlite { (panel.child(filter), None) } else { (panel, Some(filter)) };
-    let status = text(status).font(label_style()).color(muted).key("data-grid-status");
-    let status = if let Some(trigger) = field_filter_trigger {
-        let mut row = row().key("table-grid-selection-bar").w_full().min_w(0.0).center_y();
-        let mut status = status.grow(1.0).min_w(0.0);
-        if super::detail::is_open(state) {
-            // Keep the real Field Filter hit target separate at narrow
-            // widths while the owned Detail consumes a fixed 288pt.
-            row = row.gap(8.0);
-            status = status.truncate();
-        }
-        row.child(status).child(trigger)
+    let status = || text(status_line(grid)).font(label_style()).color(muted)
+        .key("data-grid-status");
+    let active_selection = grid.has_selection();
+    let (status_top, status_in_pager, fk_field_filter) = if live_sqlite {
+        // Keep selection feedback near cells and idle counts near pagination.
+        // Field Filter stays reachable even when no grid cell is selected.
+        (
+            active_selection.then(|| row().key("table-grid-selection-bar")
+                .w_full().min_w(0.0).px(8.0).center_y().child(status().min_w(0.0).truncate())),
+            (!active_selection).then(|| status().min_w(0.0).truncate()),
+            field_filter_trigger,
+        )
     } else {
-        status
+        let status = if let Some(trigger) = field_filter_trigger {
+            let mut row = row().key("table-grid-selection-bar").w_full().min_w(0.0).center_y();
+            let mut status = status().grow(1.0).min_w(0.0);
+            if super::detail::is_open(state) {
+                row = row.gap(8.0);
+                status = status.truncate();
+            }
+            row.child(status).child(trigger)
+        } else {
+            status()
+        };
+        (Some(status), None, None)
     };
     let data = if grid.is_projected() && grid.displayed_count() == 0 {
         field_filter::empty(state, dark)
@@ -390,14 +401,13 @@ pub fn panel(
         sheet(grid, GridSlot::Table, ink, viewport, None,
             CellPaint::for_slot(state, GridSlot::Table, dark))
     };
-    let pager = footer(state, ink, muted);
-    let panel = panel
-        .child(status)
-        .child(status_banner(state, muted, well))
-        .children(pending_changes_bar(state, muted, well))
-        .children(legacy_filter)
-        .children((state.selected_bound_table().is_none()).then(|| fk_bar(state, ink, muted, well)));
+    let pager = footer(state, ink, muted, live_sqlite, status_in_pager);
+    let banners = status_banner(state, muted, well, live_sqlite);
+    let changes = pending_changes_bar(state, muted, well);
+    let fk = (state.selected_bound_table().is_none())
+        .then(|| fk_bar(state, ink, muted, well, live_sqlite, fk_field_filter));
     if live_sqlite {
+        let panel = panel.children(banners).children(changes).children(fk).children(status_top);
         // The scroll frame and pager share one enclosed data surface.
         let k = crate::ui::kit::kit(dark);
         panel.child(
@@ -408,12 +418,15 @@ pub fn panel(
                     .border_layout().child(pager)),
         )
     } else {
-        panel.child(data).child(pager)
+        panel.children(status_top).children(banners).children(changes)
+            .children(legacy_filter).children(fk).child(data).child(pager)
     }
 }
 
 /// A4: status banner (状态横幅) surfacing load/save/read-only/filter and errors.
-fn status_banner(state: &crate::AppState, muted: rune::Color, well: rune::Color) -> El {
+fn status_banner(
+    state: &crate::AppState, muted: rune::Color, well: rune::Color, compact: bool,
+) -> Option<El> {
     let grid = &state.grid;
     let mut lines: Vec<(String, String)> = Vec::new();
     if state.table_loading.is_some() {
@@ -438,21 +451,20 @@ fn status_banner(state: &crate::AppState, muted: rune::Color, well: rune::Color)
         // "fk-error" kept for existing tests/consumers.
         lines.push(("fk-error".into(), error.clone()));
     }
-    let mut col_el = col().key("grid-status-banner").w_full().gap(4.0);
-    for (key, msg) in lines {
-        col_el = col_el.child(
-            row()
-                .key(key)
-                .w_full()
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(6.0)
-                .fill(well)
-                .child(text(msg).font(label_style()).color(muted)),
-        );
+    if compact && lines.is_empty() {
+        return None;
     }
-    col_el
+    let mut col_el = col().key("grid-status-banner").w_full().gap(if compact { 2.0 } else { 4.0 });
+    for (key, msg) in lines {
+        let mut label = text(msg.clone()).font(label_style()).color(muted);
+        let mut notice = row().key(key).w_full().h(24.0).px(8.0).center_y().radius(6.0).fill(well);
+        if compact {
+            label = label.min_w(0.0).truncate();
+            notice = notice.description(msg);
+        }
+        col_el = col_el.child(notice.child(label));
+    }
+    Some(col_el)
 }
 
 /// A4: pending/staged changes bar (待提交条) showing staged change count.
@@ -499,34 +511,38 @@ fn pending_changes_bar(
 }
 
 /// T5: foreign-key navigation bar with A4 breadcrumb trail.
-fn fk_bar(state: &crate::AppState, ink: rune::Color, muted: rune::Color, well: rune::Color) -> El {
+fn fk_bar(
+    state: &crate::AppState, ink: rune::Color, muted: rune::Color, well: rune::Color,
+    compact: bool, field_filter: Option<El>,
+) -> El {
     let mut bar = row()
         .key("fk-navigation")
         .w_full()
         .h(28.0)
         .gap(8.0)
         .center_y();
+    if compact { bar = bar.min_w(0.0).px(8.0); }
     if let Some((key, index)) = state.outbound_fk_of_focus() {
         let target = key
             .target_columns
             .get(index)
             .cloned()
             .unwrap_or_else(|| "?".into());
-        bar = bar.child(
-            row()
+        let mut jump = row()
                 .key("fk-go-to")
                 .h(24.0)
                 .px(8.0)
                 .center_y()
                 .radius(6.0)
                 .fill(well)
-                .child(
-                    text(format!("\u{2192} {} · {}", key.target_table, target))
-                        .font(label_style())
-                        .color(ink),
-                )
-                .on_press(|state: &mut crate::AppState| state.go_to_referenced_row()),
-        );
+                .on_press(|state: &mut crate::AppState| state.go_to_referenced_row());
+        let mut caption = text(format!("\u{2192} {} · {}", key.target_table, target))
+            .font(label_style()).color(ink);
+        if compact {
+            jump = jump.shrink();
+            caption = caption.min_w(0.0).truncate();
+        }
+        bar = bar.child(jump.child(caption));
     }
     let inbound_open = state.inbound_refs.is_some();
     bar = bar.child(
@@ -550,6 +566,9 @@ fn fk_bar(state: &crate::AppState, ink: rune::Color, muted: rune::Color, well: r
                 }
             }),
     );
+    if let Some(trigger) = field_filter {
+        bar = bar.child(el().grow(1.0).min_w(0.0)).child(trigger);
+    }
     if state.inbound_loading.is_some() {
         bar = bar.child(
             text("scanning the references…".to_owned())
@@ -1043,15 +1062,19 @@ fn filter_bar(
 }
 
 /// Prev / next paging over the table behind the loaded page, and host job markers.
-fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
+fn footer(
+    state: &crate::AppState, ink: rune::Color, muted: rune::Color,
+    compact: bool, idle_status: Option<El>,
+) -> El {
     let grid = &state.grid;
     let mut footer = row()
         .key("grid-footer")
         .w_full()
-        .h(28.0)
+        .h(if compact { 39.0 } else { 28.0 })
         .gap(8.0)
         .center_y();
-    if state.commit_loading.is_some() {
+    if compact { footer = footer.px(8.0).min_w(0.0); }
+    if !compact && state.commit_loading.is_some() {
         footer = footer.child(
             row()
                 .key("commit-loading")
@@ -1061,7 +1084,7 @@ fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
                 .radius(6.0)
                 .child(text("Saving…").font(label_style()).color(muted)),
         );
-    } else if state.table_loading.is_some() {
+    } else if !compact && state.table_loading.is_some() {
         footer = footer.child(
             row()
                 .key("table-loading")
@@ -1111,7 +1134,7 @@ fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
                 .color(muted),
         );
     if state.selected_bound_table().is_some() || grid.read_only_reason().is_some() {
-        return footer;
+        return footer.children(idle_status.map(|status| status.ml(4.0).shrink()));
     }
     footer = footer
         .child(
@@ -1134,7 +1157,7 @@ fn footer(state: &crate::AppState, ink: rune::Color, muted: rune::Color) -> El {
                 .child(text(t("tableData.rollback")).font(label_style()).color(ink))
                 .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()),
         );
-    footer
+    footer.children(idle_status.map(|status| status.ml(4.0).shrink()))
 }
 
 fn header_row(grid: &DataGrid, slot: GridSlot, ink: rune::Color, paint: CellPaint, header_h: f32) -> El {

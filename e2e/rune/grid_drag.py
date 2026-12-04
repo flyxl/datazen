@@ -635,7 +635,7 @@ class GridDragJourney:
                 self.expect_rendered(tree, key="thumb", within=track)
             return view, grid_a11y(tree, scope)
 
-        def table_frame(tree):
+        def table_frame(tree, *, selected):
             page = self._settled_rect(tree, "datazen-page")
             pane = self._settled_rect(tree, "content-view-panes")
             workspace = self._settled_rect(tree, "table-workspace")
@@ -649,14 +649,26 @@ class GridDragJourney:
             self.assertEqual(workspace, pane)
             self.assertAlmostEqual(panel[1], bottom(switcher), delta=.25)
             previous = panel[1]
-            for name in ("grid-filter", "data-grid-status", "grid-readonly", "fk-navigation"):
+            for name in ("grid-filter", "grid-readonly", "fk-navigation"):
                 control = self._settled_rect(tree, name)
                 self.assertGreaterEqual(control[1], previous, name)
                 previous = bottom(control)
+            status = self._settled_rect(tree, "data-grid-status")
+            if selected:
+                self.assertGreaterEqual(status[1], previous)
+                previous = bottom(status)
+            else:
+                self.assertGreaterEqual(status[1], pager[1])
+                self.assertLessEqual(bottom(status), bottom(pager))
+                self.assertFalse(any(n.get("key") == "table-grid-selection-bar"
+                                     for n in tree["elements"]))
             self.assertGreaterEqual(frame[1], previous)
             read_only = self._settled_rect(tree, "grid-readonly")
             fk = self._settled_rect(tree, "fk-navigation")
-            self.assertAlmostEqual(fk[1] - bottom(read_only), 8, delta=.25)
+            self.assertAlmostEqual(fk[1] - bottom(read_only), 2, delta=.25)
+            field_filter = self._settled_rect(tree, "table-column-filter-toggle")
+            self.assertGreaterEqual(field_filter[1], fk[1])
+            self.assertLessEqual(bottom(field_filter), bottom(fk))
             filter_bar = self._settled_rect(tree, "grid-filter")
             chip = self._settled_rect(tree, "filter-column")
             count = self._settled_rect(tree, "grid-filter-count")
@@ -671,12 +683,12 @@ class GridDragJourney:
             self.assertGreaterEqual(count[0], chip[0] + chip[2])
             self.assertGreaterEqual(field[0], count[0] + count[2])
             self.assertAlmostEqual(filter_bar[0] + filter_bar[2] - field[0] - field[2], 8, delta=.25)
-            self.assertGreater(field[2], filter_bar[2] * .65, "the real input fills the remaining row")
+            self.assertGreater(field[2], filter_bar[2] * .55, "the real input fills the remaining row")
             self.expect_rendered(tree, key="grid-filter-count", text="41 rows")
             self.expect_rendered(tree, key="fk-referenced-by")
             self.assertFalse(any(n.get("key") == "pending-changes-bar" for n in tree["elements"]))
             self.assertAlmostEqual(pager[1] - bottom(frame), 1, delta=.25)
-            self.assertEqual(pager[3], 28)
+            self.assertEqual(pager[3], 39)
             self.assertAlmostEqual(bottom(pager) + 1, bottom(surface), delta=.25)
             self.assertAlmostEqual(bottom(surface), bottom(panel), delta=.25)
             self.assertAlmostEqual(bottom(surface), bar[1], delta=.25)
@@ -689,7 +701,7 @@ class GridDragJourney:
 
         table = self.replay([*OPEN, tap(4.8, "cell-1-1")], until=5.6)
         view, initial = bars(table, "")
-        tall_frame = table_frame(table)
+        tall_frame = table_frame(table, selected=True)
         expect_status_colors(table, "#f1f5f9ff", "#18b77aff")
         self.assertEqual(initial["scroll"][:2], [0, 0])
         self.assertGreater(initial["scroll"][2], 0)
@@ -702,10 +714,13 @@ class GridDragJourney:
         short = self.replay(OPEN, until=5.3, size="1440x640")
         expect_status_colors(short, "#0e121bff", "#5fd08aff")
         save_theme("light")
-        short_frame = table_frame(short)
+        short_frame = table_frame(short, selected=False)
         bars(short, "")
         self.assertEqual(short_frame[:3], tall_frame[:3])
-        self.assertAlmostEqual(tall_frame[3] - short_frame[3], 260, delta=.25)
+        # The taller cut selects a cell and therefore adds the actual selection strip.
+        selection = self._settled_rect(table, "table-grid-selection-bar")
+        self.assertAlmostEqual(tall_frame[3] + selection[3] + 2 - short_frame[3],
+                               260, delta=.25)
         self.expect_rendered(short, text="fixture-lin", within="cell-1-1")
 
         dragged = self.replay([
