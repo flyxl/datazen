@@ -618,15 +618,50 @@ fn preview_line(preview: &str) -> String {
     label
 }
 
-fn all_facts(search: &Search, dark: bool) -> Option<El> {
-    let scanned = search.all_scanned.filter(|_| search.mode == Mode::All)?;
+const ALL_SCOPE: &str =
+    "Search key names and String values. The scan and each value preview are bounded.";
+const ALL_QUERY_TOO_LONG: &str = "Enter at most 256 bytes.";
+
+#[derive(Debug, PartialEq, Eq)]
+struct AllHeading {
+    status: &'static str,
+    facts: Option<(u64, usize)>,
+    query_too_long: bool,
+}
+
+fn all_heading(search: &Search) -> Option<AllHeading> {
+    if search.mode != Mode::All {
+        return None;
+    }
+    Some(AllHeading {
+        status: if search.phase == Phase::Unopened { ALL_SCOPE } else { status(search) },
+        facts: search.all_scanned.map(|scanned| (scanned, search.hits.len())),
+        query_too_long: search.draft().text.trim().len() > 256,
+    })
+}
+
+fn all_header(heading: AllHeading, dark: bool, actions: Option<El>) -> El {
     let k = crate::ui::kit::kit(dark);
-    Some(row().key("native-kv-search-all-facts").w_full().min_w(0.0)
-        .px(6.0).py(3.0).gap(8.0).center_y().flex_wrap().fill(k.c.layer_01)
-        .child(text(format!("{scanned} scanned")).key("native-kv-search-all-scanned")
-            .font(k.ty.mono).color(k.c.text_muted))
-        .child(text(format!("{} hits shown", search.hits.len())).key("native-kv-search-all-shown")
-            .font(type_::LABEL).color(k.c.text_muted)))
+    let facts = heading.facts.map(|(scanned, shown)| {
+        row().key("native-kv-search-all-facts").gap(8.0).center_y()
+            .child(text(format!("{scanned} scanned")).key("native-kv-search-all-scanned")
+                .font(k.ty.mono).color(k.c.text_muted))
+            .child(text(format!("{shown} hits shown")).key("native-kv-search-all-shown")
+                .font(type_::LABEL).color(k.c.text_muted))
+    });
+    let status = row().role("status").w_full().min_w(0.0).gap(8.0).center_y().flex_wrap()
+        .children(facts)
+        .child(text(heading.status).key("native-kv-value-status")
+            .min_w(0.0).shrink().font(type_::LABEL).color(k.c.text_base).wrap())
+        .children(heading.query_too_long.then(|| {
+            text(ALL_QUERY_TOO_LONG).key("native-kv-search-all-query-length")
+                .min_w(0.0).font(type_::LABEL).color(k.c.warning.fg).wrap()
+        }));
+    col().key("native-kv-search-all-header").w_full().min_w(0.0).px(8.0).py(4.0).gap(3.0)
+        .fill(k.c.layer_01)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+        .child(status)
+        .children(actions)
 }
 
 fn all_result(
@@ -724,6 +759,7 @@ pub(super) fn left_view(
             true
         })
         .build(dark).grow(1.0).min_w(0.0);
+    let field = if mode == Mode::All { field.description(ALL_SCOPE).help(ALL_SCOPE) } else { field };
     let start_owner = owner.clone();
     let can_start = search.can_start();
     let start_button = control("native-kv-value-start", "Search", theme);
@@ -735,12 +771,14 @@ pub(super) fn left_view(
     let search_row = row().key("native-kv-value-search-row")
         .w_full().min_w(0.0).center_y().gap(4.0).child(field).child(start_button);
     let mut actions = row().gap(4.0).flex_wrap();
-    if search.phase == Phase::Partial && !search.local_limit {
+    let has_continue = search.phase == Phase::Partial && !search.local_limit;
+    let has_stop = search.stop_available();
+    if has_continue {
         let owner = owner.clone();
         actions = actions.child(control("native-kv-value-next", "Continue", theme)
             .on_press(move |s: &mut AppState| next(s, &owner, run)));
     }
-    if search.stop_available() {
+    if has_stop {
         let owner = owner.clone();
         actions = actions.child(control("native-kv-value-stop", "Stop", theme)
             .on_press(move |s: &mut AppState| stop(s, &owner, run)));
@@ -775,19 +813,20 @@ pub(super) fn left_view(
         };
         results = results.child(item.on_press(move |s: &mut AppState| open_hit(s, &owner, mode, run, &key, origin)));
     }
-    base.key("native-kv-list").child(controls).child(search_row)
-        .child(text(if search.draft().text.trim().len() > 256 {
+    let panel = base.key("native-kv-list").child(controls).child(search_row);
+    let panel = if let Some(heading) = all_heading(search) {
+        panel.child(all_header(heading, dark, (has_continue || has_stop).then_some(actions)))
+    } else {
+        panel.child(text(if search.draft().text.trim().len() > 256 {
             "Enter at most 256 bytes."
-        } else if mode == Mode::All {
-            "Key names and String values only. The scan and per-value sample are bounded."
         } else {
             "String values only. The scan and per-value sample are bounded."
         }).font(type_::LABEL).color(theme.text_secondary).wrap())
-        .children(all_facts(search, dark))
-        .child(text(status(search)).key("native-kv-value-status").color(theme.text).wrap())
-        .child(actions)
-        .child(col().key("native-kv-value-results").grow(1.0).min_h(0.0).w_full()
-            .scroll(rune::ScrollSpec { stick_bottom: false }).child(results))
+            .child(text(status(search)).key("native-kv-value-status").color(theme.text).wrap())
+            .child(actions)
+    };
+    panel.child(col().key("native-kv-value-results").grow(1.0).min_h(0.0).w_full()
+        .scroll(rune::ScrollSpec { stick_bottom: false }).child(results))
 }
 
 #[cfg(test)]
@@ -970,6 +1009,30 @@ mod tests {
         search.accept_batch(None, batch(7, Outcome::Complete, &["value-key"]));
         assert_eq!(search.all_scanned, None);
         assert!(search.hits[0].preview.is_none());
+    }
+
+
+    #[test]
+    fn all_header_preserves_idle_scope_and_shows_only_accepted_facts_and_real_status() {
+        let mut search = Search { mode: Mode::All, ..Search::default() };
+        let heading = all_heading(&search).unwrap();
+        assert_eq!(heading.status, ALL_SCOPE);
+        assert_eq!(heading.facts, None);
+        assert!(!heading.query_too_long);
+        search.complete_all(AllAction::Start { query: "sample".into() }, Ok(AllReply::Batch(AllBatch {
+            lease: 3, scanned_keys: 0, outcome: Outcome::More, hits: vec![],
+        })));
+        let heading = all_heading(&search).unwrap();
+        assert_eq!(heading.facts, Some((0, 0)));
+        assert!(heading.status.contains("Continue"));
+        search.all_draft = TextEdit::new("界".repeat(100));
+        assert!(all_heading(&search).unwrap().query_too_long);
+        search.complete_all(AllAction::Cancel { target: AllTarget::Lease(3) }, Ok(AllReply::Cancelled));
+        let heading = all_heading(&search).unwrap();
+        assert_eq!(heading.facts, Some((0, 0)));
+        assert!(heading.status.contains("stopped"));
+        search.apply_mode(Mode::Value);
+        assert!(all_heading(&search).is_none());
     }
 
 }
