@@ -12222,7 +12222,7 @@
         "mac-query-result-workspace-20261201",
         "mac-query-results-ports-and-theme-20261202"
       ],
-      "notes": "结果表、图表与共享导出已接入实际查询页。完成行列状态和 SQL 摘要、筛选、主题分割线、复选框和图表左侧配置区滚动，验证基于原执行会话的 PostgreSQL 写回、PNG/SVG 与结果导出。证据按已验证的查询结果场景记录。",
+      "notes": "结果表、图表与共享导出已接入实际查询页。完成行列状态和 SQL 摘要、筛选、主题分割线、复选框和图表左侧配置区滚动，验证基于原执行会话的 PostgreSQL 写回、PNG/SVG 与结果导出。证据按已验证的查询结果场景记录。 补充 1b5797ba7e241413ce3df62ddcfb2c1dfe818fbc 锁定依赖、离线 Basic 构建的 Cloud Linux 浅色证据：隔离只读 SQLite，Native 与固定 React 在 1440×900／1440×640 的 0、1、3、96 行自动结果区高度分别一致为 226／140／166／362（640 高时 96 行为 232）pt，保留半高上限。Native 单行完整可见；三行一行完整、下一行部分可见，真实滚轮可达末行。960×640 单行安全适配为 186pt 并完整可见；原校验器换行断言缺陷已用同次实际树独立复核，不计作新运行。真实只读状态、Find、导出预览（不输出）、空闲态、分割线拖动及重启保留均有局部证据。固定 React 真实小结果初始可见行 0，未取得有效 React 滚轮验收，不能推断整体优劣或桌面等价。Native 主证据 SHA-256 33828638622c8658cedb054a4fa4c1e7e39b6451c4ef757f7a5d0c8439612a5b，React 几何证据 SHA-256 c11fd1f598affc95895d4a4a36e4e679f24859bb1e245b20bb3476131d2b8624；仅该纵向布局范围，不关项。",
       "workstream": {
         "development": "settings_browsing_parity",
         "integrationVerification": "e2e",
