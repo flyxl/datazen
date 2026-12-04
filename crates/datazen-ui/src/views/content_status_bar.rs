@@ -5,10 +5,9 @@
 //! existing `views::chrome::content_status_bar` function builds the VM from
 //! `AppState` and keeps every `content-status-bar` / `status-*` key.
 //!
-//! Driver-contributed KV slots are not available in this crate; when a slot is
-//! present the React container key `conn-status-kv-bar` is mounted (empty),
-//! otherwise the centre context cluster renders, byte-identical to the pre-slot
-//! footer. No inline colour or glyph is added.
+//! An optional read-only KV projection fills the existing React slot anchor.
+//! Owners validate live workbench leases before providing facts. Without a
+//! projection the SQL and empty-slot rendering retain their existing paths.
 
 use rune::tok::type_;
 use rune::{row, text, El};
@@ -73,6 +72,57 @@ pub struct StatusBarVm {
     /// Legacy English shortcut copy pinned by `tests/chrome_metrics.rs`. The
     /// controlled builder uses localized React text when this is `None`.
     pub shortcuts_override: Option<String>,
+}
+
+/// Proven facts for a live KV panel. The host owns session/tab validation
+/// and any localized label; this view does not infer totals, TTL or key data.
+#[allow(dead_code)] // Admitted at the shared chrome seam in the wiring task.
+pub(super) struct KvStatusProjection<'a> {
+    pub database_label: &'a str,
+    pub loaded: Option<usize>,
+    pub loaded_label: &'a str,
+    pub cursor: Option<u64>,
+    pub cursor_label: &'a str,
+    pub selection: Option<KvStatusSelection<'a>>,
+}
+
+/// The type, if provided, must describe the same selected key.
+pub(super) struct KvStatusSelection<'a> {
+    pub key: &'a str,
+    pub key_type: Option<&'a str>,
+}
+
+fn visible_key(key: &str) -> String {
+    if key.is_empty() {
+        return "\"\"".to_owned();
+    }
+    let mut out = String::new();
+    for ch in key.chars() {
+        if ch.is_control() {
+            out.extend(ch.escape_default());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+impl KvStatusProjection<'_> {
+    fn loaded_text(&self) -> Option<String> {
+        self.loaded.map(|loaded| format!("{} {}", format_row_count(loaded as u64), self.loaded_label))
+    }
+
+    fn cursor_text(&self) -> Option<String> {
+        self.cursor.map(|cursor| format!("{} {cursor}", self.cursor_label))
+    }
+
+    fn key_type(&self) -> Option<&str> {
+        self.selection.as_ref()?.key_type.filter(|kind| !kind.is_empty())
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        self.selection.as_ref().map(|selection| visible_key(selection.key))
+    }
 }
 
 impl StatusBarVm {
@@ -149,8 +199,20 @@ pub fn build(vm: &StatusBarVm, dark: bool) -> El {
 pub(super) fn build_with_live_table_paint(
     vm: &StatusBarVm, dark: bool, live_table_data: bool,
 ) -> El {
+    build_with_kv_projection(vm, dark, live_table_data, None)
+}
+
+/// Optional driver-neutral content; keep the stock SQL-shaped wrapper above.
+pub(super) fn build_with_kv_projection(
+    vm: &StatusBarVm,
+    dark: bool,
+    live_table_data: bool,
+    kv: Option<&KvStatusProjection<'_>>,
+) -> El {
     let k = kit(dark);
-    let live_connected = live_table_data && vm.connected && !vm.has_kv_slot;
+    let kv = kv.filter(|_| vm.connected);
+    let has_kv_slot = vm.has_kv_slot || kv.is_some();
+    let live_connected = live_table_data && vm.connected && !has_kv_slot;
     let surface = if live_connected { k.c.layer_02 } else { k.c.layer_01 };
     // The connection indicator is a solid success mark, not the tinted
     // background used behind status messages by the kit.
@@ -161,6 +223,8 @@ pub(super) fn build_with_live_table_paint(
     } else {
         k.c.text_faint
     };
+    let kv_width = kv.and_then(|_| rune::memo::layout_size("content-status-bar").map(|[width, _]| width));
+    let shortcuts_width = kv_shortcuts_width(kv_width);
     let mut bar = row()
         .key("content-status-bar")
         .role("status")
@@ -197,15 +261,18 @@ pub(super) fn build_with_live_table_paint(
                 ),
         );
 
-    if vm.has_kv_slot {
-        bar = bar.child(
-            row()
-                .key("conn-status-kv-bar")
-                .label("kv-status-bar")
-                .grow(1.0)
-                .min_w(0.0)
-                .px(16.0),
-        );
+    if has_kv_slot {
+        let slot = row()
+            .key("conn-status-kv-bar")
+            .label("kv-status-bar")
+            .grow(1.0)
+            .min_w(0.0)
+            .px(16.0);
+        bar = bar.child(if let Some(kv) = kv {
+            slot.center_y().gap(8.0).child(kv_projection(kv, dark, shortcuts_width.is_some()))
+        } else {
+            slot
+        });
     } else {
         bar = bar.child(
             row()
@@ -223,15 +290,87 @@ pub(super) fn build_with_live_table_paint(
         );
     }
 
-    bar.child(
-        row().gap(8.0).center_y().shrink().child(
-            text(vm
-                .shortcuts_override
-                .clone()
-                .unwrap_or_else(|| vm.shortcuts_text()))
-                .key("status-shortcuts")
-                .font(type_::LABEL)
-                .color(k.c.text_muted),
-        ),
-    )
+    let shortcuts = text(vm
+        .shortcuts_override
+        .clone()
+        .unwrap_or_else(|| vm.shortcuts_text()))
+        .key("status-shortcuts")
+        .font(type_::LABEL)
+        .color(k.c.text_muted);
+    let cluster = row().gap(8.0).center_y().shrink();
+    if kv.is_none() {
+        return bar.child(cluster.child(shortcuts));
+    }
+    if let Some(width) = shortcuts_width {
+        bar = bar.child(cluster.min_w(0.0).max_w(width)
+            .child(shortcuts.min_w(0.0).truncate()));
+    }
+    bar
+}
+
+// On the first paint there is no measured lane. Prioritize the DB and any
+// proven loaded count until layout yields width, then restore real shortcuts
+// even at the 639pt content width used by the 960px main window.
+fn kv_shortcuts_width(width: Option<f32>) -> Option<f32> {
+    width.filter(|width| *width >= 480.0).map(|width| width * 0.40)
+}
+
+fn kv_projection(kv: &KvStatusProjection<'_>, dark: bool, show_optional_metadata: bool) -> El {
+    let k = kit(dark);
+    let ink = k.c.text_muted;
+    let fact = |key, value: String| text(value).key(key).font(type_::LABEL).color(ink);
+    let dot = || text("·").font(type_::LABEL).color(ink).a11y_hidden();
+    let optional = |key, value: String, limit| {
+        fact(key, value.clone()).min_w(0.0).max_w(limit).shrink().truncate().help(value)
+    };
+    let tail = row().grow(1.0).min_w(0.0).center_y().gap(8.0)
+        .children(kv.cursor_text().filter(|_| show_optional_metadata).map(|label| optional("status-kv-cursor", label, 144.0)))
+        .children(kv.key_type().filter(|_| show_optional_metadata).map(|kind| optional("status-kv-key-type", kind.into(), 88.0)))
+        .children(kv.selected_text().map(|key| optional("status-kv-selected-key", key, 280.0)));
+    let loaded = kv.loaded_text();
+    row().key("status-kv-facts").w_full().min_w(0.0).gap(8.0).center_y()
+        .child(fact("status-kv-database", kv.database_label.into()).min_w(0.0).max_w(96.0).truncate())
+        .children(loaded.as_ref().map(|_| dot()))
+        .children(loaded.map(|label| fact("status-kv-loaded", label)))
+        .child(tail)
+}
+
+#[cfg(test)]
+mod kv_tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_require_a_measured_non_cramped_kv_lane() {
+        assert_eq!(kv_shortcuts_width(None), None);
+        assert_eq!(kv_shortcuts_width(Some(351.0)), None);
+        assert!(kv_shortcuts_width(Some(639.0)).is_some_and(|width| width >= 255.0));
+        assert!(kv_shortcuts_width(Some(1119.0)).is_some());
+    }
+
+    #[test]
+    fn optional_facts_stay_absent_until_supplied() {
+        let facts = KvStatusProjection {
+            database_label: "DB 2",
+            loaded: None,
+            loaded_label: "keys loaded",
+            cursor: None,
+            cursor_label: "Cursor",
+            selection: None,
+        };
+        assert_eq!(facts.loaded_text(), None);
+        assert_eq!(facts.cursor_text(), None);
+        assert_eq!(facts.key_type(), None);
+        assert_eq!(facts.selected_text(), None);
+        let supplied = KvStatusProjection {
+            loaded: Some(0),
+            cursor: Some(0),
+            selection: Some(KvStatusSelection { key: "x\ny", key_type: Some("hash") }),
+            ..facts
+        };
+        assert_eq!(supplied.loaded_text().as_deref(), Some("0 keys loaded"));
+        assert_eq!(supplied.cursor_text().as_deref(), Some("Cursor 0"));
+        assert_eq!(supplied.key_type(), Some("hash"));
+        assert_eq!(supplied.selected_text().as_deref(), Some("x\\ny"));
+        assert_eq!(visible_key(""), "\"\"");
+    }
 }
