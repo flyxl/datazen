@@ -113,6 +113,13 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
         Some(folder) => folders::view(folder, theme),
         None => tree::key_list(state, theme),
     };
+    let (search_connection, search_session) = state.tab_owner();
+    let search_connection = search_connection.to_owned();
+    let search_pane = state.database_tabs()
+        .find(|(_, _, selected)| *selected)
+        .map(|(_, id, _)| id.to_owned());
+    // The existing view generation retires on pane swap, Overview and workspace hide.
+    let search_view_epoch = state.tool_view_epoch;
     let mut left = col()
         .key("native-kv-list")
         .w(if console { 248.0 } else { 310.0 })
@@ -129,6 +136,40 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
                                 .as_mut()
                                 .map(|vm| &mut vm.filter)
                                 .unwrap_or(&mut s.native_kv_unused_input)
+                        })
+                        .on_key(move |s: &mut AppState, event, tx| {
+                            if event.mods != rune::Mods::default()
+                                || !matches!(event.key, rune::Key::Enter | rune::Key::Escape)
+                                || s.active != crate::types::Section::Workspace
+                                || s.desktop_connection.as_deref() != Some(search_connection.as_str())
+                                || !s.native_kv.as_ref().is_some_and(|vm| {
+                                    vm.tab_owner() == (search_connection.as_str(), search_session)
+                                        && vm.tool_view_epoch == search_view_epoch
+                                        && search_pane.as_deref().is_some_and(|pane| {
+                                            vm.database_tabs()
+                                                .any(|(_, id, selected)| selected && id == pane)
+                                        })
+                                        && vm.server_folders.is_none()
+                                        && !vm.filter.is_composing()
+                                })
+                            {
+                                return false;
+                            }
+                            if tx.key_repeat() {
+                                return true;
+                            }
+                            if event.key == rune::Key::Escape {
+                                // Clear both the draft and the applied pattern via the
+                                // ordinary Filter action; leave type and TTL intact.
+                                if s.connect_loading.is_some() || !s.kv_can_leave() {
+                                    return true;
+                                }
+                                if let Some(vm) = &mut s.native_kv {
+                                    vm.filter.clear();
+                                }
+                            }
+                            s.kv_apply_pattern();
+                            true
                         })
                         .build(dark).grow(1.0).min_w(0.0),
                 )
