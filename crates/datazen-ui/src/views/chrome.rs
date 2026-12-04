@@ -531,5 +531,13 @@ pub(super) fn content_status_bar_with_live_table_paint(
         connected_label,
         shortcuts_override: None,
     };
-    crate::views::content_status_bar::build_with_live_table_paint(&vm, dark, live_table_data)
+    if let Some(status) = super::native_kv::workbench_status(state) {
+        let database_label = status.database_label();
+        let projection = status.projection(&database_label);
+        crate::views::content_status_bar::build_with_kv_projection(
+            &vm, dark, live_table_data, Some(&projection),
+        )
+    } else {
+        crate::views::content_status_bar::build_with_live_table_paint(&vm, dark, live_table_data)
+    }
 }
