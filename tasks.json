@@ -12227,8 +12227,13 @@
         "development": "settings_browsing_parity",
         "integrationVerification": "e2e",
         "latest": "真实 Rune 旅程覆盖原会话写回、PNG/SVG、通用导出和窄窗滚动；同一 SQLite 结果亮暗对比覆盖表格、查找、图表、导出弹框。",
-        "unverifiedCandidateCommits": []
-      }
+        "unverifiedCandidateCommits": [],
+        "claim": {
+          "owner": "query-results-layout-light",
+          "scope": "Cloud Linux 浅色：仅对照已连接查询工作区中新鲜空／短 SQLite 结果的纵向自动尺寸与固定 React，保护半高上限、已保存分割线拖动及空闲态；不接管编辑器软换行、Data Grid 或并行的元数据任务、驱动、导出及其他任务。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "QUERY.history",
