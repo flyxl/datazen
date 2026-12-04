@@ -333,6 +333,7 @@ impl AppState {
         self.collapsed.clear();
         self.table_page = 0;
         self.manual_table_sorts.clear();
+        self.table_page_sizes.clear();
         self.filter = None;
         self.clear_structured_filters();
         self.filter_column = 0;
@@ -516,6 +517,7 @@ impl AppState {
         self.grid.set_editable(false);
         self.table_page = 0;
         self.manual_table_sorts.clear();
+        self.table_page_sizes.clear();
         self.filter = None;
         self.clear_structured_filters();
         self.filter_column = 0;

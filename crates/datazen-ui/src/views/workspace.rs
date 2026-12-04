@@ -94,12 +94,17 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
     } else if query_selected(state) {
         query_workspace(state, theme, dark, layer)
     } else if let Some(error) = state.table_read_error.as_ref().filter(|_| table_selected) {
-        col().key("table-read-error").w_full().padding(16.0).child(
+        col().key("table-read-error").w_full().padding(16.0).gap(8.0).child(
             text(error.clone())
                 .font(type_::LABEL)
                 .color(theme.text)
                 .w_full(),
-        )
+        ).children(state.table_page_size_retry_owner().map(|(owner, read)| {
+            rune_kit::Button::new(t("common.retry"))
+                .on_press(move |state: &mut AppState| state.retry_table_page_size(&owner, read))
+                .build(crate::ui::kit::kit(dark))
+                .key("table-page-size-retry")
+        }))
     } else if let Some(owner) = state.selected_bound_table() {
         if state.bound_structure_is_current(owner) {
             table_workspace(state, theme, dark, layer)

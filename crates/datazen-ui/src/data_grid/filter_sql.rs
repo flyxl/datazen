@@ -407,8 +407,9 @@ fn enqueue_preview(s: &mut AppState, lease: HeaderLease, raw_preview: Option<Str
     let epoch = s.filter_sql_request_id;
     let table = s.grid.table_label().to_owned();
     let sort = s.manual_sort_for_table(&table).cloned();
+    let page_size = s.effective_table_page_size(&table);
     let request = AdapterJob::PreviewTableRead { epoch, table, page: s.table_page,
-        page_size: s.table_page_size(), sort, filter: if raw { None } else { s.filter.clone() },
+        page_size, sort, filter: if raw { None } else { s.filter.clone() },
         structured: if raw { vec![] } else { s.effective_structured_filter() }, raw_preview };
     s.grid.filter_sql_menu = Some((lease, epoch));
     s.grid.filter_sql_preview_opener = opener;

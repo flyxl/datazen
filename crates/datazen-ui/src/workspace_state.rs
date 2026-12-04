@@ -44,7 +44,7 @@ impl TableNextProbe {
             && state.grid.table_label() == self.table
             && state.grid.page() == self.from
             && state.grid.page_size() == self.page_size
-            && state.table_page_size() == self.page_size
+            && state.effective_table_page_size(&self.table) == self.page_size
             && state.tabs.selected().is_some_and(|tab| {
                 tab.kind == TabKind::Table && tab.id == self.tab_id && tab.title == self.table
             })
@@ -53,7 +53,118 @@ impl TableNextProbe {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TablePageSizeOwner {
+    tab: u32,
+    connection: String,
+    session: u32,
+    database: String,
+    schema: String,
+    table: String,
+}
+
 impl AppState {
+    /// Resolve an ordinary table in the live catalog, not in retained grid rows.
+    fn table_page_size_owner(&self, title: &str) -> Option<TablePageSizeOwner> {
+        if self.connect_loading.is_some() || self.selected_bound_table().is_some()
+            || self.native_kv.is_some()
+        {
+            return None;
+        }
+        let tab = self.tabs.selected()?;
+        if tab.kind != TabKind::Table || tab.title != title {
+            return None;
+        }
+        let mut matches = self.desktop_catalog.as_ref()?.databases.iter()
+            .flat_map(|db| db.schemas.iter().map(move |schema| (db, schema)))
+            .filter(|(_, schema)| schema.tables.iter().any(|name| name == title));
+        let (db, schema) = matches.next()?;
+        if matches.next().is_some() { return None; }
+        Some(TablePageSizeOwner {
+            tab: tab.id,
+            connection: self.desktop_connection.clone()?,
+            session: self.navigator_value_search_session_generation?,
+            database: db.name.clone(),
+            schema: schema.name.clone(),
+            table: title.to_owned(),
+        })
+    }
+
+    fn table_page_size_override(&self, title: &str) -> Option<u32> {
+        self.table_page_size_owner(title)
+            .and_then(|owner| {
+                self.table_page_sizes.get(&owner.tab)
+                    .filter(|(stored, _)| *stored == owner)
+                    .map(|(_, size)| *size)
+            })
+    }
+
+    pub(crate) fn effective_table_page_size(&self, title: &str) -> u32 {
+        self.table_page_size_override(title).unwrap_or_else(|| self.table_page_size())
+    }
+
+    /// Offer the control only for a delivered page from the existing live
+    /// ordinary read job, not demo/synchronous fallback or a driver allowlist.
+    pub(crate) fn table_page_size_control_owner(&self) -> Option<(u32, u32, u32)> {
+        let (owner, read) = self.table_page_size_offer.as_ref()?;
+        if self.active != Section::Workspace || self.table_view != TableView::Data
+            || self.read_generation != *read || self.table_read_error.is_some()
+            || !self.grid.has_page() || self.grid.table_label() != owner.table
+            || self.table_page_size_owner(&owner.table).as_ref() != Some(owner)
+        {
+            return None;
+        }
+        Some((owner.tab, owner.session, *read))
+    }
+
+    pub(crate) fn choose_table_page_size(&mut self, tab: u32, session: u32, read: u32, size: u32) {
+        if ![25, 50, 100, 200, 500].contains(&size)
+            || self.active != Section::Workspace || self.table_view != TableView::Data
+            || self.read_generation != read || self.table_loading.is_some()
+            || self.table_read_error.is_some() || self.commit_loading.is_some()
+            || self.grid.is_editing() || self.grid.dirty_cells() != 0
+            || !self.grid.has_page()
+        {
+            return;
+        }
+        let title = self.grid.table_label().to_owned();
+        let Some(owner) = self.table_page_size_owner(&title) else { return };
+        if (owner.tab, owner.session) != (tab, session)
+            || self.effective_table_page_size(&title) == size
+        {
+            return;
+        }
+        self.table_page_sizes.insert(tab, (owner.clone(), size));
+        self.read_first_page_after_resize(owner);
+    }
+
+    fn read_first_page_after_resize(&mut self, owner: TablePageSizeOwner) {
+        self.table_page = 0;
+        self.grid.set_editable(false);
+        self.show_table(&owner.table);
+        self.table_page_size_retry = Some((owner, self.read_generation));
+    }
+
+    pub(crate) fn table_page_size_retry_owner(&self) -> Option<(TablePageSizeOwner, u32)> {
+        let (owner, read) = self.table_page_size_retry.as_ref()?;
+        if self.active != Section::Workspace || self.table_view != TableView::Data
+            || self.read_generation != *read || self.table_loading.is_some()
+            || self.table_read_error.is_none() || self.commit_loading.is_some()
+            || self.grid.is_editing() || self.grid.dirty_cells() != 0
+            || self.table_page_size_owner(&owner.table).as_ref() != Some(owner)
+            || self.table_page_size_override(&owner.table).is_none()
+        {
+            return None;
+        }
+        Some((owner.clone(), *read))
+    }
+
+    pub(crate) fn retry_table_page_size(&mut self, owner: &TablePageSizeOwner, read: u32) {
+        if self.table_page_size_retry_owner().as_ref() == Some(&(owner.clone(), read)) {
+            self.read_first_page_after_resize(owner.clone());
+        }
+    }
+
     pub fn show_table(&mut self, title: &str) -> bool {
         if let Some(owner) = self.selected_bound_table().cloned() {
             if title != owner.table || !self.request_bound_table(owner, self.table_page) {
@@ -72,12 +183,15 @@ impl AppState {
         // page and the footer says the read is in flight; a declined job
         // falls through to the synchronous paths below (H4's contract).
         let generation = self.next_read_generation();
+        let read_owner = self.table_page_size_owner(title);
+        let has_override = self.table_page_size_override(title).is_some();
         let sort = self.manual_sort_for_table(title).cloned();
+        let page_size = self.effective_table_page_size(title);
         let job = AdapterJob::ReadTable {
             generation,
             table: title.to_owned(),
             page: self.table_page,
-            page_size: self.table_page_size(),
+            page_size,
             sort: sort.clone(),
             filter: self.filter.clone(),
             structured: self.effective_structured_filter(),
@@ -89,11 +203,22 @@ impl AppState {
                 self.grid.set_editable(false);
             }
             self.table_loading = Some(generation);
+            self.table_page_size_read = read_owner.map(|owner| (owner, generation, page_size));
+            if has_override {
+                self.grid.set_editable(false);
+            }
             self.active = Section::Workspace;
             // Same-name tabs can retain the preceding rows while the read
             // runs; never display the preceding tab's column layout there.
             crate::data_grid::field_filter::restore_after_read(self);
             return true;
+        }
+        if has_override {
+            // Never satisfy this live tab using the demo fallback.
+            self.table_loading = None;
+            self.grid.set_editable(false);
+            self.table_read_error = Some("The table page could not be loaded.".into());
+            return false;
         }
         if !self.structured_filter.is_empty() {
             self.table_read_error = Some("Structured filters require a live SQLite table.".into());
@@ -103,7 +228,7 @@ impl AppState {
         // use case answers while the adapter is unwired. When both fail the
         // grid keeps its previous page.
         let page = self.table_page;
-        let size = self.table_page_size();
+        let size = self.effective_table_page_size(title);
         let filter = self.filter.clone();
         let read = self
             .desktop
@@ -127,6 +252,23 @@ impl AppState {
     }
 
     fn deliver_table_page(&mut self, generation: u32, page: Result<NativeTablePage, String>) {
+        if self.table_page_size_read.as_ref().is_some_and(|(_, read, _)| *read == generation) {
+            let (owner, read, size) = self.table_page_size_read.take().expect("matched read");
+            if self.table_page_size_owner(&owner.table).as_ref() != Some(&owner) {
+                if self.table_loading == Some(read) { self.table_loading = None; }
+                return;
+            }
+            if let Some(delivery) = page.as_ref().ok().filter(|_| generation == self.read_generation) {
+                if delivery.page.table != owner.table
+                    || delivery.page.page_size != size
+                {
+                    if self.table_loading == Some(read) { self.table_loading = None; }
+                    self.table_read_error = Some("The table page no longer matches this tab.".into());
+                    return;
+                }
+                self.table_page_size_offer = Some((owner, read));
+            }
+        }
         if self.table_loading == Some(generation) {
             self.table_loading = None;
         }
@@ -186,8 +328,14 @@ impl AppState {
             }
         }
     }
+    pub(crate) fn table_page_size_change_in_flight(&self) -> bool {
+        self.table_page_size_read.as_ref().is_some_and(|(owner, _, _)| {
+            self.table_page_sizes.get(&owner.tab).is_some_and(|(stored, _)| stored == owner)
+        })
+    }
+
     pub(crate) fn can_next_table_page(&self) -> bool {
-        self.grid.can_next_page()
+        !self.table_page_size_change_in_flight() && self.grid.can_next_page()
             && (matches!(self.grid.row_count(), NativeTableRowCount::Exact(_))
                 || (!self
                     .table_next_probe
@@ -196,7 +344,7 @@ impl AppState {
                     && self.table_loading.is_none()
                     && self.table_read_error.is_none()
                     && self.connect_loading.is_none()
-                    && self.table_page_size() == self.grid.page_size()
+                    && self.effective_table_page_size(self.grid.table_label()) == self.grid.page_size()
                     && self.tabs.selected().is_some_and(|tab| {
                         tab.kind == TabKind::Table && tab.title == self.grid.table_label()
                     })))
@@ -235,7 +383,7 @@ impl AppState {
         }
     }
     pub fn prev_table_page(&mut self) {
-        if !self.grid.has_page() || self.grid.page() == 0 {
+        if self.table_page_size_change_in_flight() || !self.grid.has_page() || self.grid.page() == 0 {
             return;
         }
         self.table_page = self.table_page.saturating_sub(1);
@@ -1049,6 +1197,10 @@ impl AppState {
     /// a fresh open, a page turn, a reload — starts one, so a delivery from
     /// a read the state has moved past is dropped (N1, plan invariant 3).
     pub fn next_read_generation(&mut self) -> u32 {
+        self.table_page_size_picker = None;
+        self.table_page_size_read = None;
+        self.table_page_size_retry = None;
+        self.table_page_size_offer = None;
         self.table_detail.dismiss();
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
@@ -1778,6 +1930,15 @@ impl AppState {
     /// Any tab event lands in the workspace: the selected tab decides what the
     /// workspace shows, so the tab strip and its content stay on one page.
     pub fn sync_grid_to_selected_tab(&mut self) {
+        self.table_page_size_picker = None;
+        self.table_page_size_retry = None;
+        if let Some((owner, read, _)) = self.table_page_size_read.as_ref() {
+            if self.tabs.selected().map(|selected| selected.id) != Some(owner.tab) {
+                let read = *read;
+                self.next_read_generation();
+                if self.table_loading == Some(read) { self.table_loading = None; }
+            }
+        }
         self.bound_structure = None;
         let previous_bound_read = self.bound_table.take().is_some();
         let bound = self.selected_bound_table().is_some();
@@ -1843,6 +2004,7 @@ impl AppState {
         self.er_open_menu.forget_tab(id);
         self.bound_value_filters.remove(&id);
         self.manual_table_sorts.remove(&id);
+        self.table_page_sizes.remove(&id);
         self.table_freeze.drop_tab(id);
         self.table_field_filter.drop_tab(id);
         self.discard_query_editor_tab(id);
@@ -2021,5 +2183,81 @@ mod bound_structure_tests {
             "exact"
         );
         assert!(state.structures.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod ordinary_data_page_size_tests {
+    use super::*;
+    use datazen_ui_api::{DatabaseNode, SchemaNode};
+    use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn owns_only_exact_tab_session_and_drops_old_a_delivery_when_b_opens() {
+        struct Capture(Rc<RefCell<Vec<AdapterJob>>>);
+        impl DesktopAdapter for Capture {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+            fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
+                _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("expected queued read") }
+            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+                panic!("no mutations")
+            }
+            fn begin_job(&mut self, job: AdapterJob) -> bool {
+                self.0.borrow_mut().push(job);
+                true
+            }
+        }
+        let mut state = AppState::default();
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        state.desktop = Box::new(Capture(jobs.clone()));
+        state.active = Section::Workspace;
+        state.desktop_connection = Some("test".into());
+        state.navigator_value_search_session_generation = Some(7);
+        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode {
+            name: "main".into(), schemas: vec![SchemaNode {
+                name: "main".into(), tables: vec!["a".into(), "b".into()], views: vec![],
+            }],
+        }] });
+        let a = state.tabs.open(TabKind::Table, "a").unwrap();
+        state.table_view = TableView::Data;
+        let default = state.table_page_size();
+        let size = if default == 50 { 100 } else { 50 };
+        state.table_page = 1;
+        state.grid.load_page(&TablePage { table: "a".into(), columns: vec!["id".into()],
+            rows: vec![vec!["42".into()]], page: 1, page_size: default, total_rows: 200,
+            sort: None, filter: None, primary_key: vec![], read_only: Some("fixture".into()),
+        });
+        state.filter = Some(ColumnFilter { column: "id".into(), contains: "4".into() });
+        let read = state.read_generation;
+        state.choose_table_page_size(a, 6, read, size);
+        assert!(jobs.borrow().is_empty());
+        state.choose_table_page_size(a, 7, read, size);
+        let old = state.read_generation;
+        assert_eq!(state.table_page, 0);
+        assert_eq!(state.table_page_size(), default);
+        assert!(matches!(&jobs.borrow()[0], AdapterJob::ReadTable { table, page: 0, page_size,
+            filter: Some(filter), .. } if table == "a" && *page_size == size && filter.contains == "4"));
+        assert!(!state.grid.is_editable());
+        assert!(state.table_page_size_retry_owner().is_none());
+        state.deliver_table_page(old, Err("temporary fixture read failure".into()));
+        let (retry, retry_read) = state.table_page_size_retry_owner().unwrap();
+        state.retry_table_page_size(&retry, retry_read);
+        let retry_in_flight = state.read_generation;
+        assert!(matches!(&jobs.borrow()[1], AdapterJob::ReadTable { table, page: 0, page_size,
+            filter: Some(filter), .. } if table == "a" && *page_size == size && filter.contains == "4"));
+        state.tabs.open(TabKind::Table, "b").unwrap();
+        state.sync_grid_to_selected_tab();
+        assert!(matches!(&jobs.borrow()[2],
+            AdapterJob::ReadTable { table, page_size, .. } if table == "b" && *page_size == default));
+        state.deliver_table_page(retry_in_flight, Err("late a".into()));
+        state.retry_table_page_size(&retry, retry_read);
+        assert!(state.table_read_error.is_none());
+        assert!(state.select_tab(a));
+        assert_eq!(state.effective_table_page_size("a"), size);
+        state.desktop_catalog.as_mut().unwrap().databases[0].schemas[0].name = "renamed".into();
+        assert_eq!(state.effective_table_page_size("a"), default);
+        state.desktop_catalog.as_mut().unwrap().databases[0].schemas[0].name = "main".into();
+        state.navigator_value_search_session_generation = Some(8);
+        assert_eq!(state.effective_table_page_size("a"), default);
     }
 }

@@ -115,6 +115,11 @@ pub struct AppState {
     pub query_database_targets: std::collections::HashMap<u32, datazen_ui_api::NativeQueryDatabase>,
     /// The page the workspace last opened for the selected table tab.
     pub table_page: u32,
+    pub(crate) table_page_sizes: std::collections::BTreeMap<u32, (crate::workspace_state::TablePageSizeOwner, u32)>,
+    pub(crate) table_page_size_picker: Option<(u32, u32, u32)>,
+    pub(crate) table_page_size_read: Option<(crate::workspace_state::TablePageSizeOwner, u32, u32)>,
+    pub(crate) table_page_size_retry: Option<(crate::workspace_state::TablePageSizeOwner, u32)>,
+    pub(crate) table_page_size_offer: Option<(crate::workspace_state::TablePageSizeOwner, u32)>,
     /// In-memory user-selected sort, scoped to a table tab in this session.
     /// No entry means use the existing unsorted/default driver path.
     pub(crate) manual_table_sorts: std::collections::BTreeMap<u32, ColumnSort>,
@@ -724,6 +729,11 @@ impl Default for AppState {
             query_plan: None,
             query_database_targets: Default::default(),
             table_page: 0,
+            table_page_sizes: Default::default(),
+            table_page_size_picker: None,
+            table_page_size_read: None,
+            table_page_size_retry: None,
+            table_page_size_offer: None,
             manual_table_sorts: Default::default(),
             table_detail: Default::default(),
             table_freeze: Default::default(),
