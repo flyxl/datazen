@@ -117,9 +117,18 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     let button = |key, label, op: KvTool| {
         control(key, label, theme).on_press(move |s: &mut AppState| s.kv_tool(op.clone()))
     };
-    let command = TextField::new("native-kv-console-input", &panel.command)
-        .height(28.0)
-        .width(380.0)
+    let layout_console = panel.section == Section::Console;
+    let command = TextField::new("native-kv-console-input", &panel.command).height(28.0);
+    let command = if layout_console {
+        command
+            .grow()
+            .min_width(64.0)
+            .placeholder("Enter a Redis command…")
+            .label("Redis command")
+    } else {
+        command.width(380.0)
+    };
+    let command = command
         .on_edit(|s: &mut AppState| {
             s.native_kv
                 .as_mut()
@@ -167,9 +176,13 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             },
         ));
     }
-    let mut console = row()
-        .gap(6.0)
-        .flex_wrap()
+    let console = row().gap(6.0);
+    let console = if layout_console {
+        console.w_full().center_y()
+    } else {
+        console.flex_wrap()
+    };
+    let mut console = console
         .child(
             text(format!("db{}>", state.db_index.unwrap_or(0)))
                 .key("native-kv-console-prompt")
@@ -181,21 +194,25 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                 event(s, |p| KvTool::Console(p.command.text.clone()));
             }),
         );
+    let mut footer_actions = row().w_full().gap(6.0).flex_wrap();
     if !panel.console_history.is_empty() {
         for (key, label, older) in [
             ("native-kv-console-older", "Older", true),
             ("native-kv-console-newer", "Newer", false),
         ] {
-            console = console.child(control(key, label, theme).on_press(
-                move |s: &mut AppState| {
-                    if let Some(vm) = s.native_kv.as_mut() {
-                        vm.tools.recall(older);
-                    }
-                },
-            ));
+            let recall = control(key, label, theme).on_press(move |s: &mut AppState| {
+                if let Some(vm) = s.native_kv.as_mut() {
+                    vm.tools.recall(older);
+                }
+            });
+            if layout_console {
+                footer_actions = footer_actions.child(recall);
+            } else {
+                console = console.child(recall);
+            }
         }
     }
-    console = console.child(control("native-kv-console-queue", "Queue", theme).on_press(
+    let queue = control("native-kv-console-queue", "Queue", theme).on_press(
         |s: &mut AppState| {
             if let Some(vm) = s.native_kv.as_mut() {
                 let command = vm.tools.command.text.trim();
@@ -206,13 +223,19 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                 }
             }
         },
-    ));
+    );
+    if layout_console {
+        footer_actions = footer_actions.child(queue);
+    } else {
+        console = console.child(queue);
+    }
     let mut queued = row().gap(6.0).flex_wrap();
     if !panel.console_queue.is_empty() {
         queued = queued
             .child(
                 text(format!("{} queued", panel.console_queue.len()))
-                    .key("native-kv-console-count"),
+                    .key("native-kv-console-count")
+                    .color(theme.text),
             )
             .child(
                 control("native-kv-console-run-batch", "Run queued commands", theme).on_press(
@@ -710,6 +733,23 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         .grow(1.0)
         .min_h(0.0)
         .gap(8.0);
+    if layout_console {
+        let mut footer = col()
+            .key("native-kv-console-footer")
+            .w_full()
+            .gap(4.0);
+        footer = footer.child(suggestions);
+        if !panel.console_queue.is_empty() {
+            footer = footer.child(queued);
+        }
+        if panel.console_set_review.is_some() {
+            footer = footer.child(console_completions::set_review(state, theme));
+        }
+        return root
+            .child(text("Read-only console").key("native-kv-console-heading").color(theme.text))
+            .child(tool_output(panel, theme).key("native-kv-console-output-scroll"))
+            .child(footer.child(footer_actions).child(console));
+    }
     if panel.section.shows(Section::Console) {
         root = root
             .child(text("Read-only console").color(theme.text))
@@ -767,8 +807,16 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             .child(files)
             .child(review);
     }
-    root.child(
-        col().grow(1.0).min_h(0.0).w_full().scroll_xy().child(
+    root.child(tool_output(panel, theme))
+}
+
+fn tool_output(panel: &ToolPanel, theme: Theme) -> El {
+    col()
+        .grow(1.0)
+        .min_h(0.0)
+        .w_full()
+        .scroll_xy()
+        .child(
             text(if panel.request.is_some() {
                 "Working…".into()
             } else {
@@ -776,8 +824,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             })
             .key("native-kv-tool-output")
             .color(theme.text),
-        ),
-    )
+        )
 }
 
 fn same_route(state: &AppState, route: Option<&(String, u32, Option<u32>)>) -> bool {

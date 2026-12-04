@@ -16,13 +16,14 @@ fn ttl(value: i64) -> String {
 }
 
 pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
+    let console = state.tools.open && state.tools.section == tools::Section::Console;
     let keys = match &state.server_folders {
         Some(folder) => folders::view(folder, theme),
         None => tree::key_list(state, theme),
     };
     let mut left = col()
         .key("native-kv-list")
-        .w(310.0)
+        .w(if console { 248.0 } else { 310.0 })
         .h_full()
         .gap(8.0)
         .child(
@@ -31,7 +32,7 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
                 .child(
                     TextField::new("native-kv-pattern", &state.filter)
                         .height(28.0)
-                        .width(210.0)
+                        .width(if console { 170.0 } else { 210.0 })
                         .on_edit(|s: &mut AppState| {
                             s.native_kv
                                 .as_mut()
@@ -48,7 +49,11 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
         .child(
             row()
                 .gap(6.0)
-                .child(text(format!("{} keys loaded", state.keys.len())).key("native-kv-loaded"))
+                .child(
+                    text(format!("{} keys loaded", state.keys.len()))
+                        .key("native-kv-loaded")
+                        .color(theme.text),
+                )
                 .child(
                     control(
                         "native-kv-tree-toggle",
@@ -248,7 +253,13 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
             }
         }),
     );
-    col()
+    let connection_header = row().w_full().gap(12.0).center_y();
+    let connection_header = if console {
+        connection_header.flex_wrap()
+    } else {
+        connection_header
+    };
+    let mut root = col()
         .key("native-redis-workbench")
         .w_full()
         .h_full()
@@ -257,10 +268,7 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
         .gap(10.0)
         .color(theme.text)
         .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .center_y()
+            connection_header
                 .child(
                     text(format!(
                         "Redis · DB {}{}",
@@ -268,7 +276,8 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
                         if state.writable { "" } else { " · Read only" }
                     ))
                     .key("native-kv-context")
-                    .font(type_::TITLE),
+                    .font(type_::TITLE)
+                    .color(theme.text),
                 )
                 .child(control("native-kv-db-picker", "Choose DB", theme).on_press(
                     |s: &mut AppState| {
@@ -308,22 +317,33 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
                         },
                     ),
                 ),
-        )
-        .child(nav)
-        .child(picker)
-        .child(
-            row()
-                .w_full()
-                .min_h(0.0)
-                .grow(1.0)
-                .gap(16.0)
-                .child(left)
-                .child(if state.tools.open {
-                    tools::view(state, theme, dark)
-                } else {
-                    detail
-                }),
-        )
+        );
+    let right = if console {
+        col()
+            .key("native-kv-console-pane")
+            .min_w(0.0)
+            .min_h(0.0)
+            .grow(1.0)
+            .gap(8.0)
+            .child(nav)
+            .child(tools::view(state, theme, dark))
+    } else {
+        root = root.child(nav);
+        if state.tools.open {
+            tools::view(state, theme, dark)
+        } else {
+            detail
+        }
+    };
+    root.child(picker).child(
+        row()
+            .w_full()
+            .min_h(0.0)
+            .grow(1.0)
+            .gap(16.0)
+            .child(left)
+            .child(right),
+    )
 }
 
 fn edit_panel(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
