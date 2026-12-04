@@ -9,6 +9,8 @@ use datazen_ui_api::{AdapterJob, CellEditBatch, CellEditPreview, CellEditReview}
 struct Request {
     nonce: u32,
     generation: u32,
+    tab: Option<u32>,
+    ring: bool,
     batch: CellEditBatch,
 }
 
@@ -16,6 +18,7 @@ struct Ready {
     request: Request,
     review: CellEditReview,
     dialog: RowChangePlanVm,
+    open: bool,
 }
 
 #[derive(Default)]
@@ -25,29 +28,41 @@ pub(crate) struct NativeEditPreview {
     ready: Option<Ready>,
     committing: Option<u32>,
     error: Option<(u32, String)>,
+    refocus: Option<(u32, bool)>,
 }
 
 impl NativeEditPreview {
     pub(crate) fn blocks_session_close(&self) -> bool {
-        self.pending.is_some() || self.ready.is_some() || self.committing.is_some()
+        self.pending.is_some()
+            || self.ready.as_ref().is_some_and(|ready| ready.open)
+            || self.committing.is_some()
     }
 }
 
 impl AppState {
-    fn matches_edit_preview(&self, request: &Request) -> bool {
+    fn owns_edit_preview(&self, request: &Request) -> bool {
         self.active == Section::Workspace
             && self.table_view == TableView::Data
             && self.read_generation == request.generation
+            && self.tabs.selected().map(|tab| tab.id) == request.tab
+            && self.selected_table().as_deref() == Some(request.batch.table.as_str())
             && self.table_loading.is_none()
             && self.connect_loading.is_none()
+            && self.grid.read_only_reason().is_none()
+    }
+
+    fn matches_edit_preview(&self, request: &Request) -> bool {
+        self.owns_edit_preview(request)
             && !self.grid.is_editing()
-            && self.selected_table().as_deref() == Some(request.batch.table.as_str())
             && self.grid.commit_batch().as_ref() == Some(&request.batch)
     }
 
-    pub(crate) fn request_cell_preview(&mut self) {
+    pub(crate) fn request_cell_preview(&mut self, tx: &mut rune::Tx) {
         if self.commit_loading.is_some()
             || self.table_loading.is_some()
+            || self.connect_loading.is_some()
+            || self.grid.is_editing()
+            || self.grid.read_only_reason().is_some()
             || !self.desktop.supports_native_cell_preview()
         {
             return;
@@ -67,10 +82,13 @@ impl AppState {
         let request = Request {
             nonce: self.edit_preview.nonce,
             generation: self.read_generation,
+            tab: self.tabs.selected().map(|tab| tab.id),
+            ring: tx.by_keys() || tx.focus_visible(),
             batch,
         };
         self.edit_preview.ready = None;
         self.edit_preview.error = None;
+        self.edit_preview.refocus = None;
         if self.desktop.begin_job(AdapterJob::PreviewCells {
             nonce: request.nonce,
             batch: request.batch.clone(),
@@ -108,11 +126,12 @@ impl AppState {
             Ok(preview) => preview,
             Err(error) => {
                 self.edit_preview.error = Some((request.generation, error));
+                self.edit_preview.refocus = Some((request.generation, request.ring));
                 return;
             }
         };
         let dialog = RowChangePlanVm {
-            fingerprint: preview.review.fingerprint.clone(),
+            fingerprint: preview.plan_fingerprint,
             table: request.batch.table.clone(),
             updates: preview
                 .updates
@@ -133,13 +152,25 @@ impl AppState {
             request,
             review: preview.review,
             dialog,
+            open: true,
         });
     }
 
     pub(crate) fn active_cell_preview(&self) -> Option<&RowChangePlanVm> {
+        self.open_cell_preview().map(|ready| &ready.dialog)
+    }
+
+    fn open_cell_preview(&self) -> Option<&Ready> {
         let ready = self.edit_preview.ready.as_ref()?;
-        (self.commit_loading.is_none() && self.matches_edit_preview(&ready.request))
-            .then_some(&ready.dialog)
+        (ready.open && self.commit_loading.is_none() && self.matches_edit_preview(&ready.request))
+            .then_some(ready)
+    }
+
+    pub(crate) fn cell_preview_loading(&self) -> bool {
+        self.edit_preview
+            .pending
+            .as_ref()
+            .is_some_and(|request| self.matches_edit_preview(request))
     }
 
     pub(crate) fn active_cell_preview_error(&self) -> Option<&str> {
@@ -151,32 +182,100 @@ impl AppState {
             })
     }
 
-    pub(crate) fn close_cell_preview(&mut self) {
-        self.edit_preview.ready = None;
+    pub(crate) fn restore_pending_cell_preview_focus(&mut self, tx: &mut rune::Tx) {
+        if self
+            .edit_preview
+            .ready
+            .as_ref()
+            .is_some_and(|ready| !self.owns_edit_preview(&ready.request))
+        {
+            self.edit_preview.ready = None;
+        }
+        if self
+            .edit_preview
+            .pending
+            .as_ref()
+            .is_some_and(|request| !self.matches_edit_preview(request))
+        {
+            self.edit_preview.pending = None;
+        }
+        if let Some((generation, ring)) = self.edit_preview.refocus.take() {
+            if self.active == Section::Workspace
+                && self.table_view == TableView::Data
+                && self.read_generation == generation
+                && tx.focused().is_none()
+            {
+                tx.return_focus("pending-preview", ring);
+            }
+        }
     }
 
-    pub(crate) fn commit_cell_preview(&mut self) {
-        let Some(ready) = self.edit_preview.ready.take() else {
+    pub(crate) fn mount_cell_preview(&self, dark: bool, layer: &mut Vec<rune::El>) {
+        let Some(ready) = self.open_cell_preview() else {
             return;
         };
-        if !self.matches_edit_preview(&ready.request)
-            || self.commit_loading.is_some()
-            || ready.dialog.updates.is_empty()
+        let nonce = ready.request.nonce;
+        let ring = ready.request.ring;
+        crate::views::pending_plan_dialog::mount(
+            &ready.dialog,
+            nonce.into(),
+            dark,
+            layer,
+            move |state: &mut AppState, tx| {
+                if let Some(ready) = state
+                    .edit_preview
+                    .ready
+                    .as_mut()
+                    .filter(|ready| ready.open && ready.request.nonce == nonce)
+                {
+                    ready.open = false;
+                    tx.return_focus(
+                        "pending-preview",
+                        ring || tx.by_keys() || tx.focus_visible(),
+                    );
+                }
+            },
+        );
+    }
+
+    /// When a user chooses Commit after review, dispatch the exact reviewed
+    /// batch. Cancellation only closes the preview and never starts a write.
+    pub(crate) fn try_commit_reviewed_cells(&mut self) -> bool {
+        if self.commit_loading.is_some()
+            || self.cell_preview_loading()
+            || self.open_cell_preview().is_some()
         {
-            return;
+            return true;
+        }
+        let Some(ready) = self.edit_preview.ready.take() else {
+            return false;
+        };
+        if !self.owns_edit_preview(&ready.request) {
+            return false;
         }
         let generation = ready.request.generation;
+        if !self.matches_edit_preview(&ready.request) || ready.dialog.updates.is_empty() {
+            self.edit_preview.ready = Some(ready);
+            self.edit_preview.error = Some((
+                generation,
+                "The staged changes changed. Preview them again before saving.".into(),
+            ));
+            return true;
+        }
         if self.desktop.begin_job(AdapterJob::CommitReviewedCells {
             generation,
-            batch: ready.request.batch,
-            review: ready.review,
+            batch: ready.request.batch.clone(),
+            review: ready.review.clone(),
         }) {
+            self.edit_preview.error = None;
             self.commit_loading = Some(generation);
             self.edit_preview.committing = Some(generation);
         } else {
+            self.edit_preview.ready = Some(ready);
             self.edit_preview.error =
                 Some((generation, "Could not start the reviewed commit.".into()));
         }
+        true
     }
 
     pub(crate) fn finish_reviewed_commit(&mut self, generation: u32, count: &Result<u32, String>) {

@@ -14,8 +14,6 @@
 //! - **T346 `useConnectionImport`** → [`ImportFlowState`] and
 //!   [`ShareState::begin_import`] / [`ShareState::apply`]; remove when the hook
 //!   port lands and drive it from the host.
-//! - **T103 `ConnectionImportFields`** → [`build_import_fields`] paints the same
-//!   React testids; remove the function and call the real port when it lands.
 //!
 //! ## Keys
 //! `connection-share-dialog` (+ Dialog's `-title`/`-body`/`-footer`/`-close`),
@@ -28,11 +26,11 @@
 use std::rc::Rc;
 use chrono::{Datelike, Utc};
 use datazen_ui_api::{import_file_password_policy, ImportPasswordPolicy, ShareErrorSource};
-use rune::{col, row, text, El, TextEdit};
+use rune::{col, text, El, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use crate::i18n::t;
-use crate::ui::dialog::Dialog;
-use crate::ui::field::TextField;
+use crate::ui::dialog::{focused_enter, Dialog};
+use super::connection_import_fields::{self, ConnectionImportFields, ImportAction, ImportVm};
 use crate::ui::kit::kit;
 const ROOT_KEY: &str = "connection-share-dialog";
 /// React `max-w-sm` / `max-w-md` / `max-w-lg` in points (1rem = 16pt).
@@ -115,6 +113,14 @@ pub fn export_filename(date_ymd: &str) -> String {
     format!("datazen-connections-{date_ymd}.datazenconnection")
 }
 
+pub(crate) fn share_palette(dark: bool) -> Kit {
+    let mut palette = kit(dark).clone();
+    palette.c.bg_base = palette.c.surface_weak;
+    palette.c.bg_icon_button_contrast = palette.c.bg_accent;
+    palette.c.submit_highlight = rune::Color::TRANSPARENT;
+    palette
+}
+
 fn translate_share_text(key: &str, params: &[(&str, String)]) -> String {
     let mut message = t(key).to_owned();
     for (name, value) in params {
@@ -181,6 +187,7 @@ pub struct ExportRequest {
 #[allow(dead_code)] // VM surface; owned by the host until the view track wires it
 pub struct ShareState {
     pub open: bool,
+    pub(crate) open_epoch: u64,
     pub mode: ShareMode,
     pub source: ImportSource,
     pub password: TextEdit,
@@ -196,6 +203,7 @@ impl ShareState {
     pub fn new(mode: ShareMode, source: ImportSource) -> Self {
         Self {
             open: false,
+            open_epoch: 0,
             mode,
             source,
             password: TextEdit::new(String::new()),
@@ -364,6 +372,7 @@ pub enum ShareAction {
     /// Host calls `ShareState::begin_export(&date)` and stages the request.
     ExportSubmit { date: String },
     ImportSubmit,
+    ChangeImportFile,
     ImportFromApp { epoch: u64, password: String, path: String, source: ImportSource },
     ImportAtPath { epoch: u64, password: String, path: String },
     PickImportFile { epoch: u64 },
@@ -457,70 +466,57 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
-        let k: &'static Kit = kit(dark);
+        let k = share_palette(dark);
         let state = self.state;
-        let date = self
-            .date
-            .clone()
-            .unwrap_or_else(|| utc_date_ymd());
+        let date = self.date.clone().unwrap_or_else(utc_date_ymd);
         let (cancel_disabled, primary_disabled) = state.footer_disabled();
         let exporting = state.mode == ShareMode::Export;
-        let export_kit = exporting.then(|| {
-            let colors = crate::ui::theme::colors(dark);
-            let mut export_kit = k.clone();
-            export_kit.c.bg_base = colors.surface_alt;
-            export_kit.c.text_muted = colors.fg_muted;
-            export_kit.c.bg_icon_button_contrast = colors.accent;
-            export_kit.c.submit_highlight = rune::Color::TRANSPARENT;
-            export_kit
-        });
-        let dialog_kit = export_kit.as_ref().unwrap_or(k);
-
         let mut dialog = Dialog::new(ROOT_KEY, state.title())
             .open(state.open)
+            .open_epoch(state.open_epoch)
             .width(state.width())
             .fit()
+            .header_pad((21.0, if exporting { 17.5 } else { 17.0 }))
+            .body_pad((21.0, 16.0))
+            .footer_pad((21.0, 12.0))
+            .footer_height(62.0)
             .body_max_height(360.0);
         if exporting {
-            dialog = dialog.description(t("connShare.exportHint")).footer_height(62.0);
+            dialog = dialog.description(t("connShare.exportHint"));
         }
-
-        let body = if state.mode == ShareMode::Export {
-            build_export_body(k, state, &self)
+        dialog = dialog.child(if exporting {
+            build_export_body(kit(dark), state, &self)
         } else {
-            build_import_fields(k, dark, state, &self)
+            build_import_fields(state, &self, dark)
+        });
+        let footer = |key: &str, label: String, variant, disabled, action: ShareAction| {
+            let button = Button::new(label)
+                .variant(variant)
+                .control_size(ControlSize::ExtraLarge)
+                .disabled(disabled);
+            let Some(callback) = self.on_action.clone().filter(|_| !disabled) else {
+                return button.build(&k).key(key);
+            };
+            let activate = move |s: &mut S, tx: &mut Tx| callback(s, action.clone(), tx);
+            focused_enter(
+                button.on_press_tx(activate.clone()).build(&k).key(key),
+                key.to_owned(),
+                activate,
+            )
         };
-        dialog = dialog.child(body);
-
-        let size = if exporting { rune_kit::ControlSize::ExtraLarge } else { rune_kit::ControlSize::Regular };
-        let mut cancel = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(size)
-            .disabled(cancel_disabled);
+        dialog = dialog.footer(footer(
+            "connection-share-dialog-cancel", t("common.cancel").into(),
+            ButtonVariant::Outline, cancel_disabled, ShareAction::Close,
+        ));
+        dialog = dialog.footer(footer(
+            "connection-share-dialog-primary", state.primary_label(),
+            ButtonVariant::Submit, primary_disabled,
+            if exporting { ShareAction::ExportSubmit { date } } else { ShareAction::ImportSubmit },
+        ));
         if let Some(on_action) = self.on_action.clone() {
-            cancel = cancel.on_press_tx(move |s: &mut S, tx| on_action(s, ShareAction::Close, tx));
+            dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, tx| on_action(s, ShareAction::Close, tx));
         }
-        dialog = dialog.footer(cancel.build(k).key(format!("{ROOT_KEY}-cancel")));
-
-        let mut primary = Button::new(state.primary_label())
-            .variant(if exporting { ButtonVariant::Submit } else { ButtonVariant::Contrast })
-            .control_size(size)
-            .disabled(primary_disabled);
-        if let Some(on_action) = self.on_action.clone() {
-            if state.mode == ShareMode::Export {
-                primary = primary.on_press_tx(move |s: &mut S, tx| {
-                    on_action(s, ShareAction::ExportSubmit { date: date.clone() }, tx)
-                });
-            } else {
-                primary = primary.on_press_tx(move |s: &mut S, tx| on_action(s, ShareAction::ImportSubmit, tx));
-            }
-        }
-        dialog = dialog.footer(primary.build(dialog_kit).key(format!("{ROOT_KEY}-primary")));
-
-        if let Some(on_action) = self.on_action.clone() {
-            dialog = dialog.on_close_tx(move |s: &mut S, tx| on_action(s, ShareAction::Close, tx));
-        }
-        dialog.build(dialog_kit, layer);
+        dialog.build(&k, layer);
     }
 }
 
@@ -601,138 +597,43 @@ fn build_export_body<S: 'static>(
 fn field_label(k: &Kit, key: &str, el_key: impl Into<String>) -> El {
     text(t(key))
         .key(el_key)
-        .font(k.ty.text_xsmall)
+        .font(TextStyle::new(12.0, 500.0).lh(16.0))
         .color(k.c.text_muted)
 }
 
-/// Local stand-in for T103's `ConnectionImportFields` (removal stage in the
-/// module doc). Paints the shared React testids from [`ImportFlowState`].
 fn build_import_fields<S: 'static>(
-    k: &Kit,
-    dark: bool,
     state: &ShareState,
     owner: &ConnectionShareDialog<'_, S>,
+    dark: bool,
 ) -> El {
-    let imp = &state.import;
-    let mut root = col()
-        .key("connection-import-fields")
-        .w_full()
-        .min_w(0.0)
-        .gap(12.0);
-
-    if imp.selected_file.is_none() {
-        root = root.child(
-            text(t("connShare.importFormatsHint"))
-                .key("import-formats-hint")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
-                .wrap(),
-        );
+    let flow = &state.import;
+    let mut fields = ConnectionImportFields::<S>::new(ImportVm {
+        password: flow.password.clone(),
+        data_path: flow.data_path.clone(),
+        path_found: flow.path_found,
+        app_import: state.source.is_app(),
+        busy: flow.busy(),
+        submitting: flow.submitting,
+        local_error: flow.local_error.clone(),
+        selected_file: flow.selected_file.clone(),
+        password_required: flow.selected_file.as_deref().is_some_and(import_password_required),
+        inline: false,
+    }).on_fields(owner.import_path_edit.clone(), owner.import_password_edit.clone());
+    if let Some(on_action) = owner.on_action.clone() {
+        let source = state.source;
+        fields = fields.on_action_tx(move |s, action, tx| {
+            let action = match action {
+                ImportAction::PickImportFile => ShareAction::ChangeImportFile,
+                ImportAction::BrowsePath(kind) => ShareAction::BrowsePath {
+                    source,
+                    kind: match kind {
+                        connection_import_fields::BrowseKind::File => BrowseKind::File,
+                        connection_import_fields::BrowseKind::Folder => BrowseKind::Folder,
+                    },
+                },
+            };
+            on_action(s, action, tx);
+        });
     }
-
-    if state.source.is_app() {
-        let path = TextField::new("import-data-path", &imp.data_path)
-            .height(36.0)
-            .label(t("connShare.dataPath"))
-            .placeholder(t("connShare.dataPathPlaceholder"))
-            .on_edit({
-                let edit = owner.import_path_edit.clone();
-                move |s: &mut S| edit(s)
-            })
-            .build(dark)
-            .disabled(imp.busy());
-        root = root.child(field_label(k, "connShare.dataPath", "import-data-path-label"));
-        root = root.child(path);
-        if imp.path_found {
-            root = root.child(
-                text(t("connShare.dataPathFoundHint"))
-                    .key("import-data-path-hint")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.success.fg)
-                    .wrap(),
-            );
-        } else {
-            root = root.child(
-                text(t("connShare.dataPathMissingHint"))
-                    .key("import-data-path-hint")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.warning.fg)
-                    .wrap(),
-            );
-        }
-        let browse = |kind: BrowseKind| -> El {
-            let mut button = Button::new(match kind {
-                BrowseKind::Folder => t("connShare.browseFolder"),
-                BrowseKind::File => t("connShare.browseFile"),
-            })
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Small)
-            .disabled(imp.busy());
-            if let Some(on_action) = owner.on_action.clone() {
-                let source = state.source;
-                button = button.on_press_tx(move |s: &mut S, tx| {
-                    on_action(s, ShareAction::BrowsePath { source, kind }, tx)
-                });
-            }
-            button
-                .build(k)
-                .key(match kind {
-                    BrowseKind::Folder => "import-browse-folder",
-                    BrowseKind::File => "import-browse-file",
-                })
-                .shrink()
-        };
-        root = root.child(
-            row()
-                .key("import-browse-row")
-                .w_full()
-                .gap(8.0)
-                .flex_wrap()
-                .child(browse(BrowseKind::Folder))
-                .child(browse(BrowseKind::File)),
-        );
-    }
-
-    if let Some(file) = imp.selected_file.as_ref() {
-        root = root.child(
-            text(format!("{}: {}", t("connShare.selectedImportFile"), file))
-                .key("import-selected-file")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_base)
-                .wrap_anywhere(),
-        );
-    }
-
-    // React: app import or a chosen file; a bare file-flow dialog hides it.
-    if state.source.is_app() || imp.selected_file.is_some() {
-        let pw = TextField::new("import-password-input", &imp.password)
-            .height(36.0)
-            .secure()
-            .label(t("connShare.password"))
-            .on_edit({
-                let edit = owner.import_password_edit.clone();
-                move |s: &mut S| edit(s)
-            })
-            .build(dark)
-            .disabled(imp.submitting);
-        root = root.child(field_label(k, "connShare.password", "import-password-label")).child(pw);
-    }
-
-    let error = if !imp.local_error.is_empty() {
-        Some(imp.local_error.clone())
-    } else if !state.local_error.is_empty() {
-        Some(state.local_error.clone())
-    } else {
-        None
-    };
-    if let Some(error) = error {
-        root = root.child(
-            text(error)
-                .key("connection-import-error")
-                .font(k.ty.text_xsmall)
-                .color(k.c.danger.fg)
-                .wrap_anywhere(),
-        );
-    }
-    root
+    fields.build(dark)
 }

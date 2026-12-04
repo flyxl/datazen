@@ -152,8 +152,8 @@ fn a_closed_dialog_mounts_nothing() {
     for key in [
         "connection-dialog-layer",
         "connection-dialog-scrim",
-        "import-dialog-layer",
-        "import-dialog-scrim",
+        "connection-share-dialog-layer",
+        "connection-share-dialog-scrim",
     ] {
         assert!(
             !mounted
@@ -457,7 +457,7 @@ fn two_dialog_flags_in_one_frame_mount_one_layer() {
     runtime.state.open_connection_dialog();
     runtime.frame(0.0);
     assert!(
-        runtime.find("import-dialog").is_some(),
+        runtime.find("connection-share-dialog").is_some(),
         "the import dialog wins"
     );
     assert!(
@@ -566,12 +566,12 @@ fn the_import_dialog_fits_its_content_at_both_window_sizes() {
         );
         runtime.state.open_import_dialog();
         runtime.frame(0.0);
-        let panel = rect(&runtime, "import-dialog");
-        let body = rect(&runtime, "import-dialog-body");
-        let footer = rect(&runtime, "import-dialog-footer");
+        let panel = rect(&runtime, "connection-share-dialog");
+        let body = rect(&runtime, "connection-share-dialog-body");
+        let footer = rect(&runtime, "connection-share-dialog-footer");
         assert!(
-            body[3] <= 448.5,
-            "the body honours its 448 cap at {width}x{height}: {body:?}"
+            body[3] <= 360.5,
+            "the body honours its 360 cap at {width}x{height}: {body:?}"
         );
         assert!(
             (footer[1] + footer[3] - (panel[1] + panel[3])).abs() <= 0.5,
@@ -920,14 +920,10 @@ fn reopening_a_dialog_bumps_its_generation() {
 
     escape(&mut runtime);
     press(&mut runtime, "import-connections");
-    let import = runtime.state.import_dialog_epoch;
+    assert!(runtime.find("connection-share-dialog-content-1").is_some());
     escape(&mut runtime);
     press(&mut runtime, "import-connections");
-    assert_eq!(
-        runtime.state.import_dialog_epoch,
-        import.wrapping_add(1),
-        "reopening the import dialog bumps its generation"
-    );
+    assert!(runtime.find("connection-share-dialog-content-2").is_some());
 }
 
 #[test]
@@ -949,7 +945,7 @@ fn both_dialogs_paint_the_half_opacity_black_scrim() {
     }
     escape(&mut runtime);
     press(&mut runtime, "import-connections");
-    let scrim = fill(&runtime, "import-dialog-scrim");
+    let scrim = fill(&runtime, "connection-share-dialog-scrim");
     assert!(
         (scrim.a - 0.5).abs() <= 0.001,
         "the import scrim is half opaque, not {}: {scrim:?}",

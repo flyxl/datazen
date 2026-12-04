@@ -10,6 +10,7 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod binary_save;
 pub(crate) mod detail;
+pub(crate) mod native_export;
 pub(crate) mod field_filter;
 pub(crate) mod filter_sql;
 pub(crate) mod freeze;

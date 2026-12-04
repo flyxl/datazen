@@ -14,29 +14,20 @@
 //! carry Rune observation keys (`pending-plan-fingerprint`, `-statement-{i}`,
 //! `-warning-{i}`, ...) named after their React elements; the dialog base adds
 //! its own `-header` / `-body` / `-footer` keys.
-//!
-//! ## Local stand-ins (removal stage)
-//!
-//! The plan mirrors the few `RowChangePlan` fields React reads; the host owns
-//! the real plan once the table-change panel lands. No production host mounts
-//! this dialog yet, so every reusable item carries a per-item
-//! `#[allow(dead_code)]` with the removal stage "drop when the table-change
-//! host wires the preview".
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
+use rune::{col, text, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::kit::kit;
 
 pub const DIALOG_KEY: &str = "pending-plan-dialog";
 pub const CLOSE_KEY: &str = "pending-plan-close";
 
 /// React `PlannedStatement`, reduced to the two fields the preview reads.
-#[allow(dead_code)] // VM mirror; remove when the host owns the plan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlannedStatement {
     pub sql_template: String,
@@ -44,7 +35,6 @@ pub struct PlannedStatement {
 }
 
 /// React `ChangeWarning`.
-#[allow(dead_code)] // VM mirror; remove when the host owns the plan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangeWarning {
     pub code: String,
@@ -52,7 +42,6 @@ pub struct ChangeWarning {
 }
 
 /// The `RowChangePlan` fields `PendingPlanDialog` reads.
-#[allow(dead_code)] // VM mirror; remove when the host owns the plan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RowChangePlanVm {
     pub plan_id: String,
@@ -65,7 +54,6 @@ pub struct RowChangePlanVm {
     pub warnings: Vec<ChangeWarning>,
 }
 
-#[allow(dead_code)] // VM helper; remove with the host.
 impl RowChangePlanVm {
     /// React's `inserts ?? []` is always a list on the wire; the mirror is too.
     pub fn statements(&self) -> Vec<&PlannedStatement> {
@@ -97,32 +85,14 @@ impl RowChangePlanVm {
 }
 
 /// The sole React callback (`onClose`), forwarded to the host.
-#[allow(dead_code)] // host port; remove when the panel wires the dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingPlanAction {
     Close,
-    Commit,
 }
 
-#[allow(dead_code)] // host port; remove when the panel wires the dialog.
 pub type PendingPlanActionFn<S> = Rc<dyn Fn(&mut S, PendingPlanAction) + 'static>;
 
-fn emit<S: 'static>(
-    on_action: &Option<PendingPlanActionFn<S>>,
-    action: PendingPlanAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
-/// Render the preview dialog into `layer`. A `None` plan mounts nothing, just
-/// like React's `if (!plan) return null`; a closed dialog mounts nothing either
-/// (`ui::dialog::Dialog` requires an open gate).
-#[allow(dead_code)] // view entry; remove when the panel wires it.
+/// Render the preview dialog into `layer` when a plan is open.
 pub fn build<S: 'static>(
     plan: Option<&RowChangePlanVm>,
     open: bool,
@@ -130,31 +100,34 @@ pub fn build<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) {
-    build_dialog(plan, open, on_action, dark, layer, false);
-}
-
-pub(crate) fn build_with_commit<S: 'static>(
-    plan: Option<&RowChangePlanVm>,
-    open: bool,
-    on_action: &Option<PendingPlanActionFn<S>>,
-    dark: bool,
-    layer: &mut Vec<El>,
-) {
-    build_dialog(plan, open, on_action, dark, layer, true);
-}
-
-fn build_dialog<S: 'static>(
-    plan: Option<&RowChangePlanVm>,
-    open: bool,
-    on_action: &Option<PendingPlanActionFn<S>>,
-    dark: bool,
-    layer: &mut Vec<El>,
-    confirm: bool,
-) {
-    let Some(plan) = plan else {
+    let Some(plan) = plan.filter(|_| open) else {
         return;
     };
-    let k = kit(dark);
+    let on_action = on_action.clone();
+    mount(plan, 0, dark, layer, move |state, _| {
+        if let Some(callback) = &on_action {
+            callback(state, PendingPlanAction::Close);
+        }
+    });
+}
+
+pub(crate) fn mount<S: 'static>(
+    plan: &RowChangePlanVm,
+    epoch: u64,
+    dark: bool,
+    layer: &mut Vec<El>,
+    close: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+) {
+    let mut dialog_kit = kit(dark).clone();
+    dialog_kit.c.bg_base = dialog_kit.c.layer_02;
+    let k = &dialog_kit;
+    let text_xs = TextStyle::new(12.0, 400.0).lh(16.0);
+    let label_xs = TextStyle::new(12.0, 500.0).lh(16.0);
+    let mono_xs = TextStyle {
+        size: 12.0,
+        ..k.ty.mono
+    }
+    .lh(16.0);
 
     // ── Body: fingerprint, statement list and warnings ───────────────
     let fingerprint = col()
@@ -164,43 +137,47 @@ fn build_dialog<S: 'static>(
         .child(
             text(t("tableData.previewFingerprint"))
                 .key("pending-plan-fingerprint-label")
-                .font(k.ty.text_small)
+                .font(label_xs)
                 .color(k.c.text_base),
         )
         .child(
             text(plan.fingerprint.clone())
                 .key("pending-plan-fingerprint")
-                .font(k.ty.mono)
+                .font(mono_xs)
                 .color(k.c.text_muted)
+                .w_full()
+                .px(8.0)
+                .py(4.0)
+                .radius(4.0)
+                .fill(k.c.page)
                 .wrap_anywhere(),
         );
 
     let statements = plan.statements();
-    let mut sql_list = col()
-        .key("pending-plan-sql-list")
-        .w_full()
-        .gap(8.0);
+    let mut sql_list = col().key("pending-plan-sql-list").w_full().gap(8.0);
     if statements.is_empty() {
         sql_list = sql_list.child(
             text(t("tableData.noPendingChanges"))
                 .key("pending-plan-no-changes")
-                .font(k.ty.text_small)
+                .font(text_xs)
                 .color(k.c.text_muted),
         );
     }
     for (at, statement) in statements.iter().enumerate() {
-        let mut card = row()
+        let mut card = col()
             .key(format!("pending-plan-statement-{at}"))
             .w_full()
             .min_w(0.0)
             .padding(8.0)
-            .radius(6.0)
+            .radius(4.0)
+            .fill(k.c.page)
+            .gap(4.0)
             .border(1.0, k.c.border_base)
             .child(
                 text(statement.sql_template.clone())
                     .key(format!("pending-plan-statement-sql-{at}"))
-                    .font(k.ty.mono)
-                    .color(k.c.text_base)
+                    .font(mono_xs)
+                    .color(k.c.text_muted)
                     .wrap_anywhere()
                     .min_w(0.0),
             );
@@ -212,7 +189,7 @@ fn build_dialog<S: 'static>(
                     statement.parameter_summary.join(", ")
                 ))
                 .key(format!("pending-plan-statement-params-{at}"))
-                .font(k.ty.text_xsmall)
+                .font(text_xs)
                 .color(k.c.text_muted)
                 .wrap_anywhere()
                 .min_w(0.0),
@@ -227,7 +204,7 @@ fn build_dialog<S: 'static>(
         .child(
             text(t("tableData.previewSql"))
                 .key("pending-plan-sql-label")
-                .font(k.ty.text_small)
+                .font(label_xs)
                 .color(k.c.text_base),
         )
         .child(sql_list);
@@ -246,17 +223,18 @@ fn build_dialog<S: 'static>(
             .padding(8.0)
             .radius(6.0)
             .fill(k.alpha(k.c.warning.fg, 0.10))
+            .border(1.0, k.alpha(k.c.warning.fg, 0.30))
             .child(
                 text(t("tableData.previewWarnings"))
                     .key("pending-plan-warnings-label")
-                    .font(k.ty.text_small)
+                    .font(label_xs)
                     .color(k.c.warning.fg),
             );
         for (at, warning) in plan.warnings.iter().enumerate() {
             warnings = warnings.child(
                 text(warning.message.clone())
                     .key(format!("pending-plan-warning-{at}"))
-                    .font(k.ty.text_small)
+                    .font(label_xs)
                     .color(k.c.warning.fg)
                     .wrap_anywhere()
                     .min_w(0.0),
@@ -265,31 +243,32 @@ fn build_dialog<S: 'static>(
         body = body.child(warnings);
     }
 
-    let close = Button::new(t("common.close"))
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
-        .build(k)
-        .key(CLOSE_KEY)
-        .on_press(emit(on_action, PendingPlanAction::Close));
-
-    let mut dialog = Dialog::new(DIALOG_KEY, t("tableData.previewTitle"))
-        .open(open)
+    let footer_close = focused_enter(
+        Button::new(t("common.close"))
+            .variant(ButtonVariant::Outline)
+            .control_size(ControlSize::Small)
+            .build(k)
+            .key(CLOSE_KEY)
+            .h(28.0)
+            .radius(9.0)
+            .on_press_tx(close.clone()),
+        CLOSE_KEY.into(),
+        close.clone(),
+    );
+    let body_height = rune::memo::layout_with("datazen-root", |rect| {
+        (rect[3] * 0.7).min(rect[3] - 190.0).max(96.0)
+    })
+    .unwrap_or(420.0);
+    Dialog::new(DIALOG_KEY, t("tableData.previewTitle"))
+        .open(true)
+        .open_epoch(epoch)
         .description(plan.description())
-        .width(520.0)
-        .body_max_height(360.0)
-        .body_pad((20.0, 16.0))
+        .fit()
+        .body_max_height(body_height)
+        .body_scrollbar::<S>("pending-plan-body-content")
+        .footer_height(53.0)
         .child(body)
-        .footer(close)
-        .on_close(emit(on_action, PendingPlanAction::Close));
-    if confirm && !plan.updates.is_empty() {
-        dialog = dialog.footer(
-            Button::new(t("tableData.commit"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
-                .build(k)
-                .key("pending-plan-commit")
-                .on_press(emit(on_action, PendingPlanAction::Commit)),
-        );
-    }
-    dialog.build(k, layer);
+        .footer(footer_close)
+        .on_close_tx_with_focused_enter(close)
+        .build(k, layer);
 }

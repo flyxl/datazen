@@ -499,6 +499,11 @@ impl AppState {
 
     /// Commit every staged edit to the stored rows, then reload the page.
     pub fn commit_staged_edits(&mut self) {
+        if self.table_loading.is_some() || self.connect_loading.is_some()
+            || self.grid.read_only_reason().is_some() || self.try_commit_reviewed_cells()
+        {
+            return;
+        }
         // N1/N6: a live host takes the batch as a job. The dirty marks stay
         // until the delivery lands — the job twin of H5's rule that a real
         // failure keeps them.

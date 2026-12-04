@@ -200,7 +200,12 @@ struct BackupAdapter {
 
 impl datazen_ui_api::DesktopAdapter for BackupAdapter {
     fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
-        Ok(vec![])
+        Ok(vec![datazen_ui_api::ConnectionProfile {
+            id: self.source.borrow().connection_id.clone(),
+            name: "Synthetic backup source".into(),
+            engine: "postgresql".into(),
+            host: None,
+        }])
     }
     fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&datazen_ui_api::ColumnSort>, _: Option<&datazen_ui_api::ColumnFilter>) -> Result<datazen_ui_api::TablePage, String> {
         Err("not part of this test port".into())
@@ -244,11 +249,14 @@ fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_pat
     });
     runtime.state.desktop_connection = Some("synthetic".into());
     runtime.state.select(Section::Tools);
+    runtime.frame(0.0);
     runtime.settle_all();
     let press = |rt: &mut Runtime<AppState>, key: &str| {
-        let (x, y) = rt.find(key).unwrap();
+        rt.frame(1.0);
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing backup control {key}"));
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
+        rt.frame(0.0);
         rt.settle_all();
     };
     press(&mut runtime, "native-tool-backup");
@@ -605,93 +613,84 @@ fn the_favorites_panel_saves_opens_renames_and_deletes() {
     );
 }
 
-/// A host adapter that parses and confirms imports (T7).
-
 #[test]
-fn the_connections_page_imports_a_previewed_file() {
-    let (adapter, parsed_paths, confirmed) = ImportHostAdapter::new();
-    let mut runtime = runtime();
-    runtime.state.desktop = Box::new(adapter);
-    runtime.frame(0.0);
-    let (x, y) = runtime.find("rail-connections").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(1.0);
-    assert!(
-        runtime.find("import-connections").is_some(),
-        "the import button is on the page"
-    );
+fn the_share_dialog_imports_only_on_submit_and_returns_focus_after_results() {
+    use rune::{Key, KeyEvent, Mods};
 
-    // The button opens the import dialog (the React share dialog); the
-    // password field serves the encrypted formats, and the dialog's own
-    // choose-file press asks for the file.
-    let (x, y) = runtime.find("import-connections").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
-    runtime.settle_all();
-    runtime.frame(0.0);
-    assert!(
-        runtime.find("import-dialog").is_some(),
-        "the import dialog is up, not an inline bar"
-    );
-    runtime.state.import_password = rune::TextEdit::new("import-password");
-    runtime.settle_all();
-    runtime.frame(0.0);
-    let (x, y) = runtime.find("import-choose-file").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
-    let (kind, _) = runtime.file_dialog().expect("the import asked for a file");
-    assert_eq!(kind, rune::FileDialogKind::Open);
-    runtime
-        .resolve_file_dialog(Some("/exports/connections.tableplusconnection".into()))
-        .unwrap();
-    runtime.frame(0.0);
-    runtime.frame(0.0);
-    assert!(
-        runtime.find("import-preview").is_some(),
-        "the preview is up"
-    );
-    assert!(
-        runtime.find("imported-connection-0").is_some(),
-        "the first connection is listed"
-    );
-    assert!(
-        runtime.find("imported-connection-1").is_some(),
-        "the second connection is listed"
-    );
+    let paths = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut rt = runtime();
+    rt.state.desktop = Box::new(ImportHostAdapter { paths: paths.clone(), reply: None });
+    rt.poll = Some(datazen_ui::app_poll);
+    rt.frame(0.0);
+    let tap = |rt: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is mounted"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0);
+    };
+    let focus_key = |rt: &Runtime<AppState>| {
+        rt.elements().into_iter().find(|node| node.focused).and_then(|node| node.key)
+    };
+    let until_focus = |rt: &mut Runtime<AppState>, key: &str| {
+        for _ in 0..64 {
+            if focus_key(rt).as_deref() == Some(key) {
+                return;
+            }
+            rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+            rt.frame(0.0);
+        }
+        panic!("{key} is reachable by Tab");
+    };
+    let enter = |rt: &mut Runtime<AppState>| {
+        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        rt.frame(1.0);
+    };
 
-    // Confirm: the host confirms by the preview's handle, the notice
-    // counts what landed, the preview leaves.
-    runtime.frame(1.0);
-    let (x, y) = runtime.find("import-confirm").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
-    assert!(
-        runtime.find("import-notice").is_some(),
-        "the outcome is visible"
-    );
-    assert!(runtime.state.import_preview.is_none(), "the preview left");
-    assert_eq!(
-        parsed_paths.borrow().as_slice(),
-        ["/exports/connections.tableplusconnection"],
-        "the host parsed the picked path"
-    );
-    assert_eq!(
-        confirmed.borrow().as_slice(),
-        [42],
-        "the confirm carries the preview's handle"
-    );
-    assert!(
-        runtime
-            .state
-            .import_notice
-            .as_deref()
-            .unwrap()
-            .contains("2 connections imported"),
-        "the notice counts: {:?}",
-        runtime.state.import_notice
-    );
+    const OPENER: &str = "import-connections";
+    const PRIMARY: &str = "connection-share-dialog-primary";
+    const PASSWORD: &str = "import-password-input";
+    let fixture = std::path::PathBuf::from("/exports/connections.tableplusconnection");
+
+    tap(&mut rt, OPENER);
+    assert!(rt.find("connection-share-dialog").is_some());
+    assert!(rt.find(PASSWORD).is_none());
+    until_focus(&mut rt, PRIMARY);
+    enter(&mut rt);
+    assert_eq!(rt.file_dialog().unwrap().0, rune::FileDialogKind::Open);
+    rt.resolve_file_dialog(None).unwrap();
+    rt.frame(1.0);
+    assert_eq!(focus_key(&rt).as_deref(), Some(PRIMARY));
+    assert!(paths.borrow().is_empty());
+
+    for password in ["wrong", "import-password"] {
+        if rt.find("connection-share-dialog").is_none() {
+            // Keyboard Return must activate the restored home trigger too.
+            enter(&mut rt);
+        }
+        tap(&mut rt, PRIMARY);
+        rt.resolve_file_dialog(Some(fixture.clone())).unwrap();
+        rt.frame(1.0);
+        assert!(rt.find("import-selected-file").is_some());
+        assert!(rt.find(PASSWORD).is_some());
+        assert!(rt.find("result-message-dialog").is_none());
+
+        tap(&mut rt, PRIMARY);
+        assert!(rt.find("connection-import-error").is_some());
+        assert!(rt.file_dialog().is_none());
+        assert_eq!(paths.borrow().len(), usize::from(password != "wrong"));
+
+        tap(&mut rt, PASSWORD);
+        rt.paste(password);
+        rt.frame(0.0);
+        until_focus(&mut rt, PRIMARY);
+        enter(&mut rt);
+        rt.frame(1.0);
+        assert!(rt.find("connection-share-dialog").is_none());
+        assert!(rt.find("result-message-dialog").is_some());
+        assert_eq!(rt.find("result-message-copy").is_some(), password == "wrong");
+        until_focus(&mut rt, "result-message-ok");
+        enter(&mut rt);
+        assert_eq!(focus_key(&rt).as_deref(), Some(OPENER));
+    }
+    assert_eq!(paths.borrow().as_slice(), [fixture.clone(), fixture]);
 }

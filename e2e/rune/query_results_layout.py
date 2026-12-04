@@ -66,6 +66,33 @@ class QueryResultsLayoutJourney:
         with destination.open(newline="", encoding="utf-8") as stream:
             self.assertEqual(list(csv.reader(stream)), [["customer_name"], ["fixture-ada"], ["fixture-lin"]])
 
+    def test_query_export_destination_error_returns_to_export_button(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+        )
+        snapshot = self.db.read_bytes()
+        sql = "SELECT id, customer_name FROM customers ORDER BY id;"
+        steps = query_steps(sql)
+        steps[1] = tap(3.35, "home-quick-new-query")
+        steps[-2] = {"t": 4.8, "type": "paste", "text": sql}
+        destination = self.root / "directory.csv"
+        destination.mkdir()
+        export_button = "data-export-dialog-footer-export"
+        failed = self.replay([
+            *steps, tap(10.1, "data-table-export"), tap(11.5, export_button),
+            {"t": 12.6, "type": "file-dialog", "path": str(destination)},
+        ], until=14.2, size="960x640")
+        self.expect_rendered(failed, key="data-export-dialog-error")
+        self.assertTrue(any(node.get("key") == export_button and node.get("focused")
+                            and not node.get("exiting") for node in failed["elements"]))
+        self.assertTrue(destination.is_dir())
+        self.assertFalse(list(destination.iterdir()))
+        self.assertEqual(self.db.read_bytes(), snapshot)
+
     def test_query_csv_selects_a_single_ordinal_when_sql_aliases_repeat(self):
         """Real retained SQLite Query CSV; a scripted picker only, no OS Save As."""
         fixture(self.store, self.db)

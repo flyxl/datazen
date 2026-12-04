@@ -7,16 +7,40 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::Value;
 
 use crate::support::cell_types::{is_integer_cell_type, resolve_cell_type, CellType};
-use crate::{i18n::t, state_def::QueryResultTab, types::ResultView, ui::kit::kit, AppState};
+use crate::types::{ResultView, Section};
+use crate::ui::{dialog::focused_enter, kit::kit};
+use crate::views::pending_plan_dialog::{self, PlannedStatement, RowChangePlanVm};
+use crate::{i18n::t, state_def::QueryResultTab, AppState};
 
 pub(crate) const EDITOR: &str = "query-result-cell-input";
+const PREVIEW_TRIGGER: &str = "result-edit-preview";
+
+#[derive(Debug)]
+struct Preview {
+    epoch: u64,
+    ring: bool,
+    plan: RowChangePlanVm,
+}
+
+#[derive(Debug)]
+enum EditJob {
+    Preview { epoch: u64, ring: bool, show: bool },
+    Commit(Vec<(usize, u32)>),
+}
+
+#[derive(Debug)]
+struct RunningEdit {
+    execution_id: String,
+    job: EditJob,
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct ResultEdits {
     pub(crate) pending: BTreeMap<(usize, u32), Value>,
     editor: Option<(u32, u32)>,
-    running: Option<Vec<(usize, u32)>>,
-    preview: Option<Vec<String>>,
+    running: Option<RunningEdit>,
+    preview: Option<Preview>,
+    preview_sequence: u32,
     error: Option<String>,
     committed: bool,
 }
@@ -25,6 +49,13 @@ impl ResultEdits {
     pub(crate) fn dismiss(&mut self) {
         self.editor = None;
         self.preview = None;
+        if let Some(RunningEdit {
+            job: EditJob::Preview { show, .. },
+            ..
+        }) = &mut self.running
+        {
+            *show = false;
+        }
     }
 }
 
@@ -39,7 +70,9 @@ fn active_mut(state: &mut AppState) -> Option<&mut QueryResultTab> {
 }
 
 pub(crate) fn writable(state: &AppState) -> bool {
-    state.desktop.read_native_safe_mode() == Ok(false)
+    state.active == Section::Workspace
+        && crate::views::workspace::query_selected(state)
+        && state.desktop.read_native_safe_mode() == Ok(false)
         && state.query_editor_matches_connection()
         && !state.query_loading_for_editor()
         && state.effective_result_view() == ResultView::Table
@@ -152,6 +185,7 @@ pub(crate) fn stage(state: &mut AppState, row: usize, column: u32, value: &str) 
     let Some(tab) = active_mut(state) else { return };
     tab.result_edits.committed = false;
     tab.result_edits.error = None;
+    tab.result_edits.preview = None;
     if let Some(value) = parsed {
         if display_value(&value) == original {
             tab.result_edits.pending.remove(&(row, column));
@@ -210,7 +244,7 @@ pub(crate) fn editor(
     )
 }
 
-pub(crate) fn submit(state: &mut AppState, preview: bool) {
+fn submit(state: &mut AppState, tx: &mut Tx, preview: bool) {
     if !writable(state) {
         return;
     }
@@ -245,7 +279,7 @@ pub(crate) fn submit(state: &mut AppState, preview: bool) {
         .desktop
         .begin_job(AdapterJob::CommitNativeQueryEdits(NativeQueryEdits {
             result_id,
-            execution_id,
+            execution_id: execution_id.clone(),
             preview,
             cells,
         }));
@@ -255,7 +289,17 @@ pub(crate) fn submit(state: &mut AppState, preview: bool) {
         edits.error = None;
         edits.preview = None;
         if accepted {
-            edits.running = Some(coordinates);
+            let job = if preview {
+                edits.preview_sequence = edits.preview_sequence.wrapping_add(1);
+                EditJob::Preview {
+                    epoch: (u64::from(result_id) << 32) | u64::from(edits.preview_sequence),
+                    ring: tx.by_keys() || tx.focus_visible(),
+                    show: true,
+                }
+            } else {
+                EditJob::Commit(coordinates)
+            };
+            edits.running = Some(RunningEdit { execution_id, job });
         } else {
             edits.error = Some("The query write worker did not start.".into());
         }
@@ -264,22 +308,47 @@ pub(crate) fn submit(state: &mut AppState, preview: bool) {
 
 pub(crate) fn delivered(state: &mut AppState, id: u32, outcome: NativeQueryEditsOutcome) {
     let selected = state.selected_query_result == Some(id);
+    let can_show = selected && writable(state);
     let Some(tab) = state.retained_query_result_mut(id) else {
         return;
     };
     let edits = &mut tab.result_edits;
-    let Some(coordinates) = edits.running.take() else {
+    let Some(RunningEdit { execution_id, job }) = edits.running.take() else {
         return;
+    };
+    if !tab
+        .artifact
+        .as_ref()
+        .is_some_and(|source| source.execution_id == execution_id)
+    {
+        return;
+    }
+    let coordinates = match job {
+        EditJob::Preview { epoch, ring, show } => {
+            if show && can_show {
+                finish_preview(edits, epoch, ring, outcome);
+            }
+            return;
+        }
+        EditJob::Commit(coordinates) => coordinates,
     };
     let mut applied = Vec::new();
     for (row, column) in coordinates.into_iter().take(outcome.applied) {
         if let Some(value) = edits.pending.remove(&(row, column)) {
-            applied.push((row, column, if value.is_null() { String::new() } else { display_value(&value) }, value.is_null()));
+            applied.push((
+                row,
+                column,
+                if value.is_null() {
+                    String::new()
+                } else {
+                    display_value(&value)
+                },
+                value.is_null(),
+            ));
         }
     }
     edits.committed = outcome.applied > 0 && outcome.error.is_none();
     edits.error = outcome.error;
-    edits.preview = outcome.plan;
     let grid = if selected {
         state.result_grid.as_mut()
     } else {
@@ -292,59 +361,119 @@ pub(crate) fn delivered(state: &mut AppState, id: u32, outcome: NativeQueryEdits
     }
 }
 
+fn finish_preview(
+    edits: &mut ResultEdits,
+    epoch: u64,
+    ring: bool,
+    outcome: NativeQueryEditsOutcome,
+) {
+    if let Some(error) = outcome.error {
+        edits.error = Some(error);
+        return;
+    }
+    let Some(plan) = outcome.plan.filter(|plan| !plan.updates.is_empty()) else {
+        edits.error = Some(t("tableData.noPendingChanges").into());
+        return;
+    };
+    edits.preview = Some(Preview {
+        epoch,
+        ring,
+        plan: RowChangePlanVm {
+            table: plan.table,
+            fingerprint: plan.fingerprint,
+            updates: plan
+                .updates
+                .into_iter()
+                .map(|(sql_template, parameter_summary)| PlannedStatement {
+                    sql_template,
+                    parameter_summary,
+                })
+                .collect(),
+            ..Default::default()
+        },
+    });
+}
+
 pub(crate) fn pending_bar(state: &AppState, dark: bool) -> Option<El> {
     let edits = &active(state)?.result_edits;
     if edits.pending.is_empty() {
         return None;
     }
-    let disabled = !writable(state) || edits.running.is_some();
+    let writable = writable(state);
+    let disabled = !writable || edits.running.is_some();
+    let previewing = matches!(
+        edits.running.as_ref().map(|running| &running.job),
+        Some(EditJob::Preview { .. })
+    );
     let kit = kit(dark);
-    let button = |label, key| {
+    let button = |label, key, variant| {
         Button::new(t(label))
-            .variant(ButtonVariant::Ghost)
+            .variant(variant)
             .control_size(ControlSize::Small)
             .build(kit)
             .key(key)
     };
-    Some(
-        row()
-            .key("result-pending-changes")
-            .w_full()
-            .px(8.0)
-            .py(4.0)
-            .gap(6.0)
-            .center_y()
-            .fill(kit.c.layer_01)
-            .child(
-                text(
-                    t("tableData.pendingCells")
-                        .replace("{count}", &edits.pending.len().to_string()),
-                )
+    let preview = |state: &mut AppState, tx: &mut Tx| submit(state, tx, true);
+    let commit = |state: &mut AppState, tx: &mut Tx| submit(state, tx, false);
+    let rollback = |state: &mut AppState, _: &mut Tx| {
+        if let Some(tab) = active_mut(state).filter(|tab| tab.result_edits.running.is_none()) {
+            tab.result_edits = Default::default();
+        }
+    };
+    let mut bar = row()
+        .key("result-pending-changes")
+        .w_full()
+        .px(8.0)
+        .py(4.0)
+        .gap(6.0)
+        .center_y()
+        .fill(kit.c.layer_01)
+        .child(
+            text(t("tableData.pendingCells").replace("{count}", &edits.pending.len().to_string()))
                 .font(kit.ty.text_xsmall)
                 .color(kit.c.text_muted)
                 .grow(1.0)
                 .truncate(),
+        )
+        .child(focused_enter(
+            button("tableData.preview", PREVIEW_TRIGGER, ButtonVariant::Ghost)
+                .disabled(!writable || (edits.running.is_some() && !previewing))
+                .on_press_tx(preview),
+            PREVIEW_TRIGGER.into(),
+            preview,
+        ))
+        .child(focused_enter(
+            button(
+                "tableData.commit",
+                "result-edit-commit",
+                ButtonVariant::Contrast,
             )
-            .child(
-                button("common.preview", "result-edit-preview")
-                    .disabled(disabled)
-                    .on_press(|s: &mut AppState| submit(s, true)),
+            .disabled(disabled)
+            .on_press_tx(commit),
+            "result-edit-commit".into(),
+            commit,
+        ))
+        .child(focused_enter(
+            button(
+                "tableData.rollback",
+                "result-edit-rollback",
+                ButtonVariant::Ghost,
             )
-            .child(
-                button("tableData.commit", "result-edit-commit")
-                    .disabled(disabled)
-                    .on_press(|s: &mut AppState| submit(s, false)),
-            )
-            .child(
-                button("tableData.rollback", "result-edit-rollback")
-                    .disabled(edits.running.is_some())
-                    .on_press(|s: &mut AppState| {
-                        if let Some(tab) = active_mut(s) {
-                            tab.result_edits = Default::default();
-                        }
-                    }),
-            ),
-    )
+            .disabled(edits.running.is_some())
+            .on_press_tx(rollback),
+            "result-edit-rollback".into(),
+            rollback,
+        ));
+    if previewing {
+        bar = bar.child(
+            text(t("common.loading"))
+                .key("result-edit-preview-loading")
+                .role("status")
+                .font(kit.ty.text_xsmall)
+                .color(kit.c.text_muted),
+        );
+    }
+    Some(bar)
 }
 
 pub(crate) fn notice(state: &AppState, dark: bool) -> Option<El> {
@@ -378,36 +507,91 @@ pub(crate) fn notice(state: &AppState, dark: bool) -> Option<El> {
 }
 
 pub(crate) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(plan) = active(state).and_then(|tab| tab.result_edits.preview.as_ref()) else {
+    let Some(tab) = active(state).filter(|_| writable(state)) else {
         return;
     };
-    if state.effective_result_view() != ResultView::Table {
+    let Some(preview) = &tab.result_edits.preview else {
         return;
-    }
-    let kit = kit(dark);
-    let close = |state: &mut AppState, tx: &mut Tx| {
-        if let Some(tab) = active_mut(state) {
-            tab.result_edits.preview = None;
-        }
-        tx.return_focus("result-edit-preview", tx.by_keys() || tx.focus_visible());
     };
-    let mut dialog = crate::ui::dialog::Dialog::new("result-edit-plan", t("common.preview"))
-        .open(true)
-        .width(560.0)
-        .fit()
-        .body_max_height(360.0)
-        .on_close_tx_with_focused_enter(close);
-    for statement in plan {
-        dialog = dialog.child(
-            text(statement.as_str())
-                .font(kit.ty.mono)
-                .color(kit.c.text_base)
-                .wrap(),
+    let (id, epoch, ring) = (tab.id, preview.epoch, preview.ring);
+    pending_plan_dialog::mount(
+        &preview.plan,
+        epoch,
+        dark,
+        layer,
+        move |state: &mut AppState, tx| {
+            if let Some(tab) = active_mut(state).filter(|tab| {
+                tab.id == id
+                    && tab
+                        .result_edits
+                        .preview
+                        .as_ref()
+                        .is_some_and(|plan| plan.epoch == epoch)
+            }) {
+                tab.result_edits.preview = None;
+                tx.return_focus(PREVIEW_TRIGGER, ring || tx.by_keys() || tx.focus_visible());
+            }
+        },
+    );
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    use datazen_ui_api::NativeQueryEditPlan;
+
+    #[test]
+    fn preview_keeps_the_staged_value_and_uses_the_host_plan() {
+        let mut edits = ResultEdits::default();
+        edits.pending.insert((3, 1), Value::from("after"));
+        let sql = "UPDATE records SET label = $1 WHERE id = $2".to_owned();
+        let summaries = vec!["SET label=\"after\"".to_owned(), "PK id=17".to_owned()];
+        finish_preview(
+            &mut edits,
+            19,
+            true,
+            NativeQueryEditsOutcome {
+                plan: Some(NativeQueryEditPlan {
+                    table: "records".into(),
+                    fingerprint: "host-fingerprint".into(),
+                    updates: vec![(sql.clone(), summaries.clone())],
+                }),
+                ..Default::default()
+            },
         );
+
+        let reviewed = edits.preview.as_ref().expect("host preview");
+        assert_eq!(reviewed.epoch, 19);
+        assert!(reviewed.ring);
+        assert_eq!(reviewed.plan.table, "records");
+        assert_eq!(reviewed.plan.fingerprint, "host-fingerprint");
+        assert_eq!(reviewed.plan.updates[0].sql_template, sql);
+        assert_eq!(reviewed.plan.updates[0].parameter_summary, summaries);
+        assert_eq!(edits.pending.get(&(3, 1)), Some(&Value::from("after")));
+        assert!(!edits.committed);
     }
-    let button = Button::new(t("common.close"))
-        .build(kit)
-        .key("result-edit-plan-footer-close")
-        .on_press_tx(close);
-    dialog.footer(button).build(kit, layer);
+
+    #[test]
+    fn parked_result_releases_its_preview_when_the_same_job_delivers() {
+        let mut edits = ResultEdits {
+            running: Some(RunningEdit {
+                execution_id: "original-execution".into(),
+                job: EditJob::Preview {
+                    epoch: 1,
+                    ring: false,
+                    show: true,
+                },
+            }),
+            ..Default::default()
+        };
+        edits.dismiss();
+        assert!(matches!(
+            edits.running,
+            Some(RunningEdit {
+                job: EditJob::Preview { show: false, .. },
+                ..
+            })
+        ));
+        assert!(edits.preview.is_none());
+    }
 }

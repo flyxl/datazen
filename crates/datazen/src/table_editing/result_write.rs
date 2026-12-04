@@ -7,7 +7,10 @@ use crate::execution::{
 };
 use crate::shared::{context::RequestContext, error::ApiError, id::Counter};
 use crate::table_editing::result_edit::{read_only_error_code, GridReadOnlyReason, WriteTarget};
-use crate::table_editing::{ArtifactChunkReader, TableEditingError};
+use crate::table_editing::{
+    change_set::value_summary, changes_fingerprint, ArtifactChunkReader, PendingRowChange,
+    RowChangeTableContext, TableEditingError,
+};
 use datazen_driver_api::{ColumnInfo, DatabaseDriver, TableSchema, Value};
 use serde::Deserialize;
 use serde_json::json;
@@ -143,12 +146,21 @@ pub async fn commit_query_result_cell(
     write_result_cell(binding, request, false).await.map(|_| ())
 }
 
+/// Display data derived from the same prepared UPDATE and the same original
+/// runtime resource as a commit. The SQL and summaries are never executed.
+pub struct ResultCellPreview {
+    pub table: String,
+    pub fingerprint: String,
+    pub sql_template: String,
+    pub parameter_summary: Vec<String>,
+}
+
 /// Returns the exact prepared UPDATE without executing it. Metadata is resolved
 /// on the same session as a commit, so review cannot imply a stale target is valid.
 pub async fn preview_query_result_cell(
     binding: ResultWriteContext<'_>,
     request: ResultCellWrite,
-) -> Result<String, ResultWriteError> {
+) -> Result<ResultCellPreview, ResultWriteError> {
     write_result_cell(binding, request, true)
         .await?
         .ok_or_else(|| ResultWriteError::Validation("Result edit preview unavailable".into()))
@@ -158,7 +170,7 @@ async fn write_result_cell(
     binding: ResultWriteContext<'_>,
     request: ResultCellWrite,
     preview: bool,
-) -> Result<Option<String>, ResultWriteError> {
+) -> Result<Option<ResultCellPreview>, ResultWriteError> {
     let ResultWriteContext {
         runtime,
         artifacts,
@@ -318,11 +330,10 @@ async fn write_result_cell(
             "Primary key edits require the table ChangeSet editor".into(),
         ));
     }
-    if !columns.iter().any(|column| column.name == request.column) {
-        return Err(ResultWriteError::Validation(
-            "Result column unavailable".into(),
-        ));
-    }
+    let column_index = columns
+        .iter()
+        .position(|column| column.name == request.column)
+        .ok_or_else(|| ResultWriteError::Validation("Result column unavailable".into()))?;
     let pk = keys
         .iter()
         .map(|key| {
@@ -355,7 +366,47 @@ async fn write_result_cell(
             ResultWriteError::Validation("Driver cannot qualify result writes".into())
         })?;
     if preview {
-        return Ok(Some(statement.sql));
+        let change = PendingRowChange {
+            row_identity: pk
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), value.clone()))
+                .collect(),
+            original_values: [(
+                request.column.clone(),
+                row.get(column_index).cloned().flatten(),
+            )]
+            .into(),
+            current_values: [(request.column.clone(), Some(request.value.clone()))].into(),
+            changed_columns: vec![request.column.clone()],
+            delete_marked: false,
+            insert_marked: false,
+            expression_values: Default::default(),
+        };
+        let target = RowChangeTableContext {
+            connection_id: connection_id.into(),
+            db_session_id: request.binding.handle.db_session_id.as_str().into(),
+            driver_type: driver.driver_type(),
+            database: relation.namespace.database.clone(),
+            schema: relation.namespace.schema.clone(),
+            table,
+        };
+        let fingerprint = changes_fingerprint(&target, std::slice::from_ref(&change))?;
+        let parameter_summary = std::iter::once(format!(
+            "SET {}={}",
+            request.column,
+            value_summary(&Some(request.value)),
+        ))
+        .chain(
+            pk.iter()
+                .map(|(column, value)| format!("PK {column}={}", value_summary(value))),
+        )
+        .collect();
+        return Ok(Some(ResultCellPreview {
+            table: target.table,
+            fingerprint,
+            sql_template: statement.sql,
+            parameter_summary,
+        }));
     }
     let output = execute(
         runtime,

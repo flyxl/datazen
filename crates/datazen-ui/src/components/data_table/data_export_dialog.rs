@@ -79,7 +79,7 @@ use crate::components::export::export_column_picker::{
 use crate::components::export::export_success_panel::ExportSuccessPanel;
 use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{Dialog, focused_enter};
 use crate::ui::kit::kit;
 use crate::ui::select::Select;
 
@@ -528,6 +528,10 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             return;
         }
         let k = kit(dark);
+        let mut appearance = k.clone();
+        appearance.c.bg_base = appearance.c.surface_weak;
+        appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
+        appearance.c.submit_highlight = rune::Color::TRANSPARENT;
         let key = self.key;
         let settled = matches!(
             vm.status,
@@ -542,10 +546,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             .width(576.0)
             .fit()
             .body_max_height(440.0)
-            .header_pad((18.0, 14.0))
-            .body_pad((18.0, 14.0))
-            .footer_pad((16.0, 10.0))
-            .footer_height(56.0);
+            .footer_height(60.0);
         // React shows the description only for a real table.
         if vm.table_name != "data" {
             dialog = dialog.description(
@@ -553,10 +554,10 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             );
         }
 
-        for footer in self.footer(&k, settled, exporting) {
+        for footer in self.footer(&appearance, settled, exporting) {
             dialog = dialog.footer(footer);
         }
-        for child in self.body(s, &k, dark, settled, layer) {
+        for child in self.body(s, k, dark, settled, layer) {
             dialog = dialog.child(child);
         }
 
@@ -569,7 +570,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 close(state, tx);
             }
         });
-        dialog.build(&k, layer);
+        dialog.build(&appearance, layer);
     }
 
     // ---- footer ---------------------------------------------------------------
@@ -580,57 +581,40 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         let vm = self.vm;
 
         if settled {
-            let mut close = Button::new(t("common.close"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Regular);
-            if let Some(cb) = self.close.clone() {
-                close = close.on_press_tx(move |s: &mut S, tx| cb(s, tx));
-            }
-            return vec![close.build(k).key(format!("{key}-footer-close"))];
+            return vec![footer_button(
+                k, format!("{key}-footer-close"), t("common.close"),
+                ButtonVariant::Submit, false, self.close.clone(),
+            )];
         }
 
         let mut buttons = Vec::new();
-        // React: the cancel-export control exists on the streaming scopes of
-        // the desktop build, and only while a run is in flight.
+        // React offers cancellation of in-flight streaming exports on desktop.
         if vm.settled_scope().is_streaming() && vm.is_desktop {
             let label = if vm.cancelling {
                 t("export.cancelling")
             } else {
                 t("export.cancelExport")
             };
-            let mut cancel_export = Button::new(label)
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Regular)
-                .disabled(!exporting || vm.cancelling);
-            if let Some(cb) = self.cancel.clone() {
-                cancel_export = cancel_export.on_press(move |s: &mut S| cb(s));
-            }
-            buttons.push(
-                cancel_export
-                    .build(k)
-                    .key(format!("{key}-footer-cancel-export")),
-            );
+            let cancel = self.cancel.clone().map(|cancel| {
+                Rc::new(move |state: &mut S, _: &mut Tx| cancel(state)) as CopyFn<S>
+            });
+            buttons.push(footer_button(
+                k, format!("{key}-footer-cancel-export"), label,
+                ButtonVariant::Outline, !exporting || vm.cancelling, cancel,
+            ));
         }
 
-        let mut cancel = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Regular)
-            .disabled(exporting);
-        if let Some(cb) = self.close.clone() {
-            cancel = cancel.on_press_tx(move |s: &mut S, tx| cb(s, tx));
-        }
-        buttons.push(cancel.build(k).key(format!("{key}-footer-cancel")));
+        buttons.push(footer_button(
+            k, format!("{key}-footer-cancel"), t("common.cancel"),
+            ButtonVariant::Outline, exporting, self.close.clone(),
+        ));
 
         let label = if exporting {
             t("export.exporting")
         } else {
             t("export.export")
         };
-        let mut export = Button::new(label)
-            .variant(ButtonVariant::Submit)
-            .control_size(ControlSize::Regular)
-            .disabled(vm.export_disabled());
-        if let Some(cb) = self.export.clone() {
+        let export = self.export.clone().map(|export| {
             let request = DataExportRequest {
                 scope: vm.settled_scope(),
                 format: vm.settled_format(),
@@ -641,9 +625,12 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 database_type: vm.database_type.clone(),
                 db_session_id: vm.db_session_id.clone(),
             };
-            export = export.on_press_tx(move |s: &mut S, tx| cb(s, tx, request.clone()));
-        }
-        buttons.push(export.build(k).key(format!("{key}-footer-export")));
+            Rc::new(move |state: &mut S, tx: &mut Tx| export(state, tx, request.clone())) as CopyFn<S>
+        });
+        buttons.push(footer_button(
+            k, format!("{key}-footer-export"), label,
+            ButtonVariant::Submit, vm.export_disabled(), export,
+        ));
         buttons
     }
 
@@ -935,5 +922,25 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                     .color(k.c.text_base)
                     .min_w(0.0),
             )
+    }
+}
+
+fn footer_button<S: 'static>(
+    kit: &Kit,
+    key: String,
+    label: &str,
+    variant: ButtonVariant,
+    disabled: bool,
+    action: Option<CopyFn<S>>,
+) -> El {
+    let button = Button::new(label).variant(variant)
+        .control_size(ControlSize::ExtraLarge).disabled(disabled);
+    if let Some(action) = action.filter(|_| !disabled) {
+        let press = action.clone();
+        let button = button.on_press_tx(move |state: &mut S, tx| press(state, tx))
+            .build(kit).key(key.clone());
+        focused_enter(button, key, move |state, tx| action(state, tx))
+    } else {
+        button.build(kit).key(key)
     }
 }

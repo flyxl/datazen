@@ -434,11 +434,14 @@ class TcpSqlJourneys:
         """)
         database.write_profile(self)
         (self.root / "settings.json").write_text(json.dumps({
-            "safeMode": False, "ui": {"language": "en"}
+            "safeMode": False, "ui": {"language": "en", "themeMode": "light"}
         }), encoding="utf-8")
         sql = f"SELECT id, label FROM {table};"
-        steps = query_steps(sql, "e2e-tcp-sql")
-        steps[-2] = {"t": 5.0, "type": "paste", "text": sql}
+        steps = [
+            tap(.5, "conn-open-e2e-tcp-sql"), tap(4.5, "home-quick-new-query"),
+            tap(5.5, "sql-editor-scroll"), key(6.0, "a", cmd=True),
+            {"t": 6.5, "type": "paste", "text": sql}, tap(8.5, "sql-run"),
+        ]
         changed = "retained session write"
         target = "result-cell-1-1"
         if replace:
@@ -448,18 +451,37 @@ class TcpSqlJourneys:
                      {"t": 11.8, "type": "paste", "text": changed},
                      tap(12.3, "result-find-replace-next"), tap(12.9, "result-find-close")]
         else:
-            stage = [*steps, tap(10.0, target), key(10.6, "Enter"),
-                     {"t": 11.2, "type": "paste", "text": changed}, key(11.6, "Enter")]
+            stage = [*steps,
+                     {"t": 9.4, "type": "drag", "key": "splitter:query-editor-height",
+                      "dy": -160, "dur": .35},
+                     tap(10.3, target), key(10.8, "Enter"), key(11.15, "a", cmd=True),
+                     {"t": 11.5, "type": "paste", "text": changed}, key(11.9, "Enter")]
         staged = self.replay(stage, until=13.6)
         self.expect_rendered(staged, key="result-pending-changes")
         self.expect_rendered(staged, text=changed, within=target)
-        preview = self.replay([*stage, tap(14.1, "result-edit-preview")], until=16.4)
-        self.expect_rendered(preview, key="result-edit-plan")
-        self.expect_rendered(preview, text=f'UPDATE "public"."{table}" SET "label" = $1 WHERE "id" = $2',
-                             within="result-edit-plan")
+        preview_steps = [*stage, tap(14.1, "result-edit-preview")]
+        preview = self.replay(preview_steps, until=16.4)
+        self.expect_rendered(preview, key="pending-plan-dialog")
+        self.expect_rendered(preview, key="pending-plan-fingerprint", within="pending-plan-dialog")
+        self.expect_rendered(preview, key="pending-plan-statement-sql-0", within="pending-plan-dialog")
+        sql = next(node["text"] for node in preview["elements"]
+                   if node.get("key") == "pending-plan-statement-sql-0")
+        self.assertEqual(sql, f'UPDATE "public"."{table}" SET "label" = $1 WHERE "id" = $2')
+        self.assertNotIn(changed, sql)
+        self.expect_rendered(preview, key="pending-plan-statement-params-0", within="pending-plan-dialog")
+        parameters = next(node["text"] for node in preview["elements"]
+                          if node.get("key") == "pending-plan-statement-params-0")
+        self.assertIn(changed, parameters)
+        self.assertFalse(visible(preview, key="pending-plan-commit"))
         self.assertEqual(database.query(f"SELECT label FROM {table} WHERE id=2;"), "second unchanged")
 
-        committed = self.replay([*stage, tap(14.1, "result-edit-commit")], until=16.9)
+        dismissed_steps = [*preview_steps, key(16.7, "Escape")]
+        dismissed = self.replay(dismissed_steps, until=17.9)
+        self.assertFalse(visible(dismissed, key="pending-plan-dialog"))
+        self.assertTrue(any(node.get("key") == "result-edit-preview" and node.get("focused")
+                            and not node.get("exiting") for node in dismissed["elements"]))
+        self.assertEqual(database.query(f"SELECT label FROM {table} WHERE id=2;"), "second unchanged")
+        committed = self.replay([*dismissed_steps, tap(18.2, "result-edit-commit")], until=20.4)
         self.expect_rendered(committed, key="result-edit-notice")
         self.expect_rendered(committed, text=changed, within=target)
         self.assertEqual(database.query(f"SELECT label FROM {table} ORDER BY id;"),

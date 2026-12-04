@@ -21,6 +21,7 @@ use crate::icons::{
     ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PLAY, ICON_PLUS, ICON_SEARCH,
 };
 use crate::state_def::AppState;
+use crate::ui::dialog::focused_enter;
 use crate::ui::field::TextField;
 use datazen_ui_api::ConnectionProfile;
 use rune::tok::{self, type_};
@@ -30,6 +31,14 @@ use rune::{
 };
 
 use crate::ui::palette;
+
+fn import_control(el: El) -> El {
+    focused_enter(
+        el.key("import-connections").role("button").focusable(true).on_press(AppState::open_import_dialog),
+        "import-connections".to_owned(),
+        |state: &mut AppState, _| state.open_import_dialog(),
+    )
+}
 
 /// How many cards render before the show-all row appears (React `COLLAPSED_COUNT`).
 const COLLAPSED_COUNT: usize = 6;
@@ -164,12 +173,9 @@ fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .flex_wrap()
                     .justify_center()
                     .center_y()
-                    .child(
+                    .child(import_control(
                         row()
-                            .key("import-connections")
-                            .role("button")
                             .label(import_label)
-                            .focusable(true)
                             .focus_ring(2.0, 0.0, focus)
                             .h(36.0)
                             .px(18.0)
@@ -178,9 +184,8 @@ fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             .radius(9.0)
                             .hover(colors.surface_raised)
                             .child(icon(&ICON_DOWNLOAD, 16.0).color(colors.fg_secondary))
-                            .child(text(import_label).font(button_font).color(colors.fg_secondary))
-                            .on_press(AppState::open_import_dialog),
-                    )
+                            .child(text(import_label).font(button_font).color(colors.fg_secondary)),
+                    ))
                     .child(
                         row()
                             .key("connections-create-first")
@@ -424,9 +429,8 @@ fn home_header(state: &AppState, theme: tok::Theme, dark: bool, light_landing: b
             }
             filter
         })
-        .child(
+        .child(import_control(
             row()
-                .key("import-connections")
                 .h(28.0)
                 .px(10.0)
                 .gap(6.0)
@@ -436,13 +440,9 @@ fn home_header(state: &AppState, theme: tok::Theme, dark: bool, light_landing: b
                 .border(1.0, theme.card_border)
                 .hover(theme.hover)
                 .label(t("common.importConnections"))
-                // The dialog it opens must hand focus back here, so the trigger
-                // has to take focus (it was pointer-only).
-                .focusable(true)
                 .child(icon(&ICON_DOWNLOAD, 13.0).color(theme.text_secondary))
-                .child(text(t("common.importConnections")).font(type_::LABEL).color(theme.text))
-                .on_press(|state: &mut AppState| state.open_import_dialog()),
-        )
+                .child(text(t("common.importConnections")).font(type_::LABEL).color(theme.text)),
+        ))
         .child(
             row()
                 .key("connection-new")

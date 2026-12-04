@@ -12,26 +12,23 @@ class ConnectionLandingJourney:
         before = (self.store.read_bytes(), self.db.read_bytes())
         old_file = self.root / "retired-selection.tableplusconnection"
         current_file = self.root / "current-selection.tableplusconnection"
-        # Even invalid bytes are a positive callback witness: the current
-        # modal must show the selected filename and the real parser error.
+        # A picked file changes the dialog without running the parser.
         for path in (old_file, current_file):
             path.write_bytes(b"synthetic non-export fixture")
-        base = [tap(.5, "import-connections"), tap(1.5, "import-choose-file")]
+        base = [tap(.5, "import-connections"), tap(1.5, "connection-share-dialog-primary")]
         reopened = [*base, key(2.4, "Escape"), tap(3.1, "import-connections"),
-                    *fill(3.85, "import-password-input", "fresh draft"),
                     {"t": 5, "type": "file-dialog", "path": str(old_file)}]
         stale = self.replay(reopened, until=6.05)
-        self.expect_rendered(stale, key="import-dialog-fields")
-        self.expect_rendered(stale, key="import-password-input")
-        for selector in ("import-selected-file", "import-preview", "import-notice"):
+        self.expect_rendered(stale, key="connection-import-fields")
+        for selector in ("import-selected-file", "import-password-input", "result-message-dialog"):
             self.assertFalse(visible(stale, key=selector))
 
-        current = self.replay([*reopened, tap(6.2, "import-choose-file"),
+        current = self.replay([*reopened, tap(6.2, "connection-share-dialog-primary"),
                                {"t": 7, "type": "file-dialog", "path": str(current_file)}],
                               until=8.2)
         self.expect_rendered(current, key="import-selected-file", text=current_file.name)
-        self.expect_rendered(current, key="import-notice")
-        self.assertFalse(visible(current, key="import-preview"))
+        self.expect_rendered(current, key="import-password-input")
+        self.assertFalse(visible(current, key="result-message-dialog"))
         self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), before)
 
     def test_connection_import_primary_opens_real_picker_without_importing(self):
@@ -41,16 +38,21 @@ class ConnectionLandingJourney:
         before = (self.store.read_bytes(), self.db.read_bytes())
         picked = self.root / "preview-only.tableplusconnection"
         picked.write_bytes(b"synthetic invalid export")
-        chooser = [tap(.5, "import-connections"), tap(1.6, "import-confirm")]
+        chooser = [tap(.5, "import-connections"), tap(1.6, "connection-share-dialog-primary")]
         cancelled = self.replay([*chooser, {"t": 2.5, "type": "file-dialog-cancel"}], until=3.6)
-        self.expect_rendered(cancelled, key="import-confirm")
+        self.expect_rendered(cancelled, key="connection-share-dialog-primary")
         self.assertFalse(visible(cancelled, key="import-selected-file"))
-        self.assertFalse(visible(cancelled, key="import-notice"))
-        preview = self.replay([*chooser, {"t": 2.5, "type": "file-dialog", "path": str(picked)}],
-                              until=3.6)
-        self.expect_rendered(preview, key="import-selected-file", text=picked.name)
-        self.expect_rendered(preview, key="import-notice")
-        self.assertFalse(visible(preview, key="import-preview"))
+        self.assertFalse(visible(cancelled, key="import-password-input"))
+        selection = [*chooser, {"t": 2.5, "type": "file-dialog", "path": str(picked)}]
+        picked_dialog = self.replay(selection, until=3.6)
+        self.expect_rendered(picked_dialog, key="import-selected-file", text=picked.name)
+        self.expect_rendered(picked_dialog, key="import-password-input")
+        self.assertFalse(visible(picked_dialog, key="result-message-dialog"))
+        invalid = self.replay([*selection, tap(3.6, "connection-share-dialog-primary")], until=4.6)
+        self.expect_rendered(invalid, key="connection-import-error")
+        rejected = self.replay([*selection, *fill(3.6, "import-password-input", "fixture phrase"),
+                                tap(4.7, "connection-share-dialog-primary")], until=6.0)
+        self.expect_rendered(rejected, key="result-message-dialog")
         self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), before)
 
     def test_light_shell_caption_tracks_live_sqlite_and_settings_back(self):
@@ -116,19 +118,19 @@ class ConnectionLandingJourney:
         self.expect_rendered(creating, key="connection-name-input")
         self.expect_rendered(creating, key="connection-test")
         self.expect_rendered(creating, key="connection-save")
-        self.assertFalse(visible(creating, key="import-dialog-fields"))
+        self.assertFalse(visible(creating, key="connection-import-fields"))
 
         open_import = [*new, tap(2.7, "dialog-cancel"), tap(3.8, "import-connections")]
         importing = self.replay(open_import, until=5.3)
-        self.expect_rendered(importing, key="import-dialog-fields")
+        self.expect_rendered(importing, key="connection-import-fields")
         self.expect_rendered(importing, key="import-formats-hint")
-        self.expect_rendered(importing, key="import-choose-file")
+        self.expect_rendered(importing, key="connection-share-dialog-primary")
         self.assertFalse(visible(importing, key="connection-name-input"))
 
         dismissed = [*open_import, key(5.5, "Escape")]
         idle_again = self.replay(dismissed, until=7.0)
         self.expect_rendered(idle_again, key="connections-home-title")
-        self.assertFalse(visible(idle_again, key="import-dialog-fields"))
+        self.assertFalse(visible(idle_again, key="connection-import-fields"))
         self.assertFalse(visible(idle_again, key="conn-toolbar-new-query"))
         self.assertEqual(self.store.read_bytes(), saved_before)
         self.assertEqual(self.db.read_bytes(), data_before)

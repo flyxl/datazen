@@ -79,6 +79,8 @@ mod native_kv;
 mod native_kv_string_search;
 #[path = "live/navigator_batch_export.rs"]
 mod navigator_batch_export;
+#[path = "live/grid_export.rs"]
+mod grid_export;
 #[path = "live/navigator_objects.rs"]
 mod navigator_objects;
 mod navigator_values;
@@ -191,6 +193,7 @@ enum HostJob {
         >,
     ),
     NavigatorBatchExport(navigator_batch_export::Work),
+    GridExport(grid_export::Work),
     NavigatorObjects(
         datazen_ui_api::native_navigator_objects::Request,
         std::sync::mpsc::Sender<Result<datazen_ui_api::native_navigator_objects::Reply, String>>,
@@ -763,6 +766,7 @@ impl LiveSession {
 
 mod er_catalog;
 mod connection_share_export;
+mod connection_share_import;
 mod folder_port;
 
 pub struct LiveAdapter {
@@ -781,6 +785,7 @@ pub struct LiveAdapter {
     )>,
     folders: Option<folder_port::FileFolderPort>,
     connection_share_export: connection_share_export::Worker,
+    connection_share_import: connection_share_import::Worker,
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1132,6 +1137,10 @@ impl LiveAdapter {
                                     let _ = reply.send(Err(datazen_ui_api::native_legacy_snippets::Error::Unavailable));
                                     continue;
                                 }
+                                HostJob::GridExport(work) => {
+                                    work.unavailable();
+                                    continue;
+                                }
                                 HostJob::NavigatorBatchExport(work) => {
                                     work.unavailable();
                                     continue;
@@ -1350,6 +1359,7 @@ impl LiveAdapter {
                 let mut query_retention = crate::history::query_retention_worker::Controller::default();
                 #[cfg(target_os = "linux")]
                 let mut combined_retention = crate::history::combined_retention_worker::Controller::default();
+                let mut grid_export_receipt = None;
                 let mut migration_jobs_lock = live_data_sync::jobs_lock(&worker_data_dir);
                 let migration_jobs_owner = migration_jobs_lock.as_mut().and_then(|lock| lock.try_write().ok());
                 let migration_jobs = migration_jobs_owner.as_ref().and_then(|_| {
@@ -1465,6 +1475,10 @@ impl LiveAdapter {
                         #[cfg(unix)]
                         HostJob::LegacySnippets(request, reply) => {
                             let _ = reply.send(worker_snippets.run_legacy_request(request));
+                            continue;
+                        }
+                        HostJob::GridExport(work) => {
+                            runtime.block_on(work.run(&worker_session, grid_export_receipt.as_ref()));
                             continue;
                         }
                         HostJob::NavigatorBatchExport(work) => {
@@ -1620,6 +1634,7 @@ impl LiveAdapter {
                                 runtime.block_on(read_table(
                                     &worker_session,
                                     &worker_schemas,
+                                    &mut grid_export_receipt, generation, session,
                                     &table,
                                     None,
                                     page,
@@ -1638,7 +1653,8 @@ impl LiveAdapter {
                         }
                         HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter, value_search } => {
                             let result = if session.allows(&worker_session) {
-                                runtime.block_on(read_table(&worker_session, &worker_schemas, &target.table,
+                                runtime.block_on(read_table(&worker_session, &worker_schemas,
+                                    &mut grid_export_receipt, generation, session, &target.table,
                                     Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, vec![], value_search))
                             } else {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
@@ -2050,6 +2066,7 @@ impl LiveAdapter {
             editor_transactions,
             folders: None,
             connection_share_export: Default::default(),
+            connection_share_import: Default::default(),
             rename_repository: file_repository,
             rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -2908,6 +2925,9 @@ async fn preview_live_table(
 async fn read_table(
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
+    export_receipt: &mut Option<grid_export::Receipt>,
+    generation: u32,
+    admission: QueuedSqlAdmission,
     table: &str,
     bound: Option<&datazen_ui_api::NativeStructureTarget>,
     page: u32,
@@ -2919,7 +2939,7 @@ async fn read_table(
     structured: Vec<datazen_ui_api::FilterCondition>,
     value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate>,
 ) -> Result<NativeTablePage, String> {
-    let (driver, handle, target, connection, read_only) = {
+    let (driver, handle, target, connection, read_only, session_generation) = {
         let session = session.lock().expect("the live session lock");
         if !session.is_open() {
             return Err("the live session is not open".into());
@@ -2934,6 +2954,7 @@ async fn read_table(
             },
             session.connection.clone().unwrap_or_default(),
             session.read_only,
+            session.generation,
         )
     };
     let driver_type = driver.driver_type();
@@ -3002,6 +3023,9 @@ async fn read_table(
         require_keyset: None,
         cursor_depth: None,
     };
+    let export_context = request.context.clone();
+    let export_filters = request.filters.clone();
+    let export_sorts = request.sorts.clone();
     let (read, applied_plan) = read_native_table_page_with_plan(
         driver.as_ref(),
         request,
@@ -3048,7 +3072,7 @@ async fn read_table(
         .filter(|column| column.is_primary_key)
         .map(|column| column.name.clone())
         .collect();
-    let (columns, column_types) = read
+    let (columns, column_types): (Vec<String>, Vec<String>) = read
         .columns
         .into_iter()
         .map(|column| (column.name, column.data_type))
@@ -3059,6 +3083,14 @@ async fn read_table(
     } else {
         Vec::new()
     };
+    *export_receipt = Some(grid_export::Receipt {
+        owner: datazen_ui_api::native_grid_export::Page {
+            connection: export_context.connection_id.clone(), session: session_generation, generation,
+            table: table.to_owned(), bound: bound.cloned(),
+        },
+        admission, context: export_context, filters: export_filters, sorts: export_sorts,
+        order: default_order, headers: columns.clone(), primary_key: primary_key.first().cloned(), rows: read.rows.clone(),
+    });
     Ok(NativeTablePage {
         applied_plan: applied_plan.map(|plan| datazen_ui_api::NativeAppliedTablePlan {
             data_sql: plan.data_sql,
@@ -3709,6 +3741,7 @@ async fn preview_edit_batch(
             fingerprint: format!("{prefix}{}", plan.fingerprint),
             config_revision: facts.config_revision,
         },
+        plan_fingerprint: plan.fingerprint,
         updates: plan
             .updates
             .into_iter()
@@ -5133,6 +5166,27 @@ impl DesktopAdapter for LiveAdapter {
         })
     }
 
+    fn supports_native_connection_import(&self) -> bool {
+        self.rename_repository.is_some()
+    }
+
+    fn detect_native_connection_import_path(&self, client: &str) -> Option<(String, bool)> {
+        connection_share_import::detect(client)
+    }
+
+    fn begin_native_connection_import(
+        &mut self,
+        request: datazen_ui_api::native_connection_import::Request,
+    ) -> Result<(), datazen_ui_api::native_connection_import::Failure> {
+        let repository = self.rename_repository.clone()
+            .ok_or(datazen_ui_api::native_connection_import::Failure::Unavailable)?;
+        self.connection_share_import.begin(&self.sync_runtime, repository, request)
+    }
+
+    fn poll_native_connection_import(&mut self) -> Option<datazen_ui_api::native_connection_import::Delivery> {
+        self.connection_share_import.poll()
+    }
+
     fn supports_native_connection_export(&self) -> bool {
         true
     }
@@ -5149,6 +5203,17 @@ impl DesktopAdapter for LiveAdapter {
         &mut self,
     ) -> Option<datazen_ui_api::native_connection_export::Delivery> {
         self.connection_share_export.poll()
+    }
+
+    fn supports_native_grid_export(&self) -> bool { true }
+
+    fn begin_native_grid_export(&mut self, request: datazen_ui_api::native_grid_export::Request)
+        -> Result<datazen_ui_api::native_batch_export::Job, String>
+    {
+        let (work, job) = grid_export::Work::new(request);
+        self.jobs.get_mut().map_err(|_| grid_export::UNAVAILABLE.to_owned())?
+            .send(HostJob::GridExport(work)).map_err(|_| grid_export::UNAVAILABLE.to_owned())?;
+        Ok(job)
     }
 
     fn native_batch_export_destination(
@@ -11654,21 +11719,19 @@ mod tests {
 
     #[test]
     fn remote_drivers_answer_honest_refusals_from_a_closed_port() {
-        // E6: the linked remote drivers are truly invoked — a connection to
-        // a port nothing listens on (probed before this test: 5432/3306/
-        // 6379 all refuse in this sandbox) fails with the driver's own
-        // connection sentence, never "no driver" and never a lie. The
-        // configs carry a two-second acquire window so the pools' retry
-        // backoff cannot outlast the poll window — the product default
-        // stays thirty. The real-server end-to-end smoke stays an
-        // environment gap: no postgres/mysql/redis binaries here, and no
-        // root to install them.
+        // Resolve the actual driver without contacting any database service the
+        // developer may already have running on its usual port.
         let cases = [
-            ("warehouse-pg", "postgresql", 5432u16),
-            ("warehouse-my", "mysql", 3306),
-            ("warehouse-redis", "redis", 6379),
+            ("warehouse-pg", "postgresql"),
+            ("warehouse-my", "mysql"),
+            ("warehouse-redis", "redis"),
         ];
-        for (id, engine, port) in cases {
+        for (id, engine) in cases {
+            let port = {
+                let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+                    .expect("reserve an unused loopback port");
+                listener.local_addr().expect("bound loopback address").port()
+            };
             let dir = temp_dir(&format!("refused-{engine}"));
             let store_path = dir.join("connections.json");
             let mut config = sqlite_config(id, None);

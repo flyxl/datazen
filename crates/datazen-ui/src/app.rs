@@ -500,11 +500,13 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // generations were dropped inside `deliver_host_job`.
     dirty |= state.retire_alias_columns(tx.focused() == Some("sql-editor-scroll"));
     for delivery in state.desktop.poll_jobs() {
+        crate::views::workspace::native_query_export::refocus_failed_export(state, &delivery, tx);
         state.deliver_host_job(delivery);
         dirty = true;
     }
     state.restore_native_prompt_focus(tx);
     dirty |= crate::views::native_kv::poll_string_search(state, tx);
+    state.restore_pending_cell_preview_focus(tx);
     dirty |= state.retire_stale_database_row_er();
     if state.native_transfer.migration_history_pending()
         || state.native_transfer.database_transfer.busy()
@@ -531,6 +533,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
     dirty |= crate::views::navigator::native_monitor::poll(state, now, tx);
     dirty |= crate::views::navigator::native_batch_export::poll(state, tx);
+    dirty |= crate::data_grid::native_export::poll(state, tx);
     if let Some(review) = state.desktop.poll_wapp_zip_review() {
         dirty |= state.deliver_wapp_review(review);
     }

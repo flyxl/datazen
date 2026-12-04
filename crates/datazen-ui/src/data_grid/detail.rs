@@ -405,7 +405,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
     let owner = state.grid.detail_row_owner();
     let visibility = state.table_detail.visibility;
     let fields = owner.and_then(|(row, revision)| selected_fields(state, lease, row, revision));
+    let export = owner.and_then(|(row, _)| super::native_export::trigger(
+        state, dark, "detail-panel-export", crate::components::data_table::data_export_dialog_options::ExportScope::CurrentPage, Some(row),
+    ));
     let mut panel = DetailPanel::<AppState>::new(&state.table_detail.panel).open(true)
+        .header_action(export)
         .owned_read_only(fields.as_deref(), serial)
         .host(move |state| search_target(state, lease, serial))
         .on_owned_search(

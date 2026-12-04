@@ -114,22 +114,22 @@ fn the_import_dialog_is_a_modal_over_the_page() {
     runtime.frame(0.0);
 
     // A real dialog floats: the scrim layer, its title, the choose-file
-    // press and the password field.
+    // press. The password field mounts after a file is picked.
     assert!(
-        runtime.find("import-dialog").is_some(),
+        runtime.find("connection-share-dialog").is_some(),
         "the import dialog floats over the page"
     );
     assert!(
-        runtime.find("import-dialog-title").is_some(),
+        runtime.find("connection-share-dialog-title").is_some(),
         "the dialog names itself"
     );
     assert!(
-        runtime.find("import-choose-file").is_some(),
+        runtime.find("connection-share-dialog-primary").is_some(),
         "the dialog picks the file itself"
     );
     assert!(
-        runtime.find("import-password-input").is_some(),
-        "the password rides the dialog"
+        runtime.find("import-password-input").is_none(),
+        "there is no password input until a file is selected"
     );
 
     // The background is inert: a rail press does nothing while it is up.
@@ -154,7 +154,7 @@ fn the_import_dialog_is_a_modal_over_the_page() {
         "escape dismissed the dialog"
     );
     assert!(
-        runtime.find("import-dialog").is_none(),
+        runtime.find("connection-share-dialog").is_none(),
         "the dialog layer is gone"
     );
 
@@ -170,7 +170,7 @@ fn the_import_dialog_is_a_modal_over_the_page() {
     runtime.settle_all();
     runtime.frame(0.0);
     let (x, y) = runtime
-        .find("dialog-cancel")
+        .find("connection-share-dialog-cancel")
         .expect("the dialog's cancel press");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);

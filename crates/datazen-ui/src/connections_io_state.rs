@@ -362,81 +362,15 @@ impl AppState {
             Err(error) => self.connection_error = Some(error),
         }
     }
-    /// Parse a picked import file (T7): the preview before anything is
-    /// saved. The host is the side with filesystem rights.
-    pub fn begin_connections_import(&mut self, path: &str) {
-        self.import_file = Some(path.to_owned());
-        let password = self.import_password.text.clone();
-        match self.desktop.parse_connections_import(path, &password) {
-            Ok(preview) if preview.connections.is_empty() => {
-                self.import_preview = None;
-                self.import_notice = Some("the import file carries no connections".into());
-            }
-            Ok(preview) => {
-                self.import_preview = Some(preview);
-                self.import_notice = None;
-            }
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
-                self.import_preview = None;
-                self.import_notice = Some("connection import needs the live host".into());
-            }
-            Err(error) => {
-                self.import_preview = None;
-                self.import_notice = Some(error);
-            }
-        }
-    }
-
-    /// Save the previewed import (T7): names already in the store are
-    /// skipped; the notice counts what landed.
-    pub fn confirm_connections_import(&mut self) {
-        let Some(preview) = self.import_preview.take() else {
-            return;
-        };
-        match self.desktop.confirm_import(preview.handle) {
-            Ok(landed) => {
-                self.import_notice = Some(format!("{landed} connections imported"));
-                self.sync_desktop_connections();
-            }
-            Err(error) => self.import_notice = Some(error),
-        }
-    }
-
-    /// Primary import action: confirm a ready preview, or (re)parse the chosen
-    /// file when a password is needed/changed and no preview is available yet.
-    pub fn submit_connections_import(&mut self) {
-        if self.import_preview.is_some() {
-            self.confirm_connections_import();
-            return;
-        }
-        if let Some(path) = self.import_file.clone() {
-            self.begin_connections_import(&path);
-            if self.import_preview.is_some() {
-                self.confirm_connections_import();
-            }
-            return;
-        }
-        self.import_notice = Some("请先选择要导入的连接文件".into());
-    }
-
-    /// The import modal (the React share dialog's import mode): opening it
-    /// starts from a clean slate; closing drops the journey's picks.
     pub fn open_import_dialog(&mut self) {
-        self.import_dialog_open = true;
-        // See `open_connection_dialog`: a reopened dialog starts at the top.
-        self.import_dialog_epoch = self.import_dialog_epoch.wrapping_add(1);
-        self.import_file = None;
-        self.import_preview = None;
-        self.import_notice = None;
-        self.import_password = TextEdit::new(String::new());
+        use crate::components::connection::connection_share_dialog::ImportSource;
+        crate::views::navigator::connection_export_live::open_import(
+            self, ImportSource::File, "import-connections",
+        );
     }
 
     pub fn close_import_dialog(&mut self) {
-        self.import_dialog_open = false;
-        self.import_file = None;
-        self.import_preview = None;
-        self.import_notice = None;
-        self.import_password = TextEdit::new(String::new());
+        crate::views::navigator::connection_export_live::close_import(self);
     }
 
     /// The outbound foreign key of the focused cell's column (T5), with the

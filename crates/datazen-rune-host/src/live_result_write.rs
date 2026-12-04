@@ -8,7 +8,7 @@ use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::table_editing::result_write::{
     self, ResultCellWrite, ResultWriteContext, ResultWriteError,
 };
-use datazen_ui_api::{NativeQueryEdits, NativeQueryEditsOutcome};
+use datazen_ui_api::{NativeQueryEditPlan, NativeQueryEdits, NativeQueryEditsOutcome};
 
 use super::{
     live_query_command::{self, WritableResult},
@@ -172,7 +172,27 @@ impl Leases {
                 }
             }
             if request.preview {
-                outcome.plan = Some(statements);
+                let first = statements
+                    .first()
+                    .ok_or("There are no pending result edits.")?;
+                if statements
+                    .iter()
+                    .any(|statement| statement.table != first.table)
+                {
+                    return Err("Result edits no longer share the same verified relation.".into());
+                }
+                let mut fingerprint = first.fingerprint.clone();
+                if statements.len() > 1 {
+                    fingerprint.push_str(&format!(" (+{})", statements.len() - 1));
+                }
+                outcome.plan = Some(NativeQueryEditPlan {
+                    table: first.table.clone(),
+                    fingerprint,
+                    updates: statements
+                        .into_iter()
+                        .map(|statement| (statement.sql_template, statement.parameter_summary))
+                        .collect(),
+                });
             }
             Ok(())
         }

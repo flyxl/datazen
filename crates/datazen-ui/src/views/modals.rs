@@ -24,10 +24,12 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 /// window keeps its plain layout.
 pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     let mut layer = Vec::new();
+    if super::navigator::connection_export_live::active(state) {
+        super::navigator::connection_export_live::mount(state, dark, &mut layer);
+        return layer;
+    }
     let attach_open = super::dashboard::native_attach::active(state);
-    let dialog = if state.import_dialog_open {
-        Some(import_dialog(state, theme, dark))
-    } else if state.connection_dialog_open {
+    let dialog = if state.connection_dialog_open {
         Some(connection_dialog(state, theme, dark))
     } else if let Some(draft) = &state.connection_rename {
         let mut body = col().gap(8.0)
@@ -78,7 +80,6 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         let base = kit(dark);
         let engine = state.connection_engine.text.trim();
         if state.connection_dialog_open
-            && !state.import_dialog_open
             && engine.eq_ignore_ascii_case("sqlite")
             && state.desktop.connection_uses_file_path(engine)
         {
@@ -95,8 +96,6 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         } else {
             dialog.build(base, &mut layer);
         }
-    } else if super::navigator::connection_export_live::active(state) {
-        super::navigator::connection_export_live::mount(state, dark, &mut layer);
     } else if super::native_table_import::active(state) {
         super::native_table_import::mount(state, dark, &mut layer);
     } else if super::navigator::folder_live::blocks_keys(state) {
@@ -119,6 +118,7 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         super::navigator::native_objects::mount_menu(state, dark, &mut layer);
         super::navigator::native_monitor::mount(state, dark, &mut layer);
         super::navigator::native_batch_export::mount(state, dark, &mut layer);
+        crate::data_grid::native_export::mount(state, dark, &mut layer);
         crate::app::query_favorite::mount(state, dark, &mut layer);
         // Prompt cards scroll inside Settings; the reset dialog must not.
         crate::views::prompts_live::mount_reset_confirmation(state, dark, &mut layer);
@@ -126,16 +126,7 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         super::settings::snippet_add_live::mount(state, dark, &mut layer);
         crate::snippets_state::mount_snippet_delete_confirmation(state, dark, &mut layer);
     }
-    if let Some(plan) = state.active_cell_preview() {
-        use crate::views::pending_plan_dialog::{self, PendingPlanAction, PendingPlanActionFn};
-        let action: Option<PendingPlanActionFn<AppState>> = Some(std::rc::Rc::new(|state, action| {
-            match action {
-                PendingPlanAction::Close => state.close_cell_preview(),
-                PendingPlanAction::Commit => state.commit_cell_preview(),
-            }
-        }));
-        pending_plan_dialog::build_with_commit(Some(plan), true, &action, dark, &mut layer);
-    }
+    state.mount_cell_preview(dark, &mut layer);
     // T012: the write-proposal host renders at the app root in React
     // (`App.tsx:104`), above every page and beside the dialogs — its own
     // layer entries land after them, as the receipt / audit toasts do.
@@ -328,51 +319,6 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     } else {
         dialog.on_close(|state: &mut AppState| state.answer_workflow_confirm(false))
     }
-}
-
-/// Import dialog (React ConnectionShareDialog, import/file mode layout).
-fn import_dialog(state: &AppState, theme: tok::Theme, dark: bool) -> Dialog {
-    Dialog::new("import-dialog", t("common.importConnections"))
-        .open(true)
-        .open_epoch(state.import_dialog_epoch)
-        .width(520.0)
-        .fit()
-        // React caps the body at 70vh (571.2 at the 1440x816 default window).
-        // A view gets no viewport from `rune::Cx` (only `Runtime` has it), so
-        // this keeps the pre-port figure for the 640pt minimum window: 448
-        // leaves header + body + footer under the 560 the panel used to cap
-        // and inside 640. A taller window gets React's content height; a body
-        // past the cap scrolls.
-        .body_max_height(448.0)
-        .body_pad((20.0, 20.0))
-        .child(connections::import_dialog_body(state, theme, dark))
-        .footer(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::ExtraLarge)
-                .on_press(|state: &mut AppState| state.close_import_dialog())
-                .build(kit(dark))
-                .key("dialog-cancel"),
-        )
-        .footer(
-            Button::new(t(if state.import_file.is_some() {
-                "connShare.importAction"
-            } else {
-                "connShare.chooseImportFile"
-            }))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::ExtraLarge)
-                .on_press_tx(|state: &mut AppState, tx: &mut rune::Tx| {
-                    if state.import_file.is_some() {
-                        state.submit_connections_import();
-                    } else {
-                        connections::import_press(state, tx);
-                    }
-                })
-                .build(kit(dark))
-                .key("import-confirm"),
-        )
-        .on_close(|state: &mut AppState| state.close_import_dialog())
 }
 
 /// New-connection dialog (React-aligned: left type sidebar, then the form and
