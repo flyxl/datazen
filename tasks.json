@@ -12135,7 +12135,7 @@
       "workstream": {
         "claim": {
           "owner": "redis-workbench-layout-light",
-          "scope": "Cloud Linux 浅色：仅对齐已连接 Redis DB0 Console 的既有组件布局，保留实际工具路由和跨连接归属隔离守卫；用隔离只读 Redis 与固定 React 同状态对照，不新增命令、写入、Pub/Sub／Monitor、cluster、驱动或其他面板能力。"
+          "scope": "Cloud Linux 浅色：保留已连接 Redis DB0 Console 的既有布局验收及真实工具路由，续验现有真实 Redis INFO／slowlog 的连接首屏、显式选择 DB0／DB2、返回 Overview 和跨连接会话隔离；使用隔离只读 Redis 与固定 React 对照。不实现假 DB 标签或统计，不改 Navigator、新命令、权限、写入、Pub/Sub／Monitor、cluster、驱动或其他面板能力。"
         }
       },
       "workStatus": "处理中"
