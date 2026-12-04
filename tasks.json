@@ -65,6 +65,19 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "r26-pg-transaction-switch-20261203": {
+      "candidateCommit": "cfaa633491cc752d2a6328a7ddb5ec66fa661b64",
+      "environment": "macOS arm64; isolated temporary PostgreSQL cluster listening on 127.0.0.1; native Tauri WebDriver journey.",
+      "verification": "Targeted editor-session-isolation-journey.ts R26 PostgreSQL case passed 1/1. On the source database, an active transaction held an uncommitted probe row and a transaction-scoped advisory lock. Cancel and Escape preserved the selected database and editor SQL; the query session still read its row while an independent observer saw no row and the lock remained held. Confirm switched current_database() to the target database, preserved editor SQL until the next query, released the lock, and left the row uncommitted.",
+      "scope": "历史 React/Tauri 对照证据。覆盖真实 PostgreSQL 活动事务切库的 Cancel、Escape 和 Confirm。完整 Rune 亮暗验收见 macos-r26-postgresql-20261204。"
+    },
+    "macos-rune-codeeditor-candidate-20261203": {
+      "candidateCommit": "09e88f646b3dc6d79823f178e80112f850eec3b3",
+      "nativeBinarySha256": "4bfb6b9ddc0c520943388331d0ec46a024b97a80cff0e56b89de39c250ba3d52",
+      "environment": "macOS arm64；亮/暗主题分别在同一候选二进制验收。",
+      "verification": "Rune CodeEditor 查询标签：亮/暗定向 E2E 各 1/1；SQL 选区、光标执行、多语句 SQLite 3/3；GoTo/Find 几何与选择语义 2/2。Windows MSVC 与 Linux Debian 交叉编译/检查通过。",
+      "scope": "仅代表该 macOS 候选二进制的定向证据。Windows/Linux 桌面实机验收、软换行设置持久化/重启、React 整页对照仍未完成；旧 Debian 软换行补丁保留，不得据此关闭任务。"
+    },
     "macos-r06-light-20261204-local": {
       "exactTask": "R06",
       "statusScope": "local_macos_light_user_accepted",
@@ -12243,7 +12256,7 @@
       ],
       "scope": "required",
       "light": "candidate_only",
-      "dark": "after_light",
+      "dark": "candidate_only",
       "evidence": [
         "linux-experimental-query-first-visible-wrap-reflow-remount",
         "linux-experimental-query-drag-two-visual-rows-same-logical-line",
@@ -12259,13 +12272,14 @@
         "0c6188b0-query-wrap-keyboard-range-fallback-mounted-opt-in",
         "208c4567-query-wrap-runtime-ime-preedit-commit-undo-mounted-opt-in",
         "9fecb4d7-query-wrap-adjacent-visual-rows-caret-v2-mounted-opt-in",
-        "9fecb4d7-query-wrap-primary-click-v3-mounted-opt-in"
+        "9fecb4d7-query-wrap-primary-click-v3-mounted-opt-in",
+        "macos-rune-codeeditor-candidate-20261203"
       ],
-      "notes": "当前：公开 Linux Debian 构建配方明确应用 Rune 补丁并启用软换行 feature；不启用该 feature 的 stock 构建不能等同，其他平台也未据此验收。精确安装包、IME、缩放窗口与重启的完整验证尚未通过。 【历史证据／旧阶段说明】旧 isolated 实现及设置开关不代表已经接入正式版；新版 Rune 首次 Mac 编译与新接线未通过。 [开发进度，非验收] 原生 SQL 软换行和 Settings 开关仍未接入；仅有几何原型及同一已绘制布局的坐标接口方案，未运行。",
+      "notes": "当前：公开 Linux Debian 构建配方明确应用 Rune 补丁并启用软换行 feature；不启用该 feature 的 stock 构建不能等同，其他平台也未据此验收。精确安装包、IME、缩放窗口与重启的完整验证尚未通过。 另有独立的 macOS Rune CodeEditor 候选完成定向功能验收，Windows 和 Linux 仅交叉编译或检查通过。详见候选证据。 【历史证据／旧阶段说明】旧 isolated 实现及设置开关不代表已经接入正式版；新版 Rune 首次 Mac 编译与新接线未通过。 [开发进度，非验收] 原生 SQL 软换行和 Settings 开关仍未接入；仅有几何原型及同一已绘制布局的坐标接口方案，未运行。",
       "workstream": {
         "development": "narrow_query_toolbar",
         "integrationVerification": "e2e",
-        "latest": "Rune 源码几何补丁与正式接线独立；Mac 升级候选通过原工作区错误，尚未完成编译。",
+        "latest": "macOS arm64 同一候选二进制的亮/暗查询 E2E、SQL 执行与 GoTo/Find 定向回归通过；Windows MSVC 和 Linux Debian 交叉编译/检查通过，均不等于桌面实机验收。设置持久化及 React 整页对照未验；旧软换行补丁保留。",
         "unverifiedCandidateCommits": []
       }
     },
@@ -13652,7 +13666,8 @@
       "light": "passed",
       "dark": "passed",
       "evidence": [
-        "macos-r26-postgresql-20261204"
+        "macos-r26-postgresql-20261204",
+        "r26-pg-transaction-switch-20261203"
       ],
       "notes": "已完成。真实 PostgreSQL 从查询工具栏验证 Cancel、Escape、确认回滚切库及原事务后端丢失错误，保留应有的 SQL 草稿并检查回焦。Rune 亮暗宽窄与 React 同状态对照见本项证据。",
       "workStatus": "已完成"
