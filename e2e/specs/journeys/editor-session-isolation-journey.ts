@@ -7,6 +7,7 @@ import {
   disconnectBackend,
   executeQuery,
   executeSQL,
+  executeSQLChecked,
   invokeBackend,
   openConnectionsWorkspace,
   openQueryTab as createQueryTab,
@@ -34,6 +35,7 @@ const ISOLATION_NAME = 'E2E-PG-Isolation';
 /** Observation session: pinned to one database, so plain SQL needs no routing. */
 const OBSERVER_ID = 'e2e_pg_isolation_admin';
 const TABLE = 'journey_tx_probe';
+const R26_TABLE = 'journey_r26_switch_probe';
 
 function readFirstResultCell(): Promise<string | null> {
   return browser.execute(() => {
@@ -86,18 +88,33 @@ async function setDatabaseOnActiveTab(database: string): Promise<void> {
   const selector = await $('[data-testid="query-context-database"]');
   await selector.waitForDisplayed({ timeout: 15000 });
   await selector.click();
-  await selector.setValue(database);
-  await browser.waitUntil(
-    async () =>
-      browser.execute(
-        (expected: string) =>
-          Array.from(document.querySelectorAll('[role="option"]')).some(
-            (option) => option.textContent?.trim() === expected,
-          ),
-        database,
-      ),
-    { timeout: 8000, timeoutMsg: `database ${database} was not offered` },
+  await browser.waitUntil(async () => (await $$('[role="option"]').length) > 0, {
+    timeout: 8000,
+    timeoutMsg: 'the database selector opened without any options',
+  });
+  const initiallyOffered = await browser.execute(() =>
+    Array.from(document.querySelectorAll('[role="option"]')).map(
+      (option) => option.textContent?.trim() ?? '',
+    ),
   );
+  await selector.setValue(database);
+  try {
+    await browser.waitUntil(
+      async () =>
+        browser.execute(
+          (expected: string) =>
+            Array.from(document.querySelectorAll('[role="option"]')).some(
+              (option) => option.textContent?.trim() === expected,
+            ),
+          database,
+        ),
+      { timeout: 8000, timeoutMsg: `database ${database} was not offered` },
+    );
+  } catch {
+    throw new Error(
+      `database ${database} was not offered; available options: ${initiallyOffered.join(', ') || '(empty)'}`,
+    );
+  }
   await browser.keys('Enter');
   await browser.waitUntil(
     async () => (await $('[data-testid="query-context-database"]').getValue()) === database,
@@ -110,6 +127,41 @@ async function setDatabaseOnActiveTab(database: string): Promise<void> {
   await browser.waitUntil(async () => !(await $('[data-testid="select-listbox"]').isExisting()), {
     timeout: 5000,
     timeoutMsg: 'the database selector stayed open after switching',
+  });
+}
+
+async function requestDatabaseSwitch(database: string): Promise<void> {
+  const selector = await $('[data-testid="query-context-database"]');
+  await selector.waitForDisplayed({ timeout: 15000 });
+  await selector.click();
+  await selector.setValue(database);
+  await browser.waitUntil(
+    async () =>
+      browser.execute(
+        (expected: string) =>
+          Array.from(document.querySelectorAll('[role="option"]')).some(
+            (option) => option.textContent?.trim() === expected,
+          ),
+        database,
+      ),
+    {
+      timeout: 8000,
+      timeoutMsg: `database ${database} was not offered`,
+    },
+  );
+  await browser.keys('Enter');
+  await $('[data-testid="confirm-dialog-ok"]').waitForDisplayed({ timeout: 15000 });
+  await expect(await $('[data-testid="confirm-dialog-cancel"]').isDisplayed()).toBe(true);
+  await expect(await $('[role="dialog"]').getAttribute('aria-label')).not.toBe('');
+}
+
+async function readEditorSql(): Promise<string> {
+  return browser.execute(() => {
+    const content = document.querySelector('[data-testid="sql-editor-content"]');
+    const host = content?.closest('.cm-editor') as
+      | (HTMLElement & { cmView?: { view?: { state?: { doc?: { toString(): string } } } } })
+      | null;
+    return host?.cmView?.view?.state?.doc?.toString() ?? content?.textContent ?? '';
   });
 }
 
@@ -181,6 +233,22 @@ describe('编辑器会话隔离完整旅程 (EDITOR-SESSION-ISOLATION-JOURNEY)',
     if (!admin) throw new Error('observation session unavailable');
     const payload = await executeQuery(admin, sql);
     return String(parseQueryRows(payload)[0]?.[0] ?? '');
+  }
+
+  async function assertTransactionSwitchCancelled(
+    sourceDatabase: string,
+    lockClass: number,
+    lockObject: number,
+  ): Promise<void> {
+    await expect(await $('[data-testid="query-context-database"]').getValue()).toBe(sourceDatabase);
+    await executeSQLChecked(`SELECT count(*)::int AS still_open FROM ${R26_TABLE}`);
+    await waitForResultValue('1');
+    await expect(await adminScalar(`SELECT count(*)::int FROM ${R26_TABLE}`)).toBe('0');
+    await expect(
+      await adminScalar(
+        `SELECT count(*)::int FROM pg_locks WHERE locktype = 'advisory' AND classid = ${lockClass}::oid AND objid = ${lockObject}::oid AND objsubid = 2 AND granted`,
+      ),
+    ).toBe('1');
   }
 
   it('临时会话状态与观察上下文按 tab 隔离，失败语句不移动上下文', async () => {
@@ -302,6 +370,101 @@ describe('编辑器会话隔离完整旅程 (EDITOR-SESSION-ISOLATION-JOURNEY)',
       );
     } finally {
       await adminScalar(`DROP TABLE IF EXISTS ${TABLE}`).catch(() => undefined);
+      await closeQueryTabs().catch(() => undefined);
+    }
+  });
+
+  it('R26 PostgreSQL: 活动事务切库的取消、Escape 与确认回滚', async () => {
+    const sourceDatabase = process.env.E2E_PG_DB || 'datazen_e2e';
+    const targetDatabase = sourceDatabase === 'postgres' ? 'datazen_e2e' : 'postgres';
+    const lockClass = Math.floor(Date.now() / 1000);
+    const lockObject = Math.floor(Math.random() * 2_000_000_000) + 1;
+    let stage = 'open-query-tab';
+
+    try {
+      await createQueryTab();
+      await setDatabaseOnActiveTab(sourceDatabase);
+      await executeSQLChecked('SELECT current_database() AS source_database');
+      await waitForResultValue(sourceDatabase);
+
+      stage = 'create-probe-table';
+      await withSafeModeOff(async () => {
+        await executeSQLChecked(`DROP TABLE IF EXISTS ${R26_TABLE}`);
+        await executeSQLChecked(`CREATE TABLE ${R26_TABLE} (v integer)`);
+      });
+
+      stage = 'begin-transaction';
+      await executeSQLChecked('BEGIN');
+      await executeSQLChecked(`INSERT INTO ${R26_TABLE} VALUES (26)`);
+      await executeSQLChecked(`SELECT pg_advisory_xact_lock(${lockClass}, ${lockObject})`);
+      await executeSQLChecked(`SELECT count(*)::int AS own FROM ${R26_TABLE}`);
+      await waitForResultValue('1');
+      await expect(await adminScalar(`SELECT count(*)::int FROM ${R26_TABLE}`)).toBe('0');
+      await expect(
+        await adminScalar(
+          `SELECT count(*)::int FROM pg_locks WHERE locktype = 'advisory' AND classid = ${lockClass}::oid AND objid = ${lockObject}::oid AND objsubid = 2 AND granted`,
+        ),
+      ).toBe('1');
+
+      stage = 'cancel-switch';
+      let sqlBeforePrompt = await readEditorSql();
+      await requestDatabaseSwitch(targetDatabase);
+      await $('[data-testid="confirm-dialog-cancel"]').click();
+      await browser.waitUntil(
+        async () =>
+          !(await $('[role="dialog"]')
+            .isDisplayed()
+            .catch(() => false)),
+        { timeout: 5000, timeoutMsg: 'R26 cancel did not close its confirmation' },
+      );
+      await expect(await readEditorSql()).toBe(sqlBeforePrompt);
+      await assertTransactionSwitchCancelled(sourceDatabase, lockClass, lockObject);
+
+      stage = 'escape-switch';
+      sqlBeforePrompt = await readEditorSql();
+      await requestDatabaseSwitch(targetDatabase);
+      await browser.keys('Escape');
+      await browser.waitUntil(
+        async () =>
+          !(await $('[role="dialog"]')
+            .isDisplayed()
+            .catch(() => false)),
+        { timeout: 5000, timeoutMsg: 'R26 Escape did not close its confirmation' },
+      );
+      await expect(await readEditorSql()).toBe(sqlBeforePrompt);
+      await assertTransactionSwitchCancelled(sourceDatabase, lockClass, lockObject);
+
+      stage = 'confirm-switch';
+      sqlBeforePrompt = await readEditorSql();
+      await requestDatabaseSwitch(targetDatabase);
+      await $('[data-testid="confirm-dialog-ok"]').click();
+      await browser.waitUntil(
+        async () =>
+          (await $('[data-testid="query-context-database"]').getValue()) === targetDatabase,
+        { timeout: 20000, timeoutMsg: `query context did not switch to ${targetDatabase}` },
+      );
+      await expect(await readEditorSql()).toBe(sqlBeforePrompt);
+      await expect(
+        await adminScalar(
+          `SELECT count(*)::int FROM pg_locks WHERE locktype = 'advisory' AND classid = ${lockClass}::oid AND objid = ${lockObject}::oid AND objsubid = 2 AND granted`,
+        ),
+      ).toBe('0');
+      await executeSQLChecked('SELECT current_database() AS target_database');
+      await waitForResultValue(targetDatabase);
+      await expect(await adminScalar(`SELECT count(*)::int FROM ${R26_TABLE}`)).toBe('0');
+      await captureJourneyStep('editor-isolation-r26-pg-transaction-switch');
+    } catch (error) {
+      const category =
+        error instanceof Error &&
+        ['WebDriverError', 'TimeoutError', 'AssertionError'].includes(error.name)
+          ? error.name
+          : 'Error';
+      const detail =
+        error instanceof Error ? error.message.slice(0, 250) : String(error).slice(0, 250);
+      throw new Error(`R26 PostgreSQL switch failed at ${stage} (${category}): ${detail}`);
+    } finally {
+      await executeSQL('ROLLBACK').catch(() => undefined);
+      await adminScalar(`DROP TABLE IF EXISTS ${R26_TABLE}`).catch(() => undefined);
       await closeQueryTabs().catch(() => undefined);
     }
   });
