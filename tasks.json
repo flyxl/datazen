@@ -56,15 +56,49 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 32,
+    "partial": 30,
     "unverified": 68,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 32
+    "passed": 34
   },
   "scopedEvidence": {
+    "macos-r14-light-20261204": {
+      "exactTask": "R14",
+      "statusScope": "local_macos_light_passed",
+      "sourceBaseCommit": "b72abd6d9f9ba6aa3b6f885275c750ea5ccba2c8",
+      "sourceDiffSHA256": "92f09dbcc83cf4c2b4bf45a6d39b60cd6761336c1902dc1c2dbd37717ca1ac00",
+      "nativeBinarySHA256": "923363edb92e391d66faaf1a91535a5a352ba256d6592ceb845fb554983b5184",
+      "artifactSHA256": "1d72db4cab8626c94797f3735c433f55afd937303e31a94b9ba0f1f17151d428",
+      "environment": "macOS 15.7.3 arm64，英文浅色，1×，1440×900、1200×768、960×640。Rune 使用正式 Navigator 和隔离的只读 SQLite、双库 PostgreSQL。React Chromium 参照仓库 WebContextMenuHost 和 NavigatorDialogs 的同源码弹框基线。Rune 构建使用带既有本地差异的 vendor/rune 2e4999f6。",
+      "layout": "连接 → 对象过滤子菜单与 React 入口层级一致，悬停和键盘均可进入。三种窗口尺寸的面板 576×344、输入框 534×40，字段、复选框、说明和页脚顺序一致。正常与失败态文字可见。",
+      "behavior": "已连接、未连接及断开后均能编辑保存。跨两个 PostgreSQL 数据库的同名表及多个 Schema 隔离，系统数据库与 Schema 隐藏，匹配和排除、清除、即时树刷新及重启持久化通过。同名配置切换只使用目标配置，正常与取消均无数据库写入。权限错误保留草稿和原配置，取消回焦，恢复权限后原草稿可键盘重试。审阅后配置原子替换拒绝旧保存并回焦。",
+      "verification": "37 项界面回归、19 项宿主及接口单测通过。额外通过真实入口的子菜单、SQLite 正常与异常、PostgreSQL 和键盘回放。凭据保持及系统表精确作用域由单测覆盖。"
+    },
+    "macos-prompts-light-20261204": {
+      "exactTask": "SET.prompts",
+      "statusScope": "local_macos_light_passed",
+      "sourceBaseCommit": "b72abd6d9f9ba6aa3b6f885275c750ea5ccba2c8",
+      "nativeBinarySHA256": "53ce1bff898ff1d4072fb665c2c22674e5ea14f9a0e9a97024b9b9be49deb379",
+      "artifactSHA256": "632f3521e4c6574fe3d166d15ca2e84c35faf7fc62e5cf3fcef465c1073002dd",
+      "environment": "macOS 15.7.3 arm64，英文，浅色，1×，1440×900、1200×768、960×640。Rune 从正式设置入口使用本地合成覆盖文件。React 在 Chromium 挂载仓库的 SettingsContent，使用同状态夹具。Rune 构建使用带既有本地差异的 vendor/rune 2e4999f6。",
+      "layout": "三种宽度核对模板卡片、编辑、页脚和 Reset 弹框。保存按钮取主题主色。编辑区可从 146px 拉伸到 242px，最小 120px。Reset 面板比 React 矮 2px，文字和操作完整。",
+      "behavior": "多行模板保存、重启回读、取消不写、拒绝写入时保留草稿、键盘选择 SQLite、全局和 SQLite 覆盖隔离、键盘确认重置、Escape 与各路径回焦均通过。继承的全局覆盖只能在全局范围重置。",
+      "verification": "28 项目标 UI 回归及独立浅色编辑区缩放用例通过。证据为本地构建。"
+    },
+    "macos-r14-sqlite-light-20261204": {
+      "exactTask": "R14",
+      "statusScope": "local_macos_light_connected_sqlite_partial",
+      "sourceBaseCommit": "b72abd6d9f9ba6aa3b6f885275c750ea5ccba2c8",
+      "nativeBinarySHA256": "53ce1bff898ff1d4072fb665c2c22674e5ea14f9a0e9a97024b9b9be49deb379",
+      "artifactSHA256": "e5257fad4a342f6de217895bd4a666aec046254d95e09d7878b03acd55031ea0",
+      "environment": "macOS 15.7.3 arm64，英文，浅色，1×，1440×900、1200×768、960×640。Rune 从 Navigator 实际右键菜单打开隔离的只读 SQLite。React Chromium 挂载实际 NavigatorDialogs 与相同配置。Rune 构建使用带既有本地差异的 vendor/rune 2e4999f6。",
+      "layout": "三种尺寸的面板均为 576×344，两个输入框均为 534×40。控件、说明、主题色和页脚顺序对齐，内容完整。",
+      "behavior": "Space 切换复选框；Cancel 和 Escape 不写并回原连接行；键盘保存刷新树，重启保留设置，同名连接配置和只读 SQLite 内容未变。写入权限失败显示错误、恢复原连接行焦点，磁盘保持原字节。",
+      "remaining": "当前端口仅支持已连接且目录为 main/main 的 SQLite。未连接配置、其他驱动及多 Schema 仍缺正式入口。宿主单测受分支既有的迁移夹具 Port::new 参数缺失阻塞。"
+    },
     "macos-r26-postgresql-20261204": {
       "nativeCommit": "7915bb45ad3a54627075501a72dddb2d388527a5",
       "nativeBinarySha256": "9e194129b61fb74c5caf920c6079f0ff32b0d8def98d190424502e70d0ed02e8",
@@ -12744,15 +12778,16 @@
         "windows/settings/PromptSettingsSection.tsx"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
         "wave3",
         "wave4",
         "linux-49aa726-held-settings-prompts-driver-keyboard-scope",
-        "linux-e342931-settings-prompts-save-cancel-restart"
+        "linux-e342931-settings-prompts-save-cancel-restart",
+        "macos-prompts-light-20261204"
       ],
-      "notes": "垂直拖动和英文 Reset 有已验证范围，不代替整页对比。"
+      "notes": "macOS 浅色三尺寸已对照列表、编辑与重置，并从正式入口验证缩放、覆盖保存、重启、异常和键盘。"
     },
     {
       "id": "SET.mcpServer",
@@ -13349,7 +13384,7 @@
         "components/connection/ObjectFilterDialog.tsx:52"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
         "linux-640fe77-r14-object-filter-owner-and-persistence-sqlite",
@@ -13361,9 +13396,11 @@
         "2f47d44-r14-object-filter-light-remeasure-cancel",
         "37b8e5a2-r14-object-filter-dirty-escape-two-width-native",
         "5fc019e-r14-react-1440-object-filter-trusted-click-diagnostic",
-        "5fc019e-r14-react-dirty-escape-960-1440-readonly"
+        "5fc019e-r14-react-dirty-escape-960-1440-readonly",
+        "macos-r14-sqlite-light-20261204",
+        "macos-r14-light-20261204"
       ],
-      "notes": "Linux 已连接只读 SQLite 已实测打开、保存、重启保持、同名隔离、清除和后续精准删除。aa3b319 加验同一连接的顶部退出、Escape 和底部 Cancel 无写入且回到原最近连接行，输入框 Enter 不保存。d15 同一冻结 ELF 的 75s 观察器复跑已实测同 ID 原子替换后的旧版本 Save 被拒且显示陈旧提示、目标仍连接；独立实际 Disconnect 清除提示和目标控件。历史两轮观察超时无结论，原始记录保留。其他驱动、窄窗/对照布局、未覆盖的连接切换及一般并发仍待验收。 Object Filter 初测私有 7bb：真实 SQLite Navigator 右键打开，原过滤三字段一致，但两尺寸面板高 328 对 344、输入高 32 对 40、页脚按钮布局和色样有差异；两侧实际 Cancel 未写入。不验收 Save、其他驱动或深色。 Object Filter 私有 2f47 修复后两尺寸：面板 576×344、输入框 534×40 坐标与 React 一致，抽样面板、边框、Save/Cancel 色值一致，按钮垂直位移 1px。真实 SQLite Navigator 右键打开并 Cancel，未写入。未点击 Save，其他驱动、失败与深色不在本轮验收。"
+      "notes": "浅色已通过。对象过滤经统一的连接子菜单进入，保存按配置 ID 和审阅版本执行。已接入未连接配置、其他引擎及多 Schema，实测 SQLite 和双库 PostgreSQL。三尺寸对照、同名配置切换、取消、异常、重试、重启和回焦通过。保留历史 Linux 和 macOS SQLite 局部证据。"
     },
     {
       "id": "R16",

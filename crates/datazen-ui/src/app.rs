@@ -503,6 +503,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.deliver_host_job(delivery);
         dirty = true;
     }
+    state.restore_native_prompt_focus(tx);
     dirty |= state.retire_stale_database_row_er();
     if state.native_transfer.migration_history_pending()
         || state.native_transfer.database_transfer.busy()
@@ -518,7 +519,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         tx.wake_after(std::time::Duration::from_millis(40));
     }
     dirty |= state.retire_invalid_exact_dashboard_chart();
-    dirty |= crate::views::navigator_saved_object_filter::poll(state);
+    dirty |= crate::views::navigator_saved_object_filter::poll(state, tx);
     dirty |= state.poll_navigator_sql_disconnect();
     dirty |= crate::views::er::metadata::poll(state, tx);
     dirty |= crate::views::navigator::native_objects::poll(state);

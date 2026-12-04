@@ -21,9 +21,10 @@ pub(crate) enum SavedObjectFilterOutcome {
 }
 
 fn object_filter(raw: &Value) -> Result<Option<&Map<String, Value>>, ()> {
-    let Some(options) = raw.get("options") else { return Ok(None); };
+    let Some(options) = raw.get("options").filter(|options| !options.is_null()) else { return Ok(None); };
     let options = options.as_object().ok_or(())?;
-    options.get("objectFilter").map(|leaf| leaf.as_object().ok_or(())).transpose()
+    options.get("objectFilter").filter(|leaf| !leaf.is_null())
+        .map(|leaf| leaf.as_object().ok_or(())).transpose()
 }
 
 fn trimmed(text: Option<&str>) -> Option<&str> {
@@ -51,8 +52,6 @@ impl SavedDeleteTicket {
     /// Caller uses the current live owner's retained, authenticated revision.
     /// Exposes only the three known presentation settings.
     pub(crate) fn saved_object_filter_prefs(&self) -> Option<ObjectFilterPrefs> {
-        (self.snapshot.get("databaseType").and_then(Value::as_str) == Some("sqlite"))
-            .then_some(())?;
         prefs(object_filter(&self.snapshot).ok()?).ok()
     }
 }
@@ -82,9 +81,6 @@ impl FileConnectionRepository {
             if raw != ticket.snapshot {
                 return Ok(ExistingChange::Reject);
             }
-            if store.connections[index].config().database_type != "sqlite" {
-                return Ok(ExistingChange::Keep(Checked::Unsupported));
-            }
             let Ok(leaf) = object_filter(&raw) else { return Ok(ExistingChange::Keep(Checked::Unsupported)); };
             let Ok(old) = prefs(leaf) else { return Ok(ExistingChange::Keep(Checked::Unsupported)); };
             let normalized = ObjectFilterPrefs {
@@ -104,7 +100,9 @@ impl FileConnectionRepository {
                 if let Some(value) = value { map.insert(key.into(), value); }
                 else { map.remove(key); }
             }
-            store.connections[index].set_saved_object_filter(map);
+            if store.connections[index].set_saved_object_filter(map).is_none() {
+                return Ok(ExistingChange::Keep(Checked::Unsupported));
+            }
             Ok(ExistingChange::Write(Checked::Replacement(snapshot(store, index)?)))
         })?;
         Ok(match result {

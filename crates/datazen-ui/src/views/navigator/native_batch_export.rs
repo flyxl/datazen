@@ -97,10 +97,9 @@ fn relations(state: &AppState, scope: &Scope) -> Vec<Relation> {
                 .tables
                 .iter()
                 .chain(clicked_view)
-                .filter(|name| {
-                    preferences
-                        .is_none_or(|prefs| datazen_ui_api::matches_table_name_filter(name, prefs))
-                })
+                .filter(|name| super::super::navigation::saved_object_filter::shows_relation(
+                    state, &scope.database, &schema.name, name,
+                ))
                 .map(|name| Relation {
                     schema: schema.name.clone(),
                     name: name.clone(),

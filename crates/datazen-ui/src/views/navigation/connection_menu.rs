@@ -19,13 +19,14 @@ pub(crate) struct Request {
     point: PointerPress,
     query_session: Option<u32>,
     delete_live_scope: Option<Option<datazen_ui_api::native_sql_close::Owner>>,
-    filter_live: Option<datazen_ui_api::native_sql_close::Owner>,
+    filter_target: Option<datazen_ui_api::native_saved_object_filter::Target>,
     disconnect: Option<DisconnectTarget>,
     shown_rename: bool,
-    shown_prefix_items: (bool, bool),
+    shown_prefix_items: (bool, bool, bool),
     lease: Rc<()>,
     origin_key: String,
     pinned: Option<(NativeFolderView, bool)>,
+    connection_open: bool,
     manage_open: bool,
     server_open: bool,
     server_scope: Option<datazen_ui_api::native_navigator_objects::Attachment>,
@@ -98,7 +99,7 @@ pub(crate) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, orig
     let rendered_delete_scope = super::saved_delete::scope(state, &id, &shown_name);
     let rendered_disconnect = disconnect_target(state, &id);
     let rendered_server_scope = native_monitor::scope(state, &id);
-    let rendered_filter_live = super::saved_object_filter::scope(state, &id, &shown_name);
+    let rendered_filter_target = super::saved_object_filter::scope(state, &id, &shown_name);
     let pinned = state.native_folders.view.as_ref().and_then(|view| {
         let pinned = view.navigator.as_ref()?.iter().find(|entry| entry.id == id)?.pinned;
         Some((view.clone(), pinned))
@@ -121,14 +122,15 @@ pub(crate) fn bind(row: El, state: &AppState, rendered: &ConnectionProfile, orig
             query_session: rendered_query_session.filter(|generation| query_session(state, &id) == Some(*generation)),
             delete_live_scope: rendered_delete_scope.clone().filter(|scope|
                 super::saved_delete::scope(state, &id, &shown_name).as_ref() == Some(scope)),
-            filter_live: rendered_filter_live.clone().filter(|owner|
+            filter_target: rendered_filter_target.clone().filter(|owner|
                 super::saved_object_filter::scope(state, &id, &shown_name).as_ref() == Some(owner)),
             disconnect: rendered_disconnect.clone().filter(|target| disconnect_target(state, &id).as_ref() == Some(target)),
             shown_rename: state.can_start_connection_rename(&id),
-            shown_prefix_items: (false, false),
+            shown_prefix_items: (false, false, false),
             lease: Rc::new(()),
             origin_key: origin_key.clone(),
             pinned: pinned.clone(),
+            connection_open: false,
             manage_open: false,
             server_open: false,
             server_scope: rendered_server_scope.clone().filter(|scope| {
@@ -164,8 +166,14 @@ fn delete_is_current(state: &AppState, request: &Request) -> bool {
         && super::saved_delete::available(state, &request.id, &request.shown_name)
 }
 
-fn legacy_items(state: &AppState, request: &Request) -> (bool, bool) {
-    (query_is_current(state, request), delete_is_current(state, request))
+fn filter_is_current(state: &AppState, request: &Request) -> bool {
+    super::saved_object_filter::available(state)
+        && request.filter_target.as_ref().is_some_and(|target|
+            super::saved_object_filter::scope(state, &request.id, &request.shown_name).as_ref() == Some(target))
+}
+
+fn legacy_items(state: &AppState, request: &Request) -> (bool, bool, bool) {
+    (query_is_current(state, request), delete_is_current(state, request), filter_is_current(state, request))
 }
 
 pub(super) fn retire_changed_filter_prefix(state: &mut AppState) -> bool {
@@ -189,7 +197,6 @@ fn consume(state: &mut AppState, lease: &Rc<()>) -> Option<Request> {
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state.navigator_connection_menu.as_ref() else { return };
     if !current(state, request) { return; }
-    let select_lease = request.lease.clone();
     let close_lease = request.lease.clone();
     let trigger = rune::el().key(format!("{KEY}-trigger")).size(0.0, 0.0).a11y_hidden();
     let mut menu = context_menu::<AppState>(KEY, trigger, Some(request.point)).min_width(160.0);
@@ -217,28 +224,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }
         })).separator();
     }
-    menu = menu.item(Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
-        let Some(request) = consume(state, &select_lease) else { return };
-        if !current(state, &request) { return; }
-        tx.copy(request.shown_name);
-    }));
-    if super::saved_object_filter::available(state)
-        && request.filter_live.as_ref().is_some_and(|owner|
-            super::saved_object_filter::scope(state, &request.id, &request.shown_name).as_ref() == Some(owner))
-    {
-        let filter_lease = request.lease.clone();
-        menu = menu.separator().item(Item::new(t("common.objectFilter")).on_select_tx(move |state, tx| {
-            let Some(request) = consume(state, &filter_lease) else { return; };
-            if !current(state, &request) { return; }
-            let Some(owner) = request.filter_live.as_ref() else { return; };
-            let focus = super::saved_object_filter::FocusOrigin {
-                row: request.origin_key,
-                ring: tx.by_keys() || tx.focus_visible(),
-            };
-            super::saved_object_filter::start(state, &request.id, &request.shown_name,
-                owner, request.shown_inventory, focus);
-        }));
-    }
+    menu = if filter_is_current(state, request) {
+        menu.item(connection_menu(request))
+    } else {
+        menu.item(copy_name(request, false))
+    };
     if let Some(owner) = request.server_scope.as_ref().filter(|owner| {
         native_monitor::scope(state, &request.id).as_ref() == Some(*owner)
     }) {
@@ -286,6 +276,45 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .build(kit(dark), layer);
 }
 
+fn copy_name(request: &Request, in_submenu: bool) -> Item<AppState> {
+    let lease = request.lease.clone();
+    Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
+        let Some(request) = consume(state, &lease) else { return; };
+        if current(state, &request) && (!in_submenu || request.connection_open) {
+            tx.copy(request.shown_name);
+        }
+    })
+}
+
+fn connection_menu(request: &Request) -> Item<AppState> {
+    let filter_lease = request.lease.clone();
+    let filter = Item::new(t("common.objectFilter")).on_select_tx(move |state, tx| {
+        let Some(request) = consume(state, &filter_lease) else { return; };
+        if !request.connection_open || !current(state, &request) { return; }
+        let Some(target) = request.filter_target else { return; };
+        let focus = super::saved_object_filter::FocusOrigin {
+            row: request.origin_key,
+            ring: tx.by_keys() || tx.focus_visible(),
+        };
+        super::saved_object_filter::start(state, target, request.shown_inventory, focus);
+    });
+    let entries = vec![Entry::item(copy_name(request, true)), Entry::item(filter)];
+    let lease = request.lease.clone();
+    Item::new(t("main.ctx.connection"))
+        .submenu(entries, request.connection_open)
+        .on_submenu_change(move |state, open| {
+            if let Some(request) = state.navigator_connection_menu.as_mut()
+                .filter(|request| Rc::ptr_eq(&request.lease, &lease))
+            {
+                request.connection_open = open;
+                if open {
+                    request.server_open = false;
+                    request.manage_open = false;
+                }
+            }
+        })
+}
+
 fn server_menu(
     request: &Request,
     owner: &datazen_ui_api::native_navigator_objects::Attachment,
@@ -316,6 +345,7 @@ fn server_menu(
             {
                 request.server_open = open;
                 if open {
+                    request.connection_open = false;
                     request.manage_open = false;
                 }
             }
@@ -381,6 +411,7 @@ fn manage_menu(request: &Request, snapshot: &NativeFolderView, pinned: bool) -> 
             {
                 request.manage_open = open;
                 if open {
+                    request.connection_open = false;
                     request.server_open = false;
                 }
             }
@@ -409,7 +440,7 @@ mod tests {
     fn old_actions_cannot_consume_a_new_opening_for_the_same_profile() {
         let mut state = AppState::default();
         let request = || Request { section: Section::Connections, connection: None,
-            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_live: None, disconnect: None, shown_rename: false, shown_prefix_items: (false, false), lease: Rc::new(()), origin_key: "nav-conn-same".into(), pinned: None, manage_open: false, server_open: false, server_scope: None, shown_inventory: Rc::new(()) };
+            id: "same".into(), shown_name: "one".into(), point: PointerPress {x: 1., y: 1.}, query_session: None, delete_live_scope: None, filter_target: None, disconnect: None, shown_rename: false, shown_prefix_items: (false, false, false), lease: Rc::new(()), origin_key: "nav-conn-same".into(), pinned: None, connection_open: false, manage_open: false, server_open: false, server_scope: None, shown_inventory: Rc::new(()) };
         let old = request();
         state.navigator_connection_menu = Some(request());
         assert!(consume(&mut state, &old.lease).is_none());

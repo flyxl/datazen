@@ -4,9 +4,9 @@ use datazen_ui_api::{
     native_prompts::{NativePromptChange, NativePromptRequest, NativePromptView, PromptScenario},
     AdapterJob,
 };
-use rune::{col, text, El, TextEdit};
+use rune::{col, text, El, TextEdit, Tx};
 
-use super::prompt_settings_section::{PromptSettingsSection, PromptSettingsSectionState};
+use super::prompt_settings_section::{scenario_key, PromptSettingsSection, PromptSettingsSectionState};
 use crate::{hooks::confirm_dialog::ConfirmDialogHost, i18n::t, state_def::AppState, types::Section, ui::kit::kit};
 
 const UNAVAILABLE: &str = "Local prompt settings are unavailable.";
@@ -20,12 +20,13 @@ pub(crate) struct LivePromptSettings {
     clock: f64,
     error: Option<String>,
     reset_plan: Option<PromptScenario>,
+    edit_focus: Option<PromptScenario>,
 }
 
 enum Pending {
     List,
-    Save,
-    Reset,
+    Save(PromptScenario),
+    Reset(PromptScenario),
 }
 
 impl AppState {
@@ -39,6 +40,7 @@ impl AppState {
             self.prompt_settings.editor = PromptSettingsSectionState::new();
             self.prompt_settings.error = None;
             self.prompt_settings.reset_plan = None;
+            self.prompt_settings.edit_focus = None;
             self.prompt_settings.pending = None;
             if active {
                 self.start_prompt_change(NativePromptChange::List);
@@ -77,8 +79,8 @@ impl AppState {
         ui.epoch = epoch;
         let pending = match &change {
             NativePromptChange::List => Pending::List,
-            NativePromptChange::Save { .. } => Pending::Save,
-            NativePromptChange::Reset { .. } => Pending::Reset,
+            NativePromptChange::Save { scenario, .. } => Pending::Save(*scenario),
+            NativePromptChange::Reset { scenario } => Pending::Reset(*scenario),
         };
         let request = NativePromptRequest { driver: ui.editor.driver_type.clone(), change };
         ui.editor.feedback_until = None;
@@ -103,13 +105,30 @@ impl AppState {
                 ui.editor.edit_system = TextEdit::new("");
                 let key = match pending {
                     Pending::List => None,
-                    Pending::Save => Some("settings.prompts.saved"),
-                    Pending::Reset => Some("settings.prompts.resetDone"),
+                    Pending::Save(scenario) => {
+                        ui.edit_focus = Some(scenario);
+                        Some("settings.prompts.saved")
+                    }
+                    Pending::Reset(scenario) => {
+                        ui.edit_focus = Some(scenario);
+                        Some("settings.prompts.resetDone")
+                    }
                 };
                 ui.editor.feedback_key = key;
                 ui.editor.feedback_until = key.map(|_| ui.clock + super::prompt_settings_section::PROMPT_FEEDBACK_WINDOW);
             }
             Err(_) => ui.error = Some(UNAVAILABLE.into()),
+        }
+    }
+
+    pub(crate) fn restore_native_prompt_focus(&mut self, tx: &mut Tx) {
+        let Some(scenario) = self.prompt_settings.edit_focus.take() else { return; };
+        let key = scenario_key(scenario);
+        if tx.focused().is_none_or(|focused| {
+            matches!(focused, "prompt-edit-system" | "prompt-edit-save" | "confirm-dialog-ok")
+                || focused == format!("prompt-card-{key}-reset")
+        }) {
+            tx.return_focus(format!("prompt-card-{key}-edit"), tx.by_keys() || tx.focus_visible());
         }
     }
 
@@ -282,7 +301,7 @@ mod tests {
         state.set_settings_section("prompts");
         let ui = &mut state.prompt_settings;
         ui.mounted = true;
-        ui.pending = Some(Pending::Save);
+        ui.pending = Some(Pending::Save(PromptScenario::Nl2sql));
         ui.epoch = 7;
         ui.clock = 2.0;
         ui.editor.edit_system = TextEdit::new("my draft");
@@ -292,7 +311,7 @@ mod tests {
         assert_eq!(state.prompt_settings.error.as_deref(), Some(UNAVAILABLE));
         assert_eq!(state.prompt_settings.editor.edit_system.text, "my draft");
         assert_eq!(state.prompt_settings.editor.feedback(2.0), None);
-        state.prompt_settings.pending = Some(Pending::Save);
+        state.prompt_settings.pending = Some(Pending::Save(PromptScenario::Nl2sql));
         state.prompt_settings.epoch = 8;
         state.receive_native_prompts(8, Ok(reply("chosen")));
         assert_eq!(state.prompt_settings.editor.prompts[0].system, "chosen");

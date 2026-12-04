@@ -256,11 +256,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
                 items.extend(
                     names
                         .iter()
-                        .filter(|name| {
-                            saved.is_none_or(|prefs| {
-                                datazen_ui_api::matches_table_name_filter(name, prefs)
-                            })
-                        })
+                        .filter(|name| saved_object_filter::shows_relation(state, db_name, &namespace.name, name))
                         .map(|name| TableInfo {
                             name: name.clone(),
                             schema: Some(namespace.name.clone()),

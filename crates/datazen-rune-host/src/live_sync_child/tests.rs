@@ -3,6 +3,7 @@ use crate::history::migration_run_support::READ_ERROR;
 
 #[test]
 fn detached_sync_ports_only_admit_owned_reads_and_never_share_replies() {
+    let data_dir = tempfile::tempdir().unwrap();
     let (worker, mut queue) = tokio::sync::mpsc::unbounded_channel();
     let fixtures = || {
         vec![ConnectionProfile {
@@ -12,8 +13,8 @@ fn detached_sync_ports_only_admit_owned_reads_and_never_share_replies() {
             host: None,
         }]
     };
-    let mut first = Port::new(worker.clone(), fixtures(), Vec::new(), Tool::Sync);
-    let mut second = Port::new(worker, fixtures(), Vec::new(), Tool::Sync);
+    let mut first = Port::new(worker.clone(), fixtures(), Vec::new(), data_dir.path().to_path_buf(), Tool::Sync);
+    let mut second = Port::new(worker, fixtures(), Vec::new(), data_dir.path().to_path_buf(), Tool::Sync);
     let table = |id: &str| AdapterJob::ReadNamedSqliteTransferTable {
         epoch: 7,
         side: TransferSide::Source,
@@ -63,9 +64,10 @@ fn detached_sync_ports_only_admit_owned_reads_and_never_share_replies() {
 
 #[test]
 fn detached_migration_history_accepts_only_its_own_operation_and_returns_only_to_origin() {
+    let data_dir = tempfile::tempdir().unwrap();
     let (worker, mut queue) = tokio::sync::mpsc::unbounded_channel();
-    let mut sync = Port::new(worker.clone(), Vec::new(), Vec::new(), Tool::Sync);
-    let mut schema = Port::new(worker, Vec::new(), Vec::new(), Tool::Schema);
+    let mut sync = Port::new(worker.clone(), Vec::new(), Vec::new(), data_dir.path().to_path_buf(), Tool::Sync);
+    let mut schema = Port::new(worker, Vec::new(), Vec::new(), data_dir.path().to_path_buf(), Tool::Schema);
     let read = |operation| AdapterJob::ReadNativeMigrationHistory {
         epoch: 3,
         operation,
@@ -97,6 +99,7 @@ fn detached_migration_history_accepts_only_its_own_operation_and_returns_only_to
 
 #[test]
 fn detached_sync_recovery_owns_its_snapshot_and_reply_lane() {
+    let data_dir = tempfile::tempdir().unwrap();
     let run = NativeMigrationHistoryRow {
         id: "scoped-run".into(),
         status: "interrupted".into(),
@@ -128,9 +131,9 @@ fn detached_sync_recovery_owns_its_snapshot_and_reply_lane() {
             host: None,
         },
     ];
-    let mut schema = Port::new(worker.clone(), profiles.clone(), Vec::new(), Tool::Schema);
-    let mut previous = Port::new(worker.clone(), profiles.clone(), Vec::new(), Tool::Sync);
-    let mut current = Port::new(worker, profiles, Vec::new(), Tool::Sync);
+    let mut schema = Port::new(worker.clone(), profiles.clone(), Vec::new(), data_dir.path().to_path_buf(), Tool::Schema);
+    let mut previous = Port::new(worker.clone(), profiles.clone(), Vec::new(), data_dir.path().to_path_buf(), Tool::Sync);
+    let mut current = Port::new(worker, profiles, Vec::new(), data_dir.path().to_path_buf(), Tool::Sync);
     let recovery = |epoch| AdapterJob::RecoverNativeSyncHistory {
         epoch,
         run: run.clone(),
@@ -165,6 +168,7 @@ fn detached_sync_recovery_owns_its_snapshot_and_reply_lane() {
 #[test]
 fn detached_transfer_requires_one_exact_confirmation_and_owns_history_replies() {
     use datazen_ui_api::native_transfer::TransferEndpoint;
+    let data_dir = tempfile::tempdir().unwrap();
 
     let (worker, mut queue) = tokio::sync::mpsc::unbounded_channel();
     let profiles = ["source", "target"]
@@ -176,8 +180,8 @@ fn detached_transfer_requires_one_exact_confirmation_and_owns_history_replies() 
             host: None,
         })
         .collect::<Vec<_>>();
-    let mut transfer = Port::new(worker.clone(), profiles.clone(), Vec::new(), Tool::Transfer);
-    let mut sync = Port::new(worker, profiles, Vec::new(), Tool::Sync);
+    let mut transfer = Port::new(worker.clone(), profiles.clone(), Vec::new(), data_dir.path().to_path_buf(), Tool::Transfer);
+    let mut sync = Port::new(worker, profiles, Vec::new(), data_dir.path().to_path_buf(), Tool::Sync);
     let endpoint = |id: &str| TransferEndpoint {
         connection_id: id.into(),
         table: "sample".into(),
@@ -247,6 +251,7 @@ fn detached_transfer_requires_one_exact_confirmation_and_owns_history_replies() 
 #[test]
 fn detached_schema_and_sync_have_disjoint_read_capabilities() {
     use datazen_ui_api::native_transfer::TransferEndpoint;
+    let data_dir = tempfile::tempdir().unwrap();
     let (worker, mut queue) = tokio::sync::mpsc::unbounded_channel();
     let profiles = || {
         vec![ConnectionProfile {
@@ -256,8 +261,8 @@ fn detached_schema_and_sync_have_disjoint_read_capabilities() {
             host: None,
         }]
     };
-    let mut schema = Port::new(worker.clone(), profiles(), Vec::new(), Tool::Schema);
-    let mut sync = Port::new(worker, profiles(), Vec::new(), Tool::Sync);
+    let mut schema = Port::new(worker.clone(), profiles(), Vec::new(), data_dir.path().to_path_buf(), Tool::Schema);
+    let mut sync = Port::new(worker, profiles(), Vec::new(), data_dir.path().to_path_buf(), Tool::Sync);
     let catalog = || AdapterJob::ReadSqliteSchemaCatalog {
         epoch: 3,
         side: TransferSide::Source,

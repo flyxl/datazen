@@ -28,18 +28,23 @@ class NavigatorConnectionMenuJourney(native.NativeJourneys):
             entry = [{"t": 1.5, "type": "secondary-click", "key": row}]
             popup = self.replay(entry, until=2.4)
             self.expect_rendered(popup, key=row)
-            self.expect_rendered(popup, within=f"{menu}-menu", text="Copy Name")
+            self.expect_rendered(popup, within=f"{menu}-menu", text="Connection")
             label = next(
                 node for node in popup["elements"]
-                if node.get("text") == "Copy Name" and f"/{menu}-menu/" in node["path"]
+                if node.get("text") == "Connection" and f"/{menu}-menu/" in node["path"]
             )
-            item = re.search(rf"/({menu}-item\d+)/", label["path"]).group(1)
-            self.expect_rendered(popup, key=item)
+            parent = re.search(rf"/({menu}-item\d+)/", label["path"]).group(1)
+            item = f"{parent}-sub-item0"
+            hovered = [*entry, {"t": 2.3, "type": "move", "key": parent}]
+            submenu = self.replay(hovered, until=3.1)
+            self.expect_rendered(submenu, key=item)
+            self.expect_rendered(submenu, within=item, text="Copy Name")
+            self.expect_rendered(submenu, within=f"{parent}-sub-item1", text="Object Filter")
             self.expect_rendered(popup, key="navigator-manage-connection")
             self.assertFalse(visible(popup, key="conn-toolbar-new-query"))
             self.expect_rendered(popup, key="tree-refresh")
-            for event in (tap(2.7, item), key(2.7, "Escape")):
-                closed = self.replay([*entry, event], until=3.7)
+            for event in (tap(3.25, item), key(3.25, "Escape")):
+                closed = self.replay([*hovered, event], until=4.05)
                 self.expect_rendered(closed, key=row)
                 self.assertFalse(visible(closed, key=item))
                 self.assertFalse(visible(closed, key="conn-toolbar-new-query"))

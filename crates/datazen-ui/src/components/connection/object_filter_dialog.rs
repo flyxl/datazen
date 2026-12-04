@@ -18,11 +18,11 @@
 
 use std::rc::Rc;
 
-use rune::{col, text, El, TextEdit, Tx};
+use rune::{col, text, El, Key, Mods, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
@@ -120,18 +120,25 @@ fn footer_button<S: 'static>(
     on_action: &Option<ActionFn<S>>,
     action: ObjectFilterAction,
 ) -> El {
+    let save = matches!(&action, ObjectFilterAction::Save(_));
     let mut button = Button::new(label)
-        .variant(if matches!(&action, ObjectFilterAction::Save(_)) {
-            ButtonVariant::Contrast
+        .variant(if save {
+            ButtonVariant::Submit
         } else {
-            ButtonVariant::Neutral
+            ButtonVariant::Outline
         })
         .control_size(ControlSize::Regular)
         .disabled(disabled);
     if !disabled {
-        button = button.on_press(press(on_action, action));
+        button = button.on_press(press(on_action, action.clone()));
     }
-    button.build(k).key(key)
+    let button = button.build(k).key(key).h(36.0).min_w(if save { 66.0 } else { 82.0 })
+        .px(16.0).radius(8.0);
+    if disabled || on_action.is_none() {
+        return button;
+    }
+    let activate = press(on_action, action);
+    focused_enter(button, key.to_owned(), move |state, _| activate(state))
 }
 
 /// Builder for the ported dialog.
@@ -183,7 +190,11 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let vm = self.vm;
-        let k = kit(dark);
+        let mut appearance = kit(dark).clone();
+        appearance.c.bg_base = appearance.c.surface_weak;
+        appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
+        appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
+        let k = &appearance;
         let root = col()
             .key("object-filter-dialog-root")
             .w_full()
@@ -203,15 +214,16 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             });
         }
 
-        let mut include = TextField::new("object-filter-include", &vm.table_name_include)
-            .height(32.0)
-            .pad_x(8.0)
-            .text_style(k.ty.text_xsmall)
+        let pattern_field = |key, edit| TextField::new(key, edit)
+            .height(40.0).pad_x(12.0).radius(9.0)
+            .fill(k.c.surface_raised_base).border(1.0, k.c.border_base)
+            .text_style(TextStyle { size: 13.0, ..k.ty.mono });
+        let label_style = TextStyle::new(12.0, 400.0).lh(16.0);
+        let mut include = pattern_field("object-filter-include", &vm.table_name_include)
+            .label(t("objectFilter.include"))
             .placeholder(t("objectFilter.includePlaceholder"));
-        let mut exclude = TextField::new("object-filter-exclude", &vm.table_name_exclude)
-            .height(32.0)
-            .pad_x(8.0)
-            .text_style(k.ty.text_xsmall)
+        let mut exclude = pattern_field("object-filter-exclude", &vm.table_name_exclude)
+            .label(t("objectFilter.exclude"))
             .placeholder(t("objectFilter.excludePlaceholder"));
         if let Some(accessor) = self.on_vm.as_ref().filter(|_| !vm.saving) {
             let include_acc = accessor.clone();
@@ -225,12 +237,28 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             exclude = exclude.disabled(true);
         }
 
+        let mut checkbox_appearance = k.clone();
+        checkbox_appearance.ty.text_xsmall = TextStyle::new(14.0, 400.0).lh(20.0);
+        checkbox_appearance.c.text_muted = k.c.text_base;
+        let mut checkbox = toggle.build(&checkbox_appearance);
+        if let Some(on_action) = self.on_action.as_ref().filter(|_| !vm.saving) {
+            let activate = press(&Some(on_action.clone()), ObjectFilterAction::ToggleHide(!vm.hide_system_schemas));
+            checkbox = checkbox.on_key(move |state: &mut S, event, tx| {
+                if event.mods != Mods::default() || !matches!(&event.key, Key::Text(key) if key == " ") {
+                    return false;
+                }
+                if !tx.key_repeat() {
+                    activate(state);
+                }
+                true
+            });
+        }
         let body = col()
             .key("object-filter-body")
             .w_full()
             .min_w(0.0)
             .gap(12.0)
-            .child(toggle.build(k))
+            .child(checkbox)
             .child(
                 col()
                     .key("object-filter-include-block")
@@ -239,7 +267,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
                     .child(
                         text(t("objectFilter.include"))
                             .key("object-filter-include-label")
-                            .font(k.ty.text_xsmall)
+                            .font(label_style)
                             .color(k.c.text_muted),
                     )
                     .child(include.build(dark)),
@@ -252,7 +280,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
                     .child(
                         text(t("objectFilter.exclude"))
                             .key("object-filter-exclude-label")
-                            .font(k.ty.text_xsmall)
+                            .font(label_style)
                             .color(k.c.text_muted),
                     )
                     .child(exclude.build(dark)),
@@ -260,7 +288,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             .child(
                 text(t("objectFilter.hint"))
                     .key("object-filter-hint")
-                    .font(k.ty.text_xsmall)
+                    .font(label_style)
                     .color(k.c.text_muted)
                     .min_w(0.0)
                     .wrap(),
@@ -270,7 +298,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
 
         let no_action = None;
         let mut cancel = footer_button(
-            &k,
+            k,
             "object-filter-cancel",
             t("common.cancel"),
             vm.saving,
@@ -279,17 +307,26 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         );
         if !vm.saving {
             if let Some(dismiss) = self.dismiss_tx.clone() {
-                cancel = cancel.on_press_tx(move |state: &mut S, tx| dismiss(state, tx));
+                let keyboard = dismiss.clone();
+                cancel = focused_enter(
+                    cancel.on_press_tx(move |state: &mut S, tx| dismiss(state, tx)),
+                    "object-filter-cancel".into(),
+                    move |state, tx| keyboard(state, tx),
+                );
             }
         }
         let mut dialog = Dialog::new("object-filter-dialog", t("common.objectFilter"))
             .open(true)
             .fit()
             .body_max_height(360.0)
+            .header_pad((21.0, 17.5))
+            .body_pad((21.0, 17.0))
+            .footer_pad((21.0, 12.0))
+            .footer_height(61.0)
             .child(body)
             .footer(cancel)
             .footer(footer_button(
-                &k,
+                k,
                 "object-filter-save",
                 t("common.save"),
                 vm.saving,
@@ -306,7 +343,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
                 }
             });
         }
-        dialog.build(&k, layer);
+        dialog.build(k, layer);
         root
     }
 }
