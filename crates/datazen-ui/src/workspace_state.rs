@@ -1334,8 +1334,8 @@ impl AppState {
         }
         let mut relations = self.desktop_catalog.as_ref()?.databases.iter()
             .flat_map(|db| db.schemas.iter().flat_map(move |schema| {
-                schema.tables.iter().map(|name| (db, schema, name, true))
-                    .chain(schema.views.iter().map(|name| (db, schema, name, false)))
+                schema.tables.iter().map(move |name| (db, schema, name, true))
+                    .chain(schema.views.iter().map(move |name| (db, schema, name, false)))
             })).filter(|(_, _, name, _)| name.as_str() == title);
         let (database, schema, _, is_table) = relations.next()?;
         if !is_table || relations.next().is_some() {
