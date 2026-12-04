@@ -98,6 +98,10 @@ pub(crate) struct KvWorkbench {
     databases: Vec<u32>,
     db_picker_open: bool,
     tools: tools::ToolPanel,
+    overview_visible: bool,
+    overview_epoch: u64,
+    overview_pending: Option<(u64, KvRead)>,
+    overview_result: Option<Result<String, String>>,
     writable: bool,
     draft: Option<Draft>,
     edit_request: Option<u64>,
@@ -146,6 +150,10 @@ impl KvWorkbench {
             databases: Vec::new(),
             db_picker_open: false,
             tools: tools::ToolPanel::default(),
+            overview_visible: true,
+            overview_epoch: 0,
+            overview_pending: None,
+            overview_result: None,
             writable: false,
             draft: None,
             edit_request: None,
@@ -175,6 +183,28 @@ impl KvWorkbench {
             request_id: self.sequence,
             db_index: self.db_index,
             kind,
+        }
+    }
+
+    fn next_overview(&mut self) -> Option<KvRead> {
+        if !self.overview_visible
+            || self.scan_request.is_some()
+            || self.overview_pending.is_some()
+            || self.overview_result.is_some()
+            || self.tools.request.is_some()
+        {
+            return None;
+        }
+        let request = self.request(KvReadKind::Tool(KvTool::Overview));
+        self.overview_pending = Some((self.overview_epoch, request.clone()));
+        Some(request)
+    }
+
+    fn set_overview_visible(&mut self, visible: bool) {
+        if self.overview_visible != visible {
+            self.overview_epoch = self.overview_epoch.wrapping_add(1);
+            self.overview_visible = visible;
+            self.overview_result = None;
         }
     }
 
@@ -220,7 +250,7 @@ impl KvWorkbench {
         self.detail_error = None;
     }
 
-    fn can_leave(&mut self) -> bool {
+    fn can_change_view(&mut self) -> bool {
         if self.edit_request.is_some() {
             self.edit_notice = Some("Wait for Redis to confirm the save.".into());
             return false;
@@ -231,6 +261,13 @@ impl KvWorkbench {
             .is_some_and(|draft| draft.value.text != draft.original)
         {
             self.edit_notice = Some("Unsaved changes. Save or discard them before leaving.".into());
+            return false;
+        }
+        true
+    }
+
+    fn can_leave(&mut self) -> bool {
+        if !self.can_change_view() {
             return false;
         }
         self.draft = None;
@@ -273,8 +310,27 @@ impl KvWorkbench {
     fn receive(&mut self, request: KvRead, result: Result<KvReply, String>) -> Option<KvRead> {
         if request.connection_id != self.connection_id
             || request.session_generation != self.session_generation
-            || (request.db_index.is_some() && request.db_index != self.db_index)
         {
+            return None;
+        }
+        // The selected database may have changed while this exact Overview
+        // request was in flight. Retire its transport slot before applying the
+        // normal database guard, but paint only the view instance that sent it.
+        if let Some((epoch, expected)) = &self.overview_pending {
+            if *expected == request {
+                let current = *epoch == self.overview_epoch && self.overview_visible;
+                self.overview_pending = None;
+                if current {
+                    self.overview_result = Some(match result {
+                        Ok(KvReply::Tool(summary)) => Ok(summary),
+                        Err(error) => Err(error),
+                        _ => Err("Unexpected Redis overview response.".into()),
+                    });
+                }
+                return self.next_overview();
+            }
+        }
+        if request.db_index.is_some() && request.db_index != self.db_index {
             return None;
         }
         match request.kind {
@@ -300,6 +356,9 @@ impl KvWorkbench {
                     Err(message) => self.scan_error = Some(message),
                     _ => self.scan_error = Some("Unexpected key list response.".into()),
                 }
+                // Do not start INFO until the initial SCAN has completed, even
+                // if SCAN is not allowed. The capabilities are independent.
+                return self.next_overview();
             }
             KvReadKind::Folder { prefix, .. } => {
                 if let Some(folder) = self.server_folders.as_mut() {
@@ -397,7 +456,7 @@ impl AppState {
     }
 
     pub(crate) fn kv_choose_db(&mut self, db: u32) {
-        if !self.kv_can_leave() || self.connect_loading.is_some() {
+        if self.connect_loading.is_some() {
             return;
         }
         let Some(vm) = self.native_kv.as_mut() else {
@@ -406,7 +465,16 @@ impl AppState {
         if vm.tools.request.is_some() || !vm.databases.contains(&db) {
             return;
         }
+        let may_change = if vm.overview_visible && vm.db_index == Some(db) {
+            vm.can_change_view()
+        } else {
+            vm.can_leave()
+        };
+        if !may_change {
+            return;
+        }
         vm.db_picker_open = false;
+        vm.set_overview_visible(false);
         if vm.db_index == Some(db) {
             return;
         }
@@ -466,11 +534,52 @@ impl AppState {
         }
     }
 
+    fn kv_open_overview(&mut self) -> bool {
+        if self.connect_loading.is_some() {
+            return false;
+        }
+        let Some(vm) = self.native_kv.as_mut() else {
+            return false;
+        };
+        if vm.tools.request.is_some() || !vm.can_change_view() {
+            return false;
+        }
+        vm.set_overview_visible(true);
+        if let Some(request) = vm.next_overview() {
+            self.dispatch_kv(request);
+        }
+        true
+    }
+
+    fn kv_refresh_overview(&mut self) {
+        if self.connect_loading.is_some() {
+            return;
+        }
+        let Some(vm) = self.native_kv.as_mut() else {
+            return;
+        };
+        if !vm.overview_visible || vm.overview_pending.is_some() || vm.scan_request.is_some() {
+            return;
+        }
+        vm.overview_result = None;
+        let request = if vm.databases.is_empty() && vm.scan_error.is_some() {
+            vm.next_page()
+        } else {
+            vm.next_overview()
+        };
+        if let Some(request) = request {
+            self.dispatch_kv(request);
+        }
+    }
+
     fn kv_tool(&mut self, tool: KvTool) {
         let Some(vm) = &mut self.native_kv else {
             return;
         };
-        if vm.tools.request.is_some() || self.connect_loading.is_some() {
+        if vm.tools.request.is_some()
+            || vm.overview_visible
+            || self.connect_loading.is_some()
+        {
             return;
         }
         if let KvTool::Console(command) = &tool {
@@ -604,3 +713,56 @@ fn control(key: &str, label: &str, theme: tok::Theme) -> El {
 #[cfg(test)]
 #[path = "native_kv_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod overview_tests {
+    use super::*;
+    use datazen_ui_api::native_kv::KvPage;
+
+    #[test]
+    fn overview_waits_for_scan_and_isolated_epoch_never_paints_stale_output() {
+        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "owner".into(), 4);
+        vm.tools.output = "console retained".into();
+        let scan = vm.next_page().expect("initial SCAN");
+        assert!(vm.next_overview().is_none());
+        let old = vm.receive(scan, Ok(KvReply::Page(KvPage {
+            cursor: 0,
+            keys: vec![],
+            truncated: false,
+            writable: false,
+            db_index: 0,
+            databases: vec![0, 2],
+            cluster: false,
+        }))).expect("completed SCAN schedules exact existing Overview");
+        assert_eq!(old.kind, KvReadKind::Tool(KvTool::Overview));
+        assert!(vm.detail_request.is_none());
+        let mut wrong = old.clone();
+        wrong.connection_id = "other".into();
+        assert!(vm.receive(wrong, Ok(KvReply::Tool("wrong owner".into()))).is_none());
+        let mut wrong = old.clone();
+        wrong.session_generation -= 1;
+        assert!(vm.receive(wrong, Ok(KvReply::Tool("wrong generation".into()))).is_none());
+        vm.set_overview_visible(false);
+        vm.set_overview_visible(true);
+        assert!(vm.next_overview().is_none());
+        let current = vm.receive(old.clone(), Ok(KvReply::Tool("late old view".into())))
+            .expect("only current view's exact new request");
+        assert_ne!(old.request_id, current.request_id);
+        assert!(vm.overview_result.is_none());
+        assert!(vm.receive(old, Ok(KvReply::Tool("duplicate old view".into()))).is_none());
+        assert!(vm.receive(current, Ok(KvReply::Tool("current".into()))).is_none());
+        assert_eq!(vm.overview_result, Some(Ok("current".into())));
+        assert_eq!(vm.tools.output, "console retained");
+    }
+
+    #[test]
+    fn denied_scan_does_not_invent_databases_or_block_allowed_overview() {
+        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "owner".into(), 4);
+        let scan = vm.next_page().unwrap();
+        let overview = vm.receive(scan, Err("SCAN denied".into())).unwrap();
+        assert!(vm.databases.is_empty());
+        assert_eq!(vm.scan_error.as_deref(), Some("SCAN denied"));
+        assert!(vm.receive(overview, Ok(KvReply::Tool("INFO allowed".into()))).is_none());
+        assert_eq!(vm.overview_result, Some(Ok("INFO allowed".into())));
+    }
+}
