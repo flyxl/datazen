@@ -11804,7 +11804,14 @@
       "evidence": [
         "mac-new-folder-home-membership-ac2f1f4-published"
       ],
-      "notes": "已有发布版本的挂载测试验证主页分组和成员关系；无连接、连接中、错误、完整连接主页和窄窗布局仍未验收。"
+      "notes": "已有发布版本的挂载测试验证主页分组和成员关系；无连接、连接中、错误、完整连接主页和窄窗布局仍未验收。",
+      "workstream": {
+        "claim": {
+          "owner": "connection-home-layout-light",
+          "scope": "Cloud Linux 浅色：仅对照固定 React 中已连接 SQL 工作区的连接主页，核对实际连接横幅、快捷操作，以及已有支持的最近面板／查询历史布局和入口；不接管未连接的 Connections/Home、KV、Navigator、Data Tab、元数据或驱动。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "DB.status-footer",
