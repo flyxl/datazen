@@ -11891,7 +11891,14 @@
         "linux-sqlite-null-er-5a121d4c-published",
         "mac-memory-clipboard-5a121d4c-table-data"
       ],
-      "notes": "历史发布版已验收真实只读 SQLite 数据表、挂载复制及内存剪贴板。系统剪贴板、写操作、排序筛选分页、错误及布局仍未验收。"
+      "notes": "历史发布版已验收真实只读 SQLite 数据表、挂载复制及内存剪贴板。系统剪贴板、写操作、排序筛选分页、错误及布局仍未验收。",
+      "workstream": {
+        "claim": {
+          "owner": "table-data-layout-light",
+          "scope": "Cloud Linux 浅色：对照固定 React 的真实 SQLite Data Tab，核对并对齐内容区工具栏、过滤器、只读提示、网格及分页在相同逻辑视口的布局；不接管 Navigator、Settings、筛选语义或驱动行为。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "DB.table-columns",
