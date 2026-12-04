@@ -11950,7 +11950,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": ""
+      "notes": "",
+      "workstream": {
+        "claim": {
+          "owner": "connected-indexes-layout-light",
+          "scope": "Cloud Linux 浅色：仅对齐普通已连接工作区的 Indexes 页签布局，使用已真实下发的 Name／Columns／Unique，核对响应式表头、计数以及空态与加载／错误的区分。不虚构 Type／Primary，不新增 New Index 或增删／DDL 写入，不改驱动、DTO 或其他任务。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "DB.table-fk",
