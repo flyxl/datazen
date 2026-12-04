@@ -6,6 +6,10 @@ use std::time::Duration;
 
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverError};
 use datazen_ui_api::{
+    NativeKvAllMatchOrigin as Origin, NativeKvAllSearchAction as AllAction,
+    NativeKvAllSearchBatch as AllBatch, NativeKvAllSearchHit as AllHit,
+    NativeKvAllSearchReply as AllReply, NativeKvAllSearchRequest as AllRequest,
+    NativeKvAllSearchTarget as AllTarget,
     NativeKvStringSearchAction as Action, NativeKvStringSearchBatch as Batch,
     NativeKvStringSearchError as Error, NativeKvStringSearchHit as Hit,
     NativeKvStringSearchOutcome as Outcome, NativeKvStringSearchOwner as Owner,
@@ -34,8 +38,13 @@ pub(super) struct Gate {
     quarantined: Option<bool>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode { StringValue, All }
+
 struct Slot {
     owner: Owner,
+    mode: Mode,
+    start_request_id: u64,
     lease: u64,
     query: String,
     continued: bool,
@@ -63,7 +72,9 @@ impl Gate {
         Ok(())
     }
 
-    fn admit(&mut self, request: &Request, legacy_active: bool) -> Result<Admission> {
+    fn admit(&mut self, request: &Request, legacy_active: bool, mode: Mode, exact_start: Option<u64>)
+        -> Result<Admission>
+    {
         if request.request_id == 0 {
             return Err(Error::Invalid);
         }
@@ -93,14 +104,17 @@ impl Gate {
                 Ok(Admission::Work(Work::Retire { lease: slot.lease, reply: Reply::Retired }))
             }
             Action::Cancel { lease } => {
-                let Some(slot) = self.active.as_mut().filter(|s| s.owner == request.owner && !s.retired) else {
-                    return Err(Error::Stale);
+                let Some(slot) = self.active.as_mut().filter(|s|
+                    s.owner == request.owner && s.mode == mode && !s.retired)
+                else { return Err(Error::Stale); };
+                let matches = match lease {
+                    Some(lease) => *lease == slot.lease,
+                    None => !slot.continued && match mode {
+                        Mode::StringValue => true,
+                        Mode::All => exact_start == Some(slot.start_request_id),
+                    },
                 };
-                if *lease != Some(slot.lease)
-                    && !(lease.is_none() && !slot.continued)
-                {
-                    return Err(Error::Stale);
-                }
+                if !matches { return Err(Error::Stale); }
                 slot.retired = true;
                 Ok(Admission::Work(Work::Retire { lease: slot.lease, reply: Reply::Cancelled }))
             }
@@ -111,7 +125,8 @@ impl Gate {
                 if legacy_active || self.legacy_inflight || self.active.is_some() { return Err(Error::Busy); }
                 self.sequence = self.sequence.checked_add(1).ok_or(Error::Unavailable)?;
                 self.active = Some(Slot {
-                    owner: request.owner.clone(), lease: self.sequence, query: query.to_owned(),
+                    owner: request.owner.clone(), mode, start_request_id: request.request_id,
+                    lease: self.sequence, query: query.to_owned(),
                     continued: false, pending: Some(request.request_id), retired: false, task: None, cursor: 0, scanned: 0,
                 });
                 Ok(Admission::Work(Work::Scan { lease: self.sequence }))
@@ -119,7 +134,7 @@ impl Gate {
             Action::Next { lease } => {
                 if let Some(permission_denied) = self.quarantined { return Err(Error::Quarantined { permission_denied }); }
                 let Some(slot) = self.active.as_mut().filter(|s|
-                    s.lease == *lease && s.owner == request.owner && !s.retired)
+                    s.lease == *lease && s.owner == request.owner && s.mode == mode && !s.retired)
                 else { return Err(Error::Stale); };
                 if slot.pending.is_some() { return Err(Error::Busy); }
                 if slot.task.is_none() || slot.cursor == 0 { return Err(Error::Stale); }
@@ -138,17 +153,49 @@ fn session_owner(session: &LiveSession, owner: &Owner) -> bool {
         && session.kv_state.databases.contains(&owner.db_index)
 }
 
+fn valid_pane(owner: &Owner) -> bool {
+    !owner.pane_id.is_empty() && owner.pane_id.len() <= 128
+        && !owner.pane_id.chars().any(char::is_control)
+}
+
+pub(super) fn all_supported(live: &Mutex<LiveSession>, owner: &Owner) -> bool {
+    live.lock().is_ok_and(|session| session_owner(&session, owner)
+        && session.kv_state.string_search_standalone && valid_pane(owner))
+}
+
 pub(super) fn admit(live: &Mutex<LiveSession>, request: &Request) -> Result<Admission> {
+    admit_mode(live, request, Mode::StringValue, None)
+}
+
+fn normalize_all(request: &AllRequest) -> (Request, Option<u64>) {
+    let (action, exact_start) = match &request.action {
+        AllAction::Start { query } => (Action::Start { query: query.clone() }, None),
+        AllAction::Next { lease } => (Action::Next { lease: *lease }, None),
+        AllAction::Cancel { target: AllTarget::Lease(lease) } =>
+            (Action::Cancel { lease: Some(*lease) }, None),
+        AllAction::Cancel { target: AllTarget::PendingStart { request_id } } =>
+            (Action::Cancel { lease: None }, Some(*request_id)),
+    };
+    (Request { owner: request.owner.clone(), request_id: request.request_id, action }, exact_start)
+}
+
+pub(super) fn admit_all(live: &Mutex<LiveSession>, request: &AllRequest) -> Result<Work> {
+    let (request, exact_start) = normalize_all(request);
+    match admit_mode(live, &request, Mode::All, exact_start)? {
+        Admission::Work(work) => Ok(work),
+        Admission::Ready(_) => Err(Error::Unavailable),
+    }
+}
+
+fn admit_mode(live: &Mutex<LiveSession>, request: &Request, mode: Mode, exact_start: Option<u64>)
+    -> Result<Admission>
+{
     let mut session = live.lock().map_err(|_| Error::Unavailable)?;
     if !session_owner(&session, &request.owner) { return Err(Error::Stale); }
     if !session.kv_state.string_search_standalone { return Err(Error::Unavailable); }
-    if request.owner.pane_id.is_empty() || request.owner.pane_id.len() > 128
-        || request.owner.pane_id.chars().any(char::is_control)
-    {
-        return Err(Error::Invalid);
-    }
+    if !valid_pane(&request.owner) { return Err(Error::Invalid); }
     let legacy_active = session.kv_state.legacy_search_active();
-    session.kv_state.string_search.admit(request, legacy_active)
+    session.kv_state.string_search.admit(request, legacy_active, mode, exact_start)
 }
 
 #[derive(Deserialize)]
@@ -168,10 +215,16 @@ struct DriverBatch {
 struct DriverHit { key: String, preview: String, matched_in: String }
 
 impl DriverBatch {
-    fn outcome(&self) -> Result<Outcome> {
+    fn outcome(&self) -> Result<Outcome> { self.outcome_for(Mode::StringValue) }
+
+    fn outcome_for(&self, mode: Mode) -> Result<Outcome> {
         if self.task_id.is_empty() || self.task_id.len() > 128
-            || self.matched.iter().any(|h| h.matched_in != "value" || h.preview.len() > 512)
-            || self.matched.len() as u64 > self.scanned_keys
+            || self.matched.iter().any(|h| match h.matched_in.as_str() {
+                "value" => h.preview.len() > 512,
+                "key" if mode == Mode::All => h.preview != h.key,
+                _ => true,
+            })
+            || self.matched.len() as u64 > self.scanned_keys.saturating_mul(if mode == Mode::All { 2 } else { 1 })
             || (self.cancelled && (self.cursor != 0 || self.limit_hit))
             || (!self.cancelled && self.done != (self.cursor == 0))
         {
@@ -224,21 +277,68 @@ impl Route {
     }
 }
 
-pub(super) async fn run(live: &Mutex<LiveSession>, request: &Request, work: Work) -> Result<Reply> {
+fn live_route(live: &Mutex<LiveSession>, owner: &Owner) -> Result<Route> {
     let route = {
         let session = live.lock().map_err(|_| Error::Unavailable)?;
-        if !session_owner(&session, &request.owner) { return Err(Error::Stale); }
+        if !session_owner(&session, owner) { return Err(Error::Stale); }
         Route { port: Port::Driver(session.driver.clone().ok_or(Error::Unavailable)?),
                 handle: session.handle.clone().ok_or(Error::Unavailable)? }
     };
-    run_route(live, request, work, &route).await
+    Ok(route)
+}
+
+pub(super) async fn run(live: &Mutex<LiveSession>, request: &Request, work: Work) -> Result<Reply> {
+    run_route(live, request, work, &live_route(live, &request.owner)?).await
+}
+
+pub(super) async fn run_all(live: &Mutex<LiveSession>, request: &AllRequest, work: Work)
+    -> Result<AllReply>
+{
+    let (request, _) = normalize_all(request);
+    run_all_route(live, &request, work, &live_route(live, &request.owner)?).await
+}
+
+enum Execution {
+    Control(Reply),
+    Batch { lease: u64, batch: DriverBatch, outcome: Outcome },
 }
 
 async fn run_route(live: &Mutex<LiveSession>, request: &Request, work: Work, route: &Route) -> Result<Reply> {
+    match run_route_mode(live, request, work, route, Mode::StringValue).await? {
+        Execution::Control(reply) => Ok(reply),
+        Execution::Batch { lease, batch, outcome } => Ok(Reply::Batch(Batch {
+            lease, scanned_keys: batch.scanned_keys, outcome,
+            hits: batch.matched.into_iter().map(|h| Hit { key: h.key, preview: h.preview }).collect(),
+        })),
+    }
+}
+
+async fn run_all_route(
+    live: &Mutex<LiveSession>, request: &Request, work: Work, route: &Route,
+) -> Result<AllReply> {
+    match run_route_mode(live, request, work, route, Mode::All).await? {
+        Execution::Control(Reply::Cancelled) => Ok(AllReply::Cancelled),
+        Execution::Control(_) => Err(Error::Unavailable),
+        Execution::Batch { lease, batch, outcome } => Ok(AllReply::Batch(AllBatch {
+            lease, scanned_keys: batch.scanned_keys, outcome,
+            hits: batch.matched.into_iter().map(|h| {
+                let origin = if h.matched_in == "key" { Origin::Key } else { Origin::StringValue };
+                let end = h.preview.char_indices().map(|(i, _)| i)
+                    .take_while(|i| *i <= 512).last().unwrap_or(0);
+                let end = if h.preview.len() <= 512 { h.preview.len() } else { end };
+                AllHit { key: h.key, origin, preview: h.preview[..end].to_owned() }
+            }).collect(),
+        })),
+    }
+}
+
+async fn run_route_mode(
+    live: &Mutex<LiveSession>, request: &Request, work: Work, route: &Route, mode: Mode,
+) -> Result<Execution> {
     let lease = match work {
         Work::Retire { lease, reply } => {
             retire(live, route, &request.owner, lease).await?;
-            return Ok(reply);
+            return Ok(Execution::Control(reply));
         }
         Work::Scan { lease } => lease,
     };
@@ -248,10 +348,10 @@ async fn run_route(live: &Mutex<LiveSession>, request: &Request, work: Work, rou
         let gate = &mut session.kv_state.string_search;
         let current = gate.owner.as_ref() == Some(&request.owner);
         let slot = gate.active.as_mut().filter(|s| s.lease == lease && s.owner == request.owner
-            && s.pending == Some(request.request_id)).ok_or(Error::Stale)?;
+            && s.mode == mode && s.pending == Some(request.request_id)).ok_or(Error::Stale)?;
         if current && !slot.retired {
             Some((slot.task.clone(), slot.scanned, json!({
-                "dbIndex":slot.owner.db_index, "query":slot.query, "pattern":"*", "mode":"value",
+                "dbIndex":slot.owner.db_index, "query":slot.query, "pattern":"*", "mode": if mode == Mode::All { "all" } else { "value" },
                 "taskId":slot.task, "cursor":slot.cursor, "maxKeys":MAX_KEYS,
                 "byteBudget":BYTE_BUDGET, "perValuePeek":PEEK, "count":COUNT,
             })))
@@ -270,8 +370,10 @@ async fn run_route(live: &Mutex<LiveSession>, request: &Request, work: Work, rou
         .and_then(|value| serde_json::from_value::<DriverBatch>(value)
             .map_err(|_| Error::Failed("Redis returned an invalid search batch.".into())))
         .and_then(|batch| {
-            let outcome = batch.outcome()?;
+            let outcome = batch.outcome_for(mode)?;
             if batch.scanned_keys < old_scanned
+                || (mode == Mode::All
+                    && batch.matched.len() as u64 > batch.scanned_keys.saturating_sub(old_scanned).saturating_mul(2))
                 || expected_task.as_ref().is_some_and(|id| id != &batch.task_id)
             {
                 return Err(Error::Failed("Redis returned a mismatched search batch.".into()));
@@ -284,11 +386,11 @@ async fn run_route(live: &Mutex<LiveSession>, request: &Request, work: Work, rou
         let gate = &mut session.kv_state.string_search;
         let still_attached = gate.owner.as_ref() == Some(&request.owner);
         let slot = gate.active.as_mut().filter(|s| s.lease == lease && s.owner == request.owner
-            && s.pending == Some(request.request_id)).ok_or(Error::Stale)?;
+            && s.mode == mode && s.pending == Some(request.request_id)).ok_or(Error::Stale)?;
         slot.pending = None;
         match result {
             Ok((batch, outcome)) => {
-                slot.task = Some(batch.task_id);
+                slot.task = Some(batch.task_id.clone());
                 slot.cursor = batch.cursor;
                 slot.scanned = batch.scanned_keys;
                 let display = still_attached && !slot.retired;
@@ -298,8 +400,7 @@ async fn run_route(live: &Mutex<LiveSession>, request: &Request, work: Work, rou
                     gate.active = None;
                 }
                 if display {
-                    return Ok(Reply::Batch(Batch { lease, scanned_keys: batch.scanned_keys, outcome,
-                        hits: batch.matched.into_iter().map(|h| Hit { key: h.key, preview: h.preview }).collect() }));
+                    return Ok(Execution::Batch { lease, batch, outcome });
                 }
                 if outcome != Outcome::More { return Err(Error::Stale); }
                 Ok(())
@@ -551,6 +652,88 @@ mod tests {
         json!({"taskId":id,"cursor":cursor,"scannedKeys":1,"done":cursor==0,
                "limitHit":false,"cancelled":false,
                "matched":[{"key":key,"preview":"nEeDlE","matchedIn":"value"}]})
+    }
+
+    fn all_req(owner: &Owner, request_id: u64, action: AllAction) -> AllRequest {
+        AllRequest { owner: owner.clone(), request_id, action }
+    }
+
+    fn all_work(result: Result<Work>) -> Work {
+        match result { Ok(work) => work, Err(err) => panic!("unexpected All admission: {err:?}") }
+    }
+
+    #[test]
+    fn all_and_string_share_lease_but_cannot_operate_each_others_mode() {
+        let live = env();
+        let owner = owner(0, 1);
+        assert!(all_supported(&live, &owner));
+        live.lock().unwrap().kv_state.string_search_standalone = false;
+        assert!(!all_supported(&live, &owner));
+        live.lock().unwrap().kv_state.string_search_standalone = true;
+        assert_eq!(ready(admit(&live, &req(&owner, 1, Action::Attach))), Reply::Attached);
+        let request = all_req(&owner, 2, AllAction::Start { query: "needle".into() });
+        let reserved = all_work(admit_all(&live, &request));
+        assert!(matches!(admit(&live, &req(&owner, 3, start())), Err(Error::Busy)));
+        assert!(matches!(admit(&live, &req(&owner, 4, Action::Cancel { lease: None })), Err(Error::Stale)));
+        assert!(matches!(admit_all(&live, &all_req(&owner, 5, AllAction::Cancel {
+            target: AllTarget::PendingStart { request_id: 3 },
+        })), Err(Error::Stale)));
+        let route = Route { handle: handle(), port: Port::Recorder(Box::new(|command, args| {
+            match command {
+                "scan_values" => {
+                    assert_eq!(args["mode"], "all");
+                    assert_eq!(args["dbIndex"], 0);
+                    assert_eq!(args["count"], COUNT);
+                    let key = "needle-clé";
+                    Ok(json!({"taskId":"owned-all","cursor":41,"scannedKeys":1,"done":false,
+                        "limitHit":false,"cancelled":false,
+                        "matched":[{"key":key,"preview":key,"matchedIn":"key"},
+                                   {"key":key,"preview":"needle-value","matchedIn":"value"}]}))
+                }
+                "scan_abort" => {
+                    assert_eq!(args["taskId"], "owned-all");
+                    Ok(json!({"aborted":true}))
+                }
+                _ => panic!("unexpected command {command}"),
+            }
+        })) };
+        let (normalized, _) = normalize_all(&request);
+        let rt = runtime();
+        let AllReply::Batch(batch) = rt.block_on(run_all_route(&live, &normalized, reserved, &route)).unwrap()
+        else { panic!("expected an All batch"); };
+        assert_eq!(batch.hits.iter().map(|h| (h.key.as_str(), h.origin)).collect::<Vec<_>>(),
+            vec![("needle-clé", Origin::Key), ("needle-clé", Origin::StringValue)]);
+        assert!(matches!(admit(&live, &req(&owner, 6, Action::Next { lease: batch.lease })), Err(Error::Stale)));
+        assert!(matches!(admit(&live, &req(&owner, 7, Action::Cancel { lease: Some(batch.lease) })), Err(Error::Stale)));
+        assert!(matches!(live.lock().unwrap().kv_state.string_search.begin_legacy(), Err(Error::Busy)));
+        let cancel = all_req(&owner, 8, AllAction::Cancel { target: AllTarget::Lease(batch.lease) });
+        let reserved = all_work(admit_all(&live, &cancel));
+        let (normalized, _) = normalize_all(&cancel);
+        assert_eq!(rt.block_on(run_all_route(&live, &normalized, reserved, &route)), Ok(AllReply::Cancelled));
+
+        let _string = work(admit(&live, &req(&owner, 9, start())));
+        assert!(matches!(admit_all(&live, &all_req(&owner, 10, AllAction::Next { lease: batch.lease + 1 })),
+            Err(Error::Stale)));
+        assert!(matches!(admit_all(&live, &all_req(&owner, 11, AllAction::Cancel {
+            target: AllTarget::PendingStart { request_id: 9 },
+        })), Err(Error::Stale)));
+    }
+
+    #[test]
+    fn all_pending_cancel_targets_only_exact_start_and_never_dispatches_retired_work() {
+        let live = env();
+        let owner = owner(2, 1);
+        ready(admit(&live, &req(&owner, 1, Action::Attach)));
+        let request = all_req(&owner, 2, AllAction::Start { query: "needle".into() });
+        let pending = all_work(admit_all(&live, &request));
+        let cancel = all_req(&owner, 3, AllAction::Cancel { target: AllTarget::PendingStart { request_id: 2 } });
+        let cancel_work = all_work(admit_all(&live, &cancel));
+        let route = Route { handle: handle(), port: Port::Recorder(Box::new(|_, _| panic!("retired start did not dispatch"))) };
+        let rt = runtime();
+        let (request, _) = normalize_all(&request);
+        let (cancel, _) = normalize_all(&cancel);
+        assert_eq!(rt.block_on(run_all_route(&live, &request, pending, &route)), Err(Error::Stale));
+        assert_eq!(rt.block_on(run_all_route(&live, &cancel, cancel_work, &route)), Ok(AllReply::Cancelled));
     }
 
     #[test]

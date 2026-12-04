@@ -2678,6 +2678,60 @@ pub struct NativeKvStringSearchDelivery {
     pub result: Result<NativeKvStringSearchReply, NativeKvStringSearchError>,
 }
 
+/// Left-rail All and String share the connection-owned physical scan slot.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeKvAllSearchRequest {
+    pub owner: NativeKvStringSearchOwner,
+    pub request_id: u64,
+    pub action: NativeKvAllSearchAction,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NativeKvAllSearchAction {
+    Start { query: String },
+    Next { lease: u64 },
+    Cancel { target: NativeKvAllSearchTarget },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeKvAllSearchTarget {
+    Lease(u64),
+    PendingStart { request_id: u64 },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum NativeKvAllMatchOrigin {
+    Key,
+    StringValue,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeKvAllSearchHit {
+    pub key: String,
+    pub origin: NativeKvAllMatchOrigin,
+    pub preview: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeKvAllSearchBatch {
+    pub lease: u64,
+    pub scanned_keys: u64,
+    pub outcome: NativeKvStringSearchOutcome,
+    pub hits: Vec<NativeKvAllSearchHit>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NativeKvAllSearchReply {
+    Batch(NativeKvAllSearchBatch),
+    Cancelled,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeKvAllSearchDelivery {
+    pub request: NativeKvAllSearchRequest,
+    pub result: Result<NativeKvAllSearchReply, NativeKvStringSearchError>,
+}
+
 /// The desktop host's seam into the shared UI. The desktop process wires it
 /// one use case at a time — H3 fills in `list_connections`, H4
 /// `read_table_page`, H5 `commit_cells` — and until a method is wired it
@@ -2690,6 +2744,18 @@ pub struct NativeKvStringSearchDelivery {
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
 pub trait DesktopAdapter {
+    /// Whether this standalone attachment can use the existing Redis scan
+    /// commands in All mode. This does not admit or reserve a request.
+    fn native_kv_all_search_supported(&self, _owner: &NativeKvStringSearchOwner) -> bool {
+        false
+    }
+
+    fn begin_native_kv_all_search(&mut self, _request: NativeKvAllSearchRequest)
+        -> Option<std::sync::mpsc::Receiver<NativeKvAllSearchDelivery>>
+    {
+        None
+    }
+
     /// Optional native Redis left-rail String search. The owner is published by
     /// the live pane controller, never by a rendering or background callback.
     fn begin_native_kv_string_search(&mut self, _request: NativeKvStringSearchRequest)
