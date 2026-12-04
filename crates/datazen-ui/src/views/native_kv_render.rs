@@ -117,21 +117,20 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
         .key("native-kv-list")
         .w(if console { 248.0 } else { 310.0 })
         .h_full()
-        .gap(8.0)
+        .gap(4.0)
         .child(
-            row()
-                .gap(5.0)
+            row().key("native-kv-search-row").w_full().min_w(0.0).center_y().gap(4.0)
                 .child(
                     TextField::new("native-kv-pattern", &state.filter)
-                        .height(28.0)
-                        .width(if console { 170.0 } else { 210.0 })
+                        .height(28.0).width(if console { 150.0 } else { 190.0 })
+                        .placeholder("Search keys")
                         .on_edit(|s: &mut AppState| {
                             s.native_kv
                                 .as_mut()
                                 .map(|vm| &mut vm.filter)
                                 .unwrap_or(&mut s.native_kv_unused_input)
                         })
-                        .build(dark),
+                        .build(dark).grow(1.0).min_w(0.0),
                 )
                 .child(
                     control("native-kv-pattern-apply", "Filter", theme)
@@ -139,71 +138,40 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
                 ),
         )
         .child(
-            row()
-                .gap(6.0)
+            row().key("native-kv-filter-row").w_full().min_w(0.0).center_y().gap(4.0).flex_wrap()
                 .child(
-                    text(format!("{} keys loaded", state.keys.len()))
-                        .key("native-kv-loaded")
-                        .color(theme.text),
+                    control("native-kv-type-filter",
+                        &format!("Type: {}", state.key_type.token().unwrap_or("all")), theme)
+                        .focus_selected(state.key_type.token().is_some())
+                        .on_press(|s: &mut AppState| s.kv_adjust_scan(true)),
                 )
                 .child(
-                    control(
-                        "native-kv-tree-toggle",
-                        if state.tree_mode {
-                            "Flat list"
-                        } else {
-                            "Key tree"
-                        },
-                        theme,
-                    )
-                    .on_press(|s: &mut AppState| {
-                        if let Some(vm) = &mut s.native_kv {
-                            vm.tree_mode = !vm.tree_mode;
-                        }
-                    }),
+                    control("native-kv-persistent-filter",
+                        if state.persistent { "No expiry only" } else { "Any TTL" }, theme)
+                        .focus_selected(state.persistent)
+                        .on_press(|s: &mut AppState| s.kv_adjust_scan(false)),
+                )
+                .child(
+                    control("native-kv-tree-toggle",
+                        if state.tree_mode { "Flat list" } else { "Key tree" }, theme)
+                        .on_press(|s: &mut AppState| {
+                            if let Some(vm) = &mut s.native_kv {
+                                vm.tree_mode = !vm.tree_mode;
+                            }
+                        }),
                 ),
-        );
-
-    left = left.child(
-        row()
-            .gap(6.0)
-            .flex_wrap()
-            .child(
-                control(
-                    "native-kv-type-filter",
-                    &format!("Type: {}", state.key_type.token().unwrap_or("all")),
-                    theme,
-                )
-                .on_press(|s: &mut AppState| s.kv_adjust_scan(true)),
-            )
-            .child(
-                control(
-                    "native-kv-persistent-filter",
-                    if state.persistent {
-                        "No expiry only"
-                    } else {
-                        "Any TTL"
-                    },
-                    theme,
-                )
-                .on_press(|s: &mut AppState| s.kv_adjust_scan(false)),
-            ),
-    );
-    left = left.child(
-        control("native-kv-exact", "Open exact key", theme).on_press(AppState::kv_lookup_exact_key),
-    );
-    left = left.child(
-        control(
-            "native-kv-server-folders",
-            if state.server_folders.is_some() {
-                "Back to scanned list"
-            } else {
-                "Browse server folders"
-            },
-            theme,
         )
-        .on_press(AppState::kv_toggle_server_folders),
-    );
+        .child(
+            row().key("native-kv-existing-actions").w_full().min_w(0.0).center_y().gap(4.0).flex_wrap()
+                .child(control("native-kv-exact", "Open exact key", theme)
+                    .on_press(AppState::kv_lookup_exact_key))
+                .child(control("native-kv-server-folders",
+                    if state.server_folders.is_some() { "Back to scanned list" }
+                    else { "Browse server folders" }, theme)
+                    .on_press(AppState::kv_toggle_server_folders)),
+        )
+        .child(text(format!("{} keys loaded", state.keys.len()))
+            .key("native-kv-loaded").font(type_::LABEL).color(theme.text));
     if state.cluster {
         left = left.child(
             text("Cluster browsing covers one shard. Exact names search all shards.")
@@ -223,13 +191,13 @@ pub(super) fn redis_workbench(state: &KvWorkbench, theme: tok::Theme, dark: bool
             "Load more keys"
         };
         left = left.child(control("native-kv-more", label, theme).on_press(AppState::kv_next_page));
-    } else if state.server_folders.is_none() && state.keys.is_empty() {
+    } else if state.server_folders.is_none() && state.scan_error.is_none() && state.keys.is_empty() {
         left = left.child(
             text(format!("No keys in DB {}.", state.db_index.unwrap_or(0))).key("native-kv-empty"),
         );
     }
     if let Some(error) = &state.scan_error {
-        left = left.child(text(error.clone()).key("native-kv-scan-error").w_full());
+        left = left.child(text(error.clone()).key("native-kv-scan-error").w_full().wrap());
     }
     left = left.child(
         col()
