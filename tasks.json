@@ -65,6 +65,15 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-66490da-query-toolbar-unicode-favorite-menu-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_query_toolbar_unicode_and_favorite_read_menu_only",
+      "candidateProductCommit": "66490da4f508458f75124edf016b80ce76ac6297",
+      "linuxStockELFSHA256": "15b1dd703ca6a93410c398e91d7e56a9d33fae840a01c66aa4f5acbe252822bf",
+      "environment": "Cloud Linux 默认 Basic，浅色 960×640，隔离合成数据和独立 Xorg 会话。",
+      "verification": "实际历史页涵盖 Unicode、全部分组、时区/秒小数位及无匹配结果。收藏右键菜单由真实鼠标打开，Escape 不复制；显式 Copy 后剪贴板与合成预期逐字节一致；Open 聚焦新编辑器并保留原标签草稿。数据库、偏好和查询历史未改变。",
+      "scope": "本次只验收收藏只读菜单以及历史搜索与分组；收藏 Apply/Delete 等剩余功能仍待验收，不代表整项通过。"
+    },
     "linux-3f72bb6-query-toolbar-library-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_query_toolbar_library_first_slices_only",
@@ -12654,6 +12663,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-66490da-query-toolbar-unicode-favorite-menu-light-scoped",
         "linux-3f72bb6-query-toolbar-library-light-scoped",
         "latest-cloud-combined",
         "menu-picker-followup-edef819e-published",
