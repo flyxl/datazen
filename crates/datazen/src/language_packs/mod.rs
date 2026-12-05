@@ -26,6 +26,8 @@
 #[cfg(target_os = "linux")]
 mod catalog_guard;
 #[cfg(target_os = "linux")]
+pub mod descriptor_reader;
+#[cfg(target_os = "linux")]
 pub use catalog_guard::{CatalogWriteError, CatalogWriteGuard};
 
 pub mod install;
