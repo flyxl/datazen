@@ -3631,6 +3631,16 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
+    /// Initial limit only for future Native PostgreSQL/MySQL profile creation.
+    fn read_native_new_profile_pool_default(&self) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    /// Save an explicit default if the value observed on editor open is current.
+    fn write_native_new_profile_pool_default(&mut self, _expected: u32, _size: u32) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
     /// The row-number gutter in the actual Table and Query Result grids.
     fn read_native_grid_row_numbers(&self) -> Result<bool, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())

@@ -262,6 +262,7 @@ pub enum SettingsSelect {
     ResultLimit,
     /// Native custom result-limit editor disclosed by the presets.
     CustomResultLimit,
+    NativeNewProfilePoolDefault,
     /// The native data-browsing row count select.
     RowCountMode,
     /// The native data-browsing default table sort select.
@@ -472,6 +473,7 @@ pub struct SettingsContentState {
     /// The connection pool size input (`value={connectionPoolSize ?? 10}`
     /// — controlled; [`sync_edits_from_mirror`] reseeds it).
     pub pool_size_edit: TextEdit,
+    pub(crate) pool_default_at_open: Option<u32>,
     /// The editor font family input.
     pub font_family_edit: TextEdit,
     /// The log path input.
@@ -508,6 +510,7 @@ impl Default for SettingsContentState {
             custom_number_error: None,
             open_contribution_select: None,
             pool_size_edit: TextEdit::default(),
+            pool_default_at_open: None,
             font_family_edit: TextEdit::default(),
             log_path_edit: TextEdit::default(),
             keymap_edits: KEYMAP_ACTIONS
@@ -635,6 +638,7 @@ impl SettingsContentState {
 
     pub fn close_select(&mut self) {
         self.custom_number_error = None;
+        self.pool_default_at_open = None;
         self.open_select = None;
         self.open_contribution_select = None;
     }

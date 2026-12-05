@@ -4621,6 +4621,10 @@ fn new_profile_pool_default(engine: &str, settings: &serde_json::Value) -> Optio
     if !matches!(engine, "postgresql" | "mysql") {
         return None;
     }
+    stored_pool_default(settings)
+}
+
+fn stored_pool_default(settings: &serde_json::Value) -> Option<u32> {
     settings
         .get("execution")
         .and_then(|execution| execution.get("connectionPoolSize"))
@@ -7201,6 +7205,52 @@ impl DesktopAdapter for LiveAdapter {
             serde_json::json!(density.as_str()),
             "Could not save the grid density setting.",
         )
+    }
+
+    fn read_native_new_profile_pool_default(&self) -> Result<u32, String> {
+        let cache = self.settings_document.lock()
+            .map_err(|_| "Could not read the connection pool default.".to_owned())?;
+        Ok(stored_pool_default(&cache).unwrap_or(10))
+    }
+
+    fn write_native_new_profile_pool_default(&mut self, expected: u32, size: u32) -> Result<(), String> {
+        const FAILURE: &str = "Could not save the connection pool default.";
+        if !(1..=100).contains(&size) {
+            return Err("Enter a whole number from 1 to 100.".into());
+        }
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let mut cache = self.settings_document.lock().map_err(|_| FAILURE.to_owned())?;
+        let mut stale = false;
+        let stored = repository.update_strict(|document| {
+            let current = document.get("execution")
+                .and_then(|execution| execution.get("connectionPoolSize"))
+                .or_else(|| document.get("connectionPoolSize"))
+                .and_then(serde_json::Value::as_u64)
+                .filter(|size| (1..=100).contains(size))
+                .unwrap_or(10);
+            if current != u64::from(expected) {
+                stale = true;
+                return Err(FAILURE);
+            }
+            let target = if document.contains_key("execution") {
+                document.get_mut("execution").and_then(serde_json::Value::as_object_mut)
+                    .ok_or(FAILURE)?
+            } else {
+                document
+            };
+            target.insert("connectionPoolSize".into(), serde_json::json!(size));
+            Ok(())
+        });
+        if stale {
+            if let Ok(current) = repository.strict_document() {
+                *cache = current;
+            }
+            return Err("The connection pool default changed. Close this editor and reopen it.".into());
+        }
+        *cache = stored.map_err(|_| FAILURE.to_owned())?;
+        Ok(())
     }
 
     fn read_native_grid_row_numbers(&self) -> Result<bool, String> {

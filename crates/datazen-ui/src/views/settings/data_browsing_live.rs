@@ -152,6 +152,10 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             },
         ));
     }
+    let pool_default = state.desktop.read_native_new_profile_pool_default().ok();
+    if let Some(size) = pool_default {
+        section = section.child(pool_default_row(state, size, &k));
+    }
     section = section.child(workflow_step_order_row(state, &k, &mut overlays));
     if state.settings_error.is_some() {
         section = section.child(settings_error_row(state, theme));
@@ -161,7 +165,8 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         || row_numbers.is_none() || auto_hide_scrollbar.is_none();
     let unavailable = match state.builtin_language() {
         BuiltinLanguage::English => {
-            let mut fields = vec!["time display", "connection pool"];
+            let mut fields = vec!["time display"];
+            if pool_default.is_none() { fields.push("connection pool"); }
             if row_count.is_none() { fields.push("row count mode"); }
             if default_sort.is_none() { fields.push("default sorting"); }
             if some_grid_unsupported { fields.push("some grid settings"); }
@@ -174,7 +179,8 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             message
         }
         BuiltinLanguage::SimplifiedChinese => {
-            let mut fields = vec!["时间显示", "连接池"];
+            let mut fields = vec!["时间显示"];
+            if pool_default.is_none() { fields.push("连接池"); }
             if row_count.is_none() { fields.push("行数统计"); }
             if default_sort.is_none() { fields.push("默认排序"); }
             if some_grid_unsupported { fields.push("部分表格设置"); }
@@ -662,41 +668,68 @@ fn data_browsing_route(state: &AppState) -> bool {
 /// Both native number editors share the same modal behavior. Only the
 /// active one owns focus, its own draft and a transient validation error.
 #[derive(Clone, Copy)]
-enum CustomRows { Page, Result }
+enum CustomRows { Page, Result, Pool }
 impl CustomRows {
     fn open(state: &AppState) -> Option<Self> {
         if !data_browsing_route(state) { return None; }
         match state.settings_content.open_select? {
             SettingsSelect::CustomPageSize => Some(Self::Page),
             SettingsSelect::CustomResultLimit => Some(Self::Result),
+            SettingsSelect::NativeNewProfilePoolDefault => Some(Self::Pool),
             _ => None,
         }
     }
 
     fn trigger(self) -> &'static str {
-        match self { Self::Page => PAGE_SIZE_TRIGGER, Self::Result => "settings-query-result-limit-trigger" }
+        match self { Self::Page => PAGE_SIZE_TRIGGER, Self::Result => "settings-query-result-limit-trigger", Self::Pool => "settings-new-profile-pool-trigger" }
     }
 
     fn input(self) -> &'static str {
-        match self { Self::Page => PAGE_SIZE_INPUT, Self::Result => "settings-max-rows-input" }
+        match self { Self::Page => PAGE_SIZE_INPUT, Self::Result => "settings-max-rows-input", Self::Pool => "settings-new-profile-pool-input" }
     }
 
     fn key(self) -> &'static str {
-        match self { Self::Page => "settings-page-size-custom", Self::Result => "settings-result-limit-custom" }
+        match self { Self::Page => "settings-page-size-custom", Self::Result => "settings-result-limit-custom", Self::Pool => "settings-new-profile-pool-editor" }
     }
 
     fn draft(self, state: &AppState) -> &TextEdit {
-        match self { Self::Page => &state.page_size_input, Self::Result => &state.max_rows_input }
+        match self { Self::Page => &state.page_size_input, Self::Result => &state.max_rows_input, Self::Pool => &state.settings_content.pool_size_edit }
     }
 
     fn copy(self, language: BuiltinLanguage) -> (&'static str, &'static str, &'static str, &'static str) {
         match (self, language) {
+            (Self::Pool, BuiltinLanguage::English) => ("", "Default connection pool size", "Maximum connections per new profile (1–100)", "Save default connection pool size"),
+            (Self::Pool, BuiltinLanguage::SimplifiedChinese) => ("", "默认连接池大小", "新连接配置的连接数上限（1–100）", "保存默认连接池大小"),
             (Self::Page, BuiltinLanguage::English) => ("Custom…", "Custom page size", "Rows per page (1–500)", "Set page size"),
             (Self::Page, BuiltinLanguage::SimplifiedChinese) => ("自定义…", "自定义每页行数", "每页行数（1–500）", "设定每页行数"),
             (Self::Result, BuiltinLanguage::English) => ("Custom…", "Custom result limit", "Maximum rows (1–10,000)", "Set result limit"),
             (Self::Result, BuiltinLanguage::SimplifiedChinese) => ("自定义…", "自定义返回行数", "最大返回行数（1–10,000）", "设置返回行数"),
         }
     }
+}
+
+fn pool_default_row(state: &AppState, size: u32, k: &Kit) -> El {
+    let label = CustomRows::Pool.copy(state.builtin_language()).1;
+    let hint = match state.builtin_language() {
+        BuiltinLanguage::English => "Applies only to new PostgreSQL and MySQL connections created here. Existing profiles and sessions are unchanged.",
+        BuiltinLanguage::SimplifiedChinese => "仅用于此处新建的 PostgreSQL 和 MySQL 连接。已有连接配置和会话不变。",
+    };
+    let button = Button::new(size.to_string()).variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Regular).build(k)
+        .key(CustomRows::Pool.trigger()).focusable(true).label(format!("{label}: {size}"))
+        .on_press_tx(|state: &mut AppState, tx| {
+            if !data_browsing_route(state) || state.settings_content.open_select.is_some() {
+                return;
+            }
+            let Ok(current) = state.desktop.read_native_new_profile_pool_default() else { return; };
+            state.settings_content.pool_size_edit = TextEdit::new(current.to_string());
+            state.settings_content.pool_default_at_open = Some(current);
+            state.settings_content.open_select = Some(SettingsSelect::NativeNewProfilePoolDefault);
+            tx.focus(CustomRows::Pool.input(), tx.focus_visible());
+        });
+    hinted_setting_row(k, "settings-new-profile-pool-row", label, hint,
+        col().w_full().gap(4.0).child(button)
+            .child(text(hint).font(k.ty.ui_compact).color(k.c.text_muted).wrap()))
 }
 
 fn dismiss_custom_rows(state: &mut AppState, tx: &mut Tx) {
@@ -715,10 +748,25 @@ fn commit_custom_rows(state: &mut AppState, tx: &mut Tx) {
         dismiss_custom_rows(state, tx);
         return;
     }
+    if matches!(field, CustomRows::Pool) && state.settings_content.pool_default_at_open.is_none() {
+        return;
+    }
     let prior_error = state.settings_error.take();
     match field {
         CustomRows::Page => state.set_table_page_size(),
         CustomRows::Result => state.set_query_max_rows(),
+        CustomRows::Pool => {
+            let Some(expected) = state.settings_content.pool_default_at_open else { return; };
+            let parsed = state.settings_content.pool_size_edit.text.trim().parse::<u32>()
+                .ok().filter(|size| (1..=100).contains(size));
+            state.settings_error = match parsed {
+                Some(size) => state.desktop.write_native_new_profile_pool_default(expected, size).err(),
+                None => Some(match state.builtin_language() {
+                    BuiltinLanguage::English => "Enter a whole number from 1 to 100.",
+                    BuiltinLanguage::SimplifiedChinese => "请输入 1 到 100 的整数。",
+                }.to_owned()),
+            };
+        }
     }
     let error = std::mem::replace(&mut state.settings_error, prior_error);
     if let Some(error) = error {
@@ -749,9 +797,9 @@ fn mount_custom_rows(state: &AppState, dark: bool, k: &Kit, overlays: &mut Vec<E
                 .fill(k.c.bg_base)
                 .border(1.0, k.c.border_base)
                 .radius(k.radius.md)
-                .label(match field { CustomRows::Page => t("settings.defaultPageSize"), CustomRows::Result => t("settings.maxRows") })
+                .label(match field { CustomRows::Page => t("settings.defaultPageSize"), CustomRows::Result => t("settings.maxRows"), CustomRows::Pool => title })
                 .on_edit(move |state: &mut AppState| match field {
-                    CustomRows::Page => &mut state.page_size_input, CustomRows::Result => &mut state.max_rows_input,
+                    CustomRows::Page => &mut state.page_size_input, CustomRows::Result => &mut state.max_rows_input, CustomRows::Pool => &mut state.settings_content.pool_size_edit,
                 })
                 .on_submit(commit_custom_rows)
                 .build(dark),
@@ -775,7 +823,7 @@ fn mount_custom_rows(state: &AppState, dark: bool, k: &Kit, overlays: &mut Vec<E
                 .key(format!("{}-cancel", field.key())).focusable(true)
                 .on_press_tx(dismiss_custom_rows))
             .child(Button::new(t("common.save")).control_size(ControlSize::Regular).build(k)
-                .key(match field { CustomRows::Page => "settings-page-size-set", CustomRows::Result => "settings-max-rows-set" }).focusable(true).label(save_label)
+                .key(match field { CustomRows::Page => "settings-page-size-set", CustomRows::Result => "settings-max-rows-set", CustomRows::Pool => "settings-new-profile-pool-set" }).focusable(true).label(save_label)
                 .on_press_tx(commit_custom_rows)),
     );
     overlays.push(rune_kit::popover::anchored(
