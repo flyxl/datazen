@@ -6,7 +6,7 @@ use std::{
 };
 
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverEvent, DriverEventSink};
-use datazen_ui_api::native_kv::{KvPubSubMessage, KvPubSubSnapshot, KvTool};
+use datazen_ui_api::native_kv::{KvConsoleResult, KvPubSubMessage, KvPubSubSnapshot, KvTool};
 use serde_json::{json, Value};
 
 use super::{call, KvSessionState, LiveSession};
@@ -132,7 +132,7 @@ fn read_console(command: &str) -> Result<&str, String> {
 }
 
 fn console_batch(commands: &[String]) -> Result<String, String> {
-    if commands.is_empty() || commands.len() > 8 {
+    if commands.is_empty() || commands.len() > CONSOLE_MAX_BATCH {
         return Err("Queue one to eight read-only commands.".into());
     }
     let commands: Vec<_> = commands
@@ -144,6 +144,54 @@ fn console_batch(commands: &[String]) -> Result<String, String> {
         return Err("The queued commands exceed 8 KiB.".into());
     }
     Ok(batch)
+}
+
+const CONSOLE_RESULT_BYTES: usize = 2048;
+const CONSOLE_MAX_BATCH: usize = 8;
+const CONSOLE_INVALID_REPLY: &str = "Redis returned an invalid Console response.";
+
+fn console_results(data: &Value, expected: usize) -> Result<Vec<KvConsoleResult>, String> {
+    let rows = data["results"]
+        .as_array()
+        .filter(|rows| (1..=CONSOLE_MAX_BATCH).contains(&expected) && rows.len() == expected)
+        .ok_or(CONSOLE_INVALID_REPLY)?;
+    rows.iter()
+        .map(|row| match row["ok"].as_bool() {
+            Some(false) => Ok(KvConsoleResult::ReadFailed),
+            Some(true) => {
+                let value = row["value"].as_str().ok_or(CONSOLE_INVALID_REPLY)?;
+                let mut text = String::with_capacity(value.len().min(CONSOLE_RESULT_BYTES));
+                let mut truncated = false;
+                for ch in value.chars() {
+                    let ch = if ch.is_control() && !matches!(ch, '\n' | '\r' | '\t') {
+                        '\u{fffd}'
+                    } else { ch };
+                    if text.len() + ch.len_utf8() > CONSOLE_RESULT_BYTES {
+                        truncated = true;
+                        break;
+                    }
+                    text.push(ch);
+                }
+                Ok(KvConsoleResult::Success { text, truncated })
+            }
+            None => Err(CONSOLE_INVALID_REPLY.into()),
+        })
+        .collect()
+}
+
+pub(super) async fn run_console(
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    db: u32,
+    op: &KvTool,
+) -> Result<Vec<KvConsoleResult>, String> {
+    let (commands, count) = match op {
+        KvTool::Console(text) => (read_console(text)?.to_owned(), 1),
+        KvTool::ConsoleBatch(commands) => (console_batch(commands)?, commands.len()),
+        _ => return Err("Invalid Console request.".into()),
+    };
+    let data = call(driver, handle, "exec", json!({"dbIndex": db, "commands": commands})).await?;
+    console_results(&data, count)
 }
 
 pub(super) async fn stop_owned(
@@ -179,14 +227,9 @@ pub(super) async fn run(
     op: &KvTool,
 ) -> Result<String, String> {
     let (command, args) = match op {
-        KvTool::Console(text) => (
-            "exec",
-            json!({"dbIndex": db, "commands": read_console(text)?}),
-        ),
-        KvTool::ConsoleBatch(commands) => (
-            "exec",
-            json!({"dbIndex":db, "commands":console_batch(commands)?}),
-        ),
+        KvTool::Console(_) | KvTool::ConsoleBatch(_) => {
+            return Err("Redis Console requires the typed result route.".into())
+        }
         KvTool::Overview => return overview::overview(driver, handle, cluster).await,
         KvTool::MemorySample => ("memory_sample", json!({"dbIndex":db,"limit":32})),
         KvTool::Info => ("info", json!({})),
@@ -571,6 +614,40 @@ mod tests {
         assert_eq!(latest.rows.len(), 1);
         assert_eq!(latest.rows[0].id, old.high_water + 1);
         assert_eq!(latest.rows[0].payload.chars().count(), 1024);
+    }
+
+    #[test]
+    fn console_projection_preserves_order_without_echoing_commands_or_errors() {
+        let raw = json!({"results": [
+            {"ok": true, "command": "GET raw-key", "value": "first"},
+            {"ok": false, "command": "GET private-key", "error": "private ACL diagnostic"},
+            {"ok": true, "command": "PING", "value": "last"}
+        ]});
+        let results = console_results(&raw, 3).unwrap();
+        assert_eq!(results, vec![
+            KvConsoleResult::Success { text: "first".into(), truncated: false },
+            KvConsoleResult::ReadFailed,
+            KvConsoleResult::Success { text: "last".into(), truncated: false },
+        ]);
+        let debug = format!("{results:?}");
+        assert!(!debug.contains("first") && !debug.contains("private"));
+    }
+
+    #[test]
+    fn console_projection_rejects_shape_and_bounds_utf8_display() {
+        let multibyte = format!("{}界", "a".repeat(CONSOLE_RESULT_BYTES - 1));
+        let raw = json!({"results": [{"ok": true, "value": multibyte}]});
+        assert_eq!(console_results(&raw, 1).unwrap(), vec![
+            KvConsoleResult::Success { text: "a".repeat(CONSOLE_RESULT_BYTES - 1), truncated: true },
+        ]);
+        let raw = json!({"results": [{"ok": true, "value": "a\u{0}b\nc"}]});
+        assert_eq!(console_results(&raw, 1).unwrap(), vec![
+            KvConsoleResult::Success { text: "a\u{fffd}b\nc".into(), truncated: false },
+        ]);
+        assert!(console_results(&raw, 2).is_err());
+        assert!(console_results(&json!({"results": [{"ok": true}]}), 1).is_err());
+        assert!(console_results(&json!({"results": [{"ok": "true", "value": "x"}]}), 1).is_err());
+        assert!(console_results(&json!({"results": []}), 0).is_err());
     }
 
     #[test]

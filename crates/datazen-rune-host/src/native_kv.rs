@@ -376,6 +376,9 @@ pub(super) async fn read(
             let subscription = session.kv_state.subscription.as_deref().ok_or("Subscribe first.")?;
             tools::pubsub_snapshot(&request.connection_id, subscription).map(KvReply::PubSubMessages)
         }
+        KvReadKind::Tool(op @ (KvTool::Console(_) | KvTool::ConsoleBatch(_))) => {
+            tools::run_console(driver.as_ref(), &handle, db, op).await.map(KvReply::Console)
+        }
         KvReadKind::Tool(op @ (KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop)) => {
             let output = super::native_kv_string_search::run_legacy(
                 live, request, db, op, driver, handle,

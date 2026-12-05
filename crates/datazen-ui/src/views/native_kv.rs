@@ -20,6 +20,8 @@ use rune::{
 use crate::state_def::AppState;
 use crate::ui::field::TextField;
 
+#[path = "native_kv_console_transcript.rs"]
+mod transcript;
 #[path = "native_kv_folders.rs"]
 mod folders;
 #[path = "native_kv_collection_preview.rs"]
@@ -163,6 +165,7 @@ pub(crate) struct DatabasePane {
     string_view: hex::State,
     scan_error: Option<String>,
     detail_error: Option<String>,
+    transcript: transcript::State,
     tools: tools::DatabaseToolState,
     slowlog: slowlog::Panel,
     slowlog_pending: Option<KvRead>,
@@ -196,6 +199,7 @@ impl DatabasePane {
             string_view: hex::State::default(),
             scan_error: None,
             detail_error: None,
+            transcript: Default::default(),
             tools: tools::DatabaseToolState::default(),
             slowlog: slowlog::Panel::default(),
             slowlog_pending: None,
@@ -785,14 +789,19 @@ impl KvWorkbench {
                             | KvTool::Import { .. }
                     );
                 self.pubsub.manual_reply(&op, &result);
+                if let Some(count) = match &op {
+                    KvTool::Console(_) => Some(1),
+                    KvTool::ConsoleBatch(commands) => Some(commands.len()),
+                    _ => None,
+                } {
+                    transcript::record(self, request.request_id, count, result);
+                    return None;
+                }
                 self.tools.output = match result {
                     Ok(KvReply::Tool(output)) => output,
                     Err(error) => error,
                     _ => "Unexpected Redis tool response.".into(),
                 };
-                if matches!(op, KvTool::Console(_) | KvTool::ConsoleBatch(_)) {
-                    self.tools.remember_console_result();
-                }
                 if refresh {
                     self.reset_scan();
                     return self.next_page();
