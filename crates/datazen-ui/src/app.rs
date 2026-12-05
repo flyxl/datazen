@@ -556,6 +556,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.retire_stale_query_review(tx);
     dirty |= state.poll_query_database_switch(tx);
     dirty |= state.retire_stale_query_favorite();
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    { dirty |= state.poll_general_locale_entry(tx); }
     dirty |= crate::views::installed_language_packs_live::poll_removal_hint(state, tx);
     dirty |= crate::data_grid::detail::poll(state, tx);
     dirty |= crate::data_grid::freeze::retire_stale_menu(state);

@@ -106,6 +106,15 @@ pub fn parse_settings_section(value: &str) -> &'static str {
         .unwrap_or("general")
 }
 
+#[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+#[derive(Default)]
+pub(crate) struct GeneralLocaleEntryWitness {
+    next: u64,
+    mounted: Option<u64>,
+    deadline: Option<std::time::Instant>,
+    pub(crate) cached: Option<datazen_ui_api::NativeGeneralLocaleEntryDelivery>,
+}
+
 impl AppState {
     /// Deep-link form (A6): the selected settings section key. Unknown keys
     /// normalize to `general` so callers can address any of the 12 sections.
@@ -174,6 +183,74 @@ impl AppState {
             None
         };
         self.settings_content.select_section(section);
+        #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+        self.sync_general_locale_entry();
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    fn general_locale_entry_active(&self) -> bool {
+        self.active == crate::types::Section::Settings && self.settings_section() == "general"
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    pub(crate) fn sync_general_locale_entry(&mut self) {
+        if !self.general_locale_entry_active() {
+            self.leave_general_locale_entry();
+            return;
+        }
+        if self.general_locale_entry.mounted.is_some() {
+            return;
+        }
+        let Some(generation) = self.general_locale_entry.next.checked_add(1) else { return; };
+        self.general_locale_entry.next = generation;
+        self.general_locale_entry.mounted = Some(generation);
+        if self.desktop.begin_native_general_locale_entry(generation) {
+            self.general_locale_entry.deadline =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
+        }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    fn clear_general_locale_entry(&mut self) {
+        if let Some(generation) = self.general_locale_entry.mounted {
+            self.desktop.leave_native_general_locale_entry(generation);
+        }
+        self.general_locale_entry.deadline = None;
+        self.general_locale_entry.cached = None;
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    fn leave_general_locale_entry(&mut self) {
+        self.clear_general_locale_entry();
+        self.general_locale_entry.mounted = None;
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    pub(crate) fn poll_general_locale_entry(&mut self, tx: &mut rune::Tx) -> bool {
+        if !self.general_locale_entry_active() {
+            if self.general_locale_entry.mounted.is_some() {
+                self.leave_general_locale_entry();
+                return true;
+            }
+            return false;
+        }
+        let (Some(generation), Some(deadline)) = (
+            self.general_locale_entry.mounted, self.general_locale_entry.deadline,
+        ) else { return false; };
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            self.clear_general_locale_entry();
+            return true;
+        }
+        if let Some(delivery) = self.desktop.poll_native_general_locale_entry() {
+            if delivery.generation == generation {
+                self.general_locale_entry.cached = Some(delivery);
+                self.general_locale_entry.deadline = None;
+                return true;
+            }
+        }
+        tx.wake_after(deadline.saturating_duration_since(now).min(std::time::Duration::from_millis(35)));
+        false
     }
 
     pub(crate) fn retire_native_startup_diagnostics(&mut self) -> bool {
@@ -207,6 +284,12 @@ impl AppState {
         let result = datazen_ui_api::BuiltinLanguage::from_code(code)
             .ok_or_else(|| format!("unsupported built-in language: {code}"))
             .and_then(|locale| self.write_ui_setting(Setting::BuiltinLanguage { locale }));
+        #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+        if result.is_ok() {
+            // The existing builtin choice is still authoritative; never
+            // repaint a previous entry's custom delivery over that choice.
+            self.clear_general_locale_entry();
+        }
         self.settings_error = result.err();
     }
 

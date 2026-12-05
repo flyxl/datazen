@@ -2774,6 +2774,15 @@ pub struct NativeDriverSettingsContribution {
     pub entries: &'static [NativeDriverSettingsCapability],
 }
 
+/// Private native Settings-entry witness payload; deliberately no profile
+/// path, revisions, or authority tokens cross the adapter boundary.
+#[doc(hidden)]
+pub struct NativeGeneralLocaleEntryDelivery {
+    pub generation: u64,
+    pub builtin: BuiltinLanguage,
+    pub custom: Option<std::sync::Arc<LanguagePackMessages>>,
+}
+
 pub trait DesktopAdapter {
     /// Whether this standalone attachment can use the existing Redis scan
     /// commands in All mode. This does not admit or reserve a request.
@@ -3069,6 +3078,19 @@ pub trait DesktopAdapter {
     fn native_active_custom_language(&self) -> Option<std::sync::Arc<LanguagePackMessages>> {
         None
     }
+
+    /// Begin an explicitly enabled General entry observation. The frontend
+    /// supplies its mounted generation; stock adapters do not start work.
+    #[doc(hidden)]
+    fn begin_native_general_locale_entry(&mut self, _generation: u64) -> bool { false }
+
+    /// Poll an accepted immutable result without filesystem I/O.
+    #[doc(hidden)]
+    fn poll_native_general_locale_entry(&mut self) -> Option<NativeGeneralLocaleEntryDelivery> { None }
+
+    /// Retire only the named frontend mount generation.
+    #[doc(hidden)]
+    fn leave_native_general_locale_entry(&mut self, _generation: u64) {}
 
     /// Select an installed locale without replacing the builtin preference.
     /// `None` clears only the custom preference.

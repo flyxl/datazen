@@ -252,4 +252,49 @@ mod tests {
         assert_eq!([identity(&store), identity(&settings), identity(&bits)], before);
         assert!(observations.try_recv().is_err());
     }
+
+    #[cfg(feature = "native-settings-locale-entry-witness")]
+    #[test]
+    fn native_general_locale_entry_port_binds_only_accepted_profile_and_routes_generation() {
+        fn ready(adapter: &LiveAdapter) {
+            let worker = adapter.general_locale_worker.as_ref().unwrap();
+            let (_, _, request) = adapter.general_locale_request.as_ref().unwrap();
+            let state = worker.mailbox.state.lock().unwrap();
+            let (_state, elapsed) = worker.mailbox.changed.wait_timeout_while(state, TIMEOUT, |state| {
+                state.latest.as_ref().is_some_and(|latest| latest.same(request)) && state.reply.is_none()
+            }).unwrap();
+            assert!(!elapsed.timed_out());
+        }
+
+        let fixture = Fixture::new();
+        let mut writer = fixture.adapter();
+        writer.select_native_custom_language(Some("ja")).unwrap();
+        let mut reader = fixture.adapter();
+        // Onboarding/override/demo-like callers have not been handed a
+        // launch-approved anchor, so this port remains unavailable.
+        assert!(!reader.begin_native_general_locale_entry(40));
+        assert!(reader.poll_native_general_locale_entry().is_none());
+        reader = reader.with_startup_diagnostics(fixture.anchor());
+        assert!(reader.begin_native_general_locale_entry(41));
+        assert!(reader.begin_native_general_locale_entry(42));
+        reader.leave_native_general_locale_entry(41);
+        ready(&reader);
+        let result = reader.poll_native_general_locale_entry().unwrap();
+        assert_eq!(result.generation, 42);
+        assert_eq!(result.builtin, BuiltinLanguage::English);
+        assert_eq!(result.custom.unwrap().messages["common.ok"], "first");
+        assert!(reader.poll_native_general_locale_entry().is_none());
+        reader.leave_native_general_locale_entry(42);
+
+        let store = fixture.profile.join("connections.json");
+        fixture.replace(&store, &fs::read(&store).unwrap());
+        assert!(reader.begin_native_general_locale_entry(43));
+        ready(&reader);
+        let retired = reader.poll_native_general_locale_entry().unwrap();
+        assert_eq!(retired.generation, 43);
+        assert_eq!(retired.builtin, BuiltinLanguage::English);
+        assert!(retired.custom.is_none());
+        assert!(!reader.begin_native_general_locale_entry(44));
+    }
+
 }
