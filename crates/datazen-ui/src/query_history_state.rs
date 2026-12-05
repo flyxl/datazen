@@ -21,7 +21,7 @@ pub(crate) struct QueryHistoryState {
     toolbar: ToolbarSearch,
 }
 
-type SearchResult = Result<ToolbarQueryHistorySearchPage, ToolbarQueryHistorySearchError>;
+pub(crate) type SearchResult = Result<ToolbarQueryHistorySearchPage, ToolbarQueryHistorySearchError>;
 
 #[derive(Default)]
 struct ToolbarSearch {
@@ -378,9 +378,31 @@ impl AppState {
 
 impl AppState {
     pub(crate) fn uses_toolbar_history_search(&self) -> bool {
+        // The bundled full-range worker is currently Linux-only. Other
+        // targets keep the existing local filter over their legacy snapshot.
+        if !cfg!(target_os = "linux") {
+            return false;
+        }
         let h = &self.query_history;
-        h.toolbar.opted_in || h.scope != h.toolbar.initial_scope
-            || h.search.text != h.toolbar.initial_text
+        h.toolbar.opted_in || h.scope == HistoryScope::All || !h.search.text.trim().is_empty()
+            || h.scope != h.toolbar.initial_scope || h.search.text != h.toolbar.initial_text
+            || self.should_verify_truncated_current_history()
+    }
+
+    fn should_verify_truncated_current_history(&self) -> bool {
+        let Some(snapshot) = self.query_history.result.as_ref().and_then(|result| result.as_ref().ok())
+        else { return false; };
+        if snapshot.total <= snapshot.entries.len() as u64 {
+            return false;
+        }
+        // Only the real live SQL attachment can verify a potentially false
+        // fallback. A generic/fixture adapter retains its legacy snapshot.
+        let Some(live) = self.live_toolbar_history_lease().filter(|lease| lease.attachment.is_some())
+        else { return false; };
+        let Some(database) = live.request.selected_database.as_deref().map(str::trim)
+            .filter(|db| !db.is_empty() && !std::path::Path::new(db).is_absolute() && !db.contains('\\'))
+        else { return false; };
+        !snapshot.entries.iter().any(|row| row.record.database.as_deref() == Some(database))
     }
 
     fn live_toolbar_history_lease(&self) -> Option<SearchLease> {
@@ -485,6 +507,16 @@ impl AppState {
         dirty
     }
 
+    #[cfg(test)]
+    pub(crate) fn install_toolbar_history_search_fixture(&mut self, result: SearchResult) {
+        let lease = self.live_toolbar_history_lease().expect("test owns a live toolbar");
+        self.query_history.invalidate_projection();
+        self.query_history.toolbar.opted_in = true;
+        self.query_history.toolbar.lease = Some(lease);
+        self.query_history.pending = true;
+        self.deliver_toolbar_history_search(self.query_history.generation, result);
+    }
+
     pub(crate) fn deliver_toolbar_history_search(&mut self, generation: u32, result: SearchResult) {
         let Some(live) = self.live_toolbar_history_lease() else { return; };
         let h = &self.query_history;
@@ -502,6 +534,7 @@ impl AppState {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn toolbar_search_rejects_old_generation_and_old_live_text_before_poll() {
         use datazen_ui_api::{ToolbarQueryHistoryEffectiveScope, WorkspaceApi};
@@ -537,11 +570,29 @@ mod tests {
         s.deliver_toolbar_history_search(s.query_history.generation, result());
         assert!(!s.query_history.pending);
         assert!(s.current_toolbar_history_search().is_some());
+        let mut search = TextEdit::new("older than fifty");
+        search.anchor = 10;
+        search.focus = 3;
+        s.query_history.search = search;
+        let retired = s.query_history.generation;
+        s.close_query_sidebar();
+        s.select_query_sidebar(QuerySidebarPanel::History);
+        assert!(s.uses_toolbar_history_search());
+        assert_eq!((&*s.query_history.search.text, s.query_history.search.anchor,
+            s.query_history.search.focus), ("older than fifty", 10, 3));
+        assert!(s.tick_toolbar_history_search(2.0, &mut tx));
+        s.deliver_toolbar_history_search(retired, result());
+        assert!(s.current_toolbar_history_search().is_none());
         s.query_history.search.clear();
         assert!(s.uses_toolbar_history_search()); // Clearing is still full range.
         assert!(s.current_toolbar_history_search().is_none());
         s.close_query_sidebar();
         assert!(!s.uses_toolbar_history_search());
+        s.query_history.scope = HistoryScope::All;
+        s.select_query_sidebar(QuerySidebarPanel::History);
+        s.close_query_sidebar();
+        s.select_query_sidebar(QuerySidebarPanel::History);
+        assert!(s.uses_toolbar_history_search()); // Retained explicit All.
     }
 
     #[test]

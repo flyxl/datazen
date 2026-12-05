@@ -33,6 +33,10 @@ fn toolbar_metadata(entry: &ToolbarQueryHistoryEntry) -> String {
 }
 
 pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    panel_with_search_mode(state, theme, dark, state.uses_toolbar_history_search())
+}
+
+fn panel_with_search_mode(state: &AppState, theme: tok::Theme, dark: bool, host_search: bool) -> El {
     let panel = col().key("query-history-panel").w_full().grow(1.0).gap(6.0);
     let notice = |key, message: String| {
         text(message)
@@ -68,7 +72,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         rows_affected: entry.rows_affected,
     };
     let (entries, sections, total, current, fallback) =
-        if state.uses_toolbar_history_search() {
+        if host_search {
             let Some(response) = state.current_toolbar_history_search() else {
                 return panel.child(notice("query-history-loading", t("query.historyLoading").to_owned()));
             };
@@ -312,8 +316,9 @@ mod tests {
             current_database: None, entries: vec![record.clone()], total: 80,
         }));
 
-        let mut rt = rune::Runtime::new(state, crate::view, (960.0, 640.0),
-            rune::Env { system_dark: false, scale: 1.0 });
+        // Explicit legacy lane, including hosts without full-range search.
+        let mut rt = rune::Runtime::new(state, |s, _| panel_with_search_mode(s, tok::theme(false), false, false),
+            (960.0, 640.0), rune::Env { system_dark: false, scale: 1.0 });
         rt.frame(0.0);
         assert!(rt.find("query-no-history-match").is_some());
         assert!(rt.find("query-history-truncated").is_some());
@@ -354,6 +359,30 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("query-history-empty").is_some());
         assert!(rt.find("query-history-truncated").is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn typed_no_matches_does_not_report_unfiltered_inventory_as_hidden_matches() {
+        use datazen_ui_api::{ToolbarQueryHistoryGroup, ToolbarQueryHistorySearchPage};
+        let mut state = AppState::default();
+        state.workspace.connect("local").unwrap();
+        state.desktop_connection = Some("history-owner".into());
+        state.open_query_tab("Query").unwrap();
+        state.select_query_sidebar(crate::types::QuerySidebarPanel::History);
+        state.query_history.search = rune::TextEdit::new("does not match");
+        state.install_toolbar_history_search_fixture(Ok(ToolbarQueryHistorySearchPage {
+            effective_scope: ToolbarQueryHistoryEffectiveScope::Current("main".into()),
+            groups: vec![ToolbarQueryHistoryGroup { database: Some("main".into()), total: 80 }],
+            connection_total: 80, matched_total: 0, entries: vec![],
+        }));
+        let mut rt = rune::Runtime::new(state, crate::view, (960.0, 640.0),
+            rune::Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        assert!(rt.find("query-no-history-match").is_some());
+        assert!(rt.find("query-history-truncated").is_none());
+        assert!(rt.find("history-scope-fallback-hint").is_none());
+        assert!(rt.find("query-history-list").is_none());
     }
 
     #[test]
