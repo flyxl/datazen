@@ -7,7 +7,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver};
 use datazen_ui_api::native_kv::{
     KvChange, KvCollectionEdit, KvCreateKeyOutcome, KvDetail, KvPage, KvRead, KvReadKind, KvReply, KvStringHex, KvTool, KV_EDIT_MAX_BYTES,
-    KV_TTL_MAX_SECONDS,
+    KvZipPatternPage, KV_TTL_MAX_SECONDS,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -291,6 +291,37 @@ pub(super) async fn read(
                 && typed_create_capability(driver.as_ref(), &handle, db).await
                 && typed_create_owner(live, request, &handle, db);
             Ok(KvReply::Page(page))
+        }
+        KvReadKind::ZipPatternPage { pattern, cursor } => {
+            if request.db_index != Some(db) {
+                return Err("Open a Redis database before scanning a ZIP pattern.".into());
+            }
+            if pattern.is_empty() || pattern.len() > 512 {
+                return Err("Enter a Redis ZIP pattern of 1 to 512 bytes.".into());
+            }
+            let require_owner = || {
+                let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+                if session.connection.as_deref() != Some(request.connection_id.as_str())
+                    || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
+                    || !session.kv_state.databases.contains(&db)
+                    || !session.handle.as_ref().is_some_and(|active| active.id == handle.id && active.pool_id == handle.pool_id)
+                {
+                    return Err("This Redis database is no longer active.");
+                }
+                if session.kv_state.cluster || !session.kv_state.string_search_standalone {
+                    return Err("Redis ZIP pattern scanning requires standalone Redis.");
+                }
+                Ok(())
+            };
+            require_owner()?;
+            let result = call(
+                driver.as_ref(), &handle, "native_zip_pattern_page",
+                json!({"dbIndex": db, "pattern": pattern, "cursor": cursor}),
+            ).await;
+            require_owner()?;
+            let page: KvZipPatternPage = serde_json::from_value(result?)
+                .map_err(|_| "Redis returned an invalid ZIP pattern page.")?;
+            Ok(KvReply::ZipPatternPage(page))
         }
         KvReadKind::HashScan { key, cursor, pattern } => {
             if request.db_index != Some(db) {

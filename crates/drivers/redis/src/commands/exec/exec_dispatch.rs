@@ -123,6 +123,8 @@ pub(super) async fn dispatch(
     let db = db_index(&input)?;
 
     match command {
+        // Native-only; not registered in the generic command catalog.
+        "native_zip_pattern_page" => json_ok(driver.zip_pattern_page(handle, input).await?),
         "scan_keys" => {
             let pattern = opt_str(&input, "pattern").unwrap_or("*");
             let cursor = input.get("cursor").and_then(JsonValue::as_u64).unwrap_or(0);
