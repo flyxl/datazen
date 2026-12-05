@@ -675,7 +675,7 @@ impl AppState {
     fn report_unavailable_workflow_for_delete(&mut self) {
         // Delete actions run outside the view's render-language scope.
         self.workflow_operation_error = Some(crate::i18n::with_language(self.builtin_language(), || {
-            t("workflows.operationFailed").replace("{error}", "The selected workflow is no longer available.")
+            t("workflows.operationFailed").replace("{error}", t("workflow.deleteTargetUnavailable"))
         }));
     }
 

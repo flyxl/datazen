@@ -140,6 +140,7 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "import.nativeTablePreviewError" => Some(("无法启动导入预览。", "Could not start the import preview.")),
         "import.nativeTableRunError" => Some(("无法启动导入。", "Could not start the import.")),
         "workflow.csvTooLarge" => Some(("已加载的工作流结果过大，无法保存为 CSV。", "The loaded workflow rows are too large to save as CSV.")),
+        "workflow.deleteTargetUnavailable" => Some(("所选工作流已不可用。", "The selected workflow is no longer available.")),
         "workflow.csvUnavailable" => Some(("已加载的工作流结果已不可用。", "The loaded workflow rows are no longer available.")),
         "workflow.csvPickerUnavailable" => Some(("无法打开文件选择器。", "The file picker was unavailable.")),
         "ai.nativeChatUnavailable" => Some(("此版本尚未接入 AI 对话。", "AI chat is unavailable in this build.")),
