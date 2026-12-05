@@ -50,6 +50,9 @@ pub mod sql_dump;
 pub mod sql_target;
 pub mod transfer_column_type;
 pub mod transfer_create_ddl;
+#[cfg(feature = "sqlite-retained-main")]
+#[doc(hidden)]
+pub mod sqlite_retained_main;
 pub mod sqlite_structure;
 pub mod sync;
 mod sync_taxonomy;

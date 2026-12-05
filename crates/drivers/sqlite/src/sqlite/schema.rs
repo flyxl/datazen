@@ -1,4 +1,4 @@
-use super::SqliteDriver;
+use super::{read_executor::ReadExecutor, SqliteDriver};
 use datazen_driver_api::*;
 use sqlparser::ast::{ColumnOption, Statement as SqlStatement, TableConstraint};
 use sqlparser::dialect::SQLiteDialect;
@@ -168,6 +168,16 @@ fn sqlite_sql_mentions_identifier(sql: &str, identifier: &str) -> bool {
     })
 }
 
+/// An SQL identifier produced by the existing SQLite catalog resolver.
+/// The retained executor does not take a raw catalog SQL fragment.
+pub(super) struct ReadCatalog(String);
+
+impl ReadCatalog {
+    pub(super) fn resolve(database: &str) -> Self {
+        Self(SqliteDriver::quote_schema(SqliteDriver::effective_database(database)))
+    }
+}
+
 pub(super) async fn get_table_schema(
     driver: &SqliteDriver,
     handle: &ConnectionHandle,
@@ -179,15 +189,26 @@ pub(super) async fn get_table_schema(
     validate_schema_target(driver, database, schema, SchemaScope::ExactSchema)?;
     // Resolve against the caller's attached database, never the session's
     // implicit `main`; blank keeps the old `main` fallback.
-    let catalog = SqliteDriver::quote_schema(SqliteDriver::effective_database(database));
+    let catalog = ReadCatalog::resolve(database);
     let pools = driver.pools.read().await;
     let pool = SqliteDriver::get_pool(&pools, handle)?;
 
-    let table_ddl = sqlx::query_scalar::<_, String>(&format!(
+    get_table_schema_on(driver, &mut ReadExecutor::Pool(pool), table, &catalog).await
+}
+
+// `catalog` is already escaped by the legacy wrapper. This inner function
+// changes only the executor, not identifier validation or schema semantics.
+pub(super) async fn get_table_schema_on(
+    driver: &SqliteDriver,
+    executor: &mut ReadExecutor<'_>,
+    table: &str,
+    catalog: &ReadCatalog,
+) -> Result<TableSchema, DriverError> {
+    let catalog = &catalog.0;
+    let table_ddl = executor.fetch_optional_scalar(sqlx::query_scalar::<_, String>(&format!(
         "SELECT sql FROM {catalog}.sqlite_master WHERE type = 'table' AND name = ?"
     ))
-    .bind(table)
-    .fetch_optional(pool)
+    .bind(table))
     .await
     .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
 
@@ -201,11 +222,10 @@ pub(super) async fn get_table_schema(
         ),
     };
 
-    let col_rows = sqlx::query(&format!(
+    let col_rows = executor.fetch_all(sqlx::query(&format!(
         "PRAGMA {catalog}.table_xinfo({})",
         driver.quote_ident(table)
-    ))
-    .fetch_all(pool)
+    )))
     .await
     .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
 
@@ -250,11 +270,10 @@ pub(super) async fn get_table_schema(
         .collect::<Vec<_>>();
 
     // Indexes
-    let idx_rows = sqlx::query(&format!(
+    let idx_rows = executor.fetch_all(sqlx::query(&format!(
         "PRAGMA {catalog}.index_list({})",
         driver.quote_ident(table)
-    ))
-    .fetch_all(pool)
+    )))
     .await
     .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
 
@@ -270,19 +289,17 @@ pub(super) async fn get_table_schema(
             ));
         }
 
-        let info_rows = sqlx::query(&format!(
+        let info_rows = executor.fetch_all(sqlx::query(&format!(
             "PRAGMA {catalog}.index_info({})",
             driver.quote_ident(&idx_name)
-        ))
-        .fetch_all(pool)
+        )))
         .await
         .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
 
-        let xinfo_rows = sqlx::query(&format!(
+        let xinfo_rows = executor.fetch_all(sqlx::query(&format!(
             "PRAGMA {catalog}.index_xinfo({})",
             driver.quote_ident(&idx_name)
-        ))
-        .fetch_all(pool)
+        )))
         .await
         .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
 
@@ -328,11 +345,10 @@ pub(super) async fn get_table_schema(
     indexes.sort_by(|a, b| a.name.cmp(&b.name));
 
     // Foreign keys
-    let fk_rows = sqlx::query(&format!(
+    let fk_rows = executor.fetch_all(sqlx::query(&format!(
         "PRAGMA {catalog}.foreign_key_list({})",
         driver.quote_ident(table)
-    ))
-    .fetch_all(pool)
+    )))
     .await
     .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
 
@@ -368,11 +384,10 @@ pub(super) async fn get_table_schema(
 
     let foreign_keys: Vec<ForeignKeyInfo> = fk_map.into_values().collect();
 
-    let trigger_rows = sqlx::query(&format!(
+    let trigger_rows = executor.fetch_all(sqlx::query(&format!(
         "SELECT name FROM {catalog}.sqlite_master WHERE type = 'trigger' AND tbl_name = ?"
     ))
-    .bind(table)
-    .fetch_all(pool)
+    .bind(table))
     .await
     .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
     for row in trigger_rows {
@@ -382,10 +397,9 @@ pub(super) async fn get_table_schema(
         ));
     }
 
-    let view_rows = sqlx::query(&format!(
+    let view_rows = executor.fetch_all(sqlx::query(&format!(
         "SELECT name, sql FROM {catalog}.sqlite_master WHERE type = 'view'"
-    ))
-    .fetch_all(pool)
+    )))
     .await
     .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
     for row in view_rows {
@@ -401,19 +415,17 @@ pub(super) async fn get_table_schema(
         }
     }
 
-    let table_rows = sqlx::query(&format!(
+    let table_rows = executor.fetch_all(sqlx::query(&format!(
             "SELECT name FROM {catalog}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-        ))
-        .fetch_all(pool)
+        )))
         .await
         .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
     for row in table_rows {
         let candidate: String = row.get("name");
-        let incoming_rows = sqlx::query(&format!(
+        let incoming_rows = executor.fetch_all(sqlx::query(&format!(
             "PRAGMA {catalog}.foreign_key_list({})",
             driver.quote_ident(&candidate)
-        ))
-        .fetch_all(pool)
+        )))
         .await
         .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
         if incoming_rows.iter().any(|fk| {
@@ -427,11 +439,10 @@ pub(super) async fn get_table_schema(
     }
 
     let temp_name = format!("__datazen_rebuild_{table}");
-    let temp_exists: Option<i32> = sqlx::query_scalar(&format!(
+    let temp_exists: Option<i32> = executor.fetch_optional_scalar(sqlx::query_scalar(&format!(
         "SELECT 1 FROM {catalog}.sqlite_master WHERE type = 'table' AND name = ?"
     ))
-    .bind(&temp_name)
-    .fetch_optional(pool)
+    .bind(&temp_name))
     .await
     .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
     if temp_exists.is_some() {
