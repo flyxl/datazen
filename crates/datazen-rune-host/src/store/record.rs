@@ -88,6 +88,16 @@ impl StoredConnection {
         Some(())
     }
 
+    #[cfg(unix)]
+    pub(super) fn redis_recent(&self) -> Option<&Value> {
+        self.raw.get(super::redis_recent::FIELD)
+    }
+
+    #[cfg(unix)]
+    pub(super) fn set_redis_recent(&mut self, value: Value) {
+        self.raw[super::redis_recent::FIELD] = value;
+    }
+
     pub(super) fn from_config(config: ConnectionConfig) -> Result<Self, ConnectionRepositoryError> {
         let mut raw = config_json(&config)?;
         if config.password.as_deref().is_some_and(|s| !s.is_empty()) {
@@ -103,6 +113,11 @@ impl StoredConnection {
         let before = config_json(&self.config)?;
         let after = config_json(&config)?;
         apply_changes(&mut self.raw, &before, &after);
+        // Whole-profile saves and shared import overwrite do not prove continuity.
+        // Dedicated repository rename/reorder operations do not enter this path.
+        if let Some(raw) = self.raw.as_object_mut() {
+            raw.remove("_nativeRedisRecentV1");
+        }
         if config.password.as_deref().is_some_and(|s| !s.is_empty()) {
             self.raw[FORMAT_FIELD] = PASSWORD_FORMAT.into();
         } else if let Some(raw) = self.raw.as_object_mut() {

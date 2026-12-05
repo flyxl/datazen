@@ -13,6 +13,8 @@ mod credentials;
 mod disk;
 mod driver_metadata;
 pub(crate) mod connection_rename;
+#[cfg(unix)]
+pub(crate) mod redis_recent;
 pub mod folders;
 mod record;
 pub(crate) mod saved_delete;
