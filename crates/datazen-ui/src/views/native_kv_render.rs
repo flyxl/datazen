@@ -278,7 +278,9 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
         .grow(1.0)
         .child(nav)
         .children(state.db_picker_open.then(|| database_actions(state, theme, dark)))
-        .child(if state.tools.open { tools::view(state, theme, dark) } else { detail() });
+        .child(if state.slowlog_visible {
+            super::slowlog::view(&state.pane.slowlog, theme, dark, AppState::kv_refresh_slowlog)
+        } else if state.tools.open { tools::view(state, theme, dark) } else { detail() });
     root.child(super::split::view(app, state, left, right, theme))
 }
 
@@ -371,17 +373,24 @@ fn right_section_tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El 
     let kit = crate::ui::kit::kit(dark);
     let mut tabs = row().h_full().key("native-kv-right-tab-list").role("tablist").focus_group();
     for (key, label, section) in [
-        ("native-kv-tab-details", "Key details", None),
-        ("native-kv-tab-console", "Console", Some(tools::Section::Console)),
-        ("native-kv-tab-pubsub", "Pub/Sub", Some(tools::Section::PubSub)),
-        ("native-kv-tab-monitor", "Monitor", Some(tools::Section::Monitor)),
+        ("native-kv-tab-details", "Key details", Some(None)),
+        ("native-kv-tab-console", "Console", Some(Some(tools::Section::Console))),
+        ("native-kv-tab-pubsub", "Pub/Sub", Some(Some(tools::Section::PubSub))),
+        ("native-kv-tab-monitor", "Monitor", Some(Some(tools::Section::Monitor))),
+        ("native-kv-tab-slowlog", "Slow log", None),
     ] {
-        let selected = if let Some(section) = section {
-            state.tools.open && state.tools.section == section
-        } else {
-            !state.tools.open
+        let selected = match section {
+            None => state.slowlog_visible,
+            Some(None) => !state.tools.open && !state.slowlog_visible,
+            Some(Some(section)) => state.tools.open && state.tools.section == section,
         };
-        let choose = move |s: &mut AppState, _: &mut rune::Tx| { s.kv_show_tools(section); };
+        let choose = move |s: &mut AppState, _: &mut rune::Tx| {
+            if let Some(section) = section {
+                s.kv_show_tools(section);
+            } else {
+                s.kv_show_slowlog();
+            }
+        };
         let tab = row().key(key).role("tab").label(label).focusable(true).focus_selected(selected)
             .h(40.0).px(12.0).center_y().hover(kit.c.surface_raised)
             .focus_ring(2.0, 0.0, kit.c.border_focus)

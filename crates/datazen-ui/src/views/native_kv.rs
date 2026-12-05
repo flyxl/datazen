@@ -26,6 +26,8 @@ mod folders;
 mod render;
 #[path = "native_kv_tools.rs"]
 mod tools;
+#[path = "native_kv_slowlog.rs"]
+mod slowlog;
 #[path = "native_kv_tree.rs"]
 mod tree;
 
@@ -144,6 +146,8 @@ pub(crate) struct DatabasePane {
     scan_error: Option<String>,
     detail_error: Option<String>,
     tools: tools::DatabaseToolState,
+    slowlog: slowlog::Panel,
+    slowlog_pending: Option<KvRead>,
 }
 
 impl DatabasePane {
@@ -171,6 +175,8 @@ impl DatabasePane {
             scan_error: None,
             detail_error: None,
             tools: tools::DatabaseToolState::default(),
+            slowlog: slowlog::Panel::default(),
+            slowlog_pending: None,
         }
     }
 
@@ -242,6 +248,7 @@ pub(crate) struct KvWorkbench {
     databases: Vec<u32>,
     db_picker_open: bool,
     tools: tools::ToolPanel,
+    slowlog_visible: bool,
     overview_visible: bool,
     overview_epoch: u64,
     overview_pending: Option<(u64, KvRead)>,
@@ -299,6 +306,7 @@ impl KvWorkbench {
             databases: Vec::new(),
             db_picker_open: false,
             tools: tools::ToolPanel::default(),
+            slowlog_visible: false,
             overview_visible: true,
             overview_epoch: 0,
             overview_pending: None,
@@ -392,6 +400,7 @@ impl KvWorkbench {
 
     fn replace_database_pane(&mut self, mut incoming: DatabasePane, keep_previous: bool) {
         self.retire_database_picker();
+        self.retire_slowlog();
         self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
         // Swap out once into the old lease, then move in only the new
         // database tools; connection-wide Pub/Sub inputs never move.
@@ -442,6 +451,23 @@ impl KvWorkbench {
         }
     }
 
+    fn retire_slowlog(&mut self) {
+        self.pane.slowlog_pending = None;
+        self.pane.slowlog = slowlog::Panel::default();
+        self.slowlog_visible = false;
+    }
+
+    fn start_slowlog(&mut self) -> Option<KvRead> {
+        if !self.slowlog_visible || self.overview_visible || self.pane.slowlog_pending.is_some() {
+            return None;
+        }
+        self.pane.db_index?;
+        let request = self.request(KvReadKind::SlowLog);
+        self.pane.slowlog_pending = Some(request.clone());
+        self.pane.slowlog.begin();
+        Some(request)
+    }
+
     fn next_overview(&mut self) -> Option<KvRead> {
         if !self.overview_visible
             || self.scan_request.is_some()
@@ -460,6 +486,7 @@ impl KvWorkbench {
         if self.overview_visible != visible {
             self.overview_epoch = self.overview_epoch.wrapping_add(1);
             self.retire_database_picker();
+            self.retire_slowlog();
             self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
             self.overview_visible = visible;
             self.overview_result = None;
@@ -569,6 +596,20 @@ impl KvWorkbench {
         if request.connection_id != self.connection_id
             || request.session_generation != self.session_generation
         {
+            return None;
+        }
+        if matches!(request.kind, KvReadKind::SlowLog) {
+            if self.slowlog_visible && !self.overview_visible
+                && request.db_index == self.pane.db_index
+                && self.pane.slowlog_pending.as_ref() == Some(&request)
+            {
+                self.pane.slowlog_pending = None;
+                match result {
+                    Ok(KvReply::SlowLog(entries)) => self.pane.slowlog.succeed(entries),
+                    Err(error) => self.pane.slowlog.fail(&error),
+                    _ => self.pane.slowlog.fail("Unexpected slow log response"),
+                }
+            }
             return None;
         }
         // The selected database may have changed while this exact Overview
@@ -725,6 +766,7 @@ impl AppState {
     pub(crate) fn retire_kv_database_picker(&mut self) {
         if let Some(vm) = self.native_kv.as_mut() {
             vm.retire_database_picker();
+            vm.retire_slowlog();
             // This AppState hook runs at the confirmed Workspace hide seams.
             vm.string_view_epoch = vm.string_view_epoch.wrapping_add(1);
         }
@@ -900,6 +942,30 @@ impl AppState {
         self.kv_show_tools((!already_open).then_some(tools::Section::All));
     }
 
+    fn kv_show_slowlog(&mut self) {
+        if self.connect_loading.is_some() || !self.kv_can_leave() {
+            return;
+        }
+        let Some(vm) = self.native_kv.as_mut() else { return };
+        if vm.overview_visible || vm.pane.db_index.is_none()
+            || vm.tools.request.is_some() || vm.slowlog_visible
+        {
+            return;
+        }
+        vm.retire_database_picker();
+        vm.tools.open = false;
+        vm.slowlog_visible = true;
+        self.kv_refresh_slowlog();
+    }
+
+    fn kv_refresh_slowlog(&mut self) {
+        if self.connect_loading.is_none() {
+            if let Some(request) = self.native_kv.as_mut().and_then(KvWorkbench::start_slowlog) {
+                self.dispatch_kv(request);
+            }
+        }
+    }
+
     fn kv_show_tools(&mut self, section: Option<tools::Section>) -> bool {
         if !self.kv_can_leave() {
             return false;
@@ -914,6 +980,9 @@ impl AppState {
             || section.is_some_and(|section| vm.tools.section != section)
         {
             vm.retire_database_picker();
+        }
+        if vm.slowlog_visible {
+            vm.retire_slowlog();
         }
         vm.tools.open = section.is_some();
         if let Some(section) = section {
