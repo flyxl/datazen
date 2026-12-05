@@ -398,6 +398,12 @@ enum HostJob {
         generation: u32,
         connection_id: String,
     },
+    SearchToolbarQueryHistory {
+        generation: u32,
+        // Invalid input is dropped before crossing the worker queue.
+        request: Option<datazen_ui_api::ToolbarQueryHistorySearchRequest>,
+        owner: Option<QueuedSqlOwner>,
+    },
     ReadGlobalQueryHistory {
         epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
         request: datazen_ui_api::GlobalQueryHistoryRequest,
@@ -566,6 +572,10 @@ enum HostAnswer {
     QueryHistoryRead {
         generation: u32,
         result: Result<QueryHistorySnapshot, String>,
+    },
+    ToolbarQueryHistorySearched {
+        generation: u32,
+        result: Result<datazen_ui_api::ToolbarQueryHistorySearchPage, datazen_ui_api::ToolbarQueryHistorySearchError>,
     },
     GlobalQueryHistoryRead {
         epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
@@ -737,6 +747,22 @@ impl QueuedSqlAdmission {
             }),
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn toolbar_history_session_database(
+    live: &Mutex<LiveSession>,
+    requested_connection: &str,
+    owner: Option<&QueuedSqlOwner>,
+) -> Result<Option<String>, datazen_ui_api::ToolbarQueryHistorySearchError> {
+    use datazen_ui_api::ToolbarQueryHistorySearchError::SessionChanged;
+    let owner = owner.filter(|scope| scope.connection == requested_connection)
+        .ok_or(SessionChanged)?;
+    let session = live.lock().map_err(|_| SessionChanged)?;
+    if QueuedSqlAdmission::snapshot(&session).as_ref() != Some(owner) {
+        return Err(SessionChanged);
+    }
+    Ok(session.database.clone())
 }
 
 /// An ordinary query explicitly targeted by the live editor. Carry the
@@ -1545,6 +1571,11 @@ impl LiveAdapter {
                                         generation,
                                         result: Err("The query history worker did not start.".into()),
                                     },
+                                HostJob::SearchToolbarQueryHistory { generation, .. } =>
+                                    HostAnswer::ToolbarQueryHistorySearched {
+                                        generation,
+                                        result: Err(datazen_ui_api::ToolbarQueryHistorySearchError::Unavailable),
+                                    },
                                 HostJob::ReadGlobalQueryHistory { epoch, .. } =>
                                     HostAnswer::GlobalQueryHistoryRead {
                                         epoch,
@@ -2140,6 +2171,39 @@ impl LiveAdapter {
                                 &worker_history, &connection_id, database,
                             ));
                             HostAnswer::QueryHistoryRead { generation, result }
+                        }
+                        HostJob::SearchToolbarQueryHistory { generation, request, owner } => {
+                            #[cfg(target_os = "linux")]
+                            let result = (|| {
+                                use crate::history::toolbar_search::ToolbarHistorySearch;
+                                use datazen_ui_api::ToolbarQueryHistorySearchError::{InvalidSearch, SessionChanged};
+                                let request = request.ok_or(InvalidSearch)?;
+                                let current_database = toolbar_history_session_database(
+                                    &worker_session, &request.connection_id, owner.as_ref(),
+                                )?;
+                                // The database is only a filter on cached records. Do not
+                                // hold a session guard across the read; verify ownership again.
+                                let result = worker_query_history.toolbar_history_page(&ToolbarHistorySearch {
+                                    connection_id: &request.connection_id,
+                                    scope: request.scope,
+                                    selected_database: request.selected_database.as_deref()
+                                        .or(current_database.as_deref()),
+                                    search: &request.search,
+                                });
+                                let after = toolbar_history_session_database(
+                                    &worker_session, &request.connection_id, owner.as_ref(),
+                                )?;
+                                if request.selected_database.is_none() && after != current_database {
+                                    return Err(SessionChanged);
+                                }
+                                result
+                            })();
+                            #[cfg(not(target_os = "linux"))]
+                            let result = {
+                                let _ = (request, owner);
+                                Err(datazen_ui_api::ToolbarQueryHistorySearchError::Unavailable)
+                            };
+                            HostAnswer::ToolbarQueryHistorySearched { generation, result }
                         }
                         HostJob::ReadGlobalQueryHistory { epoch, request } => {
                             let result = runtime.block_on(crate::history::read_global_query_history(
@@ -6967,6 +7031,20 @@ impl DesktopAdapter for LiveAdapter {
                 generation,
                 connection_id,
             },
+            AdapterJob::SearchToolbarQueryHistory { generation, request } => {
+                let valid = crate::history::toolbar_search::valid_search_input(
+                    &request.connection_id, &request.search,
+                );
+                let request = valid.then_some(request);
+                let owner = request.as_ref().and_then(|request| {
+                    match QueuedSqlAdmission::capture(&self.session) {
+                        QueuedSqlAdmission::ExactSql(Some(owner))
+                            if owner.connection == request.connection_id => Some(owner),
+                        _ => None,
+                    }
+                });
+                HostJob::SearchToolbarQueryHistory { generation, request, owner }
+            }
             AdapterJob::ReadGlobalQueryHistory { epoch, request } => {
                 HostJob::ReadGlobalQueryHistory { epoch, request }
             }
@@ -7208,6 +7286,9 @@ impl DesktopAdapter for LiveAdapter {
                 }
                 HostAnswer::QueryHistoryRead { generation, result } => {
                     deliveries.push(AdapterDelivery::QueryHistoryRead { generation, result });
+                }
+                HostAnswer::ToolbarQueryHistorySearched { generation, result } => {
+                    deliveries.push(AdapterDelivery::ToolbarQueryHistorySearched { generation, result });
                 }
                 HostAnswer::GlobalQueryHistoryRead { epoch, result } => {
                     deliveries.push(AdapterDelivery::GlobalQueryHistoryRead { epoch, result });

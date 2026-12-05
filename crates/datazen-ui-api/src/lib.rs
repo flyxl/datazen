@@ -4503,6 +4503,11 @@ pub enum AdapterJob {
         generation: u32,
         connection_id: String,
     },
+    /// Search retained history for the exact active SQL connection's toolbar.
+    SearchToolbarQueryHistory {
+        generation: u32,
+        request: ToolbarQueryHistorySearchRequest,
+    },
     /// Read saved history without opening/using a database session.
     ReadGlobalQueryHistory {
         epoch: GlobalQueryHistoryEpoch,
@@ -4718,6 +4723,10 @@ pub enum AdapterDelivery {
         generation: u32,
         result: Result<QueryHistorySnapshot, String>,
     },
+    ToolbarQueryHistorySearched {
+        generation: u32,
+        result: Result<ToolbarQueryHistorySearchPage, ToolbarQueryHistorySearchError>,
+    },
     GlobalQueryHistoryRead {
         epoch: GlobalQueryHistoryEpoch,
         result: Result<GlobalQueryHistoryPage, String>,
@@ -4823,6 +4832,66 @@ pub struct ToolbarQueryHistoryEntry {
     pub record: QueryHistoryRecord,
     pub execution_time_ms: u64,
     pub rows_affected: Option<u64>,
+}
+
+pub const TOOLBAR_QUERY_HISTORY_SEARCH_MAX_BYTES: usize = 512;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarQueryHistoryScope {
+    Current,
+    All,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct ToolbarQueryHistorySearchRequest {
+    pub connection_id: String,
+    pub scope: ToolbarQueryHistoryScope,
+    /// The editor's logical selected database, not a path or a driver command.
+    /// None lets the matching worker session supply its current database.
+    pub selected_database: Option<String>,
+    pub search: String,
+}
+
+// AdapterJob has a Debug implementation; don't let generic diagnostics print
+// the search text, profile ID or database selection through it.
+impl std::fmt::Debug for ToolbarQueryHistorySearchRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolbarQueryHistorySearchRequest")
+            .field("scope", &self.scope)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToolbarQueryHistoryEffectiveScope {
+    Current(String),
+    All,
+    AllBecauseCurrentAbsent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolbarQueryHistoryGroup {
+    /// None is the unknown bucket after existing label normalization.
+    pub database: Option<String>,
+    pub total: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolbarQueryHistorySearchPage {
+    pub effective_scope: ToolbarQueryHistoryEffectiveScope,
+    /// Unfiltered connection inventory, newest group first.
+    pub groups: Vec<ToolbarQueryHistoryGroup>,
+    pub connection_total: u64,
+    /// Matches in the effective scope before the page cap.
+    pub matched_total: u64,
+    pub entries: Vec<ToolbarQueryHistoryEntry>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarQueryHistorySearchError {
+    InvalidSearch,
+    SessionChanged,
+    Unavailable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
