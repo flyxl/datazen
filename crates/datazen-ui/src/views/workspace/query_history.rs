@@ -113,8 +113,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     let Some(&(index, entry)) = indexed.get(vm_entry.id.as_str()) else {
                         continue;
                     };
-                    let sql = entry.sql.clone();
-                    let preview = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let preview = entry.sql.split_whitespace().collect::<Vec<_>>().join(" ");
                     let (status_key, status) = if entry.success {
                         ("query-history-success", t("query.historyStatusSuccess"))
                     } else {
@@ -124,7 +123,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         .key(format!("query-history-entry-{index}"))
                         .role("button")
                         .focusable(true)
-                        .label(sql.clone())
+                        .label(entry.sql.clone())
                         .w_full()
                         .px(6.0)
                         .py(4.0)
@@ -140,14 +139,19 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                                     .truncate(),
                             ),
                         )
-                        .child(notice(status_key, status.to_owned()))
-                        .on_press(move |s: &mut AppState| s.open_history_statement(&sql));
+                        .child(notice(status_key, status.to_owned()));
                     if let (Some(owner), Some(connection)) =
                         (state.query_editor_viewport(), state.desktop_connection.clone())
                     {
                         let id = entry.id.clone();
                         let generation = state.query_history.generation;
-                        card = card.on_secondary_press(move |s: &mut AppState, point, _| {
+                        let (primary_owner, primary_connection, primary_id) =
+                            (owner.clone(), connection.clone(), id.clone());
+                        card = card.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            s.apply_toolbar_history(
+                                &primary_owner, &primary_connection, generation, &primary_id, tx,
+                            );
+                        }).on_secondary_press(move |s: &mut AppState, point, _| {
                             let request = HistoryMenu {
                                 owner: owner.clone(), connection: connection.clone(),
                                 generation, id: id.clone(), point,
@@ -190,22 +194,16 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
 fn select(state: &mut AppState, tx: &mut Tx, epoch: u64, copy: bool) {
     if state.query_history.row_epoch != epoch { return }
     let Some(request) = state.active_history_menu() else { return };
-    let Some(sql) = state.history_record_sql(&request.id).map(str::to_owned) else { return };
+    let (owner, connection, generation, id) =
+        (request.owner.clone(), request.connection.clone(), request.generation, request.id.clone());
     state.query_history.row_menu = None;
     if copy {
-        tx.copy(sql);
+        if let Some(sql) = state.history_record_sql(&id) {
+            tx.copy(sql.to_owned());
+        }
         return;
     }
-    if state.sql.composition().is_some() || state.native_query_selected() || state.query_loading.is_some() {
-        return;
-    }
-    if state.sql.doc() != sql {
-        state.sql.set_main_selection(0, state.sql.doc().len());
-        if sql.is_empty() { state.sql.cut_selection(); } else { state.sql.insert(&sql); }
-    }
-    state.result_focused = false;
-    state.sql.focus();
-    tx.focus("sql-editor-scroll", false);
+    state.apply_toolbar_history(&owner, &connection, generation, &id, tx);
 }
 
 /// Rune can deliver a saved dismissal after another popup has taken ownership.
@@ -218,7 +216,7 @@ fn dismiss(state: &mut AppState, epoch: u64) {
 pub(super) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state.active_history_menu() else { return };
     let epoch = state.query_history.row_epoch;
-    let can_apply = state.sql.composition().is_none() && !state.native_query_selected() && state.query_loading.is_none();
+    let can_apply = state.can_apply_toolbar_history();
     crate::views::query::query_sidebar_section::history_row_menu(request.point, can_apply,
         move |s, tx| select(s, tx, epoch, false), move |s, tx| select(s, tx, epoch, true),
         move |s: &mut AppState| dismiss(s, epoch), dark, layer);
