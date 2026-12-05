@@ -159,3 +159,34 @@ pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> boo
     }
     true
 }
+
+/// Close only the foreground, unmodified live Query. Never lend this command
+/// to another pane, a parked SQL document, or a database operation in flight.
+pub(super) fn close_pristine_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let close = Chord::new(ChordKey::Char('w')).with(ChordMod::Primary);
+    if !close.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
+        return false;
+    }
+    let Some(id) = state.tabs.selected().map(|tab| tab.id) else { return false };
+    if tx.key_repeat() || !state.has_query_shortcut_context()
+        || state.connection_dialog_open || state.import_dialog_open
+        || state.running_close_request.is_some() || state.query_database_picker_tab.is_some()
+        || state.query_database_switch.busy() || state.query_review_pending()
+        || state.native_object_search_is_current() || state.navigator_value_search_is_current()
+        || state.active_cell_preview().is_some() || state.titlebar_menu.open_menu.is_some()
+        || state.theme_toggle_open || state.native_query.is_some() || state.query_loading.is_some()
+        || !state.can_context_close_query_tab(id)
+        || state.query_database_selection().is_some_and(|(tab, ctx)| {
+            tab != id || state.desktop.native_query_transaction_open(tab, &ctx.current)
+        })
+    {
+        return true;
+    }
+    state.close_tab_with_return_focus(id, "sql-editor-scroll".to_owned());
+    if let Some(next) = state.tabs.selected() {
+        tx.focus(format!("tab-{}", next.id), tx.by_keys());
+    } else if state.navigator_value_search_session_generation.is_some() {
+        tx.focus("home-quick-new-query", tx.by_keys());
+    }
+    true
+}
