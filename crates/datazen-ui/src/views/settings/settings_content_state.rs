@@ -457,6 +457,7 @@ pub struct SettingsContentState {
     pub app_version: Option<String>,
     /// `getLogPath`'s answer — the log path input's placeholder.
     pub default_log_path: Option<String>,
+    pub(crate) native_startup_diagnostics: super::startup_diagnostics_live::Panel,
     pub(crate) native_log_level_error: Option<String>,
     pub(crate) native_logging_route: Option<Result<datazen_ui_api::types::LogLevel, ()>>,
     pub(super) format_binding_draft: Option<TextEdit>,
@@ -505,6 +506,7 @@ impl Default for SettingsContentState {
             initial_section: None,
             app_version: None,
             default_log_path: None,
+            native_startup_diagnostics: Default::default(),
             native_log_level_error: None,
             native_logging_route: None,
             format_binding_draft: None,
