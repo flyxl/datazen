@@ -20,6 +20,8 @@ use rune::{
 use crate::state_def::AppState;
 use crate::ui::field::TextField;
 
+#[path = "native_kv_loaded_marks.rs"]
+mod loaded_marks;
 #[path = "native_kv_typed_create.rs"]
 mod typed_create;
 #[path = "native_kv_overview_recent.rs"]
@@ -172,6 +174,7 @@ pub(crate) struct DatabasePane {
     cursor: u64,
     started: bool,
     scoped_scan_accepted: bool,
+    mark_scan_epoch: u64,
     first_attach_scan: Option<u64>,
     keys: Vec<KvKey>,
     seen: BTreeSet<String>,
@@ -210,6 +213,7 @@ impl DatabasePane {
             cursor: 0,
             started: false,
             scoped_scan_accepted: false,
+            mark_scan_epoch: 0,
             first_attach_scan: None,
             keys: Vec::new(),
             seen: BTreeSet::new(),
@@ -641,6 +645,7 @@ impl KvWorkbench {
     }
 
     fn scan_at(&mut self, cursor: u64) -> KvRead {
+        self.pane.mark_scan_epoch = self.pane.mark_scan_epoch.wrapping_add(1);
         self.scan_error = None;
         let request = self.request(KvReadKind::Scan {
             cursor,
@@ -689,6 +694,7 @@ impl KvWorkbench {
     }
 
     fn reset_scan(&mut self) {
+        self.pane.mark_scan_epoch = self.pane.mark_scan_epoch.wrapping_add(1);
         self.started = false;
         self.cursor = 0;
         self.keys.clear();

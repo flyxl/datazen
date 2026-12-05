@@ -85,6 +85,7 @@ pub(super) struct Search {
     pending: Option<Pending>,
     mode: Mode,
     waiting_mode: Option<(Mode, bool)>,
+    mark_mode_epoch: u64,
     draft: TextEdit,
     all_draft: TextEdit,
     run: u64,
@@ -115,7 +116,14 @@ impl Search {
         if self.mode == Mode::All { &mut self.all_draft } else { &mut self.draft }
     }
 
+    pub(super) fn mark_mode_epoch(&self) -> Option<u64> {
+        (self.mode == Mode::Key && self.waiting_mode.is_none()).then_some(self.mark_mode_epoch)
+    }
+
     fn apply_mode(&mut self, mode: Mode) {
+        if self.mode != mode {
+            self.mark_mode_epoch = self.mark_mode_epoch.wrapping_add(1);
+        }
         self.mode = mode;
         if !self.reconnect {
             self.clear_results();

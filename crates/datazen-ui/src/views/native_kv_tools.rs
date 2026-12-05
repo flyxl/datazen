@@ -126,6 +126,15 @@ impl ToolPanel {
         }
     }
 
+    pub(super) fn marked(&self) -> &std::collections::BTreeSet<String> {
+        &self.export_keys
+    }
+
+    pub(super) fn mark_loaded(&mut self, keys: Vec<String>) {
+        self.clear_marked();
+        self.export_keys.extend(keys);
+    }
+
     pub(super) fn clear_marked(&mut self) {
         self.export_keys.clear();
         self.delete_review = None;
@@ -188,6 +197,14 @@ fn terminal_submit(s: &mut AppState) {
     };
     if vm.tools.console_set_review.is_none() {
         s.kv_tool(KvTool::Console(text));
+    }
+}
+
+fn zip_export_keys(state: &KvWorkbench) -> Option<Vec<String>> {
+    if state.tools.export_keys.is_empty() {
+        state.selected.as_ref().map(|key| vec![key.clone()])
+    } else {
+        Some(state.tools.export_keys.iter().cloned().collect())
     }
 }
 
@@ -657,29 +674,27 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         }
     }
     let mut zip = row().gap(6.0).flex_wrap();
-    if let Some(key) = selected {
+    if let Some(keys) = zip_export_keys(state) {
+        let expected = state.database_tool_route();
+        let scan = state.pane.mark_scan_epoch;
         zip = zip.child(
             control(
                 "native-kv-export",
-                if panel.export_keys.is_empty() {
-                    "Export selected ZIP"
-                } else {
-                    "Export marked keys ZIP"
-                },
+                if panel.export_keys.is_empty() { "Export selected ZIP" } else { "Export marked keys ZIP" },
                 theme,
             )
             .on_press_tx(move |s: &mut AppState, tx: &mut rune::Tx| {
-                let Some(vm) = s.native_kv.as_ref() else {
+                if !s.native_kv.as_ref().is_some_and(|vm| {
+                    expected.is_some() && vm.database_tool_route() == expected
+                        && vm.pane.mark_scan_epoch == scan
+                        && zip_export_keys(vm).as_deref() == Some(keys.as_slice())
+                }) {
                     return;
-                };
-                let keys: Vec<String> = if vm.tools.export_keys.is_empty() {
-                    vec![key.clone()]
-                } else {
-                    vm.tools.export_keys.iter().cloned().collect()
-                };
+                }
                 let Some(ticket) = s.begin_kv_database_picker(super::DatabasePickerKind::Export) else {
                     return;
                 };
+                let keys = keys.clone();
                 tx.save_file(
                     rune::FileDialogOptions {
                         title: "Export selected Redis keys".into(),
@@ -688,12 +703,14 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                     }
                     .filter("Redis ZIP", &["zip"]),
                     move |s: &mut AppState, picked, _| {
-                        if s.finish_kv_database_picker(&ticket, super::DatabasePickerKind::Export) {
+                        if s.finish_kv_database_picker(&ticket, super::DatabasePickerKind::Export)
+                            && s.native_kv.as_ref().is_some_and(|vm| {
+                                vm.pane.mark_scan_epoch == scan
+                                    && zip_export_keys(vm).as_deref() == Some(keys.as_slice())
+                            })
+                        {
                             if let Ok(Some(path)) = picked {
-                                s.kv_tool(KvTool::Export {
-                                    keys: keys.clone(),
-                                    path,
-                                });
+                                s.kv_tool(KvTool::Export { keys: keys.clone(), path });
                             }
                         }
                     },
@@ -765,7 +782,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     }
     let zip = col().w_full().min_w(0.0).gap(4.0)
         .child(text("Redis ZIP tools").key(ZIP_HEADING).color(theme.text).focusable(true))
-        .children(state.selected.is_none().then(|| {
+        .children((state.selected.is_none() && panel.export_keys.is_empty()).then(|| {
             text(if state.writable {
                 "Select a key for selected export. Import does not overwrite existing keys."
             } else {
