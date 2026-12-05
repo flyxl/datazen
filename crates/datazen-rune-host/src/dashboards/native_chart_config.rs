@@ -1,0 +1,281 @@
+//! Replace only the chart display configuration of one exact retained Query
+//! widget. No workflow/connection path, execution, refresh, or query dispatch.
+use super::{native_query::DashboardQueryCapture, DashboardDocument, FileDashboardStore, WidgetRecord};
+use datazen_ui_api::{
+    native_dashboard_board_rename::Error as DiskError, ChartConfig, NativeQueryArtifact,
+    NativeDashboardQueryChartConfigOutcome as Outcome,
+    NativeDashboardQueryChartConfigRevision as Revision,
+    NativeDashboardQueryChartConfigUpdate as Update,
+    NativeDashboardQueryChartConfigUpdateError as Error,
+};
+use serde_json::value::{to_raw_value, RawValue};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashSet};
+
+const MAX_CONFIG: usize = 64 * 1024;
+
+pub(super) fn revision(row: &WidgetRecord, capture: &DashboardQueryCapture) -> Option<Revision> {
+    if row.chart_config_json.as_ref()?.len() > MAX_CONFIG { return None; }
+    let input = serde_json::to_vec(&(row, capture)).ok()?;
+    let mut hash = Sha256::new();
+    hash.update(b"datazen-native-dashboard-query-chart-config-v1");
+    hash.update(input);
+    Some(Revision::from_host_revision(format!("{:x}", hash.finalize())))
+}
+
+impl FileDashboardStore {
+    pub(crate) fn update_query_chart_config(&self, request: &Update) -> Result<Outcome, Error> {
+        let mut current = self.state.lock().map_err(|_| Error::Unavailable)?;
+        if !self.known_board_shape || !Self::catalog_is_valid(&current) {
+            return Err(Error::Unavailable);
+        }
+        let index = current.widgets.iter().position(|row| row.id == request.widget_id &&
+            row.dashboard_id == request.board_id && row.workflow_id == request.workflow_id &&
+            row.view_mode == "chart").ok_or(Error::Stale)?;
+        let capture = current.query_captures.iter().find(|link| link.board_id == request.board_id &&
+            link.widget_id == request.widget_id && link.workflow_id == request.workflow_id)
+            .ok_or(Error::Stale)?;
+        let row = &current.widgets[index];
+        let expected = revision(row, capture).ok_or(Error::Unavailable)?;
+        if expected != request.expected { return Err(Error::Stale); }
+
+        let old_json = row.chart_config_json.as_deref().ok_or(Error::Unavailable)?;
+        let old: ChartConfig = serde_json::from_str(old_json).map_err(|_| Error::Unavailable)?;
+        let changed = old != request.config;
+        // A no-op still checks against the real existing file. It never opens
+        // for writing or stages a replacement.
+        let (original, raw, permissions) = self.rename_disk_snapshot(changed).map_err(disk_error)?;
+        let mut disk = verified_document(&raw, &current)?;
+        if !changed { return Ok(Outcome::Unchanged { revision: expected }); }
+
+        validate_config(&old, &request.config, capture.displayed_source())?;
+        let new_json = update_config_json(old_json, &old, &request.config)?;
+        let updated_at = chrono::Utc::now().to_rfc3339();
+        let widget_array = disk.get("widgets").ok_or(Error::Unavailable)?;
+        let mut widgets: Vec<Box<RawValue>> = serde_json::from_str(widget_array.get())
+            .map_err(|_| Error::Unavailable)?;
+        let raw_widget = widgets.get_mut(index).ok_or(Error::Stale)?;
+        let mut fields = raw_fields(raw_widget.get()).map_err(|_| Error::Unavailable)?;
+        fields.insert("chartConfigJson".into(), to_raw_value(&new_json).map_err(|_| Error::InvalidConfig)?);
+        fields.insert("updatedAt".into(), to_raw_value(&updated_at).map_err(|_| Error::Unavailable)?);
+        *raw_widget = to_raw_value(&fields).map_err(|_| Error::Unavailable)?;
+        disk.insert("widgets".into(), to_raw_value(&widgets).map_err(|_| Error::Unavailable)?);
+
+        let mut candidate_row = row.clone();
+        candidate_row.chart_config_json = Some(new_json);
+        candidate_row.updated_at = updated_at;
+        let next = revision(&candidate_row, capture).ok_or(Error::InvalidConfig)?;
+        // Same audited guarded temporary replacement as board rename. It
+        // rechecks the exact bytes/permissions and, on Unix, held inode.
+        self.publish_renamed_document(&original, &raw, &permissions, &disk).map_err(disk_error)?;
+        current.widgets[index] = candidate_row;
+        Ok(Outcome::Updated { revision: next })
+    }
+}
+
+fn disk_error(error: DiskError) -> Error {
+    match error {
+        DiskError::CatalogChanged => Error::Stale,
+        DiskError::PersistFailed => Error::PersistFailed,
+        _ => Error::Unavailable,
+    }
+}
+
+fn verified_document(raw: &[u8], expected: &DashboardDocument)
+    -> Result<BTreeMap<String, Box<RawValue>>, Error>
+{
+    let text = std::str::from_utf8(raw).map_err(|_| Error::Unavailable)?;
+    let fields = raw_fields(text).map_err(|_| Error::Unavailable)?;
+    if !super::known_dashboard_document(text, false) { return Err(Error::Unavailable); }
+    // Compare the known catalog projection, never use it to rewrite disk.
+    // Adjacent known/opaque widget fields, captures, and other raw values
+    // remain exactly from the fresh source file.
+    let parsed: DashboardDocument = serde_json::from_str(text).map_err(|_| Error::Unavailable)?;
+    let before = serde_json::to_value(expected).map_err(|_| Error::Unavailable)?;
+    if serde_json::to_value(parsed).map_err(|_| Error::Unavailable)? != before {
+        return Err(Error::Stale);
+    }
+    Ok(fields)
+}
+
+fn validate_config(old: &ChartConfig, next: &ChartConfig, source: &NativeQueryArtifact)
+    -> Result<(), Error>
+{
+    // Time-axis display extensions aren't part of these controls.
+    if old.time_domain != next.time_domain || old.time_ticks != next.time_ticks ||
+        next.y_axes.len() > 128 || next.color_scheme.is_empty() || next.color_scheme.len() > 64 ||
+        next.color_scheme.chars().any(char::is_control)
+    { return Err(Error::InvalidConfig); }
+    let columns = source.columns.iter().map(String::as_str).collect::<HashSet<_>>();
+    if next.x_axis.as_deref().into_iter().chain(next.group_by.as_deref()).any(|axis| !columns.contains(axis)) {
+        return Err(Error::InvalidConfig);
+    }
+    let mut axes = HashSet::new();
+    if next.y_axes.iter().any(|axis| !columns.contains(axis.as_str()) || !axes.insert(axis)) {
+        return Err(Error::InvalidConfig);
+    }
+    Ok(())
+}
+
+fn update_config_json(raw: &str, old: &ChartConfig, config: &ChartConfig) -> Result<String, Error> {
+    let mut fields = raw_fields(raw).map_err(|_| Error::Unavailable)?;
+    let old = serde_json::to_value(old).map_err(|_| Error::InvalidConfig)?;
+    let next = serde_json::to_value(config).map_err(|_| Error::InvalidConfig)?;
+    let values = next.as_object().ok_or(Error::InvalidConfig)?;
+    for key in ["chartType", "xAxis", "yAxes", "groupBy", "aggregation", "sortBy",
+        "showLegend", "showGrid", "showValues", "colorScheme"] {
+        if old.get(key) != values.get(key) {
+            let value = values.get(key).ok_or(Error::InvalidConfig)?;
+            fields.insert(key.to_owned(), to_raw_value(value).map_err(|_| Error::InvalidConfig)?);
+        }
+    }
+    let next = serde_json::to_string(&fields).map_err(|_| Error::InvalidConfig)?;
+    if next.len() > MAX_CONFIG { return Err(Error::InvalidConfig); }
+    Ok(next)
+}
+
+// Keep each value opaque, but never allow two names to resolve ambiguously
+// at a level where this operation selects or replaces a member.
+fn raw_fields(text: &str) -> Result<BTreeMap<String, Box<RawValue>>, serde_json::Error> {
+    use serde::{de::{Error as _, MapAccess, Visitor}, Deserializer};
+    struct RawFields;
+    impl<'de> Visitor<'de> for RawFields {
+        type Value = BTreeMap<String, Box<RawValue>>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an object with distinct fields")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, mut members: M) -> Result<Self::Value, M::Error> {
+            let mut fields = BTreeMap::new();
+            while let Some((key, value)) = members.next_entry()? {
+                if fields.insert(key, value).is_some() { return Err(M::Error::custom("duplicate member")); }
+            }
+            Ok(fields)
+        }
+    }
+    let mut deserializer = serde_json::Deserializer::from_str(text);
+    let fields = deserializer.deserialize_map(RawFields)?;
+    deserializer.end()?;
+    Ok(fields)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::{ChartType, NativeDashboardQueryRefresh};
+    use serde_json::{json, Value};
+    use std::{fs, path::PathBuf};
+
+    fn source(name: &str) -> NativeQueryArtifact {
+        NativeQueryArtifact {
+            execution_id: format!("execution-{name}"), artifact_id: format!("artifact-{name}"),
+            statement_index: 0, columns: vec!["category".into(), "amount".into()],
+            row_count: 2, writable_keys: vec![],
+        }
+    }
+
+    fn fixture(opaque: bool) -> (tempfile::TempDir, PathBuf, FileDashboardStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dashboards.json");
+        let board = super::super::dashboard_rules::dashboard_to_record(
+            &super::super::empty_dashboard("board", "Chart fixture")
+        );
+        let mut widgets = Vec::new();
+        let mut captures = Vec::new();
+        for id in ["widget", "neighbor"] {
+            let mut config = serde_json::to_value(ChartConfig {
+                x_axis: Some("category".into()), y_axes: vec!["amount".into()],
+                ..ChartConfig::default()
+            }).unwrap();
+            if opaque { config["futureOption"] = json!({"detail": [1, "keep"]}); }
+            let mut row = serde_json::to_value(WidgetRecord {
+                id: id.into(), dashboard_id: "board".into(), title: "Shared title".into(),
+                workflow_id: format!("flow-{id}"), view_mode: "chart".into(),
+                chart_config_json: Some(serde_json::to_string(&config).unwrap()),
+                layout_x: 0, layout_y: 0, layout_w: 2, layout_h: 2,
+                refresh_mode: "manual".into(), refresh_sec: None, alert_json: None, enabled: true,
+                sort_order: if id == "widget" { 0 } else { 1 },
+                created_at: "created".into(), updated_at: "before".into(),
+            }).unwrap();
+            if opaque { row["unknownWidgetField"] = json!(["keep", id]); }
+            widgets.push(row);
+            captures.push(json!({ "boardId":"board", "widgetId":id,
+                "workflowId":format!("flow-{id}"), "source":source(id),
+                "refreshBinding":"a".repeat(64) }));
+        }
+        // Older legitimate representation has an explicit empty capture
+        // category. This chart write must not normalize it away.
+        let mut document = json!({"dashboards":[board], "widgets":widgets, "query_captures":captures});
+        if opaque { document["workflow_captures"] = json!([]); }
+        fs::write(&path, serde_json::to_vec_pretty(&document).unwrap()).unwrap();
+        let store = FileDashboardStore::open(&path).unwrap();
+        (dir, path, store)
+    }
+
+    fn proposal(store: &FileDashboardStore, id: &str) -> Update {
+        let workflow_id = format!("flow-{id}");
+        let (_, config, revision) = store.query_chart("board", id, &workflow_id).unwrap();
+        Update { board_id: "board".into(), widget_id: id.into(), workflow_id,
+            expected: revision.unwrap(), config }
+    }
+
+    #[test]
+    fn config_saves_only_owned_chart_and_preserves_opaque_catalog() {
+        let (_dir, path, store) = fixture(true);
+        let before = fs::read(&path).unwrap();
+        let mut req = proposal(&store, "widget");
+        let other = proposal(&store, "neighbor");
+        assert_eq!(store.update_query_chart_config(&req), Ok(Outcome::Unchanged { revision: req.expected.clone() }));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        req.config.chart_type = ChartType::Line;
+        let receipt = store.update_query_chart_config(&req).unwrap();
+        let Outcome::Updated { revision } = receipt else { panic!("no chart replacement"); };
+        assert_ne!(revision, req.expected);
+        let updated = fs::read(&path).unwrap();
+        let old: Value = serde_json::from_slice(&before).unwrap();
+        let new: Value = serde_json::from_slice(&updated).unwrap();
+        for key in ["dashboards", "query_captures", "workflow_captures"] {
+            assert_eq!(old[key], new[key]);
+        }
+        assert_eq!(new["widgets"][1], old["widgets"][1]);
+        let before_raw = raw_fields(std::str::from_utf8(&before).unwrap()).unwrap();
+        let after_raw = raw_fields(std::str::from_utf8(&updated).unwrap()).unwrap();
+        let before_widgets: Vec<Box<RawValue>> = serde_json::from_str(before_raw["widgets"].get()).unwrap();
+        let after_widgets: Vec<Box<RawValue>> = serde_json::from_str(after_raw["widgets"].get()).unwrap();
+        assert_eq!(before_widgets[1].get(), after_widgets[1].get());
+        assert_eq!(new["widgets"][0]["unknownWidgetField"], old["widgets"][0]["unknownWidgetField"]);
+        assert_eq!(new["widgets"][0]["createdAt"], old["widgets"][0]["createdAt"]);
+        let before_config: Value = serde_json::from_str(old["widgets"][0]["chartConfigJson"].as_str().unwrap()).unwrap();
+        let after_config: Value = serde_json::from_str(new["widgets"][0]["chartConfigJson"].as_str().unwrap()).unwrap();
+        assert_eq!(before_config["futureOption"], after_config["futureOption"]);
+        assert_eq!(after_config["chartType"], "line");
+        assert_eq!(proposal(&store, "neighbor").expected, other.expected);
+        let reopened = FileDashboardStore::open(&path).unwrap();
+        assert_eq!(proposal(&reopened, "widget").config, req.config);
+        assert_eq!(proposal(&reopened, "widget").expected, revision);
+        assert_eq!(store.update_query_chart_config(&req), Err(Error::Stale));
+        assert_eq!(fs::read(&path).unwrap(), updated);
+    }
+
+    #[test]
+    fn config_rejects_same_widget_stale_after_capture_refresh_and_bad_axis() {
+        let (_dir, path, store) = fixture(false);
+        let mut req = proposal(&store, "widget");
+        let before = fs::read(&path).unwrap();
+        let mut wrong_target = proposal(&store, "neighbor");
+        wrong_target.expected = req.expected.clone();
+        assert_eq!(store.update_query_chart_config(&wrong_target), Err(Error::Stale));
+        req.config.x_axis = Some("not-in-retained-output".into());
+        assert_eq!(store.update_query_chart_config(&req), Err(Error::InvalidConfig));
+        assert_eq!(fs::read(&path).unwrap(), before);
+
+        let update = NativeDashboardQueryRefresh { epoch: 1, board_id: req.board_id.clone(),
+            widget_id: req.widget_id.clone(), workflow_id: req.workflow_id.clone() };
+        let previous = store.query_refresh_record(&update).unwrap();
+        store.update_query_refresh(&update, &previous, source("refreshed"), "b".repeat(64)).unwrap();
+        let after_refresh = fs::read(&path).unwrap();
+        req.config.x_axis = Some("category".into());
+        req.config.chart_type = ChartType::Area;
+        assert_eq!(store.update_query_chart_config(&req), Err(Error::Stale));
+        assert_eq!(fs::read(&path).unwrap(), after_refresh);
+    }
+}

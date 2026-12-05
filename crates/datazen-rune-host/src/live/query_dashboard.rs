@@ -14,6 +14,7 @@ use datazen::execution::{application::ConnectionUseCases as _, ExecutionState};
 use datazen::shared::id::ExecutionId;
 use datazen_ui_api::{
     ChartConfig, NativeDashboardCaptureError, NativeDashboardQueryChart,
+    NativeDashboardQueryChartConfigRevision,
     NativeDashboardQueryRefresh, NativeQueryArtifact,
     NativeWorkflowDashboardBindError, NativeWorkflowDashboardBinding,
     NativeWorkflowDashboardTarget,
@@ -31,7 +32,8 @@ const READ_INTERVAL: Duration = Duration::from_secs(5);
 
 type ChartResult = Result<Arc<NativeDashboardQueryChart>, NativeDashboardCaptureError>;
 struct CachedChart {
-    artifact_id: String,
+    source: NativeQueryArtifact,
+    config_revision: Option<NativeDashboardQueryChartConfigRevision>,
     updated: Instant,
     chart: ChartResult,
 }
@@ -52,6 +54,12 @@ impl QueryDashboard {
                 sources.pop_front();
             }
             sources.push_back((source.clone(), Arc::from(sql)));
+        }
+    }
+
+    pub(super) fn forget_chart(&self, widget: &str) {
+        if let Ok(mut cache) = self.charts.lock() {
+            cache.remove(widget);
         }
     }
 
@@ -131,7 +139,8 @@ impl LiveAdapter {
         widget: &str,
         workflow: &str,
     ) -> ChartResult {
-        let (source, config) = self.dashboard_store.query_chart(board, widget, workflow)?;
+        let (source, config, config_revision) =
+            self.dashboard_store.query_chart(board, widget, workflow)?;
         let mut cache = self
             .query_dashboard
             .charts
@@ -139,7 +148,8 @@ impl LiveAdapter {
             .map_err(|_| NativeDashboardCaptureError::Unavailable)?;
         if let Some(entry) = cache
             .get(widget)
-            .filter(|entry| entry.artifact_id == source.artifact_id && entry.updated.elapsed() < READ_INTERVAL)
+            .filter(|entry| entry.source == source &&
+                entry.config_revision == config_revision && entry.updated.elapsed() < READ_INTERVAL)
         {
             return entry.chart.clone();
         }
@@ -150,7 +160,9 @@ impl LiveAdapter {
                 &source,
                 CHART_ROWS,
             ))
-            .map(|table| Arc::new(NativeDashboardQueryChart { config, table }))
+            .map(|table| Arc::new(NativeDashboardQueryChart {
+                config, table, config_revision: config_revision.clone(),
+            }))
             .map_err(capture_error);
         if cache.len() >= MAX_QUERY_SOURCES && !cache.contains_key(widget) {
             cache.clear();
@@ -158,7 +170,8 @@ impl LiveAdapter {
         cache.insert(
             widget.to_owned(),
             CachedChart {
-                artifact_id: source.artifact_id,
+                source,
+                config_revision,
                 updated: Instant::now(),
                 chart: chart.clone(),
             },

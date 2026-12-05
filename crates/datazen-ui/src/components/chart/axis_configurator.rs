@@ -269,6 +269,7 @@ pub struct AxisConfigurator<'a, S: 'static> {
     config: &'a ChartConfig,
     recommendation: Option<&'a AxisRecommendation>,
     collapsed: bool,
+    collapsible: bool,
     on_collapsed: Option<CollapsedFn<S>>,
     on_change: Option<ChangeFn<S>>,
     select_open: Option<OpenFn<S>>,
@@ -287,6 +288,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             config,
             recommendation,
             collapsed: false,
+            collapsible: true,
             on_collapsed: None,
             on_change: None,
             select_open: None,
@@ -297,6 +299,13 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
     /// React's local `collapsed` state at build time.
     pub fn collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = collapsed;
+        self
+    }
+
+    /// The expanded Dashboard keeps the configuration column visible.
+    pub(crate) fn fixed_open(mut self) -> Self {
+        self.collapsible = false;
+        self.collapsed = false;
         self
     }
 
@@ -332,7 +341,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
-        let collapsed = self.collapsed;
+        let collapsed = self.collapsible && self.collapsed;
         let toggle_action = {
             let cb = self.on_collapsed.clone();
             Some(Rc::new(move |s: &mut S| {
@@ -368,13 +377,13 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                     .grow(1.0)
                     .truncate(),
             )
-            .child(icon_button(
+            .children(self.collapsible.then(|| icon_button(
                 "chart-axis-config-collapse",
                 &ICON_CHEVRON_DOWN,
                 t("chart.configPanel").to_owned(),
                 dark,
                 toggle_action,
-            ));
+            )));
 
         let mut body = col().key("chart-axis-config-body").w_full().gap(12.0).padding(12.0);
 

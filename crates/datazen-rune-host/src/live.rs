@@ -8434,6 +8434,19 @@ impl DesktopAdapter for LiveAdapter {
         self.attach_query_dashboard(target, source, title, config)
     }
 
+    fn update_native_dashboard_query_chart_config(
+        &mut self,
+        request: datazen_ui_api::NativeDashboardQueryChartConfigUpdate,
+    ) -> Result<datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
+        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError>
+    {
+        let outcome = self.dashboard_store.update_query_chart_config(&request)?;
+        if matches!(outcome, datazen_ui_api::NativeDashboardQueryChartConfigOutcome::Updated { .. }) {
+            self.query_dashboard.forget_chart(&request.widget_id);
+        }
+        Ok(outcome)
+    }
+
     fn read_native_dashboard_query_chart(
         &self,
         board_id: &str,

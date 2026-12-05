@@ -11,6 +11,7 @@
 //! multi-tenant hosts; this store ignores it — the adapter only ever passes
 //! the one scope.
 
+mod native_chart_config;
 mod native_delete;
 mod native_query;
 #[cfg(target_os = "linux")]
@@ -531,7 +532,7 @@ impl FileDashboardStore {
     }
 
     fn publish_renamed_document(
-        &self, original: &std::fs::File, raw: &[u8], metadata: &std::fs::Metadata, document: &serde_json::Value,
+        &self, original: &std::fs::File, raw: &[u8], metadata: &std::fs::Metadata, document: &impl serde::Serialize,
     ) -> Result<(), datazen_ui_api::native_dashboard_board_rename::Error> {
         use datazen_ui_api::native_dashboard_board_rename::Error;
 

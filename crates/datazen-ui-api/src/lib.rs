@@ -2260,6 +2260,47 @@ pub struct NativeDashboardQueryRefresh {
 pub struct NativeDashboardQueryChart {
     pub config: ChartConfig,
     pub table: dashboard_types::NativeWorkflowDashboardTable,
+    /// Exact config and artifact lease for explicit edits; absence never
+    /// prevents rendering the captured chart.
+    pub config_revision: Option<NativeDashboardQueryChartConfigRevision>,
+}
+
+/// Opaque host observation of one existing retained Query chart. It is not
+/// proof of a new query, a refresh, or the right to mutate another widget.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NativeDashboardQueryChartConfigRevision(String);
+
+impl NativeDashboardQueryChartConfigRevision {
+    #[doc(hidden)]
+    pub fn from_host_revision(value: String) -> Self { Self(value) }
+}
+
+impl std::fmt::Debug for NativeDashboardQueryChartConfigRevision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NativeDashboardQueryChartConfigRevision(..)")
+    }
+}
+
+pub struct NativeDashboardQueryChartConfigUpdate {
+    pub board_id: String,
+    pub widget_id: String,
+    pub workflow_id: String,
+    pub expected: NativeDashboardQueryChartConfigRevision,
+    pub config: ChartConfig,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeDashboardQueryChartConfigOutcome {
+    Updated { revision: NativeDashboardQueryChartConfigRevision },
+    Unchanged { revision: NativeDashboardQueryChartConfigRevision },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeDashboardQueryChartConfigUpdateError {
+    Unavailable,
+    Stale,
+    InvalidConfig,
+    PersistFailed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -4150,6 +4191,13 @@ pub trait DesktopAdapter {
         _config: ChartConfig,
     ) -> Result<NativeWorkflowDashboardBinding, NativeWorkflowDashboardBindError> {
         Err(NativeWorkflowDashboardBindError::Unsupported)
+    }
+
+    fn update_native_dashboard_query_chart_config(
+        &mut self,
+        _request: NativeDashboardQueryChartConfigUpdate,
+    ) -> Result<NativeDashboardQueryChartConfigOutcome, NativeDashboardQueryChartConfigUpdateError> {
+        Err(NativeDashboardQueryChartConfigUpdateError::Unavailable)
     }
 
     fn read_native_dashboard_query_chart(
