@@ -1671,7 +1671,8 @@ pub use query_error_chat_prompt::{
     QUERY_ERROR_CHAT_PROMPT_GAP, QUERY_ERROR_CHAT_PROMPT_SURFACE,
 };
 pub use query_execution_risk::{
-    assess_execution_risk, host_guard_would_block, ExecutionRiskDecision, ExecutionRiskMode,
+    assess_classified_execution_risk, assess_execution_risk, host_guard_would_block,
+    ExecutionRiskDecision, ExecutionRiskMode,
     HardBlockReason, HostGuardMode, QUERY_EXECUTION_RISK_GAP,
 };
 pub use use_query_builder_contribution::{
