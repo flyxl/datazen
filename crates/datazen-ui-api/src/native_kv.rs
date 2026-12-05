@@ -32,6 +32,8 @@ pub enum KvReadKind {
         persistent: bool,
     },
     MemberScan { key: String, kind: KvMemberKind, cursor: u64, pattern: String },
+    /// Read-only exact UTF-8 Hash field scan, tied to one owned detail.
+    HashScan { key: String, cursor: u64, pattern: String },
     Folder {
         prefix: String,
         cursor: u64,
@@ -62,6 +64,7 @@ pub enum KvReadKind {
 pub enum KvReply {
     Page(KvPage),
     MemberScan(KvMemberPage),
+    HashScan(KvHashPage),
     Folder(KvFolderPage),
     Detail(KvDetail),
     ListPage(KvListPage),
@@ -287,10 +290,25 @@ pub struct KvListPage {
     pub has_next: bool,
 }
 
+/// Complete accepted HSCAN bucket, with exact UTF-8 field/value pairs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct KvHashPage {
+    pub cursor: u64,
+    pub rows: Vec<(String, String)>,
+}
+
+impl std::fmt::Debug for KvHashPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KvHashPage").field("rows", &self.rows.len()).finish_non_exhaustive()
+    }
+}
+
 /// Bounded display-only rows from a single collection preview, not a total
 /// or a source of exact data for edits. Cell text may be clipped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KvCollectionPreview {
+    /// Bounded display only; partial means more rows than this preview.
+    Hash { rows: Vec<(String, String)>, partial: bool },
     /// (zero-based index, value)
     List(Vec<(usize, String)>),
     Set(Vec<String>),

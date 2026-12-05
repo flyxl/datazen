@@ -16,6 +16,8 @@ use super::LiveSession;
 
 #[path = "native_kv_collections.rs"]
 mod collections;
+#[path = "native_kv_hash.rs"]
+mod hash;
 #[path = "native_kv_members.rs"]
 mod members;
 #[path = "native_kv_slowlog.rs"]
@@ -283,6 +285,20 @@ pub(super) async fn read(
             page.cluster = cluster;
             Ok(KvReply::Page(page))
         }
+        KvReadKind::HashScan { key, cursor, pattern } => {
+            if request.db_index != Some(db) {
+                return Err("Open a Redis database before browsing Hash fields.".into());
+            }
+            let result = hash::scan(driver.as_ref(), &handle, db, key, *cursor, pattern).await;
+            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            if session.connection.as_deref() != Some(request.connection_id.as_str())
+                || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
+                || !session.kv_state.databases.contains(&db)
+            {
+                return Err("This Redis database is no longer active.".into());
+            }
+            result.map(KvReply::HashScan)
+        }
         KvReadKind::MemberScan { key, kind, cursor, pattern } => {
             if request.db_index != Some(db) {
                 return Err("Open a Redis database before browsing members.".into());
@@ -488,25 +504,11 @@ async fn detail(
                 KvCollectionEdit::HashAdd,
                 String::new(),
             ));
-            let data = call(
-                driver,
-                handle,
-                "hash_scan",
-                json!({ "dbIndex": db, "key": key, "cursor": 0, "count": 16 }),
-            )
-            .await?;
-            let rows = data["entries"]
-                .as_array()
-                .ok_or("Redis returned invalid hash entries.")?;
-            hash_fields = rows
-                .iter()
-                .take(16)
-                .filter_map(|row| {
-                    let field = row["field"].as_str()?;
-                    let value = row["value"].as_str()?;
-                    (editable(field) && editable(value))
-                        .then(|| (field.to_owned(), value.to_owned()))
-                })
+            let page = hash::scan(driver, handle, db, key, 0, "").await?;
+            collection_preview = Some(hash::preview(&page));
+            hash_fields = page.rows.iter().take(16)
+                .filter(|(field, value)| editable(field) && editable(value))
+                .cloned()
                 .collect();
             for (field, previous) in &hash_fields {
                 collection_edits.push((
@@ -518,21 +520,8 @@ async fn detail(
                     String::new(),
                 ));
             }
-            let mut lines: Vec<String> = rows
-                .iter()
-                .take(16)
-                .map(|entry| {
-                    format!(
-                        "{}: {}",
-                        clip(&entry["field"].to_string()),
-                        clip(&entry["value"].to_string())
-                    )
-                })
-                .collect();
-            if rows.len() > 16 || data["cursor"].as_u64().is_some_and(|n| n != 0) {
-                lines.push("Partial hash preview.".into());
-            }
-            clip(&lines.join("\n"))
+            // Display is typed; exact original values remain separate for CAS.
+            String::new()
         }
         "list" | "set" | "zset" | "stream" | "ReJSON-RL" => {
             let (data, edits, typed, has_next) =
