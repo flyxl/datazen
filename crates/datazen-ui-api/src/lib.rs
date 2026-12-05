@@ -13,6 +13,7 @@ pub mod native_connection_folders;
 pub mod native_dashboard_board_create;
 mod native_mcp_inventory;
 pub mod native_navigator_objects;
+pub mod native_dashboard_board_rename;
 mod native_saved_tunnels;
 mod native_startup_diagnostics;
 pub use native_startup_diagnostics::{
@@ -4070,6 +4071,19 @@ pub trait DesktopAdapter {
         &self,
     ) -> Result<Vec<NativeDashboardBoard>, NativeDashboardCatalogError> {
         Err(NativeDashboardCatalogError::Unsupported)
+    }
+
+    /// A cache-only affordance; exact board and disk are checked on rename.
+    fn supports_native_dashboard_board_rename(&self) -> bool {
+        false
+    }
+
+    /// Rename only the selected persisted board, never creating one.
+    fn rename_native_dashboard_board(
+        &mut self,
+        _request: native_dashboard_board_rename::Request,
+    ) -> Result<native_dashboard_board_rename::Outcome, native_dashboard_board_rename::Error> {
+        Err(native_dashboard_board_rename::Error::Unavailable)
     }
 
     /// Resolve an existing board by its exact persisted ID. A missing ID is

@@ -8338,6 +8338,17 @@ impl DesktopAdapter for LiveAdapter {
         self.dashboard_store.list_native_dashboard_boards()
     }
 
+    fn supports_native_dashboard_board_rename(&self) -> bool {
+        self.dashboard_store.supports_native_board_rename()
+    }
+
+    fn rename_native_dashboard_board(
+        &mut self,
+        request: datazen_ui_api::native_dashboard_board_rename::Request,
+    ) -> Result<datazen_ui_api::native_dashboard_board_rename::Outcome, datazen_ui_api::native_dashboard_board_rename::Error> {
+        self.dashboard_store.rename_native_board(request)
+    }
+
     fn resolve_native_dashboard_board(
         &self,
         id: &str,
