@@ -393,6 +393,107 @@ impl FileDashboardStore {
         Ok(Some(NativeDashboardReadback { board, widgets }))
     }
 
+    pub(crate) fn supports_native_board_rename(&self) -> bool {
+        self.known_board_shape && self.state.lock().is_ok_and(|document| {
+            !document.dashboards.is_empty() && Self::catalog_is_valid(&document)
+        })
+    }
+
+    pub(crate) fn rename_native_board(
+        &self,
+        request: datazen_ui_api::native_dashboard_board_rename::Request,
+    ) -> Result<datazen_ui_api::native_dashboard_board_rename::Outcome, datazen_ui_api::native_dashboard_board_rename::Error> {
+        use datazen_ui_api::native_dashboard_board_rename::{Error, Outcome, MAX_NAME_BYTES};
+
+        let name = request.name.trim();
+        if request.name.len() > MAX_NAME_BYTES || name.is_empty() || request.name.chars().any(char::is_control) {
+            return Err(Error::InvalidName);
+        }
+        if !self.known_board_shape {
+            return Err(Error::InvalidCatalog);
+        }
+        let mut current = self.state.lock().map_err(|_| Error::Unavailable)?;
+        if !Self::catalog_is_valid(&current) {
+            return Err(Error::InvalidCatalog);
+        }
+        let Some(index) = current.dashboards.iter().position(|row| {
+            row.id == request.expected.id && row.name == request.expected.name
+        }) else {
+            return Err(Error::CatalogChanged);
+        };
+        if name == request.expected.name {
+            // An unchanged request must still verify the authoritative disk
+            // snapshot without staging or touching permissions.
+            self.check_unchanged_board_document(&current)?;
+            return Ok(Outcome::Unchanged(request.expected));
+        }
+
+        let mut candidate = current.clone();
+        let row = &mut candidate.dashboards[index];
+        row.name = name.to_owned();
+        row.updated_at = chrono::Utc::now().to_rfc3339();
+        let identity = NativeDashboardBoard { id: row.id.clone(), name: row.name.clone() };
+        self.publish_workflow_binding(&current, &candidate).map_err(|error| {
+            match error {
+                NativeWorkflowDashboardBindError::CatalogChanged => Error::CatalogChanged,
+                NativeWorkflowDashboardBindError::InvalidCatalog => Error::InvalidCatalog,
+                _ => Error::PersistFailed,
+            }
+        })?;
+        *current = candidate;
+        Ok(Outcome::Renamed(identity))
+    }
+
+    fn check_unchanged_board_document(
+        &self, expected: &DashboardDocument,
+    ) -> Result<(), datazen_ui_api::native_dashboard_board_rename::Error> {
+        use datazen_ui_api::native_dashboard_board_rename::Error;
+
+        let metadata = std::fs::symlink_metadata(&self.path).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound { Error::CatalogChanged }
+            else { Error::PersistFailed }
+        })?;
+        if !metadata.is_file() {
+            return Err(Error::InvalidCatalog);
+        }
+        #[cfg(unix)]
+        let original = {
+            use rustix::fs::{open, Mode, OFlags};
+            let fd = open(&self.path, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty())
+                .map_err(|error| match error {
+                    rustix::io::Errno::NOENT => Error::CatalogChanged,
+                    rustix::io::Errno::LOOP => Error::InvalidCatalog,
+                    _ => Error::PersistFailed,
+                })?;
+            std::fs::File::from(fd)
+        };
+        #[cfg(not(unix))]
+        let original = std::fs::File::open(&self.path).map_err(|_| Error::PersistFailed)?;
+        let opened = original.metadata().map_err(|_| Error::PersistFailed)?;
+        if !opened.is_file() {
+            return Err(Error::InvalidCatalog);
+        }
+        let disk = serde_json::from_reader::<_, serde_json::Value>(&original).map_err(|_| Error::InvalidCatalog)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let named = std::fs::symlink_metadata(&self.path).map_err(|_| Error::CatalogChanged)?;
+            if !named.is_file() || opened.nlink() != 1 {
+                return Err(Error::InvalidCatalog);
+            }
+            if (metadata.dev(), metadata.ino()) != (opened.dev(), opened.ino())
+                || (named.dev(), named.ino()) != (opened.dev(), opened.ino())
+            {
+                return Err(Error::CatalogChanged);
+            }
+        }
+        let expected = serde_json::to_value(expected).map_err(|_| Error::InvalidCatalog)?;
+        if disk != expected {
+            return Err(Error::CatalogChanged);
+        }
+        Ok(())
+    }
+
     pub(crate) fn has_exact_capture(
         &self, board_id: &str, widget_id: &str, workflow_id: &str, run_id: &str,
     ) -> Result<bool, NativeDashboardCatalogError> {
@@ -1295,6 +1396,100 @@ mod native_dashboard_board_create_tests {
         let reopened = FileDashboardStore::open(&path).unwrap();
         assert_eq!(reopened.create_native_board(request(&first, "Panel")), Err(Error::InvalidCatalog));
         assert_eq!(std::fs::read(&path).unwrap(), unknown);
+    }
+}
+
+#[cfg(test)]
+mod native_dashboard_board_rename_tests {
+    use super::*;
+    use datazen_ui_api::native_dashboard_board_rename::{Error, Outcome, Request, MAX_NAME_BYTES};
+
+    fn expected(id: &str, name: &str) -> NativeDashboardBoard {
+        NativeDashboardBoard { id: id.into(), name: name.into() }
+    }
+
+    fn rename(store: &FileDashboardStore, expected: &NativeDashboardBoard, new: &str) -> Result<Outcome, Error> {
+        store.rename_native_board(Request { expected: expected.clone(), name: new.into() })
+    }
+
+    #[test]
+    fn updates_only_exact_name_and_timestamp_preserving_widgets_captures_and_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dashboards.json");
+        let mut a = empty_dashboard(DEFAULT_DASHBOARD_ID, "Prior");
+        a.created_at = "2000-01-01T00:00:00Z".into();
+        a.updated_at = "2001-01-01T00:00:00Z".into();
+        a.refresh_paused = true;
+        a.enabled = false;
+        let b = empty_dashboard("other", "Same");
+        let widget = visible_workflow_widget(&a, "fixture-flow", "Report".into(), ViewMode::Table, None);
+        let before = DashboardDocument {
+            dashboards: vec![dashboard_rules::dashboard_to_record(&a), dashboard_rules::dashboard_to_record(&b)],
+            widgets: vec![dashboard_rules::widget_to_record(&widget, &a.id, 0)],
+            workflow_captures: vec![DashboardWorkflowCapture {
+                board_id: a.id.clone(), widget_id: widget.id, workflow_id: "fixture-flow".into(), run_id: "fixture-run".into(),
+            }],
+            query_captures: Vec::new(),
+        };
+        let prior = serde_json::to_value(&before).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&prior).unwrap()).unwrap();
+        let store = FileDashboardStore::open(&path).unwrap();
+        assert!(store.supports_native_board_rename());
+        assert_eq!(rename(&store, &expected(&a.id, "Prior"), " Same "), Ok(Outcome::Renamed(expected(&a.id, "Same"))));
+        let mut written: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(written["dashboards"][0]["name"], "Same");
+        assert_ne!(written["dashboards"][0]["updatedAt"], prior["dashboards"][0]["updatedAt"]);
+        written["dashboards"][0]["name"] = prior["dashboards"][0]["name"].clone();
+        written["dashboards"][0]["updatedAt"] = prior["dashboards"][0]["updatedAt"].clone();
+        assert_eq!(written, prior);
+        let reopened = FileDashboardStore::open(&path).unwrap();
+        assert_eq!(reopened.list_native_dashboard_boards().unwrap(), vec![expected(&a.id, "Same"), expected(&b.id, "Same")]);
+    }
+
+    #[test]
+    fn singleton_same_name_rechecks_disk_but_never_writes_and_bad_input_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dashboards.json");
+        let store = FileDashboardStore::open(&path).unwrap();
+        assert!(!store.supports_native_board_rename());
+        let board = store.create_first_board("Original").unwrap();
+        assert!(store.supports_native_board_rename());
+        let prior = std::fs::read(&path).unwrap();
+        assert_eq!(rename(&store, &board, "  Original  "), Ok(Outcome::Unchanged(board.clone())));
+        for invalid in ["  ".to_owned(), "name\n".to_owned(), "é".repeat(MAX_NAME_BYTES)] {
+            assert_eq!(rename(&store, &board, &invalid), Err(Error::InvalidName));
+        }
+        assert_eq!(rename(&store, &expected("missing", "Original"), "Replacement"), Err(Error::CatalogChanged));
+        assert_eq!(rename(&store, &expected(&board.id, "Old"), "Replacement"), Err(Error::CatalogChanged));
+        assert_eq!(std::fs::read(&path).unwrap(), prior);
+        assert_eq!(store.native_board().unwrap(), Some(board.clone()));
+
+        let mut drift: serde_json::Value = serde_json::from_slice(&prior).unwrap();
+        drift["dashboards"][0]["enabled"] = serde_json::json!(false);
+        let drift = serde_json::to_vec(&drift).unwrap();
+        std::fs::write(&path, &drift).unwrap();
+        assert_eq!(rename(&store, &board, "Original"), Err(Error::CatalogChanged));
+        assert_eq!(rename(&store, &board, "Replacement"), Err(Error::CatalogChanged));
+        assert_eq!(std::fs::read(&path).unwrap(), drift);
+
+        let mut unknown: serde_json::Value = serde_json::from_slice(&prior).unwrap();
+        unknown["futureAuthority"] = serde_json::json!(["keep"]);
+        let unknown = serde_json::to_vec(&unknown).unwrap();
+        std::fs::write(&path, &unknown).unwrap();
+        let other = FileDashboardStore::open(&path).unwrap();
+        assert!(!other.supports_native_board_rename());
+        assert_eq!(rename(&other, &board, "Replacement"), Err(Error::InvalidCatalog));
+        assert_eq!(std::fs::read(&path).unwrap(), unknown);
+
+        let mut duplicate: serde_json::Value = serde_json::from_slice(&prior).unwrap();
+        let rows = duplicate["dashboards"].as_array_mut().unwrap();
+        rows.push(rows[0].clone());
+        let duplicate = serde_json::to_vec(&duplicate).unwrap();
+        std::fs::write(&path, &duplicate).unwrap();
+        let other = FileDashboardStore::open(&path).unwrap();
+        assert!(!other.supports_native_board_rename());
+        assert_eq!(rename(&other, &board, "Replacement"), Err(Error::InvalidCatalog));
+        assert_eq!(std::fs::read(&path).unwrap(), duplicate);
     }
 }
 
