@@ -13690,7 +13690,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted conditional; capture without running 本轮准确阻塞：Cloud Linux Light960/1440 实际 Rune Home→New Query→Run 在隔离合成 SQLite 的无 WHERE UPDATE 上未出现审核，Run 即执行； fixture guard 停止，未点击任何批准，未使用用户数据。不得标验收通过；先核对真实执行入口，再验证取消/无写入。",
+      "notes": "Mounted conditional; capture without running 本轮准确阻塞：Cloud Linux Light960/1440 实际 Rune Home→New Query→Run 在隔离合成 SQLite 的无 WHERE UPDATE 上未出现审核，Run 即执行； fixture guard 停止，未点击任何批准，未使用用户数据。不得标验收通过；先核对真实执行入口，再验证取消/无写入。 安全接线（451e0b0）：真实受保护 SQLite 合成夹具 Light960/1440 点 Run 和键盘选择实际打开审核，只审核精确选中 UPDATE；Esc 和物理取消恢复工具栏/编辑器焦点，未执行批准，文件和行未改。明确开启和未设置 Safe Mode 均硬拦截。5 项 spy/设置单测精确一次性和失效保护，无真实 SQL；限 Native SQLite 单语句，不声明其他引擎/脚本。对照 React 512×290，Native 560×368；badge、具体 finding、Copy SQL 仍待并用真实语义，未整项验收。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
@@ -13740,7 +13740,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted conditional",
+      "notes": "Mounted conditional 固定 React 真实 QueryPanel Light960/1440 的 Run→未结束事务提示在合成拒绝发送的传输中正常，Cancel/Esc 无执行并恢复焦点；Native 真实只读 SQLite 同选区受单语句限制，无 R29 弹窗，文件不变。当前工作表不保证物理事务连接，不能用未经跟踪的 BEGIN 作为安全继续；不扩大脚本或宣称整项通过。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
