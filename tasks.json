@@ -13690,7 +13690,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted conditional; capture without running"
+      "notes": "Mounted conditional; capture without running",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "query-danger-approval-light",
+          "scope": "Cloud Linux 浅色，使用隔离合成 SQLite 及固定 React 对照真实危险 SQL 审核、取消、焦点和无写入；不执行审核中的 SQL。"
+        }
+      }
     },
     {
       "id": "R28",
@@ -13733,7 +13740,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted conditional"
+      "notes": "Mounted conditional",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "query-open-transaction-light",
+          "scope": "Cloud Linux 浅色，用真实隔离合成 SQLite 与固定 React 对照现有未关闭事务确认、取消和焦点；无用户数据或真实写入。"
+        }
+      }
     },
     {
       "id": "R30",
