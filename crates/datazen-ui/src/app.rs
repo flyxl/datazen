@@ -167,6 +167,7 @@ pub(crate) fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
         || crate::views::navigator::native_monitor::confirmation_active(state)
         || crate::views::navigator::native_batch_export::active(state)
         || state.native_query_favorite_active()
+        || state.query_safety_notice_active()
         || crate::views::navigator::folder_live::blocks_keys(state)
         || state.query_editor_tabs.context_point.is_some()
         || state.active_history_menu().is_some()
