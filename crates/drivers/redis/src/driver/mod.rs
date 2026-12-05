@@ -3,6 +3,7 @@
 mod database;
 pub(crate) mod session;
 mod typed_create;
+mod zip_pattern;
 
 use datazen_driver_api::*;
 use std::collections::HashMap;

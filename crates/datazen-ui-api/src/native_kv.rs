@@ -31,6 +31,8 @@ pub enum KvReadKind {
         key_type: RedisKeyType,
         persistent: bool,
     },
+    /// One standalone, names-only SCAN MATCH round, scoped to an attached DB.
+    ZipPatternPage { pattern: String, cursor: u64 },
     MemberScan { key: String, kind: KvMemberKind, cursor: u64, pattern: String },
     /// Read-only exact UTF-8 Hash field scan, tied to one owned detail.
     HashScan { key: String, cursor: u64, pattern: String },
@@ -68,6 +70,7 @@ pub enum KvReadKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KvReply {
     Page(KvPage),
+    ZipPatternPage(KvZipPatternPage),
     MemberScan(KvMemberPage),
     HashScan(KvHashPage),
     Folder(KvFolderPage),
@@ -298,6 +301,25 @@ pub struct KvSlowLogEntry {
     pub duration_us: u64,
     pub command: String,
     pub client_addr: Option<String>,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KvZipPatternPage {
+    pub next_cursor: u64,
+    pub keys: Vec<String>,
+    /// The page exceeded a hard bound. A zero cursor is not completion in this state.
+    pub overflow: bool,
+}
+
+impl std::fmt::Debug for KvZipPatternPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KvZipPatternPage")
+            .field("next_cursor", &self.next_cursor)
+            .field("key_count", &self.keys.len())
+            .field("overflow", &self.overflow)
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
