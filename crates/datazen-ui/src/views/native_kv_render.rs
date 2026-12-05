@@ -263,96 +263,12 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
 
     let detail = || right_detail(state, theme, dark);
 
-    let mut picker = row()
-        .w_full()
-        .gap(6.0)
-        .flex_wrap()
-        .key("native-kv-db-options");
-    if state.db_picker_open {
-        for &db in &state.databases {
-            picker = picker.child(
-                control(
-                    &format!("native-kv-choose-db-{db}"),
-                    &format!(
-                        "DB {db}{}",
-                        if state.db_index == Some(db) {
-                            " (current)"
-                        } else {
-                            ""
-                        }
-                    ),
-                    theme,
-                )
-                .on_press(move |s: &mut AppState| s.kv_choose_db(db)),
-            );
-        }
-    }
     let nav = right_section_tabs(state, theme, dark);
-    let connection_header = row().w_full().gap(12.0).center_y();
-    let connection_header = if console {
-        connection_header.flex_wrap()
-    } else {
-        connection_header
-    };
     let root = col()
         .key("native-redis-workbench")
         .w_full()
         .h_full()
-        .px(16.0)
-        .py(12.0)
-        .gap(10.0)
-        .color(theme.text)
-        .child(
-            connection_header
-                .child(
-                    text(format!(
-                        "Redis · DB {}{}",
-                        state.db_index.unwrap_or(0),
-                        if state.writable { "" } else { " · Read only" }
-                    ))
-                    .key("native-kv-context")
-                    .font(type_::TITLE)
-                    .color(theme.text),
-                )
-                .child(control("native-kv-db-picker", "Choose DB", theme).on_press(
-                    |s: &mut AppState| {
-                        if let Some(vm) = s.native_kv.as_mut() {
-                            vm.db_picker_open = !vm.db_picker_open;
-                        }
-                    },
-                ))
-                .child(
-                    control("native-kv-db-prev", "Previous DB", theme)
-                        .on_press(|s: &mut AppState| s.kv_switch_db(-1)),
-                )
-                .child(
-                    control("native-kv-db-next", "Next DB", theme)
-                        .on_press(|s: &mut AppState| s.kv_switch_db(1)),
-                )
-                .child(
-                    control(
-                        "native-kv-tool-toggle",
-                        if state.tools.open {
-                            "Key details"
-                        } else {
-                            "Redis tools"
-                        },
-                        theme,
-                    )
-                    .on_press(AppState::kv_toggle_tools),
-                )
-                .child(
-                    control("native-kv-disconnect", "Disconnect", theme).on_press(
-                        |s: &mut AppState| {
-                            if !s.kv_can_leave() {
-                                return;
-                            }
-                            s.disconnect();
-                            s.active = crate::types::Section::Connections;
-                        },
-                    ),
-                ),
-        );
+        .color(theme.text);
     // Keep the shared right column header outside each body scroll. The
     // Console reuses its existing bottom-pinned input and output viewport.
     let right = col()
@@ -361,8 +277,94 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
         .min_h(0.0)
         .grow(1.0)
         .child(nav)
+        .children(state.db_picker_open.then(|| database_actions(state, theme, dark)))
         .child(if state.tools.open { tools::view(state, theme, dark) } else { detail() });
-    root.child(picker).child(super::split::view(app, state, left, right, theme))
+    root.child(super::split::view(app, state, left, right, theme))
+}
+
+const DB_ACTIONS: &str = "native-kv-db-picker";
+
+fn close_database_actions(s: &mut AppState, tx: &mut rune::Tx) {
+    if let Some(vm) = s.native_kv.as_mut() {
+        vm.db_picker_open = false;
+        tx.focus(DB_ACTIONS, tx.by_keys());
+    }
+}
+
+fn database_action(
+    key: &str,
+    label: &str,
+    theme: tok::Theme,
+    action: impl Fn(&mut AppState, &mut rune::Tx) + Copy + 'static,
+) -> El {
+    control(key, label, theme)
+        .on_press_tx(action)
+        .on_key({
+            let key = key.to_owned();
+            move |s: &mut AppState, event, tx| {
+                if tx.focused() != Some(key.as_str()) || event.mods != rune::Mods::default() {
+                    return false;
+                }
+                match event.key {
+                    rune::Key::Enter => {
+                        if !tx.key_repeat() { action(s, tx); }
+                    }
+                    rune::Key::Escape => {
+                        if !tx.key_repeat() { close_database_actions(s, tx); }
+                    }
+                    _ => return false,
+                }
+                true
+            }
+        })
+}
+
+fn database_actions(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
+    let kit = crate::ui::kit::kit(dark);
+    let toolbar = row().w_full().gap(4.0).flex_wrap()
+        .child(database_action("native-kv-db-prev", "Previous DB", theme, |s, tx| {
+            s.kv_switch_db(-1);
+            close_database_actions(s, tx);
+        }))
+        .child(database_action("native-kv-db-next", "Next DB", theme, |s, tx| {
+            s.kv_switch_db(1);
+            close_database_actions(s, tx);
+        }))
+        .child(database_action("native-kv-tool-toggle", if state.tools.open {
+            "Key details"
+        } else {
+            "Redis tools"
+        }, theme, |s, tx| {
+            s.kv_toggle_tools();
+            close_database_actions(s, tx);
+        }))
+        .child(database_action("native-kv-disconnect", "Disconnect", theme, |s, _| {
+            if s.kv_can_leave() {
+                s.disconnect();
+                s.active = crate::types::Section::Connections;
+            }
+        }));
+    let mut picker = row().w_full().gap(4.0).flex_wrap().key("native-kv-db-options");
+    for &db in &state.databases {
+        let label = if state.db_index == Some(db) {
+            format!("DB {db} (current)")
+        } else {
+            format!("DB {db}")
+        };
+        picker = picker.child(database_action(
+            &format!("native-kv-choose-db-{db}"), &label, theme, move |s, tx| {
+                s.kv_choose_db(db);
+                close_database_actions(s, tx);
+            },
+        ));
+    }
+    col().key("native-kv-db-actions").w_full().min_w(0.0).gap(6.0).padding(8.0)
+        .max_h(160.0).scroll(rune::ScrollSpec { stick_bottom: false })
+        .fill(kit.c.layer_01)
+        .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
+        .child(toolbar)
+        .child(text("Choose DB").font(type_::LABEL))
+        .child(picker)
 }
 
 fn right_section_tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
@@ -399,11 +401,30 @@ fn right_section_tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El 
             }
         },
     );
+    let context = format!("DB {}{}", state.db_index.unwrap_or(0),
+        if state.writable { "" } else { " · Read only" });
+    let disclosure_label = format!("{context} {}", if state.db_picker_open { "▴" } else { "▾" });
+    let disclosure = database_action(DB_ACTIONS, &disclosure_label, theme, |s, tx| {
+        if let Some(vm) = s.native_kv.as_mut() {
+            if vm.db_picker_open {
+                close_database_actions(s, tx);
+            } else {
+                vm.db_picker_open = true;
+                tx.focus("native-kv-db-prev", tx.by_keys());
+            }
+        }
+    })
+    .focus_selected(state.db_picker_open)
+    .label(format!("{context}, {} database actions",
+        if state.db_picker_open { "hide" } else { "show" }))
+    .help("Database actions");
     row().key("native-kv-section-tabs").w_full().min_w(0.0).h(40.0).shrink()
+        .center_y().gap(4.0)
         .fill(kit.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
-        .scroll_x()
-        .child(row().h_full().center_y().gap(8.0).child(tabs).child(overview))
+        .child(row().h_full().min_w(0.0).grow(1.0).scroll_x()
+            .child(row().h_full().center_y().gap(8.0).child(tabs).child(overview)))
+        .child(disclosure)
 }
 
 fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
