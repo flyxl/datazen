@@ -20,15 +20,23 @@ enum Mode {
     Json,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Decode {
+    #[default]
+    None,
+    Base64,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     owner: u64,
     mode: Mode,
+    decode: Decode,
 }
 
 impl State {
     pub(super) fn new(owner: u64) -> Self {
-        Self { owner, mode: Mode::Text }
+        Self { owner, mode: Mode::Text, decode: Decode::None }
     }
 }
 
@@ -40,8 +48,8 @@ struct Route {
 }
 
 impl Route {
-    fn set(&self, vm: &mut KvWorkbench, mode: Mode) {
-        if vm.connection_id == self.connection
+    fn matches(&self, vm: &KvWorkbench) -> bool {
+        vm.connection_id == self.connection
             && vm.session_generation == self.generation
             && vm.string_view.owner == self.owner
             && self.owner != 0
@@ -52,8 +60,17 @@ impl Route {
             && vm.detail_error.is_none()
             && vm.selected.is_some()
             && vm.detail.as_ref().is_some_and(|v| v.key_type.eq_ignore_ascii_case("string"))
-        {
+    }
+
+    fn set(&self, vm: &mut KvWorkbench, mode: Mode) {
+        if self.matches(vm) {
             vm.string_view.mode = mode;
+        }
+    }
+
+    fn set_decode(&self, vm: &mut KvWorkbench, decode: Decode) {
+        if self.matches(vm) {
+            vm.string_view.decode = decode;
         }
     }
 }
@@ -67,6 +84,23 @@ fn complete_bytes(raw: Option<&KvStringHex>) -> Result<&[u8], &'static str> {
         return Err("The raw Redis String snapshot is inconsistent.");
     }
     Ok(&raw.bytes)
+}
+
+fn decode_base64(raw: Option<&KvStringHex>) -> Result<Vec<u8>, &'static str> {
+    let stored = complete_bytes(raw)?;
+    // Decode literal stored bytes; do not strip whitespace or use a lossy
+    // conversion. The existing complete-snapshot cap also bounds this output.
+    STANDARD.decode(stored).map_err(|_| "Stored bytes are not valid standard Base64.")
+}
+
+fn format_bytes(mode: Mode, bytes: &[u8]) -> Result<String, &'static str> {
+    match mode {
+        Mode::Text => std::str::from_utf8(bytes).map(str::to_owned)
+            .map_err(|_| "Decoded bytes are not valid UTF-8. Choose Hex or Base64 view."),
+        Mode::Base64 => Ok(STANDARD.encode(bytes)),
+        Mode::Json => pretty_json(bytes),
+        Mode::Hex => unreachable!("Hex is a binary view"),
+    }
 }
 
 fn json_within_depth(value: &Value, budget: usize) -> bool {
@@ -102,7 +136,27 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
         owner: vm.string_view.owner,
     };
     let kit = crate::ui::kit::kit(dark);
-    let mut modes = row().role("tablist").focus_group().w_full().flex_wrap().gap(4.0);
+    let mut decoders = row().role("tablist").label("Decode").focus_group().w_full().flex_wrap().gap(4.0);
+    for (key, label, decode) in [
+        ("native-kv-string-decode-none", "None", Decode::None),
+        ("native-kv-string-decode-base64", "Base64", Decode::Base64),
+    ] {
+        let r = route.clone();
+        let mut button = control(key, label, theme).role("tab")
+            .focus_selected(decode == vm.string_view.decode);
+        if decode == vm.string_view.decode {
+            button = button.border(1.0, kit.c.border_focus);
+        }
+        let activate = move |s: &mut AppState, _: &mut rune::Tx| {
+            if let Some(active) = s.native_kv.as_mut() {
+                r.set_decode(active, decode);
+            }
+        };
+        decoders = decoders.child(crate::ui::dialog::focused_enter(
+            button.on_press_tx(activate.clone()), key.to_owned(), activate,
+        ));
+    }
+    let mut modes = row().role("tablist").label("View").focus_group().w_full().flex_wrap().gap(4.0);
     for (key, label, mode) in [
         ("native-kv-string-text", "Text", Mode::Text),
         ("native-kv-string-hex", "Hex", Mode::Hex),
@@ -121,13 +175,37 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
         };
         modes = modes.child(crate::ui::dialog::focused_enter(button.on_press_tx(activate.clone()), key.to_owned(), activate));
     }
-    let body = col().w_full().min_w(0.0).gap(4.0).child(modes);
+    let body = col().w_full().min_w(0.0).gap(4.0)
+        .child(text("Decode").color(kit.c.text_base)).child(decoders)
+        .child(text("View").color(kit.c.text_base)).child(modes);
+    if vm.string_view.decode == Decode::Base64 {
+        let unavailable = |reason: &'static str| {
+            text(reason).key("native-kv-string-decode-error").color(kit.c.text_base).wrap()
+        };
+        if !vm.lease_confirmed {
+            return body.child(unavailable("This Redis session is no longer connected."));
+        }
+        let decoded = match decode_base64(detail.string_hex.as_ref()) {
+            Ok(bytes) => bytes,
+            Err(reason) => return body.child(unavailable(reason)),
+        };
+        let body = body.child(text("Base64-decoded preview · read only")
+            .key("native-kv-string-decode-caption").color(kit.c.text_muted).wrap());
+        if vm.string_view.mode == Mode::Hex {
+            return render_hex(body, &decoded, decoded.len(), kit.c.text_base, dark);
+        }
+        return match format_bytes(vm.string_view.mode, &decoded) {
+            Ok(rendered) => body.child(text(rendered).key("native-kv-string-decoded-value")
+                .color(kit.c.text_base).wrap_anywhere().shrink()),
+            Err(reason) => body.child(unavailable(reason)),
+        };
+    }
     if vm.string_view.mode == Mode::Text {
         return body.child(text(detail.preview.clone()).key("native-kv-value").color(theme.text));
     }
     if matches!(vm.string_view.mode, Mode::Base64 | Mode::Json) {
         let unavailable = |reason: &'static str| {
-            text(reason).key("native-kv-string-format-unavailable").wrap()
+            text(reason).key("native-kv-string-format-unavailable").color(kit.c.text_base).wrap()
         };
         if !vm.lease_confirmed {
             return body.child(unavailable("This Redis session is no longer connected."));
@@ -136,24 +214,24 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
             Ok(bytes) => bytes,
             Err(reason) => return body.child(unavailable(reason)),
         };
-        let (caption, rendered) = if vm.string_view.mode == Mode::Base64 {
-            ("Base64 encoding of the stored bytes", Ok(STANDARD.encode(bytes)))
+        let caption = if vm.string_view.mode == Mode::Base64 {
+            "Base64 encoding of the stored bytes"
         } else {
-            ("Formatted JSON from the stored bytes", pretty_json(bytes))
+            "Formatted JSON from the stored bytes"
         };
-        let rendered = match rendered {
+        let rendered = match format_bytes(vm.string_view.mode, bytes) {
             Ok(value) => value,
             Err(reason) => return body.child(unavailable(reason)),
         };
         return body
-            .child(text(caption).key("native-kv-string-format-caption").wrap())
+            .child(text(caption).key("native-kv-string-format-caption").color(kit.c.text_muted).wrap())
             .child(text(rendered)
                 .key("native-kv-string-format-value")
                 .color(theme.text)
                 .wrap_anywhere()
                 .shrink());
     }
-    let unavailable = |reason: &str| text(reason.to_owned()).key("native-kv-string-hex-unavailable").wrap();
+    let unavailable = |reason: &str| text(reason.to_owned()).key("native-kv-string-hex-unavailable").color(kit.c.text_base).wrap();
     if !vm.lease_confirmed {
         return body.child(unavailable("Hex unavailable: this Redis session is no longer connected."));
     }
@@ -164,13 +242,18 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
     if shown != raw.byte_len.min(256) {
         return body.child(unavailable("Hex unavailable: the raw byte snapshot is inconsistent."));
     }
-    let count = if shown < raw.byte_len {
-        format!("Showing {shown} of {} bytes", raw.byte_len)
+    render_hex(body, &raw.bytes, raw.byte_len, kit.c.text_base, dark)
+}
+
+fn render_hex(body: El, bytes: &[u8], byte_len: usize, ink: rune::Color, dark: bool) -> El {
+    let shown = bytes.len();
+    let count = if shown < byte_len {
+        format!("Showing {shown} of {byte_len} bytes")
     } else {
         format!("{shown} bytes")
     };
-    body.child(text(count).key("native-kv-string-byte-count"))
-        .child(BinaryViewer::new("native-kv-string-dump", &raw.bytes)
+    body.child(text(count).key("native-kv-string-byte-count").color(ink))
+        .child(BinaryViewer::new("native-kv-string-dump", bytes)
             .height((shown.div_ceil(16) as f32 * 24.0 + 20.0).clamp(32.0, 300.0))
             .build(dark))
 }
@@ -191,18 +274,26 @@ mod tests {
             string_hex: None, string_edit: None, hash_fields: vec![], list_has_next: false, collection_preview: None, collection_edits: vec![],
         };
         route.set(&mut vm, Mode::Base64);
+        route.set_decode(&mut vm, Decode::Base64);
         assert_eq!(vm.string_view.mode, Mode::Text);
+        assert_eq!(vm.string_view.decode, Decode::None);
         vm.receive(req, Ok(KvReply::Detail(value.clone())));
+        route.set_decode(&mut vm, Decode::Base64);
+        assert_eq!(vm.string_view.mode, Mode::Text);
+        assert_eq!(vm.string_view.decode, Decode::Base64);
         for mode in [Mode::Hex, Mode::Base64, Mode::Json] {
             route.set(&mut vm, mode);
             assert_eq!(vm.string_view.mode, mode);
+            assert_eq!(vm.string_view.decode, Decode::Base64);
         }
         assert!(!vm.writable);
         assert_eq!(vm.detail.as_ref().unwrap().preview, "summary only");
         let next = vm.select("same".into());
         vm.receive(next, Ok(KvReply::Detail(value)));
         route.set(&mut vm, Mode::Json);
+        route.set_decode(&mut vm, Decode::Base64);
         assert_eq!(vm.string_view.mode, Mode::Text);
+        assert_eq!(vm.string_view.decode, Decode::None);
         assert_eq!(vm.selected.as_deref(), Some("same"));
     }
 
@@ -215,6 +306,35 @@ mod tests {
         assert!(complete_bytes(Some(&KvStringHex::from_bytes(&[0; 257]))).is_err());
         assert!(complete_bytes(Some(&KvStringHex { bytes: vec![0], byte_len: 2 })).is_err());
         assert!(complete_bytes(None).is_err());
+    }
+
+    #[test]
+    fn base64_decode_precedes_view_projection() {
+        let stored = KvStringHex::from_bytes(b"eyJ4IjoxfQ==");
+        let decoded = decode_base64(Some(&stored)).unwrap();
+        assert_eq!(format_bytes(Mode::Text, &decoded), Ok(r#"{"x":1}"#.into()));
+        assert_eq!(format_bytes(Mode::Json, &decoded), Ok("{\n  \"x\": 1\n}".into()));
+        assert_eq!(format_bytes(Mode::Base64, &decoded), Ok("eyJ4IjoxfQ==".into()));
+        assert!(format_bytes(Mode::Json, &stored.bytes).is_err());
+        assert_ne!(format_bytes(Mode::Base64, &stored.bytes).unwrap(), "eyJ4IjoxfQ==");
+    }
+
+    #[test]
+    fn base64_decode_refuses_malformed_or_incomplete_input_but_keeps_binary() {
+        let binary = KvStringHex::from_bytes(b"AP8=");
+        let decoded = decode_base64(Some(&binary)).unwrap();
+        assert_eq!(decoded, [0, 255]);
+        assert!(format_bytes(Mode::Text, &decoded).is_err());
+        assert_eq!(format_bytes(Mode::Base64, &decoded), Ok("AP8=".into()));
+        for bytes in [b"AP8!".as_slice(), b" AP8=", b"AP8", b"AP8=\n"] {
+            assert!(decode_base64(Some(&KvStringHex::from_bytes(bytes))).is_err());
+        }
+        let too_large = KvStringHex::from_bytes(&[b'A'; 260]);
+        assert!(decode_base64(Some(&too_large)).is_err());
+        let inconsistent = KvStringHex { bytes: b"AP8=".to_vec(), byte_len: 8 };
+        assert!(decode_base64(Some(&inconsistent)).is_err());
+        assert!(decode_base64(None).is_err());
+        assert!(decode_base64(Some(&KvStringHex::from_bytes(&[]))).unwrap().is_empty());
     }
 
     #[test]
