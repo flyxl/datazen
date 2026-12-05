@@ -286,6 +286,10 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     let clear_history = history_clear_surface(state).is_some();
     let (title, message) = if clear_history {
         (t("workflows.history.clear").to_owned(), t("workflows.history.clearConfirm").to_owned())
+    } else if is_standalone_workflow_delete(state) {
+        // Event dispatch can run outside the window's render-language scope.
+        // Resolve these builtin strings here, alongside Cancel and Confirm.
+        (t("workflows.delete").to_owned(), t("workflows.deleteConfirm").to_owned())
     } else {
         state.workflow_confirm_request.as_ref()
             .map(|request| (request.title.clone(), request.message.clone()))
