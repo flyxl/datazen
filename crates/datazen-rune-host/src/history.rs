@@ -151,7 +151,7 @@ pub(crate) fn query_retention_error(error: HistoryError) -> datazen_ui_api::nati
 pub(crate) use query_history_disk::QueryRetentionReview;
 #[cfg(target_os = "linux")]
 pub(crate) use query_history_disk::toolbar_clear_review::{
-    ToolbarHistoryClearReview, ToolbarHistoryClearScope,
+    ToolbarHistoryClearCommitError, ToolbarHistoryClearReview, ToolbarHistoryClearScope,
 };
 
 impl FileQueryHistory {

@@ -243,6 +243,17 @@ fn anchored_transaction<T>(
     change: impl FnOnce(&File, &mut Vec<Row>) -> Result<(T, bool)>,
     before_commit: impl FnOnce() -> Result<()>,
 ) -> Result<Committed<T>> {
+    anchored_transaction_with_revision(
+        path, reviewed_parent, |dir, _, rows| change(dir, rows), before_commit,
+    )
+}
+
+fn anchored_transaction_with_revision<T, Authorization>(
+    path: &Path,
+    reviewed_parent: Option<&File>,
+    change: impl FnOnce(&File, Option<Revision>, &mut Vec<Row>) -> Result<(T, bool)>,
+    before_commit: impl FnOnce() -> Result<Authorization>,
+) -> Result<Committed<T>> {
     let dir = directory(path)?.ok_or_else(|| err(IO))?;
     let name = named(path)?;
     if let Some(reviewed) = reviewed_parent {
@@ -263,7 +274,7 @@ fn anchored_transaction<T>(
         }
         None => (None, Vec::new()),
     };
-    let (value, changed) = change(&dir, &mut rows)?;
+    let (value, changed) = change(&dir, before, &mut rows)?;
     exact(&dir, name, before)?;
     if !changed { return Ok((value, None)); }
     let len = rows.iter().try_fold(2 + rows.len().saturating_sub(1), |n, row|
@@ -291,8 +302,10 @@ fn anchored_transaction<T>(
         if (old_parent.dev(), old_parent.ino()) != (next_parent.dev(), next_parent.ino()) {
             return Err(err(STALE));
         }
-        before_commit()?;
-        renameat(&dir, stage, &dir, name).map_err(|_| err(IO))
+        let authorization = before_commit()?;
+        let renamed = renameat(&dir, stage, &dir, name).map_err(|_| err(IO));
+        drop(authorization);
+        renamed
     })();
     if commit.is_err() && owns_stage() { let _ = unlinkat(&dir, stage, AtFlags::empty()); }
     commit?;
