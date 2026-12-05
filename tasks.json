@@ -65,6 +65,23 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-4139873-settings-general-readonly-locale-observer-scoped": {
+      "exactTask": "SET.general",
+      "statusScope": "linux_additive_readonly_snapshot_observer_only",
+      "candidateProductCommit": "41398733e32ad3efc31ea5383eaf19636062ad35",
+      "coreTestCommit": "f2246b3a613e65cf4078e83dac16fca4a5c0922c",
+      "environment": "Cloud Linux，隔离合成语言包和配置，真实 Native LiveAdapter 定向测试。",
+      "verification": "核心只读快照 4/4；精确宿主 3/3，验证两个独立适配器仅显式刷新各自缓存、同标签替换／过期配置拒绝，以及无效或缺乏权威依据时清除缓存、不改写设置。",
+      "scope": "无默认调用方、UI、监听器或语言激活；仅验证已覆盖的拒绝条件，不证明更强的文件竞争保证或整项通过。"
+    },
+    "linux-4139873-query-sqlite-retained-readonly-prepare-scoped": {
+      "exactTask": "QUERY.run",
+      "statusScope": "linked_sqlite_test_only_retained_main_prepare",
+      "candidateTestCommit": "41398733e32ad3efc31ea5383eaf19636062ad35",
+      "environment": "Cloud Linux，隔离合成 SQLite，真实链接驱动。",
+      "verification": "1/1：在保留的同一个物理只读 main 连接上仅预备常量 SELECT 42，从未 step。",
+      "scope": "仅测试，不代表查询执行、authorizer、取消、跨功能等价性或整项通过。"
+    },
     "linux-0cd67d0-settings-general-opt-in-render-light-scoped": {
       "exactTask": "SET.general",
       "statusScope": "linux_native_explicit_feature_only_safe_locale_labels",
@@ -12424,6 +12441,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-4139873-query-sqlite-retained-readonly-prepare-scoped",
         "linux-c170d4d-query-largest-model-no-dispatch-scoped",
         "linux-18fb4c8-query-linked-sqlite-framing-scoped",
         "linux-74eab58-query-whitespace-context-run-light-scoped",
@@ -12741,6 +12759,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-4139873-settings-general-readonly-locale-observer-scoped",
         "linux-0cd67d0-settings-general-opt-in-render-light-scoped",
         "linux-a4f2b5a-settings-general-checked-catalog-light-scoped",
         "linux-74eab58-settings-general-nonactive-removal-light-scoped",
