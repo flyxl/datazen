@@ -24,6 +24,22 @@ pub(super) fn view(state: &KvWorkbench, theme: tok::Theme) -> Option<El> {
             control(key, label, theme).on_press_tx(open.clone()), key.to_owned(), open,
         ));
     }
+    // Opening the existing ZIP controls is navigation only. The real controls
+    // independently guard selection, write access and explicit chooser entry.
+    let open_zip = {
+        let owner = owner.to_owned();
+        move |s: &mut AppState, tx: &mut rune::Tx| {
+            if open_view(s, &owner, generation, db, Some(tools::Section::All)) {
+                tx.focus(tools::ZIP_HEADING, tx.by_keys());
+                tx.scroll_center_in_instant(tools::ALL_SCROLL, tools::ZIP_HEADING);
+            }
+        }
+    };
+    let zip_key = "native-kv-overview-zip";
+    actions = actions.child(crate::ui::dialog::focused_enter(
+        control(zip_key, "Redis ZIP tools", theme).on_press_tx(open_zip.clone()),
+        zip_key.to_owned(), open_zip,
+    ));
     Some(col().w_full().min_w(0.0).gap(4.0)
         .child(text("Quick actions").font(type_::LABEL).color(theme.text_secondary))
         .child(actions))
