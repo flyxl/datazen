@@ -940,6 +940,12 @@ pub struct LiveAdapter {
     editor_transactions: Arc<editor_transactions::Transactions>,
     #[cfg(target_os = "linux")]
     startup_diagnostics: Option<StartupDiagnosticsPort>,
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    general_locale_worker: Option<native_locale_refresh::worker::GeneralLocaleWorker>,
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    general_locale_request: Option<(
+        u64, native_locale_refresh::worker::GeneralOwner, native_locale_refresh::worker::GeneralRequest,
+    )>,
     #[cfg(target_os = "linux")]
     query_retention_reply: Option<(
         datazen_ui_api::native_query_retention::Owner,
@@ -1120,6 +1126,18 @@ impl LiveAdapter {
         mut self,
         anchor: crate::startup_diagnostics_consent::ProfileAnchor,
     ) -> Self {
+        #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+        {
+            // A consuming reattachment is a new explicit authority decision.
+            // Retire the old mailbox and ticket even if the supplied anchor
+            // below is rejected. Dropping the worker bars late delivery.
+            let request = self.general_locale_request.take();
+            if let Some(worker) = self.general_locale_worker.take() {
+                if let Some((_, owner, _)) = request {
+                    worker.leave(&owner);
+                }
+            }
+        }
         self.startup_diagnostics = if anchor.app_root_matches(&self.data_dir)
             && self.rename_repository.as_ref().is_some_and(|repo| {
                 repo.uses_connection_store(&self.data_dir.join("connections.json"))
@@ -1133,6 +1151,13 @@ impl LiveAdapter {
                 if self.time_display.attach(authority) {
                     self.time_display.observe();
                 }
+            }
+            #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+            {
+                // Use only the already accepted original launch anchor. A
+                // failure never opens a different path or renews authority.
+                self.general_locale_worker =
+                    native_locale_refresh::worker::GeneralLocaleWorker::launch(&self, &anchor);
             }
             Some(StartupDiagnosticsPort::new(anchor))
         } else {
@@ -2379,6 +2404,10 @@ impl LiveAdapter {
             editor_transactions,
             #[cfg(target_os = "linux")]
             startup_diagnostics: None,
+            #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+            general_locale_worker: None,
+            #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+            general_locale_request: None,
             folders: None,
             connection_share_export: Default::default(),
             connection_share_import: Default::default(),
@@ -5836,6 +5865,42 @@ impl DesktopAdapter for LiveAdapter {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn native_active_custom_language(&self) -> Option<Arc<datazen_ui_api::LanguagePackMessages>> {
         self.active_custom_language.clone()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    fn begin_native_general_locale_entry(&mut self, generation: u64) -> bool {
+        use native_locale_refresh::worker::GeneralOwner;
+
+        let Some(worker) = self.general_locale_worker.as_mut() else { return false; };
+        if let Some((_, old_owner, _)) = self.general_locale_request.take() {
+            worker.leave(&old_owner);
+        }
+        let owner = GeneralOwner::new();
+        let Some(request) = worker.request(&owner) else { return false; };
+        self.general_locale_request = Some((generation, owner, request));
+        true
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    fn poll_native_general_locale_entry(&mut self) -> Option<datazen_ui_api::NativeGeneralLocaleEntryDelivery> {
+        use native_locale_refresh::worker::GeneralDelivery;
+
+        let (generation, _, request) = self.general_locale_request.as_ref()?;
+        let delivery = self.general_locale_worker.as_ref()?.take(request)?;
+        let (builtin, custom) = match delivery {
+            GeneralDelivery::Snapshot { builtin, custom } => (builtin, custom),
+            GeneralDelivery::Retired { builtin } => (builtin, None),
+        };
+        Some(datazen_ui_api::NativeGeneralLocaleEntryDelivery { generation: *generation, builtin, custom })
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    fn leave_native_general_locale_entry(&mut self, generation: u64) {
+        if self.general_locale_request.as_ref().is_some_and(|request| request.0 == generation) {
+            if let Some((_, owner, _)) = self.general_locale_request.take() {
+                if let Some(worker) = self.general_locale_worker.as_ref() { worker.leave(&owner); }
+            }
+        }
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
