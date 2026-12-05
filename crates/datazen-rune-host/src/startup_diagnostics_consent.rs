@@ -185,6 +185,17 @@ impl ProfileAnchor {
         self.path == data_dir
     }
 
+    /// Clone only the already verified profile directory, not the connection
+    /// store descriptor. The Time Display port is responsible for limiting
+    /// operations to its one reserved settings leaf.
+    pub(crate) fn try_clone_current_root(&self) -> Option<File> {
+        if !self.is_current() {
+            return None;
+        }
+        let root = self.root.try_clone().ok()?;
+        self.is_current().then_some(root)
+    }
+
     /// Duplicate the existing verified descriptors for initial startup
     /// handoff. Never admit a newly resolved connection store here.
     pub fn try_clone_current(&self) -> Option<Self> {
