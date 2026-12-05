@@ -714,7 +714,7 @@ pub(super) fn left_view(
     let Some(owner) = pane_owner(vm).filter(|owner| {
         search.attached && search.owner.as_ref() == Some(owner)
     }) else { return key_view; };
-    let mut controls = row().key("native-kv-search-modes").w_full().min_w(0.0).gap(4.0).flex_wrap();
+    let mut controls = row().key("native-kv-search-modes").w_full().min_w(0.0).min_h(40.0).center_y().gap(4.0).flex_wrap();
     for (key, label, mode) in [
         ("native-kv-search-mode-key", "Key", Mode::Key),
         ("native-kv-search-mode-value", "String Value", Mode::Value),
