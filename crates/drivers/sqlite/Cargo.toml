@@ -5,6 +5,11 @@ edition = "2021"
 description = "DataZen sqlite database driver"
 license = "GPL-3.0-or-later"
 
+[features]
+# Only the core dev-dependency enables this fixture bridge.
+test-retained-read = []
+test-retained-main-plan = ["datazen-driver-api/sqlite-retained-main"]
+
 [dependencies]
 datazen-driver-api = { workspace = true }
 async-trait = "0.1"

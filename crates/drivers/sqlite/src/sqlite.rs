@@ -7,6 +7,24 @@ mod parameter_limit;
 mod backup_ddl;
 mod csv_import;
 mod er_catalog;
+mod read_executor;
+#[cfg(any(feature = "test-retained-read", feature = "test-retained-main-plan"))]
+mod retained_main_connection;
+#[cfg(feature = "test-retained-main-plan")]
+mod retained_main_plan;
+#[cfg(feature = "test-retained-main-plan")]
+#[doc(hidden)]
+pub use retained_main_plan::{
+    SqliteRetainedMainPage, SqliteRetainedMainRead, SqliteRetainedTemporalCell,
+    SqliteRetainedTemporalDeclaration,
+};
+#[cfg(feature = "test-retained-read")]
+mod retained_read_fixture;
+#[cfg(feature = "test-retained-read")]
+#[doc(hidden)]
+pub use retained_read_fixture::RetainedReadFixture;
+#[cfg(test)]
+mod read_executor_tests;
 mod schema;
 mod statement_ranges;
 pub use csv_import::{CsvImportTarget, ImportExecution, ImportFailure, ImportOutcome};
@@ -189,6 +207,15 @@ impl SqliteDriver {
         let pools = self.pools.read().await;
         let pool = Self::get_pool(&pools, handle)?;
 
+        Self::query_multi_on(&mut read_executor::ReadExecutor::Pool(pool), sql, limit, track).await
+    }
+
+    async fn query_multi_on(
+        executor: &mut read_executor::ReadExecutor<'_>,
+        sql: &str,
+        limit: Option<u32>,
+        track: bool,
+    ) -> Result<MultiQueryResult, DriverError> {
         let total_start = Instant::now();
         let statements: Vec<&str> = sqlite_statement_ranges(sql)?
             .into_iter()
@@ -210,7 +237,7 @@ impl SqliteDriver {
                 stmt.to_string()
             };
 
-            match sqlx::query(&limited_sql).fetch_all(pool).await {
+            match executor.fetch_all(sqlx::query(&limited_sql)).await {
                 Ok(rows) => {
                     let (columns, result_rows) = Self::decode_rows_with_null_provenance(&rows, track);
                     let truncated = limit.map_or(false, |l| result_rows.len() >= l as usize);
