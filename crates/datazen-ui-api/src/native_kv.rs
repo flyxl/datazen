@@ -57,6 +57,7 @@ pub enum KvReadKind {
     StreamGroups { key: String },
     /// Bounded local snapshot of the active Redis Pub/Sub subscription.
     PubSubMessages,
+    OverviewBigKeys(KvOverviewBigKeysSeed),
     Tool(KvTool),
 }
 
@@ -74,7 +75,43 @@ pub enum KvReply {
     PubSubMessages(KvPubSubSnapshot),
     Console(Vec<KvConsoleResult>),
     Overview(KvOverview),
+    OverviewBigKeys(KvOverviewBigKeys),
     Tool(String),
+}
+
+pub const KV_OVERVIEW_BIG_KEYS_LIMIT: usize = 5;
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct KvOverviewBigKeysSeed {
+    pub keys: Vec<String>,
+}
+
+impl std::fmt::Debug for KvOverviewBigKeysSeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KvOverviewBigKeysSeed").finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct KvOverviewBigKey {
+    pub key: String,
+    pub bytes: u64,
+    pub key_type: Option<String>,
+    pub ttl_ms: Option<i64>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct KvOverviewBigKeys {
+    pub db_index: u32,
+    pub requested: usize,
+    pub checked: usize,
+    pub rows: Vec<KvOverviewBigKey>,
+}
+
+impl std::fmt::Debug for KvOverviewBigKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KvOverviewBigKeys").finish_non_exhaustive()
+    }
 }
 
 /// Overview-only projection from the already-issued INFO reply.

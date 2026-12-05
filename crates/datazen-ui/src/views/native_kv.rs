@@ -24,6 +24,8 @@ use crate::ui::field::TextField;
 mod overview_recent;
 #[path = "native_kv_console_transcript.rs"]
 mod transcript;
+#[path = "native_kv_overview_big_keys.rs"]
+mod overview_big_keys;
 #[path = "native_kv_folders.rs"]
 mod folders;
 #[path = "native_kv_collection_preview.rs"]
@@ -287,6 +289,7 @@ pub(crate) struct KvWorkbench {
     overview_epoch: u64,
     overview_pending: Option<(u64, KvRead)>,
     overview_result: Option<Result<KvOverview, String>>,
+    overview_big_keys: overview_big_keys::State,
     writable: bool,
     driver: NativeKvDriver,
     connection_id: String,
@@ -348,6 +351,7 @@ impl KvWorkbench {
             overview_epoch: 0,
             overview_pending: None,
             overview_result: None,
+            overview_big_keys: Default::default(),
             writable: false,
             driver,
             connection_id,
@@ -386,6 +390,7 @@ impl KvWorkbench {
     }
 
     fn resume_connection(&mut self) -> Option<KvRead> {
+        self.overview_big_keys = Default::default();
         if let Some(first) = self.database_tabs.first().map(|tab| tab.database) {
             self.activate_database(first, true)
         } else {
@@ -574,6 +579,7 @@ impl KvWorkbench {
             self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
             self.overview_visible = visible;
             self.overview_result = None;
+            self.overview_big_keys = Default::default();
         }
     }
 
@@ -733,6 +739,10 @@ impl KvWorkbench {
         }
         if matches!(request.kind, KvReadKind::StreamGroups { .. }) {
             stream_groups::receive(self, request, result);
+            return None;
+        }
+        if matches!(request.kind, KvReadKind::OverviewBigKeys(_)) {
+            overview_big_keys::receive(self, &request, result);
             return None;
         }
         if matches!(request.kind, KvReadKind::SlowLog) {

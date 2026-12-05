@@ -252,6 +252,7 @@ fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) 
             perf = perf.child(text("Recent slow commands").font(type_::LABEL).color(theme.text))
                 .child(overview_lines(&sections.slow, theme));
         }
+        perf = perf.child(super::overview_big_keys::view(state, theme, dark));
         if !sections.keyspace.is_empty() {
             workbench = workbench.child(text("Keyspace").font(type_::LABEL).color(theme.text))
                 .child(overview_lines(&sections.keyspace, theme));

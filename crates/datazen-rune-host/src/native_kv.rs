@@ -20,6 +20,8 @@ mod collections;
 mod hash;
 #[path = "native_kv_members.rs"]
 mod members;
+#[path = "native_kv_overview_big_keys.rs"]
+mod overview_big_keys;
 #[path = "native_kv_slowlog.rs"]
 mod slowlog;
 #[path = "native_kv_stream_groups.rs"]
@@ -391,6 +393,12 @@ pub(super) async fn read(
             }
             let subscription = session.kv_state.subscription.as_deref().ok_or("Subscribe first.")?;
             tools::pubsub_snapshot(&request.connection_id, subscription).map(KvReply::PubSubMessages)
+        }
+        KvReadKind::OverviewBigKeys(seed) => {
+            if cluster || request.db_index.is_none() {
+                return Err("Big Keys sampling requires a known standalone Redis database.".into());
+            }
+            overview_big_keys::read(driver.as_ref(), &handle, db, seed).await.map(KvReply::OverviewBigKeys)
         }
         KvReadKind::Tool(KvTool::Overview) => {
             tools::run_overview(driver.as_ref(), &handle, cluster).await.map(KvReply::Overview)
