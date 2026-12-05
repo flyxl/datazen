@@ -2,6 +2,7 @@
 
 mod database;
 pub(crate) mod session;
+mod typed_create;
 
 use datazen_driver_api::*;
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ use session::{get_key_detail_on, get_key_raw_on, info_server_on, select_db_on};
 pub(crate) struct RedisConn {
     pub(crate) plan: ConnectionPlan,
     pub(crate) live: RedisLiveConn,
+    read_only: bool,
     /// 持久化连接配置 id（宿主的 `connectionId`，`ConnectionConfig.id`）。
     ///
     /// **不是** `ConnectionHandle.pool_id`（驱动自己的运行时句柄 `redis_<uuid>`），
