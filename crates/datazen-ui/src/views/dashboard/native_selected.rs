@@ -16,6 +16,7 @@ pub(crate) struct Selection {
     pub(super) board: Option<String>,
     pub(super) deletion: super::native_delete::DeleteState,
     pub(super) query_refresh: super::query_refresh::RefreshState,
+    pub(super) rename: super::native_rename::RenameState,
     expanded: Option<ExpandedChart>,
     expand_serial: u64,
     new_board_notice: Option<NewBoardNotice>,
@@ -92,6 +93,9 @@ impl AppState {
     }
 
     pub(crate) fn select_exact_dashboard(&mut self, id: &str) {
+        if !self.native_dashboard_selection.rename.owns(id) {
+            self.retire_native_dashboard_rename();
+        }
         self.retire_native_dashboard_delete();
         self.retire_exact_dashboard_chart();
         self.native_dashboard_selection.new_board_notice = None;
@@ -106,6 +110,7 @@ impl AppState {
             || !self.desktop.supports_native_dashboard_board_create()
             || self.dashboard_report_open
             || selection.new_board_notice.is_some()
+            || selection.rename.is_active()
             || selection.expanded.is_some()
             || selection.deletion.has_prompt()
             || selection.query_refresh.has_pending()
@@ -178,6 +183,24 @@ impl AppState {
         if matching.next().is_some() && matching.next().is_none() {
             self.select_exact_dashboard(id);
         }
+    }
+
+    pub(super) fn native_dashboard_rename_available(&self) -> bool {
+        let selection = &self.native_dashboard_selection;
+        self.active == Section::Dashboards
+            && !self.dashboard_report_open
+            && !selection.deletion.has_prompt()
+            && !selection.query_refresh.has_pending()
+            && selection.expanded.is_none()
+            && !self.widget_bars.values().any(|bars| bars.loading)
+            && !self.connection_dialog_open
+            && self.connection_rename.is_none()
+            && !self.import_dialog_open
+            && !self.install_wapp_open
+            && self.wapp_remove_request.is_none()
+            && self.workflow_confirm_request.is_none()
+            && !self.global_query_history_active()
+            && !super::native_attach::active(self)
     }
 
     pub(crate) fn retire_exact_dashboard_chart(&mut self) {
@@ -332,11 +355,10 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
         Ok(_) => return page.child(notice(k, "dashboard-exact-board-missing", "dashboard.nativeBoardMissing", true)),
         Err(_) => return page.child(notice(k, "dashboard-exact-board-error", "dashboard.nativeCatalogError", true)),
     };
-    if let Some(delete) = super::native_delete::action(state, k, &readback.board, None) {
-        page = page.child(super::super::dashboards_workflows::report_toolbar(
-            readback.widgets.len(), k,
-        ).child(delete));
-    }
+    page = page.child(super::super::dashboards_workflows::report_toolbar(
+        state, &readback.board, readback.widgets.len(), k, dark,
+    ).children(super::native_delete::action(state, k, &readback.board, None)))
+        .children(super::native_rename::notice(state, &readback.board, k));
     let mut report = col().key("dashboard-exact-selected").w_full().grow(1.0)
         .min_h(0.0).gap(12.0).padding(16.0).scroll(ScrollSpec { stick_bottom: false });
     if readback.widgets.is_empty() {

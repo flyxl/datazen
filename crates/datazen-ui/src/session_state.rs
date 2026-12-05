@@ -52,6 +52,7 @@ impl AppState {
             if self.active == Section::Dashboards {
                 self.retire_exact_dashboard_chart();
                 self.retire_native_dashboard_delete();
+                self.retire_native_dashboard_rename();
             }
             crate::views::navigator_saved_object_filter::retire(self);
             self.navigator_saved_delete.retire_focus_origin();
@@ -135,6 +136,7 @@ impl AppState {
         if self.active == Section::Dashboards {
             self.retire_exact_dashboard_chart();
             self.retire_native_dashboard_delete();
+            self.retire_native_dashboard_rename();
         }
         if self.active == Section::Workflows {
             self.retire_workflow_csv_picker();
