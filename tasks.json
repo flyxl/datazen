@@ -65,6 +65,15 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-fdd7fdf-settings-general-opt-in-entry-refresh-light-scoped": {
+      "exactTask": "SET.general",
+      "statusScope": "linux_explicit_feature_only_general_entry_refresh",
+      "candidateProductCommit": "fdd7fdf8b5756bde8d914eb9a230e453c2525bfe",
+      "environment": "Cloud Linux Xfwm 实际默认应用启动方式，Light 960×640 / 1440×900；仅显式编译启用实验功能，隔离合成配置。",
+      "receiptSHA256": "80f80448ce5fd5f698593a1285d30f8024327d2fd57e638929d1176a44d1277c",
+      "verification": "真实窗口 2/2：初始日语，包内容同标签更新后重进 General 刷新；同内容连接配置文件换 inode 后退出旧绑定并回退英语，不自动重绑；正常重启后显示新版日语。未见非预期写入。宿主定向 2/2 含拒绝无效重绑；默认关闭配置的宿主库通过编译，未链接默认应用。",
+      "scope": "In use 仍是持久化标记，不代表实时状态。未验系统选择器、界面激活、跨窗口或焦点刷新、默认版运行或整项对齐。"
+    },
     "linux-afc3a20-settings-general-private-locale-worker-scoped": {
       "exactTask": "SET.general",
       "statusScope": "linux_private_worker_only",
@@ -12786,6 +12795,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-fdd7fdf-settings-general-opt-in-entry-refresh-light-scoped",
         "linux-afc3a20-settings-general-private-locale-worker-scoped",
         "linux-4139873-settings-general-readonly-locale-observer-scoped",
         "linux-0cd67d0-settings-general-opt-in-render-light-scoped",
