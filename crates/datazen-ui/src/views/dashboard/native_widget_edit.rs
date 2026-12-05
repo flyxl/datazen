@@ -1,0 +1,321 @@
+//! Explicit title-only edit for one exact, supported Native retained tile.
+use datazen_ui_api::{
+    native_dashboard_widget_edit::{validate_title, Error, LeaseId, Outcome, Source, Target},
+    NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
+};
+use rune::{col, el, row, text, Color, El, Key, Mods, TextEdit, Tx};
+use rune_kit::{Button, ButtonVariant, Kit};
+
+use crate::{
+    i18n::t,
+    state_def::AppState,
+    types::Section,
+    ui::{dialog::focused_enter, field::TextField},
+};
+
+const INPUT: &str = "dashboard-widget-title-input";
+const SAVE: &str = "dashboard-widget-title-save";
+const CANCEL: &str = "dashboard-widget-title-cancel";
+
+#[derive(Default)]
+pub(super) struct WidgetEdit {
+    serial: u64,
+    draft: Option<Draft>,
+    feedback: Option<(String, &'static str)>,
+}
+
+struct Draft {
+    target: Target,
+    lease: LeaseId,
+    original_title: String,
+    title: TextEdit,
+    ring: bool,
+    invalid: bool,
+}
+
+impl WidgetEdit {
+    pub(super) fn is_open(&self) -> bool { self.draft.is_some() }
+}
+
+fn opener(widget_id: &str) -> String {
+    format!("dashboard-widget-title-edit-{widget_id}")
+}
+
+fn valid_title(raw: &str) -> bool {
+    validate_title(raw).is_ok()
+}
+
+fn matches_target(widget: &NativeDashboardWidgetIdentity, target: &Target) -> bool {
+    widget.id == target.widget_id && widget.workflow_id == target.workflow_id
+        && match &target.source {
+            Source::QueryChart { .. } => widget.source == NativeDashboardWidgetSource::RetainedQueryChart,
+            Source::WorkflowTable { run_id } => widget.source == NativeDashboardWidgetSource::SavedWorkflowTable
+                && widget.captured_run_id.as_ref() == Some(run_id),
+        }
+}
+
+impl AppState {
+    fn current_widget_title(&self, target: &Target) -> Option<String> {
+        if self.active != Section::Dashboards || self.dashboard_report_open {
+            return None;
+        }
+        let boards = self.desktop.list_native_dashboard_boards().ok()?;
+        let selected = self.native_dashboard_selection.board.as_deref()
+            .or_else(|| boards.first().map(|board| board.id.as_str()));
+        if selected != Some(target.board_id.as_str())
+            || boards.iter().filter(|board| board.id == target.board_id).count() != 1
+        {
+            return None;
+        }
+        let report = self.desktop.read_native_dashboard(&target.board_id).ok().flatten()?;
+        if report.board.id != target.board_id { return None; }
+        let mut matches = report.widgets.into_iter().filter(|widget| matches_target(widget, target));
+        let widget = matches.next()?;
+        matches.next().is_none().then_some(widget.title)
+    }
+
+    fn widget_edit_is_current(&self, draft: &Draft) -> bool {
+        if self.current_widget_title(&draft.target).as_ref() != Some(&draft.original_title) {
+            return false;
+        }
+        match &draft.target.source {
+            Source::QueryChart { expected } => self.desktop.read_native_dashboard_query_chart(
+                &draft.target.board_id, &draft.target.widget_id, &draft.target.workflow_id,
+            ).is_ok_and(|chart| chart.config_revision.as_ref() == Some(expected)),
+            Source::WorkflowTable { run_id } => self.desktop.read_native_dashboard_capture(
+                &draft.target.board_id, &draft.target.widget_id, &draft.target.workflow_id, run_id,
+            ).is_ok(),
+        }
+    }
+
+    pub(super) fn retire_widget_title_edit(&mut self) {
+        let edit = &mut self.native_dashboard_selection.widget_edit;
+        edit.feedback = None;
+        if let Some(draft) = edit.draft.take() {
+            self.desktop.release_native_dashboard_widget_title(draft.lease);
+        }
+    }
+
+    pub(super) fn retire_invalid_widget_title_edit(&mut self) -> bool {
+        if self.native_dashboard_selection.widget_edit.draft.as_ref()
+            .is_none_or(|draft| self.current_widget_title(&draft.target).as_ref() == Some(&draft.original_title))
+        {
+            return false;
+        }
+        let draft = self.native_dashboard_selection.widget_edit.draft.take().expect("checked draft");
+        self.desktop.release_native_dashboard_widget_title(draft.lease);
+        self.native_dashboard_selection.widget_edit.feedback =
+            Some((draft.target.board_id, "dashboard.nativeWidgetTitleStale"));
+        true
+    }
+
+    fn open_widget_title_edit(&mut self, target: &Target, rendered: &str, tx: &mut Tx) {
+        if !self.native_dashboard_rename_available()
+            || self.native_dashboard_selection.rename.is_active()
+            || !self.native_dashboard_selection.admits_query_history()
+        {
+            return;
+        }
+        if self.current_widget_title(target).as_deref() != Some(rendered) { return; }
+        let Some(serial) = self.native_dashboard_selection.widget_edit.serial.checked_add(1)
+            else { return; };
+        let prepared = match self.desktop.prepare_native_dashboard_widget_title(target.clone()) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.native_dashboard_selection.widget_edit.feedback =
+                    Some((target.board_id.clone(), error_key(error)));
+                return;
+            }
+        };
+        if rendered != prepared.title {
+            self.desktop.release_native_dashboard_widget_title(prepared.lease_id);
+            self.native_dashboard_selection.widget_edit.feedback =
+                Some((target.board_id.clone(), "dashboard.nativeWidgetTitleStale"));
+            return;
+        }
+        self.native_dashboard_selection.widget_edit = WidgetEdit {
+            serial,
+            feedback: None,
+            draft: Some(Draft {
+                target: target.clone(), lease: prepared.lease_id,
+                original_title: prepared.title.clone(), title: TextEdit::new(prepared.title),
+                ring: tx.by_keys() || tx.focus_visible(), invalid: false,
+            }),
+        };
+        tx.focus(INPUT, tx.by_keys());
+    }
+
+    fn return_title_focus(&self, draft: &Draft, tx: &mut Tx) {
+        tx.return_focus(opener(&draft.target.widget_id), draft.ring || tx.by_keys() || tx.focus_visible());
+    }
+
+    fn cancel_widget_title_edit(&mut self, serial: u64, tx: &mut Tx) {
+        let edit = &mut self.native_dashboard_selection.widget_edit;
+        if edit.serial != serial { return; }
+        let Some(draft) = edit.draft.take() else { return; };
+        self.desktop.release_native_dashboard_widget_title(draft.lease.clone());
+        if self.widget_edit_is_current(&draft) { self.return_title_focus(&draft, tx); }
+    }
+
+    fn save_widget_title_edit(&mut self, serial: u64, tx: &mut Tx) {
+        let edit = &self.native_dashboard_selection.widget_edit;
+        if edit.serial != serial { return; }
+        let Some(draft) = edit.draft.as_ref() else { return; };
+        if draft.invalid || draft.title.preedit().is_some() || !valid_title(&draft.title.text) { return; }
+        if !self.widget_edit_is_current(draft) {
+            let draft = self.native_dashboard_selection.widget_edit.draft.take().expect("checked draft");
+            self.desktop.release_native_dashboard_widget_title(draft.lease);
+            self.native_dashboard_selection.widget_edit.feedback =
+                Some((draft.target.board_id, "dashboard.nativeWidgetTitleStale"));
+            return;
+        }
+        let mut draft = self.native_dashboard_selection.widget_edit.draft.take().expect("checked draft");
+        let title = draft.title.text.trim();
+        let result = self.desktop.commit_native_dashboard_widget_title(draft.lease.clone(), title);
+        let feedback = match result {
+            Ok(Outcome::Updated | Outcome::Unchanged) => {
+                if self.current_widget_title(&draft.target).as_deref() == Some(title) {
+                    self.return_title_focus(&draft, tx);
+                    None
+                } else {
+                    Some("dashboard.nativeWidgetTitleUnverified")
+                }
+            }
+            Err(Error::InvalidTitle) => {
+                // Validation does not consume the host lease; permit a corrected draft.
+                draft.invalid = true;
+                self.native_dashboard_selection.widget_edit.draft = Some(draft);
+                return;
+            }
+            Err(error) => {
+                // Terminal errors consume the matching lease; never auto-retry.
+                if error != Error::Stale && self.widget_edit_is_current(&draft) {
+                    self.return_title_focus(&draft, tx);
+                }
+                Some(error_key(error))
+            }
+        };
+        self.native_dashboard_selection.widget_edit.feedback =
+            feedback.map(|key| (draft.target.board_id, key));
+    }
+}
+
+fn error_key(error: Error) -> &'static str {
+    match error {
+        Error::Stale => "dashboard.nativeWidgetTitleStale",
+        Error::InvalidTitle => "dashboard.nativeWidgetTitleInvalid",
+        Error::Unsupported | Error::Refused => "dashboard.nativeWidgetTitleUnavailable",
+        Error::Unavailable | Error::PersistFailed => "dashboard.nativeWidgetTitleUnverified",
+    }
+}
+
+pub(super) fn button(
+    state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, source: Source, k: &Kit,
+) -> Option<El> {
+    if !state.desktop.supports_native_dashboard_widget_title_edit() { return None; }
+    let target = Target {
+        board_id: board.to_owned(), widget_id: widget.id.clone(),
+        workflow_id: widget.workflow_id.clone(), source,
+    };
+    let key = opener(&widget.id);
+    let rendered = widget.title.clone();
+    let open = move |state: &mut AppState, tx: &mut Tx| state.open_widget_title_edit(&target, &rendered, tx);
+    let button = Button::new(t("dashboard.nativeWidgetEditTitle")).variant(ButtonVariant::Ghost)
+        .on_press_tx(open.clone()).build(k).key(key.clone());
+    Some(focused_enter(button, key, open))
+}
+
+pub(super) fn notice(state: &AppState, board: &str, k: &Kit) -> Option<El> {
+    let (id, key) = state.native_dashboard_selection.widget_edit.feedback.as_ref()?;
+    (id == board).then(|| text(t(key)).key("dashboard-widget-title-feedback").role("status")
+        .w_full().shrink().px(12.0).py(6.0).wrap().color(k.c.danger.fg))
+}
+
+pub(super) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Option<El> {
+    let edit = &state.native_dashboard_selection.widget_edit;
+    let draft = edit.draft.as_ref()?;
+    if board != draft.target.board_id { return None; }
+    let serial = edit.serial;
+    let save = move |state: &mut AppState, tx: &mut Tx| state.save_widget_title_edit(serial, tx);
+    let cancel = move |state: &mut AppState, tx: &mut Tx| state.cancel_widget_title_edit(serial, tx);
+    let field = TextField::new(INPUT, &draft.title).label(t("dashboard.nativeWidgetTitleField"))
+        .height(32.0)
+        .on_edit(|state: &mut AppState| {
+            let draft = state.native_dashboard_selection.widget_edit.draft.as_mut()
+                .expect("mounted title field owns its draft");
+            draft.invalid = false;
+            &mut draft.title
+        })
+        .on_key(move |state: &mut AppState, event, tx| {
+            if !tx.by_keys() || event.mods != Mods::default()
+                || !matches!(event.key, Key::Enter | Key::Escape)
+            {
+                return false;
+            }
+            if state.native_dashboard_selection.widget_edit.draft.as_ref()
+                .is_some_and(|draft| draft.title.preedit().is_some())
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                if event.key == Key::Enter { save(state, tx); } else { cancel(state, tx); }
+            }
+            true
+        }).build(dark).w_full();
+    let can_save = draft.title.preedit().is_none() && valid_title(&draft.title.text) && !draft.invalid;
+    let save_button = Button::new(t("common.save")).disabled(!can_save)
+        .on_press_tx(save).build(k).key(SAVE);
+    let save_button = if can_save { focused_enter(save_button, SAVE.into(), save) } else { save_button };
+    let cancel_button = Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
+        .on_press_tx(cancel).build(k).key(CANCEL);
+    let source = match &draft.target.source {
+        Source::QueryChart { .. } => "dashboard.nativeWidgetTitleQuerySource",
+        Source::WorkflowTable { .. } => "dashboard.nativeWidgetTitleWorkflowSource",
+    };
+    let label = t("dashboard.nativeWidgetEditTitle");
+    let pane = col().key("dashboard-widget-title-panel").role("dialog").label(label)
+        .w_full().max_w(420.0).h_full().min_h(0.0).padding(16.0).gap(12.0)
+        .fill(k.c.bg_base).modal_tx(false, cancel)
+        .child(text(label).font(k.ty.body).color(k.c.text_base))
+        .child(text(t(source)).color(k.c.text_muted).wrap())
+        .child(field)
+        .children(draft.invalid.then(|| text(t("dashboard.nativeWidgetTitleInvalid")).role("status")
+            .color(k.c.danger.fg).wrap()))
+        .child(row().w_full().justify_end().gap(8.0)
+            .child(focused_enter(cancel_button, CANCEL.into(), cancel)).child(save_button));
+    Some(row().key("dashboard-widget-title-drawer").absolute(0.0, 0.0).w_full().h_full()
+        .justify_end()
+        .child(el().absolute(0.0, 0.0).w_full().h_full().a11y_hidden()
+            .fill(Color::BLACK.alpha(0.4)))
+        .child(k.elevate(pane, &k.elevation.overlay)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::native_dashboard_widget_edit::MAX_TITLE_BYTES;
+
+    #[test]
+    fn title_draft_rejects_blank_controls_and_over_limit_bytes() {
+        assert!(valid_title("  订单  "));
+        assert!(!valid_title(" \t"));
+        assert!(!valid_title("row\nnew"));
+        assert!(valid_title(&"x".repeat(MAX_TITLE_BYTES)));
+        assert!(!valid_title(&"é".repeat(MAX_TITLE_BYTES)));
+    }
+
+    #[test]
+    fn same_name_never_owns_another_widget_or_old_workflow_capture() {
+        let target = Target { board_id: "board".into(), widget_id: "widget".into(),
+            workflow_id: "workflow".into(), source: Source::WorkflowTable { run_id: "old".into() } };
+        let mut widget = NativeDashboardWidgetIdentity { id: "widget".into(), title: "duplicate".into(),
+            workflow_id: "workflow".into(), source: NativeDashboardWidgetSource::SavedWorkflowTable,
+            captured_run_id: Some("old".into()) };
+        assert!(matches_target(&widget, &target));
+        widget.captured_run_id = Some("new".into());
+        assert!(!matches_target(&widget, &target));
+        widget.captured_run_id = Some("old".into());
+        widget.id = "neighbor".into();
+        assert!(!matches_target(&widget, &target));
+    }
+}

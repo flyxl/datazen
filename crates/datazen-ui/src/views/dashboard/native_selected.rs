@@ -23,6 +23,7 @@ pub(crate) struct Selection {
     pub(super) rename: super::native_rename::RenameState,
     expanded: Option<Expansion>,
     pub(super) history: super::native_query_history::History,
+    pub(super) widget_edit: super::native_widget_edit::WidgetEdit,
     expand_serial: u64,
     new_board_notice: Option<NewBoardNotice>,
 }
@@ -30,7 +31,7 @@ pub(crate) struct Selection {
 impl Selection {
     pub(super) fn admits_query_history(&self) -> bool {
         self.expanded.is_none() && !self.history.is_open() && !self.deletion.has_prompt()
-            && !self.rename.is_active()
+            && !self.rename.is_active() && !self.widget_edit.is_open()
     }
 }
 
@@ -180,6 +181,7 @@ impl AppState {
             || !self.desktop.supports_native_dashboard_board_create()
             || self.dashboard_report_open
             || selection.new_board_notice.is_some()
+            || selection.widget_edit.is_open()
             || selection.rename.is_active()
             || selection.expanded.is_some()
             || selection.deletion.has_prompt()
@@ -260,6 +262,7 @@ impl AppState {
         let selection = &self.native_dashboard_selection;
         self.active == Section::Dashboards
             && !self.dashboard_report_open
+            && !selection.widget_edit.is_open()
             && !selection.deletion.has_prompt()
             && !selection.query_refresh.has_pending()
             && selection.expanded.is_none()
@@ -275,6 +278,7 @@ impl AppState {
     }
 
     pub(crate) fn retire_exact_dashboard_chart(&mut self) {
+        self.retire_widget_title_edit();
         let selection = &mut self.native_dashboard_selection;
         selection.expanded = None;
         selection.history.close();
@@ -301,19 +305,21 @@ impl AppState {
     // No new wake source. This cheap early return is the entire cost when
     // collapsed; the stock adapter's readback uses live in-memory snapshots.
     pub(crate) fn retire_invalid_exact_dashboard_chart(&mut self) -> bool {
+        let retired_edit = self.retire_invalid_widget_title_edit();
         let retired_history = self.retire_invalid_query_history();
-        let Some(expansion) = &self.native_dashboard_selection.expanded else { return retired_history };
+        let Some(expansion) = &self.native_dashboard_selection.expanded else { return retired_history || retired_edit };
         let still_current = match expansion {
             Expansion::Legacy(chart) => self.exact_dashboard_chart_is_current(chart),
             Expansion::Retained(retained) => self.retained_expansion_is_current(retained),
         };
-        if still_current { return retired_history; }
+        if still_current { return retired_history || retired_edit; }
         self.retire_exact_dashboard_chart();
         true
     }
 
     fn expand_exact_dashboard_chart(&mut self, mut request: ExpandedChart, tx: &mut Tx) {
         if self.native_dashboard_selection.history.is_open()
+            || self.native_dashboard_selection.widget_edit.is_open()
             || self.native_dashboard_selection.expand_serial != request.serial
             || !self.exact_dashboard_chart_is_current(&request)
         {
@@ -362,7 +368,8 @@ impl AppState {
 
     fn expand_retained_dashboard_widget(&mut self, mut retained: RetainedExpansion, tx: &mut Tx) {
         let selection = &self.native_dashboard_selection;
-        if selection.expanded.is_some() || selection.history.is_open() || selection.expand_serial != retained.serial
+        if selection.expanded.is_some() || selection.history.is_open() || selection.widget_edit.is_open()
+            || selection.expand_serial != retained.serial
             || selection.deletion.has_prompt() || selection.rename.is_active()
             || self.dashboard_report_open || !self.retained_expansion_is_current(&retained)
         {
@@ -449,7 +456,7 @@ impl AppState {
     }
 
     fn refresh_exact_legacy_chart(&mut self, board: &str, widget_id: &str, chart_id: u64) {
-        if self.active != Section::Dashboards {
+        if self.active != Section::Dashboards || self.native_dashboard_selection.widget_edit.is_open() {
             return;
         }
         let current = self.native_dashboard_selection.board.clone()
@@ -542,7 +549,8 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     page = page.child(super::super::dashboards_workflows::report_toolbar(
         state, &readback.board, readback.widgets.len(), k, dark,
     ).children(super::native_delete::action(state, k, &readback.board, None)))
-        .children(super::native_rename::notice(state, &readback.board, k));
+        .children(super::native_rename::notice(state, &readback.board, k))
+        .children(super::native_widget_edit::notice(state, &readback.board.id, k));
     let mut retained_ready = None;
     let mut report = col().key("dashboard-exact-selected").w_full().grow(1.0)
         .min_h(0.0).gap(12.0).padding(16.0).scroll(ScrollSpec { stick_bottom: false });
@@ -592,7 +600,8 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
         }
     });
     let history = super::native_query_history::overlay(state, &readback.board.id, &readback.widgets, k);
-    page.children(overlay).children(history)
+    let edit = super::native_widget_edit::overlay(state, &readback.board.id, dark, k);
+    page.children(overlay).children(history).children(edit)
 }
 
 fn expanded_chart(state: &AppState, chart: &ExpandedChart, title: &str, theme: tok::Theme, k: &Kit) -> El {
@@ -730,6 +739,16 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
         header = header.child(super::query_refresh::button(state, board, widget, dark, k))
             .child(super::native_query_history::button(board, widget, k));
     }
+    use datazen_ui_api::native_dashboard_widget_edit::Source;
+    let title_source = match retained.as_ref() {
+        Some(RetainedBody::QueryChart(chart)) => chart.config_revision.clone()
+            .map(|expected| Source::QueryChart { expected }),
+        Some(RetainedBody::Table(_)) => widget.captured_run_id.clone()
+            .map(|run_id| Source::WorkflowTable { run_id }),
+        None => None,
+    };
+    header = header.children(title_source.and_then(|source|
+        super::native_widget_edit::button(state, board, widget, source, k)));
     tile = tile.child(header.children(super::native_delete::action(state, k, selected, Some(widget))));
     match widget.source {
         NativeDashboardWidgetSource::SavedWorkflowTable => {

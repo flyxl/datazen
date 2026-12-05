@@ -3,7 +3,7 @@
 //! detect observed external changes; they are not a cross-process CAS.
 use super::{FileWorkflowStore, WorkflowDefinitionRecord, WorkflowStep, WorkflowVisibility};
 use datazen::workflow::domain::repository::decode_definition;
-use datazen_ui_api::native_workflow_edit::{Document, Draft, Error, Input, QueryStep, Variable};
+use datazen_ui_api::native_workflow_edit::{CreateInput, Document, Draft, Error, Input, QueryStep, Variable};
 use serde_json::value::RawValue;
 use serde_yaml::Value;
 use sha2::{Digest, Sha256};
@@ -253,6 +253,89 @@ fn replacement(record: &WorkflowDefinitionRecord, input: Input) -> Result<(Draft
     Ok((draft, written))
 }
 
+const CREATE_FIELDS: &[&str] = &["id", "name", "description", "version", "connection", "database", "steps"];
+const CREATE_STEP_FIELDS: &[&str] = &["type", "id", "sql", "connection", "database"];
+
+fn require_fields(value: &Value, allowed: &[&str]) -> Result<(), Error> {
+    let fields = value.as_mapping().ok_or(Error::Invalid)?;
+    if !fields.keys().all(|key| key.as_str().is_some_and(|key| allowed.contains(&key))) {
+        return Err(Error::Unsupported);
+    }
+    Ok(())
+}
+
+fn validate_create(id: &str, draft: &Draft) -> Result<(), Error> {
+    if !valid_id(id) {
+        return Err(Error::Invalid);
+    }
+    if !draft.variables.is_empty() || draft.schedule_enabled || draft.schedule_interval_secs.is_some() {
+        return Err(Error::Unsupported);
+    }
+    let blank = |scope: &Option<String>| scope.as_ref().is_some_and(|v| v.trim().is_empty());
+    if blank(&draft.connection) || blank(&draft.database)
+        || draft.steps.iter().any(|step| blank(&step.connection) || blank(&step.database))
+    {
+        return Err(Error::Invalid);
+    }
+    validate(draft)
+}
+
+fn create_document(input: CreateInput) -> Result<Document, Error> {
+    let (id, draft, source) = match input {
+        CreateInput::Visual { id, draft } => {
+            validate_create(&id, &draft)?;
+            let mut document = Value::Mapping(serde_yaml::Mapping::new());
+            set(&mut document, "version", string("1"))?;
+            set(&mut document, "id", string(&id))?;
+            set(&mut document, "name", string(&draft.name))?;
+            set(&mut document, "description", string(&draft.description))?;
+            optional(&mut document, "connection", None, draft.connection.as_deref())?;
+            optional(&mut document, "database", None, draft.database.as_deref())?;
+            let mut rows = Vec::with_capacity(draft.steps.len());
+            for step in &draft.steps {
+                let mut row = Value::Mapping(serde_yaml::Mapping::new());
+                set(&mut row, "type", string("query"))?;
+                set(&mut row, "id", string(&step.id))?;
+                set(&mut row, "sql", string(&step.sql))?;
+                optional(&mut row, "connection", None, step.connection.as_deref())?;
+                optional(&mut row, "database", None, step.database.as_deref())?;
+                rows.push(row);
+            }
+            set(&mut document, "steps", Value::Sequence(rows))?;
+            let source = serde_yaml::to_string(&document).map_err(|_| Error::Invalid)?;
+            (id, draft, source)
+        }
+        CreateInput::Yaml(source) => {
+            let document = yaml(&source)?;
+            require_fields(&document, CREATE_FIELDS)?;
+            let id = document.get("id").and_then(Value::as_str).filter(|id| valid_id(id))
+                .ok_or(Error::Invalid)?.to_owned();
+            let rows = document.get("steps").and_then(Value::as_sequence).ok_or(Error::Invalid)?;
+            if rows.is_empty() || rows.len() > MAX_STEPS {
+                return Err(Error::Invalid);
+            }
+            for row in rows {
+                require_fields(row, CREATE_STEP_FIELDS)?;
+                match row.get("type").and_then(Value::as_str) {
+                    Some("query") => {}
+                    Some(_) => return Err(Error::Unsupported),
+                    None => return Err(Error::Invalid),
+                }
+                if row.get("id").and_then(Value::as_str).is_none_or(|id| !valid_id(id)) {
+                    return Err(Error::Invalid);
+                }
+            }
+            let draft = projection(&source, &id)?;
+            validate_create(&id, &draft)?;
+            (id, draft, source)
+        }
+    };
+    if projection(&source, &id)? != draft {
+        return Err(Error::Invalid);
+    }
+    Ok(Document { id, title: draft.name.clone(), revision: String::new(), draft: Some(draft), yaml: source })
+}
+
 fn inspect(blob: &Blob, id: &str, cache: &[WorkflowDefinitionRecord])
     -> Result<(Vec<Box<RawValue>>, usize), Error>
 {
@@ -279,6 +362,81 @@ impl FileWorkflowStore {
             return Err(Error::Changed);
         }
         Ok(root.join(LEAF))
+    }
+
+    pub(crate) fn native_create_preview(input: CreateInput) -> Result<Document, Error> {
+        create_document(input)
+    }
+
+    pub(crate) fn native_create(&self, input: CreateInput) -> Result<(), Error> {
+        let document = create_document(input)?;
+        let draft = document.draft.ok_or(Error::Invalid)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let record = WorkflowDefinitionRecord {
+            id: document.id, name: draft.name, description: draft.description,
+            visibility: WorkflowVisibility::User, definition_yaml: document.yaml,
+            created_at: now.clone(), updated_at: now,
+        };
+        let mut cache = self.state.lock().map_err(|_| Error::Unavailable)?;
+        let path = self.edit_path()?;
+        let original = match read(&path) {
+            Ok(blob) => Some(blob),
+            Err(Error::Missing) if cache.is_empty() => None,
+            Err(Error::Missing) => return Err(Error::Changed),
+            Err(error) => return Err(error),
+        };
+        let mut rows: Vec<Box<RawValue>> = match original.as_ref() {
+            Some(blob) => {
+                let raw: Vec<Box<RawValue>> = serde_json::from_slice(&blob.raw).map_err(|_| Error::Invalid)?;
+                let decoded = raw.iter().map(|r| serde_json::from_str(r.get()))
+                    .collect::<Result<Vec<WorkflowDefinitionRecord>, _>>().map_err(|_| Error::Invalid)?;
+                if decoded.as_slice() != cache.as_slice() {
+                    return Err(Error::Changed);
+                }
+                raw
+            }
+            None => Vec::new(),
+        };
+        if cache.iter().any(|existing| existing.id == record.id) {
+            return Err(Error::DuplicateId);
+        }
+        rows.push(to_raw(&record)?);
+        let bytes = serde_json::to_vec_pretty(&rows).map_err(|_| Error::Invalid)?;
+        if bytes.len() > FILE_MAX {
+            return Err(Error::Unsupported);
+        }
+        let parent = path.parent().ok_or(Error::Unavailable)?;
+        let mut stage = tempfile::Builder::new().prefix(".workflow-create-").tempfile_in(parent)
+            .map_err(|_| Error::Unavailable)?;
+        stage.write_all(&bytes).map_err(|_| Error::Unavailable)?;
+        if original.is_some() {
+            stage.as_file().set_permissions(ordinary(&path)?.permissions()).map_err(|_| Error::Unavailable)?;
+        }
+        stage.as_file().sync_all().map_err(|_| Error::Unavailable)?;
+        if self.edit_path()? != path {
+            return Err(Error::Changed);
+        }
+        match original {
+            Some(blob) => {
+                // Same in-process lock and observed-change check as Edit;
+                // the final replacement is not a cross-process CAS.
+                if read(&path).map_err(|_| Error::Changed)? != blob {
+                    return Err(Error::Changed);
+                }
+                stage.persist(&path).map_err(|_| Error::Unavailable)?;
+            }
+            None => {
+                stage.persist_noclobber(&path).map_err(|error| {
+                    if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                        Error::Changed
+                    } else {
+                        Error::Unavailable
+                    }
+                })?;
+            }
+        }
+        cache.push(record);
+        Ok(())
     }
 
     pub(crate) fn native_edit_open(&self, id: &str) -> Result<Document, Error> {
@@ -393,6 +551,89 @@ fn distinct_fields(input: &str) -> Result<BTreeMap<String, Box<RawValue>>, Error
 mod tests {
     use super::*;
     use std::fs;
+
+    fn new_query() -> Draft {
+        Draft {
+            name: "Same title".into(),
+            description: "New exact-ID workflow".into(),
+            connection: Some("profile-a".into()),
+            database: Some("main".into()),
+            steps: vec![
+                QueryStep { id: "upstream".into(), sql: "SELECT 17 AS value".into(),
+                    connection: None, database: None },
+                QueryStep { id: "downstream".into(),
+                    sql: "SELECT {{steps.upstream.rows.0.value}}".into(),
+                    connection: Some("profile-b".into()), database: Some("archive".into()) },
+            ],
+            variables: Vec::new(), schedule_enabled: false, schedule_interval_secs: None,
+        }
+    }
+
+    #[test]
+    fn native_create_appends_same_title_with_exact_id_scope_sql_and_raw_peer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LEAF);
+        let existing = serde_json::to_string_pretty(&record("peer")).unwrap();
+        let raw_peer = format!(r#"{{"extra": {{"keep" : 5}},  {}"#, &existing[1..]);
+        let before = format!("[{raw_peer}]");
+        fs::write(&path, &before).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+
+        let draft = new_query();
+        let document = FileWorkflowStore::native_create_preview(CreateInput::Visual {
+            id: "new-exact".into(), draft: draft.clone(),
+        }).unwrap();
+        assert_eq!(document.draft.as_ref(), Some(&draft));
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        let exact_yaml = format!("# comment kept verbatim
+{}", document.yaml);
+        store.native_create(CreateInput::Yaml(exact_yaml.clone())).unwrap();
+
+        let raw: Vec<Box<RawValue>> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw.len(), 2);
+        assert_eq!(raw[0].get(), raw_peer);
+        let created: WorkflowDefinitionRecord = serde_json::from_str(raw[1].get()).unwrap();
+        assert_eq!((created.id.as_str(), created.name.as_str()), ("new-exact", "Same title"));
+        assert_eq!(created.definition_yaml, exact_yaml);
+        let reopened = FileWorkflowStore::open(&path).unwrap();
+        assert_eq!(reopened.native_edit_open("new-exact").unwrap().draft, Some(draft));
+        assert_eq!(reopened.native_edit_open("peer").unwrap().title, "Same title");
+    }
+
+    #[test]
+    fn native_create_rejects_bad_input_and_duplicate_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LEAF);
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let visual = |id: &str, draft| CreateInput::Visual { id: id.into(), draft };
+        assert_eq!(store.native_create(visual("", new_query())), Err(Error::Invalid));
+        let mut out_of_order = new_query();
+        out_of_order.steps.swap(0, 1);
+        assert_eq!(store.native_create(visual("new", out_of_order)), Err(Error::Dependency));
+        let mut duplicate_step = new_query();
+        duplicate_step.steps[1].id = duplicate_step.steps[0].id.clone();
+        assert_eq!(store.native_create(visual("new", duplicate_step)), Err(Error::Invalid));
+        let mut blank_sql = new_query();
+        blank_sql.steps[0].sql.clear();
+        assert_eq!(store.native_create(visual("new", blank_sql)), Err(Error::Invalid));
+        assert!(!path.exists());
+
+        store.native_create(visual("existing", new_query())).unwrap();
+        let before = read(&path).unwrap();
+        let mut different_title = new_query();
+        different_title.name = "Not the existing title".into();
+        assert_eq!(store.native_create(visual("existing", different_title)), Err(Error::DuplicateId));
+        assert_eq!(store.native_create(CreateInput::Yaml(
+            "id: other
+name: Bad
+description: no
+schedule: {enabled: true}
+steps: []
+".into()
+        )), Err(Error::Unsupported));
+        let after = read(&path).unwrap();
+        assert!(before == after);
+    }
 
     fn record(id: &str) -> WorkflowDefinitionRecord {
         WorkflowDefinitionRecord {

@@ -14,6 +14,7 @@ pub mod native_dashboard_board_create;
 mod native_mcp_inventory;
 pub mod native_navigator_objects;
 pub mod native_dashboard_board_rename;
+pub mod native_dashboard_widget_edit;
 mod native_saved_tunnels;
 mod native_startup_diagnostics;
 pub use native_startup_diagnostics::{
@@ -4235,6 +4236,24 @@ pub trait DesktopAdapter {
         Err(NativeDashboardCaptureError::Unavailable)
     }
 
+    fn supports_native_dashboard_widget_title_edit(&self) -> bool {
+        false
+    }
+
+    fn prepare_native_dashboard_widget_title(
+        &mut self, _target: native_dashboard_widget_edit::Target,
+    ) -> Result<native_dashboard_widget_edit::Prepared, native_dashboard_widget_edit::Error> {
+        Err(native_dashboard_widget_edit::Error::Unsupported)
+    }
+
+    fn commit_native_dashboard_widget_title(
+        &mut self, _lease_id: native_dashboard_widget_edit::LeaseId, _new_title: &str,
+    ) -> Result<native_dashboard_widget_edit::Outcome, native_dashboard_widget_edit::Error> {
+        Err(native_dashboard_widget_edit::Error::Unsupported)
+    }
+
+    fn release_native_dashboard_widget_title(&mut self, _lease_id: native_dashboard_widget_edit::LeaseId) {}
+
     fn read_native_dashboard_query_chart(
         &self,
         _board_id: &str,
@@ -4299,6 +4318,18 @@ pub trait DesktopAdapter {
     }
 
     fn save_native_workflow_edit(&mut self, _id: &str, _revision: &str, _input: native_workflow_edit::Input)
+        -> Result<(), native_workflow_edit::Error> {
+        Err(native_workflow_edit::Error::Unsupported)
+    }
+
+    /// Validate/project the new workflow without reading or writing the store.
+    fn preview_native_workflow_create(&self, _input: native_workflow_edit::CreateInput)
+        -> Result<native_workflow_edit::Document, native_workflow_edit::Error> {
+        Err(native_workflow_edit::Error::Unsupported)
+    }
+
+    /// Append a new record only. The provided ID must not exist at commit.
+    fn create_native_workflow(&mut self, _input: native_workflow_edit::CreateInput)
         -> Result<(), native_workflow_edit::Error> {
         Err(native_workflow_edit::Error::Unsupported)
     }
