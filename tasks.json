@@ -65,6 +65,13 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-9e60951-r56-private-dual-snapshot-scoped": {
+      "exactTask": "R56",
+      "statusScope": "linux_host_private_dual_snapshot_read_only",
+      "candidateProductCommit": "9e60951e22acb9325732f34ffeafb2173b7c88c6",
+      "verification": "Cloud Linux 宿主定向测试 3/3：稳定工作流与仪表板快照只读投影精确保存 ID；拒绝缺失、替换或格式无效的输入；合成文件保持不变。",
+      "scope": "私有模块未接入调用方；不含全局写入锁，不绑定之前选择器读取的快照，不覆盖 UI、权限、删除或崩溃恢复，不代表整项通过。"
+    },
     "linux-84c4ed7-r56-saved-widget-identity-scoped": {
       "exactTask": "R56",
       "statusScope": "linux_native_light_saved_workflow_widget_identity_only",
@@ -14601,6 +14608,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-9e60951-r56-private-dual-snapshot-scoped",
         "linux-84c4ed7-r56-saved-widget-identity-scoped",
         "linux-d20f7a6-r56-private-workflow-observation-scoped",
         "linux-8cb9e9a-r56-standalone-duplicate-refusal-light-scoped",
