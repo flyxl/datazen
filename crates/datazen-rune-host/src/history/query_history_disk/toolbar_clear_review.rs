@@ -1,14 +1,35 @@
-//! Read-only preview of a Linux Query toolbar Clear. No sidecar or write path.
+//! Linux-only preview and commit core for an exact Query toolbar Clear.
+//! Cooperating app-owned writers use the same secure history sidecar lock.
+//! This file is not a UI authority or a public path-based deletion interface.
 use super::{
-    child, current_parent, directory, err, exact, named, read_rows, same_parent, Result, Revision,
-    Row, IO, STALE,
+    anchored_transaction_with_revision, child, current_parent, directory, err, exact, named,
+    read_rows, same_parent, Result, Revision, Row, BUSY, IO, STALE,
 };
-use crate::history::{history_database_label, FileQueryHistory};
+use crate::history::{history_database_label, FileQueryHistory, HistoryError};
 use sha2::{Digest, Sha256};
 use std::{fs::File, path::{Path, PathBuf}};
 
 const INVALID_SCOPE: &str = "The requested query history scope is unavailable.";
 const IDENTITY_BYTES: usize = 512;
+const AUTHORIZATION: &str = "Query history clear authorization expired.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToolbarHistoryClearCommitError {
+    NothingToClear,
+    Stale,
+    Busy,
+    Unauthorized,
+    Unavailable,
+}
+
+fn commit_error(error: HistoryError) -> ToolbarHistoryClearCommitError {
+    match error.message.as_str() {
+        STALE => ToolbarHistoryClearCommitError::Stale,
+        BUSY => ToolbarHistoryClearCommitError::Busy,
+        AUTHORIZATION => ToolbarHistoryClearCommitError::Unauthorized,
+        _ => ToolbarHistoryClearCommitError::Unavailable,
+    }
+}
 
 /// The caller must establish the live connection and authoritative raw DB.
 /// A search response's effective/fallback scope is not a valid source.
@@ -20,7 +41,7 @@ pub(crate) enum ToolbarHistoryClearScope {
 
 /// An opaque, process-local proof. The worker still needs a one-use, expiring
 /// confirmation token tied to the exact live editor / attachment generation.
-/// This module deliberately offers no commit or delete method.
+/// An explicit confirmation controller, not this proof, owns the actor identity.
 pub(crate) struct ToolbarHistoryClearReview {
     parent: File,
     path: PathBuf,
@@ -43,8 +64,8 @@ impl FileQueryHistory {
         preview(&self.path, connection_id, scope)
     }
 
-    /// Read-only freshness check, not an authorization to erase. Any future
-    /// mutation must independently compare the proof inside the disk lock.
+    /// Read-only freshness check, not an authorization to erase. A mutation
+    /// independently compares the proof inside the disk lock.
     pub(crate) fn verify_toolbar_history_clear_review(
         &self, review: &ToolbarHistoryClearReview,
     ) -> Result<()> {
@@ -64,6 +85,37 @@ impl FileQueryHistory {
         exact(&parent, name, revision)?;
         current_parent(&self.path, &parent)
     }
+
+    /// Consumes the exact review; callers must first consume their own
+    /// one-use explicit confirmation for this editor / connection / attachment.
+    /// At the final rename boundary, supply a fresh exact-session guard held
+    /// until the rename completes. The session check must be nonblocking
+    /// (e.g. try_lock), since the cache and stable disk sidecar are held.
+    /// A refusal aborts; this function never retries or accepts a UI path.
+    pub(crate) fn commit_toolbar_history_clear<Authorization>(
+        &self,
+        review: ToolbarHistoryClearReview,
+        authorize_rename: impl FnOnce() -> Option<Authorization>,
+    ) -> std::result::Result<u64, ToolbarHistoryClearCommitError> {
+        if review.count == 0 { return Err(ToolbarHistoryClearCommitError::NothingToClear); }
+        self.verify_toolbar_history_clear_review(&review).map_err(commit_error)?;
+        let mut cache = self.state.lock().map_err(|_| ToolbarHistoryClearCommitError::Unavailable)?;
+        let (removed, postimage) = anchored_transaction_with_revision(
+            &self.path,
+            Some(&review.parent),
+            |dir, revision, rows| {
+                same_parent(&review.parent, dir)?;
+                apply_reviewed_scope(
+                    rows, &review.connection_id, &review.scope, revision, review.revision,
+                    review.candidate_digest, review.count,
+                )
+            },
+            || authorize_rename().ok_or_else(|| err(AUTHORIZATION)),
+        ).map_err(commit_error)?;
+        let postimage = postimage.ok_or(ToolbarHistoryClearCommitError::Unavailable)?;
+        *cache = postimage;
+        Ok(removed)
+    }
 }
 
 fn is_identity(text: &str) -> bool {
@@ -80,6 +132,36 @@ fn validate_scope(connection_id: &str, scope: &ToolbarHistoryClearScope) -> Resu
         }
     }
     Ok(())
+}
+
+fn matches_scope(row: &Row, connection_id: &str, scope: &ToolbarHistoryClearScope) -> bool {
+    row.entry.connection_id == connection_id && match scope {
+        ToolbarHistoryClearScope::CurrentExactDb(database) => row.entry.database.as_str() == database.as_str(),
+        ToolbarHistoryClearScope::AllForConnection => true,
+    }
+}
+
+fn apply_reviewed_scope(
+    rows: &mut Vec<Row>,
+    connection_id: &str,
+    scope: &ToolbarHistoryClearScope,
+    revision: Option<Revision>,
+    expected_revision: Option<Revision>,
+    expected_digest: [u8; 32],
+    expected_count: u64,
+) -> Result<(u64, bool)> {
+    if expected_count == 0 || revision != expected_revision
+        || candidates(rows, connection_id, scope)? != (expected_digest, expected_count)
+    {
+        return Err(err(STALE));
+    }
+    // Raw Row objects for all unselected statements survive unchanged in
+    // their original order. The disk helper only reassembles the outer array.
+    let previous = rows.len();
+    rows.retain(|row| !matches_scope(row, connection_id, scope));
+    let removed = (previous - rows.len()) as u64;
+    if removed != expected_count { return Err(err(STALE)); }
+    Ok((removed, true))
 }
 
 fn scoped_rows<'a>(
@@ -100,7 +182,9 @@ fn scoped_rows<'a>(
                 continue;
             }
         }
-        selected.push(row);
+        if matches_scope(row, connection_id, scope) {
+            selected.push(row);
+        }
     }
     Ok(selected)
 }
@@ -197,6 +281,35 @@ mod tests {
         let replaced = candidates(&rows, "ours", &current).unwrap();
         assert_eq!(replaced.1, first.1);
         assert_ne!(replaced.0, first.0, "proof covers complete selected row bytes");
+    }
+
+    #[test]
+    fn applies_only_exact_review_revision_and_preserves_other_raw_rows() {
+        use ToolbarHistoryClearScope::*;
+        let revision = Some((1, 2, 3, 4, 5, 6, 7));
+        let mut rows = vec![
+            row("keep-first", "theirs", "main", "opaque 1"),
+            row("remove-only", "ours", "main", "opaque target"),
+            row("keep-last", "ours", "archive", "opaque 2"),
+        ];
+        let before: Vec<_> = rows.iter().map(|r| r.raw.clone()).collect();
+        let scope = CurrentExactDb("main".into());
+        let (digest, count) = candidates(&rows, "ours", &scope).unwrap();
+        assert!(apply_reviewed_scope(&mut rows, "ours", &scope, None, revision, digest, count).is_err());
+        assert!(apply_reviewed_scope(&mut rows, "ours", &AllForConnection, revision, revision, digest, count).is_err());
+        assert_eq!(rows.iter().map(|r| &r.raw).collect::<Vec<_>>(), before.iter().collect::<Vec<_>>());
+
+        rows[1] = row("remove-only", "ours", "main", "opaque revision drift");
+        assert!(apply_reviewed_scope(&mut rows, "ours", &scope, revision, revision, digest, count).is_err());
+        assert_eq!(rows.len(), 3);
+
+        let (confirmed_digest, confirmed_count) = candidates(&rows, "ours", &scope).unwrap();
+        assert_eq!(apply_reviewed_scope(&mut rows, "ours", &scope, revision, revision, confirmed_digest, confirmed_count).unwrap(), (1, true));
+        assert_eq!(rows.iter().map(|r| &r.raw).collect::<Vec<_>>(), vec![&before[0], &before[2]]);
+
+        let (all_digest, all_count) = candidates(&rows, "ours", &AllForConnection).unwrap();
+        assert_eq!(apply_reviewed_scope(&mut rows, "ours", &AllForConnection, revision, revision, all_digest, all_count).unwrap(), (1, true));
+        assert_eq!(rows[0].raw, before[0], "explicit All never removes another connection");
     }
 
     #[test]
