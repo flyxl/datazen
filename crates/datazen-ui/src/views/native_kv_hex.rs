@@ -105,7 +105,7 @@ mod tests {
         let route = Route { connection: "a".into(), generation: 1, owner: req.request_id };
         let value = KvDetail {
             key_type: "string".into(), ttl: -1, preview: "summary only".into(),
-            string_hex: None, string_edit: None, hash_fields: vec![], collection_edits: vec![],
+            string_hex: None, string_edit: None, hash_fields: vec![], collection_preview: None, collection_edits: vec![],
         };
         route.set(&mut vm, true);
         assert!(!vm.string_view.hex);

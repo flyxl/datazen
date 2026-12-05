@@ -204,6 +204,24 @@ mod hex_prefix_tests {
     }
 }
 
+/// Bounded display-only rows from a single collection preview, not a total
+/// or a source of exact data for edits. Cell text may be clipped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KvCollectionPreview {
+    /// (zero-based index, value)
+    List(Vec<(usize, String)>),
+    Set(Vec<String>),
+    /// (member, score as returned by the driver)
+    ZSet(Vec<(String, String)>),
+    Stream(Vec<KvStreamPreviewRow>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KvStreamPreviewRow {
+    pub id: String,
+    pub fields: Vec<(String, String)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KvDetail {
     pub key_type: String,
@@ -211,6 +229,7 @@ pub struct KvDetail {
     pub preview: String,
     pub string_edit: Option<String>,
     pub string_hex: Option<KvStringHex>,
+    pub collection_preview: Option<KvCollectionPreview>,
     pub hash_fields: Vec<(String, String)>,
     pub collection_edits: Vec<(String, KvCollectionEdit, String)>,
 }

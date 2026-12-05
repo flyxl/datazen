@@ -404,6 +404,7 @@ async fn detail(
     let mut string_edit = None;
     let mut hash_fields = Vec::new();
     let mut collection_edits = Vec::new();
+    let mut collection_preview = None;
     let preview = match frame.key_type.as_str() {
         _ if frame.ttl == -2 => "This key no longer exists.".to_owned(),
         "string" if frame.truncated => "Value exceeds the driver's preview limit.".to_owned(),
@@ -483,9 +484,10 @@ async fn detail(
             clip(&lines.join("\n"))
         }
         "list" | "set" | "zset" | "stream" | "ReJSON-RL" => {
-            let (data, edits) =
+            let (data, edits, typed) =
                 collections::preview(driver, handle, db, key, &frame.key_type).await?;
             collection_edits = edits;
+            collection_preview = typed;
             data
         }
         _ => "This Redis key type has no value preview.".into(),
@@ -496,6 +498,7 @@ async fn detail(
         preview,
         string_edit,
         string_hex,
+        collection_preview,
         hash_fields,
         collection_edits,
     })

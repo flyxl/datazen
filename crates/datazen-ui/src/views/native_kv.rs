@@ -22,6 +22,8 @@ use crate::ui::field::TextField;
 
 #[path = "native_kv_folders.rs"]
 mod folders;
+#[path = "native_kv_collection_preview.rs"]
+mod collection_preview;
 #[path = "native_kv_hex.rs"]
 mod hex;
 #[path = "native_kv_render.rs"]
@@ -1554,7 +1556,7 @@ mod database_status_tests {
             string_hex: None,
             string_edit: None,
             hash_fields: vec![],
-            collection_edits: vec![],
+            collection_preview: None, collection_edits: vec![],
         })));
         assert_eq!(vm.database_status(), Some(KvDatabaseStatus {
             database: 0, scan: Some((1, 7)), selection: Some(("db0-key", "string")),

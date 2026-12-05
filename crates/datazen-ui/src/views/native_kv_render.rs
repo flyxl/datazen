@@ -458,6 +458,8 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
             .child(text(ttl(value.ttl)).key("native-kv-ttl").color(kit.c.text_muted)));
         body = if value.key_type.eq_ignore_ascii_case("string") {
             body.child(super::hex::view(state, value, theme, dark))
+        } else if let Some(preview) = &value.collection_preview {
+            body.child(super::collection_preview::view(preview, dark))
         } else {
             body.child(text(value.preview.clone()).key("native-kv-value").color(theme.text))
         };

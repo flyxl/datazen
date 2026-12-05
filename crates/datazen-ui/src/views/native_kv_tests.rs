@@ -13,7 +13,7 @@ fn reply(preview: &str) -> Result<KvReply, String> {
         string_hex: None,
         string_edit: None,
         hash_fields: Vec::new(),
-        collection_edits: Vec::new(),
+        collection_preview: None, collection_edits: Vec::new(),
     }))
 }
 

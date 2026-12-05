@@ -1,5 +1,6 @@
 //! Bounded native views and guarded edits for aggregate values.
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
+use datazen_ui_api::native_kv::{KvCollectionPreview, KvStreamPreviewRow};
 use serde_json::{json, Value};
 
 use super::{call, clip, editable, KvCollectionEdit};
@@ -12,7 +13,7 @@ pub(super) async fn preview(
     db: u32,
     key: &str,
     kind: &str,
-) -> Result<(String, CollectionEdits), String> {
+) -> Result<(String, CollectionEdits, Option<KvCollectionPreview>), String> {
     let (command, args) = match kind {
         "list" => (
             "list_range",
@@ -37,6 +38,7 @@ pub(super) async fn preview(
         _ => return Err("Unexpected Redis value type.".into()),
     };
     let mut data = call(driver, handle, command, args).await?;
+    let typed = display_rows(kind, &data);
     let mut edits = Vec::new();
     match kind {
         "list" => {
@@ -138,7 +140,70 @@ pub(super) async fn preview(
     Ok((
         clip(&serde_json::to_string_pretty(&data).unwrap_or_default()),
         edits,
+        typed,
     ))
+}
+
+// SCAN COUNT is a hint; the presentation budget still applies even when
+// Redis returns more than requested. Do not use these rows for writes.
+const DISPLAY_ROWS: usize = 16;
+const DISPLAY_FIELDS: usize = 16;
+const DISPLAY_CELL_CHARS: usize = 128;
+
+fn display_cell(value: &str) -> String {
+    let mut chars = value.chars();
+    let mut text: String = chars.by_ref().take(DISPLAY_CELL_CHARS).collect();
+    if chars.next().is_some() {
+        text.push('…');
+    }
+    text
+}
+
+fn display_rows(kind: &str, data: &Value) -> Option<KvCollectionPreview> {
+    use KvCollectionPreview::{List, Set, Stream, ZSet};
+    let name = match kind {
+        "list" => "items",
+        "set" | "zset" => "members",
+        "stream" => "entries",
+        _ => return None,
+    };
+    let rows = data.get(name)?.as_array()?.iter().take(DISPLAY_ROWS);
+    // A present empty array is a legitimate empty preview. Malformed rows
+    // are not silently omitted or coerced: keep the prior summary instead.
+    Some(match kind {
+        "list" => List(
+            rows.enumerate()
+                .map(|(index, row)| Some((index, display_cell(row.as_str()?))))
+                .collect::<Option<Vec<_>>>()?,
+        ),
+        "set" => Set(
+            rows.map(|row| Some(display_cell(row.as_str()?)))
+                .collect::<Option<Vec<_>>>()?,
+        ),
+        "zset" => ZSet(
+            rows.map(|row| {
+                let member = display_cell(row.get("member")?.as_str()?);
+                let score = row.get("score")?.as_number()?.to_string();
+                Some((member, score))
+            })
+            .collect::<Option<Vec<_>>>()?,
+        ),
+        "stream" => Stream(
+            rows.map(|row| {
+                let id = display_cell(row.get("id")?.as_str()?);
+                let fields = row
+                    .get("fields")?
+                    .as_object()?
+                    .iter()
+                    .take(DISPLAY_FIELDS)
+                    .map(|(name, value)| Some((display_cell(name), display_cell(value.as_str()?))))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(KvStreamPreviewRow { id, fields })
+            })
+            .collect::<Option<Vec<_>>>()?,
+        ),
+        _ => return None,
+    })
 }
 
 pub(super) fn edit_args(
@@ -270,5 +335,67 @@ mod tests {
         assert_eq!(args["createMemberOnly"], true);
         assert_eq!(args["dbIndex"], 2);
         assert!(edit_args(0, "h", &KvCollectionEdit::HashAdd, "", "=value").is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod display_rows_tests {
+    use super::*;
+
+    #[test]
+    fn typed_rows_preserve_list_indices_members_scores_and_stream_fields() {
+        assert_eq!(
+            display_rows("list", &json!({"items":["alpha","beta"]})),
+            Some(KvCollectionPreview::List(vec![(0, "alpha".into()), (1, "beta".into())]))
+        );
+        assert_eq!(
+            display_rows("set", &json!({"members":["雪"],"cursor":39})),
+            Some(KvCollectionPreview::Set(vec!["雪".into()]))
+        );
+        assert_eq!(
+            display_rows("zset", &json!({"members":[{"member":"one","score":-4.25}]})),
+            Some(KvCollectionPreview::ZSet(vec![("one".into(), "-4.25".into())]))
+        );
+        assert_eq!(
+            display_rows("stream", &json!({"entries":[{"id":"42-1","fields":{"x":"y"}}]})),
+            Some(KvCollectionPreview::Stream(vec![KvStreamPreviewRow {
+                id: "42-1".into(),
+                fields: vec![("x".into(), "y".into())],
+            }]))
+        );
+    }
+
+    #[test]
+    fn bounds_rows_fields_and_unicode_text() {
+        let members = vec!["雪".repeat(DISPLAY_CELL_CHARS + 2); DISPLAY_ROWS + 1];
+        let Some(KvCollectionPreview::Set(rows)) = display_rows("set", &json!({"members":members})) else {
+            panic!("expected a typed set preview");
+        };
+        assert_eq!(rows.len(), DISPLAY_ROWS);
+        assert!(rows.iter().all(|row| row.chars().count() == DISPLAY_CELL_CHARS + 1 && row.ends_with('…')));
+
+        let fields: serde_json::Map<String, Value> = (0..=DISPLAY_FIELDS)
+            .map(|n| (format!("field{n}"), json!("value")))
+            .collect();
+        let Some(KvCollectionPreview::Stream(rows)) = display_rows(
+            "stream", &json!({"entries":[{"id":"42-1","fields":fields}]}),
+        ) else {
+            panic!("expected a typed stream preview");
+        };
+        assert_eq!(rows[0].fields.len(), DISPLAY_FIELDS);
+    }
+
+    #[test]
+    fn distinguishes_empty_from_missing_and_malformed() {
+        assert_eq!(
+            display_rows("list", &json!({"items":[]})),
+            Some(KvCollectionPreview::List(vec![]))
+        );
+        assert_eq!(display_rows("list", &json!({})), None);
+        assert_eq!(display_rows("list", &json!({"items":[42]})), None);
+        assert_eq!(display_rows("zset", &json!({"members":[{"member":"one","score":null}]})), None);
+        assert_eq!(display_rows("stream", &json!({"entries":[{"id":"42-1","fields":{"x":0}}]})), None);
+        assert_eq!(display_rows("ReJSON-RL", &json!({"items":[]})), None);
     }
 }
