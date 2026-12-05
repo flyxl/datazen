@@ -81,7 +81,7 @@ fn encode(db: u32, entries: &[Value]) -> Result<Vec<u8>, String> {
         .map_err(|_| "Cannot finish Redis archive.".into())
 }
 
-fn decode(reader: impl Read + std::io::Seek) -> Result<Vec<Value>, String> {
+fn decode(reader: impl Read + std::io::Seek, target_db: u32) -> Result<Vec<Value>, String> {
     let mut zip = zip::ZipArchive::new(reader).map_err(|_| "Invalid Redis ZIP archive.")?;
     if zip.len() > MAX_ENTRIES + 1 {
         return Err("Redis archive has too many files.".into());
@@ -98,6 +98,12 @@ fn decode(reader: impl Read + std::io::Seek) -> Result<Vec<Value>, String> {
     if manifest.schema_version != 1 || manifest.keys.is_empty() || manifest.keys.len() > MAX_ENTRIES
     {
         return Err("Redis ZIP must contain between 1 and 128 version-1 entries.".into());
+    }
+    if manifest.db_index != target_db {
+        return Err(format!(
+            "Redis ZIP is for DB {}; current target is DB {target_db}. Open DB {} to import.",
+            manifest.db_index, manifest.db_index
+        ));
     }
     let mut key_names = HashSet::new();
     let mut file_names = HashSet::new();
@@ -183,7 +189,7 @@ pub(super) async fn import(
     {
         return Err("Redis archive exceeds 16 MiB.".into());
     }
-    let values = decode(file)?;
+    let values = decode(file, db)?;
     let count = values.len();
     let data = call(
         driver,
@@ -208,6 +214,40 @@ mod tests {
     fn zip_v1_roundtrip_keeps_binary_and_expiry() {
         let input = vec![json!({"key":"abc","ttlSeconds":100,"dumpBase64":"AAECAw=="})];
         let zip = encode(1, &input).expect("encode");
-        assert_eq!(decode(Cursor::new(zip)).expect("decode"), input);
+        assert_eq!(decode(Cursor::new(zip), 1).expect("decode"), input);
+    }
+
+    #[test]
+    fn zip_v1_rejects_both_db_mismatch_directions_before_opening_dumps() {
+        for (source, target) in [(0, 2), (2, 0)] {
+            // A well-formed bounded v1 manifest, deliberately missing the dump
+            // so we can tell whether the mismatch is checked before expansion.
+            let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            writer
+                .start_file(MANIFEST, zip::write::SimpleFileOptions::default())
+                .expect("manifest entry");
+            serde_json::to_writer(
+                &mut writer,
+                &Manifest {
+                    schema_version: 1,
+                    db_index: source,
+                    keys: vec![Entry {
+                        key: "test".into(),
+                        ttl_seconds: -1,
+                        dump_file: "key_0.bin".into(),
+                    }],
+                },
+            )
+            .expect("manifest");
+            let archive = writer.finish().expect("finish archive").into_inner();
+            assert_eq!(
+                decode(Cursor::new(&archive), target).unwrap_err(),
+                format!("Redis ZIP is for DB {source}; current target is DB {target}. Open DB {source} to import.")
+            );
+            assert_eq!(
+                decode(Cursor::new(&archive), source).unwrap_err(),
+                "Redis dump file is missing."
+            );
+        }
     }
 }
