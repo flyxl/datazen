@@ -65,6 +65,15 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-59f1cf1-query-toolbar-dual-drawer-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_query_toolbar_dual_drawers_only",
+      "candidateProductCommit": "59f1cf186168b97b6b509c7ee3a6f4a4843e2086",
+      "linuxStockELFSHA256": "61c66b5668a40fda833670cc42f184363e923bbaa41169248beb4245a2bd5bfd",
+      "environment": "Cloud Linux 默认 Basic，浅色 960×640、1440×900，以及约 520 宽的独立 Xfwm 窄窗；仅隔离合成数据。",
+      "verification": "960 与 1440 应用实跑验证两个面板独立可见、焦点及滚动位置、关闭后另一面板保留，以及工具栏维持可用。1440 宽窗独立物理验证双面板同时显示、关闭与焦点；约 520 窄窗物理验证外层和各自滚动及调整窗口，并另行实跑验证 Home/End。未执行 SQL 或改写数据与配置。",
+      "scope": "尚未验收完整范围搜索及收藏 Delete；本次不涵盖按住拖拽、其他平台或整项通过。"
+    },
     "linux-2f3b3ca-query-toolbar-drawer-layout-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_query_toolbar_dedicated_drawer_only",
@@ -12681,6 +12690,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-59f1cf1-query-toolbar-dual-drawer-light-scoped",
         "linux-2f3b3ca-query-toolbar-drawer-layout-light-scoped",
         "linux-96e31f0-query-toolbar-history-metadata-favorite-apply-light-scoped",
         "linux-66490da-query-toolbar-unicode-favorite-menu-light-scoped",
