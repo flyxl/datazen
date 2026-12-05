@@ -12689,7 +12689,14 @@
         "linux-78ace76-settings-grid-density-dark-light-keyboard-restart",
         "linux-e342931-settings-max-results-keyboard-preset-restart"
       ],
-      "notes": "当前：公开 Data Browsing 已挂载多项真实控件及定向验收；时间、连接池及阈值相关字段仍有缺口，未达全页验收。 【历史证据／旧阶段说明】Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。"
+      "notes": "当前：公开 Data Browsing 已挂载多项真实控件及定向验收；时间、连接池及阈值相关字段仍有缺口，未达全页验收。 【历史证据／旧阶段说明】Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "settings-data-browsing-light",
+          "scope": "Cloud Linux 浅色，只验实际已接线的 Data Browsing 布局及行号/滚动相关设置（隔离合成 SQLite 和配置）、固定 React 对照。缺失 Time Display、自动估算阈值和池参数只做证据核对，不伪造可写控件、不扩大设置或改左栏。"
+        }
+      }
     },
     {
       "id": "SET.editor",
