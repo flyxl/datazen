@@ -65,6 +65,15 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-2f3b3ca-query-toolbar-drawer-layout-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_query_toolbar_dedicated_drawer_only",
+      "candidateProductCommit": "2f3b3ca04f529ff04ff6d82188dd539d55c2df1d",
+      "linuxStockELFSHA256": "2c74831811b01e417cae57c050255be91b30f1e62e081203797b5a11116c30e5",
+      "environment": "Cloud Linux 默认 Basic，浅色 960×640 和 1440×900，隔离合成数据。",
+      "verification": "960×640 应用实跑 2/2：默认右侧面板宽度 256，已有显式 240 配置保持不变；专用面板包含标题、搜索及范围控件，旧 Snippets 入口仍可用，X 关闭后焦点正确返回。1440×900 独立 Xfwm 实际验证 History/Favorites 专用面板位置，没有多余标签，原编辑器保持。",
+      "scope": "本次未运行 Rust 集成测试；面板共存及收藏 Delete 仍待验证，不代表整项通过。"
+    },
     "linux-96e31f0-query-toolbar-history-metadata-favorite-apply-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_history_metadata_truncation_and_favorite_apply_only",
@@ -12672,6 +12681,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-2f3b3ca-query-toolbar-drawer-layout-light-scoped",
         "linux-96e31f0-query-toolbar-history-metadata-favorite-apply-light-scoped",
         "linux-66490da-query-toolbar-unicode-favorite-menu-light-scoped",
         "linux-3f72bb6-query-toolbar-library-light-scoped",
