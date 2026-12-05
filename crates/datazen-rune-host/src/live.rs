@@ -8313,7 +8313,7 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn supports_native_dashboard_board_create(&self) -> bool {
-        true
+        self.dashboard_store.supports_native_board_creation()
     }
 
     fn create_native_dashboard_board(
