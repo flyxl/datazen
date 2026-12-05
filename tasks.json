@@ -65,6 +65,24 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-16cc62b-query-context-run-light-scoped": {
+      "exactTask": "QUERY.run",
+      "statusScope": "linux_native_light_query_context_run_only",
+      "candidateProductCommit": "16cc62b8cc8febaf7c3577f823d236acf164a5f6",
+      "environment": "Cloud Linux Xfwm，真实默认 Basic 无启动参数，Light 1440×900，隔离合成数据。",
+      "receiptSHA256": "861361ff2b59c11e0bcdc025f022960b337d9abcb8d25f43377a546d6115af92",
+      "verification": "真实右键 Run 遵循 Ask 策略，未提前执行；Cancel 保留原始内容，重新打开并选择 Current 仅返回 202。合批定向测试 16/16，默认 Basic 编译通过。",
+      "scope": "未验证 Entire、真实选区或事务，不代表整项通过。"
+    },
+    "linux-16cc62b-settings-general-language-card-light-scoped": {
+      "exactTask": "SET.general",
+      "statusScope": "linux_light_matched_language_card_and_cancel_only",
+      "candidateProductCommit": "16cc62b8cc8febaf7c3577f823d236acf164a5f6",
+      "environment": "Cloud Linux Light，Native 与固定真实 React 5fc019e 同状态对照；空语言包和已安装日语，两种窗口尺寸 960×640 / 1440×900。",
+      "receiptSHA256": "bd32ef52ff2cf3568cd82f8a6802ae690d8e3b78749ca94e08790a09d9be1496",
+      "verification": "四组对照 4/4；真实 Install／Cancel，未启动系统选择器、无写入。合批定向测试 16/16，默认 Basic 编译通过。",
+      "scope": "保留展开控件；按钮、行高、默认 Favorites 及版本位置仍有差异。未验证实际安装、移除或更新服务，不代表整项通过。"
+    },
     "linux-ec10da4-settings-browsing-time-display-scoped": {
       "exactTask": "SET.browsing",
       "statusScope": "linux_native_light_sqlite_time_display_and_stock_raw_only",
@@ -12341,6 +12359,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-16cc62b-query-context-run-light-scoped",
         "mac-query-worker-cancel-0346df05-published",
         "mac-postgresql-explain-58a522f5-published",
         "linux-f039b907-stock-compile-two-functional-published"
@@ -12654,6 +12673,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-16cc62b-settings-general-language-card-light-scoped",
         "linux-workflow-empty-general-version-d97d-published",
         "linux-language-pack-reader-62333c9-published",
         "pilot-p3-1d080656-settings-keyboard-schema-diff-published",
