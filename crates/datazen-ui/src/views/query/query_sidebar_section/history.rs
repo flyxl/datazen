@@ -287,6 +287,7 @@ pub(crate) fn scope_row<S: 'static>(
         .key("query-history-scope-row")
         .w_full()
         .min_w(0.0)
+        .flex_wrap()
         .gap(4.0)
         .px(8.0)
         .py(6.0)
