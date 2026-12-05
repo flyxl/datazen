@@ -2845,6 +2845,7 @@ dependencies = [
  "parley",
  "regex",
  "resvg",
+ "rmpv",
  "rune",
  "rune-kit",
  "rust_xlsxwriter",
