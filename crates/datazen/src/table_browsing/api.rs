@@ -51,6 +51,14 @@ use super::executor::{
 };
 use super::paging::{keyset_decision, resolve_order_spec_multi, KeysetDecision, KeysetSeek};
 
+#[cfg(feature = "sqlite-retained-main")]
+mod sqlite_retained_main;
+#[cfg(feature = "sqlite-retained-main")]
+pub use sqlite_retained_main::{
+    can_candidate_sqlite_retained_main, read_native_sqlite_retained_main_page, RetainedSqliteMainPage,
+    RetainedSqliteMainQueryResult, RetainedSqliteMainRunner,
+};
+
 /// Optional default order for the native host's interactive table reads.
 /// A caller's explicit sort always wins. This is not part of the IPC DTO.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -271,6 +279,30 @@ struct ReadQueryShape<'a> {
     skip_count: bool,
 }
 
+impl<'a> ReadQueryShape<'a> {
+    fn for_page(
+        request: &'a TableReadRequest,
+        native_default_order: NativeTableDefaultOrder,
+        raw_where: Option<&'a str>,
+    ) -> Self {
+        Self {
+            page: request.page,
+            page_size: request.page_size,
+            filters: request.filters.as_deref(),
+            sorts: request.sorts.as_deref(),
+            filter_logic: request.filter_logic.as_deref(),
+            raw_where,
+            count_strategy: request.count_strategy,
+            default_order_columns: request.default_order_columns.as_deref(),
+            native_default_order,
+            after_key: request.after_key.as_deref(),
+            require_keyset: request.require_keyset.unwrap_or(false),
+            cursor_depth: request.cursor_depth.unwrap_or(0),
+            skip_count: request.skip_count.unwrap_or(false),
+        }
+    }
+}
+
 /// The statements a read (or a preview) would run, before anything runs.
 struct AssembledStatements {
     /// The statement that reads the rows of the page.
@@ -291,21 +323,12 @@ struct AssembledStatements {
     plan: PagingPlan,
 }
 
-/// Assemble the statements of a table read without executing anything.
-///
-/// This is the single place the read's SQL exists (DB-15): the preview shows
-/// what this builds, the filtered export streams what this builds, and a
-/// page read executes what this builds — one builder, no drift. The byte
-/// identity of the offset statement is the contract the tests pin.
-fn assemble_statements(
+fn resolve_read_paging(
     driver: &dyn DatabaseDriver,
     dialect: &dyn SqlDialect,
     schema: &TableSchema,
-    database: &str,
-    schema_name: Option<&str>,
-    table: &str,
-    shape: ReadQueryShape<'_>,
-) -> Result<AssembledStatements, TableReadError> {
+    shape: &ReadQueryShape<'_>,
+) -> Result<PagingPlan, TableReadError> {
     // The primary key has one source: the schema's own normalised list. The
     // column flags are a second, possibly stale, copy of the same fact, and
     // a driver that fills one and not the other used to lose its key here
@@ -381,22 +404,17 @@ fn assemble_statements(
         return Err(TableReadError::Validation(message));
     }
 
-    let select = build_paged_select_sql(
-        &schema.table_name,
-        &schema.columns,
-        shape.filters.map(<[FilterCondition]>::to_vec),
-        &plan.order,
-        plan.mode,
-        plan.predicate.as_deref(),
-        dialect,
-        u64::from(shape.page_size),
-        u64::from(shape.page).saturating_mul(u64::from(shape.page_size)),
-        shape.filter_logic,
-        shape.raw_where,
-    )?
-    .sql;
+    Ok(plan)
+}
 
-    let count_plan = if shape.skip_count {
+fn resolve_read_count(
+    driver: &dyn DatabaseDriver,
+    database: &str,
+    schema_name: Option<&str>,
+    table: &str,
+    shape: &ReadQueryShape<'_>,
+) -> CountPlan {
+    if shape.skip_count {
         CountPlan::Reuse
     } else {
         match browsing::resolve_count_strategy(
@@ -414,7 +432,41 @@ fn assemble_statements(
             CountStrategy::Exact => CountPlan::Exact,
             CountStrategy::Estimated => CountPlan::Estimated,
         }
-    };
+    }
+}
+
+/// Assemble the statements of a table read without executing anything.
+///
+/// This is the single place the ordinary read's SQL exists (DB-15): the preview shows
+/// what this builds, the filtered export streams what this builds, and a
+/// page read executes what this builds — one builder, no drift. The byte
+/// identity of the offset statement is the contract the tests pin.
+fn assemble_statements(
+    driver: &dyn DatabaseDriver,
+    dialect: &dyn SqlDialect,
+    schema: &TableSchema,
+    database: &str,
+    schema_name: Option<&str>,
+    table: &str,
+    shape: ReadQueryShape<'_>,
+) -> Result<AssembledStatements, TableReadError> {
+    let plan = resolve_read_paging(driver, dialect, schema, &shape)?;
+    let select = build_paged_select_sql(
+        &schema.table_name,
+        &schema.columns,
+        shape.filters.map(<[FilterCondition]>::to_vec),
+        &plan.order,
+        plan.mode,
+        plan.predicate.as_deref(),
+        dialect,
+        u64::from(shape.page_size),
+        u64::from(shape.page).saturating_mul(u64::from(shape.page_size)),
+        shape.filter_logic,
+        shape.raw_where,
+    )?
+    .sql;
+
+    let count_plan = resolve_read_count(driver, database, schema_name, table, &shape);
     // The exact `COUNT(*)` is always built (DB-15): the preview shows it, and
     // a read whose estimate came back unusable falls back to it — the fallback
     // and the plan must ask the same question, so the statement exists in
@@ -716,21 +768,7 @@ pub async fn read_native_table_page_with_plan(
         database,
         request.context.schema.as_deref(),
         &request.context.table,
-        ReadQueryShape {
-            page: request.page,
-            page_size: request.page_size,
-            filters: request.filters.as_deref(),
-            sorts: request.sorts.as_deref(),
-            filter_logic: request.filter_logic.as_deref(),
-            raw_where,
-            count_strategy: request.count_strategy,
-            default_order_columns: request.default_order_columns.as_deref(),
-            native_default_order,
-            after_key: request.after_key.as_deref(),
-            require_keyset: request.require_keyset.unwrap_or(false),
-            cursor_depth: request.cursor_depth.unwrap_or(0),
-            skip_count: request.skip_count.unwrap_or(false),
-        },
+        ReadQueryShape::for_page(&request, native_default_order, raw_where),
     )?;
     let applied_plan = retain_plan.then(|| {
         let target = datazen_driver_api::sql_target::SqlTarget::new(
@@ -882,6 +920,34 @@ pub async fn read_native_table_page_with_plan(
             }
         }
     }
+    Ok((
+        table_page_result(
+            schema.columns,
+            rows,
+            total_rows,
+            count_plan,
+            estimate_failed,
+            &assembled.plan,
+            request.page,
+            request.page_size,
+        ),
+        applied_plan,
+    ))
+}
+
+type TableRows = Vec<Vec<Option<Value>>>;
+
+#[allow(clippy::too_many_arguments)]
+fn table_page_result(
+    columns: Vec<datazen_driver_api::ColumnSchema>,
+    rows: TableRows,
+    total_rows: Option<i64>,
+    count_plan: CountPlan,
+    estimate_failed: bool,
+    plan: &PagingPlan,
+    page: u32,
+    page_size: u32,
+) -> TableDataResult {
     let total_rows_kind = match count_plan {
         // The caller reuses the total it already has: this response says
         // nothing about the count.
@@ -895,23 +961,16 @@ pub async fn read_native_table_page_with_plan(
             _ => Some(CountStrategy::Unsupported),
         },
     };
-    let paging = paging_info(
-        &assembled.plan,
-        &schema.columns,
-        &rows,
-        request.page,
-        request.page_size,
-        total_rows,
-    );
-    Ok((TableDataResult {
-        columns: schema.columns,
+    let paging = paging_info(plan, &columns, &rows, page, page_size, total_rows);
+    TableDataResult {
+        columns,
         rows,
         total_rows,
         total_rows_kind,
-        page: request.page,
-        page_size: request.page_size,
+        page,
+        page_size,
         paging: Some(paging),
-    }, applied_plan))
+    }
 }
 
 /// Show the statements a table read would send, without sending them (DB-15).

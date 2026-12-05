@@ -228,6 +228,8 @@ schema = ["dep:tokio", "dep:datazen-infra", "execution"]
     "execution",
     "table-editing",
 ]
+# Native-only structured first page over a transaction already owned by the host.
+sqlite-retained-main = ["table-browsing", "datazen-driver-api/sqlite-retained-main"]
 # D4-d：表编辑写链路（依赖 schema 缓存 + execution 产物读取词汇）。
 "table-editing" = ["dep:async-trait", "dep:serde_json", "dep:uuid", "schema", "execution"]
 # D5：Schema Diff 引擎（原 schema-diff crate 整体归位；三件套之一）。
