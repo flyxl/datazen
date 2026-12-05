@@ -38,11 +38,7 @@ pub async fn xinfo_groups<C>(conn: &mut C, key: &str) -> Result<Vec<StreamGroupI
 where
     C: AsyncCommands + redis::aio::ConnectionLike + Send,
 {
-    let key = key.trim();
-    if key.is_empty() {
-        return Err("key is required".into());
-    }
-
+    // Redis key names are exact, including whitespace or an empty string.
     let raw: redis::Value = redis::cmd("XINFO")
         .arg("GROUPS")
         .arg(key)

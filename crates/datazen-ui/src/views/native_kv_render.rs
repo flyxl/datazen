@@ -459,7 +459,13 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         body = if value.key_type.eq_ignore_ascii_case("string") {
             body.child(super::hex::view(state, value, theme, dark))
         } else if let Some(preview) = &value.collection_preview {
-            body.child(super::collection_preview::view(preview, dark))
+            if matches!(preview, datazen_ui_api::native_kv::KvCollectionPreview::List(_)) {
+                body.child(super::list_page::view(state, preview, value.list_has_next, theme, dark))
+            } else if matches!(preview, datazen_ui_api::native_kv::KvCollectionPreview::Stream(_)) {
+                body.child(super::stream_groups::view(state, preview, theme, dark))
+            } else {
+                body.child(super::collection_preview::view(preview, dark))
+            }
         } else {
             body.child(text(value.preview.clone()).key("native-kv-value").color(theme.text))
         };
@@ -469,7 +475,7 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     if let Some(message) = &state.edit_notice {
         body = body.child(text(message.clone()).key("native-kv-edit-notice").w_full().wrap());
     }
-    if state.writable {
+    if state.writable && !state.pane.list_pager.browse_only() {
         body = body.child(edit_panel(state, theme, dark));
     }
     col().key("native-kv-detail").w_full().min_w(0.0).min_h(0.0).grow(1.0)

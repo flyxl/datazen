@@ -39,12 +39,19 @@ pub enum KvReadKind {
     Detail {
         key: String,
     },
+    /// Browse a nonzero page of an already selected List.
+    ListPage {
+        key: String,
+        offset: usize,
+    },
     Edit {
         key: String,
         change: KvChange,
     },
     /// Read-only server slow log, requested by the owning DB pane.
     SlowLog,
+    /// Read-only XINFO GROUPS for the exact selected stream.
+    StreamGroups { key: String },
     /// Bounded local snapshot of the active Redis Pub/Sub subscription.
     PubSubMessages,
     Tool(KvTool),
@@ -55,10 +62,27 @@ pub enum KvReply {
     Page(KvPage),
     Folder(KvFolderPage),
     Detail(KvDetail),
+    ListPage(KvListPage),
     Edited,
     SlowLog(Vec<KvSlowLogEntry>),
+    StreamGroups(Vec<KvStreamGroup>),
     PubSubMessages(KvPubSubSnapshot),
     Tool(String),
+}
+
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KvStreamGroup {
+    pub name: String,
+    pub consumers: u64,
+    pub pending: u64,
+    pub last_delivered_id: String,
+}
+
+impl std::fmt::Debug for KvStreamGroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KvStreamGroup").finish_non_exhaustive()
+    }
 }
 
 /// Oldest-first observations attributed only to the request's current subscription.
@@ -204,6 +228,18 @@ mod hex_prefix_tests {
     }
 }
 
+pub const KV_LIST_PAGE_SIZE: usize = 16;
+pub const KV_LIST_MAX_OFFSET: usize = KV_LIST_PAGE_SIZE * 4095;
+
+/// One browse-only snapshot. Absolute, zero-based indexes are not stable
+/// identities if another Redis client changes the list between reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KvListPage {
+    pub offset: usize,
+    pub rows: Vec<(usize, String)>,
+    pub has_next: bool,
+}
+
 /// Bounded display-only rows from a single collection preview, not a total
 /// or a source of exact data for edits. Cell text may be clipped.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -229,6 +265,7 @@ pub struct KvDetail {
     pub preview: String,
     pub string_edit: Option<String>,
     pub string_hex: Option<KvStringHex>,
+    pub list_has_next: bool,
     pub collection_preview: Option<KvCollectionPreview>,
     pub hash_fields: Vec<(String, String)>,
     pub collection_edits: Vec<(String, KvCollectionEdit, String)>,
