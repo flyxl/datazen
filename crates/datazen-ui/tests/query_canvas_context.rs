@@ -77,3 +77,80 @@ fn selection_action_runs_only_the_selected_statement() {
     assert_eq!(rt.state.result_grid.as_ref().expect("actual query result").cell(0, 0), "1");
     assert_eq!(rt.state.sql.doc(), sql);
 }
+
+/// Exercise the mounted entry, not just the chooser or SQL text resolver.
+/// This adapter attests one SQLite attachment and records dispatch; no real DB.
+#[test]
+fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence() {
+    use datazen_ui_api::native_navigator_objects::Attachment;
+    use std::{cell::RefCell, ops::Range, rc::Rc};
+
+    const SQL: &str = "SELECT 1;\nSELECT 2;";
+    struct Host(Rc<RefCell<Vec<String>>>);
+    impl DesktopAdapter for Host {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("unexpected table read") }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("unexpected write")
+        }
+        fn supports_native_query_script(&self) -> bool { true }
+        fn supports_native_query_stop(&self) -> bool { true }
+        fn read_native_safe_mode(&self) -> Result<bool, String> { Ok(true) }
+        fn editor_statement_ranges(&self, text: &str) -> Option<Result<Vec<Range<usize>>, String>> {
+            Some(match text {
+                "" => Ok(vec![]),
+                SQL => Ok(vec![0..8, 10..18]),
+                "SELECT 2" => Ok(vec![0..8]),
+                _ => Err("unexpected synthetic statement".into()),
+            })
+        }
+        fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
+            Some(NativeQueryDatabase { connection_id: "local".into(), database: "main".into() })
+        }
+        fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
+            Some(Attachment {
+                connection: "local".into(), generation: 1, attachment_token: "synthetic".into(),
+                engine: "sqlite".into(), quote_char: '"', default_database: Some("main".into()),
+                object_kinds: vec![], object_databases: vec![], database_counts: false,
+                relation_reads: false, batch_export: false, sqlite_csv_import: false,
+                server_status: false, process_list: false, terminate_process: false,
+            })
+        }
+        fn begin_owned_native_query(&mut self, _: u32, _: u32, sql: String,
+            target: NativeQueryDatabase, attachment: Option<Attachment>, script: bool) -> bool {
+            assert_eq!(target.database, "main");
+            assert_eq!(attachment.unwrap().attachment_token, "synthetic");
+            assert!(!script);
+            self.0.borrow_mut().push(sql);
+            true
+        }
+    }
+
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let mut state = AppState::default();
+    state.workspace.connect("local").unwrap();
+    state.desktop = Box::new(Host(calls.clone()));
+    state.desktop_connection = Some("local".into());
+    state.open_query_tab("Query").unwrap();
+    let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env { system_dark: false, scale: 1.0 });
+    rt.on_key = Some(app_key);
+    rt.frame(0.0);
+    click(&mut rt, "sql-editor-scroll");
+    rt.key(KeyEvent { key: Key::Text(SQL.into()), mods: Mods::default() });
+    rt.frame(0.0);
+    click(&mut rt, "editor-execution-strategy-button"); // Current → Ask
+    menu(&mut rt);
+    click(&mut rt, "query-document-context-item5"); // Run
+    assert!(rt.find("execution-strategy-ask-modal-close").is_some());
+    assert!(calls.borrow().is_empty(), "no SQL before a choice");
+    click(&mut rt, "execution-strategy-ask-modal-close");
+    assert!(calls.borrow().is_empty(), "cancel must not dispatch");
+
+    rt.state.sql.set_main_selection(10, 18);
+    menu(&mut rt);
+    click(&mut rt, "query-document-context-item6"); // Run Selection
+    assert!(rt.find("execution-strategy-ask-modal-close").is_none());
+    assert_eq!(&*calls.borrow(), &["SELECT 2"]);
+    assert_eq!(rt.state.sql.doc(), SQL);
+}

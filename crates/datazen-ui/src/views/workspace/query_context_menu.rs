@@ -35,7 +35,9 @@ fn activate(state: &mut AppState, tx: &mut Tx, owner: &QueryEditorViewport, epoc
             }, tx);
         }
         Command::Sql(SqlAction::RunSelection) if state.sql.selected_text().trim().is_empty() => {}
-        Command::Sql(SqlAction::Run | SqlAction::RunSelection) => state.run_query_from(tx, crate::query_editor_tabs::execution_ask::Opener::Editor),
+        // Use the same strategy/owner gate as the toolbar and editor shortcut.
+        // A nonblank selection takes precedence there; ordinary Run may need Ask.
+        Command::Sql(SqlAction::Run | SqlAction::RunSelection) => state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor),
         Command::Sql(SqlAction::Format) => state.format_query(tx),
         Command::Sql(SqlAction::Comment) => { state.sql.toggle_query_line_comments(); }
         Command::Sql(SqlAction::AddFavorite) => {
