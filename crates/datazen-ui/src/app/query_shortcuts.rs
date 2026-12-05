@@ -187,7 +187,14 @@ pub(super) fn close_pristine_query(state: &mut AppState, ev: &KeyEvent, tx: &mut
 }
 
 pub(super) fn close_clean_table(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !CLOSE_TAB.matches_tx(ev, tx) || tx.focused() != Some("data-grid-scroll") {
+    if !CLOSE_TAB.matches_tx(ev, tx) {
+        return false;
+    }
+    // Honor the existing grid's ownership even when a modal or unfinished
+    // edit denies close. Other focus keys may participate only if the Data
+    // gate validates the exact active viewport.
+    let target = crate::data_grid::clean_focused_table_close_target(state, tx);
+    if target.is_none() && tx.focused() != Some("data-grid-scroll") {
         return false;
     }
     if tx.key_repeat() || state.connection_dialog_open || state.import_dialog_open
@@ -197,8 +204,8 @@ pub(super) fn close_clean_table(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx
     {
         return true;
     }
-    if let Some(id) = crate::data_grid::clean_focused_table_close_target(state, tx) {
-        close_tab_and_refocus(state, id, "data-grid-scroll", tx);
+    if let (Some(id), Some(opener)) = (target, tx.focused().map(str::to_owned)) {
+        close_tab_and_refocus(state, id, &opener, tx);
     }
     true
 }
