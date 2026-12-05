@@ -8312,6 +8312,23 @@ impl DesktopAdapter for LiveAdapter {
         self.dashboard_store.create_first_board(name)
     }
 
+    fn supports_native_dashboard_board_create(&self) -> bool {
+        true
+    }
+
+    fn create_native_dashboard_board(
+        &mut self,
+        request: datazen_ui_api::native_dashboard_board_create::Request,
+    ) -> Result<datazen_ui_api::NativeDashboardBoard, datazen_ui_api::native_dashboard_board_create::Error> {
+        self.dashboard_store.create_native_board(request)
+    }
+
+    fn legacy_native_dashboard_report_board(
+        &self,
+    ) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, datazen_ui_api::native_dashboard_board_create::Error> {
+        self.dashboard_store.legacy_native_report_board(self.workflows.store())
+    }
+
     fn list_native_dashboard_boards(
         &self,
     ) -> Result<

@@ -10,6 +10,7 @@ pub mod native_table_time_display;
 pub mod native_connection_export;
 pub mod native_connection_import;
 pub mod native_connection_folders;
+pub mod native_dashboard_board_create;
 mod native_mcp_inventory;
 pub mod native_navigator_objects;
 mod native_saved_tunnels;
@@ -4039,6 +4040,28 @@ pub trait DesktopAdapter {
         _name: &str,
     ) -> Result<NativeDashboardBoard, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    /// Standalone New Panel capability. A positive result does not replace the
+    /// catalog and selected-owner checks at activation or publication.
+    fn supports_native_dashboard_board_create(&self) -> bool {
+        false
+    }
+
+    /// Append one empty local board. Never creates or executes a widget.
+    fn create_native_dashboard_board(
+        &mut self,
+        _request: native_dashboard_board_create::Request,
+    ) -> Result<NativeDashboardBoard, native_dashboard_board_create::Error> {
+        Err(native_dashboard_board_create::Error::Unavailable)
+    }
+
+    /// Cache-only default board identity, only when the old report-body path
+    /// can represent all of its current contents without fallback.
+    fn legacy_native_dashboard_report_board(
+        &self,
+    ) -> Result<Option<NativeDashboardBoard>, native_dashboard_board_create::Error> {
+        Err(native_dashboard_board_create::Error::Unavailable)
     }
 
     /// List identities from the actual local dashboard repository, not the
