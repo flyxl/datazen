@@ -588,6 +588,25 @@ impl KvWorkbench {
         Some(request)
     }
 
+    fn can_refresh_keys(&self) -> bool {
+        !self.overview_visible
+            && self.pane.db_index.is_some()
+            && self.server_folders.is_none()
+            && self.scan_request.is_none()
+            && self.detail_request.is_none()
+            && self.tools.request.is_none()
+            && self.edit_request.is_none()
+    }
+
+    fn refresh_keys(&mut self) -> Option<KvRead> {
+        if !self.can_refresh_keys() || !self.can_leave() {
+            return None;
+        }
+        // Refresh the applied scan; the search field may contain an unapplied draft.
+        self.reset_scan();
+        self.next_page()
+    }
+
     fn select(&mut self, key: String) -> KvRead {
         self.pane.member_scan = Default::default();
         self.pane.hash_scan = Default::default();
@@ -1601,6 +1620,34 @@ pub(super) fn workbench_status(state: &AppState) -> Option<KvDatabaseStatus<'_>>
 #[cfg(test)]
 mod database_status_tests {
     use super::*;
+
+    #[test]
+    fn key_refresh_keeps_applied_filters_and_rejects_pending_or_dirty_state() {
+        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "owner".into(), 2);
+        vm.databases = vec![0];
+        let previous = vm.activate_database(0, true).unwrap();
+        assert!(vm.refresh_keys().is_none());
+        vm.receive(previous.clone(), Err("old scan failed".into()));
+        vm.pattern = "applied:*".into();
+        vm.filter = TextEdit::new("unapplied");
+        vm.key_type = RedisKeyType::Hash;
+        vm.persistent = true;
+        vm.draft = Some(Draft {
+            mode: EditMode::String, original: "original".into(), value: TextEdit::new("dirty"),
+        });
+        assert!(vm.refresh_keys().is_none());
+        assert_eq!(vm.draft.as_ref().unwrap().value.text, "dirty");
+        vm.draft = None;
+        let refresh = vm.refresh_keys().unwrap();
+        assert_eq!(refresh.db_index, Some(0));
+        assert!(matches!(&refresh.kind, KvReadKind::Scan {
+            cursor: 0, pattern, key_type: RedisKeyType::Hash, persistent: true,
+        } if pattern == "applied:*"));
+        assert_eq!(vm.filter.text, "unapplied");
+        vm.receive(previous, Err("late old scan".into()));
+        assert!(vm.scan_error.is_none());
+        assert_eq!(vm.scan_request, Some(refresh.request_id));
+    }
 
     #[test]
     fn footer_projects_only_active_scanned_database_and_fresh_detail() {
