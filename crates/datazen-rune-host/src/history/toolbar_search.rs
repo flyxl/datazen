@@ -1,14 +1,18 @@
 //! Read-only toolbar history search over a single connection-scoped cache snapshot.
 use std::{cmp::Ordering, collections::BTreeMap};
-use datazen_ui_api::{QueryHistoryRecord, ToolbarQueryHistoryEntry};
-use super::{history_database_label, FileQueryHistory, HistoryError, QueryHistoryEntry, KEEP};
+use datazen_ui_api::{
+    QueryHistoryRecord, ToolbarQueryHistoryEntry,
+    ToolbarQueryHistoryEffectiveScope as EffectiveToolbarScope,
+    ToolbarQueryHistoryGroup as ToolbarHistoryGroup,
+    ToolbarQueryHistoryScope as ToolbarHistoryScope,
+    ToolbarQueryHistorySearchError as Error,
+    ToolbarQueryHistorySearchPage as ToolbarHistoryPage,
+    TOOLBAR_QUERY_HISTORY_SEARCH_MAX_BYTES as MAX_SEARCH_BYTES,
+};
+use super::{history_database_label, FileQueryHistory, QueryHistoryEntry, KEEP};
 
-pub(crate) const MAX_SEARCH_BYTES: usize = 512;
 const PAGE_CAP: usize = 50;
 const MAX_INVENTORY_LABEL_BYTES: usize = 256 * 1024;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ToolbarHistoryScope { Current, All }
 
 pub(crate) struct ToolbarHistorySearch<'a> {
     pub(crate) connection_id: &'a str,
@@ -17,47 +21,29 @@ pub(crate) struct ToolbarHistorySearch<'a> {
     pub(crate) search: &'a str,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum EffectiveToolbarScope { Current(String), All, AllBecauseCurrentAbsent }
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ToolbarHistoryGroup {
-    /// None is the existing unknown bucket; raw labels are not an alternate identity.
-    pub(crate) database: Option<String>,
-    pub(crate) total: u64,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ToolbarHistoryPage {
-    pub(crate) scope: EffectiveToolbarScope,
-    /// Unfiltered inventory of the requested connection, newest group first.
-    pub(crate) groups: Vec<ToolbarHistoryGroup>,
-    pub(crate) connection_total: u64,
-    /// Matches in the effective scope before limiting the page.
-    pub(crate) matched_total: u64,
-    pub(crate) entries: Vec<ToolbarQueryHistoryEntry>,
-}
-
 impl FileQueryHistory {
     pub(crate) fn toolbar_history_page(
         &self, request: &ToolbarHistorySearch<'_>,
-    ) -> Result<ToolbarHistoryPage, HistoryError> {
+    ) -> Result<ToolbarHistoryPage, Error> {
         #[cfg(target_os = "linux")]
-        self.require_started()?;
+        self.require_started().map_err(|_| Error::Unavailable)?;
         let needle = normalized_search(request)?;
         let rows = self.state.lock()
-            .map_err(|_| HistoryError::new("Could not read query history."))?;
+            .map_err(|_| Error::Unavailable)?;
         read_page(&rows, request, &needle)
     }
 }
 
-fn normalized_search(request: &ToolbarHistorySearch<'_>) -> Result<String, HistoryError> {
+pub(crate) fn valid_search_input(connection_id: &str, search: &str) -> bool {
+    !connection_id.is_empty()
+        && search.len() <= MAX_SEARCH_BYTES
+        && !search.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
+}
+
+fn normalized_search(request: &ToolbarHistorySearch<'_>) -> Result<String, Error> {
     // Reject oversized/unexpected input; never report matches for a truncated query.
-    if request.connection_id.is_empty()
-        || request.search.len() > MAX_SEARCH_BYTES
-        || request.search.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
-    {
-        return Err(HistoryError::new("Invalid toolbar history search."));
+    if !valid_search_input(request.connection_id, request.search) {
+        return Err(Error::InvalidSearch);
     }
     Ok(request.search.trim().to_lowercase())
 }
@@ -79,7 +65,7 @@ fn chronology(left: &QueryHistoryEntry, right: &QueryHistoryEntry) -> Ordering {
 
 fn read_page(
     entries: &[QueryHistoryEntry], request: &ToolbarHistorySearch<'_>, needle: &str,
-) -> Result<ToolbarHistoryPage, HistoryError> {
+) -> Result<ToolbarHistoryPage, Error> {
     let connection = || entries.iter().filter(|entry| entry.connection_id == request.connection_id);
     let mut groups: BTreeMap<Option<&str>, (u64, &QueryHistoryEntry)> = BTreeMap::new();
     let mut inventory_bytes = 0usize;
@@ -87,14 +73,14 @@ fn read_page(
     for entry in connection() {
         let key = history_database_label(&entry.database);
         if groups.len() >= KEEP && !groups.contains_key(&key) {
-            return Err(HistoryError::new("Toolbar query history inventory is too large."));
+            return Err(Error::Unavailable);
         }
         let (count, newest) = groups.entry(key).or_insert_with(|| {
             inventory_bytes = inventory_bytes.saturating_add(key.map_or(0, str::len));
             (0, entry)
         });
         if inventory_bytes > MAX_INVENTORY_LABEL_BYTES {
-            return Err(HistoryError::new("Toolbar query history inventory is too large."));
+            return Err(Error::Unavailable);
         }
         *count += 1;
         if chronology(entry, newest).is_gt() { *newest = entry; }
@@ -132,7 +118,7 @@ fn read_page(
     }).collect();
 
     Ok(ToolbarHistoryPage {
-        scope, groups, connection_total, matched_total,
+        effective_scope: scope, groups, connection_total, matched_total,
         entries: matched.into_iter().take(PAGE_CAP).map(|entry| ToolbarQueryHistoryEntry {
             record: QueryHistoryRecord {
                 id: entry.id.clone(),
@@ -181,7 +167,7 @@ mod tests {
         data.push(entry("bad-label", 200, "ours", "/private/db.sqlite", "SELECT unrelated"));
 
         let current = search(&data, Current, Some("main"), " ÄRGER 中文 ");
-        assert_eq!(current.scope, EffectiveToolbarScope::Current("main".into()));
+        assert_eq!(current.effective_scope, EffectiveToolbarScope::Current("main".into()));
         assert_eq!(current.connection_total, 62);
         assert_eq!(current.matched_total, 0);
         assert!(current.entries.is_empty());
@@ -192,13 +178,13 @@ mod tests {
         ]);
 
         let all = search(&data, All, Some("main"), " ärger 中文 ");
-        assert_eq!(all.scope, EffectiveToolbarScope::All);
+        assert_eq!(all.effective_scope, EffectiveToolbarScope::All);
         assert_eq!(all.matched_total, 1);
         assert_eq!(all.entries[0].record.id, "older");
         assert_eq!(all.entries[0].rows_affected, Some(0));
 
         let fallback = search(&data, Current, Some("missing"), " ÄRGER 中文 ");
-        assert_eq!(fallback.scope, EffectiveToolbarScope::AllBecauseCurrentAbsent);
+        assert_eq!(fallback.effective_scope, EffectiveToolbarScope::AllBecauseCurrentAbsent);
         assert_eq!(fallback.entries, all.entries);
         assert_eq!(fallback.groups, current.groups);
     }
@@ -220,14 +206,14 @@ mod tests {
             connection_id: "ours", scope: ToolbarHistoryScope::All, selected_database: None, search,
         };
         assert_eq!(normalized_search(&request(" \t\n ")).unwrap(), "");
-        assert!(normalized_search(&request("\u{0000}")).is_err());
+        assert_eq!(normalized_search(&request("\u{0000}")), Err(Error::InvalidSearch));
         let oversized = "é".repeat(MAX_SEARCH_BYTES / 2 + 1);
-        assert!(normalized_search(&request(&oversized)).is_err());
+        assert_eq!(normalized_search(&request(&oversized)), Err(Error::InvalidSearch));
         let data = [entry("too-large", 0, "ours", &"z".repeat(MAX_INVENTORY_LABEL_BYTES + 1), "SELECT 1")];
-        assert!(read_page(&data, &request(""), "").is_err());
+        assert_eq!(read_page(&data, &request(""), ""), Err(Error::Unavailable));
         let data = [entry("logical", 0, "ours", "logical/name", "SELECT 1")];
         assert_eq!(
-            search(&data, ToolbarHistoryScope::Current, Some("logical/name"), "").scope,
+            search(&data, ToolbarHistoryScope::Current, Some("logical/name"), "").effective_scope,
             EffectiveToolbarScope::Current("logical/name".into()),
         );
     }

@@ -534,6 +534,7 @@ impl DesktopAdapter for JobAdapter {
             | AdapterJob::RunNativeTransfer { .. }
             | AdapterJob::RunNativeWorkflowById { .. }
             | AdapterJob::ReadQueryHistory { .. }
+            | AdapterJob::SearchToolbarQueryHistory { .. }
             | AdapterJob::ReadGlobalQueryHistory { .. }
             | AdapterJob::DeleteHistoryRow { .. }
             | AdapterJob::SaveHistorySql { .. }
