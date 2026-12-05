@@ -73,7 +73,23 @@ pub enum KvReply {
     StreamGroups(Vec<KvStreamGroup>),
     PubSubMessages(KvPubSubSnapshot),
     Console(Vec<KvConsoleResult>),
+    Overview(KvOverview),
     Tool(String),
+}
+
+/// Overview-only projection from the already-issued INFO reply.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KvOverview {
+    pub summary: String,
+    pub memory: KvOverviewMemory,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KvOverviewMemory {
+    /// Exact Redis used_memory bytes; absent or malformed values remain unknown.
+    pub used_bytes: Option<u64>,
+    /// Exact Redis maxmemory bytes; Some(0) means no configured limit.
+    pub max_bytes: Option<u64>,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
