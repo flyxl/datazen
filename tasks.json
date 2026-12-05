@@ -65,6 +65,14 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-d20f7a6-r56-private-workflow-observation-scoped": {
+      "exactTask": "R56",
+      "statusScope": "linux_host_private_read_only_observation_only",
+      "candidateProductCommit": "d20f7a68171fa50f91e19d96650c2a31ccef941f",
+      "verifiedSameHostBlobsAt": "35fbfafea56ce2e6d29dd0e7c35d021a4816b64f",
+      "verification": "Cloud Linux 宿主定向测试 2/2：验证缺失、软链、替换和上限拒绝，以及旧记录里的来源声明不授予来源权限。仅只读投影可见 ID 和标题，来源记为 Unknown；重复或发生变更时拒绝。",
+      "scope": "未接入实际调用方，不写注册表，不覆盖 UI、授权或删除，不代表整项通过。"
+    },
     "linux-8cb9e9a-r56-standalone-duplicate-refusal-light-scoped": {
       "exactTask": "R56",
       "statusScope": "linux_native_light_standalone_duplicate_title_refusal_only",
@@ -14584,6 +14592,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-d20f7a6-r56-private-workflow-observation-scoped",
         "linux-8cb9e9a-r56-standalone-duplicate-refusal-light-scoped",
         "linux-76b4700-r56-standalone-workflow-delete-light-scoped",
         "workflow-inline-delete-ea600093-published",
