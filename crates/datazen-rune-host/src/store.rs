@@ -82,6 +82,12 @@ impl FileConnectionRepository {
         })
     }
 
+    /// Lexical check without reading or exposing the retained store path.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn uses_connection_store(&self, expected: &Path) -> bool {
+        self.path.as_os_str() == expected.as_os_str()
+    }
+
     fn update(
         &self,
         change: impl FnOnce(&mut StoreFile) -> Result<bool, ConnectionRepositoryError>,
