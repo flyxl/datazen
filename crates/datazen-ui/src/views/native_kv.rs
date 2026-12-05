@@ -20,6 +20,8 @@ use rune::{
 use crate::state_def::AppState;
 use crate::ui::field::TextField;
 
+#[path = "native_kv_overview_recent.rs"]
+mod overview_recent;
 #[path = "native_kv_console_transcript.rs"]
 mod transcript;
 #[path = "native_kv_folders.rs"]
@@ -280,6 +282,7 @@ pub(crate) struct KvWorkbench {
     tools: tools::ToolPanel,
     pubsub: pubsub_live::Live,
     slowlog_visible: bool,
+    overview_recent: overview_recent::State,
     overview_visible: bool,
     overview_epoch: u64,
     overview_pending: Option<(u64, KvRead)>,
@@ -340,6 +343,7 @@ impl KvWorkbench {
             tools: tools::ToolPanel::default(),
             pubsub: Default::default(),
             slowlog_visible: false,
+            overview_recent: Default::default(),
             overview_visible: true,
             overview_epoch: 0,
             overview_pending: None,
@@ -357,6 +361,7 @@ impl KvWorkbench {
     // not a snapshot of live results, pending callbacks, editors or confirmations.
     // Keep monotonic request and route counters (an old reply might still arrive).
     fn suspend_connection(&mut self) {
+        self.overview_recent.cancel();
         self.retire_database_picker();
         self.retire_slowlog();
         self.overview_epoch = self.overview_epoch.wrapping_add(1);
@@ -470,6 +475,7 @@ impl KvWorkbench {
     }
 
     fn replace_database_pane(&mut self, mut incoming: DatabasePane, keep_previous: bool) {
+        self.overview_recent.cancel();
         self.retire_database_picker();
         self.retire_slowlog();
         self.pane.member_scan.cancel();
@@ -558,6 +564,7 @@ impl KvWorkbench {
 
     fn set_overview_visible(&mut self, visible: bool) {
         if self.overview_visible != visible {
+            self.overview_recent.cancel();
             self.overview_epoch = self.overview_epoch.wrapping_add(1);
             self.retire_database_picker();
             self.retire_slowlog();
@@ -608,6 +615,7 @@ impl KvWorkbench {
     }
 
     fn select(&mut self, key: String) -> KvRead {
+        self.overview_recent.cancel();
         self.pane.member_scan = Default::default();
         self.pane.hash_scan = Default::default();
         self.pane.list_pager = list_page::State::default();
@@ -791,10 +799,15 @@ impl KvWorkbench {
                     folder.receive(request.request_id, &prefix, result);
                 }
             }
-            KvReadKind::Detail { key }
+            KvReadKind::Detail { ref key }
                 if self.detail_request == Some(request.request_id)
-                    && self.selected.as_ref() == Some(&key) =>
+                    && self.selected.as_ref() == Some(key) =>
             {
+                let detail = match &result {
+                    Ok(KvReply::Detail(detail)) if !self.overview_visible => Some(detail),
+                    _ => None,
+                };
+                self.overview_recent.finish(&request, detail, std::time::Instant::now());
                 self.pane.receive_detail(result);
             }
             KvReadKind::Edit { key, .. }
@@ -880,6 +893,8 @@ impl AppState {
         }
         let previous = self.parked_redis.remove(id);
         let kind = kind?;
+        // The host only reuses this lease for an identical saved Redis config.
+        // A retargeted profile gets a fresh workspace, including Recent Keys.
         let mut vm = previous.filter(|vm| Some(vm.session_generation) == lease)
             .unwrap_or_else(|| KvWorkbench::new(kind, id.to_owned(), lease.unwrap_or(open_generation)));
         vm.lease_confirmed = lease.is_some();
@@ -900,6 +915,9 @@ impl AppState {
     }
 
     pub(crate) fn forget_parked_redis(&mut self, id: &str) {
+        if let Some(active) = self.native_kv.as_mut().filter(|vm| vm.connection_id == id) {
+            active.overview_recent.clear();
+        }
         if let Some(vm) = self.parked_redis.remove(id) {
             self.desktop.begin_job(AdapterJob::CloseKv {
                 connection_id: vm.connection_id, session_generation: vm.session_generation,
@@ -963,6 +981,7 @@ impl AppState {
             vm.retire_database_picker();
             vm.retire_slowlog();
             // This AppState hook runs at the confirmed Workspace hide seams.
+            vm.overview_recent.cancel();
             vm.pane.member_scan.cancel();
             vm.pane.hash_scan.cancel();
             vm.pane.list_pager.cancel();
