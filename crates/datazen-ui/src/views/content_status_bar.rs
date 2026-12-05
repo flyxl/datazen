@@ -174,12 +174,12 @@ impl StatusBarVm {
     /// React's shortcut cluster: `mod{sep}N … · mod{sep}W … · Space …`.
     #[allow(dead_code)] // pure helper; consumed by build and the tests
     pub fn shortcuts_text(&self) -> String {
-        self.shortcuts_text_for_new_query(Some("Mod-n"))
+        self.shortcuts_text_for_capabilities(Some("Mod-n"), true, true)
     }
 
     /// Production chrome supplies the binding that the active Query dispatch
     /// resolved. A missing SQL shortcut context never advertises New Query.
-    pub(super) fn shortcuts_text_for_new_query(&self, binding: Option<&str>) -> String {
+    pub(super) fn shortcuts_text_for_capabilities(&self, binding: Option<&str>, close: bool, details: bool) -> String {
         let prefix = format!("{}{}", self.mod_key, self.key_sep);
         let mut hints = Vec::with_capacity(3);
         if let Some(binding) = binding {
@@ -190,8 +190,8 @@ impl StatusBarVm {
             };
             hints.push(format!("{chord} {}", t("common.newQuery")));
         }
-        hints.push(format!("{prefix}W {}", t("common.close")));
-        hints.push(format!("Space {}", t("detail.title")));
+        if close { hints.push(format!("{prefix}W {}", t("common.close"))); }
+        if details { hints.push(format!("Space {}", t("detail.title"))); }
         hints.join(" · ")
     }
 }
@@ -219,6 +219,17 @@ pub(super) fn build_with_kv_projection(
     dark: bool,
     live_table_data: bool,
     kv: Option<&KvStatusProjection<'_>>,
+) -> El {
+    build_with_shortcut_lane(vm, dark, live_table_data, kv, None)
+}
+
+/// Reserve the full localized shortcut width as geometry, not hidden text.
+pub(super) fn build_with_shortcut_lane(
+    vm: &StatusBarVm,
+    dark: bool,
+    live_table_data: bool,
+    kv: Option<&KvStatusProjection<'_>>,
+    canonical: Option<&str>,
 ) -> El {
     let k = kit(dark);
     let kv = kv.filter(|_| vm.connected);
@@ -299,6 +310,23 @@ pub(super) fn build_with_kv_projection(
                         .truncate(),
                 ),
         );
+    }
+
+    if let Some(canonical) = canonical {
+        let width = rune::text::measure(canonical, &[], type_::LABEL, None).0;
+        let width = if kv.is_some() {
+            let Some(cap) = shortcuts_width else { return bar };
+            width.min(cap)
+        } else {
+            width
+        };
+        let lane = row().key("status-shortcut-lane").w(width).min_w(0.0)
+            .shrink().center_y().justify_end();
+        return bar.child(match vm.shortcuts_override.as_deref().filter(|text| !text.is_empty()) {
+            Some(hints) => lane.child(text(hints.to_owned()).key("status-shortcuts")
+                .font(type_::LABEL).color(k.c.text_muted).min_w(0.0).truncate()),
+            None => lane,
+        });
     }
 
     let shortcuts = text(vm
