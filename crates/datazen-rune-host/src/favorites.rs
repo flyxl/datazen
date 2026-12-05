@@ -460,3 +460,7 @@ mod tests {
         assert!(store.add("live", "t", "  ").is_err(), "a blank statement is refused");
     }
 }
+
+// Opt-in toolbar reader. The existing settings/file-management rail is untouched.
+#[cfg(target_os = "linux")]
+pub(crate) mod toolbar_snapshot;
