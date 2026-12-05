@@ -12904,7 +12904,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "",
+      "notes": " 扩展设置真实注册展示（6e10999）：固定 React Basic 实际贡献只有已注册 Redis（有可编辑 routing/FLUSH），Native 曾为空。新版从实际 admitted driver registry 和明确贡献元数据显一个 Redis 只读说明，Light960/1440 EN、960 zh-CN 真实面板；已保存隔离 sentinel 不被显示为有效值，无交互控件/Redis 命令或设置写入，设置左栏和独立 Extensions 管理页不变。Native Cluster 路由尚无受信节点+实际消费者，FLUSH 不开放；不宣称表单、校验和持久化或整页功能已齐。新增测试夹具兼容修正另跟进。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
