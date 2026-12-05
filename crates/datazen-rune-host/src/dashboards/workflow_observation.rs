@@ -1,6 +1,7 @@
 //! Read-only snapshot for a future workflow picker. A matching receipt
 //! observes the past; it is not permission to edit/delete a definition.
-use super::WorkflowDefinitionRecord;
+use super::{WorkflowDefinitionRecord, WorkflowVisibility};
+use std::collections::HashSet;
 use crate::startup_diagnostics_consent::ProfileAnchor;
 use rustix::fs::{openat, Mode, OFlags};
 use std::{fs::{File, Metadata}, io::Read, os::unix::fs::MetadataExt, path::Path};
@@ -9,7 +10,7 @@ const LEAF: &str = "workflows.json";
 const LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Error { Unavailable, Missing, Changed, Oversize, Invalid }
+pub(super) enum Error { Unavailable, Missing, Changed, Oversize, Invalid, DuplicateId }
 
 #[derive(Debug, PartialEq, Eq)]
 struct Stamp(u64, u64, u64, i64, i64, i64, i64);
@@ -20,7 +21,10 @@ fn stamp(m: &Metadata) -> Stamp {
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Revision { root: (u64,u64), leaf: Stamp, bytes: Vec<u8> }
-pub(super) struct UnknownOriginRow(pub(super) WorkflowDefinitionRecord);
+pub(super) struct UnknownOriginRow {
+    pub(super) id: String,
+    pub(super) title: String,
+}
 pub(super) struct Observation {
     pub(super) rows: Vec<UnknownOriginRow>,
     pub(super) revision: Revision,
@@ -47,7 +51,7 @@ fn receipt(root: &File) -> Result<Revision, Error> {
     let mut bytes = Vec::new();
     (&mut file).take(LIMIT + 1).read_to_end(&mut bytes).map_err(|_| Error::Unavailable)?;
     if bytes.len() as u64 > LIMIT { return Err(Error::Oversize); }
-    if bytes.len() as u64 != before.2 || meta(&file)? != before || meta(&open(root)?)? != before {
+    if bytes.len() as u64 != before.2 || meta(&file)? != before || meta(&open(root).map_err(on_disappearance)?)? != before {
         return Err(Error::Changed);
     }
     Ok(Revision { root: (dir.dev(),dir.ino()), leaf: before, bytes })
@@ -69,11 +73,20 @@ pub(super) fn observe(anchor: &ProfileAnchor, data_dir: &Path) -> Result<Observa
 
 fn parse(bytes: &[u8]) -> Result<Vec<UnknownOriginRow>, Error> {
     let records: Vec<WorkflowDefinitionRecord> = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
-    Ok(records.into_iter().map(UnknownOriginRow).collect())
+    let mut seen = HashSet::new();
+    if records.iter().any(|record| !seen.insert(record.id.as_str())) {
+        return Err(Error::DuplicateId);
+    }
+    Ok(records.into_iter().filter(|record| record.visibility == WorkflowVisibility::User)
+        .map(|record| UnknownOriginRow { id: record.id, title: record.name }).collect())
+}
+
+fn on_disappearance(error: Error) -> Error {
+    if error == Error::Missing { Error::Changed } else { error }
 }
 
 pub(super) fn recheck(anchor: &ProfileAnchor, data_dir: &Path, expected: &Revision) -> Result<(),Error> {
-    if current(anchor,data_dir)? == *expected { Ok(()) } else { Err(Error::Changed) }
+    if current(anchor,data_dir).map_err(on_disappearance)? == *expected { Ok(()) } else { Err(Error::Changed) }
 }
 
 #[cfg(test)]
@@ -107,7 +120,15 @@ mod tests {
     #[test]
     fn claims_in_legacy_rows_do_not_grant_origin() {
         let input = br#"[{"id":"native","name":"My workflow","description":"","visibility":"user","definitionYaml":"author: me","createdAt":"","updatedAt":"","nativeProvenance":{"origin":"nativeUserCreate"}}]"#;
-        assert_eq!(parse(input).unwrap()[0].0.id,"native");
+        let rows = parse(input).unwrap();
+        assert_eq!(rows[0].id, "native");
+        assert_eq!(rows[0].title, "My workflow");
+        let document = std::str::from_utf8(input).unwrap();
+        let hidden = document.replace("\"user\"", "\"dashboardHidden\"");
+        assert!(parse(hidden.as_bytes()).unwrap().is_empty());
+        let row = &document[1..document.len() - 1];
+        assert!(matches!(parse(format!("[{row},{row}]").as_bytes()), Err(Error::DuplicateId)));
+        assert_eq!(on_disappearance(Error::Missing), Error::Changed);
         assert!(matches!(parse(b"{}"),Err(Error::Invalid)));
     }
 }
