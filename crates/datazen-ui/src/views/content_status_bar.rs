@@ -174,14 +174,25 @@ impl StatusBarVm {
     /// React's shortcut cluster: `mod{sep}N … · mod{sep}W … · Space …`.
     #[allow(dead_code)] // pure helper; consumed by build and the tests
     pub fn shortcuts_text(&self) -> String {
-        format!(
-            "{m}{s}N {nq} · {m}{s}W {close} · Space {detail}",
-            m = self.mod_key,
-            s = self.key_sep,
-            nq = t("common.newQuery"),
-            close = t("common.close"),
-            detail = t("detail.title"),
-        )
+        self.shortcuts_text_for_new_query(Some("Mod-n"))
+    }
+
+    /// Production chrome supplies the binding that the active Query dispatch
+    /// resolved. A missing SQL shortcut context never advertises New Query.
+    pub(super) fn shortcuts_text_for_new_query(&self, binding: Option<&str>) -> String {
+        let prefix = format!("{}{}", self.mod_key, self.key_sep);
+        let mut hints = Vec::with_capacity(3);
+        if let Some(binding) = binding {
+            let chord = if binding == "Mod-n" {
+                format!("{prefix}N")
+            } else {
+                datazen_ui_api::format_shortcut_for_display(binding, self.mod_key == "⌘")
+            };
+            hints.push(format!("{chord} {}", t("common.newQuery")));
+        }
+        hints.push(format!("{prefix}W {}", t("common.close")));
+        hints.push(format!("Space {}", t("detail.title")));
+        hints.join(" · ")
     }
 }
 

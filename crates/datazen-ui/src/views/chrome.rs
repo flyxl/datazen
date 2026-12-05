@@ -511,7 +511,7 @@ pub(super) fn content_status_bar_with_live_table_paint(
         }
     }
 
-    let vm = crate::views::content_status_bar::StatusBarVm {
+    let mut vm = crate::views::content_status_bar::StatusBarVm {
         connected: state.session_open(),
         database_label,
         connection_name,
@@ -531,6 +531,8 @@ pub(super) fn content_status_bar_with_live_table_paint(
         connected_label,
         shortcuts_override: None,
     };
+    let new_query = state.native_home_query_binding(datazen_ui_api::KeymapAction::NewQuery);
+    vm.shortcuts_override = Some(vm.shortcuts_text_for_new_query(new_query.as_deref()));
     if let Some(status) = super::native_kv::workbench_status(state) {
         let database_label = status.database_label();
         let projection = status.projection(&database_label);
