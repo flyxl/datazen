@@ -102,14 +102,20 @@ pub(crate) async fn read_global_query_history(
     })
 }
 
+pub(crate) mod toolbar_search;
+
 fn history_database_name(database: String) -> Option<String> {
+    history_database_label(&database).map(str::to_owned)
+}
+
+fn history_database_label(database: &str) -> Option<&str> {
     // SQLite normally resolves to "main". Never show a path from a legacy
     // file-backed fixture or imported history as a database group label.
     let name = database.trim();
     if name.is_empty() || Path::new(name).is_absolute() || name.contains('\\') {
         None
     } else {
-        Some(name.to_owned())
+        Some(name)
     }
 }
 
