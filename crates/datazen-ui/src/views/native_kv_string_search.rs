@@ -123,6 +123,24 @@ impl Search {
         }
     }
 
+    fn clear_completed_all_from_query(&mut self, owner: &Owner, mode: Mode, run: u64, key: &Key) -> bool {
+        if mode != Mode::All || self.mode != mode || self.run != run
+            || self.owner.as_ref() != Some(owner) || !self.attached || !self.all_supported
+            || self.phase != Phase::Complete || self.pending.is_some() || self.lease.is_some()
+            || self.waiting_mode.is_some() || self.reconnect || self.all_draft.is_composing()
+        {
+            return false;
+        }
+        match key {
+            Key::Escape => self.all_draft.clear(),
+            Key::Enter if self.all_draft.text.trim().is_empty() => {}
+            _ => return false,
+        }
+        // Same-mode presentation reset: no new host request and no focus change.
+        self.apply_mode(Mode::All);
+        true
+    }
+
     fn settle_mode(&mut self) -> Option<(Mode, bool)> {
         if self.pending.is_some() || self.lease.is_some()
             || matches!(self.phase, Phase::Loading | Phase::Stopping)
@@ -739,12 +757,18 @@ pub(super) fn left_view(
             if ev.mods != Mods::default() || !matches!(ev.key, Key::Enter | Key::Escape)
                 || !current(s, &keydown_owner)
                 || !s.native_kv.as_ref().is_some_and(|vm| {
-                    vm.string_search.mode == mode && !vm.string_search.draft().is_composing()
+                    vm.string_search.mode == mode && vm.string_search.run == run
+                        && !vm.string_search.draft().is_composing()
                 })
             {
                 return false;
             }
             if tx.key_repeat() {
+                return true;
+            }
+            if s.native_kv.as_mut().is_some_and(|vm| {
+                vm.string_search.clear_completed_all_from_query(&keydown_owner, mode, run, &ev.key)
+            }) {
                 return true;
             }
             if ev.key == Key::Enter {
@@ -841,6 +865,47 @@ mod tests {
             scanned_keys: keys.len() as u64,
             outcome,
             hits: keys.iter().map(|key| StringHit { key: (*key).into(), preview: String::new() }).collect(),
+        }
+    }
+
+    #[test]
+    fn completed_all_query_clear_resets_presentation_only() {
+        let owner = Owner {
+            connection_id: "synthetic".into(), session_generation: 1, db_index: 2,
+            pane_id: "pane".into(), view_epoch: 7,
+        };
+        for (key, query) in [(Key::Escape, "sample"), (Key::Enter, "  ")] {
+            let mut search = Search {
+                owner: Some(owner.clone()), attached: true, all_supported: true,
+                mode: Mode::All, run: 3, draft: TextEdit::new("value draft"),
+                all_draft: TextEdit::new(query), ..Search::default()
+            };
+            search.accept_hits(None, 4, Outcome::Complete, Some(1), [Hit {
+                key: "sample".into(), origin: Origin::Key, preview: Some("sample".into()),
+            }].into_iter());
+
+            assert!(!search.clear_completed_all_from_query(&owner, Mode::All, 2, &key));
+            assert!(!search.clear_completed_all_from_query(&Owner {
+                view_epoch: 6, ..owner.clone()
+            }, Mode::All, 3, &key));
+            search.reconnect = true;
+            assert!(!search.clear_completed_all_from_query(&owner, Mode::All, 3, &key));
+            search.reconnect = false;
+            search.phase = Phase::Partial;
+            search.lease = Some(4);
+            assert!(!search.clear_completed_all_from_query(&owner, Mode::All, 3, &key));
+            assert!(search.stop_available());
+            search.phase = Phase::Complete;
+            search.lease = None;
+
+            assert!(search.clear_completed_all_from_query(&owner, Mode::All, 3, &key));
+            assert!(search.phase == Phase::Unopened);
+            assert!(search.hits.is_empty() && search.seen.is_empty() && search.all_scanned.is_none());
+            assert!(search.pending.is_none() && search.lease.is_none());
+            assert_eq!(search.draft.text, "value draft");
+            assert!(search.all_draft.text.trim().is_empty());
+            assert_eq!(search.mode, Mode::All);
+            assert_eq!(search.run, 3);
         }
     }
 
