@@ -1,7 +1,7 @@
 //! Explicit create-only review for one initial collection entry.
 use super::{control, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
 use datazen_ui_api::native_kv::{KvCreateKeyOutcome, KvCreateKeyValue, KvReply};
-use rune::{col, row, text, tok::Theme, El, Tx};
+use rune::{col, row, text, tok::{type_, Theme}, El, Tx};
 use crate::ui::dialog::Dialog;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -224,6 +224,7 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
     }
     let epoch = draft.epoch;
     let origin = draft.origin;
+    let kit = crate::ui::kit::kit(dark);
     let close_ticket = ticket.clone();
     let close = move |s: &mut AppState, tx: &mut Tx| {
         if let Some(vm) = same_draft(s, &close_ticket, epoch) {
@@ -238,9 +239,10 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
         .on_close_tx_with_focused_enter(close);
     if let Some((key, initial)) = &draft.reviewed {
         return Some(base
-            .child(text(format!("Review {} creation", draft.kind.label())).color(theme.text))
+            .child(text(format!("Review {} creation", draft.kind.label()))
+                .font(type_::LABEL).color(kit.c.text_base))
             .child(text(confirmation(key, initial, draft.db)).key("native-kv-typed-create-summary")
-                .w_full().min_w(0.0).wrap_anywhere())
+                .w_full().min_w(0.0).color(kit.c.text_base).wrap_anywhere())
             // No default action; only an explicit press or Enter on this
             // specifically focused control can confirm.
             .footer(action("native-kv-typed-create-confirm", "Confirm create", theme, move |s, tx| {
@@ -274,19 +276,33 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
             }
         }).focus_selected(draft.kind == kind));
     }
-    let field = |key, label, value: &TextEdit, part| {
-        col().w_full().min_w(0.0).gap(3.0).child(text(label).wrap())
-            .child(TextField::new(key, value).label(label).height(32.0).w_full()
+    let field = |key: &str, label: &str, value: &TextEdit, part| {
+        // A bare TextField is intentionally embedded/plain. This modal needs
+        // its own visible surface and focus outline against the dialog body.
+        let (fill, outline) = if value.focused {
+            (kit.c.surface_raised_base, kit.c.text_base)
+        } else {
+            (kit.c.surface_weak, kit.c.text_muted)
+        };
+        col().w_full().min_w(0.0).gap(3.0)
+            .child(text(label).key(format!("{key}-label")).font(type_::LABEL)
+                .color(kit.c.text_base).wrap())
+            .child(TextField::new(key, value).label(label).placeholder(label)
+                .height(32.0).w_full().radius(6.0).pad_x(8.0)
+                .fill(fill).border(1.0, outline)
                 .on_edit(move |s: &mut AppState| editable_part(s, part)).build(dark))
     };
-    let mut body = col().w_full().min_w(0.0).gap(8.0).child(text("Type")).child(kinds)
+    let mut body = col().w_full().min_w(0.0).gap(8.0)
+        .child(text("Type").key("native-kv-typed-create-type-label").font(type_::LABEL)
+            .color(kit.c.text_base)).child(kinds)
         .child(field("native-kv-typed-create-key", "Key name", &draft.key, 0))
         .child(field("native-kv-typed-create-primary", draft.kind.primary(), &draft.primary, 1));
     if let Some(label) = draft.kind.secondary() {
         body = body.child(field("native-kv-typed-create-secondary", label, &draft.secondary, 2));
     }
     if draft.invalid {
-        body = body.child(text("Enter a valid key and bounded values. A ZSet score must be finite.").wrap());
+        body = body.child(text("Enter a valid key and bounded values. A ZSet score must be finite.")
+            .key("native-kv-typed-create-validation").color(kit.c.text_base).wrap());
     }
     Some(base.child(body)
         .footer(action("native-kv-typed-create-review", "Review creation", theme, move |s, tx| {
