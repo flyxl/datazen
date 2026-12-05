@@ -166,6 +166,8 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "dashboard.nativeDeleteMissing" => Some(("要删除的看板或报表已不存在。", "The dashboard or report no longer exists.")),
         "dashboard.nativeDeleteChanged" => Some(("看板已变更。请关闭此弹框后重新查看。", "The dashboard has changed. Close this dialog and review it again.")),
         "dashboard.nativeDeleteSaveFailed" => Some(("无法保存删除操作。请检查存储权限后重试。", "Could not save the deletion. Check storage permissions and try again.")),
+        "dashboard.nativeNewPanelUnverified" => Some(("无法确认看板是否已创建。当前看板仍处于选中状态，请先检查列表再重试。", "Could not verify dashboard creation. The current dashboard is still selected. Check the list before trying again.")),
+        "dashboard.nativeNewPanelNotOpened" => Some(("看板已创建，但未能打开。列表可用后可从中选择该看板。", "The dashboard was created but could not be opened. Select it from the board list when it is available.")),
         "dashboard.nativeBoardMissing" => Some(("所选看板已不存在。", "The selected dashboard no longer exists.")),
         "dashboard.nativeNoWidget" => Some(("此看板没有组件。", "This dashboard has no widgets.")),
         "dashboard.nativeWorkflowMissing" => Some(("找不到已关联的工作流。", "The linked workflow no longer exists.")),

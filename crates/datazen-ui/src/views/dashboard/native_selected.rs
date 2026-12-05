@@ -1,6 +1,7 @@
 //! Exact board readback, separate from the singleton hidden-SQL bar flow.
 //! Entering this route or clicking a board must never execute a workflow.
 use datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable;
+use datazen_ui_api::native_dashboard_board_create::Request as NewBoardRequest;
 use datazen_ui_api::{
     NativeDashboardBoard, NativeDashboardCaptureError, NativeDashboardWidgetIdentity,
     NativeDashboardWidgetSource,
@@ -17,6 +18,7 @@ pub(crate) struct Selection {
     pub(super) query_refresh: super::query_refresh::RefreshState,
     expanded: Option<ExpandedChart>,
     expand_serial: u64,
+    new_board_notice: Option<NewBoardNotice>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -30,6 +32,23 @@ struct ExpandedChart {
     opener_ring: bool,
 }
 
+#[derive(Clone, Copy)]
+enum NewBoardNotice {
+    Unverified,
+    CreatedNotOpened,
+}
+
+impl NewBoardNotice {
+    fn message(self) -> &'static str {
+        match self {
+            Self::Unverified => "dashboard.nativeNewPanelUnverified",
+            Self::CreatedNotOpened => "dashboard.nativeNewPanelNotOpened",
+        }
+    }
+}
+
+const NEW_BOARD: &str = "dashboard-exact-new-panel";
+const TAB_STRIP: &str = "dashboard-exact-tabs";
 const CHART_COLLAPSE: &str = "dashboard-exact-chart-collapse";
 
 impl ExpandedChart {
@@ -75,8 +94,80 @@ impl AppState {
     pub(crate) fn select_exact_dashboard(&mut self, id: &str) {
         self.retire_native_dashboard_delete();
         self.retire_exact_dashboard_chart();
+        self.native_dashboard_selection.new_board_notice = None;
         self.native_dashboard_selection.board = Some(id.to_owned());
         self.select(Section::Dashboards);
+    }
+
+    fn current_new_board_origin(&self, boards: &[NativeDashboardBoard]) -> Option<NativeDashboardBoard> {
+        let selection = &self.native_dashboard_selection;
+        if self.active != Section::Dashboards
+            || boards.len() < 2
+            || !self.desktop.supports_native_dashboard_board_create()
+            || self.dashboard_report_open
+            || selection.new_board_notice.is_some()
+            || selection.expanded.is_some()
+            || selection.deletion.has_prompt()
+            || selection.query_refresh.has_pending()
+            || self.widget_bars.values().any(|bars| bars.loading)
+            || self.connection_dialog_open
+            || self.connection_rename.is_some()
+            || self.import_dialog_open
+            || self.install_wapp_open
+            || self.wapp_remove_request.is_some()
+            || self.workflow_confirm_request.is_some()
+            || self.global_query_history_active()
+            || super::native_attach::active(self)
+        {
+            return None;
+        }
+        let active = selection.board.as_deref().or_else(|| boards.first().map(|b| b.id.as_str()))?;
+        let mut matching = boards.iter().filter(|b| b.id == active);
+        let current = matching.next()?;
+        if matching.next().is_some() {
+            return None;
+        }
+        self.desktop.read_native_dashboard(active).ok().flatten()
+            .filter(|report| &report.board == current)
+            .map(|report| report.board)
+    }
+
+    fn create_elected_dashboard_board(&mut self, expected: &NativeDashboardBoard, tx: &mut Tx) {
+        // Rune routes active-modal input away from underlying controls; also
+        // re-check the domain owners and live catalog for any stale callback.
+        let Ok(before) = self.desktop.list_native_dashboard_boards() else { return };
+        if self.current_new_board_origin(&before).as_ref() != Some(expected) {
+            return;
+        }
+        let name = t("dashboard.newPanel").to_owned();
+        let created = match self.desktop.create_native_dashboard_board(
+            NewBoardRequest { expected: expected.clone(), name },
+        ) {
+            Ok(board) => board,
+            Err(_) => {
+                self.native_dashboard_selection.new_board_notice = Some(NewBoardNotice::Unverified);
+                return;
+            }
+        };
+        let verified = !before.iter().any(|b| b.id == created.id)
+            && self.desktop.list_native_dashboard_boards().ok().is_some_and(|boards| {
+                let mut matching = boards.iter().filter(|board| board.id == created.id);
+                matching.next() == Some(&created) && matching.next().is_none()
+            })
+            && self.desktop.read_native_dashboard(&created.id).ok().flatten()
+                .is_some_and(|report| report.board == created && report.widgets.is_empty());
+        if !verified {
+            self.native_dashboard_selection.new_board_notice = Some(NewBoardNotice::CreatedNotOpened);
+            return;
+        }
+        // The new board was proved empty and owned by the elected route. No
+        // generic select(), widget refresh, registration or execution.
+        let key = format!("dashboard-exact-board-{}", created.id);
+        self.native_dashboard_selection.board = Some(created.id);
+        tx.scroll_into_view_in(TAB_STRIP, key.clone());
+        if tx.by_keys() && tx.focused() == Some(NEW_BOARD) {
+            tx.focus(key, true);
+        }
     }
 
     fn activate_elected_dashboard_tab(&mut self, id: &str) {
@@ -181,7 +272,6 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     };
     let selected_id = state.native_dashboard_selection.board.as_deref()
         .or_else(|| boards.first().map(|board| board.id.as_str()));
-    const TAB_STRIP: &str = "dashboard-exact-tabs";
     let scroll = std::rc::Rc::new(std::cell::Cell::new(ScrollPos::default()));
     let watch = scroll.clone();
     let mut tabs = row().key(TAB_STRIP).grow(1.0).min_w(0.0).shrink().scroll_x()
@@ -218,10 +308,21 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
             button, key, move |state: &mut AppState, _| state.activate_elected_dashboard_tab(&id),
         ));
     }
+    let new_action = state.current_new_board_origin(&boards).map(|expected| {
+        Button::new(t("dashboard.newPanel"))
+            .variant(ButtonVariant::Ghost)
+            .icon(&crate::icons::ICON_PLUS)
+            .on_press_tx(move |state: &mut AppState, tx| state.create_elected_dashboard_board(&expected, tx))
+            .build(k).key(NEW_BOARD)
+    });
     page = page.child(
-        row().key("dashboard-exact-tab-row").w_full().shrink().fill(k.c.layer_02)
-            .child(tabs),
-    ).children(super::native_delete::notice(state, k));
+        row().key("dashboard-exact-tab-row").w_full().shrink().center_y().fill(k.c.layer_02)
+            .child(tabs).children(new_action),
+    ).children(super::native_delete::notice(state, k))
+        .children(state.native_dashboard_selection.new_board_notice.map(|feedback| {
+            notice(k, "dashboard-exact-new-panel-feedback", feedback.message(), true)
+                .w_full().shrink().px(12.0).py(6.0)
+        }));
     let Some(id) = selected_id else {
         return page.child(notice(k, "dashboard-exact-no-boards", "dashboard.emptyBoards", false));
     };

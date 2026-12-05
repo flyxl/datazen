@@ -25,6 +25,12 @@ pub(super) struct DeleteState {
     serial: u64,
 }
 
+impl DeleteState {
+    pub(super) fn has_prompt(&self) -> bool {
+        self.prompt.is_some()
+    }
+}
+
 struct Prompt {
     review: Review,
     opener: String,
