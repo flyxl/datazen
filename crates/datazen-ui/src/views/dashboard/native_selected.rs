@@ -569,7 +569,7 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
     });
     let (table_error, chart_error, retained) = match (table, chart) {
         (Some(Ok(table)), _) => (None, None, Some(RetainedBody::Table(Arc::new(table)))),
-        (_, Some(Ok(chart))) => (None, None, Some(RetainedBody::QueryChart(Arc::new(chart)))),
+        (_, Some(Ok(chart))) => (None, None, Some(RetainedBody::QueryChart(chart))),
         (table, chart) => (table.and_then(Result::err), chart.and_then(Result::err), None),
     };
     if let Some(body) = &retained {
