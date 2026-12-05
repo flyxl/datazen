@@ -7,6 +7,8 @@ use datazen_ui_api::native_dashboard_board_create::Request as NewBoardRequest;
 use datazen_ui_api::{
     NativeDashboardBoard, NativeDashboardCaptureError, NativeDashboardWidgetIdentity,
     NativeDashboardQueryChart, NativeDashboardWidgetSource,
+    NativeDashboardQueryChartConfigRevision, NativeDashboardQueryChartConfigUpdate,
+    NativeDashboardQueryChartConfigOutcome, NativeDashboardQueryChartConfigUpdateError,
 };
 use rune::{col, row, text, El, Mods, ScrollPos, ScrollSpec, Tx, tok};
 use rune_kit::{Button, ButtonVariant, Kit};
@@ -42,6 +44,29 @@ struct RetainedExpansion {
     body: RetainedBody,
     serial: u64,
     opener_ring: bool,
+    config: RetainedChartControls,
+}
+
+#[derive(Clone, Default)]
+struct RetainedChartControls {
+    select_open: std::collections::HashMap<String, bool>,
+    notice: Option<ChartSaveNotice>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChartSaveNotice { Saved, Invalid, Stale, Unverified }
+
+impl ChartSaveNotice {
+    fn message(self) -> &'static str {
+        match self {
+            Self::Saved => "dashboard.nativeChartConfigSaved",
+            Self::Invalid => "dashboard.nativeChartConfigInvalid",
+            Self::Stale => "dashboard.nativeChartConfigStale",
+            Self::Unverified => "dashboard.nativeChartConfigUnverified",
+        }
+    }
+
+    fn locked(self) -> bool { matches!(self, Self::Stale | Self::Unverified) }
 }
 
 const RETAINED_COLLAPSE: &str = "dashboard-exact-retained-collapse";
@@ -340,6 +365,67 @@ impl AppState {
         tx.focus(RETAINED_COLLAPSE, tx.by_keys());
     }
 
+    fn retained_chart_controls_mut(
+        &mut self, serial: u64, revision: &NativeDashboardQueryChartConfigRevision,
+    ) -> Option<&mut RetainedChartControls> {
+        if self.active != Section::Dashboards { return None; }
+        let Some(Expansion::Retained(open)) = &mut self.native_dashboard_selection.expanded
+            else { return None };
+        let RetainedBody::QueryChart(chart) = &open.body else { return None };
+        if open.serial != serial || chart.config_revision.as_ref() != Some(revision)
+            || open.config.notice.is_some_and(ChartSaveNotice::locked)
+        {
+            return None;
+        }
+        Some(&mut open.config)
+    }
+
+    fn commit_retained_chart_config(
+        &mut self, serial: u64, expected: &NativeDashboardQueryChartConfigRevision,
+        next: crate::components::chart::chart_canvas::ChartConfig,
+    ) {
+        let selection = &self.native_dashboard_selection;
+        let Some(Expansion::Retained(open)) = &selection.expanded else { return; };
+        let RetainedBody::QueryChart(chart) = &open.body else { return };
+        if open.serial != serial || chart.config_revision.as_ref() != Some(expected)
+            || open.config.notice.is_some_and(ChartSaveNotice::locked)
+            || selection.deletion.has_prompt() || selection.rename.is_active()
+            || self.dashboard_report_open || !self.retained_expansion_is_current(open)
+        {
+            return;
+        }
+        let Some(next_config) = super::query_result_chart::config_update(&chart.config, &next)
+            else { return };
+        let request = NativeDashboardQueryChartConfigUpdate {
+            board_id: open.board.clone(),
+            widget_id: open.widget.id.clone(),
+            workflow_id: open.widget.workflow_id.clone(),
+            expected: expected.clone(),
+            config: next_config.clone(),
+        };
+        let result = self.desktop.update_native_dashboard_query_chart_config(request);
+        let Some(Expansion::Retained(open)) = &mut self.native_dashboard_selection.expanded
+            else { return };
+        let RetainedBody::QueryChart(chart) = &mut open.body else { return };
+        if open.serial != serial || chart.config_revision.as_ref() != Some(expected) { return; }
+        open.config.notice = Some(match result {
+            Ok(NativeDashboardQueryChartConfigOutcome::Updated { revision }
+                | NativeDashboardQueryChartConfigOutcome::Unchanged { revision }) => {
+                // The exact host result attests the same retained rows. Adopt
+                // its new revision/config, not a separately fetched artifact.
+                let chart = Arc::make_mut(chart);
+                chart.config_revision = Some(revision);
+                chart.config = next_config;
+                open.config.select_open.clear();
+                ChartSaveNotice::Saved
+            }
+            Err(NativeDashboardQueryChartConfigUpdateError::InvalidConfig) => ChartSaveNotice::Invalid,
+            Err(NativeDashboardQueryChartConfigUpdateError::Stale) => ChartSaveNotice::Stale,
+            Err(NativeDashboardQueryChartConfigUpdateError::Unavailable
+                | NativeDashboardQueryChartConfigUpdateError::PersistFailed) => ChartSaveNotice::Unverified,
+        });
+    }
+
     fn collapse_retained_dashboard_widget(&mut self, serial: u64, tx: &mut Tx) {
         let Some(Expansion::Retained(retained)) = &self.native_dashboard_selection.expanded else { return };
         if retained.serial != serial || self.active != Section::Dashboards { return; }
@@ -529,9 +615,7 @@ fn expanded_retained(open: &RetainedExpansion, current: bool, dark: bool, k: &Ki
         .on_press_tx(collapse).build(k).key(RETAINED_COLLAPSE);
     let rendered = match (&open.body, current) {
         (RetainedBody::Table(data), true) => captured_table(data, k),
-        (RetainedBody::QueryChart(chart), true) => col().w_full().grow(1.0).min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .child(super::query_result_chart::mount_sized(chart, dark, 400.0)),
+        (RetainedBody::QueryChart(chart), true) => expanded_query_chart(open, chart, dark, k),
         (_, false) => notice(k, "dashboard-exact-retained-unavailable",
             match &open.body {
                 RetainedBody::Table(_) => "dashboard.nativeWorkflowCaptureError",
@@ -549,6 +633,47 @@ fn expanded_retained(open: &RetainedExpansion, current: bool, dark: bool, k: &Ki
         .child(col().key("dashboard-exact-retained-expanded-content").w_full().grow(1.0)
             .min_h(0.0).padding(16.0).child(rendered))
 }
+
+fn expanded_query_chart(open: &RetainedExpansion, chart: &NativeDashboardQueryChart, dark: bool, k: &Kit) -> El {
+    use crate::components::chart::axis_configurator::AxisConfigurator;
+    use super::query_result_chart::{fields, mount_configured, render_vm};
+
+    let locked = open.config.notice.is_some_and(ChartSaveNotice::locked);
+    let model = render_vm(&chart.config);
+    let canvas = col().w_full().grow(1.0).min_w(0.0).min_h(0.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .child(mount_configured(chart, &model, dark, 400.0));
+    let Some(revision) = chart.config_revision.as_ref() else { return canvas };
+    let fields = fields(chart);
+    if fields.is_empty() || chart.table.rows.is_empty() { return canvas; }
+    let serial = open.serial;
+    let mut layer = Vec::new();
+    let axis = (!locked).then(|| {
+        let for_change = revision.clone();
+        let for_select = revision.clone();
+        AxisConfigurator::<AppState>::new(&fields, &model, None)
+            .fixed_open()
+            .on_change(move |state, config| {
+                // AxisConfigurator only emits after an option is chosen or
+                // a series/palette control is activated, never on mount/open.
+                state.commit_retained_chart_config(serial, &for_change, config);
+            })
+            .on_select_open(open.config.select_open.clone(), move |state, key, is_open| {
+                if let Some(controls) = state.retained_chart_controls_mut(serial, &for_select) {
+                    controls.select_open.insert(key.to_owned(), is_open);
+                }
+            })
+            .build(dark, &mut layer)
+    });
+    let feedback = open.config.notice.map(|status|
+        notice(k, "dashboard-exact-chart-config-notice", status.message(), status != ChartSaveNotice::Saved));
+    let panel = col().key("dashboard-exact-chart-config").w(216.0).shrink().min_h(0.0).gap(4.0)
+        .children(feedback)
+        .child(col().w_full().grow(1.0).min_h(0.0).children(axis));
+    row().key("dashboard-exact-chart-config-layout").w_full().grow(1.0).min_h(0.0).gap(8.0)
+        .child(panel).child(canvas).children(layer)
+}
+
 
 fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashboardWidgetIdentity, theme: tok::Theme, dark: bool, k: &Kit) -> (El, Option<RetainedBody>) {
     let board = selected.id.as_str();
@@ -577,6 +702,7 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
             let request = RetainedExpansion {
                 board: board.to_owned(), widget: widget.clone(), body: body.clone(),
                 serial: state.native_dashboard_selection.expand_serial, opener_ring: false,
+                config: RetainedChartControls::default(),
             };
             let key = request.opener();
             let invoke = move |state: &mut AppState, tx: &mut Tx| {
@@ -719,6 +845,7 @@ mod retained_expansion_tests {
         };
         let lease = RetainedExpansion {
             board: "board-a".into(), widget: widget.clone(), serial: 0, opener_ring: false,
+            config: RetainedChartControls::default(),
             body: RetainedBody::Table(Arc::new(NativeWorkflowDashboardTable {
                 columns: Vec::new(), rows: Vec::new(), truncated: false,
             })),

@@ -65,7 +65,19 @@ pub(super) fn to_api_config(config: &ChartConfig) -> ApiConfig {
     }
 }
 
-fn render_vm(config: &ApiConfig) -> ChartConfig {
+/// Only fields represented by the configurator may change. In particular,
+/// preserve the exact dormant time encoding (empty ticks vs. absent).
+pub(super) fn config_update(current: &ApiConfig, next: &ChartConfig) -> Option<ApiConfig> {
+    if render_vm(current) == *next {
+        return None;
+    }
+    let mut config = to_api_config(next);
+    config.time_domain = current.time_domain;
+    config.time_ticks = current.time_ticks.clone();
+    (config != *current).then_some(config)
+}
+
+pub(super) fn render_vm(config: &ApiConfig) -> ChartConfig {
     ChartConfig {
         chart_type: variants!(
             config.chart_type,
@@ -116,12 +128,30 @@ pub(super) fn mount(chart: &NativeDashboardQueryChart, dark: bool) -> El {
 }
 
 pub(super) fn mount_sized(chart: &NativeDashboardQueryChart, dark: bool, height: f32) -> El {
+    mount_configured(chart, &render_vm(&chart.config), dark, height)
+}
+
+pub(super) fn mount_configured(
+    chart: &NativeDashboardQueryChart, config: &ChartConfig, dark: bool, height: f32,
+) -> El {
     if chart.table.rows.is_empty() {
         return col().key("dashboard-exact-query-chart").w_full().h(height)
             .child(ChartEmptyState::new(ChartEmptyReason::NoData).build(dark));
     }
-    let config = render_vm(&chart.config);
-    let result = StatementResult {
+    let result = statement_result(chart);
+    let transform = transform_data(&result, config);
+    let config = render_config(config, &transform.series_keys);
+    let renderers = NativeChartRenderers::default().with_local_clock();
+    ChartCanvas::<AppState>::new(&config, &transform.data)
+        .dark(dark)
+        .height(height)
+        .renderer_factory(move |kind| renderers.renderer(kind))
+        .build()
+        .key("dashboard-exact-query-chart")
+}
+
+fn statement_result(chart: &NativeDashboardQueryChart) -> StatementResult {
+    StatementResult {
         columns: chart
             .table
             .columns
@@ -151,14 +181,62 @@ pub(super) fn mount_sized(chart: &NativeDashboardQueryChart, dark: bool, height:
                     .collect()
             })
             .collect(),
+    }
+}
+
+pub(super) fn fields(chart: &NativeDashboardQueryChart) -> Vec<crate::components::chart::chart_canvas::ChartField> {
+    use crate::components::chart::chart_canvas::{ChartField, ChartValue, InferredFieldType};
+    use crate::support::chart_field_inference as inf;
+    use serde_json::Value;
+
+    fn value(cell: &Value) -> inf::ChartValue {
+        match cell {
+            Value::Null => inf::ChartValue::Null,
+            Value::Bool(v) => inf::ChartValue::Bool(*v),
+            Value::Number(v) => v.as_f64().map_or(inf::ChartValue::Null, inf::ChartValue::Number),
+            Value::String(v) => inf::ChartValue::String(v.clone()),
+            Value::Array(v) => inf::ChartValue::Array(v.iter().map(value).collect()),
+            Value::Object(_) => inf::ChartValue::Object,
+        }
+    }
+
+    let sample = inf::ChartResult {
+        columns: chart.table.columns.iter()
+            .map(|column| inf::ChartColumn { name: column.name.clone(), data_type: column.data_type.clone() })
+            .collect(),
+        rows: chart.table.rows.iter().take(50).map(|row| row.iter().map(value).collect()).collect(),
     };
-    let transform = transform_data(&result, &config);
-    let config = render_config(&config, &transform.series_keys);
-    let renderers = NativeChartRenderers::default().with_local_clock();
-    ChartCanvas::<AppState>::new(&config, &transform.data)
-        .dark(dark)
-        .height(height)
-        .renderer_factory(move |kind| renderers.renderer(kind))
-        .build()
-        .key("dashboard-exact-query-chart")
+    inf::infer_all_fields(&sample).into_iter().map(|field| ChartField {
+        name: field.name,
+        data_type: field.data_type,
+        inferred_type: match field.inferred_type {
+            inf::InferredFieldType::Numeric => InferredFieldType::Numeric,
+            inf::InferredFieldType::Datetime => InferredFieldType::Datetime,
+            inf::InferredFieldType::Categorical => InferredFieldType::Categorical,
+            inf::InferredFieldType::Boolean => InferredFieldType::Boolean,
+            inf::InferredFieldType::Unknown => InferredFieldType::Unknown,
+        },
+        distinct_count: Some(field.distinct_count as u64),
+        sample_values: field.sample_values.into_iter().map(ChartValue::Text).collect(),
+    }).collect()
+}
+
+#[cfg(test)]
+mod config_update_tests {
+    use super::*;
+
+    #[test]
+    fn changed_choice_keeps_dormant_time_encoding_and_same_choice_is_a_noop() {
+        let mut current = ApiConfig::default();
+        current.time_domain = Some((1.0, 2.0));
+        current.time_ticks = Some(Vec::new());
+        let mut next = render_vm(&current);
+        assert_eq!(config_update(&current, &next), None);
+        next.color_scheme = "warm".into();
+        let updated = config_update(&current, &next).expect("chart change");
+        assert_eq!(updated.color_scheme, "warm");
+        assert_eq!(updated.time_domain, current.time_domain);
+        assert_eq!(updated.time_ticks, current.time_ticks);
+        assert_eq!(config_update(&updated, &next), None);
+    }
 }

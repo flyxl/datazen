@@ -37,7 +37,7 @@ impl DashboardQueryCapture {
             })
     }
 
-    fn displayed_source(&self) -> &NativeQueryArtifact {
+    pub(super) fn displayed_source(&self) -> &NativeQueryArtifact {
         self.refreshed_source.as_ref().unwrap_or(&self.source)
     }
 
@@ -209,7 +209,8 @@ impl FileDashboardStore {
         board: &str,
         widget: &str,
         workflow: &str,
-    ) -> Result<(NativeQueryArtifact, datazen_ui_api::ChartConfig), NativeDashboardCaptureError>
+    ) -> Result<(NativeQueryArtifact, datazen_ui_api::ChartConfig,
+        Option<datazen_ui_api::NativeDashboardQueryChartConfigRevision>), NativeDashboardCaptureError>
     {
         use NativeDashboardCaptureError as Error;
 
@@ -224,14 +225,14 @@ impl FileDashboardStore {
                 link.board_id == board && link.widget_id == widget && link.workflow_id == workflow
             })
             .ok_or(Error::IdentityMismatch)?;
-        let config = current
-            .widgets
-            .iter()
-            .find(|row| row.id == widget)
-            .and_then(|row| row.chart_config_json.as_deref())
+        let row = current.widgets.iter()
+            .find(|row| row.id == widget && row.dashboard_id == board && row.workflow_id == workflow)
+            .ok_or(Error::Unavailable)?;
+        let config = row.chart_config_json.as_deref()
             .and_then(|config| serde_json::from_str(config).ok())
             .ok_or(Error::Unavailable)?;
-        Ok((capture.displayed_source().clone(), config))
+        let revision = super::native_chart_config::revision(row, capture);
+        Ok((capture.displayed_source().clone(), config, revision))
     }
     pub(crate) fn query_refresh_record(
         &self,
