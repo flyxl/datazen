@@ -106,6 +106,7 @@ mod native_query_format;
 mod query_database_switch;
 mod query_editor_tabs;
 mod query_history_state;
+mod query_history_clear_state;
 
 /// Whether the native keyboard consumer can parse this CodeMirror chord.
 pub fn native_format_shortcut_is_recognized(chord: &str) -> bool {

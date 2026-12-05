@@ -1970,6 +1970,9 @@ impl AppState {
             AdapterDelivery::ToolbarQueryHistorySearched { generation, result } => {
                 self.deliver_toolbar_history_search(generation, result);
             }
+            AdapterDelivery::ToolbarHistoryClear { epoch, result } => {
+                self.deliver_toolbar_history_clear(epoch, result);
+            }
             AdapterDelivery::ToolbarFavoritesRead { generation, result } => {
                 crate::views::workspace::query_favorite_ui::deliver(self, generation, result);
             }

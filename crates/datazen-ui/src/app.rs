@@ -156,7 +156,7 @@ pub fn init_state() -> AppState {
 
 // Shared with the status hint; table import still has its own key-specific
 // first refusal in app_key, before this state-only modal/overlay fence.
-fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
+pub(crate) fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
     crate::data_grid::detail::blocks_grid_keys(state)
         || state.sql_close_request.is_some()
         || crate::views::navigator_saved_delete::closing_live(state)
@@ -186,7 +186,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if crate::views::native_table_import::active(state) {
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
-    if workspace_fallback_keys_blocked(state) {
+    if workspace_fallback_keys_blocked(state) || state.toolbar_history_clear_dialog().is_some() {
         return true;
     }
     if query_shortcuts::new_query(state, ev, tx)
@@ -504,6 +504,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.deliver_host_job(delivery);
         dirty = true;
     }
+    dirty |= state.poll_toolbar_history_clear(now, tx);
     state.restore_native_prompt_focus(tx);
     dirty |= crate::views::native_kv::poll_string_search(state, tx);
     dirty |= crate::views::native_kv::poll_pubsub(state, now, tx);

@@ -28,6 +28,7 @@ pub(crate) mod native_query_export;
 mod pages_route;
 mod query_context_menu;
 mod query_history;
+mod query_history_clear;
 pub(crate) mod query_favorite_ui;
 mod query_library;
 mod query_result_layout;
@@ -508,6 +509,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
 
     query_context_menu::mount(state, dark, layer);
     query_history::mount_menu(state, dark, layer);
+    query_history_clear::mount(state, dark, layer);
     query_favorite_ui::mount(state, dark, layer);
     query_snippets_menu::mount(state, dark, layer);
     native_query_export::dialog(state, dark, layer);
