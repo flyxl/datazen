@@ -79,6 +79,17 @@ impl AppState {
         self.select(Section::Dashboards);
     }
 
+    fn activate_elected_dashboard_tab(&mut self, id: &str) {
+        if self.active != Section::Dashboards {
+            return;
+        }
+        let Ok(boards) = self.desktop.list_native_dashboard_boards() else { return };
+        let mut matching = boards.iter().filter(|board| board.id == id);
+        if matching.next().is_some() && matching.next().is_none() {
+            self.select_exact_dashboard(id);
+        }
+    }
+
     pub(crate) fn retire_exact_dashboard_chart(&mut self) {
         let selection = &mut self.native_dashboard_selection;
         selection.expanded = None;
@@ -198,12 +209,14 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     for board in &boards {
         let id = board.id.clone();
         let selected = selected_id == Some(id.as_str());
-        tabs = tabs.child(
-            Button::new(board.name.clone())
-                .variant(if selected { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
-                .on_press({ let id = id.clone(); move |state: &mut AppState| state.select_exact_dashboard(&id) })
-                .build(k).key(format!("dashboard-exact-board-{id}")),
-        );
+        let key = format!("dashboard-exact-board-{id}");
+        let button = Button::new(board.name.clone())
+            .variant(if selected { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
+            .on_press({ let id = id.clone(); move |state: &mut AppState| state.activate_elected_dashboard_tab(&id) })
+            .build(k).key(key.clone());
+        tabs = tabs.child(crate::ui::dialog::focused_enter(
+            button, key, move |state: &mut AppState, _| state.activate_elected_dashboard_tab(&id),
+        ));
     }
     page = page.child(
         row().key("dashboard-exact-tab-row").w_full().shrink().fill(k.c.layer_02)
