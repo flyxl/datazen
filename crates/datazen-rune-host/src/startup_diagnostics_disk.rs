@@ -6,7 +6,7 @@ use rustix::{
     fs::{fchmod, linkat, mkdirat, open, openat, AtFlags, Mode, OFlags, CWD},
     io::Errno,
 };
-use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::de::{self, Deserialize, Deserializer, MapAccess, Visitor};
 use std::{
     ffi::OsStr,
     fmt,
@@ -187,7 +187,11 @@ impl<'de> Deserialize<'de> for ConsentDocument {
                         let value = map.next_value::<serde_json::Value>()?;
                         level = Some(value.as_str().and_then(LogLevel::from_wire).unwrap_or(LogLevel::Info));
                     } else {
-                        map.next_value::<IgnoredAny>()?;
+                        // Validate this value with the same parser as the
+                        // ordinary settings document, then discard it. A
+                        // skipped value would bypass Unicode, number-range
+                        // and nesting checks in serde_json's ignore path.
+                        drop(map.next_value::<serde_json::Value>()?);
                     }
                 }
                 Ok(ConsentDocument { enabled: consent == Some(true), level: level.unwrap_or(LogLevel::Info) })
@@ -567,6 +571,34 @@ mod tests {
         fs::write(&lab.settings, &full).unwrap();
         assert_eq!(lab.publish(), Publication::Published);
         assert_eq!(fs::read(&lab.settings).unwrap(), full);
+        assert_eq!(fs::read(lab.diagnostics().join("startup-00.jsonl")).unwrap(),
+            b"{\"v\":1,\"event\":\"gui_starting\"}\n");
+    }
+
+    #[test]
+    fn malformed_unrelated_values_fail_closed_like_the_normal_settings_reader() {
+        let lab = Lab::new();
+        let incomplete_surrogate = br#"{"nativeStartupFileLogging":{"version":1,"enabled":true},"unrelated":{"label":"\ud800"}}"#.to_vec();
+        let out_of_range = br#"{"nativeStartupFileLogging":{"version":1,"enabled":true},"unrelated":[1e400]}"#.to_vec();
+        let mut excessive_nesting =
+            br#"{"nativeStartupFileLogging":{"version":1,"enabled":true},"unrelated":"#.to_vec();
+        excessive_nesting.extend(std::iter::repeat_n(b'[', 160));
+        excessive_nesting.push(b'0');
+        excessive_nesting.extend(std::iter::repeat_n(b']', 160));
+        excessive_nesting.push(b'}');
+
+        for (case, input) in [incomplete_surrogate, out_of_range, excessive_nesting].iter().enumerate() {
+            assert!(serde_json::from_slice::<serde_json::Value>(input).is_err(), "normal settings rejects case {case}");
+            fs::write(&lab.settings, input).unwrap();
+            assert_eq!(lab.publish(), Publication::NotEnabled, "consent rejects case {case}");
+            assert!(!lab.diagnostics().exists());
+            assert_eq!(fs::read(&lab.settings).unwrap(), *input);
+        }
+
+        let valid = br#"{"nativeStartupFileLogging":{"version":1,"enabled":true},"unrelated":{"label":"\ud83d\ude80","nested":[[1e40]]}}"#;
+        assert!(serde_json::from_slice::<serde_json::Value>(valid).is_ok());
+        fs::write(&lab.settings, valid).unwrap();
+        assert_eq!(lab.publish(), Publication::Published);
         assert_eq!(fs::read(lab.diagnostics().join("startup-00.jsonl")).unwrap(),
             b"{\"v\":1,\"event\":\"gui_starting\"}\n");
     }
