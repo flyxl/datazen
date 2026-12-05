@@ -154,27 +154,15 @@ pub fn init_state() -> AppState {
     }
 }
 
-pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if crate::views::native_table_import::active(state) {
-        return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
-    }
-    if crate::data_grid::detail::blocks_grid_keys(state) {
-        return true;
-    }
-    if state.sql_close_request.is_some()
+// Shared with the status hint; table import still has its own key-specific
+// first refusal in app_key, before this state-only modal/overlay fence.
+fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
+    crate::data_grid::detail::blocks_grid_keys(state)
+        || state.sql_close_request.is_some()
         || crate::views::navigator_saved_delete::closing_live(state)
-    {
-        return true;
-    }
-    if crate::views::navigator_saved_delete::blocks_keys(state) {
-        return true;
-    }
-    if crate::views::navigator_saved_object_filter::blocks_keys(state) {
-        return true;
-    }
-    // Rune routes menu focus/activation before the app fallback. Nothing
-    // unhandled by these menus should reach the surrounding editor/grid.
-    if state.global_query_history_active()
+        || crate::views::navigator_saved_delete::blocks_keys(state)
+        || crate::views::navigator_saved_object_filter::blocks_keys(state)
+        || state.global_query_history_active()
         || crate::views::navigator::connection_export_live::active(state)
         || crate::views::navigator::native_monitor::confirmation_active(state)
         || crate::views::navigator::native_batch_export::active(state)
@@ -189,12 +177,15 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         || crate::data_grid::freeze::blocks_grid_keys(state)
         || crate::data_grid::field_filter::blocks_grid_keys(state)
         || crate::data_grid::filter_sql::blocks_grid_keys(state)
-    {
-        return true;
-    }
-    if crate::views::er::open_table::active(state)
+        || crate::views::er::open_table::active(state)
         || crate::views::navigator_object_structure::active(state)
-    {
+}
+
+pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if crate::views::native_table_import::active(state) {
+        return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
+    }
+    if workspace_fallback_keys_blocked(state) {
         return true;
     }
     if query_shortcuts::new_query(state, ev, tx)
