@@ -2,8 +2,8 @@
 //! for read-only/Safe Mode and validates the same attachment at admission.
 use std::rc::Rc;
 
-use datazen_ui_api::{assess_classified_execution_risk, classify_risk, ExecutionRiskMode, SqlRiskClassification, SqlRiskFindingType};
-use rune::{col, row, text, El, Tx};
+use datazen_ui_api::{assess_classified_execution_risk, classify_risk, ExecutionRiskMode, HardBlockReason, SqlRiskClassification, SqlRiskFindingType};
+use rune::{col, icon, row, text, El, Tx};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize};
 
 use super::{execution_ask::{self, AskOwner, Opener}, QueryEditorViewport};
@@ -14,6 +14,11 @@ const CLOSE: &str = "query-dangerous-review-close";
 const CANCEL: &str = "query-dangerous-review-cancel";
 const COPY: &str = "query-dangerous-review-copy";
 const CONFIRM: &str = "query-dangerous-review-confirm";
+const SAFE_NOTICE: &str = "query-safe-mode-result-message";
+const SAFE_NOTICE_OK: &str = "query-safe-mode-result-message-ok";
+const SAFE_NOTICE_X: &str = "query-safe-mode-result-message-close";
+const SAFE_NOTICE_COPY: &str = "query-safe-mode-result-message-copy";
+const SAFE_NOTICE_TEXT: &str = "query.editor.executionConfirm.blockedSafeMode";
 
 const SQLITE_TRANSACTION_NOTICE: &str =
     "Transaction-control SQL is unavailable in this SQLite editor because it cannot guarantee the same database session across runs.";
@@ -59,6 +64,7 @@ enum Disposition { Block, Issue, Review }
 #[derive(Default)]
 struct ReviewDisplay {
     high_risk: bool,
+    proven_safe_mode_block: bool,
     findings: Vec<&'static str>,
 }
 
@@ -76,6 +82,7 @@ fn evaluate(sql: &str, safe_mode: Option<bool>, confirm: Option<bool>) -> (Dispo
     };
     let display = ReviewDisplay {
         high_risk: assessment.has_high_risk,
+        proven_safe_mode_block: false,
         findings: assessment.findings.iter().filter_map(|finding| {
             Some(match (finding.kind, finding.verb.as_str()) {
                 (SqlRiskFindingType::Drop, _) => "query.editor.executionConfirm.findingDrop",
@@ -87,7 +94,15 @@ fn evaluate(sql: &str, safe_mode: Option<bool>, confirm: Option<bool>) -> (Dispo
         }).collect(),
     };
     let risk = assess_classified_execution_risk(assessment, mode);
-    if risk.hard_blocked { (Disposition::Block, ReviewDisplay::default()) }
+    if risk.hard_blocked {
+        (Disposition::Block, ReviewDisplay {
+            // Unknown classification returned above. A fail-closed policy
+            // fallback is not proof that the user enabled Safe Mode.
+            proven_safe_mode_block: safe_mode == Some(true)
+                && risk.hard_block_reason == Some(HardBlockReason::SafeMode),
+            ..ReviewDisplay::default()
+        })
+    }
     else if risk.needs_confirm { (Disposition::Review, display) }
     else { (Disposition::Issue, ReviewDisplay::default()) }
 }
@@ -129,11 +144,59 @@ impl Pending {
     }
 }
 
+/// A refusal is informational only. Keep the exact draft lease, never its
+/// statement, backend error text, or an execution/approval capability.
+struct SafeNotice {
+    viewport: QueryEditorViewport,
+    owner: AskOwner,
+    editor_tab: u32,
+    generation: u32,
+    editor_identity: Rc<()>,
+    revision: u64,
+    selection: Selection,
+    opener: Opener,
+    copied_until: Option<f64>,
+}
+
+impl From<Pending> for SafeNotice {
+    fn from(p: Pending) -> Self {
+        Self {
+            viewport: p.viewport, owner: p.owner, editor_tab: p.editor_tab,
+            generation: p.generation, editor_identity: p.editor_identity,
+            revision: p.revision, selection: p.selection, opener: p.opener,
+            copied_until: None,
+        }
+    }
+}
+
+impl SafeNotice {
+    fn same_focus_owner(&self, s: &AppState) -> bool {
+        self.viewport.owns_current_query(s)
+            && !s.database_row_er_foreground()
+            && s.query_ask_owner().as_ref() == Some(&self.owner)
+            && s.tabs.selected().is_some_and(|tab| tab.id == self.editor_tab)
+    }
+
+    fn owns(&self, s: &AppState) -> bool {
+        self.same_focus_owner(s)
+            && s.query_review_ready()
+            && s.query_generation == self.generation
+            && Rc::ptr_eq(s.sql.query_document_stamp().0, &self.editor_identity)
+            && s.sql.query_document_stamp().1 == self.revision
+            && s.sql.selection() == &self.selection
+    }
+}
+
+fn safe_notice_controls_focused(tx: &Tx) -> bool {
+    matches!(tx.focused(), Some(SAFE_NOTICE_OK | SAFE_NOTICE_X | SAFE_NOTICE_COPY))
+}
+
 // Pointer identity cannot alias an old button callback, even if a later
 // review is of the same bytes. Consume before all confirmation checks.
 #[derive(Default)]
 pub(super) struct Review {
     pending: Option<(Rc<()>, Pending)>,
+    safe_notice: Option<(Rc<()>, SafeNotice)>,
     focus: bool,
     epoch: u64,
 }
@@ -141,13 +204,29 @@ pub(super) struct Review {
 impl Review {
     pub(super) fn clear(&mut self) {
         self.pending = None;
+        self.safe_notice = None;
         self.focus = false;
     }
 
     fn arm(&mut self, draft: Pending) {
         self.epoch = self.epoch.wrapping_add(1);
         self.pending = Some((Rc::new(()), draft));
+        self.safe_notice = None;
         self.focus = true;
+    }
+
+    fn arm_safe_notice(&mut self, draft: Pending) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.safe_notice = Some((Rc::new(()), SafeNotice::from(draft)));
+        self.focus = true;
+    }
+
+    fn take_safe_notice(&mut self, token: &Rc<()>) -> Option<SafeNotice> {
+        if !self.safe_notice.as_ref().is_some_and(|(current, _)| Rc::ptr_eq(current, token)) {
+            return None;
+        }
+        self.focus = false;
+        self.safe_notice.take().map(|(_, notice)| notice)
     }
 
     fn take(&mut self, token: &Rc<()>) -> Option<Pending> {
@@ -195,6 +274,11 @@ impl AppState {
         self.query_editor_tabs.execution_review.pending.is_some()
     }
 
+    pub(crate) fn query_safety_notice_active(&self) -> bool {
+        self.query_editor_tabs.execution_review.safe_notice.as_ref()
+            .is_some_and(|(_, notice)| notice.owns(self))
+    }
+
     fn sqlite_query_evaluation(&self, sql: &str) -> (Disposition, ReviewDisplay) {
         evaluate(sql, self.desktop.read_native_safe_mode().ok(), self.desktop.confirm_dangerous_execution())
     }
@@ -207,6 +291,7 @@ impl AppState {
     pub(crate) fn prepare_sqlite_query_review(
         &mut self, editor_tab: u32, sql: String, owner: AskOwner, opener: Opener,
     ) {
+        if self.query_safety_notice_active() { return; }
         let Some(viewport) = self.query_editor_viewport() else { return; };
         let (identity, revision) = self.sql.query_document_stamp();
         let mut p = Pending { viewport, owner, editor_tab, generation: self.query_generation,
@@ -226,6 +311,10 @@ impl AppState {
         }
         let (decision, display) = self.sqlite_query_evaluation(&p.sql);
         match decision {
+            Disposition::Block if display.proven_safe_mode_block => {
+                self.query_notice = None;
+                self.query_editor_tabs.execution_review.arm_safe_notice(p);
+            }
             Disposition::Block => self.query_action_notice("Safe Mode blocked this statement or its execution risk could not be verified."),
             Disposition::Issue => self.issue_prepared_query(editor_tab, p.sql, Some(p.owner)),
             Disposition::Review => {
@@ -250,12 +339,28 @@ impl AppState {
     }
 
     pub(crate) fn focus_new_query_review(&mut self, tx: &mut Tx) {
-        if std::mem::take(&mut self.query_editor_tabs.execution_review.focus) {
-            tx.focus(CLOSE, false);
+        let review = &mut self.query_editor_tabs.execution_review;
+        if std::mem::take(&mut review.focus) {
+            tx.focus(if review.safe_notice.is_some() { SAFE_NOTICE_OK } else { CLOSE }, false);
         }
     }
 
     pub(crate) fn retire_stale_query_review(&mut self, tx: &mut Tx) -> bool {
+        if let Some((token, notice)) = self.query_editor_tabs.execution_review.safe_notice.as_ref() {
+            if !notice.owns(self) {
+                let token = Rc::clone(token);
+                self.dismiss_safe_notice(tx, &token);
+                return true;
+            }
+            if let Some(until) = notice.copied_until {
+                if tx.clock() >= until {
+                    let (_, notice) = self.query_editor_tabs.execution_review.safe_notice.as_mut().unwrap();
+                    notice.copied_until = None;
+                    return true;
+                }
+                tx.wake_at(until);
+            }
+        }
         let Some((_, old)) = self.query_editor_tabs.execution_review.pending.as_ref() else { return false; };
         if old.owns(self) { return false; }
         let restore = old.same_focus_owner(self)
@@ -264,6 +369,23 @@ impl AppState {
         self.query_editor_tabs.execution_review.clear();
         if restore { self.restore_ask_opener(tx, opener); }
         true
+    }
+
+    fn dismiss_safe_notice(&mut self, tx: &mut Tx, token: &Rc<()>) {
+        let Some(notice) = self.query_editor_tabs.execution_review.take_safe_notice(token) else { return; };
+        if notice.same_focus_owner(self) && safe_notice_controls_focused(tx) {
+            self.restore_ask_opener(tx, notice.opener);
+        }
+    }
+
+    fn copy_safe_notice(&mut self, tx: &mut Tx, token: &Rc<()>) {
+        let Some((current, notice)) = self.query_editor_tabs.execution_review.safe_notice.as_ref() else { return; };
+        if !Rc::ptr_eq(current, token) || !notice.owns(self) { return; }
+        tx.copy(t(SAFE_NOTICE_TEXT).to_owned());
+        let until = tx.clock() + 1.5;
+        let (_, notice) = self.query_editor_tabs.execution_review.safe_notice.as_mut().unwrap();
+        notice.copied_until = Some(until);
+        tx.wake_at(until);
     }
 
     fn copy_query_review(&self, tx: &mut Tx, token: &Rc<()>) {
@@ -307,6 +429,10 @@ impl AppState {
 
 pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
     let r = &s.query_editor_tabs.execution_review;
+    if let Some((token, notice)) = r.safe_notice.as_ref().filter(|(_, notice)| notice.owns(s)) {
+        mount_safe_notice(token, notice, r.epoch, dark, layer);
+        return;
+    }
     let Some((token, p)) = r.pending.as_ref() else { return; };
     if !p.owns(s) { return; }
     let k = kit(dark);
@@ -351,6 +477,30 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
             .child(button(t("common.cancel"), CANCEL, ButtonVariant::Ghost, false))
             .child(button(t("query.editor.executionConfirm.confirmExecute"), CONFIRM, ButtonVariant::Danger, true)))
         .on_close_tx_with_focused_enter(action(false))
+        .build(k, layer);
+}
+
+fn mount_safe_notice(token: &Rc<()>, notice: &SafeNotice, epoch: u64, dark: bool, layer: &mut Vec<El>) {
+    let k = kit(dark);
+    let close_token = Rc::clone(token);
+    let close = move |s: &mut AppState, tx: &mut Tx| s.dismiss_safe_notice(tx, &close_token);
+    let copy_token = Rc::clone(token);
+    let copy = move |s: &mut AppState, tx: &mut Tx| s.copy_safe_notice(tx, &copy_token);
+    let copy_button = Button::new(t(if notice.copied_until.is_some() { "common.copied" } else { "common.copy" }))
+        .variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).build(k)
+        .key(SAFE_NOTICE_COPY).on_press_tx(copy.clone());
+    let ok = Button::new(t("common.ok")).variant(ButtonVariant::Contrast)
+        .control_size(ControlSize::Regular).build(k).key(SAFE_NOTICE_OK).on_press_tx(close.clone());
+    Dialog::new(SAFE_NOTICE, t("common.error"))
+        .open(true).open_epoch(epoch).width(384.0).fit().body_max_height(240.0)
+        .child(row().w_full().min_w(0.0).gap(12.0)
+            .child(icon(&crate::icons::ICON_CIRCLE_ALERT, 20.0).color(k.c.danger.fg).a11y_hidden())
+            .child(text(t(SAFE_NOTICE_TEXT)).key("query-safe-mode-result-message-text")
+                .font(k.ty.text_small).color(k.c.text_base).min_w(0.0).grow(1.0).wrap_anywhere()))
+        .footer(row().w_full().justify_between().gap(8.0)
+            .child(crate::ui::dialog::focused_enter(copy_button, SAFE_NOTICE_COPY.to_owned(), copy))
+            .child(crate::ui::dialog::focused_enter(ok, SAFE_NOTICE_OK.to_owned(), close.clone())))
+        .on_close_tx_with_focused_enter(close)
         .build(k, layer);
 }
 
@@ -851,4 +1001,40 @@ mod tests {
         assert!(!s.query_review_pending());
         assert!(calls.borrow().is_empty());
     }
+    #[test]
+    fn exact_safe_mode_refusal_only_arms_one_owner_bound_informational_notice() {
+        assert!(evaluate(UNSAFE, Some(true), Some(false)).1.proven_safe_mode_block);
+        assert!(!evaluate(UNSAFE, None, Some(false)).1.proven_safe_mode_block);
+        assert!(!evaluate("invalid sql", Some(true), Some(false)).1.proven_safe_mode_block);
+        assert!(!evaluate("SELECT 1; SELECT 2", Some(true), Some(false)).1.proven_safe_mode_block);
+
+        let policy = Rc::new(Cell::new((true, false)));
+        let (mut s, calls, attachment, _, _) = fixture_with_largest_policy(Some(policy));
+        let mut tx = Tx::default();
+        let generation = s.query_generation;
+        let original = s.sql.doc().to_owned();
+        s.run_query_from(&mut tx, Opener::Toolbar);
+        assert!(s.query_safety_notice_active());
+        assert!(!s.query_review_pending());
+        assert!(s.query_notice.is_none());
+        let current = |s: &AppState| s.query_editor_tabs.execution_review.safe_notice.as_ref().unwrap().0.clone();
+        let first = current(&s);
+        s.run_query_from(&mut tx, Opener::Toolbar);
+        assert!(Rc::ptr_eq(&first, &current(&s)));
+        s.dismiss_safe_notice(&mut tx, &first);
+        assert!(!s.query_safety_notice_active());
+
+        s.run_query_from(&mut tx, Opener::Editor);
+        let second = current(&s);
+        s.dismiss_safe_notice(&mut tx, &first);
+        assert!(Rc::ptr_eq(&second, &current(&s)));
+        attachment.set(5);
+        assert!(!s.query_safety_notice_active());
+        assert!(s.retire_stale_query_review(&mut tx));
+        assert!(s.query_editor_tabs.execution_review.safe_notice.is_none());
+        assert!(calls.borrow().is_empty());
+        assert_eq!(s.query_generation, generation);
+        assert_eq!(s.sql.doc(), original);
+    }
+
 }
