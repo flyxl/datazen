@@ -120,6 +120,10 @@ impl Search {
         (self.mode == Mode::Key && self.waiting_mode.is_none()).then_some(self.mark_mode_epoch)
     }
 
+    pub(super) fn review_mode_epoch(&self) -> Option<u64> {
+        self.waiting_mode.is_none().then_some(self.mark_mode_epoch)
+    }
+
     fn apply_mode(&mut self, mode: Mode) {
         if self.mode != mode {
             self.mark_mode_epoch = self.mark_mode_epoch.wrapping_add(1);
@@ -387,6 +391,7 @@ fn send_all(state: &mut AppState, message: AllRequest) {
 
 pub(super) fn retire(state: &mut AppState) {
     let Some(vm) = state.native_kv.as_mut() else { return; };
+    vm.tools.retire_delete_review();
     let previous = std::mem::take(&mut vm.string_search);
     let Some(owner) = previous.owner else { return; };
     // Retire only an owner which was accepted or still has an Attach in
@@ -480,7 +485,8 @@ fn show_mode(state: &mut AppState, tx: &mut Tx, owner: &Owner, mode: Mode) {
     if !current(state, owner) {
         return;
     }
-    let search = &mut state.native_kv.as_mut().expect("owned workbench").string_search;
+    let vm = state.native_kv.as_mut().expect("owned workbench");
+    let search = &mut vm.string_search;
     if mode == Mode::All && !search.all_supported {
         return;
     }
@@ -488,6 +494,7 @@ fn show_mode(state: &mut AppState, tx: &mut Tx, owner: &Owner, mode: Mode) {
         tx.focus(mode_focus(mode), tx.by_keys());
         return;
     }
+    vm.tools.retire_delete_review();
     if search.stop_available() {
         search.waiting_mode = Some((mode, tx.by_keys()));
         let run = search.run;

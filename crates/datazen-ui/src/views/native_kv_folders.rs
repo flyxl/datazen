@@ -61,6 +61,7 @@ impl AppState {
             return;
         }
         if let Some(vm) = self.native_kv.as_mut() {
+            vm.tools.retire_delete_review();
             if vm.server_folders.take().is_none() {
                 vm.server_folders = Some(State::default());
                 self.kv_next_folder_page();
