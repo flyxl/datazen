@@ -898,6 +898,15 @@ impl KvWorkbench {
             }
             KvReadKind::Tool(op) if self.tools.request == Some(request.request_id) => {
                 self.tools.request = None;
+                if matches!(op, KvTool::CreateString { .. }) {
+                    if let Some(created) = self.finish_dialog_string(request.request_id, &result) {
+                        if created {
+                            self.reset_scan();
+                            return self.next_page();
+                        }
+                        return None;
+                    }
+                }
                 if matches!(op, KvTool::CreateTypedKey { .. }) {
                     if self.typed_create.finish(&result) {
                         self.reset_scan();
