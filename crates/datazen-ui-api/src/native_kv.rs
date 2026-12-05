@@ -42,6 +42,10 @@ pub enum KvReadKind {
     Detail {
         key: String,
     },
+    /// Explicit Overview key jump; returns the same Detail reply.
+    OverviewDetail { key: String },
+    /// Connection-scoped, never dispatched to Redis.
+    OverviewRecent(KvOverviewRecentOp),
     /// Browse a nonzero page of an already selected List.
     ListPage {
         key: String,
@@ -76,7 +80,38 @@ pub enum KvReply {
     Console(Vec<KvConsoleResult>),
     Overview(KvOverview),
     OverviewBigKeys(KvOverviewBigKeys),
+    OverviewRecent(KvOverviewRecentReply),
     Tool(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KvOverviewRecentOp {
+    Load,
+    ConfirmVisit { detail_request_id: u64 },
+    Clear,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KvOverviewRecentReply {
+    Loaded(Vec<KvOverviewRecentEntry>),
+    VisitSaved,
+    Cleared,
+    SessionOnly,
+    Unavailable,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct KvOverviewRecentEntry {
+    pub db: u32,
+    pub key: String,
+    pub kind: RedisKeyType,
+    pub visited_ms: u64,
+}
+
+impl std::fmt::Debug for KvOverviewRecentEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KvOverviewRecentEntry").finish_non_exhaustive()
+    }
 }
 
 pub const KV_OVERVIEW_BIG_KEYS_LIMIT: usize = 5;
