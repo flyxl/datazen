@@ -767,12 +767,13 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         .child(text("Redis ZIP tools").key(ZIP_HEADING).color(theme.text).focusable(true))
         .children(state.selected.is_none().then(|| {
             text(if state.writable {
-                "Select a key to enable export. Import does not overwrite existing keys."
+                "Select a key for selected export. Import does not overwrite existing keys."
             } else {
-                "Select a key to enable export. Import is unavailable in read-only mode."
+                "Select a key for selected export. Import is unavailable in read-only mode."
             }).color(theme.text_secondary).wrap()
         }))
-        .child(zip);
+        .child(zip)
+        .children(super::zip_pattern::view(state, field_width(224.0), theme, dark));
     let mut review = col();
     if state.writable && panel.export_keys.len() > 1 {
         if let Some(keys) = panel.delete_review.as_ref() {

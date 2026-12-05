@@ -44,6 +44,8 @@ mod stream_groups;
 mod hex;
 #[path = "native_kv_render.rs"]
 mod render;
+#[path = "native_kv_zip_pattern.rs"]
+mod zip_pattern;
 #[path = "native_kv_tools.rs"]
 mod tools;
 #[path = "native_kv_slowlog.rs"]
@@ -138,6 +140,7 @@ struct DatabaseToolRoute {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DatabasePickerKind {
     Export,
+    ExportPattern,
     Import,
 }
 
@@ -308,6 +311,7 @@ pub(crate) struct KvWorkbench {
     picker_sequence: u64,
     typed_create: typed_create::State,
     pending_picker: Option<DatabasePicker>,
+    zip_pattern: zip_pattern::State,
     cluster: bool,
     databases: Vec<u32>,
     db_picker_open: bool,
@@ -371,6 +375,7 @@ impl KvWorkbench {
             picker_sequence: 0,
             typed_create: Default::default(),
             pending_picker: None,
+            zip_pattern: Default::default(),
             cluster: false,
             databases: Vec::new(),
             db_picker_open: false,
@@ -457,6 +462,7 @@ impl KvWorkbench {
     }
 
     fn retire_database_picker(&mut self) {
+        self.zip_pattern.retire();
         self.typed_create.retire();
         self.pending_picker = None;
         self.groups.cancel();
@@ -764,6 +770,10 @@ impl KvWorkbench {
         if request.connection_id != self.connection_id
             || request.session_generation != self.session_generation
         {
+            return None;
+        }
+        if matches!(request.kind, KvReadKind::ZipPatternPage { .. }) {
+            zip_pattern::receive(self, request, result);
             return None;
         }
         if matches!(request.kind, KvReadKind::OverviewRecent(_)) {
