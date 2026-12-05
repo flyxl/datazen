@@ -602,8 +602,12 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         return workspace.child(main);
     }
 
-    let width =
-        splitter::splitter_size(state, QUERY_SIDEBAR_WIDTH_KEY, QUERY_SIDEBAR_WIDTH_DEFAULT);
+    use crate::types::QuerySidebarPanel::{Favorites, History, Snippets};
+    let default_width = match state.query_sidebar_panel {
+        Favorites | History => 256,
+        Snippets => QUERY_SIDEBAR_WIDTH_DEFAULT,
+    };
+    let width = splitter::splitter_size(state, QUERY_SIDEBAR_WIDTH_KEY, default_width);
     let pane = col()
         .key("query-sidebar-pane")
         .w(width as f32)
@@ -611,7 +615,6 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .child(query_sidebar(state, theme, dark));
     // History and Favorites are right drawers in the original Query tab.
     // The existing inner Snippets tab remains a saved-only pane.
-    use crate::types::QuerySidebarPanel::{Favorites, History, Snippets};
     match state.query_sidebar_panel {
         Favorites | History => workspace
             .child(main)
@@ -621,7 +624,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 splitter::SplitAxis::Vertical,
                 QUERY_SIDEBAR_WIDTH_MIN,
                 QUERY_SIDEBAR_WIDTH_MAX,
-                QUERY_SIDEBAR_WIDTH_DEFAULT,
+                default_width,
             ))
             .child(pane),
         Snippets => workspace
@@ -632,7 +635,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 splitter::SplitAxis::Vertical,
                 QUERY_SIDEBAR_WIDTH_MIN,
                 QUERY_SIDEBAR_WIDTH_MAX,
-                QUERY_SIDEBAR_WIDTH_DEFAULT,
+                default_width,
             ))
             .child(main),
     }
@@ -1003,7 +1006,7 @@ fn query_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .py(8.0)
         .fill(background)
         .child(query_library::header(state, theme))
-        .child(tabs)
+        .children(matches!(state.query_sidebar_panel, Snippets).then_some(tabs))
         .child(content)
 }
 

@@ -50,12 +50,12 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         }
     }));
     let search: SearchEditFn<AppState> = Rc::new(|state| &mut state.query_history.search);
-    let mut panel = panel.child(scope_row(&vm, &action, dark)).child(search_row(
+    let mut panel = panel.child(search_row(
         &vm,
         &action,
         Some(search),
         dark,
-    ));
+    )).child(scope_row(&vm, &action, dark));
     if state.query_history.pending {
         return panel.child(notice(
             "query-history-loading",
