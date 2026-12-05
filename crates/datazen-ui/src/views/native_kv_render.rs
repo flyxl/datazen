@@ -15,98 +15,234 @@ fn ttl(value: i64) -> String {
     }
 }
 
-fn overview(state: &KvWorkbench, theme: tok::Theme) -> El {
-    let mut databases = row().w_full().gap(8.0).flex_wrap();
-    for &db in &state.databases {
-        databases = databases.child(
-            control(
-                &format!("native-kv-overview-db-{db}"),
-                &format!("DB {db}"),
-                theme,
-            )
-            .on_press_tx(move |s: &mut AppState, tx: &mut rune::Tx| {
+#[derive(Default)]
+struct OverviewSections<'a> {
+    server: Vec<&'a str>,
+    performance: Vec<&'a str>,
+    keyspace: Vec<&'a str>,
+    slow: Vec<&'a str>,
+}
+
+fn overview_sections(summary: &str) -> Option<OverviewSections<'_>> {
+    // The host exposes a bounded, sanitized display summary, not raw INFO or
+    // a metrics API. Only structure its known section headings; preserve the
+    // original text if that wire presentation ever changes.
+    let mut sections = OverviewSections::default();
+    let mut seen = 0;
+    for line in summary.lines().filter(|line| !line.trim().is_empty()) {
+        match line {
+            "Server" if seen == 0 => seen = 1,
+            "Performance" if seen == 1 => seen = 2,
+            "Keyspace" if seen == 2 => seen = 3,
+            "Recent slow commands" if seen == 3 => seen = 4,
+            line => match seen {
+                1 => sections.server.push(line),
+                2 => sections.performance.push(line),
+                3 => sections.keyspace.push(line),
+                4 => sections.slow.push(line),
+                _ => return None,
+            },
+        }
+    }
+    (seen == 4).then_some(sections)
+}
+
+fn overview_card(key: &'static str, title: &'static str, body: El, theme: tok::Theme, dark: bool) -> El {
+    let k = crate::ui::kit::kit(dark);
+    col().key(key).w_full().min_w(0.0).radius(8.0)
+        .border(1.0, k.c.border_base)
+        .child(row().w_full().px(12.0).py(8.0).fill(k.c.layer_01)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+            .child(text(title).font(type_::LABEL).color(theme.text)))
+        .child(body.w_full().min_w(0.0).padding(12.0))
+}
+
+fn overview_columns(left: El, right: El, wide: bool) -> El {
+    if wide {
+        row().w_full().min_w(0.0).gap(8.0).items_stretch()
+            .child(col().min_w(0.0).grow(1.0).child(left))
+            .child(col().min_w(0.0).grow(1.0).child(right))
+    } else {
+        col().w_full().min_w(0.0).gap(8.0).child(left).child(right)
+    }
+}
+
+fn overview_lines(lines: &[&str], theme: tok::Theme) -> El {
+    let mut body = col().gap(4.0);
+    for &line in lines {
+        body = body.child(text(line).color(theme.text).wrap());
+    }
+    body
+}
+
+fn overview_metric_lines(lines: &[&str], theme: tok::Theme, dark: bool) -> El {
+    let mut body = col().gap(4.0);
+    let k = crate::ui::kit::kit(dark);
+    for &line in lines {
+        if let Some((label, value)) = line.split_once(": ") {
+            body = body.child(row().w_full().gap(8.0).flex_wrap()
+                .child(text(label).color(k.c.text_muted).wrap())
+                .child(rune::el().grow(1.0))
+                .child(text(value).color(theme.text).wrap()));
+        } else {
+            body = body.child(text(line).color(theme.text).wrap());
+        }
+    }
+    body
+}
+
+fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
+    let k = crate::ui::kit::kit(dark);
+    let viewport_width = rune::memo::layout_size("native-kv-overview-page")
+        .map(|[width, _]| width).filter(|width| width.is_finite() && *width > 0.0);
+    let wide = viewport_width.is_some_and(|width| width >= 600.0);
+    let summary = state.overview_result.as_ref().and_then(|value| value.as_ref().ok());
+    let sections = summary.and_then(|summary| overview_sections(summary));
+    let name = app.visible_connections().into_iter()
+        .find(|profile| profile.id == state.connection_id)
+        .map(|profile| profile.name);
+    let mut badges = row().min_w(0.0).gap(6.0).flex_wrap();
+    if let Some(sections) = &sections {
+        let version = sections.server.iter().copied().find(|line| line.starts_with("Redis version: "));
+        let mode = sections.server.iter().copied().find(|line| line.starts_with("Mode: "));
+        let memory = sections.performance.iter().copied().find(|line| line.starts_with("Used memory: "));
+        for (key, value) in [
+            ("native-kv-overview-summary", Some(version.unwrap_or("Redis Overview"))),
+            ("native-kv-overview-mode", mode),
+            ("native-kv-overview-used-memory", memory),
+        ] {
+            if let Some(value) = value {
+                badges = badges.child(row().key(format!("{key}-badge"))
+                    .min_w(0.0).px(8.0).py(3.0).radius(12.0)
+                    .border(1.0, k.c.border_base)
+                    .child(text(value).key(key).color(theme.text).wrap()));
+            }
+        }
+    }
+    let banner = row().key("native-kv-overview-banner").w_full().min_w(0.0)
+        .gap(8.0).px(16.0).py(8.0).center_y().flex_wrap().fill(k.c.layer_01)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+        .child(col().min_w(0.0).gap(2.0)
+            .child(text(name.unwrap_or_else(|| "Redis Overview".into()))
+                .font(type_::TITLE).color(theme.text).wrap()))
+        .child(badges)
+        .child(rune::el().grow(1.0))
+        .child(row().gap(6.0).flex_wrap()
+            .child(control("native-kv-overview-refresh", "Refresh overview", theme)
+                .on_press(AppState::kv_refresh_overview))
+            .child(control("native-kv-disconnect", "Disconnect", theme)
+                .on_press(|s: &mut AppState| {
+                    if s.kv_can_leave() {
+                        s.disconnect();
+                        s.active = crate::types::Section::Connections;
+                    }
+                })));
+
+    let mut contents = col().w_full().min_w(0.0).padding(12.0).gap(8.0);
+    // A scroll child may otherwise negotiate its width from the intrinsic
+    // size of every DB button. Pin to the measured Overview lane, not the
+    // window; resizing Navigator naturally changes this available width.
+    if let Some(width) = viewport_width {
+        contents = contents.w(width);
+    }
+    if state.cluster {
+        contents = contents.child(
+            text("Cluster browsing covers one shard. Exact names search all shards.")
+                .key("native-kv-cluster-scope").color(theme.text).wrap());
+    }
+    if let Some(error) = &state.scan_error {
+        contents = contents.child(text(format!("Key scan failed: {error}"))
+            .key("native-kv-overview-db-error").color(theme.text).wrap());
+    }
+    if state.overview_result.as_ref().is_some_and(Result::is_err) || state.scan_error.is_some() {
+        contents = contents.child(row().child(control("native-kv-overview-retry", "Retry", theme)
+            .on_press_tx(|s: &mut AppState, tx: &mut rune::Tx| {
+                s.kv_refresh_overview();
+                tx.focus("native-kv-overview-refresh", tx.by_keys());
+            })));
+    }
+
+    let mut workbench = col().gap(8.0);
+    if !state.databases.is_empty() {
+        let mut databases = row().w_full().min_w(0.0).gap(6.0).flex_wrap();
+        for &db in &state.databases {
+            databases = databases.child(control(
+                &format!("native-kv-overview-db-{db}"), &format!("DB {db}"), theme,
+            ).on_press_tx(move |s: &mut AppState, tx: &mut rune::Tx| {
                 s.kv_choose_db(db);
                 if s.native_kv.as_ref().is_some_and(|vm| !vm.overview_visible) {
                     tx.focus("native-kv-pattern", tx.by_keys());
                 }
-            }),
-        );
+            }));
+        }
+        workbench = workbench.child(text("Browse databases").color(k.c.text_muted)).child(databases);
     }
-    let mut page = col()
-        .key("native-kv-overview-page")
-        .w_full()
-        .h_full()
-        .px(16.0)
-        .py(12.0)
-        .gap(8.0)
-        .color(theme.text)
-        .child(text("Redis Overview").font(type_::TITLE).color(theme.text))
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .flex_wrap()
-                .child(
-                    control("native-kv-overview-refresh", "Refresh overview", theme)
-                        .on_press(AppState::kv_refresh_overview),
-                )
-                .child(
-                    control("native-kv-disconnect", "Disconnect", theme)
-                        .on_press(|s: &mut AppState| {
-                            if s.kv_can_leave() {
-                                s.disconnect();
-                                s.active = crate::types::Section::Connections;
-                            }
-                        }),
-                ),
-        );
-    if state.cluster {
-        page = page.child(
-            text("Cluster browsing covers one shard. Exact names search all shards.")
-                .key("native-kv-cluster-scope")
-                .color(theme.text)
-                .wrap(),
-        );
+
+    if let Some(sections) = sections {
+        let (memory, activity): (Vec<_>, Vec<_>) = sections.performance.iter().copied()
+            .partition(|line| ["Used memory:", "Max memory:", "Fragmentation ratio:"]
+                .iter().any(|prefix| line.starts_with(*prefix)));
+        let server = overview_metric_lines(&sections.server, theme, dark);
+        let server_body = if memory.is_empty() { server } else {
+            overview_columns(server,
+                col().gap(5.0).child(text("Memory").font(type_::LABEL).color(theme.text))
+                    .child(overview_metric_lines(&memory, theme, dark)), wide)
+        };
+        contents = contents.child(overview_card(
+            "native-kv-overview-server-card", "Server", server_body, theme, dark,
+        ));
+        let mut perf = col().gap(8.0).child(overview_metric_lines(&activity, theme, dark));
+        if !sections.slow.is_empty() {
+            perf = perf.child(text("Recent slow commands").font(type_::LABEL).color(theme.text))
+                .child(overview_lines(&sections.slow, theme));
+        }
+        if !sections.keyspace.is_empty() {
+            workbench = workbench.child(text("Keyspace").font(type_::LABEL).color(theme.text))
+                .child(overview_lines(&sections.keyspace, theme));
+        }
+        let perf = overview_card("native-kv-overview-performance-card", "Performance", perf, theme, dark);
+        let workbench = overview_card("native-kv-overview-workbench-card", "Workbench", workbench, theme, dark);
+        contents = contents.child(overview_columns(perf, workbench, wide));
+    } else {
+        let summary = match &state.overview_result {
+            None => text("Loading overview…").key("native-kv-overview-loading"),
+            Some(Ok(summary)) => text(summary.as_str()).key("native-kv-overview-summary"),
+            Some(Err(error)) => text(error.as_str()).key("native-kv-overview-error"),
+        };
+        contents = contents.child(overview_card(
+            "native-kv-overview-state-card", "Server", col().child(summary.color(theme.text).wrap()), theme, dark,
+        ));
+        if !state.databases.is_empty() {
+            contents = contents.child(overview_card(
+                "native-kv-overview-workbench-card", "Workbench", workbench, theme, dark,
+            ));
+        }
     }
-    if !state.databases.is_empty() {
-        page = page.child(databases);
+
+    col().key("native-kv-overview-page").w_full().h_full().min_h(0.0).color(theme.text)
+        .child(banner)
+        .child(col().key("native-kv-overview-scroll").w_full().min_h(0.0).grow(1.0)
+            .scroll(rune::ScrollSpec { stick_bottom: false }).child(contents))
+}
+
+#[cfg(test)]
+mod overview_layout_tests {
+    use super::overview_sections;
+
+    #[test]
+    fn organizes_an_existing_summary_without_inventing_optional_data() {
+        let overview = overview_sections("Server\nRedis version: 8.0\n\nPerformance\nUsed memory: 1M\n\nKeyspace\nNo populated databases reported.\n\nRecent slow commands\nUnavailable with this connection's permissions.\n").unwrap();
+        assert_eq!(overview.server, ["Redis version: 8.0"]);
+        assert_eq!(overview.performance, ["Used memory: 1M"]);
+        assert_eq!(overview.keyspace, ["No populated databases reported."]);
+        assert_eq!(overview.slow, ["Unavailable with this connection's permissions."]);
+        assert!(overview_sections("unexpected summary shape").is_none());
     }
-    if let Some(error) = &state.scan_error {
-        page = page.child(
-            text(format!("Key scan failed: {error}"))
-                .key("native-kv-overview-db-error")
-                .color(theme.text)
-                .wrap(),
-        );
-    }
-    if state.overview_result.as_ref().is_some_and(Result::is_err) || state.scan_error.is_some() {
-        page = page.child(
-            control("native-kv-overview-retry", "Retry", theme)
-                .on_press_tx(|s: &mut AppState, tx: &mut rune::Tx| {
-                    s.kv_refresh_overview();
-                    tx.focus("native-kv-overview-refresh", tx.by_keys());
-                }),
-        );
-    }
-    let summary = match &state.overview_result {
-        None => text("Loading overview…").key("native-kv-overview-loading"),
-        Some(Ok(summary)) => text(summary.clone()).key("native-kv-overview-summary"),
-        Some(Err(error)) => text(error.clone()).key("native-kv-overview-error"),
-    };
-    page.child(
-        col()
-            .key("native-kv-overview-scroll")
-            .min_h(0.0)
-            .grow(1.0)
-            .w_full()
-            .scroll_xy()
-            .child(summary.color(theme.text)),
-    )
 }
 
 pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     if state.overview_visible {
-        return overview(state, theme);
+        return overview(app, state, theme, dark);
     }
     let console = state.tools.open && state.tools.section == tools::Section::Console;
     let keys = match &state.server_folders {
@@ -120,15 +256,33 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
         .map(|(_, id, _)| id.to_owned());
     // The existing view generation retires on pane swap, Overview and workspace hide.
     let search_view_epoch = state.tool_view_epoch;
-    let mut left = col()
-        .key("native-kv-list")
-        .h_full()
-        .gap(4.0)
+    let tree_toggle = control("native-kv-tree-toggle",
+        if state.tree_mode { "Flat list" } else { "Key tree" }, theme)
+        .on_press(|s: &mut AppState| {
+            if let Some(vm) = &mut s.native_kv {
+                vm.tree_mode = !vm.tree_mode;
+            }
+        });
+    let filter_controls = row().key("native-kv-filter-row").center_y().gap(4.0)
+                .child(
+                    control("native-kv-type-filter",
+                        &format!("Type: {}", state.key_type.token().unwrap_or("all")), theme)
+                        .focus_selected(state.key_type.token().is_some())
+                        .on_press(|s: &mut AppState| s.kv_adjust_scan(true)),
+                )
+                .child(
+                    control("native-kv-persistent-filter",
+                        if state.persistent { "No expiry only" } else { "Any TTL" }, theme)
+                        .focus_selected(state.persistent)
+                        .on_press(|s: &mut AppState| s.kv_adjust_scan(false)),
+                );
+    let mut left = col().key("native-kv-list").h_full().gap(4.0)
         .child(
-            row().key("native-kv-search-row").w_full().min_w(0.0).center_y().gap(4.0)
+            row().key("native-kv-search-row").w_full().min_w(0.0).center_y().gap(4.0).flex_wrap()
+                .child(row().min_w(112.0).grow(1.0).center_y().gap(4.0)
                 .child(
                     TextField::new("native-kv-pattern", &state.filter)
-                        .height(28.0).width(if console { 150.0 } else { 190.0 })
+                        .height(28.0).width(72.0)
                         .placeholder("Search keys")
                         .on_edit(|s: &mut AppState| {
                             s.native_kv
@@ -170,53 +324,14 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
                             s.kv_apply_pattern();
                             true
                         })
-                        .build(dark).grow(1.0).min_w(0.0),
+                        .build(dark).grow(1.0).min_w(64.0),
                 )
                 .child(
                     control("native-kv-pattern-apply", "Filter", theme)
                         .on_press(AppState::kv_apply_pattern),
-                ),
-        )
-        .child(
-            row().key("native-kv-filter-row").w_full().min_w(0.0).center_y().gap(4.0).flex_wrap()
-                .child(
-                    control("native-kv-type-filter",
-                        &format!("Type: {}", state.key_type.token().unwrap_or("all")), theme)
-                        .focus_selected(state.key_type.token().is_some())
-                        .on_press(|s: &mut AppState| s.kv_adjust_scan(true)),
-                )
-                .child(
-                    control("native-kv-persistent-filter",
-                        if state.persistent { "No expiry only" } else { "Any TTL" }, theme)
-                        .focus_selected(state.persistent)
-                        .on_press(|s: &mut AppState| s.kv_adjust_scan(false)),
-                )
-                .child(
-                    control("native-kv-tree-toggle",
-                        if state.tree_mode { "Flat list" } else { "Key tree" }, theme)
-                        .on_press(|s: &mut AppState| {
-                            if let Some(vm) = &mut s.native_kv {
-                                vm.tree_mode = !vm.tree_mode;
-                            }
-                        }),
-                ),
-        )
-        .child(
-            row().key("native-kv-existing-actions").w_full().min_w(0.0).center_y().gap(4.0).flex_wrap()
-                .child(control("native-kv-exact", "Open exact key", theme)
-                    .on_press(AppState::kv_lookup_exact_key))
-                .child(control("native-kv-server-folders",
-                    if state.server_folders.is_some() { "Back to scanned list" }
-                    else { "Browse server folders" }, theme)
-                    .on_press(AppState::kv_toggle_server_folders)),
+                ))
+                .child(filter_controls),
         );
-    if state.server_folders.is_none()
-        && state.scan_error.is_none()
-        && (state.started || !state.keys.is_empty())
-    {
-        left = left.child(text(format!("{} keys loaded", state.keys.len()))
-            .key("native-kv-loaded").font(type_::LABEL).color(theme.text));
-    }
     if state.cluster {
         left = left.child(
             text("Cluster browsing covers one shard. Exact names search all shards.")
@@ -259,7 +374,21 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
             .child(keys),
     );
 
-    let left = super::string_search::left_view(state, theme, dark, console, left);
+    let mut actions = row().key("native-kv-existing-actions").w_full().min_w(0.0)
+        .center_y().gap(4.0).flex_wrap()
+        .child(control("native-kv-exact", "Open exact key", theme).on_press(AppState::kv_lookup_exact_key))
+        .child(control("native-kv-server-folders",
+            if state.server_folders.is_some() { "Back to scanned list" }
+            else { "Browse server folders" }, theme).on_press(AppState::kv_toggle_server_folders));
+    if state.server_folders.is_none()
+        && state.scan_error.is_none()
+        && (state.started || !state.keys.is_empty())
+    {
+        actions = actions.child(text(format!("{} keys loaded", state.keys.len()))
+            .key("native-kv-loaded").font(type_::LABEL).color(theme.text));
+    }
+    left = left.child(actions);
+    let left = super::string_search::left_view(state, theme, dark, console, left, tree_toggle);
 
     let detail = || right_detail(state, theme, dark);
 
@@ -340,6 +469,16 @@ fn database_actions(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
             s.kv_toggle_tools();
             close_database_actions(s, tx);
         }))
+        .child(database_action("native-kv-tab-monitor", "Monitor", theme, |s, tx| {
+            if s.kv_show_tools(Some(tools::Section::Monitor)) {
+                close_database_actions(s, tx);
+            }
+        }).focus_selected(state.tools.open && state.tools.section == tools::Section::Monitor))
+        .child(database_action("native-kv-quick-overview", "Open overview", theme, |s, tx| {
+            if s.kv_open_overview() {
+                tx.focus("native-kv-overview-refresh", tx.by_keys());
+            }
+        }))
         .child(database_action("native-kv-disconnect", "Disconnect", theme, |s, _| {
             if s.kv_can_leave() {
                 s.disconnect();
@@ -365,19 +504,18 @@ fn database_actions(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         .fill(kit.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
         .child(toolbar)
-        .child(text("Choose DB").font(type_::LABEL))
+        .child(text(if state.writable { "Choose DB" } else { "Choose DB · Read only" }).font(type_::LABEL))
         .child(picker)
 }
 
 fn right_section_tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     let kit = crate::ui::kit::kit(dark);
-    let mut tabs = row().h_full().key("native-kv-right-tab-list").role("tablist").focus_group();
-    for (key, label, section) in [
-        ("native-kv-tab-details", "Key details", Some(None)),
-        ("native-kv-tab-console", "Console", Some(Some(tools::Section::Console))),
-        ("native-kv-tab-pubsub", "Pub/Sub", Some(Some(tools::Section::PubSub))),
-        ("native-kv-tab-monitor", "Monitor", Some(Some(tools::Section::Monitor))),
-        ("native-kv-tab-slowlog", "Slow log", None),
+    let mut tabs = row().h_full().min_w(0.0).grow(1.0).key("native-kv-right-tab-list").role("tablist").focus_group();
+    for (key, label, name, section) in [
+        ("native-kv-tab-details", "Items", "Key details", Some(None)),
+        ("native-kv-tab-console", "Console", "Console", Some(Some(tools::Section::Console))),
+        ("native-kv-tab-pubsub", "Pub/Sub", "Pub/Sub", Some(Some(tools::Section::PubSub))),
+        ("native-kv-tab-slowlog", "Slow log", "Slow log", None),
     ] {
         let selected = match section {
             None => state.slowlog_visible,
@@ -391,10 +529,10 @@ fn right_section_tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El 
                 s.kv_show_slowlog();
             }
         };
-        let tab = row().key(key).role("tab").label(label).focusable(true).focus_selected(selected)
-            .h(40.0).px(12.0).center_y().hover(kit.c.surface_raised)
+        let tab = row().key(key).role("tab").label(name).help(name).focusable(true).focus_selected(selected)
+            .h(40.0).min_w(0.0).grow(1.0).px(2.0).center().hover(kit.c.surface_raised)
             .focus_ring(2.0, 0.0, kit.c.border_focus)
-            .child(text(label).font(type_::LABEL)
+            .child(text(label).font(type_::LABEL).min_w(0.0).truncate()
                 .color(if selected { theme.text } else { theme.text_secondary }))
             .children(selected.then(|| {
                 row().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(2.0)
@@ -403,16 +541,11 @@ fn right_section_tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El 
             .on_press_tx(choose);
         tabs = tabs.child(crate::ui::dialog::focused_enter(tab, key.to_owned(), choose));
     }
-    let overview = control("native-kv-quick-overview", "Open overview", theme).on_press_tx(
-        |s: &mut AppState, tx: &mut rune::Tx| {
-            if s.kv_open_overview() {
-                tx.focus("native-kv-overview-refresh", tx.by_keys());
-            }
-        },
-    );
     let context = format!("DB {}{}", state.db_index.unwrap_or(0),
         if state.writable { "" } else { " · Read only" });
-    let disclosure_label = format!("{context} {}", if state.db_picker_open { "▴" } else { "▾" });
+    let disclosure_label = format!("DB {}{} {}", state.db_index.unwrap_or(0),
+        if state.writable { "" } else { " · RO" },
+        if state.db_picker_open { "▴" } else { "▾" });
     let disclosure = database_action(DB_ACTIONS, &disclosure_label, theme, |s, tx| {
         if let Some(vm) = s.native_kv.as_mut() {
             if vm.db_picker_open {
@@ -426,13 +559,12 @@ fn right_section_tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El 
     .focus_selected(state.db_picker_open)
     .label(format!("{context}, {} database actions",
         if state.db_picker_open { "hide" } else { "show" }))
-    .help("Database actions");
+    .help(format!("{context} · Database actions"));
     row().key("native-kv-section-tabs").w_full().min_w(0.0).h(40.0).shrink()
         .center_y().gap(4.0)
         .fill(kit.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
-        .child(row().h_full().min_w(0.0).grow(1.0).scroll_x()
-            .child(row().h_full().center_y().gap(8.0).child(tabs).child(overview)))
+        .child(tabs)
         .child(disclosure)
 }
 

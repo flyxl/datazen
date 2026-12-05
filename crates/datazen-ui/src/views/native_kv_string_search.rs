@@ -708,13 +708,17 @@ fn all_result(
 }
 
 pub(super) fn left_view(
-    vm: &KvWorkbench, theme: tok::Theme, dark: bool, console: bool, key_view: El,
+    vm: &KvWorkbench, theme: tok::Theme, dark: bool, console: bool, key_view: El, key_toggle: El,
 ) -> El {
     let search = &vm.string_search;
     let Some(owner) = pane_owner(vm).filter(|owner| {
         search.attached && search.owner.as_ref() == Some(owner)
-    }) else { return key_view; };
-    let mut controls = row().key("native-kv-search-modes").w_full().min_w(0.0).min_h(40.0).center_y().gap(4.0).flex_wrap();
+    }) else {
+        return col().h_full().min_h(0.0).gap(4.0)
+            .child(row().child(key_toggle)).child(key_view.min_h(0.0).grow(1.0));
+    };
+    let mut controls = row().key("native-kv-search-modes").w_full().min_w(0.0).min_h(if search.mode == Mode::Key { 28.0 } else { 40.0 })
+        .center_y().gap(4.0).flex_wrap();
     for (key, label, mode) in [
         ("native-kv-search-mode-key", "Key", Mode::Key),
         ("native-kv-search-mode-value", "String Value", Mode::Value),
@@ -731,7 +735,7 @@ pub(super) fn left_view(
     let base = col().key("native-kv-search-pane")
         .w(if console { 248.0 } else { 310.0 }).h_full().min_h(0.0).gap(4.0);
     if search.mode == Mode::Key {
-        return base.child(controls).child(key_view.min_h(0.0).shrink().grow(1.0));
+        return base.child(controls.child(key_toggle)).child(key_view.min_h(0.0).shrink().grow(1.0));
     }
     let keydown_owner = owner.clone();
     let edit_owner = owner.clone();
