@@ -2839,6 +2839,7 @@ dependencies = [
  "datazen-sql",
  "datazen-er-layout",
  "datazen-ui-api",
+ "flate2",
  "futures",
  "iana-time-zone",
  "parley",

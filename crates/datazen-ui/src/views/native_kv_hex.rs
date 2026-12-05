@@ -7,6 +7,10 @@ use datazen_ui_api::native_kv::KvStringHex;
 use serde_json::Value;
 use rune::{col, row, text, tok, El};
 
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native_kv_string_compress.rs"]
+mod compress;
+
 const MAX_FORMAT_BYTES: usize = 256;
 const MAX_JSON_DEPTH: usize = 16;
 const MAX_JSON_OUTPUT: usize = 4096;
@@ -25,6 +29,51 @@ enum Decode {
     #[default]
     None,
     Base64,
+    #[cfg(not(target_arch = "wasm32"))]
+    Gzip,
+    #[cfg(not(target_arch = "wasm32"))]
+    Zlib,
+    #[cfg(not(target_arch = "wasm32"))]
+    RawDeflate,
+}
+
+impl Decode {
+    const CHOICES: &'static [(&'static str, &'static str, Self)] = &[
+        ("native-kv-string-decode-none", "None", Self::None),
+        ("native-kv-string-decode-base64", "Base64", Self::Base64),
+        #[cfg(not(target_arch = "wasm32"))]
+        ("native-kv-string-decode-gzip", "GZip", Self::Gzip),
+        #[cfg(not(target_arch = "wasm32"))]
+        ("native-kv-string-decode-zlib", "Zlib", Self::Zlib),
+        #[cfg(not(target_arch = "wasm32"))]
+        ("native-kv-string-decode-raw-deflate", "Raw Deflate", Self::RawDeflate),
+    ];
+
+    fn caption(self) -> &'static str {
+        match self {
+            Self::None => "Stored bytes · read only",
+            Self::Base64 => "Base64-decoded preview · read only",
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Gzip => "GZip-decoded preview · read only",
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Zlib => "Zlib-decoded preview · read only",
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::RawDeflate => "Raw Deflate-decoded preview · read only",
+        }
+    }
+
+    fn project(self, raw: Option<&KvStringHex>) -> Result<Vec<u8>, &'static str> {
+        match self {
+            Self::None => Ok(complete_bytes(raw)?.to_vec()),
+            Self::Base64 => decode_base64(raw),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Gzip => compress::Framing::Gzip.decode(complete_bytes(raw)?),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Zlib => compress::Framing::Zlib.decode(complete_bytes(raw)?),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::RawDeflate => compress::Framing::RawDeflate.decode(complete_bytes(raw)?),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -137,10 +186,7 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
     };
     let kit = crate::ui::kit::kit(dark);
     let mut decoders = row().role("tablist").label("Decode").focus_group().w_full().flex_wrap().gap(4.0);
-    for (key, label, decode) in [
-        ("native-kv-string-decode-none", "None", Decode::None),
-        ("native-kv-string-decode-base64", "Base64", Decode::Base64),
-    ] {
+    for &(key, label, decode) in Decode::CHOICES {
         let r = route.clone();
         let mut button = control(key, label, theme).role("tab")
             .focus_selected(decode == vm.string_view.decode);
@@ -178,18 +224,18 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
     let body = col().w_full().min_w(0.0).gap(4.0)
         .child(text("Decode").color(kit.c.text_base)).child(decoders)
         .child(text("View").color(kit.c.text_base)).child(modes);
-    if vm.string_view.decode == Decode::Base64 {
+    if vm.string_view.decode != Decode::None {
         let unavailable = |reason: &'static str| {
             text(reason).key("native-kv-string-decode-error").color(kit.c.text_base).wrap()
         };
         if !vm.lease_confirmed {
             return body.child(unavailable("This Redis session is no longer connected."));
         }
-        let decoded = match decode_base64(detail.string_hex.as_ref()) {
+        let decoded = match vm.string_view.decode.project(detail.string_hex.as_ref()) {
             Ok(bytes) => bytes,
             Err(reason) => return body.child(unavailable(reason)),
         };
-        let body = body.child(text("Base64-decoded preview · read only")
+        let body = body.child(text(vm.string_view.decode.caption())
             .key("native-kv-string-decode-caption").color(kit.c.text_muted).wrap());
         if vm.string_view.mode == Mode::Hex {
             return render_hex(body, &decoded, decoded.len(), kit.c.text_base, dark);
