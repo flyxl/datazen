@@ -2545,6 +2545,9 @@ async fn open_connection_config(
             indexes
         };
         let mut kv_state = native_kv::KvSessionState::new(db, databases, cluster);
+        kv_state.typed_create_standalone = config.database_type == "redis" && config.options.as_ref()
+            .and_then(|options| options.get("topology"))
+            .is_none_or(|topology| topology.as_str() == Some("standalone"));
         kv_state.string_search_standalone = !cluster && config.options.as_ref()
             .and_then(|options| options.get("topology"))
             .is_none_or(|topology| topology.as_str() == Some("standalone"));
