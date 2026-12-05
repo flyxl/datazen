@@ -177,3 +177,94 @@ async fn constant_select_prepares_on_exact_retained_physically_readonly_main() {
     assert_eq!(opens.load(Ordering::Relaxed), 1, "the proof must not reopen a socket");
     driver.disconnect(handle).await.unwrap();
 }
+
+#[tokio::test]
+async fn constant_read_and_progress_interrupt_finish_on_exact_retained_lease() {
+    use libsqlite3_sys as sqlite;
+    // Both inputs are compile-time test literals. The C code below never
+    // receives anything from the editor, database contents, or a test option.
+    const ONE: &std::ffi::CStr = c"SELECT 42";
+    const BOUNDED: &std::ffi::CStr = c"WITH RECURSIVE a(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM a WHERE x<10000) SELECT sum(x) FROM a";
+    const TICKS: usize = 32;
+
+    let (_scratch, _sqlite, driver, handle, pool, opens) = fixture().await;
+    let mut idle = pool.acquire().await.unwrap();
+    let anchor = idle.lock_handle().await.unwrap().as_raw_handle().as_ptr() as usize;
+    drop(idle);
+    wait_idle(&pool).await;
+    let (_, mut tx) = begin_exact_main_readonly(&driver, &handle, TABLE).await.unwrap();
+    assert_eq!(pool.num_idle(), 0);
+    {
+        let mut locked = tx.lock_handle().await.unwrap();
+        let raw = locked.as_raw_handle().as_ptr();
+        assert_eq!(raw as usize, anchor);
+        // SAFETY: SQLx owns this physical connection and its lock excludes
+        // the worker. The database name is a static C string.
+        assert_eq!(unsafe { sqlite::sqlite3_db_readonly(raw, c"main".as_ptr()) }, 1);
+
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let progress = Arc::clone(&ticks);
+        // Callback touches nothing except an atomic; returning false stops
+        // this VM. This is not a user cancellation or timeout contract.
+        locked.set_progress_handler(1, move || progress.fetch_add(1, Ordering::Relaxed) + 1 < TICKS);
+        let interrupted = {
+            let mut statement = std::ptr::null_mut();
+            let mut tail = std::ptr::null();
+            // SAFETY: as above, with live output pointers, constant SQL and
+            // no await while a statement exists. Finalize before unlocking.
+            unsafe {
+                let prepared = sqlite::sqlite3_prepare_v3(
+                    raw, BOUNDED.as_ptr(), -1, sqlite::SQLITE_PREPARE_NO_VTAB,
+                    &mut statement, &mut tail,
+                );
+                let exact = tail == BOUNDED.as_ptr().add(BOUNDED.to_bytes().len());
+                let readonly = !statement.is_null() && sqlite::sqlite3_stmt_readonly(statement) == 1;
+                let step = (prepared == sqlite::SQLITE_OK && exact && readonly)
+                    .then(|| sqlite::sqlite3_step(statement));
+                let finalized = (!statement.is_null()).then(|| sqlite::sqlite3_finalize(statement));
+                (prepared, exact, readonly, step, finalized)
+            }
+        };
+        locked.remove_progress_handler();
+        assert_eq!(interrupted, (sqlite::SQLITE_OK, true, true,
+            Some(sqlite::SQLITE_INTERRUPT), Some(sqlite::SQLITE_INTERRUPT)));
+        assert_eq!(ticks.load(Ordering::Relaxed), TICKS);
+    }
+    tx.rollback().await.unwrap();
+    wait_idle(&pool).await;
+
+    // An independent post-rollback borrow proves the same resource can still
+    // read after removing the handler, rather than silently reopening it.
+    let (_, mut next) = begin_exact_main_readonly(&driver, &handle, TABLE).await.unwrap();
+    {
+        let mut locked = next.lock_handle().await.unwrap();
+        let raw = locked.as_raw_handle().as_ptr();
+        assert_eq!(raw as usize, anchor);
+        let mut statement = std::ptr::null_mut();
+        let mut tail = std::ptr::null();
+        // SAFETY: the lock is held, input and outputs are valid, and the C
+        // statement is finalized before assertions or unlocking.
+        let terminal = unsafe {
+            let mode = sqlite::sqlite3_db_readonly(raw, c"main".as_ptr());
+            let prepared = sqlite::sqlite3_prepare_v3(
+                raw, ONE.as_ptr(), -1, sqlite::SQLITE_PREPARE_NO_VTAB,
+                &mut statement, &mut tail,
+            );
+            let exact = tail == ONE.as_ptr().add(ONE.to_bytes().len());
+            let readonly = !statement.is_null() && sqlite::sqlite3_stmt_readonly(statement) == 1;
+            let row = (prepared == sqlite::SQLITE_OK && exact && readonly)
+                .then(|| sqlite::sqlite3_step(statement));
+            let result = (row == Some(sqlite::SQLITE_ROW))
+                .then(|| (sqlite::sqlite3_column_type(statement, 0), sqlite::sqlite3_column_int64(statement, 0)));
+            let done = (row == Some(sqlite::SQLITE_ROW)).then(|| sqlite::sqlite3_step(statement));
+            let finalized = (!statement.is_null()).then(|| sqlite::sqlite3_finalize(statement));
+            (mode, prepared, exact, readonly, row, result, done, finalized)
+        };
+        assert_eq!(terminal, (1, sqlite::SQLITE_OK, true, true, Some(sqlite::SQLITE_ROW),
+            Some((sqlite::SQLITE_INTEGER, 42)), Some(sqlite::SQLITE_DONE), Some(sqlite::SQLITE_OK)));
+    }
+    next.rollback().await.unwrap();
+    wait_idle(&pool).await;
+    assert_eq!(opens.load(Ordering::Relaxed), 1);
+    driver.disconnect(handle).await.unwrap();
+}
