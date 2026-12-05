@@ -39,13 +39,17 @@ pub(crate) async fn read_native_query_history(
         entries: page
             .entries
             .into_iter()
-            .map(|entry| datazen_ui_api::QueryHistoryRecord {
-                id: entry.id,
-                database: history_database_name(entry.database),
-                executed_at: entry.executed_at.to_rfc3339(),
-                sql: entry.sql,
-                success: entry.success,
-                error_message: entry.error_message,
+            .map(|entry| datazen_ui_api::ToolbarQueryHistoryEntry {
+                record: datazen_ui_api::QueryHistoryRecord {
+                    id: entry.id,
+                    database: history_database_name(entry.database),
+                    executed_at: entry.executed_at.to_rfc3339(),
+                    sql: entry.sql,
+                    success: entry.success,
+                    error_message: entry.error_message,
+                },
+                execution_time_ms: entry.execution_time_ms,
+                rows_affected: entry.rows_affected,
             })
             .collect(),
     })

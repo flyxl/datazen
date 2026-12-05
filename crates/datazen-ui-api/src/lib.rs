@@ -4813,8 +4813,16 @@ pub struct GlobalQueryHistoryPage {
 pub struct QueryHistorySnapshot {
     /// Active logical database for the requested connection, not the file path.
     pub current_database: Option<String>,
-    pub entries: Vec<QueryHistoryRecord>,
+    pub entries: Vec<ToolbarQueryHistoryEntry>,
     pub total: u64,
+}
+
+/// Additional persisted metadata for the connection-scoped toolbar only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolbarQueryHistoryEntry {
+    pub record: QueryHistoryRecord,
+    pub execution_time_ms: u64,
+    pub rows_affected: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
