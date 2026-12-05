@@ -6,6 +6,9 @@ use rune::{
     El,
 };
 
+#[path = "native_kv_overview_quick.rs"]
+mod overview_quick;
+
 fn ttl(value: i64) -> String {
     match value {
         -2 => "Key expired or missing".into(),
@@ -215,7 +218,7 @@ fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) 
             })));
     }
 
-    let mut workbench = col().gap(8.0);
+    let mut workbench = col().gap(8.0).children(overview_quick::view(state, theme));
     if !state.databases.is_empty() {
         let mut databases = row().w_full().min_w(0.0).gap(6.0).flex_wrap();
         for &db in &state.databases {
