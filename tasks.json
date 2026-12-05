@@ -65,6 +65,15 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-74eab58-settings-general-nonactive-removal-light-scoped": {
+      "exactTask": "SET.general",
+      "statusScope": "linux_native_light_nonactive_language_pack_removal_only",
+      "candidateProductCommit": "74eab58c37e72faa6d1395977de5ebf7e9ad07f0",
+      "environment": "Cloud Linux Xfwm 真实默认 Basic，Light 1440×900，全新隔离合成配置，官方归档日语包夹具。",
+      "receiptSHA256": "4b858db4389d179feea44741b0aa72972f9b645b7caf886b056e880970628678",
+      "verification": "实际 Remove → Cancel 后语言包、偏好、数据库及连接不变；Remove → Confirm 仅移除语言包，正常重启后英语和偏好仍保留。",
+      "scope": "仅验收未激活语言包移除；未验证语言激活、真实文件选择器、安装、移除正在使用的语言包或整项对齐。"
+    },
     "linux-74eab58-query-whitespace-context-run-light-scoped": {
       "exactTask": "QUERY.run",
       "statusScope": "linux_native_light_query_whitespace_context_run_only",
@@ -12694,6 +12703,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-74eab58-settings-general-nonactive-removal-light-scoped",
         "linux-74eab58-settings-general-preview-contrast-light-scoped",
         "linux-16cc62b-settings-general-language-card-light-scoped",
         "linux-workflow-empty-general-version-d97d-published",
