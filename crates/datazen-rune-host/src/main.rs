@@ -132,10 +132,22 @@ fn main() {
     // T9: the app is constructed, not run — the tray installs over the
     // handle between the two. A busless desktop logs the absence and the
     // window interface continues.
-    let app =
-        datazen_ui::app_with_adapter(Box::new(datazen_rune_host::LiveAdapter::with_file_repository(
-            repository, data_dir,
-        )));
+    let adapter = datazen_rune_host::LiveAdapter::with_file_repository(repository, data_dir);
+    #[cfg(target_os = "linux")]
+    let (adapter, file_diagnostics) = match file_diagnostics {
+        Some(original) if original.is_current() => {
+            // Settings gets the original pre-open approval; startup may use a
+            // separate pin only if it remains under the same approved root.
+            let startup = original.renew_existing()
+                .filter(|candidate| original.is_current() && candidate.is_current());
+            match startup {
+                Some(startup) => (adapter.with_startup_diagnostics(original), Some(startup)),
+                None => (adapter, None),
+            }
+        }
+        _ => (adapter, None),
+    };
+    let app = datazen_ui::app_with_adapter(Box::new(adapter));
     datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(app.handle()));
     #[cfg(target_os = "linux")]
     startup_file_logging::before_event_loop(file_diagnostics);
