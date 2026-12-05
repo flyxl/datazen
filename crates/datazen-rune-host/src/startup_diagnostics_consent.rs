@@ -185,6 +185,21 @@ impl ProfileAnchor {
         self.path == data_dir
     }
 
+    /// Duplicate the existing verified descriptors for initial startup
+    /// handoff. Never admit a newly resolved connection store here.
+    pub fn try_clone_current(&self) -> Option<Self> {
+        if !self.is_current() {
+            return None;
+        }
+        let cloned = Self {
+            path: self.path.clone(),
+            root: self.root.try_clone().ok()?,
+            store: self.store.try_clone().ok()?,
+            store_identity: self.store_identity.clone(),
+        };
+        (self.is_current() && cloned.is_current()).then_some(cloned)
+    }
+
     /// Re-pin an ordinary changed connection store without adopting a
     /// replacement profile root. Intended for a long-lived host adapter.
     pub fn renew_existing(&self) -> Option<Self> {
@@ -636,6 +651,22 @@ mod tests {
         Lab::write_private(&f.store, b"{}");
         assert!(original.renew_existing().is_none());
         assert!(!f.consent.exists());
+    }
+
+    #[test]
+    fn initial_anchor_clone_never_repins_a_replacement_store_under_the_same_root() {
+        let f = Lab::new();
+        f.private(YES);
+        let original = f.anchor();
+        let approved = original.try_clone_current().unwrap();
+        let replacement = f.root.join("synthetic-replacement-store");
+        Lab::write_private(&replacement, br#"{"connections":[]}"#);
+        fs::rename(&replacement, &f.store).unwrap();
+        assert!(original.renew_existing().is_some(), "Settings may deliberately re-pin later");
+        assert!(original.try_clone_current().is_none(), "initial attach cannot approve that replacement");
+        assert!(!approved.is_current());
+        assert_eq!(publish(approved), Publication::UnverifiedProfile);
+        assert!(!f.diagnostics().exists());
     }
 
     #[test]
