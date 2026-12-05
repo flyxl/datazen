@@ -307,17 +307,20 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
     for (toggle, panel) in actions {
         let action = rt.elements().into_iter().find(|e| !e.exiting
             && e.key.as_deref() == Some(toggle)).expect("physical toolbar control");
-        if panel != "query-snippets-panel" {
-            assert_eq!(action.role, "button");
-            assert!(action.focusable);
-        }
+        assert_eq!(action.role, "button");
+        assert!(action.focusable);
         tap_query(&mut rt, toggle);
         assert!(rt.find(panel).is_some());
         assert!(rt.find("splitter:query-sidebar-width").is_some());
         let pane = query_rect(&rt, "query-sidebar-pane");
         let opened = query_rect(&rt, "query-toolbar");
         let separator = query_rect(&rt, "splitter:query-sidebar-width");
-        assert_eq!(pane[2], QUERY_SIDEBAR_WIDTH_DEFAULT as f32);
+        let expected_width = if panel == "query-snippets-panel" {
+            QUERY_SIDEBAR_WIDTH_DEFAULT
+        } else {
+            256
+        };
+        assert_eq!(pane[2], expected_width as f32);
         assert_eq!(separator[2], 1.0);
         assert_eq!([separator[1], separator[3]], [parent[1], parent[3]]);
         assert_eq!([pane[1], pane[3]], [parent[1], parent[3]]);
@@ -331,6 +334,20 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
             assert_eq!(opened[0] + opened[2], separator[0]);
             assert_eq!(separator[0] + separator[2], pane[0]);
             assert_eq!(pane[0] + pane[2], full[0] + full[2]);
+            assert!(rt.find("query-sidebar-tabs").is_none());
+            let title = if panel == "query-history-panel" {
+                datazen_ui::i18n::t("query.historyTitle")
+            } else {
+                datazen_ui::i18n::t("query.favoritesTitle")
+            };
+            assert!(rt.elements().iter().any(|e| !e.exiting
+                && e.path.split('/').any(|key| key == "query-sidebar")
+                && e.text.as_deref() == Some(title)));
+            if panel == "query-history-panel" {
+                let search = query_rect(&rt, "query-history-search-row");
+                let scope = query_rect(&rt, "query-history-scope-row");
+                assert!(search[1] + search[3] <= scope[1], "Search comes before Scope");
+            }
         }
         for (_, other) in actions.into_iter().filter(|(_, other)| *other != panel) {
             assert!(rt.find(other).is_none(), "only the selected live panel mounts");
@@ -444,6 +461,16 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     assert_eq!(rt.state.sql.doc(), "SELECT 42;");
     assert_eq!(rt.state.sql.main_head(), 4);
     assert!(rt.state.query_result_tabs.is_empty(), "resizing or opening never executes");
+
+    tap_query(&mut rt, "query-library-close");
+    rt.state.set_layout_size(QUERY_SIDEBAR_WIDTH_KEY, 240).unwrap();
+    settle(&mut rt);
+    for opener in [HISTORY, "query-library-favorites-toggle"] {
+        tap_query(&mut rt, opener);
+        assert_drawer(&rt, 240.0);
+        assert_eq!(rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY), Some(240));
+        tap_query(&mut rt, "query-library-close");
+    }
 }
 
 #[test]
