@@ -2715,7 +2715,10 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
 
 #[test]
 fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
+    use rune::{Key, KeyEvent, Mods};
+
     let mut rt = runtime();
+    rt.set_full_keyboard_access(true);
     rt.frame(0.0);
     enter_workflows(&mut rt);
     let mut first = rt.state.workflow_list[0].clone();
@@ -2738,7 +2741,8 @@ fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
         if element(&rt, a).focused {
             break;
         }
-        press(&mut rt, Key::Tab);
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
     }
     assert!(element(&rt, a).focused);
 
