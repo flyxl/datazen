@@ -29,6 +29,7 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         return layer;
     }
     let attach_open = super::dashboard::native_attach::active(state);
+    let mut workflow_panel = false;
     let dialog = if state.connection_dialog_open {
         Some(connection_dialog(state, theme, dark))
     } else if let Some(draft) = &state.connection_rename {
@@ -72,6 +73,7 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         // T145: the workflow page's confirm ask — the same `useConfirmDialog`
         // portal pattern (the delete ask and the history-clear ask, one at a
         // time); the answers run `answer_workflow_confirm`.
+        workflow_panel = true;
         Some(workflow_confirm_dialog(state, dark))
     } else {
         super::native_kv::typed_create_dialog(state, theme, dark)
@@ -89,10 +91,10 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
             let mut sqlite_panel = base.clone();
             sqlite_panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
             dialog.build(&sqlite_panel, &mut layer);
-        } else if history_clear_surface(state).is_some() {
-            let mut history_panel = base.clone();
-            history_panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
-            dialog.build(&history_panel, &mut layer);
+        } else if workflow_panel {
+            let mut panel = base.clone();
+            panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
+            dialog.build(&panel, &mut layer);
         } else {
             dialog.build(base, &mut layer);
         }
@@ -220,6 +222,20 @@ fn answer_workflow_history_clear(state: &mut AppState, epoch: u64, submit: bool,
     }
 }
 
+fn is_standalone_workflow_delete(state: &AppState) -> bool {
+    use crate::views::workflow_page::WorkflowConfirmKind;
+    matches!(
+        state.workflow_confirm_request.as_ref().map(|request| &request.kind),
+        Some(WorkflowConfirmKind::DeleteWorkflow(_)) | Some(WorkflowConfirmKind::DeleteSavedWorkflow { .. })
+    )
+}
+
+fn answer_standalone_workflow_delete(state: &mut AppState, epoch: u64, submit: bool) {
+    if state.workflow_confirm_epoch == epoch && is_standalone_workflow_delete(state) {
+        state.answer_workflow_confirm(submit);
+    }
+}
+
 fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) -> El {
     let key = if submit { WORKFLOW_CONFIRM_SUBMIT } else { WORKFLOW_CONFIRM_CANCEL };
     let (label, variant) = if submit {
@@ -229,10 +245,6 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
     };
     let footer = Button::new(label).variant(variant).control_size(ControlSize::Large);
     let epoch = state.workflow_confirm_epoch;
-    if history_clear_surface(state).is_none() {
-        return footer.on_press(move |s: &mut AppState| s.answer_workflow_confirm(submit))
-            .build(k).key(key);
-    }
     let danger;
     let button_kit = if submit {
         danger = crate::ui::kit::solid_danger(k);
@@ -240,8 +252,17 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
     } else {
         k
     };
+    let footer = footer
+        .label_with(move |_, ink| text(label).font(TextStyle::new(12.0, 600.0).lh(16.0)).color(ink));
+    if is_standalone_workflow_delete(state) {
+        return footer.on_press(move |s: &mut AppState| answer_standalone_workflow_delete(s, epoch, submit))
+            .build(button_kit).h(32.0).px(12.0).key(key);
+    }
+    if history_clear_surface(state).is_none() {
+        return footer.on_press(move |s: &mut AppState| s.answer_workflow_confirm(submit))
+            .build(button_kit).h(32.0).px(12.0).key(key);
+    }
     footer
-        .label_with(move |_, ink| text(label).font(TextStyle::new(12.0, 600.0).lh(16.0)).color(ink))
         .on_press_tx(move |s: &mut AppState, tx| answer_workflow_history_clear(s, epoch, submit, tx))
         .build(button_kit).h(32.0).px(12.0).key(key)
         .on_key(move |s: &mut AppState, event, tx| {
@@ -274,7 +295,7 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     let dialog = Dialog::new("workflow-confirm-dialog", title)
         .open(true)
         .open_epoch(state.workflow_confirm_epoch)
-        .width(if clear_history { 512.0 } else { 448.0 })
+        .width(512.0)
         .fit()
         .body_max_height(448.0)
         .child(
@@ -304,11 +325,7 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         )
         .footer(workflow_confirm_footer(state, k, false))
         .footer(workflow_confirm_footer(state, k, true));
-    let dialog = if clear_history {
-        dialog.header_pad((20.0, 18.0)).footer_height(58.0).footer_pad((21.0, 12.0))
-    } else {
-        dialog
-    };
+    let dialog = dialog.header_pad((20.0, 18.0)).footer_height(58.0).footer_pad((21.0, 12.0));
     let epoch = state.workflow_confirm_epoch;
     if owns_workflow_history_clear(state, epoch) {
         // Keep all three dismiss inputs on the same owned cancel path:
@@ -316,6 +333,8 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         dialog.on_close_tx_with_focused_enter(move |state: &mut AppState, tx| {
             answer_workflow_history_clear(state, epoch, false, tx);
         })
+    } else if is_standalone_workflow_delete(state) {
+        dialog.on_close(move |state: &mut AppState| answer_standalone_workflow_delete(state, epoch, false))
     } else {
         dialog.on_close(|state: &mut AppState| state.answer_workflow_confirm(false))
     }
