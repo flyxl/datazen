@@ -95,6 +95,19 @@ fn private_regular(file: &File) -> bool {
     )
 }
 
+// A different local uid must not be able to rename any component we traverse.
+// A sticky directory such as /tmp is acceptable only when its owner and the
+// next directory's owner are trusted (the latter is checked on the next step,
+// or by private_dir for the profile itself). Same-uid/root changes are not a
+// security boundary; the publication uses retained descriptors, never a
+// reopened destination path.
+fn trusted_ancestor(dir: &File, euid: u32) -> bool {
+    dir.metadata().ok().is_some_and(|meta|
+        meta.is_dir() && (meta.uid() == 0 || meta.uid() == euid)
+            && (meta.mode() & 0o022 == 0 || meta.mode() & 0o1000 != 0)
+    )
+}
+
 fn profile_dir(profile: DefaultProfile<'_>) -> Option<(PathBuf, File)> {
     if profile.override_present {
         return None;
@@ -107,11 +120,16 @@ fn profile_dir(profile: DefaultProfile<'_>) -> Option<(PathBuf, File)> {
         return None;
     }
     let mut dir = File::from(open("/", DIR_FLAGS, Mode::empty()).ok()?);
+    let euid = rustix::process::geteuid().as_raw();
     for component in expected.components() {
         match component {
             Component::RootDir => {}
-            Component::Normal(name) =>
-                dir = File::from(openat(&dir, name, DIR_FLAGS, Mode::empty()).ok()?),
+            Component::Normal(name) => {
+                if !trusted_ancestor(&dir, euid) {
+                    return None;
+                }
+                dir = File::from(openat(&dir, name, DIR_FLAGS, Mode::empty()).ok()?);
+            }
             _ => return None,
         }
     }
@@ -301,6 +319,70 @@ mod tests {
         assert_eq!(write_at(&anchored, &path, b"synthetic"), Err(()));
         assert!(!lab.diagnostics().exists());
         assert!(!moved.join(LEAF).exists());
+    }
+
+    #[test]
+    fn refuses_nonsticky_writable_ancestor_but_accepts_sticky_trusted_parent() {
+        let lab = Lab::new();
+        for unsafe_mode in [0o770, 0o707] {
+            fs::set_permissions(&lab.base, fs::Permissions::from_mode(unsafe_mode)).unwrap();
+            assert_eq!(lab.publish(), Publication::Unavailable);
+            assert!(!lab.diagnostics().exists());
+        }
+        fs::set_permissions(&lab.base, fs::Permissions::from_mode(0o1777)).unwrap();
+        assert_eq!(lab.publish(), Publication::Published);
+        assert_eq!(fs::metadata(&lab.base).unwrap().mode() & 0o7777, 0o1777);
+    }
+
+    #[test]
+    fn rejects_missing_symlinked_hardlinked_and_weak_connection_stores() {
+        let lab = Lab::new();
+        let regular = lab.base.join("synthetic-target");
+        fs::rename(&lab.store, &regular).unwrap();
+        assert_eq!(lab.publish(), Publication::Unavailable);
+        symlink(&regular, &lab.store).unwrap();
+        assert_eq!(lab.publish(), Publication::Unavailable);
+        fs::remove_file(&lab.store).unwrap();
+        fs::hard_link(&regular, &lab.store).unwrap();
+        assert_eq!(lab.publish(), Publication::Unavailable);
+        fs::remove_file(&lab.store).unwrap();
+        fs::rename(&regular, &lab.store).unwrap();
+        fs::set_permissions(&lab.store, fs::Permissions::from_mode(0o640)).unwrap();
+        assert_eq!(lab.publish(), Publication::Unavailable);
+        assert!(!lab.diagnostics().exists());
+        assert_eq!(fs::read(&lab.store).unwrap(), b"synthetic sentinel bytes");
+    }
+
+    #[test]
+    fn concurrent_writers_fill_only_reserved_slots_and_never_replace_records() {
+        let lab = Lab::new();
+        assert_eq!(lab.publish(), Publication::Published);
+        let first = lab.diagnostics().join("startup-00.jsonl");
+        let identity = fs::metadata(&first).unwrap().ino();
+        let workers = SLOTS * 2;
+        let ready = std::sync::Barrier::new(workers);
+        let outcomes = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..workers).map(|_| {
+                scope.spawn(|| {
+                    ready.wait();
+                    lab.publish()
+                })
+            }).collect();
+            threads.into_iter().map(|t| t.join().unwrap()).collect::<Vec<_>>()
+        });
+        assert_eq!(outcomes.iter().filter(|&&p| p == Publication::Published).count(), SLOTS - 1);
+        assert_eq!(outcomes.iter().filter(|&&p| p == Publication::StorageFull).count(),
+            workers - (SLOTS - 1));
+        let all = fs::read_dir(lab.diagnostics()).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(all.len(), SLOTS);
+        assert_eq!(fs::metadata(&first).unwrap().ino(), identity);
+        for index in 0..SLOTS {
+            let path = lab.diagnostics().join(format!("startup-{index:02}.jsonl"));
+            assert_eq!(fs::read(&path).unwrap(), b"{\"v\":1,\"event\":\"gui_starting\"}\n");
+            let meta = fs::symlink_metadata(path).unwrap();
+            assert_eq!(meta.mode() & 0o7777, 0o600);
+            assert_eq!(meta.nlink(), 1);
+        }
     }
 
     #[test]
