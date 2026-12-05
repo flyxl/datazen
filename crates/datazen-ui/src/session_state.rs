@@ -67,6 +67,7 @@ impl AppState {
             self.cancel_query_editor_input();
         }
         if self.active == Section::Settings {
+            self.retire_native_startup_diagnostics();
             self.retire_query_retention();
             self.retire_combined_retention();
             self.settings_content.workflow_retention.retire();

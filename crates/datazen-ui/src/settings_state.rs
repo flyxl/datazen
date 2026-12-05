@@ -120,6 +120,11 @@ impl AppState {
         self.settings_content.close_select();
         crate::views::retire_language_pack_preview(self);
         let section = parse_settings_section(section);
+        self.retire_native_startup_diagnostics();
+        if section == "logging" {
+            let status = self.desktop.read_native_startup_diagnostics();
+            self.settings_content.native_startup_diagnostics.replace(status);
+        }
         self.settings_content.native_logging_route = if section == "logging" {
             self.desktop.read_native_logging_level()
         } else {
@@ -165,6 +170,12 @@ impl AppState {
             None
         };
         self.settings_content.select_section(section);
+    }
+
+    pub(crate) fn retire_native_startup_diagnostics(&mut self) {
+        if self.settings_content.native_startup_diagnostics.retire() {
+            self.desktop.invalidate_native_startup_diagnostics();
+        }
     }
 
     pub fn ui_settings(&self) -> Vec<Setting> {

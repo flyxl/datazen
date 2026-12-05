@@ -12,6 +12,10 @@ pub mod native_connection_folders;
 mod native_mcp_inventory;
 pub mod native_navigator_objects;
 mod native_saved_tunnels;
+mod native_startup_diagnostics;
+pub use native_startup_diagnostics::{
+    NativeStartupDiagnosticsStatus, NativeStartupDiagnosticsWrite,
+};
 pub use native_mcp_inventory::{
     NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport,
     SavedMcpClientSummary,
@@ -3484,6 +3488,26 @@ pub trait DesktopAdapter {
     fn set_native_log_level(&mut self, _level: types::LogLevel) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
     }
+
+    /// Verify the saved startup-file preference and replace any outstanding
+    /// action token. None means this adapter does not provide the feature.
+    /// This read must not save consent or touch the diagnostic output.
+    fn read_native_startup_diagnostics(&self) -> Option<NativeStartupDiagnosticsStatus> {
+        None
+    }
+
+    /// Apply one explicit change using the current route's one-use revision
+    /// token. Changing consent does not create, remove, or open log files.
+    fn set_native_startup_diagnostics(
+        &mut self,
+        _token: &str,
+        _enabled: bool,
+    ) -> NativeStartupDiagnosticsWrite {
+        NativeStartupDiagnosticsWrite::Unavailable
+    }
+
+    /// Revoke any outstanding action token when the UI leaves the route.
+    fn invalidate_native_startup_diagnostics(&mut self) {}
 
     /// Read saved definitions only; no process or network client is started.
     fn read_native_mcp_client_inventory(

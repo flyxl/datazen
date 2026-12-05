@@ -32,6 +32,7 @@ pub mod appearance_section;
 // T244: the history-data cleanup section.
 pub mod data_cleanup_section;
 mod data_browsing_live;
+mod startup_diagnostics_live;
 mod editor_syntax_live;
 // T265: the driver settings section (per-driver blocks over the
 // generated entries seam).
@@ -197,20 +198,26 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
     .nav_space_target(|state: &mut AppState| &mut state.settings_content.nav_space_target)
     .on_select_section(|state: &mut AppState, section| state.set_settings_section(section));
     if active == "logging" {
-        if let Some(Err(())) = state.settings_content.native_logging_route {
-            return shell.native_logging_unavailable().build();
-        }
-        if let Some(Ok(level)) = state.settings_content.native_logging_route {
-            let error = state.settings_content.native_log_level_error.as_ref().map(|_| {
-                text(t("settings.nativeLogLevelSaveFailed").to_owned()).key("settings-log-level-error").role("status").wrap()
-                    .font(type_::LABEL).color(theme.text_secondary)
-            });
-            return shell
-                .native_log_level(level, error)
-                .on_select_toggle(toggle_native_log_level_select)
-                .on_select_close(close_native_log_level_select)
-                .on_update_field(choose_native_log_level)
-                .build();
+        let diagnostics = startup_diagnostics_live::view(state, theme, dark, layer);
+        let route = state.settings_content.native_logging_route;
+        if diagnostics.is_some() || route.is_some() {
+            let shell = shell.native_startup_diagnostics(diagnostics);
+            return match route {
+                Some(Err(())) => shell.native_logging_unavailable().build(),
+                Some(Ok(level)) => {
+                    let error = state.settings_content.native_log_level_error.as_ref().map(|_| {
+                        text(t("settings.nativeLogLevelSaveFailed").to_owned()).key("settings-log-level-error").role("status").wrap()
+                            .font(type_::LABEL).color(theme.text_secondary)
+                    });
+                    shell
+                        .native_log_level(level, error)
+                        .on_select_toggle(toggle_native_log_level_select)
+                        .on_select_close(close_native_log_level_select)
+                        .on_update_field(choose_native_log_level)
+                        .build()
+                }
+                None => shell.build(),
+            };
         }
     }
     if active == "general" {

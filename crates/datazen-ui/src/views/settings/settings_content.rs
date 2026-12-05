@@ -264,6 +264,7 @@ pub struct SettingsContent<'a, S: 'static> {
     /// Native console logging exposes just the capability it implements.
     native_log_level: Option<(datazen_ui_api::types::LogLevel, Option<El>)>,
     native_logging_unavailable: bool,
+    native_startup_diagnostics: Option<El>,
     on_open_log_dir: Option<Rc<dyn Fn(&mut S)>>,
     on_browse_log_path: Option<Rc<dyn Fn(&mut S)>>,
     // the text input lenses (over the host's state)
@@ -316,6 +317,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             on_contribution_close: None,
             native_log_level: None,
             native_logging_unavailable: false,
+            native_startup_diagnostics: None,
             on_open_log_dir: None,
             on_browse_log_path: None,
             pool_size_edit: None,
@@ -1685,6 +1687,11 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         self
     }
 
+    pub(crate) fn native_startup_diagnostics(mut self, panel: Option<El>) -> Self {
+        self.native_startup_diagnostics = panel;
+        self
+    }
+
     /// The logging section.
     fn logging_section(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let mirror = &self.state.mirror;
@@ -1697,17 +1704,25 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 layer,
                 "settings-logging-title".to_owned(),
                 t("settings.logging"),
-                Some(t(if self.native_log_level.is_some() || self.native_logging_unavailable {
-                    "settings.nativeLogRestartNote"
+                if self.native_log_level.is_some() || self.native_logging_unavailable {
+                    Some(t("settings.nativeLogRestartNote"))
+                } else if self.native_startup_diagnostics.is_none() {
+                    Some(t("settings.logRestartNote"))
                 } else {
-                    "settings.logRestartNote"
-                })),
+                    None
+                },
             ));
 
         if self.native_logging_unavailable {
-            return body.child(text(t("settings.nativeLogSettingsUnavailable"))
+            body = body.child(text(t("settings.nativeLogSettingsUnavailable"))
                 .key("settings-logging-unavailable").role("status").wrap()
                 .color(k.c.text_muted));
+        }
+        if self.native_logging_unavailable || (self.native_log_level.is_none() && self.native_startup_diagnostics.is_some()) {
+            return match &self.native_startup_diagnostics {
+                Some(panel) => body.child(panel.clone()),
+                None => body,
+            };
         }
 
         // The log level select (the labels are the capitalized
@@ -1805,10 +1820,13 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         ));
 
         if let Some((_, error)) = &self.native_log_level {
-            // Native diagnostics are console-only. Do not present a path
-            // picker or a log directory action without an actual file sink.
-            return match error {
-                Some(error) => body.child(error.clone()),
+            // The optional startup recorder does not expose a path or an
+            // opener. Never fall through to the inherited path controls.
+            if let Some(error) = error {
+                body = body.child(error.clone());
+            }
+            return match &self.native_startup_diagnostics {
+                Some(panel) => body.child(panel.clone()),
                 None => body,
             };
         }
