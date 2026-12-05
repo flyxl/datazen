@@ -273,4 +273,47 @@ mod tests {
         assert!(matches!(project_links(stable_pair(&root).unwrap(), "chosen"), Err(Error::Invalid)));
     }
 
+    #[test]
+    fn real_profile_anchor_and_intent_revalidate_then_refuse_changed_bytes() {
+        use crate::startup_diagnostics_consent::DefaultProfile;
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+        let scratch = tempfile::tempdir().unwrap();
+        let base = scratch.path().canonicalize().unwrap();
+        let root = base.join("datazen-native");
+        fs::create_dir(&root).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let connections = root.join("connections.json");
+        fs::OpenOptions::new().write(true).create_new(true).mode(0o600)
+            .open(&connections).unwrap().write_all(br#"{"connections":[]}"#).unwrap();
+        fs::set_permissions(&connections, fs::Permissions::from_mode(0o600)).unwrap();
+        let anchor = ProfileAnchor::capture(DefaultProfile {
+            connections: &connections, override_present: false,
+            xdg_data_home: Some(base.as_os_str()), home: None,
+        }).unwrap();
+        let workflows = root.join(Leaf::Workflows.name());
+        let dashboards = root.join(Leaf::Dashboards.name());
+        let workflow_bytes = br#"[{"id":"chosen","name":"Chosen","description":"","visibility":"user","definitionYaml":"","createdAt":"","updatedAt":""}]"#;
+        let dashboard_bytes = serde_json::to_vec(&DashboardDocument::default()).unwrap();
+        fs::write(&workflows, workflow_bytes).unwrap();
+        fs::write(&dashboards, &dashboard_bytes).unwrap();
+        let expected = observe_links(&anchor, &root, "chosen").unwrap();
+        let intent = Intent::acquire(&anchor, &root).unwrap();
+        {
+            let verified = revalidate_links_under_intent(&intent, &anchor, &root, &expected).unwrap();
+            assert!(verified._current.links.is_empty());
+        }
+        assert_eq!(fs::read(&workflows).unwrap().as_slice(), workflow_bytes);
+        assert_eq!(fs::read(&dashboards).unwrap(), dashboard_bytes);
+
+        // Deliberately emulate a nonparticipating legacy writer in this private fixture.
+        let mut changed = dashboard_bytes;
+        changed.push(b' ');
+        fs::write(&dashboards, &changed).unwrap();
+        assert!(matches!(revalidate_links_under_intent(&intent, &anchor, &root, &expected),
+            Err(RevalidationError::Observation(Error::Changed))));
+        assert_eq!(fs::read(workflows).unwrap().as_slice(), workflow_bytes);
+        assert_eq!(fs::read(dashboards).unwrap(), changed);
+    }
+
 }
