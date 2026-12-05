@@ -303,7 +303,7 @@ pub(super) async fn run(
                 .as_str()
                 .ok_or("Redis did not confirm the subscription.")?;
             target(live)?.kv_state.subscription = Some(id.into());
-            return Ok("Subscribed. Use Read messages to refresh.".into());
+            return Ok("Subscribed.".into());
         }
         KvTool::Messages => {
             let id = target(live)?

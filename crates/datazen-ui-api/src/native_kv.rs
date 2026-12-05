@@ -143,12 +143,46 @@ pub struct KvKey {
     pub ttl: i64,
 }
 
+/// Read-only prefix from the same raw String reply as the detail preview.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KvStringHex {
+    pub bytes: Vec<u8>,
+    /// Length of the complete decoded value, not a separate STRLEN observation.
+    pub byte_len: usize,
+}
+
+impl KvStringHex {
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        Self {
+            bytes: bytes[..bytes.len().min(256)].to_vec(),
+            byte_len: bytes.len(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod hex_prefix_tests {
+    use super::KvStringHex;
+
+    #[test]
+    fn preserves_binary_and_empty_values_and_bounds_the_prefix() {
+        let bytes: Vec<u8> = (0..=255).chain([0xff, 0]).collect();
+        let hex = KvStringHex::from_bytes(&bytes);
+        assert_eq!(hex.bytes, bytes[..256]);
+        assert_eq!(hex.byte_len, 258);
+        let empty = KvStringHex::from_bytes(&[]);
+        assert!(empty.bytes.is_empty());
+        assert_eq!(empty.byte_len, 0);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KvDetail {
     pub key_type: String,
     pub ttl: i64,
     pub preview: String,
     pub string_edit: Option<String>,
+    pub string_hex: Option<KvStringHex>,
     pub hash_fields: Vec<(String, String)>,
     pub collection_edits: Vec<(String, KvCollectionEdit, String)>,
 }

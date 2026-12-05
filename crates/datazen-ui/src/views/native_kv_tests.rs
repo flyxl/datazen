@@ -10,6 +10,7 @@ fn reply(preview: &str) -> Result<KvReply, String> {
         key_type: "string".into(),
         ttl: -1,
         preview: preview.into(),
+        string_hex: None,
         string_edit: None,
         hash_fields: Vec::new(),
         collection_edits: Vec::new(),

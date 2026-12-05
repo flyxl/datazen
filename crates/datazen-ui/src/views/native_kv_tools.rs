@@ -204,6 +204,15 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         f32::INFINITY
     };
     let field_width = |preferred: f32| preferred.min((all_width - 12.0).max(1.0));
+    let pubsub_size = layout_pubsub.then(|| {
+        rune::memo::layout_size("native-kv-right-pane").unwrap_or([280.0, 440.0])
+    });
+    let pubsub_wide = pubsub_size.is_some_and(|[width, _]| width >= PUBSUB_SPLIT_MIN);
+    let pubsub_field = |preferred: f32| match pubsub_size {
+        Some(_) if pubsub_wide => PUBSUB_FORM_WIDTH - 24.0,
+        Some([width, _]) => preferred.min((width - 24.0).max(1.0)),
+        None => field_width(preferred),
+    };
     let command = TextField::new("native-kv-console-input", &panel.command).height(28.0);
     let command = if layout_console {
         command
@@ -341,7 +350,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     let channel = TextField::new("native-kv-channel", &panel.channel)
         .label("Channels")
         .height(28.0)
-        .width(field_width(200.0))
+        .width(pubsub_field(200.0))
         .on_edit(|s: &mut AppState| {
             s.native_kv
                 .as_mut()
@@ -352,7 +361,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     let patterns = TextField::new("native-kv-channel-patterns", &panel.patterns)
         .label("Patterns")
         .height(28.0)
-        .width(field_width(160.0))
+        .width(pubsub_field(160.0))
         .on_edit(|s: &mut AppState| {
             s.native_kv
                 .as_mut()
@@ -362,7 +371,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         .build(dark);
     let message = TextField::new("native-kv-message", &panel.message).label("Message")
         .height(28.0)
-        .width(field_width(if layout_pubsub { 200.0 } else { 300.0 }))
+        .width(pubsub_field(if layout_pubsub { 200.0 } else { 300.0 }))
         .on_edit(|s: &mut AppState| {
             s.native_kv
                 .as_mut()
@@ -372,7 +381,12 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         .build(dark);
     let controls = row().gap(6.0).center_y().flex_wrap();
     let (inputs, mut pubsub) = if layout_pubsub {
-        (Some(row().w_full().gap(8.0).flex_wrap()
+        let fields = if pubsub_wide {
+            col().w_full().gap(8.0)
+        } else {
+            row().w_full().gap(8.0).flex_wrap()
+        };
+        (Some(fields
             .child(col().gap(4.0).child(text("Channels").color(theme.text)).child(channel))
             .child(col().gap(4.0).child(text("Patterns").color(theme.text)).child(patterns))),
          controls)
@@ -889,12 +903,10 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     }
     if panel.section.shows(Section::PubSub) {
         let heading = text("Pub/Sub: comma-separated channels or patterns").color(theme.text).wrap();
-        if layout_pubsub {
-            return root
-                .gap(0.0)
-                .child(tool_header("native-kv-pubsub-toolbar", dark).child(heading)
-                    .children(inputs).child(pubsub))
-                .child(tool_output(panel, theme).key("native-kv-pubsub-output-scroll").padding(12.0));
+        if let Some([_, height]) = pubsub_size {
+            let form = tool_header("native-kv-pubsub-toolbar", dark)
+                .child(heading).children(inputs).child(pubsub);
+            return root.gap(0.0).child(pubsub_layout(state, form, pubsub_wide, height, theme, dark));
         }
         root = root.child(heading).child(pubsub);
     }
@@ -914,6 +926,55 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             .child(controls);
     }
     root.child(tool_output(panel, theme))
+}
+
+const PUBSUB_FORM_WIDTH: f32 = 360.0;
+// Select by the measured right pane, so dragging the workspace split also
+// switches layout. Leave at least 248 logical pixels for the message lane.
+const PUBSUB_SPLIT_MIN: f32 = PUBSUB_FORM_WIDTH + 248.0;
+
+fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: Theme, dark: bool) -> El {
+    let scroll = rune::ScrollSpec { stick_bottom: false };
+    let panel = &state.tools;
+    let snapshot = state.pubsub.output.as_deref();
+    let status = if panel.request.is_some() {
+        Some("Working…")
+    } else if panel.output.is_empty() || snapshot == Some(panel.output.as_str()) {
+        None
+    } else {
+        Some(panel.output.as_str())
+    };
+    let contents = snapshot.unwrap_or(if state.pubsub.subscribed {
+        "Waiting for messages…"
+    } else {
+        "Subscribe to channels or patterns to see messages."
+    });
+    let messages = col().key("native-kv-pubsub-messages")
+        .min_w(0.0).min_h(0.0).grow(1.0)
+        .child(tool_header("native-kv-pubsub-messages-heading", dark)
+            .child(text(if state.pubsub.subscribed { "Messages · Subscribed" } else { "Messages" })
+                .color(theme.text)))
+        .child(col().key("native-kv-pubsub-output-scroll")
+            .grow(1.0).min_h(0.0).w_full().padding(12.0).scroll_xy()
+            .children(status.map(|status| text(status).key("native-kv-pubsub-action-status").color(theme.text)))
+            .child(text(contents).key("native-kv-tool-output").color(theme.text)));
+    if wide {
+        let kit = crate::ui::kit::kit(dark);
+        row().key("native-kv-pubsub-split").w_full().min_h(0.0).grow(1.0).items_stretch()
+            .child(col().key("native-kv-pubsub-form-scroll")
+                .w(PUBSUB_FORM_WIDTH).min_h(0.0)
+                .border_sides([0.0, 1.0, 0.0, 0.0], kit.c.border_base)
+                .scroll(scroll).child(form))
+            .child(messages)
+    } else {
+        // Keep controls scrollable when the pane is short or the writable
+        // Publish controls wrap. The shared section strip is 40 pixels high.
+        let controls_max = ((height - 40.0) * 0.54).max(0.0);
+        col().key("native-kv-pubsub-stack").w_full().min_h(0.0).grow(1.0)
+            .child(col().key("native-kv-pubsub-form-scroll").w_full()
+                .max_h(controls_max).scroll(scroll).child(form))
+            .child(messages)
+    }
 }
 
 fn tool_header(key: &'static str, dark: bool) -> El {
