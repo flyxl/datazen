@@ -483,6 +483,7 @@ impl KvWorkbench {
         }
         let route = self.database_tool_route()?;
         self.picker_sequence = self.picker_sequence.checked_add(1)?;
+        self.tools.retire_delete_review();
         let ticket = DatabasePicker { kind, token: self.picker_sequence, route };
         // A second launch supersedes the first even in the exact same view.
         self.pending_picker = Some(ticket.clone());
