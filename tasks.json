@@ -65,6 +65,16 @@
     "passed": 39
   },
   "scopedEvidence": {
+    "linux-4808dd8-dashboard-board-tabs-light-scoped": {
+      "exactTask": "DASH.board",
+      "statusScope": "linux_native_light_dashboard_tabs_and_scoped_board_states",
+      "candidateProductCommit": "4808dd81f16cf894d6b3fb1a1b0a82eedd0cfb3e",
+      "referenceReactCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "linuxStockELFSHA256": "b8f5bb92bf2c5da5556212c3674e58d78f5ee8e3c912a2c1a2ddd6b331d7abf9",
+      "environment": "Cloud Linux 默认 Basic 与固定 React 应用，浅色 960/1440，隔离合成数据。",
+      "verification": "实际单行标签栏支持普通滚轮及横向滚动，滚动保持所选面板及操作位置；Tab 仅露出下一项，Return 切到空面板，点击原项恢复归档卡片。对照了无面板、空面板和归档网格基础布局，未改写数据。",
+      "scope": "早期未发布的 1bfaa 构建另验了取消、Escape、离开后返回，以及按准确面板身份删除合成空面板并重启；最终版本未复跑该删除场景，相关删除代码未变。新建、刷新、网格拖动及完整工作流未验，不代表整项通过。"
+    },
     "linux-8c3fa32-workflow-archived-stage-results-light": {
       "exactTask": "WF.results.remaining",
       "statusScope": "linux_native_light_archived_workflow_results_only",
@@ -12914,6 +12924,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-4808dd8-dashboard-board-tabs-light-scoped",
         "latest-cloud-combined",
         "pilot-p2-e109d294-workflow-dashboard-published"
       ],
