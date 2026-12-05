@@ -13016,8 +13016,13 @@
         "development": "dashboard_light_parity",
         "integrationVerification": "e2e",
         "latest": "只改 Dashboard 所有的内容和交互；完整比对未验收。",
-        "unverifiedCandidateCommits": []
-      }
+        "unverifiedCandidateCommits": [],
+        "claim": {
+          "owner": "dashboard-widget-light",
+          "scope": "Cloud Linux 浅色：以隔离合成数据从实际入口验收 Dashboard 组件的数据、图表、空态、错误、全屏及资源状态，并对照 React。不接触用户数据，不改 DASH.board 和其他已认领范围。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "WAPP.workspace",
