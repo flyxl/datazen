@@ -37,6 +37,7 @@ struct DragSelection {
 }
 
 pub struct DataGrid {
+    pub(super) close_focus: Option<super::close_tab::Lease>,
     pub rows: u32,
     pub cols: u32,
     edits: HashMap<(u32, u32), String>,
@@ -143,6 +144,7 @@ impl DataGrid {
             time_display_accepted: None,
             #[cfg(test)]
             temporal_paint_fixture: None,
+            close_focus: None,
             applied_plan: None,
             filter_panel_column: 0,
             filter_editor_host: Default::default(),
@@ -558,6 +560,7 @@ impl DataGrid {
             self.editing = false;
             self.editor.focused = false;
         }
+        self.close_focus = None;
         self.source = Some(page.rows.clone());
         self.result_rows = None;
         self.result_nulls.clear();
@@ -855,6 +858,10 @@ impl DataGrid {
             .and_then(|record| record.get(col as usize))
             .cloned()
             .unwrap_or_else(|| format!("r{row}c{col}"))
+    }
+
+    pub(super) fn has_unfinished_interaction(&self) -> bool {
+        self.editing || !self.edits.is_empty() || self.drag_selection.is_some()
     }
 
     /// Cells whose displayed value differs from the loaded page's value. An edit
