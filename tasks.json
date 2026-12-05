@@ -65,6 +65,15 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-3f72bb6-query-toolbar-library-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_query_toolbar_library_first_slices_only",
+      "candidateProductCommit": "3f72bb65403f4ddba9e72b7c285c0edc3d4a990c",
+      "linuxStockELFSHA256": "037327c8dea98994a691b6c3a1e0a8c0d1aae7553e8ebdce26784e471190ae04",
+      "environment": "Cloud Linux 默认 Basic，浅色 960×640，隔离合成数据。",
+      "verification": "History 主操作和上下文 Apply 均应用到当前查询标签，可撤销；Favorite 鼠标打开与实际 Tab/Enter 均聚焦新编辑器，原标签草稿保留；Snippets 七种前缀已显示，并验证字面量插入、Undo 和 Escape。",
+      "scope": "菜单的完整行为、Unicode、历史分组及宿主相关场景仍待验收，不代表整项通过。"
+    },
     "linux-41331dd-db-status-footer-light-complete": {
       "exactTask": "DB.status-footer",
       "statusScope": "linux_native_light_connection_status_footer_complete",
@@ -12645,6 +12654,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-3f72bb6-query-toolbar-library-light-scoped",
         "latest-cloud-combined",
         "menu-picker-followup-edef819e-published",
         "linux-e342931-worksheet-history-sqlite-dark-light"
