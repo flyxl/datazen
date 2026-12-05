@@ -256,13 +256,21 @@ pub(super) async fn read(
             if pattern.len() > 512 {
                 return Err("Redis key filter is too long.".into());
             }
-            let data = call(
+            let scan = call(
                 driver.as_ref(),
                 &handle,
                 "scan_keys",
                 json!({ "dbIndex": db, "cursor": cursor, "pattern": pattern, "count": 32, "budget": 32, "keyType": key_type.token(), "noTtlOnly": persistent }),
-            )
-            .await?;
+            );
+            // Overview bootstraps its database buttons without an attached DB pane.
+            // Bound the caller wait, not the Redis server command or session.
+            let data = if cluster && request.db_index.is_none() {
+                tokio::time::timeout(std::time::Duration::from_secs(5), scan)
+                    .await
+                    .map_err(|_| "Redis Cluster database discovery timed out. Check cluster availability and retry.")??
+            } else {
+                scan.await?
+            };
             let mut page: KvPage =
                 serde_json::from_value(data).map_err(|_| "Redis returned an invalid scan page.")?;
             page.writable = writable;
@@ -311,6 +319,16 @@ pub(super) async fn read(
             let data = result.map_err(slowlog::read_error)?.data;
             slowlog::decode(data).map(KvReply::SlowLog)
         }
+        KvReadKind::PubSubMessages => {
+            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            if session.connection.as_deref() != Some(request.connection_id.as_str())
+                || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
+            {
+                return Err("This Redis session is no longer active.".into());
+            }
+            let subscription = session.kv_state.subscription.as_deref().ok_or("Subscribe first.")?;
+            tools::pubsub_snapshot(&request.connection_id, subscription).map(KvReply::PubSubMessages)
+        }
         KvReadKind::Tool(op @ (KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop)) => {
             let output = super::native_kv_string_search::run_legacy(
                 live, request, db, op, driver, handle,
@@ -330,6 +348,7 @@ pub(super) async fn read(
             &handle,
             db,
             writable,
+            cluster,
             &request.connection_id,
             op,
         )
