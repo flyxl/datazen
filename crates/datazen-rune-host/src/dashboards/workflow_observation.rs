@@ -1,5 +1,6 @@
 //! Read-only snapshot for a future workflow picker. A matching receipt
 //! observes the past; it is not permission to edit/delete a definition.
+use super::workflow_transaction_lock::{self, Intent};
 use super::{DashboardDocument, FileDashboardStore, WorkflowDefinitionRecord, WorkflowVisibility, known_dashboard_document};
 use std::collections::HashSet;
 use crate::startup_diagnostics_consent::ProfileAnchor;
@@ -108,7 +109,8 @@ pub(super) struct LinkedWidget {
 
 pub(super) struct LinkedObservation {
     pub(super) links: Vec<LinkedWidget>,
-    _revision: PairRevision,
+    selected_id: String,
+    revision: PairRevision,
 }
 
 fn stable_pair(root: &File) -> Result<PairRevision, Error> {
@@ -134,7 +136,7 @@ fn project_links(pair: PairRevision, selected_id: &str) -> Result<LinkedObservat
     let links = document.widgets.into_iter().filter(|row| row.workflow_id == selected_id)
         .map(|row| LinkedWidget { board_id: row.dashboard_id, widget_id: row.id })
         .collect();
-    Ok(LinkedObservation { links, _revision: pair })
+    Ok(LinkedObservation { links, selected_id: selected_id.to_owned(), revision: pair })
 }
 
 pub(super) fn observe_links(
@@ -145,6 +147,40 @@ pub(super) fn observe_links(
     let result = project_links(stable_pair(&root)?, selected_id)?;
     anchor.try_clone_current_root().ok_or(Error::Changed)?;
     Ok(result)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum RevalidationError {
+    Intent(workflow_transaction_lock::Error),
+    Observation(Error),
+}
+
+/// Exact match under one cooperating lock, not an authorization or an
+/// atomic view against legacy writers. Keep the lock alive while using this
+/// observation. There is deliberately no conversion to a mutation token.
+pub(super) struct RevalidatedLinks<'a> {
+    _intent: &'a Intent,
+    _current: LinkedObservation,
+}
+
+fn require_same_revision(
+    expected: &LinkedObservation, current: &LinkedObservation,
+) -> Result<(), Error> {
+    if expected.selected_id != current.selected_id || expected.revision != current.revision {
+        return Err(Error::Changed);
+    }
+    Ok(())
+}
+
+pub(super) fn revalidate_links_under_intent<'a>(
+    intent: &'a Intent, anchor: &ProfileAnchor, data_dir: &Path, expected: &LinkedObservation,
+) -> Result<RevalidatedLinks<'a>, RevalidationError> {
+    intent.verify_current_for_commit(anchor, data_dir).map_err(RevalidationError::Intent)?;
+    let current = observe_links(anchor, data_dir, &expected.selected_id)
+        .map_err(|error| RevalidationError::Observation(on_disappearance(error)))?;
+    require_same_revision(expected, &current).map_err(RevalidationError::Observation)?;
+    intent.verify_current_for_commit(anchor, data_dir).map_err(RevalidationError::Intent)?;
+    Ok(RevalidatedLinks { _intent: intent, _current: current })
 }
 
 #[cfg(test)]
@@ -219,6 +255,18 @@ mod tests {
         assert_eq!(fs::read(&dashboards).unwrap(), bytes);
         assert_eq!(fs::read(&workflows).unwrap().as_slice(), records);
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+
+        let same = project_links(stable_pair(&root).unwrap(), "chosen").unwrap();
+        assert_eq!(require_same_revision(&result, &same), Ok(()));
+        let other = project_links(stable_pair(&root).unwrap(), "other").unwrap();
+        assert_eq!(require_same_revision(&result, &other), Err(Error::Changed));
+
+        // Same selected references and different exact durable bytes still conflict.
+        let mut changed_bytes = bytes;
+        changed_bytes.push(b' ');
+        fs::write(&dashboards, changed_bytes).unwrap();
+        let changed = project_links(stable_pair(&root).unwrap(), "chosen").unwrap();
+        assert_eq!(require_same_revision(&result, &changed), Err(Error::Changed));
 
         document.widgets[0].dashboard_id = "dangling".into();
         fs::write(dashboards, serde_json::to_vec(&document).unwrap()).unwrap();
