@@ -56,15 +56,25 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 30,
+    "partial": 29,
     "unverified": 63,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 39
+    "passed": 40
   },
   "scopedEvidence": {
+    "linux-b0139a6-workflow-live-results-light": {
+      "exactTask": "WF.results",
+      "statusScope": "linux_native_light_workflow_live_results",
+      "candidateProductCommit": "b0139a69cadca02b4e794e3ba0cccc13dfdc5e9c",
+      "referenceReactCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "linuxStockELFSHA256": "0353e182e5b88e4cb7312e9792b75f05ea9fb133fde5a409978a9c5e62360fbd",
+      "environment": "Cloud Linux 默认 Basic，真实 Native 与固定 React 渲染界面，浅色 960/1440，隔离只读合成数据。",
+      "verification": "实际 Native 运行验证双步骤成功及回切、成功零行、真实异常且另一成功步骤保留，并验证 v1 依赖值正确解析、绑定且只执行一次。React 主运行界面按同一结果对照选中步骤、SQL 区、表格、空态和报错。两版目标列宽约 95/150，边界对齐；扣除桌面窗口外框后仅差几像素，原约 22 像素的结构偏差未复现。",
+      "scope": "浅色实时结果范围。React 仅验证渲染，不证明 Tauri 调度；不覆盖 DAG/v2、深色或归档结果的独立条目。"
+    },
     "linux-b0139a6-connection-delete-scoped-light": {
       "exactTask": "R08",
       "statusScope": "linux_native_light_saved_connection_delete_scoped",
@@ -12916,9 +12926,10 @@
         "windows/workflow/WorkflowExecutionResultPanel.tsx"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
+        "linux-b0139a6-workflow-live-results-light",
         "workflow-grid",
         "latest-cloud-combined",
         "pilot-p2-e109d294-workflow-dashboard-published",
@@ -12938,7 +12949,7 @@
           "scope": "Cloud Linux 浅色：使用隔离只读 SQLite 合成数据验证真实双步骤结果与切换（第二步到第一步），并对照 React 结果界面。渲染对照不证明 Tauri 调度；不涉及用户数据库、Navigator、R08 或已结案的归档结果。"
         }
       },
-      "workStatus": "处理中"
+      "workStatus": "已完成"
     },
     {
       "id": "DASH.board",
