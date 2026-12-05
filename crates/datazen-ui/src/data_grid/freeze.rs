@@ -114,6 +114,8 @@ pub(crate) struct TableFreeze {
 }
 
 impl TableFreeze {
+    pub(super) fn has_popup(&self) -> bool { self.menu.is_some() }
+
     pub(crate) fn dismiss(&mut self) {
         self.menu = None;
     }

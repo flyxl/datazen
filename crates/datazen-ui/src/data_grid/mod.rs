@@ -15,6 +15,8 @@ pub(crate) mod field_filter;
 pub(crate) mod filter_sql;
 pub(crate) mod freeze;
 mod input;
+mod close_tab;
+pub(crate) use close_tab::clean_focused_table_close_target;
 mod model;
 mod quick_look;
 mod quick_look_binary;

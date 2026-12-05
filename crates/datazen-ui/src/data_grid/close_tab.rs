@@ -1,0 +1,145 @@
+//! Narrow keyboard close eligibility for an ordinary read-only Data sheet.
+//! The close target is the tab, never the data displayed within it.
+use crate::AppState;
+use rune::Tx;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Lease(u32, u32, u32); // tab, session, read generation
+
+pub(super) fn current(state: &AppState) -> Option<Lease> {
+    let (tab, session, generation) = state.table_page_size_control_owner()?;
+    if state.er_schema.is_some()
+        || state.table_loading.is_some()
+        || state.commit_loading.is_some()
+        || state.table_next_probe.is_some()
+        || state.grid.read_only_reason().is_none()
+        || state.grid.is_editable()
+    {
+        return None;
+    }
+    Some(Lease(tab, session, generation))
+}
+
+pub(super) fn focus_from_cell(state: &mut AppState, lease: Lease, row: u32, raw: u32, tx: &mut Tx) {
+    if current(state) == Some(lease) && state.grid.has_loaded_cell(row, raw)
+        && state.grid.displayed_index(raw).is_some()
+    {
+        state.grid.close_focus = Some(lease);
+        tx.focus("data-grid-scroll", false);
+    }
+}
+
+fn target(state: &AppState, focus: Option<&str>) -> Option<u32> {
+    let lease = current(state)?;
+    if focus != Some("data-grid-scroll") || state.grid.close_focus != Some(lease)
+        || state.grid.has_unfinished_interaction()
+        || state.table_page_size_picker.is_some()
+        || state.table_freeze.has_popup()
+        || state.table_field_filter.has_popup()
+        || super::detail::is_open(state)
+        || super::filter_sql::panel_open(state)
+        || state.grid.filter_picker.is_some()
+        || state.grid.filter_sql_menu.is_some()
+        || !state.filter_editor.text.is_empty()
+    {
+        return None;
+    }
+    Some(lease.0)
+}
+
+// Shell shortcuts must also honor global modal/menu/IME precedence.
+pub(crate) fn clean_focused_table_close_target(state: &AppState, tx: &Tx) -> Option<u32> {
+    target(state, tx.focused())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{Section, TableView};
+    use datazen_ui_api::{
+        AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionProfile,
+        DatabaseNode, DesktopAdapter, SchemaNode, TabKind, TablePage,
+    };
+
+    struct QueuedRead;
+    impl DesktopAdapter for QueuedRead {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("fallback must not be used")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("no mutations")
+        }
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            matches!(job, AdapterJob::ReadTable { .. })
+        }
+    }
+
+    fn loaded() -> AppState {
+        let mut state = AppState::default();
+        state.desktop = Box::new(QueuedRead);
+        state.desktop_connection = Some("fixture".into());
+        state.navigator_value_search_session_generation = Some(7);
+        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode {
+            name: "db".into(), schemas: vec![SchemaNode {
+                name: "schema".into(), tables: vec!["a".into(), "b".into()], views: vec![],
+            }],
+        }] });
+        state.tabs.open(TabKind::Table, "a").unwrap();
+        state.active = Section::Workspace;
+        state.table_view = TableView::Data;
+        let page_size = state.effective_table_page_size("a");
+        assert!(state.show_table("a"));
+        assert_eq!(current(&state), None);
+        state.deliver_host_job(AdapterDelivery::TablePage {
+            generation: state.read_generation,
+            page: Ok(TablePage {
+                table: "a".into(), columns: vec!["name".into()], rows: vec![vec!["original".into()]],
+                page: 0, page_size, total_rows: 1, sort: None, filter: None,
+                primary_key: vec![], read_only: Some("read-only profile".into()),
+            }),
+        });
+        state
+    }
+
+    #[test]
+    fn requires_exact_grid_focus_owner_and_session() {
+        let mut state = loaded();
+        let lease = current(&state).unwrap();
+        assert_eq!(target(&state, Some("data-grid-scroll")), None);
+        state.grid.close_focus = Some(lease);
+        assert_eq!(target(&state, Some("data-grid-scroll")), Some(lease.0));
+        for focus in [None, Some("filter-input"), Some("detail-panel-value"), Some("result-data-grid-scroll")] {
+            assert_eq!(target(&state, focus), None);
+        }
+        state.navigator_value_search_session_generation = Some(8);
+        assert_eq!(target(&state, Some("data-grid-scroll")), None);
+        state.navigator_value_search_session_generation = Some(7);
+        state.tabs.open(TabKind::Table, "b").unwrap();
+        assert_eq!(target(&state, Some("data-grid-scroll")), None);
+    }
+
+    #[test]
+    fn preserves_staged_original_values_and_filter_work() {
+        let mut state = loaded();
+        let lease = current(&state).unwrap();
+        state.grid.close_focus = Some(lease);
+        state.filter_editor.text = "incomplete filter".into();
+        assert_eq!(target(&state, Some("data-grid-scroll")), None);
+        state.filter_editor.text.clear();
+        state.table_page_size_picker = Some((lease.0, lease.1, lease.2));
+        assert_eq!(target(&state, Some("data-grid-scroll")), None);
+        state.table_page_size_picker = None;
+        state.grid.set_editable(true);
+        state.grid.begin_edit();
+        state.grid.commit_edit();
+        state.grid.set_editable(false);
+        assert_eq!(state.grid.dirty_cells(), 0);
+        assert_eq!(state.grid.staged_edits().len(), 1);
+        assert_eq!(target(&state, Some("data-grid-scroll")), None);
+    }
+}

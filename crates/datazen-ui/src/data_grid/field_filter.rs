@@ -63,6 +63,8 @@ impl Default for TableFieldFilter {
 }
 
 impl TableFieldFilter {
+    pub(super) fn has_popup(&self) -> bool { self.popup.is_some() }
+
     pub(crate) fn dismiss(&mut self) {
         if self.popup.take().is_some() {
             self.search = TextEdit::new(String::new());

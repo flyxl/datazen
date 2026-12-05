@@ -67,6 +67,7 @@ struct CellPaint {
     sqlite_sort_indicators: bool,
     table_pinned: Option<u32>,
     table_header_lease: Option<freeze::HeaderLease>,
+    table_close_lease: Option<super::close_tab::Lease>,
     table_viewport_width: Option<f32>,
     time_display_current: bool,
 }
@@ -102,6 +103,7 @@ impl CellPaint {
                 (slot == GridSlot::Result).then_some(0)
             },
             table_header_lease: if sqlite_table { freeze::header_lease(state) } else { None },
+            table_close_lease: if slot == GridSlot::Table { super::close_tab::current(state) } else { None },
             table_viewport_width: None,
             time_display_current: slot == GridSlot::Table && state.time_display_paint_is_current(),
             alternating_rows: !shared || state.desktop.read_native_grid_alternating_rows().unwrap_or(true),
@@ -305,6 +307,11 @@ fn sheet(
     let viewport = if slot == GridSlot::Result {
         // A cell click can move actual Rune focus here, without adding a
         // Tab stop or changing focus/selection in table or Sync Preview grids.
+        viewport.focusable(true).tab_index(-1)
+    } else {
+        viewport
+    };
+    let viewport = if slot == GridSlot::Table && paint.table_close_lease.is_some() {
         viewport.focusable(true).tab_index(-1)
     } else {
         viewport
@@ -1686,6 +1693,9 @@ fn cell(
                 state.grid.click_cell(row_index, col_index, tx.mods().shift);
                 if let Some(lease) = paint.table_header_lease {
                     super::detail::focus_grid_from_cell(state, lease, row_index, col_index, tx);
+                }
+                if let Some(lease) = paint.table_close_lease {
+                    super::close_tab::focus_from_cell(state, lease, row_index, col_index, tx);
                 }
             })
             .on_drag(move |state: &mut crate::AppState, drag, tx| {
