@@ -276,7 +276,7 @@ impl AppState {
 
     fn retire_query_library_dock(&mut self, dock: QueryLibraryDock) {
         match dock {
-            QueryLibraryDock::Favorites => self.query_favorite_menu.clear(),
+            QueryLibraryDock::Favorites => crate::views::workspace::query_favorite_ui::retire_dock(self),
             QueryLibraryDock::History => self.query_history.reset(),
         }
     }
@@ -318,6 +318,9 @@ impl AppState {
         if self.query_library_docks.is_none() && self.query_sidebar_shows(QuerySidebarPanel::History) {
             self.query_history.reset();
         }
+        if self.query_library_docks.is_none() && self.query_sidebar_shows(QuerySidebarPanel::Favorites) {
+            crate::views::workspace::query_favorite_ui::retire_dock(self);
+        }
         self.retire_query_library_docks();
         self.query_sidebar_open = false;
         // Cancel only this region's transient drag if another input closes
@@ -342,6 +345,12 @@ impl AppState {
             && panel != QuerySidebarPanel::History
         {
             self.query_history.reset();
+        }
+        if self.query_library_docks.is_none()
+            && self.query_sidebar_shows(QuerySidebarPanel::Favorites)
+            && panel != QuerySidebarPanel::Favorites
+        {
+            crate::views::workspace::query_favorite_ui::retire_dock(self);
         }
         if !self.query_sidebar_shows(panel) {
             self.invalidate_query_sidebar_drag();

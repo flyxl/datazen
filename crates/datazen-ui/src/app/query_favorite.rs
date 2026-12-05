@@ -128,6 +128,7 @@ impl AppState {
                     &draft.connection, self.native_query_favorite.name.text.trim(), &draft.sql,
                 );
                 if result.is_ok() {
+                    crate::views::workspace::query_favorite_ui::refresh(self);
                     true
                 } else {
                     // The host error may contain a local path. Keep the form

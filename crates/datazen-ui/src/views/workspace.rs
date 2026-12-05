@@ -1040,15 +1040,35 @@ fn query_sidebar(state: &AppState, theme: tok::Theme, dark: bool,
         .px(8.0)
         .py(8.0)
         .fill(background)
-        .child(query_library::header(dock_panel, dual, theme))
+        .child(query_library::header(state, dock_panel, dual, theme))
         .children(matches!(dock_panel, Snippets).then_some(tabs))
         .child(content)
 }
 
 fn query_favorites_panel(state: &AppState, theme: tok::Theme) -> El {
-    let favorites = state.host_favorites();
+    use query_favorite_ui::{FavoriteRow, Rows};
+    let rows = match query_favorite_ui::rows(state) {
+        Rows::Legacy(rows) => rows.into_iter().enumerate()
+            .map(|(i, favorite)| (format!("query-favorite-{i}"), favorite.title.clone(),
+                FavoriteRow::Legacy(favorite))).collect::<Vec<_>>(),
+        Rows::Scoped { generation, root, rows } => rows.into_iter().map(|(title, artifact, version)| {
+            use std::fmt::Write as _;
+            let mut key = "query-favorite-artifact-".to_owned();
+            for byte in artifact {
+                let _ = write!(&mut key, "{byte:02x}");
+            }
+            (key, title, FavoriteRow::Scoped { generation, root, artifact, version })
+        }).collect(),
+        status @ (Rows::Pending | Rows::Unavailable) => {
+            let pending = matches!(status, Rows::Pending);
+            return col().key("query-favorites-panel").w_full().gap(4.0)
+                .child(text(if pending { t("common.loading") } else { t("common.error") })
+                    .key(if pending { "query-favorites-loading" } else { "query-favorites-error" })
+                    .font(type_::LABEL).color(theme.text_secondary));
+        }
+    };
     let mut panel = col().key("query-favorites-panel").w_full().gap(4.0);
-    if favorites.is_empty() {
+    if rows.is_empty() {
         panel = panel.child(
             text(t("query.noFavorites"))
                 .key("query-favorites-empty")
@@ -1058,9 +1078,7 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme) -> El {
         return panel;
     }
     let owner = state.query_editor_viewport();
-    for (index, favorite) in favorites.into_iter().enumerate() {
-        let title = favorite.title.clone();
-        let key = format!("query-favorite-{index}");
+    for (key, title, favorite) in rows {
         let owner = owner.clone();
         let menu_owner = owner.clone().zip(state.desktop_connection.clone());
         let menu_favorite = favorite.clone();
@@ -1069,7 +1087,7 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme) -> El {
                 && owner.as_ref().is_some_and(|owner| owner.owns_current_query(state))
                 && state.sql.composition().is_none()
             {
-                open_toolbar_favorite(state, tx, &favorite);
+                favorite.open(state, tx);
             }
         };
         panel = panel.child(crate::ui::dialog::focused_enter(
@@ -1098,13 +1116,11 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme) -> El {
     panel
 }
 
-/// Resolve the file ID again and decline a changed/stale rendered snapshot.
-/// A new editor parks the originating draft; this never applies or runs SQL.
+/// Open an already verified Favorite. A new editor parks the originating draft;
+/// this never applies or runs SQL.
 fn open_toolbar_favorite(
-    state: &mut AppState, tx: &mut rune::Tx, shown: &datazen_ui_api::FavoriteSpec,
+    state: &mut AppState, tx: &mut rune::Tx, favorite: datazen_ui_api::FavoriteSpec,
 ) {
-    let Some(favorite) = state.host_favorites().into_iter().find(|saved| saved.id == shown.id)
-        .filter(|saved| saved == shown) else { return };
     let Some(id) = state.open_query_tab(&favorite.title) else { return };
     if state.tabs.selected().map(|tab| tab.id) != Some(id) {
         return;

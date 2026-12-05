@@ -1,6 +1,6 @@
 //! Compact, real disclosures for the existing Query Library views.
 
-use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_X};
+use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_REFRESH, ICON_X};
 use crate::i18n::t;
 use crate::query_history_state::QueryLibraryDock;
 use crate::state_def::AppState;
@@ -40,7 +40,7 @@ fn dock(panel: QuerySidebarPanel) -> Option<QueryLibraryDock> {
     }
 }
 
-pub(super) fn header(panel: QuerySidebarPanel, dual: bool, theme: tok::Theme) -> El {
+pub(super) fn header(state: &AppState, panel: QuerySidebarPanel, dual: bool, theme: tok::Theme) -> El {
     let trigger = trigger_key(panel);
     let title = match panel {
         History => t("query.historyTitle"),
@@ -70,6 +70,18 @@ pub(super) fn header(panel: QuerySidebarPanel, dual: bool, theme: tok::Theme) ->
             key.to_owned(), select,
         )
     });
+    let refresh = (panel == Favorites && super::query_favorite_ui::scoped(state)).then(|| {
+        let key = "query-favorites-refresh";
+        let label = t("connWin.refresh");
+        let press = |s: &mut AppState, _tx: &mut Tx| super::query_favorite_ui::manual_refresh(s);
+        let control = row().key(key).size(22.0, 22.0).shrink().center().radius(6.0)
+            .role("button").label(label).help(label).focusable(true)
+            .disabled(!super::query_favorite_ui::can_refresh(state))
+            .hover(theme.hover)
+            .child(icon(&ICON_REFRESH, 14.0).color(theme.text_secondary).a11y_hidden())
+            .on_press_tx(press);
+        crate::ui::dialog::focused_enter(control, key.to_owned(), press)
+    });
     let close_key = match (dual, panel) {
         (true, Favorites) => "query-library-close-favorites",
         (true, History) => "query-library-close-history",
@@ -86,6 +98,7 @@ pub(super) fn header(panel: QuerySidebarPanel, dual: bool, theme: tok::Theme) ->
     row().w_full().center_y().gap(6.0)
         .child(text(title.to_owned()).font(tok::type_::TITLE).color(theme.text)
             .grow(1.0).min_w(0.0).truncate())
+        .children(refresh)
         .children(saved_snippets)
         .child(crate::ui::dialog::focused_enter(
             row().key(close_key).size(22.0, 22.0).shrink().center()

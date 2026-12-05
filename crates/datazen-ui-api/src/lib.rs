@@ -3901,6 +3901,11 @@ pub trait DesktopAdapter {
 
     /// The saved favorite queries (T6), newest first. The default answers
     /// the fixed error; the demo process has no favorites store.
+    /// Whether toolbar Favorites use the scoped worker rather than the legacy list.
+    fn supports_native_toolbar_favorites(&self) -> bool {
+        false
+    }
+
     /// Live scoped toolbar read capability. No filesystem path or provider
     /// metadata is returned through the owner token.
     fn native_toolbar_favorites_owner(&self) -> Option<ToolbarFavoritesOwner> {
