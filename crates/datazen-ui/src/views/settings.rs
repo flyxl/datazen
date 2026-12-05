@@ -21,6 +21,8 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 // The windows/settings/ai subtree port (T015: AiContextSettings). One mod
 // line per ported React file; the ai/ directory mirrors the React layout.
 pub mod ai;
+#[cfg(test)]
+mod view_locale_test;
 // T172: the AI settings section shell (context dir, models block,
 // strict-egress safeguard).
 pub mod ai_settings_section;

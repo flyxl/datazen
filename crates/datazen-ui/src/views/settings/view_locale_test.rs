@@ -1,0 +1,170 @@
+//! Test-only proof of a view-owned installed locale. Production builders have
+//! no opt-in, and this layer never selects a pack or writes preferences.
+
+use datazen_ui_api::{BuiltinLanguage, LanguagePackMessages};
+
+/// Borrow an immutable snapshot from one render owner. The caller of a
+/// production equivalent must supply its own host-verified committed pack;
+/// this test seam receives fixture snapshots only and never reads a ZIP.
+#[derive(Clone, Copy)]
+pub(super) struct ViewLocale<'a> {
+    builtin: BuiltinLanguage,
+    verified: Option<&'a LanguagePackMessages>,
+}
+
+impl ViewLocale<'_> {
+    pub(super) fn label<'a>(&'a self, key: &'a str) -> &'a str {
+        // The exact opt-in surface is only three unparameterized plain labels.
+        // Never hand an external dictionary control of review/confirm/warnings.
+        let allowed = matches!(key, "settings.general" | "settings.language" | "common.cancel");
+        if allowed {
+            if let Some(pack) = self.verified.filter(|pack| {
+                !pack.code.is_empty() && !datazen_ui_api::BUILTIN_LOCALES
+                    .iter().any(|code| code.eq_ignore_ascii_case(&pack.code))
+            }) {
+                if let Some(value) = pack.messages.get(key).filter(|value| plain_label(value)) {
+                    return value;
+                }
+            }
+        }
+        crate::i18n::with_language(self.builtin, || crate::i18n::t(key))
+    }
+}
+
+fn plain_label(value: &str) -> bool {
+    !value.trim().is_empty() && value.len() <= 256
+        && !value.chars().any(|ch| {
+            // This allowlist contains no parameterized label; avoid treating
+            // undeclared tokens or malformed tokens as translator-provided text.
+            matches!(ch, '{' | '}' | '\u{061c}' | '\u{200e}' | '\u{200f}'
+                | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') || ch.is_control()
+        })
+}
+
+use std::sync::Arc;
+use rune::{col, Cx, El, Env, Runtime};
+
+use super::install_language_pack_dialog::{InstallLanguagePackDialog, InstallLanguagePackDialogState};
+use super::settings_content::SettingsContent;
+use super::settings_content_state::SettingsContentState;
+
+fn sample() -> LanguagePackMessages {
+    // Same three exact strings as the checked-in ja.zip; no I/O in the view.
+    LanguagePackMessages {
+        code: "ja".into(),
+        label: "日本語".into(),
+        messages: [
+            ("settings.general", "全般"),
+            ("settings.language", "言語"),
+            ("common.cancel", "キャンセル"),
+        ].into_iter().map(|(key, text)| (key.into(), text.into())).collect(),
+    }
+}
+
+#[test]
+fn opt_in_locale_fails_closed_and_keeps_protected_copy_builtin() {
+    let mut pack = sample();
+    let protected_key = "settings.languagePacks.install.description";
+    pack.messages.insert(protected_key.into(), "untrusted protected copy".into());
+    for builtin in [BuiltinLanguage::English, BuiltinLanguage::SimplifiedChinese] {
+        let builtin_text = |key: &'static str| crate::i18n::with_language(builtin, || crate::i18n::t(key));
+        let locale = ViewLocale { builtin, verified: Some(&pack) };
+        assert_eq!(locale.label(protected_key), builtin_text(protected_key));
+        let mut missing = pack.clone();
+        missing.messages.remove("settings.language");
+        missing.messages.remove("common.cancel");
+        let missing = ViewLocale { builtin, verified: Some(&missing) };
+        assert_eq!(missing.label("settings.language"), builtin_text("settings.language"));
+        assert_eq!(missing.label("common.cancel"), builtin_text("common.cancel"));
+
+        for bad in ["", "  ", "{name}", "bad {", "}", "line\nwrap", "\u{202e}spoof", &"x".repeat(257)] {
+            let mut invalid = pack.clone();
+            invalid.messages.insert("settings.language".into(), bad.into());
+            let locale = ViewLocale { builtin, verified: Some(&invalid) };
+            assert_eq!(locale.label("settings.language"), builtin_text("settings.language"));
+            assert_eq!(locale.label("settings.general"), "全般");
+        }
+        let mut reserved = pack.clone();
+        reserved.code = "EN".into();
+        let locale = ViewLocale { builtin, verified: Some(&reserved) };
+        assert_eq!(locale.label("settings.general"), builtin_text("settings.general"));
+    }
+}
+
+struct Scene {
+    builtin: BuiltinLanguage,
+    pack: Option<Arc<LanguagePackMessages>>,
+    settings: SettingsContentState,
+    dialog: InstallLanguagePackDialogState,
+    open: bool,
+}
+
+fn scene_view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
+    crate::i18n::with_language(s.builtin, || {
+        let local = ViewLocale { builtin: s.builtin, verified: s.pack.as_deref() };
+        let mut layers = Vec::new();
+        if s.open {
+            InstallLanguagePackDialog::<Scene>::new(&s.dialog, true)
+                .with_test_locale(local).build(false, &mut layers);
+            col().w_full().h_full().children(layers)
+        } else {
+            SettingsContent::<Scene>::new(&s.settings, false, false)
+                .builtin_language(s.builtin).with_test_locale(local).build()
+        }
+    })
+}
+
+fn mounted(
+    builtin: BuiltinLanguage,
+    pack: Option<Arc<LanguagePackMessages>>,
+    open: bool,
+    width: f32,
+) -> Runtime<Scene> {
+    let mut scene = Runtime::new(
+        Scene {
+            builtin,
+            pack,
+            settings: SettingsContentState::new(),
+            dialog: InstallLanguagePackDialogState::new(),
+            open,
+        },
+        scene_view,
+        (width, if width < 1000.0 { 640.0 } else { 900.0 }),
+        Env { system_dark: false, scale: 1.0 },
+    );
+    scene.frame(0.0);
+    scene
+}
+
+#[test]
+fn opt_in_locale_mounts_real_general_and_dialog_and_does_not_cross_render_owners() {
+    let ja = Arc::new(sample());
+    let mut peer = sample();
+    peer.messages.insert("settings.general".into(), "設定二".into());
+    peer.messages.insert("settings.language".into(), "言語二".into());
+    let peer = Arc::new(peer);
+    for (width, builtin) in [(960.0, BuiltinLanguage::English), (1440.0, BuiltinLanguage::SimplifiedChinese)] {
+        let mut first = mounted(builtin, Some(ja.clone()), false, width);
+        let second = mounted(builtin, Some(peer.clone()), false, width);
+        let dialog = mounted(builtin, Some(ja.clone()), true, width);
+        let inspect = |scene: &Runtime<Scene>, title: &str, language: &str| {
+            let elements = scene.elements();
+            assert!(elements.iter().any(|e| !e.exiting && e.text.as_deref() == Some(title)));
+            assert!(elements.iter().any(|e| !e.exiting && e.text.as_deref() == Some(language)));
+            assert!(elements.iter().any(|e| !e.exiting
+                && e.key.as_deref() == Some("settings-language-select-trigger")
+                && e.label.as_deref() == Some(language)));
+        };
+        inspect(&first, "全般", "言語");
+        inspect(&second, "設定二", "言語二");
+        assert!(dialog.elements().iter().any(|e| !e.exiting
+            && e.key.as_deref() == Some("install-language-pack-cancel")
+            && e.label.as_deref() == Some("キャンセル")));
+        first.state.pack = None;
+        first.frame(0.016);
+        let title = crate::i18n::with_language(builtin, || crate::i18n::t("settings.general").to_uppercase());
+        let language = crate::i18n::with_language(builtin, || crate::i18n::t("settings.language"));
+        inspect(&first, &title, language);
+        inspect(&second, "設定二", "言語二");
+    }
+}
