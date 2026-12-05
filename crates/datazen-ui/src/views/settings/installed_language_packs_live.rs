@@ -11,29 +11,49 @@ mod remove;
 mod install;
 pub(crate) use remove::poll_removal_hint;
 
-pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     let mut body = col();
     let Some(result) = state.installed_language_packs.as_ref() else { return body; };
     if matches!(result, Err(Error::Unsupported)) { return body; }
     let note = |key: &str, msg: &str| text(t(msg).to_owned()).key(key.to_owned())
         .role("status").font(type_::LABEL).color(theme.text_secondary).w_full().wrap();
-    body = body.key("settings-installed-language-packs").w_full().gap(8.0)
-        .child(super::section_title(t("settings.languagePacks.title"), theme));
+    let k = crate::ui::kit::kit(dark);
+    let can_install = state.desktop.supports_native_language_pack_install();
+    body = body.key("settings-installed-language-packs").w_full().gap(16.0)
+        .child(super::settings_ui::section_title(k, layer, "settings-language-packs-title".to_owned(),
+            t("settings.languagePacks.title"), Some(t("settings.languagePacks.subtitle")))
+            .help(t("settings.languagePacks.subtitle")));
+
+    // The real Install button must stay above the list even when many packs are
+    // installed (or the list is unreadable). Never fabricate it for other hosts.
+    if can_install {
+        let empty = matches!(result, Ok(rows) if rows.is_empty());
+        let hint = empty.then(|| t("settings.languagePacks.emptyHint"));
+        let action = row().w_full().gap(8.0).center_y().flex_wrap()
+            .child(install::entry(dark))
+            .child(text(t("settings.nativeLanguagePackInstallScope").to_owned())
+                .key("settings-installed-languages-readonly").role("status")
+                .grow(1.0).min_w(0.0).font(rune::TextStyle::new(12.0, 400.0))
+                .color(theme.text_secondary).wrap());
+        let installed = super::settings_ui::setting_row(k, layer,
+            "settings-language-packs-installed".to_owned(), t("settings.languagePacks.installed"),
+            hint, action);
+        body = body.child(if let Some(hint) = hint { installed.help(hint) } else { installed });
+    }
     match result {
         Ok(rows) => {
-            body = body.child(note("settings-installed-languages-readonly",
-                if state.desktop.supports_native_language_pack_install() {
-                    "settings.nativeLanguagePackInstallScope"
-                } else {
-                    "settings.nativeInstalledLanguagePacksReadOnly"
-                }));
-            if rows.is_empty() {
-                body = body.child(note("settings-installed-languages-empty", "settings.languagePacks.emptyHint"));
+            if !can_install {
+                body = body.child(note("settings-installed-languages-readonly", "settings.nativeInstalledLanguagePacksReadOnly"));
+                if rows.is_empty() {
+                    body = body.child(note("settings-installed-languages-empty", "settings.languagePacks.emptyHint"));
+                }
             }
             let supported = state.desktop.supports_native_installed_language_samples();
             let i18n = UseI18n::new();
             let active = state.desktop.native_active_custom_language();
-            for pack in rows {
+            let mut list = col().key("language-pack-list").w_full()
+                .radius(k.radius.md).border(1.0, k.c.border_base);
+            for (index, pack) in rows.iter().enumerate() {
                 let code = pack.code.clone();
                 let label = pack.label.clone();
                 let count = i18n.t_with_params("settings.languagePacks.messageCount",
@@ -59,7 +79,8 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .child(text(detail).key(format!("settings-installed-language-details-{}", pack.code))
                         .font(rune::TextStyle::new(12.0, 400.0)).color(theme.text_secondary).wrap());
                 let mut item = row().key(format!("language-pack-row-{}", pack.code))
-                    .w_full().gap(12.0).center_y().flex_wrap().child(meta);
+                    .w_full().gap(12.0).px(12.0).py(8.0).center_y().flex_wrap().child(meta);
+                if index > 0 { item = item.border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base); }
                 if supported {
                     item = item.child(rune_kit::Button::new(t("settings.nativeLanguageSample"))
                         .variant(rune_kit::ButtonVariant::Neutral)
@@ -71,8 +92,9 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 if pack.removal_revision.is_some() {
                     item = item.child(remove::row_action(pack, is_active, dark));
                 }
-                body = body.child(item);
+                list = list.child(item);
             }
+            if !rows.is_empty() { body = body.child(list); }
             if let Some(result) = &state.language_pack_preview.installed_sample {
                 body = body.child(match result {
                     Ok(pack) => {
@@ -99,9 +121,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         }
         Err(Error::Unsupported) => {}
     }
-    if state.desktop.supports_native_language_pack_install() {
-        body = body.child(install::entry(dark));
-    } else if state.desktop.supports_native_language_pack_preview() {
+    if !can_install && state.desktop.supports_native_language_pack_preview() {
         body = body.child(preview_panel(state, dark));
     }
     if state.language_pack_preview.removal.pending.is_none() {

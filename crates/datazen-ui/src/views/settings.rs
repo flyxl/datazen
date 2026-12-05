@@ -235,7 +235,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
             .language_packs_card(state.installed_language_packs.as_ref()
                 .filter(|result| !matches!(result,
                     Err(datazen_ui_api::NativeInstalledLanguagePacksError::Unsupported)))
-                .map(|_| installed_language_packs_live::view(state, theme, dark)))
+                .map(|_| installed_language_packs_live::view(state, theme, dark, layer)))
             .general_footer(
                 col()
                     .gap(12.0)
