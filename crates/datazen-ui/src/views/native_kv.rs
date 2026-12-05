@@ -251,7 +251,7 @@ impl DatabasePane {
                     _ => self.scan_error = Some("Unexpected key list response.".into()),
                 }
             }
-            KvReadKind::Detail { key }
+            KvReadKind::Detail { key } | KvReadKind::OverviewDetail { key }
                 if self.detail_request == Some(request.request_id)
                     && self.selected.as_ref() == Some(&key) =>
             {
@@ -365,7 +365,7 @@ impl KvWorkbench {
     // not a snapshot of live results, pending callbacks, editors or confirmations.
     // Keep monotonic request and route counters (an old reply might still arrive).
     fn suspend_connection(&mut self) {
-        self.overview_recent.cancel();
+        self.overview_recent.suspend();
         self.retire_database_picker();
         self.retire_slowlog();
         self.overview_epoch = self.overview_epoch.wrapping_add(1);
@@ -720,6 +720,12 @@ impl KvWorkbench {
         {
             return None;
         }
+        if matches!(request.kind, KvReadKind::OverviewRecent(_)) {
+            if request.db_index.is_none() {
+                self.overview_recent.receive(&request, result);
+            }
+            return None;
+        }
         if matches!(request.kind, KvReadKind::HashScan { .. }) {
             hash_scan::receive(self, request, result);
             return None;
@@ -809,7 +815,7 @@ impl KvWorkbench {
                     folder.receive(request.request_id, &prefix, result);
                 }
             }
-            KvReadKind::Detail { ref key }
+            KvReadKind::Detail { ref key } | KvReadKind::OverviewDetail { ref key }
                 if self.detail_request == Some(request.request_id)
                     && self.selected.as_ref() == Some(key) =>
             {
@@ -817,8 +823,15 @@ impl KvWorkbench {
                     Ok(KvReply::Detail(detail)) if !self.overview_visible => Some(detail),
                     _ => None,
                 };
-                self.overview_recent.finish(&request, detail, std::time::Instant::now());
+                let confirmed = self.overview_recent.finish(&request, detail, overview_recent::now_ms());
                 self.pane.receive_detail(result);
+                if confirmed {
+                    return Some(self.recent_request(
+                        datazen_ui_api::native_kv::KvOverviewRecentOp::ConfirmVisit {
+                            detail_request_id: request.request_id,
+                        },
+                    ));
+                }
             }
             KvReadKind::Edit { key, .. }
                 if self.edit_request == Some(request.request_id)
@@ -926,6 +939,7 @@ impl AppState {
 
     pub(crate) fn forget_parked_redis(&mut self, id: &str) {
         if let Some(active) = self.native_kv.as_mut().filter(|vm| vm.connection_id == id) {
+            active.overview_recent.suspend();
             active.overview_recent.clear();
         }
         if let Some(vm) = self.parked_redis.remove(id) {
@@ -1119,7 +1133,9 @@ impl AppState {
             return false;
         }
         vm.set_overview_visible(true);
-        if let Some(request) = vm.next_overview() {
+        let info = vm.next_overview();
+        let recent = vm.load_overview_recent();
+        for request in info.into_iter().chain(recent) {
             self.dispatch_kv(request);
         }
         true
@@ -1264,9 +1280,20 @@ impl AppState {
         if affects_counts {
             crate::views::navigator::native_objects::refresh_counts(self);
         }
+        let routes_current = self.active == crate::types::Section::Workspace
+            && self.connect_loading.is_none()
+            && self.desktop_connection.as_deref() == Some(request.connection_id.as_str())
+            && self.navigator_value_search_session_generation == Some(request.session_generation);
         if let Some(workbench) = &mut self.native_kv {
-            if let Some(refresh) = workbench.receive(request, result) {
-                self.dispatch_kv(refresh);
+            if !routes_current && matches!(request.kind, KvReadKind::OverviewDetail { .. })
+                && workbench.tab_owner() == (request.connection_id.as_str(), request.session_generation)
+            {
+                workbench.overview_recent.cancel();
+            }
+            let follow = workbench.receive(request, result);
+            let load = routes_current.then(|| workbench.load_overview_recent()).flatten();
+            for request in follow.into_iter().chain(load) {
+                self.dispatch_kv(request);
             }
         }
     }
