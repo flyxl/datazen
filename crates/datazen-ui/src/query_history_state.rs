@@ -114,6 +114,53 @@ impl QueryHistoryState {
     }
 }
 
+/// The two independent docks. Saved Snippets retains its legacy drawer;
+/// the Query toolbar's transient Snippets popup has its own owner.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum QueryLibraryDock {
+    Favorites,
+    History,
+}
+
+impl QueryLibraryDock {
+    fn from_sidebar(panel: QuerySidebarPanel) -> Option<Self> {
+        match panel {
+            QuerySidebarPanel::Favorites => Some(Self::Favorites),
+            QuerySidebarPanel::History => Some(Self::History),
+            QuerySidebarPanel::Snippets => None,
+        }
+    }
+
+    fn sidebar(self) -> QuerySidebarPanel {
+        match self {
+            Self::Favorites => QuerySidebarPanel::Favorites,
+            Self::History => QuerySidebarPanel::History,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct QueryLibraryDocks {
+    favorites: bool,
+    history: bool,
+}
+
+impl QueryLibraryDocks {
+    fn is_open(self, dock: QueryLibraryDock) -> bool {
+        match dock {
+            QueryLibraryDock::Favorites => self.favorites,
+            QueryLibraryDock::History => self.history,
+        }
+    }
+
+    fn set(&mut self, dock: QueryLibraryDock, open: bool) {
+        match dock {
+            QueryLibraryDock::Favorites => self.favorites = open,
+            QueryLibraryDock::History => self.history = open,
+        }
+    }
+}
+
 impl AppState {
     fn current_query_accepts_library_action(&self) -> bool {
         self.active == Section::Workspace
@@ -121,12 +168,81 @@ impl AppState {
     }
 
     pub(crate) fn query_sidebar_shows(&self, panel: QuerySidebarPanel) -> bool {
+        if let Some(docks) = self.query_library_docks {
+            return QueryLibraryDock::from_sidebar(panel).is_some_and(|dock| docks.is_open(dock));
+        }
         self.query_sidebar_open && self.query_sidebar_panel == panel
+    }
+
+    /// Opt-in renderer API; the old exclusive drawer must not call this.
+    pub(crate) fn query_library_dock_is_open(&self, dock: QueryLibraryDock) -> bool {
+        self.query_sidebar_shows(dock.sidebar())
+    }
+
+    fn adopt_query_library_docks(&mut self) -> &mut QueryLibraryDocks {
+        if self.query_library_docks.is_none() {
+            let favorites = self.query_library_dock_is_open(QueryLibraryDock::Favorites);
+            let history = self.query_library_dock_is_open(QueryLibraryDock::History);
+            self.query_library_docks = Some(QueryLibraryDocks { favorites, history });
+            self.query_sidebar_open = false;
+        }
+        self.query_library_docks.as_mut().expect("docks were just adopted")
+    }
+
+    pub(crate) fn open_query_library_dock(&mut self, dock: QueryLibraryDock) {
+        if !self.current_query_accepts_library_action() {
+            return;
+        }
+        let was_open = self.query_library_dock_is_open(dock);
+        self.adopt_query_library_docks().set(dock, true);
+        if dock == QueryLibraryDock::History && !was_open {
+            self.refresh_query_history_if_open();
+        }
+    }
+
+    pub(crate) fn close_query_library_dock(&mut self, dock: QueryLibraryDock) {
+        if !self.current_query_accepts_library_action() || !self.query_library_dock_is_open(dock) {
+            return;
+        }
+        self.adopt_query_library_docks().set(dock, false);
+        self.retire_query_library_dock(dock);
+    }
+
+    pub(crate) fn toggle_query_library_dock(&mut self, dock: QueryLibraryDock) {
+        if self.query_library_dock_is_open(dock) {
+            self.close_query_library_dock(dock);
+        } else {
+            self.open_query_library_dock(dock);
+        }
+    }
+
+    fn retire_query_library_dock(&mut self, dock: QueryLibraryDock) {
+        match dock {
+            QueryLibraryDock::Favorites => self.query_favorite_menu.clear(),
+            QueryLibraryDock::History => self.query_history.reset(),
+        }
+    }
+
+    // The saved-only Snippets drawer and the old whole-drawer close retain
+    // exclusive semantics. Do not use the latter for an individual dock X.
+    fn retire_query_library_docks(&mut self) {
+        let Some(docks) = self.query_library_docks.take() else { return };
+        for dock in [QueryLibraryDock::Favorites, QueryLibraryDock::History] {
+            if docks.is_open(dock) {
+                self.retire_query_library_dock(dock);
+            }
+        }
     }
 
     pub(crate) fn toggle_query_sidebar(&mut self, panel: QuerySidebarPanel) {
         if !self.current_query_accepts_library_action() {
             return;
+        }
+        if self.query_library_docks.is_some() {
+            if let Some(dock) = QueryLibraryDock::from_sidebar(panel) {
+                self.toggle_query_library_dock(dock);
+                return;
+            }
         }
         if self.query_sidebar_shows(panel) {
             self.close_query_sidebar();
@@ -136,12 +252,15 @@ impl AppState {
     }
 
     pub(crate) fn close_query_sidebar(&mut self) {
-        if !self.current_query_accepts_library_action() || !self.query_sidebar_open {
+        if !self.current_query_accepts_library_action()
+            || (!self.query_sidebar_open && self.query_library_docks.is_none())
+        {
             return;
         }
-        if self.query_sidebar_shows(QuerySidebarPanel::History) {
+        if self.query_library_docks.is_none() && self.query_sidebar_shows(QuerySidebarPanel::History) {
             self.query_history.reset();
         }
+        self.retire_query_library_docks();
         self.query_sidebar_open = false;
         // Cancel only this region's transient drag if another input closes
         // its pane, leaving the user's saved width and other splits alone.
@@ -156,9 +275,21 @@ impl AppState {
         if !self.current_query_accepts_library_action() {
             return;
         }
-        if self.query_sidebar_shows(QuerySidebarPanel::History) && panel != QuerySidebarPanel::History {
+        // For example Navigator reveals History without toggling Favorites
+        // off in the future dual renderer. Older renderers stay exclusive.
+        if self.query_library_docks.is_some() {
+            if let Some(dock) = QueryLibraryDock::from_sidebar(panel) {
+                self.open_query_library_dock(dock);
+                return;
+            }
+        }
+        if self.query_library_docks.is_none()
+            && self.query_sidebar_shows(QuerySidebarPanel::History)
+            && panel != QuerySidebarPanel::History
+        {
             self.query_history.reset();
         }
+        self.retire_query_library_docks();
         self.query_sidebar_open = true;
         self.query_sidebar_panel = panel;
         self.refresh_query_history_if_open();
@@ -240,6 +371,101 @@ mod tests {
         s.open_query_tab("Other").unwrap();
         assert!(!s.apply_toolbar_history(&owner, "history-owner", generation, "real-id", &mut tx));
         assert_eq!(s.sql.doc(), "");
+    }
+
+    #[test]
+    fn independent_docks_keep_live_history_across_favorites_and_retire_only_on_close() {
+        use QueryLibraryDock::{Favorites, History};
+
+        let mut state = AppState::default();
+        state.active = Section::Workspace;
+        let tab = state.open_query_tab("Query").unwrap();
+        state.select_query_sidebar(QuerySidebarPanel::History);
+        assert!(state.query_library_docks.is_none(), "legacy callers have not opted in");
+        state.query_history.scope = HistoryScope::All;
+        state.query_history.search = TextEdit::new("persistent search");
+        state.query_history.pending = true;
+        let read = state.query_history.generation;
+        state.set_query_snippet_menu_owner(Some(tab));
+
+        state.close_query_library_dock(Favorites);
+        assert!(state.query_library_docks.is_none(), "inactive close has no effect");
+        state.open_query_library_dock(Favorites);
+        assert!(state.query_sidebar_shows(QuerySidebarPanel::History));
+        assert!(state.query_library_dock_is_open(Favorites));
+        state.open_query_library_dock(History); // idempotent reveal
+        state.toggle_query_library_dock(Favorites);
+        assert!(!state.query_library_dock_is_open(Favorites));
+        assert!(state.query_library_dock_is_open(History));
+        assert!(state.query_history.pending);
+        assert_eq!(state.query_history.generation, read);
+        assert_eq!(state.query_history.scope, HistoryScope::All);
+        assert_eq!(state.query_history.search.text, "persistent search");
+        assert_eq!(state.query_snippet_menu_owner(), Some(tab));
+        state.query_history.deliver(read, Err("current response".into()));
+        assert_eq!(state.query_history.result.as_ref().unwrap().as_ref().unwrap_err(), "current response");
+
+        state.open_query_library_dock(Favorites);
+        state.close_query_library_dock(History);
+        assert!(state.query_library_dock_is_open(Favorites));
+        assert!(!state.query_library_dock_is_open(History));
+        assert_ne!(state.query_history.generation, read);
+        let retired = state.query_history.generation;
+        state.close_query_library_dock(History);
+        assert_eq!(state.query_history.generation, retired);
+        state.query_history.deliver(read, Err("late response".into()));
+        assert!(state.query_history.result.is_none());
+
+        state.select_query_sidebar(QuerySidebarPanel::Snippets);
+        assert!(state.query_library_docks.is_none());
+        assert!(state.query_sidebar_shows(QuerySidebarPanel::Snippets));
+        assert!(!state.query_library_dock_is_open(Favorites));
+        assert_eq!(state.query_snippet_menu_owner(), Some(tab));
+    }
+
+    #[test]
+    fn other_dock_and_navigator_reveal_preserve_loaded_history_row_anchor() {
+        use datazen_ui_api::{QueryHistoryRecord, ToolbarQueryHistoryEntry, WorkspaceApi};
+
+        let mut state = AppState::default();
+        state.active = Section::Workspace;
+        state.workspace.connect("local").unwrap();
+        state.desktop_connection = Some("history-owner".into());
+        state.open_query_tab("Query").unwrap();
+        state.open_query_library_dock(QueryLibraryDock::History);
+        let owner = state.query_editor_viewport().unwrap();
+        let generation = state.query_history.generation;
+        state.query_history.pending = false;
+        state.query_history.result = Some(Ok(QueryHistorySnapshot {
+            current_database: None,
+            total: 1,
+            entries: vec![ToolbarQueryHistoryEntry {
+                record: QueryHistoryRecord {
+                    id: "stable".into(),
+                    database: None,
+                    executed_at: "2026-01-01T00:00:00Z".into(),
+                    sql: "unexecuted".into(),
+                    success: true,
+                    error_message: None,
+                },
+                execution_time_ms: 0,
+                rows_affected: None,
+            }],
+        }));
+        state.query_history.row_menu = Some(HistoryMenu {
+            owner, connection: "history-owner".into(), generation, id: "stable".into(),
+            point: rune::PointerPress { x: 10.0, y: 20.0 },
+        });
+
+        state.open_query_library_dock(QueryLibraryDock::Favorites);
+        state.select_query_sidebar(QuerySidebarPanel::History);
+        assert!(state.query_library_dock_is_open(QueryLibraryDock::Favorites));
+        assert_eq!(state.active_history_menu().unwrap().id, "stable");
+        assert_eq!(state.history_record_sql("stable"), Some("unexecuted"));
+        state.close_query_library_dock(QueryLibraryDock::Favorites);
+        assert_eq!(state.active_history_menu().unwrap().generation, generation);
+        state.close_query_library_dock(QueryLibraryDock::History);
+        assert!(state.query_history.row_menu.is_none());
     }
 
     #[test]
