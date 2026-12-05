@@ -225,3 +225,22 @@ driver-specific assertions are added.
 | Schema Diff | Read-only comparison between two real SQLite files: column changes, named CHECK definitions, and explicit simple secondary indexes (ordered columns and uniqueness); unsupported metadata is shown as unresolved and neither catalog, rows, nor file is written | Broader table/constraint semantics including unnamed CHECKs, FK and implicit UNIQUE/PK indexes, advanced index definitions, plan/apply, heterogeneous pairs |
 | Data Sync | Read-only preview of two real SQLite tables with matching columns and primary keys; independent counts for inserts, updates, unchanged and kept target-only rows; checks composite text/integer keys at the 1,000-row boundary and rejects missing keys, larger tables and file aliases without changing either file; switching tools clears stale counts | Reviewed execution, larger or heterogeneous tables, filters and ranges, recovery |
 | AI, wapps, packaged desktop | Not counted by this harness | Real provider/bridge checks, native dialogs/tray/window behavior, platform packages |
+
+### Read-only Redis Slowlog (opt-in)
+
+Run each Light viewport against a verified native binary and local Redis
+executables. This starts disposable loopback Redis servers and does not
+connect to existing Redis instances.
+
+```bash
+for SIZE in 960x640 1440x900; do
+  python3 e2e/rune/redis_slowlog_light.py --binary "$BINARY" --sha256 "$ELF_SHA256" \
+    --redis-server "$REDIS_SERVER" --redis-cli "$REDIS_CLI" --size "$SIZE" \
+    --artifacts "./slowlog-${SIZE}-evidence"
+done
+```
+
+The test checks two distinguishable row sources, a genuine empty reply,
+and real ACL refusal. Opening and refreshing each issue exactly one
+SLOWLOG GET. At 960×640 the test scrolls the tab strip and physically
+clicks the exposed part of the Slow log tab.
