@@ -56,8 +56,8 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 30,
-    "unverified": 64,
+    "partial": 31,
+    "unverified": 63,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
@@ -65,6 +65,24 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-904499-r05-connection-new-frame-light-scoped": {
+      "exactTask": "R05",
+      "statusScope": "linux_native_light_scoped_actual_desktop",
+      "candidateProductCommit": "904499ea120780858ac22844e1a32f4514861d14",
+      "linuxStockELFSHA256": "544f15c4ae1c770380ebb84e2afe9a6cac5d7100e19fa8991b86bab71470094c",
+      "environment": "Cloud Linux 默认 Basic，浅色实际桌面及 React 对照，隔离合成数据。",
+      "verification": "实际 React 应用验证新建及预填编辑；最终 Rune 使用真实新建入口，SQLite 字段及取消均已验证。1440 宽两版弹窗框架对齐；960 宽 Rune 框架宽 896，高度比 React 多 64。",
+      "scope": "Rune 已有连接的编辑入口仍未接入，全流程及 960 布局未通过。"
+    },
+    "linux-904499-r04-readonly-result-message-light-scoped": {
+      "exactTask": "R04",
+      "statusScope": "linux_native_light_scoped_actual_desktop",
+      "candidateProductCommit": "904499ea120780858ac22844e1a32f4514861d14",
+      "linuxStockELFSHA256": "544f15c4ae1c770380ebb84e2afe9a6cac5d7100e19fa8991b86bab71470094c",
+      "environment": "Cloud Linux 默认 Basic，浅色实际桌面及 React 对照，隔离合成数据。",
+      "verification": "960 浅色实际桌面：经过真实 SQLite 只读宿主拒绝，Rune 与 React 的固定提示文案一致；Escape 归还焦点，保留原行内诊断，只有预期的一条失败历史和测试锁，无数据库或配置变更。",
+      "scope": "只读拒绝仅涵盖已验证的查询流程；Safe Mode 优先级对齐未证实。应用数据入口未挂载，Share 未验系统选择器成功选取真实文件。"
+    },
     "linux-02edf34-r05-new-connection-host-ssh-labels-light-scoped": {
       "exactTask": "R05",
       "statusScope": "linux_native_light_scoped_actual_desktop",
@@ -13627,9 +13645,10 @@
         "windows/connection/QueryPanel.tsx:989"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-904499-r04-readonly-result-message-light-scoped",
         "linux-02edf34-r04-safe-mode-and-share-result-message-light-scoped"
       ],
       "notes": "One reusable informational success/error panel; not one per status",
@@ -13659,6 +13678,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-904499-r05-connection-new-frame-light-scoped",
         "linux-02edf34-r05-new-connection-host-ssh-labels-light-scoped",
         "stock-four-wiring-6225562-published"
       ],
