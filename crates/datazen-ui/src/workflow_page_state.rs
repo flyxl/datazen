@@ -668,9 +668,15 @@ impl AppState {
             }
             // Only the explicitly legacy adapter may proceed by name.
             Ok(None) if expected_id.is_none() => self.ask_workflow_delete(row_key),
-            _ => self.workflow_operation_error = Some(t("workflows.operationFailed")
-                .replace("{error}", "The selected workflow is no longer available.")),
+            _ => self.report_unavailable_workflow_for_delete(),
         }
+    }
+
+    fn report_unavailable_workflow_for_delete(&mut self) {
+        // Delete actions run outside the view's render-language scope.
+        self.workflow_operation_error = Some(crate::i18n::with_language(self.builtin_language(), || {
+            t("workflows.operationFailed").replace("{error}", "The selected workflow is no longer available.")
+        }));
     }
 
     fn ask_workflow_delete_kind(&mut self, kind: WorkflowConfirmKind) {
@@ -728,8 +734,7 @@ impl AppState {
                 let valid = self.saved_workflow_menu_target(&row_key).ok().flatten().as_deref()
                     == Some(saved_id.as_str());
                 if !valid {
-                    self.workflow_operation_error = Some(t("workflows.operationFailed")
-                        .replace("{error}", "The selected workflow is no longer available."));
+                    self.report_unavailable_workflow_for_delete();
                     return;
                 }
                 match self.desktop.delete_visible_workflow_by_id(&saved_id) {
