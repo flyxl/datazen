@@ -85,21 +85,21 @@ impl AppState {
         tx.focus(INPUT, tx.by_keys());
     }
 
-    fn end_native_dashboard_rename(&mut self, epoch: u64, tx: &mut Tx) {
+    fn end_native_dashboard_rename(&mut self, epoch: u64, from_owned_input: bool, tx: &mut Tx) {
         let rename = &mut self.native_dashboard_selection.rename;
         if rename.epoch != epoch {
             return;
         }
         if let Some(draft) = rename.draft.take() {
             if self.active == Section::Dashboards
-                && matches!(tx.focused(), Some(INPUT | SAVE | CANCEL))
+                && (from_owned_input || matches!(tx.focused(), Some(SAVE | CANCEL)))
             {
                 tx.return_focus(OPENER, draft.opener_ring || tx.by_keys() || tx.focus_visible());
             }
         }
     }
 
-    fn save_native_dashboard_rename(&mut self, epoch: u64, tx: &mut Tx) {
+    fn save_native_dashboard_rename(&mut self, epoch: u64, from_owned_input: bool, tx: &mut Tx) {
         let rename = &self.native_dashboard_selection.rename;
         if rename.epoch != epoch {
             return;
@@ -114,7 +114,7 @@ impl AppState {
         }
         let expected = draft.expected.clone();
         if !self.rename_has_authority(&expected) {
-            self.end_native_dashboard_rename(epoch, tx);
+            self.end_native_dashboard_rename(epoch, from_owned_input, tx);
             self.native_dashboard_selection.rename.feedback =
                 Some((expected.id, "dashboard.nativeRenameUnverified"));
             return;
@@ -128,7 +128,7 @@ impl AppState {
             Ok(host::Outcome::Renamed(_)) => Some("dashboard.nativeRenameNotDisplayed"),
             _ => Some("dashboard.nativeRenameUnverified"),
         };
-        self.end_native_dashboard_rename(epoch, tx);
+        self.end_native_dashboard_rename(epoch, from_owned_input, tx);
         self.native_dashboard_selection.rename.feedback = feedback.map(|key| (expected.id, key));
     }
 }
@@ -144,16 +144,18 @@ pub(in crate::views) fn title(state: &AppState, board: &NativeDashboardBoard, k:
             .on_edit(|state: &mut AppState| &mut state.native_dashboard_selection.rename.draft
                 .as_mut().expect("mounted Dashboard rename field owns its draft").name)
             .on_key(move |state: &mut AppState, event, tx| {
-                if !tx.by_keys() || tx.focused() != Some(INPUT) || event.mods != Mods::default()
+                // TextField routes this callback only from the focused
+                // editable leaf, not the keyed field wrapper.
+                if !tx.by_keys() || event.mods != Mods::default()
                     || !matches!(event.key, Key::Enter | Key::Escape)
                 {
                     return false;
                 }
                 if !tx.key_repeat() {
                     if event.key == Key::Enter {
-                        state.save_native_dashboard_rename(epoch, tx);
+                        state.save_native_dashboard_rename(epoch, true, tx);
                     } else {
-                        state.end_native_dashboard_rename(epoch, tx);
+                        state.end_native_dashboard_rename(epoch, true, tx);
                     }
                 }
                 true
@@ -163,18 +165,18 @@ pub(in crate::views) fn title(state: &AppState, board: &NativeDashboardBoard, k:
             && draft.name.preedit().is_none();
         let save = Button::new(t("common.save")).variant(ButtonVariant::Ghost)
             .disabled(!can_save).on_press_tx(move |state: &mut AppState, tx| {
-                state.save_native_dashboard_rename(epoch, tx);
+                state.save_native_dashboard_rename(epoch, false, tx);
             }).build(k).key(SAVE);
         let save = if can_save {
             focused_enter(save, SAVE.into(), move |state: &mut AppState, tx| {
-                state.save_native_dashboard_rename(epoch, tx);
+                state.save_native_dashboard_rename(epoch, false, tx);
             })
         } else { save };
         let cancel = Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
-            .on_press_tx(move |state: &mut AppState, tx| state.end_native_dashboard_rename(epoch, tx))
+            .on_press_tx(move |state: &mut AppState, tx| state.end_native_dashboard_rename(epoch, false, tx))
             .build(k).key(CANCEL);
         return title.child(field).child(save).child(focused_enter(
-            cancel, CANCEL.into(), move |state: &mut AppState, tx| state.end_native_dashboard_rename(epoch, tx),
+            cancel, CANCEL.into(), move |state: &mut AppState, tx| state.end_native_dashboard_rename(epoch, false, tx),
         ));
     }
     if !rename.is_active() && state.rename_has_authority(board) {
