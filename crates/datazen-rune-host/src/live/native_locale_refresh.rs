@@ -17,6 +17,8 @@ use std::{
     sync::Arc,
 };
 
+pub(super) mod worker;
+
 const SETTINGS: &str = "settings.json";
 const CAP: u64 = 4 * 1024 * 1024;
 const NOFOLLOW: OFlags = OFlags::PATH.union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
@@ -30,6 +32,12 @@ pub(super) struct NativeLocaleObserver {
     builtin: BuiltinLanguage,
     custom: Option<ObservedPack>,
 }
+
+type Observation = Option<(BuiltinLanguage, Option<InstalledPackRead>)>;
+
+/// Nested result keeps an invalid launch anchor distinct from invalid locale
+/// data, which may become readable again without changing authority.
+struct AuthorityLost;
 
 struct ObservedPack {
     revision: InstalledPackRevision,
@@ -50,7 +58,14 @@ impl NativeLocaleObserver {
     /// Explicit observation only. On malformed/missing/unstable authority
     /// retire any custom pack and retain the last verified builtin fallback.
     pub(super) fn refresh(&mut self, adapter: &LiveAdapter) -> bool {
-        let (builtin, pack) = self.observe(adapter).unwrap_or((self.builtin, None));
+        let observed = if self.matches_adapter(adapter) {
+            self.observe_bound().ok().flatten()
+        } else { None };
+        self.adopt(observed)
+    }
+
+    fn adopt(&mut self, observed: Observation) -> bool {
+        let (builtin, pack) = observed.unwrap_or((self.builtin, None));
         let builtin_changed = self.builtin != builtin;
         self.builtin = builtin;
         match pack {
@@ -75,28 +90,31 @@ impl NativeLocaleObserver {
         }
     }
 
-    fn observe(&self, adapter: &LiveAdapter) -> Option<(BuiltinLanguage, Option<InstalledPackRead>)> {
-        if !self.authority.app_root_matches(&adapter.data_dir)
-            || !adapter.rename_repository.as_ref().is_some_and(|repository| {
+    fn matches_adapter(&self, adapter: &LiveAdapter) -> bool {
+        self.authority.app_root_matches(&adapter.data_dir)
+            && adapter.rename_repository.as_ref().is_some_and(|repository| {
                 repository.uses_connection_store(&adapter.data_dir.join("connections.json"))
             })
-        {
-            return None;
-        }
-        let root = self.authority.try_clone_current_root()?;
-        let uid = root.metadata().ok()?.uid();
-        let prefs = read_settings(&root, uid)?;
-        let (builtin, custom) = preferences(&prefs.bytes)?;
-        // A missing/invalid pack cannot affect the validated builtin choice.
-        let pack = custom.and_then(|code| read_installed_pack(&root, code.as_str()).ok());
-        // Bracket the pack observation with the same rooted settings receipt,
-        // and do not publish against a replaced/unqualified profile. This
-        // does not promise future freshness or serialize external writers.
-        if !prefs.still_named(&root, uid) || !self.authority.is_current() {
-            return None;
-        }
-        Some((builtin, pack))
     }
+
+    fn observe_bound(&self) -> Result<Observation, AuthorityLost> {
+        let root = self.authority.try_clone_current_root().ok_or(AuthorityLost)?;
+        let observed = (|| {
+            let uid = root.metadata().ok()?.uid();
+            let prefs = read_settings(&root, uid)?;
+            let (builtin, custom) = preferences(&prefs.bytes)?;
+            // A missing/invalid pack cannot affect the validated builtin choice.
+            let pack = custom.and_then(|code| read_installed_pack(&root, code.as_str()).ok());
+            // Bracket the pack observation with the same rooted settings
+            // receipt. This does not serialize external writers.
+            prefs.still_named(&root, uid).then_some((builtin, pack))
+        })();
+        if !self.authority.is_current() {
+            return Err(AuthorityLost);
+        }
+        Ok(observed)
+    }
+
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -205,9 +223,9 @@ mod tests {
         path::{Path, PathBuf},
     };
 
-    struct Fixture {
-        xdg: tempfile::TempDir,
-        profile: PathBuf,
+    pub(super) struct Fixture {
+        pub(super) xdg: tempfile::TempDir,
+        pub(super) profile: PathBuf,
     }
 
     fn owned_file(path: &Path, bytes: &[u8]) {
@@ -217,7 +235,7 @@ mod tests {
     }
 
     impl Fixture {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let xdg = tempfile::tempdir().unwrap();
             let profile = xdg.path().join("datazen-native");
             fs::create_dir(&profile).unwrap();
@@ -235,7 +253,7 @@ mod tests {
             Self { xdg, profile }
         }
 
-        fn anchor(&self) -> ProfileAnchor {
+        pub(super) fn anchor(&self) -> ProfileAnchor {
             ProfileAnchor::capture(DefaultProfile {
                 connections: &self.profile.join("connections.json"),
                 override_present: false,
@@ -244,13 +262,13 @@ mod tests {
             }).expect("known synthetic default profile")
         }
 
-        fn adapter(&self) -> LiveAdapter {
+        pub(super) fn adapter(&self) -> LiveAdapter {
             LiveAdapter::with_file_repository(Arc::new(crate::FileConnectionRepository::open(
                 &self.profile.join("connections.json"),
             ).unwrap()), &self.profile)
         }
 
-        fn replace(&self, path: &Path, replacement: &[u8]) {
+        pub(super) fn replace(&self, path: &Path, replacement: &[u8]) {
             let pending = self.xdg.path().join("benign-replacement");
             owned_file(&pending, replacement);
             fs::rename(pending, path).unwrap();
@@ -258,7 +276,7 @@ mod tests {
     }
 
     // Compare ordinary identity and contents, never stringify the receipt.
-    fn identity(path: &Path) -> ((u64,u64), u32, (i64,i64), (i64,i64), Vec<u8>) {
+    pub(super) fn identity(path: &Path) -> ((u64,u64), u32, (i64,i64), (i64,i64), Vec<u8>) {
         let m = fs::metadata(path).unwrap();
         ((m.dev(),m.ino()), m.mode(), (m.mtime(),m.mtime_nsec()), (m.ctime(),m.ctime_nsec()),
             fs::read(path).unwrap())
