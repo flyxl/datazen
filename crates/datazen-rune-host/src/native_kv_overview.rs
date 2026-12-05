@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::time::Duration;
 
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
 use serde_json::{json, Value};
@@ -69,14 +70,34 @@ fn info_summary(info: &str) -> String {
 pub(super) async fn overview(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
+    cluster: bool,
 ) -> Result<String, String> {
-    let info = call(driver, handle, "info", json!({})).await?;
+    let info = call(driver, handle, "info", json!({}));
+    let info = if cluster {
+        tokio::time::timeout(Duration::from_secs(5), info)
+            .await
+            .map_err(|_| "Redis Cluster overview timed out. Check cluster availability and retry.")??
+    } else {
+        info.await?
+    };
     let raw = info
         .as_str()
         .ok_or("Redis returned an invalid INFO response.")?;
     let mut summary = info_summary(raw);
     summary.push_str("\nRecent slow commands\n");
-    match call(driver, handle, "slowlog_get", json!({"count":3})).await {
+    let slowlog = call(driver, handle, "slowlog_get", json!({"count":3}));
+    let slowlog = if cluster {
+        match tokio::time::timeout(Duration::from_secs(2), slowlog).await {
+            Ok(result) => result,
+            Err(_) => {
+                summary.push_str("Unavailable: Redis Cluster slow log timed out.\n");
+                return Ok(summary);
+            }
+        }
+    } else {
+        slowlog.await
+    };
+    match slowlog {
         Ok(rows) if rows.as_array().is_some_and(Vec::is_empty) => summary.push_str("No entries.\n"),
         Ok(rows) => {
             for row in rows.as_array().into_iter().flatten().take(3) {

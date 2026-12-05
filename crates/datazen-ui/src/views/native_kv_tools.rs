@@ -394,6 +394,15 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         (None, controls.child(text("Channels").color(theme.text)).child(channel)
             .child(text("Patterns").color(theme.text)).child(patterns))
     };
+    let read_messages = if layout_pubsub {
+        control("native-kv-read-messages", "Read messages", theme).on_press(|s: &mut AppState| {
+            if let Some(vm) = &mut s.native_kv {
+                vm.pubsub.request_refresh();
+            }
+        })
+    } else {
+        button("native-kv-read-messages", "Read messages", KvTool::Messages)
+    };
     pubsub = pubsub.child(
             control("native-kv-subscribe", "Subscribe", theme).on_press(|s: &mut AppState| {
                 event(s, |p| KvTool::Subscribe {
@@ -402,11 +411,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                 });
             }),
         )
-        .child(button(
-            "native-kv-read-messages",
-            "Read messages",
-            KvTool::Messages,
-        ))
+        .child(read_messages)
         .child(button(
             "native-kv-unsubscribe",
             "Unsubscribe",
@@ -936,28 +941,72 @@ const PUBSUB_SPLIT_MIN: f32 = PUBSUB_FORM_WIDTH + 248.0;
 fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: Theme, dark: bool) -> El {
     let scroll = rune::ScrollSpec { stick_bottom: false };
     let panel = &state.tools;
-    let snapshot = state.pubsub.output.as_deref();
+    let live = &state.pubsub;
+    let kit = crate::ui::kit::kit(dark);
+    let needle = pubsub_filter_needle(&live.filter.text);
+    let shown: Vec<_> = live.rows.iter()
+        .filter(|message| pubsub_matches(message, &needle))
+        .collect();
+    let count = if needle.is_empty() {
+        format!("{} messages", live.rows.len())
+    } else {
+        format!("{} of {} messages", shown.len(), live.rows.len())
+    };
+    let search = TextField::new("native-kv-pubsub-filter", &live.filter)
+        .label("Filter messages").placeholder("Filter messages").height(28.0).width(144.0)
+        .on_edit(|s: &mut AppState| {
+            s.native_kv.as_mut().map(|vm| &mut vm.pubsub.filter)
+                .unwrap_or(&mut s.native_kv_unused_input)
+        }).build(dark);
+    let clear = rune_kit::Button::new("Clear")
+        .control_size(rune_kit::ControlSize::Small)
+        .disabled(live.rows.is_empty())
+        .on_press(|s: &mut AppState| {
+            if let Some(vm) = &mut s.native_kv {
+                vm.pubsub.clear();
+            }
+        }).build(kit).key("native-kv-pubsub-clear");
+    let heading = tool_header("native-kv-pubsub-messages-heading", dark)
+        .child(row().gap(8.0).flex_wrap()
+            .child(text(if live.subscribed { "Messages · Subscribed" } else { "Messages" }).color(theme.text))
+            .child(text(count).key("native-kv-pubsub-count").color(kit.c.text_muted)))
+        .child(row().center_y().gap(6.0).flex_wrap().child(search).child(clear));
     let status = if panel.request.is_some() {
         Some("Working…")
-    } else if panel.output.is_empty() || snapshot == Some(panel.output.as_str()) {
+    } else if panel.output.is_empty() {
         None
     } else {
         Some(panel.output.as_str())
     };
-    let contents = snapshot.unwrap_or(if state.pubsub.subscribed {
-        "Waiting for messages…"
+    let mut output = col().key("native-kv-pubsub-output-scroll")
+        .grow(1.0).min_h(0.0).w_full().padding(12.0).gap(6.0).scroll_xy()
+        .children(status.map(|status| text(status).key("native-kv-pubsub-action-status").color(theme.text).wrap()))
+        .children(live.error.as_deref().map(|error| text(error).key("native-kv-pubsub-error").color(theme.text).wrap()));
+    if shown.is_empty() {
+        let empty = if !live.rows.is_empty() {
+            "No matching messages."
+        } else if live.subscribed {
+            "Waiting for messages…"
+        } else {
+            "Subscribe to channels or patterns to see messages."
+        };
+        output = output.child(text(empty).key("native-kv-pubsub-empty").color(kit.c.text_muted).wrap());
     } else {
-        "Subscribe to channels or patterns to see messages."
-    });
+        for message in shown {
+            let time = i64::try_from(message.timestamp_ms).ok()
+                .and_then(chrono::DateTime::from_timestamp_millis)
+                .map_or_else(|| "Time unavailable".into(), |time| time.format("%H:%M:%S%.3f UTC").to_string());
+            output = output.child(col().key(format!("native-kv-pubsub-row-{}", message.id))
+                .w_full().min_w(0.0).gap(3.0).padding(6.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
+                .child(row().gap(8.0).flex_wrap()
+                    .child(text(time).color(kit.c.text_muted))
+                    .child(text(message.channel.as_str()).color(theme.text).wrap()))
+                .child(text(message.payload.as_str()).color(theme.text).wrap()));
+        }
+    }
     let messages = col().key("native-kv-pubsub-messages")
-        .min_w(0.0).min_h(0.0).grow(1.0)
-        .child(tool_header("native-kv-pubsub-messages-heading", dark)
-            .child(text(if state.pubsub.subscribed { "Messages · Subscribed" } else { "Messages" })
-                .color(theme.text)))
-        .child(col().key("native-kv-pubsub-output-scroll")
-            .grow(1.0).min_h(0.0).w_full().padding(12.0).scroll_xy()
-            .children(status.map(|status| text(status).key("native-kv-pubsub-action-status").color(theme.text)))
-            .child(text(contents).key("native-kv-tool-output").color(theme.text)));
+        .min_w(0.0).min_h(0.0).grow(1.0).child(heading).child(output);
     if wide {
         let kit = crate::ui::kit::kit(dark);
         row().key("native-kv-pubsub-split").w_full().min_h(0.0).grow(1.0).items_stretch()
@@ -975,6 +1024,15 @@ fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: 
                 .max_h(controls_max).scroll(scroll).child(form))
             .child(messages)
     }
+}
+
+fn pubsub_filter_needle(query: &str) -> String {
+    if query.trim().is_empty() { String::new() } else { query.to_lowercase() }
+}
+
+fn pubsub_matches(message: &datazen_ui_api::native_kv::KvPubSubMessage, needle: &str) -> bool {
+    needle.is_empty() || message.channel.to_lowercase().contains(needle)
+        || message.payload.to_lowercase().contains(needle)
 }
 
 fn tool_header(key: &'static str, dark: bool) -> El {
@@ -1048,5 +1106,29 @@ mod database_tool_lease_tests {
         assert_eq!(panel.delete_review.as_ref().unwrap(), &["db0-key".to_string()]);
         assert_eq!(panel.delete_confirmation.text, "DELETE");
         assert_eq!(panel.command.text, "GET db0-key");
+    }
+}
+
+#[cfg(test)]
+mod pubsub_filter_tests {
+    use super::{pubsub_filter_needle, pubsub_matches};
+    use datazen_ui_api::native_kv::KvPubSubMessage;
+
+    #[test]
+    fn filters_by_channel_or_payload_and_not_time_or_sequence() {
+        let row = KvPubSubMessage {
+            id: 98,
+            timestamp_ms: 123456,
+            channel: "Release-Notes".into(),
+            payload: "Build PASSED".into(),
+        };
+        assert!(pubsub_matches(&row, "release"));
+        assert!(pubsub_matches(&row, "passed"));
+        assert!(pubsub_matches(&row, ""));
+        assert!(!pubsub_matches(&row, "123456"));
+        assert_eq!(pubsub_filter_needle(" 	 "), "");
+        assert_eq!(pubsub_filter_needle(" PASSED "), " passed ");
+        assert!(!pubsub_matches(&row, &pubsub_filter_needle(" PASSED ")));
+        assert!(pubsub_matches(&row, &pubsub_filter_needle(" PASSED")));
     }
 }

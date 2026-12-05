@@ -6,7 +6,7 @@ use std::{
 };
 
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverEvent, DriverEventSink};
-use datazen_ui_api::native_kv::KvTool;
+use datazen_ui_api::native_kv::{KvPubSubMessage, KvPubSubSnapshot, KvTool};
 use serde_json::{json, Value};
 
 use super::{call, KvSessionState, LiveSession};
@@ -18,35 +18,68 @@ mod overview;
 
 const MAX_EVENTS: usize = 100;
 
+struct Captured {
+    connection: String,
+    subscription: String,
+    message: KvPubSubMessage,
+}
+
 #[derive(Default)]
-struct Messages(Mutex<VecDeque<Value>>);
+struct Capture {
+    high_water: u64,
+    events: VecDeque<Captured>,
+}
+
+impl Capture {
+    fn snapshot(&self, connection: &str, subscription: &str) -> KvPubSubSnapshot {
+        let rows = self
+            .events
+            .iter()
+            .filter(|event| event.connection == connection && event.subscription == subscription)
+            .map(|event| event.message.clone())
+            .collect();
+        KvPubSubSnapshot { rows, high_water: self.high_water }
+    }
+}
+
+#[derive(Default)]
+struct Messages(Mutex<Capture>);
 
 impl DriverEventSink for Messages {
     fn emit(&self, event: &DriverEvent) {
         if event.name != "redis-pubsub-message" {
             return;
         }
-        if let Ok(mut messages) = self.0.try_lock() {
-            if messages.len() == MAX_EVENTS {
-                messages.pop_front();
-            }
-            let p = &event.payload;
+        let p = &event.payload;
+        let (Some(connection), Some(subscription), Some(timestamp_ms)) = (
+            p["connectionId"].as_str(),
+            p["subscriptionId"].as_str(),
+            p["ts"].as_u64(),
+        ) else { return };
+        if let Ok(mut capture) = self.0.try_lock() {
+            let Some(id) = capture.high_water.checked_add(1) else { return };
             let limit = |key: &str| {
-                p[key]
-                    .as_str()
-                    .unwrap_or("")
-                    .chars()
-                    .take(1024)
-                    .collect::<String>()
+                p[key].as_str().unwrap_or("").chars().take(1024).collect::<String>()
             };
-            messages.push_back(json!({
-                "connectionId": p["connectionId"],
-                "subscriptionId": p["subscriptionId"],
-                "channel": limit("channel"),
-                "payload": limit("payload"),
-            }));
+            if capture.events.len() == MAX_EVENTS {
+                capture.events.pop_front();
+            }
+            capture.high_water = id;
+            capture.events.push_back(Captured {
+                connection: connection.into(),
+                subscription: subscription.into(),
+                message: KvPubSubMessage { id, timestamp_ms, channel: limit("channel"), payload: limit("payload") },
+            });
         }
     }
+}
+
+pub(super) fn pubsub_snapshot(
+    connection: &str,
+    subscription: &str,
+) -> Result<KvPubSubSnapshot, String> {
+    let capture = messages().0.lock().map_err(|_| "Redis messages are unavailable.")?;
+    Ok(capture.snapshot(connection, subscription))
 }
 
 fn messages() -> &'static Arc<Messages> {
@@ -141,6 +174,7 @@ pub(super) async fn run(
     handle: &ConnectionHandle,
     db: u32,
     writable: bool,
+    cluster: bool,
     connection: &str,
     op: &KvTool,
 ) -> Result<String, String> {
@@ -153,7 +187,7 @@ pub(super) async fn run(
             "exec",
             json!({"dbIndex":db, "commands":console_batch(commands)?}),
         ),
-        KvTool::Overview => return overview::overview(driver, handle).await,
+        KvTool::Overview => return overview::overview(driver, handle, cluster).await,
         KvTool::MemorySample => ("memory_sample", json!({"dbIndex":db,"limit":32})),
         KvTool::Info => ("info", json!({})),
         KvTool::SlowLog => ("slowlog_get", json!({"count": 16})),
@@ -311,14 +345,14 @@ pub(super) async fn run(
                 .subscription
                 .clone()
                 .ok_or("Subscribe first.")?;
-            let messages = messages()
-                .0
-                .lock()
-                .map_err(|_| "Redis messages are unavailable.")?;
-            let rows: Vec<Value> = messages
-                .iter()
-                .filter(|x| x["connectionId"] == connection && x["subscriptionId"] == id)
-                .cloned()
+            let rows: Vec<Value> = pubsub_snapshot(connection, &id)?
+                .rows.into_iter()
+                .map(|row| json!({
+                    "connectionId": connection,
+                    "subscriptionId": id,
+                    "channel": row.channel,
+                    "payload": row.payload,
+                }))
                 .collect();
             return Ok(json_output(&json!(rows)));
         }
@@ -487,6 +521,57 @@ fn applied(data: &Value, success: &str, conflict: &str) -> Result<String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn emit(sink: &Messages, connection: &str, subscription: &str, payload: &str) {
+        sink.emit(&DriverEvent {
+            name: "redis-pubsub-message",
+            payload: json!({
+                "connectionId": connection,
+                "subscriptionId": subscription,
+                "ts": 1_700_000_000_000_u64,
+                "channel": "news",
+                "payload": payload,
+            }),
+        });
+    }
+
+    #[test]
+    fn pubsub_snapshots_scope_both_owners_and_keep_duplicate_observations() {
+        let sink = Messages::default();
+        emit(&sink, "a", "first", "same");
+        emit(&sink, "b", "first", "wrong connection");
+        emit(&sink, "a", "second", "wrong subscription");
+        emit(&sink, "a", "first", "same");
+        let capture = sink.0.lock().unwrap();
+        let snapshot = capture.snapshot("a", "first");
+        assert_eq!(snapshot.high_water, 4);
+        assert_eq!(snapshot.rows.iter().map(|row| row.id).collect::<Vec<_>>(), vec![1, 4]);
+        assert!(snapshot.rows.iter().all(|row| {
+            row.channel == "news" && row.payload == "same" && row.timestamp_ms == 1_700_000_000_000
+        }));
+        assert_eq!(snapshot, capture.snapshot("a", "first"));
+        assert!(!format!("{snapshot:?}").contains("news"));
+    }
+
+    #[test]
+    fn pubsub_cursor_survives_eviction_and_bounds_new_payloads() {
+        let sink = Messages::default();
+        emit(&sink, "a", "first", "old");
+        for _ in 0..MAX_EVENTS {
+            emit(&sink, "b", "second", "other");
+        }
+        let old = sink.0.lock().unwrap().snapshot("a", "first");
+        assert!(old.rows.is_empty());
+        assert_eq!(old.high_water, MAX_EVENTS as u64 + 1);
+
+        emit(&sink, "a", "first", &"界".repeat(1300));
+        let capture = sink.0.lock().unwrap();
+        let latest = capture.snapshot("a", "first");
+        assert_eq!(capture.events.len(), MAX_EVENTS);
+        assert_eq!(latest.rows.len(), 1);
+        assert_eq!(latest.rows[0].id, old.high_water + 1);
+        assert_eq!(latest.rows[0].payload.chars().count(), 1024);
+    }
 
     #[test]
     fn console_batches_are_validated_before_dispatch() {

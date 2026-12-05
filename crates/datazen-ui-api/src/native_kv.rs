@@ -45,6 +45,8 @@ pub enum KvReadKind {
     },
     /// Read-only server slow log, requested by the owning DB pane.
     SlowLog,
+    /// Bounded local snapshot of the active Redis Pub/Sub subscription.
+    PubSubMessages,
     Tool(KvTool),
 }
 
@@ -55,7 +57,33 @@ pub enum KvReply {
     Detail(KvDetail),
     Edited,
     SlowLog(Vec<KvSlowLogEntry>),
+    PubSubMessages(KvPubSubSnapshot),
     Tool(String),
+}
+
+/// Oldest-first observations attributed only to the request's current subscription.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KvPubSubSnapshot {
+    pub rows: Vec<KvPubSubMessage>,
+    /// Monotonic host capture cursor at snapshot time, even if no owned rows remain.
+    pub high_water: u64,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct KvPubSubMessage {
+    pub id: u64,
+    pub timestamp_ms: u64,
+    pub channel: String,
+    pub payload: String,
+}
+
+impl std::fmt::Debug for KvPubSubMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KvPubSubMessage")
+            .field("id", &self.id)
+            .field("timestamp_ms", &self.timestamp_ms)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Safe projection: no arguments, keys, values or client names cross the UI boundary.
