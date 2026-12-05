@@ -724,7 +724,8 @@ impl SqlEditor {
             .ranges()
             .iter()
             .filter(|range| range.from() < range.to());
-        if self.has_query_execution_selection() && let Some(range) = selected.next() {
+        let target = self.has_query_execution_selection().then(|| selected.next()).flatten();
+        if let Some(range) = target {
             if selected.next().is_some() {
                 return Err("Select one SQL statement before running.".into());
             }
