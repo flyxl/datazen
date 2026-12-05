@@ -106,7 +106,7 @@ impl NativeTunnelFile {
     pub(crate) fn inspect_references(
         &self, ticket: &str, profiles: &crate::FileConnectionRepository,
     ) -> datazen_ui_api::NativeTunnelReferenceStatus {
-        use crate::store::tunnel_dependencies::{existing_reference_read_lock, TunnelDependencies};
+        use crate::store::tunnel_dependencies::{existing_reference_read_lock, read_unique_inspection_json, TunnelDependencies};
         use datazen_ui_api::NativeTunnelReferenceStatus as Status;
         let Ok(tickets) = self.inspections.lock() else { return Status::Unverified; };
         let Some((id, expected)) = tickets.get(ticket) else { return Status::Unverified; };
@@ -115,7 +115,8 @@ impl NativeTunnelFile {
             // Open only an existing regular, singly-linked file. The raw row
             // is never sent outside the host; parsing does not unlock secrets.
             let file = crate::store::open_delete_store_file(&self.path).ok()??;
-            let rows = validated_document(serde_json::from_reader(file).ok()?).ok()?;
+            let raw = read_unique_inspection_json(file)?;
+            let rows = validated_document(serde_json::from_value(raw).ok()?).ok()?;
             let row = rows.iter().find(|row| row.get("id").and_then(Value::as_str) == Some(id.as_str()))?;
             inspection_digest(row).ok()
         };

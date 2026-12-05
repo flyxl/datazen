@@ -18,6 +18,75 @@ fn same_profile_snapshot(left: &std::fs::Metadata, right: &std::fs::Metadata) ->
         == (right.dev(), right.ino(), right.len(), right.mtime(), right.mtime_nsec(), right.ctime(), right.ctime_nsec())
 }
 
+/// Strict local inspection parser only. A bounded buffer and serde_json's
+/// default nesting limit bound work. A duplicate field anywhere invalidates
+/// the inspection, even if a normal Value parse would erase the first value.
+pub(crate) fn read_unique_inspection_json(reader: impl std::io::Read) -> Option<serde_json::Value> {
+    use std::io::Read as _;
+    const MAX_INSPECTION_BYTES: u64 = 4 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    reader.take(MAX_INSPECTION_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if u64::try_from(bytes.len()).ok()? > MAX_INSPECTION_BYTES {
+        return None;
+    }
+    serde_json::from_slice::<UniqueJson>(&bytes).ok().map(|parsed| parsed.0)
+}
+
+struct UniqueJson(serde_json::Value);
+
+impl<'de> serde::Deserialize<'de> for UniqueJson {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, MapAccess, SeqAccess, Visitor};
+        use serde_json::Value;
+
+        struct UniqueVisitor;
+        impl<'de> Visitor<'de> for UniqueVisitor {
+            type Value = UniqueJson;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("JSON with unique object fields")
+            }
+            fn visit_unit<E: Error>(self) -> Result<UniqueJson, E> {
+                Ok(UniqueJson(Value::Null))
+            }
+            fn visit_bool<E: Error>(self, value: bool) -> Result<UniqueJson, E> {
+                Ok(UniqueJson(Value::Bool(value)))
+            }
+            fn visit_u64<E: Error>(self, value: u64) -> Result<UniqueJson, E> {
+                Ok(UniqueJson(value.into()))
+            }
+            fn visit_i64<E: Error>(self, value: i64) -> Result<UniqueJson, E> {
+                Ok(UniqueJson(value.into()))
+            }
+            fn visit_f64<E: Error>(self, value: f64) -> Result<UniqueJson, E> {
+                serde_json::Number::from_f64(value).map(|n| UniqueJson(Value::Number(n)))
+                    .ok_or_else(|| E::custom("invalid JSON number"))
+            }
+            fn visit_str<E: Error>(self, value: &str) -> Result<UniqueJson, E> {
+                Ok(UniqueJson(Value::String(value.to_owned())))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<UniqueJson, A::Error> {
+                let mut values = Vec::new();
+                while let Some(UniqueJson(value)) = sequence.next_element()? {
+                    values.push(value);
+                }
+                Ok(UniqueJson(Value::Array(values)))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut object: A) -> Result<UniqueJson, A::Error> {
+                let mut values = serde_json::Map::new();
+                while let Some(key) = object.next_key::<String>()? {
+                    if values.contains_key(&key) {
+                        return Err(A::Error::custom("duplicate JSON object field"));
+                    }
+                    let UniqueJson(value) = object.next_value()?;
+                    values.insert(key, value);
+                }
+                Ok(UniqueJson(Value::Object(values)))
+            }
+        }
+        d.deserialize_any(UniqueVisitor)
+    }
+}
+
 /// Deliberately no connection IDs, names, endpoints or credentials in evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TunnelDependencies {
@@ -62,7 +131,7 @@ impl FileConnectionRepository {
             let _lock = existing_reference_read_lock(&repo.path)?;
             let file = open_delete_store_file(&repo.path).ok()??;
             let stamp = file.metadata().ok()?;
-            let value: serde_json::Value = serde_json::from_reader(&file).ok()?;
+            let value = read_unique_inspection_json(&file)?;
             // Missing arrays or a legacy/ambiguous alternate reference field
             // cannot prove that the authenticated Native profile scope is empty.
             if value.get("connections")?.as_array()?.iter().any(|row| row.get("tunnel_id").is_some()) {
@@ -87,6 +156,34 @@ mod tests {
         json!({"id": id, "name": "synthetic", "databaseType": "sqlite",
                "tunnelId": tunnel, "password": "not-a-real-secret",
                "passwordFormat": "invalid-encrypted-fixture"})
+    }
+
+    #[test]
+    fn duplicate_reference_fields_never_collapse_into_a_false_unused_snapshot() {
+        let fixture = tempfile::tempdir().unwrap();
+        let path = fixture.path().join("connections.json");
+        let repo = FileConnectionRepository::open(&path).unwrap();
+        let _lock = std::fs::File::create(path.with_added_extension("lock")).unwrap();
+        for raw in [
+            r#"{"connections":[{"id":"row","name":"Fixture","databaseType":"sqlite","tunnelId":"ticket"}],"connections":[]}"#,
+            r#"{"connections":[],"connections":[{"id":"row","name":"Fixture","databaseType":"sqlite","tunnelId":"ticket"}]}"#,
+            r#"{"connections":[{"id":"row","name":"Fixture","databaseType":"sqlite","tunnelId":"ticket","tunnelId":null}]}"#,
+            r#"{"connections":[{"id":"row","name":"Fixture","databaseType":"sqlite","tunnelId":null,"tunnelId":"ticket"}]}"#,
+            r#"{"connections":[{"id":"row","name":"Fixture","databaseType":"sqlite","id":"other"}]}"#,
+            r#"{"connections":[{"id":"row","name":"Fixture","databaseType":"sqlite","options":{"tunnelId":"ticket","tunnelId":null}}]}"#,
+            r#"{"connections":[],"connections":[]}"#,
+        ] {
+            std::fs::write(&path, raw).unwrap();
+            assert_eq!(repo.native_tunnel_dependencies("ticket"), TunnelDependencies::Unverified);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+        }
+    }
+
+    #[test]
+    fn private_inspection_parser_keeps_json_values_and_refuses_over_budget() {
+        let raw = br#"{"fixtures":[null,true,0,-8,1.25,"string",{"unique":"yes"}]}"#;
+        assert_eq!(read_unique_inspection_json(&raw[..]), serde_json::from_slice::<Value>(raw).ok());
+        assert!(read_unique_inspection_json(&vec![b' '; 4 * 1024 * 1024 + 1][..]).is_none());
     }
 
     #[test]
