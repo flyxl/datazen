@@ -4612,6 +4612,65 @@ fn connection_draft_record(
     })
 }
 
+/// Default for the ordinary New Connection form, which has no explicit pool
+/// size field. Do not call this for imported/edited configs or live resources.
+fn new_profile_pool_default(engine: &str, settings: &serde_json::Value) -> Option<u32> {
+    // Only these two linked canonical drivers have audited direct-pool
+    // consumers. Resource capabilities describe leased/fixed purposes, not
+    // the direct connect config knob; do not infer this from a pooled budget.
+    if !matches!(engine, "postgresql" | "mysql") {
+        return None;
+    }
+    settings
+        .get("execution")
+        .and_then(|execution| execution.get("connectionPoolSize"))
+        .or_else(|| settings.get("connectionPoolSize"))
+        .and_then(serde_json::Value::as_u64)
+        .filter(|size| (1..=100).contains(size))
+        .map(|size| size as u32)
+}
+
+#[cfg(test)]
+mod new_profile_pool_default_tests {
+    use super::{connection_draft_record, new_profile_pool_default};
+    use datazen_ui_api::ConnectionDraft;
+    use serde_json::json;
+
+    #[test]
+    fn canonical_pool_drivers_only_and_complete_integer_range() {
+        for engine in ["postgresql", "mysql"] {
+            for n in [1, 7, 10, 100] {
+                assert_eq!(new_profile_pool_default(engine, &json!({"connectionPoolSize": n})), Some(n));
+            }
+        }
+        for other in ["sqlite", "redis", "mariadb", "cloudberry", "unknown"] {
+            assert_eq!(new_profile_pool_default(other, &json!({"connectionPoolSize": 7})), None);
+        }
+        for value in [json!(0), json!(101), json!(1.5), json!(-1), json!("7"), json!(true), json!(null)] {
+            assert_eq!(new_profile_pool_default("postgresql", &json!({"connectionPoolSize": value})), None);
+        }
+    }
+
+    #[test]
+    fn canonical_document_precedence_and_unchanged_base_configs() {
+        assert_eq!(new_profile_pool_default("mysql", &json!({})), None);
+        assert_eq!(new_profile_pool_default("mysql", &json!({
+            "execution": {"connectionPoolSize": 8}, "connectionPoolSize": 19
+        })), Some(8));
+        assert_eq!(new_profile_pool_default("mysql", &json!({
+            "execution": {"connectionPoolSize": 0}, "connectionPoolSize": 19
+        })), None);
+        // Probes and any caller of the general constructor still use 10;
+        // only the ordinary New Connection save applies the preference.
+        let draft = ConnectionDraft {
+            engine: "mysql".into(), address: "fixture.invalid:3306".into(),
+            ..ConnectionDraft::default()
+        };
+        let config = connection_draft_record(&draft, "not-opened".into(), 30, false).unwrap();
+        assert_eq!(config.max_pool_size, 10);
+    }
+}
+
 fn effective_native_select_limit(
     settings: &serde_json::Value,
 ) -> datazen_ui_api::NativeSelectLimit {
@@ -4891,6 +4950,11 @@ impl LiveAdapter {
         }
         let mut config =
             connection_draft_record(draft, id, 30, self.connection_uses_file_path(engine))?;
+        if let Ok(settings) = self.settings_document.lock() {
+            if let Some(pool_size) = new_profile_pool_default(engine, &settings) {
+                config.max_pool_size = pool_size;
+            }
+        }
         if let Some(redis) = redis {
             native_kv::apply_connection_options(&mut config, redis)?;
         }
