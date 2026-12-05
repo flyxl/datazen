@@ -735,7 +735,27 @@ pub(super) fn left_view(
     let base = col().key("native-kv-search-pane")
         .w(if console { 248.0 } else { 310.0 }).h_full().min_h(0.0).gap(4.0);
     if search.mode == Mode::Key {
-        return base.child(controls.child(key_toggle)).child(key_view.min_h(0.0).shrink().grow(1.0));
+        let refresh = row().key("native-kv-key-refresh").w(28.0).h(28.0)
+            .center().radius(6.0).fill(theme.control_off)
+            .label("Refresh keys").help("Refresh keys").role("button").focusable(true)
+            .child(rune::icon(&crate::icons::ICON_REFRESH, 14.0).color(theme.text));
+        let refresh = if vm.can_refresh_keys() {
+            refresh.on_press(move |state: &mut AppState| {
+                if mounted_owner(state).as_ref() != Some(&owner) {
+                    return;
+                }
+                let request = state.native_kv.as_mut().and_then(|vm| {
+                    (vm.string_search.mode == Mode::Key).then(|| vm.refresh_keys()).flatten()
+                });
+                if let Some(request) = request {
+                    state.dispatch_kv(request);
+                }
+            })
+        } else {
+            refresh.disabled(true).focusable(false)
+        };
+        return base.child(controls.child(key_toggle).child(refresh))
+            .child(key_view.min_h(0.0).shrink().grow(1.0));
     }
     let keydown_owner = owner.clone();
     let edit_owner = owner.clone();
