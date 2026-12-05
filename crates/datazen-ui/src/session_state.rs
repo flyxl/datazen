@@ -64,6 +64,7 @@ impl AppState {
             self.close_native_object_search();
         }
         if self.active == Section::Workspace && section != Section::Workspace {
+            self.retire_query_read_only_flight();
             self.retire_kv_database_picker();
             self.cancel_query_editor_input();
         }
@@ -147,6 +148,7 @@ impl AppState {
         self.settings_return_section = Some(self.active);
         self.set_settings_section(subsection.unwrap_or("general"));
         if self.active == Section::Workspace {
+            self.retire_query_read_only_flight();
             self.cancel_query_editor_input();
         }
         self.retire_kv_database_picker();

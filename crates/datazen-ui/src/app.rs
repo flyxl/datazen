@@ -589,6 +589,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if state.active != Section::Settings || state.settings_section() != "logging" {
         dirty |= state.retire_native_startup_diagnostics();
     }
+    dirty |= state.settle_query_read_only_notice(tx);
     if state.active != Section::Workspace {
         return dirty;
     }
