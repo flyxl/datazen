@@ -162,6 +162,8 @@ pub(crate) struct DatabasePane {
     edit_notice: Option<String>,
     cursor: u64,
     started: bool,
+    scoped_scan_accepted: bool,
+    first_attach_scan: Option<u64>,
     keys: Vec<KvKey>,
     seen: BTreeSet<String>,
     scan_request: Option<u64>,
@@ -198,6 +200,8 @@ impl DatabasePane {
             edit_notice: None,
             cursor: 0,
             started: false,
+            scoped_scan_accepted: false,
+            first_attach_scan: None,
             keys: Vec::new(),
             seen: BTreeSet::new(),
             scan_request: None,
@@ -218,8 +222,21 @@ impl DatabasePane {
         }
     }
 
-    fn receive_page(&mut self, page: datazen_ui_api::native_kv::KvPage) {
-        self.create_typed_keys = page.writable && page.create_typed_keys;
+    fn receive_page(
+        &mut self,
+        page: datazen_ui_api::native_kv::KvPage,
+        request_db: Option<u32>,
+        replace_bootstrap: bool,
+    ) {
+        let exact_scope = request_db == Some(page.db_index);
+        self.scoped_scan_accepted |= exact_scope;
+        self.create_typed_keys = exact_scope && page.writable && page.create_typed_keys;
+        if replace_bootstrap {
+            // Replace only the list snapshot, not selections/editors. A jump
+            // from Overview may already have selected a key while SCAN ran.
+            self.keys.clear();
+            self.seen.clear();
+        }
         self.started = true;
         self.db_index = Some(page.db_index);
         self.cursor = page.cursor;
@@ -248,9 +265,10 @@ impl DatabasePane {
         match request.kind {
             KvReadKind::Scan { .. } if self.scan_request == Some(request.request_id) => {
                 self.scan_request = None;
+                let replace_bootstrap = self.first_attach_scan.take() == Some(request.request_id);
                 match result {
                     Ok(KvReply::Page(page)) if Some(page.db_index) == self.db_index => {
-                        self.receive_page(page);
+                        self.receive_page(page, request.db_index, replace_bootstrap);
                     }
                     Err(error) => self.scan_error = Some(error),
                     _ => self.scan_error = Some("Unexpected key list response.".into()),
@@ -468,7 +486,8 @@ impl KvWorkbench {
     fn activate_database(&mut self, db: u32, keep_previous: bool) -> Option<KvRead> {
         self.db_picker_open = false;
         self.set_overview_visible(false);
-        if !self.database_tabs.iter().any(|tab| tab.database == db) {
+        let first_attach = !self.database_tabs.iter().any(|tab| tab.database == db);
+        if first_attach {
             self.tab_sequence += 1;
             self.database_tabs.push(DatabaseTab {
                 database: db,
@@ -480,7 +499,15 @@ impl KvWorkbench {
                 .unwrap_or_else(|| DatabasePane::new(Some(db)));
             self.replace_database_pane(incoming, keep_previous);
         }
-        if self.pane.started {
+        if first_attach && self.writable && !self.cluster && self.pane.started
+            && !self.pane.scoped_scan_accepted && self.pane.scan_request.is_none()
+        {
+            // An Overview bootstrap page is not attached-DB authorization.
+            // Ask once on first attachment, even if its cached cursor is 0.
+            let request = self.scan_at(0);
+            self.pane.first_attach_scan = Some(request.request_id);
+            Some(request)
+        } else if self.pane.started {
             None
         } else {
             self.next_page()
@@ -598,15 +625,19 @@ impl KvWorkbench {
         {
             return None;
         }
+        Some(self.scan_at(self.cursor))
+    }
+
+    fn scan_at(&mut self, cursor: u64) -> KvRead {
         self.scan_error = None;
         let request = self.request(KvReadKind::Scan {
-            cursor: self.cursor,
+            cursor,
             pattern: self.pattern.clone(),
             key_type: self.key_type,
             persistent: self.persistent,
         });
         self.scan_request = Some(request.request_id);
-        Some(request)
+        request
     }
 
     fn can_refresh_keys(&self) -> bool {
@@ -660,6 +691,7 @@ impl KvWorkbench {
         self.groups = Default::default();
         self.string_view = hex::State::default();
         self.scan_request = None;
+        self.pane.first_attach_scan = None;
         self.detail_request = None;
         self.detail = None;
         self.detail_error = None;
@@ -802,6 +834,7 @@ impl KvWorkbench {
         match request.kind {
             KvReadKind::Scan { .. } if self.scan_request == Some(request.request_id) => {
                 self.scan_request = None;
+                let replace_bootstrap = self.pane.first_attach_scan.take() == Some(request.request_id);
                 match result {
                     Ok(KvReply::Page(page))
                         if request.db_index.is_none() || request.db_index == Some(page.db_index) =>
@@ -809,7 +842,7 @@ impl KvWorkbench {
                         self.writable = page.writable;
                         self.databases.clone_from(&page.databases);
                         self.cluster = page.cluster;
-                        self.pane.receive_page(page);
+                        self.pane.receive_page(page, request.db_index, replace_bootstrap);
                     }
                     Err(message) => self.scan_error = Some(message),
                     _ => self.scan_error = Some("Unexpected key list response.".into()),
@@ -1499,6 +1532,61 @@ mod database_tab_tests {
     }
 
     #[test]
+    fn writable_bootstrap_gets_one_exact_first_attach_scan_without_losing_jump() {
+        let mut vm = connected();
+        assert!(vm.pane.started && !vm.pane.scoped_scan_accepted);
+        assert!(!vm.pane.create_typed_keys);
+        vm.filter = TextEdit::new("unapplied draft");
+        vm.keys.push(KvKey { key: "stale bootstrap".into(), key_type: "string".into(), ttl: -1 });
+        vm.seen.insert("stale bootstrap".into());
+
+        let scan = vm.activate_database(0, true).expect("exact scan despite exhausted bootstrap");
+        assert_eq!(scan.db_index, Some(0));
+        assert!(matches!(scan.kind, KvReadKind::Scan { cursor: 0, .. }));
+        assert!(vm.activate_database(0, true).is_none());
+        assert_eq!(vm.keys[0].key, "stale bootstrap");
+        assert!(!vm.pane.create_typed_keys);
+
+        // Overview Big Keys / Recent uses select() after activating the tab.
+        let mut jump = vm.select("jumped key".into());
+        jump.kind = KvReadKind::OverviewDetail { key: "jumped key".into() };
+        let response = Ok(KvReply::Page(KvPage {
+            cursor: 3,
+            create_typed_keys: true,
+            keys: vec![KvKey { key: "new first page".into(), key_type: "hash".into(), ttl: -1 }],
+            truncated: false,
+            writable: true,
+            db_index: 0,
+            databases: vec![0, 2],
+            cluster: false,
+        }));
+        vm.receive(scan, response);
+        assert!(vm.pane.scoped_scan_accepted && vm.pane.create_typed_keys);
+        assert_eq!(vm.keys.iter().map(|k| k.key.as_str()).collect::<Vec<_>>(), vec!["new first page"]);
+        assert_eq!(vm.cursor, 3);
+        assert_eq!(vm.selected.as_deref(), Some("jumped key"));
+        assert_eq!(vm.detail_request, Some(jump.request_id));
+        assert_eq!(vm.filter.text, "unapplied draft");
+        assert!(vm.activate_database(0, true).is_none());
+        assert_eq!(vm.cursor, 3);
+    }
+
+    #[test]
+    fn first_attach_has_no_implicit_retry_on_negative_or_malformed_response() {
+        for outcome in [page(0), page(2), Err("denied".into())] {
+            let mut vm = connected();
+            let request = vm.activate_database(0, true).unwrap();
+            vm.receive(request, outcome);
+            assert!(!vm.pane.create_typed_keys);
+            assert!(vm.pane.first_attach_scan.is_none());
+            assert!(vm.activate_database(0, true).is_none());
+        }
+        let mut vm = connected();
+        vm.writable = false;
+        assert!(vm.activate_database(0, true).is_none());
+    }
+
+    #[test]
     fn resumed_live_lease_reads_first_open_panel_and_rejects_old_read() {
         let mut vm = connected();
         vm.activate_database(2, true);
@@ -1521,7 +1609,8 @@ mod database_tab_tests {
     fn database_tabs_deduplicate_and_restore_each_live_pane_before_closing() {
         let mut vm = connected();
         assert!(vm.database_tabs.is_empty());
-        assert!(vm.activate_database(0, true).is_none());
+        let first_scoped = vm.activate_database(0, true).expect("first attached DB0 scan");
+        vm.receive(first_scoped, page(0));
         let db0 = vm.database_tabs[0].id.clone();
         let read = vm.select("db0-key".into());
         vm.receive(read, Err("owned DB0 detail error".into()));
