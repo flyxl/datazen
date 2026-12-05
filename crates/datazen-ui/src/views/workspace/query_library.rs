@@ -106,8 +106,13 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     ] {
         let active = state.query_sidebar_shows(panel);
         let label = t(label_key(panel));
+        let key = trigger_key(panel);
+        let toggle = move |state: &mut AppState, _: &mut Tx| {
+            let Some(target) = dock(panel) else { return };
+            state.toggle_query_library_dock(target);
+        };
         let mut button = row()
-            .key(trigger_key(panel))
+            .key(key)
             .size(28.0, 28.0)
             .shrink()
             .center()
@@ -120,12 +125,9 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             .child(icon(glyph, 14.0)
                 .color(if active { theme.text } else { theme.text_secondary })
                 .a11y_hidden())
-            .on_press(move |state: &mut AppState| {
-                let Some(target) = dock(panel) else { return };
-                state.toggle_query_library_dock(target);
-            });
+            .on_press_tx(toggle);
         button = if active { button.fill(theme.control_off) } else { button.hover(theme.hover) };
-        group = group.child(button);
+        group = group.child(crate::ui::dialog::focused_enter(button, key.to_owned(), toggle));
     }
     group
 }
