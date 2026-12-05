@@ -490,6 +490,7 @@ fn the_panel_guards_narrow_the_union_and_the_result_read() {
     let edit = WorkflowPanel::Edit(WorkflowEditPanel {
         id: "edit-1".to_owned(),
         editing_id: Some("etl".to_owned()),
+        native_edit: None,
     });
     let history = WorkflowPanel::History(WorkflowHistoryPanel {
         id: "hist-1".to_owned(),
@@ -531,12 +532,14 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
     let editing = WorkflowPanel::Edit(WorkflowEditPanel {
         id: "edit-1".to_owned(),
         editing_id: Some("etl".to_owned()),
+        native_edit: None,
     });
     assert_eq!(panel_tab_label(&editing, &labels, "nightly"), "nightly");
     assert_eq!(panel_tab_label(&editing, &labels, ""), "Edit");
     let creating = WorkflowPanel::Edit(WorkflowEditPanel {
         id: "edit-2".to_owned(),
         editing_id: None,
+        native_edit: None,
     });
     assert_eq!(panel_tab_label(&creating, &labels, "nightly"), "Create");
 

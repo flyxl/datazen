@@ -1134,6 +1134,7 @@ pub struct LiveAdapter {
     tunnels: crate::live_tunnels::NativeTunnelFile,
     /// The workflow registry use case over the workflow file (N13).
     workflows: Arc<WorkflowRegistry>,
+    workflow_edit_store: Arc<crate::dashboards::FileWorkflowStore>,
     ai_profiles: crate::ai_profiles::NativeAiProfileStore,
     workflow_history: Arc<crate::workflow_run_history::FileWorkflowRunHistory>,
     /// The snippets' file store (T3): reads answer from the loaded file,
@@ -1347,7 +1348,7 @@ impl LiveAdapter {
             crate::dashboards::FileWorkflowStore::open(&data_dir.join("workflows.json"))
                 .expect("the workflow store opens"),
         );
-        let workflows = Arc::new(WorkflowRegistry::new(workflow_store, Vec::new()));
+        let workflows = Arc::new(WorkflowRegistry::new(workflow_store.clone(), Vec::new()));
         let workflow_history = Arc::new(crate::workflow_run_history::FileWorkflowRunHistory::open(
             &data_dir.join("workflow-run-history.json"),
         ));
@@ -2691,6 +2692,7 @@ impl LiveAdapter {
             wapp_listing: Default::default(),
             tunnels: crate::live_tunnels::NativeTunnelFile::new(data_dir),
             workflows,
+            workflow_edit_store: workflow_store,
             ai_profiles: crate::ai_profiles::NativeAiProfileStore::new(data_dir),
             workflow_history,
             snippets,
@@ -8744,6 +8746,24 @@ impl DesktopAdapter for LiveAdapter {
             landed += 1;
         }
         Ok(landed)
+    }
+
+    fn open_native_workflow_edit(&self, id: &str)
+        -> Result<datazen_ui_api::native_workflow_edit::Document, datazen_ui_api::native_workflow_edit::Error>
+    {
+        self.workflow_edit_store.native_edit_open(id)
+    }
+
+    fn preview_native_workflow_edit(&self, id: &str, revision: &str, input: datazen_ui_api::native_workflow_edit::Input)
+        -> Result<datazen_ui_api::native_workflow_edit::Document, datazen_ui_api::native_workflow_edit::Error>
+    {
+        self.workflow_edit_store.native_edit_preview(id, revision, input)
+    }
+
+    fn save_native_workflow_edit(&mut self, id: &str, revision: &str, input: datazen_ui_api::native_workflow_edit::Input)
+        -> Result<(), datazen_ui_api::native_workflow_edit::Error>
+    {
+        self.workflow_edit_store.native_edit_save(id, revision, input)
     }
 
     fn native_workflow_list(&self) -> Result<Vec<datazen_ui_api::WorkflowListItem>, String> {

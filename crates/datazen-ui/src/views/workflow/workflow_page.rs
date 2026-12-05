@@ -268,6 +268,8 @@ pub struct WorkflowEditPanel {
     pub id: String,
     /// `None` is React's create flow (an unsaved draft).
     pub editing_id: Option<String>,
+    /// Host-reviewed immutable saved target; absent only for Create or legacy.
+    pub native_edit: Option<datazen_ui_api::native_workflow_edit::Document>,
 }
 
 /// The history detail panel (React `HistoryDetailPanel`).
@@ -1106,7 +1108,14 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
             k.c.text_muted,
             {
                 let id = workflow.id.clone();
-                move |state: &mut AppState| state.edit_workflow_from_list(&id)
+                let saved_id = workflow.saved_id.clone();
+                move |state: &mut AppState| {
+                    if let Some(saved_id) = saved_id.as_deref() {
+                        state.edit_saved_workflow_from_list(saved_id);
+                    } else {
+                        state.edit_workflow_from_list(&id);
+                    }
+                }
             },
             k,
         ))
@@ -1903,6 +1912,10 @@ fn edit_pane(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
+    let original = edit.native_edit.as_ref();
+    let readonly = original.filter(|doc| doc.draft.is_none());
+    let saved_steps = original.and_then(|doc| doc.draft.as_ref())
+        .map_or(&[][..], |draft| draft.steps.as_slice());
     let visual = state.workflow_editor_mode == WorkflowEditorMode::Visual;
     let mut pane = col()
         .key("workflow-edit-panel")
@@ -1923,6 +1936,7 @@ fn edit_pane(
                     t("workflows.editor.visual"),
                     WorkflowEditorMode::Visual,
                     visual,
+                    readonly.is_none(),
                     &edit.id,
                     k,
                 ))
@@ -1931,6 +1945,7 @@ fn edit_pane(
                     t("workflows.editor.yaml"),
                     WorkflowEditorMode::Yaml,
                     !visual,
+                    readonly.is_none(),
                     &edit.id,
                     k,
                 )),
@@ -1950,11 +1965,21 @@ fn edit_pane(
                         state.workflow_form_slots(),
                     )
                     .editing_id(edit.editing_id.as_deref())
+                    .lock_saved_step_ids(saved_steps)
                     .variant(WorkflowFormVariant::Page)
                     .query_keys(owns_visual_query_step_keys, AppState::workflow_format_key, AppState::workflow_format_field_changed)
                     .show_action_bar(false)
                     .build_into_layer(state, dark, layer),
                 ),
+        );
+    } else if let Some(document) = readonly {
+        pane = pane.child(
+            col().key("workflow-edit-yaml-read-only").grow(1.0).min_h(0.0)
+                .padding(12.0).gap(8.0)
+                .child(text("This saved definition is available to view, but cannot be safely edited.")
+                    .key("workflow-edit-read-only-notice").font(k.ty.text_small).color(k.c.text_muted))
+                .child(col().grow(1.0).min_h(0.0).scroll_xy()
+                    .child(text(document.yaml.clone()).selectable(true).key("workflow-read-only-yaml"))),
         );
     } else {
         // The yaml mode's real editor: the document surface T200 mounts
@@ -1975,7 +2000,7 @@ fn edit_pane(
     // React's Save-disabled rule: the visual mode's draft validity (id, name,
     // steps, the multi-db database need); the yaml mode's parse is the
     // command's own.
-    let save_disabled = visual
+    let save_disabled = readonly.is_some() || visual
         && (state.workflow_draft.id_trimmed().is_empty()
             || state.workflow_draft.name_trimmed().is_empty()
             || state.workflow_draft.steps.is_empty()
@@ -1996,11 +2021,12 @@ fn mode_tab(
     label: &str,
     mode: WorkflowEditorMode,
     active: bool,
+    enabled: bool,
     owner: &str,
     k: &Kit,
 ) -> El {
     let owner = owner.to_owned();
-    row()
+    let button = row()
         .key(key)
         .shrink()
         .px(8.0)
@@ -2008,7 +2034,7 @@ fn mode_tab(
         .radius(k.radius.sm)
         .role("button")
         .label(label.to_owned())
-        .focusable(true)
+        .focusable(enabled)
         .fill(if active {
             k.alpha(k.c.bg_accent, 0.15)
         } else {
@@ -2024,8 +2050,9 @@ fn mode_tab(
                 .key(format!("{key}-text"))
                 .font(k.ty.text_xsmall)
                 .color(if active { k.c.text_accent } else { k.c.text_faint }),
-        )
-        .on_press(move |state: &mut AppState| state.set_workflow_editor_mode(mode))
+        );
+    if !enabled { return button; }
+    button.on_press(move |state: &mut AppState| state.set_workflow_editor_mode(mode))
         .on_key(move |state: &mut AppState, event, tx| {
             // Rune already presses focused buttons with Space; React's
             // mode buttons also activate with an unmodified Return.

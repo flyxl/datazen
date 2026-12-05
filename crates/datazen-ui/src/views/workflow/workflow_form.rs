@@ -617,6 +617,7 @@ pub enum WorkflowFormVariant {
 /// The workflow form.
 pub struct WorkflowForm<'a, S: 'static> {
     editing_id: Option<&'a str>,
+    saved_steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep],
     connections: &'a [WorkflowConnectionOption],
     variant: WorkflowFormVariant,
     show_action_bar: bool,
@@ -635,6 +636,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     ) -> Self {
         Self {
             editing_id: None,
+            saved_steps: &[],
             connections,
             variant: WorkflowFormVariant::Page,
             show_action_bar: true,
@@ -649,6 +651,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     /// header).
     pub fn editing_id(mut self, id: Option<&'a str>) -> Self {
         self.editing_id = id;
+        self
+    }
+
+    pub(super) fn lock_saved_step_ids(mut self, steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep]) -> Self {
+        self.saved_steps = steps;
         self
     }
 
@@ -1312,6 +1319,7 @@ fn step_card<S: 'static>(
     // step id input, `h-7 w-28`.
     head = head.child(
         TextField::new(format!("{key}-id"), &step.id)
+            .disabled(form.saved_steps.iter().any(|saved| saved.id == step.id.text))
             .height(28.0)
             .width(112.0)
             .placeholder("step_id")
