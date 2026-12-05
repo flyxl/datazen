@@ -7,8 +7,6 @@
 #[cfg(target_os = "linux")]
 mod first_run;
 #[cfg(target_os = "linux")]
-mod startup_diagnostics_disk;
-#[cfg(target_os = "linux")]
 mod startup_file_logging;
 
 use std::collections::BTreeMap;

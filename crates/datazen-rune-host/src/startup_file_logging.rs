@@ -1,5 +1,5 @@
 //! Adapter for the established-profile Native Linux GUI composition root.
-use crate::startup_diagnostics_disk::{DefaultProfile, ProfileAnchor, Publication, StartupEvent};
+use datazen_rune_host::startup_diagnostics_consent::{DefaultProfile, ProfileAnchor, Publication, StartupEvent};
 use std::{io::{self, Write}, path::Path};
 
 pub(super) fn before_profile_open(path: &Path, first_run: bool) -> Option<ProfileAnchor> {
@@ -55,6 +55,7 @@ pub(super) fn before_event_loop(candidate: Option<ProfileAnchor>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use datazen_rune_host::startup_diagnostics_consent::CONSENT_FILE;
     use std::{fs, os::unix::fs::{MetadataExt, PermissionsExt}};
 
     struct Fixture {
@@ -62,6 +63,7 @@ mod tests {
         base: std::path::PathBuf,
         store: std::path::PathBuf,
         settings: std::path::PathBuf,
+        consent: std::path::PathBuf,
         diagnostics: std::path::PathBuf,
     }
 
@@ -76,7 +78,8 @@ mod tests {
             let settings = root.join("settings.json");
             fs::write(&store, br#"{"connections":[]}"#).unwrap();
             fs::set_permissions(&store, fs::Permissions::from_mode(0o600)).unwrap();
-            Self { _dir: dir, base, store, settings, diagnostics: root.join("diagnostics-v1") }
+            Self { _dir: dir, base, store, settings, consent: root.join(CONSENT_FILE),
+                diagnostics: root.join("diagnostics-v1") }
         }
 
         fn before(&self, first_run: bool, args: &[&str], override_present: bool) -> Option<ProfileAnchor> {
@@ -90,15 +93,20 @@ mod tests {
             fs::write(&self.settings, document).unwrap();
             fs::set_permissions(&self.settings, fs::Permissions::from_mode(0o644)).unwrap();
         }
+
+        fn write_consent(&self, document: &[u8]) {
+            fs::write(&self.consent, document).unwrap();
+            fs::set_permissions(&self.consent, fs::Permissions::from_mode(0o600)).unwrap();
+        }
     }
 
-    const TRUE: &[u8] = br#"{"nativeStartupFileLogging":{"version":1,"enabled":true}}"#;
-    const FALSE: &[u8] = br#"{"nativeStartupFileLogging":{"version":1,"enabled":false}}"#;
+    const TRUE: &[u8] = br#"{"version":1,"enabled":true}"#;
+    const FALSE: &[u8] = br#"{"version":1,"enabled":false}"#;
 
     #[test]
     fn only_ordinary_existing_default_gui_launch_can_pass() {
         let f = Fixture::new();
-        f.write_settings(TRUE);
+        f.write_consent(TRUE);
         for args in [ &["--script", "synthetic.json"][..], &["--tree", "synthetic.json"], &["--window", "settings"],
             &["--replace-saved-passwords"], &["--redis-driver-fixture"],
             &["--mcp-server"], &["--export"], &["--unknown"], &[""], &["-h"] ] {
@@ -112,26 +120,29 @@ mod tests {
     }
 
     #[test]
-    fn not_enabled_and_bad_settings_are_silent_and_do_not_create_a_directory() {
+    fn absent_or_invalid_dedicated_consent_is_silent_even_with_legacy_opt_in() {
         let f = Fixture::new();
+        let legacy = br#"{"nativeStartupFileLogging":{"version":1,"enabled":true},"logLevel":"trace"}"#;
+        f.write_settings(legacy);
         assert_eq!(complete(f.before(false, &[], false)), Some(Publication::NotEnabled));
         for input in [FALSE, b"{", b"{}", br#"{"nativeStartupFileLogging":true}"#] {
-            f.write_settings(input);
+            f.write_consent(input);
             let result = complete(f.before(false, &[], false));
             assert_eq!(result, Some(Publication::NotEnabled));
             assert_eq!(advisory(result), None);
             assert!(!f.diagnostics.exists());
-            assert_eq!(fs::read(&f.settings).unwrap(), input);
+            assert_eq!(fs::read(&f.consent).unwrap(), input);
+            assert_eq!(fs::read(&f.settings).unwrap(), legacy);
         }
     }
 
     #[test]
     fn no_file_consent_is_taken_during_profile_probe() {
         let f = Fixture::new();
-        f.write_settings(TRUE);
+        f.write_consent(TRUE);
         let candidate = f.before(false, &[], false);
         assert!(candidate.is_some());
-        f.write_settings(FALSE);
+        f.write_consent(FALSE);
         assert_eq!(complete(candidate), Some(Publication::NotEnabled));
         assert!(!f.diagnostics.exists());
     }
@@ -139,7 +150,7 @@ mod tests {
     #[test]
     fn only_the_same_accepted_profile_and_pinned_level_can_produce_events() {
         let f = Fixture::new();
-        f.write_settings(TRUE);
+        f.write_consent(TRUE);
         let before = f.before(false, &[], false).unwrap();
         let replaced = f.base.join("other-store");
         fs::write(&replaced, br#"{"connections":[]}"#).unwrap();
@@ -149,18 +160,18 @@ mod tests {
         assert_eq!(stale, Some(Publication::UnverifiedProfile));
         assert_eq!(advisory(stale), None);
         assert!(!f.diagnostics.exists());
-        f.write_settings(br#"{"nativeStartupFileLogging":{"version":1,"enabled":true},"logLevel":"warn"}"#);
+        f.write_settings(br#"{"nativeStartupFileLogging":false,"logLevel":"warn"}"#);
         let filtered = complete(f.before(false, &[], false));
         assert_eq!(filtered, Some(Publication::Filtered));
         assert_eq!(advisory(filtered), None);
         assert!(!f.diagnostics.exists());
-        f.write_settings(br#"{"nativeStartupFileLogging":{"version":1,"enabled":true},"logLevel":"trace","other":"private synthetic marker"}"#);
+        f.write_settings(br#"{"nativeStartupFileLogging":false,"logLevel":"trace","other":"private synthetic marker"}"#);
         let result = complete(f.before(false, &[], false));
         assert_eq!(result, Some(Publication::Published));
         assert_eq!(advisory(result), None);
         assert_eq!(fs::read(f.diagnostics.join("startup-00.jsonl")).unwrap(),
             b"{\"v\":1,\"event\":\"opening_profile\"}\n{\"v\":1,\"event\":\"tray_initialized\"}\n{\"v\":1,\"event\":\"gui_starting\"}\n");
-        f.write_settings(br#"{"nativeStartupFileLogging":{"version":1,"enabled":true},"logLevel":false}"#);
+        f.write_settings(br#"{"logLevel":false}"#);
         assert_eq!(complete(f.before(false, &[], false)), Some(Publication::Published));
         assert_eq!(fs::read(f.diagnostics.join("startup-01.jsonl")).unwrap(),
             b"{\"v\":1,\"event\":\"gui_starting\"}\n");
@@ -169,7 +180,7 @@ mod tests {
     #[test]
     fn failed_enabled_state_has_fixed_advisory_without_artifact_path() {
         let f = Fixture::new();
-        f.write_settings(TRUE);
+        f.write_consent(TRUE);
         fs::create_dir(&f.diagnostics).unwrap();
         fs::set_permissions(&f.diagnostics, fs::Permissions::from_mode(0o755)).unwrap();
         let result = complete(f.before(false, &[], false));
