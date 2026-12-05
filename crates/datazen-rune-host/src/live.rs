@@ -6887,6 +6887,11 @@ impl DesktopAdapter for LiveAdapter {
         crate::settings::read_mcp_client_inventory(&self.data_dir)
     }
 
+    fn read_native_logging_level(&self) -> Option<Result<datazen_ui_api::types::LogLevel, ()>> {
+        Some(crate::settings::read_log_document(&self.data_dir)
+            .map(|document| crate::settings::log_level(&document)))
+    }
+
     fn native_log_level(&self) -> Option<datazen_ui_api::types::LogLevel> {
         let document = self.settings_document.lock().ok()?;
         Some(crate::settings::log_level(&document))

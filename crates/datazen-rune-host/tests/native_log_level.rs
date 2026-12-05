@@ -226,3 +226,27 @@ fn mounted_log_level_save_preserves_latest_peer_preference_and_restarts() {
     assert_value(&reopened, "Debug");
     assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), latest);
 }
+
+#[test]
+fn mounted_native_logging_unreadable_has_status_without_file_or_level_actions() {
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    for malformed in [b"{ broken".as_slice(), b"  ", b"[]"] {
+        fs::write(&path, malformed).unwrap();
+        let mut rt = runtime(profile.path());
+        page(&mut rt);
+        assert!(rt.find("settings-logging-unavailable").is_some());
+        for key in [TRIGGER, "settings-log-path-row", "settings-view-logs-button"] {
+            assert!(rt.find(key).is_none(), "{key} must not appear");
+        }
+        assert_eq!(fs::read(&path).unwrap(), malformed);
+        rt.state.set_settings_section("general");
+        fs::write(&path, br#"{"logLevel":"warn"}"#).unwrap();
+        rt.state.open_settings(Some("logging"));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        assert!(rt.find("settings-logging-unavailable").is_none());
+        assert_value(&rt, "Warn");
+        assert!(rt.find("settings-view-logs-button").is_none());
+    }
+}

@@ -263,6 +263,7 @@ pub struct SettingsContent<'a, S: 'static> {
     on_contribution_close: Option<Rc<dyn Fn(&mut S)>>,
     /// Native console logging exposes just the capability it implements.
     native_log_level: Option<(datazen_ui_api::types::LogLevel, Option<El>)>,
+    native_logging_unavailable: bool,
     on_open_log_dir: Option<Rc<dyn Fn(&mut S)>>,
     on_browse_log_path: Option<Rc<dyn Fn(&mut S)>>,
     // the text input lenses (over the host's state)
@@ -314,6 +315,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             on_contribution_toggle: None,
             on_contribution_close: None,
             native_log_level: None,
+            native_logging_unavailable: false,
             on_open_log_dir: None,
             on_browse_log_path: None,
             pool_size_edit: None,
@@ -1678,6 +1680,11 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         self
     }
 
+    pub(crate) fn native_logging_unavailable(mut self) -> Self {
+        self.native_logging_unavailable = true;
+        self
+    }
+
     /// The logging section.
     fn logging_section(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let mirror = &self.state.mirror;
@@ -1690,12 +1697,18 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 layer,
                 "settings-logging-title".to_owned(),
                 t("settings.logging"),
-                Some(t(if self.native_log_level.is_some() {
+                Some(t(if self.native_log_level.is_some() || self.native_logging_unavailable {
                     "settings.nativeLogRestartNote"
                 } else {
                     "settings.logRestartNote"
                 })),
             ));
+
+        if self.native_logging_unavailable {
+            return body.child(text(t("settings.nativeLogSettingsUnavailable"))
+                .key("settings-logging-unavailable").role("status").wrap()
+                .color(k.c.text_muted));
+        }
 
         // The log level select (the labels are the capitalized
         // spellings, never translated).
