@@ -3,7 +3,11 @@ use crate::state_def::AppState;
 use crate::types::{QuerySidebarPanel, Section};
 use crate::views::query::query_sidebar_section::HistoryScope;
 use rune::TextEdit;
-use datazen_ui_api::{AdapterJob, QueryHistorySnapshot, TabKind};
+use datazen_ui_api::{
+    AdapterJob, QueryHistorySnapshot, TabKind, ToolbarQueryHistoryEntry,
+    ToolbarQueryHistoryScope, ToolbarQueryHistorySearchError, ToolbarQueryHistorySearchPage,
+    ToolbarQueryHistorySearchRequest, TOOLBAR_QUERY_HISTORY_SEARCH_MAX_BYTES,
+};
 
 #[derive(Default)]
 pub(crate) struct QueryHistoryState {
@@ -14,6 +18,26 @@ pub(crate) struct QueryHistoryState {
     pub scope: HistoryScope,
     pub search: TextEdit,
     pub result: Option<Result<QueryHistorySnapshot, String>>,
+    toolbar: ToolbarSearch,
+}
+
+type SearchResult = Result<ToolbarQueryHistorySearchPage, ToolbarQueryHistorySearchError>;
+
+#[derive(Default)]
+struct ToolbarSearch {
+    opted_in: bool,
+    initial_scope: HistoryScope,
+    initial_text: String,
+    lease: Option<SearchLease>,
+    due: Option<f64>,
+    response: Option<SearchResult>,
+}
+
+struct SearchLease {
+    editor: crate::query_editor_tabs::QueryEditorViewport,
+    session: Option<u32>,
+    attachment: Option<String>,
+    request: ToolbarQueryHistorySearchRequest,
 }
 
 pub(crate) struct HistoryMenu {
@@ -26,8 +50,12 @@ pub(crate) struct HistoryMenu {
 
 impl AppState {
     pub(crate) fn history_record_sql(&self, id: &str) -> Option<&str> {
-        let page = self.query_history.result.as_ref()?.as_ref().ok()?;
-        let mut rows = page.entries.iter().map(|row| &row.record).filter(|row| row.id == id);
+        let entries: &[ToolbarQueryHistoryEntry] = if self.uses_toolbar_history_search() {
+            &self.current_toolbar_history_search()?.as_ref().ok()?.entries
+        } else {
+            &self.query_history.result.as_ref()?.as_ref().ok()?.entries
+        };
+        let mut rows = entries.iter().map(|row| &row.record).filter(|row| row.id == id);
         let first = rows.next()?;
         (!id.is_empty() && rows.next().is_none()).then_some(first.sql.as_str())
     }
@@ -94,16 +122,26 @@ impl AppState {
 }
 impl QueryHistoryState {
     pub fn reset(&mut self) {
+        self.invalidate_projection();
+        self.toolbar.opted_in = false;
+        self.toolbar.initial_scope = self.scope;
+        self.toolbar.initial_text.clone_from(&self.search.text);
+    }
+
+    fn invalidate_projection(&mut self) {
         self.generation = self.generation.wrapping_add(1);
+        self.toolbar.lease = None;
+        self.toolbar.due = None;
+        self.toolbar.response = None;
         self.pending = false;
         self.row_menu = None;
         self.result = None;
     }
 
     pub fn reset_context(&mut self) {
-        self.reset();
         self.scope = HistoryScope::Current;
         self.search.clear();
+        self.reset();
     }
 
     pub fn deliver(&mut self, generation: u32, result: Result<QueryHistorySnapshot, String>) {
@@ -318,7 +356,12 @@ impl AppState {
         if !self.query_sidebar_shows(QuerySidebarPanel::History) {
             return;
         }
-        self.query_history.reset();
+        let use_search = self.uses_toolbar_history_search();
+        self.query_history.invalidate_projection();
+        if use_search {
+            self.query_history.toolbar.opted_in = true;
+            return; // The poll scheduler captures the exact selected owner.
+        }
         let Some(connection_id) = self.desktop_connection.clone() else {
             return;
         };
@@ -333,9 +376,173 @@ impl AppState {
     }
 }
 
+impl AppState {
+    pub(crate) fn uses_toolbar_history_search(&self) -> bool {
+        let h = &self.query_history;
+        h.toolbar.opted_in || h.scope != h.toolbar.initial_scope
+            || h.search.text != h.toolbar.initial_text
+    }
+
+    fn live_toolbar_history_lease(&self) -> Option<SearchLease> {
+        if !self.session_open() || !self.query_sidebar_shows(QuerySidebarPanel::History)
+            || self.database_row_er_foreground()
+        {
+            return None;
+        }
+        let editor = self.query_editor_viewport().filter(|editor| editor.owns_current_query(self))?;
+        let connection_id = self.desktop_connection.clone()?;
+        let attachment = self.desktop.native_navigator_objects_attachment()
+            .filter(|a| a.connection == connection_id);
+        let selected_database = self.query_database_selection()
+            .and_then(|(_, context)| (context.current.connection_id == connection_id)
+                .then_some(context.current.database))
+            .or_else(|| attachment.as_ref().and_then(|a| a.default_database.clone()));
+        let scope = match self.query_history.scope {
+            HistoryScope::Current => ToolbarQueryHistoryScope::Current,
+            HistoryScope::All => ToolbarQueryHistoryScope::All,
+        };
+        Some(SearchLease {
+            editor,
+            session: attachment.as_ref().map(|a| a.generation)
+                .or(self.navigator_value_search_session_generation),
+            attachment: attachment.map(|a| a.attachment_token),
+            request: ToolbarQueryHistorySearchRequest {
+                connection_id, scope, selected_database,
+                search: self.query_history.search.text.clone(),
+            },
+        })
+    }
+
+    fn matches_toolbar_history_lease(&self, saved: &SearchLease, live: &SearchLease) -> bool {
+        saved.editor.owns_current_query(self) && saved.session == live.session
+            && saved.attachment == live.attachment && saved.request == live.request
+    }
+
+    pub(crate) fn current_toolbar_history_search(&self) -> Option<&SearchResult> {
+        let toolbar = &self.query_history.toolbar;
+        let saved = toolbar.lease.as_ref()?;
+        let live = self.live_toolbar_history_lease()?;
+        self.matches_toolbar_history_lease(saved, &live).then_some(toolbar.response.as_ref()?)
+    }
+
+    pub(crate) fn tick_toolbar_history_search(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        if !self.uses_toolbar_history_search()
+            || !self.query_sidebar_shows(QuerySidebarPanel::History)
+        {
+            return false;
+        }
+        let Some(live) = self.live_toolbar_history_lease() else {
+            let h = &mut self.query_history;
+            if h.toolbar.lease.is_some() {
+                h.invalidate_projection();
+                return true;
+            }
+            return false;
+        };
+        let same = self.query_history.toolbar.lease.as_ref()
+            .is_some_and(|saved| self.matches_toolbar_history_lease(saved, &live));
+        let h = &mut self.query_history;
+        let dirty = !same;
+        if !same {
+            h.invalidate_projection();
+            h.toolbar.opted_in = true;
+            h.toolbar.lease = Some(live);
+            h.toolbar.due = Some(now + 0.15);
+        }
+        if h.search.is_composing() {
+            // Key handling preserves the existing TextEdit, including its IME.
+            // A commit or cancel causes the next input-driven poll.
+            if h.pending {
+                tx.wake_after(std::time::Duration::from_millis(40));
+            }
+            return dirty;
+        }
+        if let Some(due) = h.toolbar.due {
+            if now < due {
+                tx.wake_at(due);
+                return dirty;
+            }
+            h.toolbar.due = None;
+            let request = h.toolbar.lease.as_ref().expect("scheduled search owns a lease").request.clone();
+            if request.search.len() <= TOOLBAR_QUERY_HISTORY_SEARCH_MAX_BYTES {
+                h.pending = self.desktop.begin_job(AdapterJob::SearchToolbarQueryHistory {
+                    generation: h.generation, request,
+                });
+                if !h.pending {
+                    h.toolbar.response = Some(Err(ToolbarQueryHistorySearchError::Unavailable));
+                }
+            } else {
+                h.toolbar.response = Some(Err(ToolbarQueryHistorySearchError::InvalidSearch));
+            }
+            if h.pending {
+                tx.wake_after(std::time::Duration::from_millis(40));
+            }
+            return true;
+        }
+        if h.pending {
+            tx.wake_after(std::time::Duration::from_millis(40));
+        }
+        dirty
+    }
+
+    pub(crate) fn deliver_toolbar_history_search(&mut self, generation: u32, result: SearchResult) {
+        let Some(live) = self.live_toolbar_history_lease() else { return; };
+        let h = &self.query_history;
+        if !h.pending || h.generation != generation
+            || !h.toolbar.lease.as_ref().is_some_and(|saved| self.matches_toolbar_history_lease(saved, &live))
+        {
+            return;
+        }
+        self.query_history.pending = false;
+        self.query_history.toolbar.response = Some(result);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toolbar_search_rejects_old_generation_and_old_live_text_before_poll() {
+        use datazen_ui_api::{ToolbarQueryHistoryEffectiveScope, WorkspaceApi};
+
+        let mut s = AppState::default();
+        s.workspace.connect("local").unwrap();
+        s.desktop_connection = Some("history-owner".into());
+        s.open_query_tab("Query").unwrap();
+        s.select_query_sidebar(QuerySidebarPanel::History);
+        assert!(!s.uses_toolbar_history_search());
+        s.query_history.search.text = "older".into();
+        let mut tx = rune::Tx::default();
+        assert!(s.tick_toolbar_history_search(1.0, &mut tx));
+        assert!(s.query_history.toolbar.due.is_some());
+        assert!(!s.query_history.pending); // Not before the debounce deadline.
+        s.query_history.toolbar.due = None;
+        s.query_history.pending = true;
+        let generation = s.query_history.generation;
+        let result = || Ok(ToolbarQueryHistorySearchPage {
+            effective_scope: ToolbarQueryHistoryEffectiveScope::All,
+            groups: vec![], connection_total: 0, matched_total: 0, entries: vec![],
+        });
+        s.deliver_toolbar_history_search(generation.wrapping_sub(1), result());
+        assert!(s.query_history.pending);
+        s.query_history.search.text = "newer".into();
+        s.deliver_toolbar_history_search(generation, result());
+        assert!(s.query_history.pending);
+        assert!(s.current_toolbar_history_search().is_none());
+        assert!(s.tick_toolbar_history_search(1.1, &mut tx));
+        assert_ne!(s.query_history.generation, generation);
+        s.query_history.toolbar.due = None;
+        s.query_history.pending = true;
+        s.deliver_toolbar_history_search(s.query_history.generation, result());
+        assert!(!s.query_history.pending);
+        assert!(s.current_toolbar_history_search().is_some());
+        s.query_history.search.clear();
+        assert!(s.uses_toolbar_history_search()); // Clearing is still full range.
+        assert!(s.current_toolbar_history_search().is_none());
+        s.close_query_sidebar();
+        assert!(!s.uses_toolbar_history_search());
+    }
 
     #[test]
     fn toolbar_history_applies_one_undo_to_exact_live_draft() {

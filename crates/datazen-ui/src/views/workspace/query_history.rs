@@ -2,10 +2,12 @@
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::support::formatters::{format_last_connected, parse_zoned_instant};
-use datazen_ui_api::ToolbarQueryHistoryEntry;
+use datazen_ui_api::{
+    ToolbarQueryHistoryEffectiveScope, ToolbarQueryHistoryEntry, ToolbarQueryHistorySearchError,
+};
 use crate::views::query::query_sidebar_section::{
     history::{group_history, scope_row, search_row},
-    HistoryEntryVm, HistoryScope, QuerySidebarAction, QuerySidebarActionFn, SearchEditFn,
+    HistoryEntryVm, HistoryScope, HistorySection, QuerySidebarAction, QuerySidebarActionFn, SearchEditFn,
     SidebarSectionVm,
 };
 use rune::tok::{self, type_};
@@ -56,170 +58,194 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         Some(search),
         dark,
     )).child(scope_row(&vm, &action, dark));
-    if state.query_history.pending {
-        return panel.child(notice(
-            "query-history-loading",
-            t("query.historyLoading").to_owned(),
-        ));
-    }
-    match &state.query_history.result {
-        Some(Err(error)) => panel.child(notice("query-history-error", error.clone())),
-        Some(Ok(history)) if !history.entries.is_empty() => {
+    let as_vm = |entry: &ToolbarQueryHistoryEntry| HistoryEntryVm {
+        id: entry.record.id.clone(),
+        sql: entry.record.sql.clone(),
+        database: entry.record.database.clone(),
+        success: entry.record.success,
+        executed_at: entry.record.executed_at.clone(),
+        execution_time_ms: entry.execution_time_ms,
+        rows_affected: entry.rows_affected,
+    };
+    let (entries, sections, total, current, fallback) =
+        if state.uses_toolbar_history_search() {
+            let Some(response) = state.current_toolbar_history_search() else {
+                return panel.child(notice("query-history-loading", t("query.historyLoading").to_owned()));
+            };
+            let page = match response {
+                Ok(page) => page,
+                Err(error) => {
+                    let key = match error {
+                        ToolbarQueryHistorySearchError::SessionChanged => "query.historyOpenConnectionUnavailable",
+                        ToolbarQueryHistorySearchError::InvalidSearch
+                        | ToolbarQueryHistorySearchError::Unavailable => "query.historyLoadFailed",
+                    };
+                    return panel.child(notice("query-history-error", t(key).to_owned()));
+                }
+            };
+            if page.connection_total == 0 {
+                return panel.child(notice("query-history-empty", t("query.noHistory").to_owned()));
+            }
+            let (sections, current, fallback) = match &page.effective_scope {
+                ToolbarQueryHistoryEffectiveScope::Current(database) => (
+                    vec![HistorySection { key: "current".into(), label: None,
+                        items: page.entries.iter().map(as_vm).collect() }],
+                    Some(database.clone()), false,
+                ),
+                ToolbarQueryHistoryEffectiveScope::All | ToolbarQueryHistoryEffectiveScope::AllBecauseCurrentAbsent => {
+                    // The worker already applied scope and search across the full
+                    // connection. Group only the returned entries in host order.
+                    let sections = page.groups.iter().enumerate().map(|(index, group)| HistorySection {
+                        key: format!("searched-{index}"),
+                        label: Some(group.database.as_deref().unwrap_or_else(|| t("query.historyUnknownDb")).to_owned()),
+                        items: page.entries.iter()
+                            .filter(|entry| entry.record.database == group.database)
+                            .map(as_vm).collect(),
+                    }).collect();
+                    (sections, None, matches!(&page.effective_scope, ToolbarQueryHistoryEffectiveScope::AllBecauseCurrentAbsent))
+                }
+            };
+            (&page.entries, sections, page.matched_total, current, fallback)
+        } else {
+            if state.query_history.pending {
+                return panel.child(notice("query-history-loading", t("query.historyLoading").to_owned()));
+            }
+            let history = match &state.query_history.result {
+                Some(Ok(history)) if !history.entries.is_empty() => history,
+                Some(Err(error)) => return panel.child(notice("query-history-error", error.clone())),
+                _ => return panel.child(notice("query-history-empty", t("query.noHistory").to_owned())),
+            };
             vm.selected_database = state.query_database_selection()
                 .map(|(_, context)| context.current.database)
                 .or_else(|| history.current_database.clone());
-            vm.history = history
-                .entries
-                .iter()
-                .map(|entry| HistoryEntryVm {
-                    id: entry.record.id.clone(),
-                    sql: entry.record.sql.clone(),
-                    database: entry.record.database.clone(),
-                    success: entry.record.success,
-                    executed_at: entry.record.executed_at.clone(),
-                    execution_time_ms: entry.execution_time_ms,
-                    rows_affected: entry.rows_affected,
-                })
-                .collect();
+            vm.history = history.entries.iter().map(as_vm).collect();
             let groups = group_history(&vm.history, t("query.historyUnknownDb"));
-            let sections = vm.sections(&groups);
-            if vm.scope_fallback(&groups) {
-                panel = panel.child(notice(
-                    "history-scope-fallback-hint",
-                    t("query.historyScopeFallbackHint").to_owned(),
-                ));
-            }
-            let with_truncation_notice = |panel: El| {
-                let shown = history.entries.len();
-                if history.total > shown as u64 {
-                    panel.child(notice(
-                        "query-history-truncated",
-                        t("query.historyShowingOf")
-                            .replace("{shown}", &shown.to_string())
-                            .replace("{total}", &history.total.to_string()),
-                    ))
-                } else {
-                    panel
-                }
-            };
-            if sections.iter().all(|section| section.items.is_empty()) {
-                return with_truncation_notice(panel).child(notice(
-                    "query-no-history-match",
-                    t("query.noHistoryMatch").to_owned(),
-                ));
-            }
-            if vm.history_scope == HistoryScope::Current && !vm.scope_fallback(&groups) {
-                if let Some(database) = vm.selected_database.as_deref() {
-                    panel = panel.child(notice(
-                        "history-current-db",
-                        format!("{}: {database}", t("query.database")),
-                    ));
-                }
-            }
-            let indexed = history
-                .entries
-                .iter()
-                .enumerate()
-                .map(|(index, entry)| (entry.record.id.as_str(), (index, entry)))
-                .collect::<HashMap<_, _>>();
-            let mut list = col()
-                .key("query-history-list")
-                .w_full()
-                .grow(1.0)
-                .gap(4.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                });
-            for (index, section) in sections
-                .into_iter()
-                .filter(|section| !section.items.is_empty())
-                .enumerate()
-            {
-                let mut group = col()
-                    .key(format!("history-group-{index}"))
-                    .w_full()
-                    .gap(4.0);
-                if let Some(label) = section.label {
-                    group = group.child(notice("history-group-label", label));
-                }
-                for vm_entry in section.items {
-                    let Some(&(index, toolbar_entry)) = indexed.get(vm_entry.id.as_str()) else {
-                        continue;
-                    };
-                    let entry = &toolbar_entry.record;
-                    let preview = entry.sql.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let (status_key, status) = if entry.success {
-                        ("query-history-success", t("query.historyStatusSuccess"))
-                    } else {
-                        ("query-history-failure", t("query.historyStatusFailed"))
-                    };
-                    let mut card = col()
-                        .key(format!("query-history-entry-{index}"))
-                        .role("button")
-                        .focusable(true)
-                        .label(entry.sql.clone())
-                        .w_full()
-                        .px(6.0)
-                        .py(4.0)
-                        .radius(6.0)
-                        .fill(theme.bg)
-                        .child(
-                            row().w_full().child(
-                                text(preview)
-                                    .key(format!("query-history-sql-{index}"))
-                                    .font(type_::LABEL)
-                                    .color(theme.text)
-                                    .w_full()
-                                    .truncate(),
-                            ),
-                        )
-                        .child(
-                            row().w_full().min_w(0.0).gap(8.0)
-                                .child(text(status).key(status_key).font(type_::LABEL)
-                                    .color(theme.text_secondary))
-                                .child(text(toolbar_metadata(toolbar_entry))
-                                    .key(format!("query-history-meta-{index}"))
-                                    .font(type_::LABEL).color(theme.text_secondary)
-                                    .min_w(0.0).grow(1.0).wrap()),
-                        );
-                    if let (Some(owner), Some(connection)) =
-                        (state.query_editor_viewport(), state.desktop_connection.clone())
-                    {
-                        let id = entry.id.clone();
-                        let generation = state.query_history.generation;
-                        let (primary_owner, primary_connection, primary_id) =
-                            (owner.clone(), connection.clone(), id.clone());
-                        card = card.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            s.apply_toolbar_history(
-                                &primary_owner, &primary_connection, generation, &primary_id, tx,
-                            );
-                        }).on_secondary_press(move |s: &mut AppState, point, _| {
-                            let request = HistoryMenu {
-                                owner: owner.clone(), connection: connection.clone(),
-                                generation, id: id.clone(), point,
-                            };
-                            if s.owns_history_row(&request) {
-                                s.dismiss_query_point_menus();
-                                s.set_query_snippet_menu_owner(None);
-                                s.query_history.row_epoch = s.query_history.row_epoch.wrapping_add(1);
-                                s.query_history.row_menu = Some(request);
-                            }
-                        });
-                    }
-                    if let Some(error) = &entry.error_message {
-                        card = card.child(notice("query-history-entry-error", error.clone()));
-                    }
-                    group = group.child(card);
-                }
-                list = list.child(group);
-            }
-            with_truncation_notice(panel).child(list)
-        }
-        _ => panel.child(notice(
-            "query-history-empty",
-            t("query.noHistory").to_owned(),
-        )),
+            let fallback = vm.scope_fallback(&groups);
+            let current = if vm.history_scope == HistoryScope::Current && !fallback {
+                vm.selected_database.clone()
+            } else { None };
+            (&history.entries, vm.sections(&groups), history.total, current, fallback)
+        };
+    if fallback {
+        panel = panel.child(notice(
+            "history-scope-fallback-hint", t("query.historyScopeFallbackHint").to_owned(),
+        ));
     }
+    let with_truncation_notice = |panel: El| {
+        let shown = entries.len();
+        if total > shown as u64 {
+            panel.child(notice(
+                "query-history-truncated",
+                t("query.historyShowingOf").replace("{shown}", &shown.to_string())
+                    .replace("{total}", &total.to_string()),
+            ))
+        } else { panel }
+    };
+    if sections.iter().all(|section| section.items.is_empty()) {
+        return with_truncation_notice(panel).child(notice(
+            "query-no-history-match", t("query.noHistoryMatch").to_owned(),
+        ));
+    }
+    if let Some(database) = current {
+        panel = panel.child(notice("history-current-db", format!("{}: {database}", t("query.database"))));
+    }
+    let indexed = entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| (entry.record.id.as_str(), (index, entry)))
+        .collect::<HashMap<_, _>>();
+    let mut list = col()
+        .key("query-history-list")
+        .w_full()
+        .grow(1.0)
+        .gap(4.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
+    for (index, section) in sections
+        .into_iter()
+        .filter(|section| !section.items.is_empty())
+        .enumerate()
+    {
+        let mut group = col()
+            .key(format!("history-group-{index}"))
+            .w_full()
+            .gap(4.0);
+        if let Some(label) = section.label {
+            group = group.child(notice("history-group-label", label));
+        }
+        for vm_entry in section.items {
+            let Some(&(index, toolbar_entry)) = indexed.get(vm_entry.id.as_str()) else {
+                continue;
+            };
+            let entry = &toolbar_entry.record;
+            let preview = entry.sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            let (status_key, status) = if entry.success {
+                ("query-history-success", t("query.historyStatusSuccess"))
+            } else {
+                ("query-history-failure", t("query.historyStatusFailed"))
+            };
+            let mut card = col()
+                .key(format!("query-history-entry-{index}"))
+                .role("button")
+                .focusable(true)
+                .label(entry.sql.clone())
+                .w_full()
+                .px(6.0)
+                .py(4.0)
+                .radius(6.0)
+                .fill(theme.bg)
+                .child(
+                    row().w_full().child(
+                        text(preview)
+                            .key(format!("query-history-sql-{index}"))
+                            .font(type_::LABEL)
+                            .color(theme.text)
+                            .w_full()
+                            .truncate(),
+                    ),
+                )
+                .child(
+                    row().w_full().min_w(0.0).gap(8.0)
+                        .child(text(status).key(status_key).font(type_::LABEL)
+                            .color(theme.text_secondary))
+                        .child(text(toolbar_metadata(toolbar_entry))
+                            .key(format!("query-history-meta-{index}"))
+                            .font(type_::LABEL).color(theme.text_secondary)
+                            .min_w(0.0).grow(1.0).wrap()),
+                );
+            if let (Some(owner), Some(connection)) =
+                (state.query_editor_viewport(), state.desktop_connection.clone())
+            {
+                let id = entry.id.clone();
+                let generation = state.query_history.generation;
+                let (primary_owner, primary_connection, primary_id) =
+                    (owner.clone(), connection.clone(), id.clone());
+                card = card.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.apply_toolbar_history(
+                        &primary_owner, &primary_connection, generation, &primary_id, tx,
+                    );
+                }).on_secondary_press(move |s: &mut AppState, point, _| {
+                    let request = HistoryMenu {
+                        owner: owner.clone(), connection: connection.clone(),
+                        generation, id: id.clone(), point,
+                    };
+                    if s.owns_history_row(&request) {
+                        s.dismiss_query_point_menus();
+                        s.set_query_snippet_menu_owner(None);
+                        s.query_history.row_epoch = s.query_history.row_epoch.wrapping_add(1);
+                        s.query_history.row_menu = Some(request);
+                    }
+                });
+            }
+            if let Some(error) = &entry.error_message {
+                card = card.child(notice("query-history-entry-error", error.clone()));
+            }
+            group = group.child(card);
+        }
+        list = list.child(group);
+    }
+    with_truncation_notice(panel).child(list)
 }
 
 /// Look up the clicked database identity at dispatch; never use the list index or display text.

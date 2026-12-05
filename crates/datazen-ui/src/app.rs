@@ -498,6 +498,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // generations were dropped inside `deliver_host_job`.
     dirty |= state.retire_alias_columns(tx.focused() == Some("sql-editor-scroll"));
     dirty |= state.poll_table_time_display(now, tx);
+    dirty |= state.tick_toolbar_history_search(now, tx);
     for delivery in state.desktop.poll_jobs() {
         crate::views::workspace::native_query_export::refocus_failed_export(state, &delivery, tx);
         state.deliver_host_job(delivery);
