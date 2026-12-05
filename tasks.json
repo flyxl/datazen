@@ -56,15 +56,25 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 31,
+    "partial": 30,
     "unverified": 63,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 38
+    "passed": 39
   },
   "scopedEvidence": {
+    "linux-8c3fa32-workflow-archived-stage-results-light": {
+      "exactTask": "WF.results.remaining",
+      "statusScope": "linux_native_light_archived_workflow_results_only",
+      "candidateProductCommit": "8c3fa3208e44c8b5e0c21c422c87224630a1777d",
+      "referenceReactCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "linuxStockELFSHA256": "75ba3feaf602fa86e09e2a650cf1c34957a2cfe849d1f71fa68f6c5e151f6489",
+      "environment": "Cloud Linux 默认 Basic 与固定 React 实际应用，浅色 960/1440，隔离合成历史归档。",
+      "verification": "真实归档中完成空、错误、失败、跳过及超时的状态对照；空结果不显示表格。表头纵向固定、横向与数据对齐，可滚到第 40 行和第 9 列。结果操作栏紧凑，真实 CSV 控件可聚焦但未导出。关闭非最后一项保留其余项；关闭最后一项返回 History，Tab 与 Shift+Tab 路径已复核。",
+      "scope": "去除外层窗口差异后约 2 像素的位置差异不改变结构。此证据仅关闭归档结果显示；无工作流执行或状态写入，不覆盖 WF.results 与 WF.editor 的实时调度或执行。"
+    },
     "linux-904499-r05-connection-new-frame-light-scoped": {
       "exactTask": "R05",
       "statusScope": "linux_native_light_scoped_actual_desktop",
@@ -16054,9 +16064,10 @@
         "packages/frontend/src/windows/workflow/WorkflowPage.tsx"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
+        "linux-8c3fa32-workflow-archived-stage-results-light",
         "linux-tools-workflow-followup",
         "workflow-independent-history-scroll-published",
         "linux-workflow-empty-general-version-d97d-published",
@@ -16077,7 +16088,7 @@
           "scope": "Cloud Linux 浅色，验收实际 Workflow History 中含步骤的隔离合成归档，与 React 对照验证结果布局、状态和交互；不执行工作流、连接数据库或重复验收已有零步骤证据。"
         }
       },
-      "workStatus": "处理中"
+      "workStatus": "已完成"
     },
     {
       "id": "PRO.coverage",
