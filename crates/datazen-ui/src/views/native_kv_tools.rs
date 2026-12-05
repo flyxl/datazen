@@ -195,7 +195,8 @@ impl ToolPanel {
             return None;
         }
         let ticket = self.delete_review.take()?;
-        let confirmation = std::mem::replace(&mut self.delete_confirmation, TextEdit::new("")).text;
+        let confirmation = std::mem::take(&mut self.delete_confirmation.text);
+        self.delete_confirmation = TextEdit::new("");
         Some(KvTool::DeleteMarked { keys: ticket.scope.keys, confirmation })
     }
 
