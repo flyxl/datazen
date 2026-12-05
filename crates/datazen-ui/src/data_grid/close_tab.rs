@@ -1,4 +1,4 @@
-//! Narrow keyboard close eligibility for an ordinary read-only Data sheet.
+//! Narrow keyboard close eligibility for an ordinary Data sheet.
 //! The close target is the tab, never the data displayed within it.
 use crate::AppState;
 use rune::Tx;
@@ -12,8 +12,8 @@ pub(super) fn current(state: &AppState) -> Option<Lease> {
         || state.table_loading.is_some()
         || state.commit_loading.is_some()
         || state.table_next_probe.is_some()
-        || state.grid.read_only_reason().is_none()
-        || state.grid.is_editable()
+        // Refuse inconsistent or transitional grid editability.
+        || state.grid.is_editable() != state.grid.read_only_reason().is_none()
     {
         return None;
     }
@@ -33,6 +33,10 @@ fn target(state: &AppState, focus: Option<&str>) -> Option<u32> {
     let lease = current(state)?;
     if focus != Some("data-grid-scroll") || state.grid.close_focus != Some(lease)
         || state.grid.has_unfinished_interaction()
+        || state.edit_preview.blocks_session_close()
+        // The legacy fallback can keep drafts from a previous read or tab.
+        // It lacks native tab identity; decline rather than guess ownership.
+        || (state.grid.is_editable() && state.workspace.has_staged_cells())
         || state.table_page_size_picker.is_some()
         || state.table_freeze.has_popup()
         || state.table_field_filter.has_popup()
@@ -58,7 +62,7 @@ mod tests {
     use crate::types::{Section, TableView};
     use datazen_ui_api::{
         AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionProfile,
-        DatabaseNode, DesktopAdapter, SchemaNode, TabKind, TablePage,
+        DatabaseNode, DesktopAdapter, SchemaNode, TabKind, TablePage, WorkspaceApi,
     };
 
     struct QueuedRead;
@@ -79,7 +83,7 @@ mod tests {
         }
     }
 
-    fn loaded() -> AppState {
+    fn loaded_with_read_only(read_only: Option<&str>) -> AppState {
         let mut state = AppState::default();
         state.desktop = Box::new(QueuedRead);
         state.desktop_connection = Some("fixture".into());
@@ -100,10 +104,42 @@ mod tests {
             page: Ok(TablePage {
                 table: "a".into(), columns: vec!["name".into()], rows: vec![vec!["original".into()]],
                 page: 0, page_size, total_rows: 1, sort: None, filter: None,
-                primary_key: vec![], read_only: Some("read-only profile".into()),
+                primary_key: vec![], read_only: read_only.map(str::to_owned),
             }),
         });
         state
+    }
+
+    fn loaded() -> AppState {
+        loaded_with_read_only(Some("read-only profile"))
+    }
+
+    #[test]
+    fn editable_close_requires_both_staging_layers_clean() {
+        let mut state = loaded_with_read_only(None);
+        let lease = current(&state).unwrap();
+        state.grid.close_focus = Some(lease);
+        let focus = Some("data-grid-scroll");
+        assert_eq!(target(&state, focus), Some(lease.0));
+        state.commit_loading = Some(lease.2);
+        assert_eq!(target(&state, focus), None);
+        state.commit_loading = None;
+
+        // The fallback store can retain a draft after the grid resets/reloads.
+        state.workspace.connect("local").unwrap();
+        let page = state.workspace.open_table("customers", 0, 25, None, None).unwrap();
+        state.workspace.stage_cell(0, "name", page.rows[0][1].clone()).unwrap();
+        assert_eq!(state.grid.dirty_cells(), 0);
+        assert_eq!(target(&state, focus), None);
+        state.workspace.rollback_staged();
+        assert_eq!(target(&state, focus), Some(lease.0));
+
+        state.grid.begin_edit();
+        assert_eq!(target(&state, focus), None);
+        state.grid.commit_edit(); // even an edit staged back to the original
+        assert_eq!(state.grid.dirty_cells(), 0);
+        assert_eq!(state.grid.staged_edits().len(), 1);
+        assert_eq!(target(&state, focus), None);
     }
 
     #[test]
