@@ -655,7 +655,7 @@ mod tests {
             // The earlier Open now takes the exact Redis attachment away
             // from admission, pauses it, and puts it back with a new activation.
             let mut previous = std::mem::take(&mut *live.lock().unwrap());
-            let registry = super::host_registry();
+            let registry = crate::live::host_registry();
             let driver = registry.get("redis").await.unwrap();
             let unused_handle = ConnectionHandle { id: "unused".into(), pool_id: "unused".into() };
             assert!(pause_slot(driver.as_ref(), &unused_handle, &mut previous.kv_state.string_search).await);
