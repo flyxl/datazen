@@ -1000,8 +1000,28 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<
 /// the context-menu seam's trigger.
 fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: &Kit, layer: &mut Vec<El>) -> El {
     let id = workflow.id.clone();
+    // Render identity is not the legacy title used by callbacks. Put saved
+    // IDs under a different prefix and encode them without path separators.
+    let saved_key = workflow.saved_id.as_ref().map(|id| {
+        use std::fmt::Write;
+        let mut encoded = String::with_capacity(id.len() * 2);
+        for byte in id.as_bytes() {
+            write!(&mut encoded, "{byte:02x}").expect("writing to String cannot fail");
+        }
+        encoded
+    });
+    let (row_widget_key, context_widget_key) = match saved_key {
+        Some(saved) => (
+            format!("saved-workflow-{saved}"),
+            format!("saved-workflow-context-{saved}"),
+        ),
+        None => (
+            format!("workflow-{}", workflow.id),
+            format!("workflow-context-{}", workflow.id),
+        ),
+    };
     let mut row_el = row()
-        .key(format!("workflow-{}", workflow.id))
+        .key(row_widget_key.clone())
         .w_full()
         .shrink()
         .items_center()
@@ -1035,7 +1055,7 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
     let mut name_row = row().items_center().gap(4.0);
     name_row = name_row.child(
         text(workflow.name.clone())
-            .key(format!("workflow-{}-name", workflow.id))
+            .key(format!("{row_widget_key}-name"))
             .font(k.ty.text_xsmall_medium)
             .color(if active { k.c.text_accent } else { k.c.text_base })
             .w_full()
@@ -1046,13 +1066,13 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
     if workflow.scheduled {
         name_row = name_row.child(
             icon(&ICON_CLOCK, 12.0)
-                .key(format!("workflow-{}-scheduled", workflow.id))
+                .key(format!("{row_widget_key}-scheduled"))
                 .color(k.c.text_accent)
                 .shrink(),
         );
     }
     let mut body = col()
-        .key(format!("workflow-{}-body", workflow.id))
+        .key(format!("{row_widget_key}-body"))
         .grow(1.0)
         .min_w(0.0)
         .shrink()
@@ -1060,7 +1080,7 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
     if let Some(description) = workflow.description.as_deref().filter(|d| !d.is_empty()) {
         body = body.child(
             text(description.to_owned())
-                .key(format!("workflow-{}-description", workflow.id))
+                .key(format!("{row_widget_key}-description"))
                 .font(TextStyle {
                     size: 10.0,
                     line_height: 13.0,
@@ -1079,7 +1099,7 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
         .child(icon(&ICON_WAND_SPARKLES, 14.0).color(ink).shrink())
         .child(body)
         .child(row_action_button(
-            &workflow.id,
+            &row_widget_key,
             "edit",
             t("workflows.edit"),
             &ICON_PENCIL,
@@ -1091,7 +1111,7 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
             k,
         ))
         .child(row_action_button(
-            &workflow.id,
+            &row_widget_key,
             "delete",
             t("workflows.delete"),
             &crate::icons::ICON_TRASH,
@@ -1119,7 +1139,7 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
             }
         })
     };
-    menu::context_menu(format!("workflow-context-{}", workflow.id), trigger, point)
+    menu::context_menu(context_widget_key, trigger, point)
         .item(item(t("workflows.open"), WorkflowRowMenuAction::Open))
         .item(item(t("workflows.delete"), WorkflowRowMenuAction::Delete).danger(true)
             .disabled(request.is_none_or(|request| request.saved_id.is_none())))
@@ -1138,7 +1158,7 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
 /// shared `workflow-item-edit` testid becomes the per-row key —
 /// `Runtime::find` needs unique keys to reach the second row's button).
 fn row_action_button(
-    workflow_id: &str,
+    row_widget_key: &str,
     action: &str,
     tooltip: &str,
     glyph: &'static rune::Icon,
@@ -1147,7 +1167,7 @@ fn row_action_button(
     k: &Kit,
 ) -> El {
     row()
-        .key(format!("workflow-{workflow_id}-{action}"))
+        .key(format!("{row_widget_key}-{action}"))
         .shrink()
         .padding(2.0)
         .radius(4.0)

@@ -728,7 +728,7 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
     });
     rt.frame(0.0);
     enter_workflows(&mut rt);
-    click(&mut rt, "workflow-display-title-delete");
+    click(&mut rt, "saved-workflow-6f726967696e616c2d73617665642d6964-delete");
     assert!(rt.find("workflow-confirm-dialog-confirm").is_some());
     assert!(delete_attempts.borrow().is_empty(), "opening the confirmation cannot delete");
     // Replace the authoritative answer between the two mounted UI presses.
@@ -2711,4 +2711,40 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     rt.frame(1.0);
     assert!(rt.find("workflow-result-export-csv-status").is_some());
     assert!(captured.borrow().jobs.is_empty());
+}
+
+#[test]
+fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    enter_workflows(&mut rt);
+    let mut first = rt.state.workflow_list[0].clone();
+    first.id = "same-title".into();
+    first.name = "same-title".into();
+    first.saved_id = Some("A".into());
+    let mut second = first.clone();
+    second.saved_id = Some("B".into());
+    rt.state.workflow_list = vec![first, second];
+    rt.frame(0.0);
+
+    assert!(rt.find("saved-workflow-context-41-trigger").is_some());
+    assert!(rt.find("saved-workflow-context-42-trigger").is_some());
+    let a = "saved-workflow-41-delete";
+    let b = "saved-workflow-42-delete";
+    let a_before = rt.find(a).expect("first saved row");
+    let b_before = rt.find(b).expect("second saved row");
+    assert!(a_before.1 < b_before.1);
+    for _ in 0..80 {
+        if element(&rt, a).focused {
+            break;
+        }
+        press(&mut rt, Key::Tab);
+    }
+    assert!(element(&rt, a).focused);
+
+    rt.state.workflow_list.swap(0, 1);
+    rt.frame(0.0);
+    assert!(rt.find(a).unwrap().1 > rt.find(b).unwrap().1);
+    assert!(element(&rt, a).focused, "focus must follow the saved ID");
+    assert!(!element(&rt, b).focused);
 }
