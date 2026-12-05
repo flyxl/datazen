@@ -7014,6 +7014,12 @@ impl DesktopAdapter for LiveAdapter {
         )
     }
 
+    fn confirm_dangerous_execution(&self) -> Option<bool> {
+        crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        ).read_confirm_dangerous_execution()
+    }
+
     fn read_native_safe_mode(&self) -> Result<bool, String> {
         self.settings_document
             .lock()

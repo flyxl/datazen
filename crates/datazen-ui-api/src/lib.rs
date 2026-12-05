@@ -3562,6 +3562,12 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
+    /// Authoritative saved dangerous-SQL confirmation preference, if available.
+    /// Only Some(false) is an explicit opt-out; None must not suppress review.
+    fn confirm_dangerous_execution(&self) -> Option<bool> {
+        None
+    }
+
     fn write_native_safe_mode(&mut self, _enabled: bool) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }

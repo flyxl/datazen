@@ -75,6 +75,19 @@ pub(crate) fn log_level(document: &serde_json::Value) -> LogLevel {
 // or make callers' existing whole-document snapshots a merge transaction.
 static APP_SETTINGS_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+fn decode_confirm_dangerous_execution(document: &str) -> Option<bool> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ConfirmPreference {
+        confirm_dangerous_execution: Option<bool>,
+    }
+
+    // Serde structs may also accept sequences; the saved app document must
+    // be an object. Known duplicate fields and non-booleans fail parsing.
+    if !document.trim_start().starts_with('{') { return None; }
+    serde_json::from_str::<ConfirmPreference>(document).ok()?.confirm_dangerous_execution
+}
+
 pub struct FileSettingsRepository {
     path: PathBuf,
 }
@@ -93,6 +106,14 @@ impl FileSettingsRepository {
     /// parse is an error — never silently replaced.
     fn document(&self) -> Result<serde_json::Value, SettingsRepositoryError> {
         self.read_document(true)
+    }
+
+    /// Read the authoritative flat app setting while the writer is idle.
+    /// Neither the UI mirror nor the Native startup cache is used.
+    pub(crate) fn read_confirm_dangerous_execution(&self) -> Option<bool> {
+        let _writer = APP_SETTINGS_WRITES.try_lock().ok()?;
+        let document = std::fs::read_to_string(&self.path).ok()?;
+        decode_confirm_dangerous_execution(&document)
     }
 
     pub(crate) fn strict_document(&self) -> Result<serde_json::Value, SettingsRepositoryError> {
@@ -195,6 +216,21 @@ impl SettingsRepository for FileSettingsRepository {
 mod tests {
     use super::*;
     use datazen::settings::application::SettingsService;
+
+    #[test]
+    fn confirm_preference_requires_an_explicit_top_level_boolean() {
+        assert_eq!(decode_confirm_dangerous_execution(r#"{"confirmDangerousExecution":false}"#), Some(false));
+        assert_eq!(decode_confirm_dangerous_execution(r#"{"confirmDangerousExecution":true,"ui":{}}"#), Some(true));
+        for invalid in [
+            "", "{", "{}", "[false]", "null", r#"{"ui":{"confirmDangerousExecution":false}}"#,
+            r#"{"confirmDangerousExecution":null}"#, r#"{"confirmDangerousExecution":"false"}"#,
+            r#"{"confirmDangerousExecution":0}"#,
+            r#"{"confirmDangerousExecution":true,"confirmDangerousExecution":false}"#,
+        ] {
+            assert_eq!(decode_confirm_dangerous_execution(invalid), None);
+        }
+    }
+
     use std::sync::Arc;
 
     fn temp_path(tag: &str) -> PathBuf {
