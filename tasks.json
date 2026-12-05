@@ -13814,7 +13814,14 @@
         "e6e78ac-r08-offline-postgresql-same-label-cancel-escape",
         "92afd34-r08-disconnected-postgresql-same-label-paired-dismissal"
       ],
-      "notes": "Linux SQLite 已实测精准删除、取消与关闭后的焦点、同名隔离，以及 1440×900／960×640 浅色结构。仍缺其他驱动、动态正文高度及未覆盖的错误和同状态对照。 本次补充：已补三组同状态实拍，记录宽度、窄窗折行及标题/确认按钮/配色差异，浅色对齐未通过；旧精确删除等功能证据保留，尚未验证其他驱动。 c896650 上常规宽窄状态已实拍对齐；窄窗长名称仍记结构差异，候选未发布，不改变验收状态。 4bc3aec 本次消除原窄窗长名四行对三行差异；三组未连接状态、取消和焦点已复验。候选未发布，其他行为与整项状态不变。 1200×768 浅色实际已连接只读 SQLite 长名称：Native 标题与主按钮为 Delete，React 为 Delete Connection / Confirm；框高 226 对 208、按钮 28 对 32，主色差异。Native 额外的真实“先关闭当前 SQLite 会话”警告应保留。Cancel / Escape 未确认或写入、不关闭会话；Native 回实际连接行，而从指针入口操作的 React 返回 BODY。未测试其它驱动、确认删除或 React 键盘发起路径，本证据仅适用私有 aab61c7。 已连接只读 SQLite 长配置名，两个窗口宽度的实际浅色：标题 Delete Connection、Cancel/Confirm、32px 按钮及面板/危险色样已对齐。Native 真实“先关闭 SQLite 会话”提示多一行，面板多约 20px，作为必要差别保留。指针入口 Cancel/Escape 无写、不关闭会话，Native 回连接行，React 返回 BODY。未确认删除、未测其它驱动或整项。 Linux 原生英文浅色 960×640 实测：两条同名、不同 ID 的未连接 PostgreSQL 合成配置，从目标行右键 Delete 打开真实确认框。分别点击 Cancel 和按 Escape，均恢复到目标行而非同名旁行；连接与设置文件的内容、inode、mtime 和权限未变。未连接服务、未执行 SQL、未确认删除；无新增 React 对照，不涵盖已连接 PostgreSQL、权限错误或其他驱动，R08 整项仍开放。"
+      "notes": "Linux SQLite 已实测精准删除、取消与关闭后的焦点、同名隔离，以及 1440×900／960×640 浅色结构。仍缺其他驱动、动态正文高度及未覆盖的错误和同状态对照。 本次补充：已补三组同状态实拍，记录宽度、窄窗折行及标题/确认按钮/配色差异，浅色对齐未通过；旧精确删除等功能证据保留，尚未验证其他驱动。 c896650 上常规宽窄状态已实拍对齐；窄窗长名称仍记结构差异，候选未发布，不改变验收状态。 4bc3aec 本次消除原窄窗长名四行对三行差异；三组未连接状态、取消和焦点已复验。候选未发布，其他行为与整项状态不变。 1200×768 浅色实际已连接只读 SQLite 长名称：Native 标题与主按钮为 Delete，React 为 Delete Connection / Confirm；框高 226 对 208、按钮 28 对 32，主色差异。Native 额外的真实“先关闭当前 SQLite 会话”警告应保留。Cancel / Escape 未确认或写入、不关闭会话；Native 回实际连接行，而从指针入口操作的 React 返回 BODY。未测试其它驱动、确认删除或 React 键盘发起路径，本证据仅适用私有 aab61c7。 已连接只读 SQLite 长配置名，两个窗口宽度的实际浅色：标题 Delete Connection、Cancel/Confirm、32px 按钮及面板/危险色样已对齐。Native 真实“先关闭 SQLite 会话”提示多一行，面板多约 20px，作为必要差别保留。指针入口 Cancel/Escape 无写、不关闭会话，Native 回连接行，React 返回 BODY。未确认删除、未测其它驱动或整项。 Linux 原生英文浅色 960×640 实测：两条同名、不同 ID 的未连接 PostgreSQL 合成配置，从目标行右键 Delete 打开真实确认框。分别点击 Cancel 和按 Escape，均恢复到目标行而非同名旁行；连接与设置文件的内容、inode、mtime 和权限未变。未连接服务、未执行 SQL、未确认删除；无新增 React 对照，不涵盖已连接 PostgreSQL、权限错误或其他驱动，R08 整项仍开放。",
+      "workstream": {
+        "claim": {
+          "owner": "connection-delete-light",
+          "scope": "Cloud Linux 浅色：通过实际 Navigator 入口，对照 React 和 Native 验收同名、身份不同的隔离合成已保存连接。覆盖确认、Cancel 和 Escape 不写入及隔离错误；另行获准后仅删除一个准确的合成目标。不改 Navigator，不涉及已连接驱动、工作流、真实数据库或 SQL。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "R09",
