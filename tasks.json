@@ -65,6 +65,22 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-afc3a20-settings-general-private-locale-worker-scoped": {
+      "exactTask": "SET.general",
+      "statusScope": "linux_private_worker_only",
+      "candidateProductCommit": "afc3a202e0f6c687170c7edc02cd11d609e6b538",
+      "environment": "Cloud Linux，真实两个 Native 适配器，隔离合成配置。",
+      "verification": "定向 1/1：工作请求合并，陈旧结果与退出作用域后结果不重新绑定配置。",
+      "scope": "仅私有 worker；无界面接线、监听器或激活验收，不承诺截止期限或中止已在执行的 I/O，不代表整项通过。"
+    },
+    "linux-979e45d-query-sqlite-retained-step-interrupt-scoped": {
+      "exactTask": "QUERY.run",
+      "statusScope": "sqlite_test_only_const_step_interrupt_cleanup",
+      "candidateTestCommit": "979e45dd98d0318ccb0a63debbbfe2ca98a34e5f",
+      "environment": "Cloud Linux，真实链接 SQLite，固定合成 CTE/SELECT，保留物理只读 main 连接。",
+      "verification": "定向 1/1：实际执行常量读和进度回调中断，完成语句清理、清除回调与回滚；保持同一个绑定物理连接且不重新打开。",
+      "scope": "测试专用，不代表应用功能、通用取消、截止期限或整项通过。"
+    },
     "linux-4139873-settings-general-readonly-locale-observer-scoped": {
       "exactTask": "SET.general",
       "statusScope": "linux_additive_readonly_snapshot_observer_only",
@@ -12441,6 +12457,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-979e45d-query-sqlite-retained-step-interrupt-scoped",
         "linux-4139873-query-sqlite-retained-readonly-prepare-scoped",
         "linux-c170d4d-query-largest-model-no-dispatch-scoped",
         "linux-18fb4c8-query-linked-sqlite-framing-scoped",
@@ -12759,6 +12776,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-afc3a20-settings-general-private-locale-worker-scoped",
         "linux-4139873-settings-general-readonly-locale-observer-scoped",
         "linux-0cd67d0-settings-general-opt-in-render-light-scoped",
         "linux-a4f2b5a-settings-general-checked-catalog-light-scoped",
