@@ -1002,7 +1002,6 @@ pub struct LiveAdapter {
     runtime: Arc<RuntimeConnectionUseCases>,
     /// The settings use case over the settings file (N8), with the document
     /// cached in memory — reads are memory-speed, writes go through.
-    settings: datazen::settings::application::SettingsService,
     settings_document: Arc<Mutex<serde_json::Value>>,
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     time_display: Arc<retained_time_display::Port>,
@@ -2407,7 +2406,6 @@ impl LiveAdapter {
             service,
             session,
             runtime,
-            settings,
             settings_document,
             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
             time_display,
@@ -5837,37 +5835,47 @@ impl DesktopAdapter for LiveAdapter {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn select_native_custom_language(&mut self, code: Option<&str>) -> Result<(), String> {
-        let next = code
-            .map(|code| {
-                crate::installed_language_packs::read_messages(&self.data_dir, code)
-                    .map(Arc::new)
-                    .map_err(|_| "The installed language could not be verified.")
-            })
-            .transpose()?;
-        // Explicit choice merges into the latest usable document, not into the
-        // compatibility fallback for malformed settings or the boot snapshot.
+        // Same lock order as the built-in choice and the removal path. Do not
+        // publish a stale read/modify/write snapshot of the whole settings file.
         let repository = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(&self.data_dir),
         );
-        let mut document = repository
-            .document_for_shortcut_edit()
-            .map_err(|_| "The settings file could not be read.")?;
-        let ui = document
-            .as_object_mut()
-            .ok_or("The settings file is invalid.")?
-            .entry("ui")
-            .or_insert_with(|| serde_json::json!({}))
-            .as_object_mut()
-            .ok_or("The UI settings are invalid.")?;
-        if let Some(pack) = next.as_ref() {
-            ui.insert("nativeCustomLanguage".into(), serde_json::json!(pack.code));
-        } else if ui.remove("nativeCustomLanguage").is_none() {
-            self.active_custom_language = None;
-            return Ok(());
-        }
-        let stored = futures_executor::block_on(self.settings.save_app_settings(document))
-            .map_err(|_| "The language preference could not be saved.")?;
-        *self.settings_document.lock().expect("the settings lock") = stored;
+        let mut cache = self.settings_document.lock()
+            .map_err(|_| "The settings cache is unavailable.".to_owned())?;
+        let mut next = None;
+        const BAD_PACK: &str = "The installed language could not be verified.";
+        let mut invalid_pack = false;
+        let stored = repository.update_strict_if_changed(|object| {
+            if !object.contains_key("ui") && code.is_none() {
+                return Ok(false);
+            }
+            let ui = object
+                .entry("ui")
+                .or_insert_with(|| serde_json::json!({}))
+                .as_object_mut()
+                .ok_or("The UI settings are invalid.")?;
+            if let Some(code) = code {
+                // Validate the installed bytes in this profile, not a stale
+                // inventory row or a dictionary supplied by a caller.
+                let pack = crate::installed_language_packs::read_messages(&self.data_dir, code)
+                    .map_err(|_| {
+                        invalid_pack = true;
+                        BAD_PACK
+                    })?;
+                let changed = ui.get("nativeCustomLanguage").and_then(serde_json::Value::as_str)
+                    != Some(pack.code.as_str());
+                if changed {
+                    ui.insert("nativeCustomLanguage".into(), serde_json::json!(pack.code));
+                }
+                next = Some(Arc::new(pack));
+                Ok(changed)
+            } else {
+                Ok(ui.remove("nativeCustomLanguage").is_some())
+            }
+        }).map_err(|_| {
+            (if invalid_pack { BAD_PACK } else { "The language preference could not be saved." }).to_owned()
+        })?;
+        *cache = stored;
         self.active_custom_language = next;
         Ok(())
     }
@@ -9979,13 +9987,35 @@ mod tests {
             "install did not select"
         );
         assert_eq!(std::fs::read(&settings).unwrap(), start);
+        // An independent writer updates the profile after this host loaded it.
+        // The explicit locale transaction must preserve that edit, and only
+        // publish the active snapshot after an authoritative successful write.
+        let displaced = br#"{"ui":{"language":"en","keep":7},"other":{"keep":true},"concurrent":17}"#;
+        std::fs::write(&settings, displaced).unwrap();
+        let temp = settings.with_extension("json.tmp");
+        std::fs::create_dir(&temp).unwrap();
+        assert!(live.select_native_custom_language(Some("ja")).is_err());
+        assert!(live.native_active_custom_language().is_none());
+        assert_eq!(std::fs::read(&settings).unwrap(), displaced);
+        std::fs::remove_dir(&temp).unwrap();
+        for broken in [b" ".as_slice(), br#"{"ui":false}"#.as_slice(), b"[]".as_slice()] {
+            std::fs::write(&settings, broken).unwrap();
+            assert!(live.select_native_custom_language(Some("ja")).is_err());
+            assert!(live.select_native_custom_language(None).is_err());
+            assert!(live.native_active_custom_language().is_none());
+            assert_eq!(std::fs::read(&settings).unwrap(), broken);
+        }
+        std::fs::write(&settings, displaced).unwrap();
+        live.select_native_custom_language(None).unwrap();
+        assert_eq!(std::fs::read(&settings).unwrap(), displaced, "empty clear does not rewrite");
         live.select_native_custom_language(Some("ja")).unwrap();
         let stored = std::fs::read(&settings).unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&stored).unwrap(),
-            serde_json::json!({"ui":{"language":"en","keep":7,"nativeCustomLanguage":"ja"},"other":{"keep":true}})
+            serde_json::json!({"ui":{"language":"en","keep":7,"nativeCustomLanguage":"ja"},"other":{"keep":true},"concurrent":17})
         );
         assert!(live.select_native_custom_language(Some("en")).is_err());
+        assert!(live.select_native_custom_language(Some("JA")).is_err());
         assert_eq!(std::fs::read(&settings).unwrap(), stored);
         drop(live);
 
@@ -10084,7 +10114,7 @@ mod tests {
         fresh.select_native_custom_language(None).unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&std::fs::read(settings).unwrap()).unwrap(),
-            serde_json::from_slice::<serde_json::Value>(start).unwrap()
+            serde_json::from_slice::<serde_json::Value>(displaced).unwrap()
         );
     }
 

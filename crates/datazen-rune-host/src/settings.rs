@@ -123,12 +123,6 @@ impl FileSettingsRepository {
         self.read_document(false)
     }
 
-    /// A shortcut edit may create a missing file, but must never replace
-    /// an existing malformed (including blank) file with just that setting.
-    pub(crate) fn document_for_shortcut_edit(&self) -> Result<serde_json::Value, SettingsRepositoryError> {
-        self.read_document(false)
-    }
-
     fn read_document(&self, allow_blank: bool) -> Result<serde_json::Value, SettingsRepositoryError> {
         match std::fs::read_to_string(&self.path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -157,13 +151,23 @@ impl FileSettingsRepository {
         &self,
         edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), &'static str>,
     ) -> Result<serde_json::Value, SettingsRepositoryError> {
+        self.update_strict_if_changed(|object| edit(object).map(|()| true))
+    }
+
+    /// Like `update_strict`, but a validated no-op leaves the original file
+    /// (including its identity and formatting) untouched.
+    pub(crate) fn update_strict_if_changed(
+        &self,
+        edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<bool, &'static str>,
+    ) -> Result<serde_json::Value, SettingsRepositoryError> {
         let _writer = Self::lock_writes()?;
         let mut next = self.strict_document()?;
         let object = next.as_object_mut().ok_or_else(|| {
             SettingsRepositoryError::BackendUnavailable("The settings file is not an object".into())
         })?;
-        edit(object).map_err(|message| SettingsRepositoryError::BackendUnavailable(message.into()))?;
-        self.persist(&next)?;
+        if edit(object).map_err(|message| SettingsRepositoryError::BackendUnavailable(message.into()))? {
+            self.persist(&next)?;
+        }
         Ok(next)
     }
 
@@ -219,6 +223,53 @@ impl SettingsRepository for FileSettingsRepository {
 mod tests {
     use super::*;
     use datazen::settings::application::SettingsService;
+
+    #[test]
+    fn conditional_locale_edit_serializes_the_read_edit_write_with_an_independent_writer() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        std::fs::write(&path, br#"{"ui":{"language":"en","keep":7},"other":true}"#).unwrap();
+        let (entered, editing) = std::sync::mpsc::channel();
+        let (unrelated_start, waiting) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let path = &path;
+            scope.spawn(move || {
+                FileSettingsRepository::open(path)
+                    .update_strict_if_changed(|object| {
+                        assert!(matches!(
+                            APP_SETTINGS_WRITES.try_lock(),
+                            Err(std::sync::TryLockError::WouldBlock)
+                        ));
+                        entered.send(()).unwrap();
+                        waiting.recv().unwrap();
+                        object.get_mut("ui").unwrap()["nativeCustomLanguage"] = "ja".into();
+                        Ok(true)
+                    })
+                    .unwrap();
+            });
+            editing.recv().unwrap();
+            unrelated_start.send(()).unwrap();
+            FileSettingsRepository::open(path)
+                .update_strict(|object| {
+                    object.get_mut("ui").unwrap()["tablePageSize"] = 50.into();
+                    Ok(())
+                })
+                .unwrap();
+        });
+        let repo = FileSettingsRepository::open(&path);
+        assert_eq!(
+            repo.strict_document().unwrap(),
+            serde_json::json!({
+                "ui": {"language": "en", "keep": 7, "nativeCustomLanguage": "ja", "tablePageSize": 50},
+                "other": true,
+            })
+        );
+        // Return the checked authoritative document without attempting a write.
+        let original = std::fs::read(&path).unwrap();
+        std::fs::create_dir(path.with_extension("json.tmp")).unwrap();
+        assert!(repo.update_strict_if_changed(|_| Ok(false)).is_ok());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
 
     #[test]
     fn confirm_preference_requires_an_explicit_top_level_boolean() {
