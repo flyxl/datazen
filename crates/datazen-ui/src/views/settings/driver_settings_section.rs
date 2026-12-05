@@ -307,7 +307,10 @@ mod native_tests {
     use datazen_ui_api::{BuiltinLanguage, NativeDriverSettingsCapability, NativeDriverSettingsContribution};
     use rune::{El, Env, Runtime};
 
-    fn view(contributions: &Vec<NativeDriverSettingsContribution>) -> El {
+    fn view(
+        contributions: &Vec<NativeDriverSettingsContribution>,
+        _: &mut rune::Cx<Vec<NativeDriverSettingsContribution>>,
+    ) -> El {
         crate::i18n::with_language(BuiltinLanguage::English, || {
             native_capabilities(contributions, false)
         })

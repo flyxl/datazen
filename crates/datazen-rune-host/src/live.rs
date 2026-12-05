@@ -8439,6 +8439,22 @@ mod tests {
     /// the static list is the host's whole driver declaration, and
     /// `available_types` answers exactly it.
     #[test]
+    fn basic_admitted_registry_exposes_only_the_redis_settings_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Arc::new(FileConnectionRepository::open(
+            &dir.path().join("connections.json"),
+        ).unwrap());
+        let adapter = LiveAdapter::with_data_dir(repo, dir.path());
+        let engines = adapter.available_engines();
+        for id in ["redis", "postgresql", "mysql", "sqlite"] {
+            assert!(engines.iter().any(|engine| engine == id), "missing {id}");
+        }
+        let contributions = adapter.native_driver_settings_contributions();
+        assert_eq!(contributions.as_slice(), &[super::driver_settings_contribution("redis").unwrap()]);
+        assert_eq!(contributions[0].entries.len(), 2);
+    }
+
+    #[test]
     fn the_host_registry_admits_the_basic_sku_eleven_factories() {
         let registry = host_registry();
         assert_eq!(
