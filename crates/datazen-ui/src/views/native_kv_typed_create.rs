@@ -158,7 +158,6 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: Theme, dark: bool) -> Op
                 .child(text(confirmation(key, initial, draft.db)).key("native-kv-typed-create-summary").wrap())
                 .child(row().gap(6.0).flex_wrap().child(cancel)
                     .child(action("native-kv-typed-create-confirm", "Confirm create", theme, |s, tx| {
-                        if !s.kv_can_leave() { return; }
                         let Some(vm) = current(s) else { return };
                         let Some((owner, db)) = route(vm) else { return };
                         let Some(d) = vm.typed_create.draft.as_ref() else { return };
@@ -166,6 +165,7 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: Theme, dark: bool) -> Op
                         let Some((key, initial)) = d.value().filter(|value| d.reviewed.as_ref() == Some(value)) else {
                             return;
                         };
+                        if !vm.can_change_view() { return; }
                         vm.typed_create = State::default();
                         s.kv_tool(KvTool::CreateTypedKey { key, initial });
                         tx.focus("native-kv-create", tx.by_keys());
@@ -173,7 +173,7 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: Theme, dark: bool) -> Op
         }
         let field = |key, label, value: &TextEdit, part| {
             col().min_w(0.0).gap(3.0).child(text(label).wrap())
-                .child(TextField::new(key, value).height(28.0).width(width)
+                .child(TextField::new(key, value).label(label).height(28.0).width(width)
                     .on_edit(move |s: &mut AppState| editable_part(s, part)).build(dark))
         };
         root = root.child(field("native-kv-typed-create-key", "Key name", &draft.key, 0))
