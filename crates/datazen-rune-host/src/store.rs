@@ -18,6 +18,8 @@ pub(crate) mod redis_recent;
 pub mod folders;
 mod record;
 pub(crate) mod saved_delete;
+#[cfg(unix)]
+mod tunnel_dependencies;
 use record::StoredConnection;
 
 use async_trait::async_trait;
