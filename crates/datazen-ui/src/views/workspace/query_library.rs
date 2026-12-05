@@ -1,6 +1,6 @@
 //! Compact, real disclosures for the existing Query Library views.
 
-use crate::icons::{ICON_CLOCK, ICON_X};
+use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_X};
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::QuerySidebarPanel::{self, Favorites, History, Snippets};
@@ -33,9 +33,34 @@ fn trigger_key(panel: QuerySidebarPanel) -> &'static str {
 /// splitter widths leave little room in the main toolbar.
 pub(super) fn header(state: &AppState, theme: tok::Theme) -> El {
     let trigger = trigger_key(state.query_sidebar_panel);
+    let title = match state.query_sidebar_panel {
+        History => t("query.historyTitle"),
+        Favorites => t("query.favoritesTitle"),
+        Snippets => "Query library",
+    };
+    let saved_snippets = (state.query_sidebar_panel != Snippets).then(|| {
+        const KEY: &str = "query-sidebar-tab-snippets";
+        let label = t(label_key(Snippets));
+        let select = |state: &mut AppState, tx: &mut Tx| {
+            state.select_query_sidebar(Snippets);
+            if state.query_sidebar_shows(Snippets) {
+                // The old drawer action replaces the disclosure's header.
+                tx.focus("query-library-close", tx.by_keys());
+            }
+        };
+        crate::ui::dialog::focused_enter(
+            row().key(KEY).size(22.0, 22.0).shrink().center().radius(6.0)
+                .role("button").label(label).help(label).focusable(true)
+                .hover(theme.hover)
+                .child(icon(&ICON_CODE_2, 14.0).color(theme.text_secondary).a11y_hidden())
+                .on_press_tx(select),
+            KEY.to_owned(), select,
+        )
+    });
     row().w_full().center_y().gap(6.0)
-        .child(text("Query library").font(tok::type_::TITLE).color(theme.text)
+        .child(text(title.to_owned()).font(tok::type_::TITLE).color(theme.text)
             .grow(1.0).min_w(0.0).truncate())
+        .children(saved_snippets)
         .child(row().key("query-library-close").size(22.0, 22.0).shrink().center()
             .radius(6.0).role("button").label(t("common.close")).help(t("common.close"))
             .focusable(true).hover(theme.hover)
