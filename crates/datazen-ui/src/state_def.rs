@@ -174,6 +174,7 @@ pub struct AppState {
     pub query_sidebar_panel: QuerySidebarPanel,
     /// Session-only disclosure. An idle editor starts with the full pane.
     pub(crate) query_sidebar_open: bool,
+    pub(crate) query_library_docks: Option<crate::query_history_state::QueryLibraryDocks>,
     pub(crate) query_history: crate::query_history_state::QueryHistoryState,
     pub(crate) query_favorite_menu: crate::views::workspace::query_favorite_ui::Slot,
     pub(crate) global_query_history: crate::global_query_history_state::GlobalQueryHistoryState,
@@ -770,6 +771,7 @@ impl Default for AppState {
             query_export_form: Default::default(),
             query_sidebar_panel: QuerySidebarPanel::Favorites,
             query_sidebar_open: false,
+            query_library_docks: None,
             query_history: Default::default(),
             query_favorite_menu: Default::default(),
             global_query_history: Default::default(),
