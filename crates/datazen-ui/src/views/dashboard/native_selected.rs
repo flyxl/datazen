@@ -185,7 +185,7 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
                 return false;
             }
             let position = scroll.get();
-            let delta = if position.direction.is_rtl() { -wheel.dy } else { wheel.dy };
+            let delta = if position.direction.is_rtl() { wheel.dy } else { -wheel.dy };
             let next = (position.offset[0] + delta).clamp(0.0, position.max[0]);
             if next == position.offset[0] {
                 return false;
