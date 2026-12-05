@@ -137,9 +137,8 @@ fn main() {
     let (adapter, file_diagnostics) = match file_diagnostics {
         Some(original) if original.is_current() => {
             // Settings gets the original pre-open approval; startup may use a
-            // separate pin only if it remains under the same approved root.
-            let startup = original.renew_existing()
-                .filter(|candidate| original.is_current() && candidate.is_current());
+            // descriptor clone, never a re-pin of a new connection store.
+            let startup = original.try_clone_current();
             match startup {
                 Some(startup) => (adapter.with_startup_diagnostics(original), Some(startup)),
                 None => (adapter, None),
