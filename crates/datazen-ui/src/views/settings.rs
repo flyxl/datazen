@@ -250,12 +250,11 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
         "mcpClient" => mcp_client_inventory_live::view(state, theme),
         "tunnels" if state.desktop.supports_native_saved_tunnels() => tunnels_live::view(state, dark, layer),
         "tunnels" => placeholder_section("tunnels", t("settings.tunnels.title"), theme),
-        // The stock host has no driver settings contributors. Installed workspace
-        // apps are a separate registry, not editable driver settings.
+        // Runtime contributions are distinct from workspace app management.
         "extensions" => col().key("settings-section-extensions").w_full().child(
-            driver_settings_section::DriverSettingsSection::<AppState>::new(
-                &[], &serde_json::Value::Null,
-            ).build(dark),
+            driver_settings_section::native_capabilities(
+                &state.desktop.native_driver_settings_contributions(), dark,
+            ),
         ),
         _ => placeholder_section(active, t("settings.title"), theme),
     };

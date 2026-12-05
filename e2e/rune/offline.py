@@ -701,23 +701,36 @@ class OfflineJourneys:
         self.expect_rendered(self.replay(positive, until=10.6), key="result-grid")
         self.assertEqual(self.db.read_bytes(), before_db)
 
-    def test_extensions_without_driver_settings_contributors_is_localized_and_read_only(self):
+    def test_extensions_registered_redis_capabilities_are_localized_and_read_only(self):
         path = self.root / "settings.json"
-        for locale, theme, heading, empty in [
-            ("en", "light", "EXTENSIONS", "No extensions are available in this build."),
-            ("zh-CN", "dark", "扩展", "当前构建中没有可用的扩展。"),
+        for locale, heading, routing_status, flush_status in [
+            ("en", "EXTENSIONS", "Native does not support choosing Auto or Pinned node here.",
+             "Native does not support enabling these commands."),
+            ("zh-CN", "扩展", "原生版不支持在此选择自动路由或固定节点。",
+             "原生版不支持启用这些命令。"),
         ]:
-            with self.subTest(locale=locale, theme=theme):
-                # A stored driver preference is not a settings descriptor.
-                before = json.dumps({"ui": {"language": locale, "themeMode": theme},
-                                     "driverSettings": {"redis": {"clusterRouting": "pinnedNode"}},
+            with self.subTest(locale=locale):
+                # A saved value is not a capability, even for a registered driver.
+                before = json.dumps({"ui": {"language": locale, "themeMode": "light"},
+                                     "driverSettings": {"redis": {"clusterRouting": "pinnedNode",
+                                                                  "allowFlush": True},
+                                                        "unknown": {"enabled": True}},
                                      "other": [42]}).encode()
                 path.write_bytes(before)
                 tree = self.replay([SETTINGS, tap(1.4, "settings-nav-extensions")], until=2.6)
                 self.expect_rendered(tree, text=heading, within="driver-settings-title")
-                self.expect_rendered(tree, key="driver-settings-empty", text=empty)
-                self.assertFalse(visible(tree, key="driver-settings-block-redis"))
+                self.expect_rendered(tree, key="driver-settings-block-redis")
+                self.expect_rendered(tree, key="driver-settings-capability-redis-0-status", text=flush_status)
+                self.expect_rendered(tree, key="driver-settings-capability-redis-1-status", text=routing_status)
+                self.assertFalse(visible(tree, key="driver-settings-block-unknown"))
+                self.assertFalse(visible(tree, key="driver-settings-empty"))
                 self.assertFalse(visible(tree, key="driver-settings-saved"))
+                self.assertFalse(visible(tree, text="Pinned node", within="driver-settings-block-redis"))
+                driver_nodes = [e for e in tree["elements"] if
+                                "driver-settings-block-redis" in e["path"] and not e.get("exiting")]
+                self.assertTrue(driver_nodes)
+                self.assertFalse(any(e.get("focusable") or e.get("role") in
+                                     ("button", "checkbox", "switch", "combobox") for e in driver_nodes))
                 self.assertEqual(path.read_bytes(), before)
 
     def test_settings_page_size_and_query_limit_survive_restart(self):
