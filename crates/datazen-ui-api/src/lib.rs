@@ -5054,6 +5054,12 @@ impl Default for MemoryWorkspace {
 }
 
 impl MemoryWorkspace {
+    /// Whether any staged cells are still held by this fallback workspace.
+    /// A parked table's staged values may not be reflected in the active grid.
+    pub fn has_staged_cells(&self) -> bool {
+        self.tables.iter().any(|(_, table)| !table.staged.is_empty())
+    }
+
     pub fn new() -> Self {
         let columns = vec![
             "id", "name", "city", "status", "note", "orders", "email", "country",
