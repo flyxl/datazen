@@ -12141,8 +12141,13 @@
         "development": "shell_routes_parity",
         "integrationVerification": "e2e",
         "latest": "Linux Light 冷启动主页及真实表/查询/非 DB/e2e 回程已通过并截图，非 DB 不留空。仍需完整键帽和平台核对。",
-        "unverifiedCandidateCommits": []
-      }
+        "unverifiedCandidateCommits": [],
+        "claim": {
+          "owner": "connection-footer-light",
+          "scope": "Cloud Linux 浅色；用当前正式 Basic Native 与固定真实 React 参考在 960×640 和 1440×900 比对并实际验证 Connection 状态栏、主页快捷键提示和键盘操作。不涉及 SHELL.nav 或 Navigator，不改现有验收等级。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "DB.navigator",
