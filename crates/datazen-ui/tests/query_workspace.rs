@@ -467,6 +467,10 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     settle(&mut rt);
     for opener in [HISTORY, "query-library-favorites-toggle"] {
         tap_query(&mut rt, opener);
+        // Reopening can start a width transition on the input frame.
+        // Advance it, then settle before checking the exact drawn geometry.
+        rt.frame(1.0 / 60.0);
+        settle(&mut rt);
         assert_drawer(&rt, 240.0);
         assert_eq!(rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY), Some(240));
         tap_query(&mut rt, "query-library-close");
