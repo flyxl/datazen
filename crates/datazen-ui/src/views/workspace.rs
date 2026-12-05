@@ -1017,11 +1017,25 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme) -> El {
         );
         return panel;
     }
-    for (index, favorite) in favorites.iter().enumerate() {
+    let owner = state.query_editor_viewport();
+    for (index, favorite) in favorites.into_iter().enumerate() {
         let title = favorite.title.clone();
-        panel = panel.child(
+        let key = format!("query-favorite-{index}");
+        let owner = owner.clone();
+        let activate = move |state: &mut AppState, tx: &mut rune::Tx| {
+            if state.query_sidebar_shows(crate::types::QuerySidebarPanel::Favorites)
+                && owner.as_ref().is_some_and(|owner| owner.owns_current_query(state))
+                && state.sql.composition().is_none()
+            {
+                open_toolbar_favorite(state, tx, &favorite);
+            }
+        };
+        panel = panel.child(crate::ui::dialog::focused_enter(
             row()
-                .key(format!("query-favorite-{index}"))
+                .key(key.clone())
+                .role("button")
+                .label(title.clone())
+                .focusable(true)
                 .w_full()
                 .h(24.0)
                 .px(6.0)
@@ -1029,10 +1043,29 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme) -> El {
                 .radius(6.0)
                 .fill(theme.bg)
                 .child(text(title).font(type_::LABEL).color(theme.text))
-                .on_press(move |s: &mut AppState| s.open_favorite(index)),
-        );
+                .on_press_tx(activate.clone()),
+            key,
+            activate,
+        ));
     }
     panel
+}
+
+/// Resolve the file ID again and decline a changed/stale rendered snapshot.
+/// A new editor parks the originating draft; this never applies or runs SQL.
+fn open_toolbar_favorite(
+    state: &mut AppState, tx: &mut rune::Tx, shown: &datazen_ui_api::FavoriteSpec,
+) {
+    let Some(favorite) = state.host_favorites().into_iter().find(|saved| saved.id == shown.id)
+        .filter(|saved| saved == shown) else { return };
+    let Some(id) = state.open_query_tab(&favorite.title) else { return };
+    if state.tabs.selected().map(|tab| tab.id) != Some(id) {
+        return;
+    }
+    state.sql = crate::sql_editor::SqlEditor::from_doc(favorite.sql);
+    state.result_focused = false;
+    state.sql.focus();
+    tx.focus("sql-editor-scroll", tx.by_keys());
 }
 
 fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
