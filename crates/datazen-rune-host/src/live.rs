@@ -1126,6 +1126,18 @@ impl LiveAdapter {
         mut self,
         anchor: crate::startup_diagnostics_consent::ProfileAnchor,
     ) -> Self {
+        #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+        {
+            // A consuming reattachment is a new explicit authority decision.
+            // Retire the old mailbox and ticket even if the supplied anchor
+            // below is rejected. Dropping the worker bars late delivery.
+            let request = self.general_locale_request.take();
+            if let Some(worker) = self.general_locale_worker.take() {
+                if let Some((_, owner, _)) = request {
+                    worker.leave(&owner);
+                }
+            }
+        }
         self.startup_diagnostics = if anchor.app_root_matches(&self.data_dir)
             && self.rename_repository.as_ref().is_some_and(|repo| {
                 repo.uses_connection_store(&self.data_dir.join("connections.json"))
