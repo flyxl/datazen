@@ -12908,8 +12908,13 @@
         "latest": "两批试点已发布：保存 ID 右键菜单，及按保存 ID 执行与附到 Dashboard 的范围验收；完整编辑、运行和整页验收不随此通过。",
         "unverifiedCandidateCommits": [
           "4bb1054fccd958c1e8bffb96603c34f566c9cb39"
-        ]
-      }
+        ],
+        "claim": {
+          "owner": "workflow-editor-light",
+          "scope": "Cloud Linux 浅色：从实际入口对照 React 验收 Workflow 编辑器，使用隔离合成数据验证空态、已有流程、编辑及交互；不改已结案的实时和归档结果条目，不接触用户数据。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "WF.results",
