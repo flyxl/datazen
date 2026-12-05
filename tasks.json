@@ -65,6 +65,15 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-b25233e-query-toolbar-history-scope-wrap-clear-feedback-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_query_toolbar_scope_wrap_and_clear_feedback_only",
+      "candidateProductCommit": "b25233e3a69f2a22efe921a25f888f80184f798d",
+      "linuxStockELFSHA256": "45895d2209b7affff00e3b6a4004e871c416467151583eae2204939b9dc6c5bb",
+      "environment": "Cloud Linux 默认 Basic，浅色、英语，实际桌面窗口，隔离合成数据。",
+      "verification": "960 宽双面板下，两项范围标签完整换行显示，实际点击可在 All 和 Current 间切换；相同窗口调整到 1440、面板宽 256 时恢复单行。另一个 960 宽场景下，Clear 过期提示使用面板全宽，由约八行减至三行；不显示提示时操作位置不变，过期后焦点恢复，原始记录字节不变。",
+      "scope": "仅含上述英语桌面场景，不涵盖译文或键盘，不代表整项通过。"
+    },
     "linux-da54f0b-query-toolbar-history-clear-and-favorite-save-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_query_toolbar_history_clear_and_favorite_save_only",
@@ -12727,6 +12736,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-b25233e-query-toolbar-history-scope-wrap-clear-feedback-light-scoped",
         "linux-da54f0b-query-toolbar-history-clear-and-favorite-save-light-scoped",
         "linux-a922310-query-toolbar-favorite-refresh-light-scoped",
         "linux-ce3a846-query-toolbar-history-full-range-light-scoped",
