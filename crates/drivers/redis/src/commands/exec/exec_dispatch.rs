@@ -21,6 +21,26 @@ fn opt_str<'a>(input: &'a JsonValue, field: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
+fn strict_member_scan_input(input: &JsonValue) -> Result<(u64, Option<&str>), DriverError> {
+    use crate::ops::member_scan::COUNT;
+
+    let cursor = input
+        .get("cursor")
+        .and_then(JsonValue::as_u64)
+        .ok_or_else(|| DriverError::InvalidConfig("Member scan requires an unsigned cursor.".into()))?;
+    if input.get("count").is_some_and(|count| count.as_u64() != Some(u64::from(COUNT))) {
+        return Err(DriverError::InvalidConfig("Member scan uses a fixed count.".into()));
+    }
+    let pattern = match input.get("matchPattern").or_else(|| input.get("match_pattern")) {
+        Some(value) => Some(value.as_str().filter(|text| text.len() <= 512).ok_or_else(
+            || DriverError::InvalidConfig("Member scan pattern must be at most 512 bytes.".into()),
+        )?),
+        None => None,
+    }
+    .filter(|text| !text.is_empty());
+    Ok((cursor, pattern))
+}
+
 fn req_i64(input: &JsonValue, field: &str) -> Result<i64, DriverError> {
     input.get(field).and_then(JsonValue::as_i64).ok_or_else(|| {
         DriverError::InvalidConfig(format!("command input requires integer '{field}'"))
@@ -298,6 +318,17 @@ pub(super) async fn dispatch(
                 .plugin_list_range(id, db, req_str(&input, "key")?, start, stop)
                 .await?;
             json_ok(serde_json::json!({ "items": items }))
+        }
+        "set_scan" | "zset_scan" if opt_bool(&input, "strict") => {
+            use crate::ops::member_scan::Kind;
+
+            let kind = if command == "set_scan" { Kind::Set } else { Kind::ZSet };
+            let (cursor, pattern) = strict_member_scan_input(&input)?;
+            json_ok(
+                driver
+                    .plugin_strict_member_scan(id, db, kind, req_str(&input, "key")?, cursor, pattern)
+                    .await?,
+            )
         }
         "set_scan" => {
             let cursor = input.get("cursor").and_then(JsonValue::as_u64).unwrap_or(0);
@@ -960,5 +991,22 @@ pub(super) async fn dispatch(
         other => Err(DriverError::Unsupported(format!(
             "unsupported driver command: {other}"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod strict_member_scan_input_tests {
+    use super::strict_member_scan_input;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_pattern_and_unsigned_cursor_exact() {
+        let input = json!({"cursor": u64::MAX, "count":16, "matchPattern": r" a?\[b\] "});
+        assert_eq!(strict_member_scan_input(&input).unwrap(), (u64::MAX, Some(r" a?\[b\] ")));
+        assert_eq!(strict_member_scan_input(&json!({"cursor":0, "matchPattern":""})).unwrap(), (0, None));
+        assert!(strict_member_scan_input(&json!({"cursor":-1})).is_err());
+        assert!(strict_member_scan_input(&json!({"cursor":"1"})).is_err());
+        assert!(strict_member_scan_input(&json!({"cursor":0, "count":17})).is_err());
+        assert!(strict_member_scan_input(&json!({"cursor":0, "matchPattern":"é".repeat(257)})).is_err());
     }
 }

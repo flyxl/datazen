@@ -26,6 +26,8 @@ mod folders;
 mod collection_preview;
 #[path = "native_kv_list_page.rs"]
 mod list_page;
+#[path = "native_kv_set_scan.rs"]
+mod set_scan;
 #[path = "native_kv_stream_groups.rs"]
 mod stream_groups;
 #[path = "native_kv_hex.rs"]
@@ -155,6 +157,7 @@ pub(crate) struct DatabasePane {
     detail_request: Option<u64>,
     selected: Option<String>,
     detail: Option<KvDetail>,
+    member_scan: set_scan::State,
     list_pager: list_page::State,
     groups: stream_groups::State,
     string_view: hex::State,
@@ -187,6 +190,7 @@ impl DatabasePane {
             detail_request: None,
             selected: None,
             detail: None,
+            member_scan: Default::default(),
             list_pager: list_page::State::default(),
             groups: Default::default(),
             string_view: hex::State::default(),
@@ -348,6 +352,7 @@ impl KvWorkbench {
         self.retire_database_picker();
         self.retire_slowlog();
         self.overview_epoch = self.overview_epoch.wrapping_add(1);
+        self.pane.member_scan.cancel();
         self.pane.list_pager.cancel();
         self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
         self.overview_pending = None;
@@ -458,6 +463,7 @@ impl KvWorkbench {
     fn replace_database_pane(&mut self, mut incoming: DatabasePane, keep_previous: bool) {
         self.retire_database_picker();
         self.retire_slowlog();
+        self.pane.member_scan.cancel();
         self.pane.list_pager.cancel();
         self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
         // Swap out once into the old lease, then move in only the new
@@ -545,6 +551,7 @@ impl KvWorkbench {
             self.overview_epoch = self.overview_epoch.wrapping_add(1);
             self.retire_database_picker();
             self.retire_slowlog();
+            self.pane.member_scan.cancel();
             self.pane.list_pager.cancel();
             self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
             self.overview_visible = visible;
@@ -571,11 +578,13 @@ impl KvWorkbench {
     }
 
     fn select(&mut self, key: String) -> KvRead {
+        self.pane.member_scan = Default::default();
         self.pane.list_pager = list_page::State::default();
         self.selected = Some(key.clone());
         self.detail = None;
         self.detail_error = None;
         let request = self.request(KvReadKind::Detail { key });
+        self.pane.member_scan.owner = request.request_id;
         self.groups = stream_groups::State::new(request.request_id);
         self.string_view = hex::State::new(request.request_id);
         self.detail_request = Some(request.request_id);
@@ -590,6 +599,7 @@ impl KvWorkbench {
         self.collapsed_folders.clear();
         self.server_folders = None;
         self.tools.clear_marked();
+        self.pane.member_scan = Default::default();
         self.pane.list_pager = list_page::State::default();
         self.selected = None;
         self.groups = Default::default();
@@ -661,6 +671,10 @@ impl KvWorkbench {
         if request.connection_id != self.connection_id
             || request.session_generation != self.session_generation
         {
+            return None;
+        }
+        if matches!(request.kind, KvReadKind::MemberScan { .. }) {
+            set_scan::receive(self, request, result);
             return None;
         }
         if matches!(request.kind, KvReadKind::ListPage { .. }) {
@@ -904,6 +918,7 @@ impl AppState {
             vm.retire_database_picker();
             vm.retire_slowlog();
             // This AppState hook runs at the confirmed Workspace hide seams.
+            vm.pane.member_scan.cancel();
             vm.pane.list_pager.cancel();
             vm.string_view_epoch = vm.string_view_epoch.wrapping_add(1);
         }
@@ -1096,6 +1111,7 @@ impl AppState {
             return;
         }
         vm.retire_database_picker();
+        vm.pane.member_scan.cancel();
         vm.pane.list_pager.cancel();
         vm.tools.open = false;
         vm.slowlog_visible = true;
@@ -1129,6 +1145,7 @@ impl AppState {
             vm.retire_slowlog();
         }
         if section.is_some() {
+            vm.pane.member_scan.cancel();
             vm.pane.list_pager.cancel();
         }
         vm.tools.open = section.is_some();
@@ -1183,7 +1200,7 @@ impl AppState {
                 vm.edit_notice = Some("Wait for the pending connection to open.".into());
                 return;
             }
-            if !vm.pane.list_pager.browse_only() {
+            if !vm.pane.list_pager.browse_only() && !vm.pane.member_scan.browsing {
                 vm.begin_edit(mode, original);
             }
         }
