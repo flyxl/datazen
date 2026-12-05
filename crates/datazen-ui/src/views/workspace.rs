@@ -511,6 +511,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     native_query_export::dialog(state, dark, layer);
     crate::query_database_switch::mount(state, dark, layer);
     crate::query_editor_tabs::execution_ask::mount(state, dark, layer);
+    crate::query_editor_tabs::execution_review::mount(state, dark, layer);
     super::result_workspace::live_write::preview(state, dark, layer);
     let mut main = col()
         .key("query-main")

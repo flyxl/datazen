@@ -678,6 +678,10 @@ impl SqlEditor {
             .map(|(start, end)| self.doc[*start..*end].trim().to_owned())
     }
 
+    pub(crate) fn query_document_stamp(&self) -> (&std::rc::Rc<()>, u64) {
+        (&self.identity, self.document_revision)
+    }
+
     /// Explicit text selection wins over the caret. The live host may supply
     /// dialect-exact byte ranges; the generic fallback is only used when it
     /// has not implemented an editor parser for the active connection.

@@ -35,7 +35,7 @@ fn activate(state: &mut AppState, tx: &mut Tx, owner: &QueryEditorViewport, epoc
             }, tx);
         }
         Command::Sql(SqlAction::RunSelection) if state.sql.selected_text().trim().is_empty() => {}
-        Command::Sql(SqlAction::Run | SqlAction::RunSelection) => state.run_query(),
+        Command::Sql(SqlAction::Run | SqlAction::RunSelection) => state.run_query_from(tx, crate::query_editor_tabs::execution_ask::Opener::Editor),
         Command::Sql(SqlAction::Format) => state.format_query(tx),
         Command::Sql(SqlAction::Comment) => { state.sql.toggle_query_line_comments(); }
         Command::Sql(SqlAction::AddFavorite) => {

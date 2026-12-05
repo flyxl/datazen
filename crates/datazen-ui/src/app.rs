@@ -305,7 +305,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     && state.owns_results_rerun_shortcut(tx);
                 if !tx.key_repeat() {
                     if results_rerun {
-                        state.run_query();
+                        if let Some(id) = state.selected_query_result {
+                            state.run_query_from(tx, crate::query_editor_tabs::execution_ask::Opener::Results(id));
+                        }
                     } else if state.owns_query_execution_shortcut(tx) {
                         state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor);
                     }
@@ -550,6 +552,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty = state.sync_ai_write_proposals() || dirty;
     dirty |= state.retire_invalid_query_snippet_menu();
     dirty |= state.retire_stale_query_ask(tx);
+    dirty |= state.retire_stale_query_review(tx);
     dirty |= state.poll_query_database_switch(tx);
     dirty |= state.retire_stale_query_favorite();
     dirty |= crate::views::installed_language_packs_live::poll_removal_hint(state, tx);
