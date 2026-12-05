@@ -728,7 +728,7 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
     });
     rt.frame(0.0);
     enter_workflows(&mut rt);
-    click(&mut rt, "workflow-display-title-delete");
+    click(&mut rt, "saved-workflow-6f726967696e616c2d73617665642d6964-delete");
     assert!(rt.find("workflow-confirm-dialog-confirm").is_some());
     assert!(delete_attempts.borrow().is_empty(), "opening the confirmation cannot delete");
     // Replace the authoritative answer between the two mounted UI presses.
@@ -2711,4 +2711,49 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     rt.frame(1.0);
     assert!(rt.find("workflow-result-export-csv-status").is_some());
     assert!(captured.borrow().jobs.is_empty());
+}
+
+#[test]
+fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
+    use rune::{Key, KeyEvent, Mods};
+
+    let mut rt = runtime();
+    rt.set_full_keyboard_access(true);
+    rt.frame(0.0);
+    enter_workflows(&mut rt);
+    let mut first = rt.state.workflow_list[0].clone();
+    first.id = "same-title".into();
+    first.name = "same-title".into();
+    first.saved_id = Some("A".into());
+    let mut second = first.clone();
+    second.saved_id = Some("B".into());
+    rt.update(|state, _| state.workflow_list = vec![first, second]);
+    rt.frame(0.0);
+
+    for expected in ["saved-workflow-context-41-trigger", "saved-workflow-context-42-trigger"] {
+        assert!(rt.find(expected).is_some(), "missing {expected}; mounted workflow keys: {:?}",
+            rt.elements().into_iter().filter(|node| !node.exiting).filter_map(|node| node.key)
+                .filter(|key| key.contains("workflow")).collect::<Vec<_>>());
+    }
+    let a = "saved-workflow-41-delete";
+    let b = "saved-workflow-42-delete";
+    let a_before = rt.find(a).expect("first saved row");
+    let b_before = rt.find(b).expect("second saved row");
+    assert!(a_before.1 < b_before.1);
+    for _ in 0..80 {
+        if element(&rt, a).focused {
+            break;
+        }
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(element(&rt, a).focused);
+
+    rt.update(|state, _| state.workflow_list.swap(0, 1));
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find(a).unwrap().1 > rt.find(b).unwrap().1);
+    assert!(element(&rt, a).focused, "focus must follow the saved ID");
+    assert!(!element(&rt, b).focused);
 }
