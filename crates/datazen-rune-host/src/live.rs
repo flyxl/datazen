@@ -5688,6 +5688,24 @@ impl DesktopAdapter for LiveAdapter {
         self.tunnels.summaries()
     }
 
+    #[cfg(unix)]
+    fn native_tunnel_inspection_rows(
+        &self,
+    ) -> Result<Vec<datazen_ui_api::NativeTunnelInspectionRow>, datazen_ui_api::NativeTunnelStoreError> {
+        if self.rename_repository.is_some() {
+            self.tunnels.inspection_rows()
+        } else {
+            self.tunnels.summaries().map(|rows| rows.into_iter()
+                .map(|summary| datazen_ui_api::NativeTunnelInspectionRow { summary, ticket: None }).collect())
+        }
+    }
+
+    #[cfg(unix)]
+    fn inspect_native_tunnel_references(&self, ticket: &str) -> datazen_ui_api::NativeTunnelReferenceStatus {
+        self.rename_repository.as_ref().map_or(datazen_ui_api::NativeTunnelReferenceStatus::Unverified,
+            |profiles| self.tunnels.inspect_references(ticket, profiles))
+    }
+
     fn native_http_proxy_definition(
         &self,
         id: &str,

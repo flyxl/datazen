@@ -141,7 +141,7 @@ impl FileConnectionRepository {
 }
 
 #[cfg(unix)]
-pub(super) fn open_delete_store_file(path: &Path) -> Result<Option<std::fs::File>, ConnectionRepositoryError> {
+pub(crate) fn open_delete_store_file(path: &Path) -> Result<Option<std::fs::File>, ConnectionRepositoryError> {
     use rustix::fs::{open, Mode, OFlags};
     use std::os::unix::fs::MetadataExt;
     let fd = match open(path, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()) {

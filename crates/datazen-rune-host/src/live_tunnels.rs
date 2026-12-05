@@ -60,6 +60,8 @@ fn authority_host(host: &str) -> bool {
 pub(crate) struct NativeTunnelFile {
     path: PathBuf,
     keys: crate::secrets::KeyBackend,
+    #[cfg(unix)]
+    inspections: std::sync::Mutex<std::collections::HashMap<String, (String, [u8; 32])>>,
 }
 
 impl NativeTunnelFile {
@@ -67,6 +69,8 @@ impl NativeTunnelFile {
         Self {
             path: data.join("tunnels.json"),
             keys: crate::secrets::resolve_key_backend(),
+            #[cfg(unix)]
+            inspections: Default::default(),
         }
     }
 
@@ -76,20 +80,53 @@ impl NativeTunnelFile {
             Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(_) => return Err(Error::Unreadable),
         };
-        let rows: Vec<Value> = serde_json::from_slice(&bytes).map_err(|_| Error::Unreadable)?;
-        let mut ids = HashSet::new();
-        for row in &rows {
-            let summary = summary(row)?;
-            if !ids.insert(summary.id) {
-                return Err(Error::Unreadable);
-            }
-        }
-        Ok(rows)
+        validated_document(serde_json::from_slice(&bytes).map_err(|_| Error::Unreadable)?)
     }
 
     pub(crate) fn summaries(&self) -> Result<Vec<SavedTunnelSummary>, Error> {
         // This path does not unlock the keyring or read any decrypted row.
         self.document()?.iter().map(summary).collect()
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn inspection_rows(
+        &self,
+    ) -> Result<Vec<datazen_ui_api::NativeTunnelInspectionRow>, Error> {
+        let mut tickets = self.inspections.lock().map_err(|_| Error::Unreadable)?;
+        tickets.clear();
+        self.document()?.iter().map(|row| {
+            let summary = summary(row)?;
+            let ticket = uuid::Uuid::new_v4().to_string();
+            tickets.insert(ticket.clone(), (summary.id.clone(), inspection_digest(row)?));
+            Ok(datazen_ui_api::NativeTunnelInspectionRow { summary, ticket: Some(ticket) })
+        }).collect()
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn inspect_references(
+        &self, ticket: &str, profiles: &crate::FileConnectionRepository,
+    ) -> datazen_ui_api::NativeTunnelReferenceStatus {
+        use crate::store::tunnel_dependencies::{existing_reference_read_lock, TunnelDependencies};
+        use datazen_ui_api::NativeTunnelReferenceStatus as Status;
+        let Ok(tickets) = self.inspections.lock() else { return Status::Unverified; };
+        let Some((id, expected)) = tickets.get(ticket) else { return Status::Unverified; };
+        let Some(_lock) = existing_reference_read_lock(&self.path) else { return Status::Unverified; };
+        let current = || -> Option<[u8; 32]> {
+            // Open only an existing regular, singly-linked file. The raw row
+            // is never sent outside the host; parsing does not unlock secrets.
+            let file = crate::store::open_delete_store_file(&self.path).ok()??;
+            let rows = validated_document(serde_json::from_reader(file).ok()?).ok()?;
+            let row = rows.iter().find(|row| row.get("id").and_then(Value::as_str) == Some(id.as_str()))?;
+            inspection_digest(row).ok()
+        };
+        if current().as_ref() != Some(expected) { return Status::Unverified; }
+        let evidence = profiles.native_tunnel_dependencies(id);
+        if current().as_ref() != Some(expected) { return Status::Unverified; }
+        match evidence {
+            TunnelDependencies::Referenced => Status::Referenced,
+            TunnelDependencies::NoReferencesInNativeStore => Status::NoneFound,
+            TunnelDependencies::Unverified => Status::Unverified,
+        }
     }
 
     pub(crate) fn proxy(&self, id: &str) -> Result<NativeHttpProxyDefinition, Error> {
@@ -242,6 +279,22 @@ impl NativeTunnelFile {
     }
 }
 
+fn validated_document(rows: Vec<Value>) -> Result<Vec<Value>, Error> {
+    let mut ids = HashSet::new();
+    for row in &rows {
+        if !ids.insert(summary(row)?.id) { return Err(Error::Unreadable); }
+    }
+    Ok(rows)
+}
+
+#[cfg(unix)]
+fn inspection_digest(row: &Value) -> Result<[u8; 32], Error> {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    serde_json::to_writer(&mut digest, row).map_err(|_| Error::Unreadable)?;
+    Ok(digest.finalize().into())
+}
+
 fn summary(row: &Value) -> Result<SavedTunnelSummary, Error> {
     let s = SavedTunnelSummary::deserialize(row).map_err(|_| Error::Unreadable)?;
     if s.id.trim().is_empty() || s.name.trim().is_empty() {
@@ -299,8 +352,51 @@ mod tests {
     use super::*;
     use datazen_ui_api::HttpProxyScheme;
 
+    #[cfg(unix)]
+    #[test]
+    fn reference_inspection_requires_current_selected_row_and_uncontended_stores() {
+        use datazen_ui_api::NativeTunnelReferenceStatus as Status;
+        let dir = tempfile::tempdir().unwrap();
+        let tunnels = store(dir.path());
+        let catalog = serde_json::json!([{"id":"one","name":"Fixture","kind":"httpProxy",
+            "httpProxy":{"host":"fixture.invalid","password":"not-a-real-secret"}}]);
+        let bytes = serde_json::to_vec(&catalog).unwrap();
+        std::fs::write(&tunnels.path, &bytes).unwrap();
+        let profile_path = dir.path().join("connections.json");
+        std::fs::write(&profile_path, br#"{"connections":[]}"#).unwrap();
+        let profiles = crate::FileConnectionRepository::open(&profile_path).unwrap();
+        let token = tunnels.inspection_rows().unwrap().remove(0).ticket.unwrap();
+        assert!(matches!(tunnels.inspect_references(&token,&profiles), Status::Unverified));
+        assert!(!tunnels.path.with_added_extension("lock").exists());
+        assert!(!profile_path.with_added_extension("lock").exists());
+        let lock = std::fs::File::create(tunnels.path.with_added_extension("lock")).unwrap();
+        let _ = std::fs::File::create(profile_path.with_added_extension("lock")).unwrap();
+        assert!(matches!(tunnels.inspect_references(&token,&profiles), Status::NoneFound));
+        lock.lock().unwrap();
+        assert!(matches!(tunnels.inspect_references(&token,&profiles), Status::Unverified));
+        lock.unlock().unwrap();
+
+        let linked = br#"{"connections":[{"id":"fixture","name":"Synthetic","databaseType":"sqlite","tunnelId":"one"}]}"#;
+        std::fs::write(&profile_path, linked).unwrap();
+        assert!(matches!(tunnels.inspect_references(&token,&profiles), Status::Referenced));
+        assert_eq!(std::fs::read(&profile_path).unwrap().as_slice(), linked);
+        assert_eq!(std::fs::read(&tunnels.path).unwrap(), bytes);
+        let current = tunnels.inspection_rows().unwrap().remove(0).ticket.unwrap();
+        assert!(matches!(tunnels.inspect_references(&token,&profiles), Status::Unverified));
+        let mut changed = catalog;
+        changed[0]["name"] = "Different".into();
+        let bytes = serde_json::to_vec(&changed).unwrap();
+        std::fs::write(&tunnels.path, &bytes).unwrap();
+        assert!(matches!(tunnels.inspect_references(&current,&profiles), Status::Unverified));
+        assert_eq!(std::fs::read(&tunnels.path).unwrap(), bytes);
+    }
+
     fn store(root: &Path) -> NativeTunnelFile {
-        NativeTunnelFile { path: root.join("tunnels.json"), keys: crate::secrets::KeyBackend::File }
+        NativeTunnelFile {
+            path: root.join("tunnels.json"), keys: crate::secrets::KeyBackend::File,
+            #[cfg(unix)]
+            inspections: Default::default(),
+        }
     }
 
     fn proxy(port: u16) -> HttpProxyTunnelConfig {
