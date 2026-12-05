@@ -172,10 +172,12 @@ impl AppState {
         self.settings_content.select_section(section);
     }
 
-    pub(crate) fn retire_native_startup_diagnostics(&mut self) {
-        if self.settings_content.native_startup_diagnostics.retire() {
+    pub(crate) fn retire_native_startup_diagnostics(&mut self) -> bool {
+        let retired = self.settings_content.native_startup_diagnostics.retire();
+        if retired {
             self.desktop.invalidate_native_startup_diagnostics();
         }
+        retired
     }
 
     pub fn ui_settings(&self) -> Vec<Setting> {

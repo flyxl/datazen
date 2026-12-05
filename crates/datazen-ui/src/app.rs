@@ -578,6 +578,12 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
             .selected()
             .is_some_and(|tab| tab.kind == datazen_ui_api::TabKind::Table);
     dirty |= state.grid.cancel_table_drag_if_needed(table_grid_mounted);
+    // A completed job can switch the workspace directly, bypassing Settings'
+    // normal navigation handlers. Retire its consent action before rendering
+    // the new route, even when no Settings dismissal callback ran.
+    if state.active != Section::Settings || state.settings_section() != "logging" {
+        dirty |= state.retire_native_startup_diagnostics();
+    }
     if state.active != Section::Workspace {
         return dirty;
     }

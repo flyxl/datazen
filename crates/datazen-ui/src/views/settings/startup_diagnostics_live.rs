@@ -33,10 +33,12 @@ impl Panel {
     }
 
     pub(crate) fn retire(&mut self) -> bool {
-        let had_route = self.status.is_some();
+        if self.status.is_none() {
+            return false;
+        }
         self.replace(None);
         self.notice = None;
-        had_route
+        true
     }
 
     fn action(&self) -> Option<(&str, bool)> {
@@ -211,7 +213,8 @@ pub(super) fn view(
 mod tests {
     use super::*;
     use datazen_ui_api::{
-        types::LogLevel, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+        types::LogLevel, AdapterDelivery, Catalog, ColumnFilter, ColumnSort, ConnectionProfile,
+        DesktopAdapter, TablePage,
     };
     use rune::{Env, KeyEvent, Runtime};
     use std::cell::{Cell, RefCell};
@@ -224,6 +227,7 @@ mod tests {
         reads: Rc<Cell<usize>>,
         invalidated: Rc<Cell<usize>>,
         writes: Rc<RefCell<Vec<(String, bool)>>>,
+        deliveries: Rc<RefCell<Vec<AdapterDelivery>>>,
     }
 
     impl Spy {
@@ -235,6 +239,7 @@ mod tests {
                 reads: Rc::new(Cell::new(0)),
                 invalidated: Rc::new(Cell::new(0)),
                 writes: Rc::new(RefCell::new(Vec::new())),
+                deliveries: Rc::new(RefCell::new(Vec::new())),
             }
         }
     }
@@ -275,6 +280,10 @@ mod tests {
 
         fn invalidate_native_startup_diagnostics(&mut self) {
             self.invalidated.set(self.invalidated.get() + 1);
+        }
+
+        fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
+            std::mem::take(&mut *self.deliveries.borrow_mut())
         }
     }
 
@@ -390,6 +399,41 @@ mod tests {
         assert_eq!(panel.notice, Some(Write::SavedDurabilityUnknown));
         assert_eq!(panel.action(), Some(("after-recheck", true)));
         assert_eq!(spy.writes.borrow().len(), 1);
+    }
+
+    #[test]
+    fn mounted_startup_diagnostics_async_workspace_transition_revokes_consent_action() {
+        let spy = Spy::new(Some(off("mounted-consent")));
+        let mut rt = mounted(&spy, (960.0, 640.0));
+        rt.poll = Some(crate::app::app_poll);
+        let mounted_revision = rt.state.settings_content.native_startup_diagnostics.revision;
+        rt.state.read_generation = 8;
+        let delivery = |generation, catalog| AdapterDelivery::ConnectionOpened {
+            generation,
+            id: "fixture-only".into(),
+            catalog,
+        };
+        let empty_catalog = || Ok(Catalog { databases: Vec::new() });
+
+        spy.deliveries.borrow_mut().extend([
+            delivery(7, empty_catalog()),
+            delivery(8, Err("fixture failure".into())),
+        ]);
+        draw(&mut rt);
+        assert_eq!(rt.state.active, Section::Settings);
+        assert!(rt.find(SWITCH).is_some());
+        assert_eq!(spy.invalidated.get(), 0, "stale/failed jobs leave Settings mounted");
+
+        spy.deliveries.borrow_mut().push(delivery(8, empty_catalog()));
+        draw(&mut rt);
+        assert_eq!(rt.state.active, Section::Workspace);
+        assert!(rt.find(PANEL).is_none());
+        assert_eq!(spy.invalidated.get(), 1, "host token must be retired");
+        choose(&mut rt.state, mounted_revision, "mounted-consent", true);
+        draw(&mut rt);
+        assert_eq!(spy.invalidated.get(), 1, "subsequent polls must not revoke again");
+        assert_eq!(spy.reads.get(), 1);
+        assert!(spy.writes.borrow().is_empty());
     }
 
     #[test]
