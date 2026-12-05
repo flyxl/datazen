@@ -201,6 +201,23 @@ impl FileConnectionRepository {
         Ok((stored.clone(), upgrade))
     }
 
+    /// Reveal from an already verified snapshot without sealing, tagging,
+    /// creating a master key, or migrating the saved row.
+    #[cfg(unix)]
+    pub(super) fn reveal_recent_snapshot(
+        &self, row: &StoredConnection,
+    ) -> Result<ConnectionConfig, ConnectionRepositoryError> {
+        let mut config = row.config().clone();
+        if row.may_be_encrypted() {
+            let password = self.master_key(false).and_then(|key| row.decrypt(&key))
+                .map_err(|_| ConnectionRepositoryError::BackendUnavailable(
+                    "the saved connection password is unavailable".into()
+                ))?;
+            config.password = Some(password);
+        }
+        Ok(config)
+    }
+
     pub(super) fn read_connections(
         &self,
         id: Option<&str>,
