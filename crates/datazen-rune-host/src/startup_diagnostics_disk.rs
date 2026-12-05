@@ -1,5 +1,5 @@
-//! Dormant Linux-only Native diagnostics publication. No tracing subscriber,
-//! environment reads, startup hook, settings writes, UI, or folder opener.
+//! Linux-only Native diagnostics publication. No tracing subscriber,
+//! environment reads, settings writes, UI, or folder opener.
 //! Publication requires affirmative opt-in read from the pinned default profile.
 use datazen_ui_api::types::LogLevel;
 use rustix::{
@@ -49,6 +49,7 @@ pub(crate) enum StartupEvent {
 pub(crate) enum Publication {
     NotEnabled,
     Filtered,
+    UnverifiedProfile,
     Published,
     PublishedDurabilityUnknown,
     StorageFull,
@@ -95,10 +96,12 @@ fn owned_profile_dir(file: &File) -> bool {
 }
 
 fn private_regular(file: &File) -> bool {
-    file.metadata().ok().is_some_and(|m|
-        m.is_file() && m.uid() == rustix::process::geteuid().as_raw()
-            && m.mode() & 0o7777 == 0o600 && m.nlink() == 1
-    )
+    file.metadata().ok().is_some_and(|m| private_regular_metadata(&m))
+}
+
+fn private_regular_metadata(m: &Metadata) -> bool {
+    m.is_file() && m.uid() == rustix::process::geteuid().as_raw()
+        && m.mode() & 0o7777 == 0o600 && m.nlink() == 1
 }
 
 // A different local uid must not be able to rename any component we traverse.
@@ -152,7 +155,10 @@ fn profile_dir(profile: DefaultProfile<'_>) -> Option<(PathBuf, File)> {
 
 // Both levels are JSON maps, not positional arrays. Avoid Value here: duplicate
 // members would collapse and could make an ambiguous document opt in.
-struct ConsentDocument(bool);
+struct ConsentDocument {
+    enabled: bool,
+    level: LogLevel,
+}
 struct ConsentV1(bool);
 
 impl<'de> Deserialize<'de> for ConsentDocument {
@@ -165,17 +171,26 @@ impl<'de> Deserialize<'de> for ConsentDocument {
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut consent = None;
+                let mut level = None;
                 while let Some(name) = map.next_key::<String>()? {
                     if name == OPT_IN_KEY {
                         if consent.is_some() {
                             return Err(de::Error::duplicate_field(OPT_IN_KEY));
                         }
                         consent = Some(map.next_value::<ConsentV1>()?.0);
+                    } else if name == "logLevel" {
+                        if level.is_some() {
+                            return Err(de::Error::duplicate_field("logLevel"));
+                        }
+                        // Match the existing persisted console default without
+                        // consulting its independently-read snapshot or RUST_LOG.
+                        let value = map.next_value::<serde_json::Value>()?;
+                        level = Some(value.as_str().and_then(LogLevel::from_wire).unwrap_or(LogLevel::Info));
                     } else {
                         map.next_value::<IgnoredAny>()?;
                     }
                 }
-                Ok(ConsentDocument(consent == Some(true)))
+                Ok(ConsentDocument { enabled: consent == Some(true), level: level.unwrap_or(LogLevel::Info) })
             }
         }
         d.deserialize_map(Document)
@@ -215,14 +230,20 @@ struct SettingsIdentity {
     changed: (i64, i64),
 }
 
+impl SettingsIdentity {
+    fn snapshot(m: Metadata) -> Self {
+        Self { object: (m.dev(), m.ino()), mode: m.mode(), len: m.len(),
+            modified: (m.mtime(), m.mtime_nsec()), changed: (m.ctime(), m.ctime_nsec()) }
+    }
+}
+
 fn settings_identity(m: Metadata) -> Option<SettingsIdentity> {
     if !m.is_file() || m.uid() != rustix::process::geteuid().as_raw() || m.nlink() != 1
         || m.mode() & 0o7022 != 0 || m.len() == 0 || m.len() > MAX_SETTINGS_BYTES as u64
     {
         return None;
     }
-    Some(SettingsIdentity { object: (m.dev(), m.ino()), mode: m.mode(), len: m.len(),
-        modified: (m.mtime(), m.mtime_nsec()), changed: (m.ctime(), m.ctime_nsec()) })
+    Some(SettingsIdentity::snapshot(m))
 }
 
 struct SavedConsent {
@@ -230,6 +251,7 @@ struct SavedConsent {
     pinned: File,
     identity: SettingsIdentity,
     root_identity: (u64, u64),
+    level: LogLevel,
 }
 
 fn pinned_settings(root: &File) -> Option<File> {
@@ -253,11 +275,14 @@ impl SavedConsent {
         (&mut readable).take(MAX_SETTINGS_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
         if bytes.len() as u64 != identity.len
             || settings_identity(readable.metadata().ok()?)? != identity
-            || !serde_json::from_str::<ConsentDocument>(std::str::from_utf8(&bytes).ok()?).ok()?.0
         {
             return None;
         }
-        let consent = Self { pinned, identity, root_identity };
+        let document = serde_json::from_str::<ConsentDocument>(std::str::from_utf8(&bytes).ok()?).ok()?;
+        if !document.enabled {
+            return None;
+        }
+        let consent = Self { pinned, identity, root_identity, level: document.level };
         consent.is_current(root).then_some(consent)
     }
 
@@ -290,11 +315,22 @@ fn owned_location(root: &File, root_path: &Path, dir: &File, dir_path: &Path) ->
         && verified_path(dir, dir_path)
 }
 
+#[cfg(test)]
 fn write_at(root: &File, root_path: &Path, consent: &SavedConsent, bytes: &[u8]) -> Result<Publication, ()> {
+    write_at_checked(root, root_path, consent, bytes, || true)
+}
+
+fn write_at_checked(
+    root: &File, root_path: &Path, consent: &SavedConsent, bytes: &[u8],
+    still_accepted: impl Fn() -> bool,
+) -> Result<Publication, ()> {
     if bytes.is_empty() || bytes.len() > MAX_BYTES || !owned_profile_dir(root)
         || !verified_path(root, root_path)
     {
         return Err(());
+    }
+    if !still_accepted() {
+        return Ok(Publication::UnverifiedProfile);
     }
     if !consent.is_current(root) {
         return Ok(Publication::NotEnabled);
@@ -331,6 +367,9 @@ fn write_at(root: &File, root_path: &Path, consent: &SavedConsent, bytes: &[u8])
         if !owned_location(root, root_path, &dir, &dir_path) {
             return Err(());
         }
+        if !still_accepted() {
+            return Ok(Publication::UnverifiedProfile);
+        }
         if !consent.is_current(root) {
             return Ok(Publication::NotEnabled);
         }
@@ -348,7 +387,61 @@ fn write_at(root: &File, root_path: &Path, consent: &SavedConsent, bytes: &[u8])
     Ok(Publication::StorageFull)
 }
 
-/// At most three fixed events per launch. On return no writable handle remains.
+// Bracket the app's existing repository open with the same anchored store.
+// The repository's normal path-based parser is unchanged. A different uid
+// cannot replace a component in verified ancestry; there is no cross-process
+// lock against deliberate concurrent changes by the owner/root.
+pub(crate) struct ProfileAnchor {
+    path: PathBuf,
+    root: File,
+    store: File,
+    store_identity: SettingsIdentity,
+}
+
+impl ProfileAnchor {
+    pub(crate) fn capture(profile: DefaultProfile<'_>) -> Option<Self> {
+        let (path, root) = profile_dir(profile)?;
+        let store = Self::store(&root)?;
+        let store_identity = Self::store_identity(&store)?;
+        let proof = Self { path, root, store, store_identity };
+        proof.is_current().then_some(proof)
+    }
+
+    fn store(root: &File) -> Option<File> {
+        Some(File::from(openat(root, "connections.json", NOFOLLOW_PATH, Mode::empty()).ok()?))
+    }
+
+    fn store_identity(file: &File) -> Option<SettingsIdentity> {
+        let metadata = file.metadata().ok()?;
+        private_regular_metadata(&metadata).then(|| SettingsIdentity::snapshot(metadata))
+    }
+
+    fn is_current(&self) -> bool {
+        owned_profile_dir(&self.root) && verified_path(&self.root, &self.path)
+            && Self::store_identity(&self.store).as_ref() == Some(&self.store_identity)
+            && Self::store(&self.root).and_then(|file| Self::store_identity(&file)).as_ref()
+                == Some(&self.store_identity)
+    }
+
+    /// Call only after the ordinary GUI has successfully opened its repository.
+    /// At most three fixed events per launch; no writable handle is returned.
+    pub(crate) fn publish_after_open(self, events: [Option<StartupEvent>; 3]) -> Publication {
+        if !self.is_current() {
+            return Publication::UnverifiedProfile;
+        }
+        let Some(consent) = SavedConsent::read(&self.root) else {
+            return Publication::NotEnabled;
+        };
+        let bytes = event_bytes(consent.level, events);
+        if bytes.is_empty() {
+            return Publication::Filtered;
+        }
+        write_at_checked(&self.root, &self.path, &consent, &bytes, || self.is_current())
+            .unwrap_or(Publication::Unavailable)
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn publish(
     profile: DefaultProfile<'_>, level: LogLevel,
     events: [Option<StartupEvent>; 3],
@@ -357,6 +450,14 @@ pub(crate) fn publish(
     let Some(consent) = SavedConsent::read(&root) else {
         return Publication::NotEnabled;
     };
+    let bytes = event_bytes(level, events);
+    if bytes.is_empty() {
+        return Publication::Filtered;
+    }
+    write_at(&root, &path, &consent, &bytes).unwrap_or(Publication::Unavailable)
+}
+
+fn event_bytes(level: LogLevel, events: [Option<StartupEvent>; 3]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for event in events.iter().flatten() {
         let (line, event_level) = wire(event);
@@ -364,10 +465,7 @@ pub(crate) fn publish(
             bytes.extend_from_slice(line);
         }
     }
-    if bytes.is_empty() {
-        return Publication::Filtered;
-    }
-    write_at(&root, &path, &consent, &bytes).unwrap_or(Publication::Unavailable)
+    bytes
 }
 
 #[cfg(test)]
