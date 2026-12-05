@@ -1970,8 +1970,9 @@ impl AppState {
             AdapterDelivery::ToolbarQueryHistorySearched { generation, result } => {
                 self.deliver_toolbar_history_search(generation, result);
             }
-            // The opt-in Favorites toolbar consumer is a separate integration.
-            AdapterDelivery::ToolbarFavoritesRead { .. } => {}
+            AdapterDelivery::ToolbarFavoritesRead { generation, result } => {
+                crate::views::workspace::query_favorite_ui::deliver(self, generation, result);
+            }
             AdapterDelivery::GlobalQueryHistoryRead { epoch, result } => {
                 self.deliver_global_query_history(epoch, result);
             }

@@ -8481,6 +8481,10 @@ impl DesktopAdapter for LiveAdapter {
         self.snippets.delete(name)
     }
 
+    fn supports_native_toolbar_favorites(&self) -> bool {
+        cfg!(target_os = "linux")
+    }
+
     fn native_toolbar_favorites_owner(&self) -> Option<datazen_ui_api::ToolbarFavoritesOwner> {
         #[cfg(target_os = "linux")]
         { toolbar_favorites_owner(&self.session) }
