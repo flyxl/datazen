@@ -48,6 +48,7 @@ impl AppState {
     fn open_native_dashboard_delete(&mut self, target: &Target, opener: &str, tx: &mut Tx) {
         if self.active != Section::Dashboards
             || self.native_dashboard_selection.deletion.prompt.is_some()
+            || self.native_dashboard_selection.rename.owns(&target.board.id)
         {
             return;
         }
@@ -99,7 +100,9 @@ impl AppState {
         let Some(prompt) = selection.deletion.prompt.as_mut() else {
             return;
         };
-        if prompt.error.is_some_and(|error| error != Error::SaveFailed) {
+        if selection.rename.owns(&prompt.review.target.board.id)
+            || prompt.error.is_some_and(|error| error != Error::SaveFailed)
+        {
             return;
         }
         let widget_delete = prompt.review.target.widget.is_some();

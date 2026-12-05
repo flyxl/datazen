@@ -49,8 +49,9 @@ pub fn dashboards_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             Ok(widgets) => widgets,
             Err(error) => return page.child(dashboard_read_error("dashboard-report-read-error", error, k)),
         };
-        page = page.child(native_report_toolbar(widgets.len(), k)
-            .children(native_delete::action(state, k, board, None)));
+        page = page.child(native_report_toolbar(state, board, widgets.len(), k, dark)
+            .children(native_delete::action(state, k, board, None)))
+            .children(super::dashboard::native_rename::notice(state, board, k));
         page = page.children(native_delete::notice(state, k));
         widgets
     } else {
@@ -234,22 +235,23 @@ fn selected_board_marker(board: datazen_ui_api::NativeDashboardBoard, k: &rune_k
         )
 }
 
-pub(super) fn report_toolbar(count: usize, k: &rune_kit::Kit) -> El {
+pub(super) fn report_toolbar(
+    state: &AppState, board: &datazen_ui_api::NativeDashboardBoard, count: usize, k: &rune_kit::Kit, dark: bool,
+) -> El {
     // React's existing report toolbar is 28pt controls + 6pt vertical insets
     // + 1pt bottom edge. Keep real count/actions in that space, not filler.
     row().key("dashboard-report-actions").w_full().h(41.0).shrink()
         .px(12.0).gap(4.0).center_y()
         .fill(k.c.page).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(
-            row().grow(1.0).min_w(0.0).child(
-                text(t("dashboard.widgetCount").replace("{count}", &count.to_string()))
-                    .key("dashboard-report-count").role("status")
-                    .font(k.ty.text_xsmall_medium).color(k.c.text_muted).truncate(),
-            ),
-        )
+        .child(super::dashboard::native_rename::title(state, board, k, dark))
+        .child(text(t("dashboard.widgetCount").replace("{count}", &count.to_string()))
+            .key("dashboard-report-count").role("status")
+            .font(k.ty.text_xsmall_medium).color(k.c.text_muted).truncate())
 }
 
-fn native_report_toolbar(count: usize, k: &rune_kit::Kit) -> El {
+fn native_report_toolbar(
+    state: &AppState, board: &datazen_ui_api::NativeDashboardBoard, count: usize, k: &rune_kit::Kit, dark: bool,
+) -> El {
     let mut refresh = Button::new(t("dashboard.refreshAll"))
         .variant(ButtonVariant::Ghost).control_size(ControlSize::Large).icon(&ICON_REFRESH);
     if count == 0 {
@@ -258,7 +260,7 @@ fn native_report_toolbar(count: usize, k: &rune_kit::Kit) -> El {
     } else {
         refresh = refresh.on_press(|state: &mut AppState| state.refresh_widget_bars());
     }
-    report_toolbar(count, k).child(refresh.build(k).key("widget-refresh"))
+    report_toolbar(state, board, count, k, dark).child(refresh.build(k).key("widget-refresh"))
 }
 
 fn widget_refresh(k: &rune_kit::Kit) -> El {
