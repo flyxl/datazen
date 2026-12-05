@@ -284,7 +284,7 @@ fn mounted_result_copies_selected_cells_to_the_clipboard() {
             column_types: types.iter().map(|name| (*name).into()).collect(),
         };
         let deliver = |generation, page| AdapterDelivery::QueryPage {
-            generation, page: Ok(page), execution_stats: None, artifact: None,
+            generation, page: Ok(page), execution_stats: None, artifact: None, native_block_reason: None,
         };
         let mut rt = runtime();
         rt.state.workspace.connect("local").unwrap();

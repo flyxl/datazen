@@ -83,6 +83,7 @@ fn result(
         page: reply,
         execution_stats: stats,
         artifact: None,
+        native_block_reason: None,
     });
     settled(rt);
     assert_eq!(rt.state.query_loading, None);
