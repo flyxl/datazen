@@ -93,6 +93,7 @@ mod retained_table_time_display_fifo_tests;
 use datazen_ui_api::native_table_time_display as time_display_dto;
 #[path = "live/navigator_objects.rs"]
 mod navigator_objects;
+mod toolbar_clear;
 mod navigator_values;
 use live_table_targets::LiveTableTargets;
 #[path = "live_chart_export.rs"]
@@ -409,6 +410,10 @@ enum HostJob {
         owner: Option<datazen_ui_api::ToolbarFavoritesOwner>,
         store: Arc<crate::favorites::FileFavorites>,
     },
+    ToolbarHistoryClear {
+        owner: datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearOwner,
+        action: toolbar_clear::Action,
+    },
     ReadGlobalQueryHistory {
         epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
         request: datazen_ui_api::GlobalQueryHistoryRequest,
@@ -585,6 +590,11 @@ enum HostAnswer {
     ToolbarFavoritesRead {
         generation: u64,
         result: Result<datazen_ui_api::ToolbarFavoritesSnapshot, datazen_ui_api::ToolbarFavoritesError>,
+    },
+    ToolbarHistoryClear {
+        epoch: u64,
+        result: Result<datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearOutcome,
+            datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearError>,
     },
     GlobalQueryHistoryRead {
         epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
@@ -1604,6 +1614,11 @@ impl LiveAdapter {
                                         generation,
                                         result: Err(datazen_ui_api::ToolbarFavoritesError::Unavailable),
                                     },
+                                HostJob::ToolbarHistoryClear { owner, .. } =>
+                                    HostAnswer::ToolbarHistoryClear {
+                                        epoch: owner.epoch,
+                                        result: Err(datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearError::Unavailable),
+                                    },
                                 HostJob::ReadGlobalQueryHistory { epoch, .. } =>
                                     HostAnswer::GlobalQueryHistoryRead {
                                         epoch,
@@ -1658,6 +1673,8 @@ impl LiveAdapter {
                 let mut object_filter = crate::saved_object_filter_controller::Controller::default();
                 #[cfg(target_os = "linux")]
                 let mut query_retention = crate::history::query_retention_worker::Controller::default();
+                #[cfg(target_os = "linux")]
+                let mut toolbar_history_clear = toolbar_clear::Controller::default();
                 #[cfg(target_os = "linux")]
                 let mut combined_retention = crate::history::combined_retention_worker::Controller::default();
                 let mut grid_export_receipt = None;
@@ -2275,6 +2292,19 @@ impl LiveAdapter {
                                 Err(datazen_ui_api::ToolbarFavoritesError::Unavailable)
                             };
                             HostAnswer::ToolbarFavoritesRead { generation, result }
+                        }
+                        HostJob::ToolbarHistoryClear { owner, action } => {
+                            let epoch = owner.epoch;
+                            #[cfg(target_os = "linux")]
+                            let result = toolbar_history_clear.handle(
+                                &worker_query_history, &worker_session, owner, action,
+                            );
+                            #[cfg(not(target_os = "linux"))]
+                            let result = {
+                                let _ = (owner, action);
+                                Err(datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearError::Unavailable)
+                            };
+                            HostAnswer::ToolbarHistoryClear { epoch, result }
                         }
                         HostJob::ReadGlobalQueryHistory { epoch, request } => {
                             let result = runtime.block_on(crate::history::read_global_query_history(
@@ -7124,6 +7154,12 @@ impl DesktopAdapter for LiveAdapter {
                 let owner = { let _ = owner; None };
                 HostJob::ReadToolbarFavorites { generation, owner, store: Arc::clone(&self.favorites) }
             }
+            AdapterJob::ReviewToolbarHistoryClear { owner, scope } =>
+                HostJob::ToolbarHistoryClear { owner, action: toolbar_clear::Action::Review(scope) },
+            AdapterJob::ConfirmToolbarHistoryClear { owner, ticket } =>
+                HostJob::ToolbarHistoryClear { owner, action: toolbar_clear::Action::Confirm(ticket) },
+            AdapterJob::CancelToolbarHistoryClear { owner, ticket } =>
+                HostJob::ToolbarHistoryClear { owner, action: toolbar_clear::Action::Cancel(ticket) },
             AdapterJob::ReadGlobalQueryHistory { epoch, request } => {
                 HostJob::ReadGlobalQueryHistory { epoch, request }
             }
@@ -7371,6 +7407,9 @@ impl DesktopAdapter for LiveAdapter {
                 }
                 HostAnswer::ToolbarFavoritesRead { generation, result } => {
                     deliveries.push(AdapterDelivery::ToolbarFavoritesRead { generation, result });
+                }
+                HostAnswer::ToolbarHistoryClear { epoch, result } => {
+                    deliveries.push(AdapterDelivery::ToolbarHistoryClear { epoch, result });
                 }
                 HostAnswer::GlobalQueryHistoryRead { epoch, result } => {
                     deliveries.push(AdapterDelivery::GlobalQueryHistoryRead { epoch, result });

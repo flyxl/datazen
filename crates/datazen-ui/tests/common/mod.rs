@@ -536,6 +536,9 @@ impl DesktopAdapter for JobAdapter {
             | AdapterJob::ReadQueryHistory { .. }
             | AdapterJob::SearchToolbarQueryHistory { .. }
             | AdapterJob::ReadToolbarFavorites { .. }
+            | AdapterJob::ReviewToolbarHistoryClear { .. }
+            | AdapterJob::ConfirmToolbarHistoryClear { .. }
+            | AdapterJob::CancelToolbarHistoryClear { .. }
             | AdapterJob::ReadGlobalQueryHistory { .. }
             | AdapterJob::DeleteHistoryRow { .. }
             | AdapterJob::SaveHistorySql { .. }
