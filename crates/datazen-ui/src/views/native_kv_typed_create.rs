@@ -111,12 +111,15 @@ fn route(vm: &KvWorkbench) -> Option<(DatabaseToolRoute, u32)> {
     }, db))
 }
 
-fn owned(s: &AppState, vm: &KvWorkbench) -> bool {
+fn foreground(s: &AppState, vm: &KvWorkbench) -> bool {
     let (owner, generation) = vm.tab_owner();
     s.active == crate::types::Section::Workspace && s.connect_loading.is_none()
         && s.desktop_connection.as_deref() == Some(owner)
         && s.navigator_value_search_session_generation == Some(generation)
-        && route(vm).is_some()
+}
+
+fn owned(s: &AppState, vm: &KvWorkbench) -> bool {
+    foreground(s, vm) && route(vm).is_some()
 }
 
 fn current(s: &mut AppState) -> Option<&mut KvWorkbench> {
@@ -159,16 +162,77 @@ fn trigger(vm: &KvWorkbench, key: &'static str, label: &str, kind: Kind, theme: 
         let Some((route, db)) = route(vm).filter(|value| expected.as_ref() == Some(value)) else {
             return;
         };
-        vm.typed_create.epoch = vm.typed_create.epoch.wrapping_add(1);
-        vm.typed_create.notice = None;
-        vm.typed_create.draft = Some(Draft {
-            kind, route, db, epoch: vm.typed_create.epoch, origin: key,
-            key: TextEdit::new(""), primary: TextEdit::new(""),
-            secondary: TextEdit::new(if kind == Kind::ZSet { "0" } else { "" }),
-            reviewed: None, invalid: false,
-        });
-        tx.focus("native-kv-typed-create-key", tx.by_keys());
+        open_draft(vm, route, db, key, kind, tx);
     })
+}
+
+fn open_draft(
+    vm: &mut KvWorkbench, route: DatabaseToolRoute, db: u32, origin: &'static str,
+    kind: Kind, tx: &mut Tx,
+) {
+    vm.typed_create.epoch = vm.typed_create.epoch.wrapping_add(1);
+    vm.typed_create.notice = None;
+    vm.typed_create.draft = Some(Draft {
+        kind, route, db, epoch: vm.typed_create.epoch, origin,
+        key: TextEdit::new(""), primary: TextEdit::new(""),
+        secondary: TextEdit::new(if kind == Kind::ZSet { "0" } else { "" }),
+        reviewed: None, invalid: false,
+    });
+    tx.focus("native-kv-typed-create-key", tx.by_keys());
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct OverviewTarget {
+    route: DatabaseToolRoute,
+    db: u32,
+    overview_epoch: u64,
+}
+
+fn overview_target(vm: &KvWorkbench) -> Option<OverviewTarget> {
+    if !vm.overview_visible || !vm.lease_confirmed || !vm.writable || vm.cluster
+        || !vm.pane.started || !vm.pane.scoped_scan_accepted || !vm.pane.create_typed_keys
+        || vm.pane.scan_request.is_some() || vm.pane.scan_error.is_some()
+        || vm.tools.request.is_some()
+    {
+        return None;
+    }
+    let db = vm.pane.db_index.filter(|db| vm.databases.contains(db))?;
+    // Overview hides the active-tab bit. Match the retained current pane's
+    // exact database/tab, never a default/first-reported or parked other DB.
+    let (_, pane_id, _) = vm.database_tabs().find(|(index, _, _)| *index == db)?;
+    let (connection, generation) = vm.tab_owner();
+    Some(OverviewTarget {
+        route: DatabaseToolRoute {
+            connection: connection.into(), generation, pane_id: pane_id.into(),
+            view_epoch: vm.tool_view_epoch,
+        },
+        db,
+        overview_epoch: vm.overview_epoch,
+    })
+}
+
+pub(super) fn overview_launcher(vm: &KvWorkbench, theme: Theme) -> Option<El> {
+    let expected = overview_target(vm)?;
+    Some(action("native-kv-overview-create-collection", "Create collection", theme, move |s, tx| {
+        if !s.native_kv.as_ref().is_some_and(|vm| {
+            foreground(s, vm) && overview_target(vm).as_ref() == Some(&expected)
+        }) {
+            return;
+        }
+        // This exact already-started pane and already existing tab are reused;
+        // the first-attach SCAN branch does not run for this navigation.
+        s.kv_choose_db(expected.db);
+        let Some(vm) = current(s) else { return };
+        let Some((active, db)) = route(vm) else { return };
+        if db == expected.db && active.connection == expected.route.connection
+            && active.generation == expected.route.generation
+            && active.pane_id == expected.route.pane_id
+        {
+            // Overview unmounts on navigation. Return to the equivalent
+            // visible DB key-list trigger on Escape or Cancel.
+            open_draft(vm, active, db, LAUNCHER, Kind::Hash, tx);
+        }
+    }))
 }
 
 pub(super) fn launcher(vm: &KvWorkbench, theme: Theme) -> Option<El> {
@@ -320,6 +384,36 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overview_launcher_requires_exact_acknowledged_current_tab() {
+        let mut vm = KvWorkbench::new(super::super::NativeKvDriver::Redis, "fixture".into(), 2);
+        vm.lease_confirmed = true;
+        vm.writable = true;
+        vm.pane.db_index = Some(2);
+        vm.databases = vec![0, 2];
+        vm.pane.started = true;
+        vm.pane.create_typed_keys = true;
+        assert!(overview_target(&vm).is_none()); // bootstrap only
+        vm.pane.scoped_scan_accepted = true;
+        assert!(overview_target(&vm).is_none()); // no real tab
+        vm.database_tabs.push(super::super::DatabaseTab { database: 0, id: "wrong".into() });
+        assert!(overview_target(&vm).is_none());
+        vm.database_tabs.push(super::super::DatabaseTab { database: 2, id: "same-db2".into() });
+        let original = overview_target(&vm).expect("real exact DB2 route");
+        assert_eq!(original.db, 2);
+        assert_eq!(original.route.pane_id, "same-db2");
+        vm.overview_epoch += 1;
+        assert!(overview_target(&vm).as_ref() != Some(&original));
+        vm.pane.scan_error = Some("fixture refusal".into());
+        assert!(overview_target(&vm).is_none());
+        vm.pane.scan_error = None;
+        vm.pane.scan_request = Some(3);
+        assert!(overview_target(&vm).is_none());
+        vm.pane.scan_request = None;
+        vm.writable = false;
+        assert!(overview_target(&vm).is_none());
+    }
 
     #[test]
     fn validation_preserves_exact_text_and_rejects_unbounded_or_nonfinite_values() {
