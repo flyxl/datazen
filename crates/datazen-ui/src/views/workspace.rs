@@ -598,47 +598,53 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     }
 
     let workspace = row().key("query-tab").w_full().h_full().gap(0.0);
+    let lanes = row().key("query-dual-layout").h_full().gap(0.0);
     use crate::types::QuerySidebarPanel::{Favorites, History, Snippets};
     let favorites = state.query_sidebar_shows(Favorites);
     let history = state.query_sidebar_shows(History);
+    let pane = |panel, width, dual| {
+        let key = match panel {
+            Favorites => "query-favorites-dock",
+            History => "query-history-dock",
+            Snippets => "query-saved-snippets-dock",
+        };
+        col().key(key).w(width as f32).shrink().h_full().child(
+            col().key("query-sidebar-pane").w_full().h_full()
+                .child(query_sidebar(state, theme, dark, panel, dual)),
+        )
+    };
     if favorites && history {
         let preferred = splitter::splitter_size(state, QUERY_SIDEBAR_WIDTH_KEY, 256);
-        let measured = query_library::content_width();
-        let sizes = measured.and_then(|width| query_library::dual_widths(width, preferred, preferred).ok());
+        let sizes = query_library::content_width()
+            .and_then(|width| query_library::dual_widths(width, preferred, preferred).ok());
         let (left, right) = sizes.map_or((query_library::DUAL_PANE_MIN, query_library::DUAL_PANE_MIN),
             |sizes| (sizes.left, sizes.right));
-        let pane = |panel, width, key| col().key(key).w(width as f32).shrink().h_full()
-            .child(query_sidebar(state, theme, dark, panel, true));
         let gutter = |key| col().key(key).w(1.0).h_full().shrink().fill(theme.separator);
-        let pair = row().key("query-dual-layout").h_full().gap(0.0)
+        let pair = lanes
             .child(main.min_w(query_library::DUAL_EDITOR_MIN as f32))
             .child(gutter("query-favorites-dock-gutter"))
-            .child(pane(Favorites, left, "query-favorites-dock"))
+            .child(pane(Favorites, left, true))
             .child(gutter("query-history-dock-gutter"))
-            .child(pane(History, right, "query-history-dock"));
-        return workspace.child(if sizes.is_some() {
+            .child(pane(History, right, true));
+        return workspace.child(query_library::dock_viewport(if sizes.is_some() {
             pair.w_full().min_w(0.0)
         } else {
-            query_library::narrow_dual_viewport(pair.w(query_library::DUAL_CONTENT_MIN as f32))
-        });
+            pair.w(query_library::DUAL_CONTENT_MIN as f32)
+        }, sizes.is_none()));
     }
     let panel = if favorites { Favorites } else if history { History }
         else if state.query_sidebar_shows(Snippets) { Snippets }
-        else { return workspace.child(main) };
+        else { return workspace.child(query_library::dock_viewport(lanes.w_full().child(main), false)) };
     let default_width = match panel {
         Favorites | History => 256,
         Snippets => QUERY_SIDEBAR_WIDTH_DEFAULT,
     };
     let width = splitter::splitter_size(state, QUERY_SIDEBAR_WIDTH_KEY, default_width);
-    let pane = col()
-        .key("query-sidebar-pane")
-        .w(width as f32)
-        .h_full()
-        .child(query_sidebar(state, theme, dark, panel, false));
+    let pane = pane(panel, width, false);
     // History and Favorites are right drawers in the original Query tab.
     // The existing inner Snippets tab remains a saved-only pane.
-    match panel {
-        Favorites | History => workspace
+    let lanes = match panel {
+        Favorites | History => lanes
             .child(main)
             .child(splitter::splitter_handle_reversed(
                 state,
@@ -649,7 +655,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 default_width,
             ))
             .child(pane),
-        Snippets => workspace
+        Snippets => lanes
             .child(pane)
             .child(splitter::splitter_handle(
                 state,
@@ -660,7 +666,8 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 default_width,
             ))
             .child(main),
-    }
+    };
+    workspace.child(query_library::dock_viewport(lanes.w_full().min_w(0.0), false))
 }
 
 #[cfg(target_os = "linux")]
@@ -1021,16 +1028,12 @@ fn query_sidebar(state: &AppState, theme: tok::Theme, dark: bool,
         Snippets => (query_snippets_panel(state, theme), theme.control_off),
     };
 
-    let content = if dual && dock_panel == Favorites {
+    let content = if dock_panel == Favorites {
         col().key("query-favorites-dock-scroll").w_full().grow(1.0).min_h(0.0)
             .scroll(rune::ScrollSpec { stick_bottom: false }).child(content)
     } else { content };
     col()
-        .key(match (dual, dock_panel) {
-            (true, Favorites) => "query-sidebar-favorites",
-            (true, History) => "query-sidebar-history",
-            _ => "query-sidebar",
-        })
+        .key("query-sidebar")
         .w_full()
         .h_full()
         .gap(6.0)

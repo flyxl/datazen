@@ -98,8 +98,6 @@ pub(super) fn header(panel: QuerySidebarPanel, dual: bool, theme: tok::Theme) ->
 }
 
 pub(super) fn controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    // memo layout reads are only available while building a view.
-    let measured = content_width().is_some();
     let mut group = row().key("query-library-controls").shrink().px(8.0).gap(2.0).center_y()
         .child(super::query_snippets_menu::trigger(state, dark));
     for (panel, glyph) in [
@@ -124,12 +122,6 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .a11y_hidden())
             .on_press(move |state: &mut AppState| {
                 let Some(target) = dock(panel) else { return };
-                let other = if panel == Favorites { QueryLibraryDock::History } else { QueryLibraryDock::Favorites };
-                if !state.query_library_dock_is_open(target)
-                    && state.query_library_dock_is_open(other) && !measured
-                {
-                    return;
-                }
                 state.toggle_query_library_dock(target);
             });
         button = if active { button.fill(theme.control_off) } else { button.hover(theme.hover) };
@@ -143,10 +135,16 @@ pub(super) fn content_width() -> Option<f32> {
         .filter(|width| width.is_finite() && *width > 0.0)
 }
 
-pub(super) fn narrow_dual_viewport(content: El) -> El {
-    const KEY: &str = "query-dual-scroll";
-    col().key(KEY).w_full().min_w(0.0).h_full().focusable(true)
-        .role("region").label(t("query.historyTitle"))
+/// Keep the same keyed ancestor even when the row starts/stops scrolling:
+/// Rune scroll state is tied to the keyed path of the mounted scroll node.
+pub(super) fn dock_viewport(content: El, narrow: bool) -> El {
+    const KEY: &str = "query-library-viewport";
+    let viewport = col().key(KEY).w_full().min_w(0.0).h_full().child(content);
+    if !narrow {
+        return viewport;
+    }
+    viewport.focusable(true)
+        .role("region").label(format!("{} · {}", t("query.favoritesTitle"), t("query.historyTitle")))
         .scroll_x()
         .on_key(|_: &mut AppState, event, tx| {
             if event.mods != Mods::default() || tx.focused() != Some(KEY) {
@@ -159,7 +157,6 @@ pub(super) fn narrow_dual_viewport(content: El) -> El {
             }
             true
         })
-        .child(content)
 }
 
 // This pass only allocates mounted widths. Do not persist these temporary sizes.
