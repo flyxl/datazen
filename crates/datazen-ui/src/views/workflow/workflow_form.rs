@@ -961,6 +961,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     fn schedule_box(&self, s: &S, k: &Kit, dark: bool) -> El {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
+        let protected = !self.saved_steps.is_empty();
         // `rounded-lg border p-3 space-y-2`
         let mut schedule = col()
             .key("workflow-form-schedule")
@@ -972,6 +973,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             .padding(PAD_3)
             .child(
                 Checkbox::new("workflow-form-schedule-enabled", draft.schedule_enabled)
+                    .disabled(protected)
                     .label(t("workflows.schedule.enabled").to_owned())
                     .on_toggle(move |s: &mut S| {
                         let draft = (slots.draft_mut)(s);
@@ -979,12 +981,13 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                     })
                     .build(k),
             );
-        if draft.schedule_enabled {
+        if draft.schedule_enabled || protected {
             schedule = schedule.child(
                 col().gap(4.0)
                     .child(muted_label(k, t("workflows.schedule.interval")))
                     .child(
                         TextField::new("workflow-form-schedule-interval", &draft.schedule_interval)
+                            .disabled(protected)
                             .height(INPUT_H)
                             .on_edit(move |s: &mut S| {
                                 &mut (slots.draft_mut)(s).schedule_interval
@@ -992,7 +995,8 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                             .build(dark),
                     )
                     .child(
-                        text(t("workflows.schedule.hint").to_owned())
+                        text(if protected { "Saved schedule is read-only".to_owned() }
+                            else { t("workflows.schedule.hint").to_owned() })
                             .key("workflow-form-schedule-hint")
                             .font(hint_style(k))
                             .color(k.c.text_muted),
@@ -1007,9 +1011,10 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     fn variables_section(&self, s: &S, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
+        let protected = !self.saved_steps.is_empty();
         // Header: `flex items-center justify-between mb-2` with the accent
         // `+ 添加变量` text button.
-        let header = row()
+        let mut header = row()
             .key("workflow-form-variables-head")
             .w_full()
             .shrink()
@@ -1020,8 +1025,16 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                     .key("workflow-form-variables-label")
                     .font(k.ty.text_xsmall_medium)
                     .color(k.c.text_muted),
-            )
-            .child(accent_text_button(
+            );
+        if protected {
+            header = header.child(
+                text("Saved variables are read-only".to_owned())
+                    .key("workflow-form-variables-read-only")
+                    .font(hint_style(k))
+                    .color(k.c.text_muted),
+            );
+        } else {
+            header = header.child(accent_text_button(
                 k,
                 "workflow-form-add-variable",
                 &format!("+ {}", t("workflows.form.addVariable")),
@@ -1031,9 +1044,10 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                         .push(WorkflowVariableDraft::empty());
                 },
             ));
+        }
         let mut section = col().gap(8.0).child(header);
         for (i, var) in draft.variables.iter().enumerate() {
-            section = section.child(variable_row(self.slots, s, k, dark, i, var, layer));
+            section = section.child(variable_row(self.slots, s, k, dark, i, var, protected, layer));
         }
         section
     }
@@ -1043,6 +1057,8 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     fn steps_section(&self, s: &S, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
+        let protected = !self.saved_steps.is_empty();
+        let original_ids: Vec<String> = self.saved_steps.iter().map(|saved| saved.id.clone()).collect();
         let header = row()
             .key("workflow-form-steps-head")
             .w_full()
@@ -1060,10 +1076,14 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                 "workflow-form-add-step",
                 &format!("+ {}", t("workflows.addStep")),
                 move |s: &mut S| {
-                    // React adds a command step named step{len+1}.
                     let draft = (slots.draft_mut)(s);
-                    let id = format!("step{}", draft.steps.len() + 1);
-                    draft.steps.push(WorkflowStepDraft::command(&id));
+                    if protected {
+                        draft.steps.push(new_protected_query_step(&draft.steps, &original_ids));
+                    } else {
+                        // React's unrestricted editor adds a Command step.
+                        let id = format!("step{}", draft.steps.len() + 1);
+                        draft.steps.push(WorkflowStepDraft::command(&id));
+                    }
                 },
             ));
         let section = col().gap(8.0).child(header);
@@ -1169,6 +1189,19 @@ fn accent_text_button<S: 'static>(
         )
 }
 
+/// Keep a new Query editable even when a removed/original row occupied a
+/// positional default such as step3.
+fn new_protected_query_step(steps: &[WorkflowStepDraft], original_ids: &[String]) -> WorkflowStepDraft {
+    let mut index = steps.len() + 1;
+    loop {
+        let id = format!("step{index}");
+        if !original_ids.contains(&id) && !steps.iter().any(|step| step.id.text == id) {
+            return WorkflowStepDraft::query(&id);
+        }
+        index += 1;
+    }
+}
+
 /// One variable row: `mb-2 flex items-center gap-2` with name (25%), type
 /// select (20%), description (35%), required checkbox and the trash button.
 fn variable_row<S: 'static>(
@@ -1178,6 +1211,7 @@ fn variable_row<S: 'static>(
     dark: bool,
     i: usize,
     var: &WorkflowVariableDraft,
+    protected: bool,
     layer: &mut Vec<El>,
 ) -> El {
     let key = format!("workflow-form-variable-{i}");
@@ -1191,6 +1225,7 @@ fn variable_row<S: 'static>(
     // name input, w-[25%] → a 5/16 grow share of the row.
     var_row = var_row.child(
         TextField::new(format!("{key}-name"), &var.name)
+            .disabled(protected)
             .height(INPUT_H)
             .placeholder(t("workflows.form.varName"))
             .on_edit(move |s: &mut S| {
@@ -1203,25 +1238,31 @@ fn variable_row<S: 'static>(
             .grow(5.0),
     );
 
-    // type select, w-[20%]: string / number / connection.
-    let type_labels: Vec<String> = vec![
+    // type select, w-[20%]; show even an unrecognized saved kind unchanged.
+    let base_labels = vec![
         "string".to_owned(),
         "number".to_owned(),
         t("workflows.form.varTypeConnection").to_owned(),
     ];
-    let type_values: Vec<&str> = vec!["string", "number", "connection"];
     let current = match var.var_type.as_str() {
-        "string" => Some(type_labels[0].clone()),
-        "number" => Some(type_labels[1].clone()),
-        "connection" => Some(type_labels[2].clone()),
+        "string" => Some(base_labels[0].clone()),
+        "number" => Some(base_labels[1].clone()),
+        "connection" => Some(base_labels[2].clone()),
+        other if protected => Some(other.to_owned()),
         _ => None,
+    };
+    let (type_labels, type_values) = if protected {
+        (current.iter().cloned().collect(), vec![var.var_type.as_str()])
+    } else {
+        (base_labels, vec!["string", "number", "connection"])
     };
     var_row = var_row.child(
         Select::new(format!("{key}-type"), &type_labels)
+            .disabled(protected)
             .values(&type_values)
             .current(current.as_deref())
             .label(t("workflows.form.varType"))
-            .open((slots.open)(s) == Some(WorkflowFormSelect::VariableType(i)))
+            .open(!protected && (slots.open)(s) == Some(WorkflowFormSelect::VariableType(i)))
             .on_toggle(move |s: &mut S| {
                 let next = toggle(s, slots, WorkflowFormSelect::VariableType(i));
                 (slots.set_open)(s, next)
@@ -1241,6 +1282,7 @@ fn variable_row<S: 'static>(
     // description input, w-[35%].
     var_row = var_row.child(
         TextField::new(format!("{key}-description"), &var.description)
+            .disabled(protected)
             .height(INPUT_H)
             .placeholder(t("workflows.form.varDesc"))
             .on_edit(move |s: &mut S| {
@@ -1256,6 +1298,7 @@ fn variable_row<S: 'static>(
     // required checkbox, whitespace-nowrap.
     var_row = var_row.child(
         Checkbox::new(format!("{key}-required"), var.required)
+            .disabled(protected)
             .label(t("workflows.form.varRequired").to_owned())
             .on_toggle(move |s: &mut S| {
                 let draft = (slots.draft_mut)(s);
@@ -1267,8 +1310,8 @@ fn variable_row<S: 'static>(
     );
 
     // remove: lucide Trash2 (the registry's ICON_TRASH) at h-3.5 (14pt).
-    var_row = var_row.child(
-        trash_button(
+    if !protected {
+        var_row = var_row.child(trash_button(
             k,
             format!("{key}-remove"),
             t("common.delete"),
@@ -1278,8 +1321,8 @@ fn variable_row<S: 'static>(
                     draft.variables.remove(i);
                 }
             },
-        ),
-    );
+        ));
+    }
     var_row
 }
 
@@ -1343,12 +1386,14 @@ fn step_card<S: 'static>(
         WorkflowStepKind::Command.as_str(),
         WorkflowStepKind::Ai.as_str(),
     ];
+    let protected_kind = !form.saved_steps.is_empty();
     head = head.child(
         Select::new(format!("{key}-type"), &type_labels)
+            .disabled(protected_kind)
             .values(&type_values)
             .current(Some(step.kind.label()))
             .label("Type")
-            .open((slots.open)(s) == Some(WorkflowFormSelect::StepType(i)))
+            .open(!protected_kind && (slots.open)(s) == Some(WorkflowFormSelect::StepType(i)))
             .on_toggle(move |s: &mut S| {
                 let next = toggle(s, slots, WorkflowFormSelect::StepType(i));
                 (slots.set_open)(s, next)
@@ -2108,4 +2153,14 @@ mod query_step_owner_tests {
         assert!(WorkflowQueryStepOwner::capture(&draft, 0).is_none());
     }
 
+}
+
+#[cfg(test)]
+#[test]
+fn protected_saved_add_produces_query_with_non_reserved_id() {
+    let draft = [WorkflowStepDraft::query("step2")];
+    let original = vec!["step3".to_owned()];
+    let added = new_protected_query_step(&draft, &original);
+    assert_eq!(added.kind, WorkflowStepKind::Query);
+    assert_eq!(added.id.text, "step4");
 }
