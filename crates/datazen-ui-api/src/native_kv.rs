@@ -43,6 +43,8 @@ pub enum KvReadKind {
         key: String,
         change: KvChange,
     },
+    /// Read-only server slow log, requested by the owning DB pane.
+    SlowLog,
     Tool(KvTool),
 }
 
@@ -52,7 +54,19 @@ pub enum KvReply {
     Folder(KvFolderPage),
     Detail(KvDetail),
     Edited,
+    SlowLog(Vec<KvSlowLogEntry>),
     Tool(String),
+}
+
+/// Safe projection: no arguments, keys, values or client names cross the UI boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KvSlowLogEntry {
+    pub id: u64,
+    /// Unix seconds, as reported by the server.
+    pub timestamp: i64,
+    pub duration_us: u64,
+    pub command: String,
+    pub client_addr: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]

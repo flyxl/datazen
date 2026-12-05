@@ -16,6 +16,8 @@ use super::LiveSession;
 
 #[path = "native_kv_collections.rs"]
 mod collections;
+#[path = "native_kv_slowlog.rs"]
+mod slowlog;
 #[path = "native_kv_tools.rs"]
 mod tools;
 
@@ -272,6 +274,25 @@ pub(super) async fn read(
             .await
             .map(KvReply::Detail),
         KvReadKind::Edit { key, change } => edit(driver.as_ref(), &handle, db, key, change).await,
+        KvReadKind::SlowLog => {
+            if request.db_index != Some(db) {
+                return Err("Open a Redis database before reading the slow log.".into());
+            }
+            // SLOWLOG GET is server-wide; db identifies the pane, not a query filter.
+            let result = driver
+                .execute_command(&handle, "slowlog_get", json!({"count": slowlog::LIMIT}))
+                .await;
+            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            if session.connection.as_deref() != Some(request.connection_id.as_str())
+                || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
+                || !session.kv_state.databases.contains(&db)
+            {
+                return Err("This Redis session is no longer active.".into());
+            }
+            drop(session);
+            let data = result.map_err(slowlog::read_error)?.data;
+            slowlog::decode(data).map(KvReply::SlowLog)
+        }
         KvReadKind::Tool(op @ (KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop)) => {
             let output = super::native_kv_string_search::run_legacy(
                 live, request, db, op, driver, handle,
