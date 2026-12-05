@@ -65,6 +65,15 @@
     "passed": 39
   },
   "scopedEvidence": {
+    "linux-9f091ff-dashboard-existing-multi-new-light-scoped": {
+      "exactTask": "DASH.board",
+      "statusScope": "linux_native_light_dashboard_existing_multi_new_only",
+      "candidateProductCommit": "9f091ffefb1c2263119beeaf1e33c373a92f3036",
+      "linuxStockELFSHA256": "895a2de2a1cdbd70f1585d10bf8019434b83293ddc27bcb00ba19d296cfe97be",
+      "environment": "Cloud Linux 默认 Basic，浅色实际桌面，英语和简中分别使用隔离合成数据。",
+      "verification": "已有多个有效面板时，两种语言均真实新建并选中一个独立的空面板。未重置数据即重启，分别保留 New dashboard 和新看板；原面板顺序、组件及链接未变。",
+      "scope": "仅验证已有多面板的 New。此前未发布的 3c0e89a 另验无面板和单面板时没有该控件，以及滚轮、Tab 和 Enter 回归；这两类未在最终构建重验。未覆盖单面板路径、默认内容恢复、刷新、重命名或整项通过。"
+    },
     "linux-4808dd8-dashboard-board-tabs-light-scoped": {
       "exactTask": "DASH.board",
       "statusScope": "linux_native_light_dashboard_tabs_and_scoped_board_states",
@@ -12924,6 +12933,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-9f091ff-dashboard-existing-multi-new-light-scoped",
         "linux-4808dd8-dashboard-board-tabs-light-scoped",
         "latest-cloud-combined",
         "pilot-p2-e109d294-workflow-dashboard-published"
