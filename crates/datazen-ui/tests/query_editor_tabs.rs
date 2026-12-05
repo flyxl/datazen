@@ -1577,3 +1577,28 @@ fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_
     tap_tab(&mut rt, original);
     assert_eq!(rt.state.sql.doc(), "SELECT 123;");
 }
+
+#[test]
+fn primary_w_closes_only_pristine_focused_query_and_returns_focus_to_survivor() {
+    let mut rt = runtime();
+    rt.on_key = Some(app_key);
+    rt.state.workspace.connect("local").unwrap();
+    let a = rt.state.open_query_tab("A").unwrap();
+    rt.frame(0.0);
+    tap(&mut rt, "sql-editor-scroll");
+    key(&mut rt, Key::Text("keep this draft".into()), Mods::default());
+    let b = rt.state.open_query_tab("B").unwrap();
+    rt.frame(0.0);
+    tap(&mut rt, "sql-editor-scroll");
+    let primary = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() };
+    key(&mut rt, Key::Command('w'), primary);
+    assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == b));
+    assert_eq!(rt.state.tabs.selected().unwrap().id, a);
+    assert_eq!(rt.state.sql.doc(), "keep this draft");
+    assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key),
+               Some(format!("tab-{a}")));
+    tap(&mut rt, "sql-editor-scroll");
+    key(&mut rt, Key::Command('w'), primary);
+    assert_eq!(rt.state.tabs.selected().unwrap().id, a);
+    assert_eq!(rt.state.sql.doc(), "keep this draft");
+}
