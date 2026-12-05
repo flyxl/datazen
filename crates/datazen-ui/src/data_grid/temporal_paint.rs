@@ -621,6 +621,7 @@ mod tests {
     #[derive(Clone)]
     enum BridgeCall {
         Stock,
+        Structure { generation: u32, table: String },
         Scoped(Candidate),
         Ack(Ack),
         Retire(Candidate),
@@ -646,8 +647,15 @@ mod tests {
             panic!("Time Display cannot write")
         }
         fn begin_job(&mut self, job: AdapterJob) -> bool {
-            assert!(matches!(job, AdapterJob::ReadTable { .. }));
-            self.calls.borrow_mut().push(BridgeCall::Stock);
+            let call = match job {
+                AdapterJob::ReadTable { .. } => BridgeCall::Stock,
+                AdapterJob::ReadStructure { generation, table } => {
+                    assert_eq!(table, "events");
+                    BridgeCall::Structure { generation, table }
+                }
+                other => panic!("unexpected bridge fixture job: {other:?}"),
+            };
+            self.calls.borrow_mut().push(call);
             true
         }
         fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
@@ -725,6 +733,14 @@ mod tests {
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(0.0);
+    }
+
+    fn assert_route_structure_jobs(calls: &[BridgeCall], before: u32) {
+        assert!(matches!(calls, [
+            BridgeCall::Structure { generation: ddl, table: ddl_table },
+            BridgeCall::Structure { generation: data, table: data_table },
+        ] if *ddl == before + 1 && *data == before + 2
+            && ddl_table == "events" && data_table == "events"));
     }
 
     fn last_candidate(calls: &Rc<RefCell<Vec<BridgeCall>>>) -> Candidate {
@@ -889,6 +905,7 @@ mod tests {
         click(&mut rt, "table-time-display-refresh");
         let first = last_candidate(&calls);
         assert_eq!(rt.state.read_generation, stock_generation);
+        let before_structure = rt.state.structure_generation;
         rt.state.set_table_view(TableView::Ddl);
         rt.state.set_table_view(TableView::Data);
         assert!(rt.state.table_loading.is_none());
@@ -897,9 +914,16 @@ mod tests {
         rt.state.request_table_time_display(old_control.0, &old_control.1);
         apply_delivery(&mut rt, scoped_delivery(&first, false));
         assert_cell(&rt, "cell-0-1", RAW, None);
-        assert!(matches!(calls.borrow().as_slice(),
-            [BridgeCall::Stock, BridgeCall::Scoped(request), BridgeCall::Retire(retired)]
-            if request == retired));
+        {
+            let calls = calls.borrow();
+            let [BridgeCall::Stock, BridgeCall::Scoped(request), BridgeCall::Retire(retired), structure @ ..] =
+                calls.as_slice()
+            else {
+                panic!("expected stock read, scoped request and retirement before structure reads");
+            };
+            assert_eq!(request, retired);
+            assert_route_structure_jobs(structure, before_structure);
+        }
 
         click(&mut rt, "table-time-display-refresh");
         let second = last_candidate(&calls);
@@ -912,7 +936,9 @@ mod tests {
         assert_cell(&rt, "cell-0-1", FRESH_UTC, Some(&format!("UTC: {FRESH_UTC}")));
         assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(FRESH_RAW));
         assert!(matches!(calls.borrow().as_slice(),
-            [BridgeCall::Stock, BridgeCall::Scoped(_), BridgeCall::Retire(_), BridgeCall::Scoped(_), BridgeCall::Ack(ack)]
+            [BridgeCall::Stock, BridgeCall::Scoped(_), BridgeCall::Retire(_),
+                BridgeCall::Structure { .. }, BridgeCall::Structure { .. },
+                BridgeCall::Scoped(_), BridgeCall::Ack(ack)]
             if ack.owner == second.owner));
     }
 
@@ -929,6 +955,7 @@ mod tests {
             apply_delivery(&mut rt, scoped_delivery(&candidate, false));
             assert_cell(&rt, "cell-0-1", RAW, None);
             assert_eq!(rt.state.read_generation, published);
+            let before_structure = rt.state.structure_generation;
             match outcome {
                 "worker-refusal" => apply_delivery(&mut rt, scoped_commit(&candidate, 42, false)),
                 "timeout" => {
@@ -951,9 +978,20 @@ mod tests {
             assert!(rt.state.table_loading.is_none());
             assert_eq!(rt.state.table_page_size_control_owner().unwrap().2, published);
             assert_cell(&rt, "cell-0-1", RAW, None);
-            assert!(matches!(calls.borrow().as_slice(),
-                [BridgeCall::Stock, BridgeCall::Scoped(request), BridgeCall::Ack(_), BridgeCall::Retire(retired)]
-                if request == retired));
+            {
+                let calls = calls.borrow();
+                let [BridgeCall::Stock, BridgeCall::Scoped(request), BridgeCall::Ack(_),
+                    BridgeCall::Retire(retired), structure @ ..] = calls.as_slice()
+                else {
+                    panic!("expected exact stock, scoped, ACK and retirement sequence: {outcome}");
+                };
+                assert_eq!(request, retired);
+                if outcome == "late-after-route" {
+                    assert_route_structure_jobs(structure, before_structure);
+                } else {
+                    assert!(structure.is_empty(), "{outcome}");
+                }
+            }
             click(&mut rt, "table-time-display-refresh");
             let retry = last_candidate(&calls);
             assert_eq!(retry.prior_read_generation, published);
