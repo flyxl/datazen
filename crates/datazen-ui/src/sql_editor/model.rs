@@ -689,6 +689,29 @@ impl SqlEditor {
         &self,
         resolve: impl FnOnce(&str) -> Option<Result<Vec<std::ops::Range<usize>>, String>>,
     ) -> Result<Option<String>, String> {
+        self.query_execution_text_with(resolve, |source, range| source[range].trim().to_owned())
+    }
+
+    /// Scoped R27 projection, called only with SQLite's verified framing.
+    /// Its exclusive range end is the candidate outer separator. Never
+    /// reframe or look past the exact source the resolver was given.
+    pub(crate) fn sqlite_review_execution_text(
+        &self,
+        resolve: impl FnOnce(&str) -> Result<Vec<std::ops::Range<usize>>, String>,
+    ) -> Result<Option<String>, String> {
+        self.query_execution_text_with(|source| Some(resolve(source)), |source, mut range| {
+            if source.as_bytes().get(range.end) == Some(&b';') {
+                range.end += 1;
+            }
+            source[range].trim().to_owned()
+        })
+    }
+
+    fn query_execution_text_with(
+        &self,
+        resolve: impl FnOnce(&str) -> Option<Result<Vec<std::ops::Range<usize>>, String>>,
+        project: impl FnOnce(&str, std::ops::Range<usize>) -> String,
+    ) -> Result<Option<String>, String> {
         let mut selected = self
             .selection
             .ranges()
@@ -702,7 +725,7 @@ impl SqlEditor {
             if let Some(ranges) = resolve(sql) {
                 let ranges = ranges?;
                 return match ranges.as_slice() {
-                    [statement] => Ok(Some(sql[statement.clone()].trim().to_owned())),
+                    [statement] => Ok(Some(project(sql, statement.clone()))),
                     _ => Err("Select one SQL statement before running.".into()),
                 };
             }
@@ -732,7 +755,7 @@ impl SqlEditor {
                     .is_some_and(|rest| rest.trim().is_empty())
             })
         });
-        Ok(statement.map(|range| self.doc[range.clone()].trim().to_owned()))
+        Ok(statement.map(|range| project(&self.doc, range.clone())))
     }
 
     /// Find the next occurrence of `needle` from the main caret, wrapping around,

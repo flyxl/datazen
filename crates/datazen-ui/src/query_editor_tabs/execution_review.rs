@@ -106,6 +106,7 @@ struct Pending {
     revision: u64,
     selection: Selection,
     sql: String,
+    terminator_preserved: bool,
     opener: Opener,
     display: ReviewDisplay,
 }
@@ -198,13 +199,19 @@ impl AppState {
         evaluate(sql, self.desktop.read_native_safe_mode().ok(), self.desktop.confirm_dangerous_execution())
     }
 
+    fn sqlite_review_execution_text(&self) -> Result<Option<String>, String> {
+        self.sql.sqlite_review_execution_text(|doc| execution_ask::canonical_ranges(
+            doc, self.desktop.editor_statement_ranges(doc)))
+    }
+
     pub(crate) fn prepare_sqlite_query_review(
         &mut self, editor_tab: u32, sql: String, owner: AskOwner, opener: Opener,
     ) {
         let Some(viewport) = self.query_editor_viewport() else { return; };
         let (identity, revision) = self.sql.query_document_stamp();
         let mut p = Pending { viewport, owner, editor_tab, generation: self.query_generation,
-            editor_identity: Rc::clone(identity), revision, selection: self.sql.selection().clone(), sql, opener, display: ReviewDisplay::default() };
+            editor_identity: Rc::clone(identity), revision, selection: self.sql.selection().clone(), sql,
+            terminator_preserved: false, opener, display: ReviewDisplay::default() };
         if !p.owns(self) { return; }
         // The resolver also handles whole-document caret position. Reparse
         // the actual payload to rule out invalid/ambiguous statement ranges.
@@ -222,6 +229,20 @@ impl AppState {
             Disposition::Block => self.query_action_notice("Safe Mode blocked this statement or its execution risk could not be verified."),
             Disposition::Issue => self.issue_prepared_query(editor_tab, p.sql, Some(p.owner)),
             Disposition::Review => {
+                // Preserve a proven outer separator only for this review.
+                // The ordinary safe Issue path keeps its existing payload.
+                let Ok(Some(review_sql)) = self.sqlite_review_execution_text() else {
+                    self.query_action_notice("Could not verify the selected SQLite statement.");
+                    return;
+                };
+                if review_sql != p.sql
+                    && review_sql.strip_suffix(';').map(str::trim_end) != Some(p.sql.as_str())
+                {
+                    self.query_action_notice("Could not verify the selected SQLite statement.");
+                    return;
+                }
+                p.terminator_preserved = p.sql != review_sql;
+                p.sql = review_sql;
                 p.display = display;
                 self.query_editor_tabs.execution_review.arm(p);
             }
@@ -263,15 +284,20 @@ impl AppState {
             self.restore_ask_opener(tx, p.opener);
         }
         if !approved || !owns { return; }
-        let current = self.sql.query_execution_text(|doc| Some(execution_ask::canonical_ranges(
-            doc, self.desktop.editor_statement_ranges(doc))));
+        let current = self.sqlite_review_execution_text();
         if current.ok().flatten().as_deref() != Some(p.sql.as_str()) {
             self.query_action_notice("The selected statement changed. Run again to review it.");
             return;
         }
         // A changed policy must not accidentally turn a once-reviewed draft
         // into exempt execution; use fresh Run to resolve policy changes.
-        if self.sqlite_query_evaluation(&p.sql).0 != Disposition::Review {
+        let policy_sql = if p.terminator_preserved {
+            let Some(sql) = p.sql.strip_suffix(';') else { return; };
+            sql.trim_end()
+        } else {
+            p.sql.as_str()
+        };
+        if self.sqlite_query_evaluation(policy_sql).0 != Disposition::Review {
             self.query_action_notice("Query safety settings changed. Run again to review this statement.");
             return;
         }
@@ -366,7 +392,11 @@ mod tests {
             self.valid_parser.get().then(|| Ok(if doc.is_empty() {
                 vec![]
             } else if let Some((left, _)) = doc.split_once(';') {
-                vec![0..left.len(), left.len() + 1..doc.len()]
+                let mut ranges = vec![0..left.len()];
+                if !doc[left.len() + 1..].trim().is_empty() {
+                    ranges.push(left.len() + 1..doc.len());
+                }
+                ranges
             } else {
                 vec![0..doc.len()]
             }))
@@ -537,6 +567,86 @@ mod tests {
         let calls = calls.borrow();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].1, sql);
+    }
+
+    #[test]
+    fn review_freezes_and_copies_only_the_terminator_inside_the_resolved_target() {
+        for explicit_include in [None, Some(true), Some(false)] {
+            let (mut s, calls, _, _, _) = fixture();
+            let mut tx = Tx::default();
+            let doc = format!("{UNSAFE} ;");
+            s.sql = SqlEditor::from_doc(doc.as_str());
+            if let Some(include) = explicit_include {
+                s.sql.set_main_selection(0, if include { doc.len() } else { UNSAFE.len() });
+            } else {
+                s.sql.set_main_selection(doc.len(), doc.len());
+            }
+
+            s.run_query_from(&mut tx, Opener::Toolbar);
+            let review = token(&s);
+            let expected = if explicit_include == Some(false) { UNSAFE } else { doc.as_str() };
+            let pending = &s.query_editor_tabs.execution_review.pending.as_ref().unwrap().1;
+            assert_eq!(pending.sql, expected);
+            s.with_query_review_sql(&review, |captured| assert_eq!(captured, expected));
+            // Removing only the delimiter invalidates this exact review.
+            s.sql.replace_range(doc.len() - 1, doc.len(), "");
+            s.with_query_review_sql(&review, |_| panic!("stale bytes copied"));
+            assert!(s.retire_stale_query_review(&mut tx));
+            assert!(calls.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn approved_resolved_terminator_payload_reaches_only_the_spy_once() {
+        // No real adapter or database participates in any of these approvals.
+        for explicit_include in [None, Some(true), Some(false)] {
+            let (mut s, calls, _, _, tab) = fixture();
+            let mut tx = Tx::default();
+            let doc = format!("{UNSAFE} ;");
+            let expected = if explicit_include == Some(false) { UNSAFE } else { doc.as_str() };
+            s.sql = SqlEditor::from_doc(doc.as_str());
+            if let Some(include) = explicit_include {
+                s.sql.set_main_selection(0, if include { doc.len() } else { UNSAFE.len() });
+            } else {
+                s.sql.set_main_selection(doc.len(), doc.len());
+            }
+            s.run_query_from(&mut tx, Opener::Toolbar);
+            assert!(calls.borrow().is_empty());
+            let cancelled = token(&s);
+            s.finish_query_review(&mut tx, &cancelled, false);
+            s.finish_query_review(&mut tx, &cancelled, true);
+            assert!(calls.borrow().is_empty());
+
+            s.run_query_from(&mut tx, Opener::Toolbar);
+            let approved = token(&s);
+            s.finish_query_review(&mut tx, &cancelled, true);
+            assert!(s.query_review_pending());
+            assert!(calls.borrow().is_empty());
+            s.finish_query_review(&mut tx, &approved, true);
+            s.finish_query_review(&mut tx, &approved, true);
+            let calls = calls.borrow();
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].0, tab);
+            assert_eq!(calls[0].1, expected);
+            assert_eq!(calls[0].2.database, "main");
+            assert_eq!(calls[0].3.generation, 4);
+        }
+    }
+
+    #[test]
+    fn projection_uses_authoritative_outer_boundary_not_inner_semicolons() {
+        let raw = "UPDATE things SET text = 'inner;value' /* comment; */";
+        let doc = format!("{raw};  ");
+        let mut editor = SqlEditor::from_doc(doc.as_str());
+        editor.set_main_selection(doc.len(), doc.len());
+        let authoritative = |_: &str| Ok(vec![0..raw.len()]);
+        assert_eq!(editor.sqlite_review_execution_text(authoritative).unwrap(), Some(format!("{raw};")));
+        assert_eq!(editor.query_execution_text(|source| Some(authoritative(source))).unwrap(), Some(raw.to_owned()));
+        editor.set_main_selection(0, raw.len());
+        assert_eq!(editor.sqlite_review_execution_text(authoritative).unwrap(), Some(raw.to_owned()));
+        // No successful framing: do not fall back to a lexical search or
+        // infer a separator from the raw document.
+        assert!(editor.sqlite_review_execution_text(|_| Err("no authoritative frame".into())).is_err());
     }
 
     #[test]
