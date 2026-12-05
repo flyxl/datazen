@@ -801,8 +801,115 @@ fn driver_settings_contribution(engine: &str) -> Option<datazen_ui_api::NativeDr
     }
 }
 
+#[cfg(target_os = "linux")]
+struct StartupDiagnosticsPort {
+    // Hold the launch-approved root, never a user-supplied path or env value.
+    profile: crate::startup_diagnostics_consent::ProfileAnchor,
+    review: Mutex<Option<StartupDiagnosticsReview>>,
+}
+
+#[cfg(target_os = "linux")]
+struct StartupDiagnosticsReview {
+    token: String,
+    revision: crate::startup_diagnostics_consent::ConsentRevision,
+    enable: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl StartupDiagnosticsPort {
+    fn new(profile: crate::startup_diagnostics_consent::ProfileAnchor) -> Self {
+        Self {
+            profile,
+            review: Mutex::new(None),
+        }
+    }
+
+    fn read(&self) -> datazen_ui_api::NativeStartupDiagnosticsStatus {
+        use crate::startup_diagnostics_consent::ConsentState as State;
+        use datazen_ui_api::NativeStartupDiagnosticsStatus as Status;
+        use std::sync::TryLockError;
+
+        let mut slot = match self.review.try_lock() {
+            Ok(slot) => slot,
+            Err(TryLockError::WouldBlock) => return Status::Busy,
+            Err(TryLockError::Poisoned(_)) => return Status::Unavailable,
+        };
+        // A new read replaces this adapter's only review. Even a failed or
+        // passive reread revokes the previously displayed action.
+        *slot = None;
+        let Some(profile) = self.profile.renew_existing() else {
+            return Status::Unavailable;
+        };
+        let mut issue_token = |revision, enable| {
+            use rand::{rngs::OsRng, RngCore};
+            let mut bytes = [0; 16];
+            OsRng.try_fill_bytes(&mut bytes).ok()?;
+            let token = uuid::Uuid::from_bytes(bytes).to_string();
+            *slot = Some(StartupDiagnosticsReview {
+                token: token.clone(),
+                revision,
+                enable,
+            });
+            Some(token)
+        };
+        match profile.read_consent() {
+            State::NotConfigured(revision) => Status::NotConfigured {
+                enable_token: issue_token(revision, true),
+            },
+            State::Disabled(revision) => Status::Disabled {
+                enable_token: issue_token(revision, true),
+            },
+            State::Enabled(revision) => Status::Enabled {
+                disable_token: issue_token(revision, false),
+            },
+            State::Busy => Status::Busy,
+            State::Unavailable => Status::Unavailable,
+        }
+    }
+
+    fn save(&mut self, token: &str, enable: bool) -> datazen_ui_api::NativeStartupDiagnosticsWrite {
+        use crate::startup_diagnostics_consent::ConsentPersistence as Persistence;
+        use datazen_ui_api::NativeStartupDiagnosticsWrite as Outcome;
+
+        let Ok(slot) = self.review.get_mut() else {
+            return Outcome::Unavailable;
+        };
+        // Consume once, before any disk operation. A route dismissal, cross-
+        // adapter token, stale review, or opposite action has no authority.
+        let Some(review) = slot
+            .take()
+            .filter(|review| review.token == token && review.enable == enable)
+        else {
+            return Outcome::Stale;
+        };
+        let Some(profile) = self.profile.renew_existing() else {
+            return Outcome::Unavailable;
+        };
+        match profile.persist_consent(&review.revision, enable) {
+            Persistence::Saved => Outcome::Saved,
+            Persistence::SavedDurabilityUnknown => Outcome::SavedDurabilityUnknown,
+            Persistence::Unchanged => Outcome::Unchanged,
+            Persistence::Stale => Outcome::Stale,
+            Persistence::Busy => Outcome::Busy,
+            Persistence::Unavailable => Outcome::Unavailable,
+        }
+    }
+
+    fn invalidate(&mut self) {
+        if let Ok(slot) = self.review.get_mut() {
+            *slot = None;
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "live/startup_diagnostics_port_tests.rs"]
+mod startup_diagnostics_port_tests;
+
 pub struct LiveAdapter {
     editor_transactions: Arc<editor_transactions::Transactions>,
+    #[cfg(target_os = "linux")]
+    startup_diagnostics: Option<StartupDiagnosticsPort>,
     #[cfg(target_os = "linux")]
     query_retention_reply: Option<(
         datazen_ui_api::native_query_retention::Owner,
@@ -970,6 +1077,29 @@ impl LiveAdapter {
             Self::with_repository_parts(repository.clone(), data_dir, Some(repository.clone()));
         adapter.folders = Some(folder_port::FileFolderPort::new(repository));
         adapter
+    }
+
+    /// Attach only to the already-open native file adapter after GUI startup
+    /// has qualified the exact existing default profile. Recheck the original
+    /// connections snapshot after the separate path-based repository open;
+    /// this does not pin arbitrary repository reads or promise protection
+    /// against a same-UID transient ABA swap between those checks.
+    #[cfg(target_os = "linux")]
+    pub fn with_startup_diagnostics(
+        mut self,
+        anchor: crate::startup_diagnostics_consent::ProfileAnchor,
+    ) -> Self {
+        self.startup_diagnostics = if anchor.app_root_matches(&self.data_dir)
+            && self.rename_repository.as_ref().is_some_and(|repo| {
+                repo.uses_connection_store(&self.data_dir.join("connections.json"))
+            })
+            && anchor.is_current()
+        {
+            Some(StartupDiagnosticsPort::new(anchor))
+        } else {
+            None
+        };
+        self
     }
 
     pub fn with_data_dir(repository: Arc<dyn ConnectionRepository>, data_dir: &Path) -> Self {
@@ -2146,6 +2276,8 @@ impl LiveAdapter {
             .expect("the live job worker starts");
         Self {
             editor_transactions,
+            #[cfg(target_os = "linux")]
+            startup_diagnostics: None,
             folders: None,
             connection_share_export: Default::default(),
             connection_share_import: Default::default(),
@@ -6908,6 +7040,37 @@ impl DesktopAdapter for LiveAdapter {
     fn read_native_logging_level(&self) -> Option<Result<datazen_ui_api::types::LogLevel, ()>> {
         Some(crate::settings::read_log_document(&self.data_dir)
             .map(|document| crate::settings::log_level(&document)))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn read_native_startup_diagnostics(
+        &self,
+    ) -> Option<datazen_ui_api::NativeStartupDiagnosticsStatus> {
+        use datazen_ui_api::NativeStartupDiagnosticsStatus as Status;
+        Some(
+            self.startup_diagnostics
+                .as_ref()
+                .map_or(Status::Unavailable, StartupDiagnosticsPort::read),
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    fn set_native_startup_diagnostics(
+        &mut self,
+        token: &str,
+        enabled: bool,
+    ) -> datazen_ui_api::NativeStartupDiagnosticsWrite {
+        use datazen_ui_api::NativeStartupDiagnosticsWrite as Outcome;
+        self.startup_diagnostics
+            .as_mut()
+            .map_or(Outcome::Unavailable, |port| port.save(token, enabled))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn invalidate_native_startup_diagnostics(&mut self) {
+        if let Some(port) = self.startup_diagnostics.as_mut() {
+            port.invalidate();
+        }
     }
 
     fn native_log_level(&self) -> Option<datazen_ui_api::types::LogLevel> {
