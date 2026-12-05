@@ -12820,7 +12820,7 @@
         "7bbbac8-set-logging-light-level-popup-and-file-capability-gap",
         "37b8e5a2-react5fc-set-logging-level-popup-two-width-pair"
       ],
-      "notes": "Enter 与 Escape 已真实验证，路径、布局及全部状态另验。 [开发进度，非验收] 8e19362：仅当前 Logging 选择器能提交日志级别，已编译并发布。 Logging 两尺寸及 Warn 下拉：标题、级别控件与 4px 锚点一致；下拉高 156 对 170、选项 28 对 32 且底色不同。两侧 Escape 保留 Warn 并回焦，未写入。React 实际显示 Log Path / Browse / View Logs；Native 当前只有控制台日志，未接文件日志。未选择路径或打开文件，未验收保存与深色。",
+      "notes": "Enter 与 Escape 已真实验证，路径、布局及全部状态另验。 [开发进度，非验收] 8e19362：仅当前 Logging 选择器能提交日志级别，已编译并发布。 Logging 两尺寸及 Warn 下拉：标题、级别控件与 4px 锚点一致；下拉高 156 对 170、选项 28 对 32 且底色不同。两侧 Escape 保留 Warn 并回焦，未写入。React 实际显示 Log Path / Browse / View Logs；Native 当前只有控制台日志，未接文件日志。未选择路径或打开文件，未验收保存与深色。 补充 8fc1fd0 的 Cloud Linux Native 浅色定向实测：真实宿主持久化与运行时集成 6/6，独立实际侧栏回放 3/3。损坏 JSON 或非对象配置显示不可编辑状态，保留原文件且不显示级别选择器、日志路径或 View Logs；有效 Warn 的 Escape 不保存，显式选择 Debug 后重启仍为 Debug。仅证实现有控制台日志与级别设置的保守行为；未接入文件日志、路径选择或 View Logs，也未验收 React 对齐和整页流程。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
@@ -12930,7 +12930,7 @@
       "evidence": [
         "wave3"
       ],
-      "notes": "1440 双列/767 单列和 Cancel 不写有证据，整页和真实依赖动作另验。",
+      "notes": "1440 双列/767 单列和 Cancel 不写有证据，整页和真实依赖动作另验。 补充 de218dd 的 Cloud Linux Native 浅色定向实测：真实侧栏物理点击检查引用，960/1440 一共 5/5；查到引用和未查到分别显示独立结果，缺锁、损坏输入或写锁忙三种情况均显示无法核实。Rust 定向 4/4（含重复 JSON 字段拒绝）。仅报告检查当时 Native 已保存的连接范围，不授予删除权限，不显示连接标识或凭据；无数据库连接或外网、不测试或移除隧道、文件内容与元信息不变。带依赖保护的真实移除、隧道测试及其他流程仍未完成，未验收整项。证据 SHA-256 e02c5a8fdf4b0d76c6a88154fc98d689c283a2747b20b080083b7c49df3a6643。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
