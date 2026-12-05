@@ -104,8 +104,12 @@ fn scene_view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         let local = ViewLocale { builtin: s.builtin, verified: s.pack.as_deref() };
         let mut layers = Vec::new();
         if s.open {
+            // The real Dialog builder declines to mount without a close
+            // handler. Use the same dismissible path as the stock dialog.
             InstallLanguagePackDialog::<Scene>::new(&s.dialog, true)
-                .with_test_locale(local).build(false, &mut layers);
+                .with_test_locale(local)
+                .on_close(|state: &mut Scene| state.open = false)
+                .build(false, &mut layers);
             col().w_full().h_full().children(layers)
         } else {
             SettingsContent::<Scene>::new(&s.settings, false, false)
@@ -146,7 +150,7 @@ fn opt_in_locale_mounts_real_general_and_dialog_and_does_not_cross_render_owners
     for (width, builtin) in [(960.0, BuiltinLanguage::English), (1440.0, BuiltinLanguage::SimplifiedChinese)] {
         let mut first = mounted(builtin, Some(ja.clone()), false, width);
         let second = mounted(builtin, Some(peer.clone()), false, width);
-        let dialog = mounted(builtin, Some(ja.clone()), true, width);
+        let mut dialog = mounted(builtin, Some(ja.clone()), true, width);
         let inspect = |scene: &Runtime<Scene>, title: &str, language: &str| {
             let elements = scene.elements();
             assert!(elements.iter().any(|e| !e.exiting && e.text.as_deref() == Some(title)));
@@ -157,9 +161,28 @@ fn opt_in_locale_mounts_real_general_and_dialog_and_does_not_cross_render_owners
         };
         inspect(&first, "全般", "言語");
         inspect(&second, "設定二", "言語二");
-        assert!(dialog.elements().iter().any(|e| !e.exiting
-            && e.key.as_deref() == Some("install-language-pack-cancel")
-            && e.label.as_deref() == Some("キャンセル")));
+        let cancel_key = "install-language-pack-cancel";
+        let elements = dialog.elements();
+        let cancel = elements.iter().find(|entry| !entry.exiting
+            && entry.key.as_deref() == Some(cancel_key)).expect("select step has a real Cancel control");
+        assert_eq!(cancel.role, "button");
+        assert!(cancel.focusable);
+        assert_eq!(cancel.label.as_deref(), Some("キャンセル"));
+        let cancel_child = format!("{}/", cancel.path);
+        assert!(elements.iter().any(|entry| !entry.exiting
+            && entry.path.starts_with(&cancel_child)
+            && entry.text.as_deref() == Some("キャンセル")));
+        let point = dialog.find(cancel_key).expect("Cancel is laid out for a real press");
+        dialog.pointer_move(point.0, point.1);
+        dialog.frame(1.0 / 60.0);
+        dialog.pointer_down(point.0, point.1);
+        dialog.pointer_up(point.0, point.1);
+        for _ in 0..24 {
+            dialog.frame(1.0 / 60.0);
+        }
+        assert!(!dialog.state.open, "the localized Cancel still dismisses the dialog");
+        assert!(!dialog.elements().iter().any(|entry| !entry.exiting
+            && entry.key.as_deref() == Some(cancel_key)));
         first.state.pack = None;
         first.frame(0.016);
         let title = crate::i18n::with_language(builtin, || crate::i18n::t("settings.general").to_uppercase());
