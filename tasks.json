@@ -65,6 +65,16 @@
     "passed": 39
   },
   "scopedEvidence": {
+    "linux-b0139a6-dashboard-inline-rename-light-scoped": {
+      "exactTask": "DASH.board",
+      "statusScope": "linux_native_light_dashboard_inline_rename_only",
+      "candidateProductCommit": "b0139a69cadca02b4e794e3ba0cccc13dfdc5e9c",
+      "referenceReactCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "linuxStockELFSHA256": "0353e182e5b88e4cb7312e9792b75f05ea9fb133fde5a409978a9c5e62360fbd",
+      "environment": "Cloud Linux 默认 Basic，浅色实际桌面，隔离合成单面板和多面板。",
+      "verification": "标题内联编辑与 Escape 行为已对照 React。最终 Native 单面板实际点击保存，多面板用 Enter 保存；Escape 或切换面板丢弃草稿不写入，验证了相应焦点。显式空可选数组、非空归档、同一面板身份、其余记录和有序链接均保留，两种场景实际重启后名称仍在。",
+      "scope": "Native 明确不在失焦时保存；不涵盖刷新、新建引发的旧默认面板路径切换或整项通过。"
+    },
     "linux-9f091ff-dashboard-existing-multi-new-light-scoped": {
       "exactTask": "DASH.board",
       "statusScope": "linux_native_light_dashboard_existing_multi_new_only",
@@ -12933,6 +12943,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-b0139a6-dashboard-inline-rename-light-scoped",
         "linux-9f091ff-dashboard-existing-multi-new-light-scoped",
         "linux-4808dd8-dashboard-board-tabs-light-scoped",
         "latest-cloud-combined",
