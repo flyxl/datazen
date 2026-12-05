@@ -352,13 +352,59 @@ fn comment_hides_write_verb(sql: &str) -> bool {
     false
 }
 
+/// Redacted classification from the actual SQL guard branch, not a guess
+/// from a driver failure or its message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SqlGuardRejectionKind {
+    ReadOnly,
+    SafeMode,
+    Unclassified,
+}
+
+pub struct SqlGuardRejection {
+    kind: SqlGuardRejectionKind,
+    legacy_message: String,
+}
+
+impl SqlGuardRejection {
+    fn new(kind: SqlGuardRejectionKind, legacy_message: impl Into<String>) -> Self {
+        Self { kind, legacy_message: legacy_message.into() }
+    }
+
+    pub fn kind(&self) -> SqlGuardRejectionKind {
+        self.kind
+    }
+
+    /// For an existing string-based error boundary only. New clients should
+    /// map the redacted kind to a localized, fixed message instead.
+    pub fn into_legacy_message(self) -> String {
+        self.legacy_message
+    }
+}
+
+impl std::fmt::Debug for SqlGuardRejection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SqlGuardRejection").field("kind", &self.kind).finish()
+    }
+}
+
+/// Compatibility wrapper: callers retain the guard's original exact text.
+pub fn check_sql(sql: &str, read_only: bool, safe_mode: bool) -> Result<(), String> {
+    check_sql_detailed(sql, read_only, safe_mode).map_err(SqlGuardRejection::into_legacy_message)
+}
+
 /// Reject mutating SQL when the connection is read-only, and require WHERE
 /// for UPDATE/DELETE when Safe Mode is on. Safe Mode also blocks TRUNCATE/DROP.
-pub fn check_sql(sql: &str, read_only: bool, safe_mode: bool) -> Result<(), String> {
+pub fn check_sql_detailed(
+    sql: &str, read_only: bool, safe_mode: bool,
+) -> Result<(), SqlGuardRejection> {
     if !read_only && !safe_mode {
         return Ok(());
     }
-    let sql = normalize_sql(sql)?;
+    use SqlGuardRejectionKind::{ReadOnly, SafeMode, Unclassified};
+
+    let sql = normalize_sql(sql)
+        .map_err(|message| SqlGuardRejection::new(Unclassified, message))?;
     for stmt in split_statements(&sql) {
         let stripped = strip_sql_comments(&stmt);
         let tokens = tokenize_sql(&stripped);
@@ -369,9 +415,9 @@ pub fn check_sql(sql: &str, read_only: bool, safe_mode: bool) -> Result<(), Stri
             continue;
         };
         if read_only && is_write_verb(&verb) {
-            return Err(format!(
+            return Err(SqlGuardRejection::new(ReadOnly, format!(
                 "Connection is read-only; '{verb}' statements are not allowed"
-            ));
+            )));
         }
         if read_only {
             let executable = if verb.eq_ignore_ascii_case("EXPLAIN") {
@@ -380,9 +426,9 @@ pub fn check_sql(sql: &str, read_only: bool, safe_mode: bool) -> Result<(), Stri
                 Some(tokens.as_slice())
             };
             if executable.is_some_and(has_write_operation) {
-                return Err(
-                    "Connection is read-only; data-modifying statements are not allowed".into(),
-                );
+                return Err(SqlGuardRejection::new(
+                    ReadOnly, "Connection is read-only; data-modifying statements are not allowed",
+                ));
             }
         }
         if safe_mode
@@ -390,7 +436,7 @@ pub fn check_sql(sql: &str, read_only: bool, safe_mode: bool) -> Result<(), Stri
                 .iter()
                 .any(|v| verb.eq_ignore_ascii_case(v))
         {
-            return Err(format!("Safe Mode blocks {verb}"));
+            return Err(SqlGuardRejection::new(SafeMode, format!("Safe Mode blocks {verb}")));
         }
         if safe_mode
             && SAFE_MODE_NEEDS_WHERE
@@ -398,9 +444,9 @@ pub fn check_sql(sql: &str, read_only: bool, safe_mode: bool) -> Result<(), Stri
                 .any(|v| verb.eq_ignore_ascii_case(v))
         {
             if !has_top_level_where(&stripped) {
-                return Err(format!(
+                return Err(SqlGuardRejection::new(SafeMode, format!(
                     "Safe Mode requires a WHERE clause on {verb} statements"
-                ));
+                )));
             }
         }
         if !is_write_verb(&verb)
@@ -408,9 +454,11 @@ pub fn check_sql(sql: &str, read_only: bool, safe_mode: bool) -> Result<(), Stri
             && comment_hides_write_verb(&stmt)
             && (read_only || safe_mode)
         {
-            return Err(format!(
+            // Refusal here does not identify either specific policy as
+            // authoritative: both modes use this ambiguous safety fallback.
+            return Err(SqlGuardRejection::new(Unclassified, format!(
                 "Comment hides a write verb; '{verb}' statement is not allowed"
-            ));
+            )));
         }
 
         // A data-modifying CTE hides its DML behind a top-level SELECT. The
@@ -424,16 +472,16 @@ pub fn check_sql(sql: &str, read_only: bool, safe_mode: bool) -> Result<(), Stri
                 continue;
             };
             if read_only && is_write_verb(&body_verb) {
-                return Err(format!(
+                return Err(SqlGuardRejection::new(ReadOnly, format!(
                     "Connection is read-only; '{body_verb}' statements are not allowed"
-                ));
+                )));
             }
             if safe_mode
                 && SAFE_MODE_BLOCKED
                     .iter()
                     .any(|value| body_verb.eq_ignore_ascii_case(value))
             {
-                return Err(format!("Safe Mode blocks CTE {body_verb}"));
+                return Err(SqlGuardRejection::new(SafeMode, format!("Safe Mode blocks CTE {body_verb}")));
             }
             if safe_mode
                 && SAFE_MODE_NEEDS_WHERE
@@ -441,9 +489,9 @@ pub fn check_sql(sql: &str, read_only: bool, safe_mode: bool) -> Result<(), Stri
                     .any(|value| body_verb.eq_ignore_ascii_case(value))
                 && !has_top_level_where(&body.join(" "))
             {
-                return Err(format!(
+                return Err(SqlGuardRejection::new(SafeMode, format!(
                     "Safe Mode requires a WHERE clause on CTE {body_verb} statements"
-                ));
+                )));
             }
         }
     }

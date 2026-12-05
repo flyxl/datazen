@@ -494,3 +494,54 @@ fn test_tester_dollar_quote_inside_string_is_not_dollar_quote() {
     // `$q$` inside a quoted string is not a dollar-quote opener; real WHERE survives.
     assert!(check_sql("UPDATE t SET x = 'a$q$b' WHERE id = 1", false, true).is_ok());
 }
+
+#[test]
+fn typed_sql_guard_retains_exact_legacy_text_and_first_branch() {
+    use SqlGuardRejectionKind::{ReadOnly, SafeMode, Unclassified};
+
+    // Each sentence is the existing string contract, not derived from the
+    // new type: the same synthetic input must preserve it verbatim.
+    for (sql, read_only, safe_mode, kind, message) in [
+        ("UPDATE t SET x = 1 WHERE id = 1", true, false, ReadOnly,
+            "Connection is read-only; 'UPDATE' statements are not allowed"),
+        ("DROP TABLE t", true, true, ReadOnly,
+            "Connection is read-only; 'DROP' statements are not allowed"),
+        ("SELECT a INTO b FROM c", true, false, ReadOnly,
+            "Connection is read-only; data-modifying statements are not allowed"),
+        ("EXPLAIN ANALYZE DELETE FROM t", true, false, ReadOnly,
+            "Connection is read-only; data-modifying statements are not allowed"),
+        ("WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", true, false, ReadOnly,
+            "Connection is read-only; data-modifying statements are not allowed"),
+        ("SELECT 1; ＤＲＯＰ TABLE t", false, true, SafeMode,
+            "Safe Mode blocks DROP"),
+        ("UPDATE t SET x = 1", false, true, SafeMode,
+            "Safe Mode requires a WHERE clause on UPDATE statements"),
+        ("WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", false, true, SafeMode,
+            "Safe Mode requires a WHERE clause on CTE DELETE statements"),
+        ("SELECT\0 1", true, true, Unclassified,
+            "SQL contains null bytes which are not allowed"),
+        ("MYSTERY /* UPDATE */", true, false, Unclassified,
+            "Comment hides a write verb; 'MYSTERY' statement is not allowed"),
+        ("MYSTERY /* UPDATE */", false, true, Unclassified,
+            "Comment hides a write verb; 'MYSTERY' statement is not allowed"),
+    ] {
+        let err = check_sql_detailed(sql, read_only, safe_mode).unwrap_err();
+        assert_eq!(err.kind(), kind);
+        assert_eq!(format!("{err:?}"), format!("SqlGuardRejection {{ kind: {kind:?} }}"));
+        assert_eq!(err.into_legacy_message(), message);
+        assert_eq!(check_sql(sql, read_only, safe_mode), Err(message.to_string()));
+    }
+}
+
+#[test]
+fn typed_sql_guard_preserves_allow_cases_and_disabled_policy_fast_path() {
+    for (sql, read_only, safe_mode) in [
+        ("SELECT 'DROP TABLE t'; SELECT 1", true, true),
+        ("EXPLAIN DELETE FROM t", true, false),
+        ("UPDATE t SET x = 1 WHERE id = 1", false, true),
+        ("SELECT\0 1", false, false),
+    ] {
+        assert!(check_sql_detailed(sql, read_only, safe_mode).is_ok());
+        assert!(check_sql(sql, read_only, safe_mode).is_ok());
+    }
+}
