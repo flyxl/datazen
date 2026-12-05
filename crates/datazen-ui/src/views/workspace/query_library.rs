@@ -2,9 +2,10 @@
 
 use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_X};
 use crate::i18n::t;
+use crate::query_history_state::QueryLibraryDock;
 use crate::state_def::AppState;
 use crate::types::QuerySidebarPanel::{self, Favorites, History, Snippets};
-use rune::{icon, row, text, tok, El, Icon, Tx};
+use rune::{col, icon, row, text, tok, El, Icon, Key, Mods, Tx};
 
 // Same authored Lucide bookmark as QueryEditorSection's Favorites control.
 static BOOKMARK: Icon = Icon {
@@ -31,15 +32,27 @@ fn trigger_key(panel: QuerySidebarPanel) -> &'static str {
 
 /// A real close button also remains on the pane when the two saved
 /// splitter widths leave little room in the main toolbar.
-pub(super) fn header(state: &AppState, theme: tok::Theme) -> El {
-    let trigger = trigger_key(state.query_sidebar_panel);
-    let title = match state.query_sidebar_panel {
+fn dock(panel: QuerySidebarPanel) -> Option<QueryLibraryDock> {
+    match panel {
+        Favorites => Some(QueryLibraryDock::Favorites),
+        History => Some(QueryLibraryDock::History),
+        Snippets => None,
+    }
+}
+
+pub(super) fn header(panel: QuerySidebarPanel, dual: bool, theme: tok::Theme) -> El {
+    let trigger = trigger_key(panel);
+    let title = match panel {
         History => t("query.historyTitle"),
         Favorites => t("query.favoritesTitle"),
         Snippets => "Query library",
     };
-    let saved_snippets = (state.query_sidebar_panel != Snippets).then(|| {
-        const KEY: &str = "query-sidebar-tab-snippets";
+    let saved_snippets = (panel != Snippets).then(|| {
+        let key = match (dual, panel) {
+            (true, Favorites) => "query-sidebar-favorites-saved-snippets",
+            (true, History) => "query-sidebar-history-saved-snippets",
+            _ => "query-sidebar-tab-snippets",
+        };
         let label = t(label_key(Snippets));
         let select = |state: &mut AppState, tx: &mut Tx| {
             state.select_query_sidebar(Snippets);
@@ -49,29 +62,44 @@ pub(super) fn header(state: &AppState, theme: tok::Theme) -> El {
             }
         };
         crate::ui::dialog::focused_enter(
-            row().key(KEY).size(22.0, 22.0).shrink().center().radius(6.0)
+            row().key(key).size(22.0, 22.0).shrink().center().radius(6.0)
                 .role("button").label(label).help(label).focusable(true)
                 .hover(theme.hover)
                 .child(icon(&ICON_CODE_2, 14.0).color(theme.text_secondary).a11y_hidden())
                 .on_press_tx(select),
-            KEY.to_owned(), select,
+            key.to_owned(), select,
         )
     });
+    let close_key = match (dual, panel) {
+        (true, Favorites) => "query-library-close-favorites",
+        (true, History) => "query-library-close-history",
+        _ => "query-library-close",
+    };
+    let close = move |state: &mut AppState, tx: &mut Tx| {
+        if let Some(dock) = dock(panel) {
+            state.close_query_library_dock(dock);
+        } else {
+            state.close_query_sidebar();
+        }
+        tx.focus(trigger, true);
+    };
     row().w_full().center_y().gap(6.0)
         .child(text(title.to_owned()).font(tok::type_::TITLE).color(theme.text)
             .grow(1.0).min_w(0.0).truncate())
         .children(saved_snippets)
-        .child(row().key("query-library-close").size(22.0, 22.0).shrink().center()
-            .radius(6.0).role("button").label(t("common.close")).help(t("common.close"))
-            .focusable(true).hover(theme.hover)
-            .child(icon(&ICON_X, 14.0).color(theme.text_secondary).a11y_hidden())
-            .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
-                state.close_query_sidebar();
-                tx.focus(trigger, true);
-            }))
+        .child(crate::ui::dialog::focused_enter(
+            row().key(close_key).size(22.0, 22.0).shrink().center()
+                .radius(6.0).role("button").label(t("common.close")).help(t("common.close"))
+                .focusable(true).hover(theme.hover)
+                .child(icon(&ICON_X, 14.0).color(theme.text_secondary).a11y_hidden())
+                .on_press_tx(close),
+            close_key.to_owned(), close,
+        ))
 }
 
 pub(super) fn controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    // memo layout reads are only available while building a view.
+    let measured = content_width().is_some();
     let mut group = row().key("query-library-controls").shrink().px(8.0).gap(2.0).center_y()
         .child(super::query_snippets_menu::trigger(state, dark));
     for (panel, glyph) in [
@@ -94,19 +122,52 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             .child(icon(glyph, 14.0)
                 .color(if active { theme.text } else { theme.text_secondary })
                 .a11y_hidden())
-            .on_press(move |state: &mut AppState| state.toggle_query_sidebar(panel));
+            .on_press(move |state: &mut AppState| {
+                let Some(target) = dock(panel) else { return };
+                let other = if panel == Favorites { QueryLibraryDock::History } else { QueryLibraryDock::Favorites };
+                if !state.query_library_dock_is_open(target)
+                    && state.query_library_dock_is_open(other) && !measured
+                {
+                    return;
+                }
+                state.toggle_query_library_dock(target);
+            });
         button = if active { button.fill(theme.control_off) } else { button.hover(theme.hover) };
         group = group.child(button);
     }
     group
 }
 
+pub(super) fn content_width() -> Option<f32> {
+    rune::memo::layout_size("query-tab").map(|[width, _]| width)
+        .filter(|width| width.is_finite() && *width > 0.0)
+}
+
+pub(super) fn narrow_dual_viewport(content: El) -> El {
+    const KEY: &str = "query-dual-scroll";
+    col().key(KEY).w_full().min_w(0.0).h_full().focusable(true)
+        .role("region").label(t("query.historyTitle"))
+        .scroll_x()
+        .on_key(|_: &mut AppState, event, tx| {
+            if event.mods != Mods::default() || tx.focused() != Some(KEY) {
+                return false;
+            }
+            match event.key {
+                Key::Left | Key::Home => tx.scroll_to_x(KEY, 0.0),
+                Key::Right | Key::End => tx.scroll_to_x(KEY, DUAL_CONTENT_MIN as f32),
+                _ => return false,
+            }
+            true
+        })
+        .child(content)
+}
+
 // This pass only allocates mounted widths. Do not persist these temporary sizes.
-const DUAL_EDITOR_MIN: u32 = 280;
+pub(super) const DUAL_EDITOR_MIN: u32 = 280;
 const DUAL_GUTTERS: u32 = 2;
-const DUAL_PANE_MIN: u32 = 160;
+pub(super) const DUAL_PANE_MIN: u32 = 160;
 const DUAL_PANE_MAX: u32 = 420;
-const DUAL_CONTENT_MIN: u32 = DUAL_EDITOR_MIN + DUAL_GUTTERS + 2 * DUAL_PANE_MIN;
+pub(super) const DUAL_CONTENT_MIN: u32 = DUAL_EDITOR_MIN + DUAL_GUTTERS + 2 * DUAL_PANE_MIN;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct DualWidths {
