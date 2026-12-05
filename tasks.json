@@ -65,6 +65,16 @@
     "passed": 39
   },
   "scopedEvidence": {
+    "linux-b0139a6-connection-delete-scoped-light": {
+      "exactTask": "R08",
+      "statusScope": "linux_native_light_saved_connection_delete_scoped",
+      "candidateProductCommit": "b0139a69cadca02b4e794e3ba0cccc13dfdc5e9c",
+      "referenceReactCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "linuxStockELFSHA256": "0353e182e5b88e4cb7312e9792b75f05ea9fb133fde5a409978a9c5e62360fbd",
+      "environment": "Cloud Linux 默认 Basic 实际桌面和固定 React 应用，浅色 960/1440，隔离合成已保存连接。",
+      "verification": "两种宽度从实际入口打开长名称确认框，Cancel 和 Escape 不写入。Native 只删除指定组中的准确目标，重启同一隔离配置后同名邻项、其他连接、分组及原有附加字段均保留。受控替换后确认得到过期错误，替换和其余条目均未改动。React 两种宽度取消不写入；1440 验证内存合成删除成功，960 受控拒绝未显示错误。",
+      "scope": "Native 分组焦点缺口仍在，尚未验证真实桌面 Tauri、生产环境权限或实际数据库，不代表整项通过。"
+    },
     "linux-b0139a6-dashboard-inline-rename-light-scoped": {
       "exactTask": "DASH.board",
       "statusScope": "linux_native_light_dashboard_inline_rename_only",
@@ -13808,6 +13818,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-b0139a6-connection-delete-scoped-light",
         "linux-7d6d98f-stock-saved-connection-context-delete-sqlite-four-scopes",
         "linux-66812dd-stock-saved-connection-delete-focus-and-confirm",
         "linux-61135c4-saved-delete-connected-light-two-viewports",
