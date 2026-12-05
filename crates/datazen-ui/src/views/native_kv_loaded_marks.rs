@@ -8,6 +8,7 @@ use rune::{row, text, tok, El, Tx};
 const MAX_MARKED: usize = 128;
 const MARK: &str = "native-kv-mark-loaded";
 const CLEAR: &str = "native-kv-clear-loaded-marks";
+const REVIEW: &str = "native-kv-review-loaded-deletion";
 
 #[derive(Clone, PartialEq, Eq)]
 struct Scope {
@@ -101,16 +102,31 @@ pub(super) fn view(vm: &KvWorkbench, theme: tok::Theme, dark: bool) -> Option<El
     let kit = crate::ui::kit::kit(dark);
     if !vm.tools.marked().is_empty() {
         let clear_snapshot = vm.tools.marked().clone();
-        return Some(root
-            .child(text(format!("{} marked", clear_snapshot.len()))
-                .key("native-kv-loaded-mark-count").color(kit.c.text_base))
+        let clear_owner = owner.clone();
+        let review_keys: Vec<_> = clear_snapshot.iter().cloned().collect();
+        let mut root = root.child(text(format!("{} marked", clear_snapshot.len()))
+            .key("native-kv-loaded-mark-count").color(kit.c.text_base))
             .child(button(CLEAR, "Clear marks", theme, dark, move |s, tx| {
-                if let Some(vm) = current(s, &owner).filter(|vm| vm.tools.marked() == &clear_snapshot) {
+                if let Some(vm) = current(s, &clear_owner).filter(|vm| vm.tools.marked() == &clear_snapshot) {
                     vm.tools.clear_marked();
                     let target = if exact_keys(&vm.pane.keys).is_some() { MARK } else { "native-kv-pattern" };
                     tx.focus(target, tx.by_keys());
                 }
-            })));
+            }));
+        if vm.writable && (2..=MAX_MARKED).contains(&review_keys.len()) {
+            root = root.child(button(REVIEW, &format!("Review deletion ({})", review_keys.len()),
+                theme, dark, move |s, tx| {
+                    if !current(s, &owner).is_some_and(|vm| {
+                        vm.writable && vm.tools.marked().iter().eq(review_keys.iter())
+                    }) {
+                        return;
+                    }
+                    super::tools::open_loaded_delete_review(
+                        s, tx, REVIEW, &owner.owner, owner.db, owner.scan, owner.mode, &review_keys,
+                    );
+                }));
+        }
+        return Some(root);
     }
     if vm.pane.keys.len() > MAX_MARKED {
         return Some(root.child(text("Mark loaded keys: limit 128.").key("native-kv-mark-loaded-limit")
