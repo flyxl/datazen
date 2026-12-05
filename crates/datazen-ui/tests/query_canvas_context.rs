@@ -170,13 +170,15 @@ fn whitespace_only_selection_uses_the_current_caret_statement_in_current_mode() 
     rt.state.open_query_tab("Query").unwrap();
     rt.frame(0.0);
     click(&mut rt, "sql-editor-scroll");
-    let sql = "SELECT 101;\n  SELECT 202;";
+    // MemoryWorkspace accepts SELECT 1 but not SELECT 101. Only the
+    // second statement can produce the expected result.
+    let sql = "SELECT 101;\n  SELECT 1;";
     rt.key(KeyEvent { key: Key::Text(sql.into()), mods: Mods::default() });
     rt.frame(0.0);
     let start = sql.find('\n').unwrap();
     rt.state.sql.set_main_selection(start, start + 3);
     menu(&mut rt);
     click(&mut rt, "query-document-context-item5"); // Ordinary Run, default Current
-    assert_eq!(rt.state.result_grid.as_ref().expect("actual query result").cell(0, 0), "202");
+    assert_eq!(rt.state.result_grid.as_ref().expect("actual query result").cell(0, 0), "1");
     assert_eq!(rt.state.sql.doc(), sql);
 }
