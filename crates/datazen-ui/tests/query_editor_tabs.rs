@@ -1610,3 +1610,29 @@ fn primary_w_closes_only_pristine_focused_query_and_returns_focus_to_survivor() 
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
     assert_eq!(rt.state.sql.doc(), "keep this draft");
 }
+
+#[test]
+fn primary_w_on_last_pristine_query_focuses_the_connected_home_new_query() {
+    let mut rt = runtime();
+    rt.on_key = Some(app_key);
+    rt.state.workspace.connect("local").unwrap();
+    rt.state.desktop_connection = Some("local".into());
+    rt.state.desktop_connections = Some(vec![ConnectionProfile {
+        id: "local".into(),
+        name: "Local fixture".into(),
+        engine: "sqlite".into(),
+        host: None,
+    }]);
+    rt.state.desktop_catalog = Some(Catalog { databases: vec![] });
+    rt.state.navigator_value_search_session_generation = Some(17);
+    rt.state.open_query_tab("Only Query").unwrap();
+    rt.frame(0.05);
+    assert!(rt.find("home-quick-new-query").is_none());
+    tap(&mut rt, "sql-editor-scroll");
+    let primary = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() };
+    key(&mut rt, Key::Command('w'), primary);
+    assert!(rt.state.tabs.tabs().is_empty());
+    assert!(rt.find("home-quick-new-query").is_some());
+    assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key).as_deref(),
+               Some("home-quick-new-query"));
+}
