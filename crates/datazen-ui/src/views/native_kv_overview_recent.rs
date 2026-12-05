@@ -303,7 +303,8 @@ pub(super) fn view(
 ) -> El {
     let kit = crate::ui::kit::kit(dark);
     let heading = row().w_full().min_w(0.0).gap(4.0).center_y()
-        .child(text("Recently browsed keys").font(type_::LABEL).min_w(0.0).grow(1.0).truncate());
+        .child(text("Recently browsed keys").key("native-kv-overview-recent-heading")
+            .font(type_::LABEL).color(kit.c.text_base).min_w(0.0).grow(1.0).truncate());
     let result = col().key("native-kv-overview-recent").w_full().min_w(0.0).gap(4.0);
     let notice = state.notice.or_else(|| if state.clearing() {
         Some("Clearing saved recently browsed keys…")
@@ -313,12 +314,17 @@ pub(super) fn view(
         None
     });
     let result = result.children(notice.map(|message| text(message)
-        .key("native-kv-overview-recent-status").color(theme.text_secondary).wrap()));
+        .key("native-kv-overview-recent-status").color(kit.c.text_muted).wrap()));
     if state.entries.is_empty() {
-        return result.child(heading).child(text("No recently browsed keys.").color(theme.text_secondary).wrap());
+        return result.child(heading).child(text("No recently browsed keys.")
+            .key("native-kv-overview-recent-empty").color(kit.c.text_muted).wrap());
     }
     let clear_key = "native-kv-overview-recent-clear";
-    let clear_button = super::control(clear_key, "Clear", theme).on_press_tx(clear.clone());
+    let clear_theme = tok::Theme {
+        text: kit.c.text_base, control_off: kit.c.surface_raised, ..theme
+    };
+    let clear_button = super::control(clear_key, "Clear", clear_theme)
+        .focus_ring(2.0, 0.0, kit.c.border_focus).on_press_tx(clear.clone());
     let heading = if state.waiting_control() { heading } else {
         heading.child(crate::ui::dialog::focused_enter(clear_button, clear_key.to_owned(), clear))
     };
@@ -335,8 +341,8 @@ pub(super) fn view(
             .label(format!("Open {} in {db}, {kind}, {age}", entry.key))
             .h(27.0).w_full().min_w(0.0).px(4.0).gap(4.0).center_y()
             .hover(kit.c.surface_raised).focus_ring(2.0, 0.0, kit.c.border_focus)
-            .child(text(entry.key.clone()).min_w(0.0).grow(1.0).truncate())
-            .child(text(format!("{kind} · {db} · {age}")).font(type_::LABEL).color(theme.text_secondary))
+            .child(text(entry.key.clone()).color(kit.c.text_base).min_w(0.0).grow(1.0).truncate())
+            .child(text(format!("{kind} · {db} · {age}")).font(type_::LABEL).color(kit.c.text_muted))
             .on_press_tx(action.clone());
         result = result.child(crate::ui::dialog::focused_enter(item, key, action));
     }
