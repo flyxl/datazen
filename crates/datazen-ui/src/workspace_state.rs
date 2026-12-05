@@ -1675,16 +1675,15 @@ impl AppState {
                             .and_then(|profile| {
                                 datazen_ui_api::native_kv::native_kv_driver(&profile.engine)
                             });
-                        self.native_kv = kv.map(|kind| {
-                            crate::views::native_kv::KvWorkbench::new(kind, id.clone(), generation)
-                        });
+                        let kv_request = self.bind_kv_workspace(kv, &id, generation);
+                        let session_generation = self.kv_lease_generation().unwrap_or(generation);
                         self.query_database_picker_tab = None;
                         self.query_plan = None;
                         self.cancel_query_editor_input();
                         self.rebind_scoped_table_tabs(&id, generation, &catalog);
                         self.desktop_catalog = Some(catalog.clone());
                         self.desktop_connection = Some(id.clone());
-                        self.navigator_value_search_session_generation = Some(generation);
+                        self.navigator_value_search_session_generation = Some(session_generation);
                         crate::views::navigator::native_objects::attach(self, &catalog);
                         self.grid = DataGrid::new();
                         self.grid.set_editable(false);
@@ -1698,7 +1697,7 @@ impl AppState {
                             self.reset_query_editor_tabs();
                             self.query_database_targets.clear();
                             self.desktop_error = None;
-                            self.kv_next_page();
+                            if let Some(request) = kv_request { self.dispatch_kv(request); }
                             return;
                         }
                         #[cfg(target_os = "linux")]
@@ -1721,8 +1720,7 @@ impl AppState {
                     }
                     Err(sentence) => {
                         self.finish_history_row_open(generation, &id, false);
-                        // The page never left the connections list; the
-                        // sentence lands in the adapter's notice row.
+                        self.reconcile_failed_kv_open(&id);
                         self.desktop_error = Some(sentence);
                     }
                 }

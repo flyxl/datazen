@@ -267,13 +267,15 @@ enum HostJob {
         epoch: u64,
         config: datazen_driver_api::ConnectionConfig,
     },
-    ReadKv(KvRead),
+    ReadKv(Option<u32>, KvRead),
     NativeKvStringSearch {
+        activation: u32,
         request: datazen_ui_api::NativeKvStringSearchRequest,
         work: native_kv_string_search::Work,
         reply: std::sync::mpsc::Sender<datazen_ui_api::NativeKvStringSearchDelivery>,
     },
     NativeKvAllSearch {
+        activation: u32,
         request: datazen_ui_api::NativeKvAllSearchRequest,
         work: native_kv_string_search::Work,
         reply: std::sync::mpsc::Sender<datazen_ui_api::NativeKvAllSearchDelivery>,
@@ -588,6 +590,7 @@ enum HostAnswer {
 /// reads and N6's commits run over the same session.
 #[derive(Default)]
 struct LiveSession {
+    redis_config: Option<[u8; 32]>,
     generation: u32,
     kv: Option<(NativeKvDriver, u32)>,
     kv_state: native_kv::KvSessionState,
@@ -764,6 +767,7 @@ impl LiveSession {
     }
 }
 
+mod retained_redis;
 mod er_catalog;
 mod connection_share_export;
 mod connection_share_import;
@@ -1211,7 +1215,7 @@ impl LiveAdapter {
                                     });
                                     continue;
                                 }
-                                HostJob::ReadKv(request) => HostAnswer::KvRead {
+                                HostJob::ReadKv(_, request) => HostAnswer::KvRead {
                                     request,
                                     result: Err("the job runtime did not start".into()),
                                 },
@@ -1372,6 +1376,7 @@ impl LiveAdapter {
                     history: &worker_history,
                 };
                 let mut result_leases = live_result_write::Leases::default();
+                let mut retained = retained_redis::Sessions::default();
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     let current = live_result_write::attachment(&worker_session);
                     runtime.block_on(result_leases.prune(&worker_runtime, current.as_deref()));
@@ -1505,7 +1510,7 @@ impl LiveAdapter {
                             continue;
                         }
                         HostJob::CloseKv { connection_id, session_generation } => {
-                            runtime.block_on(native_kv::close(
+                            runtime.block_on(retained.close(
                                 &worker_session, &connection_id, session_generation,
                             ));
                             continue;
@@ -1525,18 +1530,24 @@ impl LiveAdapter {
                             }).map_err(str::to_owned);
                             HostAnswer::RedisProbed { epoch, result }
                         }
-                        HostJob::NativeKvAllSearch { request, work, reply } => {
-                            let result = runtime.block_on(native_kv_string_search::run_all(&worker_session, &request, work));
+                        HostJob::NativeKvAllSearch { activation, request, work, reply } => {
+                            let result = if Some(activation) == retained_redis::activation(&worker_session, &request.owner.connection_id, request.owner.session_generation) {
+                                runtime.block_on(native_kv_string_search::run_all(&worker_session, &request, work))
+                            } else { Err(datazen_ui_api::NativeKvStringSearchError::Stale) };
                             let _ = reply.send(datazen_ui_api::NativeKvAllSearchDelivery { request, result });
                             continue;
                         }
-                        HostJob::NativeKvStringSearch { request, work, reply } => {
-                            let result = runtime.block_on(native_kv_string_search::run(&worker_session, &request, work));
+                        HostJob::NativeKvStringSearch { activation, request, work, reply } => {
+                            let result = if Some(activation) == retained_redis::activation(&worker_session, &request.owner.connection_id, request.owner.session_generation) {
+                                runtime.block_on(native_kv_string_search::run(&worker_session, &request, work))
+                            } else { Err(datazen_ui_api::NativeKvStringSearchError::Stale) };
                             let _ = reply.send(datazen_ui_api::NativeKvStringSearchDelivery { request, result });
                             continue;
                         }
-                        HostJob::ReadKv(request) => {
-                            let result = runtime.block_on(native_kv::read(&worker_session, &request));
+                        HostJob::ReadKv(activation, request) => {
+                            let result = if activation.is_some() && activation == retained_redis::activation(&worker_session, &request.connection_id, request.session_generation) {
+                                runtime.block_on(native_kv::read(&worker_session, &request))
+                            } else { Err("This Redis request belongs to an earlier activation.".into()) };
                             HostAnswer::KvRead { request, result }
                         }
                         HostJob::OpenConnection { generation, id } => {
@@ -1549,7 +1560,7 @@ impl LiveAdapter {
                             let (catalog, opened) = match bound_config {
                                 Some((ticket, config)) => (
                                     runtime.block_on(open_connection_config(
-                                        &registry, &worker_session, &worker_schemas, &id, generation, config,
+                                        &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
                                     )),
                                     Some(ticket),
                                 ),
@@ -1557,14 +1568,14 @@ impl LiveAdapter {
                                 // retain normal open and are never bound for connected Delete.
                                 None => (
                                     runtime.block_on(open_connection(
-                                        &worker_service, &registry, &worker_session, &worker_schemas, &id, generation,
+                                        &worker_service, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
                                     )),
                                     None,
                                 ),
                             };
                             #[cfg(not(unix))]
                             let catalog = runtime.block_on(open_connection(
-                                &worker_service, &registry, &worker_session, &worker_schemas, &id, generation,
+                                &worker_service, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
                             ));
                             #[cfg(unix)]
                             if catalog.is_ok() {
@@ -2059,6 +2070,7 @@ impl LiveAdapter {
                         break;
                     }
                 }
+                runtime.block_on(retained.shutdown(&worker_session));
                 runtime.block_on(worker_transactions.prune(&worker_runtime, None));
             })
             .expect("the live job worker starts");
@@ -2170,6 +2182,7 @@ impl LiveAdapter {
         // The source read: one session, the read use case over it.
         let source_session = Arc::new(Mutex::new(LiveSession {
             generation: 0,
+            redis_config: None,
             kv: None,
             kv_state: Default::default(),
             driver: Some(Arc::clone(&source_driver)),
@@ -2426,26 +2439,38 @@ async fn open_connection(
     registry: &DriverRegistry,
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
+    retained: &mut retained_redis::Sessions,
     id: &str,
     generation: u32,
 ) -> Result<Catalog, String> {
     let scope = crate::host_connection_scope();
-    let config = service
+    let loaded = service
         .get(&scope, id)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| format!("no connection '{id}' in the store"))?;
-    open_connection_config(registry, session, schemas, id, generation, config).await
+        .await;
+    let config = match loaded {
+        Ok(Some(config)) => config,
+        other => {
+            retained.invalidate(session, id).await?;
+            return Err(other.err().map(|e| e.to_string()).unwrap_or_else(|| format!("no connection '{id}' in the store")));
+        }
+    };
+    open_connection_config(registry, session, schemas, retained, id, generation, config).await
 }
 
 async fn open_connection_config(
     registry: &DriverRegistry,
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
+    retained: &mut retained_redis::Sessions,
     id: &str,
     generation: u32,
     config: datazen_driver_api::ConnectionConfig,
 ) -> Result<Catalog, String> {
+    let redis_config = retained_redis::fingerprint(&config)?;
+    if retained.prepare(session, id, generation, redis_config).await? {
+        schemas.lock().map_err(|_| "the schema cache is unavailable")?.clear();
+        return Ok(Catalog { databases: Vec::new() });
+    }
     crate::live_tunnels::require_direct_native_connection(&config)?;
     let object_filter = datazen_ui_api::native_saved_object_filter::BoundedPrefs::new(
         datazen_ui_api::object_filter_from_options(config.options.as_ref()),
@@ -2483,9 +2508,10 @@ async fn open_connection_config(
         kv_state.string_search_standalone = !cluster && config.options.as_ref()
             .and_then(|options| options.get("topology"))
             .is_none_or(|topology| topology.as_str() == Some("standalone"));
-        replace_live_session(
+        retained.install(
             session,
             LiveSession {
+                redis_config,
                 generation,
                 kv: Some((kind, generation)),
                 kv_state,
@@ -2613,10 +2639,11 @@ async fn open_connection_config(
     } else {
         None
     };
-    replace_live_session(
+    retained.install(
         session,
         LiveSession {
             generation,
+            redis_config: None,
             kv: None,
             kv_state: Default::default(),
             driver: Some(driver),
@@ -2689,20 +2716,6 @@ async fn close_owned_sqlite(
     } else {
         Outcome::DetachedCleanupUnconfirmed
     }
-}
-
-async fn replace_live_session(
-    session: &Arc<Mutex<LiveSession>>,
-    replacement: LiveSession,
-) -> Result<(), String> {
-    let previous = {
-        let mut live = session
-            .lock()
-            .map_err(|_| "the live session is unavailable")?;
-        std::mem::replace(&mut *live, replacement)
-    };
-    native_kv::release(previous).await;
-    Ok(())
 }
 
 /// The schema-diff adapter host in its raw form (N12): no cross-dialect
@@ -4932,6 +4945,18 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn native_redis_lease_generation(&self, id: &str, open_generation: u32) -> Option<u32> {
+        let live = self.session.lock().ok()?;
+        (live.generation == open_generation && live.connection.as_deref() == Some(id)
+            && live.redis_config.is_some() && live.is_open()).then_some(live.kv?.1)
+    }
+
+    fn native_redis_foreground_generation(&self, connection_id: &str) -> Option<u32> {
+        let live = self.session.lock().ok()?;
+        (live.connection.as_deref() == Some(connection_id) && live.redis_config.is_some()
+            && live.is_open()).then_some(live.kv?.1)
+    }
+
     fn native_kv_all_search_supported(&self, owner: &datazen_ui_api::NativeKvStringSearchOwner) -> bool {
         native_kv_string_search::all_supported(&self.session, owner)
     }
@@ -4941,9 +4966,9 @@ impl DesktopAdapter for LiveAdapter {
     {
         use datazen_ui_api::NativeKvAllSearchDelivery as Delivery;
         let (reply, receiver) = std::sync::mpsc::channel();
-        match native_kv_string_search::admit_all(&self.session, &request) {
-            Ok(work) => {
-                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvAllSearch { request, work, reply });
+        match native_kv_string_search::admit_all_current(&self.session, &request) {
+            Ok((activation, work)) => {
+                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvAllSearch { activation, request, work, reply });
             }
             Err(error) => {
                 let _ = reply.send(Delivery { request, result: Err(error) });
@@ -4958,17 +4983,17 @@ impl DesktopAdapter for LiveAdapter {
         use datazen_ui_api::NativeKvStringSearchDelivery as Delivery;
         use native_kv_string_search::Admission;
         let (reply, receiver) = std::sync::mpsc::channel();
-        match native_kv_string_search::admit(&self.session, &request) {
-            Ok(Admission::Ready(response)) => {
+        match native_kv_string_search::admit_current(&self.session, &request) {
+            Ok((_, Admission::Ready(response))) => {
                 let _ = reply.send(Delivery { request, result: Ok(response) });
             }
             Err(error) => {
                 let _ = reply.send(Delivery { request, result: Err(error) });
             }
-            Ok(Admission::Work(work)) => {
+            Ok((activation, Admission::Work(work))) => {
                 // If a dead worker drops the reply, the caller treats disconnect
                 // as unavailable. Its reserved slot cannot be reused in this adapter.
-                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvStringSearch { request, work, reply });
+                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvStringSearch { activation, request, work, reply });
             }
         }
         Some(receiver)
@@ -6193,7 +6218,7 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::CompareNativeSchema { epoch, request } => {
                 HostJob::CompareNativeSchema { epoch, request }
             }
-            AdapterJob::ReadKv(request) => HostJob::ReadKv(request),
+            AdapterJob::ReadKv(request) => HostJob::ReadKv(retained_redis::activation(&self.session, &request.connection_id, request.session_generation), request),
             AdapterJob::CloseKv {
                 connection_id,
                 session_generation,
@@ -8297,7 +8322,7 @@ mod tests {
         let before = std::fs::read(&store_path).unwrap();
         for profile in ["known", "missing", "invalid"] {
             let result = futures_executor::block_on(open_connection(
-                &service, &registry, &session, &schemas, profile, 1,
+                &service, &registry, &session, &schemas, &mut Default::default(), profile, 1,
             ));
             assert_eq!(
                 result.unwrap_err(),

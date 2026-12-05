@@ -95,7 +95,13 @@ where
         .command_on_one_node(&cmd)
         .await
         .map_err(|e| e.to_string())?;
-    String::from_redis_value(&reply).map_err(|e| e.to_string())
+    decode_info_reply(reply).map_err(|e| e.to_string())
+}
+
+fn decode_info_reply(reply: redis::Value) -> redis::RedisResult<String> {
+    // The low-level connection can return a server error as a RESP value.
+    // Normalize it before string conversion would replace its code with TypeError.
+    String::from_owned_redis_value(reply.extract_error()?)
 }
 
 /// Cursor-sample a database's largest keys, reading `MEMORY USAGE`, `TYPE` and
@@ -420,6 +426,23 @@ fn parse_module_names(raw: &redis::Value) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn info_reply_preserves_the_exact_server_error_code() {
+        let reply = redis::parse_redis_value(b"-NOPERM this user has no permissions to run 'info'\r\n")
+            .expect("valid raw RESP error");
+        let error = decode_info_reply(reply).unwrap_err();
+        assert_eq!(error.code(), Some("NOPERM"));
+        assert!(error.to_string().starts_with("NOPERM: "));
+        assert_eq!(
+            decode_info_reply(redis::Value::BulkString(b"redis_version:8.0.2".to_vec())).unwrap(),
+            "redis_version:8.0.2",
+        );
+        assert_eq!(
+            decode_info_reply(redis::Value::Array(Vec::new())).unwrap_err().kind(),
+            redis::ErrorKind::TypeError,
+        );
+    }
 
     #[test]
     fn parse_info_sections_splits_headers() {

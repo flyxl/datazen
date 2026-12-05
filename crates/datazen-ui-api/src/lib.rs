@@ -3144,6 +3144,16 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// Report a saved Redis lease only for this accepted foreground open.
+    fn native_redis_lease_generation(&self, _connection_id: &str, _open_generation: u32) -> Option<u32> {
+        None
+    }
+
+    /// Actual foreground saved Redis lease, regardless of the latest open result.
+    fn native_redis_foreground_generation(&self, _connection_id: &str) -> Option<u32> {
+        None
+    }
+
     /// Only exact attachments with a real close worker are advertised.
     fn native_sql_close_owner(&self) -> Option<native_sql_close::Owner> {
         None

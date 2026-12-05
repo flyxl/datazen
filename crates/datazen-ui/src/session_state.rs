@@ -182,6 +182,11 @@ impl AppState {
         crate::views::navigator::folder_live::refresh(self);
         match self.desktop.list_connections() {
             Ok(connections) => {
+                let removed: Vec<_> = self.parked_redis.keys().filter(|id| {
+                    !connections.iter().any(|row| &row.id == *id &&
+                        datazen_ui_api::native_kv::native_kv_driver(&row.engine).is_some())
+                }).cloned().collect();
+                for id in removed { self.forget_parked_redis(&id); }
                 self.desktop_connections = Some(connections);
                 self.navigator_saved_delete.inventory_reloaded();
                 self.desktop_error = None;
@@ -308,7 +313,7 @@ impl AppState {
             return;
         }
         self.sql_close_notice = None;
-        if !self.kv_can_leave() {
+        if !self.kv_can_handoff() {
             return;
         }
         crate::views::navigator_saved_object_filter::retire(self);
@@ -495,6 +500,10 @@ impl AppState {
         if !self.kv_can_leave() {
             return;
         }
+        self.clear_disconnected_workspace();
+    }
+
+    pub(crate) fn clear_disconnected_workspace(&mut self) {
         crate::views::navigator_saved_object_filter::retire(self);
         self.close_navigator_value_search();
         self.close_native_object_search();
