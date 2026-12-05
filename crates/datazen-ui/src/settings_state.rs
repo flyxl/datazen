@@ -121,6 +121,10 @@ impl AppState {
         crate::views::retire_language_pack_preview(self);
         let section = parse_settings_section(section);
         self.retire_native_startup_diagnostics();
+        crate::views::native_time_display_live::retire(self);
+        if section == "dataBrowsing" {
+            self.desktop.refresh_native_time_display_settings();
+        }
         if section == "logging" {
             let status = self.desktop.read_native_startup_diagnostics();
             self.settings_content.native_startup_diagnostics.replace(status);

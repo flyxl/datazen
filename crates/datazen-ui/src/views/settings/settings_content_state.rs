@@ -475,6 +475,7 @@ pub struct SettingsContentState {
     /// The connection pool size input (`value={connectionPoolSize ?? 10}`
     /// — controlled; [`sync_edits_from_mirror`] reseeds it).
     pub pool_size_edit: TextEdit,
+    pub(crate) native_time_display: super::native_time_display_live::Panel,
     pub(crate) pool_default_at_open: Option<u32>,
     pub(crate) pool_default_route: Result<Option<u32>, String>,
     /// The editor font family input.
@@ -515,6 +516,7 @@ impl Default for SettingsContentState {
             custom_number_error: None,
             open_contribution_select: None,
             pool_size_edit: TextEdit::default(),
+            native_time_display: Default::default(),
             pool_default_at_open: None,
             pool_default_route: Ok(None),
             font_family_edit: TextEdit::default(),

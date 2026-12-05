@@ -31,6 +31,7 @@ pub mod ai_tool_bridge_section;
 pub mod appearance_section;
 // T244: the history-data cleanup section.
 pub mod data_cleanup_section;
+pub(crate) mod native_time_display_live;
 mod data_browsing_live;
 mod startup_diagnostics_live;
 mod editor_syntax_live;

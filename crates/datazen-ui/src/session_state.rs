@@ -48,6 +48,7 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
+            self.retire_table_time_display_route();
             if self.active == Section::Dashboards {
                 self.retire_exact_dashboard_chart();
                 self.retire_native_dashboard_delete();
@@ -68,6 +69,7 @@ impl AppState {
         }
         if self.active == Section::Settings {
             self.retire_native_startup_diagnostics();
+            crate::views::native_time_display_live::retire(self);
             self.retire_query_retention();
             self.retire_combined_retention();
             self.settings_content.workflow_retention.retire();
@@ -126,6 +128,7 @@ impl AppState {
         if !self.kv_can_leave() {
             return;
         }
+        self.retire_table_time_display_route();
         if self.active == Section::Dashboards {
             self.retire_exact_dashboard_chart();
             self.retire_native_dashboard_delete();
@@ -288,6 +291,9 @@ impl AppState {
     pub fn set_table_view(&mut self, view: TableView) {
         if self.selected_bound_table().is_some() && !view.supported_by_bound_table() {
             return;
+        }
+        if self.table_view != view {
+            self.retire_table_time_display_route();
         }
         self.table_detail.dismiss();
         self.table_freeze.dismiss();

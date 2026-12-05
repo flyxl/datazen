@@ -119,6 +119,7 @@ pub struct AppState {
     pub(crate) table_page_size_picker: Option<(u32, u32, u32)>,
     pub(crate) table_page_size_read: Option<(crate::workspace_state::TablePageSizeOwner, u32, u32)>,
     pub(crate) table_page_size_retry: Option<(crate::workspace_state::TablePageSizeOwner, u32)>,
+    pub(crate) time_display_read: crate::workspace_state::time_display::TimeDisplayRead,
     pub(crate) table_page_size_offer: Option<(crate::workspace_state::TablePageSizeOwner, u32)>,
     /// In-memory user-selected sort, scoped to a table tab in this session.
     /// No entry means use the existing unsorted/default driver path.
@@ -729,6 +730,7 @@ impl Default for AppState {
             table_page_size_read: None,
             table_page_size_retry: None,
             table_page_size_offer: None,
+            time_display_read: Default::default(),
             manual_table_sorts: Default::default(),
             table_detail: Default::default(),
             table_freeze: Default::default(),

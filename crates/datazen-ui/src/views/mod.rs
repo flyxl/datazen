@@ -99,6 +99,7 @@ pub(crate) use navigation::saved_object_filter as navigator_saved_object_filter;
 pub(crate) use navigation::connection_menu::Request as NavigatorConnectionMenuRequest;
 pub(crate) use navigation::object_structure as navigator_object_structure;
 mod settings;
+pub(crate) use settings::native_time_display_live;
 pub(crate) use settings::installed_language_packs_live::{
     retire_preview as retire_language_pack_preview, PreviewState as LanguagePackPreviewState,
 };

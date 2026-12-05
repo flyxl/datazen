@@ -166,6 +166,10 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         Ok(None) => {}
     }
     section = section.child(workflow_step_order_row(state, &k, &mut overlays));
+    let time_display = state.desktop.read_native_time_display_settings();
+    if let Some(status) = time_display {
+        section = section.child(super::native_time_display_live::view(state, status, &k));
+    }
     if state.settings_error.is_some() {
         section = section.child(settings_error_row(state, theme));
     }
@@ -174,28 +178,32 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         || row_numbers.is_none() || auto_hide_scrollbar.is_none();
     let unavailable = match state.builtin_language() {
         BuiltinLanguage::English => {
-            let mut fields = vec!["time display"];
+            let mut fields = Vec::new();
+            if time_display.is_none() { fields.push("time display"); }
             if matches!(pool_default, Ok(None)) { fields.push("connection pool"); }
             if row_count.is_none() { fields.push("row count mode"); }
             if default_sort.is_none() { fields.push("default sorting"); }
             if some_grid_unsupported { fields.push("some grid settings"); }
             if select_limit.is_none() { fields.push("the SELECT-limit toggle"); }
             if auto_chart.is_none() { fields.push("auto-chart"); }
-            let mut message = format!("Settings not available here: {}.", fields.join(", "));
+            let mut message = if fields.is_empty() { String::new() }
+                else { format!("Settings not available here: {}.", fields.join(", ")) };
             if row_count == Some(RowCountMode::Auto) {
                 message.push_str(" Automatic uses the database's default counting strategy; the estimate threshold is not configurable in Native.");
             }
             message
         }
         BuiltinLanguage::SimplifiedChinese => {
-            let mut fields = vec!["时间显示"];
+            let mut fields = Vec::new();
+            if time_display.is_none() { fields.push("时间显示"); }
             if matches!(pool_default, Ok(None)) { fields.push("连接池"); }
             if row_count.is_none() { fields.push("行数统计"); }
             if default_sort.is_none() { fields.push("默认排序"); }
             if some_grid_unsupported { fields.push("部分表格设置"); }
             if select_limit.is_none() { fields.push("SELECT 限制开关"); }
             if auto_chart.is_none() { fields.push("自动图表"); }
-            let mut message = format!("此处暂不支持{}设置。", fields.join("、"));
+            let mut message = if fields.is_empty() { String::new() }
+                else { format!("此处暂不支持{}设置。", fields.join("、")) };
             if row_count == Some(RowCountMode::Auto) {
                 message.push_str("自动模式使用数据库默认的计数策略；Native 暂不支持设置估算阈值。");
             }
@@ -213,14 +221,14 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .child(import_section(state, theme, dark));
     section
         .child(file_tools)
-        .child(
+        .children((!unavailable.is_empty()).then(||
             text(unavailable)
                 .key("settings-data-unsupported")
                 .font(tok::type_::LABEL)
                 .color(k.c.text_muted)
                 .w_full()
                 .wrap(),
-        )
+        ))
         .children(overlays)
 }
 
