@@ -161,6 +161,7 @@ impl AppState {
         self.close_query_document_context();
         self.query_history.row_menu = None;
         self.query_editor_tabs.tab_close_menu = None;
+        self.query_favorite_menu.clear();
     }
 
     pub(crate) fn open_query_document_context(&mut self, point: rune::PointerPress) {

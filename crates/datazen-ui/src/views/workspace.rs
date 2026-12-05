@@ -28,6 +28,7 @@ pub(crate) mod native_query_export;
 mod pages_route;
 mod query_context_menu;
 mod query_history;
+pub(crate) mod query_favorite_ui;
 mod query_library;
 mod query_result_layout;
 mod query_results;
@@ -507,6 +508,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
 
     query_context_menu::mount(state, dark, layer);
     query_history::mount_menu(state, dark, layer);
+    query_favorite_ui::mount(state, dark, layer);
     query_snippets_menu::mount(state, dark, layer);
     native_query_export::dialog(state, dark, layer);
     crate::query_database_switch::mount(state, dark, layer);
@@ -1022,6 +1024,8 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme) -> El {
         let title = favorite.title.clone();
         let key = format!("query-favorite-{index}");
         let owner = owner.clone();
+        let menu_owner = owner.clone().zip(state.desktop_connection.clone());
+        let menu_favorite = favorite.clone();
         let activate = move |state: &mut AppState, tx: &mut rune::Tx| {
             if state.query_sidebar_shows(crate::types::QuerySidebarPanel::Favorites)
                 && owner.as_ref().is_some_and(|owner| owner.owns_current_query(state))
@@ -1043,7 +1047,12 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme) -> El {
                 .radius(6.0)
                 .fill(theme.bg)
                 .child(text(title).font(type_::LABEL).color(theme.text))
-                .on_press_tx(activate.clone()),
+                .on_press_tx(activate.clone())
+                .on_secondary_press(move |state, point, _| {
+                    if let Some((owner, connection)) = &menu_owner {
+                        query_favorite_ui::open_menu(state, owner, connection, &menu_favorite, point);
+                    }
+                }),
             key,
             activate,
         ));

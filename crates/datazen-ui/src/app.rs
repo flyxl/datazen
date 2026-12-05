@@ -170,6 +170,7 @@ fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
         || crate::views::navigator::folder_live::blocks_keys(state)
         || state.query_editor_tabs.context_point.is_some()
         || state.active_history_menu().is_some()
+        || crate::views::workspace::query_favorite_ui::active(state)
         || (state.active == Section::Workspace
             && state.native_kv.is_none()
             && state.query_editor_tabs.tab_close_menu.is_some())
@@ -547,6 +548,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // the dialog is mounted at the app root, not inside a section.
     dirty = state.sync_ai_write_proposals() || dirty;
     dirty |= state.retire_invalid_query_snippet_menu();
+    dirty |= crate::views::workspace::query_favorite_ui::poll(state, tx);
     dirty |= state.retire_stale_query_ask(tx);
     dirty |= state.retire_stale_query_review(tx);
     dirty |= state.poll_query_database_switch(tx);
