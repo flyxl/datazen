@@ -430,6 +430,9 @@ pub(super) async fn run(
             }
             return archive::import(driver, handle, db, path).await;
         }
+        KvTool::CreateTypedKey { .. } => {
+            return Err("Typed key creation requires the active Redis database route.".into());
+        }
         KvTool::CreateString { key, value } => {
             require_writable(writable, key)?;
             if value.len() > 4096 {

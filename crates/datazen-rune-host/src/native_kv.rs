@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver};
 use datazen_ui_api::native_kv::{
-    KvChange, KvCollectionEdit, KvDetail, KvPage, KvRead, KvReadKind, KvReply, KvStringHex, KvTool, KV_EDIT_MAX_BYTES,
+    KvChange, KvCollectionEdit, KvCreateKeyOutcome, KvDetail, KvPage, KvRead, KvReadKind, KvReply, KvStringHex, KvTool, KV_EDIT_MAX_BYTES,
     KV_TTL_MAX_SECONDS,
 };
 use serde::Deserialize;
@@ -34,6 +34,7 @@ pub(super) struct KvSessionState {
     pub db: u32,
     pub databases: Vec<u32>,
     pub cluster: bool,
+    pub(super) typed_create_standalone: bool,
     pub monitor: Option<String>,
     pub subscription: Option<String>,
     pub(super) search: Option<super::native_kv_string_search::LegacySearch>,
@@ -223,7 +224,7 @@ pub(super) async fn read(
     live: &Arc<Mutex<LiveSession>>,
     request: &KvRead,
 ) -> Result<KvReply, String> {
-    let (driver, handle, writable, db, databases, cluster) = {
+    let (driver, handle, writable, db, databases, cluster, typed_create_standalone) = {
         let session = live
             .lock()
             .map_err(|_| "The live session is unavailable.")?;
@@ -252,6 +253,7 @@ pub(super) async fn read(
             db,
             session.kv_state.databases.clone(),
             session.kv_state.cluster,
+            session.kv_state.typed_create_standalone,
         )
     };
     match &request.kind {
@@ -285,6 +287,9 @@ pub(super) async fn read(
             page.db_index = db;
             page.databases = databases;
             page.cluster = cluster;
+            page.create_typed_keys = typed_create_standalone && writable && request.db_index == Some(db)
+                && typed_create_capability(driver.as_ref(), &handle, db).await
+                && typed_create_owner(live, request, &handle, db);
             Ok(KvReply::Page(page))
         }
         KvReadKind::HashScan { key, cursor, pattern } => {
@@ -409,6 +414,39 @@ pub(super) async fn read(
             }
             overview_big_keys::read(driver.as_ref(), &handle, db, seed).await.map(KvReply::OverviewBigKeys)
         }
+        KvReadKind::Tool(KvTool::CreateTypedKey { key, initial }) => {
+            if !writable {
+                return Err("This Redis connection is read only.".into());
+            }
+            if request.db_index != Some(db) {
+                return Err("Open a Redis database before creating a key.".into());
+            }
+            if !initial.is_valid_for(key) {
+                return Err("Enter a valid key and initial value.".into());
+            }
+            if !typed_create_standalone || !typed_create_capability(driver.as_ref(), &handle, db).await {
+                return Ok(KvReply::CreatedTypedKey(KvCreateKeyOutcome::Unsupported));
+            }
+            if !typed_create_owner(live, request, &handle, db) {
+                return Err("This Redis database is no longer active.".into());
+            }
+            let data = driver.execute_command(&handle, "create_key_typed",
+                json!({"dbIndex": db, "key": key, "initial": initial})).await
+                .map_err(|_| "Redis key creation failed before confirmation. Check the connection and write permissions.")?
+                .data;
+            // Even a confirmed completion must not update a replacement lease.
+            if !typed_create_owner(live, request, &handle, db) {
+                return Err("This Redis database is no longer active.".into());
+            }
+            let outcome = match data.get("status").and_then(Value::as_str) {
+                Some("created") => KvCreateKeyOutcome::Created,
+                Some("alreadyExists") => KvCreateKeyOutcome::AlreadyExists,
+                Some("conflict") => KvCreateKeyOutcome::Conflict,
+                Some("unsupported") => KvCreateKeyOutcome::Unsupported,
+                _ => KvCreateKeyOutcome::Unknown,
+            };
+            Ok(KvReply::CreatedTypedKey(outcome))
+        }
         KvReadKind::Tool(KvTool::Overview) => {
             tools::run_overview(driver.as_ref(), &handle, cluster).await.map(KvReply::Overview)
         }
@@ -441,6 +479,26 @@ pub(super) async fn read(
         .await
         .map(KvReply::Tool),
     }
+}
+
+// This is an in-process driver capability check; it never submits a Redis
+// command. The same live driver check also protects the submission route.
+async fn typed_create_capability(driver: &dyn DatabaseDriver, handle: &ConnectionHandle, db: u32) -> bool {
+    driver.execute_command(handle, "create_key_typed_capability", json!({"dbIndex": db})).await
+        .ok().and_then(|result| result.data.get("supported").and_then(Value::as_bool)) == Some(true)
+}
+
+fn typed_create_owner(
+    live: &Arc<Mutex<LiveSession>>, request: &KvRead, handle: &ConnectionHandle, db: u32,
+) -> bool {
+    request.db_index == Some(db) && live.lock().is_ok_and(|session| {
+        session.connection.as_deref() == Some(request.connection_id.as_str())
+            && session.kv.map(|(_, generation)| generation) == Some(request.session_generation)
+            && !session.read_only
+            && session.kv_state.typed_create_standalone
+            && session.kv_state.databases.contains(&db)
+            && session.handle.as_ref().is_some_and(|active| active.id == handle.id && active.pool_id == handle.pool_id)
+    })
 }
 
 // The static read allowlist is the access policy for this slice. Driver errors
