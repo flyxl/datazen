@@ -91,13 +91,66 @@ fn overview_metric_lines(lines: &[&str], theme: tok::Theme, dark: bool) -> El {
     body
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum OverviewMemoryUsage {
+    Finite(f32),
+    Unlimited,
+    Unavailable,
+}
+
+fn overview_memory_usage(
+    memory: datazen_ui_api::native_kv::KvOverviewMemory,
+) -> OverviewMemoryUsage {
+    match (memory.used_bytes, memory.max_bytes) {
+        (_, Some(0)) => OverviewMemoryUsage::Unlimited,
+        (Some(used), Some(max)) => {
+            OverviewMemoryUsage::Finite((used as f64 / max as f64).min(1.0) as f32)
+        }
+        _ => OverviewMemoryUsage::Unavailable,
+    }
+}
+
+fn overview_memory_meter(
+    memory: datazen_ui_api::native_kv::KvOverviewMemory, theme: tok::Theme, dark: bool,
+) -> El {
+    let k = crate::ui::kit::kit(dark);
+    let usage = overview_memory_usage(memory);
+    let (line, key) = match usage {
+        OverviewMemoryUsage::Finite(fraction) => {
+            let percent = fraction * 100.0;
+            (format!("{percent:.1}% of maxmemory"), "native-kv-overview-memory-finite")
+        }
+        OverviewMemoryUsage::Unlimited => ("Unlimited · no configured maxmemory".into(),
+            "native-kv-overview-memory-unlimited"),
+        OverviewMemoryUsage::Unavailable => ("Memory usage ratio unavailable".into(),
+            "native-kv-overview-memory-unavailable"),
+    };
+    let mut meter = col().key("native-kv-overview-memory-meter").w_full().min_w(0.0).gap(4.0);
+    if let OverviewMemoryUsage::Finite(fraction) = usage {
+        let mut track = row().key("native-kv-overview-memory-track").w_full().h(7.0)
+            .label("Redis memory usage").role("progressbar").a11y_value(line.clone())
+            .radius(4.0).fill(k.c.layer_02);
+        if fraction > 0.0 {
+            track = track.child(rune::el().key("native-kv-overview-memory-fill")
+                .grow(fraction).min_w(0.0).h_full().radius(4.0).a11y_hidden()
+                .fill(if fraction >= 0.9 { k.c.danger.fg } else { k.c.bg_accent }));
+        }
+        if fraction < 1.0 {
+            track = track.child(rune::el().grow(1.0 - fraction).min_w(0.0).a11y_hidden());
+        }
+        meter = meter.child(track);
+    }
+    meter.child(text(line).key(key).color(theme.text).wrap())
+}
+
 fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     let k = crate::ui::kit::kit(dark);
     let viewport_width = rune::memo::layout_size("native-kv-overview-page")
         .map(|[width, _]| width).filter(|width| width.is_finite() && *width > 0.0);
     let wide = viewport_width.is_some_and(|width| width >= 600.0);
-    let summary = state.overview_result.as_ref().and_then(|value| value.as_ref().ok());
-    let sections = summary.and_then(|summary| overview_sections(summary));
+    let report = state.overview_result.as_ref().and_then(|value| value.as_ref().ok());
+    let sections = report.and_then(|report| overview_sections(&report.summary));
+    let memory_sample = report.map(|report| report.memory).unwrap_or_default();
     let name = app.visible_connections().into_iter()
         .find(|profile| profile.id == state.connection_id)
         .map(|profile| profile.name);
@@ -183,11 +236,10 @@ fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) 
             .partition(|line| ["Used memory:", "Max memory:", "Fragmentation ratio:"]
                 .iter().any(|prefix| line.starts_with(*prefix)));
         let server = overview_metric_lines(&sections.server, theme, dark);
-        let server_body = if memory.is_empty() { server } else {
-            overview_columns(server,
-                col().gap(5.0).child(text("Memory").font(type_::LABEL).color(theme.text))
-                    .child(overview_metric_lines(&memory, theme, dark)), wide)
-        };
+        let server_body = overview_columns(server,
+            col().gap(5.0).child(text("Memory").font(type_::LABEL).color(theme.text))
+                .child(overview_memory_meter(memory_sample, theme, dark))
+                .child(overview_metric_lines(&memory, theme, dark)), wide);
         contents = contents.child(overview_card(
             "native-kv-overview-server-card", "Server", server_body, theme, dark,
         ));
@@ -206,7 +258,7 @@ fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) 
     } else {
         let summary = match &state.overview_result {
             None => text("Loading overview…").key("native-kv-overview-loading"),
-            Some(Ok(summary)) => text(summary.as_str()).key("native-kv-overview-summary"),
+            Some(Ok(report)) => text(report.summary.as_str()).key("native-kv-overview-summary"),
             Some(Err(error)) => text(error.as_str()).key("native-kv-overview-error"),
         };
         contents = contents.child(overview_card(
@@ -227,7 +279,19 @@ fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) 
 
 #[cfg(test)]
 mod overview_layout_tests {
-    use super::overview_sections;
+    use super::{overview_memory_usage, overview_sections, OverviewMemoryUsage};
+    use datazen_ui_api::native_kv::KvOverviewMemory;
+
+    #[test]
+    fn memory_ratio_distinguishes_finite_unlimited_and_unknown() {
+        let sample = |used_bytes, max_bytes| overview_memory_usage(KvOverviewMemory { used_bytes, max_bytes });
+        assert_eq!(sample(Some(40), Some(80)), OverviewMemoryUsage::Finite(0.5));
+        assert_eq!(sample(Some(120), Some(80)), OverviewMemoryUsage::Finite(1.0));
+        assert_eq!(sample(Some(0), Some(80)), OverviewMemoryUsage::Finite(0.0));
+        assert_eq!(sample(None, Some(0)), OverviewMemoryUsage::Unlimited);
+        assert_eq!(sample(Some(80), None), OverviewMemoryUsage::Unavailable);
+        assert_eq!(sample(None, Some(80)), OverviewMemoryUsage::Unavailable);
+    }
 
     #[test]
     fn organizes_an_existing_summary_without_inventing_optional_data() {

@@ -6,7 +6,7 @@ use std::{
 };
 
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverEvent, DriverEventSink};
-use datazen_ui_api::native_kv::{KvConsoleResult, KvPubSubMessage, KvPubSubSnapshot, KvTool};
+use datazen_ui_api::native_kv::{KvConsoleResult, KvOverview, KvPubSubMessage, KvPubSubSnapshot, KvTool};
 use serde_json::{json, Value};
 
 use super::{call, KvSessionState, LiveSession};
@@ -216,6 +216,12 @@ pub(super) async fn stop_owned(
     }
 }
 
+pub(super) async fn run_overview(
+    driver: &dyn DatabaseDriver, handle: &ConnectionHandle, cluster: bool,
+) -> Result<KvOverview, String> {
+    overview::overview(driver, handle, cluster).await
+}
+
 pub(super) async fn run(
     live: &Arc<Mutex<LiveSession>>,
     driver: &dyn DatabaseDriver,
@@ -230,7 +236,7 @@ pub(super) async fn run(
         KvTool::Console(_) | KvTool::ConsoleBatch(_) => {
             return Err("Redis Console requires the typed result route.".into())
         }
-        KvTool::Overview => return overview::overview(driver, handle, cluster).await,
+        KvTool::Overview => return run_overview(driver, handle, cluster).await.map(|report| report.summary),
         KvTool::MemorySample => ("memory_sample", json!({"dbIndex":db,"limit":32})),
         KvTool::Info => ("info", json!({})),
         KvTool::SlowLog => ("slowlog_get", json!({"count": 16})),

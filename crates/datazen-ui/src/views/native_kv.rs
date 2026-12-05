@@ -5,7 +5,7 @@ use std::ops::{Deref, DerefMut};
 
 use datazen_ui_api::{
     native_kv::{
-        KvChange, KvCollectionEdit, KvDetail, KvFolderChild, KvFolderPage, KvKey, KvRead,
+        KvChange, KvCollectionEdit, KvDetail, KvFolderChild, KvFolderPage, KvKey, KvOverview, KvRead,
         KvReadKind, KvReply, KvTool, NativeKvDriver, RedisKeyType, KV_EDIT_MAX_BYTES,
         KV_TTL_MAX_SECONDS,
     },
@@ -283,7 +283,7 @@ pub(crate) struct KvWorkbench {
     overview_visible: bool,
     overview_epoch: u64,
     overview_pending: Option<(u64, KvRead)>,
-    overview_result: Option<Result<String, String>>,
+    overview_result: Option<Result<KvOverview, String>>,
     writable: bool,
     driver: NativeKvDriver,
     connection_id: String,
@@ -750,7 +750,10 @@ impl KvWorkbench {
                 self.overview_pending = None;
                 if current {
                     self.overview_result = Some(match result {
-                        Ok(KvReply::Tool(summary)) => Ok(summary),
+                        Ok(KvReply::Overview(report)) => Ok(report),
+                        // Legacy adapters/test doubles may still supply the same
+                        // display summary, with genuinely unavailable memory bytes.
+                        Ok(KvReply::Tool(summary)) => Ok(KvOverview { summary, ..Default::default() }),
                         Err(error) => Err(error),
                         _ => Err("Unexpected Redis overview response.".into()),
                     });
@@ -1368,8 +1371,14 @@ mod overview_tests {
         assert_ne!(old.request_id, current.request_id);
         assert!(vm.overview_result.is_none());
         assert!(vm.receive(old, Ok(KvReply::Tool("duplicate old view".into()))).is_none());
-        assert!(vm.receive(current, Ok(KvReply::Tool("current".into()))).is_none());
-        assert_eq!(vm.overview_result, Some(Ok("current".into())));
+        let report = KvOverview {
+            summary: "current".into(),
+            memory: datazen_ui_api::native_kv::KvOverviewMemory {
+                used_bytes: Some(5), max_bytes: Some(10),
+            },
+        };
+        assert!(vm.receive(current, Ok(KvReply::Overview(report.clone()))).is_none());
+        assert_eq!(vm.overview_result, Some(Ok(report)));
         assert_eq!(vm.tools.output, "console retained");
     }
 
@@ -1381,7 +1390,7 @@ mod overview_tests {
         assert!(vm.databases.is_empty());
         assert_eq!(vm.scan_error.as_deref(), Some("SCAN denied"));
         assert!(vm.receive(overview, Ok(KvReply::Tool("INFO allowed".into()))).is_none());
-        assert_eq!(vm.overview_result, Some(Ok("INFO allowed".into())));
+        assert_eq!(vm.overview_result, Some(Ok(KvOverview { summary: "INFO allowed".into(), ..Default::default() })));
     }
 }
 
