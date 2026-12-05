@@ -132,16 +132,15 @@ impl AppState {
             .map(|report| report.board)
     }
 
-    fn create_elected_dashboard_board(&mut self, expected: &NativeDashboardBoard, tx: &mut Tx) {
+    fn create_elected_dashboard_board(&mut self, expected: &NativeDashboardBoard, name: &str, tx: &mut Tx) {
         // Rune routes active-modal input away from underlying controls; also
         // re-check the domain owners and live catalog for any stale callback.
         let Ok(before) = self.desktop.list_native_dashboard_boards() else { return };
         if self.current_new_board_origin(&before).as_ref() != Some(expected) {
             return;
         }
-        let name = t("dashboard.newPanel").to_owned();
         let created = match self.desktop.create_native_dashboard_board(
-            NewBoardRequest { expected: expected.clone(), name },
+            NewBoardRequest { expected: expected.clone(), name: name.to_owned() },
         ) {
             Ok(board) => board,
             Err(_) => {
@@ -309,10 +308,12 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
         ));
     }
     let new_action = state.current_new_board_origin(&boards).map(|expected| {
-        Button::new(t("dashboard.newPanel"))
+        // Event callbacks run outside the render language scope.
+        let name = t("dashboard.newPanel").to_owned();
+        Button::new(name.clone())
             .variant(ButtonVariant::Ghost)
             .icon(&crate::icons::ICON_PLUS)
-            .on_press_tx(move |state: &mut AppState, tx| state.create_elected_dashboard_board(&expected, tx))
+            .on_press_tx(move |state: &mut AppState, tx| state.create_elected_dashboard_board(&expected, &name, tx))
             .build(k).key(NEW_BOARD)
     });
     page = page.child(
