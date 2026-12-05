@@ -65,6 +65,20 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-8cb9e9a-r56-standalone-duplicate-refusal-light-scoped": {
+      "exactTask": "R56",
+      "statusScope": "linux_native_light_standalone_duplicate_title_refusal_only",
+      "candidateProductCommit": "8cb9e9abc7e03d729e19442f821ae58801668f59",
+      "environment": "Cloud Linux Xfwm，无启动参数的默认 Basic，Light 960×640，英语和简体中文各用独立合成配置。",
+      "screenshotSHA256": {
+        "en": "540fb3d36f5f2c279bb476020f50bcf474c66d784d98055df68ac8650c714186",
+        "zh": "17073f7a52b2a6d5321bf563c8905d45574e37b5d7e4687e6824816abaf8ff5b"
+      },
+      "verification": "2/2：实际点击重复标题行内删除，显示完整本地化拒绝提示，不出现确认弹框；3 条记录及工作流文件字节不变，未产生运行历史。",
+      "priorStockProductCommit": "76b4700e16f1a2655b1022c2d0bd83f26a079646",
+      "priorSupplementalReceiptSHA256": "c45eae6a6daee9f849123702cbe2329d99539528a4f649a309a4000a8ad1963d",
+      "scope": "此前 stock 960×640 实际重启与重复标题无写入；两尺寸 Cancel/Escape 的组件焦点来自实际 stock 适配器自动化，不是桌面实操。AI 入口删除权限、Chromium 本地化标签和重复键警告仍未覆盖，不代表整项通过。"
+    },
     "linux-76b4700-r56-standalone-workflow-delete-light-scoped": {
       "exactTask": "R56",
       "statusScope": "linux_native_light_standalone_workflow_delete_modal_only",
@@ -14570,6 +14584,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-8cb9e9a-r56-standalone-duplicate-refusal-light-scoped",
         "linux-76b4700-r56-standalone-workflow-delete-light-scoped",
         "workflow-inline-delete-ea600093-published",
         "17c9235-r56-delete-workflow-two-light-locale-layout-gaps",
