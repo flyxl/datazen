@@ -65,6 +65,15 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-ce3a846-query-toolbar-history-full-range-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_query_toolbar_full_range_history_only",
+      "candidateProductCommit": "ce3a8461b1749a2ede166fcdf0d614619523d2b6",
+      "linuxStockELFSHA256": "2e6c575c1262cea8af64c6d8194bacf65232e6a0efbd027d6f4721b20883eca1",
+      "environment": "Cloud Linux 默认 Basic，浅色 960×640，隔离合成数据及应用实跑。",
+      "verification": "未编辑的 Current 初始视图实跑 1/1；输入 Unicode 搜索、找到最近 50 条以外的记录、重开保留搜索、Current/All 范围与缺少宿主能力时的活动连接回退，实跑 2/2。全范围搜索按所选范围返回最多 50 个匹配；常见未编辑初始视图仍使用原有有限快照。未运行 SQL 或修改数据库及配置。",
+      "scope": "未验证强制延迟的旧响应、IME 或其他平台。工具栏 Clear、收藏 Refresh/Delete 仍待验收，不代表整项通过。"
+    },
     "linux-6f83578-query-toolbar-drawer-enter-and-held-drag-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_query_toolbar_drawer_enter_and_held_drag_only",
@@ -12699,6 +12708,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-ce3a846-query-toolbar-history-full-range-light-scoped",
         "linux-6f83578-query-toolbar-drawer-enter-and-held-drag-light-scoped",
         "linux-59f1cf1-query-toolbar-dual-drawer-light-scoped",
         "linux-2f3b3ca-query-toolbar-drawer-layout-light-scoped",
