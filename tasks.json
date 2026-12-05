@@ -12905,7 +12905,7 @@
       "workstream": {
         "development": "workflow_placeholder_cleanup",
         "integrationVerification": "e2e",
-        "latest": "Cloud Linux Native 浅色：b808c1a 实际以原 ID 保存并重开，新增 Query、删除无依赖步骤时保留既有引用及其他步骤。08918a0 英文界面实测成功路径、红色引用校验拒绝且未写入、只读 YAML 可读。长行、重排及整页同版验收仍开放。",
+        "latest": "Cloud Linux Native 浅色：08918a0 实际验证同 ID 保存／重开、受支持的 YAML 步骤重排、单次只读执行→历史→关闭；无效引用拒绝且不写入。bb59ff6 的只读 YAML 长行换行、溢出滚动、复制原始内容逐字一致；除隔离的合成流程保存及执行记录外，无数据写入。整页同版验收仍开放。",
         "unverifiedCandidateCommits": [
           "4bb1054fccd958c1e8bffb96603c34f566c9cb39"
         ],
@@ -13015,7 +13015,7 @@
       "workstream": {
         "development": "dashboard_light_parity",
         "integrationVerification": "e2e",
-        "latest": "Cloud Linux Native 浅色：b808c1a 实际展开并关闭留存图表和表格。08918a0 实测 Ocean／Warm 配色可见、改色一次写入且重复选择不写入；布局无重排，离线留存结果不丢失。React 只对照了绘制组件，未覆盖完整 widget 流程。",
+        "latest": "Cloud Linux Native 浅色：08918a0 实际刷新得到新只读结果，资源缺失返回当前组件错误并保留上次成功结果；Ocean／Warm 改色可见、写入一次、重复选择不写入。bb59ff6 在同一 1440 窗口切换高度验证图表布局响应；960 验证控件与 Escape 后焦点。实际 Edit、History 尚无对应流程；React 只对照绘制组件，整体仍未对齐。",
         "unverifiedCandidateCommits": [],
         "claim": {
           "owner": "dashboard-widget-light",
