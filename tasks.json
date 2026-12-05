@@ -12345,7 +12345,14 @@
         "mac-postgresql-explain-58a522f5-published",
         "linux-f039b907-stock-compile-two-functional-published"
       ],
-      "notes": "历史发布版定向覆盖真实 PostgreSQL Explain 和 SQLite 结果区执行键；事务、写入、错误、执行范围、其他适用驱动和布局仍未验收。"
+      "notes": "历史发布版定向覆盖真实 PostgreSQL Explain 和 SQLite 结果区执行键；事务、写入、错误、执行范围、其他适用驱动和布局仍未验收。",
+      "workstream": {
+        "claim": {
+          "owner": "query-run-scope-light",
+          "scope": "Cloud Linux 浅色，优先隔离 SQLite 的当前语句／选择／全部执行和事务状态、错误、实际副作用及对应 React 布局；不接管独立弹窗或 R26。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "QUERY.results",
@@ -12667,8 +12674,13 @@
       "notes": "版本行、内置语言切换及重启有定向证据；Linux 已验证语言包区域顺序及已安装语言包元数据只读展示。安装和预览另有各自局部证据，完整同状态布局、移除、失败和重启组合仍待验收。 官方 5f97 复验 General 实际默认入口，只读确认 Language→Packs→Version，没有使用选择器。 General 两尺寸真实 Native 从英语切换简体中文，只写语言并保留合成哨兵，重启生效；与预置简体中文的实际 React 同状态对照，语言下拉几何一致。语言包卡片高 106 对 71.5、操作区不同；更新区和版本位置不同，Native 另显示 Favorites。React 仅观察已选语言，未测试保存；未验收导入语言包、深色或整页对齐。 两尺寸简体中文浅色、未安装语言包：卡片高由 106 降为 95，仍比 React 的 71.5 高 23.5；按钮/下拉实际可达。确认真实应用发出 ZIP 文件选择请求并以取消结果结束，不启动平台文件选择器、不选择 ZIP、不安装、不写设置；Updates/Favorites 和整页仍未验收。",
       "workstream": {
         "development": "settings_wrap_wiring",
-        "latest": "语言包读取库已发布；已安装包列表开发中，选择/安装/移除未接到真实 Rune UI。"
-      }
+        "latest": "语言包读取库已发布；已安装包列表开发中，选择/安装/移除未接到真实 Rune UI。",
+        "claim": {
+          "owner": "settings-general-parity-light",
+          "scope": "Cloud Linux 浅色，固定 React 同状态，优先收口已开工的 General 布局与语言包入口、保存／取消／失败／重启；不改左栏、更新服务和其他 Settings 认领。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "SET.appearance",
