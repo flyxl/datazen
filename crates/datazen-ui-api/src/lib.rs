@@ -36,6 +36,7 @@ pub mod native_query_regex;
 pub mod native_query_retention;
 pub mod toolbar_query_history_clear;
 pub mod native_saved_delete;
+pub mod native_workflow_edit;
 pub mod native_saved_object_filter;
 pub mod native_sql_close;
 pub mod native_sql_format;
@@ -4204,6 +4205,21 @@ pub trait DesktopAdapter {
     /// sorted by name. The default answers the fixed error; the UI falls
     /// back to the memory port.
     /// User-visible workflow definitions projected for the native run picker.
+    fn open_native_workflow_edit(&self, _id: &str)
+        -> Result<native_workflow_edit::Document, native_workflow_edit::Error> {
+        Err(native_workflow_edit::Error::Unsupported)
+    }
+
+    fn preview_native_workflow_edit(&self, _id: &str, _revision: &str, _input: native_workflow_edit::Input)
+        -> Result<native_workflow_edit::Document, native_workflow_edit::Error> {
+        Err(native_workflow_edit::Error::Unsupported)
+    }
+
+    fn save_native_workflow_edit(&mut self, _id: &str, _revision: &str, _input: native_workflow_edit::Input)
+        -> Result<(), native_workflow_edit::Error> {
+        Err(native_workflow_edit::Error::Unsupported)
+    }
+
     fn native_workflow_list(&self) -> Result<Vec<WorkflowListItem>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
     }

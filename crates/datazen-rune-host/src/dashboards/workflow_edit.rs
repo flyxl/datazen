@@ -1,0 +1,562 @@
+//! Exact-ID mutation of a known existing native Workflow document. The store's
+//! mutex coordinates current-process callers only. The fresh store-path and revision checks
+//! detect observed external changes; they are not a cross-process CAS.
+use super::{FileWorkflowStore, WorkflowDefinitionRecord, WorkflowStep, WorkflowVisibility};
+use datazen::workflow::domain::repository::decode_definition;
+use datazen_ui_api::native_workflow_edit::{Document, Draft, Error, Input, QueryStep, Variable};
+use serde_json::value::RawValue;
+use serde_yaml::Value;
+use sha2::{Digest, Sha256};
+use std::{collections::{BTreeMap, HashSet}, fs::{self, File, Metadata}, io::{Read, Write},
+    path::{Path, PathBuf}, time::SystemTime};
+
+const LEAF: &str = "workflows.json";
+const FILE_MAX: usize = 4 * 1024 * 1024;
+const YAML_MAX: usize = 256 * 1024;
+const MAX_STEPS: usize = 128;
+
+#[derive(Debug, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    created: Option<SystemTime>,
+    #[cfg(unix)]
+    unix: (u64, u64, i64, i64),
+}
+
+#[derive(PartialEq, Eq)]
+struct Blob {
+    stamp: Stamp,
+    raw: Vec<u8>,
+}
+
+fn stamp(st: &Metadata) -> Stamp {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    Stamp {
+        len: st.len(), modified: st.modified().ok(), created: st.created().ok(),
+        #[cfg(unix)]
+        unix: (st.dev(), st.ino(), st.ctime(), st.ctime_nsec()),
+    }
+}
+
+fn ordinary(path: &Path) -> Result<Metadata, Error> {
+    let st = fs::symlink_metadata(path).map_err(|err| if err.kind() == std::io::ErrorKind::NotFound {
+        Error::Missing
+    } else { Error::Unavailable })?;
+    if !st.is_file() || st.permissions().readonly() { return Err(Error::Unavailable); }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if st.nlink() != 1 || st.mode() & 0o7022 != 0 { return Err(Error::Unavailable); }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT: don't follow a replacement.
+        if st.file_attributes() & 0x400 != 0 { return Err(Error::Unavailable); }
+    }
+    Ok(st)
+}
+
+fn read(path: &Path) -> Result<Blob, Error> {
+    let before = stamp(&ordinary(path)?);
+    if before.len > FILE_MAX as u64 { return Err(Error::Unsupported); }
+    let mut file = File::open(path).map_err(|_| Error::Unavailable)?;
+    if stamp(&file.metadata().map_err(|_| Error::Unavailable)?) != before { return Err(Error::Changed); }
+    let mut raw = Vec::new();
+    (&mut file).take(FILE_MAX as u64 + 1).read_to_end(&mut raw).map_err(|_| Error::Unavailable)?;
+    if raw.len() as u64 != before.len ||
+        stamp(&file.metadata().map_err(|_| Error::Changed)?) != before ||
+        stamp(&ordinary(path).map_err(|_| Error::Changed)?) != before
+    { return Err(Error::Changed); }
+    Ok(Blob { stamp: before, raw })
+}
+
+fn revision(blob: &Blob, id: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"datazen-native-workflow-edit-v2");
+    digest.update((id.len() as u64).to_be_bytes());
+    digest.update(id.as_bytes());
+    digest.update(format!("{:?}", blob.stamp).as_bytes());
+    digest.update(&blob.raw);
+    format!("{:x}", digest.finalize())
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn bounded_text(value: &str, max: usize) -> bool {
+    value.len() <= max && !value.chars().any(|c| c.is_control() && c != '\n' && c != '\t' && c != '\r')
+}
+
+fn yaml(source: &str) -> Result<Value, Error> {
+    if source.len() > YAML_MAX { return Err(Error::Unsupported); }
+    let value: Value = serde_yaml::from_str(source).map_err(|_| Error::Invalid)?;
+    if !value.is_mapping() { return Err(Error::Invalid); }
+    Ok(value)
+}
+
+fn projection(source: &str, id: &str) -> Result<Draft, Error> {
+    if source.len() > YAML_MAX { return Err(Error::Unsupported); }
+    let d = decode_definition(source).map_err(|_| Error::Invalid)?;
+    if d.id != id || d.visibility != WorkflowVisibility::User || !valid_id(&d.id)
+        || d.version.as_deref().is_some_and(|v| v != "1")
+        || !d.blocks.is_empty() || d.variables.len() > MAX_STEPS
+        || d.steps.len() > MAX_STEPS || d.steps.is_empty()
+    { return Err(Error::Unsupported); }
+    let steps = d.steps.into_iter().map(|step| match step {
+        WorkflowStep::Query { id, sql, connection, database, .. } =>
+            Ok(QueryStep { id, sql, connection, database }),
+        _ => Err(Error::Unsupported),
+    }).collect::<Result<Vec<_>, _>>()?;
+    Ok(Draft {
+        name: d.name, description: d.description, connection: d.connection, database: d.database, steps,
+        variables: d.variables.into_iter().map(|v| Variable {
+            name: v.name, kind: v.var_type, description: v.description, required: v.required.unwrap_or(false),
+        }).collect(),
+        schedule_enabled: d.schedule.as_ref().is_some_and(|s| s.enabled),
+        schedule_interval_secs: d.schedule.and_then(|s| s.interval_secs),
+    })
+}
+
+// Resolve explicit references in order. Name fragments in comments may be
+// conservatively treated as references, never rewritten. A definition with a
+// non-step template cannot be verified by this first Query-only editor.
+fn validate(draft: &Draft) -> Result<(), Error> {
+    fn target(field: &Option<String>) -> bool {
+        field.as_ref().is_none_or(|t| bounded_text(t, 512) && !t.contains("{{"))
+    }
+    if draft.name.trim().is_empty() || !bounded_text(&draft.name, 256) ||
+        !bounded_text(&draft.description, 4096) || !target(&draft.connection) ||
+        !target(&draft.database) || draft.steps.is_empty() || draft.steps.len() > MAX_STEPS
+    { return Err(Error::Invalid); }
+    let mut prior = HashSet::new();
+    for step in &draft.steps {
+        if !valid_id(&step.id) || prior.contains(step.id.as_str()) || step.sql.trim().is_empty()
+            || !bounded_text(&step.sql, 64 * 1024) || !target(&step.connection) || !target(&step.database)
+        { return Err(Error::Invalid); }
+        let mut rest = step.sql.as_str();
+        while let Some((_, tail)) = rest.split_once("{{") {
+            let (expr, next) = tail.split_once("}}").ok_or(Error::Dependency)?;
+            if let Some((id, path)) = expr.strip_prefix("steps.").and_then(|s| s.split_once('.')) {
+                if !prior.contains(id) || path.is_empty() || expr.contains("{{") { return Err(Error::Dependency); }
+            } else if !draft.variables.iter().any(|v| v.name == expr) {
+                return Err(Error::Unsupported);
+            }
+            rest = next;
+        }
+        prior.insert(step.id.as_str());
+    }
+    Ok(())
+}
+
+fn string(value: &str) -> Value { Value::String(value.to_owned()) }
+fn set(value: &mut Value, key: &str, next: Value) -> Result<(), Error> {
+    value.as_mapping_mut().ok_or(Error::Invalid)?.insert(string(key), next);
+    Ok(())
+}
+fn optional(value: &mut Value, key: &str, old: Option<&str>, new: Option<&str>) -> Result<(), Error> {
+    if old != new { set(value, key, new.map(string).unwrap_or(Value::Null))?; }
+    Ok(())
+}
+
+// Unrepresented fields are carried from the original, never from a newly
+// serialized projected DTO. If the list/SQL changes, opaque dependants with
+// their own template grammar cannot be proven and fail closed.
+fn has_opaque_reference(value: &Value, skip: &[&str]) -> bool {
+    value.as_mapping().is_none_or(|fields| fields.iter().any(|(k, v)| {
+        !k.as_str().is_some_and(|key| skip.contains(&key)) && contains_template(v)
+    }))
+}
+fn contains_template(value: &Value) -> bool {
+    match value {
+        Value::String(s) => s.contains("{{"),
+        Value::Sequence(seq) => seq.iter().any(contains_template),
+        Value::Mapping(map) => map.iter().any(|(k,v)| contains_template(k) || contains_template(v)),
+        Value::Tagged(_) => true,
+        _ => false,
+    }
+}
+
+fn overlay(original: &Value, old: &Draft, draft: &Draft, from_yaml: bool) -> Result<Value, Error> {
+    validate(draft)?;
+    if draft.variables != old.variables || draft.schedule_enabled != old.schedule_enabled ||
+        draft.schedule_interval_secs != old.schedule_interval_secs { return Err(Error::Unsupported); }
+    let mut out = original.clone();
+    let old_nodes = original.get("steps").and_then(Value::as_sequence).ok_or(Error::Invalid)?;
+    if old_nodes.len() != old.steps.len() { return Err(Error::Invalid); }
+    let identity_changed = old.steps.iter().map(|s| &s.id).ne(draft.steps.iter().map(|s| &s.id));
+    if identity_changed && (has_opaque_reference(original, &["steps"]) ||
+        old_nodes.iter().any(|node| has_opaque_reference(node, &["sql"])))
+    { return Err(Error::Unsupported); }
+    let added = draft.steps.iter().any(|after| !old.steps.iter().any(|before| before.id == after.id));
+    let removed_metadata = old.steps.iter().zip(old_nodes).any(|(before, original_step)| {
+        !draft.steps.iter().any(|after| after.id == before.id) &&
+            original_step.as_mapping().is_none_or(|fields| fields.iter().any(|(key, value)| {
+                !value.is_null() && !key.as_str().is_some_and(|key| {
+                    ["id", "type", "sql", "connection", "database"].contains(&key)
+                })
+            }))
+    });
+    // YAML has no distinct Remove affordance. In Visual, replacing a
+    // protected row by a new ID in one draft is ambiguous even when
+    // untouched rows are ID-locked; require a separate explicit removal.
+    if removed_metadata && (from_yaml || added) { return Err(Error::Unsupported); }
+
+
+    if old.name != draft.name { set(&mut out, "name", string(&draft.name))?; }
+    if old.description != draft.description { set(&mut out, "description", string(&draft.description))?; }
+    optional(&mut out, "connection", old.connection.as_deref(), draft.connection.as_deref())?;
+    optional(&mut out, "database", old.database.as_deref(), draft.database.as_deref())?;
+    let mut steps = Vec::with_capacity(draft.steps.len());
+    for step in &draft.steps {
+        if let Some(index) = old.steps.iter().position(|before| before.id == step.id) {
+            let before = &old.steps[index];
+            let mut row = old_nodes[index].clone();
+            if before.sql != step.sql { set(&mut row, "sql", string(&step.sql))?; }
+            optional(&mut row, "connection", before.connection.as_deref(), step.connection.as_deref())?;
+            optional(&mut row, "database", before.database.as_deref(), step.database.as_deref())?;
+            steps.push(row);
+        } else {
+            let mut row = Value::Mapping(serde_yaml::Mapping::new());
+            set(&mut row, "id", string(&step.id))?;
+            set(&mut row, "type", string("query"))?;
+            set(&mut row, "sql", string(&step.sql))?;
+            optional(&mut row, "connection", None, step.connection.as_deref())?;
+            optional(&mut row, "database", None, step.database.as_deref())?;
+            steps.push(row);
+        }
+    }
+    set(&mut out, "steps", Value::Sequence(steps))?;
+    Ok(out)
+}
+
+fn replacement(record: &WorkflowDefinitionRecord, input: Input) -> Result<(Draft, String), Error> {
+    let original = yaml(&record.definition_yaml)?;
+    let old = projection(&record.definition_yaml, &record.id)?;
+    let (draft, exact_yaml) = match input {
+        Input::Visual(draft) => (draft, None),
+        Input::Yaml(source) => (projection(&source, &record.id)?, Some((yaml(&source)?, source))),
+    };
+    let candidate = overlay(&original, &old, &draft, exact_yaml.is_some())?;
+    let written = match exact_yaml {
+        Some((supplied, source)) if supplied == candidate => source,
+        Some(_) => return Err(Error::Unsupported),
+        None if candidate == original => record.definition_yaml.clone(),
+        None => serde_yaml::to_string(&candidate).map_err(|_| Error::Invalid)?,
+    };
+    if written.len() > YAML_MAX || projection(&written, &record.id)? != draft {
+        return Err(Error::Invalid);
+    }
+    Ok((draft, written))
+}
+
+fn inspect(blob: &Blob, id: &str, cache: &[WorkflowDefinitionRecord])
+    -> Result<(Vec<Box<RawValue>>, usize), Error>
+{
+    if !valid_id(id) { return Err(Error::Invalid); }
+    let raw: Vec<Box<RawValue>> = serde_json::from_slice(&blob.raw).map_err(|_| Error::Invalid)?;
+    let records: Vec<WorkflowDefinitionRecord> = raw.iter().map(|r|
+        serde_json::from_str(r.get()).map_err(|_| Error::Invalid)
+    ).collect::<Result<_, _>>()?;
+    if records.as_slice() != cache { return Err(Error::Changed); }
+    let mut same = records.iter().enumerate().filter(|(_, r)| r.id == id);
+    let (index, selected) = same.next().ok_or(Error::Missing)?;
+    if same.next().is_some() || selected.visibility != WorkflowVisibility::User {
+        return Err(Error::Missing);
+    }
+    Ok((raw, index))
+}
+
+impl FileWorkflowStore {
+    fn edit_path(&self) -> Result<PathBuf, Error> {
+        let root = self.edit_root.as_ref().ok_or(Error::Unavailable)?;
+        let parent = self.path.parent().ok_or(Error::Unavailable)?;
+        if self.path.file_name().and_then(|p| p.to_str()) != Some(LEAF) ||
+            fs::canonicalize(parent).map_err(|_| Error::Unavailable)? != *root {
+            return Err(Error::Changed);
+        }
+        Ok(root.join(LEAF))
+    }
+
+    pub(crate) fn native_edit_open(&self, id: &str) -> Result<Document, Error> {
+        let cache = self.state.lock().map_err(|_| Error::Unavailable)?;
+        let mut rows = cache.iter().filter(|r| r.id == id);
+        let selected = rows.next().ok_or(Error::Missing)?;
+        if rows.next().is_some() || selected.visibility != WorkflowVisibility::User {
+            return Err(Error::Missing);
+        }
+        // Viewing a real selected definition does not require writer
+        // eligibility: unsupported/legacy data can still show its full YAML.
+        let mut document = Document {
+            id: id.to_owned(), title: selected.name.clone(), revision: String::new(), draft: None,
+            yaml: selected.definition_yaml.clone(),
+        };
+        if document.yaml.len() > YAML_MAX { return Err(Error::Unsupported); }
+        let eligible = (|| {
+            let path = self.edit_path()?;
+            let blob = read(&path)?;
+            inspect(&blob, id, &cache)?;
+            yaml(&document.yaml)?;
+            let draft = projection(&document.yaml, id)?;
+            if draft.name != selected.name || draft.description != selected.description {
+                return Err(Error::Unsupported);
+            }
+            validate(&draft)?;
+            Ok((revision(&blob, id), draft))
+        })();
+        if let Ok((revision, draft)) = eligible {
+            document.revision = revision;
+            document.draft = Some(draft);
+        }
+        Ok(document)
+    }
+
+    pub(crate) fn native_edit_preview(&self, id: &str, expected: &str, input: Input) -> Result<Document, Error>
+    {
+        let cache = self.state.lock().map_err(|_| Error::Unavailable)?;
+        let blob = read(&self.edit_path()?)?;
+        let (_, index) = inspect(&blob, id, &cache)?;
+        let revision = revision(&blob, id);
+        if expected != revision.as_str() { return Err(Error::Changed); }
+        let (draft, yaml) = replacement(&cache[index], input)?;
+        Ok(Document { id: id.to_owned(), title: draft.name.clone(), revision, draft: Some(draft), yaml })
+    }
+
+    pub(crate) fn native_edit_save(&self, id: &str, expected: &str, input: Input) -> Result<(), Error>
+    {
+        let mut cache = self.state.lock().map_err(|_| Error::Unavailable)?;
+        let path = self.edit_path()?;
+        let blob = read(&path)?;
+        let (mut raw, i) = inspect(&blob, id, &cache)?;
+        if revision(&blob, id) != expected { return Err(Error::Changed); }
+        let selected = &cache[i];
+        let (draft, yaml) = replacement(selected, input)?;
+        if draft.name == selected.name && draft.description == selected.description &&
+            yaml == selected.definition_yaml { return Ok(()); }
+
+        let mut obj = distinct_fields(raw[i].get())?;
+        let mut changed = selected.clone();
+        changed.name = draft.name;
+        changed.description = draft.description;
+        changed.definition_yaml = yaml;
+        changed.updated_at = chrono::Utc::now().to_rfc3339();
+        for (key, value) in [("name", &changed.name), ("description", &changed.description),
+            ("definitionYaml", &changed.definition_yaml), ("updatedAt", &changed.updated_at)] {
+            obj.insert(key.to_owned(), to_raw(value)?);
+        }
+        raw[i] = to_raw(&obj)?;
+        let bytes = serde_json::to_vec_pretty(&raw).map_err(|_| Error::Invalid)?;
+        if bytes.len() > FILE_MAX { return Err(Error::Unsupported); }
+        let parent = path.parent().ok_or(Error::Unavailable)?;
+        let original_mode = ordinary(&path)?.permissions();
+        let mut stage = tempfile::Builder::new().prefix(".workflow-edit-").tempfile_in(parent)
+            .map_err(|_| Error::Unavailable)?;
+        stage.write_all(&bytes).and_then(|_| stage.as_file().set_permissions(original_mode))
+            .and_then(|_| stage.as_file().sync_all()).map_err(|_| Error::Unavailable)?;
+        if read(&self.edit_path()?).map_err(|_| Error::Changed)? != blob {
+            return Err(Error::Changed);
+        }
+        stage.persist(&path).map_err(|_| Error::Unavailable)?;
+        cache[i] = changed;
+        Ok(())
+    }
+}
+
+fn to_raw(value: &impl serde::Serialize) -> Result<Box<RawValue>, Error> {
+    serde_json::value::to_raw_value(value).map_err(|_| Error::Invalid)
+}
+
+fn distinct_fields(input: &str) -> Result<BTreeMap<String, Box<RawValue>>, Error> {
+    use serde::de::{Error as _, MapAccess, Visitor};
+    struct Distinct;
+    impl<'de> Visitor<'de> for Distinct {
+        type Value = BTreeMap<String, Box<RawValue>>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a saved workflow record with distinct fields")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, mut m: M) -> Result<Self::Value, M::Error> {
+            let mut fields = BTreeMap::new();
+            while let Some((k, v)) = m.next_entry()? {
+                if fields.insert(k, v).is_some() { return Err(M::Error::custom("repeated field")); }
+            }
+            Ok(fields)
+        }
+    }
+    use serde::Deserializer;
+    serde_json::Deserializer::from_str(input).deserialize_map(Distinct).map_err(|_| Error::Invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn record(id: &str) -> WorkflowDefinitionRecord {
+        WorkflowDefinitionRecord {
+            id: id.into(),
+            name: "Same title".into(),
+            description: "synthetic".into(),
+            visibility: WorkflowVisibility::User,
+            definition_yaml: format!(r#"id: {id}
+name: Same title
+description: synthetic
+version: '1'
+author: QA definition
+timeout_secs: 55
+schedule: {{enabled: false, interval_secs: 7200}}
+variables:
+  - name: preserved
+    type: string
+    description: keep
+    default: untouched
+opaque_metadata: {{marker: untouched}}
+steps:
+  - id: producer
+    type: query
+    sql: SELECT 2 AS picked_id
+    timeout_secs: 13
+    on_error: {{strategy: skip}}
+    opaque_step: keep
+  - id: consumer
+    type: query
+    sql: 'SELECT id FROM fixture WHERE id = {{{{steps.producer.rows[0].picked_id}}}}'
+  - id: third
+    type: query
+    sql: SELECT 3
+"#),
+            created_at: "created".into(),
+            updated_at: "before".into(),
+        }
+    }
+
+    #[test]
+    fn workflow_edit_preserves_step_ids_dependency_and_unedited_yaml_fields() {
+        let record = record("selected");
+        let mut draft = projection(&record.definition_yaml, &record.id).unwrap();
+        draft.steps[1].sql.push_str(" ORDER BY id");
+        let removed = draft.steps.pop().unwrap();
+        draft.steps.insert(0, removed);
+        let (_, next) = replacement(&record, Input::Visual(draft.clone())).unwrap();
+        let parsed = yaml(&next).unwrap();
+        assert_eq!(projection(&next, &record.id).unwrap(), draft);
+        assert_eq!(parsed["opaque_metadata"]["marker"].as_str(), Some("untouched"));
+        assert_eq!(parsed["author"].as_str(), Some("QA definition"));
+        assert_eq!(parsed["timeout_secs"].as_i64(), Some(55));
+        assert_eq!(parsed["schedule"]["interval_secs"].as_i64(), Some(7200));
+        assert_eq!(parsed["variables"][0]["default"].as_str(), Some("untouched"));
+        assert_eq!(parsed["steps"][1]["id"].as_str(), Some("producer"));
+        assert_eq!(parsed["steps"][1]["opaque_step"].as_str(), Some("keep"));
+        assert_eq!(parsed["steps"][1]["timeout_secs"].as_i64(), Some(13));
+        assert_eq!(parsed["steps"][1]["on_error"]["strategy"].as_str(), Some("skip"));
+        let (roundtrip, encoded) = replacement(&record, Input::Yaml(next.clone())).unwrap();
+        assert_eq!(roundtrip, draft);
+        assert_eq!(encoded, next);
+
+        let mut invalid = draft.clone();
+        invalid.steps.retain(|step| step.id != "producer");
+        assert_eq!(replacement(&record, Input::Visual(invalid)), Err(Error::Dependency));
+        let mut forward = draft;
+        forward.steps.swap(1, 2);
+        assert_eq!(replacement(&record, Input::Visual(forward)), Err(Error::Dependency));
+        assert_eq!(replacement(&record, Input::Yaml(next.replace("marker: untouched", "marker: changed"))),
+            Err(Error::Unsupported));
+    }
+
+    #[test]
+    fn workflow_edit_by_exact_id_preserves_same_name_peer_and_refuses_stale() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("datazen-native");
+        fs::create_dir(&root).unwrap();
+        let connection_path = root.join("connections.json");
+        assert!(!connection_path.exists());
+        let path = root.join(LEAF);
+        let first = to_raw(&record("peer")).unwrap();
+        let mut second = distinct_fields(to_raw(&record("selected")).unwrap().get()).unwrap();
+        let opaque = r#"{ "values": [1, 2], "spaced": true }"#;
+        second.insert("opaque".into(), RawValue::from_string(opaque.into()).unwrap());
+        let original = serde_json::to_vec(&[first, to_raw(&second).unwrap()]).unwrap();
+        fs::write(&path, &original).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let open = store.native_edit_open("selected").unwrap();
+        assert_eq!(store.native_edit_open("missing").unwrap_err(), Error::Missing);
+        assert_eq!(store.native_edit_save("peer", &open.revision, Input::Visual(open.draft.clone().unwrap())),
+            Err(Error::Changed));
+        assert_eq!(store.native_edit_save("selected", &open.revision, Input::Visual(open.draft.clone().unwrap())),
+            Ok(()));
+        assert_eq!(fs::read(&path).unwrap(), original);
+
+        let mut draft = open.draft.clone().unwrap();
+        let mut rename = draft.clone();
+        rename.steps[0].id = "renamed".into();
+        rename.steps[1].sql = rename.steps[1].sql.replace("steps.producer.", "steps.renamed.");
+        assert_eq!(store.native_edit_save("selected", &open.revision, Input::Visual(rename)),
+            Err(Error::Unsupported));
+        let renamed_yaml = open.yaml.replace("id: producer", "id: renamed")
+            .replace("steps.producer.", "steps.renamed.");
+        assert_eq!(store.native_edit_save("selected", &open.revision, Input::Yaml(renamed_yaml)),
+            Err(Error::Unsupported));
+        assert_eq!(fs::read(&path).unwrap(), original);
+
+        // An unrelated connections file created, then atomically replaced
+        // since Open, cannot gate the workflow editor.
+        fs::write(&connection_path, "{}\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&connection_path, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let mut changed_connections = tempfile::NamedTempFile::new_in(&root).unwrap();
+        changed_connections.write_all(b"{\"synthetic\":true}\n").unwrap();
+        changed_connections.persist(&connection_path).unwrap();
+        draft.steps.pop();
+        store.native_edit_save("selected", &open.revision, Input::Visual(draft.clone())).unwrap();
+        let written = fs::read(&path).unwrap();
+        let before: Vec<Box<RawValue>> = serde_json::from_slice(&original).unwrap();
+        let after: Vec<Box<RawValue>> = serde_json::from_slice(&written).unwrap();
+        assert_eq!(before[0].get(), after[0].get());
+        let fields = distinct_fields(after[1].get()).unwrap();
+        assert_eq!(fields["opaque"].get(), opaque);
+        assert_eq!(fields["id"].get(), r#""selected""#);
+        assert_eq!(fields["createdAt"].get(), r#""created""#);
+        let reopened = FileWorkflowStore::open(&path).unwrap();
+        let exact = reopened.native_edit_open("selected").unwrap();
+        assert_eq!(exact.draft, Some(draft));
+        assert_eq!(store.native_edit_save("selected", &open.revision, Input::Visual(open.draft.unwrap())),
+            Err(Error::Changed));
+        assert_eq!(fs::read(&path).unwrap(), written);
+    }
+
+    #[test]
+    fn workflow_edit_refuses_ambiguous_non_query_and_opaque_dependencies() {
+        let mut r = record("selected");
+        let draft = projection(&r.definition_yaml, &r.id).unwrap();
+        let encoded = to_raw(&r).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let blob = Blob {
+            stamp: stamp(&fs::metadata(tmp.path()).unwrap()),
+            raw: serde_json::to_vec(&[&encoded, &encoded]).unwrap(),
+        };
+        assert!(matches!(inspect(&blob, "selected", &[r.clone(), r.clone()]), Err(Error::Missing)));
+        let mut other = r.clone();
+        other.definition_yaml = other.definition_yaml.replace("type: query\n    sql: SELECT 3", "type: ai\n    prompt: QA");
+        assert!(projection(&other.definition_yaml, &other.id).is_err());
+        let path = tmp.path().join(LEAF);
+        let bytes = serde_json::to_vec(&[other.clone()]).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let view = store.native_edit_open("selected").unwrap();
+        assert!(view.draft.is_none() && view.revision.is_empty());
+        assert_eq!(view.yaml, other.definition_yaml);
+        assert_eq!(store.native_edit_save("selected", &view.revision, Input::Yaml(view.yaml)), Err(Error::Changed));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+
+        r.definition_yaml = r.definition_yaml.replace("opaque_step: keep",
+            "opaque_step: '{{steps.third.rows[0].id}}'");
+        let mut removed = draft;
+        removed.steps.pop();
+        assert_eq!(replacement(&r, Input::Visual(removed)), Err(Error::Unsupported));
+    }
+}

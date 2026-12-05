@@ -15,6 +15,7 @@ mod native_delete;
 mod native_query;
 #[cfg(target_os = "linux")]
 mod workflow_observation;
+mod workflow_edit;
 #[cfg(target_os = "linux")]
 mod workflow_transaction_lock;
 
@@ -134,6 +135,8 @@ pub(crate) fn step_text(step: &WorkflowStep) -> String {
 /// repository contract; this side only moves rows.
 pub struct FileWorkflowStore {
     path: PathBuf,
+    /// Same directory chosen by host assembly for this store, resolved once.
+    edit_root: Option<PathBuf>,
     state: Mutex<Vec<WorkflowDefinitionRecord>>,
 }
 
@@ -148,6 +151,7 @@ impl FileWorkflowStore {
         };
         Ok(Self {
             path: path.to_owned(),
+            edit_root: path.parent().and_then(|parent| std::fs::canonicalize(parent).ok()),
             state: Mutex::new(records),
         })
     }

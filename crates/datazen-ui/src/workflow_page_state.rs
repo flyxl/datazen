@@ -33,6 +33,36 @@ pub(crate) struct WorkflowEditSnapshot {
     mode: WorkflowEditorMode,
 }
 
+fn saved_edit_draft(document: &datazen_ui_api::native_workflow_edit::Document)
+    -> crate::views::workflow_form::WorkflowDraft
+{
+    use crate::views::workflow_form::{WorkflowDraft, WorkflowStepDraft, WorkflowVariableDraft};
+    let mut draft = WorkflowDraft::empty();
+    draft.id = TextEdit::new(document.id.clone());
+    draft.name = TextEdit::new(document.title.clone());
+    let Some(saved) = &document.draft else { return draft; };
+    draft.name = TextEdit::new(saved.name.clone());
+    draft.description = TextEdit::new(saved.description.clone());
+    draft.connection = saved.connection.clone();
+    draft.database = saved.database.clone();
+    draft.steps = saved.steps.iter().map(|saved| {
+        let mut step = WorkflowStepDraft::query(&saved.id);
+        step.sql = TextEdit::new(saved.sql.clone());
+        step.connection = saved.connection.clone();
+        step.database = saved.database.clone();
+        step
+    }).collect();
+    draft.variables = saved.variables.iter().map(|variable| WorkflowVariableDraft {
+        name: TextEdit::new(variable.name.clone()), var_type: variable.kind.clone(),
+        description: TextEdit::new(variable.description.clone()), required: variable.required,
+    }).collect();
+    draft.schedule_enabled = saved.schedule_enabled;
+    if let Some(interval) = saved.schedule_interval_secs {
+        draft.schedule_interval = TextEdit::new(interval.to_string());
+    }
+    draft
+}
+
 impl AppState {
     /// Keep each open editor's draft, YAML document and mode. The form
     /// controls still bind to the single mounted editor, not to a hidden tab.
@@ -241,6 +271,91 @@ impl AppState {
         self.open_workflow_edit_panel_with(Some(workflow_id), draft);
     }
 
+    /// The list's saved ID, not its display title, owns this edit.
+    pub(crate) fn edit_saved_workflow_from_list(&mut self, saved_id: &str) {
+        if self.active != crate::types::Section::Workflows
+            || self.workflow_side_tab != WorkflowSideTab::Workflows
+            || self.workflow_list.iter().filter(|row| row.saved_id.as_deref() == Some(saved_id)).count() != 1
+        {
+            return;
+        }
+        if let Some(existing) = self.workflow_panels.iter().find(|panel| {
+            matches!(panel, WorkflowPanel::Edit(edit) if
+                edit.native_edit.as_ref().is_some_and(|origin| origin.id == saved_id))
+        }) {
+            self.activate_workflow_panel(Some(existing.id().to_owned()));
+            return;
+        }
+        let original = match self.desktop.open_native_workflow_edit(saved_id) {
+            Ok(document) if document.id == saved_id => document,
+            Ok(_) => {
+                self.workflow_feedback = datazen_ui_api::native_workflow_edit::Error::Changed.message().into();
+                return;
+            }
+            Err(error) => {
+                self.workflow_feedback = error.message().into();
+                return;
+            }
+        };
+        let id = self.next_workflow_panel_id("edit");
+        self.workflow_panels.push(WorkflowPanel::Edit(WorkflowEditPanel {
+            id: id.clone(),
+            editing_id: Some(saved_id.to_owned()),
+            native_edit: Some(original.clone()),
+        }));
+        self.activate_workflow_panel(Some(id));
+        self.workflow_yaml = SqlEditor::from_doc(original.yaml.clone());
+        self.workflow_draft = saved_edit_draft(&original);
+        self.workflow_editor_mode = if original.draft.is_some() { WorkflowEditorMode::Visual } else {
+            WorkflowEditorMode::Yaml
+        };
+        self.workflow_feedback.clear();
+        self.reset_workflow_form_caches();
+    }
+
+    fn saved_edit_origin(&self) -> Option<&datazen_ui_api::native_workflow_edit::Document> {
+        match self.active_workflow_panel()? {
+            WorkflowPanel::Edit(edit) => edit.native_edit.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn saved_edit_input(&self, origin: &datazen_ui_api::native_workflow_edit::Document)
+        -> Result<datazen_ui_api::native_workflow_edit::Input, datazen_ui_api::native_workflow_edit::Error>
+    {
+        use datazen_ui_api::native_workflow_edit::{Draft, Error, Input, QueryStep, Variable};
+        use crate::views::workflow_form::WorkflowStepKind;
+        let opened = origin.draft.as_ref().ok_or(Error::Unsupported)?;
+        if self.workflow_editor_mode == WorkflowEditorMode::Yaml {
+            return Ok(Input::Yaml(self.workflow_yaml.doc().to_owned()));
+        }
+        let draft = &self.workflow_draft;
+        let interval_text = opened.schedule_interval_secs.unwrap_or(3600).to_string();
+        if draft.id.text != origin.id || draft.schedule_enabled != opened.schedule_enabled ||
+            draft.schedule_interval.text != interval_text ||
+            draft.steps.iter().any(|step| step.kind != WorkflowStepKind::Query) {
+            return Err(Error::Unsupported);
+        }
+        Ok(Input::Visual(Draft {
+            name: draft.name.text.trim().to_owned(),
+            description: draft.description.text.clone(),
+            connection: draft.connection.clone(),
+            database: draft.database.clone(),
+            variables: draft.variables.iter().map(|v| Variable {
+                name: v.name.text.clone(), kind: v.var_type.clone(),
+                description: v.description.text.clone(), required: v.required,
+            }).collect(),
+            schedule_enabled: opened.schedule_enabled,
+            schedule_interval_secs: opened.schedule_interval_secs,
+            steps: draft.steps.iter().map(|step| QueryStep {
+                id: step.id.text.clone(),
+                sql: step.sql.text.clone(),
+                connection: step.connection.clone(),
+                database: step.database.clone(),
+            }).collect(),
+        }))
+    }
+
     /// React's `handleCreate` press — the create flow over `emptyDraft()`.
     pub fn open_workflow_edit_panel(&mut self, editing_id: Option<&str>) {
         let draft = crate::views::workflow_form::WorkflowDraft::empty();
@@ -282,6 +397,7 @@ impl AppState {
         self.workflow_panels.push(WorkflowPanel::Edit(WorkflowEditPanel {
             editing_id: editing_id.map(str::to_owned),
             id,
+            native_edit: None,
         }));
         let active = self.workflow_panels.last().map(|panel| panel.id().to_owned());
         self.activate_workflow_panel(active);
@@ -552,6 +668,24 @@ impl AppState {
             // React: `if (p.editorMode === editorMode) return p;`.
             return;
         }
+        if let Some(origin) = self.saved_edit_origin() {
+            match self.saved_edit_input(origin).and_then(|input| {
+                self.desktop.preview_native_workflow_edit(&origin.id, &origin.revision, input)
+            }) {
+                Ok(document) => {
+                    self.workflow_draft.retire_visual_mount();
+                    match mode {
+                        WorkflowEditorMode::Yaml => self.workflow_yaml = SqlEditor::from_doc(document.yaml),
+                        WorkflowEditorMode::Visual => self.workflow_draft = saved_edit_draft(&document),
+                    }
+                    self.workflow_editor_mode = mode;
+                    self.workflow_feedback.clear();
+                    self.reset_workflow_form_caches();
+                }
+                Err(error) => self.workflow_feedback = error.message().into(),
+            }
+            return;
+        }
         match mode {
             WorkflowEditorMode::Yaml => {
                 self.workflow_draft.retire_visual_mount();
@@ -589,10 +723,8 @@ impl AppState {
     /// active panel is the edit pane and the mode is yaml.
     pub fn workflow_yaml_focused(&self) -> bool {
         self.active == crate::types::Section::Workflows
-            && matches!(
-                self.active_workflow_panel(),
-                Some(WorkflowPanel::Edit(_))
-            )
+            && matches!(self.active_workflow_panel(), Some(WorkflowPanel::Edit(edit))
+                if edit.native_edit.as_ref().is_none_or(|document| document.draft.is_some()))
             && self.workflow_editor_mode == WorkflowEditorMode::Yaml
     }
 
@@ -604,6 +736,21 @@ impl AppState {
     /// save closes the panel, writes the feedback line and reloads the list;
     /// a failure writes the feedback line (React's catch).
     pub fn save_workflow_edit_panel(&mut self) {
+        if let Some(origin) = self.saved_edit_origin() {
+            let (id, revision, input) = (origin.id.clone(), origin.revision.clone(), self.saved_edit_input(origin));
+            let result = input.and_then(|input| self.desktop.save_native_workflow_edit(&id, &revision, input));
+            match result {
+                Ok(()) => {
+                    if let Some(panel_id) = self.workflow_active_panel.clone() {
+                        self.close_workflow_panel(&panel_id);
+                    }
+                    self.workflow_feedback = t("workflows.saved").to_owned();
+                    self.fetch_workflow_list();
+                }
+                Err(error) => self.workflow_feedback = error.message().into(),
+            }
+            return;
+        }
         let (name, steps) = if self.workflow_editor_mode == WorkflowEditorMode::Visual {
             (
                 self.workflow_draft.name.text.trim().to_owned(),
