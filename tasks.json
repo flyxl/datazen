@@ -65,6 +65,15 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-3e689cf-db-status-footer-pointer-and-new-query-light-scoped": {
+      "exactTask": "DB.status-footer",
+      "statusScope": "linux_native_light_empty_data_pointer_and_active_new_query_only",
+      "candidateProductCommit": "3e689cf2e42105c460e5aa9d2908b63ffe7d9933",
+      "linuxStockELFSHA256": "235f718750370d9a1058080990dcc908ae62b9562c06c6b293015bb3728b8049",
+      "environment": "Cloud Linux Xorg/Xfwm，默认 Basic，浅色 960×640，隔离合成 SQLite。",
+      "verification": "XTest 实际左键点击真正空表区域后 Ctrl+W 关闭该标签；右键不使该区域取得快捷键焦点。应用实跑 3/3 验证列标题和筛选零行不触发同一行为，以及活动状态栏 New Query 提示随真实自定义映射更新、冲突时回退。",
+      "scope": "Close/Details 不可用状态的提示以及同一最新版本的宽窗口仍待验收，不代表整项通过。"
+    },
     "linux-9862d80-db-status-footer-editable-empty-shortcuts-light-scoped": {
       "exactTask": "DB.status-footer",
       "statusScope": "linux_native_light_editable_and_empty_data_close_only",
@@ -12150,6 +12159,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-3e689cf-db-status-footer-pointer-and-new-query-light-scoped",
         "linux-9862d80-db-status-footer-editable-empty-shortcuts-light-scoped",
         "linux-cafea1d-db-status-footer-close-shortcuts-light-scoped",
         "latest-cloud-combined"
