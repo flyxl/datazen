@@ -65,6 +65,15 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-6f83578-query-toolbar-drawer-enter-and-held-drag-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_query_toolbar_drawer_enter_and_held_drag_only",
+      "candidateProductCommit": "6f83578e70f044b7dcce76c31b02578dd34e9d2a",
+      "linuxStockELFSHA256": "852db9f8a4e174c8effbce4811ba796ba8342328f0eebe61fd0f7772702b854e",
+      "environment": "Cloud Linux 默认 Basic，浅色 960×640，隔离合成数据及应用实跑。",
+      "verification": "History 和 Favorites 的聚焦控件可用 Enter 各自切换；连续重复按键不误触发，Space 以及独立 Snippets 行为保持。应用实跑以 Space 和新的实际 Enter 切换双面板后，旧拖拽释放不写入设置；未运行 SQL。",
+      "scope": "这是应用内实跑，不是 XTest 物理桌面验证；完整范围搜索及收藏 Delete 仍待验收，不代表整项通过。"
+    },
     "linux-59f1cf1-query-toolbar-dual-drawer-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_query_toolbar_dual_drawers_only",
@@ -12690,6 +12699,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-6f83578-query-toolbar-drawer-enter-and-held-drag-light-scoped",
         "linux-59f1cf1-query-toolbar-dual-drawer-light-scoped",
         "linux-2f3b3ca-query-toolbar-drawer-layout-light-scoped",
         "linux-96e31f0-query-toolbar-history-metadata-favorite-apply-light-scoped",
