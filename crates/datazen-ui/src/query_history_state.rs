@@ -174,6 +174,22 @@ impl AppState {
         self.query_sidebar_open && self.query_sidebar_panel == panel
     }
 
+    pub(crate) fn query_sidebar_has_splitter(&self) -> bool {
+        self.current_query_accepts_library_action()
+            && (self.query_sidebar_shows(QuerySidebarPanel::Favorites)
+                ^ self.query_sidebar_shows(QuerySidebarPanel::History)
+                || self.query_sidebar_shows(QuerySidebarPanel::Snippets))
+    }
+
+    fn invalidate_query_sidebar_drag(&mut self) {
+        self.query_sidebar_drag_epoch = self.query_sidebar_drag_epoch.wrapping_add(1);
+        if self.splitter_preview.as_ref()
+            .is_some_and(|(key, _)| key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY)
+        {
+            self.splitter_preview = None;
+        }
+    }
+
     /// Opt-in renderer API; the old exclusive drawer must not call this.
     pub(crate) fn query_library_dock_is_open(&self, dock: QueryLibraryDock) -> bool {
         self.query_sidebar_shows(dock.sidebar())
@@ -194,6 +210,9 @@ impl AppState {
             return;
         }
         let was_open = self.query_library_dock_is_open(dock);
+        if !was_open {
+            self.invalidate_query_sidebar_drag();
+        }
         self.adopt_query_library_docks().set(dock, true);
         if dock == QueryLibraryDock::History && !was_open {
             self.refresh_query_history_if_open();
@@ -204,6 +223,7 @@ impl AppState {
         if !self.current_query_accepts_library_action() || !self.query_library_dock_is_open(dock) {
             return;
         }
+        self.invalidate_query_sidebar_drag();
         self.adopt_query_library_docks().set(dock, false);
         self.retire_query_library_dock(dock);
     }
@@ -264,11 +284,7 @@ impl AppState {
         self.query_sidebar_open = false;
         // Cancel only this region's transient drag if another input closes
         // its pane, leaving the user's saved width and other splits alone.
-        if self.splitter_preview.as_ref()
-            .is_some_and(|(key, _)| key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY)
-        {
-            self.splitter_preview = None;
-        }
+        self.invalidate_query_sidebar_drag();
     }
 
     pub(crate) fn select_query_sidebar(&mut self, panel: QuerySidebarPanel) {
@@ -288,6 +304,9 @@ impl AppState {
             && panel != QuerySidebarPanel::History
         {
             self.query_history.reset();
+        }
+        if !self.query_sidebar_shows(panel) {
+            self.invalidate_query_sidebar_drag();
         }
         self.retire_query_library_docks();
         self.query_sidebar_open = true;

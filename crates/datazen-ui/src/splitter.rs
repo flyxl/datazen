@@ -126,6 +126,34 @@ pub fn splitter_handle_reversed(
     splitter_handle_inner(state, key, axis, min, max, default, true, None)
 }
 
+/// Only the Query Library's single-pane handle can change ownership
+/// from an independent toolbar action while a drag is held.
+struct QuerySidebarDragOwner {
+    viewport: crate::query_editor_tabs::QueryEditorViewport,
+    epoch: u64,
+}
+
+impl QuerySidebarDragOwner {
+    fn capture(state: &AppState) -> Option<Self> {
+        Some(Self {
+            viewport: state.query_editor_viewport()?,
+            epoch: state.query_sidebar_drag_epoch,
+        })
+    }
+
+    fn allows(&self, state: &AppState, phase: Phase) -> bool {
+        state.query_sidebar_drag_epoch == self.epoch
+            && self.viewport.owns_current_query(state)
+            && state.query_sidebar_has_splitter()
+            // A re-mounted handle can have the same Rune path. It must not
+            // accept a Move/Up if it never accepted an owned Down.
+            && (matches!(phase, Phase::Down)
+                || state.splitter_preview.as_ref().is_some_and(|(key, _)| {
+                    key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY
+                }))
+    }
+}
+
 fn splitter_handle_inner(
     state: &AppState,
     key: &'static str,
@@ -156,7 +184,14 @@ fn splitter_handle_inner(
     // Drag resizes: Down seeds the start, Move previews, Up persists (or the
     // cancel path discards the preview). A reversed handle (right-edge
     // panel) grows when the pointer travels left, so the travel flips.
+    let query_sidebar = key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY;
+    let query_owner = query_sidebar.then(|| QuerySidebarDragOwner::capture(state)).flatten();
     handle = handle.on_drag(move |s: &mut AppState, drag: &mut Drag, _: &mut Tx| {
+        if query_sidebar
+            && !query_owner.as_ref().is_some_and(|owner| owner.allows(s, drag.phase))
+        {
+            return;
+        }
         let travel = drag_travel(axis, drag);
         let travel = if reverse { -travel } else { travel };
         let start = drag.data.round().max(0.0) as u32;
@@ -206,6 +241,54 @@ fn splitter_handle_inner(
 mod tests {
     use super::{drag_commit, finish_drag, size_after_drag, size_after_step, splitter_size};
     use crate::AppState;
+
+    #[test]
+    fn query_dock_switch_disowns_only_its_inflight_splitter_drag() {
+        use crate::constants::QUERY_SIDEBAR_WIDTH_KEY as KEY;
+        use crate::query_history_state::QueryLibraryDock::{Favorites, History};
+        use crate::types::Section;
+        use datazen_ui_api::WorkspaceApi;
+        use rune::Phase;
+        use super::QuerySidebarDragOwner;
+
+        let mut state = AppState::default();
+        state.active = Section::Workspace;
+        state.workspace.connect("local").unwrap();
+        state.desktop_connection = Some("fixture".into());
+        state.open_query_tab("Query").unwrap();
+        state.open_query_library_dock(History);
+        state.set_layout_size(KEY, 256).unwrap();
+        let owner = QuerySidebarDragOwner::capture(&state).unwrap();
+        assert!(owner.allows(&state, Phase::Down));
+        state.splitter_preview = Some((KEY.into(), 312));
+        assert!(owner.allows(&state, Phase::Move));
+        assert!(owner.allows(&state, Phase::Up));
+
+        state.query_history.search = rune::TextEdit::new("retained");
+        let generation = state.query_history.generation;
+        state.open_query_library_dock(Favorites);
+        assert!(state.splitter_preview.is_none());
+        assert!(!owner.allows(&state, Phase::Move));
+        assert!(!owner.allows(&state, Phase::Up));
+        assert_eq!(state.layout_size(KEY), Some(256));
+        assert_eq!(state.query_history.generation, generation);
+        assert_eq!(state.query_history.search.text, "retained");
+
+        state.splitter_preview = Some(("navigator-width".into(), 290));
+        state.close_query_library_dock(Favorites);
+        let reopened = QuerySidebarDragOwner::capture(&state).unwrap();
+        assert!(reopened.allows(&state, Phase::Down));
+        assert!(!reopened.allows(&state, Phase::Up), "same keyed handle, no owned Down");
+        assert_eq!(state.splitter_preview, Some(("navigator-width".into(), 290)));
+        state.splitter_preview = Some((KEY.into(), 275));
+        assert!(!owner.allows(&state, Phase::Up), "old callback cannot consume the new preview");
+        assert!(reopened.allows(&state, Phase::Up));
+        assert_eq!(state.splitter_preview, Some((KEY.into(), 275)));
+        state.close_query_library_dock(History);
+        assert!(state.splitter_preview.is_none());
+        assert!(!reopened.allows(&state, Phase::Up));
+        assert_eq!(state.layout_size(KEY), Some(256));
+    }
 
     #[test]
     fn drag_clamps_and_rounds() {
