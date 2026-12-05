@@ -147,10 +147,36 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
     click(&mut rt, "execution-strategy-ask-modal-close");
     assert!(calls.borrow().is_empty(), "cancel must not dispatch");
 
+    rt.state.sql.set_main_selection(9, 10); // newline only, caret at statement two
+    menu(&mut rt);
+    click(&mut rt, "query-document-context-item5"); // Ordinary Run
+    assert!(rt.find("execution-strategy-ask-modal-close").is_some());
+    assert!(calls.borrow().is_empty(), "blank selection must still honor Ask");
+    click(&mut rt, "execution-strategy-ask-modal-close");
+
     rt.state.sql.set_main_selection(10, 18);
     menu(&mut rt);
     click(&mut rt, "query-document-context-item6"); // Run Selection
     assert!(rt.find("execution-strategy-ask-modal-close").is_none());
     assert_eq!(&*calls.borrow(), &["SELECT 2"]);
     assert_eq!(rt.state.sql.doc(), SQL);
+}
+
+#[test]
+fn whitespace_only_selection_uses_the_current_caret_statement_in_current_mode() {
+    let mut rt = runtime();
+    rt.on_key = Some(app_key);
+    rt.state.workspace.connect("local").unwrap();
+    rt.state.open_query_tab("Query").unwrap();
+    rt.frame(0.0);
+    click(&mut rt, "sql-editor-scroll");
+    let sql = "SELECT 101;\n  SELECT 202;";
+    rt.key(KeyEvent { key: Key::Text(sql.into()), mods: Mods::default() });
+    rt.frame(0.0);
+    let start = sql.find('\n').unwrap();
+    rt.state.sql.set_main_selection(start, start + 3);
+    menu(&mut rt);
+    click(&mut rt, "query-document-context-item5"); // Ordinary Run, default Current
+    assert_eq!(rt.state.result_grid.as_ref().expect("actual query result").cell(0, 0), "202");
+    assert_eq!(rt.state.sql.doc(), sql);
 }
