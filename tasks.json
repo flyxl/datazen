@@ -12905,7 +12905,7 @@
       "workstream": {
         "development": "workflow_placeholder_cleanup",
         "integrationVerification": "e2e",
-        "latest": "Cloud Linux Native 浅色：08918a0 实际验证同 ID 保存／重开、受支持的 YAML 步骤重排、单次只读执行→历史→关闭；无效引用拒绝且不写入。bb59ff6 的只读 YAML 长行换行、溢出滚动、复制原始内容逐字一致；除隔离的合成流程保存及执行记录外，无数据写入。整页同版验收仍开放。",
+        "latest": "Cloud Linux Native 浅色：08918a0 实际验证同 ID 保存／重开、受支持的 YAML 步骤重排、单次只读执行→历史→关闭；无效引用拒绝且不写入。bb59ff6 的只读 YAML 长行换行、溢出滚动、复制原始内容逐字一致；除隔离的合成流程保存及执行记录外，无数据写入。整页同版验收仍开放。 5d29f7e 实测从正式入口新建并保存受支持的 Query 流程：根及步骤作用域、稳定 ID、依赖重开保留；重复 ID 拒绝，同名流程各自可打开，不自动执行。高级值编辑、Reveal 仍待验收。",
         "unverifiedCandidateCommits": [
           "4bb1054fccd958c1e8bffb96603c34f566c9cb39"
         ],
@@ -13015,7 +13015,7 @@
       "workstream": {
         "development": "dashboard_light_parity",
         "integrationVerification": "e2e",
-        "latest": "Cloud Linux Native 浅色：08918a0 实际刷新得到新只读结果，资源缺失返回当前组件错误并保留上次成功结果；Ocean／Warm 改色可见、写入一次、重复选择不写入。bb59ff6 在同一 1440 窗口切换高度验证图表布局响应；960 验证控件与 Escape 后焦点。实际 Edit、History 尚无对应流程；React 只对照绘制组件，整体仍未对齐。",
+        "latest": "Cloud Linux Native 浅色：08918a0 实际刷新得到新只读结果，资源缺失返回当前组件错误并保留上次成功结果；Ocean／Warm 改色可见、写入一次、重复选择不写入。bb59ff6 在同一 1440 窗口切换高度验证图表布局响应；960 验证控件与 Escape 后焦点。React 只对照绘制组件，整体仍未对齐。 72ce432 实际 Query 历史含两次不同成功结果及一次真实 SQL 失败，浏览不写入。5d29f7e 两类留存组件各自标题保存一次，Cancel／同名值无写入，离线重启标题保留且不执行 SQL。完整 Edit、Workflow 历史仍待验收。",
         "unverifiedCandidateCommits": [],
         "claim": {
           "owner": "dashboard-widget-light",
