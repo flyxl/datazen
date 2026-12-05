@@ -145,8 +145,9 @@ impl ToolPanel {
             (false, None) => return,
         };
         self.console_index = index;
-        self.command =
-            TextEdit::new(index.map_or(&self.console_unsent, |i| &self.console_history[i]));
+        // Keep the mounted TextEdit (and its focus) across repeated Up/Down.
+        let recalled = index.map_or(&self.console_unsent, |i| &self.console_history[i]);
+        self.command.replace_text(recalled.clone());
     }
 
     pub(super) fn record_console(&mut self, text: &str) {
