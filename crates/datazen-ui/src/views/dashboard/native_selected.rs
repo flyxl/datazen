@@ -5,7 +5,7 @@ use datazen_ui_api::{
     NativeDashboardBoard, NativeDashboardCaptureError, NativeDashboardWidgetIdentity,
     NativeDashboardWidgetSource,
 };
-use rune::{col, row, text, El, ScrollSpec, Tx, tok};
+use rune::{col, row, text, El, Mods, ScrollPos, ScrollSpec, Tx, tok};
 use rune_kit::{Button, ButtonVariant, Kit};
 
 use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
@@ -170,8 +170,31 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     };
     let selected_id = state.native_dashboard_selection.board.as_deref()
         .or_else(|| boards.first().map(|board| board.id.as_str()));
-    let mut tabs = row().key("dashboard-exact-tabs").w_full().shrink().flex_wrap()
-        .gap(4.0).px(12.0).py(4.0).fill(k.c.layer_02);
+    const TAB_STRIP: &str = "dashboard-exact-tabs";
+    let scroll = std::rc::Rc::new(std::cell::Cell::new(ScrollPos::default()));
+    let watch = scroll.clone();
+    let mut tabs = row().key(TAB_STRIP).grow(1.0).min_w(0.0).shrink().scroll_x()
+        .on_scroll_offset(move |position| watch.set(position))
+        .on_wheel(move |_: &mut AppState, wheel, tx| {
+            // The board tabs are the only target of the React-style vertical
+            // wheel redirect. Leave native horizontal gestures and Shift+wheel
+            // to Rune's normal scroll path.
+            if wheel.mods != Mods::default() || !wheel.dy.is_finite()
+                || wheel.dy == 0.0 || wheel.dy.abs() <= wheel.dx.abs()
+            {
+                return false;
+            }
+            let position = scroll.get();
+            let delta = if position.direction.is_rtl() { -wheel.dy } else { wheel.dy };
+            let next = (position.offset[0] + delta).clamp(0.0, position.max[0]);
+            if next == position.offset[0] {
+                return false;
+            }
+            tx.live_only();
+            tx.scroll_to_x(TAB_STRIP, next);
+            true
+        })
+        .gap(4.0).px(12.0).py(4.0);
     for board in &boards {
         let id = board.id.clone();
         let selected = selected_id == Some(id.as_str());
@@ -182,7 +205,10 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
                 .build(k).key(format!("dashboard-exact-board-{id}")),
         );
     }
-    page = page.child(tabs).children(super::native_delete::notice(state, k));
+    page = page.child(
+        row().key("dashboard-exact-tab-row").w_full().shrink().fill(k.c.layer_02)
+            .child(tabs),
+    ).children(super::native_delete::notice(state, k));
     let Some(id) = selected_id else {
         return page.child(notice(k, "dashboard-exact-no-boards", "dashboard.emptyBoards", false));
     };
