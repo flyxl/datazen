@@ -931,6 +931,11 @@ impl StartupDiagnosticsPort {
 #[path = "live/startup_diagnostics_port_tests.rs"]
 mod startup_diagnostics_port_tests;
 
+// Private read-only slice, not connected to stock startup or rendering.
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+mod native_locale_refresh;
+
 pub struct LiveAdapter {
     editor_transactions: Arc<editor_transactions::Transactions>,
     #[cfg(target_os = "linux")]
