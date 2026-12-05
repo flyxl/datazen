@@ -1,12 +1,19 @@
 //! Read-only snapshot for a future workflow picker. A matching receipt
 //! observes the past; it is not permission to edit/delete a definition.
-use super::{WorkflowDefinitionRecord, WorkflowVisibility};
+use super::{DashboardDocument, FileDashboardStore, WorkflowDefinitionRecord, WorkflowVisibility, known_dashboard_document};
 use std::collections::HashSet;
 use crate::startup_diagnostics_consent::ProfileAnchor;
 use rustix::fs::{openat, Mode, OFlags};
 use std::{fs::{File, Metadata}, io::Read, os::unix::fs::MetadataExt, path::Path};
 
-const LEAF: &str = "workflows.json";
+#[derive(Clone, Copy)]
+enum Leaf { Workflows, Dashboards }
+
+impl Leaf {
+    fn name(self) -> &'static str {
+        match self { Self::Workflows => "workflows.json", Self::Dashboards => "dashboards.json" }
+    }
+}
 const LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -30,8 +37,8 @@ pub(super) struct Observation {
     pub(super) revision: Revision,
 }
 
-fn open(root: &File) -> Result<File, Error> {
-    let fd = openat(root, LEAF, OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK |
+fn open(root: &File, leaf: Leaf) -> Result<File, Error> {
+    let fd = openat(root, leaf.name(), OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK |
         OFlags::NOFOLLOW, Mode::empty()).map_err(|e| if e == rustix::io::Errno::NOENT {
         Error::Missing
     } else { Error::Unavailable })?;
@@ -42,16 +49,16 @@ fn open(root: &File) -> Result<File, Error> {
     Ok(file)
 }
 
-fn receipt(root: &File) -> Result<Revision, Error> {
+fn receipt(root: &File, leaf: Leaf) -> Result<Revision, Error> {
     let dir = root.metadata().map_err(|_| Error::Unavailable)?;
-    let mut file = open(root)?;
+    let mut file = open(root, leaf)?;
     let meta = |f: &File| f.metadata().map(|m| stamp(&m)).map_err(|_| Error::Unavailable);
     let before = meta(&file)?;
     if before.2 > LIMIT { return Err(Error::Oversize); }
     let mut bytes = Vec::new();
     (&mut file).take(LIMIT + 1).read_to_end(&mut bytes).map_err(|_| Error::Unavailable)?;
     if bytes.len() as u64 > LIMIT { return Err(Error::Oversize); }
-    if bytes.len() as u64 != before.2 || meta(&file)? != before || meta(&open(root).map_err(on_disappearance)?)? != before {
+    if bytes.len() as u64 != before.2 || meta(&file)? != before || meta(&open(root, leaf).map_err(on_disappearance)?)? != before {
         return Err(Error::Changed);
     }
     Ok(Revision { root: (dir.dev(),dir.ino()), leaf: before, bytes })
@@ -60,7 +67,7 @@ fn receipt(root: &File) -> Result<Revision, Error> {
 fn current(anchor: &ProfileAnchor, data_dir: &Path) -> Result<Revision, Error> {
     if !anchor.app_root_matches(data_dir) { return Err(Error::Unavailable); }
     let root = anchor.try_clone_current_root().ok_or(Error::Unavailable)?;
-    let r = receipt(&root)?;
+    let r = receipt(&root, Leaf::Workflows)?;
     anchor.try_clone_current_root().ok_or(Error::Changed)?;
     Ok(r)
 }
@@ -89,6 +96,57 @@ pub(super) fn recheck(anchor: &ProfileAnchor, data_dir: &Path, expected: &Revisi
     if current(anchor,data_dir).map_err(on_disappearance)? == *expected { Ok(()) } else { Err(Error::Changed) }
 }
 
+/// Equality describes observed bytes only. There is no writer lock and
+/// this receipt can be stale immediately after returning.
+#[derive(PartialEq, Eq)]
+struct PairRevision { workflows: Revision, dashboards: Revision }
+
+pub(super) struct LinkedWidget {
+    pub(super) board_id: String,
+    pub(super) widget_id: String,
+}
+
+pub(super) struct LinkedObservation {
+    pub(super) links: Vec<LinkedWidget>,
+    _revision: PairRevision,
+}
+
+fn stable_pair(root: &File) -> Result<PairRevision, Error> {
+    let workflows = receipt(root, Leaf::Workflows)?;
+    let dashboards = receipt(root, Leaf::Dashboards)?;
+    if receipt(root, Leaf::Workflows).map_err(on_disappearance)? != workflows ||
+        receipt(root, Leaf::Dashboards).map_err(on_disappearance)? != dashboards
+    {
+        return Err(Error::Changed);
+    }
+    Ok(PairRevision { workflows, dashboards })
+}
+
+fn project_links(pair: PairRevision, selected_id: &str) -> Result<LinkedObservation, Error> {
+    let rows = parse(&pair.workflows.bytes)?;
+    if selected_id.trim().is_empty() || !rows.iter().any(|row| row.id == selected_id) {
+        return Err(Error::Missing);
+    }
+    let text = std::str::from_utf8(&pair.dashboards.bytes).map_err(|_| Error::Invalid)?;
+    if !known_dashboard_document(text, false) { return Err(Error::Invalid); }
+    let document: DashboardDocument = serde_json::from_str(text).map_err(|_| Error::Invalid)?;
+    if !FileDashboardStore::catalog_is_valid(&document) { return Err(Error::Invalid); }
+    let links = document.widgets.into_iter().filter(|row| row.workflow_id == selected_id)
+        .map(|row| LinkedWidget { board_id: row.dashboard_id, widget_id: row.id })
+        .collect();
+    Ok(LinkedObservation { links, _revision: pair })
+}
+
+pub(super) fn observe_links(
+    anchor: &ProfileAnchor, data_dir: &Path, selected_id: &str,
+) -> Result<LinkedObservation, Error> {
+    if !anchor.app_root_matches(data_dir) { return Err(Error::Unavailable); }
+    let root = anchor.try_clone_current_root().ok_or(Error::Unavailable)?;
+    let result = project_links(stable_pair(&root)?, selected_id)?;
+    anchor.try_clone_current_root().ok_or(Error::Changed)?;
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,25 +155,25 @@ mod tests {
     fn missing_symlink_replacement_and_caps_are_not_accepted() {
         let tmp = tempfile::tempdir().unwrap();
         let root = File::open(tmp.path()).unwrap();
-        let path = tmp.path().join(LEAF);
-        assert!(matches!(receipt(&root),Err(Error::Missing)));
+        let path = tmp.path().join(Leaf::Workflows.name());
+        assert!(matches!(receipt(&root, Leaf::Workflows),Err(Error::Missing)));
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(),0);
         fs::write(&path,b"[]").unwrap();
-        let before = receipt(&root).unwrap();
-        assert!(receipt(&root).unwrap() == before);
+        let before = receipt(&root, Leaf::Workflows).unwrap();
+        assert!(receipt(&root, Leaf::Workflows).unwrap() == before);
         let new = tmp.path().join("next");
         fs::write(&new,b"[]").unwrap();
         fs::rename(&new,&path).unwrap();
-        assert!(receipt(&root).unwrap() != before);
+        assert!(receipt(&root, Leaf::Workflows).unwrap() != before);
         fs::rename(&path,&new).unwrap();
         symlink(&new,&path).unwrap();
-        assert!(matches!(receipt(&root),Err(Error::Unavailable)));
+        assert!(matches!(receipt(&root, Leaf::Workflows),Err(Error::Unavailable)));
         fs::remove_file(&path).unwrap();
         fs::hard_link(&new,&path).unwrap();
-        assert!(matches!(receipt(&root),Err(Error::Unavailable)));
+        assert!(matches!(receipt(&root, Leaf::Workflows),Err(Error::Unavailable)));
         fs::remove_file(&new).unwrap();
         File::options().write(true).open(path).unwrap().set_len(LIMIT+1).unwrap();
-        assert!(matches!(receipt(&root),Err(Error::Oversize)));
+        assert!(matches!(receipt(&root, Leaf::Workflows),Err(Error::Oversize)));
     }
     #[test]
     fn claims_in_legacy_rows_do_not_grant_origin() {
@@ -131,4 +189,40 @@ mod tests {
         assert_eq!(on_disappearance(Error::Missing), Error::Changed);
         assert!(matches!(parse(b"{}"),Err(Error::Invalid)));
     }
+    #[test]
+    fn stable_pair_projects_exact_ids_without_changing_synthetic_documents() {
+        use super::super::{dashboard_rules, empty_dashboard, visible_workflow_widget, ViewMode};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = File::open(tmp.path()).unwrap();
+        let workflows = tmp.path().join(Leaf::Workflows.name());
+        let dashboards = tmp.path().join(Leaf::Dashboards.name());
+        let records = br#"[{"id":"chosen","name":"Same","description":"","visibility":"user","definitionYaml":"","createdAt":"","updatedAt":""},{"id":"other","name":"Same","description":"","visibility":"user","definitionYaml":"","createdAt":"","updatedAt":""}]"#;
+        fs::write(&workflows, records).unwrap();
+        assert!(matches!(stable_pair(&root), Err(Error::Missing)));
+        assert!(!dashboards.exists());
+        let board = empty_dashboard("board", "Same");
+        let mut document = DashboardDocument {
+            dashboards: vec![dashboard_rules::dashboard_to_record(&board)],
+            ..DashboardDocument::default()
+        };
+        for id in ["chosen", "other"] {
+            let mut widget = visible_workflow_widget(&board, id, "Same".into(), ViewMode::Table, None);
+            widget.id = format!("widget-{id}");
+            document.widgets.push(dashboard_rules::widget_to_record(&widget, &board.id, 0));
+        }
+        let bytes = serde_json::to_vec(&document).unwrap();
+        fs::write(&dashboards, &bytes).unwrap();
+        let result = project_links(stable_pair(&root).unwrap(), "chosen").unwrap();
+        assert_eq!(result.links.len(), 1);
+        assert_eq!(result.links[0].board_id, "board");
+        assert_eq!(result.links[0].widget_id, "widget-chosen");
+        assert_eq!(fs::read(&dashboards).unwrap(), bytes);
+        assert_eq!(fs::read(&workflows).unwrap().as_slice(), records);
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+
+        document.widgets[0].dashboard_id = "dangling".into();
+        fs::write(dashboards, serde_json::to_vec(&document).unwrap()).unwrap();
+        assert!(matches!(project_links(stable_pair(&root).unwrap(), "chosen"), Err(Error::Invalid)));
+    }
+
 }
