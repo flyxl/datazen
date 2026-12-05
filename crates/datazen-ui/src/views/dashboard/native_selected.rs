@@ -22,8 +22,16 @@ pub(crate) struct Selection {
     pub(super) query_refresh: super::query_refresh::RefreshState,
     pub(super) rename: super::native_rename::RenameState,
     expanded: Option<Expansion>,
+    pub(super) history: super::native_query_history::History,
     expand_serial: u64,
     new_board_notice: Option<NewBoardNotice>,
+}
+
+impl Selection {
+    pub(super) fn admits_query_history(&self) -> bool {
+        self.expanded.is_none() && !self.history.is_open() && !self.deletion.has_prompt()
+            && !self.rename.is_active()
+    }
 }
 
 enum Expansion {
@@ -229,6 +237,7 @@ impl AppState {
         // The new board was proved empty and owned by the elected route. No
         // generic select(), widget refresh, registration or execution.
         let key = format!("dashboard-exact-board-{}", created.id);
+        self.native_dashboard_selection.history.close();
         self.native_dashboard_selection.board = Some(created.id);
         tx.scroll_into_view_in(TAB_STRIP, key.clone());
         if tx.by_keys() && tx.focused() == Some(NEW_BOARD) {
@@ -268,6 +277,7 @@ impl AppState {
     pub(crate) fn retire_exact_dashboard_chart(&mut self) {
         let selection = &mut self.native_dashboard_selection;
         selection.expanded = None;
+        selection.history.close();
         selection.expand_serial = selection.expand_serial.saturating_add(1);
     }
 
@@ -291,18 +301,20 @@ impl AppState {
     // No new wake source. This cheap early return is the entire cost when
     // collapsed; the stock adapter's readback uses live in-memory snapshots.
     pub(crate) fn retire_invalid_exact_dashboard_chart(&mut self) -> bool {
-        let Some(expansion) = &self.native_dashboard_selection.expanded else { return false };
+        let retired_history = self.retire_invalid_query_history();
+        let Some(expansion) = &self.native_dashboard_selection.expanded else { return retired_history };
         let still_current = match expansion {
             Expansion::Legacy(chart) => self.exact_dashboard_chart_is_current(chart),
             Expansion::Retained(retained) => self.retained_expansion_is_current(retained),
         };
-        if still_current { return false; }
+        if still_current { return retired_history; }
         self.retire_exact_dashboard_chart();
         true
     }
 
     fn expand_exact_dashboard_chart(&mut self, mut request: ExpandedChart, tx: &mut Tx) {
-        if self.native_dashboard_selection.expand_serial != request.serial
+        if self.native_dashboard_selection.history.is_open()
+            || self.native_dashboard_selection.expand_serial != request.serial
             || !self.exact_dashboard_chart_is_current(&request)
         {
             return;
@@ -350,7 +362,7 @@ impl AppState {
 
     fn expand_retained_dashboard_widget(&mut self, mut retained: RetainedExpansion, tx: &mut Tx) {
         let selection = &self.native_dashboard_selection;
-        if selection.expanded.is_some() || selection.expand_serial != retained.serial
+        if selection.expanded.is_some() || selection.history.is_open() || selection.expand_serial != retained.serial
             || selection.deletion.has_prompt() || selection.rename.is_active()
             || self.dashboard_report_open || !self.retained_expansion_is_current(&retained)
         {
@@ -579,7 +591,8 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
             }
         }
     });
-    page.children(overlay)
+    let history = super::native_query_history::overlay(state, &readback.board.id, &readback.widgets, k);
+    page.children(overlay).children(history)
 }
 
 fn expanded_chart(state: &AppState, chart: &ExpandedChart, title: &str, theme: tok::Theme, k: &Kit) -> El {
@@ -714,7 +727,8 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
         }
     }
     if widget.source == NativeDashboardWidgetSource::RetainedQueryChart {
-        header = header.child(super::query_refresh::button(state, board, widget, dark, k));
+        header = header.child(super::query_refresh::button(state, board, widget, dark, k))
+            .child(super::native_query_history::button(board, widget, k));
     }
     tile = tile.child(header.children(super::native_delete::action(state, k, selected, Some(widget))));
     match widget.source {
@@ -783,13 +797,22 @@ fn notice(k: &Kit, key: &str, message: &str, error: bool) -> El {
 }
 
 fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
-    let mut content = col().key("dashboard-exact-workflow-table").w_full().gap(4.0)
+    let content = col().key("dashboard-exact-workflow-table").w_full().gap(4.0)
         .child(notice(k, "dashboard-exact-output-captured", "dashboard.nativeWorkflowCaptured", false));
+    captured_grid(data, k, content, "dashboard.nativeWorkflowNoRows")
+}
+
+pub(super) fn query_history_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
+    captured_grid(data, k, col().key("dashboard-query-history-table").w_full().min_w(0.0).gap(4.0),
+        "dashboard.emptyResult")
+}
+
+fn captured_grid(data: &NativeWorkflowDashboardTable, k: &Kit, mut content: El, empty: &str) -> El {
     let populated = !data.rows.is_empty();
     if populated {
         content = content.grow(1.0).min_h(0.0);
     }
-    let width = data.columns.len() as f32 * 128.0 - 8.0;
+    let width = (data.columns.len() as f32 * 128.0 - 8.0).max(0.0);
     let mut grid = col().key("dashboard-exact-data-grid").w(width).min_w(width);
     let mut headers = row().key("dashboard-exact-data-headers").gap(8.0);
     if populated {
@@ -824,7 +847,7 @@ fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
         viewport.scroll_x().child(grid)
     });
     if data.rows.is_empty() {
-        content = content.child(notice(k, "dashboard-exact-no-rows", "dashboard.nativeWorkflowNoRows", false));
+        content = content.child(notice(k, "dashboard-exact-no-rows", empty, false));
     }
     if data.truncated {
         content = content.child(notice(k, "dashboard-exact-truncated", "dashboard.nativeWorkflowTruncated", false));

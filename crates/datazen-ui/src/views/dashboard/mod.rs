@@ -25,5 +25,6 @@ pub(super) mod native_delete;
 pub(crate) mod native_attach;
 pub(crate) mod query_result_chart;
 mod query_refresh;
+mod native_query_history;
 
 pub(super) mod native_rename;

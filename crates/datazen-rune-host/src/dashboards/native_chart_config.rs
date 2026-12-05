@@ -16,7 +16,7 @@ const MAX_CONFIG: usize = 64 * 1024;
 
 pub(super) fn revision(row: &WidgetRecord, capture: &DashboardQueryCapture) -> Option<Revision> {
     if row.chart_config_json.as_ref()?.len() > MAX_CONFIG { return None; }
-    let input = serde_json::to_vec(&(row, capture)).ok()?;
+    let input = serde_json::to_vec(&(row, capture.config_projection())).ok()?;
     let mut hash = Sha256::new();
     hash.update(b"datazen-native-dashboard-query-chart-config-v1");
     hash.update(input);
@@ -81,7 +81,7 @@ fn disk_error(error: DiskError) -> Error {
     }
 }
 
-fn verified_document(raw: &[u8], expected: &DashboardDocument)
+pub(super) fn verified_document(raw: &[u8], expected: &DashboardDocument)
     -> Result<BTreeMap<String, Box<RawValue>>, Error>
 {
     let text = std::str::from_utf8(raw).map_err(|_| Error::Unavailable)?;
@@ -136,7 +136,7 @@ fn update_config_json(raw: &str, old: &ChartConfig, config: &ChartConfig) -> Res
 
 // Keep each value opaque, but never allow two names to resolve ambiguously
 // at a level where this operation selects or replaces a member.
-fn raw_fields(text: &str) -> Result<BTreeMap<String, Box<RawValue>>, serde_json::Error> {
+pub(super) fn raw_fields(text: &str) -> Result<BTreeMap<String, Box<RawValue>>, serde_json::Error> {
     use serde::{de::{Error as _, MapAccess, Visitor}, Deserializer};
     struct RawFields;
     impl<'de> Visitor<'de> for RawFields {
@@ -278,4 +278,61 @@ mod tests {
         assert_eq!(store.update_query_chart_config(&req), Err(Error::Stale));
         assert_eq!(fs::read(&path).unwrap(), after_refresh);
     }
+    #[test]
+    fn legacy_config_digest_and_run_only_update_are_stable() {
+        let (_dir, path, store) = fixture(true);
+        let guard = store.state.lock().unwrap();
+        let mut row = guard.widgets[0].clone();
+        row.chart_config_json = Some("{}".into());
+        let cap = &guard.query_captures[0];
+        assert_eq!(revision(&row, cap).unwrap(), Revision::from_host_revision("ca69fe25c1b750f389ee34bfcad12fa5908305aa26b939b370fbdbad21b4fc04".into()));
+        drop(guard);
+        let lease = proposal(&store, "widget").expected;
+        let scope = store.query_run_scope("board", "widget", "flow-widget").unwrap();
+        let peer = store.query_run_scope("board", "neighbor", "flow-neighbor").unwrap();
+        let original = fs::read(&path).unwrap();
+        assert!(store.query_run_index(&scope).unwrap().is_empty());
+        assert!(store.query_run_result(&scope, "execution-widget").is_err());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let request = NativeDashboardQueryRefresh { epoch: 1, board_id:"board".into(), widget_id:"widget".into(), workflow_id:"flow-widget".into() };
+        let previous = store.query_refresh_record(&request).unwrap();
+        store.commit_query_failure(&request, &previous, "failed-1".into(), false, "a".repeat(64)).unwrap();
+        assert_eq!(proposal(&store, "widget").expected, lease);
+        let before_stale = fs::read(&path).unwrap();
+        assert!(store.update_query_refresh(&request, &previous, source("stale"), "a".repeat(64)).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before_stale);
+        assert!(store.query_run_index(&peer).unwrap().is_empty());
+        assert!(store.query_run_result(&peer, "failed-1").is_err());
+        assert!(matches!(store.query_run_result(&scope, "failed-1").unwrap(), crate::dashboards::DashboardQueryRunResult::SqlError));
+        let before = store.query_refresh_record(&request).unwrap();
+        store.update_query_refresh(&request, &before, source("new"), "a".repeat(64)).unwrap();
+        assert_ne!(proposal(&store, "widget").expected, lease);
+        let good = store.query_refresh_record(&request).unwrap().displayed_source;
+        for n in 0..50 {
+            let before = store.query_refresh_record(&request).unwrap();
+            store.commit_query_failure(&request, &before, format!("timeout-{n}"), true, "a".repeat(64)).unwrap();
+        }
+        let restarted = FileDashboardStore::open(&path).unwrap();
+        let index = restarted.query_run_index(&scope).unwrap();
+        assert_eq!(index.len(), 50);
+        assert_eq!(index[0].run_id, "timeout-49");
+        assert!(restarted.query_run_result(&scope, "execution-new").is_err());
+        assert_eq!(restarted.query_refresh_record(&request).unwrap().displayed_source, good);
+        let mut doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let old: Value = serde_json::from_slice(&original).unwrap();
+        for key in ["dashboards", "widgets", "workflow_captures"] { assert_eq!(doc[key], old[key]); }
+        assert_eq!(doc["query_captures"][1], old["query_captures"][1]);
+        doc["query_captures"][0]["incarnation"] = json!(uuid::Uuid::new_v4().to_string());
+        doc["query_captures"][0].as_object_mut().unwrap().remove("runs");
+        fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+        let replaced = fs::read(&path).unwrap();
+        assert!(restarted.query_run_index(&scope).is_err());
+        let recreated = FileDashboardStore::open(&path).unwrap();
+        assert!(recreated.query_run_index(&scope).is_err());
+        let next = recreated.query_run_scope("board", "widget", "flow-widget").unwrap();
+        assert_ne!(next, scope);
+        assert!(recreated.query_run_index(&next).unwrap().is_empty());
+        assert_eq!(fs::read(&path).unwrap(), replaced);
+    }
+
 }

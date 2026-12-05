@@ -181,7 +181,7 @@ impl LiveAdapter {
 }
 
 
-fn capture_error(error: live_query_export::RetainedTableError) -> NativeDashboardCaptureError {
+pub(super) fn capture_error(error: live_query_export::RetainedTableError) -> NativeDashboardCaptureError {
     use live_query_export::RetainedTableError;
     match error {
         RetainedTableError::Missing => NativeDashboardCaptureError::NoLongerRetained,
@@ -263,10 +263,30 @@ pub(super) async fn refresh(
     }).await.map_err(query_error)?;
     let stop = std::sync::atomic::AtomicBool::new(false);
     let mut pages = ResultPages::new(1, false, None, false);
-    let artifact = live_query_command::capture(
+    let captured = live_query_command::capture(
         runtime, &receipt.execution_id, &stop, |_| {}, |output| pages.push(output),
-    ).await.map_err(|_| Error::Unavailable)?
-        .ok_or(Error::Unavailable)?;
+    ).await;
+    // A capture/IO/retention failure is not itself an execution outcome.
+    // Query only the exact issued receipt, and accept two terminal codes.
+    let view = runtime.get_execution(context, receipt.execution_id.clone()).await.map_err(query_error)?;
+    if view.execution_id != receipt.execution_id { return Err(Error::IdentityMismatch); }
+    let failure = terminal_refresh_outcome(view.state, view.error_code)?;
+    let profile = refresh_profile(service, connection).await?;
+    if profiles.revision_of(connection) != revision.get()
+        || refresh_binding(&profile, recipe.database.as_deref(), sql) != binding
+        || !workflows.get(&scope, &request.workflow_id).await.is_some_and(|current| {
+            current.visibility == recipe.visibility && current.blocks.is_empty()
+                && current.connection == recipe.connection && current.database == recipe.database
+                && current.steps == recipe.steps
+        })
+    { return Err(Error::PermissionDenied); }
+    if let Some(timeout) = failure {
+        dashboards.commit_query_failure(request, &record, receipt.execution_id.as_str().to_owned(), timeout, binding)?;
+        return Err(Error::Unavailable);
+    }
+    let artifact = captured.map_err(|_| Error::Unavailable)?.ok_or(Error::Unavailable)?;
+    if artifact.execution_id != receipt.execution_id.as_str() || view.artifact_ids.len() != 1
+        || view.artifact_ids[0].as_str() != artifact.artifact_id { return Err(Error::IdentityMismatch); }
     let page = pages.finish().map_err(|_| Error::Unavailable)?.into_iter().next()
         .ok_or(Error::Unavailable)?.page.page;
     let source = NativeQueryArtifact {
@@ -291,6 +311,41 @@ pub(super) async fn refresh(
         return Err(Error::PermissionDenied);
     }
     dashboards.update_query_refresh(request, &record, source, binding)
+}
+
+// None means a genuine success: the caller must still obtain and verify the
+// exact retained artifact before committing it. Some(true) is timeout.
+fn terminal_refresh_outcome(state: ExecutionState, code: Option<datazen::execution::ExecutionErrorCode>)
+    -> Result<Option<bool>, NativeDashboardCaptureError>
+{
+    use datazen::execution::ExecutionErrorCode as Code;
+    match (state, code) {
+        (ExecutionState::Failed, Some(Code::Timeout)) => Ok(Some(true)),
+        (ExecutionState::Failed, Some(Code::SqlError)) => Ok(Some(false)),
+        (ExecutionState::Succeeded, None) => Ok(None),
+        _ => Err(NativeDashboardCaptureError::Unavailable),
+    }
+}
+#[cfg(test)]
+mod receipt_tests {
+    use super::*;
+    use datazen::execution::ExecutionErrorCode as Code;
+    #[test]
+    fn only_exact_accepted_terminal_classifications_are_indexable() {
+        use ExecutionState::*;
+        assert_eq!(terminal_refresh_outcome(Failed, Some(Code::Timeout)), Ok(Some(true)));
+        assert_eq!(terminal_refresh_outcome(Failed, Some(Code::SqlError)), Ok(Some(false)));
+        assert_eq!(terminal_refresh_outcome(Succeeded, None), Ok(None));
+        for state in [Queued, Running, CancelRequested, Cancelled] {
+            for code in [None, Some(Code::Timeout), Some(Code::SqlError)] {
+                assert!(terminal_refresh_outcome(state, code).is_err());
+            }
+        }
+        for code in [None, Some(Code::ProtocolError), Some(Code::ResourceLost), Some(Code::HostRejected),
+            Some(Code::Cancelled), Some(Code::PipelineAborted)] {
+            assert!(terminal_refresh_outcome(Failed, code).is_err());
+        }
+    }
 }
 
 fn query_error(error: datazen::shared::error::ApiError) -> NativeDashboardCaptureError {

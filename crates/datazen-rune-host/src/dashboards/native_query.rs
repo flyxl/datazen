@@ -3,6 +3,83 @@ use datazen::dashboard::domain::types::ChartConfig;
 use datazen_ui_api::{NativeDashboardCaptureError, NativeDashboardQueryRefresh, NativeQueryArtifact};
 
 use super::*;
+use datazen_ui_api::{NativeDashboardQueryRunScope as Scope, NativeDashboardQueryRunStatus as Status,
+    NativeDashboardQueryRunSummary as Summary};
+use sha2::{Digest, Sha256};
+
+const MAX_RUNS: usize = 50;
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RetainedRun { execution: String, observed_at_ms: i64, result: RunResult }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum RunResult { Succeeded(NativeQueryArtifact), SqlError, Timeout }
+
+fn projection_error(error: datazen_ui_api::NativeDashboardQueryChartConfigUpdateError) -> NativeDashboardCaptureError {
+    if matches!(error, datazen_ui_api::NativeDashboardQueryChartConfigUpdateError::Stale) {
+        NativeDashboardCaptureError::IdentityMismatch
+    } else { NativeDashboardCaptureError::Unavailable }
+}
+fn disk_error(error: datazen_ui_api::native_dashboard_board_rename::Error) -> NativeDashboardCaptureError {
+    if matches!(error, datazen_ui_api::native_dashboard_board_rename::Error::CatalogChanged) {
+        NativeDashboardCaptureError::IdentityMismatch
+    } else { NativeDashboardCaptureError::Unavailable }
+}
+impl DashboardQueryCapture {
+    fn valid_runs(&self) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        self.runs.len() <= MAX_RUNS && self.runs.iter().all(|r| {
+            !r.execution.is_empty() && r.execution.len() <= 256 && seen.insert(&r.execution)
+                && r.execution != self.source.execution_id && r.observed_at_ms > 0
+                && match &r.result {
+                    RunResult::Succeeded(s) => valid_query_source(s) && s.execution_id == r.execution && s.statement_index == 0,
+                    _ => true,
+                }
+        })
+    }
+    pub(super) fn config_projection(&self) -> Self {
+        Self { incarnation: None, runs: Vec::new(), board_id: self.board_id.clone(), widget_id: self.widget_id.clone(),
+            workflow_id: self.workflow_id.clone(), source: self.source.clone(),
+            refreshed_source: self.refreshed_source.clone(), refresh_binding: self.refresh_binding.clone() }
+    }
+    fn scope(&self, doc: &DashboardDocument) -> Option<Scope> {
+        let board = doc.dashboards.iter().find(|b| b.id == self.board_id && b.enabled)?;
+        let widget = doc.widgets.iter().find(|w| w.id == self.widget_id && w.enabled &&
+            w.dashboard_id == board.id && w.workflow_id == self.workflow_id && w.view_mode == "chart")?;
+        let bytes = serde_json::to_vec(&("datazen-query-widget-lifetime-v1", &board.id, &board.created_at,
+            &widget.id, &widget.created_at, &self.workflow_id, &self.source.execution_id, &self.source.artifact_id, &self.incarnation)).ok()?;
+        Some(Scope::from_host_revision(format!("{:x}", Sha256::digest(bytes))))
+    }
+}
+impl FileDashboardStore {
+    fn read_run_capture<T>(&self, f: impl FnOnce(&DashboardDocument) -> Option<T>) -> Result<T, NativeDashboardCaptureError> {
+        use NativeDashboardCaptureError as Error;
+        let guard = self.state.lock().map_err(|_| Error::Unavailable)?;
+        if !self.known_board_shape || !Self::catalog_is_valid(&guard) { return Err(Error::Unavailable); }
+        let (_, raw, _) = self.rename_disk_snapshot(false).map_err(disk_error)?;
+        super::native_chart_config::verified_document(&raw, &guard).map_err(projection_error)?;
+        f(&guard).ok_or(Error::IdentityMismatch)
+    }
+    pub(crate) fn query_run_scope(&self, b: &str, w: &str, wf: &str) -> Option<Scope> {
+        let d = self.state.lock().ok()?;
+        if !self.known_board_shape { return None; }
+        let mut matching = d.query_captures.iter().filter(|c| c.board_id == b && c.widget_id == w && c.workflow_id == wf);
+        let capture = matching.next()?;
+        if matching.next().is_some() { return None; }
+        capture.scope(&d)
+    }
+    pub(crate) fn query_run_index(&self, scope: &Scope) -> Result<Vec<Summary>, NativeDashboardCaptureError> {
+        self.read_run_capture(|d| Some(d.query_captures.iter().find(|c| c.scope(d).as_ref() == Some(scope))?
+            .runs.iter().rev().map(|r| Summary { run_id: r.execution.clone(), observed_at_ms: r.observed_at_ms,
+                status: match &r.result { RunResult::Succeeded(_) => Status::Succeeded,
+                    RunResult::SqlError => Status::SqlError, RunResult::Timeout => Status::Timeout } }).collect()))
+    }
+    pub(crate) fn query_run_result(&self, scope: &Scope, id: &str) -> Result<RunResult, NativeDashboardCaptureError> {
+        self.read_run_capture(|d| Some(d.query_captures.iter().find(|c| c.scope(d).as_ref() == Some(scope))?
+            .runs.iter().find(|r| r.execution == id)?.result.clone()))
+    }
+}
 
 /// Retain exact artifact identities. The existing artifact repository owns
 /// the result payload, ACL and retention, including across process restarts.
@@ -17,17 +94,23 @@ pub(super) struct DashboardQueryCapture {
     refreshed_source: Option<NativeQueryArtifact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refresh_binding: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    runs: Vec<RetainedRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    incarnation: Option<String>,
 }
 
 pub(crate) struct QueryRefreshRecord {
     pub attachment: NativeQueryArtifact,
     pub displayed_source: NativeQueryArtifact,
     pub binding: Option<String>,
+    last_run: Option<String>,
+    lifetime: Scope,
 }
 
 impl DashboardQueryCapture {
     pub(super) fn is_valid(&self) -> bool {
-        valid_query_source(&self.source)
+        self.incarnation.as_ref().is_none_or(|id| uuid::Uuid::parse_str(id).is_ok()) && self.valid_runs() && valid_query_source(&self.source)
             && self.source.row_count > 0
             && self.refreshed_source.as_ref().is_none_or(|source| {
                 valid_query_source(source) && source.statement_index == 0
@@ -180,6 +263,8 @@ impl FileDashboardStore {
             widget_id: widget_id.clone(),
             workflow_id: definition.id.clone(),
             source,
+            incarnation: Some(uuid::Uuid::new_v4().to_string()),
+            runs: Vec::new(),
             refreshed_source: None,
             refresh_binding: Some(refresh_binding),
         });
@@ -243,6 +328,8 @@ impl FileDashboardStore {
         if !self.known_board_shape || !Self::catalog_is_valid(&current) {
             return Err(Error::Unavailable);
         }
+        let (_, raw, _) = self.rename_disk_snapshot(false).map_err(disk_error)?;
+        super::native_chart_config::verified_document(&raw, &current).map_err(projection_error)?;
         let capture = current.query_captures.iter().find(|capture| capture.matches(request))
             .ok_or(Error::IdentityMismatch)?;
         if !current.dashboards.iter().any(|board| board.id == request.board_id && board.enabled)
@@ -254,6 +341,8 @@ impl FileDashboardStore {
             attachment: capture.source.clone(),
             displayed_source: capture.displayed_source().clone(),
             binding: capture.refresh_binding.clone(),
+            last_run: capture.runs.last().map(|run| run.execution.clone()),
+            lifetime: capture.scope(&current).ok_or(Error::IdentityMismatch)?,
         })
     }
 
@@ -264,33 +353,57 @@ impl FileDashboardStore {
         source: NativeQueryArtifact,
         binding: String,
     ) -> Result<(), NativeDashboardCaptureError> {
+        let execution = source.execution_id.clone();
+        self.commit_query_run(request, previous, execution, RunResult::Succeeded(source), binding)
+    }
+
+    pub(crate) fn commit_query_failure(&self, request: &NativeDashboardQueryRefresh,
+        previous: &QueryRefreshRecord, execution: String, timeout: bool, binding: String,
+    ) -> Result<(), NativeDashboardCaptureError> {
+        self.commit_query_run(request, previous, execution,
+            if timeout { RunResult::Timeout } else { RunResult::SqlError }, binding)
+    }
+
+    fn commit_query_run(&self, request: &NativeDashboardQueryRefresh, previous: &QueryRefreshRecord,
+        execution: String, result: RunResult, binding: String,
+    ) -> Result<(), NativeDashboardCaptureError> {
         use NativeDashboardCaptureError as Error;
+        use serde_json::value::{RawValue, to_raw_value};
         let mut current = self.state.lock().map_err(|_| Error::Unavailable)?;
-        if !current.dashboards.iter().any(|board| board.id == request.board_id && board.enabled)
-            || !current.widgets.iter().any(|widget| widget.id == request.widget_id && widget.enabled)
-        {
-            return Err(Error::PermissionDenied);
+        if !self.known_board_shape || !Self::catalog_is_valid(&current) { return Err(Error::Unavailable); }
+        let index = current.query_captures.iter().position(|c| c.matches(request)).ok_or(Error::IdentityMismatch)?;
+        let mut capture = current.query_captures[index].clone();
+        if capture.scope(&current).as_ref() != Some(&previous.lifetime)
+            || capture.source != previous.attachment || capture.displayed_source() != &previous.displayed_source
+            || capture.refresh_binding != previous.binding || capture.runs.last().map(|r| &r.execution) != previous.last_run.as_ref()
+            || capture.runs.iter().any(|r| r.execution == execution) || execution == capture.source.execution_id
+        { return Err(Error::IdentityMismatch); }
+        let (original, raw, permissions) = self.rename_disk_snapshot(true).map_err(disk_error)?;
+        let mut disk = super::native_chart_config::verified_document(&raw, &current).map_err(projection_error)?;
+        let mut captures: Vec<Box<RawValue>> = serde_json::from_str(disk.get("query_captures").ok_or(Error::Unavailable)?.get())
+            .map_err(|_| Error::Unavailable)?;
+        let entry = captures.get_mut(index).ok_or(Error::IdentityMismatch)?;
+        let mut fields = super::native_chart_config::raw_fields(entry.get()).map_err(|_| Error::Unavailable)?;
+        if let RunResult::Succeeded(source) = &result {
+            fields.insert("refreshedSource".into(), to_raw_value(source).map_err(|_| Error::Unavailable)?);
+            fields.insert("refreshBinding".into(), to_raw_value(&binding).map_err(|_| Error::Unavailable)?);
+            capture.refreshed_source = Some(source.clone());
+            capture.refresh_binding = Some(binding);
         }
-        let mut candidate = current.clone();
-        let capture = candidate.query_captures.iter_mut().find(|capture| capture.matches(request))
-            .ok_or(Error::IdentityMismatch)?;
-        if capture.source != previous.attachment || capture.displayed_source() != &previous.displayed_source
-            || capture.refresh_binding != previous.binding
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        capture.refreshed_source = Some(source);
-        capture.refresh_binding = Some(binding);
-        if !Self::catalog_is_valid(&candidate) {
-            return Err(Error::IdentityMismatch);
-        }
-        self.publish_workflow_binding(&current, &candidate).map_err(|error| {
-            match error {
-                NativeWorkflowDashboardBindError::CatalogChanged => Error::IdentityMismatch,
-                _ => Error::Unavailable,
-            }
-        })?;
-        *current = candidate;
+        if capture.runs.len() == MAX_RUNS { capture.runs.remove(0); }
+        capture.runs.push(RetainedRun { execution, observed_at_ms: chrono::Utc::now().timestamp_millis(), result });
+        if !capture.is_valid() { return Err(Error::IdentityMismatch); }
+        let mut raw_runs: Vec<Box<RawValue>> = match fields.get("runs") {
+            Some(rows) => serde_json::from_str(rows.get()).map_err(|_| Error::Unavailable)?,
+            None => Vec::new(),
+        };
+        if raw_runs.len() == MAX_RUNS { raw_runs.remove(0); }
+        raw_runs.push(to_raw_value(capture.runs.last().ok_or(Error::Unavailable)?).map_err(|_| Error::Unavailable)?);
+        fields.insert("runs".into(), to_raw_value(&raw_runs).map_err(|_| Error::Unavailable)?);
+        *entry = to_raw_value(&fields).map_err(|_| Error::Unavailable)?;
+        disk.insert("query_captures".into(), to_raw_value(&captures).map_err(|_| Error::Unavailable)?);
+        self.publish_renamed_document(&original, &raw, &permissions, &disk).map_err(disk_error)?;
+        current.query_captures[index] = capture;
         Ok(())
     }
 

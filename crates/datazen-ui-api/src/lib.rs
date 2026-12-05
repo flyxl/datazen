@@ -2248,6 +2248,30 @@ pub enum NativeDashboardCaptureError {
     NotTabular,
 }
 
+/// Widget lifetime lease, independent of the current artifact's retention.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NativeDashboardQueryRunScope(String);
+impl NativeDashboardQueryRunScope {
+    #[doc(hidden)]
+    pub fn from_host_revision(value: String) -> Self { Self(value) }
+}
+impl std::fmt::Debug for NativeDashboardQueryRunScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NativeDashboardQueryRunScope(..)")
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeDashboardQueryRunStatus { Succeeded, SqlError, Timeout }
+#[derive(Clone, PartialEq, Eq)]
+pub struct NativeDashboardQueryRunSummary {
+    pub run_id: String,
+    pub observed_at_ms: i64,
+    pub status: NativeDashboardQueryRunStatus,
+}
+pub enum NativeDashboardQueryRunDetail {
+    Table(dashboard_types::NativeWorkflowDashboardTable), SqlError, Timeout,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeDashboardQueryRefresh {
     pub epoch: u64,
@@ -4198,6 +4222,17 @@ pub trait DesktopAdapter {
         _request: NativeDashboardQueryChartConfigUpdate,
     ) -> Result<NativeDashboardQueryChartConfigOutcome, NativeDashboardQueryChartConfigUpdateError> {
         Err(NativeDashboardQueryChartConfigUpdateError::Unavailable)
+    }
+
+    fn native_dashboard_query_run_scope(&self, _board: &str, _widget: &str, _workflow: &str)
+        -> Option<NativeDashboardQueryRunScope> { None }
+    fn read_native_dashboard_query_run_index(&self, _scope: &NativeDashboardQueryRunScope)
+        -> Result<Vec<NativeDashboardQueryRunSummary>, NativeDashboardCaptureError> {
+        Err(NativeDashboardCaptureError::Unavailable)
+    }
+    fn read_native_dashboard_query_run_detail(&self, _scope: &NativeDashboardQueryRunScope, _run: &str)
+        -> Result<NativeDashboardQueryRunDetail, NativeDashboardCaptureError> {
+        Err(NativeDashboardCaptureError::Unavailable)
     }
 
     fn read_native_dashboard_query_chart(
