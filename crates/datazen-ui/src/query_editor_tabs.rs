@@ -10,6 +10,7 @@ use rune::Tx;
 use crate::{state_def::AppState, types::Section, sql_editor::SqlEditor};
 
 pub(crate) mod execution_ask;
+pub(crate) mod execution_review;
 
 type EditorScroll = Rc<Cell<[f32; 2]>>;
 
@@ -85,6 +86,7 @@ pub(crate) struct QueryEditorTabs {
     pub(crate) tab_session: Rc<()>,
     pub(crate) tab_close_menu: Option<TabCloseMenu>,
     execution_ask: execution_ask::Ask,
+    execution_review: execution_review::Review,
 }
 
 pub(crate) struct TabCloseMenu {
@@ -199,6 +201,7 @@ impl AppState {
 
         self.cancel_query_editor_input();
         self.query_editor_tabs.execution_ask.clear();
+        self.query_editor_tabs.execution_review.clear();
         if let Some(offset) = self.query_editor_tabs.pending_scroll.take() {
             // The new viewport can report its first layout before app_poll.
             // If it is left again that same frame, keep the intended offset.

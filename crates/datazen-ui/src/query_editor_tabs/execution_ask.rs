@@ -22,7 +22,7 @@ pub(crate) const STRATEGY_KEY: &str = "editor-execution-strategy-button";
 const CLOSE_KEY: &str = "execution-strategy-ask-modal-close";
 
 #[derive(Clone, Copy)]
-pub(crate) enum Opener { Toolbar, Editor }
+pub(crate) enum Opener { Toolbar, Editor, Results(u32) }
 
 #[derive(Default)]
 pub(super) struct Ask {
@@ -88,7 +88,7 @@ impl Pending {
 }
 
 impl AppState {
-    fn query_ask_owner(&self) -> Option<AskOwner> {
+    pub(super) fn query_ask_owner(&self) -> Option<AskOwner> {
         if self.connect_loading.is_some() || !self.query_editor_matches_connection() {
             return None;
         }
@@ -141,7 +141,7 @@ impl AppState {
 
     pub(crate) fn request_query_run_ask(&mut self, tx: &mut Tx, opener: Opener) {
         // A late Run racing a stale prompt must not start a new execution.
-        if self.retire_stale_query_ask(tx) || self.query_editor_tabs.execution_ask.pending.current().is_some() {
+        if self.query_review_pending() || self.retire_stale_query_ask(tx) || self.query_editor_tabs.execution_ask.pending.current().is_some() {
             return;
         }
         let draft = self.query_editor_viewport().filter(|owner| owner.owns_current_query(self));
@@ -150,14 +150,14 @@ impl AppState {
             && self.query_loading.is_none() && self.native_query.is_none()
             && self.sql.composition().is_none() && !self.database_row_er_foreground();
         match entry(self.query_ask_enabled(), ready) {
-            Entry::Current => { self.run_query(); return; }
+            Entry::Current => { self.run_query_from(tx, opener); return; }
             Entry::Refuse => return,
             Entry::Ask => {}
         }
         let (Some(draft), Some(owner)) = (draft, owner) else { return; };
         // Keep the existing single-selection restriction for ordinary Run.
         if self.sql.selection().ranges().iter().any(|r| r.from() < r.to()) {
-            self.run_query_ask_canonical(owner);
+            self.run_query_ask_canonical(owner, tx, opener);
             return;
         }
         let doc = self.sql.doc().to_owned();
@@ -168,7 +168,7 @@ impl AppState {
         };
         let current = match plan(&doc, &ranges, selection.main().head) {
             Ok(Some(current)) => current,
-            Ok(None) => { self.run_query_ask_canonical(owner); return; }
+            Ok(None) => { self.run_query_ask_canonical(owner, tx, opener); return; }
             Err(()) => return,
         };
         let pending = Pending { draft, owner, generation: self.query_generation,
@@ -196,16 +196,22 @@ impl AppState {
                     Some(canonical_ranges(doc, self.desktop.editor_statement_ranges(doc)))
                 });
                 if current.ok().flatten().as_deref() == Some(expected) {
-                    self.run_query_ask_canonical(p.owner);
+                    self.run_query_ask_canonical(p.owner, tx, p.opener);
                 }
             }
             ExecutionStrategyAction::ExecuteEntire => self.run_query_ask_script(p.owner),
         }
     }
 
-    fn restore_ask_opener(&mut self, tx: &mut Tx, opener: Opener) {
+    pub(super) fn restore_ask_opener(&mut self, tx: &mut Tx, opener: Opener) {
         match opener {
             Opener::Toolbar => { tx.focus(RUN_KEY, false); }
+            Opener::Results(id) => {
+                if self.selected_query_result == Some(id) && self.result_grid.is_some()
+                    && self.effective_result_view() == crate::types::ResultView::Table {
+                    tx.focus("result-data-grid-scroll", false);
+                }
+            }
             Opener::Editor => {
                 self.sql.focus();
                 tx.focus("sql-editor-scroll", false);

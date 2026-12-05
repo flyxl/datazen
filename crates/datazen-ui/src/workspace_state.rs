@@ -1105,16 +1105,25 @@ impl AppState {
     /// remain; unpinned prior tabs are kept for switching). A synchronous
     /// failure restores the previously selected result so the UI stays as it was.
     pub fn run_query(&mut self) {
-        self.run_query_with_owner(None);
+        self.run_query_with_owner(None, crate::query_editor_tabs::execution_ask::Opener::Editor);
     }
 
-    pub(crate) fn run_query_ask_canonical(&mut self, owner: crate::query_editor_tabs::execution_ask::AskOwner) {
-        self.run_query_with_owner(Some(owner));
+    pub(crate) fn run_query_from(&mut self, tx: &mut Tx, opener: crate::query_editor_tabs::execution_ask::Opener) {
+        self.run_query_with_owner(None, opener);
+        self.focus_new_query_review(tx);
     }
 
-    fn run_query_with_owner(&mut self, ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>) {
-        let canonical_only = ask_owner.is_some();
-        if self.query_database_switch.busy() || self.connect_loading.is_some() || !self.bind_query_editor_for_execution() {
+    pub(crate) fn run_query_ask_canonical(&mut self, owner: crate::query_editor_tabs::execution_ask::AskOwner,
+        tx: &mut Tx, opener: crate::query_editor_tabs::execution_ask::Opener) {
+        self.run_query_with_owner(Some(owner), opener);
+        self.focus_new_query_review(tx);
+    }
+
+    fn run_query_with_owner(&mut self, ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>,
+        opener: crate::query_editor_tabs::execution_ask::Opener) {
+        use crate::query_editor_tabs::execution_review::Guard;
+        if self.query_review_pending() || self.query_database_switch.busy()
+            || self.connect_loading.is_some() || !self.bind_query_editor_for_execution() {
             return;
         }
         let Some(editor_tab) = self.tabs.selected().map(|tab| tab.id) else { return; };
@@ -1123,17 +1132,23 @@ impl AppState {
             self.query_action_notice("A query is still running.");
             return;
         }
-        let sql = match self
-            .sql
-            .query_execution_text(|sql| {
-                let answer = self.desktop.editor_statement_ranges(sql);
-                if canonical_only {
-                    Some(crate::query_editor_tabs::execution_ask::canonical_ranges(sql, answer))
-                } else {
-                    answer
-                }
-            })
-        {
+        let review_owner = match self.sqlite_query_review_guard(ask_owner.as_ref()) {
+            Guard::OutsideScope => None,
+            Guard::Blocked => {
+                self.query_action_notice("Could not verify the current SQLite query owner.");
+                return;
+            }
+            Guard::Scoped(owner) => Some(owner),
+        };
+        let canonical_only = ask_owner.is_some() || review_owner.is_some();
+        let sql = match self.sql.query_execution_text(|doc| {
+            let answer = self.desktop.editor_statement_ranges(doc);
+            if canonical_only {
+                Some(crate::query_editor_tabs::execution_ask::canonical_ranges(doc, answer))
+            } else {
+                answer
+            }
+        }) {
             Ok(Some(sql)) => sql,
             Ok(None) => return,
             Err(error) => {
@@ -1141,6 +1156,19 @@ impl AppState {
                 return;
             }
         };
+        if let Some(owner) = review_owner {
+            // Native SQLite never dispatches a reconstructed/fallback statement.
+            // Issue exactly these verified bytes or hold them for a one-use review.
+            self.prepare_sqlite_query_review(editor_tab, sql, owner, opener);
+        } else {
+            self.issue_prepared_query(editor_tab, sql, ask_owner);
+        }
+    }
+
+    pub(crate) fn issue_prepared_query(&mut self, editor_tab: u32, sql: String,
+        ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>) {
+        let canonical_only = ask_owner.is_some();
+        let native = self.desktop.supports_native_query_stop();
         let previous_selected = self.selected_query_result;
         let generation = self.next_query_generation();
         self.query_notice = None;
