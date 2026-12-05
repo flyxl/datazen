@@ -33,6 +33,7 @@ pub(crate) enum ReadError {
     Invalid,
     Bounds,
     Changed,
+    RootChanged,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -111,7 +112,7 @@ fn unchanged(dir: &File, name: &OsStr, stamp: Stamp) -> Result<(), ReadError> {
 }
 
 impl FileFavorites {
-    pub(crate) fn toolbar_snapshot(&self, connection: &str) -> Result<Vec<ToolbarFavorite>, ReadError> {
+    pub(crate) fn toolbar_snapshot(&self, connection: &str) -> Result<([u8; 32], Vec<ToolbarFavorite>), ReadError> {
         if connection.trim().is_empty() {
             return Err(ReadError::Invalid);
         }
@@ -129,11 +130,20 @@ impl FileFavorites {
         let mut scan = Scan { connection, owner, root, entries: ENTRY_LIMIT, dirs: DIR_LIMIT,
             body: TOTAL_BODY, ids: BTreeSet::new(), rows: Vec::new() };
         scan.walk(&root_dir, 0)?;
-        if Stamp::of(&meta(&opened_root(&self.root)?)?) != root {
+        let current = opened_root(&self.root).and_then(|directory| meta(&directory))
+            .map_err(|_| ReadError::RootChanged)?;
+        if Stamp::of(&current).node != root.node {
+            return Err(ReadError::RootChanged);
+        }
+        if Stamp::of(&current) != root {
             return Err(ReadError::Changed);
         }
+        let mut root_identity = Sha256::new();
+        root_identity.update(b"datazen-toolbar-favorites-root-v1");
+        root_identity.update(root.node.0.to_le_bytes());
+        root_identity.update(root.node.1.to_le_bytes());
         scan.rows.sort_by(|a, b| b.favorite.id.cmp(&a.favorite.id));
-        Ok(scan.rows)
+        Ok((root_identity.finalize().into(), scan.rows))
     }
 }
 

@@ -3901,6 +3901,12 @@ pub trait DesktopAdapter {
 
     /// The saved favorite queries (T6), newest first. The default answers
     /// the fixed error; the demo process has no favorites store.
+    /// Live scoped toolbar read capability. No filesystem path or provider
+    /// metadata is returned through the owner token.
+    fn native_toolbar_favorites_owner(&self) -> Option<ToolbarFavoritesOwner> {
+        None
+    }
+
     fn favorites(&self) -> Result<Vec<FavoriteSpec>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
@@ -4508,6 +4514,11 @@ pub enum AdapterJob {
         generation: u32,
         request: ToolbarQueryHistorySearchRequest,
     },
+    /// Read Favorites for one exact connected SQL toolbar owner.
+    ReadToolbarFavorites {
+        generation: u64,
+        owner: ToolbarFavoritesOwner,
+    },
     /// Read saved history without opening/using a database session.
     ReadGlobalQueryHistory {
         epoch: GlobalQueryHistoryEpoch,
@@ -4727,6 +4738,10 @@ pub enum AdapterDelivery {
         generation: u32,
         result: Result<ToolbarQueryHistorySearchPage, ToolbarQueryHistorySearchError>,
     },
+    ToolbarFavoritesRead {
+        generation: u64,
+        result: Result<ToolbarFavoritesSnapshot, ToolbarFavoritesError>,
+    },
     GlobalQueryHistoryRead {
         epoch: GlobalQueryHistoryEpoch,
         result: Result<GlobalQueryHistoryPage, String>,
@@ -4892,6 +4907,54 @@ pub enum ToolbarQueryHistorySearchError {
     InvalidSearch,
     SessionChanged,
     Unavailable,
+}
+
+/// Narrow live ownership receipt. Debug intentionally excludes the connection
+/// identifier and the opaque attachment token.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ToolbarFavoritesOwner {
+    pub connection_id: String,
+    pub session_generation: u32,
+    pub attachment_token: String,
+}
+
+impl std::fmt::Debug for ToolbarFavoritesOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolbarFavoritesOwner")
+            .field("session_generation", &self.session_generation).finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct ToolbarFavoriteRow {
+    pub favorite: FavoriteSpec,
+    pub artifact: [u8; 32],
+    pub version: [u8; 32],
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct ToolbarFavoritesSnapshot {
+    pub owner: ToolbarFavoritesOwner,
+    pub root_instance: [u8; 32],
+    pub rows: Vec<ToolbarFavoriteRow>,
+}
+
+impl std::fmt::Debug for ToolbarFavoritesSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolbarFavoritesSnapshot")
+            .field("rows", &self.rows.len()).finish_non_exhaustive()
+    }
+}
+
+/// Failures do not certify identity of a previous snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarFavoritesError {
+    Unavailable,
+    Invalid,
+    Bounds,
+    Changed,
+    SessionChanged,
+    RootChanged,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
