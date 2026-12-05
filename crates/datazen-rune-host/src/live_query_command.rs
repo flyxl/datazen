@@ -167,7 +167,7 @@ pub(super) async fn consume_query_command(
     .await;
     let result = match receipt {
         Ok(receipt) => {
-            capture(
+            capture_observed(
                 runtime,
                 &receipt.execution_id,
                 stop,
@@ -256,6 +256,16 @@ pub(super) async fn close_result_session(
 }
 
 pub(super) async fn capture(
+    runtime: &RuntimeConnectionUseCases,
+    execution: &datazen::shared::id::ExecutionId,
+    stop: &std::sync::atomic::AtomicBool,
+    note_execution: impl Fn(bool),
+    consume: impl FnMut(serde_json::Value) -> Result<(), String>,
+) -> Result<Option<PublishedQueryArtifact>, String> {
+    capture_observed(runtime, execution, stop, None, note_execution, consume).await
+}
+
+async fn capture_observed(
     runtime: &RuntimeConnectionUseCases,
     execution: &datazen::shared::id::ExecutionId,
     stop: &std::sync::atomic::AtomicBool,
