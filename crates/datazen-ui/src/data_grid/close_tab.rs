@@ -31,7 +31,12 @@ pub(super) fn focus_from_cell(state: &mut AppState, lease: Lease, row: u32, raw:
 
 fn target(state: &AppState, focus: Option<&str>) -> Option<u32> {
     let lease = current(state)?;
-    if focus != Some("data-grid-scroll") || state.grid.close_focus != Some(lease)
+    let owns_focus = match focus {
+        Some("data-grid-scroll") => state.grid.close_focus == Some(lease),
+        Some(key) => super::view::empty_table_close_focus_key(state).as_deref() == Some(key),
+        None => false,
+    };
+    if !owns_focus
         || state.grid.has_unfinished_interaction()
         || state.edit_preview.blocks_session_close()
         // The legacy fallback can keep drafts from a previous read or tab.
@@ -83,7 +88,7 @@ mod tests {
         }
     }
 
-    fn loaded_with_read_only(read_only: Option<&str>) -> AppState {
+    fn loaded_page(read_only: Option<&str>, total_rows: u32, rows: Vec<Vec<String>>) -> AppState {
         let mut state = AppState::default();
         state.desktop = Box::new(QueuedRead);
         state.desktop_connection = Some("fixture".into());
@@ -102,12 +107,42 @@ mod tests {
         state.deliver_host_job(AdapterDelivery::TablePage {
             generation: state.read_generation,
             page: Ok(TablePage {
-                table: "a".into(), columns: vec!["name".into()], rows: vec![vec!["original".into()]],
-                page: 0, page_size, total_rows: 1, sort: None, filter: None,
+                table: "a".into(), columns: vec!["name".into()], rows,
+                page: 0, page_size, total_rows, sort: None, filter: None,
                 primary_key: vec![], read_only: read_only.map(str::to_owned),
             }),
         });
         state
+    }
+
+    fn loaded_with_read_only(read_only: Option<&str>) -> AppState {
+        loaded_page(read_only, 1, vec![vec!["original".into()]])
+    }
+
+    #[test]
+    fn exact_empty_table_accepts_only_its_live_focus_key() {
+        for read_only in [None, Some("read-only profile")] {
+            let mut state = loaded_page(read_only, 0, vec![]);
+            let lease = current(&state).unwrap();
+            let focus_key = super::super::view::empty_table_close_focus_key(&state).unwrap();
+            assert_eq!(target(&state, Some(focus_key.as_str())), Some(lease.0));
+            for focus in [None, Some("data-grid-scroll"), Some("data-grid-empty-close-focus"), Some("filter-input")] {
+                assert_eq!(target(&state, focus), None);
+            }
+            state.filter_editor.text = "unfinished filter".into();
+            assert_eq!(target(&state, Some(focus_key.as_str())), None);
+            state.filter_editor.text.clear();
+            state.table_loading = Some(lease.2);
+            assert_eq!(target(&state, Some(focus_key.as_str())), None);
+            state.table_loading = None;
+            state.navigator_value_search_session_generation = Some(lease.1 + 1);
+            assert_eq!(target(&state, Some(focus_key.as_str())), None);
+
+            let nonempty = loaded_with_read_only(read_only);
+            assert_eq!(target(&nonempty, Some(focus_key.as_str())), None);
+            let incomplete = loaded_page(read_only, 2, vec![]);
+            assert_eq!(target(&incomplete, Some(focus_key.as_str())), None);
+        }
     }
 
     fn loaded() -> AppState {
