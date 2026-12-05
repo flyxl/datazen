@@ -107,11 +107,15 @@ impl FileConnectionRepository {
     pub(crate) fn read_redis_recent_profile(&self, id: &str)
         -> Result<(super::ConnectionConfig, RecentRowRevision), ConnectionRepositoryError>
     {
-        if !eligible_default(
+        if !self.redis_recent_default_eligible() { return Err(denied()); }
+        self.read_redis_recent_snapshot_at(id)
+    }
+
+    pub(crate) fn redis_recent_default_eligible(&self) -> bool {
+        eligible_default(
             &self.path, std::env::var_os("DATAZEN_NATIVE_CONNECTIONS"),
             std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"),
-        ) { return Err(denied()); }
-        self.read_redis_recent_snapshot_at(id)
+        )
     }
 
     fn read_redis_recent_snapshot_at(&self, id: &str)
@@ -160,6 +164,20 @@ impl FileConnectionRepository {
                 }
             };
             Ok(change)
+        })?.map(|(answer, _)| answer).ok_or_else(denied)
+    }
+
+    pub(crate) fn load_redis_recent(&self, grant: &RecentGrant)
+        -> Result<Vec<RecentKey>, ConnectionRepositoryError>
+    {
+        if grant.path != self.path || !private_root(&self.path) { return Err(denied()); }
+        self.transaction_existing(|_, store| {
+            let Some(row) = row(store, &grant.id) else { return Ok(ExistingChange::Reject) };
+            let Some(bucket) = read(row)? else { return Ok(ExistingChange::Reject) };
+            if row.config().database_type != "redis" || bucket.incarnation != grant.incarnation {
+                return Ok(ExistingChange::Reject);
+            }
+            Ok(ExistingChange::Keep(bucket.entries))
         })?.map(|(answer, _)| answer).ok_or_else(denied)
     }
 

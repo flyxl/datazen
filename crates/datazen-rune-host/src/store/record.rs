@@ -98,6 +98,12 @@ impl StoredConnection {
         self.raw[super::redis_recent::FIELD] = value;
     }
 
+    pub(super) fn invalidate_redis_recent(&mut self) {
+        if let Some(raw) = self.raw.as_object_mut() {
+            raw.remove("_nativeRedisRecentV1");
+        }
+    }
+
     pub(super) fn from_config(config: ConnectionConfig) -> Result<Self, ConnectionRepositoryError> {
         let mut raw = config_json(&config)?;
         if config.password.as_deref().is_some_and(|s| !s.is_empty()) {
@@ -115,9 +121,7 @@ impl StoredConnection {
         apply_changes(&mut self.raw, &before, &after);
         // Whole-profile saves and shared import overwrite do not prove continuity.
         // Dedicated repository rename/reorder operations do not enter this path.
-        if let Some(raw) = self.raw.as_object_mut() {
-            raw.remove("_nativeRedisRecentV1");
-        }
+        self.invalidate_redis_recent();
         if config.password.as_deref().is_some_and(|s| !s.is_empty()) {
             self.raw[FORMAT_FIELD] = PASSWORD_FORMAT.into();
         } else if let Some(raw) = self.raw.as_object_mut() {

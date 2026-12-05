@@ -768,6 +768,7 @@ impl LiveSession {
 }
 
 mod retained_redis;
+mod redis_recent;
 mod er_catalog;
 mod connection_share_export;
 mod connection_share_import;
@@ -1377,6 +1378,7 @@ impl LiveAdapter {
                 };
                 let mut result_leases = live_result_write::Leases::default();
                 let mut retained = retained_redis::Sessions::default();
+                let mut recent = redis_recent::Recent::default();
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     let current = live_result_write::attachment(&worker_session);
                     runtime.block_on(result_leases.prune(&worker_runtime, current.as_deref()));
@@ -1545,9 +1547,30 @@ impl LiveAdapter {
                             continue;
                         }
                         HostJob::ReadKv(activation, request) => {
-                            let result = if activation.is_some() && activation == retained_redis::activation(&worker_session, &request.connection_id, request.session_generation) {
-                                runtime.block_on(native_kv::read(&worker_session, &request))
-                            } else { Err("This Redis request belongs to an earlier activation.".into()) };
+                            use datazen_ui_api::native_kv::KvReadKind;
+                            let result = match activation {
+                                Some(activation) if Some(activation) == retained_redis::activation(
+                                    &worker_session, &request.connection_id, request.session_generation,
+                                ) => match &request.kind {
+                                    KvReadKind::OverviewRecent(op) => Ok(KvReply::OverviewRecent(
+                                        recent.execute(&request, activation, op),
+                                    )),
+                                    KvReadKind::OverviewDetail { key } => {
+                                        recent.begin_detail();
+                                        let result = runtime.block_on(native_kv::read(&worker_session, &request));
+                                        if let Ok(KvReply::Detail(detail)) = &result {
+                                            recent.observe(&worker_session, &request, activation, key, detail);
+                                        }
+                                        result
+                                    }
+                                    KvReadKind::Detail { .. } => {
+                                        recent.begin_detail();
+                                        runtime.block_on(native_kv::read(&worker_session, &request))
+                                    }
+                                    _ => runtime.block_on(native_kv::read(&worker_session, &request)),
+                                },
+                                _ => Err("This Redis request belongs to an earlier activation.".into()),
+                            };
                             HostAnswer::KvRead { request, result }
                         }
                         HostJob::OpenConnection { generation, id } => {
@@ -1557,21 +1580,37 @@ impl LiveAdapter {
                                 .sqlite_open_with_saved_revision(&crate::host_connection_scope(), &id)
                                 .ok().flatten());
                             #[cfg(unix)]
-                            let (catalog, opened) = match bound_config {
+                            let (catalog, opened, recent_storage) = match bound_config {
                                 Some((ticket, config)) => (
                                     runtime.block_on(open_connection_config(
                                         &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
                                     )),
                                     Some(ticket),
+                                    redis_recent::Storage::SessionOnly,
                                 ),
-                                // Credential-bearing, malformed or unsupported profiles
-                                // retain normal open and are never bound for connected Delete.
-                                None => (
-                                    runtime.block_on(open_connection(
-                                        &worker_service, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
-                                    )),
-                                    None,
-                                ),
+                                None => {
+                                    let eligible = worker_delete_repository.as_ref()
+                                        .filter(|repo| repo.redis_recent_default_eligible());
+                                    match eligible.and_then(|repo| repo.read_redis_recent_profile(&id).ok()
+                                        .map(|(config, revision)| (Arc::clone(repo), config, revision))) {
+                                        Some((repo, config, revision)) => (
+                                            runtime.block_on(open_connection_config(
+                                                &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
+                                            )),
+                                            None,
+                                            redis_recent::Storage::Opened {
+                                                repo, revision,
+                                            },
+                                        ),
+                                        None => (
+                                            runtime.block_on(open_connection(
+                                                &worker_service, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
+                                            )),
+                                            None,
+                                            if eligible.is_some() { redis_recent::Storage::Unavailable } else { redis_recent::Storage::SessionOnly },
+                                        ),
+                                    }
+                                }
                             };
                             #[cfg(not(unix))]
                             let catalog = runtime.block_on(open_connection(
@@ -1579,6 +1618,7 @@ impl LiveAdapter {
                             ));
                             #[cfg(unix)]
                             if catalog.is_ok() {
+                                recent.activated(recent_storage);
                                 // The handle was connected with the config read from
                                 // this very ticket. A post-open check only detects
                                 // invalidation; it does not infer provenance by path.
