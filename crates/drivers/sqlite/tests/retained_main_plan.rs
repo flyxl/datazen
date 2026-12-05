@@ -4,7 +4,7 @@ use datazen_driver_api::{
     sqlite_retained_main::{
         SqliteRetainedCount, SqliteRetainedMainPlan, SqliteRetainedPageSize, SqliteRetainedPlanError,
     },
-    ConnectionConfig, DatabaseDriver, Value,
+    ConnectionConfig, DatabaseDriver, DriverError, Value,
 };
 use datazen_driver_sqlite::{
     SqliteDriver, SqliteRetainedMainRead, SqliteRetainedTemporalCell,
@@ -70,18 +70,28 @@ async fn owned_first_page_uses_one_qualified_source_and_keeps_typed_values() {
     let initial = std::fs::read(&path).unwrap();
 
     let cfg = ConnectionConfig { read_only: true, ..config(&path) };
+    // Each independent predicate gets a freshly attached idle fixture pool.
+    // Rollback releases SQLx's socket asynchronously, and production retained
+    // admission intentionally never waits for or retries a busy pool.
     let reader = driver.connect(&cfg).await.unwrap();
     let lookalike: Arc<dyn DatabaseDriver> = Arc::new(SqliteDriver::new());
-    assert!(SqliteRetainedMainRead::begin(&lookalike, &reader, TABLE).await.is_err());
-    assert!(SqliteRetainedMainRead::begin(&driver, &reader, "report").await.is_err());
-    assert!(SqliteRetainedMainRead::begin(&driver, &reader, "search").await.is_err());
-    assert!(SqliteRetainedMainRead::begin(&driver, &reader, "search_data").await.is_err());
-    assert!(SqliteRetainedMainRead::begin(&driver, &reader, "MAIN.表\"key").await.is_err());
+    assert!(matches!(SqliteRetainedMainRead::begin(&lookalike, &reader, TABLE).await,
+        Err(DriverError::NotSupported(_))));
+    driver.disconnect(reader).await.unwrap();
+    for rejected in ["report", "search", "search_data", "MAIN.表\"key"] {
+        let reader = driver.connect(&cfg).await.unwrap();
+        assert!(matches!(SqliteRetainedMainRead::begin(&driver, &reader, rejected).await,
+            Err(DriverError::NotSupported(_))), "should refuse {rejected}");
+        driver.disconnect(reader).await.unwrap();
+    }
+    let reader = driver.connect(&cfg).await.unwrap();
     let mut composite = SqliteRetainedMainRead::begin(&driver, &reader, "z").await.unwrap();
     assert!(composite.read_first_page(&plan("z", &["PK\"id", "aid"],
         SqliteRetainedCount::None, SqliteRetainedPageSize::Rows25)).await.is_err());
     composite.rollback().await.unwrap();
+    driver.disconnect(reader).await.unwrap();
 
+    let reader = driver.connect(&cfg).await.unwrap();
     let mut read = SqliteRetainedMainRead::begin(&driver, &reader, TABLE).await.unwrap();
     assert_eq!(read.schema().table_name, TABLE);
     assert!(tokio::time::timeout(Duration::from_millis(30),
@@ -120,7 +130,9 @@ async fn owned_first_page_uses_one_qualified_source_and_keeps_typed_values() {
     assert!(read.read_first_page(&exact).await.is_err(), "one attempt only");
     read.rollback().await.unwrap();
     assert!(driver.query(&reader, "SELECT 1").await.is_ok());
+    driver.disconnect(reader).await.unwrap();
 
+    let reader = driver.connect(&cfg).await.unwrap();
     let mut read = SqliteRetainedMainRead::begin(&driver, &reader, TABLE).await.unwrap();
     let skip = plan(TABLE, &PROJECTED, SqliteRetainedCount::None, SqliteRetainedPageSize::Rows50);
     assert_eq!(skip.statements().count_sql, None);
