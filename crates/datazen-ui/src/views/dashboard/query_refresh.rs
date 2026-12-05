@@ -39,6 +39,7 @@ impl RefreshState {
 impl AppState {
     fn refresh_query_chart(&mut self, mut request: NativeDashboardQueryRefresh) {
         if self.active != Section::Dashboards
+            || self.native_dashboard_selection.widget_edit.is_open()
             || self
                 .native_dashboard_selection
                 .query_refresh

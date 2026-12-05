@@ -206,6 +206,7 @@ pub struct WorkflowStepDraft {
     pub prompt: TextEdit,
     pub connection: Option<String>,
     pub database: Option<String>,
+    pub(crate) create_database_text: TextEdit,
     /// The command step's chosen command id.
     pub command: Option<String>,
     /// The command step's input object (React's `Record<string, unknown>`).
@@ -223,6 +224,7 @@ impl WorkflowStepDraft {
             prompt: TextEdit::new(String::new()),
             connection: None,
             database: None,
+            create_database_text: TextEdit::new(String::new()),
             command: None,
             input: Map::new(),
         }
@@ -237,6 +239,7 @@ impl WorkflowStepDraft {
             prompt: TextEdit::new(String::new()),
             connection: None,
             database: None,
+            create_database_text: TextEdit::new(String::new()),
             command: None,
             input: Map::new(),
         }
@@ -256,6 +259,7 @@ pub struct WorkflowDraft {
     pub connection: Option<String>,
     /// The default database multi-db data steps inherit.
     pub database: Option<String>,
+    pub(crate) create_database_text: TextEdit,
     pub variables: Vec<WorkflowVariableDraft>,
     pub steps: Vec<WorkflowStepDraft>,
     pub schedule_enabled: bool,
@@ -273,6 +277,7 @@ impl WorkflowDraft {
             description: TextEdit::new(String::new()),
             connection: None,
             database: None,
+            create_database_text: TextEdit::new(String::new()),
             variables: Vec::new(),
             steps: vec![WorkflowStepDraft::query("step1")],
             schedule_enabled: false,
@@ -617,6 +622,7 @@ pub enum WorkflowFormVariant {
 /// The workflow form.
 pub struct WorkflowForm<'a, S: 'static> {
     editing_id: Option<&'a str>,
+    native_create: bool,
     saved_steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep],
     connections: &'a [WorkflowConnectionOption],
     variant: WorkflowFormVariant,
@@ -636,6 +642,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     ) -> Self {
         Self {
             editing_id: None,
+            native_create: false,
             saved_steps: &[],
             connections,
             variant: WorkflowFormVariant::Page,
@@ -651,6 +658,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     /// header).
     pub fn editing_id(mut self, id: Option<&'a str>) -> Self {
         self.editing_id = id;
+        self
+    }
+
+    pub(super) fn native_create(mut self, value: bool) -> Self {
+        self.native_create = value;
         self
     }
 
@@ -816,11 +828,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         );
 
         if !compact {
-            root = root.child(self.page_connection_section(s, k, layer));
-            root = root.child(self.schedule_box(s, k, dark));
+            root = root.child(self.page_connection_section(s, k, dark, layer));
+            if !self.native_create { root = root.child(self.schedule_box(s, k, dark)); }
         }
 
-        root = root.child(self.variables_section(s, k, dark, layer));
+        if !self.native_create { root = root.child(self.variables_section(s, k, dark, layer)); }
         root = root.child(self.steps_section(s, k, dark, layer));
 
         if compact {
@@ -845,7 +857,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
 
     // ── the page-only connection + database section ────────────────────────
 
-    fn page_connection_section(&self, s: &S, k: &Kit, layer: &mut Vec<El>) -> El {
+    fn page_connection_section(&self, s: &S, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
         let mut section = col().gap(PAGE_GAP);
@@ -853,7 +865,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         // Workflow Connection select.
         let mut labels = vec!["No default connection".to_owned()];
         let mut values = vec![String::new()];
-        let mut current = None;
+        let mut current = draft.connection.clone().filter(|_| self.native_create);
         for conn in self.connections {
             labels.push(conn.name.clone());
             values.push(conn.id.clone());
@@ -895,7 +907,17 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         );
 
         // The workflow-level database picker (multi-db connections only).
-        if connection_allows_multi_db(
+        if self.native_create {
+            section = section.child(col().gap(4.0)
+                .child(muted_label(k, t("workflows.form.database")))
+                .child(TextField::new("workflow-create-default-db", &draft.create_database_text)
+                    .height(INPUT_H)
+                    .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).create_database_text)
+                    .on_change(move |s: &mut S, _| {
+                        let draft = (slots.draft_mut)(s);
+                        draft.database = (!draft.create_database_text.text.is_empty()).then(|| draft.create_database_text.text.clone());
+                    }).build(dark)));
+        } else if connection_allows_multi_db(
             self.connections
                 .iter()
                 .find(|c| Some(c.id.as_str()) == draft.connection.as_deref()),
@@ -1057,7 +1079,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     fn steps_section(&self, s: &S, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
-        let protected = !self.saved_steps.is_empty();
+        let protected = self.native_create || !self.saved_steps.is_empty();
         let original_ids: Vec<String> = self.saved_steps.iter().map(|saved| saved.id.clone()).collect();
         let header = row()
             .key("workflow-form-steps-head")
@@ -1386,7 +1408,7 @@ fn step_card<S: 'static>(
         WorkflowStepKind::Command.as_str(),
         WorkflowStepKind::Ai.as_str(),
     ];
-    let protected_kind = !form.saved_steps.is_empty();
+    let protected_kind = form.native_create || !form.saved_steps.is_empty();
     head = head.child(
         Select::new(format!("{key}-type"), &type_labels)
             .disabled(protected_kind)
@@ -1430,7 +1452,7 @@ fn step_card<S: 'static>(
 
     // connection + database selects (query/command steps with connections).
     if matches!(step.kind, WorkflowStepKind::Query | WorkflowStepKind::Command)
-        && !connections.is_empty()
+        && (!connections.is_empty() || form.native_create)
     {
         let conn_id = effective_connection(draft, step);
         let needs_database =
@@ -1444,7 +1466,7 @@ fn step_card<S: 'static>(
             if inherited { "Inherited" } else { "Select connection" }.to_owned(),
         ];
         let mut values = vec![String::new()];
-        let mut current = None;
+        let mut current = step.connection.clone().filter(|_| form.native_create);
         for conn in connections {
             labels.push(conn.name.clone());
             values.push(conn.id.clone());
@@ -1483,7 +1505,7 @@ fn step_card<S: 'static>(
         );
 
         // database select, `flex-1` (multi-db connections only).
-        if needs_database {
+        if needs_database && !form.native_create {
             if !databases.is_empty() {
                 let mut db_labels = vec![if draft.database.is_some() {
                     t("workflows.form.databaseInherit")
@@ -1550,6 +1572,19 @@ fn step_card<S: 'static>(
         );
     }
     card = card.child(head);
+    if form.native_create {
+        card = card.child(col().gap(4.0)
+            .child(muted_label(k, t("workflows.form.database")))
+            .child(TextField::new(format!("{key}-create-db"), &step.create_database_text)
+                .height(INPUT_H)
+                .placeholder(t("workflows.form.databaseInherit"))
+                .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).steps[i].create_database_text)
+                .on_change(move |s: &mut S, _| {
+                    if let Some(step) = (slots.draft_mut)(s).steps.get_mut(i) {
+                        step.database = (!step.create_database_text.text.is_empty()).then(|| step.create_database_text.text.clone());
+                    }
+                }).build(dark)));
+    }
 
     // ── the command body ──
     if step.kind == WorkflowStepKind::Command {

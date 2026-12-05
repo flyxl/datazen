@@ -45,11 +45,13 @@ fn saved_edit_draft(document: &datazen_ui_api::native_workflow_edit::Document)
     draft.description = TextEdit::new(saved.description.clone());
     draft.connection = saved.connection.clone();
     draft.database = saved.database.clone();
+    draft.create_database_text = TextEdit::new(saved.database.clone().unwrap_or_default());
     draft.steps = saved.steps.iter().map(|saved| {
         let mut step = WorkflowStepDraft::query(&saved.id);
         step.sql = TextEdit::new(saved.sql.clone());
         step.connection = saved.connection.clone();
         step.database = saved.database.clone();
+        step.create_database_text = TextEdit::new(saved.database.clone().unwrap_or_default());
         step
     }).collect();
     draft.variables = saved.variables.iter().map(|variable| WorkflowVariableDraft {
@@ -159,7 +161,12 @@ impl AppState {
         let profiles = self
             .desktop
             .list_connections()
-            .unwrap_or_else(|_| self.workspace.connections().to_vec());
+            .unwrap_or_else(|_| {
+                // Never publish demo scopes for a native host that failed to enumerate profiles.
+                if matches!(self.desktop.native_workflow_list(), Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED) {
+                    self.workspace.connections().to_vec()
+                } else { Vec::new() }
+            });
         self.workflow_form_connections = profiles
             .into_iter()
             .map(|profile| WorkflowConnectionOption {
@@ -311,6 +318,7 @@ impl AppState {
         self.workflow_panels.push(WorkflowPanel::Edit(WorkflowEditPanel {
             id: id.clone(),
             editing_id: Some(saved_id.to_owned()),
+            native_create: false,
             native_edit: Some(original.clone()),
         }));
         self.activate_workflow_panel(Some(id));
@@ -366,6 +374,33 @@ impl AppState {
         }))
     }
 
+    fn creating_native_workflow(&self) -> bool {
+        matches!(self.active_workflow_panel(), Some(WorkflowPanel::Edit(edit)) if edit.native_create)
+    }
+
+    fn native_create_input(&self) -> Result<datazen_ui_api::native_workflow_edit::CreateInput,
+                                            datazen_ui_api::native_workflow_edit::Error> {
+        use datazen_ui_api::native_workflow_edit::{CreateInput, Draft, Error, QueryStep};
+        use crate::views::workflow_form::WorkflowStepKind;
+        if self.workflow_editor_mode == WorkflowEditorMode::Yaml {
+            return Ok(CreateInput::Yaml(self.workflow_yaml.doc().to_owned()));
+        }
+        let draft = &self.workflow_draft;
+        if !draft.variables.is_empty() || draft.schedule_enabled
+            || draft.steps.iter().any(|step| step.kind != WorkflowStepKind::Query) {
+            return Err(Error::Unsupported);
+        }
+        Ok(CreateInput::Visual { id: draft.id.text.clone(), draft: Draft {
+            name: draft.name.text.clone(), description: draft.description.text.clone(),
+            connection: draft.connection.clone(), database: draft.database.clone(),
+            variables: Vec::new(), schedule_enabled: false, schedule_interval_secs: None,
+            steps: draft.steps.iter().map(|step| QueryStep {
+                id: step.id.text.clone(), sql: step.sql.text.clone(),
+                connection: step.connection.clone(), database: step.database.clone(),
+            }).collect(),
+        }})
+    }
+
     /// React's `handleCreate` press — the create flow over `emptyDraft()`.
     pub fn open_workflow_edit_panel(&mut self, editing_id: Option<&str>) {
         let draft = crate::views::workflow_form::WorkflowDraft::empty();
@@ -403,15 +438,26 @@ impl AppState {
             // first step.
             vec!["SELECT 1".to_owned()]
         };
+        // A live host's list can fail (e.g. corrupt storage). Only the explicit
+        // not-implemented adapter can select the legacy create route.
+        let native_create = editing_id.is_none() && !matches!(self.desktop.native_workflow_list(),
+            Err(ref error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED);
         let id = self.next_workflow_panel_id("edit");
         self.workflow_panels.push(WorkflowPanel::Edit(WorkflowEditPanel {
+            native_create,
             editing_id: editing_id.map(str::to_owned),
             id,
             native_edit: None,
         }));
         let active = self.workflow_panels.last().map(|panel| panel.id().to_owned());
         self.activate_workflow_panel(active);
-        self.workflow_yaml = SqlEditor::from_doc(workflow_yaml(&name, &steps));
+        if native_create {
+            self.workflow_editor_mode = WorkflowEditorMode::Visual;
+            self.workflow_yaml = SqlEditor::new();
+            self.set_saved_edit_feedback(None);
+        } else {
+            self.workflow_yaml = SqlEditor::from_doc(workflow_yaml(&name, &steps));
+        }
         self.workflow_draft = draft;
         // React's fresh mount: the form's interaction state starts clean.
         self.reset_workflow_form_caches();
@@ -678,10 +724,14 @@ impl AppState {
             // React: `if (p.editorMode === editorMode) return p;`.
             return;
         }
-        if let Some(origin) = self.saved_edit_origin() {
-            match self.saved_edit_input(origin).and_then(|input| {
-                self.desktop.preview_native_workflow_edit(&origin.id, &origin.revision, input)
-            }) {
+        let preview = if self.creating_native_workflow() {
+            Some(self.native_create_input().and_then(|input| self.desktop.preview_native_workflow_create(input)))
+        } else {
+            self.saved_edit_origin().map(|origin| self.saved_edit_input(origin).and_then(|input|
+                self.desktop.preview_native_workflow_edit(&origin.id, &origin.revision, input)))
+        };
+        if let Some(result) = preview {
+            match result {
                 Ok(document) => {
                     self.workflow_draft.retire_visual_mount();
                     match mode {
@@ -746,9 +796,13 @@ impl AppState {
     /// save closes the panel, writes the feedback line and reloads the list;
     /// a failure writes the feedback line (React's catch).
     pub fn save_workflow_edit_panel(&mut self) {
-        if let Some(origin) = self.saved_edit_origin() {
+        let typed = if self.creating_native_workflow() {
+            Some(self.native_create_input().and_then(|input| self.desktop.create_native_workflow(input)))
+        } else if let Some(origin) = self.saved_edit_origin() {
             let (id, revision, input) = (origin.id.clone(), origin.revision.clone(), self.saved_edit_input(origin));
-            let result = input.and_then(|input| self.desktop.save_native_workflow_edit(&id, &revision, input));
+            Some(input.and_then(|input| self.desktop.save_native_workflow_edit(&id, &revision, input)))
+        } else { None };
+        if let Some(result) = typed {
             match result {
                 Ok(()) => {
                     if let Some(panel_id) = self.workflow_active_panel.clone() {
@@ -1072,7 +1126,7 @@ impl AppState {
         }
     }
 
-    /// The production list still projects legacy display-name row keys.
+    /// Native rows use the persisted ID; legacy rows use the display name.
     /// Accept a menu only when this row maps to one current saved ID; names
     /// are never passed to the exact-delete port or used as a substitute.
     fn saved_workflow_menu_target(&self, row_key: &str) -> Result<Option<String>, ()> {
@@ -1086,13 +1140,12 @@ impl AppState {
                 let id = row.saved_id.as_ref().filter(|id| !id.is_empty()).ok_or(())?;
                 let mut exact = records.iter().filter(|record| &record.id == id);
                 let target = exact.next().ok_or(())?;
-                if target.name != row.name || exact.next().is_some()
-                    || records.iter().filter(|record| record.name == row.name).count() != 1 {
+                if id != row_key || target.name != row.name || exact.next().is_some() {
                     return Err(());
                 }
                 Ok(Some(id.clone()))
             }
-            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => Ok(None),
+            Err(error) if row.saved_id.is_none() && error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => Ok(None),
             Err(_) => Err(()),
         }
     }
@@ -1152,6 +1205,56 @@ impl AppState {
 #[cfg(test)]
 mod context_menu_tests {
     use super::*;
+
+    #[test]
+    fn native_create_keeps_scope_and_never_retries_duplicate_through_legacy_save() {
+        use crate::test_support::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
+        use datazen_ui_api::native_workflow_edit::{CreateInput, Error};
+        struct Adapter;
+        impl DesktopAdapter for Adapter {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(Vec::new()) }
+            fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>)
+                -> Result<TablePage, String> { panic!("create cannot read a table") }
+            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+                panic!("create cannot write a table")
+            }
+            fn native_workflow_list(&self) -> Result<Vec<datazen_ui_api::WorkflowListItem>, String> {
+                Ok(["peer-a", "peer-b"].into_iter().map(|id| datazen_ui_api::WorkflowListItem {
+                    id: id.into(), name: "same".into(), description: String::new(),
+                    variables: Vec::new(), scheduled: None,
+                }).collect())
+            }
+            fn create_native_workflow(&mut self, input: CreateInput) -> Result<(), Error> {
+                let CreateInput::Visual { id, draft } = input else { panic!("expected visual") };
+                assert_eq!(id, "peer-a");
+                assert_eq!(draft.connection.as_deref(), Some("default-profile"));
+                assert_eq!(draft.steps[0].database.as_deref(), Some("archive"));
+                assert_eq!(draft.steps[0].id, "step1");
+                assert!(draft.variables.is_empty() && !draft.schedule_enabled && draft.schedule_interval_secs.is_none());
+                Err(Error::DuplicateId)
+            }
+            fn save_workflow(&mut self, _: &str, _: &[String]) -> Result<(), String> {
+                panic!("typed failure cannot enter name-based Save")
+            }
+        }
+        let mut state = AppState::default();
+        state.desktop = Box::new(Adapter);
+        state.fetch_workflow_list();
+        for id in ["peer-a", "peer-b"] {
+            assert_eq!(state.saved_workflow_menu_target(id), Ok(Some(id.into())));
+        }
+        assert_eq!(state.saved_workflow_menu_target("same"), Err(()));
+        state.open_workflow_edit_panel(None);
+        state.workflow_draft.id = TextEdit::new("peer-a".into());
+        state.workflow_draft.name = TextEdit::new("same".into());
+        state.workflow_draft.connection = Some("default-profile".into());
+        state.workflow_draft.steps[0].sql = TextEdit::new("SELECT 1".into());
+        state.workflow_draft.steps[0].database = Some("archive".into());
+        state.save_workflow_edit_panel();
+        assert!(state.creating_native_workflow());
+        assert_eq!(state.saved_edit_feedback, Some(Err(Error::DuplicateId)));
+        assert_eq!(state.workflow_draft.id.text, "peer-a");
+    }
 
     #[test]
     fn stale_close_and_delete_cannot_consume_the_reopened_saved_row_popup() {

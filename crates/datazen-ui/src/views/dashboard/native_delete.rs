@@ -47,6 +47,7 @@ impl AppState {
 
     fn open_native_dashboard_delete(&mut self, target: &Target, opener: &str, tx: &mut Tx) {
         if self.active != Section::Dashboards
+            || self.native_dashboard_selection.widget_edit.is_open()
             || self.native_dashboard_selection.deletion.prompt.is_some()
             || self.native_dashboard_selection.rename.owns(&target.board.id)
         {

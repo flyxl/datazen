@@ -213,8 +213,8 @@ pub struct WorkflowListItem {
 impl WorkflowListItem {
     pub(crate) fn from_native(flow: datazen_ui_api::WorkflowListItem) -> Self {
         Self {
-            // The existing native editor/run/remove routes are name keyed.
-            id: flow.name.clone(),
+            // Every native action and active-panel lookup follows the persisted ID.
+            id: flow.id.clone(),
             saved_id: Some(flow.id),
             name: flow.name,
             description: (!flow.description.is_empty()).then_some(flow.description),
@@ -269,6 +269,7 @@ pub struct WorkflowEditPanel {
     /// `None` is React's create flow (an unsaved draft).
     pub editing_id: Option<String>,
     /// Host-reviewed immutable saved target; absent only for Create or legacy.
+    pub native_create: bool,
     pub native_edit: Option<datazen_ui_api::native_workflow_edit::Document>,
 }
 
@@ -804,6 +805,7 @@ fn workflow_sidebar(state: &AppState, k: &Kit, dark: bool, width: f32, layer: &m
                 Ok(()) => "workflows.saved",
                 Err(Unsupported) => "workflows.nativeEdit.unsupported",
                 Err(Missing) => "workflows.nativeEdit.missing",
+                Err(DuplicateId) => "workflows.nativeCreate.duplicateId",
                 Err(Changed) => "workflows.nativeEdit.changed",
                 Err(Invalid) => "workflows.nativeEdit.invalid",
                 Err(Dependency) => "workflows.nativeEdit.dependency",
@@ -1980,6 +1982,7 @@ fn edit_pane(
                     )
                     .editing_id(edit.editing_id.as_deref())
                     .lock_saved_step_ids(saved_steps)
+                    .native_create(edit.native_create)
                     .variant(WorkflowFormVariant::Page)
                     .query_keys(owns_visual_query_step_keys, AppState::workflow_format_key, AppState::workflow_format_field_changed)
                     .show_action_bar(false)
@@ -2029,6 +2032,7 @@ fn edit_pane(
         && (state.workflow_draft.id_trimmed().is_empty()
             || state.workflow_draft.name_trimmed().is_empty()
             || state.workflow_draft.steps.is_empty()
+            || (edit.native_create && state.workflow_draft.steps.iter().any(|step| step.sql.text.trim().is_empty()))
             || step_needs_database(&state.workflow_draft, &state.workflow_form_connections));
     pane.child(workflow_editor_action_bar::<AppState>(
         "workflow-yaml-save",

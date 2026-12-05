@@ -13,6 +13,7 @@
 
 mod native_chart_config;
 mod native_delete;
+pub(crate) mod native_widget_edit;
 mod native_query;
 pub(crate) use native_query::RunResult as DashboardQueryRunResult;
 #[cfg(target_os = "linux")]

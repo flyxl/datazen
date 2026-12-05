@@ -1150,6 +1150,7 @@ pub struct LiveAdapter {
     /// The dashboard rows' file store (N13); the widget use case runs over
     /// it and the registry.
     dashboard_store: Arc<crate::dashboards::FileDashboardStore>,
+    dashboard_widget_title: Option<(datazen_ui_api::native_dashboard_widget_edit::LeaseId, crate::dashboards::native_widget_edit::TitleLease)>,
     query_dashboard: Arc<query_dashboard::QueryDashboard>,
     /// The profiles handle the runtime was assembled with (N13): the
     /// workflow and widget query paths carry the same config revision the
@@ -2700,6 +2701,7 @@ impl LiveAdapter {
             import_stash,
             import_next_handle: std::sync::atomic::AtomicU64::new(1),
             dashboard_store,
+            dashboard_widget_title: None,
             query_dashboard,
             profiles,
         }
@@ -8473,6 +8475,39 @@ impl DesktopAdapter for LiveAdapter {
         }
     }
 
+    fn supports_native_dashboard_widget_title_edit(&self) -> bool {
+        true
+    }
+
+    fn prepare_native_dashboard_widget_title(
+        &mut self, target: datazen_ui_api::native_dashboard_widget_edit::Target,
+    ) -> Result<datazen_ui_api::native_dashboard_widget_edit::Prepared, datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::{LeaseId, Prepared};
+        self.dashboard_widget_title = None;
+        let (lease, title) = self.dashboard_store.prepare_widget_title(&crate::dashboards::host_scope(), target)?;
+        let lease_id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
+        self.dashboard_widget_title = Some((lease_id.clone(), lease));
+        Ok(Prepared { lease_id, title })
+    }
+
+    fn commit_native_dashboard_widget_title(
+        &mut self, lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId, new_title: &str,
+    ) -> Result<datazen_ui_api::native_dashboard_widget_edit::Outcome, datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::{Error, validate_title};
+        if !self.dashboard_widget_title.as_ref().is_some_and(|(id, _)| *id == lease_id) {
+            return Err(Error::Stale);
+        }
+        validate_title(new_title)?;
+        let (_, lease) = self.dashboard_widget_title.take().ok_or(Error::Stale)?;
+        self.dashboard_store.commit_widget_title(&crate::dashboards::host_scope(), lease, new_title)
+    }
+
+    fn release_native_dashboard_widget_title(&mut self, lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
+        if self.dashboard_widget_title.as_ref().is_some_and(|(id, _)| *id == lease_id) {
+            self.dashboard_widget_title = None;
+        }
+    }
+
     fn read_native_dashboard_query_chart(
         &self,
         board_id: &str,
@@ -8803,6 +8838,18 @@ impl DesktopAdapter for LiveAdapter {
         -> Result<(), datazen_ui_api::native_workflow_edit::Error>
     {
         self.workflow_edit_store.native_edit_save(id, revision, input)
+    }
+
+    fn preview_native_workflow_create(&self, input: datazen_ui_api::native_workflow_edit::CreateInput)
+        -> Result<datazen_ui_api::native_workflow_edit::Document, datazen_ui_api::native_workflow_edit::Error>
+    {
+        crate::dashboards::FileWorkflowStore::native_create_preview(input)
+    }
+
+    fn create_native_workflow(&mut self, input: datazen_ui_api::native_workflow_edit::CreateInput)
+        -> Result<(), datazen_ui_api::native_workflow_edit::Error>
+    {
+        self.workflow_edit_store.native_create(input)
     }
 
     fn native_workflow_list(&self) -> Result<Vec<datazen_ui_api::WorkflowListItem>, String> {

@@ -49,6 +49,12 @@ pub enum Input {
     Yaml(String),
 }
 
+/// A new user-visible v1 Query workflow; no existing record is the target.
+pub enum CreateInput {
+    Visual { id: String, draft: Draft },
+    Yaml(String),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Unsupported,
@@ -57,6 +63,7 @@ pub enum Error {
     Invalid,
     Dependency,
     Unavailable,
+    DuplicateId,
 }
 
 impl Error {
@@ -67,6 +74,7 @@ impl Error {
             Self::Changed => "The saved workflow changed. Reopen it before saving.",
             Self::Invalid => "Check the workflow ID, distinct step IDs, and query fields.",
             Self::Dependency => "Keep each referenced step before the query that uses it.",
+            Self::DuplicateId => "A workflow already uses this ID.",
             Self::Unavailable => "The saved workflow editor is unavailable.",
         }
     }
