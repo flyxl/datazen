@@ -15,6 +15,8 @@ mod native_delete;
 mod native_query;
 #[cfg(target_os = "linux")]
 mod workflow_observation;
+#[cfg(target_os = "linux")]
+mod workflow_transaction_lock;
 
 use async_trait::async_trait;
 use datazen_ui_api::{
