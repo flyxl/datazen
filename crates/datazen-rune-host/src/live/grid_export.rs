@@ -506,7 +506,11 @@ mod tests {
             .jobs
             .get_mut()
             .unwrap()
-            .send(super::super::HostJob::GridExport(work))
+            .send(super::super::HostJob::GridExport {
+                work,
+                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                owner,
+            })
             .is_ok());
         assert!(matches!(
             job.result.recv_timeout(Duration::from_secs(5)).unwrap(),
