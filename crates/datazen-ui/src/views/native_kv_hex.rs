@@ -10,6 +10,9 @@ use rune::{col, row, text, tok, El};
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native_kv_string_compress.rs"]
 mod compress;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native_kv_string_msgpack.rs"]
+mod msgpack;
 
 const MAX_FORMAT_BYTES: usize = 256;
 const MAX_JSON_DEPTH: usize = 16;
@@ -35,6 +38,14 @@ enum Decode {
     Zlib,
     #[cfg(not(target_arch = "wasm32"))]
     RawDeflate,
+    #[cfg(not(target_arch = "wasm32"))]
+    MessagePack,
+}
+
+enum Projection {
+    Bytes(Vec<u8>),
+    #[cfg(not(target_arch = "wasm32"))]
+    StructuredJson(String),
 }
 
 impl Decode {
@@ -47,7 +58,17 @@ impl Decode {
         ("native-kv-string-decode-zlib", "Zlib", Self::Zlib),
         #[cfg(not(target_arch = "wasm32"))]
         ("native-kv-string-decode-raw-deflate", "Raw Deflate", Self::RawDeflate),
+        #[cfg(not(target_arch = "wasm32"))]
+        ("native-kv-string-decode-msgpack", "MessagePack", Self::MessagePack),
     ];
+
+    fn is_structured(self) -> bool {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::MessagePack => true,
+            _ => false,
+        }
+    }
 
     fn caption(self) -> &'static str {
         match self {
@@ -59,11 +80,13 @@ impl Decode {
             Self::Zlib => "Zlib-decoded preview · read only",
             #[cfg(not(target_arch = "wasm32"))]
             Self::RawDeflate => "Raw Deflate-decoded preview · read only",
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::MessagePack => "MessagePack · structured JSON preview · read only",
         }
     }
 
-    fn project(self, raw: Option<&KvStringHex>) -> Result<Vec<u8>, &'static str> {
-        match self {
+    fn project(self, raw: Option<&KvStringHex>) -> Result<Projection, &'static str> {
+        let bytes = match self {
             Self::None => Ok(complete_bytes(raw)?.to_vec()),
             Self::Base64 => decode_base64(raw),
             #[cfg(not(target_arch = "wasm32"))]
@@ -72,7 +95,11 @@ impl Decode {
             Self::Zlib => compress::Framing::Zlib.decode(complete_bytes(raw)?),
             #[cfg(not(target_arch = "wasm32"))]
             Self::RawDeflate => compress::Framing::RawDeflate.decode(complete_bytes(raw)?),
-        }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::MessagePack => return msgpack::preview(complete_bytes(raw)?)
+                .map(Projection::StructuredJson),
+        }?;
+        Ok(Projection::Bytes(bytes))
     }
 }
 
@@ -112,7 +139,7 @@ impl Route {
     }
 
     fn set(&self, vm: &mut KvWorkbench, mode: Mode) {
-        if self.matches(vm) {
+        if self.matches(vm) && (!vm.string_view.decode.is_structured() || mode == Mode::Json) {
             vm.string_view.mode = mode;
         }
     }
@@ -120,6 +147,9 @@ impl Route {
     fn set_decode(&self, vm: &mut KvWorkbench, decode: Decode) {
         if self.matches(vm) {
             vm.string_view.decode = decode;
+            if decode.is_structured() {
+                vm.string_view.mode = Mode::Json;
+            }
         }
     }
 }
@@ -209,6 +239,9 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
         ("native-kv-string-base64", "Base64", Mode::Base64),
         ("native-kv-string-json", "JSON", Mode::Json),
     ] {
+        if vm.string_view.decode.is_structured() && mode != Mode::Json {
+            continue;
+        }
         let r = route.clone();
         let mut button = control(key, label, theme).role("tab").focus_selected(mode == vm.string_view.mode);
         if mode == vm.string_view.mode {
@@ -231,12 +264,17 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
         if !vm.lease_confirmed {
             return body.child(unavailable("This Redis session is no longer connected."));
         }
-        let decoded = match vm.string_view.decode.project(detail.string_hex.as_ref()) {
-            Ok(bytes) => bytes,
-            Err(reason) => return body.child(unavailable(reason)),
-        };
         let body = body.child(text(vm.string_view.decode.caption())
             .key("native-kv-string-decode-caption").color(kit.c.text_muted).wrap());
+        let decoded = match vm.string_view.decode.project(detail.string_hex.as_ref()) {
+            Ok(Projection::Bytes(bytes)) => bytes,
+            #[cfg(not(target_arch = "wasm32"))]
+            Ok(Projection::StructuredJson(rendered)) => {
+                return body.child(text(rendered).key("native-kv-string-decoded-value")
+                    .color(kit.c.text_base).wrap_anywhere().shrink());
+            }
+            Err(reason) => return body.child(unavailable(reason)),
+        };
         if vm.string_view.mode == Mode::Hex {
             return render_hex(body, &decoded, decoded.len(), kit.c.text_base, dark);
         }
@@ -341,6 +379,38 @@ mod tests {
         assert_eq!(vm.string_view.mode, Mode::Text);
         assert_eq!(vm.string_view.decode, Decode::None);
         assert_eq!(vm.selected.as_deref(), Some("same"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn messagepack_selects_json_and_rejects_stale_non_json_controls() {
+        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "a".into(), 1);
+        vm.overview_visible = false;
+        let req = vm.select("same".into());
+        let route = Route { connection: "a".into(), generation: 1, owner: req.request_id };
+        let value = KvDetail {
+            key_type: "string".into(), ttl: -1, preview: "stored".into(),
+            string_hex: Some(KvStringHex::from_bytes(&[0x81, 0xa1, b'x', 0x01])),
+            string_edit: None, hash_fields: vec![], list_has_next: false,
+            collection_preview: None, collection_edits: vec![],
+        };
+        vm.receive(req, Ok(KvReply::Detail(value.clone())));
+        route.set(&mut vm, Mode::Hex);
+        route.set_decode(&mut vm, Decode::MessagePack);
+        assert_eq!(vm.string_view.mode, Mode::Json);
+        route.set(&mut vm, Mode::Hex);
+        assert_eq!(vm.string_view.mode, Mode::Json);
+        let projection = vm.string_view.decode.project(value.string_hex.as_ref()).unwrap();
+        assert!(matches!(projection, Projection::StructuredJson(ref data)
+            if data == "{\n  \"x\": 1\n}"));
+        route.set_decode(&mut vm, Decode::None);
+        route.set(&mut vm, Mode::Hex);
+        assert_eq!(vm.string_view.mode, Mode::Hex);
+        let next = vm.select("same".into());
+        vm.receive(next, Ok(KvReply::Detail(value)));
+        route.set_decode(&mut vm, Decode::MessagePack);
+        assert_eq!(vm.string_view.mode, Mode::Text);
+        assert_eq!(vm.string_view.decode, Decode::None);
     }
 
     #[test]
