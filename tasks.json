@@ -65,6 +65,24 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-0cd67d0-settings-general-opt-in-render-light-scoped": {
+      "exactTask": "SET.general",
+      "statusScope": "linux_native_explicit_feature_only_safe_locale_labels",
+      "candidateProductCommit": "0cd67d08b8d0ebb9ba53191e11608ad4b5ca5b84",
+      "environment": "Cloud Linux Xfwm 实际应用，Light 960×640 / 1440×900，仅显式启用实验功能；隔离配置，官方日语语言包或缺失回退。",
+      "receiptSHA256": "e8341cdd7077e07ee2e14d70767bfc1aad574755b29575e6c7fed241d7846d6e",
+      "verification": "4/4 真实窗口检查通过：三个安全文案翻译或正确回退；仅内置语言的下拉及设置不变。显式功能版定向测试 7/7（含 Query 纯逻辑 4 项）；c170d4d 默认宿主库编译通过，未链接默认应用。",
+      "scope": "实验功能默认关闭，不表示默认版支持语言包界面激活；未验证系统选择器、跨窗口状态或整项对齐。"
+    },
+    "linux-c170d4d-query-largest-model-no-dispatch-scoped": {
+      "exactTask": "QUERY.run",
+      "statusScope": "pure_largest_helper_and_no_dispatch_model_only",
+      "candidateProductCommit": "0cd67d08b8d0ebb9ba53191e11608ad4b5ca5b84",
+      "candidateTestCommit": "c170d4d8b64473dbd9aeedc5502c737969806d10",
+      "environment": "Cloud Linux 离线定向测试；未执行 SQL。",
+      "verification": "Largest 纯范围与身份校验 4/4；私有模型复核 1/1，不派发且不回退到 Current。较早独立执行风险确认定向 12/12。",
+      "scope": "未接正式选项、运行入口或实际派发；未验 Largest 界面、完整执行或整项对齐。"
+    },
     "linux-a4f2b5a-settings-general-checked-catalog-light-scoped": {
       "exactTask": "SET.general",
       "statusScope": "linux_native_light_catalog_coordination_and_nonactive_removal_only",
@@ -12406,6 +12424,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-c170d4d-query-largest-model-no-dispatch-scoped",
         "linux-18fb4c8-query-linked-sqlite-framing-scoped",
         "linux-74eab58-query-whitespace-context-run-light-scoped",
         "linux-16cc62b-query-context-run-light-scoped",
@@ -12722,6 +12741,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-0cd67d0-settings-general-opt-in-render-light-scoped",
         "linux-a4f2b5a-settings-general-checked-catalog-light-scoped",
         "linux-74eab58-settings-general-nonactive-removal-light-scoped",
         "linux-74eab58-settings-general-preview-contrast-light-scoped",
