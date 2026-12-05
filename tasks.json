@@ -65,6 +65,19 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-76b4700-r56-standalone-workflow-delete-light-scoped": {
+      "exactTask": "R56",
+      "statusScope": "linux_native_light_standalone_workflow_delete_modal_only",
+      "candidateProductCommit": "76b4700e16f1a2655b1022c2d0bd83f26a079646",
+      "environment": "Cloud Linux Xfwm 实际默认 Basic，Light 960×640 / 1440×900，英语，隔离合成数据，固定 React 实际对照。",
+      "nativeReceiptSHA256": [
+        "178c183c52e0b3a13e81e3b113f0fb8f71b0690774944a8d7a26ffac37891597",
+        "0400fcd122590c7eaff6f6d2ac488780df30bbc7de49649b5a5d43e71e585290"
+      ],
+      "restartReceiptSHA256": "7aad0f2b632bd8ce93f33b9bbd37010b9c2c2864df14ab9a83bf22fa2f5d21c6",
+      "verification": "两个尺寸均显示居中英语独立弹窗，Native 512×约172，React 512×170。实际 Cancel 和 Escape 不改文件；Confirm 只删除准确稳定 ID，保留 ID 与名称重合的干扰项。1440×900 独立重启后结果持续。",
+      "scope": "仅独立 Workflow 删除弹窗；未验证焦点返回、960×640 重启、物理操作的重复标题场景或真实 AI 流程，不代表整项通过。"
+    },
     "linux-fdd7fdf-settings-general-opt-in-entry-refresh-light-scoped": {
       "exactTask": "SET.general",
       "statusScope": "linux_explicit_feature_only_general_entry_refresh",
@@ -14557,6 +14570,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-76b4700-r56-standalone-workflow-delete-light-scoped",
         "workflow-inline-delete-ea600093-published",
         "17c9235-r56-delete-workflow-two-light-locale-layout-gaps",
         "7bbbac8-r56-standalone-light-en-postfix",
