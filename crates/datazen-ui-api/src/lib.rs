@@ -32,6 +32,7 @@ pub mod native_combined_retention;
 pub mod native_legacy_snippets;
 pub mod native_query_regex;
 pub mod native_query_retention;
+pub mod toolbar_query_history_clear;
 pub mod native_saved_delete;
 pub mod native_saved_object_filter;
 pub mod native_sql_close;
@@ -4524,6 +4525,18 @@ pub enum AdapterJob {
         generation: u64,
         owner: ToolbarFavoritesOwner,
     },
+    ReviewToolbarHistoryClear {
+        owner: toolbar_query_history_clear::ToolbarHistoryClearOwner,
+        scope: toolbar_query_history_clear::ToolbarHistoryClearRequestedScope,
+    },
+    ConfirmToolbarHistoryClear {
+        owner: toolbar_query_history_clear::ToolbarHistoryClearOwner,
+        ticket: toolbar_query_history_clear::ToolbarHistoryClearTicket,
+    },
+    CancelToolbarHistoryClear {
+        owner: toolbar_query_history_clear::ToolbarHistoryClearOwner,
+        ticket: Option<toolbar_query_history_clear::ToolbarHistoryClearTicket>,
+    },
     /// Read saved history without opening/using a database session.
     ReadGlobalQueryHistory {
         epoch: GlobalQueryHistoryEpoch,
@@ -4746,6 +4759,10 @@ pub enum AdapterDelivery {
     ToolbarFavoritesRead {
         generation: u64,
         result: Result<ToolbarFavoritesSnapshot, ToolbarFavoritesError>,
+    },
+    ToolbarHistoryClear {
+        epoch: u64,
+        result: Result<toolbar_query_history_clear::ToolbarHistoryClearOutcome, toolbar_query_history_clear::ToolbarHistoryClearError>,
     },
     GlobalQueryHistoryRead {
         epoch: GlobalQueryHistoryEpoch,
