@@ -1,7 +1,7 @@
 //! Workflow retained-result export: explicit save, no query/session lookup.
 use datazen_ui_api::{AdapterJob, WorkflowCsvTable};
 use rune::{text, El, FileDialogOptions, Tx};
-use rune_kit::{Button, Kit};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use super::super::step_result_utils::{
     extract_step_column_names, step_to_statement_result, StepExecutionResult,
@@ -106,12 +106,14 @@ fn snapshot(step: &StepExecutionResult) -> Result<WorkflowCsvTable, Feedback> {
     Ok(WorkflowCsvTable { columns, rows })
 }
 
-pub(super) fn controls(state: &AppState, k: &Kit) -> impl Iterator<Item = El> {
+pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
     let busy = state.workflow_csv.picking.is_some() || state.workflow_csv.saving.is_some();
-    let button = current(state).map(|(owner, _)| owner)
+    current(state).map(|(owner, _)| owner)
         .filter(|_| state.desktop.supports_workflow_csv())
         .map(|owner| {
             let button = Button::new(format!("{} CSV", t("export.export")))
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
                 .disabled(busy)
                 .help("Choose a new .csv file. Existing files are not overwritten.")
                 .build(k)
@@ -119,12 +121,14 @@ pub(super) fn controls(state: &AppState, k: &Kit) -> impl Iterator<Item = El> {
             if busy { button } else {
                 button.on_press_tx(move |s: &mut AppState, tx| begin(s, tx, &owner))
             }
-        });
-    let status = state.workflow_csv.feedback.as_ref().map(|status| {
+        })
+}
+
+pub(super) fn status(state: &AppState, k: &Kit) -> Option<El> {
+    state.workflow_csv.feedback.as_ref().map(|status| {
         text(status.message().to_owned()).role("status").key("workflow-result-export-csv-status")
             .font(k.ty.text_xsmall).color(k.c.text_muted)
-    });
-    button.into_iter().chain(status)
+    })
 }
 
 fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
