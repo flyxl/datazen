@@ -628,6 +628,7 @@ mod tests {
 
     struct BridgePort {
         context: Rc<RefCell<Context>>,
+        context_ready: Rc<Cell<bool>>,
         calls: Rc<RefCell<Vec<BridgeCall>>>,
         accept: Rc<Cell<bool>>,
     }
@@ -653,7 +654,7 @@ mod tests {
             Some(self.context.borrow().attachment.clone())
         }
         fn native_table_time_display_context(&self) -> Option<Context> {
-            Some(self.context.borrow().clone())
+            self.context_ready.get().then(|| self.context.borrow().clone())
         }
         fn begin_native_table_time_display(&mut self, candidate: Candidate) -> bool {
             self.calls.borrow_mut().push(BridgeCall::Scoped(candidate));
@@ -675,6 +676,7 @@ mod tests {
     struct BridgeFixture {
         rt: Runtime<AppState>,
         context: Rc<RefCell<Context>>,
+        context_ready: Rc<Cell<bool>>,
         calls: Rc<RefCell<Vec<BridgeCall>>>,
         accept: Rc<Cell<bool>>,
     }
@@ -699,8 +701,10 @@ mod tests {
         }));
         let calls = Rc::new(RefCell::new(Vec::new()));
         let accept = Rc::new(Cell::new(true));
+        let context_ready = Rc::new(Cell::new(true));
         state.desktop = Box::new(BridgePort {
-            context: context.clone(), calls: calls.clone(), accept: accept.clone(),
+            context: context.clone(), context_ready: context_ready.clone(),
+            calls: calls.clone(), accept: accept.clone(),
         });
         assert!(state.show_table("events"));
         assert!(!state.can_request_table_time_display());
@@ -710,7 +714,7 @@ mod tests {
         let rt = render_fixture(state);
         assert_cell(&rt, "cell-0-1", RAW, None);
         assert!(matches!(calls.borrow().as_slice(), [BridgeCall::Stock]));
-        BridgeFixture { rt, context, calls, accept }
+        BridgeFixture { rt, context, context_ready, calls, accept }
     }
 
     fn click(rt: &mut Runtime<AppState>, key: &str) {
@@ -859,7 +863,7 @@ mod tests {
         for (stale_epoch, duplicate_marker, ack_enqueue_failure) in [
             (true, false, false), (false, true, false), (false, false, true),
         ] {
-            let BridgeFixture { mut rt, context, calls, accept } = bridge_fixture();
+            let BridgeFixture { mut rt, context, calls, accept, .. } = bridge_fixture();
             click(&mut rt, "table-time-display-refresh");
             let candidate = last_candidate(&calls);
             if stale_epoch {
@@ -954,6 +958,33 @@ mod tests {
             let retry = last_candidate(&calls);
             assert_eq!(retry.prior_read_generation, published);
             assert!(retry.owner.read_generation > candidate.owner.read_generation);
+        }
+    }
+
+    #[test]
+    fn native_sqlite_time_display_transient_verification_waits_but_never_publishes_unverified() {
+        for finish_verified in [true, false] {
+            let BridgeFixture { mut rt, context_ready, calls, .. } = bridge_fixture();
+            let published = rt.state.read_generation;
+            click(&mut rt, "table-time-display-refresh");
+            let candidate = last_candidate(&calls);
+            let mut tx = rune::Tx::default();
+            context_ready.set(false);
+            assert!(!rt.state.poll_table_time_display(0.0, &mut tx));
+            assert_eq!(rt.state.table_loading, Some(candidate.owner.read_generation));
+            context_ready.set(true);
+            apply_delivery(&mut rt, scoped_delivery(&candidate, false));
+            context_ready.set(false);
+            assert!(!rt.state.poll_table_time_display(1.0, &mut tx));
+            assert_eq!(rt.state.read_generation, published);
+            assert_cell(&rt, "cell-0-1", RAW, None);
+
+            context_ready.set(finish_verified);
+            apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
+            assert_eq!(rt.state.read_generation,
+                if finish_verified { candidate.owner.read_generation } else { published });
+            assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(if finish_verified { FRESH_RAW } else { RAW }));
+            assert!(rt.state.table_loading.is_none());
         }
     }
 
