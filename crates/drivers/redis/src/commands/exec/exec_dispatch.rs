@@ -287,6 +287,10 @@ pub(super) async fn dispatch(
                 .await?;
             json_ok(outcome)
         }
+        "hash_scan" if opt_bool(&input, "strict") => {
+            let (cursor, pattern) = strict_member_scan_input(&input)?;
+            json_ok(driver.plugin_strict_hash_scan(id, db, req_str(&input, "key")?, cursor, pattern).await?)
+        }
         "hash_scan" => {
             let cursor = input.get("cursor").and_then(JsonValue::as_u64).unwrap_or(0);
             let count = input

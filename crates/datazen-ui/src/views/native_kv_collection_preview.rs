@@ -17,6 +17,8 @@ pub(super) fn view(preview: &KvCollectionPreview, dark: bool) -> El {
             .map(|v| vec![v.clone()]).collect()),
         KvCollectionPreview::ZSet(items) => ("Sorted set", &["Score", "Member"], items.iter()
             .map(|(member, score)| vec![score.clone(), member.clone()]).collect()),
+        KvCollectionPreview::Hash { rows, .. } => ("Hash", &["Field", "Value"], rows.iter()
+            .map(|(field, value)| vec![field.clone(), value.clone()]).collect()),
         KvCollectionPreview::Stream(items) => ("Stream", &["Entry ID", "Fields"], items.iter()
             .map(|entry| vec![entry.id.clone(), entry.fields.iter().map(|(k,v)| format!("{k}={v}"))
                 .collect::<Vec<_>>().join("\n")]).collect()),
@@ -30,7 +32,7 @@ pub(super) fn view(preview: &KvCollectionPreview, dark: bool) -> El {
     };
     let leading_width = match preview {
         KvCollectionPreview::List(_) | KvCollectionPreview::ZSet(_) => Some(52.0),
-        KvCollectionPreview::Stream(_) => Some(116.0),
+        KvCollectionPreview::Stream(_) | KvCollectionPreview::Hash { .. } => Some(116.0),
         _ => None,
     }.map(|preferred: f32| preferred.min(((width - 26.0) * 0.4).max(0.0)));
     let mut head = row().role("row").w_full().min_w(0.0).gap(8.0).px(8.0).py(4.0)
@@ -53,8 +55,13 @@ pub(super) fn view(preview: &KvCollectionPreview, dark: bool) -> El {
     }
     let status = if count == 0 { "No rows in this preview".to_owned() }
         else { format!("{count} {} shown", if count == 1 { "row" } else { "rows" }) };
-    col().key("native-kv-collection-preview").w(width).max_w(width).min_w(0.0).gap(4.0)
+    let mut body = col().key("native-kv-collection-preview").w(width).max_w(width).min_w(0.0).gap(4.0)
         .child(text(label).font(type_::LABEL).color(kit.c.text_base))
         .child(table)
-        .child(text(status).key("native-kv-collection-count").color(kit.c.text_muted))
+        .child(text(status).key("native-kv-collection-count").color(kit.c.text_muted));
+    if matches!(preview, KvCollectionPreview::Hash { partial: true, .. }) {
+        body = body.child(text("Partial hash results.").key("native-kv-hash-partial")
+            .role("status").color(kit.c.text_muted).wrap());
+    }
+    body
 }

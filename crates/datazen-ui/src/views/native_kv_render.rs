@@ -463,6 +463,8 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
                 body.child(super::list_page::view(state, preview, value.list_has_next, theme, dark))
             } else if matches!(preview, datazen_ui_api::native_kv::KvCollectionPreview::Stream(_)) {
                 body.child(super::stream_groups::view(state, preview, theme, dark))
+            } else if matches!(preview, datazen_ui_api::native_kv::KvCollectionPreview::Hash { .. }) {
+                body.child(super::hash_scan::view(state, preview, theme, dark))
             } else {
                 body.child(super::set_scan::view(state, preview, theme, dark))
             }
@@ -475,7 +477,7 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     if let Some(message) = &state.edit_notice {
         body = body.child(text(message.clone()).key("native-kv-edit-notice").w_full().wrap());
     }
-    if state.writable && !state.pane.list_pager.browse_only() && !state.pane.member_scan.browsing {
+    if state.writable && !state.pane.list_pager.browse_only() && !state.pane.member_scan.browsing && !state.pane.hash_scan.browsing {
         body = body.child(edit_panel(state, theme, dark));
     }
     col().key("native-kv-detail").w_full().min_w(0.0).min_h(0.0).grow(1.0)
@@ -519,7 +521,13 @@ fn edit_panel(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     if value.ttl == -2 {
         return col();
     }
-    let mut buttons = row().key("native-kv-edit-actions").gap(6.0).flex_wrap();
+    // The detail body scrolls horizontally; flex-wrap needs the viewport
+    // width rather than the scroll content's unbounded intrinsic width.
+    let width = rune::memo::layout_with("native-kv-detail", |rect| rect[2].floor())
+        .filter(|width| *width > 0.0)
+        .map_or(240.0, |width| (width - 24.0).max(1.0));
+    let mut buttons = row().key("native-kv-edit-actions")
+        .w(width).max_w(width).min_w(0.0).gap(6.0).flex_wrap();
     let key_type = value.key_type.clone();
     let ttl = value.ttl.to_string();
     buttons = buttons.child(control("native-kv-edit-ttl", "Change TTL", theme).on_press(

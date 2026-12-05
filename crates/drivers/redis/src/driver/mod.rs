@@ -424,6 +424,12 @@ impl RedisDriver {
     plugin_on_db!(plugin_set_remove, (key: &str, members: &[String]) -> (), |conn| crate::ops::set_remove(conn, key, members));
     plugin_on_db!(plugin_zset_add, (key: &str, members: &[crate::ops::ZsetMember]) -> (), |conn| crate::ops::zset_add(conn, key, members));
     plugin_on_db!(plugin_zset_remove, (key: &str, members: &[String]) -> (), |conn| crate::ops::zset_remove(conn, key, members));
+    pub(crate) async fn plugin_strict_hash_scan(
+        &self, connection_id: &str, db_index: u32, key: &str, cursor: u64, pattern: Option<&str>,
+    ) -> Result<crate::ops::member_scan::HashBatch, DriverError> {
+        with_live_op!(self, connection_id, db_index, |conn|
+            crate::ops::member_scan::scan_hash(conn, key, cursor, pattern).await)
+    }
     plugin_on_db!(plugin_hash_scan, (key: &str, cursor: u64, count: u32, match_pattern: Option<&str>) -> (u64, Vec<(String, String)>), |conn| crate::ops::hash_scan(conn, key, cursor, count, match_pattern));
     plugin_on_db!(plugin_list_range, (key: &str, start: i64, stop: i64) -> Vec<String>, |conn| crate::ops::list_range(conn, key, start, stop));
     pub(crate) async fn plugin_strict_member_scan(

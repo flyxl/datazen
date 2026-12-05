@@ -153,6 +153,46 @@ fn parse(kind: Kind, reply: &Value) -> Result<Batch, &'static str> {
     Ok(Batch { cursor, members })
 }
 
+#[derive(Debug, Serialize)]
+pub(crate) struct HashBatch {
+    cursor: u64,
+    entries: Vec<HashEntry>,
+}
+
+#[derive(Debug, Serialize)]
+struct HashEntry {
+    field: String,
+    value: String,
+}
+
+fn parse_hash(reply: &Value) -> Result<HashBatch, &'static str> {
+    let Value::Array(parts) = reply else { return Err(BAD_SHAPE) };
+    let [next, Value::Array(values)] = parts.as_slice() else { return Err(BAD_SHAPE) };
+    let cursor = cursor(next)?;
+    if values.len() > MAX_ROWS * 2 { return Err(OVER_LIMIT); }
+    if values.len() % 2 != 0 { return Err(BAD_SHAPE); }
+    let mut budget = MAX_BYTES;
+    let entries = values.chunks_exact(2).map(|pair| {
+        Ok(HashEntry {
+            field: member(&pair[0], &mut budget)?.to_owned(),
+            value: member(&pair[1], &mut budget)?.to_owned(),
+        })
+    }).collect::<Result<_, &'static str>>()?;
+    Ok(HashBatch { cursor, entries })
+}
+
+pub(crate) async fn scan_hash<C>(
+    conn: &mut C, key: &str, cursor: u64, pattern: Option<&str>,
+) -> Result<HashBatch, String>
+where C: AsyncCommands + redis::aio::ConnectionLike + Send,
+{
+    let mut cmd = redis::cmd("HSCAN");
+    cmd.arg(key).arg(cursor).arg("COUNT").arg(COUNT);
+    if let Some(pattern) = pattern { cmd.arg("MATCH").arg(pattern); }
+    let reply: Value = cmd.query_async(conn).await.map_err(|e| e.to_string())?;
+    parse_hash(&reply).map_err(str::to_owned)
+}
+
 pub(crate) async fn scan<C>(
     conn: &mut C,
     kind: Kind,
@@ -186,6 +226,25 @@ mod tests {
 
     fn reply(cursor: Value, rows: Vec<Value>) -> Value {
         Value::Array(vec![cursor, Value::Array(rows)])
+    }
+
+    #[test]
+    fn hash_scan_preserves_whole_exact_text_or_returns_no_cursor() {
+        let page = parse_hash(&reply(bulk("18446744073709551615"),
+            vec![bulk(" alpha "), bulk(" � "), bulk(""), bulk("")])).unwrap();
+        assert_eq!(serde_json::to_value(page).unwrap(), json!({
+            "cursor":u64::MAX,"entries":[{"field":" alpha ","value":" � "},{"field":"","value":""}]
+        }));
+        assert_eq!(parse_hash(&reply(Value::Int(-1), vec![])).unwrap_err(), BAD_SHAPE);
+        assert_eq!(parse_hash(&reply(Value::Int(3), vec![bulk("odd")])).unwrap_err(), BAD_SHAPE);
+        for pair in [
+            [Value::BulkString(vec![0xff]), bulk("v")],
+            [bulk("f"), Value::BulkString(vec![0xff])],
+        ] {
+            assert_eq!(parse_hash(&reply(Value::Int(3), pair.into())).unwrap_err(), BAD_TEXT);
+        }
+        assert_eq!(parse_hash(&reply(Value::Int(3), vec![bulk("x"); MAX_ROWS * 2 + 2])).unwrap_err(), OVER_LIMIT);
+        assert_eq!(parse_hash(&reply(Value::Int(3), vec![bulk("x"), bulk(&"x".repeat(MAX_BYTES))])).unwrap_err(), OVER_LIMIT);
     }
 
     #[test]
