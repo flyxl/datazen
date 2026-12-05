@@ -156,6 +156,25 @@ impl LanguagePackManager {
             })
     }
 
+    /// Run an operation through the same checked directory and cooperative
+    /// Linux guard as installation/removal. The anchored manager is valid only
+    /// during this call. Do not call catalog mutations from this closure:
+    /// they acquire the same non-entrant guard.
+    #[cfg(target_os = "linux")]
+    pub fn with_checked_catalog<R>(
+        &self,
+        run: impl FnOnce(&CheckedLanguagePackCatalog<'_>) -> R,
+    ) -> Result<R, super::CatalogWriteError> {
+        use super::catalog_guard::{anchored_path, open_catalog, recheck_configured};
+        let guard = super::CatalogWriteGuard::try_lock(open_catalog(&self.packs_dir)?)?;
+        recheck_configured(&self.packs_dir, guard.directory())?;
+        let catalog = CheckedLanguagePackCatalog {
+            manager: Self::new(anchored_path(guard.directory())?),
+            _guard: &guard,
+        };
+        Ok(run(&catalog))
+    }
+
     /// Check the reviewed target and commit dependent preferences before
     /// removing it. On Linux both happen under the existing catalog write lock.
     pub fn remove_checked<E>(
@@ -173,18 +192,19 @@ impl LanguagePackManager {
             return Err(not_found());
         }
         #[cfg(target_os = "linux")]
-        let guard = super::CatalogWriteGuard::try_lock(
-            super::catalog_guard::open_catalog(&self.packs_dir).map_err(|e| Catalog(e.to_string()))?
-        ).map_err(|e| Catalog(e.to_string()))?;
-        #[cfg(target_os = "linux")]
-        super::catalog_guard::recheck_configured(&self.packs_dir, guard.directory())
+        return self.with_checked_catalog(|catalog| catalog.manager.remove_checked_in_place(code, check))
             .map_err(|e| Catalog(e.to_string()))?;
-        #[cfg(target_os = "linux")]
-        let anchor = super::catalog_guard::anchored_path(guard.directory())
-            .map_err(|e| Catalog(e.to_string()))?;
-        #[cfg(target_os = "linux")]
-        let packs_dir = anchor.as_path();
         #[cfg(not(target_os = "linux"))]
+        self.remove_checked_in_place(code, check)
+    }
+
+    fn remove_checked_in_place<E>(
+        &self,
+        code: &str,
+        check: impl FnOnce(&Self) -> Result<(), E>,
+    ) -> Result<(), CheckedRemovalError<E>> {
+        use CheckedRemovalError::Catalog;
+        let not_found = || Catalog(format!("language pack not found: {code}"));
         let packs_dir = self.packs_dir.as_path();
         let dir = packs_dir.join(code);
         let backup = packs_dir.join(format!("{code}.old.bak"));
@@ -196,12 +216,30 @@ impl LanguagePackManager {
         if !dir.exists() {
             return Err(not_found());
         }
-        check(&Self::new(packs_dir.to_path_buf())).map_err(CheckedRemovalError::Check)?;
+        check(self).map_err(CheckedRemovalError::Check)?;
         fs::remove_dir_all(&dir).map_err(|e| Catalog(format!("remove language pack: {e}")))?;
         if backup.exists() {
             let _ = fs::remove_dir_all(&backup);
         }
         Ok(())
+    }
+}
+
+/// Borrowed, read-only entry point for a mutation coordinated by an
+/// externally held catalog guard. No unlocked manager escapes the scope.
+#[cfg(target_os = "linux")]
+pub struct CheckedLanguagePackCatalog<'a> {
+    manager: LanguagePackManager,
+    _guard: &'a super::CatalogWriteGuard,
+}
+
+#[cfg(target_os = "linux")]
+impl CheckedLanguagePackCatalog<'_> {
+    pub fn read_messages(&self, code: &str) -> Result<LanguagePackMessages, String> {
+        validate_locale_code(code).map_err(|_| format!("language pack not found: {code}"))?;
+        super::catalog_guard::require_managed_dir(&self.manager.packs_dir.join(code))
+            .map_err(|error| error.to_string())?;
+        self.manager.read_messages(code)
     }
 }
 

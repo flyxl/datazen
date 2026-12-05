@@ -155,20 +155,49 @@ pub(crate) fn prepare_removal_settings(
 pub(crate) fn read_messages(
     profile: &Path, code: &str,
 ) -> Result<datazen_ui_api::LanguagePackMessages, Error> {
-    use datazen::language_packs::manifest::validate_locale_code;
-    validate_locale_code(code).map_err(|_| Error::InvalidInstalledPack)?;
-    if datazen_ui_api::BUILTIN_LOCALES.iter().any(|reserved| reserved.eq_ignore_ascii_case(code)) {
-        return Err(Error::InvalidInstalledPack);
-    }
+    verify_custom_locale_code(code)?;
     let root = profile.join("language-packs");
     if !fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
         return Err(Error::UnreadableDirectory);
     }
     let pack = LanguagePackManager::new(root).read_messages(code)
         .map_err(|_| Error::InvalidInstalledPack)?;
-    Ok(datazen_ui_api::LanguagePackMessages {
-        code: pack.code, label: pack.label, messages: pack.messages,
-    })
+    Ok(project_messages(pack))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn verify_custom_locale_code(code: &str) -> Result<(), Error> {
+    use datazen::language_packs::manifest::validate_locale_code;
+    validate_locale_code(code).map_err(|_| Error::InvalidInstalledPack)?;
+    if datazen_ui_api::BUILTIN_LOCALES.iter().any(|reserved| reserved.eq_ignore_ascii_case(code)) {
+        return Err(Error::InvalidInstalledPack);
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn project_messages(pack: datazen::language_packs::LanguagePackMessages) -> datazen_ui_api::LanguagePackMessages {
+    datazen_ui_api::LanguagePackMessages { code: pack.code, label: pack.label, messages: pack.messages }
+}
+
+/// Keep positive selection and its dependent settings edit inside the same
+/// checked Linux catalog scope as removal. A busy catalog is not retried.
+#[cfg(target_os = "linux")]
+pub(crate) fn with_selection_messages<T>(
+    profile: &Path,
+    code: &str,
+    select: impl FnOnce(datazen_ui_api::LanguagePackMessages) -> Result<T, String>,
+) -> Result<T, String> {
+    use datazen::language_packs::CatalogWriteError;
+    const BAD_PACK: &str = "The installed language could not be verified.";
+    verify_custom_locale_code(code).map_err(|_| BAD_PACK.to_owned())?;
+    LanguagePackManager::new(profile.join("language-packs")).with_checked_catalog(|catalog| {
+        let pack = catalog.read_messages(code).map_err(|_| BAD_PACK.to_owned())?;
+        select(project_messages(pack))
+    }).map_err(|error| match error {
+        CatalogWriteError::Busy => "The language pack catalog is busy.".to_owned(),
+        _ => BAD_PACK.to_owned(),
+    })?
 }
 
 #[cfg(test)]
