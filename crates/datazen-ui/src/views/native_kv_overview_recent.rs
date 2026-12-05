@@ -64,6 +64,9 @@ impl State {
         self.cancel();
         let (Some(db), KvReadKind::OverviewDetail { key }, Some(detail)) =
             (request.db_index, &request.kind, detail) else { return false };
+        if detail.ttl == -2 {
+            return false;
+        }
         let kind = match detail.key_type.as_str() {
             "none" | "" => return false,
             "string" => RedisKeyType::String,
@@ -474,6 +477,9 @@ mod tests {
         state.begin(&r);
         state.clear();
         state.finish(&r, Some(&detail()), now);
+        state.begin(&r);
+        let missing = KvDetail { ttl: -2, ..detail() };
+        assert!(!state.finish(&r, Some(&missing), now));
         visit(&mut state, 2, 0, "not\nallowed");
         visit(&mut state, 3, 0, &"中".repeat(350));
         assert!(state.entries.is_empty());
