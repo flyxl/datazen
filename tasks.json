@@ -12904,7 +12904,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": ""
+      "notes": "",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "settings-extension-contributions-light",
+          "scope": "Cloud Linux 浅色：对照固定 React Basic 实际注册的 Settings contribution，核对 Rune 已有表单/注册来源与真实持久化，不将所有已安装驱动当作贡献，不改 Extensions 管理或 Settings 左栏。"
+        }
+      }
     },
     {
       "id": "WIN.sync",
