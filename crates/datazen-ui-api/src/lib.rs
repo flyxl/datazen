@@ -2753,6 +2753,22 @@ pub struct NativeKvAllSearchDelivery {
 /// through [`DesktopAdapter::poll_jobs`], so the UI's frame loop never
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
+/// Immutable capability text for a Native driver settings contribution.
+/// It describes availability, not the current or default preference value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeDriverSettingsCapability {
+    pub label_key: &'static str,
+    pub status_key: &'static str,
+}
+
+/// One declared settings section for a driver admitted by this build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeDriverSettingsContribution {
+    pub driver_id: &'static str,
+    pub label: &'static str,
+    pub entries: &'static [NativeDriverSettingsCapability],
+}
+
 pub trait DesktopAdapter {
     /// Whether this standalone attachment can use the existing Redis scan
     /// commands in All mode. This does not admit or reserve a request.
@@ -3459,6 +3475,11 @@ pub trait DesktopAdapter {
         &self,
     ) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {
         Err(NativeMcpClientInventoryError::UnsupportedHost)
+    }
+
+    /// Read-only build capabilities; adapters without a catalog return none.
+    fn native_driver_settings_contributions(&self) -> Vec<NativeDriverSettingsContribution> {
+        Vec::new()
     }
 
     fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
