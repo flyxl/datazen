@@ -19,6 +19,8 @@ native-query-soft-wrap = ["datazen-ui/native-query-soft-wrap"]
 redis-e2e-fixture = ["datazen-driver-redis/e2e-fixture"]
 native-query-regex = ["dep:datazen-regex-worker", "dep:crossbeam-queue"]
 native-sql-formatter = ["dep:crossbeam-queue", "dep:datazen-sql-formatter"]
+# Private Linux-only retained read and one-shot UI acceptance protocol.
+native-retained-table-time-display = ["datazen/sqlite-retained-main", "datazen-driver-api/sqlite-retained-main", "datazen-driver-sqlite/test-retained-main-plan"]
 
 [dependencies]
 resvg = { version = "0.45", default-features = false }
@@ -58,7 +60,7 @@ datazen-driver-mysql = { workspace = true }
 datazen-driver-redis = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 sha2 = { workspace = true }

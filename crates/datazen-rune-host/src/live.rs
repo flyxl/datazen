@@ -81,6 +81,16 @@ mod native_kv_string_search;
 mod navigator_batch_export;
 #[path = "live/grid_export.rs"]
 mod grid_export;
+#[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+#[path = "live/retained_table_time_display.rs"]
+mod retained_table_time_display;
+#[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+use retained_table_time_display::{port as retained_time_display, Refusal as TimeDisplayReadRefusal};
+#[cfg(all(test, target_os = "linux", feature = "native-retained-table-time-display"))]
+#[path = "live/retained_table_time_display_fifo_tests.rs"]
+mod retained_table_time_display_fifo_tests;
+#[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+use datazen_ui_api::native_table_time_display as time_display_dto;
 #[path = "live/navigator_objects.rs"]
 mod navigator_objects;
 mod navigator_values;
@@ -193,7 +203,11 @@ enum HostJob {
         >,
     ),
     NavigatorBatchExport(navigator_batch_export::Work),
-    GridExport(grid_export::Work),
+    GridExport {
+        work: grid_export::Work,
+        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+        owner: datazen_ui_api::native_grid_export::Page,
+    },
     NavigatorObjects(
         datazen_ui_api::native_navigator_objects::Request,
         std::sync::mpsc::Sender<Result<datazen_ui_api::native_navigator_objects::Reply, String>>,
@@ -316,6 +330,10 @@ enum HostJob {
         filter: Option<ColumnFilter>,
         structured: Vec<datazen_ui_api::FilterCondition>,
     },
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    ReadRetainedTableTimeDisplay(time_display_dto::Candidate),
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    AcceptRetainedTableTimeDisplay(time_display_dto::Ack),
     /// One table's structure, four reads in one job (E1): the schema
     /// (columns, indexes, foreign keys) and the DDL, over the live session
     /// the worker owns.
@@ -505,6 +523,13 @@ enum HostAnswer {
         page: Result<NativeTablePage, String>,
     },
     /// One table's four-part structure (or its failure sentence) (E1).
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    RetainedTableTimeDisplay {
+        request: time_display_dto::Candidate,
+        result: Result<retained_time_display::Offer, TimeDisplayReadRefusal>,
+    },
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    RetainedTableTimeDisplayCommitted { ack: time_display_dto::Ack, committed: bool },
     BoundTable { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<NativeTablePage, String> },
     BoundStructure { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<TableStructure, String> },
     QueryCompletionColumns { serial: u64, target: datazen_ui_api::NativeStructureTarget, result: Result<Vec<String>, String> },
@@ -979,6 +1004,8 @@ pub struct LiveAdapter {
     /// cached in memory — reads are memory-speed, writes go through.
     settings: datazen::settings::application::SettingsService,
     settings_document: Arc<Mutex<serde_json::Value>>,
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    time_display: Arc<retained_time_display::Port>,
     #[cfg(all(
         feature = "native-query-regex",
         target_os = "linux",
@@ -1095,6 +1122,14 @@ impl LiveAdapter {
             })
             && anchor.is_current()
         {
+            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+            if let Some(authority) = crate::settings::time_display::authority::TimeDisplayAuthority::from_approved_profile(
+                &anchor, &self.data_dir,
+            ) {
+                if self.time_display.attach(authority) {
+                    self.time_display.observe();
+                }
+            }
             Some(StartupDiagnosticsPort::new(anchor))
         } else {
             None
@@ -1255,6 +1290,10 @@ impl LiveAdapter {
         let worker_data_dir = data_dir.to_path_buf();
         let saved_delete_supported = cfg!(unix) && file_repository.is_some();
         let connected_delete_owner = Arc::new(Mutex::new(None));
+        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+        let time_display = Arc::new(retained_time_display::Port::new(Arc::clone(&connected_delete_owner)));
+        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+        let worker_time_display = Arc::clone(&time_display);
         #[cfg(unix)]
         let worker_delete_owner = Arc::clone(&connected_delete_owner);
         #[cfg(unix)]
@@ -1302,7 +1341,7 @@ impl LiveAdapter {
                                     let _ = reply.send(Err(datazen_ui_api::native_legacy_snippets::Error::Unavailable));
                                     continue;
                                 }
-                                HostJob::GridExport(work) => {
+                                HostJob::GridExport { work, .. } => {
                                     work.unavailable();
                                     continue;
                                 }
@@ -1392,6 +1431,15 @@ impl LiveAdapter {
                                     generation,
                                     page: Err(format!("the job runtime did not start: {error}")),
                                 },
+                                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                                HostJob::ReadRetainedTableTimeDisplay(request) => HostAnswer::RetainedTableTimeDisplay {
+                                    request, result: Err(TimeDisplayReadRefusal::ReadFailed),
+                                },
+                                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                                HostJob::AcceptRetainedTableTimeDisplay(ack) => {
+                                    worker_time_display.finish(&ack);
+                                    HostAnswer::RetainedTableTimeDisplayCommitted { ack, committed: false }
+                                }
                                 HostJob::ReadBoundTable { generation, target, .. } => HostAnswer::BoundTable {
                                     generation, target, result: Err("The table worker could not start.".into()),
                                 },
@@ -1525,6 +1573,8 @@ impl LiveAdapter {
                 #[cfg(target_os = "linux")]
                 let mut combined_retention = crate::history::combined_retention_worker::Controller::default();
                 let mut grid_export_receipt = None;
+                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                let mut retained_time_read = retained_time_display::Worker::default();
                 let mut migration_jobs_lock = live_data_sync::jobs_lock(&worker_data_dir);
                 let migration_jobs_owner = migration_jobs_lock.as_mut().and_then(|lock| lock.try_write().ok());
                 let migration_jobs = migration_jobs_owner.as_ref().and_then(|_| {
@@ -1545,6 +1595,8 @@ impl LiveAdapter {
                     let attached_generation = worker_session.lock().ok()
                         .filter(|live| live.is_open()).map(|live| live.generation);
                     runtime.block_on(worker_transactions.prune(&worker_runtime, attached_generation));
+                    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                    retained_time_read.prune(&worker_time_display, &worker_session);
                     let answer = match job {
                         HostJob::EndEditorTransaction { tab, confirmation } => {
                             if let Some(request) = confirmation {
@@ -1644,8 +1696,15 @@ impl LiveAdapter {
                             let _ = reply.send(worker_snippets.run_legacy_request(request));
                             continue;
                         }
-                        HostJob::GridExport(work) => {
-                            runtime.block_on(work.run(&worker_session, grid_export_receipt.as_ref()));
+                        HostJob::GridExport {
+                            work,
+                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                            owner,
+                        } => {
+                            let receipt = grid_export_receipt.as_ref();
+                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                            let receipt = retained_time_read.receipt(&owner).or(receipt);
+                            runtime.block_on(work.run(&worker_session, receipt));
                             continue;
                         }
                         HostJob::NavigatorBatchExport(work) => {
@@ -1665,6 +1724,8 @@ impl LiveAdapter {
                             result: runtime.block_on(live_prompts::run(&worker_data_dir, &worker_registry, request)),
                         },
                         HostJob::CloseSql { request, reply } => {
+                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                            retained_time_read.clear();
                             let outcome = runtime.block_on(close_owned_sqlite(
                                 &worker_session, &worker_schemas, &request.owner,
                             ));
@@ -1734,6 +1795,8 @@ impl LiveAdapter {
                             HostAnswer::KvRead { request, result }
                         }
                         HostJob::OpenConnection { generation, id } => {
+                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                            retained_time_read.clear();
                             let id_for_answer = id.clone();
                             #[cfg(unix)]
                             let bound_config = worker_delete_repository.as_ref().and_then(|repo| repo
@@ -1841,6 +1904,12 @@ impl LiveAdapter {
                             generation, table, session, page, page_size, default_order, count_strategy,
                             sort, filter, structured,
                         } => {
+                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                            let mut observed_schema = None;
+                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                            let qualify_stock = page == 0
+                                && sort.is_none() && filter.is_none() && structured.is_empty()
+                                && opened_profile.is_some() && worker_time_display.authority().is_some();
                             let page_result = if session.allows(&worker_session) {
                                 runtime.block_on(read_table(
                                     &worker_session,
@@ -1856,17 +1925,45 @@ impl LiveAdapter {
                                     filter,
                                     structured,
                                     None,
+                                    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                                    qualify_stock.then_some(&mut observed_schema),
                                 ))
                             } else {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
+                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                            retained_time_read.note_stock(
+                                opened_profile.as_ref(), observed_schema, page_result.as_ref().ok(),
+                                generation, (default_order, count_strategy),
+                            );
                             HostAnswer::TablePage { generation, page: page_result }
                         }
+                        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                        HostJob::ReadRetainedTableTimeDisplay(request) => {
+                            let result = runtime.block_on(retained_time_read.read(
+                                &worker_time_display, &worker_session, worker_delete_repository.as_deref(),
+                                opened_profile.as_ref(), &request, &worker_settings,
+                            ));
+                            HostAnswer::RetainedTableTimeDisplay { request, result }
+                        }
+                        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                        HostJob::AcceptRetainedTableTimeDisplay(ack) => {
+                            let committed = retained_time_read.promote(
+                                &worker_time_display, &worker_session, worker_delete_repository.as_deref(),
+                                opened_profile.as_ref(), &ack, &worker_settings,
+                            );
+                            HostAnswer::RetainedTableTimeDisplayCommitted { ack, committed }
+                        }
                         HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter, value_search } => {
+                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                            retained_time_read.clear();
                             let result = if session.allows(&worker_session) {
                                 runtime.block_on(read_table(&worker_session, &worker_schemas,
                                     &mut grid_export_receipt, generation, session, &target.table,
-                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, vec![], value_search))
+                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, vec![], value_search,
+                                    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                                    None,
+                                ))
                             } else {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
@@ -2312,6 +2409,8 @@ impl LiveAdapter {
             runtime,
             settings,
             settings_document,
+            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+            time_display,
             #[cfg(feature = "native-sql-formatter")]
             native_sql_formatter,
             #[cfg(feature = "native-sql-formatter")]
@@ -3157,6 +3256,8 @@ async fn read_table(
     filter: Option<ColumnFilter>,
     structured: Vec<datazen_ui_api::FilterCondition>,
     value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate>,
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    observed_schema: Option<&mut Option<datazen_driver_api::TableSchema>>,
 ) -> Result<NativeTablePage, String> {
     let (driver, handle, target, connection, read_only, session_generation) = {
         let session = session.lock().expect("the live session lock");
@@ -3267,6 +3368,10 @@ async fn read_table(
         .get_table_schema(&handle, table, &target.database, target.schema.as_deref())
         .await
     {
+        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+        if let Some(observed) = observed_schema {
+            *observed = Some(schema.clone());
+        }
         schemas
             .lock()
             .expect("the schema lock")
@@ -5594,14 +5699,46 @@ impl DesktopAdapter for LiveAdapter {
         self.connection_share_export.poll()
     }
 
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    fn native_table_time_display_context(&self) -> Option<time_display_dto::Context> {
+        self.time_display.context(&self.session)
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    fn begin_native_table_time_display(&mut self, request: time_display_dto::Candidate) -> bool {
+        let Ok(jobs) = self.jobs.get_mut() else { return false };
+        self.time_display.begin(&self.session, request, |request| {
+            jobs.send(HostJob::ReadRetainedTableTimeDisplay(request)).is_ok()
+        })
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    fn accept_native_table_time_display(&mut self, ack: time_display_dto::Ack) -> bool {
+        let Ok(jobs) = self.jobs.get_mut() else { return false };
+        self.time_display.accept(&self.session, ack, |ack| {
+            jobs.send(HostJob::AcceptRetainedTableTimeDisplay(ack)).is_ok()
+        })
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    fn retire_native_table_time_display(&mut self, request: &time_display_dto::Candidate) {
+        self.time_display.retire(request);
+    }
+
     fn supports_native_grid_export(&self) -> bool { true }
 
     fn begin_native_grid_export(&mut self, request: datazen_ui_api::native_grid_export::Request)
         -> Result<datazen_ui_api::native_batch_export::Job, String>
     {
+        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+        let owner = request.page.clone();
         let (work, job) = grid_export::Work::new(request);
         self.jobs.get_mut().map_err(|_| grid_export::UNAVAILABLE.to_owned())?
-            .send(HostJob::GridExport(work)).map_err(|_| grid_export::UNAVAILABLE.to_owned())?;
+            .send(HostJob::GridExport {
+                work,
+                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                owner,
+            }).map_err(|_| grid_export::UNAVAILABLE.to_owned())?;
         Ok(job)
     }
 
@@ -6792,6 +6929,14 @@ impl DesktopAdapter for LiveAdapter {
                 }
             }
         };
+        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+        {
+            // No additional SQL or synchronization on the stock worker: just
+            // retire a concurrent opt-in offer before any replacement read.
+            if let HostJob::ReadTable { generation, .. } | HostJob::ReadBoundTable { generation, .. } = &job {
+                self.time_display.retire_through(*generation);
+            }
+        }
         self.jobs.lock().expect("the job channel").send(job).is_ok()
     }
 
@@ -6906,6 +7051,16 @@ impl DesktopAdapter for LiveAdapter {
                 }
                 HostAnswer::TablePage { generation, page } => {
                     deliveries.push(AdapterDelivery::NativeTablePage { generation, page });
+                }
+                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                HostAnswer::RetainedTableTimeDisplay { request, result } => {
+                    let generation = request.owner.read_generation;
+                    let (page, proof) = self.time_display.offer(&self.session, &request, result);
+                    deliveries.push(AdapterDelivery::NativeTableTimeDisplay { generation, page, proof });
+                }
+                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                HostAnswer::RetainedTableTimeDisplayCommitted { ack, committed } => {
+                    deliveries.push(AdapterDelivery::NativeTableTimeDisplayCommitted { ack, committed });
                 }
                 HostAnswer::BoundTable {
                     generation,
@@ -7070,6 +7225,52 @@ impl DesktopAdapter for LiveAdapter {
     fn invalidate_native_startup_diagnostics(&mut self) {
         if let Some(port) = self.startup_diagnostics.as_mut() {
             port.invalidate();
+        }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    fn read_native_time_display_settings(&self) -> Option<time_display_dto::SettingsView> {
+        let authority = self.time_display.authority()?;
+        Some(match authority.cached_settings() {
+            Ok(enabled) => time_display_dto::SettingsView::Writable { enabled },
+            Err(_) => time_display_dto::SettingsView::Refused,
+        })
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    fn refresh_native_time_display_settings(&mut self) -> Option<time_display_dto::SettingsView> {
+        self.time_display.observe();
+        self.read_native_time_display_settings()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    fn begin_native_time_display_settings_review(&mut self)
+        -> Result<time_display_dto::SettingsReview, time_display_dto::SettingsWriteError>
+    {
+        let authority = self.time_display.authority().ok_or(time_display_dto::SettingsWriteError::Unsupported)?;
+        let review = authority.begin_review().map_err(retained_time_display::settings_error)?;
+        Ok(time_display_dto::SettingsReview {
+            revision: time_display_dto::SettingsRevision::new(review.revision),
+            enabled: review.enabled,
+        })
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    fn write_native_time_display_settings(
+        &mut self, expected: time_display_dto::SettingsRevision, enabled: bool,
+    ) -> Result<time_display_dto::SettingsSave, time_display_dto::SettingsWriteError> {
+        use crate::settings::time_display::authority::SaveOutcome;
+        let authority = self.time_display.authority().ok_or(time_display_dto::SettingsWriteError::Unsupported)?;
+        match authority.save(expected.get(), enabled).map_err(retained_time_display::settings_error)? {
+            SaveOutcome::Saved { enabled } => Ok(time_display_dto::SettingsSave::Saved { enabled }),
+            SaveOutcome::Unchanged { enabled } => Ok(time_display_dto::SettingsSave::Unchanged { enabled }),
+        }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    fn retire_native_time_display_settings_review(&mut self, expected: time_display_dto::SettingsRevision) {
+        if let Some(authority) = self.time_display.authority() {
+            authority.retire_review(expected.get());
         }
     }
 
