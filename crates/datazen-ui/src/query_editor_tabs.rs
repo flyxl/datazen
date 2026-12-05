@@ -10,6 +10,8 @@ use rune::Tx;
 use crate::{state_def::AppState, types::Section, sql_editor::SqlEditor};
 
 pub(crate) mod execution_ask;
+#[allow(dead_code)] // Prerequisite only; there are intentionally no production callers.
+mod largest_target;
 pub(crate) mod execution_review;
 
 type EditorScroll = Rc<Cell<[f32; 2]>>;
