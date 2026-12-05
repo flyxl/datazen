@@ -120,6 +120,13 @@ impl AppState {
         self.settings_content.close_select();
         crate::views::retire_language_pack_preview(self);
         let section = parse_settings_section(section);
+        self.settings_content.pool_default_route =
+            if section == "dataBrowsing" {
+                self.desktop.read_native_new_profile_pool_default()
+            } else {
+                Ok(None)
+            };
+
         if section == "ai" {
             self.refresh_native_ai_profiles();
         } else {

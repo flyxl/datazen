@@ -474,6 +474,7 @@ pub struct SettingsContentState {
     /// — controlled; [`sync_edits_from_mirror`] reseeds it).
     pub pool_size_edit: TextEdit,
     pub(crate) pool_default_at_open: Option<u32>,
+    pub(crate) pool_default_route: Result<Option<u32>, String>,
     /// The editor font family input.
     pub font_family_edit: TextEdit,
     /// The log path input.
@@ -511,6 +512,7 @@ impl Default for SettingsContentState {
             open_contribution_select: None,
             pool_size_edit: TextEdit::default(),
             pool_default_at_open: None,
+            pool_default_route: Ok(None),
             font_family_edit: TextEdit::default(),
             log_path_edit: TextEdit::default(),
             keymap_edits: KEYMAP_ACTIONS

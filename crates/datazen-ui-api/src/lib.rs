@@ -3632,8 +3632,8 @@ pub trait DesktopAdapter {
     }
 
     /// Initial limit only for future Native PostgreSQL/MySQL profile creation.
-    fn read_native_new_profile_pool_default(&self) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    fn read_native_new_profile_pool_default(&self) -> Result<Option<u32>, String> {
+        Ok(None)
     }
 
     /// Save an explicit default if the value observed on editor open is current.
