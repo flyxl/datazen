@@ -98,13 +98,20 @@ pub(crate) fn trigger<S: 'static>(
 
 /// Shared ordered menu content. The live adapter supplies literal saved names
 /// rather than treating arbitrary user text as translation keys.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SnippetMenuPresentation {
+    Inline,
+    AnchoredPopup,
+}
+
 pub(crate) fn menu<S: 'static>(
-    vm: &SnippetMenuButtonVm, literal_label: impl Fn(&str) -> Option<String>, show_prefix: bool,
+    vm: &SnippetMenuButtonVm, literal_label: impl Fn(&str) -> Option<String>, presentation: SnippetMenuPresentation,
     on_action: Option<TxActionFn<S>>, dark: bool,
 ) -> El {
     let k = kit(dark);
     let mut menu = col().key("snippet-menu").role("menu").label(t(LABEL_KEY)).gap(2.0);
-    if !show_prefix {
+    let anchored = presentation == SnippetMenuPresentation::AnchoredPopup;
+    if anchored {
         menu = menu.focus_group().w_full().min_h(0.0).shrink().px(2.0).py(4.0).scroll(rune::ScrollSpec { stick_bottom: false });
     }
     for item in vm.menu_items() {
@@ -112,16 +119,20 @@ pub(crate) fn menu<S: 'static>(
         let description = literal_label(&id).unwrap_or_else(|| t(&item.description_key).to_owned());
         let mut label = text(description.clone()).key(format!("snippet-{id}-label"))
             .font(k.ty.text_small).color(k.c.text_base);
-        if !show_prefix {
+        if anchored {
             label = label.min_w(0.0).truncate();
+            if !item.prefix.is_empty() {
+                label = label.grow(1.0);
+            }
         }
         let mut row_el = row().key(format!("snippet-{id}"))
             .role("menuitem").focusable(true).label(description).gap(8.0)
             .center_y().child(label);
-        if show_prefix {
+        if !anchored || !item.prefix.is_empty() {
             row_el = row_el.child(text(item.prefix).key(format!("snippet-{id}-shortcut"))
                 .font(k.ty.mono).color(k.c.text_muted));
-        } else {
+        }
+        if anchored {
             row_el = row_el.w_full().h(32.0).shrink().px(8.0).radius(4.0)
                 .hover(k.c.layer_02).focus_highlight(k.c.layer_02);
         }
@@ -145,7 +156,7 @@ pub fn build<S: 'static>(vm: &SnippetMenuButtonVm, on_action: Option<ActionFn<S>
     let mut root = col().key("snippet-menu-button").gap(4.0)
         .child(trigger(vm, TRIGGER_KEY, tx_action.clone(), dark));
     if vm.open {
-        root = root.child(menu(vm, |_| None, true, tx_action, dark));
+        root = root.child(menu(vm, |_| None, SnippetMenuPresentation::Inline, tx_action, dark));
     }
     root
 }
