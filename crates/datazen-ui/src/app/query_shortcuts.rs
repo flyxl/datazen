@@ -166,8 +166,7 @@ impl AppState {
         let tab = self.tabs.selected()?;
         let id = tab.id;
         if tab.kind != TabKind::Query
-            || self.query_editor_tabs.active != Some(id)
-            || !self.query_editor_matches_connection()
+            || !self.query_editor_viewport().is_some_and(|owner| owner.owns_current_query(self))
             || !self.has_query_shortcut_context()
             || self.connection_dialog_open || self.import_dialog_open
             || self.running_close_request.is_some() || self.query_database_picker_tab.is_some()
