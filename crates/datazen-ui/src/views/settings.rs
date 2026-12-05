@@ -21,6 +21,8 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 // The windows/settings/ai subtree port (T015: AiContextSettings). One mod
 // line per ported React file; the ai/ directory mirrors the React layout.
 pub mod ai;
+#[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+mod view_locale;
 #[cfg(test)]
 mod view_locale_test;
 // T172: the AI settings section shell (context dir, models block,
@@ -224,6 +226,21 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
         }
     }
     if active == "general" {
+        #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))]
+        let active_pack = state.desktop.native_active_custom_language();
+        #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))]
+        let shell = {
+            let witness = view_locale::ViewLocale {
+                builtin: state.builtin_language(),
+                verified: view_locale::match_catalog_entry(
+                    active_pack.as_deref(),
+                    state.installed_language_packs.as_ref(),
+                ),
+            };
+            installed_language_packs_live::mount_reviews(state, dark, layer, witness);
+            shell.with_locale_witness(witness)
+        };
+        #[cfg(not(all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
         installed_language_packs_live::mount_reviews(state, dark, layer);
         shell
             .builtin_language(state.builtin_language())

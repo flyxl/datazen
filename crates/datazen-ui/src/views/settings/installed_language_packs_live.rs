@@ -170,8 +170,16 @@ pub(crate) fn retire_preview(state: &mut AppState) {
     state.language_pack_preview = Default::default();
 }
 
-pub(super) fn mount_reviews(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+pub(super) fn mount_reviews(
+    state: &AppState,
+    dark: bool,
+    layer: &mut Vec<El>,
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))] witness: super::view_locale::ViewLocale<'_>,
+) {
     remove::mount(state, dark, layer);
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))]
+    install::mount(state, dark, layer, witness);
+    #[cfg(not(all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
     install::mount(state, dark, layer);
 }
 

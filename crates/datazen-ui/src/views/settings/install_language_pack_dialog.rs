@@ -173,8 +173,8 @@ impl InstallLanguagePackDialogState {
 pub struct InstallLanguagePackDialog<'a, S: 'static> {
     state: &'a InstallLanguagePackDialogState,
     open: bool,
-    #[cfg(test)]
-    test_locale: Option<super::view_locale_test::ViewLocale<'a>>,
+    #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+    locale_witness: Option<super::view_locale::ViewLocale<'a>>,
     on_close: Option<Action<S>>,
     on_pick: Option<Action<S>>,
     on_back: Option<Action<S>>,
@@ -205,14 +205,14 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
     pub fn new(state: &'a InstallLanguagePackDialogState, open: bool) -> Self {
         Self {
             state, open, on_close: None, on_pick: None, on_back: None, on_install: None,
-            #[cfg(test)]
-            test_locale: None,
+            #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+            locale_witness: None,
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn with_test_locale(mut self, locale: super::view_locale_test::ViewLocale<'a>) -> Self {
-        self.test_locale = Some(locale);
+    #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+    pub(super) fn with_locale_witness(mut self, locale: super::view_locale::ViewLocale<'a>) -> Self {
+        self.locale_witness = Some(locale);
         self
     }
 
@@ -359,8 +359,8 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
                 label, ButtonVariant::Submit, !can_install, self.on_install));
         } else {
             let cancel_label = t("common.cancel");
-            #[cfg(test)]
-            let cancel_label = self.test_locale.as_ref().map_or(cancel_label, |locale| locale.label("common.cancel"));
+            #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+            let cancel_label = self.locale_witness.as_ref().map_or(cancel_label, |locale| locale.label("common.cancel"));
             dialog = dialog.footer(control(k, "install-language-pack-cancel",
                 cancel_label, ButtonVariant::GhostMuted, state.inspecting, self.on_close.clone()));
         }

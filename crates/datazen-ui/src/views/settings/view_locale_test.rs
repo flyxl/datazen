@@ -1,45 +1,7 @@
-//! Test-only proof of a view-owned installed locale. Production builders have
-//! no opt-in, and this layer never selects a pack or writes preferences.
+//! Test the real scoped render callsites with isolated immutable snapshots.
 
 use datazen_ui_api::{BuiltinLanguage, LanguagePackMessages};
-
-/// Borrow an immutable snapshot from one render owner. The caller of a
-/// production equivalent must supply its own host-verified committed pack;
-/// this test seam receives fixture snapshots only and never reads a ZIP.
-#[derive(Clone, Copy)]
-pub(super) struct ViewLocale<'a> {
-    builtin: BuiltinLanguage,
-    verified: Option<&'a LanguagePackMessages>,
-}
-
-impl ViewLocale<'_> {
-    pub(super) fn label<'a>(&'a self, key: &'a str) -> &'a str {
-        // The exact opt-in surface is only three unparameterized plain labels.
-        // Never hand an external dictionary control of review/confirm/warnings.
-        let allowed = matches!(key, "settings.general" | "settings.language" | "common.cancel");
-        if allowed {
-            if let Some(pack) = self.verified.filter(|pack| {
-                !pack.code.is_empty() && !datazen_ui_api::BUILTIN_LOCALES
-                    .iter().any(|code| code.eq_ignore_ascii_case(&pack.code))
-            }) {
-                if let Some(value) = pack.messages.get(key).filter(|value| plain_label(value)) {
-                    return value;
-                }
-            }
-        }
-        crate::i18n::with_language(self.builtin, || crate::i18n::t(key))
-    }
-}
-
-fn plain_label(value: &str) -> bool {
-    !value.trim().is_empty() && value.len() <= 256
-        && !value.chars().any(|ch| {
-            // This allowlist contains no parameterized label; avoid treating
-            // undeclared tokens or malformed tokens as translator-provided text.
-            matches!(ch, '{' | '}' | '\u{061c}' | '\u{200e}' | '\u{200f}'
-                | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') || ch.is_control()
-        })
-}
+use super::view_locale::ViewLocale;
 
 use std::sync::Arc;
 use rune::{col, Cx, El, Env, Runtime};
@@ -59,6 +21,31 @@ fn sample() -> LanguagePackMessages {
             ("common.cancel", "キャンセル"),
         ].into_iter().map(|(key, text)| (key.into(), text.into())).collect(),
     }
+}
+
+#[test]
+fn opt_in_locale_requires_matching_verified_inventory() {
+    use datazen_ui_api::{NativeInstalledLanguagePack, NativeInstalledLanguagePacksError};
+    use super::view_locale::match_catalog_entry;
+
+    let pack = sample();
+    let row = NativeInstalledLanguagePack {
+        code: pack.code.clone(),
+        label: pack.label.clone(),
+        version: "1.0.0".into(),
+        message_count: 3,
+        author: None,
+        removal_revision: None,
+    };
+    let found = Ok(vec![row.clone()]);
+    assert!(std::ptr::eq(match_catalog_entry(Some(&pack), Some(&found)).unwrap(), &pack));
+    assert!(match_catalog_entry(None, Some(&found)).is_none());
+    assert!(match_catalog_entry(Some(&pack), None).is_none());
+    assert!(match_catalog_entry(Some(&pack), Some(&Ok(vec![]))).is_none());
+    assert!(match_catalog_entry(Some(&pack), Some(&Err(NativeInstalledLanguagePacksError::Unsupported))).is_none());
+    let mut mismatched = row;
+    mismatched.label = "different".into();
+    assert!(match_catalog_entry(Some(&pack), Some(&Ok(vec![mismatched]))).is_none());
 }
 
 #[test]
@@ -107,13 +94,13 @@ fn scene_view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
             // The real Dialog builder declines to mount without a close
             // handler. Use the same dismissible path as the stock dialog.
             InstallLanguagePackDialog::<Scene>::new(&s.dialog, true)
-                .with_test_locale(local)
+                .with_locale_witness(local)
                 .on_close(|state: &mut Scene| state.open = false)
                 .build(false, &mut layers);
             col().w_full().h_full().children(layers)
         } else {
             SettingsContent::<Scene>::new(&s.settings, false, false)
-                .builtin_language(s.builtin).with_test_locale(local).build()
+                .builtin_language(s.builtin).with_locale_witness(local).build()
         }
     })
 }

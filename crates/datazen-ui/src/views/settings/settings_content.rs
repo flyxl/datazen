@@ -234,8 +234,8 @@ pub struct SettingsContent<'a, S: 'static> {
     // The native host can supply its wired body while retaining the shared navigation.
     host_body: Option<El>,
     builtin_language: Option<datazen_ui_api::BuiltinLanguage>,
-    #[cfg(test)]
-    test_locale: Option<super::view_locale_test::ViewLocale<'a>>,
+    #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+    locale_witness: Option<super::view_locale::ViewLocale<'a>>,
     general_footer: Option<El>,
     // the child section slots
     language_packs_card: Option<El>,
@@ -294,8 +294,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             contributions: Vec::new(),
             host_body: None,
             builtin_language: None,
-            #[cfg(test)]
-            test_locale: None,
+            #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+            locale_witness: None,
             general_footer: None,
             language_packs_card: None,
             update_section: None,
@@ -332,9 +332,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn with_test_locale(mut self, locale: super::view_locale_test::ViewLocale<'a>) -> Self {
-        self.test_locale = Some(locale);
+    #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+    pub(super) fn with_locale_witness(mut self, locale: super::view_locale::ViewLocale<'a>) -> Self {
+        self.locale_witness = Some(locale);
         self
     }
 
@@ -847,8 +847,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     ) -> El {
         let general_title = t("settings.general");
         let language_label = t("settings.language");
-        #[cfg(test)]
-        let (general_title, language_label) = self.test_locale.as_ref().map_or(
+        #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+        let (general_title, language_label) = self.locale_witness.as_ref().map_or(
             (general_title, language_label),
             |locale| (locale.label("settings.general"), locale.label("settings.language")),
         );
