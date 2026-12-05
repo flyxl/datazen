@@ -67,6 +67,15 @@ pub(crate) fn available(state: &AppState) -> bool {
     eligible(state).is_some()
 }
 
+/// Whether a Space hint is valid *when this grid receives keyboard focus*.
+/// This is deliberately independent of the old focus stamp: only the key
+/// event can prove current Rune focus, keyboard modality and key modifiers.
+pub(crate) fn can_hint_space_when_focused(state: &AppState) -> bool {
+    eligible(state).is_some()
+        && state.grid.detail_row_owner().is_some()
+        && state.table_detail.serial != u64::MAX
+}
+
 pub(crate) fn is_open(state: &AppState) -> bool {
     state.table_detail.lease.is_some() && state.table_detail.lease == eligible(state)
 }
@@ -618,3 +627,63 @@ fn binary_feedback(_: &AppState, _: &quick_look::Live<'_>) -> Option<&'static st
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn request_binary_save(_: &mut AppState, _: Ticket, _: &mut Tx) {}
+
+#[cfg(test)]
+mod space_hint_tests {
+    use super::*;
+    use crate::types::{Section, TableView};
+    use datazen_ui_api::{
+        Catalog, ConnectionProfile, DatabaseNode, NativeCellCopyKind, NativeTablePage,
+        NativeTableRowCount, SchemaNode, TabKind, TablePage,
+    };
+
+    #[test]
+    fn space_hint_needs_live_detail_owner_and_one_selected_row_not_focus_memory() {
+        let mut state = AppState::default();
+        state.active = Section::Workspace;
+        state.table_view = TableView::Data;
+        state.desktop_connection = Some("fixture".into());
+        state.navigator_value_search_session_generation = Some(10);
+        state.desktop_connections = Some(vec![ConnectionProfile {
+            id: "fixture".into(), name: "Fixture".into(), engine: "sqlite".into(), host: None,
+        }]);
+        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode {
+            name: "db".into(), schemas: vec![SchemaNode {
+                name: "schema".into(), tables: vec!["a".into()], views: vec![],
+            }],
+        }] });
+        state.tabs.open(TabKind::Table, "a").unwrap();
+        state.grid.load_native_table_page(&NativeTablePage {
+            page: TablePage {
+                table: "a".into(), columns: vec!["name".into()],
+                rows: vec![vec!["one".into()], vec!["two".into()]],
+                page: 0, page_size: 25, total_rows: 2, sort: None, filter: None,
+                primary_key: vec![], read_only: Some("read-only fixture".into()),
+            },
+            applied_plan: None,
+            cell_copy_kinds: vec![vec![NativeCellCopyKind::Text], vec![NativeCellCopyKind::Text]],
+            column_types: vec![],
+            row_count: NativeTableRowCount::Exact(2),
+            bounded_offset: false,
+        });
+
+        assert!(available(&state));
+        assert!(!can_hint_space_when_focused(&state));
+        state.grid.select(0, 0);
+        assert!(state.table_detail.grid_focus.is_none());
+        assert!(can_hint_space_when_focused(&state));
+        state.grid.click_cell(1, 0, true);
+        assert!(!can_hint_space_when_focused(&state));
+        state.grid.select(1, 0);
+        assert!(can_hint_space_when_focused(&state));
+
+        state.table_loading = Some(42);
+        assert!(!can_hint_space_when_focused(&state));
+        state.table_loading = None;
+        state.table_detail.serial = u64::MAX;
+        assert!(!can_hint_space_when_focused(&state));
+        state.table_detail.serial = 0;
+        state.tabs.open(TabKind::Query, "Query").unwrap();
+        assert!(!can_hint_space_when_focused(&state));
+    }
+}
