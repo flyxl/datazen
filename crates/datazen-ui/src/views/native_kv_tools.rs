@@ -1,5 +1,5 @@
 //! Redis utility views; all network activity stays in typed host jobs.
-use super::{control, AppState, KvTool, KvWorkbench, TextEdit, TextField};
+use super::{control, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
 use datazen_ui_api::native_kv::RedisValueCodec;
 use rune::{col, row, text, tok::Theme, El};
 
@@ -39,8 +39,6 @@ pub(super) struct DatabaseToolState {
     stream_entry: TextEdit,
     codec: RedisValueCodec,
     export_keys: std::collections::BTreeSet<String>,
-    delete_review: Option<Vec<String>>,
-    delete_confirmation: TextEdit,
     key_input: TextEdit,
     search: TextEdit,
     value_input: TextEdit,
@@ -65,12 +63,52 @@ pub(super) struct ToolPanel {
     stream_entry: TextEdit,
     codec: RedisValueCodec,
     export_keys: std::collections::BTreeSet<String>,
-    delete_review: Option<Vec<String>>,
+    delete_review: Option<DeleteReview>,
+    delete_review_sequence: u64,
     delete_confirmation: TextEdit,
     message: TextEdit,
     key_input: TextEdit,
     search: TextEdit,
     value_input: TextEdit,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct DeleteScope {
+    route: DatabaseToolRoute,
+    db: u32,
+    scan_epoch: u64,
+    mode_epoch: u64,
+    keys: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct DeleteReview {
+    id: u64,
+    scope: DeleteScope,
+}
+
+fn delete_scope(vm: &KvWorkbench) -> Option<DeleteScope> {
+    if !vm.lease_confirmed || !vm.writable || vm.tools.section != Section::All
+        || vm.tools.request.is_some() || vm.pending_picker.is_some()
+        || vm.pane.scan_request.is_some() || !(2..=128).contains(&vm.tools.export_keys.len())
+    {
+        return None;
+    }
+    let db = vm.pane.db_index.filter(|db| vm.databases.contains(db))?;
+    Some(DeleteScope {
+        route: vm.database_tool_route()?,
+        db,
+        scan_epoch: vm.pane.mark_scan_epoch,
+        mode_epoch: vm.string_search.review_mode_epoch()?,
+        keys: vm.tools.export_keys.iter().cloned().collect(),
+    })
+}
+
+fn current_delete_scope(s: &AppState, expected: &DeleteScope) -> bool {
+    s.active == crate::types::Section::Workspace && s.connect_loading.is_none()
+        && s.desktop_connection.as_deref() == Some(expected.route.connection.as_str())
+        && s.navigator_value_search_session_generation == Some(expected.route.generation)
+        && s.native_kv.as_ref().and_then(delete_scope).as_ref() == Some(expected)
 }
 
 impl ToolPanel {
@@ -86,8 +124,7 @@ impl ToolPanel {
         swap(&mut self.stream_entry, &mut pane.stream_entry);
         swap(&mut self.codec, &mut pane.codec);
         swap(&mut self.export_keys, &mut pane.export_keys);
-        swap(&mut self.delete_review, &mut pane.delete_review);
-        swap(&mut self.delete_confirmation, &mut pane.delete_confirmation);
+        self.retire_delete_review();
         swap(&mut self.key_input, &mut pane.key_input);
         swap(&mut self.search, &mut pane.search);
         swap(&mut self.value_input, &mut pane.value_input);
@@ -137,8 +174,29 @@ impl ToolPanel {
 
     pub(super) fn clear_marked(&mut self) {
         self.export_keys.clear();
+        self.retire_delete_review();
+    }
+
+    pub(super) fn retire_delete_review(&mut self) {
         self.delete_review = None;
         self.delete_confirmation = TextEdit::new("");
+    }
+
+    fn start_delete_review(&mut self, scope: DeleteScope) {
+        self.retire_delete_review();
+        self.delete_review_sequence = self.delete_review_sequence.wrapping_add(1);
+        self.delete_review = Some(DeleteReview { id: self.delete_review_sequence, scope });
+    }
+
+    fn take_delete_review(&mut self, expected: &DeleteReview) -> Option<KvTool> {
+        if self.delete_review.as_ref() != Some(expected)
+            || self.delete_confirmation.text != format!("DELETE {}", expected.scope.keys.len())
+        {
+            return None;
+        }
+        let ticket = self.delete_review.take()?;
+        let confirmation = std::mem::replace(&mut self.delete_confirmation, TextEdit::new("")).text;
+        Some(KvTool::DeleteMarked { keys: ticket.scope.keys, confirmation })
     }
 
     fn recall(&mut self, older: bool) {
@@ -730,8 +788,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                 )
                 .on_press(move |s: &mut AppState| {
                     if let Some(vm) = s.native_kv.as_mut() {
-                        vm.tools.delete_review = None;
-                        vm.tools.delete_confirmation = TextEdit::new("");
+                        vm.tools.retire_delete_review();
                         if !vm.tools.export_keys.remove(&key) && vm.tools.export_keys.len() < 128 {
                             vm.tools.export_keys.insert(key.clone());
                         }
@@ -792,79 +849,67 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         .child(zip)
         .children(super::zip_pattern::view(state, field_width(224.0), theme, dark));
     let mut review = col();
-    if state.writable && panel.export_keys.len() > 1 {
-        if let Some(keys) = panel.delete_review.as_ref() {
-            let confirmation = format!("DELETE {}", keys.len());
+    if let Some(scope) = delete_scope(state) {
+        if let Some(ticket) = panel.delete_review.as_ref().filter(|ticket| ticket.scope == scope) {
             let label = format!(
-                "To delete these keys from DB {}, type {confirmation}.",
-                state.db_index.unwrap_or(0)
+                "To delete these keys from DB {}, type DELETE {}.",
+                ticket.scope.db, ticket.scope.keys.len(),
             );
-            let names = keys
-                .iter()
-                .map(|k| format!("{k:?}"))
-                .collect::<Vec<_>>()
-                .join("\n");
+            let names = ticket.scope.keys.iter().map(|key| format!("{key:?}"))
+                .collect::<Vec<_>>().join("\n");
+            let field_ticket = ticket.clone();
+            let submit_ticket = ticket.clone();
+            let cancel_ticket = ticket.clone();
             review = review
                 .child(text(label).color(theme.text))
-                .child(
-                    col()
-                        .h(80.0)
-                        .scroll_xy()
-                        .child(text(names).key("native-kv-delete-preview")),
-                )
-                .child(
-                    row()
-                        .gap(5.0)
-                        .flex_wrap()
-                        .child(
-                            TextField::new("native-kv-delete-confirm", &panel.delete_confirmation)
-                                .height(28.0)
-                                .width(field_width(170.0))
-                                .on_edit(|s: &mut AppState| {
-                                    s.native_kv
-                                        .as_mut()
-                                        .map(|vm| &mut vm.tools.delete_confirmation)
-                                        .unwrap_or(&mut s.native_kv_unused_input)
+                .child(col().h(80.0).scroll_xy()
+                    .child(text(names).key("native-kv-delete-preview")))
+                .child(row().gap(5.0).flex_wrap()
+                    .child(TextField::new("native-kv-delete-confirm", &panel.delete_confirmation)
+                        .height(28.0).width(field_width(170.0))
+                        .on_edit(move |s: &mut AppState| {
+                            if current_delete_scope(s, &field_ticket.scope)
+                                && s.native_kv.as_ref().is_some_and(|vm| {
+                                    vm.tools.delete_review.as_ref() == Some(&field_ticket)
                                 })
-                                .build(dark),
-                        )
-                        .child(
-                            control("native-kv-delete-marked", "Delete reviewed keys", theme)
-                                .on_press(|s: &mut AppState| {
-                                    let Some(p) = s.native_kv.as_ref().map(|vm| &vm.tools) else {
-                                        return;
-                                    };
-                                    if let Some(keys) = p.delete_review.clone() {
-                                        let confirmation = p.delete_confirmation.text.clone();
-                                        s.kv_tool(KvTool::DeleteMarked { keys, confirmation });
-                                    }
-                                }),
-                        )
-                        .child(
-                            control("native-kv-cancel-marked", "Cancel", theme).on_press(
-                                |s: &mut AppState| {
-                                    if let Some(vm) = s.native_kv.as_mut() {
-                                        vm.tools.delete_review = None;
-                                        vm.tools.delete_confirmation = TextEdit::new("");
-                                    }
-                                },
-                            ),
-                        ),
-                );
+                            {
+                                return &mut s.native_kv.as_mut().expect("current review").tools.delete_confirmation;
+                            }
+                            &mut s.native_kv_unused_input
+                        }).build(dark))
+                    .child(control("native-kv-delete-marked", "Delete reviewed keys", theme)
+                        .on_press(move |s: &mut AppState| {
+                            if !current_delete_scope(s, &submit_ticket.scope) { return; }
+                            let Some(vm) = s.native_kv.as_mut() else { return };
+                            if !vm.can_change_view() { return; }
+                            // Exact ticket is consumed before dispatch, including a
+                            // synchronous adapter rejection. Never retry implicitly.
+                            if let Some(tool) = vm.tools.take_delete_review(&submit_ticket) {
+                                s.kv_tool(tool);
+                            }
+                        }))
+                    .child(control("native-kv-cancel-marked", "Cancel", theme)
+                        .on_press(move |s: &mut AppState| {
+                            if !current_delete_scope(s, &cancel_ticket.scope) { return; }
+                            if let Some(vm) = s.native_kv.as_mut() {
+                                if vm.tools.delete_review.as_ref() == Some(&cancel_ticket) {
+                                    vm.tools.retire_delete_review();
+                                }
+                            }
+                        })));
         } else {
             review = review.child(
-                control(
-                    "native-kv-review-marked",
-                    "Review marked keys for deletion",
-                    theme,
-                )
-                .on_press(|s: &mut AppState| {
-                    if let Some(vm) = s.native_kv.as_mut() {
-                        vm.tools.delete_review =
-                            Some(vm.tools.export_keys.iter().cloned().collect());
-                        vm.tools.delete_confirmation = TextEdit::new("");
-                    }
-                }),
+                control("native-kv-review-marked", "Review marked keys for deletion", theme)
+                    .on_press(move |s: &mut AppState| {
+                        if !current_delete_scope(s, &scope) { return; }
+                        if let Some(vm) = s.native_kv.as_mut() {
+                            if !vm.tools.delete_review.as_ref().is_some_and(|r| r.scope == scope)
+                                && vm.can_change_view()
+                            {
+                                vm.tools.start_delete_review(scope.clone());
+                            }
+                        }
+                    }),
             );
         }
     }
@@ -1102,8 +1147,35 @@ fn tool_output(state: &KvWorkbench, theme: Theme) -> El {
 mod database_tool_lease_tests {
     use super::*;
 
+    fn fixture_delete_scope() -> DeleteScope {
+        DeleteScope {
+            route: DatabaseToolRoute { connection: "fixture".into(), generation: 2,
+                pane_id: "db0".into(), view_epoch: 3 },
+            db: 0, scan_epoch: 4, mode_epoch: 5,
+            keys: vec!["a".into(), "b".into()],
+        }
+    }
+
     #[test]
-    fn tool_drafts_and_reviews_restore_only_to_their_own_database() {
+    fn review_requires_exact_text_and_ticket_and_is_consumed_once() {
+        let mut panel = ToolPanel::default();
+        panel.start_delete_review(fixture_delete_scope());
+        let first = panel.delete_review.clone().unwrap();
+        panel.delete_confirmation = TextEdit::new("delete 2");
+        assert!(panel.take_delete_review(&first).is_none());
+        panel.retire_delete_review();
+        panel.start_delete_review(fixture_delete_scope());
+        let second = panel.delete_review.clone().unwrap();
+        panel.delete_confirmation = TextEdit::new("DELETE 2");
+        assert!(panel.take_delete_review(&first).is_none());
+        assert!(matches!(panel.take_delete_review(&second), Some(KvTool::DeleteMarked { keys, confirmation })
+            if keys == vec!["a", "b"] && confirmation == "DELETE 2"));
+        assert!(panel.take_delete_review(&second).is_none());
+        assert!(panel.delete_confirmation.text.is_empty());
+    }
+
+    #[test]
+    fn tool_drafts_restore_only_to_their_own_database_and_review_does_not_restore() {
         let mut panel = ToolPanel::default();
         panel.key_input = TextEdit::new("db0-key");
         panel.value_input = TextEdit::new("db0-value");
@@ -1111,7 +1183,7 @@ mod database_tool_lease_tests {
         panel.stream_group = TextEdit::new("db0-group");
         panel.stream_entry = TextEdit::new("db0-entry");
         panel.export_keys.insert("db0-key".into());
-        panel.delete_review = Some(vec!["db0-key".into()]);
+        panel.start_delete_review(fixture_delete_scope());
         panel.delete_confirmation = TextEdit::new("DELETE");
         panel.command = TextEdit::new("GET db0-key");
         panel.channel = TextEdit::new("shared-channel");
@@ -1142,8 +1214,8 @@ mod database_tool_lease_tests {
         assert_eq!(panel.stream_group.text, "db0-group");
         assert_eq!(panel.stream_entry.text, "db0-entry");
         assert!(panel.export_keys.contains("db0-key"));
-        assert_eq!(panel.delete_review.as_ref().unwrap(), &["db0-key".to_string()]);
-        assert_eq!(panel.delete_confirmation.text, "DELETE");
+        assert!(panel.delete_review.is_none());
+        assert!(panel.delete_confirmation.text.is_empty());
         assert_eq!(panel.command.text, "GET db0-key");
     }
 }

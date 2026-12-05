@@ -466,6 +466,7 @@ impl KvWorkbench {
     }
 
     fn retire_database_picker(&mut self) {
+        self.tools.retire_delete_review();
         self.zip_pattern.retire();
         self.typed_create.retire();
         self.pending_picker = None;
@@ -645,6 +646,7 @@ impl KvWorkbench {
     }
 
     fn scan_at(&mut self, cursor: u64) -> KvRead {
+        self.tools.retire_delete_review();
         self.pane.mark_scan_epoch = self.pane.mark_scan_epoch.wrapping_add(1);
         self.scan_error = None;
         let request = self.request(KvReadKind::Scan {
