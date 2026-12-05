@@ -14,6 +14,7 @@
 mod native_chart_config;
 mod native_delete;
 mod native_query;
+pub(crate) use native_query::RunResult as DashboardQueryRunResult;
 #[cfg(target_os = "linux")]
 mod workflow_observation;
 mod workflow_edit;

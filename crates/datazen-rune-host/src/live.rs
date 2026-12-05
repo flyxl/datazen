@@ -8447,6 +8447,32 @@ impl DesktopAdapter for LiveAdapter {
         Ok(outcome)
     }
 
+    fn native_dashboard_query_run_scope(&self, board: &str, widget: &str, workflow: &str)
+        -> Option<datazen_ui_api::NativeDashboardQueryRunScope> {
+        self.dashboard_store.query_run_scope(board, widget, workflow)
+    }
+    fn read_native_dashboard_query_run_index(&self, scope: &datazen_ui_api::NativeDashboardQueryRunScope)
+        -> Result<Vec<datazen_ui_api::NativeDashboardQueryRunSummary>, datazen_ui_api::NativeDashboardCaptureError> {
+        self.dashboard_store.query_run_index(scope)
+    }
+    fn read_native_dashboard_query_run_detail(&self, scope: &datazen_ui_api::NativeDashboardQueryRunScope, run: &str)
+        -> Result<datazen_ui_api::NativeDashboardQueryRunDetail, datazen_ui_api::NativeDashboardCaptureError> {
+        use crate::dashboards::DashboardQueryRunResult as Source;
+        use datazen_ui_api::{NativeDashboardQueryRunDetail as Detail, NativeDashboardCaptureError as Error};
+        match self.dashboard_store.query_run_result(scope, run)? {
+            Source::SqlError => Ok(Detail::SqlError),
+            Source::Timeout => Ok(Detail::Timeout),
+            Source::Succeeded(source) => {
+                let table = self.sync_runtime.block_on(live_query_export::retained_table(&self.runtime, &source, 1000))
+                    .map_err(query_dashboard::capture_error)?;
+                if !matches!(self.dashboard_store.query_run_result(scope, run)?, Source::Succeeded(current) if current == source) {
+                    return Err(Error::IdentityMismatch);
+                }
+                Ok(Detail::Table(table))
+            }
+        }
+    }
+
     fn read_native_dashboard_query_chart(
         &self,
         board_id: &str,

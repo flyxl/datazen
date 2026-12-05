@@ -126,9 +126,9 @@ use crate::views::dashboard::chart_widget_tile::{
 #[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub const HISTORY_LIMIT: usize = 50;
 /// React `max-w-3xl` on the aside.
-const DRAWER_MAX_W: f32 = 768.0;
+pub(super) const DRAWER_MAX_W: f32 = 768.0;
 /// React `bg-black/40` on the scrim.
-const SCRIM_ALPHA: f32 = 0.40;
+pub(super) const SCRIM_ALPHA: f32 = 0.40;
 /// React header `px-4 py-3`.
 const HEADER_PX: f32 = 16.0;
 const HEADER_PY: f32 = 12.0;
@@ -136,7 +136,7 @@ const HEADER_PY: f32 = 12.0;
 const INDEX_ERROR_MX: f32 = 16.0;
 const INDEX_ERROR_MT: f32 = 12.0;
 /// React list column `w-56`.
-const LIST_W: f32 = 224.0;
+pub(super) const LIST_W: f32 = 224.0;
 /// React `ul` `py-1`.
 const LIST_PY: f32 = 4.0;
 /// React entry `gap-1.5 px-3 py-2`.
