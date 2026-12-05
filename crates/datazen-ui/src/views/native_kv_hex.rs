@@ -13,6 +13,9 @@ mod compress;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native_kv_string_msgpack.rs"]
 mod msgpack;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native_kv_string_php.rs"]
+mod php;
 
 const MAX_FORMAT_BYTES: usize = 256;
 const MAX_JSON_DEPTH: usize = 16;
@@ -40,6 +43,8 @@ enum Decode {
     RawDeflate,
     #[cfg(not(target_arch = "wasm32"))]
     MessagePack,
+    #[cfg(not(target_arch = "wasm32"))]
+    PhpData,
 }
 
 enum Projection {
@@ -60,12 +65,14 @@ impl Decode {
         ("native-kv-string-decode-raw-deflate", "Raw Deflate", Self::RawDeflate),
         #[cfg(not(target_arch = "wasm32"))]
         ("native-kv-string-decode-msgpack", "MessagePack", Self::MessagePack),
+        #[cfg(not(target_arch = "wasm32"))]
+        ("native-kv-string-decode-php-data", "PHP scalars and arrays", Self::PhpData),
     ];
 
     fn is_structured(self) -> bool {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
-            Self::MessagePack => true,
+            Self::MessagePack | Self::PhpData => true,
             _ => false,
         }
     }
@@ -82,6 +89,8 @@ impl Decode {
             Self::RawDeflate => "Raw Deflate-decoded preview · read only",
             #[cfg(not(target_arch = "wasm32"))]
             Self::MessagePack => "MessagePack · structured JSON preview · read only",
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::PhpData => "PHP scalars and arrays · JSON preview · read only",
         }
     }
 
@@ -97,6 +106,9 @@ impl Decode {
             Self::RawDeflate => compress::Framing::RawDeflate.decode(complete_bytes(raw)?),
             #[cfg(not(target_arch = "wasm32"))]
             Self::MessagePack => return msgpack::preview(complete_bytes(raw)?)
+                .map(Projection::StructuredJson),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::PhpData => return php::preview(complete_bytes(raw)?)
                 .map(Projection::StructuredJson),
         }?;
         Ok(Projection::Bytes(bytes))

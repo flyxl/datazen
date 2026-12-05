@@ -25,7 +25,7 @@ pub(super) fn preview(stored: &[u8]) -> Result<String, &'static str> {
     }
     let mut nodes = MAX_NODES;
     let value = to_json(value, 0, &mut nodes)?;
-    pretty_bounded(&value)
+    pretty_bounded(&value, OVERFLOW, UNSUPPORTED)
 }
 
 fn charge(nodes: &mut usize) -> Result<(), &'static str> {
@@ -78,7 +78,7 @@ impl Write for BoundedJson {
     fn write(&mut self, incoming: &[u8]) -> io::Result<usize> {
         if incoming.len() > MAX_OUTPUT - self.bytes.len() {
             self.overflow = true;
-            return Err(io::Error::other(OVERFLOW));
+            return Err(io::Error::other("Structured JSON preview output cap."));
         }
         self.bytes.extend_from_slice(incoming);
         Ok(incoming.len())
@@ -86,12 +86,14 @@ impl Write for BoundedJson {
     fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 
-fn pretty_bounded(value: &Value) -> Result<String, &'static str> {
+pub(super) fn pretty_bounded(
+    value: &Value, overflow: &'static str, invalid: &'static str,
+) -> Result<String, &'static str> {
     let mut out = BoundedJson { bytes: Vec::with_capacity(MAX_OUTPUT), overflow: false };
     if serde_json::to_writer_pretty(&mut out, value).is_err() {
-        return Err(if out.overflow { OVERFLOW } else { UNSUPPORTED });
+        return Err(if out.overflow { overflow } else { invalid });
     }
-    String::from_utf8(out.bytes).map_err(|_| UNSUPPORTED)
+    String::from_utf8(out.bytes).map_err(|_| invalid)
 }
 
 #[cfg(test)]
@@ -150,7 +152,7 @@ mod tests {
         }
         assert!(expanded.len() <= MAX_INPUT);
         assert_eq!(preview(&expanded), Err(OVERFLOW));
-        assert_eq!(pretty_bounded(&Value::String("a".repeat(MAX_OUTPUT - 2))).unwrap().len(), MAX_OUTPUT);
-        assert_eq!(pretty_bounded(&Value::String("a".repeat(MAX_OUTPUT - 1))), Err(OVERFLOW));
+        assert_eq!(pretty_bounded(&Value::String("a".repeat(MAX_OUTPUT - 2)), OVERFLOW, UNSUPPORTED).unwrap().len(), MAX_OUTPUT);
+        assert_eq!(pretty_bounded(&Value::String("a".repeat(MAX_OUTPUT - 1)), OVERFLOW, UNSUPPORTED), Err(OVERFLOW));
     }
 }
