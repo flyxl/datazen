@@ -65,6 +65,15 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-a922310-query-toolbar-favorite-refresh-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_query_toolbar_favorite_refresh_only",
+      "candidateProductCommit": "a92231082ca0c33541b1ab2e02beac237dfff3b3",
+      "linuxStockELFSHA256": "7301760e7555090bb613e340465ac38d7df831b76dc0a9568c61b78e340941fc",
+      "environment": "Cloud Linux 默认 Basic，浅色 960×640，隔离合成数据及独立 Xorg 会话。",
+      "verification": "实跑区分真空列表和无效范围错误。同一窗口与进程中，外部替换、增加合成文件后，只有显式 Refresh 才重读；排除其他连接或缺少连接的收藏，Open 读取准确的新 SQL 但不执行。原草稿与 History 保留，除两项预设外部合成修改外未有应用写入。",
+      "scope": "工具栏 Clear 与收藏 Delete 仍未验收，不代表整项通过。"
+    },
     "linux-ce3a846-query-toolbar-history-full-range-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_query_toolbar_full_range_history_only",
@@ -12708,6 +12717,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-a922310-query-toolbar-favorite-refresh-light-scoped",
         "linux-ce3a846-query-toolbar-history-full-range-light-scoped",
         "linux-6f83578-query-toolbar-drawer-enter-and-held-drag-light-scoped",
         "linux-59f1cf1-query-toolbar-dual-drawer-light-scoped",
