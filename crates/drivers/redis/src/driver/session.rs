@@ -11,11 +11,25 @@ pub(crate) async fn select_db_on<C>(conn: &mut C, db_index: u32) -> Result<(), S
 where
     C: AsyncCommands + redis::aio::ConnectionLike + Send,
 {
-    redis::cmd("SELECT")
-        .arg(db_index)
-        .query_async(conn)
+    select_db_on_typed(conn, db_index)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|error| error.to_string())
+}
+
+pub(super) async fn select_db_on_typed<C>(conn: &mut C, db_index: u32) -> redis::RedisResult<()>
+where
+    C: AsyncCommands + redis::aio::ConnectionLike + Send,
+{
+    redis::cmd("SELECT").arg(db_index).query_async(conn).await
+}
+
+/// Preserve the typed transport signal only at the Sentinel SCAN preflight.
+pub(super) fn sentinel_scan_select_error(error: redis::RedisError) -> DriverError {
+    if error.is_connection_dropped() {
+        DriverError::SessionLost
+    } else {
+        DriverError::QueryFailed(error.to_string())
+    }
 }
 
 /// Read the configured DB count from both RESP2's flat CONFIG reply and RESP3's map.
@@ -312,6 +326,29 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sentinel_scan_select_distinguishes_socket_loss_from_timeout_and_redis_error() {
+        use super::sentinel_scan_select_error;
+        use datazen_driver_api::DriverError;
+        use std::io;
+
+        for kind in [io::ErrorKind::BrokenPipe, io::ErrorKind::ConnectionReset, io::ErrorKind::UnexpectedEof] {
+            assert!(matches!(
+                sentinel_scan_select_error(io::Error::from(kind).into()),
+                DriverError::SessionLost
+            ));
+        }
+        assert!(matches!(
+            sentinel_scan_select_error(io::Error::from(io::ErrorKind::TimedOut).into()),
+            DriverError::QueryFailed(_)
+        ));
+        for kind in [redis::ErrorKind::ResponseError, redis::ErrorKind::ExtensionError] {
+            assert!(matches!(
+                sentinel_scan_select_error((kind, "synthetic Redis error").into()),
+                DriverError::QueryFailed(_)
+            ));
+        }
+    }
     use super::normalize_type_filter;
 
     #[test]

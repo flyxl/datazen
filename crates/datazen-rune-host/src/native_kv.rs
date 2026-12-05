@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver};
+use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver, DriverError};
 use datazen_ui_api::native_kv::{
     KvChange, KvCollectionEdit, KvCreateKeyOutcome, KvDetail, KvPage, KvRead, KvReadKind, KvReply, KvStringHex, KvTool, KV_EDIT_MAX_BYTES,
     KvZipPatternPage, KV_TTL_MAX_SECONDS,
@@ -266,12 +266,17 @@ pub(super) async fn read(
             if pattern.len() > 512 {
                 return Err("Redis key filter is too long.".into());
             }
-            let scan = call(
-                driver.as_ref(),
-                &handle,
-                "scan_keys",
-                json!({ "dbIndex": db, "cursor": cursor, "pattern": pattern, "count": 32, "budget": 32, "keyType": key_type.token(), "noTtlOnly": persistent }),
-            );
+            let scan = async {
+                driver
+                    .execute_command(
+                        &handle,
+                        "scan_keys",
+                        json!({ "dbIndex": db, "cursor": cursor, "pattern": pattern, "count": 32, "budget": 32, "keyType": key_type.token(), "noTtlOnly": persistent }),
+                    )
+                    .await
+                    .map(|result| result.data)
+                    .map_err(scan_read_error)
+            };
             // Overview bootstraps its database buttons without an attached DB pane.
             // Bound the caller wait, not the Redis server command or session.
             let data = if cluster && request.db_index.is_none() {
@@ -534,6 +539,14 @@ fn typed_create_owner(
 
 // The static read allowlist is the access policy for this slice. Driver errors
 // may contain user keys/values, so only the operation is reported to the UI.
+fn scan_read_error(error: DriverError) -> String {
+    match error {
+        DriverError::SessionLost =>
+            "Redis Sentinel connection was lost. Use Disconnect, reconnect this profile, then reopen this database.".into(),
+        _ => "Redis scan_keys failed. Check the connection and read permissions.".into(),
+    }
+}
+
 async fn call(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
@@ -724,6 +737,23 @@ async fn edit(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn scan_session_loss_has_manual_recovery_hint_and_other_errors_stay_redacted() {
+        use super::{scan_read_error, DriverError};
+
+        let hint = scan_read_error(DriverError::SessionLost);
+        assert!(hint.contains("Use Disconnect, reconnect this profile, then reopen this database."));
+        for error in [
+            DriverError::QueryFailed("private synthetic ACL diagnostic".into()),
+            DriverError::QueryFailed("Broken pipe string is not a typed disconnect".into()),
+            DriverError::ConnectionTimeout,
+        ] {
+            assert_eq!(
+                scan_read_error(error),
+                "Redis scan_keys failed. Check the connection and read permissions."
+            );
+        }
+    }
     use super::*;
     use datazen_ui_api::native_kv::NativeKvDriver;
 

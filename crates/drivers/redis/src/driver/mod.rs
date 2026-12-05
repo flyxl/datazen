@@ -227,9 +227,17 @@ impl RedisDriver {
         );
         let rc = Self::get_conn(&mut conns, handle)?;
         let topology = rc.live.topology();
-        Self::select_db(&mut rc.live, db_index)
-            .await
-            .map_err(DriverError::QueryFailed)?;
+        if let RedisLiveConn::Sentinel { connection, .. } = &mut rc.live {
+            // If the retained socket is already closed, SCAN has not been sent.
+            // Do not reconnect here or replay any part of this request.
+            session::select_db_on_typed(connection, db_index)
+                .await
+                .map_err(session::sentinel_scan_select_error)?;
+        } else {
+            Self::select_db(&mut rc.live, db_index)
+                .await
+                .map_err(DriverError::QueryFailed)?;
+        }
         let pattern = pattern.to_string();
         let key_type = key_type.map(str::to_string);
         with_redis_conn!(&mut rc.live, |conn| crate::ops::tree::scan::scan_keys_page(
