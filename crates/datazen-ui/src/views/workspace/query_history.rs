@@ -61,7 +61,8 @@ fn panel_with_search_mode(state: &AppState, theme: tok::Theme, dark: bool, host_
         &action,
         Some(search),
         dark,
-    )).child(scope_row(&vm, &action, dark));
+    )).child(scope_row(&vm, &action, dark))
+        .children(super::query_history_clear::controls(state, dark));
     let as_vm = |entry: &ToolbarQueryHistoryEntry| HistoryEntryVm {
         id: entry.record.id.clone(),
         sql: entry.record.sql.clone(),
