@@ -65,6 +65,15 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-96e31f0-query-toolbar-history-metadata-favorite-apply-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_history_metadata_truncation_and_favorite_apply_only",
+      "candidateProductCommit": "96e31f0e85e5c3cf258c54b816e147acbc25efc4",
+      "linuxStockELFSHA256": "c8b6c250b35ede37c365912fc14467629f4b5103e18923be510727bc5c78d8a2",
+      "environment": "Cloud Linux 默认 Basic，浅色 960×640，隔离合成数据及独立 Xorg 会话。",
+      "verification": "实际历史列表展示持久化执行元数据，区分零和未记录；已载入记录无匹配时，仍准确提示列表截断。独立 Xorg 实际验证 Favorite Apply 在同一查询标签执行，Undo 恢复原向后选区及光标，未发生持久化修改。",
+      "scope": "完整布局、面板共存和 Delete 仍待验证，不代表整项通过。"
+    },
     "linux-66490da-query-toolbar-unicode-favorite-menu-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_query_toolbar_unicode_and_favorite_read_menu_only",
@@ -12663,6 +12672,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-96e31f0-query-toolbar-history-metadata-favorite-apply-light-scoped",
         "linux-66490da-query-toolbar-unicode-favorite-menu-light-scoped",
         "linux-3f72bb6-query-toolbar-library-light-scoped",
         "latest-cloud-combined",
