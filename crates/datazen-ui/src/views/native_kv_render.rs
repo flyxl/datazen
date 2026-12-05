@@ -457,6 +457,7 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
             .key("native-kv-loaded").font(type_::LABEL).color(theme.text));
     }
     left = left.child(actions.children(super::typed_create::launcher(state, theme)))
+        .children(super::loaded_marks::view(state, theme, dark))
         .children(super::typed_create::status(state, theme));
     let left = super::string_search::left_view(state, theme, dark, console, left, tree_toggle);
 
