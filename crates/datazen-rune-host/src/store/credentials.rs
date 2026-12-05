@@ -101,6 +101,7 @@ impl FileConnectionRepository {
             for row in &mut state.connections {
                 if let Some(password) = replacements.get(&row.config().id) {
                     row.set_sealed_password(seal(password, &key).map_err(ConnectionRepositoryError::BackendUnavailable)?);
+                    row.invalidate_redis_recent();
                 }
             }
             Ok(true)

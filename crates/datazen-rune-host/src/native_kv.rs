@@ -335,6 +335,15 @@ pub(super) async fn read(
         KvReadKind::Detail { key } => detail(driver.as_ref(), &handle, db, key)
             .await
             .map(KvReply::Detail),
+        KvReadKind::OverviewDetail { key } => {
+            if request.db_index != Some(db) || key.len() > 4096 {
+                return Err("This Redis Overview key or database is unavailable.".into());
+            }
+            tokio::time::timeout(std::time::Duration::from_secs(6), detail(driver.as_ref(), &handle, db, key))
+                .await.map_err(|_| "Redis Overview detail timed out.")?
+                .map(KvReply::Detail)
+        }
+        KvReadKind::OverviewRecent(_) => Err("Use the foreground Redis Overview request path.".into()),
         KvReadKind::ListPage { key, offset } => {
             if request.db_index != Some(db) {
                 return Err("Open a Redis database before browsing a List.".into());
