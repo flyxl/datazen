@@ -65,6 +65,26 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-74eab58-query-whitespace-context-run-light-scoped": {
+      "exactTask": "QUERY.run",
+      "statusScope": "linux_native_light_query_whitespace_context_run_only",
+      "candidateProductCommit": "74eab58c37e72faa6d1395977de5ebf7e9ad07f0",
+      "environment": "Cloud Linux Xfwm，真实默认 Basic，Light 1440×900，隔离合成数据。",
+      "receiptSHA256": "ba46d9953ff03e44db2313a98da8c3de469b71f0589d3dbb3bac9d2f30baefa4",
+      "verification": "X11 实际两次选中恰好两个 ASCII 空格；真实右键 Ask，Cancel 不产生结果；Current 仅返回 202，合成数据不变。合批 17/17 定向测试通过。",
+      "scope": "纯空白时现有 Run Selection 仍有可改进的入口提示；未验 Entire、Largest、事务或整项。"
+    },
+    "linux-74eab58-settings-general-preview-contrast-light-scoped": {
+      "exactTask": "SET.general",
+      "statusScope": "linux_native_light_language_preview_readability_only",
+      "candidateProductCommit": "74eab58c37e72faa6d1395977de5ebf7e9ad07f0",
+      "environment": "Cloud Linux 真实默认 Basic，Light 960×640 / 1440×900。",
+      "receiptSHA256": "94993a84d4db13981701a2449c8cf6dff378a3c3fdafb835bb619e067e176c1c",
+      "verification": "两种窗口尺寸下实测文字对比度均由 1.06 提高至 11.49；真实显示两个只读验证标记，离开页面后返回清除预览，文件不变。合批 17/17 定向测试通过。",
+      "separateNegativeProductCommit": "16cc62b8cc8febaf7c3577f823d236acf164a5f6",
+      "separateNegativeReceiptSHA256": "4385654aa9ebfbe8828c17788b5680e79618405d7eb9d4efbf7a538601909b9d",
+      "scope": "另一轮精确 16cc62b 验证：官方日语 ZIP 显示已安装，但语言下拉仍仅英语、简体中文，未激活语言包。该缺口不算通过，不代表整项对齐。"
+    },
     "linux-16cc62b-query-context-run-light-scoped": {
       "exactTask": "QUERY.run",
       "statusScope": "linux_native_light_query_context_run_only",
@@ -12359,6 +12379,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-74eab58-query-whitespace-context-run-light-scoped",
         "linux-16cc62b-query-context-run-light-scoped",
         "mac-query-worker-cancel-0346df05-published",
         "mac-postgresql-explain-58a522f5-published",
@@ -12673,6 +12694,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-74eab58-settings-general-preview-contrast-light-scoped",
         "linux-16cc62b-settings-general-language-card-light-scoped",
         "linux-workflow-empty-general-version-d97d-published",
         "linux-language-pack-reader-62333c9-published",
