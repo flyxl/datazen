@@ -4,6 +4,7 @@ import sqlite3
 
 from offline import fill
 from scenarios import fixture, tap, visible
+from workflow import saved_workflow_key
 
 
 class DashboardJourney:
@@ -289,17 +290,20 @@ class DashboardJourney:
         widget["workflowId"] = shared
         dashboards["dashboards"][0]["name"] = "Shared E2E Dashboard"
         dashboard_file.write_text(json.dumps(dashboards), encoding="utf-8")
-        registry.write_text(json.dumps([hidden, record(shared), record(unrelated)]), encoding="utf-8")
+        shared_record, unrelated_record = record(shared), record(unrelated)
+        registry.write_text(json.dumps([hidden, shared_record, unrelated_record]), encoding="utf-8")
+        shared_key = saved_workflow_key(shared_record["id"])
+        unrelated_key = saved_workflow_key(unrelated_record["id"])
         initial_dashboard = dashboard_file.read_bytes()
         initial_workflows = registry.read_bytes()
 
         prefix = [tap(.5, "rail-workflows")]
-        def deleting(name):
-            return [*prefix, tap(2.5, f"workflow-{name}-delete"),
+        def deleting(row_key):
+            return [*prefix, tap(2.5, row_key + "-delete"),
                     tap(4, "workflow-confirm-dialog-confirm")]
 
-        refused = self.replay(deleting(shared), until=5.5)
-        self.expect_rendered(refused, key=f"workflow-{shared}")
+        refused = self.replay(deleting(shared_key), until=5.5)
+        self.expect_rendered(refused, key=shared_key)
         self.expect_rendered(refused, key="workflow-operation-error")
         errors = [node.get("text", "") for node in refused["elements"]
                   if (node.get("key") or "").startswith("workflow-operation-error")]
@@ -307,9 +311,9 @@ class DashboardJourney:
         self.assertEqual(registry.read_bytes(), initial_workflows)
         self.assertEqual(dashboard_file.read_bytes(), initial_dashboard)
 
-        allowed = self.replay(deleting(unrelated), until=5.5)
-        self.expect_rendered(allowed, key=f"workflow-{shared}")
-        self.assertFalse(visible(allowed, key=f"workflow-{unrelated}"))
+        allowed = self.replay(deleting(unrelated_key), until=5.5)
+        self.expect_rendered(allowed, key=shared_key)
+        self.assertFalse(visible(allowed, key=unrelated_key))
         self.assertFalse(visible(allowed, key="workflow-operation-error"))
         self.assertEqual([item["id"] for item in json.loads(registry.read_bytes())],
                          [hidden["id"], shared])

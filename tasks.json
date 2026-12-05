@@ -65,6 +65,15 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-84c4ed7-r56-saved-widget-identity-scoped": {
+      "exactTask": "R56",
+      "statusScope": "linux_native_light_saved_workflow_widget_identity_only",
+      "candidateProductCommit": "84c4ed7885d77b39184be8e7257c70a973097119",
+      "verification": "Headless 实际组件：同名行重排时焦点按保存 ID 保持，1/1。Cloud Linux 默认无参数启动，浅色 960×640，英语；物理点击同名行删除，未弹确认、未改文件或运行历史、无重复键警告。应用实跑回归 3/3，覆盖合成数据的独立工作流编辑、右键菜单和行内操作。",
+      "nativeScreenshotSHA256": "540fb3d36f5f2c279bb476020f50bcf474c66d784d98055df68ac8650c714186",
+      "appBackedStatusSHA256": "9362bce88fa9cf901c2ca9a6e5966de53d99056fb56f1f579a8a7f4dda43bb",
+      "scope": "行内焦点仅指组件内部恢复到原保存 ID；不保证桌面原生焦点，不覆盖 AI、Dashboard，不改变回调权限或调用入口，不代表整项通过。"
+    },
     "linux-d20f7a6-r56-private-workflow-observation-scoped": {
       "exactTask": "R56",
       "statusScope": "linux_host_private_read_only_observation_only",
@@ -14592,6 +14601,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-84c4ed7-r56-saved-widget-identity-scoped",
         "linux-d20f7a6-r56-private-workflow-observation-scoped",
         "linux-8cb9e9a-r56-standalone-duplicate-refusal-light-scoped",
         "linux-76b4700-r56-standalone-workflow-delete-light-scoped",
