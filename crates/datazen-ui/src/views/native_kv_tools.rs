@@ -935,7 +935,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         let controls = root.w_full()
             .child(value_search)
             .child(management)
-            .children(super::typed_create::view(state, field_width(220.0), theme, dark))
+            .children(super::typed_create::tools_entry(state, theme))
             .child(files)
             .child(zip)
             .child(review)

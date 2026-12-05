@@ -74,7 +74,7 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         // time); the answers run `answer_workflow_confirm`.
         Some(workflow_confirm_dialog(state, dark))
     } else {
-        None
+        super::native_kv::typed_create_dialog(state, theme, dark)
     };
     if let Some(dialog) = dialog {
         let base = kit(dark);

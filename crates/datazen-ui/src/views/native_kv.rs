@@ -62,6 +62,12 @@ mod split;
 mod pubsub_live;
 pub(crate) use pubsub_live::poll as poll_pubsub;
 
+pub(super) fn typed_create_dialog(
+    state: &AppState, theme: rune::tok::Theme, dark: bool,
+) -> Option<crate::ui::dialog::Dialog> {
+    typed_create::dialog(state, theme, dark)
+}
+
 const MAX_KEYS: usize = 1024;
 
 #[derive(Clone)]
@@ -451,7 +457,7 @@ impl KvWorkbench {
     }
 
     fn retire_database_picker(&mut self) {
-        self.typed_create = Default::default();
+        self.typed_create.retire();
         self.pending_picker = None;
         self.groups.cancel();
         self.tool_view_epoch = self.tool_view_epoch.wrapping_add(1);

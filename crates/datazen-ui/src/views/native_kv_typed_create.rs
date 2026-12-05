@@ -1,7 +1,8 @@
 //! Explicit create-only review for one initial collection entry.
-use super::{control, tools, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
+use super::{control, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
 use datazen_ui_api::native_kv::{KvCreateKeyOutcome, KvCreateKeyValue, KvReply};
 use rune::{col, row, text, tok::Theme, El, Tx};
+use crate::ui::dialog::Dialog;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -42,6 +43,8 @@ struct Draft {
     kind: Kind,
     route: DatabaseToolRoute,
     db: u32,
+    epoch: u64,
+    origin: &'static str,
     key: TextEdit,
     primary: TextEdit,
     secondary: TextEdit,
@@ -66,10 +69,16 @@ impl Draft {
 #[derive(Default)]
 pub(super) struct State {
     draft: Option<Draft>,
+    epoch: u64,
     notice: Option<&'static str>,
 }
 
 impl State {
+    pub(super) fn retire(&mut self) {
+        self.draft = None;
+        self.notice = None;
+    }
+
     pub(super) fn finish(&mut self, result: &Result<KvReply, String>) -> bool {
         let (notice, created) = match result {
             Ok(KvReply::CreatedTypedKey(KvCreateKeyOutcome::Created)) => ("Key created.", true),
@@ -89,32 +98,38 @@ impl State {
 }
 
 fn route(vm: &KvWorkbench) -> Option<(DatabaseToolRoute, u32)> {
-    if !vm.lease_confirmed || !vm.writable || vm.cluster || !vm.pane.create_typed_keys
-        || vm.tools.section != tools::Section::All
+    if vm.overview_visible || !vm.lease_confirmed || !vm.writable
+        || vm.cluster || !vm.pane.create_typed_keys
     {
         return None;
     }
-    Some((vm.database_tool_route()?, vm.pane.db_index?))
+    let (db, pane_id, _) = vm.database_tabs().find(|(_, _, active)| *active)?;
+    let (connection, generation) = vm.tab_owner();
+    Some((DatabaseToolRoute {
+        connection: connection.into(), generation,
+        pane_id: pane_id.into(), view_epoch: vm.tool_view_epoch,
+    }, db))
+}
+
+fn owned(s: &AppState, vm: &KvWorkbench) -> bool {
+    let (owner, generation) = vm.tab_owner();
+    s.active == crate::types::Section::Workspace && s.connect_loading.is_none()
+        && s.desktop_connection.as_deref() == Some(owner)
+        && s.navigator_value_search_session_generation == Some(generation)
+        && route(vm).is_some()
 }
 
 fn current(s: &mut AppState) -> Option<&mut KvWorkbench> {
-    let vm = s.native_kv.as_mut()?;
-    let (owner, generation) = vm.tab_owner();
-    if s.active != crate::types::Section::Workspace || s.connect_loading.is_some()
-        || s.desktop_connection.as_deref() != Some(owner)
-        || s.navigator_value_search_session_generation != Some(generation)
-        || vm.tools.request.is_some()
-    {
+    if !s.native_kv.as_ref().is_some_and(|vm| owned(s, vm) && vm.tools.request.is_none()) {
         return None;
     }
-    route(vm)?;
-    Some(vm)
+    s.native_kv.as_mut()
 }
 
 fn action(
-    key: &'static str, label: &str, theme: Theme, handler: impl Fn(&mut AppState, &mut Tx) + Copy + 'static,
+    key: &'static str, label: &str, theme: Theme, handler: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
-    crate::ui::dialog::focused_enter(control(key, label, theme).on_press_tx(handler), key.into(), handler)
+    crate::ui::dialog::focused_enter(control(key, label, theme).on_press_tx(handler.clone()), key.into(), handler)
 }
 
 fn editable_part(s: &mut AppState, part: u8) -> &mut TextEdit {
@@ -135,68 +150,38 @@ fn confirmation(key: &str, initial: &KvCreateKeyValue, db: u32) -> String {
     format!("Create {key:?} in DB {db} only if absent?\n{seed}")
 }
 
-pub(super) fn view(vm: &KvWorkbench, width: f32, theme: Theme, dark: bool) -> Option<El> {
-    let visible = route(vm)?;
+const LAUNCHER: &str = "native-kv-create-collection";
+
+fn trigger(vm: &KvWorkbench, key: &'static str, label: &str, kind: Kind, theme: Theme) -> El {
+    let expected = route(vm);
+    action(key, label, theme, move |s, tx| {
+        let Some(vm) = current(s) else { return };
+        let Some((route, db)) = route(vm).filter(|value| expected.as_ref() == Some(value)) else {
+            return;
+        };
+        vm.typed_create.epoch = vm.typed_create.epoch.wrapping_add(1);
+        vm.typed_create.notice = None;
+        vm.typed_create.draft = Some(Draft {
+            kind, route, db, epoch: vm.typed_create.epoch, origin: key,
+            key: TextEdit::new(""), primary: TextEdit::new(""),
+            secondary: TextEdit::new(if kind == Kind::ZSet { "0" } else { "" }),
+            reviewed: None, invalid: false,
+        });
+        tx.focus("native-kv-typed-create-key", tx.by_keys());
+    })
+}
+
+pub(super) fn launcher(vm: &KvWorkbench, theme: Theme) -> Option<El> {
+    route(vm)?;
+    vm.tools.request.is_none().then(|| trigger(vm, LAUNCHER, "Create collection", Kind::Hash, theme))
+}
+
+/// Keep the existing per-kind tools shortcuts; both entry points open the same modal.
+pub(super) fn tools_entry(vm: &KvWorkbench, theme: Theme) -> Option<El> {
+    route(vm)?;
     let mut root = col().key("native-kv-typed-create").w_full().min_w(0.0).gap(5.0);
-    if let Some(notice) = vm.typed_create.notice {
-        root = root.child(text(notice).key("native-kv-typed-create-status").color(theme.text).wrap());
-    }
     if vm.tools.request.is_some() {
         return Some(root);
-    }
-    if let Some(draft) = vm.typed_create.draft.as_ref().filter(|d| d.route == visible.0 && d.db == visible.1) {
-        let cancel = action("native-kv-typed-create-cancel", "Cancel", theme, |s, tx| {
-            if let Some(vm) = current(s) {
-                vm.typed_create.draft = None;
-                tx.focus("native-kv-create", tx.by_keys());
-            }
-        });
-        let header = text(format!("Create {} · DB {}", draft.kind.label(), draft.db)).wrap().color(theme.text);
-        root = root.child(header);
-        if let Some((key, initial)) = &draft.reviewed {
-            return Some(root
-                .child(text(confirmation(key, initial, draft.db)).key("native-kv-typed-create-summary").wrap())
-                .child(row().gap(6.0).flex_wrap().child(cancel)
-                    .child(action("native-kv-typed-create-confirm", "Confirm create", theme, |s, tx| {
-                        let Some(vm) = current(s) else { return };
-                        let Some((owner, db)) = route(vm) else { return };
-                        let Some(d) = vm.typed_create.draft.as_ref() else { return };
-                        if d.route != owner || d.db != db { return; }
-                        let Some((key, initial)) = d.value().filter(|value| d.reviewed.as_ref() == Some(value)) else {
-                            return;
-                        };
-                        if !vm.can_change_view() { return; }
-                        vm.typed_create = State::default();
-                        s.kv_tool(KvTool::CreateTypedKey { key, initial });
-                        tx.focus("native-kv-create", tx.by_keys());
-                    }))));
-        }
-        let field = |key, label, value: &TextEdit, part| {
-            col().min_w(0.0).gap(3.0).child(text(label).wrap())
-                .child(TextField::new(key, value).label(label).height(28.0).width(width)
-                    .on_edit(move |s: &mut AppState| editable_part(s, part)).build(dark))
-        };
-        root = root.child(field("native-kv-typed-create-key", "Key name", &draft.key, 0))
-            .child(field("native-kv-typed-create-primary", draft.kind.primary(), &draft.primary, 1));
-        if let Some(label) = draft.kind.secondary() {
-            root = root.child(field("native-kv-typed-create-secondary", label, &draft.secondary, 2));
-        }
-        if draft.invalid {
-            root = root.child(text("Enter a valid key and bounded values. A ZSet score must be finite.").wrap());
-        }
-        return Some(root.child(row().gap(6.0).flex_wrap().child(cancel)
-            .child(action("native-kv-typed-create-review", "Review creation", theme, |s, tx| {
-                let Some(vm) = current(s) else { return };
-                let Some((owner, db)) = route(vm) else { return };
-                if let Some(d) = vm.typed_create.draft.as_mut().filter(|d| d.route == owner && d.db == db) {
-                    d.reviewed = d.value();
-                    d.invalid = d.reviewed.is_none();
-                    if !d.invalid {
-                        // Leave initial keyboard focus on the safer choice.
-                        tx.focus("native-kv-typed-create-cancel", tx.by_keys());
-                    }
-                }
-            }))));
     }
     let mut buttons = row().w_full().min_w(0.0).gap(6.0).flex_wrap();
     for (key, label, kind) in [
@@ -205,19 +190,115 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: Theme, dark: bool) -> Op
         ("native-kv-create-set", "Create Set", Kind::Set),
         ("native-kv-create-zset", "Create ZSet", Kind::ZSet),
     ] {
-        buttons = buttons.child(action(key, label, theme, move |s, tx| {
-            let Some(vm) = current(s) else { return };
-            let Some((route, db)) = route(vm) else { return };
-            vm.typed_create.notice = None;
-            vm.typed_create.draft = Some(Draft {
-                kind, route, db, key: TextEdit::new(""), primary: TextEdit::new(""),
-                secondary: TextEdit::new(if kind == Kind::ZSet { "0" } else { "" }),
-                reviewed: None, invalid: false,
-            });
-            tx.focus("native-kv-typed-create-key", tx.by_keys());
-        }));
+        buttons = buttons.child(trigger(vm, key, label, kind, theme));
     }
-    Some(root.child(buttons))
+    root = root.child(buttons);
+    Some(root)
+}
+
+pub(super) fn status(vm: &KvWorkbench, theme: Theme) -> Option<El> {
+    route(vm)?;
+    vm.typed_create.notice.map(|notice| text(notice).key("native-kv-typed-create-status")
+        .w_full().min_w(0.0).color(theme.text).wrap())
+}
+
+fn same_draft<'a>(s: &'a mut AppState, ticket: &(DatabaseToolRoute, u32), epoch: u64) -> Option<&'a mut KvWorkbench> {
+    let vm = current(s)?;
+    if route(vm).as_ref() != Some(ticket) || vm.typed_create.draft.as_ref()
+        .is_none_or(|draft| draft.epoch != epoch || draft.route != ticket.0 || draft.db != ticket.1)
+    {
+        return None;
+    }
+    Some(vm)
+}
+
+pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
+    let vm = s.native_kv.as_ref()?;
+    if !owned(s, vm) || vm.tools.request.is_some() {
+        return None;
+    }
+    let ticket = route(vm)?;
+    let draft = vm.typed_create.draft.as_ref()?;
+    if draft.route != ticket.0 || draft.db != ticket.1 {
+        return None;
+    }
+    let epoch = draft.epoch;
+    let origin = draft.origin;
+    let close_ticket = ticket.clone();
+    let close = move |s: &mut AppState, tx: &mut Tx| {
+        if let Some(vm) = same_draft(s, &close_ticket, epoch) {
+            vm.typed_create.draft = None;
+            tx.return_focus(origin, tx.by_keys() || tx.focus_visible());
+        }
+    };
+    let base = Dialog::new("native-kv-typed-create-dialog", format!("Create collection · DB {}", draft.db))
+        .description("Create a new key only if the name is not already in use.")
+        .open(true).open_epoch(epoch).width(488.0).fill_height().max_height(424.0)
+        .footer(action("native-kv-typed-create-cancel", "Cancel", theme, close.clone()))
+        .on_close_tx_with_focused_enter(close);
+    if let Some((key, initial)) = &draft.reviewed {
+        return Some(base
+            .child(text(format!("Review {} creation", draft.kind.label())).color(theme.text))
+            .child(text(confirmation(key, initial, draft.db)).key("native-kv-typed-create-summary")
+                .w_full().min_w(0.0).wrap_anywhere())
+            // No default action; only an explicit press or Enter on this
+            // specifically focused control can confirm.
+            .footer(action("native-kv-typed-create-confirm", "Confirm create", theme, move |s, tx| {
+                let Some(vm) = same_draft(s, &ticket, epoch) else { return };
+                let Some(d) = vm.typed_create.draft.as_ref() else { return };
+                let Some((key, initial)) = d.value().filter(|value| d.reviewed.as_ref() == Some(value)) else {
+                    return;
+                };
+                if !vm.can_change_view() { return; }
+                vm.typed_create.retire();
+                s.kv_tool(KvTool::CreateTypedKey { key, initial });
+                tx.return_focus(origin, tx.by_keys() || tx.focus_visible());
+            })));
+    }
+    let mut kinds = row().w_full().min_w(0.0).gap(6.0).flex_wrap();
+    for (key, kind) in [
+        ("native-kv-typed-kind-hash", Kind::Hash),
+        ("native-kv-typed-kind-list", Kind::List),
+        ("native-kv-typed-kind-set", Kind::Set),
+        ("native-kv-typed-kind-zset", Kind::ZSet),
+    ] {
+        let kind_ticket = ticket.clone();
+        kinds = kinds.child(action(key, kind.label(), theme, move |s, _| {
+            if let Some(d) = same_draft(s, &kind_ticket, epoch).and_then(|vm| vm.typed_create.draft.as_mut()) {
+                if d.reviewed.is_none() && d.kind != kind {
+                    d.kind = kind;
+                    d.primary = TextEdit::new("");
+                    d.secondary = TextEdit::new(if kind == Kind::ZSet { "0" } else { "" });
+                    d.invalid = false;
+                }
+            }
+        }).focus_selected(draft.kind == kind));
+    }
+    let field = |key, label, value: &TextEdit, part| {
+        col().w_full().min_w(0.0).gap(3.0).child(text(label).wrap())
+            .child(TextField::new(key, value).label(label).height(32.0).w_full()
+                .on_edit(move |s: &mut AppState| editable_part(s, part)).build(dark))
+    };
+    let mut body = col().w_full().min_w(0.0).gap(8.0).child(text("Type")).child(kinds)
+        .child(field("native-kv-typed-create-key", "Key name", &draft.key, 0))
+        .child(field("native-kv-typed-create-primary", draft.kind.primary(), &draft.primary, 1));
+    if let Some(label) = draft.kind.secondary() {
+        body = body.child(field("native-kv-typed-create-secondary", label, &draft.secondary, 2));
+    }
+    if draft.invalid {
+        body = body.child(text("Enter a valid key and bounded values. A ZSet score must be finite.").wrap());
+    }
+    Some(base.child(body)
+        .footer(action("native-kv-typed-create-review", "Review creation", theme, move |s, tx| {
+            let Some(vm) = same_draft(s, &ticket, epoch) else { return };
+            if let Some(d) = vm.typed_create.draft.as_mut().filter(|d| d.reviewed.is_none()) {
+                d.reviewed = d.value();
+                d.invalid = d.reviewed.is_none();
+                if !d.invalid {
+                    tx.focus("native-kv-typed-create-cancel", tx.by_keys());
+                }
+            }
+        })))
 }
 
 #[cfg(test)]
