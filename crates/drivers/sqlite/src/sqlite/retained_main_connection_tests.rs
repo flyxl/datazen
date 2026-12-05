@@ -268,3 +268,47 @@ async fn constant_read_and_progress_interrupt_finish_on_exact_retained_lease() {
     assert_eq!(opens.load(Ordering::Relaxed), 1);
     driver.disconnect(handle).await.unwrap();
 }
+
+#[tokio::test]
+async fn explicit_pool_close_retires_exact_lease_and_owned_progress_state() {
+    struct CallbackDrop(Arc<AtomicUsize>);
+    impl CallbackDrop {
+        fn should_continue(&self) -> bool { true }
+    }
+    impl Drop for CallbackDrop {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    let (_scratch, _sqlite, driver, handle, pool, opens) = fixture().await;
+    let mut initial = pool.acquire().await.unwrap();
+    let first = initial.lock_handle().await.unwrap().as_raw_handle().as_ptr() as usize;
+    drop(initial);
+    wait_idle(&pool).await;
+
+    // Unlike the table reader's owned Transaction, hold the PoolConnection
+    // directly so the contaminated physical resource can be explicitly closed.
+    let mut retiring = pool.try_acquire().expect("borrow the pre-opened idle connection");
+    let callbacks_dropped = Arc::new(AtomicUsize::new(0));
+    {
+        let mut locked = retiring.lock_handle().await.unwrap();
+        let raw = locked.as_raw_handle().as_ptr();
+        assert_eq!(raw as usize, first);
+        // SAFETY: the SQLx lock excludes its worker; static alias and valid handle.
+        assert_eq!(unsafe { libsqlite3_sys::sqlite3_db_readonly(raw, c"main".as_ptr()) }, 1);
+        let capture = CallbackDrop(Arc::clone(&callbacks_dropped));
+        locked.set_progress_handler(10, move || capture.should_continue());
+    }
+    assert_eq!(callbacks_dropped.load(Ordering::Relaxed), 0);
+    assert_eq!(pool.num_idle(), 0);
+    // Intentionally do not remove the safe SQLx handler. Close—not close_on_drop
+    // or detach alone—waits for shutdown and the connection's Drop cleanup.
+    // No authored SQL, direct authorizer, raw callback userdata or execution.
+    retiring.close().await.unwrap();
+    assert_eq!(callbacks_dropped.load(Ordering::Relaxed), 1);
+    assert_eq!(pool.num_idle(), 0);
+    assert_eq!(pool.size(), 0);
+    assert_eq!(opens.load(Ordering::Relaxed), 1, "the retired lease was not reopened");
+    driver.disconnect(handle).await.unwrap();
+}

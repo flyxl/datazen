@@ -11887,6 +11887,15 @@
         "1440x900"
       ],
       "scope": "按用户要求本轮仅封账浅色，原深色状态和历史证据保留不变。真实 Rune 普通 Run Ask 在隔离的只读 SQLite 界面通过 26/26；固定 React 用真实 QueryPanel 和 CodeMirror（类型化合成传输，未运行 SQL）。浅色宽窄都在视口中心，宽 448 px，标题关闭、说明、两张执行卡和右侧 Cancel 的顺序与分组一致、无剪裁；高度差 15.5 px 及当前语句预览分号属显示差异。默认焦点是关闭，Enter 或 Space 不误执行；正反 Tab 能到关闭、当前、整段和取消，键盘及指针选择只提交一次，取消／退出原发起控件回焦且无写。隔离测试覆盖格式错误提示、真实 SQLite 第二语句错误、跨标签归属、原稿和旁标签不受影响。未验证额外注入的宿主竞态、其他数据库驱动、真实权限或父级四模式持久化。"
+    },
+    "linux-ab0cb-query-sqlite-retained-explicit-close-scoped": {
+      "exactTask": "QUERY.run",
+      "statusScope": "linked_sqlite_test_only_retained_explicit_close",
+      "candidateTestCommit": "88202490ccf1f8db7ccde36696e86830782861e5",
+      "testedIntegrationId": "ab0cb",
+      "environment": "Cloud Linux，实际链接 SQLite，隔离合成资源。",
+      "verification": "定向 1/1：显式等待关闭同一个物理只读连接后，SQLx 所持进度回调释放一次；连接不归还空闲池、不重开。",
+      "scope": "仅关闭和安全回调释放测试。未执行 SQL，不证明原始 authorizer 清理失败、取消或默认界面，整项未验收。"
     }
   },
   "tasks": [
@@ -12465,7 +12474,8 @@
         "linux-16cc62b-query-context-run-light-scoped",
         "mac-query-worker-cancel-0346df05-published",
         "mac-postgresql-explain-58a522f5-published",
-        "linux-f039b907-stock-compile-two-functional-published"
+        "linux-f039b907-stock-compile-two-functional-published",
+        "linux-ab0cb-query-sqlite-retained-explicit-close-scoped"
       ],
       "notes": "历史发布版定向覆盖真实 PostgreSQL Explain 和 SQLite 结果区执行键；事务、写入、错误、执行范围、其他适用驱动和布局仍未验收。",
       "workstream": {
