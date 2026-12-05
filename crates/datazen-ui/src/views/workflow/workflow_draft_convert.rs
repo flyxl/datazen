@@ -64,6 +64,7 @@ pub fn workflow_definition_to_draft(workflow: &WorkflowDefinition) -> WorkflowDr
         description: TextEdit::new(workflow.description.clone()),
         connection: workflow.connection.clone(),
         database: workflow.database.clone(),
+        create_database_text: TextEdit::new(workflow.database.clone().unwrap_or_default()),
         variables: workflow
             .variables
             .iter()
@@ -104,6 +105,7 @@ pub fn workflow_definition_to_draft(workflow: &WorkflowDefinition) -> WorkflowDr
                     prompt: TextEdit::new(s.prompt.clone().unwrap_or_default()),
                     connection: s.connection.clone(),
                     database: s.database.clone(),
+                    create_database_text: TextEdit::new(s.database.clone().unwrap_or_default()),
                     // `s.type === 'command' ? s.command : undefined` — the
                     // command legs only on the command kind.
                     command: (kind == WorkflowStepKind::Command)

@@ -788,17 +788,9 @@ fn the_exported_rules_pin_react_semantics() {
     draft.connection = Some("c1".to_owned());
     let mut own = WorkflowStepDraft::command("s1");
     own.connection = Some("kiwi".to_owned());
-    let ai = WorkflowStepDraft {
-        edit_lease: Default::default(),
-        kind: WorkflowStepKind::Ai,
-        id: TextEdit::new("s3".to_owned()),
-        sql: TextEdit::new(String::new()),
-        prompt: TextEdit::new(String::new()),
-        connection: Some("c3".to_owned()),
-        database: None,
-        command: None,
-        input: Map::new(),
-    };
+    let mut ai = WorkflowStepDraft::query("s3");
+    ai.kind = WorkflowStepKind::Ai;
+    ai.connection = Some("c3".to_owned());
     draft.steps = vec![own, WorkflowStepDraft::query("s2"), ai];
     assert_eq!(
         multi_db_connections(&draft, &[pg, kiwi, lite]),
