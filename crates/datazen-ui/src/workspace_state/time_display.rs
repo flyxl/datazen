@@ -5,6 +5,7 @@ use datazen_ui_api::{
     native_table_time_display::{Ack, Candidate, Delivery, Owner},
     NativeTablePage, NativeTableRowCount,
 };
+use std::time::Duration;
 
 use super::{AppState, Section, TablePageSizeOwner, TableView};
 use crate::data_grid::temporal_paint::AcceptedPaint;
@@ -13,11 +14,23 @@ use crate::data_grid::temporal_paint::AcceptedPaint;
 pub(crate) struct TimeDisplayRead {
     raw_pending: Option<RawRequest>,
     raw_seed: Option<RawSeed>,
-    scoped_pending: Option<Candidate>,
+    scoped_pending: Option<ScopedRead>,
     consumed_generation: Option<u32>,
     last_reserved: u32,
     scoped_failed: bool,
     view_epoch: u64,
+}
+
+struct ScopedRead {
+    candidate: Candidate,
+    deadline: Option<f64>,
+    staged: Option<StagedPage>,
+}
+
+struct StagedPage {
+    ack: Ack,
+    page: NativeTablePage,
+    paint: AcceptedPaint,
 }
 
 struct RawRequest {
@@ -60,8 +73,8 @@ impl AppState {
     }
 
     fn retire_pending_table_time_display(&mut self) -> bool {
-        let Some(candidate) = self.time_display_read.scoped_pending.take() else { return false };
-        self.withdraw_table_time_display(&candidate);
+        let Some(pending) = self.time_display_read.scoped_pending.take() else { return false };
+        self.withdraw_table_time_display(&pending.candidate);
         true
     }
 
@@ -82,11 +95,25 @@ impl AppState {
     /// Route transitions retire a pending receipt even if its tab happens to
     /// be selected again before the worker responds. Actual delivery also
     /// checks the full owner independently.
-    pub(crate) fn retire_stale_table_time_display(&mut self) -> bool {
+    fn retire_stale_table_time_display(&mut self) -> bool {
         let stale = self.time_display_read.scoped_pending.as_ref().is_some_and(|pending|
-            !self.pending_time_display_is_current(pending));
+            !self.pending_time_display_is_current(&pending.candidate));
         if stale { self.retire_table_time_display_route(); }
         stale
+    }
+
+    pub(crate) fn poll_table_time_display(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        let dirty = self.retire_stale_table_time_display();
+        let Some(pending) = self.time_display_read.scoped_pending.as_mut() else { return dirty };
+        let timeout = if pending.staged.is_some() { 5.0 } else { 15.0 };
+        let deadline = *pending.deadline.get_or_insert(now + timeout);
+        if now >= deadline {
+            let pending = self.time_display_read.scoped_pending.take().expect("timed-out scoped read");
+            self.reject_time_display(&pending.candidate);
+            return true;
+        }
+        tx.wake_after(Duration::from_secs_f64((deadline - now).min(0.04)));
+        dirty
     }
 
     fn ordinary_time_display_context_matches(
@@ -201,7 +228,9 @@ impl AppState {
         // raw page/owner. Only an accepted scoped read advances the raw page.
         self.time_display_read.last_reserved = candidate.owner.read_generation;
         self.table_loading = Some(candidate.owner.read_generation);
-        self.time_display_read.scoped_pending = Some(candidate.clone());
+        self.time_display_read.scoped_pending = Some(ScopedRead {
+            candidate: candidate.clone(), deadline: None, staged: None,
+        });
     }
 
     fn time_display_owner_matches(
@@ -240,9 +269,9 @@ impl AppState {
             && self.time_display_owner_matches(&table, owner)
     }
 
-    fn take_expected_time_display(&mut self, generation: u32) -> Option<Candidate> {
+    fn take_expected_time_display(&mut self, generation: u32) -> Option<ScopedRead> {
         if self.time_display_read.scoped_pending.as_ref().is_some_and(|pending|
-            pending.owner.read_generation == generation)
+            pending.candidate.owner.read_generation == generation)
         {
             return self.time_display_read.scoped_pending.take();
         }
@@ -263,40 +292,62 @@ impl AppState {
     pub(super) fn reject_untyped_time_display(&mut self, generation: u32) -> bool {
         let Some(candidate) = self.take_expected_time_display(generation) else {
             return self.time_display_read.scoped_pending.as_ref()
-                .is_some_and(|pending| generation == pending.prior_read_generation);
+                .is_some_and(|pending| generation == pending.candidate.prior_read_generation);
         };
-        self.reject_time_display(&candidate);
+        self.reject_time_display(&candidate.candidate);
         true
     }
 
     pub(super) fn deliver_table_time_display(
         &mut self, generation: u32, page: Result<NativeTablePage, String>, proof: Option<Delivery>,
     ) {
-        let Some(candidate) = self.take_expected_time_display(generation) else { return };
+        if self.time_display_read.scoped_pending.as_ref().is_some_and(|pending| pending.staged.is_some()) {
+            return;
+        }
+        let Some(mut pending) = self.take_expected_time_display(generation) else { return };
+        let candidate = &pending.candidate;
         let (page, proof) = match (page, proof) {
             (Ok(page), Some(proof)) if proof.owner == candidate.owner => (page, proof),
-            _ => return self.reject_time_display(&candidate),
+            _ => return self.reject_time_display(candidate),
         };
+        if !self.pending_time_display_is_current(candidate)
+            || raw_page_key(&page, &candidate.owner.table, candidate.owner.page_size).as_ref() != Some(&candidate.primary_key)
+        {
+            return self.reject_time_display(candidate);
+        }
+        let Some(paint) = AcceptedPaint::validate(&page, &proof) else {
+            return self.reject_time_display(candidate);
+        };
+
+        // The exact page passed all local checks. Enqueue a one-shot ACK,
+        // but keep every part of the page private until worker commitment.
+        let ack = Ack {
+            owner: candidate.owner.clone(), ticket: proof.ticket,
+        };
+        if !self.desktop.accept_native_table_time_display(ack.clone()) {
+            return self.reject_time_display(candidate);
+        }
+        pending.staged = Some(StagedPage { ack, page, paint });
+        pending.deadline = None;
+        self.time_display_read.scoped_pending = Some(pending);
+    }
+
+    pub(super) fn commit_table_time_display(&mut self, ack: Ack, committed: bool) {
+        if !self.time_display_read.scoped_pending.as_ref()
+            .and_then(|pending| pending.staged.as_ref()).is_some_and(|stage| stage.ack == ack)
+        {
+            return;
+        }
+        let pending = self.time_display_read.scoped_pending.take().expect("matched scoped commit");
+        let candidate = pending.candidate;
+        if !committed || !self.pending_time_display_is_current(&candidate) {
+            return self.reject_time_display(&candidate);
+        }
         let Some(owner) = self.table_page_size_owner(&candidate.owner.table) else {
             return self.reject_time_display(&candidate);
         };
-        if !self.pending_time_display_is_current(&candidate)
-            || raw_page_key(&page, &candidate.owner.table, candidate.owner.page_size).as_ref() != Some(&candidate.primary_key)
-        {
-            return self.reject_time_display(&candidate);
-        }
-        let Some(paint) = AcceptedPaint::validate(&page, &proof) else {
-            return self.reject_time_display(&candidate);
-        };
-
-        // The exact page passed all local acceptance checks, but remains
-        // unpublished until the one-shot ACK is enqueued. A refusal leaves
-        // the old generation, grid, and raw Export receipt undisturbed.
-        if !self.desktop.accept_native_table_time_display(Ack {
-            owner: candidate.owner.clone(), ticket: proof.ticket,
-        }) {
-            return self.reject_time_display(&candidate);
-        }
+        let StagedPage { page, paint, .. } = pending.staged.expect("matched private stage");
+        let generation = ack.owner.read_generation;
         self.start_table_read_generation(generation);
         self.table_page_size_read = Some((owner.clone(), generation, candidate.owner.page_size));
         self.time_display_read.consumed_generation = Some(generation);

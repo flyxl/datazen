@@ -1819,6 +1819,9 @@ impl AppState {
             AdapterDelivery::NativeTableTimeDisplay { generation, page, proof } => {
                 self.deliver_table_time_display(generation, page, proof);
             }
+            AdapterDelivery::NativeTableTimeDisplayCommitted { ack, committed } => {
+                self.commit_table_time_display(ack, committed);
+            }
             AdapterDelivery::BoundTable {
                 generation,
                 target,

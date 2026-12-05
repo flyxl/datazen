@@ -753,6 +753,13 @@ mod tests {
         }
     }
 
+    fn scoped_commit(candidate: &Candidate, ticket: u64, committed: bool) -> AdapterDelivery {
+        AdapterDelivery::NativeTableTimeDisplayCommitted {
+            ack: Ack { owner: candidate.owner.clone(), ticket: Ticket::new(nonzero(ticket)) },
+            committed,
+        }
+    }
+
     fn apply_delivery(rt: &mut Runtime<AppState>, delivery: AdapterDelivery) {
         rt.state.deliver_host_job(delivery);
         rt.invalidate();
@@ -821,12 +828,22 @@ mod tests {
         ]));
         assert_cell(&rt, "cell-0-1", RAW, None);
         apply_delivery(&mut rt, scoped_delivery(&candidate, false));
+        assert_cell(&rt, "cell-0-1", RAW, None);
+        assert_eq!(rt.state.read_generation, generation);
+        assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
+        apply_delivery(&mut rt, scoped_commit(&candidate, 43, true));
+        assert_cell(&rt, "cell-0-1", RAW, None);
+        assert_eq!(rt.state.table_loading, Some(candidate.owner.read_generation));
+        apply_delivery(&mut rt, scoped_delivery(&candidate, false));
+        apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
         assert_cell(&rt, "cell-0-1", FRESH_UTC, Some(&format!("UTC: {FRESH_UTC}")));
+        assert_eq!(rt.state.read_generation, candidate.owner.read_generation);
         assert_eq!(rt.state.grid.original(0, 1), FRESH_RAW);
         assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(FRESH_RAW));
         assert!(matches!(calls.borrow().last(), Some(BridgeCall::Ack(ack))
             if ack.owner == candidate.owner && ack.ticket == Ticket::new(nonzero(42))));
         apply_delivery(&mut rt, scoped_delivery(&candidate, false));
+        apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
         assert_eq!(calls.borrow().iter().filter(|e| matches!(e, BridgeCall::Ack(_))).count(), 1);
         context.borrow_mut().preference_epoch = PreferenceEpoch::new(nonzero(3));
         rt.invalidate();
@@ -887,11 +904,57 @@ mod tests {
         apply_delivery(&mut rt, scoped_delivery(&first, false));
         assert_eq!(rt.state.table_loading, Some(second.owner.read_generation));
         apply_delivery(&mut rt, scoped_delivery(&second, false));
+        apply_delivery(&mut rt, scoped_commit(&second, 42, true));
         assert_cell(&rt, "cell-0-1", FRESH_UTC, Some(&format!("UTC: {FRESH_UTC}")));
         assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(FRESH_RAW));
         assert!(matches!(calls.borrow().as_slice(),
             [BridgeCall::Stock, BridgeCall::Scoped(_), BridgeCall::Retire(_), BridgeCall::Scoped(_), BridgeCall::Ack(ack)]
             if ack.owner == second.owner));
+    }
+
+    #[test]
+    fn native_sqlite_time_display_worker_refusal_timeout_or_route_race_preserves_raw_owner() {
+        for outcome in ["worker-refusal", "timeout", "late-after-route", "late-after-epoch"] {
+            let BridgeFixture { mut rt, context, calls, .. } = bridge_fixture();
+            let published = rt.state.read_generation;
+            click(&mut rt, "table-time-display-refresh");
+            let candidate = last_candidate(&calls);
+            // Success before a stage must not mint a page. Even real ACK
+            // enqueue after the stage is not authority to publish one.
+            apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
+            apply_delivery(&mut rt, scoped_delivery(&candidate, false));
+            assert_cell(&rt, "cell-0-1", RAW, None);
+            assert_eq!(rt.state.read_generation, published);
+            match outcome {
+                "worker-refusal" => apply_delivery(&mut rt, scoped_commit(&candidate, 42, false)),
+                "timeout" => {
+                    let mut tx = rune::Tx::default();
+                    assert!(!rt.state.poll_table_time_display(1.0, &mut tx));
+                    assert!(rt.state.poll_table_time_display(7.0, &mut tx));
+                }
+                "late-after-route" => {
+                    rt.state.set_table_view(TableView::Ddl);
+                    rt.state.set_table_view(TableView::Data);
+                }
+                "late-after-epoch" => {
+                    context.borrow_mut().preference_epoch = PreferenceEpoch::new(nonzero(3));
+                }
+                _ => unreachable!(),
+            }
+            apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
+            assert_eq!(rt.state.read_generation, published, "{outcome}");
+            assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
+            assert!(rt.state.table_loading.is_none());
+            assert_eq!(rt.state.table_page_size_control_owner().unwrap().2, published);
+            assert_cell(&rt, "cell-0-1", RAW, None);
+            assert!(matches!(calls.borrow().as_slice(),
+                [BridgeCall::Stock, BridgeCall::Scoped(request), BridgeCall::Ack(_), BridgeCall::Retire(retired)]
+                if request == retired));
+            click(&mut rt, "table-time-display-refresh");
+            let retry = last_candidate(&calls);
+            assert_eq!(retry.prior_read_generation, published);
+            assert!(retry.owner.read_generation > candidate.owner.read_generation);
+        }
     }
 
     #[test]
