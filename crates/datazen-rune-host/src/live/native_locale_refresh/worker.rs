@@ -254,18 +254,19 @@ mod tests {
     }
 
     #[cfg(feature = "native-settings-locale-entry-witness")]
+    fn ready(adapter: &LiveAdapter) {
+        let worker = adapter.general_locale_worker.as_ref().unwrap();
+        let (_, _, request) = adapter.general_locale_request.as_ref().unwrap();
+        let state = worker.mailbox.state.lock().unwrap();
+        let (_state, elapsed) = worker.mailbox.changed.wait_timeout_while(state, TIMEOUT, |state| {
+            state.latest.as_ref().is_some_and(|latest| latest.same(request)) && state.reply.is_none()
+        }).unwrap();
+        assert!(!elapsed.timed_out());
+    }
+
+    #[cfg(feature = "native-settings-locale-entry-witness")]
     #[test]
     fn native_general_locale_entry_port_binds_only_accepted_profile_and_routes_generation() {
-        fn ready(adapter: &LiveAdapter) {
-            let worker = adapter.general_locale_worker.as_ref().unwrap();
-            let (_, _, request) = adapter.general_locale_request.as_ref().unwrap();
-            let state = worker.mailbox.state.lock().unwrap();
-            let (_state, elapsed) = worker.mailbox.changed.wait_timeout_while(state, TIMEOUT, |state| {
-                state.latest.as_ref().is_some_and(|latest| latest.same(request)) && state.reply.is_none()
-            }).unwrap();
-            assert!(!elapsed.timed_out());
-        }
-
         let fixture = Fixture::new();
         let mut writer = fixture.adapter();
         writer.select_native_custom_language(Some("ja")).unwrap();
@@ -295,6 +296,34 @@ mod tests {
         assert_eq!(retired.builtin, BuiltinLanguage::English);
         assert!(retired.custom.is_none());
         assert!(!reader.begin_native_general_locale_entry(44));
+    }
+
+    #[cfg(feature = "native-settings-locale-entry-witness")]
+    #[test]
+    fn native_general_locale_entry_port_discards_old_delivery_on_invalid_reattachment() {
+        for foreign in [false, true] {
+            let fixture = Fixture::new();
+            let other = Fixture::new();
+            let mut writer = fixture.adapter();
+            writer.select_native_custom_language(Some("ja")).unwrap();
+            let mut reader = fixture.adapter().with_startup_diagnostics(fixture.anchor());
+            assert!(reader.begin_native_general_locale_entry(51));
+            // First binding demonstrably has a reply; don't consume it.
+            ready(&reader);
+            let rejected = if foreign {
+                other.anchor()
+            } else {
+                let expired = fixture.anchor();
+                let store = fixture.profile.join("connections.json");
+                fixture.replace(&store, &fs::read(&store).unwrap());
+                expired
+            };
+            reader = reader.with_startup_diagnostics(rejected);
+            assert!(reader.general_locale_request.is_none());
+            assert!(reader.general_locale_worker.is_none());
+            assert!(reader.poll_native_general_locale_entry().is_none(), "old ready result was retired");
+            assert!(!reader.begin_native_general_locale_entry(52), "no new ticket on rejected anchor");
+        }
     }
 
 }
