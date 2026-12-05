@@ -854,7 +854,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         }
         return root
             .child(text("Read-only console").key("native-kv-console-heading").color(theme.text))
-            .child(tool_output(panel, theme).key("native-kv-console-output-scroll"))
+            .child(super::transcript::view(state, theme))
             .child(footer.child(footer_actions).child(console));
     }
     if panel.section.shows(Section::Console) {
@@ -902,7 +902,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             return root
                 .gap(0.0)
                 .child(tool_header("native-kv-monitor-toolbar", dark).child(heading).child(controls))
-                .child(tool_output(panel, theme).key("native-kv-monitor-output-scroll").padding(12.0));
+                .child(tool_output(state, theme).key("native-kv-monitor-output-scroll").padding(12.0));
         }
         root = root.child(heading).child(controls);
     }
@@ -925,12 +925,12 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             .child(review)
             // Reserve real output height independently of the controls stack.
             .child(col().key("native-kv-all-output").w_full().h(180.0)
-                .child(tool_output(panel, theme)));
+                .child(tool_output(state, theme)));
         return col().key(ALL_SCROLL).w_full().grow(1.0).min_w(0.0).min_h(0.0)
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(controls);
     }
-    root.child(tool_output(panel, theme))
+    root.child(tool_output(state, theme))
 }
 
 const PUBSUB_FORM_WIDTH: f32 = 360.0;
@@ -1042,7 +1042,8 @@ fn tool_header(key: &'static str, dark: bool) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
 }
 
-fn tool_output(panel: &ToolPanel, theme: Theme) -> El {
+fn tool_output(state: &KvWorkbench, theme: Theme) -> El {
+    let panel = &state.tools;
     col()
         .grow(1.0)
         .min_h(0.0)
@@ -1052,7 +1053,11 @@ fn tool_output(panel: &ToolPanel, theme: Theme) -> El {
             text(if panel.request.is_some() {
                 "Working…".into()
             } else {
-                panel.output.clone()
+                if panel.output == super::transcript::LATEST {
+                    state.transcript.latest().to_owned()
+                } else {
+                    panel.output.clone()
+                }
             })
             .key("native-kv-tool-output")
             .color(theme.text),

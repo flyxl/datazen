@@ -69,6 +69,7 @@ pub enum KvReply {
     SlowLog(Vec<KvSlowLogEntry>),
     StreamGroups(Vec<KvStreamGroup>),
     PubSubMessages(KvPubSubSnapshot),
+    Console(Vec<KvConsoleResult>),
     Tool(String),
 }
 
@@ -111,6 +112,24 @@ impl std::fmt::Debug for KvMemberRows {
 pub struct KvMemberPage {
     pub cursor: u64,
     pub rows: KvMemberRows,
+}
+
+/// Bounded display projection of one accepted read-only Console command.
+#[derive(Clone, PartialEq, Eq)]
+pub enum KvConsoleResult {
+    Success { text: String, truncated: bool },
+    ReadFailed,
+}
+
+impl std::fmt::Debug for KvConsoleResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Success { truncated, .. } => f.debug_struct("Success")
+                .field("truncated", truncated)
+                .finish_non_exhaustive(),
+            Self::ReadFailed => f.write_str("ReadFailed"),
+        }
+    }
 }
 
 /// Oldest-first observations attributed only to the request's current subscription.
