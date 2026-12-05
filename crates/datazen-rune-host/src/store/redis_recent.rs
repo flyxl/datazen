@@ -31,6 +31,11 @@ struct Bucket {
 
 /// A host-internal capability. Acquire only for a newly validated persistent
 /// profile attachment; never reacquire from a stale deferred event.
+pub(crate) struct RecentRowRevision {
+    id: String,
+    file: std::fs::File,
+}
+
 pub(crate) struct RecentGrant {
     id: String,
     incarnation: String,
@@ -83,11 +88,34 @@ fn write(row: &mut StoredConnection, bucket: &Bucket) -> Result<(), ConnectionRe
 }
 
 impl FileConnectionRepository {
-    pub(crate) fn acquire_redis_recent(&self, id: &str)
+    /// Read only under the stable repository lock. The caller must associate
+    /// this witness with the same saved-profile read used to validate the
+    /// live attachment before granting access; never use a UI-supplied ID alone.
+    pub(crate) fn read_redis_recent_revision(&self, id: &str)
+        -> Result<RecentRowRevision, ConnectionRepositoryError>
+    {
+        if !private_root(&self.path) { return Err(denied()); }
+        self.transaction_existing(|file, store| {
+            let Some(row) = row(store, id) else { return Ok(ExistingChange::Reject) };
+            if row.config().database_type != "redis" { return Ok(ExistingChange::Reject); }
+            Ok(ExistingChange::Keep(RecentRowRevision {
+                id: id.into(),
+                file: file.try_clone().map_err(|_| denied())?,
+            }))
+        })?.map(|(answer, _)| answer).ok_or_else(denied)
+    }
+
+    pub(crate) fn acquire_redis_recent(&self, expected: RecentRowRevision)
         -> Result<(RecentGrant, Vec<RecentKey>), ConnectionRepositoryError>
     {
         if !private_root(&self.path) { return Err(denied()); }
-        self.transaction_existing(|_, store| {
+        self.transaction_existing(|file, store| {
+            let old = expected.file.metadata().map_err(|_| denied())?;
+            let current = file.metadata().map_err(|_| denied())?;
+            if (old.dev(), old.ino()) != (current.dev(), current.ino()) {
+                return Ok(ExistingChange::Reject);
+            }
+            let id = expected.id.as_str();
             let Some(row) = row(store, id) else { return Ok(ExistingChange::Reject) };
             if row.config().database_type != "redis" { return Ok(ExistingChange::Reject); }
             let change = match read(row)? {
@@ -99,6 +127,27 @@ impl FileConnectionRepository {
                 }
             };
             Ok(change)
+        })?.map(|(answer, _)| answer).ok_or_else(denied)
+    }
+
+    /// Atomically discard bounded metadata and invalidate every old grant.
+    /// Reject malformed storage or lost ownership; never overwrite it.
+    pub(crate) fn clear_redis_recent(&self, grant: &RecentGrant)
+        -> Result<RecentGrant, ConnectionRepositoryError>
+    {
+        if !private_root(&self.path) { return Err(denied()); }
+        self.transaction_existing(|_, store| {
+            let Some(row) = row(store, &grant.id) else { return Ok(ExistingChange::Reject) };
+            let Some(mut bucket) = read(row)? else { return Ok(ExistingChange::Reject) };
+            if row.config().database_type != "redis" || bucket.incarnation != grant.incarnation {
+                return Ok(ExistingChange::Reject);
+            }
+            bucket.incarnation = Uuid::new_v4().to_string();
+            bucket.entries.clear();
+            write(row, &bucket)?;
+            Ok(ExistingChange::Write(RecentGrant {
+                id: grant.id.clone(), incarnation: bucket.incarnation,
+            }))
         })?.map(|(answer, _)| answer).ok_or_else(denied)
     }
 
@@ -141,13 +190,13 @@ mod tests {
         let repo = FileConnectionRepository::open(&path).unwrap();
         let other = FileConnectionRepository::open(&path).unwrap();
         repo.save_config(profile.clone()).unwrap();
-        let (old, empty) = repo.acquire_redis_recent("same").unwrap();
+        let (old, empty) = repo.acquire_redis_recent(repo.read_redis_recent_revision("same").unwrap()).unwrap();
         assert!(empty.is_empty());
         let entry = |i: u64| RecentKey { db: 0, key: format!("k{i}"), kind: RecentKind::String, visited_ms: i + 1 };
         for i in 0..12 {
             (if i % 2 == 0 { &repo } else { &other }).record_redis_recent(&old, entry(i)).unwrap();
         }
-        let (_, latest) = repo.acquire_redis_recent("same").unwrap();
+        let (_, latest) = repo.acquire_redis_recent(repo.read_redis_recent_revision("same").unwrap()).unwrap();
         assert_eq!(latest.len(), 10);
         assert_eq!(latest[9].key, "k2");
         let (_, stamp) = repo.begin_connection_rename("same").unwrap();
@@ -160,7 +209,7 @@ mod tests {
         profile.host = Some("a".into());
         repo.save_config(profile.clone()).unwrap();
         assert!(repo.record_redis_recent(&old, entry(0)).is_err());
-        let (pre_import, empty) = repo.acquire_redis_recent("same").unwrap();
+        let (pre_import, empty) = repo.acquire_redis_recent(repo.read_redis_recent_revision("same").unwrap()).unwrap();
         assert!(empty.is_empty());
         repo.record_redis_recent(&pre_import, entry(0)).unwrap();
         // An import is replacement even if its portable fields are identical.
@@ -168,7 +217,7 @@ mod tests {
             format: ImportFormat::DataZen, connections: vec![profile.clone()], groups: vec![], skipped: vec![],
         }).unwrap();
         assert!(repo.record_redis_recent(&pre_import, entry(0)).is_err());
-        let (pre_delete, empty) = repo.acquire_redis_recent("same").unwrap();
+        let (pre_delete, empty) = repo.acquire_redis_recent(repo.read_redis_recent_revision("same").unwrap()).unwrap();
         assert!(empty.is_empty());
         repo.record_redis_recent(&pre_delete, entry(0)).unwrap();
         let public = futures_executor::block_on(repo.get(&scope, "same")).unwrap().unwrap();
@@ -177,7 +226,35 @@ mod tests {
         assert!(!std::fs::read_to_string(&path).unwrap().contains(FIELD));
         repo.save_config(profile).unwrap();
         assert!(repo.record_redis_recent(&pre_delete, entry(1)).is_err());
-        assert!(repo.acquire_redis_recent("same").unwrap().1.is_empty());
+        assert!(repo.acquire_redis_recent(repo.read_redis_recent_revision("same").unwrap()).unwrap().1.is_empty());
+    }
+
+    #[test]
+    fn clear_rotates_grant_and_saved_revision_is_single_snapshot() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(temp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let path = temp.path().canonicalize().unwrap().join("connections.json");
+        let mut profile: super::super::ConnectionConfig = serde_json::from_value(json!({
+            "id": "same", "name": "Redis", "databaseType": "redis", "host": "a"
+        })).unwrap();
+        let repo = FileConnectionRepository::open(&path).unwrap();
+        repo.save_config(profile.clone()).unwrap();
+        let stale = repo.read_redis_recent_revision("same").unwrap();
+        profile.host = Some("b".into());
+        repo.save_config(profile.clone()).unwrap();
+        profile.host = Some("a".into());
+        repo.save_config(profile).unwrap();
+        assert!(repo.acquire_redis_recent(stale).is_err());
+        let before_acquire = repo.read_redis_recent_revision("same").unwrap();
+        let (grant, _) = repo.acquire_redis_recent(repo.read_redis_recent_revision("same").unwrap()).unwrap();
+        assert!(repo.acquire_redis_recent(before_acquire).is_err());
+        let entry = || RecentKey { db: 0, key: "old".into(), kind: RecentKind::String, visited_ms: 1 };
+        repo.record_redis_recent(&grant, entry()).unwrap();
+        let after = repo.clear_redis_recent(&grant).unwrap();
+        assert!(repo.record_redis_recent(&grant, entry()).is_err());
+        assert!(repo.clear_redis_recent(&grant).is_err());
+        assert!(repo.acquire_redis_recent(repo.read_redis_recent_revision("same").unwrap()).unwrap().1.is_empty());
+        assert_eq!(repo.record_redis_recent(&after, entry()).unwrap().len(), 1);
     }
 
     #[test]
@@ -188,7 +265,7 @@ mod tests {
         let contents = r#"{"connections":[{"id":"same","name":"Redis","databaseType":"redis","_nativeRedisRecentV1":"bad"}]}"#;
         std::fs::write(&path, contents).unwrap();
         let repo = FileConnectionRepository::open(&path).unwrap();
-        assert!(repo.acquire_redis_recent("same").is_err());
+        assert!(repo.acquire_redis_recent(repo.read_redis_recent_revision("same").unwrap()).is_err());
         assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
     }
 }
