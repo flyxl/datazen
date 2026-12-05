@@ -45,6 +45,25 @@ pub(crate) fn open_standalone_client(
     Client::open(info).map_err(|e| DriverError::ConnectionFailed(e.to_string()))
 }
 
+/// Obtain a dedicated one-shot TCP/TLS connection for a single guarded
+/// transaction. No fallback, clone, manager, reconnect or retry.
+pub(crate) async fn open_dedicated_create_socket(
+    plan: &super::plan::StandalonePlan,
+    db: u32,
+) -> Result<MultiplexedConnection, DriverError> {
+    let mut info = connection_info_with_auth(&plan.url, plan.username.as_deref(), plan.password.as_deref())?;
+    info.redis.db = i64::from(db);
+    let client = if let Some(certs) = load_tls_certificates(&plan.tls)? {
+        Client::build_with_tls(info, certs)
+    } else {
+        Client::open(info)
+    }.map_err(|_| DriverError::ConnectionFailed("Redis create connection unavailable.".into()))?;
+    super::parse::connect_with_timeout(
+        plan.connect_timeout.min(std::time::Duration::from_secs(6)),
+        client.get_multiplexed_async_connection(),
+    ).await
+}
+
 /// Open a standalone multiplexed connection to a specific `host:port` node,
 /// reusing TLS and credentials from the active connection plan (cluster pin routing).
 pub async fn open_pinned_node_conn(

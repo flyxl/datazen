@@ -251,6 +251,17 @@ pub(super) async fn dispatch(
                     .await?,
             )
         }
+        "create_key_typed_capability" | "create_key_typed" => {
+            // This internal Native route is not part of the generic command catalog.
+            let exact_db = input.get("dbIndex").and_then(JsonValue::as_u64)
+                .and_then(|value| u32::try_from(value).ok())
+                .filter(|_| input.get("db_index").is_none())
+                .ok_or_else(|| DriverError::InvalidConfig("Typed creation requires exact dbIndex.".into()))?;
+            if command == "create_key_typed_capability" {
+                return json_ok(serde_json::json!({ "supported": driver.typed_create_supported(handle).await? }));
+            }
+            driver.create_key_typed(handle, exact_db, &input).await.and_then(json_ok)
+        }
         "set_string" => {
             if opt_bool(&input, "createOnly") {
                 let edit = crate::ops::guarded_edit::Edit::Create { value: req_str(&input, "value")? };
