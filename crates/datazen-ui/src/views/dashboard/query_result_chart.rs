@@ -112,8 +112,12 @@ fn render_vm(config: &ApiConfig) -> ChartConfig {
 }
 
 pub(super) fn mount(chart: &NativeDashboardQueryChart, dark: bool) -> El {
+    mount_sized(chart, dark, 270.0)
+}
+
+pub(super) fn mount_sized(chart: &NativeDashboardQueryChart, dark: bool, height: f32) -> El {
     if chart.table.rows.is_empty() {
-        return col().key("dashboard-exact-query-chart").w_full().h(270.0)
+        return col().key("dashboard-exact-query-chart").w_full().h(height)
             .child(ChartEmptyState::new(ChartEmptyReason::NoData).build(dark));
     }
     let config = render_vm(&chart.config);
@@ -153,7 +157,7 @@ pub(super) fn mount(chart: &NativeDashboardQueryChart, dark: bool) -> El {
     let renderers = NativeChartRenderers::default().with_local_clock();
     ChartCanvas::<AppState>::new(&config, &transform.data)
         .dark(dark)
-        .height(270.0)
+        .height(height)
         .renderer_factory(move |kind| renderers.renderer(kind))
         .build()
         .key("dashboard-exact-query-chart")
