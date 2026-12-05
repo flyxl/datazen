@@ -120,3 +120,60 @@ async fn named_pragma_checks_literal_main_and_borrows_the_actual_idle_connection
     assert_eq!(opens.load(Ordering::Relaxed), 1);
     driver.disconnect(handle).await.unwrap();
 }
+
+#[tokio::test]
+async fn constant_select_prepares_on_exact_retained_physically_readonly_main() {
+    use libsqlite3_sys as sqlite;
+    let (_scratch, _sqlite, driver, handle, pool, opens) = fixture().await;
+    let mut idle = pool.acquire().await.unwrap();
+    let physical_pointer = {
+        let mut locked = idle.lock_handle().await.unwrap();
+        locked.as_raw_handle().as_ptr() as usize
+    };
+    drop(idle);
+    wait_idle(&pool).await;
+
+    // This is the existing table-specific path. The constant statement is
+    // prepared only inside its test, not accepted by the helper's API.
+    let (_, mut tx) = tokio::time::timeout(DEADLINE, begin_exact_main_readonly(&driver, &handle, TABLE))
+        .await.unwrap().unwrap();
+    assert_eq!(pool.num_idle(), 0);
+    {
+        let mut locked = tx.lock_handle().await.unwrap();
+        let raw = locked.as_raw_handle().as_ptr();
+        assert_eq!(raw as usize, physical_pointer);
+        const INPUT: &std::ffi::CStr = c"SELECT 42";
+        let mut statement = std::ptr::null_mut();
+        let mut tail = std::ptr::null();
+        // SAFETY: the SQLx handle lock excludes its connection worker. INPUT
+        // is a fixed NUL-terminated literal; both raw outputs are valid out
+        // pointers and we finalize any returned statement before unlocking.
+        let (main_readonly, code, prepared, readonly, idle_stmt, exact_tail, columns, finalized) = unsafe {
+            let mode = sqlite::sqlite3_db_readonly(raw, c"main".as_ptr());
+            let code = sqlite::sqlite3_prepare_v3(
+                raw, INPUT.as_ptr(), -1, sqlite::SQLITE_PREPARE_NO_VTAB as u32,
+                &mut statement, &mut tail,
+            );
+            let exact_tail = tail == INPUT.as_ptr().add(INPUT.to_bytes().len());
+            if statement.is_null() {
+                (mode, code, false, false, false, exact_tail, 0, None)
+            } else {
+                let readonly = sqlite::sqlite3_stmt_readonly(statement) == 1;
+                let idle_stmt = sqlite::sqlite3_stmt_busy(statement) == 0;
+                let columns = sqlite::sqlite3_column_count(statement);
+                // No sqlite3_step, no SQL dispatch, no result publication.
+                let finalized = sqlite::sqlite3_finalize(statement);
+                (mode, code, true, readonly, idle_stmt, exact_tail, columns, Some(finalized))
+            }
+        };
+        assert_eq!(main_readonly, 1);
+        assert_eq!(code, sqlite::SQLITE_OK);
+        assert!(prepared && readonly && idle_stmt && exact_tail);
+        assert_eq!(columns, 1);
+        assert_eq!(finalized, Some(sqlite::SQLITE_OK));
+    }
+    tx.rollback().await.unwrap();
+    wait_idle(&pool).await;
+    assert_eq!(opens.load(Ordering::Relaxed), 1, "the proof must not reopen a socket");
+    driver.disconnect(handle).await.unwrap();
+}
