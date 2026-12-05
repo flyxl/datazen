@@ -641,10 +641,12 @@ fn expanded_query_chart(open: &RetainedExpansion, chart: &NativeDashboardQueryCh
     let model = render_vm(&chart.config);
     let canvas = col().w_full().grow(1.0).min_w(0.0).min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(mount_retained(chart, dark, 400.0));
-    let Some(revision) = chart.config_revision.as_ref() else { return canvas };
+        .child(mount_retained(chart, dark, None));
+    let layout = row().key("dashboard-exact-chart-config-layout")
+        .w_full().grow(1.0).min_h(0.0).gap(8.0);
+    let Some(revision) = chart.config_revision.as_ref() else { return layout.child(canvas) };
     let fields = fields(chart);
-    if fields.is_empty() || chart.table.rows.is_empty() { return canvas; }
+    if fields.is_empty() || chart.table.rows.is_empty() { return layout.child(canvas); }
     let serial = open.serial;
     let mut layer = Vec::new();
     let axis = (!locked).then(|| {
@@ -669,8 +671,7 @@ fn expanded_query_chart(open: &RetainedExpansion, chart: &NativeDashboardQueryCh
     let panel = col().key("dashboard-exact-chart-config").w(216.0).shrink().min_h(0.0).gap(4.0)
         .children(feedback)
         .child(col().w_full().grow(1.0).min_h(0.0).children(axis));
-    row().key("dashboard-exact-chart-config-layout").w_full().grow(1.0).min_h(0.0).gap(8.0)
-        .child(panel).child(canvas).children(layer)
+    layout.child(panel).child(canvas).children(layer)
 }
 
 

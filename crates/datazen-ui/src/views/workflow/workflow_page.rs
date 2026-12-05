@@ -1988,12 +1988,23 @@ fn edit_pane(
         );
     } else if let Some(document) = readonly {
         pane = pane.child(
-            col().key("workflow-edit-yaml-read-only").grow(1.0).min_h(0.0)
+            col().key("workflow-edit-yaml-read-only").w_full().min_w(0.0).grow(1.0).min_h(0.0)
                 .padding(12.0).gap(8.0)
                 .child(text("This saved definition is available to view, but cannot be safely edited.")
                     .key("workflow-edit-read-only-notice").font(k.ty.text_small).color(k.c.text_muted))
-                .child(col().grow(1.0).min_h(0.0).scroll_xy()
-                    .child(text(document.yaml.clone()).color(k.c.text_base).selectable(true).key("workflow-read-only-yaml"))),
+                .child(
+                    col().key("workflow-read-only-yaml-scroll")
+                        .w_full().min_w(0.0).grow(1.0).min_h(0.0)
+                        .scroll(ScrollSpec { stick_bottom: false })
+                        .child(
+                            text(document.yaml.clone())
+                                .key("workflow-read-only-yaml")
+                                .w_full().min_w(0.0)
+                                .color(k.c.text_base)
+                                .selectable(true)
+                                .wrap_anywhere(),
+                        ),
+                ),
         );
     } else {
         // The yaml mode's real editor: the document surface T200 mounts
