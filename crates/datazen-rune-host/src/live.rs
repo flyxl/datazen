@@ -404,6 +404,11 @@ enum HostJob {
         request: Option<datazen_ui_api::ToolbarQueryHistorySearchRequest>,
         owner: Option<QueuedSqlOwner>,
     },
+    ReadToolbarFavorites {
+        generation: u64,
+        owner: Option<datazen_ui_api::ToolbarFavoritesOwner>,
+        store: Arc<crate::favorites::FileFavorites>,
+    },
     ReadGlobalQueryHistory {
         epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
         request: datazen_ui_api::GlobalQueryHistoryRequest,
@@ -576,6 +581,10 @@ enum HostAnswer {
     ToolbarQueryHistorySearched {
         generation: u32,
         result: Result<datazen_ui_api::ToolbarQueryHistorySearchPage, datazen_ui_api::ToolbarQueryHistorySearchError>,
+    },
+    ToolbarFavoritesRead {
+        generation: u64,
+        result: Result<datazen_ui_api::ToolbarFavoritesSnapshot, datazen_ui_api::ToolbarFavoritesError>,
     },
     GlobalQueryHistoryRead {
         epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
@@ -763,6 +772,18 @@ fn toolbar_history_session_database(
         return Err(SessionChanged);
     }
     Ok(session.database.clone())
+}
+
+#[cfg(target_os = "linux")]
+fn toolbar_favorites_owner(live: &Mutex<LiveSession>) -> Option<datazen_ui_api::ToolbarFavoritesOwner> {
+    let admission = QueuedSqlAdmission::capture(live);
+    let token = admission.attachment_digest(b"datazen-native-toolbar-favorites-owner-v1")?;
+    let QueuedSqlAdmission::ExactSql(Some(owner)) = admission else { return None; };
+    Some(datazen_ui_api::ToolbarFavoritesOwner {
+        connection_id: owner.connection,
+        session_generation: owner.generation,
+        attachment_token: token,
+    })
 }
 
 /// An ordinary query explicitly targeted by the live editor. Carry the
@@ -1320,6 +1341,8 @@ impl LiveAdapter {
             crate::favorites::FileFavorites::open(&data_dir.join("favorites"))
                 .expect("the favorites store opens"),
         );
+        #[cfg(target_os = "linux")]
+        let worker_favorites = Arc::clone(&favorites);
         // T7: parsed imports waiting on their confirm.
         let import_stash = Mutex::new(std::collections::HashMap::new());
         let sync_runtime = tokio::runtime::Builder::new_current_thread()
@@ -1575,6 +1598,11 @@ impl LiveAdapter {
                                     HostAnswer::ToolbarQueryHistorySearched {
                                         generation,
                                         result: Err(datazen_ui_api::ToolbarQueryHistorySearchError::Unavailable),
+                                    },
+                                HostJob::ReadToolbarFavorites { generation, .. } =>
+                                    HostAnswer::ToolbarFavoritesRead {
+                                        generation,
+                                        result: Err(datazen_ui_api::ToolbarFavoritesError::Unavailable),
                                     },
                                 HostJob::ReadGlobalQueryHistory { epoch, .. } =>
                                     HostAnswer::GlobalQueryHistoryRead {
@@ -2204,6 +2232,49 @@ impl LiveAdapter {
                                 Err(datazen_ui_api::ToolbarQueryHistorySearchError::Unavailable)
                             };
                             HostAnswer::ToolbarQueryHistorySearched { generation, result }
+                        }
+                        HostJob::ReadToolbarFavorites { generation, owner, store } => {
+                            #[cfg(target_os = "linux")]
+                            let result = (|| {
+                                use crate::favorites::toolbar_snapshot::ReadError;
+                                use datazen_ui_api::ToolbarFavoritesError as Error;
+                                let owner = owner.ok_or(Error::SessionChanged)?;
+                                if toolbar_favorites_owner(&worker_session).as_ref() != Some(&owner) {
+                                    return Err(Error::SessionChanged);
+                                }
+                                if !Arc::ptr_eq(&worker_favorites, &store) {
+                                    return Err(Error::RootChanged);
+                                }
+                                // Only this worker opens the immutable configured store root.
+                                // Its scanner checks the anchored node again before publishing.
+                                let read = store.toolbar_snapshot(&owner.connection_id);
+                                if toolbar_favorites_owner(&worker_session).as_ref() != Some(&owner) {
+                                    return Err(Error::SessionChanged);
+                                }
+                                if !Arc::ptr_eq(&worker_favorites, &store) {
+                                    return Err(Error::RootChanged);
+                                }
+                                let (root_instance, rows) = read.map_err(|error| match error {
+                                    ReadError::Unavailable => Error::Unavailable,
+                                    ReadError::Invalid => Error::Invalid,
+                                    ReadError::Bounds => Error::Bounds,
+                                    ReadError::Changed => Error::Changed,
+                                    ReadError::RootChanged => Error::RootChanged,
+                                })?;
+                                Ok(datazen_ui_api::ToolbarFavoritesSnapshot {
+                                    owner,
+                                    root_instance,
+                                    rows: rows.into_iter().map(|row| datazen_ui_api::ToolbarFavoriteRow {
+                                        favorite: row.favorite, artifact: row.artifact, version: row.version,
+                                    }).collect(),
+                                })
+                            })();
+                            #[cfg(not(target_os = "linux"))]
+                            let result = {
+                                let _ = (owner, store);
+                                Err(datazen_ui_api::ToolbarFavoritesError::Unavailable)
+                            };
+                            HostAnswer::ToolbarFavoritesRead { generation, result }
                         }
                         HostJob::ReadGlobalQueryHistory { epoch, request } => {
                             let result = runtime.block_on(crate::history::read_global_query_history(
@@ -7045,6 +7116,14 @@ impl DesktopAdapter for LiveAdapter {
                 });
                 HostJob::SearchToolbarQueryHistory { generation, request, owner }
             }
+            AdapterJob::ReadToolbarFavorites { generation, owner } => {
+                #[cfg(target_os = "linux")]
+                let owner = (toolbar_favorites_owner(&self.session).as_ref() == Some(&owner))
+                    .then_some(owner);
+                #[cfg(not(target_os = "linux"))]
+                let owner = { let _ = owner; None };
+                HostJob::ReadToolbarFavorites { generation, owner, store: Arc::clone(&self.favorites) }
+            }
             AdapterJob::ReadGlobalQueryHistory { epoch, request } => {
                 HostJob::ReadGlobalQueryHistory { epoch, request }
             }
@@ -7289,6 +7368,9 @@ impl DesktopAdapter for LiveAdapter {
                 }
                 HostAnswer::ToolbarQueryHistorySearched { generation, result } => {
                     deliveries.push(AdapterDelivery::ToolbarQueryHistorySearched { generation, result });
+                }
+                HostAnswer::ToolbarFavoritesRead { generation, result } => {
+                    deliveries.push(AdapterDelivery::ToolbarFavoritesRead { generation, result });
                 }
                 HostAnswer::GlobalQueryHistoryRead { epoch, result } => {
                     deliveries.push(AdapterDelivery::GlobalQueryHistoryRead { epoch, result });
@@ -8397,6 +8479,13 @@ impl DesktopAdapter for LiveAdapter {
 
     fn delete_snippet(&mut self, name: &str) -> Result<(), String> {
         self.snippets.delete(name)
+    }
+
+    fn native_toolbar_favorites_owner(&self) -> Option<datazen_ui_api::ToolbarFavoritesOwner> {
+        #[cfg(target_os = "linux")]
+        { toolbar_favorites_owner(&self.session) }
+        #[cfg(not(target_os = "linux"))]
+        { None }
     }
 
     fn favorites(&self) -> Result<Vec<FavoriteSpec>, String> {
