@@ -12689,7 +12689,7 @@
         "linux-78ace76-settings-grid-density-dark-light-keyboard-restart",
         "linux-e342931-settings-max-results-keyboard-preset-restart"
       ],
-      "notes": "当前：公开 Data Browsing 已挂载多项真实控件及定向验收；时间、连接池及阈值相关字段仍有缺口，未达全页验收。 【历史证据／旧阶段说明】Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。",
+      "notes": "当前：公开 Data Browsing 已挂载多项真实控件及定向验收；时间、连接池及阈值相关字段仍有缺口，未达全页验收。 【历史证据／旧阶段说明】Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。 现有设置对照实测（6e10999）：Cloud Light960/1440 Native 与固定 React 实际 SettingsContent 同合成设置；常用分页/布局/限制一致，Native 960 可滚动到底，左侧栏不变。React 实有 Time Display、Auto estimate threshold 与 pool size，Native 明确不可用，不能声称已迁移。Light1440 独立实际行号开关：物理点击已保存，重启仍关闭并使真实只读 SQLite 表格 gutter 消失，行/数据库和连接配置原样，不执行写 SQL。Scrollbar 和其余缺项未通过，不过度推断跨产品持久性。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
@@ -12911,7 +12911,7 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": " 扩展设置真实注册展示（6e10999）：固定 React Basic 实际贡献只有已注册 Redis（有可编辑 routing/FLUSH），Native 曾为空。新版从实际 admitted driver registry 和明确贡献元数据显一个 Redis 只读说明，Light960/1440 EN、960 zh-CN 真实面板；已保存隔离 sentinel 不被显示为有效值，无交互控件/Redis 命令或设置写入，设置左栏和独立 Extensions 管理页不变。Native Cluster 路由尚无受信节点+实际消费者，FLUSH 不开放；不宣称表单、校验和持久化或整页功能已齐。新增测试夹具兼容修正另跟进。",
+      "notes": " 扩展设置真实注册展示（6e10999）：固定 React Basic 实际贡献只有已注册 Redis（有可编辑 routing/FLUSH），Native 曾为空。新版从实际 admitted driver registry 和明确贡献元数据显一个 Redis 只读说明，Light960/1440 EN、960 zh-CN 真实面板；已保存隔离 sentinel 不被显示为有效值，无交互控件/Redis 命令或设置写入，设置左栏和独立 Extensions 管理页不变。Native Cluster 路由尚无受信节点+实际消费者，FLUSH 不开放；不宣称表单、校验和持久化或整页功能已齐。新增测试夹具兼容修正另跟进。 测试夹具修正（709eee1）只变测试，真实 Basic registry 仅 Redis 加两条说明通过 1/1，通用 passive/empty UI 通过 2/2。未改变上述实际只读状态。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
