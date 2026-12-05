@@ -1,11 +1,12 @@
-//! Explicit create-only review for one initial collection entry.
+//! Explicit create-only review for one initial Redis value.
 use super::{control, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
-use datazen_ui_api::native_kv::{KvCreateKeyOutcome, KvCreateKeyValue, KvReply};
+use datazen_ui_api::native_kv::{KvCreateKeyOutcome, KvCreateKeyValue, KvReadKind, KvReply};
 use rune::{col, row, text, tok::{type_, Theme}, El, Tx};
 use crate::ui::dialog::Dialog;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    String,
     Hash,
     List,
     Set,
@@ -15,6 +16,7 @@ enum Kind {
 impl Kind {
     fn label(self) -> &'static str {
         match self {
+            Self::String => "String",
             Self::Hash => "Hash",
             Self::List => "List",
             Self::Set => "Set",
@@ -24,6 +26,7 @@ impl Kind {
 
     fn primary(self) -> &'static str {
         match self {
+            Self::String => "Value",
             Self::Hash => "Field",
             Self::List => "Element",
             Self::Set | Self::ZSet => "Member",
@@ -34,7 +37,23 @@ impl Kind {
         match self {
             Self::Hash => Some("Value"),
             Self::ZSet => Some("Score"),
-            Self::List | Self::Set => None,
+            Self::String | Self::List | Self::Set => None,
+        }
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum Initial {
+    String(String),
+    Collection(KvCreateKeyValue),
+}
+
+impl Initial {
+    fn valid_for(&self, key: &str) -> bool {
+        match self {
+            Self::String(value) => !key.is_empty() && key.len() <= 1024
+                && !key.chars().any(char::is_control) && value.len() <= 4096,
+            Self::Collection(value) => value.is_valid_for(key),
         }
     }
 }
@@ -48,22 +67,29 @@ struct Draft {
     key: TextEdit,
     primary: TextEdit,
     secondary: TextEdit,
-    reviewed: Option<(String, KvCreateKeyValue)>,
+    reviewed: Option<(String, Initial)>,
     invalid: bool,
 }
 
 impl Draft {
-    fn value(&self) -> Option<(String, KvCreateKeyValue)> {
+    fn value(&self) -> Option<(String, Initial)> {
         let a = || self.primary.text.clone();
         let b = || self.secondary.text.clone();
         let initial = match self.kind {
-            Kind::Hash => KvCreateKeyValue::Hash { field: a(), value: b() },
-            Kind::List => KvCreateKeyValue::List { element: a() },
-            Kind::Set => KvCreateKeyValue::Set { member: a() },
-            Kind::ZSet => KvCreateKeyValue::ZSet { member: a(), score: b() },
+            Kind::String => Initial::String(a()),
+            Kind::Hash => Initial::Collection(KvCreateKeyValue::Hash { field: a(), value: b() }),
+            Kind::List => Initial::Collection(KvCreateKeyValue::List { element: a() }),
+            Kind::Set => Initial::Collection(KvCreateKeyValue::Set { member: a() }),
+            Kind::ZSet => Initial::Collection(KvCreateKeyValue::ZSet { member: a(), score: b() }),
         };
-        initial.is_valid_for(&self.key.text).then(|| (self.key.text.clone(), initial))
+        initial.valid_for(&self.key.text).then(|| (self.key.text.clone(), initial))
     }
+}
+
+struct PendingString {
+    id: u64,
+    route: DatabaseToolRoute,
+    db: u32,
 }
 
 #[derive(Default)]
@@ -71,12 +97,15 @@ pub(super) struct State {
     draft: Option<Draft>,
     epoch: u64,
     notice: Option<&'static str>,
+    pending_string: Option<PendingString>,
 }
 
 impl State {
     pub(super) fn retire(&mut self) {
         self.draft = None;
         self.notice = None;
+        // Keep a pending String ticket so a late, now stale modal reply is
+        // swallowed rather than falling through to legacy tool output.
     }
 
     pub(super) fn finish(&mut self, result: &Result<KvReply, String>) -> bool {
@@ -94,6 +123,28 @@ impl State {
         };
         self.notice = Some(notice);
         created
+    }
+}
+
+impl KvWorkbench {
+    /// Consume only the shared-dialog String acknowledgement. The legacy
+    /// String buttons, console, and their original status path remain separate.
+    pub(super) fn finish_dialog_string(&mut self, id: u64, result: &Result<KvReply, String>) -> Option<bool> {
+        if self.typed_create.pending_string.as_ref()?.id != id {
+            return None;
+        }
+        let pending = self.typed_create.pending_string.take()?;
+        if route(self) != Some((pending.route, pending.db)) {
+            return Some(false);
+        }
+        let (notice, created) = match result {
+            Ok(KvReply::Tool(message)) if message == "Key created." => ("Key created.", true),
+            Err(message) if message == "A key with that name already exists." =>
+                ("A key with this name already exists. Nothing was changed.", false),
+            _ => ("The outcome could not be verified. Refresh keys before trying again.", false),
+        };
+        self.typed_create.notice = Some(notice);
+        Some(created)
     }
 }
 
@@ -143,12 +194,15 @@ fn editable_part(s: &mut AppState, part: u8) -> &mut TextEdit {
     }).unwrap_or(&mut s.native_kv_unused_input)
 }
 
-fn confirmation(key: &str, initial: &KvCreateKeyValue, db: u32) -> String {
+fn confirmation(key: &str, initial: &Initial, db: u32) -> String {
     let seed = match initial {
-        KvCreateKeyValue::Hash { field, value } => format!("Field {field:?}\nValue {value:?}"),
-        KvCreateKeyValue::List { element } => format!("Element {element:?}"),
-        KvCreateKeyValue::Set { member } => format!("Member {member:?}"),
-        KvCreateKeyValue::ZSet { member, score } => format!("Member {member:?}\nScore {score}"),
+        Initial::String(value) => format!("Value {value:?}"),
+        Initial::Collection(initial) => match initial {
+            KvCreateKeyValue::Hash { field, value } => format!("Field {field:?}\nValue {value:?}"),
+            KvCreateKeyValue::List { element } => format!("Element {element:?}"),
+            KvCreateKeyValue::Set { member } => format!("Member {member:?}"),
+            KvCreateKeyValue::ZSet { member, score } => format!("Member {member:?}\nScore {score}"),
+        },
     };
     format!("Create {key:?} in DB {db} only if absent?\n{seed}")
 }
@@ -213,7 +267,7 @@ fn overview_target(vm: &KvWorkbench) -> Option<OverviewTarget> {
 
 pub(super) fn overview_launcher(vm: &KvWorkbench, theme: Theme) -> Option<El> {
     let expected = overview_target(vm)?;
-    Some(action("native-kv-overview-create-collection", "Create collection", theme, move |s, tx| {
+    Some(action("native-kv-overview-create-collection", "New key", theme, move |s, tx| {
         if !s.native_kv.as_ref().is_some_and(|vm| {
             foreground(s, vm) && overview_target(vm).as_ref() == Some(&expected)
         }) {
@@ -230,14 +284,14 @@ pub(super) fn overview_launcher(vm: &KvWorkbench, theme: Theme) -> Option<El> {
         {
             // Overview unmounts on navigation. Return to the equivalent
             // visible DB key-list trigger on Escape or Cancel.
-            open_draft(vm, active, db, LAUNCHER, Kind::Hash, tx);
+            open_draft(vm, active, db, LAUNCHER, Kind::String, tx);
         }
     }))
 }
 
 pub(super) fn launcher(vm: &KvWorkbench, theme: Theme) -> Option<El> {
     route(vm)?;
-    vm.tools.request.is_none().then(|| trigger(vm, LAUNCHER, "Create collection", Kind::Hash, theme))
+    vm.tools.request.is_none().then(|| trigger(vm, LAUNCHER, "New key", Kind::String, theme))
 }
 
 /// Keep the existing per-kind tools shortcuts; both entry points open the same modal.
@@ -296,7 +350,7 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
             tx.return_focus(origin, tx.by_keys() || tx.focus_visible());
         }
     };
-    let base = Dialog::new("native-kv-typed-create-dialog", format!("Create collection · DB {}", draft.db))
+    let base = Dialog::new("native-kv-typed-create-dialog", format!("New key · DB {}", draft.db))
         .description("Create a new key only if the name is not already in use.")
         .open(true).open_epoch(epoch).width(488.0).fill_height().max_height(424.0)
         .footer(action("native-kv-typed-create-cancel", "Cancel", theme, close.clone()))
@@ -317,12 +371,26 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
                 };
                 if !vm.can_change_view() { return; }
                 vm.typed_create.retire();
-                s.kv_tool(KvTool::CreateTypedKey { key, initial });
+                match initial {
+                    Initial::String(value) => {
+                        // Reserve the exact modal ack before dispatch, including
+                        // the case where the adapter rejects synchronously.
+                        let request = vm.request(KvReadKind::Tool(KvTool::CreateString { key, value }));
+                        vm.tools.request = Some(request.request_id);
+                        vm.typed_create.pending_string = Some(PendingString {
+                            id: request.request_id, route: ticket.0.clone(), db: ticket.1,
+                        });
+                        vm.typed_create.notice = Some("Creating key…");
+                        s.dispatch_kv(request);
+                    }
+                    Initial::Collection(initial) => s.kv_tool(KvTool::CreateTypedKey { key, initial }),
+                }
                 tx.return_focus(origin, tx.by_keys() || tx.focus_visible());
             })));
     }
     let mut kinds = row().w_full().min_w(0.0).gap(6.0).flex_wrap();
     for (key, kind) in [
+        ("native-kv-typed-kind-string", Kind::String),
         ("native-kv-typed-kind-hash", Kind::Hash),
         ("native-kv-typed-kind-list", Kind::List),
         ("native-kv-typed-kind-set", Kind::Set),
@@ -384,6 +452,41 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modal_string_review_preserves_exact_bounded_bytes() {
+        let initial = Initial::String("  值  ".into());
+        assert!(initial.valid_for(" exact key "));
+        assert!(confirmation(" exact key ", &initial, 2).contains("Value \"  值  \""));
+        assert!(Initial::String(String::new()).valid_for("key"));
+        assert!(!initial.valid_for("bad\nkey"));
+        assert!(!Initial::String("字".repeat(1366)).valid_for("key"));
+    }
+
+    #[test]
+    fn only_the_matching_modal_string_ack_is_consumed_and_unknown_is_honest() {
+        let mut vm = KvWorkbench::new(super::super::NativeKvDriver::Redis, "fixture".into(), 2);
+        vm.lease_confirmed = true;
+        vm.writable = true;
+        vm.overview_visible = false;
+        vm.pane.db_index = Some(2);
+        vm.pane.create_typed_keys = true;
+        vm.database_tabs.push(super::super::DatabaseTab { database: 2, id: "same-db2".into() });
+        let (route, db) = route(&vm).unwrap();
+        let success = Ok(KvReply::Tool("Key created.".into()));
+        assert_eq!(vm.finish_dialog_string(3, &success), None);
+        vm.typed_create.pending_string = Some(PendingString { id: 4, route: route.clone(), db });
+        assert_eq!(vm.finish_dialog_string(3, &success), None);
+        assert_eq!(vm.finish_dialog_string(4, &Err("private failure".into())), Some(false));
+        assert!(vm.typed_create.notice.unwrap().contains("Refresh keys"));
+        vm.typed_create.pending_string = Some(PendingString { id: 5, route: route.clone(), db });
+        assert_eq!(vm.finish_dialog_string(5, &success), Some(true));
+        assert_eq!(vm.finish_dialog_string(5, &success), None);
+        vm.typed_create.pending_string = Some(PendingString { id: 6, route, db });
+        vm.retire_database_picker();
+        assert_eq!(vm.finish_dialog_string(6, &success), Some(false));
+        assert!(vm.typed_create.notice.is_none());
+    }
 
     #[test]
     fn overview_launcher_requires_exact_acknowledged_current_tab() {
