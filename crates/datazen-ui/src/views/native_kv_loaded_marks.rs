@@ -76,6 +76,24 @@ fn button(
     )
 }
 
+// Only paired with the actual Key-mode Refresh control by its renderer.
+// No press handler: bootstrap data still cannot become marks.
+pub(super) fn refresh_hint(vm: &KvWorkbench, dark: bool) -> Option<El> {
+    if vm.writable || !vm.lease_confirmed || !vm.pane.started || vm.pane.scoped_scan_accepted
+        || vm.pane.scan_error.is_some() || vm.pending_picker.is_some()
+        || !vm.tools.marked().is_empty() || vm.string_search.mark_mode_epoch().is_none()
+        || !vm.can_refresh_keys()
+        || !vm.database_tabs().any(|(db, _, active)| active && vm.databases.contains(&db))
+    {
+        return None;
+    }
+    exact_keys(&vm.pane.keys)?;
+    let kit = crate::ui::kit::kit(dark);
+    Some(text("Refresh keys to mark loaded keys")
+        .key("native-kv-mark-loaded-refresh-hint").w_full().min_w(0.0)
+        .color(kit.c.text_muted).wrap())
+}
+
 pub(super) fn view(vm: &KvWorkbench, theme: tok::Theme, dark: bool) -> Option<El> {
     let owner = scope(vm)?;
     let root = row().key("native-kv-loaded-marks").w_full().min_w(0.0).gap(5.0)
@@ -127,6 +145,23 @@ mod tests {
         let mut overflow = full;
         overflow.push(key("tail"));
         assert!(exact_keys(&overflow).is_none());
+    }
+
+    #[test]
+    fn readonly_hint_explains_bootstrap_without_granting_mark_scope() {
+        let mut vm = KvWorkbench::new(super::super::NativeKvDriver::Redis, "fixture".into(), 2);
+        vm.lease_confirmed = true;
+        vm.overview_visible = false;
+        vm.databases = vec![0];
+        vm.pane.db_index = Some(0);
+        vm.pane.started = true;
+        vm.pane.keys.push(key("loaded"));
+        vm.database_tabs.push(super::super::DatabaseTab { database: 0, id: "db0".into() });
+        assert!(refresh_hint(&vm, false).is_some());
+        assert!(scope(&vm).is_none());
+        vm.pane.scoped_scan_accepted = true;
+        assert!(refresh_hint(&vm, false).is_none());
+        assert!(scope(&vm).is_some());
     }
 
     #[test]
