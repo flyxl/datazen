@@ -1177,13 +1177,13 @@ impl AppState {
             // Issue exactly these verified bytes or hold them for a one-use review.
             self.prepare_sqlite_query_review(editor_tab, sql, owner, opener);
         } else {
-            self.issue_prepared_query(editor_tab, sql, ask_owner, opener);
+            self.issue_prepared_query(editor_tab, sql, ask_owner, None);
         }
     }
 
     pub(crate) fn issue_prepared_query(&mut self, editor_tab: u32, sql: String,
         ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>,
-        opener: crate::query_editor_tabs::execution_ask::Opener,
+        read_only_notice: Option<crate::query_editor_tabs::execution_review::ReadOnlyNoticeScope>,
     ) {
         let canonical_only = ask_owner.is_some();
         let native = self.desktop.supports_native_query_stop();
@@ -1223,8 +1223,8 @@ impl AppState {
             self.query_loading = Some(generation);
             self.bind_query_result_delivery(generation);
             if native {
-                if let Some(owner) = notice_owner {
-                    self.arm_query_read_only_flight(editor_tab, generation, owner, opener);
+                if let (Some(owner), Some(scope)) = (notice_owner, read_only_notice) {
+                    self.arm_query_read_only_flight(editor_tab, generation, owner, scope);
                 }
                 if let Some(tab) = self.tabs.selected() {
                     self.native_query = Some(crate::native_query_close::NativeQuery::new(

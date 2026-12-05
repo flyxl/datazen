@@ -160,6 +160,11 @@ struct SafeNotice {
     read_only: bool,
 }
 
+/// Only the existing scoped review flow may request this refusal notice.
+pub(crate) enum ReadOnlyNoticeScope {
+    Reviewed(Opener),
+}
+
 struct ReadOnlyFlight {
     notice: SafeNotice,
     delivered: bool,
@@ -335,7 +340,9 @@ impl AppState {
                 self.query_editor_tabs.execution_review.arm_safe_notice(p);
             }
             Disposition::Block => self.query_action_notice("Safe Mode blocked this statement or its execution risk could not be verified."),
-            Disposition::Issue => self.issue_prepared_query(editor_tab, p.sql, Some(p.owner), p.opener),
+            Disposition::Issue => self.issue_prepared_query(
+                editor_tab, p.sql, Some(p.owner), Some(ReadOnlyNoticeScope::Reviewed(p.opener)),
+            ),
             Disposition::Review => {
                 // Preserve a proven outer separator only for this review.
                 // The ordinary safe Issue path keeps its existing payload.
@@ -360,10 +367,10 @@ impl AppState {
     // The receipt follows a single accepted owned Run, not the parked result
     // slot or the running query (which terminal delivery may already clear).
     pub(crate) fn arm_query_read_only_flight(
-        &mut self, editor_tab: u32, generation: u32, owner: AskOwner, opener: Opener,
+        &mut self, editor_tab: u32, generation: u32, owner: AskOwner, scope: ReadOnlyNoticeScope,
     ) {
+        let ReadOnlyNoticeScope::Reviewed(opener) = scope;
         if !matches!(opener, Opener::Toolbar | Opener::Editor)
-            || owner.attachment.engine != "sqlite"
             || self.query_ask_owner().as_ref() != Some(&owner)
             || !self.tabs.selected().is_some_and(|tab| tab.id == editor_tab)
             || self.database_row_er_foreground() || self.sql.composition().is_some()
@@ -529,7 +536,9 @@ impl AppState {
             self.query_action_notice("Query safety settings changed. Run again to review this statement.");
             return;
         }
-        self.issue_prepared_query(p.editor_tab, p.sql, Some(p.owner), p.opener);
+        self.issue_prepared_query(
+            p.editor_tab, p.sql, Some(p.owner), Some(ReadOnlyNoticeScope::Reviewed(p.opener)),
+        );
     }
 }
 
@@ -1107,6 +1116,15 @@ mod tests {
         assert!(!s.query_review_pending());
         assert!(calls.borrow().is_empty());
     }
+    #[test]
+    fn generic_owned_issue_does_not_arm_reviewed_read_only_modal() {
+        let (mut s, calls, _, _, tab) = fixture();
+        let owner = s.query_ask_owner().unwrap();
+        s.issue_prepared_query(tab, "SELECT 1".into(), Some(owner), None);
+        assert_eq!(calls.borrow().len(), 1);
+        assert!(s.query_editor_tabs.execution_review.read_only_flight.is_none());
+    }
+
     #[test]
     fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
         let policy = Rc::new(Cell::new((false, false)));
