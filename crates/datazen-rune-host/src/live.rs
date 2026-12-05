@@ -5835,49 +5835,50 @@ impl DesktopAdapter for LiveAdapter {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn select_native_custom_language(&mut self, code: Option<&str>) -> Result<(), String> {
-        // Same lock order as the built-in choice and the removal path. Do not
-        // publish a stale read/modify/write snapshot of the whole settings file.
+        // Match removal: cache -> checked catalog (Linux, Some only) ->
+        // strict settings writer. Never acquire the catalog from inside the
+        // settings edit: removal calls that writer while holding the catalog.
         let repository = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(&self.data_dir),
         );
         let mut cache = self.settings_document.lock()
             .map_err(|_| "The settings cache is unavailable.".to_owned())?;
-        let mut next = None;
-        const BAD_PACK: &str = "The installed language could not be verified.";
-        let mut invalid_pack = false;
-        let stored = repository.update_strict_if_changed(|object| {
-            if !object.contains_key("ui") && code.is_none() {
-                return Ok(false);
-            }
-            let ui = object
-                .entry("ui")
-                .or_insert_with(|| serde_json::json!({}))
-                .as_object_mut()
-                .ok_or("The UI settings are invalid.")?;
-            if let Some(code) = code {
-                // Validate the installed bytes in this profile, not a stale
-                // inventory row or a dictionary supplied by a caller.
-                let pack = crate::installed_language_packs::read_messages(&self.data_dir, code)
-                    .map_err(|_| {
-                        invalid_pack = true;
-                        BAD_PACK
-                    })?;
-                let changed = ui.get("nativeCustomLanguage").and_then(serde_json::Value::as_str)
-                    != Some(pack.code.as_str());
-                if changed {
-                    ui.insert("nativeCustomLanguage".into(), serde_json::json!(pack.code));
+        let active = &mut self.active_custom_language;
+        let mut commit = |next: Option<datazen_ui_api::LanguagePackMessages>| {
+            let stored = repository.update_strict_if_changed(|object| {
+                if !object.contains_key("ui") && next.is_none() {
+                    return Ok(false);
                 }
-                next = Some(Arc::new(pack));
-                Ok(changed)
-            } else {
-                Ok(ui.remove("nativeCustomLanguage").is_some())
-            }
-        }).map_err(|_| {
-            (if invalid_pack { BAD_PACK } else { "The language preference could not be saved." }).to_owned()
-        })?;
-        *cache = stored;
-        self.active_custom_language = next;
-        Ok(())
+                let ui = object
+                    .entry("ui")
+                    .or_insert_with(|| serde_json::json!({}))
+                    .as_object_mut()
+                    .ok_or("The UI settings are invalid.")?;
+                if let Some(pack) = next.as_ref() {
+                    if ui.get("nativeCustomLanguage").and_then(serde_json::Value::as_str)
+                        == Some(pack.code.as_str())
+                    {
+                        return Ok(false);
+                    }
+                    ui.insert("nativeCustomLanguage".into(), serde_json::json!(pack.code));
+                    Ok(true)
+                } else {
+                    Ok(ui.remove("nativeCustomLanguage").is_some())
+                }
+            }).map_err(|_| "The language preference could not be saved.".to_owned())?;
+            *cache = stored;
+            *active = next.map(Arc::new);
+            Ok(())
+        };
+        let Some(code) = code else { return commit(None) };
+        #[cfg(target_os = "linux")]
+        return crate::installed_language_packs::with_selection_messages(&self.data_dir, code, |pack| commit(Some(pack)));
+        #[cfg(target_os = "macos")]
+        {
+            let pack = crate::installed_language_packs::read_messages(&self.data_dir, code)
+                .map_err(|_| "The installed language could not be verified.".to_owned())?;
+            commit(Some(pack))
+        }
     }
 
     #[cfg(unix)]
@@ -10116,6 +10117,83 @@ mod tests {
             serde_json::from_slice::<serde_json::Value>(&std::fs::read(settings).unwrap()).unwrap(),
             serde_json::from_slice::<serde_json::Value>(displaced).unwrap()
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn native_custom_locale_and_nonactive_removal_share_the_same_checked_catalog() {
+        use datazen_ui_api::NativeLanguagePackRemovalError;
+        use std::time::Duration;
+
+        let profile = tempfile::tempdir().unwrap();
+        let dir = profile.path();
+        let settings = dir.join("settings.json");
+        let initial = br#"{"ui":{"language":"en","keep":7},"other":true}"#;
+        std::fs::write(&settings, initial).unwrap();
+        let seed_pack = || {
+            let pack = dir.join("language-packs/ja");
+            std::fs::create_dir_all(&pack).unwrap();
+            std::fs::write(
+                pack.join("manifest.json"),
+                br#"{"packVersion":1,"code":"ja","label":"Japanese","version":"1.0.0"}"#,
+            ).unwrap();
+            std::fs::write(pack.join("core.json"), br#"{"common.ok":"QA OK"}"#).unwrap();
+        };
+        seed_pack();
+        let open = || {
+            let repo = Arc::new(FileConnectionRepository::open(&dir.join("connections.json")).unwrap());
+            LiveAdapter::with_data_dir(repo, dir)
+        };
+        let mut selector = open();
+        let mut remover = open();
+        let reviewed = remover.read_native_installed_language_packs().unwrap().remove(0);
+
+        // The actual native removal helper is paused after it has checked
+        // that this pack is inactive, but before unlink. The catalog guard
+        // must still prevent selection in the independent adapter.
+        let (entered, holding) = std::sync::mpsc::channel();
+        let (allow_remove, resume) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let reviewed = &reviewed;
+            let worker = scope.spawn(move || {
+                crate::installed_language_packs::remove(dir, reviewed, || {
+                    assert_eq!(
+                        crate::installed_language_packs::prepare_removal_settings(dir, "ja", false)?,
+                        None
+                    );
+                    entered.send(()).unwrap();
+                    resume.recv_timeout(Duration::from_secs(5)).unwrap();
+                    Ok(())
+                })
+            });
+            holding.recv_timeout(Duration::from_secs(5)).unwrap();
+            let result = selector.select_native_custom_language(Some("ja"));
+            let before_release = std::fs::read(&settings).unwrap();
+            let active_before_release = selector.native_active_custom_language();
+            allow_remove.send(()).unwrap();
+            worker.join().unwrap().unwrap();
+            assert_eq!(result, Err("The language pack catalog is busy.".to_owned()));
+            assert_eq!(before_release, initial);
+            assert!(active_before_release.is_none());
+        });
+        assert_eq!(std::fs::read(&settings).unwrap(), initial);
+        assert!(open().native_active_custom_language().is_none());
+        assert!(remover.read_native_installed_language_packs().unwrap().is_empty());
+
+        // Reverse ordering: an independent adapter has an inactive review.
+        // Once guarded selection commits, the same row is still installed,
+        // but that prior removal decision must fail its active-status check.
+        seed_pack();
+        let reviewed = remover.read_native_installed_language_packs().unwrap().remove(0);
+        selector.select_native_custom_language(Some("ja")).unwrap();
+        let chosen = std::fs::read(&settings).unwrap();
+        assert_eq!(
+            remover.remove_native_language_pack(&reviewed, false),
+            Err(NativeLanguagePackRemovalError::StaleReview)
+        );
+        assert_eq!(std::fs::read(&settings).unwrap(), chosen);
+        assert_eq!(remover.read_native_installed_language_packs().unwrap(), vec![reviewed]);
+        assert_eq!(open().native_active_custom_language().unwrap().code, "ja");
     }
 
     #[test]
