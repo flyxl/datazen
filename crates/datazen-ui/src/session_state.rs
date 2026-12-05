@@ -182,7 +182,9 @@ impl AppState {
         crate::views::navigator::folder_live::refresh(self);
         match self.desktop.list_connections() {
             Ok(connections) => {
-                let removed: Vec<_> = self.parked_redis.keys().filter(|id| {
+                let removed: Vec<_> = self.parked_redis.keys().chain(
+                    self.desktop_connection.iter().filter(|_| self.native_kv.is_some())
+                ).filter(|id| {
                     !connections.iter().any(|row| &row.id == *id &&
                         datazen_ui_api::native_kv::native_kv_driver(&row.engine).is_some())
                 }).cloned().collect();

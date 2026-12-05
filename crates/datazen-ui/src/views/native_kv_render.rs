@@ -219,6 +219,7 @@ fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) 
     }
 
     let mut workbench = col().gap(8.0).children(overview_quick::view(state, theme));
+    workbench = workbench.child(super::overview_recent::mounted_view(state, theme, dark));
     if !state.databases.is_empty() {
         let mut databases = row().w_full().min_w(0.0).gap(6.0).flex_wrap();
         for &db in &state.databases {

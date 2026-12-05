@@ -10,6 +10,10 @@ const CAP: usize = 10;
 const VISIBLE: usize = 3;
 const MAX_KEY_BYTES: usize = 1024;
 
+fn valid_key(key: &str) -> bool {
+    !key.is_empty() && key.len() <= MAX_KEY_BYTES && !key.chars().any(char::is_control)
+}
+
 struct Entry {
     id: u64,
     db: u32,
@@ -32,7 +36,7 @@ impl State {
         self.cancel();
         if request.db_index.is_some()
             && matches!(&request.kind, KvReadKind::Detail { key }
-                if !key.is_empty() && key.len() <= MAX_KEY_BYTES && !key.chars().any(char::is_control))
+                if valid_key(key))
         {
             self.pending = Some(request.clone());
         }
@@ -78,6 +82,67 @@ impl State {
         self.entries.iter().take(VISIBLE).find(|e| e.id == id)
             .map(|e| (e.db, e.key.as_str()))
     }
+}
+
+fn current_overview<'a>(app: &'a AppState, owner: (&str, u32)) -> Option<&'a super::KvWorkbench> {
+    if app.active != crate::types::Section::Workspace || app.connect_loading.is_some()
+        || app.desktop_connection.as_deref() != Some(owner.0)
+        || app.navigator_value_search_session_generation != Some(owner.1)
+    {
+        return None;
+    }
+    app.native_kv.as_ref().filter(|vm| vm.tab_owner() == owner && vm.overview_visible)
+}
+
+impl AppState {
+    /// Shared exact-key jump from Overview Big Keys or Recently browsed keys.
+    /// Never called by the regular key-browser selection or a background read.
+    pub(super) fn kv_jump_overview_key(&mut self, owner: (&str, u32), db: u32, key: String) -> bool {
+        if !valid_key(&key) || !current_overview(self, owner)
+            .is_some_and(|vm| (!vm.cluster || db == 0) && vm.databases.contains(&db))
+        {
+            return false;
+        }
+        self.kv_choose_db(db);
+        let activated = self.native_kv.as_ref().is_some_and(|vm| {
+            vm.tab_owner() == owner && !vm.overview_visible
+                && vm.database_tabs().any(|(index, _, active)| index == db && active)
+        });
+        if !activated || !self.kv_show_tools(None) {
+            return false;
+        }
+        let Some(vm) = self.native_kv.as_mut() else { return false };
+        let request = vm.select(key);
+        vm.overview_recent.begin(&request);
+        self.dispatch_kv(request);
+        true
+    }
+}
+
+pub(super) fn mounted_view(state: &super::KvWorkbench, theme: tok::Theme, dark: bool) -> El {
+    let (owner, generation) = state.tab_owner();
+    let clear_owner = owner.to_owned();
+    let row_owner = owner.to_owned();
+    let epoch = state.overview_epoch;
+    view(&state.overview_recent, theme, dark, Instant::now(), move |s, id, tx| {
+        let owner = (row_owner.as_str(), generation);
+        let target = current_overview(s, owner).filter(|vm| vm.overview_epoch == epoch)
+            .and_then(|vm| vm.overview_recent.target(id))
+            .map(|(db, key)| (db, key.to_owned()));
+        if let Some((db, key)) = target {
+            if s.kv_jump_overview_key(owner, db, key) {
+                tx.focus("native-kv-tab-details", tx.by_keys());
+            }
+        }
+    }, move |s, tx| {
+        let owner = (clear_owner.as_str(), generation);
+        if current_overview(s, owner).is_some_and(|vm| vm.overview_epoch == epoch) {
+            if let Some(vm) = s.native_kv.as_mut() {
+                vm.overview_recent.clear();
+                tx.focus("native-kv-overview-refresh", tx.by_keys());
+            }
+        }
+    })
 }
 
 fn elapsed_label(now: Instant, visited: Instant) -> String {
