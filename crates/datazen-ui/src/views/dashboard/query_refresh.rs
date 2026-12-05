@@ -30,6 +30,12 @@ pub(super) struct RefreshState {
     widgets: BTreeMap<String, TileState>,
 }
 
+impl RefreshState {
+    pub(super) fn has_pending(&self) -> bool {
+        self.widgets.values().any(|state| matches!(state, TileState::Pending(_)))
+    }
+}
+
 impl AppState {
     fn refresh_query_chart(&mut self, mut request: NativeDashboardQueryRefresh) {
         if self.active != Section::Dashboards
