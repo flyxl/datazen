@@ -31,6 +31,7 @@ pub enum KvReadKind {
         key_type: RedisKeyType,
         persistent: bool,
     },
+    MemberScan { key: String, kind: KvMemberKind, cursor: u64, pattern: String },
     Folder {
         prefix: String,
         cursor: u64,
@@ -60,6 +61,7 @@ pub enum KvReadKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KvReply {
     Page(KvPage),
+    MemberScan(KvMemberPage),
     Folder(KvFolderPage),
     Detail(KvDetail),
     ListPage(KvListPage),
@@ -83,6 +85,32 @@ impl std::fmt::Debug for KvStreamGroup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("KvStreamGroup").finish_non_exhaustive()
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KvMemberKind {
+    Set,
+    ZSet,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum KvMemberRows {
+    Set(Vec<String>),
+    /// Exact member and finite score text (None for an unknown/nonfinite score).
+    ZSet(Vec<(String, Option<String>)>),
+}
+
+impl std::fmt::Debug for KvMemberRows {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("KvMemberRows { .. }")
+    }
+}
+
+/// A whole server batch. Cursor zero is completion, not a row count.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KvMemberPage {
+    pub cursor: u64,
+    pub rows: KvMemberRows,
 }
 
 /// Oldest-first observations attributed only to the request's current subscription.

@@ -464,7 +464,7 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
             } else if matches!(preview, datazen_ui_api::native_kv::KvCollectionPreview::Stream(_)) {
                 body.child(super::stream_groups::view(state, preview, theme, dark))
             } else {
-                body.child(super::collection_preview::view(preview, dark))
+                body.child(super::set_scan::view(state, preview, theme, dark))
             }
         } else {
             body.child(text(value.preview.clone()).key("native-kv-value").color(theme.text))
@@ -475,7 +475,7 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     if let Some(message) = &state.edit_notice {
         body = body.child(text(message.clone()).key("native-kv-edit-notice").w_full().wrap());
     }
-    if state.writable && !state.pane.list_pager.browse_only() {
+    if state.writable && !state.pane.list_pager.browse_only() && !state.pane.member_scan.browsing {
         body = body.child(edit_panel(state, theme, dark));
     }
     col().key("native-kv-detail").w_full().min_w(0.0).min_h(0.0).grow(1.0)

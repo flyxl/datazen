@@ -16,6 +16,8 @@ use super::LiveSession;
 
 #[path = "native_kv_collections.rs"]
 mod collections;
+#[path = "native_kv_members.rs"]
+mod members;
 #[path = "native_kv_slowlog.rs"]
 mod slowlog;
 #[path = "native_kv_stream_groups.rs"]
@@ -280,6 +282,20 @@ pub(super) async fn read(
             page.databases = databases;
             page.cluster = cluster;
             Ok(KvReply::Page(page))
+        }
+        KvReadKind::MemberScan { key, kind, cursor, pattern } => {
+            if request.db_index != Some(db) {
+                return Err("Open a Redis database before browsing members.".into());
+            }
+            let result = members::scan(driver.as_ref(), &handle, db, key, *kind, *cursor, pattern).await;
+            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            if session.connection.as_deref() != Some(request.connection_id.as_str())
+                || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
+                || !session.kv_state.databases.contains(&db)
+            {
+                return Err("This Redis database is no longer active.".into());
+            }
+            result.map(KvReply::MemberScan)
         }
         KvReadKind::Folder {
             prefix,

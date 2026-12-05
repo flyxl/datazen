@@ -15,6 +15,7 @@ pub mod json;
 pub mod key_probe;
 pub mod keys;
 pub mod list;
+pub(crate) mod member_scan;
 pub mod monitor;
 pub mod observe;
 pub mod parse;
