@@ -151,16 +151,26 @@ fn opt_in_locale_mounts_real_general_and_dialog_and_does_not_cross_render_owners
         let mut first = mounted(builtin, Some(ja.clone()), false, width);
         let second = mounted(builtin, Some(peer.clone()), false, width);
         let mut dialog = mounted(builtin, Some(ja.clone()), true, width);
-        let inspect = |scene: &Runtime<Scene>, title: &str, language: &str| {
+        let inspect = |stage: &str, scene: &Runtime<Scene>, title: &str, language: &str| {
             let elements = scene.elements();
-            assert!(elements.iter().any(|e| !e.exiting && e.text.as_deref() == Some(title)));
-            assert!(elements.iter().any(|e| !e.exiting && e.text.as_deref() == Some(language)));
-            assert!(elements.iter().any(|e| !e.exiting
-                && e.key.as_deref() == Some("settings-language-select-trigger")
-                && e.label.as_deref() == Some(language)));
+            let visible_text_under = |key: &str| {
+                let root = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("{stage} ({width}, {builtin:?}): missing {key}"));
+                let prefix = format!("{}/", root.path);
+                elements.iter().filter(|e| !e.exiting && e.path.starts_with(&prefix))
+                    .filter_map(|e| e.text.as_deref()).collect::<Vec<_>>()
+            };
+            assert_eq!(visible_text_under("settings-general-title"), vec![title],
+                "{stage} ({width}, {builtin:?}): visible General heading");
+            assert_eq!(visible_text_under("settings-language-row-label"), vec![language],
+                "{stage} ({width}, {builtin:?}): visible Language label");
+            let trigger = elements.iter().find(|e| !e.exiting
+                && e.key.as_deref() == Some("settings-language-select-trigger"));
+            assert_eq!(trigger.and_then(|e| e.label.as_deref()), Some(language),
+                "{stage} ({width}, {builtin:?}): accessible Language label");
         };
-        inspect(&first, "全般", "言語");
-        inspect(&second, "設定二", "言語二");
+        inspect("first snapshot", &first, "全般", "言語");
+        inspect("independent peer", &second, "設定二", "言語二");
         let cancel_key = "install-language-pack-cancel";
         let elements = dialog.elements();
         let cancel = elements.iter().find(|entry| !entry.exiting
@@ -183,11 +193,14 @@ fn opt_in_locale_mounts_real_general_and_dialog_and_does_not_cross_render_owners
         assert!(!dialog.state.open, "the localized Cancel still dismisses the dialog");
         assert!(!dialog.elements().iter().any(|entry| !entry.exiting
             && entry.key.as_deref() == Some(cancel_key)));
-        first.state.pack = None;
+        // Simulate a refresh from the render owner's authority through the
+        // runtime update API. A direct out-of-handler write does not ask
+        // Rune to rebuild this scene on its next frame.
+        first.update(|scene, _| scene.pack = None);
         first.frame(0.016);
         let title = crate::i18n::with_language(builtin, || crate::i18n::t("settings.general").to_uppercase());
         let language = crate::i18n::with_language(builtin, || crate::i18n::t("settings.language"));
-        inspect(&first, &title, language);
-        inspect(&second, "設定二", "言語二");
+        inspect("first snapshot retired", &first, &title, language);
+        inspect("peer after other snapshot retired", &second, "設定二", "言語二");
     }
 }
