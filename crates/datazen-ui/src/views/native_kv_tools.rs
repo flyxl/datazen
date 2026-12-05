@@ -1,7 +1,7 @@
 //! Redis utility views; all network activity stays in typed host jobs.
 use super::{control, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
 use datazen_ui_api::native_kv::RedisValueCodec;
-use rune::{col, row, text, tok::Theme, El};
+use rune::{col, row, text, tok::Theme, El, Tx};
 
 #[path = "native_kv_console.rs"]
 mod console_completions;
@@ -85,7 +85,11 @@ struct DeleteScope {
 struct DeleteReview {
     id: u64,
     scope: DeleteScope,
+    origin: &'static str,
 }
+
+const DELETE_REVIEW_ORIGIN: &str = "native-kv-review-marked";
+const DELETE_REVIEW_CANCEL: &str = "native-kv-cancel-marked";
 
 fn delete_scope(vm: &KvWorkbench) -> Option<DeleteScope> {
     if !vm.lease_confirmed || !vm.writable || vm.tools.section != Section::All
@@ -109,6 +113,47 @@ fn current_delete_scope(s: &AppState, expected: &DeleteScope) -> bool {
         && s.desktop_connection.as_deref() == Some(expected.route.connection.as_str())
         && s.navigator_value_search_session_generation == Some(expected.route.generation)
         && s.native_kv.as_ref().and_then(delete_scope).as_ref() == Some(expected)
+}
+
+/// The Key footer proves its loaded-mark scope before calling this. Opening
+/// Tools may change only the tool-view epoch, so capture the fresh checked
+/// scope after transition; never reuse an older confirmation ticket.
+pub(super) fn open_loaded_delete_review(
+    s: &mut AppState,
+    tx: &mut Tx,
+    origin: &'static str,
+    expected_route: &DatabaseToolRoute,
+    db: u32,
+    scan_epoch: u64,
+    mode_epoch: u64,
+    keys: &[String],
+) {
+    let Some(vm) = s.native_kv.as_mut() else { return };
+    if !vm.writable || !vm.can_change_view() { return; }
+    if (!vm.tools.open || vm.tools.section != Section::All)
+        && !s.kv_show_tools(Some(Section::All))
+    {
+        return;
+    }
+    let Some(scope) = s.native_kv.as_ref().and_then(delete_scope) else { return };
+    if !same_loaded_identity(&scope, expected_route, db, scan_epoch, mode_epoch, keys)
+        || !current_delete_scope(s, &scope)
+    {
+        return;
+    }
+    if let Some(vm) = s.native_kv.as_mut() {
+        vm.tools.start_delete_review(scope, origin);
+        tx.scroll_center_in_instant(ALL_SCROLL, "native-kv-delete-confirm");
+        tx.focus(DELETE_REVIEW_CANCEL, tx.by_keys());
+    }
+}
+
+fn same_loaded_identity(
+    scope: &DeleteScope, expected: &DatabaseToolRoute, db: u32, scan: u64, mode: u64, keys: &[String],
+) -> bool {
+    scope.route.connection == expected.connection && scope.route.generation == expected.generation
+        && scope.route.pane_id == expected.pane_id && scope.db == db
+        && scope.scan_epoch == scan && scope.mode_epoch == mode && scope.keys.as_slice() == keys
 }
 
 impl ToolPanel {
@@ -182,10 +227,10 @@ impl ToolPanel {
         self.delete_confirmation = TextEdit::new("");
     }
 
-    fn start_delete_review(&mut self, scope: DeleteScope) {
+    fn start_delete_review(&mut self, scope: DeleteScope, origin: &'static str) {
         self.retire_delete_review();
         self.delete_review_sequence = self.delete_review_sequence.wrapping_add(1);
-        self.delete_review = Some(DeleteReview { id: self.delete_review_sequence, scope });
+        self.delete_review = Some(DeleteReview { id: self.delete_review_sequence, scope, origin });
     }
 
     fn take_delete_review(&mut self, expected: &DeleteReview) -> Option<KvTool> {
@@ -889,25 +934,31 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                                 s.kv_tool(tool);
                             }
                         }))
-                    .child(control("native-kv-cancel-marked", "Cancel", theme)
-                        .on_press(move |s: &mut AppState| {
+                    .child({
+                        let cancel = move |s: &mut AppState, tx: &mut Tx| {
                             if !current_delete_scope(s, &cancel_ticket.scope) { return; }
                             if let Some(vm) = s.native_kv.as_mut() {
                                 if vm.tools.delete_review.as_ref() == Some(&cancel_ticket) {
                                     vm.tools.retire_delete_review();
+                                    tx.focus(cancel_ticket.origin, tx.by_keys());
                                 }
                             }
-                        })));
+                        };
+                        crate::ui::dialog::focused_enter(
+                            control(DELETE_REVIEW_CANCEL, "Cancel", theme).on_press_tx(cancel.clone()),
+                            DELETE_REVIEW_CANCEL.to_owned(), cancel,
+                        )
+                    }));
         } else {
             review = review.child(
-                control("native-kv-review-marked", "Review marked keys for deletion", theme)
+                control(DELETE_REVIEW_ORIGIN, "Review marked keys for deletion", theme)
                     .on_press(move |s: &mut AppState| {
                         if !current_delete_scope(s, &scope) { return; }
                         if let Some(vm) = s.native_kv.as_mut() {
                             if !vm.tools.delete_review.as_ref().is_some_and(|r| r.scope == scope)
                                 && vm.can_change_view()
                             {
-                                vm.tools.start_delete_review(scope.clone());
+                                vm.tools.start_delete_review(scope.clone(), DELETE_REVIEW_ORIGIN);
                             }
                         }
                     }),
@@ -1158,14 +1209,36 @@ mod database_tool_lease_tests {
     }
 
     #[test]
+    fn entering_all_only_allows_the_tool_view_epoch_to_change() {
+        let before = fixture_delete_scope();
+        let mut after = before.clone();
+        after.route.view_epoch += 1;
+        let same = |target: &DeleteScope| same_loaded_identity(
+            target, &before.route, before.db, before.scan_epoch, before.mode_epoch, &before.keys,
+        );
+        assert!(same(&after));
+        after.keys.push("new mark".into());
+        assert!(!same(&after));
+        after.keys = before.keys.clone();
+        after.db = 2;
+        assert!(!same(&after));
+        after.db = before.db;
+        after.route.pane_id = "reopened".into();
+        assert!(!same(&after));
+        after.route.pane_id = before.route.pane_id.clone();
+        after.scan_epoch += 1;
+        assert!(!same(&after));
+    }
+
+    #[test]
     fn review_requires_exact_text_and_ticket_and_is_consumed_once() {
         let mut panel = ToolPanel::default();
-        panel.start_delete_review(fixture_delete_scope());
+        panel.start_delete_review(fixture_delete_scope(), DELETE_REVIEW_ORIGIN);
         let first = panel.delete_review.clone().unwrap();
         panel.delete_confirmation = TextEdit::new("delete 2");
         assert!(panel.take_delete_review(&first).is_none());
         panel.retire_delete_review();
-        panel.start_delete_review(fixture_delete_scope());
+        panel.start_delete_review(fixture_delete_scope(), DELETE_REVIEW_ORIGIN);
         let second = panel.delete_review.clone().unwrap();
         panel.delete_confirmation = TextEdit::new("DELETE 2");
         assert!(panel.take_delete_review(&first).is_none());
@@ -1184,7 +1257,7 @@ mod database_tool_lease_tests {
         panel.stream_group = TextEdit::new("db0-group");
         panel.stream_entry = TextEdit::new("db0-entry");
         panel.export_keys.insert("db0-key".into());
-        panel.start_delete_review(fixture_delete_scope());
+        panel.start_delete_review(fixture_delete_scope(), DELETE_REVIEW_ORIGIN);
         panel.delete_confirmation = TextEdit::new("DELETE");
         panel.command = TextEdit::new("GET db0-key");
         panel.channel = TextEdit::new("shared-channel");
