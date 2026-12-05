@@ -2887,8 +2887,11 @@ pub trait DesktopAdapter {
     /// or changing another request, ordinary table data, or its export receipt.
     fn retire_native_table_time_display(&mut self, _request: &native_table_time_display::Candidate) {}
 
-    /// Enqueue a once-only exact acknowledgment after UI raw-page acceptance.
-    /// Returning false must mean nothing was enqueued. The UI then rolls back.
+    /// Enqueue a once-only exact acknowledgment of a privately staged page.
+    /// This is not commit success. False means nothing was enqueued; true
+    /// requires a matching NativeTableTimeDisplayCommitted delivery. The
+    /// host must retain the prior page owner for Export if the UI retires
+    /// this request without publishing the confirmed page.
     fn accept_native_table_time_display(&mut self, _ack: native_table_time_display::Ack) -> bool {
         false
     }
@@ -4642,6 +4645,13 @@ pub enum AdapterDelivery {
         generation: u32,
         page: Result<NativeTablePage, String>,
         proof: Option<native_table_time_display::Delivery>,
+    },
+    /// The owning worker resolved the exact scoped acknowledgment. Success
+    /// makes this receipt available to the new owner without clobbering the
+    /// preceding raw receipt in case a racing UI route has retired the scope.
+    NativeTableTimeDisplayCommitted {
+        ack: native_table_time_display::Ack,
+        committed: bool,
     },
     /// A structure job's four-part answer (or its failure sentence) (E1).
     /// The table rides along: the cache is per table, and a delivery for a
