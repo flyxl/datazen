@@ -1963,7 +1963,12 @@ impl AppState {
                 self.reload_table_page();
             }
             AdapterDelivery::QueryHistoryRead { generation, result } => {
-                self.query_history.deliver(generation, result);
+                if !self.uses_toolbar_history_search() {
+                    self.query_history.deliver(generation, result);
+                }
+            }
+            AdapterDelivery::ToolbarQueryHistorySearched { generation, result } => {
+                self.deliver_toolbar_history_search(generation, result);
             }
             AdapterDelivery::GlobalQueryHistoryRead { epoch, result } => {
                 self.deliver_global_query_history(epoch, result);
