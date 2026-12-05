@@ -123,25 +123,22 @@ pub(super) fn render_vm(config: &ApiConfig) -> ChartConfig {
     }
 }
 
-pub(super) fn mount(chart: &NativeDashboardQueryChart, dark: bool) -> El {
-    mount_sized(chart, dark, 270.0)
+pub(super) fn mount_inline(chart: &NativeDashboardQueryChart, dark: bool) -> El {
+    mount_retained(chart, dark, 270.0)
 }
 
-pub(super) fn mount_sized(chart: &NativeDashboardQueryChart, dark: bool, height: f32) -> El {
-    mount_configured(chart, &render_vm(&chart.config), dark, height)
-}
-
-pub(super) fn mount_configured(
-    chart: &NativeDashboardQueryChart, config: &ChartConfig, dark: bool, height: f32,
-) -> El {
+pub(super) fn mount_retained(chart: &NativeDashboardQueryChart, dark: bool, height: f32) -> El {
+    let config = render_vm(&chart.config);
     if chart.table.rows.is_empty() {
         return col().key("dashboard-exact-query-chart").w_full().h(height)
             .child(ChartEmptyState::new(ChartEmptyReason::NoData).build(dark));
     }
     let result = statement_result(chart);
-    let transform = transform_data(&result, config);
-    let config = render_config(config, &transform.series_keys);
-    let renderers = NativeChartRenderers::default().with_local_clock();
+    let transform = transform_data(&result, &config);
+    let config = render_config(&config, &transform.series_keys);
+    let renderers = NativeChartRenderers::default()
+        .with_local_clock()
+        .with_named_palette(&config.color_scheme);
     ChartCanvas::<AppState>::new(&config, &transform.data)
         .dark(dark)
         .height(height)

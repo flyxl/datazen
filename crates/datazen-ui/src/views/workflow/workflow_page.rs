@@ -793,15 +793,29 @@ fn workflow_sidebar(state: &AppState, k: &Kit, dark: bool, width: f32, layer: &m
         .border_layout()
         .child(side_tab_header(state, k));
 
-    // React: the feedback paragraph — green unless it starts with `Error`.
-    if !state.workflow_feedback.is_empty() {
-        let ink = if state.workflow_feedback.starts_with("Error") {
-            k.c.danger.fg
-        } else {
-            k.c.success.fg
-        };
+    // Preserve legacy text feedback. A native saved edit instead carries its
+    // actual outcome until this view has the correct rendering language.
+    let feedback = if !state.workflow_feedback.is_empty() {
+        Some((state.workflow_feedback.as_str(), state.workflow_feedback.starts_with("Error")))
+    } else {
+        state.saved_edit_feedback.map(|outcome| {
+            use datazen_ui_api::native_workflow_edit::Error::*;
+            let key = match outcome {
+                Ok(()) => "workflows.saved",
+                Err(Unsupported) => "workflows.nativeEdit.unsupported",
+                Err(Missing) => "workflows.nativeEdit.missing",
+                Err(Changed) => "workflows.nativeEdit.changed",
+                Err(Invalid) => "workflows.nativeEdit.invalid",
+                Err(Dependency) => "workflows.nativeEdit.dependency",
+                Err(Unavailable) => "workflows.nativeEdit.unavailable",
+            };
+            (t(key), outcome.is_err())
+        })
+    };
+    if let Some((message, is_error)) = feedback {
+        let ink = if is_error { k.c.danger.fg } else { k.c.success.fg };
         sidebar = sidebar.child(
-            text(state.workflow_feedback.clone())
+            text(message.to_owned())
                 .key("workflow-feedback")
                 .font(k.ty.text_xsmall)
                 .color(ink)
@@ -1979,7 +1993,7 @@ fn edit_pane(
                 .child(text("This saved definition is available to view, but cannot be safely edited.")
                     .key("workflow-edit-read-only-notice").font(k.ty.text_small).color(k.c.text_muted))
                 .child(col().grow(1.0).min_h(0.0).scroll_xy()
-                    .child(text(document.yaml.clone()).selectable(true).key("workflow-read-only-yaml"))),
+                    .child(text(document.yaml.clone()).color(k.c.text_base).selectable(true).key("workflow-read-only-yaml"))),
         );
     } else {
         // The yaml mode's real editor: the document surface T200 mounts

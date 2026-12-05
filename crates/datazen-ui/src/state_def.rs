@@ -578,6 +578,7 @@ pub struct AppState {
     pub workflow_operation_error: Option<String>,
     /// T145: the page's feedback line (React `feedback`).
     pub workflow_feedback: String,
+    pub(crate) saved_edit_feedback: Option<Result<(), datazen_ui_api::native_workflow_edit::Error>>,
     /// T145: the sidebar's side tab (React `sideTab`).
     pub workflow_side_tab: WorkflowSideTab,
     /// T145: the history items (React `historyItems`) — the list use case's
@@ -1019,6 +1020,7 @@ impl Default for AppState {
             workflow_active_step: None,
             workflow_operation_error: None,
             workflow_feedback: String::new(),
+            saved_edit_feedback: None,
             workflow_side_tab: WorkflowSideTab::Workflows,
             workflow_history_items: Vec::new(),
             workflow_variable_select: None,

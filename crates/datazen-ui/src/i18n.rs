@@ -88,6 +88,12 @@ pub fn len() -> usize {
 
 fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
     if let Some((zh, en)) = match key {
+        "workflows.nativeEdit.unsupported" => Some(("此工作流包含不支持的字段，无法安全编辑。", "This saved workflow cannot be edited without losing unsupported fields.")),
+        "workflows.nativeEdit.missing" => Some(("所选的已保存工作流已不存在。", "The selected saved workflow is no longer available.")),
+        "workflows.nativeEdit.changed" => Some(("此工作流已更改。请重新打开后再保存。", "The saved workflow changed. Reopen it before saving.")),
+        "workflows.nativeEdit.invalid" => Some(("请检查工作流 ID 和查询字段，并确保步骤 ID 不重复。", "Check the workflow ID, distinct step IDs, and query fields.")),
+        "workflows.nativeEdit.dependency" => Some(("被引用的步骤必须排在引用它的查询之前。", "Keep each referenced step before the query that uses it.")),
+        "workflows.nativeEdit.unavailable" => Some(("已保存工作流的编辑器不可用。", "The saved workflow editor is unavailable.")),
         "onboarding.native.importDbx" => Some(("从 DBX 文件导入", "Import from a DBX file")),
         "onboarding.native.importScope" => Some(("只支持包含一个无凭据 SQLite 连接的 DBX 纯文本 JSON 导出。选择导出文件不会读取数据库。", "Only plaintext DBX JSON with one credential-free SQLite connection is supported. Selecting the export will not read the database.")),
         "onboarding.native.pickDbx" => Some(("选择 DBX JSON 导出文件", "Choose a DBX JSON export")),

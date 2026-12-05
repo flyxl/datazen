@@ -430,12 +430,14 @@ struct EngineState {
 /// retained state React kept.
 #[derive(Clone)]
 pub struct PieChartRenderer {
+    pub(super) palette: Option<super::NamedPalette>,
     state: Rc<RefCell<EngineState>>,
 }
 
 impl PieChartRenderer {
     pub fn new() -> Self {
         Self {
+            palette: None,
             state: Rc::new(RefCell::new(EngineState::default())),
         }
     }
@@ -476,7 +478,10 @@ impl<S: 'static> ChartRenderer<S> for PieChartRenderer {
             let state = self.state.borrow();
             (state.hovered, state.hovered_cell)
         };
-        let plan = pie_chart_plan(ctx.data, ctx.config, ctx.dark);
+        let mut plan = pie_chart_plan(ctx.data, ctx.config, ctx.dark);
+        if let Some(palette) = &self.palette {
+            for slice in &mut plan.slices { slice.color = palette.at(slice.row); }
+        }
         // The hovered row is filtered to the rows that still exist — the
         // hovered cell rides with it (recharts clears its activeIndex when
         // the row vanishes; the tooltip unmounts instead of re-targeting).

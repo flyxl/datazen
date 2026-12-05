@@ -493,6 +493,7 @@ struct EngineState {
 /// state React kept.
 #[derive(Clone)]
 pub struct ScatterChartRenderer {
+    pub(super) palette: Option<super::NamedPalette>,
     state: Rc<RefCell<EngineState>>,
     seams: FormatSeams,
 }
@@ -500,6 +501,7 @@ pub struct ScatterChartRenderer {
 impl ScatterChartRenderer {
     pub fn new() -> Self {
         Self {
+            palette: None,
             state: Rc::new(RefCell::new(EngineState::default())),
             seams: FormatSeams::default(),
         }
@@ -539,7 +541,10 @@ impl<S: 'static> ChartRenderer<S> for ScatterChartRenderer {
     fn render(&self, ctx: &ChartRenderContext<'_, S>) -> El {
         let k = kit(ctx.dark);
         let hovered = self.state.borrow().hovered;
-        let plan = scatter_chart_plan(ctx.data, ctx.config, ctx.dark, &self.seams);
+        let mut plan = scatter_chart_plan(ctx.data, ctx.config, ctx.dark, &self.seams);
+        if let Some(palette) = &self.palette {
+            plan.color = palette.at(0);
+        }
         // The hovered index is dropped when the row vanishes or becomes
         // undrawable: recharts clears activeTooltipIndex, the box unmounts.
         let hovered = hovered.filter(|i| plan.points.get(*i).and_then(|p| p.as_ref()).is_some());

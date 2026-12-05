@@ -1103,6 +1103,7 @@ struct EngineState {
 /// hover across frames — the component's retained state.
 #[derive(Clone)]
 pub struct AreaChartRenderer {
+    pub(super) palette: Option<super::NamedPalette>,
     state: Rc<RefCell<EngineState>>,
     seams: FormatSeams,
 }
@@ -1110,6 +1111,7 @@ pub struct AreaChartRenderer {
 impl AreaChartRenderer {
     pub fn new() -> Self {
         Self {
+            palette: None,
             state: Rc::new(RefCell::new(EngineState::default())),
             seams: FormatSeams::default(),
         }
@@ -1178,7 +1180,12 @@ impl<S: 'static> ChartRenderer<S> for AreaChartRenderer {
             let state = self.state.borrow();
             (state.hidden.clone(), state.hovered)
         };
-        let plan = area_chart_plan(ctx.data, ctx.config, &hidden, ctx.dark, &self.seams);
+        let mut plan = area_chart_plan(ctx.data, ctx.config, &hidden, ctx.dark, &self.seams);
+        if let Some(palette) = &self.palette {
+            for (slot, series) in plan.series.iter_mut().enumerate() {
+                series.color = palette.at(slot);
+            }
+        }
         let hovered = hovered.filter(|i| *i < plan.row_count);
         build_el(ctx, &plan, hovered, &self.seams, k, &self.state)
     }

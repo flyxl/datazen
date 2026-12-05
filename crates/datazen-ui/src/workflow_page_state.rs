@@ -64,6 +64,16 @@ fn saved_edit_draft(document: &datazen_ui_api::native_workflow_edit::Document)
 }
 
 impl AppState {
+    // Replace whichever feedback was visible. Legacy operations continue to
+    // populate their original text slot; native Edit never localizes in a callback.
+    fn set_saved_edit_feedback(
+        &mut self,
+        status: Option<Result<(), datazen_ui_api::native_workflow_edit::Error>>,
+    ) {
+        self.workflow_feedback.clear();
+        self.saved_edit_feedback = status;
+    }
+
     /// Keep each open editor's draft, YAML document and mode. The form
     /// controls still bind to the single mounted editor, not to a hidden tab.
     fn activate_workflow_panel(&mut self, next: Option<String>) {
@@ -289,11 +299,11 @@ impl AppState {
         let original = match self.desktop.open_native_workflow_edit(saved_id) {
             Ok(document) if document.id == saved_id => document,
             Ok(_) => {
-                self.workflow_feedback = datazen_ui_api::native_workflow_edit::Error::Changed.message().into();
+                self.set_saved_edit_feedback(Some(Err(datazen_ui_api::native_workflow_edit::Error::Changed)));
                 return;
             }
             Err(error) => {
-                self.workflow_feedback = error.message().into();
+                self.set_saved_edit_feedback(Some(Err(error)));
                 return;
             }
         };
@@ -309,7 +319,7 @@ impl AppState {
         self.workflow_editor_mode = if original.draft.is_some() { WorkflowEditorMode::Visual } else {
             WorkflowEditorMode::Yaml
         };
-        self.workflow_feedback.clear();
+        self.set_saved_edit_feedback(None);
         self.reset_workflow_form_caches();
     }
 
@@ -679,10 +689,10 @@ impl AppState {
                         WorkflowEditorMode::Visual => self.workflow_draft = saved_edit_draft(&document),
                     }
                     self.workflow_editor_mode = mode;
-                    self.workflow_feedback.clear();
+                    self.set_saved_edit_feedback(None);
                     self.reset_workflow_form_caches();
                 }
-                Err(error) => self.workflow_feedback = error.message().into(),
+                Err(error) => self.set_saved_edit_feedback(Some(Err(error))),
             }
             return;
         }
@@ -744,10 +754,10 @@ impl AppState {
                     if let Some(panel_id) = self.workflow_active_panel.clone() {
                         self.close_workflow_panel(&panel_id);
                     }
-                    self.workflow_feedback = t("workflows.saved").to_owned();
+                    self.set_saved_edit_feedback(Some(Ok(())));
                     self.fetch_workflow_list();
                 }
-                Err(error) => self.workflow_feedback = error.message().into(),
+                Err(error) => self.set_saved_edit_feedback(Some(Err(error))),
             }
             return;
         }

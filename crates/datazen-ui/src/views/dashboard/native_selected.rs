@@ -54,12 +54,11 @@ struct RetainedChartControls {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ChartSaveNotice { Saved, Invalid, Stale, Unverified }
+enum ChartSaveNotice { Invalid, Stale, Unverified }
 
 impl ChartSaveNotice {
     fn message(self) -> &'static str {
         match self {
-            Self::Saved => "dashboard.nativeChartConfigSaved",
             Self::Invalid => "dashboard.nativeChartConfigInvalid",
             Self::Stale => "dashboard.nativeChartConfigStale",
             Self::Unverified => "dashboard.nativeChartConfigUnverified",
@@ -408,7 +407,7 @@ impl AppState {
             else { return };
         let RetainedBody::QueryChart(chart) = &mut open.body else { return };
         if open.serial != serial || chart.config_revision.as_ref() != Some(expected) { return; }
-        open.config.notice = Some(match result {
+        open.config.notice = match result {
             Ok(NativeDashboardQueryChartConfigOutcome::Updated { revision }
                 | NativeDashboardQueryChartConfigOutcome::Unchanged { revision }) => {
                 // The exact host result attests the same retained rows. Adopt
@@ -417,13 +416,13 @@ impl AppState {
                 chart.config_revision = Some(revision);
                 chart.config = next_config;
                 open.config.select_open.clear();
-                ChartSaveNotice::Saved
+                None
             }
-            Err(NativeDashboardQueryChartConfigUpdateError::InvalidConfig) => ChartSaveNotice::Invalid,
-            Err(NativeDashboardQueryChartConfigUpdateError::Stale) => ChartSaveNotice::Stale,
+            Err(NativeDashboardQueryChartConfigUpdateError::InvalidConfig) => Some(ChartSaveNotice::Invalid),
+            Err(NativeDashboardQueryChartConfigUpdateError::Stale) => Some(ChartSaveNotice::Stale),
             Err(NativeDashboardQueryChartConfigUpdateError::Unavailable
-                | NativeDashboardQueryChartConfigUpdateError::PersistFailed) => ChartSaveNotice::Unverified,
-        });
+                | NativeDashboardQueryChartConfigUpdateError::PersistFailed) => Some(ChartSaveNotice::Unverified),
+        };
     }
 
     fn collapse_retained_dashboard_widget(&mut self, serial: u64, tx: &mut Tx) {
@@ -636,13 +635,13 @@ fn expanded_retained(open: &RetainedExpansion, current: bool, dark: bool, k: &Ki
 
 fn expanded_query_chart(open: &RetainedExpansion, chart: &NativeDashboardQueryChart, dark: bool, k: &Kit) -> El {
     use crate::components::chart::axis_configurator::AxisConfigurator;
-    use super::query_result_chart::{fields, mount_configured, render_vm};
+    use super::query_result_chart::{fields, mount_retained, render_vm};
 
     let locked = open.config.notice.is_some_and(ChartSaveNotice::locked);
     let model = render_vm(&chart.config);
     let canvas = col().w_full().grow(1.0).min_w(0.0).min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(mount_configured(chart, &model, dark, 400.0));
+        .child(mount_retained(chart, dark, 400.0));
     let Some(revision) = chart.config_revision.as_ref() else { return canvas };
     let fields = fields(chart);
     if fields.is_empty() || chart.table.rows.is_empty() { return canvas; }
@@ -666,7 +665,7 @@ fn expanded_query_chart(open: &RetainedExpansion, chart: &NativeDashboardQueryCh
             .build(dark, &mut layer)
     });
     let feedback = open.config.notice.map(|status|
-        notice(k, "dashboard-exact-chart-config-notice", status.message(), status != ChartSaveNotice::Saved));
+        notice(k, "dashboard-exact-chart-config-notice", status.message(), true));
     let panel = col().key("dashboard-exact-chart-config").w(216.0).shrink().min_h(0.0).gap(4.0)
         .children(feedback)
         .child(col().w_full().grow(1.0).min_h(0.0).children(axis));
@@ -734,7 +733,7 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
         }
         NativeDashboardWidgetSource::RetainedQueryChart => {
             let chart = if let Some(RetainedBody::QueryChart(chart)) = &retained {
-                super::query_result_chart::mount(chart, dark)
+                super::query_result_chart::mount_inline(chart, dark)
             } else {
                 let (key, message, error) = match chart_error {
                     Some(NativeDashboardCaptureError::NoLongerRetained) => ("dashboard-exact-query-result-expired", "dashboard.nativeQueryCaptureRemoved", false),
