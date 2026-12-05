@@ -96,8 +96,15 @@ impl AppState {
     /// be selected again before the worker responds. Actual delivery also
     /// checks the full owner independently.
     fn retire_stale_table_time_display(&mut self) -> bool {
-        let stale = self.time_display_read.scoped_pending.as_ref().is_some_and(|pending|
-            !self.pending_time_display_is_current(&pending.candidate));
+        let stale = self.time_display_read.scoped_pending.as_ref().is_some_and(|pending| {
+            let candidate = &pending.candidate;
+            !self.pending_time_display_route_is_current(candidate)
+                || self.desktop.native_table_time_display_context()
+                    .is_some_and(|current| current != candidate.owner.context)
+        });
+        // A protected verification in progress can temporarily provide no
+        // snapshot. That does not authorize paint or installation; wait for
+        // exact confirmation, an affirmative mismatch, or the deadline.
         if stale { self.retire_table_time_display_route(); }
         stale
     }
@@ -233,18 +240,17 @@ impl AppState {
         });
     }
 
-    fn time_display_owner_matches(
+    fn time_display_owner_route_matches(
         &self, table: &TablePageSizeOwner, owner: &Owner,
     ) -> bool {
         owner.ui_tab == table.tab
             && owner.catalog_database == table.database && owner.catalog_schema == table.schema
             && owner.table == table.table && owner.physical_database == "main"
             && owner.physical_namespace.is_none() && owner.page == 0
-            && self.desktop.native_table_time_display_context().as_ref() == Some(&owner.context)
             && self.ordinary_time_display_context_matches(table, &owner.context.attachment, owner.page_size)
     }
 
-    fn pending_time_display_is_current(&self, candidate: &Candidate) -> bool {
+    fn pending_time_display_route_is_current(&self, candidate: &Candidate) -> bool {
         self.table_loading == Some(candidate.owner.read_generation)
             && self.read_generation == candidate.prior_read_generation
             && self.table_read_error.is_none() && self.table_next_probe.is_none()
@@ -253,7 +259,12 @@ impl AppState {
             && self.table_page_size_owner(&candidate.owner.table).is_some_and(|table|
                 self.table_page_size_control_owner()
                     == Some((table.tab, table.session, candidate.prior_read_generation))
-                    && self.time_display_owner_matches(&table, &candidate.owner))
+                    && self.time_display_owner_route_matches(&table, &candidate.owner))
+    }
+
+    fn pending_time_display_is_current(&self, candidate: &Candidate) -> bool {
+        self.pending_time_display_route_is_current(candidate)
+            && self.desktop.native_table_time_display_context().as_ref() == Some(&candidate.owner.context)
     }
 
     pub(crate) fn table_time_display_failed(&self) -> bool {
@@ -266,7 +277,8 @@ impl AppState {
         let Some(table) = self.table_page_size_owner(&owner.table) else { return false };
         self.table_loading.is_none() && self.table_read_error.is_none()
             && self.table_page_size_control_owner() == Some((owner.ui_tab, table.session, owner.read_generation))
-            && self.time_display_owner_matches(&table, owner)
+            && self.time_display_owner_route_matches(&table, owner)
+            && self.desktop.native_table_time_display_context().as_ref() == Some(&owner.context)
     }
 
     fn take_expected_time_display(&mut self, generation: u32) -> Option<ScopedRead> {
@@ -283,7 +295,7 @@ impl AppState {
     }
 
     fn reject_time_display(&mut self, candidate: &Candidate) {
-        self.time_display_read.scoped_failed = self.pending_time_display_is_current(candidate);
+        self.time_display_read.scoped_failed = self.pending_time_display_route_is_current(candidate);
         self.withdraw_table_time_display(candidate);
     }
 
