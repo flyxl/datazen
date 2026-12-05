@@ -56,8 +56,8 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 29,
-    "unverified": 63,
+    "partial": 30,
+    "unverified": 62,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
@@ -12905,7 +12905,7 @@
       "workstream": {
         "development": "workflow_placeholder_cleanup",
         "integrationVerification": "e2e",
-        "latest": "两批试点已发布：保存 ID 右键菜单，及按保存 ID 执行与附到 Dashboard 的范围验收；完整编辑、运行和整页验收不随此通过。",
+        "latest": "Cloud Linux Native 浅色：b808c1a 实际以原 ID 保存并重开，新增 Query、删除无依赖步骤时保留既有引用及其他步骤。08918a0 英文界面实测成功路径、红色引用校验拒绝且未写入、只读 YAML 可读。长行、重排及整页同版验收仍开放。",
         "unverifiedCandidateCommits": [
           "4bb1054fccd958c1e8bffb96603c34f566c9cb39"
         ],
@@ -13006,7 +13006,7 @@
         "windows/dashboard/DashboardPanel.tsx"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "partial",
       "dark": "after_light",
       "evidence": [
         "pilot-p2-e109d294-workflow-dashboard-published"
@@ -13015,7 +13015,7 @@
       "workstream": {
         "development": "dashboard_light_parity",
         "integrationVerification": "e2e",
-        "latest": "只改 Dashboard 所有的内容和交互；完整比对未验收。",
+        "latest": "Cloud Linux Native 浅色：b808c1a 实际展开并关闭留存图表和表格。08918a0 实测 Ocean／Warm 配色可见、改色一次写入且重复选择不写入；布局无重排，离线留存结果不丢失。React 只对照了绘制组件，未覆盖完整 widget 流程。",
         "unverifiedCandidateCommits": [],
         "claim": {
           "owner": "dashboard-widget-light",
