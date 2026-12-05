@@ -45,7 +45,7 @@ impl AppState {
             && self.navigator_value_search_session_generation.is_some()
     }
 
-    pub(super) fn native_query_favorite_active(&self) -> bool {
+    pub(crate) fn native_query_favorite_active(&self) -> bool {
         self.native_query_favorite.pending.as_ref().is_some_and(|draft| draft.still_current(self))
     }
 
