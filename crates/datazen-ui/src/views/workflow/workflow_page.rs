@@ -1306,6 +1306,56 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
         );
     }
 
+    let close_key = format!("workflow-tab-{}-close", panel.id());
+    let focus_tab_key = format!("workflow-tab-{}", panel.id());
+    let close_id = panel.id().to_owned();
+    let is_final_archive = |state: &AppState, id: &str| {
+        cfg!(not(target_arch = "wasm32"))
+            && state.active == crate::Section::Workflows
+            && state.workflow_side_tab == WorkflowSideTab::History
+            && state.workflow_active_panel.as_deref() == Some(id)
+            && matches!(state.workflow_panels.as_slice(),
+                [WorkflowPanel::History(current)] if current.id == id)
+            && state.workflow_confirm_request.is_none()
+            && state.workflow_context_menu.is_none()
+            && state.workflow_chart_export_open.is_empty()
+            && !state.workflow_add_dashboard.dialog.open
+            && !state.connection_dialog_open
+            && !state.import_dialog_open
+            && state.connection_rename.is_none()
+            && !crate::app::workspace_fallback_keys_blocked(state)
+            && state.ai_write_proposal.current().is_none()
+    };
+    let mut close = row()
+        .key(close_key.clone())
+        .padding(2.0)
+        .radius(4.0)
+        .role("button")
+        .label(t("common.close"))
+        .focusable(true)
+        .hover(k.c.hover)
+        .child(icon(&ICON_X, 12.0).color(k.c.text_faint));
+    if is_final_archive(state, &close_id) {
+        // Match the close X's prevented pointer-down focus transfer in React.
+        // Existing input/rail/History focus survives when its node survives.
+        close = close.keeps_text_selection();
+    }
+    let close = close.on_press_tx(move |state: &mut AppState, tx: &mut rune::Tx| {
+        let restore = !tx.by_keys()
+            && tx.button() == rune::PointerButton::Primary
+            && is_final_archive(state, &close_id)
+            && tx.focused().is_none_or(|key| key == close_key || key == focus_tab_key);
+        state.close_workflow_panel(&close_id);
+        if restore
+            && state.active == crate::Section::Workflows
+            && state.workflow_side_tab == WorkflowSideTab::History
+            && state.workflow_panels.is_empty()
+            && state.workflow_active_panel.is_none()
+        {
+            tx.return_focus(format!("rail-{}", crate::Section::Workflows.key()), false);
+        }
+    });
+
     col()
         .key(format!("workflow-tab-cell-{}", panel.id()))
         .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
@@ -1316,21 +1366,7 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
                 .items_center()
                 .gap(6.0)
                 .child(tab_button)
-                .child(
-                    row()
-                        .key(format!("workflow-tab-{}-close", panel.id()))
-                        .padding(2.0)
-                        .radius(4.0)
-                        .role("button")
-                        .label(t("common.close"))
-                        .focusable(true)
-                        .hover(k.c.hover)
-                        .child(icon(&ICON_X, 12.0).color(k.c.text_faint))
-                        .on_press({
-                            let panel_id = panel.id().to_owned();
-                            move |state: &mut AppState| state.close_workflow_panel(&panel_id)
-                        }),
-                ),
+                .child(close),
         )
         // The active tab's accent underline.
         .child(
