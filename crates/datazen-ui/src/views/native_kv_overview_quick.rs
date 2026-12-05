@@ -42,7 +42,7 @@ pub(super) fn view(state: &KvWorkbench, theme: tok::Theme) -> Option<El> {
     ));
     Some(col().w_full().min_w(0.0).gap(4.0)
         .child(text("Quick actions").font(type_::LABEL).color(theme.text_secondary))
-        .child(actions))
+        .child(actions.children(super::typed_create::overview_launcher(state, theme))))
 }
 
 fn open_view(
