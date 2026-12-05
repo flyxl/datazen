@@ -569,6 +569,12 @@ impl FileDashboardStore {
         result.map(|_| ()).map_err(|_| Error::PersistFailed)
     }
 
+    pub(crate) fn supports_native_board_creation(&self) -> bool {
+        self.known_board_shape && self.state.lock().is_ok_and(|current| {
+            current.dashboards.len() >= 2 && Self::catalog_is_valid(&current)
+        })
+    }
+
     pub(crate) fn create_native_board(
         &self,
         request: datazen_ui_api::native_dashboard_board_create::Request,
@@ -593,6 +599,12 @@ impl FileDashboardStore {
         let mut current = self.state.lock().map_err(|_| Error::Unavailable)?;
         if !Self::catalog_is_valid(&current) {
             return Err(Error::InvalidCatalog);
+        }
+        // New Panel is released only on an already-multiboard route. Creating
+        // the second board would retire default-only controls; leave that to
+        // the separate route-preservation work.
+        if current.dashboards.len() < 2 {
+            return Err(Error::Unavailable);
         }
         if !current.dashboards.iter().any(|row| {
             row.id == request.expected.id && row.name == request.expected.name
@@ -1192,12 +1204,41 @@ mod native_dashboard_board_create_tests {
         Request { expected: expected.clone(), name: name.into() }
     }
 
+    fn with_second_board(path: &Path) -> (FileDashboardStore, NativeDashboardBoard) {
+        let first = FileDashboardStore::open(path).unwrap().create_first_board("Same name").unwrap();
+        let mut document: DashboardDocument = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        document.dashboards.push(dashboard_rules::dashboard_to_record(&empty_dashboard("fixture-second", "Earlier board")));
+        std::fs::write(path, serde_json::to_vec(&document).unwrap()).unwrap();
+        (FileDashboardStore::open(path).unwrap(), first)
+    }
+
+    #[test]
+    fn empty_and_singleton_lack_capability_and_do_not_write_or_allocate_an_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dashboards.json");
+        let store = FileDashboardStore::open(&path).unwrap();
+        let nonexistent = NativeDashboardBoard { id: "default".into(), name: "First".into() };
+        assert!(!store.supports_native_board_creation());
+        assert_eq!(store.create_native_board_using(request(&nonexistent, "Panel"), || panic!("empty catalog allocated an ID")),
+            Err(Error::Unavailable));
+        assert!(!path.exists());
+
+        let first = store.create_first_board("First").unwrap();
+        let prior = std::fs::read(&path).unwrap();
+        assert!(!store.supports_native_board_creation());
+        assert_eq!(store.create_native_board_using(request(&first, "Panel"), || panic!("singleton allocated an ID")),
+            Err(Error::Unavailable));
+        assert_eq!(std::fs::read(&path).unwrap(), prior);
+        assert_eq!(store.native_board().unwrap(), Some(first));
+    }
+
     #[test]
     fn append_empty_board_preserves_default_and_supports_duplicate_label() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("dashboards.json");
-        let store = FileDashboardStore::open(&path).unwrap();
-        let first = store.create_first_board("Same name").unwrap();
+        let (store, first) = with_second_board(&path);
+        assert!(store.supports_native_board_creation());
+        let before = store.list_native_dashboard_boards().unwrap();
         let prior: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
 
         let id = "310422ca-853a-4ca5-906b-4192c9d18c88".to_owned();
@@ -1207,14 +1248,15 @@ mod native_dashboard_board_create_tests {
         let next: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let mut without_new = next.clone();
         let boards = without_new["dashboards"].as_array_mut().unwrap();
-        assert_eq!(boards.len(), 2);
+        assert_eq!(boards.len(), 3);
         boards.pop();
         assert_eq!(without_new, prior);
 
         let registry = FileWorkflowStore::open(&dir.path().join("workflows.json")).unwrap();
         assert_eq!(store.legacy_native_report_board(&registry).unwrap(), Some(first.clone()));
-        assert_eq!(FileDashboardStore::open(&path).unwrap().list_native_dashboard_boards().unwrap(),
-            vec![first.clone(), added.clone()]);
+        let mut expected = before;
+        expected.push(added.clone());
+        assert_eq!(FileDashboardStore::open(&path).unwrap().list_native_dashboard_boards().unwrap(), expected);
         assert!(store.read_native_dashboard(&registry, &added.id).unwrap().unwrap().widgets.is_empty());
         let unchanged = std::fs::read(&path).unwrap();
         assert_eq!(store.create_native_board_using(request(&first, "Collision"), || added.id.clone()),
@@ -1226,8 +1268,8 @@ mod native_dashboard_board_create_tests {
     fn invalid_names_unrecognized_and_stale_catalog_never_publish() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("dashboards.json");
-        let store = FileDashboardStore::open(&path).unwrap();
-        let first = store.create_first_board("First").unwrap();
+        let (store, first) = with_second_board(&path);
+        let before = store.list_native_dashboard_boards().unwrap();
         let original = std::fs::read(&path).unwrap();
         for bad in ["  ".to_owned(), "New\nPanel".to_owned(), "é".repeat(MAX_NAME_BYTES)] {
             assert_eq!(store.create_native_board_using(request(&first, bad), || panic!("invalid name reached ID allocation")),
@@ -1244,7 +1286,7 @@ mod native_dashboard_board_create_tests {
         std::fs::write(&path, &changed).unwrap();
         assert_eq!(store.create_native_board(request(&first, "Panel")), Err(Error::CatalogChanged));
         assert_eq!(std::fs::read(&path).unwrap(), changed);
-        assert_eq!(store.list_native_dashboard_boards().unwrap(), vec![first.clone()]);
+        assert_eq!(store.list_native_dashboard_boards().unwrap(), before);
 
         let mut unknown: serde_json::Value = serde_json::from_slice(&original).unwrap();
         unknown["futureAuthority"] = serde_json::json!(["keep"]);
