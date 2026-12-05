@@ -12654,8 +12654,13 @@
         "development": "narrow_query_toolbar",
         "integrationVerification": "e2e",
         "latest": "真正新建查询、聚焦保存为收藏、格式化通过测试；不代表全部历史/收藏入口对齐。",
-        "unverifiedCandidateCommits": []
-      }
+        "unverifiedCandidateCommits": [],
+        "claim": {
+          "owner": "query-library-light",
+          "scope": "Cloud Linux 浅色；验收 Query 工具栏 History、Favorites、Snippets 的入口、布局与真实交互，与 React 对照。不包含独立的全局 R24、Settings 资产及其他已认领条目。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "QUERY.ai",
