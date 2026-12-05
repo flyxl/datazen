@@ -65,6 +65,16 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-ec10da4-settings-browsing-time-display-scoped": {
+      "exactTask": "SET.browsing",
+      "statusScope": "linux_native_light_sqlite_time_display_and_stock_raw_only",
+      "candidateProductCommit": "ec10da40eb02c6fca38e86ca74c9c298288ea8d4",
+      "environment": "Cloud Linux 实际 Xfwm 桌面，Light 1440×900，无启动参数，独立只读合成 SQLite。",
+      "featureOnReceiptSHA256": "38232818ea69022fb8412295b794758da49297ca2c59e022a3aefc120f39f269",
+      "stockFeatureOffReceiptSHA256": "b79f4a8c781d4abe29482c173503f5452afe8da3be1c4bbb66fe057cb4e459a1",
+      "verification": "53/53 项定向测试通过。显式启用功能的 Basic 验证版真实窗口通过：普通刷新保留原值，专用刷新只转换带时区的合规 DATETIME，TEXT、无时区值和空值保持原样；实际 Ctrl+C 仍返回原始值，分页不沿用转换，关闭后原标签恢复原值且重启仍关闭。默认 Basic（未启用此编译功能）编译与真实只读 SQLite 普通刷新、分页和精确原值复制通过，无专用刷新入口。",
+      "scope": "DATETIME 列仍截断长文本，完整 UTC 由真实提示核对；未验证 React 同状态对照或系统文件导出。不代表默认 Basic 已启用 Time Display 或 SET.browsing 整项通过。"
+    },
     "linux-redis-light-workbench-current-partial": {
       "publishedCommit": "9d272d34a3a775a18f9d28a380d39d8c7bbaadbf",
       "environment": "Cloud Linux，Light 960×640 / 1440×900；真实隔离 Redis；固定 5fc019e React 合成传输。",
@@ -12717,7 +12727,8 @@
         "8ca698e9-set-browsing-default-table-sort-open-cancel",
         "linux-78ace76-settings-grid-density-dark-light-keyboard-restart",
         "linux-e342931-settings-max-results-keyboard-preset-restart",
-        "linux-settings-browsing-row-scroll-light-partial"
+        "linux-settings-browsing-row-scroll-light-partial",
+        "linux-ec10da4-settings-browsing-time-display-scoped"
       ],
       "notes": "当前：公开 Data Browsing 已挂载多项真实控件及定向验收；时间、连接池及阈值相关字段仍有缺口，未达全页验收。 【历史证据／旧阶段说明】Auto Chart 单项真实 SQLite 验证；页面完整布局及其他字段未验收。 官方 1e000 Linux stock 通过 Data Browsing 的 Default Table Sort 键盘路径，5 个切点：Cmd+Return 不打开，普通 Return 打开不写，Escape 不写；键盘选择仅保存 defaultTableSort 为 primaryKeyDesc，新进程仍显示降序。仅合成 Settings；未验证该页完整布局/功能。 [开发进度，非验收] 2f51a26 / 50c942f：Grid Density 和 Max Results 聚焦后按 Enter 打开选择器；已编译并发布，本轮未做验收。 现有设置对照实测（6e10999）：Cloud Light960/1440 Native 与固定 React 实际 SettingsContent 同合成设置；常用分页/布局/限制一致，Native 960 可滚动到底，左侧栏不变。React 实有 Time Display、Auto estimate threshold 与 pool size，Native 明确不可用，不能声称已迁移。Light1440 独立实际行号开关：物理点击已保存，重启仍关闭并使真实只读 SQLite 表格 gutter 消失，行/数据库和连接配置原样，不执行写 SQL。Scrollbar 和其余缺项未通过，不过度推断跨产品持久性。 补充 b31e3a3 的 Cloud Linux Native Light960/1440 默认连接池设置实际回放 8/8：0 和 101 拒绝、输入回焦且不写；物理取消和 Escape 恢复入口焦点，设置及连接档案原字节保持。嵌套 23 优先于旧平面 11，合法边界 1、100 分别只写入嵌套值且重启仍有效；仅有平面来源的 11→37 改值及重启通过，其他字段不变。畸形 execution 配置显示不可用、无可编辑控件、不修写原文件。独立 Native Light1440 新建连接窗口仅点保存 4/4：PostgreSQL／MySQL 新档案读到 37，表单打开后变更的最新值 43 被 PostgreSQL 保存采用，MySQL 畸形配置回退到 10；已有档案与 SQLite 对照保持原样。未点击测试或连接、无真实服务或套接字数量验证，不代表跨运行时对齐或整页验收；Time Display 和 Auto estimate threshold 仍未接线。设置证据 SHA-256 2f62da8a4d05a825f01aa637bbec34e8ed9205bfd94927a498c203ac3a281a74。",
       "workStatus": "处理中",
