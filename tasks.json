@@ -65,6 +65,13 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-2877dd9-r56-private-intent-revalidation-scoped": {
+      "exactTask": "R56",
+      "statusScope": "linux_host_private_intent_revalidation_only",
+      "candidateProductCommit": "2877dd983e761fcc86b74f4f8c28b311a8b5fdb7",
+      "verification": "Cloud Linux 宿主定向测试 4/4。真实合成配置锚点持有意向锁时原字节通过，引用不变而字节改变时拒绝；观察模块不写工作流或仪表板源文件，锁文件仅在合成目录。先前锁模块的精确版本定向测试 3/3。",
+      "scope": "私有模块未接入调用方，默认路径无变化；未验证权限、UI、实际删除、端到端并发、旧路径或崩溃恢复，不代表整项通过。"
+    },
     "linux-9e60951-r56-private-dual-snapshot-scoped": {
       "exactTask": "R56",
       "statusScope": "linux_host_private_dual_snapshot_read_only",
@@ -14608,6 +14615,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-2877dd9-r56-private-intent-revalidation-scoped",
         "linux-9e60951-r56-private-dual-snapshot-scoped",
         "linux-84c4ed7-r56-saved-widget-identity-scoped",
         "linux-d20f7a6-r56-private-workflow-observation-scoped",
