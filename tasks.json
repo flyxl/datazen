@@ -65,6 +65,24 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-a4f2b5a-settings-general-checked-catalog-light-scoped": {
+      "exactTask": "SET.general",
+      "statusScope": "linux_native_light_catalog_coordination_and_nonactive_removal_only",
+      "candidateProductCommit": "a4f2b5ae614eef430e060163928c25d3b2e70a1f",
+      "environment": "Cloud Linux Xfwm 真实默认 Basic，Light 1440×900，隔离合成配置与官方日语语言包夹具。",
+      "receiptSHA256": "320da09d9c9e93c39a06c96e411e15ff8890f92ab03256a997ab6ac19e6b2818",
+      "verification": "真实未激活语言包移除的 Cancel／Confirm 及正常重启通过，其他状态保持不变。10/10 项宿主定向测试通过，包括两个独立适配器之间语言选择与移除竞争的确定性测试。",
+      "scope": "限协调使用同一目录锁的进程；未验证其他窗口缓存刷新、界面激活、移除正在使用的包、安装器、macOS 或整项对齐。"
+    },
+    "linux-18fb4c8-query-linked-sqlite-framing-scoped": {
+      "exactTask": "QUERY.run",
+      "statusScope": "linked_sqlite_driver_test_only",
+      "candidateTestCommit": "18fb4c84f1e85f706c8270699259e3be5eda4794",
+      "integratedTestCommit": "5d7312dbe590f9bbd59c3876520d5bcd14fdc900",
+      "environment": "Cloud Linux，锁定离线构建；实际链接 SQLite 3.46.0。",
+      "verification": "3/3 驱动层定向测试通过：真实 SQLite 解析核对原始 UTF-8 范围、引号和注释中的分号、重复语句及触发器分段，并拒绝不完整语句。",
+      "scope": "只新增测试，不代表 Largest 界面或实际执行已验收，不代表整项通过。"
+    },
     "linux-74eab58-settings-general-nonactive-removal-light-scoped": {
       "exactTask": "SET.general",
       "statusScope": "linux_native_light_nonactive_language_pack_removal_only",
@@ -12388,6 +12406,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-18fb4c8-query-linked-sqlite-framing-scoped",
         "linux-74eab58-query-whitespace-context-run-light-scoped",
         "linux-16cc62b-query-context-run-light-scoped",
         "mac-query-worker-cancel-0346df05-published",
@@ -12703,6 +12722,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-a4f2b5a-settings-general-checked-catalog-light-scoped",
         "linux-74eab58-settings-general-nonactive-removal-light-scoped",
         "linux-74eab58-settings-general-preview-contrast-light-scoped",
         "linux-16cc62b-settings-general-language-card-light-scoped",
