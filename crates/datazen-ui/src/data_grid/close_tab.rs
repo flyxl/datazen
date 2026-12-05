@@ -29,15 +29,9 @@ pub(super) fn focus_from_cell(state: &mut AppState, lease: Lease, row: u32, raw:
     }
 }
 
-fn target(state: &AppState, focus: Option<&str>) -> Option<u32> {
+fn eligible_without_focus(state: &AppState) -> Option<Lease> {
     let lease = current(state)?;
-    let owns_focus = match focus {
-        Some("data-grid-scroll") => state.grid.close_focus == Some(lease),
-        Some(key) => super::view::empty_table_close_focus_key(state).as_deref() == Some(key),
-        None => false,
-    };
-    if !owns_focus
-        || state.grid.has_unfinished_interaction()
+    if state.grid.has_unfinished_interaction()
         || state.edit_preview.blocks_session_close()
         // The legacy fallback can keep drafts from a previous read or tab.
         // It lacks native tab identity; decline rather than guess ownership.
@@ -53,7 +47,31 @@ fn target(state: &AppState, focus: Option<&str>) -> Option<u32> {
     {
         return None;
     }
-    Some(lease.0)
+    Some(lease)
+}
+
+/// Data-local capability only: a hint must say the shortcut applies *when
+/// the grid is focused*. Rendering cannot establish actual Rune focus, and
+/// the caller still owns shell modal/menu/IME precedence.
+pub(super) fn can_hint_when_focused(state: &AppState) -> bool {
+    if eligible_without_focus(state).is_none() {
+        return false;
+    }
+    let grid = &state.grid;
+    super::view::empty_table_close_focus_key(state).is_some()
+        || (0..grid.displayed_count())
+            .filter_map(|display| grid.displayed_raw(display))
+            .any(|raw| (0..grid.rows).any(|row| grid.has_loaded_cell(row, raw)))
+}
+
+fn target(state: &AppState, focus: Option<&str>) -> Option<u32> {
+    let lease = eligible_without_focus(state)?;
+    let owns_focus = match focus {
+        Some("data-grid-scroll") => state.grid.close_focus == Some(lease),
+        Some(key) => super::view::empty_table_close_focus_key(state).as_deref() == Some(key),
+        None => false,
+    };
+    owns_focus.then_some(lease.0)
 }
 
 // Shell shortcuts must also honor global modal/menu/IME precedence.
@@ -117,6 +135,26 @@ mod tests {
 
     fn loaded_with_read_only(read_only: Option<&str>) -> AppState {
         loaded_page(read_only, 1, vec![vec!["original".into()]])
+    }
+
+    #[test]
+    fn hint_requires_clean_landing_but_does_not_claim_focus() {
+        let mut loaded = loaded_with_read_only(None);
+        assert!(can_hint_when_focused(&loaded));
+        assert_eq!(target(&loaded, None), None);
+        assert_eq!(target(&loaded, Some("data-grid-scroll")), None);
+        loaded.grid.begin_edit();
+        assert!(!can_hint_when_focused(&loaded));
+        loaded.grid.commit_edit();
+        assert!(!can_hint_when_focused(&loaded));
+
+        let empty = loaded_page(Some("read-only profile"), 0, vec![]);
+        assert!(can_hint_when_focused(&empty));
+        assert_eq!(target(&empty, None), None);
+        let incomplete = loaded_page(Some("read-only profile"), 1, vec![]);
+        assert!(!can_hint_when_focused(&incomplete));
+        let no_materialized_cell = loaded_page(Some("read-only profile"), 1, vec![vec![]]);
+        assert!(!can_hint_when_focused(&no_materialized_cell));
     }
 
     #[test]
