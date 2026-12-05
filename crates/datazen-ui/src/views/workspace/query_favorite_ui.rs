@@ -100,18 +100,52 @@ fn dismiss(state: &mut AppState, request: &Rc<Request>) {
     }
 }
 
-fn select(state: &mut AppState, tx: &mut Tx, request: &Rc<Request>, copy: bool) {
+#[derive(Clone, Copy)]
+enum Action { Open, Apply, Copy }
+
+fn can_apply(state: &AppState) -> bool {
+    state.session_open()
+        && state.can_apply_toolbar_history()
+        && state.connect_loading.is_none()
+        && !state.connection_dialog_open
+        && !state.import_dialog_open
+        && state.sql_close_request.is_none()
+        && state.running_close_request.is_none()
+        && state.query_database_picker_tab.is_none()
+        && !state.query_database_switch.busy()
+        && !state.query_review_pending()
+        && !state.global_query_history_active()
+}
+
+fn apply_to_editor(state: &mut AppState, tx: &mut Tx, sql: &str) {
+    if !can_apply(state) {
+        return;
+    }
+    if state.sql.doc() != sql {
+        let end = state.sql.doc().len();
+        state.sql.push_history();
+        state.sql.replace_range(0, end, sql);
+        state.sql.set_main_caret(sql.len());
+    }
+    state.result_focused = false;
+    state.sql.focus();
+    tx.focus("sql-editor-scroll", tx.by_keys());
+}
+
+fn select(state: &mut AppState, tx: &mut Tx, request: &Rc<Request>, action: Action) {
     if !state.query_favorite_menu.matches(request) {
         return;
     }
     let saved = request.saved(state);
     state.query_favorite_menu.clear();
     let Some(saved) = saved else { return };
-    if copy {
-        tx.copy(saved.sql);
-        tx.focus(TRIGGER, tx.by_keys());
-    } else {
-        super::open_toolbar_favorite(state, tx, &saved);
+    match action {
+        Action::Open => super::open_toolbar_favorite(state, tx, &saved),
+        Action::Apply => apply_to_editor(state, tx, &saved.sql),
+        Action::Copy => {
+            tx.copy(saved.sql);
+            tx.focus(TRIGGER, tx.by_keys());
+        }
     }
 }
 
@@ -119,14 +153,17 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state.query_favorite_menu.current.as_ref().filter(|r| r.owns(state))
     else { return };
     let open = Rc::clone(request);
+    let apply = Rc::clone(request);
     let copy = Rc::clone(request);
     let close = Rc::clone(request);
     let _ = context_menu::<AppState>(
         MENU, rune::el().size(0.0, 0.0).a11y_hidden(), Some(request.point),
     )
     .min_width(180.0)
-    .item(Item::new(t("query.openInNewTab")).on_select_tx(move |s, tx| select(s, tx, &open, false)))
-    .item(Item::new(t("common.copySql")).on_select_tx(move |s, tx| select(s, tx, &copy, true)))
+    .item(Item::new(t("query.openInNewTab")).on_select_tx(move |s, tx| select(s, tx, &open, Action::Open)))
+    .item(Item::new(t("query.applySql")).disabled(!can_apply(state))
+        .on_select_tx(move |s, tx| select(s, tx, &apply, Action::Apply)))
+    .item(Item::new(t("common.copySql")).on_select_tx(move |s, tx| select(s, tx, &copy, Action::Copy)))
     .on_close(move |s| dismiss(s, &close))
     .build(kit(dark), layer);
 }
