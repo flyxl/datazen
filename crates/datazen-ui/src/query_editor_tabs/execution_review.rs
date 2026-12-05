@@ -2,9 +2,9 @@
 //! for read-only/Safe Mode and validates the same attachment at admission.
 use std::rc::Rc;
 
-use datazen_ui_api::{assess_classified_execution_risk, classify_risk, ExecutionRiskMode, SqlRiskClassification};
-use rune::{row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use datazen_ui_api::{assess_classified_execution_risk, classify_risk, ExecutionRiskMode, SqlRiskClassification, SqlRiskFindingType};
+use rune::{col, row, text, El, Tx};
+use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize};
 
 use super::{execution_ask::{self, AskOwner, Opener}, QueryEditorViewport};
 use crate::{i18n::t, sql_editor::Selection, ui::{dialog::Dialog, kit::kit}, AppState};
@@ -12,6 +12,7 @@ use crate::{i18n::t, sql_editor::Selection, ui::{dialog::Dialog, kit::kit}, AppS
 const DIALOG: &str = "query-dangerous-review";
 const CLOSE: &str = "query-dangerous-review-close";
 const CANCEL: &str = "query-dangerous-review-cancel";
+const COPY: &str = "query-dangerous-review-copy";
 const CONFIRM: &str = "query-dangerous-review-confirm";
 
 const SQLITE_TRANSACTION_NOTICE: &str =
@@ -55,10 +56,16 @@ pub(crate) enum Guard {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Disposition { Block, Issue, Review }
 
-fn disposition(sql: &str, safe_mode: Option<bool>, confirm: Option<bool>) -> Disposition {
+#[derive(Default)]
+struct ReviewDisplay {
+    high_risk: bool,
+    findings: Vec<&'static str>,
+}
+
+fn evaluate(sql: &str, safe_mode: Option<bool>, confirm: Option<bool>) -> (Disposition, ReviewDisplay) {
     let assessment = classify_risk(sql);
     if assessment.statements.len() != 1 || assessment.classification == SqlRiskClassification::Unknown {
-        return Disposition::Block;
+        return (Disposition::Block, ReviewDisplay::default());
     }
     let mode = ExecutionRiskMode {
         // The live host alone enforces the actual read-only role. An omitted
@@ -67,10 +74,27 @@ fn disposition(sql: &str, safe_mode: Option<bool>, confirm: Option<bool>) -> Dis
         confirm_dangerous: confirm != Some(false),
         ..ExecutionRiskMode::default()
     };
+    let display = ReviewDisplay {
+        high_risk: assessment.has_high_risk,
+        findings: assessment.findings.iter().filter_map(|finding| {
+            Some(match (finding.kind, finding.verb.as_str()) {
+                (SqlRiskFindingType::Drop, _) => "query.editor.executionConfirm.findingDrop",
+                (SqlRiskFindingType::Truncate, _) => "query.editor.executionConfirm.findingTruncate",
+                (SqlRiskFindingType::NoWhere, "UPDATE") => "query.editor.executionConfirm.findingUpdateNoWhere",
+                (SqlRiskFindingType::NoWhere, "DELETE") => "query.editor.executionConfirm.findingDeleteNoWhere",
+                _ => return None,
+            })
+        }).collect(),
+    };
     let risk = assess_classified_execution_risk(assessment, mode);
-    if risk.hard_blocked { Disposition::Block }
-    else if risk.needs_confirm { Disposition::Review }
-    else { Disposition::Issue }
+    if risk.hard_blocked { (Disposition::Block, ReviewDisplay::default()) }
+    else if risk.needs_confirm { (Disposition::Review, display) }
+    else { (Disposition::Issue, ReviewDisplay::default()) }
+}
+
+#[cfg(test)]
+fn disposition(sql: &str, safe_mode: Option<bool>, confirm: Option<bool>) -> Disposition {
+    evaluate(sql, safe_mode, confirm).0
 }
 
 struct Pending {
@@ -83,6 +107,7 @@ struct Pending {
     selection: Selection,
     sql: String,
     opener: Opener,
+    display: ReviewDisplay,
 }
 
 impl Pending {
@@ -169,8 +194,8 @@ impl AppState {
         self.query_editor_tabs.execution_review.pending.is_some()
     }
 
-    fn sqlite_query_disposition(&self, sql: &str) -> Disposition {
-        disposition(sql, self.desktop.read_native_safe_mode().ok(), self.desktop.confirm_dangerous_execution())
+    fn sqlite_query_evaluation(&self, sql: &str) -> (Disposition, ReviewDisplay) {
+        evaluate(sql, self.desktop.read_native_safe_mode().ok(), self.desktop.confirm_dangerous_execution())
     }
 
     pub(crate) fn prepare_sqlite_query_review(
@@ -178,8 +203,8 @@ impl AppState {
     ) {
         let Some(viewport) = self.query_editor_viewport() else { return; };
         let (identity, revision) = self.sql.query_document_stamp();
-        let p = Pending { viewport, owner, editor_tab, generation: self.query_generation,
-            editor_identity: Rc::clone(identity), revision, selection: self.sql.selection().clone(), sql, opener };
+        let mut p = Pending { viewport, owner, editor_tab, generation: self.query_generation,
+            editor_identity: Rc::clone(identity), revision, selection: self.sql.selection().clone(), sql, opener, display: ReviewDisplay::default() };
         if !p.owns(self) { return; }
         // The resolver also handles whole-document caret position. Reparse
         // the actual payload to rule out invalid/ambiguous statement ranges.
@@ -192,10 +217,14 @@ impl AppState {
             self.query_action_notice(SQLITE_TRANSACTION_NOTICE);
             return;
         }
-        match self.sqlite_query_disposition(&p.sql) {
+        let (decision, display) = self.sqlite_query_evaluation(&p.sql);
+        match decision {
             Disposition::Block => self.query_action_notice("Safe Mode blocked this statement or its execution risk could not be verified."),
             Disposition::Issue => self.issue_prepared_query(editor_tab, p.sql, Some(p.owner)),
-            Disposition::Review => self.query_editor_tabs.execution_review.arm(p),
+            Disposition::Review => {
+                p.display = display;
+                self.query_editor_tabs.execution_review.arm(p);
+            }
         }
     }
 
@@ -209,11 +238,22 @@ impl AppState {
         let Some((_, old)) = self.query_editor_tabs.execution_review.pending.as_ref() else { return false; };
         if old.owns(self) { return false; }
         let restore = old.same_focus_owner(self)
-            && matches!(tx.focused(), Some(CLOSE | CANCEL | CONFIRM));
+            && matches!(tx.focused(), Some(CLOSE | CANCEL | CONFIRM | COPY));
         let opener = old.opener;
         self.query_editor_tabs.execution_review.clear();
         if restore { self.restore_ask_opener(tx, opener); }
         true
+    }
+
+    fn copy_query_review(&self, tx: &mut Tx, token: &Rc<()>) {
+        self.with_query_review_sql(token, |sql| tx.copy(sql.to_owned()));
+    }
+
+    fn with_query_review_sql(&self, token: &Rc<()>, copy: impl FnOnce(&str)) {
+        let Some((current, p)) = self.query_editor_tabs.execution_review.pending.as_ref() else { return; };
+        if Rc::ptr_eq(current, token) && p.owns(self) {
+            copy(&p.sql);
+        }
     }
 
     fn finish_query_review(&mut self, tx: &mut Tx, token: &Rc<()>, approved: bool) {
@@ -231,7 +271,7 @@ impl AppState {
         }
         // A changed policy must not accidentally turn a once-reviewed draft
         // into exempt execution; use fresh Run to resolve policy changes.
-        if self.sqlite_query_disposition(&p.sql) != Disposition::Review {
+        if self.sqlite_query_evaluation(&p.sql).0 != Disposition::Review {
             self.query_action_notice("Query safety settings changed. Run again to review this statement.");
             return;
         }
@@ -250,17 +290,35 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     let button = |label, id: &'static str, variant, approved| {
         let invoke = action(approved);
-        let button = Button::new(label).variant(variant).control_size(ControlSize::Small)
-            .build(k).key(id).on_press_tx(invoke.clone());
+        let button = Button::new(label).variant(variant).control_size(ControlSize::Regular)
+            .build(k).h(32.0).key(id).on_press_tx(invoke.clone());
         crate::ui::dialog::focused_enter(button, id.to_owned(), invoke)
     };
+    let copy_token = Rc::clone(token);
+    let copy = move |s: &mut AppState, tx: &mut Tx| s.copy_query_review(tx, &copy_token);
+    let copy_button = Button::new(t("query.editor.executionConfirm.copySql"))
+        .variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
+        .build(k).key(COPY).on_press_tx(copy.clone());
+    let copy_button = crate::ui::dialog::focused_enter(copy_button, COPY.to_owned(), copy);
+    let findings = col().gap(4.0).w_full().min_w(0.0)
+        .children(p.display.findings.iter().enumerate().map(|(idx, key)| {
+            text(t(key)).key(format!("{DIALOG}-finding-{idx}"))
+                .font(k.ty.text_small).color(k.c.text_base).wrap_anywhere()
+        }));
     Dialog::new(DIALOG, t("query.editor.executionConfirm.highRiskTitle"))
         .open(true)
         .open_epoch(r.epoch)
-        .width(560.0)
-        .body_max_height(286.0)
+        .width(512.0)
+        .fit()
+        .body_max_height(264.0)
+        .child(row().w_full().children(p.display.high_risk.then(|| {
+            Badge::new(t("query.editor.executionConfirm.badgeHighRisk"))
+                .variant(BadgeVariant::Accent).build(k).key("query-dangerous-review-risk-badge")
+        })))
         .child(text(t("query.editor.executionConfirm.highRiskMessage"))
             .key("query-dangerous-review-description").font(k.ty.text_small).color(k.c.text_base).wrap_anywhere())
+        .child(findings)
+        .child(row().w_full().justify_end().child(copy_button))
         .child(text(p.sql.clone()).key("query-dangerous-review-sql").font(k.ty.mono)
             .color(k.c.text_base).w_full().min_w(0.0).wrap_anywhere())
         .footer(row().w_full().justify_end().gap(8.0)
@@ -441,6 +499,31 @@ mod tests {
         s.run_query();
         assert_ne!(s.query_notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
         assert_eq!(s.query_generation, generation);
+        assert!(calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn copy_uses_only_the_live_frozen_selection_and_never_dispatches() {
+        let (mut s, calls, attachment, _, _) = fixture();
+        let mut tx = Tx::default();
+        let lead = "SELECT 1; ";
+        s.sql = SqlEditor::from_doc(format!("{lead}{UNSAFE}"));
+        s.sql.set_main_selection(lead.len(), lead.len() + UNSAFE.len());
+        s.run_query_from(&mut tx, Opener::Editor);
+        let first = token(&s);
+        let display = &s.query_editor_tabs.execution_review.pending.as_ref().unwrap().1.display;
+        assert!(display.high_risk);
+        assert_eq!(display.findings.as_slice(), ["query.editor.executionConfirm.findingUpdateNoWhere"]);
+        let mut copied = Vec::new();
+        s.with_query_review_sql(&first, |sql| copied.push(sql.to_owned()));
+        assert_eq!(copied.as_slice(), [UNSAFE]);
+        assert!(s.query_review_pending());
+        s.finish_query_review(&mut tx, &first, false);
+        s.run_query_from(&mut tx, Opener::Editor);
+        let second = token(&s);
+        s.with_query_review_sql(&first, |_| panic!("old dialog token copied"));
+        attachment.set(5);
+        s.with_query_review_sql(&second, |_| panic!("old SQL attachment copied"));
         assert!(calls.borrow().is_empty());
     }
 
