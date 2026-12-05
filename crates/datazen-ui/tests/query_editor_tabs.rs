@@ -1591,6 +1591,14 @@ fn primary_w_closes_only_pristine_focused_query_and_returns_focus_to_survivor() 
     rt.frame(0.0);
     tap(&mut rt, "sql-editor-scroll");
     let primary = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() };
+    let ctrl = Mods { ctrl: true, ..Mods::default() };
+    key(&mut rt, Key::Text(" ".into()), ctrl);
+    assert!(rt.find("sql-completion").is_some());
+    key(&mut rt, Key::Command('w'), primary);
+    assert_eq!(rt.state.tabs.selected().unwrap().id, b);
+    assert_eq!(rt.state.sql.doc(), "");
+    assert!(rt.state.sql.has_completion());
+    key(&mut rt, Key::Escape, Mods::default());
     key(&mut rt, Key::Command('w'), primary);
     assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == b));
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
