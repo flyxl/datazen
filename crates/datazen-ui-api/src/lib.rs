@@ -4562,6 +4562,16 @@ pub struct QueryExecutionStats {
     pub native_chart_ready: bool,
 }
 
+/// Native host evidence for a specific, owned editor terminal failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeQueryBlockReason {
+    ReadOnly {
+        editor_tab: u32,
+        target: NativeQueryDatabase,
+        attachment: native_navigator_objects::Attachment,
+    },
+}
+
 /// A completed job's answer. The generation is the requesting job's; the UI
 /// matches it against the live one before writing any state.
 #[derive(Clone, Debug, PartialEq)]
@@ -4778,6 +4788,7 @@ pub enum AdapterDelivery {
         page: Result<NativeQueryPage, String>,
         execution_stats: Option<QueryExecutionStats>,
         artifact: Option<NativeQueryArtifact>,
+        native_block_reason: Option<NativeQueryBlockReason>,
     },
     HistoryRowDeleted { request: u64, result: Result<u64, String> },
     HistorySqlSaved { export_id: u64, result: Result<(), String> },

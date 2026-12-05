@@ -45,6 +45,7 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
         page: Ok(page.into()),
         execution_stats: None,
         artifact: None,
+        native_block_reason: None,
     });
     assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "keep this row");
     assert!(rt.state.select_tab(first));

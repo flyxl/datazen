@@ -23,6 +23,7 @@ fn job_adapter_delivers_only_the_work_it_accepts() {
             page: Ok(_),
             execution_stats: None,
             artifact: None,
+            native_block_reason: None,
         }]
     ));
 }

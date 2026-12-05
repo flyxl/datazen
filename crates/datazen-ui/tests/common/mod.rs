@@ -670,6 +670,7 @@ impl DesktopAdapter for JobAdapter {
                 generation,
                 execution_stats: None,
                 artifact: None,
+                native_block_reason: None,
                 page: Ok(TablePage {
                     table: "result".into(),
                     columns: vec!["job".into()],

@@ -1418,6 +1418,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
             .into()),
             execution_stats: None,
             artifact: None,
+            native_block_reason: None,
         });
         rt.frame(0.05);
     };

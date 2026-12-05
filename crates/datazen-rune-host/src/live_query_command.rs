@@ -11,6 +11,13 @@ use datazen::execution::{
 use datazen::shared::context::OwnerRef;
 use std::sync::{Arc, Mutex};
 
+/// Worker-local bridge; never changes the published failure text or order.
+pub(super) struct QueryReadOnlyObservation<'a> {
+    pub backend: &'a crate::backend::HostSessionBackend,
+    pub owned: bool,
+    pub refused: &'a mut bool,
+}
+
 pub(super) async fn explain_query_observed(
     runtime: &Arc<RuntimeConnectionUseCases>,
     profiles: &Arc<crate::backend::HostProfiles>,
@@ -64,6 +71,7 @@ pub(super) async fn explain_query_observed(
         false,
         None,
         stop,
+        None,
         note_execution,
         |output| {
             if output["kind"] != "commandResult" {
@@ -95,6 +103,7 @@ pub(super) async fn consume_query_command(
     retain_writable: bool,
     editor_handle: Option<&SessionHandle>,
     stop: &std::sync::atomic::AtomicBool,
+    read_only: Option<QueryReadOnlyObservation<'_>>,
     note_execution: impl Fn(bool),
     consume: impl FnMut(serde_json::Value) -> Result<(), String>,
 ) -> Result<Option<PublishedQueryArtifact>, String> {
@@ -162,6 +171,7 @@ pub(super) async fn consume_query_command(
                 runtime,
                 &receipt.execution_id,
                 stop,
+                read_only,
                 note_execution,
                 consume,
             )
@@ -249,6 +259,7 @@ pub(super) async fn capture(
     runtime: &RuntimeConnectionUseCases,
     execution: &datazen::shared::id::ExecutionId,
     stop: &std::sync::atomic::AtomicBool,
+    read_only: Option<QueryReadOnlyObservation<'_>>,
     note_execution: impl Fn(bool),
     mut consume: impl FnMut(serde_json::Value) -> Result<(), String>,
 ) -> Result<Option<PublishedQueryArtifact>, String> {
@@ -257,16 +268,23 @@ pub(super) async fn capture(
     // intent outside its job queue and apply it only to this exact receipt.
     use datazen::execution::CancelDisposition;
     use std::sync::atomic::Ordering;
+    let mut stop_seen = false;
     let view = loop {
-        let view = runtime
-            .get_execution(&ctx, execution.clone())
-            .await
-            .map_err(|error| error.to_string())?;
+        let view = match runtime.get_execution(&ctx, execution.clone()).await {
+            Ok(view) => view,
+            Err(error) => {
+                if let Some(observer) = read_only.as_ref() {
+                    observer.backend.forget_query_read_only_receipt(execution);
+                }
+                return Err(error.to_string());
+            }
+        };
         if view.state.is_terminal() {
             note_execution(true);
             break view;
         }
         if stop.swap(false, Ordering::AcqRel) {
+            stop_seen = true;
             let receipt = runtime.cancel_execution(&ctx, execution.clone()).await;
             if !receipt.is_ok_and(|receipt| {
                 matches!(
@@ -279,6 +297,20 @@ pub(super) async fn capture(
         }
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     };
+    if let Some(observer) = read_only {
+        use datazen::execution::{ExecutionErrorCode, ExecutionState};
+        if observer.owned
+            && !stop_seen
+            && !stop.load(Ordering::Acquire)
+            && &view.execution_id == execution
+            && view.state == ExecutionState::Failed
+            && view.error_code == Some(ExecutionErrorCode::HostRejected)
+        {
+            *observer.refused = observer.backend.take_query_read_only_receipt(execution);
+        } else {
+            observer.backend.forget_query_read_only_receipt(execution);
+        }
+    }
     if view.state != datazen::execution::ExecutionState::Succeeded {
         return Err(match view.error_code {
             Some(code) => format!("the statement failed: {code:?}"),

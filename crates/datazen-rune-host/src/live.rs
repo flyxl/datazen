@@ -611,6 +611,7 @@ enum HostAnswer {
         page: Result<NativeQueryPage, String>,
         execution_stats: Option<QueryExecutionStats>,
         artifact: Option<NativeQueryArtifact>,
+        native_block_reason: Option<datazen_ui_api::NativeQueryBlockReason>,
     },
     HistoryRowDeleted { request: u64, result: Result<u64, String> },
     HistorySqlSaved { export_id: u64, result: Result<(), String> },
@@ -801,6 +802,7 @@ fn toolbar_favorites_owner(live: &Mutex<LiveSession>) -> Option<datazen_ui_api::
 struct ScopedQueryOwner {
     session_generation: u32,
     editor_tab: Option<u32>,
+    query_block_attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
 }
 
 impl ScopedQueryOwner {
@@ -1068,6 +1070,7 @@ pub struct LiveAdapter {
     /// The host's execution runtime (N5): the use cases the commit, query
     /// and sync paths run through. Exposed for the job flows that follow.
     runtime: Arc<RuntimeConnectionUseCases>,
+    backend: Arc<crate::backend::HostSessionBackend>,
     /// The settings use case over the settings file (N8), with the document
     /// cached in memory — reads are memory-speed, writes go through.
     settings_document: Arc<Mutex<serde_json::Value>>,
@@ -1255,7 +1258,7 @@ impl LiveAdapter {
         });
         // N5: the execution runtime over the three host parts, sharing the
         // one repository with the adapter's connection use case.
-        let (runtime, _backend, profiles) = crate::backend::assemble_runtime(
+        let (runtime, backend, profiles) = crate::backend::assemble_runtime(
             Arc::clone(&registry),
             Arc::clone(&repository),
             data_dir,
@@ -1368,6 +1371,7 @@ impl LiveAdapter {
         let editor_transactions = Arc::new(editor_transactions::Transactions::default());
         let worker_transactions = Arc::clone(&editor_transactions);
         let worker_runtime = Arc::clone(&runtime);
+        let worker_backend = Arc::clone(&backend);
         let worker_profiles = Arc::clone(&profiles);
         let worker_settings = Arc::clone(&settings_document);
         let worker_registry = Arc::clone(&registry);
@@ -1641,6 +1645,7 @@ impl LiveAdapter {
                                     page: Err(format!("the job runtime did not start: {error}")),
                                     execution_stats: None,
                                     artifact: None,
+                                    native_block_reason: None,
                                 },
                                 HostJob::ValueSearch { generation, .. } => {
                                     HostAnswer::ValueSearched {
@@ -2120,6 +2125,7 @@ impl LiveAdapter {
                             let bars = if session.allows(&worker_session) {
                                 runtime.block_on(widget_bars(
                                     &worker_runtime,
+                                    &worker_backend,
                                     &worker_profiles,
                                     &worker_session,
                                     &worker_workflows,
@@ -2409,7 +2415,7 @@ impl LiveAdapter {
                                     HostAnswer::QueryScriptPages { generation, pages: Err(error.into()) }
                                 } else {
                                     HostAnswer::QueryPage {
-                                        generation, page: Err(error.into()), execution_stats: None, artifact: None,
+                                        generation, page: Err(error.into()), execution_stats: None, artifact: None, native_block_reason: None,
                                     }
                                 };
                                 if answer_tx.send(answer).is_err() { break; }
@@ -2417,6 +2423,10 @@ impl LiveAdapter {
                                 continue;
                             }
                             let started = std::time::Instant::now();
+                            let mut host_read_only_refused = false;
+                            let block_owner = owner.as_ref().and_then(|owner| {
+                                Some((owner.editor_tab?, target.as_ref()?, owner.query_block_attachment.as_ref()?))
+                            }).filter(|_| !script);
                             let output = runtime.block_on(async {
                                 let editor = owner.as_ref().and_then(|owner| {
                                     Some((owner.editor_tab?, owner.session_generation, target.as_ref()?))
@@ -2436,6 +2446,11 @@ impl LiveAdapter {
                                     configured_limit,
                                     pin.as_ref().map(|pin| &pin.handle),
                                     &stop,
+                                    Some(live_query_command::QueryReadOnlyObservation {
+                                        backend: &worker_backend,
+                                        owned: block_owner.is_some(),
+                                        refused: &mut host_read_only_refused,
+                                    }),
                                     |terminal| {
                                         let answer = if terminal {
                                             HostAnswer::QueryTerminal { generation }
@@ -2550,7 +2565,16 @@ impl LiveAdapter {
                                 if let Some(source) = artifact.as_ref().filter(|source| dashboard_eligible && source.row_count > 0) {
                                     worker_query_dashboard.remember(source, &sql);
                                 }
-                                HostAnswer::QueryPage { generation, page, execution_stats, artifact }
+                                let native_block_reason = block_owner
+                                    .filter(|_| host_read_only_refused && page.is_err()
+                                        && !stop.load(Ordering::Acquire)
+                                        && session.allows(&worker_session))
+                                    .map(|(editor_tab, target, attachment)| datazen_ui_api::NativeQueryBlockReason::ReadOnly {
+                                        editor_tab,
+                                        target: target.clone(),
+                                        attachment: attachment.clone(),
+                                    });
+                                HostAnswer::QueryPage { generation, page, execution_stats, artifact, native_block_reason }
                             }
                         }
                     };
@@ -2605,6 +2629,7 @@ impl LiveAdapter {
             service,
             session,
             runtime,
+            backend,
             settings_document,
             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
             time_display,
@@ -3844,6 +3869,7 @@ async fn structure_with_ddl(
 /// channel whole.
 async fn widget_bars(
     runtime: &Arc<RuntimeConnectionUseCases>,
+    backend: &crate::backend::HostSessionBackend,
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
     workflows: &Arc<WorkflowRegistry>,
@@ -3873,7 +3899,7 @@ async fn widget_bars(
             _ => None,
         })
         .ok_or("the widget's workflow has no query step")?;
-    let page = run_query(runtime, profiles, session, &sql).await?;
+    let page = run_query(runtime, backend, profiles, session, &sql).await?;
     if page.columns.len() < 2 {
         return Err("the widget's query needs two columns: label and value".into());
     }
@@ -4709,11 +4735,13 @@ async fn value_search_scan(
 
 async fn run_query(
     runtime: &Arc<RuntimeConnectionUseCases>,
+    backend: &crate::backend::HostSessionBackend,
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
     sql: &str,
 ) -> Result<TablePage, String> {
     let stop = std::sync::atomic::AtomicBool::new(false);
+    let mut unused_refusal = false;
     first_query_page(
         run_query_observed(
             runtime,
@@ -4725,6 +4753,11 @@ async fn run_query(
             None,
             None,
             &stop,
+            Some(live_query_command::QueryReadOnlyObservation {
+                backend,
+                owned: false,
+                refused: &mut unused_refusal,
+            }),
             |_| {},
         )
         .await
@@ -4753,6 +4786,7 @@ async fn run_query_observed(
     configured_limit: Option<u32>,
     editor_handle: Option<&datazen::execution::SessionHandle>,
     stop: &std::sync::atomic::AtomicBool,
+    read_only: Option<live_query_command::QueryReadOnlyObservation<'_>>,
     note_execution: impl Fn(bool),
 ) -> Result<
     (
@@ -4827,6 +4861,7 @@ async fn run_query_observed(
         retain,
         editor_handle,
         stop,
+        read_only,
         note_execution,
         |output| pages.push(output),
     )
@@ -6722,7 +6757,7 @@ impl DesktopAdapter for LiveAdapter {
             let Ok(live) = self.session.lock() else { return false; };
             if !live.allows_query_database(&target) { return false; }
             (
-                ScopedQueryOwner { session_generation: live.generation, editor_tab: None },
+                ScopedQueryOwner { session_generation: live.generation, editor_tab: None, query_block_attachment: None },
                 QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live)),
             )
         };
@@ -6747,7 +6782,7 @@ impl DesktopAdapter for LiveAdapter {
             }
             let Some(snapshot) = QueuedSqlAdmission::snapshot(&live) else { return false; };
             if live.allows_query_database(&target) {
-                let owner = ScopedQueryOwner { session_generation: live.generation, editor_tab: Some(tab) };
+                let owner = ScopedQueryOwner { session_generation: live.generation, editor_tab: Some(tab), query_block_attachment: attachment };
                 (Some(target), Some(owner), QueuedSqlAdmission::ExactSql(Some(snapshot)))
             } else if attachment.is_some()
                 && live.query_databases.is_none()
@@ -6820,7 +6855,7 @@ impl DesktopAdapter for LiveAdapter {
                 (QueuedSqlAdmission::snapshot(&live), live.database.clone())
             else { return false; };
             let (target, owner) = if live.allows_query_database(&target) {
-                (Some(target), Some(ScopedQueryOwner { session_generation: live.generation, editor_tab: None }))
+                (Some(target), Some(ScopedQueryOwner { session_generation: live.generation, editor_tab: None, query_block_attachment: None }))
             } else if live.query_databases.is_none()
                 && live.connection.as_deref() == Some(target.connection_id.as_str())
                 && live.database.as_deref() == Some(target.database.as_str())
@@ -7433,13 +7468,24 @@ impl DesktopAdapter for LiveAdapter {
                     page,
                     execution_stats,
                     artifact,
+                    native_block_reason,
                 } => {
-                    self.query_stops.remove(&generation);
+                    let stop = self.query_stops.remove(&generation);
+                    let native_block_reason = native_block_reason.filter(|reason| {
+                        use std::sync::atomic::Ordering;
+                        let datazen_ui_api::NativeQueryBlockReason::ReadOnly { target, attachment, .. } = reason;
+                        stop.as_ref().is_some_and(|stop| !stop.load(Ordering::Acquire))
+                            && self.session.lock().is_ok_and(|live| {
+                                live.allows_query_database(target)
+                                    && navigator_objects::attachment(&live).as_ref() == Some(attachment)
+                            })
+                    });
                     deliveries.push(AdapterDelivery::QueryPage {
                         generation,
                         page,
                         execution_stats,
                         artifact,
+                        native_block_reason,
                     });
                 }
                 HostAnswer::HistorySqlSaved { export_id, result } => {
@@ -8972,6 +9018,7 @@ impl DesktopAdapter for LiveAdapter {
                 WorkflowStep::Query { sql, .. } => {
                     let result = self.sync_runtime.block_on(run_query(
                         &self.runtime,
+                        &self.backend,
                         &self.profiles,
                         &self.session,
                         sql,
@@ -11404,7 +11451,7 @@ mod tests {
                     stop,
                     script: false,
                     target: Some(target.clone()),
-                    owner: Some(ScopedQueryOwner { session_generation, editor_tab: None }),
+                    owner: Some(ScopedQueryOwner { session_generation, editor_tab: None, query_block_attachment: None }),
                     configured_limit: None,
                 })
                 .unwrap();
