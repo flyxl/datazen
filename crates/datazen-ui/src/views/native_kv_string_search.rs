@@ -763,7 +763,8 @@ pub(super) fn left_view(
             refresh.disabled(true).focusable(false)
         };
         return base.child(controls.child(key_toggle).child(refresh))
-            .child(key_view.min_h(0.0).shrink().grow(1.0));
+            .child(key_view.min_h(0.0).shrink().grow(1.0))
+            .children(super::loaded_marks::refresh_hint(vm, dark));
     }
     let keydown_owner = owner.clone();
     let edit_owner = owner.clone();
