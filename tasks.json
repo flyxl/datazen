@@ -65,6 +65,14 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-cafea1d-db-status-footer-close-shortcuts-light-scoped": {
+      "exactTask": "DB.status-footer",
+      "statusScope": "linux_native_light_connection_close_shortcuts_only",
+      "candidateProductCommit": "cafea1d562f890629410f5688b774cbf5f391d5a",
+      "environment": "Cloud Linux Xorg/Xfwm，默认 Basic，浅色 960×640，隔离合成 SQLite。",
+      "verification": "实际键盘关闭未修改的 Query，回到表；在已聚焦的只读 Data 网格关闭当前标签，回到 Query；关闭最后一个 Query 回到连接主页。应用实跑定向测试 2/2 验证目标标签和焦点。数据库与设置不变，未写入查询历史。",
+      "scope": "未验证可编辑但无修改或空 Data 网格，也未验收 Close 提示，不代表整项通过。"
+    },
     "linux-2877dd9-r56-private-intent-revalidation-scoped": {
       "exactTask": "R56",
       "statusScope": "linux_host_private_intent_revalidation_only",
@@ -12134,6 +12142,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-cafea1d-db-status-footer-close-shortcuts-light-scoped",
         "latest-cloud-combined"
       ],
       "notes": "用户复现：Rune 深色为带圆点/未连接、右侧英文新建/关闭的整条填充；Tauri 浅色为 MCP 卡片下的居中键帽。两条 UI 机制分别对齐，不能把空闲主页换色当作修复。",
