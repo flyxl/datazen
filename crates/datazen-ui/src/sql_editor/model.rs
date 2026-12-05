@@ -682,7 +682,14 @@ impl SqlEditor {
         (&self.identity, self.document_revision)
     }
 
-    /// Explicit text selection wins over the caret. The live host may supply
+    /// Blank selected ranges do not supply a SQL execution target.
+    pub(crate) fn has_query_execution_selection(&self) -> bool {
+        self.selection.ranges().iter().any(|range| {
+            !self.doc[range.from()..range.to()].trim().is_empty()
+        })
+    }
+
+    /// Explicit nonblank text selection wins over the caret. The live host may supply
     /// dialect-exact byte ranges; the generic fallback is only used when it
     /// has not implemented an editor parser for the active connection.
     pub(crate) fn query_execution_text(
@@ -717,7 +724,7 @@ impl SqlEditor {
             .ranges()
             .iter()
             .filter(|range| range.from() < range.to());
-        if let Some(range) = selected.next() {
+        if self.has_query_execution_selection() && let Some(range) = selected.next() {
             if selected.next().is_some() {
                 return Err("Select one SQL statement before running.".into());
             }

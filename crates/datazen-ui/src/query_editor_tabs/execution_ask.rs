@@ -156,7 +156,7 @@ impl AppState {
         }
         let (Some(draft), Some(owner)) = (draft, owner) else { return; };
         // Keep the existing single-selection restriction for ordinary Run.
-        if self.sql.selection().ranges().iter().any(|r| r.from() < r.to()) {
+        if self.sql.has_query_execution_selection() {
             self.run_query_ask_canonical(owner, tx, opener);
             return;
         }
