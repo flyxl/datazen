@@ -532,14 +532,18 @@ pub(super) fn content_status_bar_with_live_table_paint(
         shortcuts_override: None,
     };
     let new_query = state.native_home_query_binding(datazen_ui_api::KeymapAction::NewQuery);
-    vm.shortcuts_override = Some(vm.shortcuts_text_for_new_query(new_query.as_deref()));
+    let close = state.can_hint_pristine_query_close_when_focused()
+        || crate::data_grid::can_hint_table_close_when_focused(state);
+    let details = crate::data_grid::detail::can_hint_space_when_focused(state);
+    let canonical = vm.shortcuts_text_for_capabilities(new_query.as_deref(), true, true);
+    vm.shortcuts_override = Some(vm.shortcuts_text_for_capabilities(new_query.as_deref(), close, details));
     if let Some(status) = super::native_kv::workbench_status(state) {
         let database_label = status.database_label();
         let projection = status.projection(&database_label);
-        crate::views::content_status_bar::build_with_kv_projection(
-            &vm, dark, live_table_data, Some(&projection),
+        crate::views::content_status_bar::build_with_shortcut_lane(
+            &vm, dark, live_table_data, Some(&projection), Some(&canonical),
         )
     } else {
-        crate::views::content_status_bar::build_with_live_table_paint(&vm, dark, live_table_data)
+        crate::views::content_status_bar::build_with_shortcut_lane(&vm, dark, live_table_data, None, Some(&canonical))
     }
 }

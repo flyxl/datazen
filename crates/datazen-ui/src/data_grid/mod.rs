@@ -17,6 +17,10 @@ pub(crate) mod freeze;
 mod input;
 mod close_tab;
 pub(crate) use close_tab::clean_focused_table_close_target;
+
+pub(crate) fn can_hint_table_close_when_focused(state: &crate::AppState) -> bool {
+    close_tab::can_hint_when_focused(state)
+}
 mod model;
 mod quick_look;
 mod quick_look_binary;
