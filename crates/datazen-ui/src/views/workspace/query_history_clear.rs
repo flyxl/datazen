@@ -38,6 +38,8 @@ pub(super) fn controls(state: &AppState, dark: bool) -> Option<El> {
             .control_size(ControlSize::Small).build(k).key(key).on_press_tx(cancel);
         row = row.child(focused_enter(btn, key.into(), cancel));
     }
+    let mut controls = rune::col().key("toolbar-history-clear-feedback")
+        .w_full().min_w(0.0).gap(4.0).child(row);
     if let Some(notice) = notice {
         let message = match notice {
             Notice::Nothing => t("query.toolbarHistoryClearNothing").to_owned(),
@@ -45,10 +47,12 @@ pub(super) fn controls(state: &AppState, dark: bool) -> Option<El> {
             Notice::Unavailable => t("query.toolbarHistoryClearUnavailable").to_owned(),
             Notice::Done(count) => t("query.toolbarHistoryClearDone").replace("{count}", &count.to_string()),
         };
-        row = row.child(text(message).key("toolbar-history-clear-notice")
-            .font(k.ty.text_xsmall).color(k.c.text_muted).min_w(0.0).grow(1.0).wrap());
+        controls = controls.child(rune::col().w_full().min_w(0.0).px(8.0).child(
+            text(message).key("toolbar-history-clear-notice")
+                .font(k.ty.text_xsmall).color(k.c.text_muted).w_full().min_w(0.0).wrap(),
+        ));
     }
-    Some(row)
+    Some(controls)
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
