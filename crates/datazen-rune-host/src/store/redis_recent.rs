@@ -1,7 +1,7 @@
 //! Dormant Unix Native-only storage. No UI/request wiring or default opt-in.
 use super::{disk::ExistingChange, ConnectionRepositoryError, FileConnectionRepository, StoreFile, StoredConnection};
 use serde::{Deserialize, Serialize};
-use std::{os::unix::fs::MetadataExt, path::Path};
+use std::{ffi::OsString, os::unix::fs::MetadataExt, path::{Path, PathBuf}};
 use uuid::Uuid;
 
 pub(super) const FIELD: &str = "_nativeRedisRecentV1";
@@ -32,11 +32,13 @@ struct Bucket {
 /// A host-internal capability. Acquire only for a newly validated persistent
 /// profile attachment; never reacquire from a stale deferred event.
 pub(crate) struct RecentRowRevision {
+    path: PathBuf,
     id: String,
     file: std::fs::File,
 }
 
 pub(crate) struct RecentGrant {
+    path: PathBuf,
     id: String,
     incarnation: String,
 }
@@ -55,6 +57,18 @@ fn private_root(path: &Path) -> bool {
     parent.metadata().ok().is_some_and(|md| {
         md.is_dir() && md.uid() == rustix::process::geteuid().as_raw() && (md.mode() & 0o077) == 0
     })
+}
+
+fn eligible_default(
+    actual: &Path, override_path: Option<OsString>, xdg: Option<OsString>, home: Option<OsString>,
+) -> bool {
+    if override_path.is_some() { return false; }
+    let Some(base) = xdg.map(PathBuf::from)
+        .or_else(|| home.map(|home| PathBuf::from(home).join(".local/share")))
+    else { return false };
+    base.is_absolute()
+        && actual == base.join("datazen-native/connections.json")
+        && private_root(actual)
 }
 
 fn valid_key(entry: &RecentKey) -> bool {
@@ -88,27 +102,46 @@ fn write(row: &mut StoredConnection, bucket: &Bucket) -> Result<(), ConnectionRe
 }
 
 impl FileConnectionRepository {
-    /// Read only under the stable repository lock. The caller must associate
-    /// this witness with the same saved-profile read used to validate the
-    /// live attachment before granting access; never use a UI-supplied ID alone.
-    pub(crate) fn read_redis_recent_revision(&self, id: &str)
-        -> Result<RecentRowRevision, ConnectionRepositoryError>
+    /// Both the credential-bearing config and witness come from one locked,
+    /// checked saved row. Keep the config host-internal and out of diagnostics.
+    pub(crate) fn read_redis_recent_profile(&self, id: &str)
+        -> Result<(super::ConnectionConfig, RecentRowRevision), ConnectionRepositoryError>
+    {
+        if !eligible_default(
+            &self.path, std::env::var_os("DATAZEN_NATIVE_CONNECTIONS"),
+            std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"),
+        ) { return Err(denied()); }
+        self.read_redis_recent_snapshot_at(id)
+    }
+
+    fn read_redis_recent_snapshot_at(&self, id: &str)
+        -> Result<(super::ConnectionConfig, RecentRowRevision), ConnectionRepositoryError>
     {
         if !private_root(&self.path) { return Err(denied()); }
         self.transaction_existing(|file, store| {
             let Some(row) = row(store, id) else { return Ok(ExistingChange::Reject) };
             if row.config().database_type != "redis" { return Ok(ExistingChange::Reject); }
-            Ok(ExistingChange::Keep(RecentRowRevision {
+            let config = self.reveal_recent_snapshot(row)?;
+            let revision = RecentRowRevision {
+                path: self.path.clone(),
                 id: id.into(),
                 file: file.try_clone().map_err(|_| denied())?,
-            }))
+            };
+            Ok(ExistingChange::Keep((config, revision)))
         })?.map(|(answer, _)| answer).ok_or_else(denied)
+    }
+
+    #[cfg(test)]
+    fn read_redis_recent_revision(&self, id: &str)
+        -> Result<RecentRowRevision, ConnectionRepositoryError>
+    {
+        self.read_redis_recent_snapshot_at(id).map(|(_, revision)| revision)
     }
 
     pub(crate) fn acquire_redis_recent(&self, expected: RecentRowRevision)
         -> Result<(RecentGrant, Vec<RecentKey>), ConnectionRepositoryError>
     {
-        if !private_root(&self.path) { return Err(denied()); }
+        if expected.path != self.path || !private_root(&self.path) { return Err(denied()); }
         self.transaction_existing(|file, store| {
             let old = expected.file.metadata().map_err(|_| denied())?;
             let current = file.metadata().map_err(|_| denied())?;
@@ -119,11 +152,11 @@ impl FileConnectionRepository {
             let Some(row) = row(store, id) else { return Ok(ExistingChange::Reject) };
             if row.config().database_type != "redis" { return Ok(ExistingChange::Reject); }
             let change = match read(row)? {
-                Some(bucket) => ExistingChange::Keep((RecentGrant { id: id.into(), incarnation: bucket.incarnation }, bucket.entries)),
+                Some(bucket) => ExistingChange::Keep((RecentGrant { path: self.path.clone(), id: id.into(), incarnation: bucket.incarnation }, bucket.entries)),
                 None => {
                     let bucket = Bucket { incarnation: Uuid::new_v4().to_string(), entries: Vec::new() };
                     write(row, &bucket)?;
-                    ExistingChange::Write((RecentGrant { id: id.into(), incarnation: bucket.incarnation }, Vec::new()))
+                    ExistingChange::Write((RecentGrant { path: self.path.clone(), id: id.into(), incarnation: bucket.incarnation }, Vec::new()))
                 }
             };
             Ok(change)
@@ -135,7 +168,7 @@ impl FileConnectionRepository {
     pub(crate) fn clear_redis_recent(&self, grant: &RecentGrant)
         -> Result<RecentGrant, ConnectionRepositoryError>
     {
-        if !private_root(&self.path) { return Err(denied()); }
+        if grant.path != self.path || !private_root(&self.path) { return Err(denied()); }
         self.transaction_existing(|_, store| {
             let Some(row) = row(store, &grant.id) else { return Ok(ExistingChange::Reject) };
             let Some(mut bucket) = read(row)? else { return Ok(ExistingChange::Reject) };
@@ -146,7 +179,7 @@ impl FileConnectionRepository {
             bucket.entries.clear();
             write(row, &bucket)?;
             Ok(ExistingChange::Write(RecentGrant {
-                id: grant.id.clone(), incarnation: bucket.incarnation,
+                path: self.path.clone(), id: grant.id.clone(), incarnation: bucket.incarnation,
             }))
         })?.map(|(answer, _)| answer).ok_or_else(denied)
     }
@@ -154,7 +187,7 @@ impl FileConnectionRepository {
     pub(crate) fn record_redis_recent(&self, grant: &RecentGrant, entry: RecentKey)
         -> Result<Vec<RecentKey>, ConnectionRepositoryError>
     {
-        if !private_root(&self.path) || !valid_key(&entry) { return Err(denied()); }
+        if grant.path != self.path || !private_root(&self.path) || !valid_key(&entry) { return Err(denied()); }
         self.transaction_existing(|_, store| {
             let Some(row) = row(store, &grant.id) else { return Ok(ExistingChange::Reject) };
             let Some(mut bucket) = read(row)? else { return Ok(ExistingChange::Reject) };
@@ -255,6 +288,32 @@ mod tests {
         assert!(repo.clear_redis_recent(&grant).is_err());
         assert!(repo.acquire_redis_recent(repo.read_redis_recent_revision("same").unwrap()).unwrap().1.is_empty());
         assert_eq!(repo.record_redis_recent(&after, entry()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn native_default_gate_and_snapshot_do_not_migrate_legacy_credentials() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let root = base.join("datazen-native");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let path = root.join("connections.json");
+        let xdg = Some(base.as_os_str().to_owned());
+        assert!(eligible_default(&path, None, xdg.clone(), None));
+        assert!(!eligible_default(&path, Some(OsString::new()), xdg.clone(), None));
+        assert!(!eligible_default(&path, None, Some("relative".into()), None));
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!eligible_default(&path, None, xdg, None));
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let contents = r#"{"connections":[{"id":"same","name":"Redis","databaseType":"redis","host":"a","password":"synthetic-legacy"}]}"#;
+        std::fs::write(&path, contents).unwrap();
+        let repo = FileConnectionRepository::open(&path).unwrap();
+        let (config, revision) = repo.read_redis_recent_snapshot_at("same").unwrap();
+        assert!(config.password.as_deref() == Some("synthetic-legacy"));
+        assert_eq!(config.host.as_deref(), Some("a"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
+        assert!(repo.key.lock().unwrap().is_none());
+        assert!(repo.acquire_redis_recent(revision).is_ok());
     }
 
     #[test]
