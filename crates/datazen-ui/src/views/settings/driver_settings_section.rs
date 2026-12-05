@@ -98,6 +98,38 @@ impl DriverSettingsSectionState {
     }
 }
 
+/// Stock Native only receives catalog descriptions, not preferences or
+/// write callbacks. Reuse the driver card shell without mounting any form.
+pub(crate) fn native_capabilities(
+    contributions: &[datazen_ui_api::NativeDriverSettingsContribution],
+    dark: bool,
+) -> El {
+    let entries: Vec<_> = contributions.iter().map(|descriptor| DriverSettingsEntry {
+        driver_id: descriptor.driver_id.to_owned(),
+        label: descriptor.label.to_owned(),
+        custom: true,
+        schema: None,
+    }).collect();
+    let mut section = DriverSettingsSection::<()>::new(&entries, &serde_json::Value::Null);
+    let k = kit(dark);
+    for descriptor in contributions {
+        let rows = col().w_full().min_w(0.0).gap(12.0).children(
+            descriptor.entries.iter().enumerate().map(|(index, capability)| {
+                let key = format!("driver-settings-capability-{}-{index}", descriptor.driver_id);
+                col().key(key.clone()).w_full().min_w(0.0).gap(4.0)
+                    .child(text(t(capability.label_key).to_owned())
+                        .key(format!("{key}-label")).font(tok::type_::LABEL)
+                        .color(k.c.text_base).w_full().wrap())
+                    .child(text(t(capability.status_key).to_owned())
+                        .key(format!("{key}-status")).font(tok::type_::LABEL)
+                        .color(k.c.text_muted).w_full().wrap())
+            }),
+        );
+        section = section.custom_section(descriptor.driver_id, rows);
+    }
+    section.build(dark)
+}
+
 /// The driver settings section (React `DriverSettingsSection`).
 pub struct DriverSettingsSection<'a, S: 'static> {
     key: &'a str,
@@ -266,5 +298,51 @@ impl<'a, S: 'static> DriverSettingsSection<'a, S> {
                 let _ = (&on_change, &driver_id, next);
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod native_tests {
+    use super::native_capabilities;
+    use datazen_ui_api::{BuiltinLanguage, NativeDriverSettingsCapability, NativeDriverSettingsContribution};
+    use rune::{El, Env, Runtime};
+
+    fn view(contributions: &Vec<NativeDriverSettingsContribution>) -> El {
+        crate::i18n::with_language(BuiltinLanguage::English, || {
+            native_capabilities(contributions, false)
+        })
+    }
+
+    fn scene(contributions: Vec<NativeDriverSettingsContribution>) -> Runtime<Vec<NativeDriverSettingsContribution>> {
+        let mut runtime = Runtime::new(contributions, view, (960.0, 640.0), Env::new(false, 1.0));
+        runtime.frame(0.0);
+        runtime
+    }
+
+    #[test]
+    fn stock_render_without_advertised_contributions_stays_empty() {
+        let runtime = scene(vec![]);
+        let elements = runtime.elements();
+        assert!(elements.iter().any(|el| el.key.as_deref() == Some("driver-settings-empty")));
+        assert!(!elements.iter().any(|el| el.key.as_deref() == Some("driver-settings-list")));
+    }
+
+    #[test]
+    fn renders_supplied_descriptor_without_recognizing_driver_or_adding_controls() {
+        static CAPABILITIES: &[NativeDriverSettingsCapability] = &[NativeDriverSettingsCapability {
+            label_key: "settings.extensions.native.clusterRouting",
+            status_key: "settings.extensions.native.clusterRoutingUnavailable",
+        }];
+        let runtime = scene(vec![NativeDriverSettingsContribution {
+            driver_id: "fixture-driver",
+            label: "Fixture driver",
+            entries: CAPABILITIES,
+        }]);
+        let elements = runtime.elements();
+        let block = elements.iter().find(|el| el.key.as_deref() == Some("driver-settings-block-fixture-driver")).unwrap();
+        let descendants: Vec<_> = elements.iter().filter(|el| el.path.starts_with(&block.path)).collect();
+        assert!(descendants.iter().any(|el| el.text.as_deref() == Some("Native does not support choosing Auto or Pinned node here.")));
+        assert!(descendants.iter().all(|el| !el.focusable && !matches!(el.role, "button" | "checkbox" | "switch" | "combobox")));
+        assert!(!elements.iter().any(|el| matches!(el.key.as_deref(), Some("driver-settings-empty" | "driver-settings-saved" | "driver-settings-block-redis"))));
     }
 }
