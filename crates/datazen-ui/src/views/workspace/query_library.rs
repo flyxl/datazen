@@ -100,3 +100,81 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     }
     group
 }
+
+// This pass only allocates mounted widths. Do not persist these temporary sizes.
+const DUAL_EDITOR_MIN: u32 = 280;
+const DUAL_GUTTERS: u32 = 2;
+const DUAL_PANE_MIN: u32 = 160;
+const DUAL_PANE_MAX: u32 = 420;
+const DUAL_CONTENT_MIN: u32 = DUAL_EDITOR_MIN + DUAL_GUTTERS + 2 * DUAL_PANE_MIN;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct DualWidths {
+    pub left: u32,
+    pub right: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum DualWidthError {
+    NonFinite,
+    Insufficient { available: f32, minimum: u32 },
+}
+
+/// Round the available width down, never the floor up into an overflow. Keep
+/// both preferences if possible; otherwise take equal reductions while neither
+/// is at its minimum, then take any remaining reduction from the other pane.
+/// At an odd shared deficit the left gives up the extra point, deterministically.
+pub(super) fn dual_widths(
+    content_width: f32,
+    left_preferred: u32,
+    right_preferred: u32,
+) -> Result<DualWidths, DualWidthError> {
+    if !content_width.is_finite() {
+        return Err(DualWidthError::NonFinite);
+    }
+    if content_width < DUAL_CONTENT_MIN as f32 {
+        return Err(DualWidthError::Insufficient {
+            available: content_width,
+            minimum: DUAL_CONTENT_MIN,
+        });
+    }
+    let pane_budget = content_width.floor() as u32 - DUAL_EDITOR_MIN - DUAL_GUTTERS;
+    let left = left_preferred.clamp(DUAL_PANE_MIN, DUAL_PANE_MAX);
+    let right = right_preferred.clamp(DUAL_PANE_MIN, DUAL_PANE_MAX);
+    let deficit = (left + right).saturating_sub(pane_budget);
+    let left_room = left - DUAL_PANE_MIN;
+    let right_room = right - DUAL_PANE_MIN;
+    let mut left_cut = deficit.div_ceil(2).min(left_room);
+    let right_cut = (deficit - left_cut).min(right_room);
+    left_cut += deficit - left_cut - right_cut;
+    debug_assert!(left_cut <= left_room && right_cut <= right_room);
+    Ok(DualWidths { left: left - left_cut, right: right - right_cut })
+}
+
+#[cfg(test)]
+mod dual_width_tests {
+    use super::*;
+
+    #[test]
+    fn retains_preferred_sizes_when_they_fit() {
+        assert_eq!(dual_widths(1119., 256, 256), Ok(DualWidths { left: 256, right: 256 }));
+        assert_eq!(dual_widths(794., 256, 256), Ok(DualWidths { left: 256, right: 256 }));
+        assert_eq!(dual_widths(1200., u32::MAX, 1), Ok(DualWidths { left: 420, right: 160 }));
+    }
+
+    #[test]
+    fn shrinks_both_then_respects_the_pane_floor_and_editor_budget() {
+        assert_eq!(dual_widths(639., 256, 256), Ok(DualWidths { left: 178, right: 179 }));
+        assert_eq!(dual_widths(639., 160, 420), Ok(DualWidths { left: 160, right: 197 }));
+        assert_eq!(dual_widths(639., 420, 160), Ok(DualWidths { left: 197, right: 160 }));
+        assert_eq!(dual_widths(602.875, 420, 420), Ok(DualWidths { left: 160, right: 160 }));
+    }
+
+    #[test]
+    fn reports_unknown_or_insufficient_width_without_hiding_a_pane() {
+        assert_eq!(dual_widths(f32::NAN, 256, 256), Err(DualWidthError::NonFinite));
+        assert_eq!(dual_widths(f32::INFINITY, 256, 256), Err(DualWidthError::NonFinite));
+        assert_eq!(dual_widths(601.875, 256, 256),
+            Err(DualWidthError::Insufficient { available: 601.875, minimum: 602 }));
+    }
+}
