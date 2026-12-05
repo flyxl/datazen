@@ -226,6 +226,7 @@ fn sheet(
     well: rune::Color,
     fixed_height: Option<f32>,
     mut paint: CellPaint,
+    empty_table_focus: Option<&str>,
 ) -> El {
     let scroll_x = grid.scroll_x();
     let table_scroll = (slot == GridSlot::Table)
@@ -269,8 +270,18 @@ fn sheet(
     } else {
         slot.key(&format!("data-grid-rows-{}", paint.row_height as i64))
     };
-    let sheet = col().key(slot.key("data-grid-sheet")).w(width)
-        .child(header_row(grid, slot, ink, paint, header_h).sticky_top(0.0));
+    // Use only a measured no-overflow frame. This puts the hit target in
+    // normal flow directly below the sticky header and never in a scroll track.
+    // Keep its edges inside the frame to avoid pixel rounding creating overflow.
+    let empty_hit = empty_table_focus.zip(frame).and_then(|(key, [w, h])| {
+        (w.is_finite() && h.is_finite() && width <= w && w > 1.0 && h > header_h + 1.0)
+            .then(|| (key.to_owned(), w - 1.0, h - header_h - 1.0))
+    });
+    let sheet_width = empty_hit.as_ref().map_or(width, |(_, w, _)| width.max(*w));
+    let header = header_row(grid, slot, ink, paint, header_h);
+    let header = if empty_hit.is_some() { header.w(width) } else { header };
+    let sheet = col().key(slot.key("data-grid-sheet")).w(sheet_width)
+        .child(header.sticky_top(0.0));
     let sheet = if query_empty {
         let filtered = grid.result_row_filter().is_some();
         let k = crate::ui::kit::kit(paint.dark);
@@ -279,6 +290,17 @@ fn sheet(
             .justify_center().center_y().role("status")
             .child(text(t(if filtered { "resultFind.noRows" } else { "sqlFile.noResults" }))
                 .font(k.ty.text_small).color(k.c.text_muted)))
+    } else if let Some((focus_key, w, h)) = empty_hit {
+        // This leaf has no children, semantic role, or additional Tab stop.
+        // Its listener cannot receive pointer events from the header or pager.
+        sheet.child(el().key("data-grid-empty-body-hit").size(w, h)
+            .on_press_tx(move |state: &mut crate::AppState, tx| {
+                if tx.button() == rune::PointerButton::Primary
+                    && empty_table_close_focus_key(state).as_deref() == Some(focus_key.as_str())
+                {
+                    tx.focus(focus_key.as_str(), false);
+                }
+            }))
     } else {
         sheet.child(
             col()
@@ -426,16 +448,17 @@ pub fn panel(
         };
         (Some(status), None, None)
     };
+    let empty_focus_key = empty_table_close_focus_key(state);
     let data = if grid.is_projected() && grid.displayed_count() == 0 {
         field_filter::empty(state, dark)
     } else {
         sheet(grid, GridSlot::Table, ink, viewport, None,
-            CellPaint::for_slot(state, GridSlot::Table, dark))
+            CellPaint::for_slot(state, GridSlot::Table, dark), empty_focus_key.as_deref())
     };
     // The empty viewport has no cell that can supply keyboard focus. Add
     // a real Tab stop around the existing sheet without inventing a row or
     // taking pointer/keyboard events from its header or neighboring controls.
-    let data = if let Some(key) = empty_table_close_focus_key(state) {
+    let data = if let Some(key) = empty_focus_key {
         col().key(key).role("region").label(t("dataTable.empty"))
             .w_full().grow(1.0).min_h(0.0).focusable(true)
             .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
@@ -761,7 +784,7 @@ fn result_panel_with_height(
 ) -> El {
     let panel = col().key("result-grid").w_full().gap(8.0);
     let panel = if fixed_height.is_none() { panel.grow(1.0).min_h(0.0) } else { panel };
-    let sheet = sheet(grid, slot, ink, well, fixed_height, CellPaint::for_slot(state, slot, dark));
+    let sheet = sheet(grid, slot, ink, well, fixed_height, CellPaint::for_slot(state, slot, dark), None);
     if slot == GridSlot::Result {
         let kit = crate::ui::kit::kit(dark);
         let border = RESULT_FRAME_BORDER;
