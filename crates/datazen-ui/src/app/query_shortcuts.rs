@@ -161,27 +161,55 @@ pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> boo
     true
 }
 
+impl AppState {
+    fn pristine_query_close_target(&self) -> Option<u32> {
+        let tab = self.tabs.selected()?;
+        let id = tab.id;
+        if tab.kind != TabKind::Query
+            || self.query_editor_tabs.active != Some(id)
+            || !self.query_editor_matches_connection()
+            || !self.has_query_shortcut_context()
+            || self.connection_dialog_open || self.import_dialog_open
+            || self.running_close_request.is_some() || self.query_database_picker_tab.is_some()
+            || self.query_database_switch.busy() || self.query_review_pending()
+            || self.native_object_search_is_current() || self.navigator_value_search_is_current()
+            || self.active_cell_preview().is_some() || self.titlebar_menu.open_menu.is_some()
+            || self.theme_toggle_open || self.native_query.is_some() || self.query_loading.is_some()
+            || self.sql.has_completion() || !self.can_context_close_query_tab(id)
+            || self.query_database_selection().is_some_and(|(tab, ctx)| {
+                tab != id || self.desktop.native_query_transaction_open(tab, &ctx.current)
+            })
+        {
+            return None;
+        }
+        Some(id)
+    }
+
+    /// Potential support, not current keyboard ownership. Dispatch must still
+    /// see the actual editor focus and let earlier handlers take first refusal.
+    pub(crate) fn can_hint_pristine_query_close_when_focused(&self) -> bool {
+        !crate::views::native_table_import::active(self)
+            && !super::workspace_fallback_keys_blocked(self)
+            && !self.database_row_er_foreground()
+            && self.sql.goto_lease.is_none()
+            && !self.result_focused
+            && !self.desktop.native_format_shortcut().as_deref()
+                .and_then(parse_format_chord)
+                .is_some_and(|chord| chord.same_keys(&CLOSE_TAB, KeyPlatform::current()))
+            && self.pristine_query_close_target().is_some()
+    }
+}
+
 /// Close only the foreground, unmodified live Query. Never lend this command
 /// to another pane, a parked SQL document, or a database operation in flight.
 pub(super) fn close_pristine_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !CLOSE_TAB.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
         return false;
     }
-    let Some(id) = state.tabs.selected().map(|tab| tab.id) else { return false };
-    if tx.key_repeat() || !state.has_query_shortcut_context()
-        || state.connection_dialog_open || state.import_dialog_open
-        || state.running_close_request.is_some() || state.query_database_picker_tab.is_some()
-        || state.query_database_switch.busy() || state.query_review_pending()
-        || state.native_object_search_is_current() || state.navigator_value_search_is_current()
-        || state.active_cell_preview().is_some() || state.titlebar_menu.open_menu.is_some()
-        || state.theme_toggle_open || state.native_query.is_some() || state.query_loading.is_some()
-        || state.sql.has_completion() || !state.can_context_close_query_tab(id)
-        || state.query_database_selection().is_some_and(|(tab, ctx)| {
-            tab != id || state.desktop.native_query_transaction_open(tab, &ctx.current)
-        })
-    {
+    if tx.key_repeat() {
         return true;
     }
+    let Some(id) = state.pristine_query_close_target() else { return true };
     close_tab_and_refocus(state, id, "sql-editor-scroll", tx);
     true
 }
