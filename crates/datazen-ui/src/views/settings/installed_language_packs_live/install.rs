@@ -163,7 +163,12 @@ fn confirm(state: &mut AppState, owner: &Rc<()>, token: &str, tx: &mut Tx) {
     }
 }
 
-pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+pub(super) fn mount(
+    state: &AppState,
+    dark: bool,
+    layer: &mut Vec<El>,
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))] witness: super::super::view_locale::ViewLocale<'_>,
+) {
     let slot = &state.language_pack_preview.install;
     let Some(owner) = slot.owner.as_ref().filter(|owner| owned(state, owner)) else { return };
     let for_close = owner.clone();
@@ -180,5 +185,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             .on_back_tx(move |state, tx| back(state, &for_back, &back_token, tx))
             .on_install_tx(move |state, tx| confirm(state, &for_install, &install_token, tx));
     }
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))]
+    let dialog = dialog.with_locale_witness(witness);
     dialog.build(dark, layer);
 }
