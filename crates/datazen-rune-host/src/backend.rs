@@ -48,6 +48,8 @@ use datazen_driver_api::{resource as dr, session as ds, ConnectionConfig, SslMod
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+mod query_read_only_receipts;
+
 // ---------------------------------------------------------------------------
 // Profiles: the file store as the runtime's profile port
 // ---------------------------------------------------------------------------
@@ -371,6 +373,7 @@ pub struct HostSessionBackend {
     /// The runtime's result sink, installed after construction (the runtime
     /// is built over this backend; the sink comes from the runtime it built).
     sink: OnceLock<RuntimeResultSink>,
+    query_read_only_receipts: query_read_only_receipts::Receipts,
 }
 
 /// The re-exported sink type the backend publishes into.
@@ -383,6 +386,7 @@ impl HostSessionBackend {
             service,
             resources: RwLock::new(HashMap::new()),
             sink: OnceLock::new(),
+            query_read_only_receipts: Default::default(),
         }
     }
 
@@ -391,6 +395,15 @@ impl HostSessionBackend {
     /// every execution refuses rather than publishing into the void.
     pub fn set_sink(&self, sink: RuntimeResultSink) {
         let _ = self.sink.set(sink);
+    }
+
+    /// Best-effort evidence for only this native backend instance and execution.
+    pub(crate) fn take_query_read_only_receipt(&self, id: &rc::ExecutionId) -> bool {
+        self.query_read_only_receipts.take_once(id)
+    }
+
+    pub(crate) fn forget_query_read_only_receipt(&self, id: &rc::ExecutionId) {
+        self.query_read_only_receipts.forget(id);
     }
 
     fn resource(&self, id: &str) -> Result<Arc<HostResource>, rc::ProviderError> {
@@ -587,8 +600,17 @@ impl SessionBackend for HostSessionBackend {
             // The sql guard reads the facts the host holds; a read-only
             // connection refuses writes before the driver sees them.
             if let Some(sql) = request.command.input.get("sql").and_then(|v| v.as_str()) {
-                datazen::execution::domain::sql_guard::check_sql(sql, true, false)
-                    .map_err(rc::ProviderError::HostRejected)?;
+                use datazen::execution::domain::sql_guard::{
+                    check_sql_detailed, SqlGuardRejectionKind,
+                };
+                if let Err(rejection) = check_sql_detailed(sql, true, false) {
+                    if request.command.command == "query"
+                        && rejection.kind() == SqlGuardRejectionKind::ReadOnly
+                    {
+                        self.query_read_only_receipts.record(&request.execution_id);
+                    }
+                    return Err(rc::ProviderError::HostRejected(rejection.into_legacy_message()));
+                }
             }
         }
         let sink = self
