@@ -234,6 +234,8 @@ pub struct SettingsContent<'a, S: 'static> {
     // The native host can supply its wired body while retaining the shared navigation.
     host_body: Option<El>,
     builtin_language: Option<datazen_ui_api::BuiltinLanguage>,
+    #[cfg(test)]
+    test_locale: Option<super::view_locale_test::ViewLocale<'a>>,
     general_footer: Option<El>,
     // the child section slots
     language_packs_card: Option<El>,
@@ -292,6 +294,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             contributions: Vec::new(),
             host_body: None,
             builtin_language: None,
+            #[cfg(test)]
+            test_locale: None,
             general_footer: None,
             language_packs_card: None,
             update_section: None,
@@ -326,6 +330,12 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             keymap_edit: None,
             contribution_edit: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_test_locale(mut self, locale: super::view_locale_test::ViewLocale<'a>) -> Self {
+        self.test_locale = Some(locale);
+        self
     }
 
     // ---- view-model inputs ----
@@ -835,6 +845,13 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         layer: &mut Vec<El>,
         _sections: &[&crate::settings_state::SettingsSectionDef],
     ) -> El {
+        let general_title = t("settings.general");
+        let language_label = t("settings.language");
+        #[cfg(test)]
+        let (general_title, language_label) = self.test_locale.as_ref().map_or(
+            (general_title, language_label),
+            |locale| (locale.label("settings.general"), locale.label("settings.language")),
+        );
         let current = self
             .builtin_language
             .map(|locale| locale.code())
@@ -847,7 +864,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 k,
                 layer,
                 "settings-general-title".to_owned(),
-                t("settings.general"),
+                general_title,
                 None,
             ));
 
@@ -871,7 +888,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         let mut select = Select::new(LANGUAGE_SELECT, &labels)
             .values(&values)
             .current(Some(current_label.as_str()))
-            .label(t("settings.language"))
+            .label(language_label)
             .open(self.state.open_select == Some(SettingsSelect::Language));
         select = wire_select(
             select,
@@ -906,7 +923,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             k,
             layer,
             "settings-language-row".to_owned(),
-            t("settings.language"),
+            language_label,
             None,
             select_el,
         ));
