@@ -6,6 +6,10 @@
 
 #[cfg(target_os = "linux")]
 mod first_run;
+#[cfg(target_os = "linux")]
+mod startup_diagnostics_disk;
+#[cfg(target_os = "linux")]
+mod startup_file_logging;
 
 use std::collections::BTreeMap;
 use std::io::{self, IsTerminal};
@@ -68,6 +72,8 @@ fn main() {
         eprintln!("Could not initialize native console diagnostics.");
     }
     datazen_rune_host::logging::opening_profile();
+    #[cfg(target_os = "linux")]
+    let file_diagnostics = startup_file_logging::before_profile_open(&path, first_run.is_some());
     let repository = match datazen_rune_host::FileConnectionRepository::open(&path) {
         Ok(repository) => std::sync::Arc::new(repository),
         Err(error) => {
@@ -133,5 +139,7 @@ fn main() {
             repository, data_dir,
         )));
     datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(app.handle()));
+    #[cfg(target_os = "linux")]
+    startup_file_logging::before_event_loop(file_diagnostics);
     app.run();
 }
