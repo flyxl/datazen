@@ -40,8 +40,7 @@ impl Intent {
         if !anchor.app_root_matches(data_dir) { return Err(Error::Unavailable); }
         let root = anchor.try_clone_current_root().ok_or(Error::Unavailable)?;
         let token = Self::acquire_in_root(root)?;
-        anchor.try_clone_current_root().ok_or(Error::Changed)?;
-        token.check_entry()?;
+        token.verify_current_for_commit(anchor, data_dir)?;
         Ok(token)
     }
 
@@ -56,6 +55,18 @@ impl Intent {
         let token = Self { root, lock };
         token.check_entry()?;
         Ok(token)
+    }
+
+    /// Momentary identity check only. This does not coordinate legacy writers,
+    /// authorize a commit, or prevent an uncooperative same-UID replacement.
+    pub(super) fn verify_current_for_commit(
+        &self, anchor: &ProfileAnchor, data_dir: &Path,
+    ) -> Result<(), Error> {
+        if !anchor.app_root_matches(data_dir) { return Err(Error::Changed); }
+        let current = anchor.try_clone_current_root().ok_or(Error::Changed)?;
+        let inode = |f: &File| f.metadata().map(|m| (m.dev(), m.ino())).map_err(|_| Error::Changed);
+        if inode(&current)? != inode(&self.root)? { return Err(Error::Changed); }
+        self.check_entry()
     }
 
     fn check_entry(&self) -> Result<(), Error> {
@@ -98,4 +109,19 @@ mod tests {
         let _replacement = Intent::acquire_in_root(File::open(dir.path()).unwrap()).unwrap();
         assert_eq!(first.check_entry(), Err(Error::Changed));
     }
+    #[test]
+    fn existing_malformed_sidecar_is_neither_acquired_nor_changed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCK);
+        fs::write(&path, b"").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(matches!(Intent::acquire_in_root(File::open(dir.path()).unwrap()), Err(Error::Unavailable)));
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o644);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::write(&path, b"unchanged").unwrap();
+        assert!(matches!(Intent::acquire_in_root(File::open(dir.path()).unwrap()), Err(Error::Unavailable)));
+        assert_eq!(fs::read(&path).unwrap().as_slice(), b"unchanged");
+    }
+
 }
