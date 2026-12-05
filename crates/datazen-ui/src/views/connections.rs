@@ -229,7 +229,7 @@ pub fn connection_form_fields(state: &AppState, theme: tok::Theme, dark: bool) -
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(6.0)
-                .child(field_label("主机 / 地址 *", theme))
+                .child(field_label(&format!("{} *", t("newConn.host")), theme))
                 .child(form_input(
                     "connection-address-input",
                     &state.connection_address,
@@ -305,7 +305,7 @@ pub fn connection_form_fields(state: &AppState, theme: tok::Theme, dark: bool) -
 
     // Tunnel/SSH section (React tunnel toggle + panel style), preserving SSH keys.
     let ssh_label = if state.connection_ssh_enabled {
-        "SSH 隧道（UI，仅本次编辑）"
+        t("newConn.nativeSshDraftTitle")
     } else {
         t("newConn.tunnel")
     };
@@ -342,9 +342,9 @@ pub fn connection_form_fields(state: &AppState, theme: tok::Theme, dark: bool) -
                         .hover(theme.hover)
                         .child(
                             text(if state.connection_ssh_enabled {
-                                "已启用 SSH"
+                                t("newConn.nativeSshDraftEnabled")
                             } else {
-                                "启用 SSH"
+                                t("newConn.nativeSshDraftEnable")
                             })
                             .font(type_::LABEL)
                             .color(theme.text),

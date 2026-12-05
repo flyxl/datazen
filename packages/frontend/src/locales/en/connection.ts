@@ -148,6 +148,9 @@ const pack = {
   'newConn.wsHint':
     'Connects via a WebSocket relay. datazen_v1 negotiates the target with open/opened frames; raw_binary pipes bytes immediately.',
   'newConn.sshTunnel': 'Connect via SSH Tunnel',
+  'newConn.nativeSshDraftTitle': 'SSH tunnel (this form only)',
+  'newConn.nativeSshDraftEnable': 'Enable SSH',
+  'newConn.nativeSshDraftEnabled': 'SSH enabled',
   'newConn.authMethod': 'Auth Method',
   'newConn.authPassword': 'Password',
   'newConn.authKey': 'Private Key',
