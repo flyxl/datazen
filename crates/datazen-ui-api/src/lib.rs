@@ -33,7 +33,7 @@ pub mod native_sql_close;
 pub mod native_sql_format;
 pub use native_bound_structure::NativeStructureTarget;
 pub use native_saved_tunnels::{
-    NativeHttpProxyDefinition, NativeTunnelPassword, NativeTunnelStoreError,
+    NativeHttpProxyDefinition, NativeTunnelInspectionRow, NativeTunnelPassword, NativeTunnelReferenceStatus, NativeTunnelStoreError,
 };
 
 mod ai_memory_correction;
@@ -3054,6 +3054,15 @@ pub trait DesktopAdapter {
         &self,
     ) -> Result<Vec<types::SavedTunnelSummary>, NativeTunnelStoreError> {
         Err(NativeTunnelStoreError::Unavailable)
+    }
+
+    fn native_tunnel_inspection_rows(&self) -> Result<Vec<NativeTunnelInspectionRow>, NativeTunnelStoreError> {
+        self.native_saved_tunnel_summaries().map(|rows| rows.into_iter()
+            .map(|summary| NativeTunnelInspectionRow { summary, ticket: None }).collect())
+    }
+
+    fn inspect_native_tunnel_references(&self, _ticket: &str) -> NativeTunnelReferenceStatus {
+        NativeTunnelReferenceStatus::Unverified
     }
 
     fn native_http_proxy_definition(

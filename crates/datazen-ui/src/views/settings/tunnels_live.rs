@@ -1,7 +1,8 @@
 //! Native saved definitions and the supported HTTP proxy editor. The Settings
 //! page does not imply transport probes or connection-form binding.
 use datazen_ui_api::{
-    types::SavedTunnelSummary, HttpProxyScheme, HttpProxyTunnelConfig, NativeHttpProxyDefinition,
+    BuiltinLanguage, HttpProxyScheme, HttpProxyTunnelConfig, NativeHttpProxyDefinition,
+    NativeTunnelInspectionRow, NativeTunnelReferenceStatus,
     NativeTunnelPassword, NativeTunnelStoreError, SavedTunnelKind,
 };
 use rune::{col, row, text, El, TextEdit, TextStyle};
@@ -22,7 +23,8 @@ const KEY: &str = "tunnel-edit-dialog";
 
 #[derive(Default)]
 pub(crate) struct NativeTunnels {
-    rows: Vec<SavedTunnelSummary>,
+    rows: Vec<NativeTunnelInspectionRow>,
+    inspection: Option<(String, NativeTunnelReferenceStatus)>,
     loaded: bool,
     list_error: bool,
     epoch: u64,
@@ -107,7 +109,8 @@ impl AppState {
         if !self.desktop.supports_native_saved_tunnels() {
             return;
         }
-        match self.desktop.native_saved_tunnel_summaries() {
+        self.native_tunnels.inspection = None;
+        match self.desktop.native_tunnel_inspection_rows() {
             Ok(rows) => {
                 self.native_tunnels.rows = rows;
                 self.native_tunnels.loaded = true;
@@ -123,6 +126,7 @@ impl AppState {
 
     pub(crate) fn retire_native_tunnel_editor(&mut self) {
         // Drop in-memory authentication input on dismiss/change of route.
+        self.native_tunnels.inspection = None;
         self.native_tunnels.form.value.password.replace_text(String::new());
         self.native_tunnels.form = HttpProxyEditor::default();
     }
@@ -131,6 +135,28 @@ impl AppState {
 fn is_current(state: &AppState) -> bool {
     state.active == Section::Settings && state.settings_section() == "tunnels"
         && state.desktop.supports_native_saved_tunnels()
+}
+
+fn inspect(state: &mut AppState, ticket: &str) {
+    if !is_current(state) || !state.native_tunnels.loaded || state.native_tunnels.form.open
+        || !state.native_tunnels.rows.iter().any(|row| row.ticket.as_deref() == Some(ticket))
+    {
+        return;
+    }
+    let result = state.desktop.inspect_native_tunnel_references(ticket);
+    state.native_tunnels.inspection = Some((ticket.into(), result));
+}
+
+fn inspection_copy(language: BuiltinLanguage, status: NativeTunnelReferenceStatus) -> &'static str {
+    use NativeTunnelReferenceStatus::*;
+    match (language, status) {
+        (BuiltinLanguage::English, Referenced) => "Referenced by saved Native connections.",
+        (BuiltinLanguage::English, NoneFound) => "None found in Native saved connections.",
+        (BuiltinLanguage::English, Unverified) => "Saved Native connection references could not be verified.",
+        (BuiltinLanguage::SimplifiedChinese, Referenced) => "有 Native 已保存连接引用此隧道。",
+        (BuiltinLanguage::SimplifiedChinese, NoneFound) => "未在 Native 已保存的连接中找到引用。",
+        (BuiltinLanguage::SimplifiedChinese, Unverified) => "无法核实 Native 已保存连接中的引用。",
+    }
 }
 
 fn open(state: &mut AppState, id: Option<&str>) {
@@ -317,7 +343,8 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             .child(scope));
     } else if info.loaded {
         let mut list = col().key("tunnel-list").w_full().gap(8.0);
-        for summary in &info.rows {
+        for inspection_row in &info.rows {
+            let summary = &inspection_row.summary;
             let id = summary.id.clone();
             let mut item = row().key(format!("tunnel-row-{}", id)).w_full().gap(12.0).center_y()
                 .px(13.0).py(9.0).radius(6.0).border(1.0, k.c.border_base).fill(k.c.surface_base)
@@ -328,13 +355,39 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                         .fill(k.alpha(k.c.text_accent, 0.2))
                         .child(text(t(tunnel_kind_label_key(summary.kind))).key(format!("tunnel-row-{}-kind", id))
                             .font(TextStyle::new(11.0, 400.0).lh(16.5)).color(k.c.text_accent)))));
+            let language = state.builtin_language();
+            let current = inspection_row.ticket.as_deref().and_then(|ticket|
+                info.inspection.as_ref().filter(|(selected, _)| selected.as_str() == ticket)
+                    .map(|(_, status)| *status));
+            if let Some(ticket) = inspection_row.ticket.clone() {
+                let action = match language {
+                    BuiltinLanguage::English => "Check references",
+                    BuiltinLanguage::SimplifiedChinese => "检查引用",
+                };
+                item = item.child(Button::new(action).variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut AppState| inspect(s, &ticket))
+                    .build(k).key(format!("tunnel-inspect-{}", id)));
+            }
             if summary.kind == SavedTunnelKind::HttpProxy {
                 let button_key = format!("tunnel-edit-{}", id);
                 item = item.child(Button::new(t("settings.tunnels.edit")).variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small).on_press(move |s: &mut AppState| open(s, Some(&id)))
                     .build(k).key(button_key));
             }
-            list = list.child(item);
+            let mut entry = col().min_w(0.0).w_full().child(item);
+            if let Some(status) = current {
+                entry = entry.child(text(inspection_copy(language, status))
+                    .key("tunnel-inspection-status").role("status").font(k.ty.text_xsmall)
+                    .color(k.c.text_muted).wrap());
+                let scope = match language {
+                    BuiltinLanguage::English => "This checks saved Native connections at that moment; it does not establish that deletion is safe.",
+                    BuiltinLanguage::SimplifiedChinese => "仅反映检查当时 Native 已保存的连接，不代表可以安全删除。",
+                };
+                entry = entry.child(text(scope).key("tunnel-inspection-scope").font(k.ty.text_xsmall)
+                    .color(k.c.text_muted).wrap());
+            }
+            list = list.child(entry);
         }
         panel = panel.child(list).child(scope);
     }

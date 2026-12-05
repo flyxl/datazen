@@ -28,3 +28,17 @@ pub enum NativeTunnelPassword {
     Clear,
     Replace(String),
 }
+
+/// Per-list opaque inspection ticket; it grants no delete or write capability.
+#[derive(Clone)]
+pub struct NativeTunnelInspectionRow {
+    pub summary: crate::types::SavedTunnelSummary,
+    pub ticket: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NativeTunnelReferenceStatus {
+    Referenced,
+    NoneFound,
+    Unverified,
+}

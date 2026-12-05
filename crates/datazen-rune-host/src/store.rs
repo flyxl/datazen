@@ -19,7 +19,9 @@ pub mod folders;
 mod record;
 pub(crate) mod saved_delete;
 #[cfg(unix)]
-mod tunnel_dependencies;
+pub(crate) mod tunnel_dependencies;
+#[cfg(unix)]
+pub(crate) use disk::open_delete_store_file;
 use record::StoredConnection;
 
 use async_trait::async_trait;
