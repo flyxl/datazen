@@ -6,6 +6,9 @@ use rune::{col, row, text, tok::Theme, El};
 #[path = "native_kv_console.rs"]
 mod console_completions;
 
+pub(super) const ALL_SCROLL: &str = "native-kv-all-tools-scroll";
+pub(super) const ZIP_HEADING: &str = "native-kv-zip-heading";
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Section {
     #[default]
@@ -196,7 +199,6 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     let layout_console = panel.section == Section::Console;
     let layout_pubsub = panel.section == Section::PubSub;
     let layout_all = panel.section == Section::All;
-    const ALL_SCROLL: &str = "native-kv-all-tools-scroll";
     // Cap fields against the actual right lane, not the application width.
     // A conservative first paint gives the scroll viewport time to measure.
     let all_width = if layout_all {
@@ -654,8 +656,9 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             }
         }
     }
+    let mut zip = row().gap(6.0).flex_wrap();
     if let Some(key) = selected {
-        files = files.child(
+        zip = zip.child(
             control(
                 "native-kv-export",
                 if panel.export_keys.is_empty() {
@@ -702,7 +705,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         let key = key.clone();
         let marked = panel.export_keys.contains(&key);
         if marked || panel.export_keys.len() < 128 {
-            files = files.child(
+            zip = zip.child(
                 control(
                     "native-kv-mark-export",
                     if marked { "Unmark key" } else { "Mark key" },
@@ -721,7 +724,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         }
     }
     if !panel.export_keys.is_empty() {
-        files = files.child(
+        zip = zip.child(
             control(
                 "native-kv-clear-export",
                 &format!("Clear {} marked", panel.export_keys.len()),
@@ -735,7 +738,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         );
     }
     if state.writable {
-        files = files.child(
+        zip = zip.child(
             control("native-kv-import", "Import ZIP without overwriting", theme).on_press_tx(
                 |s: &mut AppState, tx: &mut rune::Tx| {
                     let Some(ticket) = s.begin_kv_database_picker(super::DatabasePickerKind::Import) else {
@@ -760,6 +763,16 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             ),
         );
     }
+    let zip = col().w_full().min_w(0.0).gap(4.0)
+        .child(text("Redis ZIP tools").key(ZIP_HEADING).color(theme.text).focusable(true))
+        .children(state.selected.is_none().then(|| {
+            text(if state.writable {
+                "Select a key to enable export. Import does not overwrite existing keys."
+            } else {
+                "Select a key to enable export. Import is unavailable in read-only mode."
+            }).color(theme.text_secondary).wrap()
+        }))
+        .child(zip);
     let mut review = col();
     if state.writable && panel.export_keys.len() > 1 {
         if let Some(keys) = panel.delete_review.as_ref() {
@@ -923,6 +936,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             .child(value_search)
             .child(management)
             .child(files)
+            .child(zip)
             .child(review)
             // Reserve real output height independently of the controls stack.
             .child(col().key("native-kv-all-output").w_full().h(180.0)
