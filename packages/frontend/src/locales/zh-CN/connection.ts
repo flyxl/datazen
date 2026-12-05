@@ -139,6 +139,9 @@ const pack = {
   'newConn.wsHint':
     '经 WebSocket 中继转发。datazen_v1 用 open/opened 协商目标；raw_binary 直接透传字节。',
   'newConn.sshTunnel': '通过 SSH 隧道连接',
+  'newConn.nativeSshDraftTitle': 'SSH 隧道（仅本次编辑）',
+  'newConn.nativeSshDraftEnable': '启用 SSH',
+  'newConn.nativeSshDraftEnabled': '已启用 SSH',
   'newConn.authMethod': '认证方式',
   'newConn.authPassword': '密码',
   'newConn.authKey': '私钥',
