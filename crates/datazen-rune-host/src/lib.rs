@@ -21,6 +21,8 @@ pub mod native_sql_format;
 pub mod secrets;
 pub mod settings;
 #[cfg(target_os = "linux")]
+pub mod startup_diagnostics_consent;
+#[cfg(target_os = "linux")]
 pub mod onboarding_sample;
 mod installed_language_packs;
 pub mod snippets;
