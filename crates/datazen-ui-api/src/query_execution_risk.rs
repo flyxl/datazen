@@ -141,6 +141,53 @@ pub fn host_guard_would_block(assessment: &SqlRiskAssessment, mode: HostGuardMod
         .any(|statement| statement_block_reason(statement, mode).is_some())
 }
 
+/// Apply the existing execution policy to the canonical SQL lexer output.
+/// This adapter is lossless; it neither classifies SQL nor changes the policy.
+pub fn assess_classified_execution_risk(
+    canonical: crate::dangerous_sql::SqlRiskAssessment,
+    mode: ExecutionRiskMode,
+) -> ExecutionRiskDecision {
+    use crate::dangerous_sql as source;
+
+    fn classification(value: source::SqlRiskClassification) -> SqlRiskClassification {
+        match value {
+            source::SqlRiskClassification::Read => SqlRiskClassification::Read,
+            source::SqlRiskClassification::Mutation => SqlRiskClassification::Mutation,
+            source::SqlRiskClassification::Unknown => SqlRiskClassification::Unknown,
+        }
+    }
+    fn finding(value: source::SqlRiskFinding) -> SqlRiskFinding {
+        SqlRiskFinding {
+            finding_type: match value.kind {
+                source::SqlRiskFindingType::Drop => SqlRiskFindingType::Drop,
+                source::SqlRiskFindingType::Truncate => SqlRiskFindingType::Truncate,
+                source::SqlRiskFindingType::NoWhere => SqlRiskFindingType::NoWhere,
+            },
+            from: value.from,
+            to: value.to,
+            statement_index: value.statement_index,
+            verb: value.verb,
+        }
+    }
+    let assessment = SqlRiskAssessment {
+        statements: canonical.statements.into_iter().map(|statement| SqlStatementRisk {
+            index: statement.index,
+            verb: statement.verb,
+            classification: classification(statement.classification),
+            findings: statement.findings.into_iter().map(finding).collect(),
+            comment_hides_write_verb: statement.comment_hides_write_verb,
+            has_top_level_where: statement.has_top_level_where,
+            strict_write: statement.strict_write,
+            range_from: statement.range.from,
+            range_to: statement.range.to,
+        }).collect(),
+        classification: classification(canonical.classification),
+        findings: canonical.findings.into_iter().map(finding).collect(),
+        has_high_risk: canonical.has_high_risk,
+    };
+    assess_execution_risk(&assessment, mode)
+}
+
 pub fn assess_execution_risk(
     assessment: &SqlRiskAssessment,
     mode: ExecutionRiskMode,

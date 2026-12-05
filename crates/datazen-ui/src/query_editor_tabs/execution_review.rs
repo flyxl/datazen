@@ -2,7 +2,7 @@
 //! for read-only/Safe Mode and validates the same attachment at admission.
 use std::rc::Rc;
 
-use datazen_ui_api::{assess_execution_risk, classify_risk, ExecutionRiskMode, SqlRiskClassification};
+use datazen_ui_api::{assess_classified_execution_risk, classify_risk, ExecutionRiskMode, SqlRiskClassification};
 use rune::{row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
@@ -35,7 +35,7 @@ fn disposition(sql: &str, safe_mode: Option<bool>, confirm: Option<bool>) -> Dis
         confirm_dangerous: confirm != Some(false),
         ..ExecutionRiskMode::default()
     };
-    let risk = assess_execution_risk(&assessment, mode);
+    let risk = assess_classified_execution_risk(assessment, mode);
     if risk.hard_blocked { Disposition::Block }
     else if risk.needs_confirm { Disposition::Review }
     else { Disposition::Issue }
