@@ -16071,8 +16071,13 @@
         "development": "workflow_light_parity",
         "integrationVerification": "e2e",
         "latest": "本批对存档历史缺步骤、零行且空错误与真正存档报错的区分已通过，其他错误、运行时及结构回归仍单列。",
-        "unverifiedCandidateCommits": []
-      }
+        "unverifiedCandidateCommits": [],
+        "claim": {
+          "owner": "workflow-results-light",
+          "scope": "Cloud Linux 浅色，验收实际 Workflow History 中含步骤的隔离合成归档，与 React 对照验证结果布局、状态和交互；不执行工作流、连接数据库或重复验收已有零步骤证据。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "PRO.coverage",
