@@ -358,6 +358,21 @@ fn sheet(
     }
 }
 
+/// Identity of an exact empty first-page viewport, not of a placeholder.
+pub(super) fn empty_table_close_focus_key(state: &crate::AppState) -> Option<String> {
+    let grid = &state.grid;
+    if !fits_empty_page_label(grid.row_count(), grid.rows, grid.page())
+        || state.filter.is_some()
+        || !state.structured_filter.is_empty()
+        || grid.is_projected()
+    {
+        return None;
+    }
+    super::close_tab::current(state)?;
+    let (tab, session, read) = state.table_page_size_control_owner()?;
+    Some(format!("data-grid-empty-close-focus-{tab}-{session}-{read}"))
+}
+
 pub fn panel(
     state: &crate::AppState,
     ink: rune::Color,
@@ -416,6 +431,17 @@ pub fn panel(
     } else {
         sheet(grid, GridSlot::Table, ink, viewport, None,
             CellPaint::for_slot(state, GridSlot::Table, dark))
+    };
+    // The empty viewport has no cell that can supply keyboard focus. Add
+    // a real Tab stop around the existing sheet without inventing a row or
+    // taking pointer/keyboard events from its header or neighboring controls.
+    let data = if let Some(key) = empty_table_close_focus_key(state) {
+        col().key(key).role("region").label(t("dataTable.empty"))
+            .w_full().grow(1.0).min_h(0.0).focusable(true)
+            .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
+            .child(data)
+    } else {
+        data
     };
     let pager = if live_sqlite {
         table_data_pager(state, ink, muted, dark, status_in_pager, layer)
