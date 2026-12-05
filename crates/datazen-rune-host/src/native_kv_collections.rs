@@ -1,6 +1,8 @@
 //! Bounded native views and guarded edits for aggregate values.
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
-use datazen_ui_api::native_kv::{KvCollectionPreview, KvStreamPreviewRow};
+use datazen_ui_api::native_kv::{
+    KvCollectionPreview, KvListPage, KvStreamPreviewRow, KV_LIST_MAX_OFFSET, KV_LIST_PAGE_SIZE,
+};
 use serde_json::{json, Value};
 
 use super::{call, clip, editable, KvCollectionEdit};
@@ -13,11 +15,11 @@ pub(super) async fn preview(
     db: u32,
     key: &str,
     kind: &str,
-) -> Result<(String, CollectionEdits, Option<KvCollectionPreview>), String> {
+) -> Result<(String, CollectionEdits, Option<KvCollectionPreview>, bool), String> {
     let (command, args) = match kind {
         "list" => (
             "list_range",
-            json!({"dbIndex":db,"key":key,"start":0,"stop":15}),
+            json!({"dbIndex":db,"key":key,"start":0,"stop":KV_LIST_PAGE_SIZE}),
         ),
         "set" => (
             "set_scan",
@@ -38,6 +40,15 @@ pub(super) async fn preview(
         _ => return Err("Unexpected Redis value type.".into()),
     };
     let mut data = call(driver, handle, command, args).await?;
+    // The extra LRANGE item is navigation evidence only. Never include it
+    // in the displayed summary, the typed rows, or the edit choices.
+    let list_has_next = kind == "list"
+        && list_response(&data, 0).is_some_and(|page| page.has_next);
+    if kind == "list" {
+        if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
+            items.truncate(KV_LIST_PAGE_SIZE);
+        }
+    }
     let typed = display_rows(kind, &data);
     let mut edits = Vec::new();
     match kind {
@@ -141,7 +152,51 @@ pub(super) async fn preview(
         clip(&serde_json::to_string_pretty(&data).unwrap_or_default()),
         edits,
         typed,
+        list_has_next,
     ))
+}
+
+fn list_stop(offset: usize) -> Option<usize> {
+    if offset == 0 || offset > KV_LIST_MAX_OFFSET || offset % KV_LIST_PAGE_SIZE != 0 {
+        return None;
+    }
+    offset.checked_add(KV_LIST_PAGE_SIZE)
+}
+
+fn list_response(data: &Value, offset: usize) -> Option<KvListPage> {
+    let items = data.get("items")?.as_array()?;
+    if items.len() > KV_LIST_PAGE_SIZE + 1 || items.iter().any(|value| !value.is_string()) {
+        return None;
+    }
+    let rows = items
+        .iter()
+        .take(KV_LIST_PAGE_SIZE)
+        .enumerate()
+        .map(|(index, item)| Some((offset.checked_add(index)?, display_cell(item.as_str()?))))
+        .collect::<Option<Vec<_>>>()?;
+    Some(KvListPage {
+        offset,
+        rows,
+        has_next: offset < KV_LIST_MAX_OFFSET && items.len() == KV_LIST_PAGE_SIZE + 1,
+    })
+}
+
+pub(super) async fn list_page(
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    db: u32,
+    key: &str,
+    offset: usize,
+) -> Result<KvListPage, String> {
+    let stop = list_stop(offset).ok_or("Redis List page is outside the browsing limit.")?;
+    let data = call(
+        driver,
+        handle,
+        "list_range",
+        json!({"dbIndex": db, "key": key, "start": offset, "stop": stop}),
+    )
+    .await?;
+    list_response(&data, offset).ok_or_else(|| "Redis returned an invalid List page.".into())
 }
 
 // SCAN COUNT is a hint; the presentation budget still applies even when
@@ -342,6 +397,32 @@ mod tests {
 #[cfg(test)]
 mod display_rows_tests {
     use super::*;
+
+    #[test]
+    fn list_pages_require_checked_aligned_offsets_and_genuine_lookahead() {
+        assert_eq!(list_stop(0), None);
+        assert_eq!(list_stop(17), None);
+        assert_eq!(list_stop(16), Some(32));
+        assert_eq!(list_stop(KV_LIST_MAX_OFFSET), Some(KV_LIST_MAX_OFFSET + 16));
+        assert_eq!(list_stop(KV_LIST_MAX_OFFSET + 16), None);
+        assert_eq!(list_stop(usize::MAX), None);
+
+        let sixteen = vec!["seen"; KV_LIST_PAGE_SIZE];
+        let mut more = sixteen.clone();
+        more.push("lookahead");
+        assert!(!list_response(&json!({"items": sixteen}), 0).unwrap().has_next);
+        assert!(list_response(&json!({"items": more.clone()}), 0).unwrap().has_next);
+        let page = list_response(&json!({"items": more.clone()}), 16).unwrap();
+        assert_eq!(page.offset, 16);
+        assert_eq!(page.rows.len(), 16);
+        assert_eq!(page.rows[0], (16, "seen".into()));
+        assert_eq!(page.rows[15], (31, "seen".into()));
+        assert!(page.has_next);
+        assert!(!list_response(&json!({"items": more}), KV_LIST_MAX_OFFSET).unwrap().has_next);
+        assert_eq!(list_response(&json!({"items": []}), 16).unwrap().rows, vec![]);
+        assert!(list_response(&json!({"items": [5]}), 16).is_none());
+        assert!(list_response(&json!({"items": vec!["excess"; 18]}), 16).is_none());
+    }
 
     #[test]
     fn typed_rows_preserve_list_indices_members_scores_and_stream_fields() {

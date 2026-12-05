@@ -24,6 +24,10 @@ use crate::ui::field::TextField;
 mod folders;
 #[path = "native_kv_collection_preview.rs"]
 mod collection_preview;
+#[path = "native_kv_list_page.rs"]
+mod list_page;
+#[path = "native_kv_stream_groups.rs"]
+mod stream_groups;
 #[path = "native_kv_hex.rs"]
 mod hex;
 #[path = "native_kv_render.rs"]
@@ -151,6 +155,8 @@ pub(crate) struct DatabasePane {
     detail_request: Option<u64>,
     selected: Option<String>,
     detail: Option<KvDetail>,
+    list_pager: list_page::State,
+    groups: stream_groups::State,
     string_view: hex::State,
     scan_error: Option<String>,
     detail_error: Option<String>,
@@ -181,6 +187,8 @@ impl DatabasePane {
             detail_request: None,
             selected: None,
             detail: None,
+            list_pager: list_page::State::default(),
+            groups: Default::default(),
             string_view: hex::State::default(),
             scan_error: None,
             detail_error: None,
@@ -340,6 +348,7 @@ impl KvWorkbench {
         self.retire_database_picker();
         self.retire_slowlog();
         self.overview_epoch = self.overview_epoch.wrapping_add(1);
+        self.pane.list_pager.cancel();
         self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
         self.overview_pending = None;
         self.overview_result = None;
@@ -394,6 +403,7 @@ impl KvWorkbench {
 
     fn retire_database_picker(&mut self) {
         self.pending_picker = None;
+        self.groups.cancel();
         self.tool_view_epoch = self.tool_view_epoch.wrapping_add(1);
     }
 
@@ -448,6 +458,7 @@ impl KvWorkbench {
     fn replace_database_pane(&mut self, mut incoming: DatabasePane, keep_previous: bool) {
         self.retire_database_picker();
         self.retire_slowlog();
+        self.pane.list_pager.cancel();
         self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
         // Swap out once into the old lease, then move in only the new
         // database tools; connection-wide Pub/Sub inputs never move.
@@ -534,6 +545,7 @@ impl KvWorkbench {
             self.overview_epoch = self.overview_epoch.wrapping_add(1);
             self.retire_database_picker();
             self.retire_slowlog();
+            self.pane.list_pager.cancel();
             self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
             self.overview_visible = visible;
             self.overview_result = None;
@@ -559,10 +571,12 @@ impl KvWorkbench {
     }
 
     fn select(&mut self, key: String) -> KvRead {
+        self.pane.list_pager = list_page::State::default();
         self.selected = Some(key.clone());
         self.detail = None;
         self.detail_error = None;
         let request = self.request(KvReadKind::Detail { key });
+        self.groups = stream_groups::State::new(request.request_id);
         self.string_view = hex::State::new(request.request_id);
         self.detail_request = Some(request.request_id);
         request
@@ -576,7 +590,9 @@ impl KvWorkbench {
         self.collapsed_folders.clear();
         self.server_folders = None;
         self.tools.clear_marked();
+        self.pane.list_pager = list_page::State::default();
         self.selected = None;
+        self.groups = Default::default();
         self.string_view = hex::State::default();
         self.scan_request = None;
         self.detail_request = None;
@@ -647,9 +663,17 @@ impl KvWorkbench {
         {
             return None;
         }
+        if matches!(request.kind, KvReadKind::ListPage { .. }) {
+            self.receive_list_page(request, result);
+            return None;
+        }
         if self.pubsub.pending_id() == Some(request.request_id) {
             let route = self.database_tool_route();
             self.pubsub.receive(&request, route.as_ref(), result);
+            return None;
+        }
+        if matches!(request.kind, KvReadKind::StreamGroups { .. }) {
+            stream_groups::receive(self, request, result);
             return None;
         }
         if matches!(request.kind, KvReadKind::SlowLog) {
@@ -880,6 +904,7 @@ impl AppState {
             vm.retire_database_picker();
             vm.retire_slowlog();
             // This AppState hook runs at the confirmed Workspace hide seams.
+            vm.pane.list_pager.cancel();
             vm.string_view_epoch = vm.string_view_epoch.wrapping_add(1);
         }
     }
@@ -1071,6 +1096,7 @@ impl AppState {
             return;
         }
         vm.retire_database_picker();
+        vm.pane.list_pager.cancel();
         vm.tools.open = false;
         vm.slowlog_visible = true;
         self.kv_refresh_slowlog();
@@ -1101,6 +1127,9 @@ impl AppState {
         }
         if vm.slowlog_visible {
             vm.retire_slowlog();
+        }
+        if section.is_some() {
+            vm.pane.list_pager.cancel();
         }
         vm.tools.open = section.is_some();
         if let Some(section) = section {
@@ -1154,7 +1183,9 @@ impl AppState {
                 vm.edit_notice = Some("Wait for the pending connection to open.".into());
                 return;
             }
-            vm.begin_edit(mode, original);
+            if !vm.pane.list_pager.browse_only() {
+                vm.begin_edit(mode, original);
+            }
         }
     }
 
@@ -1556,7 +1587,7 @@ mod database_status_tests {
             string_hex: None,
             string_edit: None,
             hash_fields: vec![],
-            collection_preview: None, collection_edits: vec![],
+            list_has_next: false, collection_preview: None, collection_edits: vec![],
         })));
         assert_eq!(vm.database_status(), Some(KvDatabaseStatus {
             database: 0, scan: Some((1, 7)), selection: Some(("db0-key", "string")),

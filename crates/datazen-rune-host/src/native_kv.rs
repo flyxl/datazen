@@ -18,6 +18,8 @@ use super::LiveSession;
 mod collections;
 #[path = "native_kv_slowlog.rs"]
 mod slowlog;
+#[path = "native_kv_stream_groups.rs"]
+mod stream_groups;
 #[path = "native_kv_tools.rs"]
 mod tools;
 
@@ -299,6 +301,20 @@ pub(super) async fn read(
         KvReadKind::Detail { key } => detail(driver.as_ref(), &handle, db, key)
             .await
             .map(KvReply::Detail),
+        KvReadKind::ListPage { key, offset } => {
+            if request.db_index != Some(db) {
+                return Err("Open a Redis database before browsing a List.".into());
+            }
+            let page = collections::list_page(driver.as_ref(), &handle, db, key, *offset).await;
+            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            if session.connection.as_deref() != Some(request.connection_id.as_str())
+                || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
+                || !session.kv_state.databases.contains(&db)
+            {
+                return Err("This Redis database is no longer active.".into());
+            }
+            page.map(KvReply::ListPage)
+        }
         KvReadKind::Edit { key, change } => edit(driver.as_ref(), &handle, db, key, change).await,
         KvReadKind::SlowLog => {
             if request.db_index != Some(db) {
@@ -318,6 +334,21 @@ pub(super) async fn read(
             drop(session);
             let data = result.map_err(slowlog::read_error)?.data;
             slowlog::decode(data).map(KvReply::SlowLog)
+        }
+        KvReadKind::StreamGroups { key } => {
+            if request.db_index != Some(db) {
+                return Err("Open a Redis database before reading stream groups.".into());
+            }
+            let result = driver.execute_command(&handle, "xinfo_groups", json!({"dbIndex":db,"key":key})).await;
+            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            if session.connection.as_deref() != Some(request.connection_id.as_str())
+                || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
+                || !session.kv_state.databases.contains(&db)
+            {
+                return Err("This Redis session is no longer active.".into());
+            }
+            drop(session);
+            stream_groups::decode(result.map_err(stream_groups::read_error)?.data).map(KvReply::StreamGroups)
         }
         KvReadKind::PubSubMessages => {
             let session = live.lock().map_err(|_| "The live session is unavailable.")?;
@@ -405,6 +436,7 @@ async fn detail(
     let mut hash_fields = Vec::new();
     let mut collection_edits = Vec::new();
     let mut collection_preview = None;
+    let mut list_has_next = false;
     let preview = match frame.key_type.as_str() {
         _ if frame.ttl == -2 => "This key no longer exists.".to_owned(),
         "string" if frame.truncated => "Value exceeds the driver's preview limit.".to_owned(),
@@ -484,10 +516,11 @@ async fn detail(
             clip(&lines.join("\n"))
         }
         "list" | "set" | "zset" | "stream" | "ReJSON-RL" => {
-            let (data, edits, typed) =
+            let (data, edits, typed, has_next) =
                 collections::preview(driver, handle, db, key, &frame.key_type).await?;
             collection_edits = edits;
             collection_preview = typed;
+            list_has_next = has_next;
             data
         }
         _ => "This Redis key type has no value preview.".into(),
@@ -498,6 +531,7 @@ async fn detail(
         preview,
         string_edit,
         string_hex,
+        list_has_next,
         collection_preview,
         hash_fields,
         collection_edits,
