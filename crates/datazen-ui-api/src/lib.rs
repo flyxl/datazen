@@ -3461,6 +3461,12 @@ pub trait DesktopAdapter {
     /// demo path.
     /// Native console diagnosis level planned for the next launch. None
     /// means that this host has no logging consumer, not that it uses Info.
+    /// Native-only Logging route state; None means no native route provider.
+    /// An unreadable saved document must not expose an editable fallback.
+    fn read_native_logging_level(&self) -> Option<Result<types::LogLevel, ()>> {
+        self.native_log_level().map(Ok)
+    }
+
     fn native_log_level(&self) -> Option<types::LogLevel> {
         None
     }

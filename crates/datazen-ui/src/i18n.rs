@@ -257,6 +257,10 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "在 SQL 编辑器中自动换行，不改动 SQL 文本。",
             "Wrap long lines in the SQL editor without changing the SQL text.",
         )),
+        "settings.nativeLogSettingsUnavailable" => Some((
+            "无法验证已保存的日志设置，日志级别暂不可修改。启动诊断仍输出到控制台。",
+            "Saved logging settings could not be verified. The log level cannot be changed here. Startup diagnostics still go to the console.",
+        )),
         "settings.nativeLogLevelSaveFailed" => Some((
             "无法保存日志级别，已保留原有设置。",
             "Could not save the log level. The previous setting was kept.",

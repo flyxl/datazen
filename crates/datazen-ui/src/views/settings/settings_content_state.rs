@@ -458,6 +458,7 @@ pub struct SettingsContentState {
     /// `getLogPath`'s answer — the log path input's placeholder.
     pub default_log_path: Option<String>,
     pub(crate) native_log_level_error: Option<String>,
+    pub(crate) native_logging_route: Option<Result<datazen_ui_api::types::LogLevel, ()>>,
     pub(super) format_binding_draft: Option<TextEdit>,
 
     /// The local mirror of the store's settings.
@@ -505,6 +506,7 @@ impl Default for SettingsContentState {
             app_version: None,
             default_log_path: None,
             native_log_level_error: None,
+            native_logging_route: None,
             format_binding_draft: None,
             mirror: SettingsMirror::default(),
             open_select: None,

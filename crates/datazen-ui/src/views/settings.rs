@@ -148,7 +148,7 @@ pub mod settings_ui;
 fn owns_native_log_level(state: &AppState) -> bool {
     state.active == Section::Settings
         && state.settings_section() == "logging"
-        && state.desktop.native_log_level().is_some()
+        && matches!(state.settings_content.native_logging_route, Some(Ok(_)))
 }
 
 fn toggle_native_log_level_select(state: &mut AppState, which: settings_content_state::SettingsSelect) {
@@ -176,6 +176,9 @@ fn choose_native_log_level(state: &mut AppState, field: settings_content_state::
     state.settings_content.close_select();
     if let Some(level) = datazen_ui_api::types::LogLevel::from_wire(&value) {
         state.settings_content.native_log_level_error = state.desktop.set_native_log_level(level).err();
+        if state.settings_content.native_log_level_error.is_none() {
+            state.settings_content.native_logging_route = Some(Ok(level));
+        }
     }
 }
 
@@ -194,7 +197,10 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
     .nav_space_target(|state: &mut AppState| &mut state.settings_content.nav_space_target)
     .on_select_section(|state: &mut AppState, section| state.set_settings_section(section));
     if active == "logging" {
-        if let Some(level) = state.desktop.native_log_level() {
+        if let Some(Err(())) = state.settings_content.native_logging_route {
+            return shell.native_logging_unavailable().build();
+        }
+        if let Some(Ok(level)) = state.settings_content.native_logging_route {
             let error = state.settings_content.native_log_level_error.as_ref().map(|_| {
                 text(t("settings.nativeLogLevelSaveFailed").to_owned()).key("settings-log-level-error").role("status").wrap()
                     .font(type_::LABEL).color(theme.text_secondary)
