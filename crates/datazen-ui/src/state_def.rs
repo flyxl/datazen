@@ -259,6 +259,8 @@ pub struct AppState {
     pub(crate) native_mcp_inventory: Option<Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError>>,
     pub(crate) native_tunnels: crate::views::tunnels_live::NativeTunnels,
     pub(crate) language_pack_preview: crate::views::LanguagePackPreviewState,
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+    pub(crate) general_locale_entry: crate::settings_state::GeneralLocaleEntryWitness,
     pub(crate) installed_language_packs: Option<Result<Vec<datazen_ui_api::NativeInstalledLanguagePack>, datazen_ui_api::NativeInstalledLanguagePacksError>>,
     pub(crate) prompt_settings: crate::views::prompts_live::LivePromptSettings,
     pub(crate) appearance_select: Option<usize>,
@@ -830,6 +832,8 @@ impl Default for AppState {
             native_mcp_inventory: None,
             native_tunnels: Default::default(),
             language_pack_preview: Default::default(),
+            #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+            general_locale_entry: Default::default(),
             installed_language_packs: None,
             prompt_settings: Default::default(),
             appearance_select: None,

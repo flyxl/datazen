@@ -19,6 +19,8 @@ native-query-soft-wrap-test-witness = ["native-query-soft-wrap"]
 # Non-default, Linux-only: stock host snapshot paints just two General labels
 # and the initial Install Cancel; never exposes a selection or writes settings.
 native-settings-locale-render-witness = []
+# A separate non-default Linux witness for refresh on actual General entry.
+native-settings-locale-entry-witness = ["native-settings-locale-render-witness"]
 
 [dependencies]
 swash = "0.2"
