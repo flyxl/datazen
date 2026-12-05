@@ -14,6 +14,38 @@ const CLOSE: &str = "query-dangerous-review-close";
 const CANCEL: &str = "query-dangerous-review-cancel";
 const CONFIRM: &str = "query-dangerous-review-confirm";
 
+const SQLITE_TRANSACTION_NOTICE: &str =
+    "Transaction-control SQL is unavailable in this SQLite editor because it cannot guarantee the same database session across runs.";
+
+/// Only examine the first bare keyword of a canonical SQLite statement.
+/// This is a refusal by command family, not a grammar validator or a
+/// transaction-state probe. In particular, a trigger body's BEGIN/END or
+/// a quoted savepoint name cannot change which command the user authored.
+fn authored_sqlite_transaction_control(mut sql: &str) -> bool {
+    loop {
+        sql = sql.trim_start_matches(|ch: char| matches!(ch, ' ' | '\t' | '\n' | '\r' | '\u{000c}'));
+        if let Some(rest) = sql.strip_prefix('\u{feff}') {
+            sql = rest;
+        } else if let Some(line) = sql.strip_prefix("--") {
+            let Some((_, rest)) = line.split_once('\n') else { return false; };
+            sql = rest;
+        } else if let Some(comment) = sql.strip_prefix("/*") {
+            let Some((_, rest)) = comment.split_once("*/") else { return false; };
+            sql = rest;
+        } else {
+            break;
+        }
+    }
+    // SQLite bare identifiers accept '$' in the tail and non-ASCII bytes.
+    // Do not accept e.g. BEGIN_foo, BEGIN$foo or BEGINé as the keyword.
+    let len = sql.bytes().take_while(|b| {
+        b.is_ascii_alphanumeric() || matches!(*b, b'_' | b'$') || *b >= 0x80
+    }).count();
+    let head = &sql[..len];
+    ["BEGIN", "COMMIT", "END", "ROLLBACK", "SAVEPOINT", "RELEASE"]
+        .iter().any(|keyword| head.eq_ignore_ascii_case(keyword))
+}
+
 pub(crate) enum Guard {
     OutsideScope,
     Blocked,
@@ -154,6 +186,10 @@ impl AppState {
         let canonical = execution_ask::canonical_ranges(&p.sql, self.desktop.editor_statement_ranges(&p.sql));
         if !canonical.is_ok_and(|rs| matches!(rs.as_slice(), [r] if p.sql.get(r.clone()).map(str::trim) == Some(p.sql.as_str()))) {
             self.query_action_notice("Could not verify the selected SQLite statement.");
+            return;
+        }
+        if authored_sqlite_transaction_control(&p.sql) {
+            self.query_action_notice(SQLITE_TRANSACTION_NOTICE);
             return;
         }
         match self.sqlite_query_disposition(&p.sql) {
@@ -352,6 +388,72 @@ mod tests {
         assert_eq!(s.query_editor_tabs.execution_review.pending.as_ref().unwrap().1.sql, UNSAFE);
         s.finish_query_review(&mut tx, &review, true);
         assert_eq!(calls.borrow().as_slice()[0].1, UNSAFE);
+    }
+
+    #[test]
+    fn sqlite_transaction_head_is_not_a_substring_or_trigger_body() {
+        for input in [
+            "BEGIN", "begin immediate transaction", "COMMIT /* ok */",
+            "END TRANSACTION", "ROLLBACK TO SAVEPOINT [列表]",
+            "SAVEPOINT \"named savepoint\"", "RELEASE SAVEPOINT 'name'",
+            "\u{feff} /* lead */ -- covered\n\tBEGIN EXCLUSIVE",
+        ] {
+            assert!(authored_sqlite_transaction_control(input), "{input}");
+        }
+        for input in [
+            "", "-- BEGIN", "/* BEGIN", "'BEGIN'", "\"BEGIN\"", "[BEGIN]",
+            "BEGINNER", "BEGIN$foo", "BEGINé", "ROLLBACK_point", "# not SQLite trivia\nBEGIN",
+            "SELECT 'BEGIN' /* END */", "SELECT [COMMIT] FROM log",
+            "CREATE TEMP TRIGGER t AFTER INSERT ON x BEGIN SELECT 1; END",
+            "EXPLAIN BEGIN", "START TRANSACTION", "WITH a AS (SELECT 'ROLLBACK') SELECT * FROM a",
+        ] {
+            assert!(!authored_sqlite_transaction_control(input), "{input}");
+        }
+    }
+
+    #[test]
+    fn attached_exact_current_and_selection_refuse_without_review_or_dispatch() {
+        let (mut s, calls, _, valid_parser, _) = fixture();
+        let mut tx = Tx::default();
+        let generation = s.query_generation;
+        for sql in ["/* leading comment */ BEGIN", "COMMIT", "END", "ROLLBACK TO current",
+            "SAVEPOINT \"quoted name\"", "RELEASE current"] {
+            s.sql = SqlEditor::from_doc(sql);
+            s.run_query_from(&mut tx, Opener::Toolbar);
+            assert_eq!(s.query_notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
+            assert_eq!(s.query_generation, generation);
+            assert!(!s.query_review_pending());
+            assert!(calls.borrow().is_empty());
+        }
+
+        let lead = "SELECT 1; ";
+        let selected = "BEGIN IMMEDIATE";
+        s.sql = SqlEditor::from_doc(format!("{lead}{selected}"));
+        s.sql.set_main_selection(lead.len(), lead.len() + selected.len());
+        s.run_query_from(&mut tx, Opener::Editor);
+        assert_eq!(s.query_notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
+        assert_eq!(s.query_generation, generation);
+        assert!(!s.query_review_pending());
+        assert!(calls.borrow().is_empty());
+
+        valid_parser.set(false);
+        s.sql = SqlEditor::from_doc(selected);
+        s.run_query();
+        assert_ne!(s.query_notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
+        assert_eq!(s.query_generation, generation);
+        assert!(calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn sqlite_select_with_transaction_words_still_dispatches_exactly_to_spy() {
+        let (mut s, calls, _, _, _) = fixture();
+        let sql = "/* COMMIT */ SELECT 'BEGIN', 'ROLLBACK'";
+        s.sql = SqlEditor::from_doc(sql);
+        s.run_query();
+        assert!(!s.query_review_pending());
+        let calls = calls.borrow();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].1, sql);
     }
 
     #[test]
