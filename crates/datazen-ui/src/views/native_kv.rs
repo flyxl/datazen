@@ -22,6 +22,8 @@ use crate::ui::field::TextField;
 
 #[path = "native_kv_folders.rs"]
 mod folders;
+#[path = "native_kv_hex.rs"]
+mod hex;
 #[path = "native_kv_render.rs"]
 mod render;
 #[path = "native_kv_tools.rs"]
@@ -37,6 +39,10 @@ pub(crate) use string_search::poll as poll_string_search;
 
 #[path = "native_kv_split.rs"]
 mod split;
+
+#[path = "native_kv_pubsub_live.rs"]
+mod pubsub_live;
+pub(crate) use pubsub_live::poll as poll_pubsub;
 
 const MAX_KEYS: usize = 1024;
 
@@ -143,6 +149,7 @@ pub(crate) struct DatabasePane {
     detail_request: Option<u64>,
     selected: Option<String>,
     detail: Option<KvDetail>,
+    string_view: hex::State,
     scan_error: Option<String>,
     detail_error: Option<String>,
     tools: tools::DatabaseToolState,
@@ -172,6 +179,7 @@ impl DatabasePane {
             detail_request: None,
             selected: None,
             detail: None,
+            string_view: hex::State::default(),
             scan_error: None,
             detail_error: None,
             tools: tools::DatabaseToolState::default(),
@@ -248,6 +256,7 @@ pub(crate) struct KvWorkbench {
     databases: Vec<u32>,
     db_picker_open: bool,
     tools: tools::ToolPanel,
+    pubsub: pubsub_live::Live,
     slowlog_visible: bool,
     overview_visible: bool,
     overview_epoch: u64,
@@ -307,6 +316,7 @@ impl KvWorkbench {
             databases: Vec::new(),
             db_picker_open: false,
             tools: tools::ToolPanel::default(),
+            pubsub: Default::default(),
             slowlog_visible: false,
             overview_visible: true,
             overview_epoch: 0,
@@ -333,6 +343,7 @@ impl KvWorkbench {
         self.overview_result = None;
         self.db_picker_open = false;
         self.tools = Default::default();
+        self.pubsub = Default::default();
         for pane in std::iter::once(&mut self.pane).chain(self.parked.values_mut()) {
             let mut clean = DatabasePane::new(pane.db_index);
             std::mem::swap(&mut clean.filter, &mut pane.filter);
@@ -550,6 +561,7 @@ impl KvWorkbench {
         self.detail = None;
         self.detail_error = None;
         let request = self.request(KvReadKind::Detail { key });
+        self.string_view = hex::State::new(request.request_id);
         self.detail_request = Some(request.request_id);
         request
     }
@@ -563,6 +575,7 @@ impl KvWorkbench {
         self.server_folders = None;
         self.tools.clear_marked();
         self.selected = None;
+        self.string_view = hex::State::default();
         self.scan_request = None;
         self.detail_request = None;
         self.detail = None;
@@ -630,6 +643,11 @@ impl KvWorkbench {
         if request.connection_id != self.connection_id
             || request.session_generation != self.session_generation
         {
+            return None;
+        }
+        if self.pubsub.pending_id() == Some(request.request_id) {
+            let route = self.database_tool_route();
+            self.pubsub.receive(&request, route.as_ref(), result);
             return None;
         }
         if matches!(request.kind, KvReadKind::SlowLog) {
@@ -726,6 +744,7 @@ impl KvWorkbench {
                             | KvTool::DeleteMarked { .. }
                             | KvTool::Import { .. }
                     );
+                self.pubsub.manual_reply(&op, &result);
                 self.tools.output = match result {
                     Ok(KvReply::Tool(output)) => output,
                     Err(error) => error,
@@ -1019,6 +1038,12 @@ impl AppState {
             || self.connect_loading.is_some()
         {
             return;
+        }
+        if matches!(tool, KvTool::Messages) && vm.pubsub.pending_id().is_some() {
+            return;
+        }
+        if matches!(tool, KvTool::Unsubscribe) {
+            vm.pubsub.pause();
         }
         if let KvTool::Console(command) = &tool {
             vm.tools.record_console(command);
@@ -1526,6 +1551,7 @@ mod database_status_tests {
             key_type: "string".into(),
             ttl: -1,
             preview: "sample".into(),
+            string_hex: None,
             string_edit: None,
             hash_fields: vec![],
             collection_edits: vec![],

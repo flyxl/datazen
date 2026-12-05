@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver};
 use datazen_ui_api::native_kv::{
-    KvChange, KvCollectionEdit, KvDetail, KvPage, KvRead, KvReadKind, KvReply, KvTool, KV_EDIT_MAX_BYTES,
+    KvChange, KvCollectionEdit, KvDetail, KvPage, KvRead, KvReadKind, KvReply, KvStringHex, KvTool, KV_EDIT_MAX_BYTES,
     KV_TTL_MAX_SECONDS,
 };
 use serde::Deserialize;
@@ -356,6 +356,7 @@ async fn call(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ValueFrame {
+    key: String,
     key_type: String,
     ttl: i64,
     raw_b64: Option<String>,
@@ -377,6 +378,10 @@ async fn detail(
     .await?;
     let frame: ValueFrame =
         serde_json::from_value(data).map_err(|_| "Redis returned an invalid key detail.")?;
+    if frame.key != key {
+        return Err("Redis returned detail for a different key.".into());
+    }
+    let mut string_hex = None;
     let mut string_edit = None;
     let mut hash_fields = Vec::new();
     let mut collection_edits = Vec::new();
@@ -391,6 +396,7 @@ async fn detail(
             let bytes = STANDARD
                 .decode(data)
                 .map_err(|_| "Redis returned invalid string bytes.")?;
+            string_hex = Some(KvStringHex::from_bytes(&bytes));
             match std::str::from_utf8(&bytes) {
                 Ok(value) => {
                     if editable(value) {
@@ -470,6 +476,7 @@ async fn detail(
         ttl: frame.ttl,
         preview,
         string_edit,
+        string_hex,
         hash_fields,
         collection_edits,
     })

@@ -456,7 +456,11 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         header = header.child(row().w_full().gap(8.0).center_y().flex_wrap()
             .child(text(value.key_type.clone()).key("native-kv-type").color(kit.c.text_muted))
             .child(text(ttl(value.ttl)).key("native-kv-ttl").color(kit.c.text_muted)));
-        body = body.child(text(value.preview.clone()).key("native-kv-value").color(theme.text));
+        body = if value.key_type.eq_ignore_ascii_case("string") {
+            body.child(super::hex::view(state, value, theme, dark))
+        } else {
+            body.child(text(value.preview.clone()).key("native-kv-value").color(theme.text))
+        };
     } else {
         body = body.child(text("Select a key to preview its value.").w_full().color(kit.c.text_muted).wrap());
     }
