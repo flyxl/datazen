@@ -14554,7 +14554,14 @@
         "1c28ae6-r56-r57-ai-compact-read-only-mounted-file-proof",
         "1c28ae6-r56-r57-ai-compact-enter-focus-and-missing-authority"
       ],
-      "notes": "Mounted same task from full page and AI embedded panel; built-ins not editable 历史发布版已实测独立 Workflow 页按稳定 ID 取消、确认并拒绝歧义；AI 入口、键盘焦点及完整布局仍未验收。 真实 Workflow 保存行删除弹窗，两尺寸均表现为 Native 英文设置下标题和正文仍为中文，面板 448×164 且白底；React 英文、512×170 且浅灰底，按钮 28 对 32px。Native 行内按钮和 React 行右键菜单均打开同一用途弹窗，Cancel 关闭；不同发起控件的焦点观察不作为等价结论。未删除、运行 Workflow、连库或验收深色。 独立 Workflow 删除：私有 7bb 两种窗口尺寸对照 5fc，英文标题和正文、面板和确认按钮色样、按钮顺序和 32px 高度一致，弹框居中且总高度只差 2px。Cancel 未写入，并回到 Native 发起行按钮；React 经右键菜单打开，不能据此宣称同入口焦点等价。AI 内嵌入口仍缺，未验收深色。 独立 Workflow 删除，仅在隔离合成配置验证一次 Confirm 与重启：预览和 Cancel 不改文件，确认只删除稳定 ID 对应的目标，即便另一条的 ID 等于目标显示名称；重启后目标仍缺席，保留同目标运行历史、测试数据库和配置。未覆盖 AI 内嵌入口、权限失败、深色或发布。"
+      "notes": "Mounted same task from full page and AI embedded panel; built-ins not editable 历史发布版已实测独立 Workflow 页按稳定 ID 取消、确认并拒绝歧义；AI 入口、键盘焦点及完整布局仍未验收。 真实 Workflow 保存行删除弹窗，两尺寸均表现为 Native 英文设置下标题和正文仍为中文，面板 448×164 且白底；React 英文、512×170 且浅灰底，按钮 28 对 32px。Native 行内按钮和 React 行右键菜单均打开同一用途弹窗，Cancel 关闭；不同发起控件的焦点观察不作为等价结论。未删除、运行 Workflow、连库或验收深色。 独立 Workflow 删除：私有 7bb 两种窗口尺寸对照 5fc，英文标题和正文、面板和确认按钮色样、按钮顺序和 32px 高度一致，弹框居中且总高度只差 2px。Cancel 未写入，并回到 Native 发起行按钮；React 经右键菜单打开，不能据此宣称同入口焦点等价。AI 内嵌入口仍缺，未验收深色。 独立 Workflow 删除，仅在隔离合成配置验证一次 Confirm 与重启：预览和 Cancel 不改文件，确认只删除稳定 ID 对应的目标，即便另一条的 ID 等于目标显示名称；重启后目标仍缺席，保留同目标运行历史、测试数据库和配置。未覆盖 AI 内嵌入口、权限失败、深色或发布。",
+      "workstream": {
+        "claim": {
+          "owner": "workflow-delete-light",
+          "scope": "Cloud Linux 浅色，独立 Workflow 与 AI 内嵌的实际删除入口、权限/错误与焦点，在隔离合成已保存流程验证；不连接数据库、AI 服务，不运行流程，不接管其他 Workflow 或 Navigator。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "R57",
