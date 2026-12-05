@@ -8,7 +8,7 @@ use rune::{col, Align, El, Side, Tx};
 use crate::{
     sql_editor::builtin_snippets,
     views::query::toolbar::snippet_menu_button::{
-        self, SnippetAction, SnippetItemVm, SnippetMenuButtonVm,
+        self, SnippetAction, SnippetItemVm, SnippetMenuButtonVm, SnippetMenuPresentation,
     },
     AppState,
 };
@@ -71,8 +71,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let labels = saved.iter().map(|item| item.name.clone()).collect::<Vec<_>>();
     let menu = snippet_menu_button::menu(&vm,
         |id| saved_index(id).and_then(|i| labels.get(i).cloned()),
-        // Keep the generic menu hint off: only the SELECT * built-in has tabstop navigation.
-        false,
+        SnippetMenuPresentation::AnchoredPopup,
         Some(Rc::new(move |state: &mut AppState, tx, action| {
             let SnippetAction::Insert { id, template } = action else { return; };
             if state.query_snippet_menu_owner() != Some(owner) {
