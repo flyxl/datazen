@@ -56,15 +56,26 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 31,
+    "partial": 30,
     "unverified": 64,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 37
+    "passed": 38
   },
   "scopedEvidence": {
+    "linux-41331dd-db-status-footer-light-complete": {
+      "exactTask": "DB.status-footer",
+      "statusScope": "linux_native_light_connection_status_footer_complete",
+      "candidateProductCommit": "41331dd875b611ee288c942fbc2d85212f08cf37",
+      "reactReferenceCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "linuxStockELFSHA256": "e35f0c84109bcf1a85001720f6760e95f2051ac073688e2b8101fc37ccf5504b",
+      "environment": "Cloud Linux Xorg/Xfwm，默认 Basic，浅色 960×640 和 1440×900，隔离合成 SQLite。",
+      "layout": "960×640 同数据同状态：实际 React 与 Native 在 qa_items（2×2、未选择、默认 Ctrl+N）均通过居中区域的省略号隐藏尾部计数；左右与居中三段布局、40pt 行高和右侧内边距一致，左边缘仅差约 1pt。",
+      "function": "同最新版宽窗口独立路由回归 1/1，条件提示窄宽实跑 4/4。实际验证连接主页与表或 Query 切换、非 Connection 不保留状态栏、切回后恢复；此前实测可编辑干净表和空表关闭，暂存修改受保护。物理 Space 验证所选真实行的 Details。",
+      "scope": "Space 只在真实选中行而动作可用时显示；非空 SQL 草稿不会被快捷键丢弃。只封账本条 Cloud Linux 浅色，不包含整个 Data 网格、深色或其他平台。"
+    },
     "linux-3e689cf-db-status-footer-pointer-and-new-query-light-scoped": {
       "exactTask": "DB.status-footer",
       "statusScope": "linux_native_light_empty_data_pointer_and_active_new_query_only",
@@ -12156,9 +12167,10 @@
         "packages/frontend/src/windows/connection/ContentView.tsx:732"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
+        "linux-41331dd-db-status-footer-light-complete",
         "linux-3e689cf-db-status-footer-pointer-and-new-query-light-scoped",
         "linux-9862d80-db-status-footer-editable-empty-shortcuts-light-scoped",
         "linux-cafea1d-db-status-footer-close-shortcuts-light-scoped",
@@ -12168,14 +12180,10 @@
       "workstream": {
         "development": "shell_routes_parity",
         "integrationVerification": "e2e",
-        "latest": "Linux Light 冷启动主页及真实表/查询/非 DB/e2e 回程已通过并截图，非 DB 不留空。仍需完整键帽和平台核对。",
-        "unverifiedCandidateCommits": [],
-        "claim": {
-          "owner": "connection-footer-light",
-          "scope": "Cloud Linux 浅色；用当前正式 Basic Native 与固定真实 React 参考在 960×640 和 1440×900 比对并实际验证 Connection 状态栏、主页快捷键提示和键盘操作。不涉及 SHELL.nav 或 Navigator，不改现有验收等级。"
-        }
+        "latest": "Cloud Linux 浅色两尺寸布局与实际功能已通过：主页、表/Query、非 Connection 回程和按可用能力显示的快捷键。深色及跨平台不在本轮验收范围。",
+        "unverifiedCandidateCommits": []
       },
-      "workStatus": "处理中"
+      "workStatus": "已完成"
     },
     {
       "id": "DB.navigator",
