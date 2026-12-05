@@ -14,6 +14,9 @@ use datazen::settings::domain::{
 use datazen_ui_api::types::LogLevel;
 use std::path::{Path, PathBuf};
 
+#[path = "settings/time_display.rs"]
+pub(crate) mod time_display;
+
 pub(crate) fn settings_path(data_dir: &Path) -> PathBuf {
     data_dir.join("settings.json")
 }
