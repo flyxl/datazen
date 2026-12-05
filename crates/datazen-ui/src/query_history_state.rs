@@ -27,7 +27,7 @@ pub(crate) struct HistoryMenu {
 impl AppState {
     pub(crate) fn history_record_sql(&self, id: &str) -> Option<&str> {
         let page = self.query_history.result.as_ref()?.as_ref().ok()?;
-        let mut rows = page.entries.iter().filter(|row| row.id == id);
+        let mut rows = page.entries.iter().map(|row| &row.record).filter(|row| row.id == id);
         let first = rows.next()?;
         (!id.is_empty() && rows.next().is_none()).then_some(first.sql.as_str())
     }
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn toolbar_history_applies_one_undo_to_exact_live_draft() {
-        use datazen_ui_api::{QueryHistoryRecord, WorkspaceApi};
+        use datazen_ui_api::{QueryHistoryRecord, ToolbarQueryHistoryEntry, WorkspaceApi};
 
         let mut s = AppState::default();
         s.active = Section::Workspace;
@@ -202,13 +202,17 @@ mod tests {
         s.query_history.result = Some(Ok(QueryHistorySnapshot {
             current_database: None,
             total: 1,
-            entries: vec![QueryHistoryRecord {
-                id: "real-id".into(),
-                database: None,
-                executed_at: "2026-01-01T00:00:00Z".into(),
-                sql: saved.into(),
-                success: true,
-                error_message: None,
+            entries: vec![ToolbarQueryHistoryEntry {
+                record: QueryHistoryRecord {
+                    id: "real-id".into(),
+                    database: None,
+                    executed_at: "2026-01-01T00:00:00Z".into(),
+                    sql: saved.into(),
+                    success: true,
+                    error_message: None,
+                },
+                execution_time_ms: 0,
+                rows_affected: None,
             }],
         }));
         let owner = s.query_editor_viewport().unwrap();

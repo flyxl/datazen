@@ -1,6 +1,8 @@
 //! Render the native host's connection-scoped history without doing IO during a frame.
 use crate::i18n::t;
 use crate::state_def::AppState;
+use crate::support::formatters::{format_last_connected, parse_zoned_instant};
+use datazen_ui_api::ToolbarQueryHistoryEntry;
 use crate::views::query::query_sidebar_section::{
     history::{group_history, scope_row, search_row},
     HistoryEntryVm, HistoryScope, QuerySidebarAction, QuerySidebarActionFn, SearchEditFn,
@@ -10,6 +12,23 @@ use rune::tok::{self, type_};
 use rune::{col, row, text, El, ScrollSpec, Tx};
 use crate::query_history_state::HistoryMenu;
 use std::{collections::HashMap, rc::Rc};
+
+fn toolbar_metadata(entry: &ToolbarQueryHistoryEntry) -> String {
+    let mut parts = vec![format!("{}ms", entry.execution_time_ms)];
+    if let Some(rows) = entry.rows_affected {
+        parts.push(t("query.historyRows").replace("{count}", &rows.to_string()));
+    }
+    let time = &entry.record.executed_at;
+    // The adapter emits RFC3339. Never let the legacy formatter's raw-string
+    // fallback echo an unexpected path, message or unbounded text.
+    if time.len() <= 40
+        && time.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'+' | b':' | b'.' | b'T' | b'Z'))
+        && parse_zoned_instant(time).and_then(chrono::DateTime::from_timestamp_millis).is_some()
+    {
+        parts.push(format_last_connected(Some(time)));
+    }
+    parts.join(" · ")
+}
 
 pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let panel = col().key("query-history-panel").w_full().grow(1.0).gap(6.0);
@@ -53,12 +72,13 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .entries
                 .iter()
                 .map(|entry| HistoryEntryVm {
-                    id: entry.id.clone(),
-                    sql: entry.sql.clone(),
-                    database: entry.database.clone(),
-                    success: entry.success,
-                    executed_at: entry.executed_at.clone(),
-                    ..HistoryEntryVm::default()
+                    id: entry.record.id.clone(),
+                    sql: entry.record.sql.clone(),
+                    database: entry.record.database.clone(),
+                    success: entry.record.success,
+                    executed_at: entry.record.executed_at.clone(),
+                    execution_time_ms: entry.execution_time_ms,
+                    rows_affected: entry.rows_affected,
                 })
                 .collect();
             let groups = group_history(&vm.history, t("query.historyUnknownDb"));
@@ -87,7 +107,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .entries
                 .iter()
                 .enumerate()
-                .map(|(index, entry)| (entry.id.as_str(), (index, entry)))
+                .map(|(index, entry)| (entry.record.id.as_str(), (index, entry)))
                 .collect::<HashMap<_, _>>();
             let mut list = col()
                 .key("query-history-list")
@@ -110,9 +130,10 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     group = group.child(notice("history-group-label", label));
                 }
                 for vm_entry in section.items {
-                    let Some(&(index, entry)) = indexed.get(vm_entry.id.as_str()) else {
+                    let Some(&(index, toolbar_entry)) = indexed.get(vm_entry.id.as_str()) else {
                         continue;
                     };
+                    let entry = &toolbar_entry.record;
                     let preview = entry.sql.split_whitespace().collect::<Vec<_>>().join(" ");
                     let (status_key, status) = if entry.success {
                         ("query-history-success", t("query.historyStatusSuccess"))
@@ -139,7 +160,15 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                                     .truncate(),
                             ),
                         )
-                        .child(notice(status_key, status.to_owned()));
+                        .child(
+                            row().w_full().min_w(0.0).gap(8.0)
+                                .child(text(status).key(status_key).font(type_::LABEL)
+                                    .color(theme.text_secondary))
+                                .child(text(toolbar_metadata(toolbar_entry))
+                                    .key(format!("query-history-meta-{index}"))
+                                    .font(type_::LABEL).color(theme.text_secondary)
+                                    .min_w(0.0).grow(1.0).wrap()),
+                        );
                     if let (Some(owner), Some(connection)) =
                         (state.query_editor_viewport(), state.desktop_connection.clone())
                     {
@@ -229,6 +258,27 @@ mod tests {
     use rune::PointerPress;
 
     #[test]
+    fn metadata_preserves_reported_zero_and_omits_unknown_and_unexpected_timestamp() {
+        let mut entry = ToolbarQueryHistoryEntry {
+            record: QueryHistoryRecord {
+                id: "entry".into(), database: None, sql: String::new(),
+                executed_at: "/not/a/timestamp".into(), success: false,
+                error_message: Some("existing legacy error".into()),
+            },
+            execution_time_ms: 0,
+            rows_affected: None,
+        };
+        assert_eq!(toolbar_metadata(&entry), "0ms");
+        entry.rows_affected = Some(0);
+        let reported = t("query.historyRows").replace("{count}", "0");
+        assert_eq!(toolbar_metadata(&entry), format!("0ms · {reported}"));
+        entry.execution_time_ms = 372;
+        entry.record.executed_at = "2026-01-01T00:00:00Z".into();
+        let local = format_last_connected(Some(&entry.record.executed_at));
+        assert_eq!(toolbar_metadata(&entry), format!("372ms · {reported} · {local}"));
+    }
+
+    #[test]
     fn delayed_history_dismissal_cannot_close_its_successor() {
         let mut state = AppState::default();
         state.workspace.connect("local").unwrap();
@@ -238,10 +288,14 @@ mod tests {
         state.query_history.pending = false;
         state.query_history.result = Some(Ok(QueryHistorySnapshot {
             current_database: None, total: 1,
-            entries: vec![QueryHistoryRecord {
-                id: "actual-history-id".into(), database: None,
-                executed_at: "2026-01-01T00:00:00Z".into(), sql: "SELECT 1".into(),
-                success: true, error_message: None,
+            entries: vec![ToolbarQueryHistoryEntry {
+                record: QueryHistoryRecord {
+                    id: "actual-history-id".into(), database: None,
+                    executed_at: "2026-01-01T00:00:00Z".into(), sql: "SELECT 1".into(),
+                    success: true, error_message: None,
+                },
+                execution_time_ms: 0,
+                rows_affected: None,
             }],
         }));
         let point = PointerPress { x: 10.0, y: 20.0 };
