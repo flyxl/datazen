@@ -101,7 +101,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                         let fallback = state.builtin_language();
                         let mut panel = col().key("native-language-sample-result").w_full().gap(6.0)
                             .child(note("native-language-sample-only", "settings.nativeLanguageSampleOnly"))
-                            .child(text(pack.label.clone()).font(type_::LABEL).wrap());
+                            .child(text(pack.label.clone()).font(type_::LABEL).color(theme.text).wrap());
                         for (key, id) in [("common.cancel", "cancel"), ("common.save", "save")] {
                             panel = panel.child(text(crate::i18n::translate_for_view(Some(pack.as_ref()), fallback, key).to_owned())
                                 .key(format!("native-language-sample-text-{id}"))
