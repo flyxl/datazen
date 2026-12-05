@@ -12922,8 +12922,13 @@
         "development": "dashboard_light_parity",
         "integrationVerification": "e2e",
         "latest": "真实 Workflow 结果按保存 ID 和精确历史记录加入现有或新看板，重开不重跑的定向验收已发布。其它看板和整页状态不随此通过。",
-        "unverifiedCandidateCommits": []
-      }
+        "unverifiedCandidateCommits": [],
+        "claim": {
+          "owner": "dashboard-board-light",
+          "scope": "Cloud Linux 浅色：用隔离合成数据，对照 React 验收实际 Dashboard 列表、空态、有内容的网格及管理交互。不含 DASH.widget、SHELL.split 和外壳相关工作，不连接数据库或执行 SQL。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "DASH.widget",
