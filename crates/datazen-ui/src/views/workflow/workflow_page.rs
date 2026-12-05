@@ -2053,7 +2053,9 @@ fn step_detail_view(
                 .key("workflow-step-detail-id")
                 .font(k.ty.text_xsmall_medium)
                 .color(k.c.text_base)
-                .shrink(),
+                .min_w(0.0)
+                .shrink()
+                .truncate(),
         );
     if let Some(step_type) = step.step_type.as_deref() {
         header = header.child(
@@ -2071,7 +2073,9 @@ fn step_detail_view(
                 .key("workflow-step-detail-connection")
                 .font(k.ty.text_xsmall)
                 .color(k.c.text_accent)
-                .shrink(),
+                .min_w(0.0)
+                .shrink()
+                .truncate(),
         );
     }
     header = header.child(
@@ -2092,6 +2096,16 @@ fn step_detail_view(
     }
     if has_data && chartable {
         header = header.child(view_toggle(state, step, chart_mode, k));
+    }
+    // Keep the genuine retained-result action with the table controls instead
+    // of reserving a full-width row between the SQL preview and result grid.
+    if has_data && !chart_mode {
+        if let Some(export) = result_csv::button(state, k) {
+            if !chartable {
+                header = header.child(rune::el().grow(1.0).min_w(0.0));
+            }
+            header = header.child(export);
+        }
     }
     view = view.child(header);
 
@@ -2229,8 +2243,8 @@ fn step_detail_view(
             view = view.child(chart_view_mount(state, step, statement, dark, layer));
         }
     } else if let Some(statement) = statement.as_ref().filter(|_| has_data) {
-        for control in result_csv::controls(state, k) {
-            view = view.child(control);
+        if let Some(status) = result_csv::status(state, k) {
+            view = view.child(status);
         }
         view = view.child(step_table(step, statement, k));
     } else if step.step_type.as_deref() == Some("query") && step_error.is_none() {
