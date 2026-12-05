@@ -12922,8 +12922,13 @@
         "latest": "正式版有真实查询数据，但绘图工厂未接；真实绘图候选待测试，图表导出还缺正确的图表区域输出。",
         "unverifiedCandidateCommits": [
           "6f4945dd04422b8df1597d053497a1d98076bd8c"
-        ]
-      }
+        ],
+        "claim": {
+          "owner": "workflow-live-results-light",
+          "scope": "Cloud Linux 浅色：使用隔离只读 SQLite 合成数据验证真实双步骤结果与切换（第二步到第一步），并对照 React 结果界面。渲染对照不证明 Tauri 调度；不涉及用户数据库、Navigator、R08 或已结案的归档结果。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "DASH.board",
