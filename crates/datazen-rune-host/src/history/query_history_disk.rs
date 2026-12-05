@@ -10,6 +10,8 @@ use std::{
     path::Path,
 };
 
+pub(crate) mod toolbar_clear_review;
+
 const LIMIT: usize = 32 * 1024 * 1024;
 const IO: &str = "Query history is unavailable.";
 const BUSY: &str = "Query history is busy.";
