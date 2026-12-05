@@ -467,6 +467,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             || (owns_format_shortcut && query_shortcuts::add_vertical_carets(state, ev, tx))
             || query_shortcuts::close_pristine_query(state, ev, tx);
     }
+    if query_shortcuts::close_clean_table(state, ev, tx) {
+        return true;
+    }
     if state.grid.has_page() {
         return crate::data_grid::on_table_key(state, ev, tx);
     }

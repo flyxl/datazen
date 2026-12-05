@@ -7,6 +7,7 @@ use crate::{native_query_format::parse_format_chord, state_def::AppState, types:
 
 const NEW_QUERY: Chord = Chord::new(ChordKey::Char('n')).with(ChordMod::Primary);
 pub(super) const SAVE_QUERY: Chord = Chord::new(ChordKey::Char('s')).with(ChordMod::Primary);
+const CLOSE_TAB: Chord = Chord::new(ChordKey::Char('w')).with(ChordMod::Primary);
 const SAVE_QUERY_BINDING: &str = "Mod-s";
 
 impl AppState {
@@ -163,8 +164,7 @@ pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> boo
 /// Close only the foreground, unmodified live Query. Never lend this command
 /// to another pane, a parked SQL document, or a database operation in flight.
 pub(super) fn close_pristine_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let close = Chord::new(ChordKey::Char('w')).with(ChordMod::Primary);
-    if !close.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
+    if !CLOSE_TAB.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
         return false;
     }
     let Some(id) = state.tabs.selected().map(|tab| tab.id) else { return false };
@@ -182,11 +182,36 @@ pub(super) fn close_pristine_query(state: &mut AppState, ev: &KeyEvent, tx: &mut
     {
         return true;
     }
-    state.close_tab_with_return_focus(id, "sql-editor-scroll".to_owned());
+    close_tab_and_refocus(state, id, "sql-editor-scroll", tx);
+    true
+}
+
+pub(super) fn close_clean_table(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if !CLOSE_TAB.matches_tx(ev, tx) || tx.focused() != Some("data-grid-scroll") {
+        return false;
+    }
+    if tx.key_repeat() || state.connection_dialog_open || state.import_dialog_open
+        || state.running_close_request.is_some() || state.titlebar_menu.open_menu.is_some()
+        || state.theme_toggle_open || state.native_object_search_is_current()
+        || state.navigator_value_search_is_current()
+    {
+        return true;
+    }
+    if let Some(id) = crate::data_grid::clean_focused_table_close_target(state, tx) {
+        close_tab_and_refocus(state, id, "data-grid-scroll", tx);
+    }
+    true
+}
+
+fn close_tab_and_refocus(state: &mut AppState, id: u32, opener: &str, tx: &mut Tx) {
+    state.close_tab_with_return_focus(id, opener.to_owned());
+    // Closing can be declined by the same checked path as the tab's X.
+    if state.tabs.tabs().iter().any(|open| open.id == id) {
+        return;
+    }
     if let Some(next) = state.tabs.selected() {
         tx.focus(format!("tab-{}", next.id), tx.by_keys());
     } else if state.navigator_value_search_session_generation.is_some() {
         tx.focus("home-quick-new-query", tx.by_keys());
     }
-    true
 }
