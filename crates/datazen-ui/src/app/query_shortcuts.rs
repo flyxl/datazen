@@ -175,7 +175,7 @@ pub(super) fn close_pristine_query(state: &mut AppState, ev: &KeyEvent, tx: &mut
         || state.native_object_search_is_current() || state.navigator_value_search_is_current()
         || state.active_cell_preview().is_some() || state.titlebar_menu.open_menu.is_some()
         || state.theme_toggle_open || state.native_query.is_some() || state.query_loading.is_some()
-        || !state.can_context_close_query_tab(id)
+        || state.sql.has_completion() || !state.can_context_close_query_tab(id)
         || state.query_database_selection().is_some_and(|(tab, ctx)| {
             tab != id || state.desktop.native_query_transaction_open(tab, &ctx.current)
         })
