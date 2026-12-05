@@ -13612,7 +13612,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "One reusable informational success/error panel; not one per status"
+      "notes": "One reusable informational success/error panel; not one per status",
+      "workstream": {
+        "claim": {
+          "owner": "result-message-light",
+          "scope": "Cloud Linux 浅色；从 Connection Share、Databases 应用数据和 Query 结果实际父入口验收 Result message 的布局、相应状态、关闭与焦点。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "R05",
@@ -13634,7 +13641,14 @@
       "evidence": [
         "stock-four-wiring-6225562-published"
       ],
-      "notes": "Create/edit variants once; onboarding has its own separate page form 历史发布版已实际打开新建连接对话框并搜索驱动；编辑、校验、提交、取消焦点与同状态布局仍未验收。"
+      "notes": "Create/edit variants once; onboarding has its own separate page form 历史发布版已实际打开新建连接对话框并搜索驱动；编辑、校验、提交、取消焦点与同状态布局仍未验收。",
+      "workstream": {
+        "claim": {
+          "owner": "connection-editor-light",
+          "scope": "Cloud Linux 浅色；从实际新建及编辑入口验收连接编辑器的同状态布局、选择与校验、提交、取消和焦点，不包含 onboarding。"
+        }
+      },
+      "workStatus": "处理中"
     },
     {
       "id": "R06",
