@@ -65,6 +65,14 @@
     "passed": 37
   },
   "scopedEvidence": {
+    "linux-9862d80-db-status-footer-editable-empty-shortcuts-light-scoped": {
+      "exactTask": "DB.status-footer",
+      "statusScope": "linux_native_light_editable_and_empty_data_close_only",
+      "candidateProductCommit": "9862d80e3df0a5104d463e4b6b3cad99656830d2",
+      "environment": "Cloud Linux Xorg/Xfwm，默认 Basic，浅色 960×640，隔离合成 SQLite。",
+      "verification": "实际点击并聚焦已有单元格后，未修改的可编辑 Data 用 Ctrl+W 关闭；真正无记录的表用 Shift+Tab 聚焦空白表格后 Ctrl+W 关闭。两者均保留原 Query。应用实跑定向 3/3，包括保留已有暂存修改，以及筛选零行不生成空表快捷键焦点。",
+      "scope": "空表仍不能仅靠鼠标将焦点交给该快捷键目标，Close 提示仍未对齐；非空草稿受保护。本证据不代表整项通过。"
+    },
     "linux-cafea1d-db-status-footer-close-shortcuts-light-scoped": {
       "exactTask": "DB.status-footer",
       "statusScope": "linux_native_light_connection_close_shortcuts_only",
@@ -12142,6 +12150,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-9862d80-db-status-footer-editable-empty-shortcuts-light-scoped",
         "linux-cafea1d-db-status-footer-close-shortcuts-light-scoped",
         "latest-cloud-combined"
       ],
