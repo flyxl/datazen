@@ -355,6 +355,82 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
 }
 
 #[cfg(test)]
+mod largest_review_witness {
+    use super::*;
+    use super::super::largest_target::{self, ModelTarget, PlanRefusal};
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum Refused { Owner, Draft, Selection, Policy, Target, Plan(PlanRefusal), Consumed }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    struct Policy { safe: bool, confirm: bool }
+
+    impl Policy {
+        fn read(s: &AppState) -> Result<Self, Refused> {
+            Ok(Self {
+                safe: s.desktop.read_native_safe_mode().map_err(|_| Refused::Policy)?,
+                confirm: s.desktop.confirm_dangerous_execution().ok_or(Refused::Policy)?,
+            })
+        }
+        fn classify(self, sql: &str) -> (Disposition, ReviewDisplay) {
+            evaluate(sql, Some(self.safe), Some(self.confirm))
+        }
+    }
+
+    fn plan(s: &AppState, owner: &AskOwner) -> Result<ModelTarget, Refused> {
+        if !matches!(s.sqlite_query_review_guard(Some(owner)), Guard::Scoped(_)) {
+            return Err(Refused::Owner);
+        }
+        if s.sql.has_query_execution_selection() { return Err(Refused::Selection); }
+        let result = largest_target::plan_for_review_model(s.sql.doc(), s.sql.selection().main().head,
+            |doc| execution_ask::canonical_ranges(doc, s.desktop.editor_statement_ranges(doc)).map_err(|_| ()));
+        if !matches!(s.sqlite_query_review_guard(Some(owner)), Guard::Scoped(_)) {
+            return Err(Refused::Owner);
+        }
+        result.map_err(Refused::Plan)
+    }
+
+    // Intentionally has no issue/submit call or mutation to the real review queue.
+    pub(super) struct Witness(Option<(Pending, ModelTarget, Policy)>);
+    impl Witness {
+        pub(super) fn freeze(s: &AppState) -> Result<Self, Refused> {
+            if s.query_review_pending() { return Err(Refused::Owner); }
+            let Some(owner) = s.query_ask_owner() else { return Err(Refused::Owner); };
+            let proof = plan(s, &owner)?;
+            let sql = proof.bytes(s.sql.doc()).ok_or(Refused::Target)?.to_owned();
+            if authored_sqlite_transaction_control(&sql) { return Err(Refused::Target); }
+            let policy = Policy::read(s)?;
+            let (decision, display) = policy.classify(&sql);
+            if decision != Disposition::Review { return Err(Refused::Policy); }
+            let viewport = s.query_editor_viewport().ok_or(Refused::Owner)?;
+            let editor_tab = s.tabs.selected().ok_or(Refused::Owner)?.id;
+            let (identity, revision) = s.sql.query_document_stamp();
+            let p = Pending { viewport, owner, editor_tab, generation: s.query_generation,
+                editor_identity: Rc::clone(identity), revision, selection: s.sql.selection().clone(),
+                sql, terminator_preserved: false, opener: Opener::Editor, display };
+            if !p.owns(s) { return Err(Refused::Draft); }
+            Ok(Self(Some((p, proof, policy))))
+        }
+
+        pub(super) fn validate(&mut self, s: &AppState) -> Result<(), Refused> {
+            let (p, old, policy) = self.0.take().ok_or(Refused::Consumed)?;
+            if !p.same_focus_owner(s) { return Err(Refused::Owner); }
+            if !p.owns(s) { return Err(Refused::Draft); }
+            let fresh = plan(s, &p.owner)?;
+            if fresh != old || fresh.bytes(s.sql.doc()) != Some(p.sql.as_str()) {
+                return Err(Refused::Target);
+            }
+            let current = Policy::read(s)?;
+            if current != policy || current.classify(&p.sql).0 != Disposition::Review {
+                return Err(Refused::Policy);
+            }
+            Ok(())
+        }
+
+        pub(super) fn sql(&self) -> &str { self.0.as_ref().unwrap().0.sql.as_str() }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{sql_editor::SqlEditor, types::Section};
@@ -377,7 +453,10 @@ mod tests {
     }
 
     type Calls = Rc<RefCell<Vec<(u32, String, NativeQueryDatabase, Attachment)>>>;
-    struct Spy { calls: Calls, generation: Rc<Cell<u32>>, valid_parser: Rc<Cell<bool>> }
+    struct Spy {
+        calls: Calls, generation: Rc<Cell<u32>>, valid_parser: Rc<Cell<bool>>,
+        largest_witness_knobs: Option<Rc<Cell<(bool, bool)>>>,
+    }
 
     impl DesktopAdapter for Spy {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
@@ -387,9 +466,17 @@ mod tests {
             panic!("unexpected write")
         }
         fn supports_native_query_stop(&self) -> bool { true }
-        fn read_native_safe_mode(&self) -> Result<bool, String> { Ok(false) }
+        fn read_native_safe_mode(&self) -> Result<bool, String> {
+            Ok(self.largest_witness_knobs.as_ref().is_some_and(|values| values.get().0))
+        }
+        fn confirm_dangerous_execution(&self) -> Option<bool> {
+            self.largest_witness_knobs.as_ref().map(|_| true)
+        }
         fn editor_statement_ranges(&self, doc: &str) -> Option<Result<Vec<Range<usize>>, String>> {
-            self.valid_parser.get().then(|| Ok(if doc.is_empty() {
+            self.valid_parser.get().then(|| Ok(if doc == format!(" {UNSAFE}; SELECT 1;;") {
+                let shifted = self.largest_witness_knobs.as_ref().is_some_and(|values| values.get().1);
+                vec![usize::from(shifted)..UNSAFE.len()+1, UNSAFE.len()+2..doc.len()-2]
+            } else if doc.is_empty() {
                 vec![]
             } else if let Some((left, _)) = doc.split_once(';') {
                 let mut ranges = vec![0..left.len()];
@@ -422,11 +509,16 @@ mod tests {
     }
 
     fn fixture() -> (AppState, Calls, Rc<Cell<u32>>, Rc<Cell<bool>>, u32) {
+        fixture_with_largest_policy(None)
+    }
+
+    fn fixture_with_largest_policy(policy: Option<Rc<Cell<(bool, bool)>>>)
+        -> (AppState, Calls, Rc<Cell<u32>>, Rc<Cell<bool>>, u32) {
         let mut state = AppState::default();
         let calls = Calls::default();
         let generation = Rc::new(Cell::new(4));
         let valid = Rc::new(Cell::new(true));
-        state.desktop = Box::new(Spy { calls: calls.clone(), generation: generation.clone(), valid_parser: valid.clone() });
+        state.desktop = Box::new(Spy { calls: calls.clone(), generation: generation.clone(), valid_parser: valid.clone(), largest_witness_knobs: policy });
         state.desktop_connection = Some("review-fixture".into());
         state.active = Section::Workspace;
         let tab = state.open_query_tab("Review fixture").unwrap();
@@ -436,6 +528,53 @@ mod tests {
 
     fn token(s: &AppState) -> Rc<()> {
         s.query_editor_tabs.execution_review.pending.as_ref().unwrap().0.clone()
+    }
+
+    #[test]
+    fn largest_model_review_revalidates_without_dispatch_or_current_fallback() {
+        use largest_review_witness::{Refused, Witness};
+        use super::super::largest_target::PlanRefusal;
+        let policy = Rc::new(Cell::new((false, false)));
+        let (mut s, calls, attachment, parser, _) = fixture_with_largest_policy(Some(policy.clone()));
+        let sql = format!(" {UNSAFE}; SELECT 1;;");
+        let end = sql.len();
+        s.sql = SqlEditor::from_doc(sql.as_str());
+        s.sql.set_main_selection(end, end);
+
+        let mut exact = Witness::freeze(&s).unwrap();
+        assert_eq!(exact.sql(), UNSAFE, "Largest is not the trailing Current target");
+        assert_eq!(exact.validate(&s), Ok(()));
+        assert_eq!(exact.validate(&s), Err(Refused::Consumed));
+        let mut policy_changed = Witness::freeze(&s).unwrap();
+        policy.set((true, false));
+        assert_eq!(policy_changed.validate(&s), Err(Refused::Policy));
+        policy.set((false, false));
+
+        let mut changed_slot = Witness::freeze(&s).unwrap();
+        policy.set((false, true));
+        assert_eq!(changed_slot.validate(&s), Err(Refused::Target),
+            "same payload does not match a different authoritative span");
+        policy.set((false, false));
+
+        let mut lost_parser = Witness::freeze(&s).unwrap();
+        parser.set(false);
+        assert_eq!(lost_parser.validate(&s), Err(Refused::Plan(PlanRefusal::Authority)));
+        parser.set(true);
+
+        let mut stale_route = Witness::freeze(&s).unwrap();
+        attachment.set(5);
+        assert_eq!(stale_route.validate(&s), Err(Refused::Owner));
+
+        let mut stale_draft = Witness::freeze(&s).unwrap();
+        s.sql.replace_range(end, end, " ");
+        s.sql.replace_range(end, end + 1, "");
+        s.sql.set_main_selection(end, end);
+        assert_eq!(s.sql.doc(), sql);
+        assert_eq!(stale_draft.validate(&s), Err(Refused::Draft));
+
+        s.sql = SqlEditor::from_doc(" ".repeat(4097));
+        assert!(matches!(Witness::freeze(&s), Err(Refused::Plan(PlanRefusal::Input))));
+        assert!(calls.borrow().is_empty(), "even the exact positive witness must not dispatch");
     }
 
     #[test]
