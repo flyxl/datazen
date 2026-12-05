@@ -33,12 +33,59 @@ impl AppState {
     }
 
     pub(crate) fn owns_history_row(&self, request: &HistoryMenu) -> bool {
-        request.owner.owns_current_query(self)
+        self.owns_history_selection(&request.owner, &request.connection, request.generation, &request.id)
+    }
+
+    fn owns_history_selection(
+        &self,
+        owner: &crate::query_editor_tabs::QueryEditorViewport,
+        connection: &str,
+        generation: u32,
+        id: &str,
+    ) -> bool {
+        owner.owns_current_query(self)
             && self.query_sidebar_shows(QuerySidebarPanel::History)
             && !self.query_history.pending
-            && self.query_history.generation == request.generation
-            && self.desktop_connection.as_deref() == Some(request.connection.as_str())
-            && self.history_record_sql(&request.id).is_some()
+            && self.query_history.generation == generation
+            && self.desktop_connection.as_deref() == Some(connection)
+            && self.history_record_sql(id).is_some()
+    }
+
+    pub(crate) fn can_apply_toolbar_history(&self) -> bool {
+        self.sql.composition().is_none()
+            && !self.native_query_selected()
+            && self.query_loading.is_none()
+    }
+
+    /// Apply only to the editor and History generation that rendered this row.
+    /// The history lookup deliberately uses the stable ID, not a painted index/preview.
+    pub(crate) fn apply_toolbar_history(
+        &mut self,
+        owner: &crate::query_editor_tabs::QueryEditorViewport,
+        connection: &str,
+        generation: u32,
+        id: &str,
+        tx: &mut rune::Tx,
+    ) -> bool {
+        if !self.session_open()
+            || !self.owns_history_selection(owner, connection, generation, id)
+            || !self.can_apply_toolbar_history()
+        {
+            return false;
+        }
+        let Some(sql) = self.history_record_sql(id).map(str::to_owned) else { return false };
+        if self.sql.doc() != sql {
+            // Snapshot before any range/caret change, as the formatter does.
+            // Undo restores the old document and its actual selection in one step.
+            let end = self.sql.doc().len();
+            self.sql.push_history();
+            self.sql.replace_range(0, end, &sql);
+            self.sql.set_main_caret(sql.len());
+        }
+        self.result_focused = false;
+        self.sql.focus();
+        tx.focus("sql-editor-scroll", false);
+        true
     }
 
     pub(crate) fn active_history_menu(&self) -> Option<&HistoryMenu> {
@@ -134,19 +181,62 @@ impl AppState {
                 Some(Err("Query history is unavailable in this host.".into()));
         }
     }
-
-    /// Copy a historic statement into a new editor. Never execute it from a history click.
-    pub(crate) fn open_history_statement(&mut self, sql: &str) {
-        self.active = Section::Workspace;
-        if self.open_query_tab("History").is_some() {
-            self.sql = crate::sql_editor::SqlEditor::from_doc(sql.to_owned());
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toolbar_history_applies_one_undo_to_exact_live_draft() {
+        use datazen_ui_api::{QueryHistoryRecord, WorkspaceApi};
+
+        let mut s = AppState::default();
+        s.active = Section::Workspace;
+        s.workspace.connect("local").unwrap();
+        s.desktop_connection = Some("history-owner".into());
+        let tab = s.open_query_tab("Query").unwrap();
+        s.select_query_sidebar(QuerySidebarPanel::History);
+        s.query_history.pending = false;
+        let saved = "  SELECT '历史';\n";
+        s.query_history.result = Some(Ok(QueryHistorySnapshot {
+            current_database: None,
+            total: 1,
+            entries: vec![QueryHistoryRecord {
+                id: "real-id".into(),
+                database: None,
+                executed_at: "2026-01-01T00:00:00Z".into(),
+                sql: saved.into(),
+                success: true,
+                error_message: None,
+            }],
+        }));
+        let owner = s.query_editor_viewport().unwrap();
+        let generation = s.query_history.generation;
+        let mut tx = rune::Tx::default();
+        s.sql = crate::sql_editor::SqlEditor::from_doc("original draft");
+        s.sql.set_main_selection(8, 1);
+        let before = s.sql.selection().clone();
+
+        assert!(!s.apply_toolbar_history(&owner, "other", generation, "real-id", &mut tx));
+        assert!(!s.apply_toolbar_history(&owner, "history-owner", generation.wrapping_add(1), "real-id", &mut tx));
+        assert!(!s.apply_toolbar_history(&owner, "history-owner", generation, "not-real-id", &mut tx));
+        assert_eq!(s.sql.doc(), "original draft");
+        assert_eq!(s.sql.selection(), &before);
+        assert!(s.apply_toolbar_history(&owner, "history-owner", generation, "real-id", &mut tx));
+        assert_eq!(s.sql.doc(), saved);
+        assert_eq!(s.tabs.selected().unwrap().id, tab);
+        assert!(s.apply_toolbar_history(&owner, "history-owner", generation, "real-id", &mut tx));
+        assert!(s.sql.undo());
+        assert_eq!(s.sql.doc(), "original draft");
+        assert_eq!(s.sql.selection(), &before);
+        assert!(!s.sql.undo(), "same-text activation must not add an undo record");
+        assert!(s.sql.redo());
+        assert_eq!(s.sql.doc(), saved);
+        s.open_query_tab("Other").unwrap();
+        assert!(!s.apply_toolbar_history(&owner, "history-owner", generation, "real-id", &mut tx));
+        assert_eq!(s.sql.doc(), "");
+    }
 
     #[test]
     fn closing_or_switching_the_visible_history_retires_its_pending_reply() {
