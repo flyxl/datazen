@@ -40,7 +40,7 @@ fn context() -> RequestContext {
 }
 
 fn schema() -> TableSchema {
-    let col = |name: &str, data_type: &str, pk| ColumnSchema {
+    let col = |name: &str, data_type: &str, pk: bool| ColumnSchema {
         name: name.into(),
         data_type: data_type.into(),
         nullable: !pk,
