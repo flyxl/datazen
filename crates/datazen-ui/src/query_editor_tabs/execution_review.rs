@@ -464,6 +464,44 @@ mod tests {
     }
 
     #[test]
+    fn confirmation_refuses_identical_text_at_a_new_slot_or_document_revision() {
+        let (mut s, calls, _, _, tab) = fixture();
+        let mut tx = Tx::default();
+        let doc = format!("{UNSAFE}; {UNSAFE}");
+        let second = UNSAFE.len() + 2;
+        s.sql = SqlEditor::from_doc(doc.as_str());
+
+        s.sql.set_main_selection(0, UNSAFE.len());
+        s.run_query_from(&mut tx, Opener::Editor);
+        let old_slot = token(&s);
+        s.sql.set_main_selection(second, doc.len());
+        assert_eq!(s.sql.selected_text(), UNSAFE);
+        s.finish_query_review(&mut tx, &old_slot, true);
+        assert!(calls.borrow().is_empty(), "identical bytes at a different slot cannot be approved");
+
+        s.run_query_from(&mut tx, Opener::Editor);
+        let old_revision = token(&s);
+        s.sql.replace_range(doc.len(), doc.len(), " ");
+        s.sql.replace_range(doc.len(), doc.len() + 1, "");
+        s.sql.set_main_selection(second, doc.len());
+        assert_eq!(s.sql.doc(), doc);
+        assert_eq!(s.sql.selected_text(), UNSAFE);
+        s.finish_query_review(&mut tx, &old_revision, true);
+        assert!(calls.borrow().is_empty(), "restoring exact bytes cannot revive a stale review");
+
+        s.run_query_from(&mut tx, Opener::Editor);
+        let fresh = token(&s);
+        s.finish_query_review(&mut tx, &fresh, true);
+        s.finish_query_review(&mut tx, &fresh, true);
+        let calls = calls.borrow();
+        assert_eq!(calls.len(), 1, "fresh matching review approves once");
+        assert_eq!(calls[0].0, tab);
+        assert_eq!(calls[0].1, UNSAFE);
+        assert_eq!(calls[0].2.database, "main");
+        assert_eq!(calls[0].3.generation, 4);
+    }
+
+    #[test]
     fn selection_review_holds_only_the_explicit_canonical_statement() {
         let (mut s, calls, _, _, _) = fixture();
         let mut tx = Tx::default();
