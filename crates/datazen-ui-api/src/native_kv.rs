@@ -74,6 +74,7 @@ pub enum KvReply {
     Detail(KvDetail),
     ListPage(KvListPage),
     Edited,
+    CreatedTypedKey(KvCreateKeyOutcome),
     SlowLog(Vec<KvSlowLogEntry>),
     StreamGroups(Vec<KvStreamGroup>),
     PubSubMessages(KvPubSubSnapshot),
@@ -111,6 +112,46 @@ pub struct KvOverviewRecentEntry {
 impl std::fmt::Debug for KvOverviewRecentEntry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("KvOverviewRecentEntry").finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KvCreateKeyOutcome {
+    Created,
+    AlreadyExists,
+    Conflict,
+    Unsupported,
+    Unknown,
+}
+
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum KvCreateKeyValue {
+    Hash { field: String, value: String },
+    List { element: String },
+    Set { member: String },
+    ZSet { member: String, score: String },
+}
+
+impl std::fmt::Debug for KvCreateKeyValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KvCreateKeyValue").finish_non_exhaustive()
+    }
+}
+
+impl KvCreateKeyValue {
+    pub fn is_valid_for(&self, key: &str) -> bool {
+        let bounded = |s: &str| s.len() <= 4096 && !s.chars().any(char::is_control);
+        if key.is_empty() || key.len() > 1024 || !bounded(key) {
+            return false;
+        }
+        match self {
+            Self::Hash { field, value } => bounded(field) && bounded(value),
+            Self::List { element } => bounded(element),
+            Self::Set { member } => bounded(member),
+            Self::ZSet { member, score } => bounded(member) && score.len() <= 128
+                && score.parse::<f64>().is_ok_and(f64::is_finite),
+        }
     }
 }
 
@@ -266,6 +307,9 @@ pub struct KvPage {
     pub truncated: bool,
     #[serde(skip)]
     pub writable: bool,
+    /// A host-confirmed writable standalone route for typed create-only.
+    #[serde(skip)]
+    pub create_typed_keys: bool,
     #[serde(skip)]
     pub db_index: u32,
     #[serde(skip)]
@@ -568,6 +612,7 @@ pub enum KvTool {
         key: String,
         value: String,
     },
+    CreateTypedKey { key: String, initial: KvCreateKeyValue },
     RenameKey {
         key: String,
         target: String,

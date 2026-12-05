@@ -82,6 +82,7 @@ fn empty_scan_page_is_not_completion_and_repeated_keys_are_deduplicated() {
         first,
         Ok(KvReply::Page(KvPage {
             cursor: 24,
+            create_typed_keys: false,
             keys: vec![],
             truncated: true,
             writable: false,
@@ -109,6 +110,7 @@ fn empty_scan_page_is_not_completion_and_repeated_keys_are_deduplicated() {
         second,
         Ok(KvReply::Page(KvPage {
             cursor: 0,
+            create_typed_keys: false,
             keys: vec![key.clone(), key],
             truncated: false,
             writable: false,
