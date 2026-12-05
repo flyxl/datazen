@@ -4621,22 +4621,62 @@ fn new_profile_pool_default(engine: &str, settings: &serde_json::Value) -> Optio
     if !matches!(engine, "postgresql" | "mysql") {
         return None;
     }
-    stored_pool_default(settings)
+    stored_pool_default(settings).ok().flatten()
 }
 
-fn stored_pool_default(settings: &serde_json::Value) -> Option<u32> {
-    settings
-        .get("execution")
-        .and_then(|execution| execution.get("connectionPoolSize"))
-        .or_else(|| settings.get("connectionPoolSize"))
+fn seed_new_profile_pool_default(config: &mut datazen_driver_api::ConnectionConfig, data_dir: &Path) {
+    if !matches!(config.database_type.as_str(), "postgresql" | "mysql") {
+        return;
+    }
+    let file = crate::settings::FileSettingsRepository::open(&crate::settings::settings_path(data_dir));
+    if let Ok(document) = file.strict_document() {
+        if let Some(size) = new_profile_pool_default(&config.database_type, &document) {
+            config.max_pool_size = size;
+        }
+    }
+}
+
+fn stored_pool_default(settings: &serde_json::Value) -> Result<Option<u32>, &'static str> {
+    let document = settings.as_object().ok_or("Invalid settings document.")?;
+    stored_pool_default_from_map(document)
+}
+
+fn stored_pool_default_from_map(
+    document: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Option<u32>, &'static str> {
+    let nested = match document.get("execution") {
+        Some(execution) => execution.as_object().ok_or("Invalid execution settings.")?
+            .get("connectionPoolSize"),
+        None => None,
+    };
+    Ok(nested.or_else(|| document.get("connectionPoolSize"))
         .and_then(serde_json::Value::as_u64)
         .filter(|size| (1..=100).contains(size))
-        .map(|size| size as u32)
+        .map(|size| size as u32))
+}
+
+fn update_pool_default(
+    document: &mut serde_json::Map<String, serde_json::Value>, expected: u32, size: u32,
+) -> Result<(), &'static str> {
+    if !(1..=100).contains(&size) {
+        return Err("Enter a whole number from 1 to 100.");
+    }
+    if stored_pool_default_from_map(document)?.unwrap_or(10) != expected {
+        return Err("The connection pool default changed. Close this editor and reopen it.");
+    }
+    let target = if document.contains_key("execution") {
+        document.get_mut("execution").and_then(serde_json::Value::as_object_mut)
+            .ok_or("Invalid execution settings.")?
+    } else {
+        document
+    };
+    target.insert("connectionPoolSize".into(), serde_json::json!(size));
+    Ok(())
 }
 
 #[cfg(test)]
 mod new_profile_pool_default_tests {
-    use super::{connection_draft_record, new_profile_pool_default};
+    use super::{connection_draft_record, new_profile_pool_default, seed_new_profile_pool_default, stored_pool_default, update_pool_default};
     use datazen_ui_api::ConnectionDraft;
     use serde_json::json;
 
@@ -4653,6 +4693,60 @@ mod new_profile_pool_default_tests {
         for value in [json!(0), json!(101), json!(1.5), json!(-1), json!("7"), json!(true), json!(null)] {
             assert_eq!(new_profile_pool_default("postgresql", &json!({"connectionPoolSize": value})), None);
         }
+    }
+
+    #[test]
+    fn malformed_execution_never_becomes_an_editable_flat_default() {
+        for raw in [json!({"execution": false}), json!({"execution": null, "connectionPoolSize": 7})] {
+            assert_eq!(stored_pool_default(&raw), Err("Invalid execution settings."));
+            assert_eq!(new_profile_pool_default("mysql", &raw), None);
+            let mut doc = raw.as_object().unwrap().clone();
+            assert_eq!(update_pool_default(&mut doc, 10, 8), Err("Invalid execution settings."));
+            assert_eq!(&doc, raw.as_object().unwrap());
+        }
+    }
+
+    #[test]
+    fn latest_document_blocks_stale_saves_and_preserves_unowned_values() {
+        let mut doc = json!({"execution": {"connectionPoolSize": 8, "unrelated": true},
+                            "connectionPoolSize": 19, "other": "keep"}).as_object().unwrap().clone();
+        let before = doc.clone();
+        assert!(update_pool_default(&mut doc, 10, 12).is_err());
+        assert_eq!(doc, before);
+        assert!(update_pool_default(&mut doc, 8, 101).is_err());
+        assert_eq!(doc, before);
+        update_pool_default(&mut doc, 8, 12).unwrap();
+        assert_eq!(stored_pool_default(&serde_json::Value::Object(doc.clone())).unwrap(), Some(12));
+        assert_eq!(doc["connectionPoolSize"], json!(19));
+        assert_eq!(doc["execution"]["unrelated"], json!(true));
+        assert_eq!(doc["other"], json!("keep"));
+    }
+
+    #[test]
+    fn a_new_profile_samples_the_file_again_and_never_connects() {
+        let root = tempfile::tempdir().unwrap();
+        let path = crate::settings::settings_path(root.path());
+        let draft = ConnectionDraft {
+            engine: "postgresql".into(), address: "unreachable.invalid:5432".into(),
+            ..ConnectionDraft::default()
+        };
+        let make = || connection_draft_record(&draft, "new-config".into(), 30, false).unwrap();
+        let mut first = make();
+        seed_new_profile_pool_default(&mut first, root.path());
+        assert_eq!(first.max_pool_size, 10);
+        let changed = br#" { "execution": { "connectionPoolSize": 23, "preserve": true } } "#;
+        std::fs::write(&path, changed).unwrap();
+        let mut second = make();
+        seed_new_profile_pool_default(&mut second, root.path());
+        assert_eq!(second.max_pool_size, 23);
+        assert_eq!(first.max_pool_size, 10);
+        assert_eq!(std::fs::read(&path).unwrap().as_slice(), changed);
+        let malformed = br#" { "execution": "broken", "connectionPoolSize": 30 } "#;
+        std::fs::write(&path, malformed).unwrap();
+        let mut third = make();
+        seed_new_profile_pool_default(&mut third, root.path());
+        assert_eq!(third.max_pool_size, 10);
+        assert_eq!(std::fs::read(path).unwrap().as_slice(), malformed);
     }
 
     #[test]
@@ -4954,11 +5048,7 @@ impl LiveAdapter {
         }
         let mut config =
             connection_draft_record(draft, id, 30, self.connection_uses_file_path(engine))?;
-        if let Ok(settings) = self.settings_document.lock() {
-            if let Some(pool_size) = new_profile_pool_default(engine, &settings) {
-                config.max_pool_size = pool_size;
-            }
-        }
+        seed_new_profile_pool_default(&mut config, &self.data_dir);
         if let Some(redis) = redis {
             native_kv::apply_connection_options(&mut config, redis)?;
         }
@@ -7207,49 +7297,29 @@ impl DesktopAdapter for LiveAdapter {
         )
     }
 
-    fn read_native_new_profile_pool_default(&self) -> Result<u32, String> {
-        let cache = self.settings_document.lock()
+    fn read_native_new_profile_pool_default(&self) -> Result<Option<u32>, String> {
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let document = repository.strict_document()
             .map_err(|_| "Could not read the connection pool default.".to_owned())?;
-        Ok(stored_pool_default(&cache).unwrap_or(10))
+        Ok(Some(stored_pool_default(&document)?.unwrap_or(10)))
     }
 
     fn write_native_new_profile_pool_default(&mut self, expected: u32, size: u32) -> Result<(), String> {
         const FAILURE: &str = "Could not save the connection pool default.";
-        if !(1..=100).contains(&size) {
-            return Err("Enter a whole number from 1 to 100.".into());
-        }
         let repository = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(&self.data_dir),
         );
         let mut cache = self.settings_document.lock().map_err(|_| FAILURE.to_owned())?;
-        let mut stale = false;
+        let mut reason = FAILURE;
         let stored = repository.update_strict(|document| {
-            let current = document.get("execution")
-                .and_then(|execution| execution.get("connectionPoolSize"))
-                .or_else(|| document.get("connectionPoolSize"))
-                .and_then(serde_json::Value::as_u64)
-                .filter(|size| (1..=100).contains(size))
-                .unwrap_or(10);
-            if current != u64::from(expected) {
-                stale = true;
-                return Err(FAILURE);
-            }
-            let target = if document.contains_key("execution") {
-                document.get_mut("execution").and_then(serde_json::Value::as_object_mut)
-                    .ok_or(FAILURE)?
-            } else {
-                document
-            };
-            target.insert("connectionPoolSize".into(), serde_json::json!(size));
-            Ok(())
-        });
-        if stale {
-            if let Ok(current) = repository.strict_document() {
-                *cache = current;
-            }
-            return Err("The connection pool default changed. Close this editor and reopen it.".into());
-        }
-        *cache = stored.map_err(|_| FAILURE.to_owned())?;
+            update_pool_default(document, expected, size).map_err(|error| {
+                reason = error;
+                error
+            })
+        }).map_err(|_| reason.to_owned())?;
+        *cache = stored;
         Ok(())
     }
 

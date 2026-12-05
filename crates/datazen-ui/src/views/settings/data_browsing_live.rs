@@ -152,9 +152,18 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             },
         ));
     }
-    let pool_default = state.desktop.read_native_new_profile_pool_default().ok();
-    if let Some(size) = pool_default {
-        section = section.child(pool_default_row(state, size, &k));
+    let pool_default = &state.settings_content.pool_default_route;
+    match pool_default {
+        Ok(Some(size)) => section = section.child(pool_default_row(state, *size, &k)),
+        Err(_) => {
+            let unavailable = match state.builtin_language() {
+                BuiltinLanguage::English => "Connection pool default unavailable: saved settings could not be verified.",
+                BuiltinLanguage::SimplifiedChinese => "默认连接池大小不可用：无法验证已保存的设置。",
+            };
+            section = section.child(text(unavailable).key("settings-new-profile-pool-unavailable")
+                .role("status").font(k.ty.ui_compact).color(k.c.text_muted).wrap());
+        }
+        Ok(None) => {}
     }
     section = section.child(workflow_step_order_row(state, &k, &mut overlays));
     if state.settings_error.is_some() {
@@ -166,7 +175,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let unavailable = match state.builtin_language() {
         BuiltinLanguage::English => {
             let mut fields = vec!["time display"];
-            if pool_default.is_none() { fields.push("connection pool"); }
+            if matches!(pool_default, Ok(None)) { fields.push("connection pool"); }
             if row_count.is_none() { fields.push("row count mode"); }
             if default_sort.is_none() { fields.push("default sorting"); }
             if some_grid_unsupported { fields.push("some grid settings"); }
@@ -180,7 +189,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         }
         BuiltinLanguage::SimplifiedChinese => {
             let mut fields = vec!["时间显示"];
-            if pool_default.is_none() { fields.push("连接池"); }
+            if matches!(pool_default, Ok(None)) { fields.push("连接池"); }
             if row_count.is_none() { fields.push("行数统计"); }
             if default_sort.is_none() { fields.push("默认排序"); }
             if some_grid_unsupported { fields.push("部分表格设置"); }
@@ -721,7 +730,12 @@ fn pool_default_row(state: &AppState, size: u32, k: &Kit) -> El {
             if !data_browsing_route(state) || state.settings_content.open_select.is_some() {
                 return;
             }
-            let Ok(current) = state.desktop.read_native_new_profile_pool_default() else { return; };
+            let fresh = state.desktop.read_native_new_profile_pool_default();
+            let Ok(Some(current)) = fresh else {
+                state.settings_content.pool_default_route = fresh;
+                return;
+            };
+            state.settings_content.pool_default_route = Ok(Some(current));
             state.settings_content.pool_size_edit = TextEdit::new(current.to_string());
             state.settings_content.pool_default_at_open = Some(current);
             state.settings_content.open_select = Some(SettingsSelect::NativeNewProfilePoolDefault);
@@ -735,6 +749,10 @@ fn pool_default_row(state: &AppState, size: u32, k: &Kit) -> El {
 fn dismiss_custom_rows(state: &mut AppState, tx: &mut Tx) {
     if let Some(field) = CustomRows::open(state) {
         state.settings_content.close_select();
+        if matches!(field, CustomRows::Pool) {
+            state.settings_content.pool_default_route = state.desktop.read_native_new_profile_pool_default();
+            if !matches!(state.settings_content.pool_default_route, Ok(Some(_))) { return; }
+        }
         tx.focus(field.trigger(), tx.focus_visible());
     }
 }
