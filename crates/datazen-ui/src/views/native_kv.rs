@@ -20,6 +20,8 @@ use rune::{
 use crate::state_def::AppState;
 use crate::ui::field::TextField;
 
+#[path = "native_kv_typed_create.rs"]
+mod typed_create;
 #[path = "native_kv_overview_recent.rs"]
 mod overview_recent;
 #[path = "native_kv_console_transcript.rs"]
@@ -146,6 +148,7 @@ struct DatabaseTab {
 }
 
 pub(crate) struct DatabasePane {
+    create_typed_keys: bool,
     db_index: Option<u32>,
     filter: TextEdit,
     pattern: String,
@@ -181,6 +184,7 @@ pub(crate) struct DatabasePane {
 impl DatabasePane {
     fn new(db_index: Option<u32>) -> Self {
         Self {
+            create_typed_keys: false,
             db_index,
             filter: TextEdit::new(""),
             pattern: "*".into(),
@@ -215,6 +219,7 @@ impl DatabasePane {
     }
 
     fn receive_page(&mut self, page: datazen_ui_api::native_kv::KvPage) {
+        self.create_typed_keys = page.writable && page.create_typed_keys;
         self.started = true;
         self.db_index = Some(page.db_index);
         self.cursor = page.cursor;
@@ -277,6 +282,7 @@ pub(crate) struct KvWorkbench {
     string_search: string_search::Search,
     string_search_reconnect: bool,
     picker_sequence: u64,
+    typed_create: typed_create::State,
     pending_picker: Option<DatabasePicker>,
     cluster: bool,
     databases: Vec<u32>,
@@ -339,6 +345,7 @@ impl KvWorkbench {
             string_search: string_search::Search::default(),
             string_search_reconnect: false,
             picker_sequence: 0,
+            typed_create: Default::default(),
             pending_picker: None,
             cluster: false,
             databases: Vec::new(),
@@ -426,6 +433,7 @@ impl KvWorkbench {
     }
 
     fn retire_database_picker(&mut self) {
+        self.typed_create = Default::default();
         self.pending_picker = None;
         self.groups.cancel();
         self.tool_view_epoch = self.tool_view_epoch.wrapping_add(1);
@@ -851,6 +859,13 @@ impl KvWorkbench {
             }
             KvReadKind::Tool(op) if self.tools.request == Some(request.request_id) => {
                 self.tools.request = None;
+                if matches!(op, KvTool::CreateTypedKey { .. }) {
+                    if self.typed_create.finish(&result) {
+                        self.reset_scan();
+                        return self.next_page();
+                    }
+                    return None;
+                }
                 let refresh = result.is_ok()
                     && matches!(
                         op,
@@ -1269,14 +1284,20 @@ impl AppState {
 
     pub(crate) fn receive_kv(&mut self, request: KvRead, result: Result<KvReply, String>) {
         use datazen_ui_api::native_kv::{KvReadKind, KvTool};
-        let affects_counts = result.is_ok()
-            && self.desktop_connection.as_ref() == Some(&request.connection_id)
-            && self.navigator_value_search_session_generation == Some(request.session_generation)
-            && matches!(request.kind, KvReadKind::Tool(
+        let typed_create_succeeded = matches!(&result, Ok(KvReply::CreatedTypedKey(
+            datazen_ui_api::native_kv::KvCreateKeyOutcome::Created
+        ))) && self.native_kv.as_ref().is_some_and(|vm| {
+            vm.tab_owner() == (request.connection_id.as_str(), request.session_generation)
+                && vm.pane.db_index == request.db_index && vm.tools.request == Some(request.request_id)
+        }) && matches!(&request.kind, KvReadKind::Tool(KvTool::CreateTypedKey { .. }));
+        let affects_counts = (typed_create_succeeded || result.is_ok()
+            && matches!(&request.kind, KvReadKind::Tool(
                 KvTool::Import { .. } | KvTool::CreateString { .. } | KvTool::RenameKey { .. }
                 | KvTool::DeleteKey { .. } | KvTool::DeleteMarked { .. }
                 | KvTool::Console(_) | KvTool::ConsoleBatch(_)
-            ));
+            )))
+            && self.desktop_connection.as_ref() == Some(&request.connection_id)
+            && self.navigator_value_search_session_generation == Some(request.session_generation);
         if affects_counts {
             crate::views::navigator::native_objects::refresh_counts(self);
         }
@@ -1404,6 +1425,7 @@ mod overview_tests {
         assert!(vm.next_overview().is_none());
         let old = vm.receive(scan, Ok(KvReply::Page(KvPage {
             cursor: 0,
+            create_typed_keys: false,
             keys: vec![],
             truncated: false,
             writable: false,
@@ -1458,6 +1480,7 @@ mod database_tab_tests {
     fn page(db: u32) -> Result<KvReply, String> {
         Ok(KvReply::Page(KvPage {
             cursor: 0,
+            create_typed_keys: false,
             keys: vec![],
             truncated: false,
             writable: true,
@@ -1726,6 +1749,7 @@ mod database_status_tests {
         let scan = vm.next_page().unwrap();
         vm.receive(scan, Ok(KvReply::Page(datazen_ui_api::native_kv::KvPage {
             cursor: 7,
+            create_typed_keys: false,
             keys: vec![KvKey { key: "db0-key".into(), key_type: "string".into(), ttl: -1 }],
             truncated: false,
             writable: false,
