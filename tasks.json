@@ -65,6 +65,24 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-02edf34-r05-new-connection-host-ssh-labels-light-scoped": {
+      "exactTask": "R05",
+      "statusScope": "linux_native_light_scoped_actual_desktop",
+      "candidateProductCommit": "02edf34fcff1cb216af078cc0094f56a0f06ddb1",
+      "linuxStockELFSHA256": "fcc17c500086c8cfff736e52bb4e9c99ff796652aa3b9a7e91a97529c2f72de0",
+      "environment": "Cloud Linux 默认 Basic，浅色 960，实际桌面窗口，隔离合成数据。",
+      "verification": "英语及简中实际新建表单验证 Host、SSH 关闭/开启（仅当前草稿表单）和 SQLite 名称/路径，取消无写入。此前同源 b25233e 验证了真实新建、保存重启、无效路径及焦点。",
+      "scope": "缺已有连接的实际编辑入口；未做 React 同状态运行对比，也未验其他驱动。"
+    },
+    "linux-02edf34-r04-safe-mode-and-share-result-message-light-scoped": {
+      "exactTask": "R04",
+      "statusScope": "linux_native_light_scoped_actual_desktop",
+      "candidateProductCommit": "02edf34fcff1cb216af078cc0094f56a0f06ddb1",
+      "linuxStockELFSHA256": "fcc17c500086c8cfff736e52bb4e9c99ff796652aa3b9a7e91a97529c2f72de0",
+      "environment": "Cloud Linux 默认 Basic，浅色 960，实际桌面窗口，隔离合成数据。",
+      "verification": "实际编辑器 Ctrl+Enter 与工具栏 Run 均触发已明确识别的 Safe Mode 拒绝提示；按键与关闭后焦点、历史及文件无变化。此前同源 b25233e 在 960/1440 验证了 Share 选择器错误提示及 Escape/OK。",
+      "scope": "不证明内部派发或单测；缺系统选择器选取真实文件成功场景，应用数据入口未接，Query 其余结果状态待验。"
+    },
     "linux-b25233e-query-toolbar-history-scope-wrap-clear-feedback-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_query_toolbar_scope_wrap_and_clear_feedback_only",
@@ -13611,7 +13629,9 @@
       "scope": "required",
       "light": "unverified",
       "dark": "after_light",
-      "evidence": [],
+      "evidence": [
+        "linux-02edf34-r04-safe-mode-and-share-result-message-light-scoped"
+      ],
       "notes": "One reusable informational success/error panel; not one per status",
       "workstream": {
         "claim": {
@@ -13639,6 +13659,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-02edf34-r05-new-connection-host-ssh-labels-light-scoped",
         "stock-four-wiring-6225562-published"
       ],
       "notes": "Create/edit variants once; onboarding has its own separate page form 历史发布版已实际打开新建连接对话框并搜索驱动；编辑、校验、提交、取消焦点与同状态布局仍未验收。",
