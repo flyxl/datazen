@@ -89,8 +89,21 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     t("query.historyScopeFallbackHint").to_owned(),
                 ));
             }
+            let with_truncation_notice = |panel: El| {
+                let shown = history.entries.len();
+                if history.total > shown as u64 {
+                    panel.child(notice(
+                        "query-history-truncated",
+                        t("query.historyShowingOf")
+                            .replace("{shown}", &shown.to_string())
+                            .replace("{total}", &history.total.to_string()),
+                    ))
+                } else {
+                    panel
+                }
+            };
             if sections.iter().all(|section| section.items.is_empty()) {
-                return panel.child(notice(
+                return with_truncation_notice(panel).child(notice(
                     "query-no-history-match",
                     t("query.noHistoryMatch").to_owned(),
                 ));
@@ -200,17 +213,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 }
                 list = list.child(group);
             }
-            let panel = if history.total > history.entries.len() as u64 {
-                panel.child(notice(
-                    "query-history-truncated",
-                    t("query.historyShowingOf")
-                        .replace("{shown}", &history.entries.len().to_string())
-                        .replace("{total}", &history.total.to_string()),
-                ))
-            } else {
-                panel
-            };
-            panel.child(list)
+            with_truncation_notice(panel).child(list)
         }
         _ => panel.child(notice(
             "query-history-empty",
@@ -256,6 +259,76 @@ mod tests {
     use super::*;
     use datazen_ui_api::{QueryHistoryRecord, QueryHistorySnapshot, WorkspaceApi};
     use rune::PointerPress;
+
+    #[test]
+    fn no_match_retains_the_loaded_snapshot_truncation_notice() {
+        let mut state = AppState::default();
+        state.active = crate::types::Section::Workspace;
+        state.workspace.connect("local").unwrap();
+        state.desktop_connection = Some("history-owner".into());
+        state.open_query_tab("Query").unwrap();
+        state.select_query_sidebar(crate::types::QuerySidebarPanel::History);
+        let record = ToolbarQueryHistoryEntry {
+            record: QueryHistoryRecord {
+                id: "actual-loaded-row".into(),
+                database: None,
+                executed_at: "2026-01-01T00:00:00Z".into(),
+                sql: "SELECT 1".into(),
+                success: true,
+                error_message: None,
+            },
+            execution_time_ms: 5,
+            rows_affected: Some(1),
+        };
+        state.query_history.search = rune::TextEdit::new("absent statement");
+        state.query_history.pending = false;
+        state.query_history.result = Some(Ok(QueryHistorySnapshot {
+            current_database: None, entries: vec![record.clone()], total: 80,
+        }));
+
+        let mut rt = rune::Runtime::new(state, crate::view, (960.0, 640.0),
+            rune::Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        assert!(rt.find("query-no-history-match").is_some());
+        assert!(rt.find("query-history-truncated").is_some());
+        assert!(rt.find("query-history-list").is_none());
+
+        rt.update(|state, _| {
+            state.query_history.result.as_mut().unwrap().as_mut().unwrap().total = 1;
+        });
+        rt.frame(0.0);
+        assert!(rt.find("query-no-history-match").is_some());
+        assert!(rt.find("query-history-truncated").is_none());
+
+        rt.update(|state, _| {
+            let retired = state.query_history.generation;
+            state.query_history.reset();
+            state.query_history.pending = true;
+            state.query_history.deliver(retired, Ok(QueryHistorySnapshot {
+                current_database: None, entries: vec![record], total: 80,
+            }));
+        });
+        rt.frame(0.0);
+        assert!(rt.find("query-history-loading").is_some());
+        assert!(rt.find("query-history-truncated").is_none());
+
+        rt.update(|state, _| {
+            state.query_history.pending = false;
+            state.query_history.result = Some(Err("synthetic read failure".into()));
+        });
+        rt.frame(0.0);
+        assert!(rt.find("query-history-error").is_some());
+        assert!(rt.find("query-history-truncated").is_none());
+
+        rt.update(|state, _| {
+            state.query_history.result = Some(Ok(QueryHistorySnapshot {
+                current_database: None, entries: Vec::new(), total: 0,
+            }));
+        });
+        rt.frame(0.0);
+        assert!(rt.find("query-history-empty").is_some());
+        assert!(rt.find("query-history-truncated").is_none());
+    }
 
     #[test]
     fn metadata_preserves_reported_zero_and_omits_unknown_and_unexpected_timestamp() {
