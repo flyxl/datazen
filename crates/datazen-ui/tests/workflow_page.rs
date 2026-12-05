@@ -2727,11 +2727,14 @@ fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
     first.saved_id = Some("A".into());
     let mut second = first.clone();
     second.saved_id = Some("B".into());
-    rt.state.workflow_list = vec![first, second];
+    rt.update(|state, _| state.workflow_list = vec![first, second]);
     rt.frame(0.0);
 
-    assert!(rt.find("saved-workflow-context-41-trigger").is_some());
-    assert!(rt.find("saved-workflow-context-42-trigger").is_some());
+    for expected in ["saved-workflow-context-41-trigger", "saved-workflow-context-42-trigger"] {
+        assert!(rt.find(expected).is_some(), "missing {expected}; mounted workflow keys: {:?}",
+            rt.elements().into_iter().filter(|node| !node.exiting).filter_map(|node| node.key)
+                .filter(|key| key.contains("workflow")).collect::<Vec<_>>());
+    }
     let a = "saved-workflow-41-delete";
     let b = "saved-workflow-42-delete";
     let a_before = rt.find(a).expect("first saved row");
@@ -2746,8 +2749,10 @@ fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
     }
     assert!(element(&rt, a).focused);
 
-    rt.state.workflow_list.swap(0, 1);
+    rt.update(|state, _| state.workflow_list.swap(0, 1));
     rt.frame(0.0);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
     assert!(rt.find(a).unwrap().1 > rt.find(b).unwrap().1);
     assert!(element(&rt, a).focused, "focus must follow the saved ID");
     assert!(!element(&rt, b).focused);
