@@ -156,7 +156,7 @@ impl Scan<'_> {
         let stamp = Stamp::of(&before);
         for entry in Dir::read_from(dir).map_err(|_| ReadError::Unavailable)? {
             let entry = entry.map_err(|_| ReadError::Unavailable)?;
-            let name = entry.file_name().to_str().ok_or(ReadError::Invalid)?;
+            let name = entry.file_name().to_str().map_err(|_| ReadError::Invalid)?;
             if name == "." || name == ".." { continue; }
             self.entries = self.entries.checked_sub(1).ok_or(ReadError::Bounds)?;
             if name.starts_with('.') { continue; } // Includes the trash.
