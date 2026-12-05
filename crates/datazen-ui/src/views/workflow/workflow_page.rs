@@ -2568,6 +2568,7 @@ fn step_table(step: &StepExecutionResult, statement: &StatementResult, k: &Kit) 
     let mut head = row()
         .key("workflow-step-table-head")
         .w_full().h(40.0).shrink().items_center()
+        .sticky_top(0.0)
         .fill(k.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(index_cell("#".to_owned(), "workflow-step-table-index-header".to_owned(), 40.0));
