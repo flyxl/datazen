@@ -77,6 +77,8 @@ impl AppState {
             self.retire_snippet_delete_confirmation();
         }
         self.active = section;
+        #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+        self.sync_general_locale_entry();
         if section == Section::Connections
             || (section == Section::Tools && self.desktop.supports_native_transfer())
         {
@@ -153,6 +155,8 @@ impl AppState {
             self.installed_language_packs =
                 Some(self.desktop.read_native_installed_language_packs());
         }
+        #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
+        self.sync_general_locale_entry();
     }
 
     /// Reveal the previous mode without re-running the rail's explicit entry

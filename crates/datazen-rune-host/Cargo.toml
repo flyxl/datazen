@@ -16,6 +16,8 @@ path = "src/main.rs"
 [features]
 default = ["native-sql-formatter"]
 native-query-soft-wrap = ["datazen-ui/native-query-soft-wrap"]
+# Linux verification only; intentionally distinct from the startup snapshot witness.
+native-settings-locale-entry-witness = ["datazen-ui/native-settings-locale-entry-witness"]
 redis-e2e-fixture = ["datazen-driver-redis/e2e-fixture"]
 native-query-regex = ["dep:datazen-regex-worker", "dep:crossbeam-queue"]
 native-sql-formatter = ["dep:crossbeam-queue", "dep:datazen-sql-formatter"]

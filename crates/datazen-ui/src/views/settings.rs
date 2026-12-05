@@ -226,14 +226,24 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
         }
     }
     if active == "general" {
-        #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))]
+        #[cfg(all(
+            target_os = "linux",
+            feature = "native-settings-locale-render-witness",
+            not(feature = "native-settings-locale-entry-witness")
+        ))]
         let active_pack = state.desktop.native_active_custom_language();
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))]
         let shell = {
+            #[cfg(not(feature = "native-settings-locale-entry-witness"))]
+            let (builtin, active) = (state.builtin_language(), active_pack.as_deref());
+            #[cfg(feature = "native-settings-locale-entry-witness")]
+            let (builtin, active) = state.general_locale_entry.cached.as_ref()
+                .map(|delivery| (delivery.builtin, delivery.custom.as_deref()))
+                .unwrap_or_else(|| (state.builtin_language(), None));
             let witness = view_locale::ViewLocale {
-                builtin: state.builtin_language(),
+                builtin,
                 verified: view_locale::match_catalog_entry(
-                    active_pack.as_deref(),
+                    active,
                     state.installed_language_packs.as_ref(),
                 ),
             };
