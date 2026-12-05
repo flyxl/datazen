@@ -68,6 +68,9 @@ impl AppState {
     }
 
     pub(crate) fn request_running_query_stop(&mut self, generation: u32, close_after: bool) {
+        if self.native_query.as_ref().is_some_and(|query| query.generation == generation) {
+            self.retire_query_read_only_flight();
+        }
         let Some(query) = self
             .native_query
             .as_mut()

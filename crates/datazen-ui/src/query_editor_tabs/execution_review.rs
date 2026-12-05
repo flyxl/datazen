@@ -2,7 +2,7 @@
 //! for read-only/Safe Mode and validates the same attachment at admission.
 use std::rc::Rc;
 
-use datazen_ui_api::{assess_classified_execution_risk, classify_risk, ExecutionRiskMode, HardBlockReason, SqlRiskClassification, SqlRiskFindingType};
+use datazen_ui_api::{assess_classified_execution_risk, classify_risk, ExecutionRiskMode, HardBlockReason, NativeQueryBlockReason, SqlRiskClassification, SqlRiskFindingType};
 use rune::{col, icon, row, text, El, Tx};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize};
 
@@ -19,6 +19,7 @@ const SAFE_NOTICE_OK: &str = "query-safe-mode-result-message-ok";
 const SAFE_NOTICE_X: &str = "query-safe-mode-result-message-close";
 const SAFE_NOTICE_COPY: &str = "query-safe-mode-result-message-copy";
 const SAFE_NOTICE_TEXT: &str = "query.editor.executionConfirm.blockedSafeMode";
+const READ_ONLY_NOTICE_TEXT: &str = "query.editor.executionConfirm.blockedReadOnly";
 
 const SQLITE_TRANSACTION_NOTICE: &str =
     "Transaction-control SQL is unavailable in this SQLite editor because it cannot guarantee the same database session across runs.";
@@ -156,6 +157,12 @@ struct SafeNotice {
     selection: Selection,
     opener: Opener,
     copied_until: Option<f64>,
+    read_only: bool,
+}
+
+struct ReadOnlyFlight {
+    notice: SafeNotice,
+    delivered: bool,
 }
 
 impl From<Pending> for SafeNotice {
@@ -164,12 +171,22 @@ impl From<Pending> for SafeNotice {
             viewport: p.viewport, owner: p.owner, editor_tab: p.editor_tab,
             generation: p.generation, editor_identity: p.editor_identity,
             revision: p.revision, selection: p.selection, opener: p.opener,
-            copied_until: None,
+            copied_until: None, read_only: false,
         }
     }
 }
 
 impl SafeNotice {
+    fn text_key(&self) -> &'static str {
+        if self.read_only { READ_ONLY_NOTICE_TEXT } else { SAFE_NOTICE_TEXT }
+    }
+
+    fn document_matches(&self, s: &AppState) -> bool {
+        Rc::ptr_eq(s.sql.query_document_stamp().0, &self.editor_identity)
+            && s.sql.query_document_stamp().1 == self.revision
+            && s.sql.selection() == &self.selection
+            && s.sql.composition().is_none()
+    }
     fn same_focus_owner(&self, s: &AppState) -> bool {
         self.viewport.owns_current_query(s)
             && !s.database_row_er_foreground()
@@ -197,6 +214,7 @@ fn safe_notice_controls_focused(tx: &Tx) -> bool {
 pub(super) struct Review {
     pending: Option<(Rc<()>, Pending)>,
     safe_notice: Option<(Rc<()>, SafeNotice)>,
+    read_only_flight: Option<ReadOnlyFlight>,
     focus: bool,
     epoch: u64,
 }
@@ -205,6 +223,7 @@ impl Review {
     pub(super) fn clear(&mut self) {
         self.pending = None;
         self.safe_notice = None;
+        self.read_only_flight = None;
         self.focus = false;
     }
 
@@ -316,7 +335,7 @@ impl AppState {
                 self.query_editor_tabs.execution_review.arm_safe_notice(p);
             }
             Disposition::Block => self.query_action_notice("Safe Mode blocked this statement or its execution risk could not be verified."),
-            Disposition::Issue => self.issue_prepared_query(editor_tab, p.sql, Some(p.owner)),
+            Disposition::Issue => self.issue_prepared_query(editor_tab, p.sql, Some(p.owner), p.opener),
             Disposition::Review => {
                 // Preserve a proven outer separator only for this review.
                 // The ordinary safe Issue path keeps its existing payload.
@@ -336,6 +355,93 @@ impl AppState {
                 self.query_editor_tabs.execution_review.arm(p);
             }
         }
+    }
+
+    // The receipt follows a single accepted owned Run, not the parked result
+    // slot or the running query (which terminal delivery may already clear).
+    pub(crate) fn arm_query_read_only_flight(
+        &mut self, editor_tab: u32, generation: u32, owner: AskOwner, opener: Opener,
+    ) {
+        if !matches!(opener, Opener::Toolbar | Opener::Editor)
+            || owner.attachment.engine != "sqlite"
+            || self.query_ask_owner().as_ref() != Some(&owner)
+            || !self.tabs.selected().is_some_and(|tab| tab.id == editor_tab)
+            || self.database_row_er_foreground() || self.sql.composition().is_some()
+        {
+            return;
+        }
+        let Some(viewport) = self.query_editor_viewport() else { return; };
+        let (identity, revision) = self.sql.query_document_stamp();
+        let notice = SafeNotice {
+            viewport, owner, editor_tab, generation, editor_identity: Rc::clone(identity),
+            revision, selection: self.sql.selection().clone(), opener, copied_until: None,
+            read_only: true,
+        };
+        self.query_editor_tabs.execution_review.read_only_flight =
+            Some(ReadOnlyFlight { notice, delivered: false });
+    }
+
+    pub(crate) fn retire_query_read_only_flight(&mut self) {
+        self.query_editor_tabs.execution_review.read_only_flight = None;
+    }
+
+    pub(crate) fn stage_query_read_only_receipt(
+        &mut self, generation: u32, reason: Option<NativeQueryBlockReason>,
+    ) {
+        let Some(flight) = self.query_editor_tabs.execution_review.read_only_flight.as_mut()
+            .filter(|flight| flight.notice.generation == generation && !flight.delivered)
+        else { return; };
+        let accepted = matches!(reason, Some(NativeQueryBlockReason::ReadOnly { editor_tab, target, attachment })
+            if editor_tab == flight.notice.editor_tab
+                && target == flight.notice.owner.target
+                && attachment == flight.notice.owner.attachment);
+        if accepted {
+            flight.delivered = true;
+        } else {
+            self.retire_query_read_only_flight();
+        }
+    }
+
+    pub(crate) fn settle_query_read_only_notice(&mut self, tx: &mut Tx) -> bool {
+        let Some(flight) = self.query_editor_tabs.execution_review.read_only_flight.as_ref() else {
+            return false;
+        };
+        let same_owner = flight.notice.same_focus_owner(self)
+            && self.query_generation == flight.notice.generation && flight.notice.document_matches(self);
+        let is_delivered = flight.delivered;
+        if !same_owner {
+            self.retire_query_read_only_flight();
+            return false;
+        }
+        if !is_delivered { return false; }
+        let Some(flight) = self.query_editor_tabs.execution_review.read_only_flight.take() else {
+            return false;
+        };
+        let expected_focus = match flight.notice.opener {
+            Opener::Toolbar => execution_ask::RUN_KEY,
+            Opener::Editor => "sql-editor-scroll",
+            Opener::Results(_) => return false,
+        };
+        if tx.focused() != Some(expected_focus)
+            || !flight.notice.owns(self)
+            || crate::app::workspace_fallback_keys_blocked(self)
+            || self.query_review_pending()
+            || self.running_close_request.is_some()
+            || self.connection_dialog_open || self.import_dialog_open || self.connection_rename.is_some()
+            || self.toolbar_history_clear_dialog().is_some()
+            || self.query_database_picker_tab.is_some() || self.query_export_dialog.is_some()
+            || self.native_object_search_is_current() || self.navigator_value_search_is_current()
+            || crate::views::native_table_import::active(self)
+            || self.ai_write_proposal.current().is_some()
+            || self.sql.has_completion()
+        {
+            return false;
+        }
+        let review = &mut self.query_editor_tabs.execution_review;
+        review.epoch = review.epoch.wrapping_add(1);
+        review.safe_notice = Some((Rc::new(()), flight.notice));
+        tx.focus(SAFE_NOTICE_OK, false);
+        true
     }
 
     pub(crate) fn focus_new_query_review(&mut self, tx: &mut Tx) {
@@ -381,7 +487,7 @@ impl AppState {
     fn copy_safe_notice(&mut self, tx: &mut Tx, token: &Rc<()>) {
         let Some((current, notice)) = self.query_editor_tabs.execution_review.safe_notice.as_ref() else { return; };
         if !Rc::ptr_eq(current, token) || !notice.owns(self) { return; }
-        tx.copy(t(SAFE_NOTICE_TEXT).to_owned());
+        tx.copy(t(notice.text_key()).to_owned());
         let until = tx.clock() + 1.5;
         let (_, notice) = self.query_editor_tabs.execution_review.safe_notice.as_mut().unwrap();
         notice.copied_until = Some(until);
@@ -423,7 +529,7 @@ impl AppState {
             self.query_action_notice("Query safety settings changed. Run again to review this statement.");
             return;
         }
-        self.issue_prepared_query(p.editor_tab, p.sql, Some(p.owner));
+        self.issue_prepared_query(p.editor_tab, p.sql, Some(p.owner), p.opener);
     }
 }
 
@@ -495,7 +601,7 @@ fn mount_safe_notice(token: &Rc<()>, notice: &SafeNotice, epoch: u64, dark: bool
         .open(true).open_epoch(epoch).width(384.0).fit().body_max_height(240.0)
         .child(row().w_full().min_w(0.0).gap(12.0)
             .child(icon(&crate::icons::ICON_CIRCLE_ALERT, 20.0).color(k.c.danger.fg).a11y_hidden())
-            .child(text(t(SAFE_NOTICE_TEXT)).key("query-safe-mode-result-message-text")
+            .child(text(t(notice.text_key())).key("query-safe-mode-result-message-text")
                 .font(k.ty.text_small).color(k.c.text_base).min_w(0.0).grow(1.0).wrap_anywhere()))
         .footer(row().w_full().justify_between().gap(8.0)
             .child(crate::ui::dialog::focused_enter(copy_button, SAFE_NOTICE_COPY.to_owned(), copy))
@@ -1001,6 +1107,64 @@ mod tests {
         assert!(!s.query_review_pending());
         assert!(calls.borrow().is_empty());
     }
+    #[test]
+    fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
+        let policy = Rc::new(Cell::new((false, false)));
+        let (mut s, calls, _, _, tab) = fixture_with_largest_policy(Some(policy));
+        s.run_query();
+        assert_eq!(calls.borrow().len(), 1);
+        let generation = s.query_generation;
+        let AskOwner { target, attachment } = s.query_ask_owner().unwrap();
+        let reason = || NativeQueryBlockReason::ReadOnly {
+            editor_tab: tab, target: target.clone(), attachment: attachment.clone(),
+        };
+        s.deliver_host_job(datazen_ui_api::AdapterDelivery::QueryTerminal { generation });
+        assert!(s.native_query.is_none());
+        s.stage_query_read_only_receipt(generation.wrapping_sub(1), Some(reason()));
+        assert!(!s.query_editor_tabs.execution_review.read_only_flight.as_ref().unwrap().delivered);
+        s.deliver_host_job(datazen_ui_api::AdapterDelivery::QueryPage {
+            generation,
+            page: Err("the statement failed: SqlError".into()),
+            execution_stats: None,
+            artifact: None,
+            native_block_reason: Some(reason()),
+        });
+        assert!(s.query_loading.is_none());
+        let flight = s.query_editor_tabs.execution_review.read_only_flight.as_ref().unwrap();
+        assert!(flight.delivered && flight.notice.owns(&s));
+        assert_eq!(flight.notice.text_key(), READ_ONLY_NOTICE_TEXT);
+        assert!(s.query_result_tabs.iter().any(|row| row.generation == Some(generation)
+            && row.error_key == Some("query.nativeStatementRejected")));
+
+        // A different focused context burns the single opportunity; another
+        // result with the same generation cannot steal focus later.
+        assert!(!s.settle_query_read_only_notice(&mut Tx::default()));
+        s.stage_query_read_only_receipt(generation, Some(reason()));
+        assert!(s.query_editor_tabs.execution_review.read_only_flight.is_none());
+        assert!(!s.query_safety_notice_active());
+    }
+
+    #[test]
+    fn foreign_read_only_receipt_and_same_tab_route_reentry_fail_closed() {
+        let policy = Rc::new(Cell::new((false, false)));
+        let (mut s, _, _, _, tab) = fixture_with_largest_policy(Some(policy.clone()));
+        s.run_query();
+        let generation = s.query_generation;
+        let AskOwner { target, mut attachment } = s.query_ask_owner().unwrap();
+        attachment.generation += 1;
+        s.stage_query_read_only_receipt(generation, Some(NativeQueryBlockReason::ReadOnly {
+            editor_tab: tab, target, attachment,
+        }));
+        assert!(s.query_editor_tabs.execution_review.read_only_flight.is_none());
+
+        let (mut s, _, _, _, _) = fixture_with_largest_policy(Some(policy));
+        s.run_query();
+        assert!(s.query_editor_tabs.execution_review.read_only_flight.is_some());
+        s.select(crate::types::Section::Connections);
+        s.select(crate::types::Section::Workspace);
+        assert!(s.query_editor_tabs.execution_review.read_only_flight.is_none());
+    }
+
     #[test]
     fn exact_safe_mode_refusal_only_arms_one_owner_bound_informational_notice() {
         assert!(evaluate(UNSAFE, Some(true), Some(false)).1.proven_safe_mode_block);

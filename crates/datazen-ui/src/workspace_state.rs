@@ -756,6 +756,7 @@ impl AppState {
     /// Bump and return the next query generation. Every run and every cancel
     /// starts one.
     pub fn next_query_generation(&mut self) -> u32 {
+        self.retire_query_read_only_flight();
         self.query_generation += 1;
         self.query_generation
     }
@@ -1176,12 +1177,14 @@ impl AppState {
             // Issue exactly these verified bytes or hold them for a one-use review.
             self.prepare_sqlite_query_review(editor_tab, sql, owner, opener);
         } else {
-            self.issue_prepared_query(editor_tab, sql, ask_owner);
+            self.issue_prepared_query(editor_tab, sql, ask_owner, opener);
         }
     }
 
     pub(crate) fn issue_prepared_query(&mut self, editor_tab: u32, sql: String,
-        ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>) {
+        ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>,
+        opener: crate::query_editor_tabs::execution_ask::Opener,
+    ) {
         let canonical_only = ask_owner.is_some();
         let native = self.desktop.supports_native_query_stop();
         let previous_selected = self.selected_query_result;
@@ -1204,6 +1207,7 @@ impl AppState {
         // delivery lands (dropped when its generation went stale, as in Q5).
         self.query_database_picker_tab = None;
         let target = self.query_database_target();
+        let notice_owner = ask_owner.clone();
         let started = if let Some(owner) = ask_owner {
             self.desktop.begin_owned_native_query(editor_tab, generation, sql.clone(), owner.target, Some(owner.attachment), false)
         } else if let Some(target) = target.as_ref() {
@@ -1219,6 +1223,9 @@ impl AppState {
             self.query_loading = Some(generation);
             self.bind_query_result_delivery(generation);
             if native {
+                if let Some(owner) = notice_owner {
+                    self.arm_query_read_only_flight(editor_tab, generation, owner, opener);
+                }
                 if let Some(tab) = self.tabs.selected() {
                     self.native_query = Some(crate::native_query_close::NativeQuery::new(
                         generation, tab.id, sql,
@@ -2024,11 +2031,14 @@ impl AppState {
                 page,
                 execution_stats,
                 artifact,
+                native_block_reason,
             } => {
                 self.finish_running_query(generation, false);
                 if self.query_loading == Some(generation) {
                     self.query_loading = None;
                 }
+                // Never stage the modal inside generic parked-result dispatch.
+                self.stage_query_read_only_receipt(generation, if page.is_err() { native_block_reason } else { None });
                 self.deliver_to_query_editor(generation, |state| match page {
                     Ok(page) => {
                         state.deliver_query_result_with_stats(generation, page, execution_stats);
