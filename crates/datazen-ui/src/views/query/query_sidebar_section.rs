@@ -123,14 +123,14 @@ impl SidebarSectionVm {
     /// React's `scopedSections` + `filteredCount`, including case-insensitive
     /// SQL search within the active scope.
     pub fn sections(&self, groups: &[HistoryGroup]) -> Vec<HistorySection> {
-        let query = self.history_search.text.trim().to_ascii_lowercase();
+        let query = self.history_search.text.trim().to_lowercase();
         let filter = |items: &[HistoryEntryVm]| -> Vec<HistoryEntryVm> {
             if query.is_empty() {
                 items.to_vec()
             } else {
                 items
                     .iter()
-                    .filter(|entry| entry.sql.to_ascii_lowercase().contains(&query))
+                    .filter(|entry| entry.sql.to_lowercase().contains(&query))
                     .cloned()
                     .collect()
             }
@@ -372,4 +372,52 @@ fn build_header_menu<S: 'static>(
     )))
     .on_close(menu_emit(on_action, QuerySidebarAction::CloseMenu));
     let _ = menu.build(kit(dark), layer);
+}
+
+#[cfg(test)]
+mod history_unicode_search_tests {
+    use super::*;
+
+    #[test]
+    fn unicode_matching_preserves_original_statement_and_scope() {
+        let sql = "  SELECT 'Über-ΔΟΚΙΜΉ' AS Title;  ";
+        let matching = HistoryEntryVm {
+            id: "main-match".into(),
+            sql: sql.into(),
+            database: Some("main".into()),
+            executed_at: "2026-01-02T00:00:00.5Z".into(),
+            ..HistoryEntryVm::default()
+        };
+        let groups = group_history(&[
+            HistoryEntryVm {
+                id: "other-match".into(),
+                database: Some("archive".into()),
+                ..matching.clone()
+            },
+            matching.clone(),
+            HistoryEntryVm {
+                id: "main-decoy".into(),
+                sql: "SELECT 'other Chinese history'".into(),
+                ..matching.clone()
+            },
+        ], "Unknown");
+        let mut vm = SidebarSectionVm {
+            selected_database: Some("main".into()),
+            history_search: TextEdit::new("  ÜBER-δοκιμή  "),
+            ..SidebarSectionVm::default()
+        };
+
+        let current = vm.sections(&groups);
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[0].items, vec![matching]);
+        assert_eq!(current[0].items[0].sql, sql);
+
+        vm.history_scope = HistoryScope::All;
+        let all = vm.sections(&groups);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all.iter().flat_map(|s| &s.items).count(), 2);
+
+        vm.history_search = TextEdit::new("no matching SQL");
+        assert!(vm.sections(&groups).iter().all(|s| s.items.is_empty()));
+    }
 }
