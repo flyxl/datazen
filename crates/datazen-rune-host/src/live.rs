@@ -430,6 +430,7 @@ enum HostJob {
         script: bool,
         target: Option<datazen_ui_api::NativeQueryDatabase>,
         owner: Option<ScopedQueryOwner>,
+        default_query_block: Option<datazen_ui_api::NativeQueryBlockReason>,
         configured_limit: Option<u32>,
     },
     ExplainQuery {
@@ -809,6 +810,20 @@ impl ScopedQueryOwner {
     fn allows(&self, session: &LiveSession, target: &datazen_ui_api::NativeQueryDatabase) -> bool {
         self.session_generation == session.generation && session.allows_query_database(target)
     }
+}
+
+// Observation only: do not change the historical default-database route
+// or infer an editor owner from a later live session.
+fn query_block_owner_matches(
+    live: &LiveSession,
+    reason: &datazen_ui_api::NativeQueryBlockReason,
+) -> bool {
+    let datazen_ui_api::NativeQueryBlockReason::ReadOnly { target, attachment, .. } = reason;
+    navigator_objects::attachment(live).as_ref() == Some(attachment)
+        && (live.allows_query_database(target)
+            || (live.query_databases.is_none()
+                && live.connection.as_deref() == Some(target.connection_id.as_str())
+                && live.database.as_deref() == Some(target.database.as_str())))
 }
 
 impl LiveSession {
@@ -2397,7 +2412,7 @@ impl LiveAdapter {
                             };
                             HostAnswer::QueryExplained { generation, result }
                         }
-                        HostJob::RunQuery { generation, session, sql, stop, script, target, owner, configured_limit } => {
+                        HostJob::RunQuery { generation, session, sql, stop, script, target, owner, default_query_block, configured_limit } => {
                             use std::sync::atomic::Ordering;
                             let error = if stop.load(Ordering::Acquire) {
                                 Some("The query was cancelled before execution.")
@@ -2424,9 +2439,25 @@ impl LiveAdapter {
                             }
                             let started = std::time::Instant::now();
                             let mut host_read_only_refused = false;
-                            let block_owner = owner.as_ref().and_then(|owner| {
-                                Some((owner.editor_tab?, target.as_ref()?, owner.query_block_attachment.as_ref()?))
-                            }).filter(|_| !script);
+                            let block_owner = (!script).then(|| {
+                                owner.as_ref().and_then(|owner| {
+                                    Some(datazen_ui_api::NativeQueryBlockReason::ReadOnly {
+                                        editor_tab: owner.editor_tab?,
+                                        target: target.as_ref()?.clone(),
+                                        attachment: owner.query_block_attachment.clone()?,
+                                    })
+                                }).or_else(|| {
+                                    if !matches!(&session, QueuedSqlAdmission::ExactAsk { .. })
+                                        || owner.is_some() || target.is_some()
+                                    {
+                                        return None;
+                                    }
+                                    let reason = default_query_block?;
+                                    worker_session.lock().is_ok_and(|live| {
+                                        query_block_owner_matches(&live, &reason)
+                                    }).then_some(reason)
+                                })
+                            }).flatten();
                             let output = runtime.block_on(async {
                                 let editor = owner.as_ref().and_then(|owner| {
                                     Some((owner.editor_tab?, owner.session_generation, target.as_ref()?))
@@ -2565,15 +2596,14 @@ impl LiveAdapter {
                                 if let Some(source) = artifact.as_ref().filter(|source| dashboard_eligible && source.row_count > 0) {
                                     worker_query_dashboard.remember(source, &sql);
                                 }
-                                let native_block_reason = block_owner
-                                    .filter(|_| host_read_only_refused && page.is_err()
+                                let native_block_reason = block_owner.filter(|reason| {
+                                    host_read_only_refused && page.is_err()
                                         && !stop.load(Ordering::Acquire)
-                                        && session.allows(&worker_session))
-                                    .map(|(editor_tab, target, attachment)| datazen_ui_api::NativeQueryBlockReason::ReadOnly {
-                                        editor_tab,
-                                        target: target.clone(),
-                                        attachment: attachment.clone(),
-                                    });
+                                        && session.allows(&worker_session)
+                                        && worker_session.lock().is_ok_and(|live| {
+                                            query_block_owner_matches(&live, reason)
+                                        })
+                                });
                                 HostAnswer::QueryPage { generation, page, execution_stats, artifact, native_block_reason }
                             }
                         }
@@ -5437,6 +5467,7 @@ impl LiveAdapter {
         target: Option<datazen_ui_api::NativeQueryDatabase>,
         owner: Option<ScopedQueryOwner>,
         session: QueuedSqlAdmission,
+        default_query_block: Option<datazen_ui_api::NativeQueryBlockReason>,
     ) -> bool {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let configured_limit = self
@@ -5452,6 +5483,7 @@ impl LiveAdapter {
             script,
             target,
             owner,
+            default_query_block,
             configured_limit,
         };
         let sent = self.jobs.lock().is_ok_and(|jobs| jobs.send(job).is_ok());
@@ -6723,7 +6755,7 @@ impl DesktopAdapter for LiveAdapter {
             }
             QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live))
         };
-        self.enqueue_query(generation, sql, true, None, None, session)
+        self.enqueue_query(generation, sql, true, None, None, session, None)
     }
 
     fn native_query_database_context(&self) -> Option<datazen_ui_api::QueryDatabaseContext> {
@@ -6761,7 +6793,7 @@ impl DesktopAdapter for LiveAdapter {
                 QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live)),
             )
         };
-        self.enqueue_query(generation, sql, script, Some(target), Some(owner), admission)
+        self.enqueue_query(generation, sql, script, Some(target), Some(owner), admission, None)
     }
 
     fn begin_owned_native_query(
@@ -6773,7 +6805,7 @@ impl DesktopAdapter for LiveAdapter {
         attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
         script: bool,
     ) -> bool {
-        let (target, owner, admission) = {
+        let (target, owner, admission, default_query_block) = {
             let Ok(live) = self.session.lock() else { return false; };
             if let Some(attachment) = attachment.as_ref() {
                 if navigator_objects::attachment(&live).as_ref() != Some(attachment) {
@@ -6783,20 +6815,28 @@ impl DesktopAdapter for LiveAdapter {
             let Some(snapshot) = QueuedSqlAdmission::snapshot(&live) else { return false; };
             if live.allows_query_database(&target) {
                 let owner = ScopedQueryOwner { session_generation: live.generation, editor_tab: Some(tab), query_block_attachment: attachment };
-                (Some(target), Some(owner), QueuedSqlAdmission::ExactSql(Some(snapshot)))
+                (Some(target), Some(owner), QueuedSqlAdmission::ExactSql(Some(snapshot)), None)
             } else if attachment.is_some()
                 && live.query_databases.is_none()
                 && live.connection.as_deref() == Some(target.connection_id.as_str())
                 && live.database.as_deref() == Some(target.database.as_str())
             {
+                let default_database = target.database.clone();
+                let default_query_block = attachment.filter(|_| !script).map(|attachment| {
+                    datazen_ui_api::NativeQueryBlockReason::ReadOnly {
+                        editor_tab: tab,
+                        target,
+                        attachment,
+                    }
+                });
                 (None, None, QueuedSqlAdmission::ExactAsk {
-                    owner: snapshot, default_database: target.database,
-                })
+                    owner: snapshot, default_database,
+                }, default_query_block)
             } else {
                 return false;
             }
         };
-        self.enqueue_query(generation, sql, script, target, owner, admission)
+        self.enqueue_query(generation, sql, script, target, owner, admission, default_query_block)
     }
 
     fn native_query_transaction_open(&self, tab: u32, source: &datazen_ui_api::NativeQueryDatabase) -> bool {
@@ -6869,7 +6909,7 @@ impl DesktopAdapter for LiveAdapter {
             let admission = QueuedSqlAdmission::ExactAsk { owner: snapshot, default_database };
             (target, owner, admission)
         };
-        self.enqueue_query(generation, sql, script, target, owner, admission)
+        self.enqueue_query(generation, sql, script, target, owner, admission, None)
     }
 
     fn supports_native_explain(&self) -> bool {
@@ -7200,7 +7240,7 @@ impl DesktopAdapter for LiveAdapter {
             }
             AdapterJob::RunQuery { generation, sql } => {
                 let session = QueuedSqlAdmission::capture(&self.session);
-                return self.enqueue_query(generation, sql, false, None, None, session);
+                return self.enqueue_query(generation, sql, false, None, None, session, None);
             }
             AdapterJob::ValueSearch {
                 generation,
@@ -7473,11 +7513,9 @@ impl DesktopAdapter for LiveAdapter {
                     let stop = self.query_stops.remove(&generation);
                     let native_block_reason = native_block_reason.filter(|reason| {
                         use std::sync::atomic::Ordering;
-                        let datazen_ui_api::NativeQueryBlockReason::ReadOnly { target, attachment, .. } = reason;
                         stop.as_ref().is_some_and(|stop| !stop.load(Ordering::Acquire))
                             && self.session.lock().is_ok_and(|live| {
-                                live.allows_query_database(target)
-                                    && navigator_objects::attachment(&live).as_ref() == Some(attachment)
+                                query_block_owner_matches(&live, reason)
                             })
                     });
                     deliveries.push(AdapterDelivery::QueryPage {
@@ -11452,6 +11490,7 @@ mod tests {
                     script: false,
                     target: Some(target.clone()),
                     owner: Some(ScopedQueryOwner { session_generation, editor_tab: None, query_block_attachment: None }),
+                    default_query_block: None,
                     configured_limit: None,
                 })
                 .unwrap();
@@ -11491,6 +11530,7 @@ mod tests {
                     script,
                     target: None,
                     owner: None,
+                    default_query_block: None,
                     configured_limit: None,
                 })
                 .unwrap();
