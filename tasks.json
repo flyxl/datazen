@@ -65,6 +65,16 @@
     "passed": 38
   },
   "scopedEvidence": {
+    "linux-da54f0b-query-toolbar-history-clear-and-favorite-save-light-scoped": {
+      "exactTask": "QUERY.history",
+      "statusScope": "linux_native_light_query_toolbar_history_clear_and_favorite_save_only",
+      "candidateProductCommit": "da54f0b896dd3a1f8b8297ed6abc7d6fb7583a40",
+      "priorFavoriteProductCommit": "a92231082ca0c33541b1ab2e02beac237dfff3b3",
+      "linuxStockELFSHA256": "68c3923b74238df46de3ced01b16e2a90f1aac0deb3875eb0980f258d5bcec74",
+      "environment": "Cloud Linux 默认 Basic，浅色 960×640，隔离合成数据。",
+      "verification": "工具栏 Clear 实际验证：Current 只移除当前库 2 条，其他 57 条原始记录保持；显式 All 移除当前连接 58 条，另一连接 1 条保持。Enter、Escape、点击 Cancel 三种取消均不写入且恢复焦点；受控替换造成确认过期时原始 60 条保持；有匹配或无匹配的搜索都隐藏 Clear，离开搜索后恢复。此前版本实际 Ctrl+S 只保存一个合成收藏文件，并在无需 Refresh 时自动出现。",
+      "scope": "收藏 Delete 仍待验收，不代表整项通过。"
+    },
     "linux-a922310-query-toolbar-favorite-refresh-light-scoped": {
       "exactTask": "QUERY.history",
       "statusScope": "linux_native_light_query_toolbar_favorite_refresh_only",
@@ -12717,6 +12727,7 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
+        "linux-da54f0b-query-toolbar-history-clear-and-favorite-save-light-scoped",
         "linux-a922310-query-toolbar-favorite-refresh-light-scoped",
         "linux-ce3a846-query-toolbar-history-full-range-light-scoped",
         "linux-6f83578-query-toolbar-drawer-enter-and-held-drag-light-scoped",
