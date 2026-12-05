@@ -6,6 +6,7 @@
 pub mod native_ai_profiles;
 pub mod native_batch_export;
 pub mod native_grid_export;
+pub mod native_table_time_display;
 pub mod native_connection_export;
 pub mod native_connection_import;
 pub mod native_connection_folders;
@@ -2870,6 +2871,58 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// Cheap, affirmative snapshot of the currently verified SQLite attachment
+    /// and committed canonical preference. No I/O, draft or implicit enabling.
+    fn native_table_time_display_context(&self) -> Option<native_table_time_display::Context> {
+        None
+    }
+
+    /// True only if the exact specialized request was queued. False promises
+    /// nothing was sent; there is no automatic ordinary refresh fallback.
+    fn begin_native_table_time_display(&mut self, _request: native_table_time_display::Candidate) -> bool {
+        false
+    }
+
+    /// Withdraw the exact specialized request without acknowledging its page
+    /// or changing another request, ordinary table data, or its export receipt.
+    fn retire_native_table_time_display(&mut self, _request: &native_table_time_display::Candidate) {}
+
+    /// Enqueue a once-only exact acknowledgment after UI raw-page acceptance.
+    /// Returning false must mean nothing was enqueued. The UI then rolls back.
+    fn accept_native_table_time_display(&mut self, _ack: native_table_time_display::Ack) -> bool {
+        false
+    }
+
+    /// Advertise only when the qualified read and paint path is implemented.
+    /// Cached protected-settings state; no I/O, persistence or review token.
+    fn read_native_time_display_settings(&self) -> Option<native_table_time_display::SettingsView> {
+        None
+    }
+
+    /// Read-only verification on entering Data Browsing. Must not issue a
+    /// review, materialize a missing setting, or write defaults.
+    fn refresh_native_time_display_settings(&mut self) -> Option<native_table_time_display::SettingsView> {
+        self.read_native_time_display_settings()
+    }
+
+    /// Reverify and reserve one exact review only on an explicit UI action.
+    fn begin_native_time_display_settings_review(&mut self)
+        -> Result<native_table_time_display::SettingsReview, native_table_time_display::SettingsWriteError>
+    {
+        Err(native_table_time_display::SettingsWriteError::Unsupported)
+    }
+
+    /// Consume the protected one-use revision and update only the canonical
+    /// renderer leaf. Cache new committed state only upon verified outcomes.
+    fn write_native_time_display_settings(
+        &mut self, _expected: native_table_time_display::SettingsRevision, _enabled: bool,
+    ) -> Result<native_table_time_display::SettingsSave, native_table_time_display::SettingsWriteError> {
+        Err(native_table_time_display::SettingsWriteError::Unsupported)
+    }
+
+    /// Releases the identified review. It must never write a preference.
+    fn retire_native_time_display_settings_review(&mut self, _expected: native_table_time_display::SettingsRevision) {}
+
     fn supports_native_grid_export(&self) -> bool { false }
 
     fn begin_native_grid_export(
@@ -4584,6 +4637,11 @@ pub enum AdapterDelivery {
     NativeTablePage {
         generation: u32,
         page: Result<NativeTablePage, String>,
+    },
+    NativeTableTimeDisplay {
+        generation: u32,
+        page: Result<NativeTablePage, String>,
+        proof: Option<native_table_time_display::Delivery>,
     },
     /// A structure job's four-part answer (or its failure sentence) (E1).
     /// The table rides along: the cache is per table, and a delivery for a

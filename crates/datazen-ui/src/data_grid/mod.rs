@@ -22,6 +22,7 @@ mod quick_look_structured;
 pub(crate) mod scrollbars;
 mod view;
 
+pub(crate) mod temporal_paint;
 #[cfg(test)]
 mod tests;
 

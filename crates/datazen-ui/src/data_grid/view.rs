@@ -68,6 +68,7 @@ struct CellPaint {
     table_pinned: Option<u32>,
     table_header_lease: Option<freeze::HeaderLease>,
     table_viewport_width: Option<f32>,
+    time_display_current: bool,
 }
 
 impl CellPaint {
@@ -102,6 +103,7 @@ impl CellPaint {
             },
             table_header_lease: if sqlite_table { freeze::header_lease(state) } else { None },
             table_viewport_width: None,
+            time_display_current: slot == GridSlot::Table && state.time_display_paint_is_current(),
             alternating_rows: !shared || state.desktop.read_native_grid_alternating_rows().unwrap_or(true),
             show_row_numbers: !shared || state.desktop.read_native_grid_row_numbers()
                 .unwrap_or(DEFAULT_GRID_ROW_NUMBERS),
@@ -876,6 +878,33 @@ fn filter_bar(
                 .child(crate::views::table_filter_toolbar::manual_toggle(&vm, dark,
                 move |s: &mut crate::AppState| super::filter_sql::set_panel(s, owner, !open)));
         }
+        if let Some((epoch, candidate)) = state.table_time_display_control() {
+            let label = match state.builtin_language() {
+                datazen_ui_api::BuiltinLanguage::English => "Refresh for Time Display",
+                datazen_ui_api::BuiltinLanguage::SimplifiedChinese => "刷新时间显示",
+            };
+            let request = move |s: &mut crate::AppState, _: &mut rune::Tx| {
+                s.request_table_time_display(epoch, &candidate);
+            };
+            let button = crate::ui::dialog::focused_enter(
+                row().key("table-time-display-refresh").role("button").focusable(true)
+                    .label(label).h(28.0).px(8.0).center_y().radius(4.0)
+                    .focus_ring(2.0, 1.0, k.c.border_focus)
+                    .hover(k.c.surface_raised)
+                    .child(text(label).font(label_style()).color(ink))
+                    .on_press_tx(request.clone()),
+                "table-time-display-refresh".to_owned(), request,
+            );
+            bar = bar.child(button);
+        }
+        if state.table_time_display_failed() {
+            let label = match state.builtin_language() {
+                datazen_ui_api::BuiltinLanguage::English => "Time Display could not refresh. Previous rows were kept.",
+                datazen_ui_api::BuiltinLanguage::SimplifiedChinese => "无法刷新时间显示。已保留原有数据行。",
+            };
+            bar = bar.child(text(label).key("table-time-display-failed").role("status")
+                .font(label_style()).color(muted).wrap());
+        }
         // Real trailing controls use the same lane. With an unusually narrow
         // details pane they wrap together instead of obscuring the filter.
         let bar = bar.min_h(33.0).px(8.0).py(2.0).flex_wrap().fill(k.c.layer_01)
@@ -1405,6 +1434,8 @@ fn header_row(grid: &DataGrid, slot: GridSlot, ink: rune::Color, paint: CellPain
 
 fn paint_row(state: &crate::AppState, grid: &DataGrid, slot: GridSlot, row_index: u32, ink: rune::Color, paint: CellPaint) -> El {
     let cols = paint.columns(grid);
+    #[cfg(test)]
+    let temporal_receipt = super::temporal_paint::current_receipt(state, grid, slot);
     let gp = palette::grid_palette(paint.dark);
     let mut line = row()
         .key(slot.key(&format!("grid-row-{row_index}")))
@@ -1452,7 +1483,11 @@ fn paint_row(state: &crate::AppState, grid: &DataGrid, slot: GridSlot, row_index
         if display > cursor {
             line = line.child(el().w(grid.span_width(cursor, display)).h(paint.row_height));
         }
-        line = line.child(cell(state, grid, slot, row_index, (display, raw), ink, paint));
+        line = line.child(cell(
+            state, grid, slot, row_index, (display, raw), ink, paint,
+            #[cfg(test)]
+            temporal_receipt,
+        ));
         cursor = display + 1;
     }
     if cursor < grid.displayed_count() {
@@ -1596,6 +1631,7 @@ fn cell(
     (display, col_index): (u32, u32),
     ink: rune::Color,
     paint: CellPaint,
+    #[cfg(test)] temporal_receipt: Option<&super::temporal_paint::QualifiedReceipt>,
 ) -> El {
     let dark = paint.dark;
     let selected = grid.covers(row_index, col_index);
@@ -1764,6 +1800,20 @@ fn cell(
                 .map(|ty| palette::table_header_type_ink(ty, dark))
         } else {
             paint.sqlite_number_ink.filter(|_| !raw.is_empty() && grid.is_declared_numeric(col_index))
+        };
+        // Only paint the label/help, never the model, clipboard or editor.
+        let presented = (slot == GridSlot::Table && paint.time_display_current)
+            .then(|| grid.time_display_accepted.as_ref()?.utc_label(grid, row_index, col_index, &raw))
+            .flatten();
+        #[cfg(test)]
+        let presented = presented.or_else(|| {
+            temporal_receipt?.utc_label(grid, row_index, col_index, &raw)
+        });
+        let raw = if let Some(utc) = presented {
+            box_el = box_el.help(format!("UTC: {utc}"));
+            utc
+        } else {
+            raw
         };
         let mut label = if sql_null {
             text("NULL").font(label_style().italic()).color(crate::ui::kit::kit(dark).c.text_faint)

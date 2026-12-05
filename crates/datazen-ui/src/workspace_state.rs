@@ -21,6 +21,8 @@ use rune::{
     FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
 };
 
+pub(crate) mod time_display;
+
 /// Tracks an explicit Next request from a visible nonexact offset page.
 /// It never modifies totals and never applies to ordinary reads.
 pub(crate) struct TableNextProbe {
@@ -222,11 +224,14 @@ impl AppState {
                 self.grid.set_editable(false);
             }
             self.table_loading = Some(generation);
-            self.table_page_size_read = read_owner.map(|owner| (owner, generation, page_size));
+            self.table_page_size_read = read_owner.clone().map(|owner| (owner, generation, page_size));
             if has_override {
                 self.grid.set_editable(false);
             }
             self.active = Section::Workspace;
+            if let Some(owner) = read_owner.as_ref() {
+                self.capture_time_display_raw(owner, generation, page_size);
+            }
             // Same-name tabs can retain the preceding rows while the read
             // runs; never display the preceding tab's column layout there.
             crate::data_grid::field_filter::restore_after_read(self);
@@ -271,6 +276,12 @@ impl AppState {
     }
 
     fn deliver_table_page(&mut self, generation: u32, page: Result<NativeTablePage, String>) {
+        self.install_table_page(generation, page, false);
+    }
+
+    fn install_table_page(
+        &mut self, generation: u32, page: Result<NativeTablePage, String>, capture_time_display_seed: bool,
+    ) {
         if self.table_page_size_read.as_ref().is_some_and(|(_, read, _)| *read == generation) {
             let (owner, read, size) = self.table_page_size_read.take().expect("matched read");
             if self.table_page_size_owner(&owner.table).as_ref() != Some(&owner) {
@@ -326,6 +337,10 @@ impl AppState {
                 self.grid.set_editable(read.page.read_only.is_none());
                 self.apply_table_column_widths();
                 crate::data_grid::field_filter::restore_after_read(self);
+                self.invalidate_time_display_seed();
+                if capture_time_display_seed {
+                    self.capture_accepted_time_display_raw(generation, &read);
+                }
             }
             Err(error) => {
                 if let Some(probe) = self.table_next_probe.take() {
@@ -1249,6 +1264,14 @@ impl AppState {
     /// a fresh open, a page turn, a reload — starts one, so a delivery from
     /// a read the state has moved past is dropped (N1, plan invariant 3).
     pub fn next_read_generation(&mut self) -> u32 {
+        let generation = self.next_available_table_read_generation()
+            .expect("Native table read generation exhausted");
+        self.start_table_read_generation(generation);
+        generation
+    }
+
+    fn start_table_read_generation(&mut self, generation: u32) {
+        self.clear_time_display_read();
         self.table_page_size_picker = None;
         self.table_page_size_read = None;
         self.table_page_size_retry = None;
@@ -1257,8 +1280,7 @@ impl AppState {
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
         self.table_next_probe = None;
-        self.read_generation += 1;
-        self.read_generation
+        self.read_generation = generation;
     }
 
     /// Bump and return the next structure generation (E1). Every structure
@@ -1783,10 +1805,19 @@ impl AppState {
                     page,
                     bounded_offset: false,
                 });
+                if self.reject_untyped_time_display(generation) { return; }
+                if self.ignore_duplicate_time_display_read(generation) { return; }
                 self.deliver_table_page(generation, page);
             }
             AdapterDelivery::NativeTablePage { generation, page } => {
-                self.deliver_table_page(generation, page);
+                if self.reject_untyped_time_display(generation) { return; }
+                if self.ignore_duplicate_time_display_read(generation) { return; }
+                // Only a newly accepted native raw page can seed the
+                // dedicated button; stale/empty-probe outcomes are not seeds.
+                self.install_table_page(generation, page, true);
+            }
+            AdapterDelivery::NativeTableTimeDisplay { generation, page, proof } => {
+                self.deliver_table_time_display(generation, page, proof);
             }
             AdapterDelivery::BoundTable {
                 generation,
@@ -2042,6 +2073,7 @@ impl AppState {
     /// Any tab event lands in the workspace: the selected tab decides what the
     /// workspace shows, so the tab strip and its content stay on one page.
     pub fn sync_grid_to_selected_tab(&mut self) {
+        self.retire_table_time_display_route();
         self.table_page_size_picker = None;
         self.table_page_size_retry = None;
         if let Some((owner, read, _)) = self.table_page_size_read.as_ref() {

@@ -501,6 +501,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // a delivery redraws (it wrote state or cleared its marker), and stale
     // generations were dropped inside `deliver_host_job`.
     dirty |= state.retire_alias_columns(tx.focused() == Some("sql-editor-scroll"));
+    dirty |= state.retire_stale_table_time_display();
     for delivery in state.desktop.poll_jobs() {
         crate::views::workspace::native_query_export::refocus_failed_export(state, &delivery, tx);
         state.deliver_host_job(delivery);
@@ -581,6 +582,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // A completed job can switch the workspace directly, bypassing Settings'
     // normal navigation handlers. Retire its consent action before rendering
     // the new route, even when no Settings dismissal callback ran.
+    dirty |= state.retire_stale_table_time_display();
+    dirty |= crate::views::native_time_display_live::retire_if_stale(state);
     if state.active != Section::Settings || state.settings_section() != "logging" {
         dirty |= state.retire_native_startup_diagnostics();
     }

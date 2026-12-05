@@ -44,6 +44,10 @@ pub struct DataGrid {
     result_rows: Option<Vec<usize>>,
     result_nulls: Vec<Vec<bool>>,
     cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
+    pub(crate) time_display_accepted: Option<super::temporal_paint::AcceptedPaint>,
+    // The private renderer harness has no production receipt or preference producer.
+    #[cfg(test)]
+    pub(super) temporal_paint_fixture: Option<super::temporal_paint::Fixture>,
     pub(super) applied_plan: Option<(Option<datazen_ui_api::ColumnFilter>, datazen_ui_api::NativeAppliedTablePlan)>,
     pub(super) filter_panel_column: u32,
     pub(super) filter_editor_host: crate::components::filter_editor::FilterEditorState,
@@ -136,6 +140,9 @@ impl DataGrid {
             result_rows: None,
             result_nulls: Vec::new(),
             cell_copy_kinds: Vec::new(),
+            time_display_accepted: None,
+            #[cfg(test)]
+            temporal_paint_fixture: None,
             applied_plan: None,
             filter_panel_column: 0,
             filter_editor_host: Default::default(),
@@ -442,6 +449,24 @@ impl DataGrid {
         (bytes.len() <= datazen_ui_api::NATIVE_BINARY_PREVIEW_CELL_BYTES).then_some(bytes.as_ref())
     }
 
+    #[cfg(test)]
+    pub(super) fn temporal_paint_has_typed_page(&self) -> bool {
+        self.result_rows.is_none()
+            && self.rows > 0
+            && self.cols > 0
+            && self.cell_copy_kinds.len() == self.rows as usize
+    }
+
+    pub(super) fn temporal_paint_source_text(&self, row: u32, col: u32) -> Option<&str> {
+        if self.edits.contains_key(&(row, col))
+            || self.displayed_index(col).is_none()
+            || !matches!(self.cell_copy_kinds.get(row as usize)?.get(col as usize)?, NativeCellCopyKind::Text)
+        {
+            return None;
+        }
+        self.source.as_ref()?.get(row as usize)?.get(col as usize).map(String::as_str)
+    }
+
     pub(in crate::data_grid) fn copy_source_cell(&self, row: u32, col: u32) -> Option<&str> {
         if self.edits.contains_key(&(row, col)) { return None; }
         let raw = self.source.as_ref()?.get(row as usize)?.get(col as usize)?;
@@ -537,6 +562,9 @@ impl DataGrid {
         self.result_rows = None;
         self.result_nulls.clear();
         self.cell_copy_kinds.clear();
+        self.time_display_accepted = None;
+        #[cfg(test)]
+        { self.temporal_paint_fixture = None; }
         self.applied_plan = None;
         self.filter_sql_owner = None;
         self.filter_sql_menu = None;
