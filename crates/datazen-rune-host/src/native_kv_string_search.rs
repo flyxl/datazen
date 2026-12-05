@@ -163,7 +163,12 @@ pub(super) fn all_supported(live: &Mutex<LiveSession>, owner: &Owner) -> bool {
         && session.kv_state.string_search_standalone && valid_pane(owner))
 }
 
+#[cfg(test)]
 pub(super) fn admit(live: &Mutex<LiveSession>, request: &Request) -> Result<Admission> {
+    admit_current(live, request).map(|(_, admission)| admission)
+}
+
+pub(super) fn admit_current(live: &Mutex<LiveSession>, request: &Request) -> Result<(u32, Admission)> {
     admit_mode(live, request, Mode::StringValue, None)
 }
 
@@ -179,23 +184,30 @@ fn normalize_all(request: &AllRequest) -> (Request, Option<u64>) {
     (Request { owner: request.owner.clone(), request_id: request.request_id, action }, exact_start)
 }
 
+#[cfg(test)]
 pub(super) fn admit_all(live: &Mutex<LiveSession>, request: &AllRequest) -> Result<Work> {
+    admit_all_current(live, request).map(|(_, work)| work)
+}
+
+pub(super) fn admit_all_current(live: &Mutex<LiveSession>, request: &AllRequest) -> Result<(u32, Work)> {
     let (request, exact_start) = normalize_all(request);
     match admit_mode(live, &request, Mode::All, exact_start)? {
-        Admission::Work(work) => Ok(work),
-        Admission::Ready(_) => Err(Error::Unavailable),
+        (activation, Admission::Work(work)) => Ok((activation, work)),
+        (_, Admission::Ready(_)) => Err(Error::Unavailable),
     }
 }
 
 fn admit_mode(live: &Mutex<LiveSession>, request: &Request, mode: Mode, exact_start: Option<u64>)
-    -> Result<Admission>
+    -> Result<(u32, Admission)>
 {
     let mut session = live.lock().map_err(|_| Error::Unavailable)?;
     if !session_owner(&session, &request.owner) { return Err(Error::Stale); }
     if !session.kv_state.string_search_standalone { return Err(Error::Unavailable); }
     if !valid_pane(&request.owner) { return Err(Error::Invalid); }
     let legacy_active = session.kv_state.legacy_search_active();
+    let activation = session.generation;
     session.kv_state.string_search.admit(request, legacy_active, mode, exact_start)
+        .map(|admission| (activation, admission))
 }
 
 #[derive(Deserialize)]
@@ -611,6 +623,16 @@ async fn run_legacy_route(
     }
 }
 
+/// Keep monotonic request and lease counters across a workspace switch.
+pub(super) async fn pause_slot(driver: &dyn DatabaseDriver, handle: &ConnectionHandle, gate: &mut Gate) -> bool {
+    if gate.quarantined.is_some() || gate.legacy_inflight { return false; }
+    gate.owner = None;
+    match gate.active.take().and_then(|slot| slot.task) {
+        Some(task) => command(driver, handle, "scan_abort", json!({"taskId":task})).await.is_ok(),
+        None => true,
+    }
+}
+
 pub(super) async fn close_slot(driver: &dyn DatabaseDriver, handle: &ConnectionHandle, gate: Gate) {
     if let Some(task) = gate.active.and_then(|s| s.task) {
         let _ = command(driver, handle, "scan_abort", json!({"taskId":task})).await;
@@ -620,6 +642,30 @@ pub(super) async fn close_slot(driver: &dyn DatabaseDriver, handle: &ConnectionH
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_same_profile_open_retires_the_old_activation_reservation() {
+        futures_executor::block_on(async {
+            let live = env();
+            let first = owner(0, 1);
+            let attached = req(&first, 1, Action::Attach);
+            assert!(matches!(admit_current(&live, &attached), Ok((_, Admission::Ready(_)))));
+            let old = req(&first, 2, start());
+            let (activation, _) = admit_current(&live, &old).unwrap();
+            // The earlier Open now takes the exact Redis attachment away
+            // from admission, pauses it, and puts it back with a new activation.
+            let mut previous = std::mem::take(&mut *live.lock().unwrap());
+            let registry = super::host_registry();
+            let driver = registry.get("redis").await.unwrap();
+            let unused_handle = ConnectionHandle { id: "unused".into(), pool_id: "unused".into() };
+            assert!(pause_slot(driver.as_ref(), &unused_handle, &mut previous.kv_state.string_search).await);
+            previous.generation = activation + 1;
+            *live.lock().unwrap() = previous;
+            let second = Owner { view_epoch: first.view_epoch + 1, ..first };
+            assert!(matches!(admit_current(&live, &req(&second, 3, Action::Attach)), Ok((now, Admission::Ready(_))) if now != activation));
+            assert!(matches!(admit_current(&live, &req(&second, 4, start())), Ok((now, Admission::Work(_))) if now != activation));
+        });
+    }
 
     fn env() -> Arc<Mutex<LiveSession>> {
         let mut session = LiveSession::default();

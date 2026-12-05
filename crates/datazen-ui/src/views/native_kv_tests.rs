@@ -119,3 +119,46 @@ fn empty_scan_page_is_not_completion_and_repeated_keys_are_deduplicated() {
     assert_eq!(vm.keys.len(), 1);
     assert!(vm.next_page().is_none());
 }
+
+#[test]
+fn failed_open_detaches_only_the_retired_current_redis_generation() {
+    use datazen_ui_api::{AdapterDelivery, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
+
+    struct Lease(Option<u32>);
+    impl DesktopAdapter for Lease {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
+                           _: Option<&ColumnFilter>) -> Result<TablePage, String> { unreachable!() }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            unreachable!()
+        }
+        fn native_redis_foreground_generation(&self, id: &str) -> Option<u32> {
+            assert_eq!(id, "redis-profile");
+            self.0
+        }
+    }
+    for (id, foreground, delivered, detached) in [
+        ("another-profile", Some(3), 8, false),
+        ("redis-profile", Some(3), 8, false),
+        ("redis-profile", None, 7, false),
+        ("redis-profile", None, 8, true),
+    ] {
+        let mut state = AppState::default();
+        state.desktop = Box::new(Lease(foreground));
+        state.desktop_connection = Some("redis-profile".into());
+        state.navigator_value_search_session_generation = Some(3);
+        state.native_kv = Some(workbench(3));
+        state.native_kv.as_mut().unwrap().lease_confirmed = true;
+        state.read_generation = 8;
+        state.connect_loading = Some(8);
+        state.deliver_host_job(AdapterDelivery::ConnectionOpened {
+            generation: delivered, id: id.into(), catalog: Err("failed open".into()),
+        });
+        assert_eq!(state.native_kv.is_none(), detached);
+        assert_eq!(state.desktop_connection.is_none(), detached);
+        assert_eq!(state.navigator_value_search_session_generation.is_none(), detached);
+        if delivered == 8 {
+            assert_eq!(state.desktop_error.as_deref(), Some("failed open"));
+        }
+    }
+}

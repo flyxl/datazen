@@ -217,6 +217,7 @@ pub struct AppState {
     /// means the memory port's catalog is the truth (the demo path).
     pub desktop_catalog: Option<datazen_ui_api::Catalog>,
     pub(crate) native_kv: Option<crate::views::native_kv::KvWorkbench>,
+    pub(crate) parked_redis: std::collections::BTreeMap<String, crate::views::native_kv::KvWorkbench>,
     pub(crate) native_kv_unused_input: rune::TextEdit,
     /// The live session's connection id (N3): the refresh path re-opens it.
     pub desktop_connection: Option<String>,
@@ -796,6 +797,7 @@ impl Default for AppState {
             sql_close_notice: None,
             desktop_catalog: None,
             native_kv: None,
+            parked_redis: Default::default(),
             native_kv_unused_input: rune::TextEdit::new(String::new()),
             desktop_connection: None,
             collapsed: std::collections::BTreeSet::new(),

@@ -257,6 +257,7 @@ pub(crate) struct KvWorkbench {
     driver: NativeKvDriver,
     connection_id: String,
     session_generation: u32,
+    lease_confirmed: bool,
     sequence: u64,
 }
 
@@ -315,7 +316,40 @@ impl KvWorkbench {
             driver,
             connection_id,
             session_generation,
+            lease_confirmed: false,
             sequence: 0,
+        }
+    }
+
+    // Retain the ordered panel identities and per-DB browsing preferences,
+    // not a snapshot of live results, pending callbacks, editors or confirmations.
+    // Keep monotonic request and route counters (an old reply might still arrive).
+    fn suspend_connection(&mut self) {
+        self.retire_database_picker();
+        self.retire_slowlog();
+        self.overview_epoch = self.overview_epoch.wrapping_add(1);
+        self.string_view_epoch = self.string_view_epoch.wrapping_add(1);
+        self.overview_pending = None;
+        self.overview_result = None;
+        self.db_picker_open = false;
+        self.tools = Default::default();
+        for pane in std::iter::once(&mut self.pane).chain(self.parked.values_mut()) {
+            let mut clean = DatabasePane::new(pane.db_index);
+            std::mem::swap(&mut clean.filter, &mut pane.filter);
+            std::mem::swap(&mut clean.pattern, &mut pane.pattern);
+            clean.key_type = pane.key_type;
+            clean.persistent = pane.persistent;
+            clean.tree_mode = pane.tree_mode;
+            *pane = clean;
+        }
+    }
+
+    fn resume_connection(&mut self) -> Option<KvRead> {
+        if let Some(first) = self.database_tabs.first().map(|tab| tab.database) {
+            self.activate_database(first, true)
+        } else {
+            self.set_overview_visible(true);
+            self.next_page()
         }
     }
 
@@ -712,8 +746,65 @@ impl KvWorkbench {
 }
 
 impl AppState {
+    pub(crate) fn kv_can_handoff(&mut self) -> bool {
+        self.native_kv.as_mut().is_none_or(|vm| {
+            if vm.tools.request.is_some() {
+                vm.edit_notice = Some("Wait for the pending Redis operation before switching connections.".into());
+                return false;
+            }
+            // Leave the existing foreground (including a clean editor) intact
+            // until the destination really opens; a failed open is not a switch.
+            vm.can_change_view()
+        })
+    }
+
     pub(crate) fn kv_can_leave(&mut self) -> bool {
         self.native_kv.as_mut().is_none_or(KvWorkbench::can_leave)
+    }
+
+    pub(crate) fn bind_kv_workspace(
+        &mut self, kind: Option<NativeKvDriver>, id: &str, open_generation: u32,
+    ) -> Option<KvRead> {
+        // This is called only on the already generation-checked successful open.
+        let lease = kind.and_then(|_| self.desktop.native_redis_lease_generation(id, open_generation));
+        string_search::retire(self);
+        if let Some(mut previous) = self.native_kv.take() {
+            if previous.lease_confirmed {
+                previous.suspend_connection();
+                self.parked_redis.insert(previous.connection_id.clone(), previous);
+            }
+        }
+        let previous = self.parked_redis.remove(id);
+        let kind = kind?;
+        let mut vm = previous.filter(|vm| Some(vm.session_generation) == lease)
+            .unwrap_or_else(|| KvWorkbench::new(kind, id.to_owned(), lease.unwrap_or(open_generation)));
+        vm.lease_confirmed = lease.is_some();
+        let request = vm.resume_connection();
+        self.native_kv = Some(vm);
+        request
+    }
+
+    pub(crate) fn reconcile_failed_kv_open(&mut self, id: &str) {
+        if self.native_kv.as_ref().is_some_and(|vm| {
+            vm.lease_confirmed && vm.connection_id == id
+                && self.desktop_connection.as_deref() == Some(id)
+                && self.navigator_value_search_session_generation == Some(vm.session_generation)
+                && self.desktop.native_redis_foreground_generation(id) != Some(vm.session_generation)
+        }) {
+            self.clear_disconnected_workspace();
+        }
+    }
+
+    pub(crate) fn forget_parked_redis(&mut self, id: &str) {
+        if let Some(vm) = self.parked_redis.remove(id) {
+            self.desktop.begin_job(AdapterJob::CloseKv {
+                connection_id: vm.connection_id, session_generation: vm.session_generation,
+            });
+        }
+    }
+
+    pub(crate) fn kv_lease_generation(&self) -> Option<u32> {
+        self.native_kv.as_ref().map(|vm| vm.session_generation)
     }
 
     pub(crate) fn close_kv_workbench(&mut self) {
@@ -1001,7 +1092,7 @@ impl AppState {
         }
     }
 
-    fn dispatch_kv(&mut self, request: KvRead) {
+    pub(crate) fn dispatch_kv(&mut self, request: KvRead) {
         if !self.desktop.begin_job(AdapterJob::ReadKv(request.clone())) {
             self.receive_kv(
                 request,
@@ -1197,6 +1288,25 @@ mod database_tab_tests {
         let overview = vm.receive(scan, page(0)).unwrap();
         vm.receive(overview, Ok(KvReply::Tool("owned overview".into())));
         vm
+    }
+
+    #[test]
+    fn resumed_live_lease_reads_first_open_panel_and_rejects_old_read() {
+        let mut vm = connected();
+        vm.activate_database(2, true);
+        vm.activate_database(0, true);
+        let old_read = vm.select("coincident-key".into());
+        let ids: Vec<_> = vm.database_tabs.iter().map(|tab| tab.id.clone()).collect();
+        vm.suspend_connection();
+        let fresh = vm.resume_connection().expect("fresh SCAN on first DB");
+        assert_eq!(fresh.db_index, Some(2));
+        assert_eq!(fresh.session_generation, old_read.session_generation);
+        assert!(fresh.request_id > old_read.request_id);
+        assert_eq!(ids, vm.database_tabs.iter().map(|tab| tab.id.clone()).collect::<Vec<_>>());
+        vm.receive(old_read, Err("late DB0 detail".into()));
+        assert!(vm.detail_error.is_none());
+        assert!(vm.parked[&0].detail_error.is_none());
+        assert!(vm.parked[&0].selected.is_none());
     }
 
     #[test]

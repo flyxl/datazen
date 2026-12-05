@@ -165,6 +165,24 @@ fn redis_form_nodes(input: &str) -> Result<Vec<String>, String> {
     Ok(nodes)
 }
 
+/// Retire foreground capabilities before parking the actual socket. If any
+/// remote cleanup is unconfirmed, the caller must disconnect, never reuse it.
+pub(super) async fn pause_for_retention(live: &mut LiveSession) -> bool {
+    let (Some(driver), Some(handle)) = (&live.driver, &live.handle) else { return false; };
+    let state = &mut live.kv_state;
+    let mut ok = super::native_kv_string_search::pause_slot(driver.as_ref(), handle, &mut state.string_search).await;
+    if let Some(search) = state.search.take() {
+        ok &= call(driver.as_ref(), handle, "scan_abort", json!({"taskId":search.into_task()})).await.is_ok();
+    }
+    if let Some(id) = state.subscription.take() {
+        ok &= call(driver.as_ref(), handle, "pubsub_unsubscribe", json!({"subscriptionId":id})).await.is_ok();
+    }
+    if let Some(id) = state.monitor.take() {
+        ok &= call(driver.as_ref(), handle, "monitor_stop", json!({"monitorId":id})).await.is_ok();
+    }
+    ok
+}
+
 pub(super) async fn release(previous: LiveSession) {
     if previous.kv.is_some() {
         if let (Some(driver), Some(handle)) = (previous.driver, previous.handle) {

@@ -378,6 +378,7 @@ fn tick_inner(state: &mut AppState, tx: Option<&mut Tx>) -> bool {
 
 fn remove_projection(state: &mut AppState, id: &str, name: &str) {
     if super::connection_menu::mounted_name(state, id) == Some(name) {
+        state.forget_parked_redis(id);
         if let Some(rows) = &mut state.desktop_connections {
             rows.retain(|profile| profile.id != id);
         }
