@@ -17,14 +17,26 @@ struct View {
     scope: Ticket,
     qualified: bool,
     failed: bool,
-    output: Option<ProjectionTable>,
+    output: Option<CurrentProjection>,
     history: Option<Vec<RunSummary>>,
     detail: Option<ProjectionTable>,
     drawer_open: bool,
     drawer_ring: bool,
     selected_run: Option<String>,
+    expansion: Option<Expansion>,
 }
 
+struct CurrentProjection {
+    execution: String,
+    table: ProjectionTable,
+}
+
+struct Expansion {
+    execution: String,
+    opener_ring: bool,
+}
+
+const EXPAND_CLOSE: &str = "dashboard-workflow-projection-expand-close";
 const CLOSE: &str = "dashboard-workflow-projection-history-close";
 
 fn widget_key(widget: &str, suffix: &str) -> String {
@@ -32,12 +44,15 @@ fn widget_key(widget: &str, suffix: &str) -> String {
 }
 
 impl WorkflowWidget {
-    pub(super) fn drawer_is_open(&self) -> bool {
-        self.state.as_ref().is_some_and(|view| view.drawer_open)
+    pub(super) fn presentation_is_open(&self) -> bool {
+        self.state.as_ref().is_some_and(|view| view.drawer_open || view.expansion.is_some())
     }
 
-    pub(super) fn close_drawer(&mut self) {
-        if let Some(view) = self.state.as_mut() { view.close_drawer(); }
+    pub(super) fn close_presentations(&mut self) {
+        if let Some(view) = self.state.as_mut() {
+            view.close_drawer();
+            view.expansion = None;
+        }
     }
 }
 
@@ -50,16 +65,18 @@ impl View {
     }
 
     fn revoke(&mut self, static_scope_still_matches: bool, tx: &mut Tx) {
-        if self.drawer_open && static_scope_still_matches {
+        if (self.drawer_open || self.expansion.is_some()) && static_scope_still_matches {
             // Physical invalidation leaves Check as the safe successor,
             // never restore focus to a stale History action.
             tx.return_focus(widget_key(&self.target.widget, "check"),
-                self.drawer_ring || tx.by_keys() || tx.focus_visible());
+                self.expansion.as_ref().map_or(self.drawer_ring, |opened| opened.opener_ring)
+                    || tx.by_keys() || tx.focus_visible());
         }
         self.qualified = false;
         self.failed = true;
         self.output = None;
         self.close_drawer();
+        self.expansion = None;
     }
 }
 
@@ -82,10 +99,11 @@ impl AppState {
             feature.state = Some(View {
                 target: target.clone(), scope, qualified: false, failed: false,
                 output: None, history: None, detail: None,
-                drawer_open: false, drawer_ring: false, selected_run: None,
+                drawer_open: false, drawer_ring: false, selected_run: None, expansion: None,
             });
         }
         let Some(view) = feature.state.as_mut() else { return };
+        if view.expansion.is_some() { return; }
         match &operation {
             Operation::Detail(_, id) if view.drawer_open
                 && view.history.as_ref().is_some_and(|list| list.iter().any(|run| &run.execution == id)) => {}
@@ -108,6 +126,41 @@ impl AppState {
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn open_native_workflow_widget_expansion(&mut self, target: &Target, ticket: Ticket,
+        execution: &str, tx: &mut Tx) {
+        if self.active != Section::Dashboards || self.dashboard_report_open
+            || !self.native_dashboard_selection.admits_workflow_widget()
+        { return; }
+        let Ok(boards) = self.desktop.list_native_dashboard_boards() else { return };
+        let selected = self.native_dashboard_selection.board.as_deref()
+            .or_else(|| boards.first().map(|board| board.id.as_str()));
+        if selected != Some(target.board.as_str()) || self.desktop.native_dashboard_workflow_widget_scope(target) != Some(ticket)
+            || !self.desktop.native_dashboard_workflow_widget_qualified(ticket)
+        { return; }
+        let projection = &mut self.native_dashboard_selection.workflow_widget;
+        if projection.pending { return; }
+        let Some(view) = projection.state.as_mut().filter(|view| view.target == *target
+            && view.scope == ticket && view.qualified && !view.drawer_open && view.expansion.is_none()
+            && view.output.as_ref().is_some_and(|out| out.execution == execution))
+        else { return; };
+        let opener_ring = tx.by_keys() || tx.focus_visible();
+        view.expansion = Some(Expansion { execution: execution.to_owned(), opener_ring });
+        tx.focus(EXPAND_CLOSE, opener_ring);
+    }
+
+    fn close_native_workflow_widget_expansion(&mut self, tx: &mut Tx) {
+        let Some(view) = self.native_dashboard_selection.workflow_widget.state.as_mut()
+            else { return; };
+        let Some(expanded) = view.expansion.take() else { return; };
+        let same_output = view.output.as_ref().is_some_and(|out| out.execution == expanded.execution);
+        if same_output && self.desktop.native_dashboard_workflow_widget_scope(&view.target) == Some(view.scope)
+            && self.desktop.native_dashboard_workflow_widget_qualified(view.scope)
+        {
+            tx.return_focus(widget_key(&view.target.widget, "expand"),
+                expanded.opener_ring || tx.by_keys() || tx.focus_visible());
         }
     }
 
@@ -153,9 +206,10 @@ impl AppState {
                 view.qualified = true;
                 None
             }
-            Outcome::Completed { table, .. } => {
-                view.output = Some(table);
+            Outcome::Completed { execution, table } => {
+                view.output = Some(CurrentProjection { execution, table });
                 view.close_drawer();
+                view.expansion = None;
                 None
             }
             Outcome::History(rows) if view.drawer_open => {
@@ -218,6 +272,17 @@ pub(super) fn visible(state: &AppState, target: &Target, k: &Kit) -> Option<El> 
     } else if available {
         controls = controls.child(control(target, Operation::Run(scope), t("dashboard.workflowProjectionRun"), key("run"), k))
             .child(control(target, Operation::History(scope), t("dashboard.history"), key("history"), k));
+        if let Some(current) = view.and_then(|view| view.output.as_ref()) {
+            let target = target.clone();
+            let execution = current.execution.clone();
+            let expand_key = key("expand");
+            let invoke = move |state: &mut AppState, tx: &mut Tx| {
+                state.open_native_workflow_widget_expansion(&target, scope, &execution, tx);
+            };
+            let expand = Button::new(t("dashboard.expand")).variant(ButtonVariant::Ghost)
+                .on_press_tx(invoke.clone()).build(k).key(expand_key.clone());
+            controls = controls.child(focused_enter(expand, expand_key, invoke));
+        }
     } else {
         controls = controls.child(control(target, Operation::Check, t("dashboard.workflowProjectionCheck"), key("check"), k));
     }
@@ -227,9 +292,9 @@ pub(super) fn visible(state: &AppState, target: &Target, k: &Kit) -> Option<El> 
             panel = panel.child(text(t("dashboard.workflowProjectionUnavailable")).role("status").color(k.c.danger.fg));
         }
         if !available { return Some(panel); }
-        if let Some(table) = view.output.as_ref() {
+        if let Some(current) = view.output.as_ref() {
             panel = panel.grow(1.0).min_h(0.0)
-                .child(output(table, key("current"), t("dashboard.workflowProjectionOutput"), k));
+                .child(output(&current.table, key("current"), t("dashboard.workflowProjectionOutput"), k));
         }
     }
     Some(panel)
@@ -238,7 +303,8 @@ pub(super) fn visible(state: &AppState, target: &Target, k: &Kit) -> Option<El> 
 pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardWidgetIdentity], k: &Kit) -> Option<El> {
     use super::run_history_drawer::{DRAWER_MAX_W, LIST_W, SCRIM_ALPHA};
     let feature = &state.native_dashboard_selection.workflow_widget;
-    let view = feature.state.as_ref().filter(|view| view.drawer_open && view.qualified)?;
+    let view = feature.state.as_ref().filter(|view| view.qualified && (view.drawer_open || view.expansion.is_some()))?;
+    if !state.native_dashboard_selection.admits_workflow_widget() || state.dashboard_report_open { return None; }
     if view.target.board != board
         || state.desktop.native_dashboard_workflow_widget_scope(&view.target) != Some(view.scope)
         || !state.desktop.native_dashboard_workflow_widget_qualified(view.scope)
@@ -248,6 +314,10 @@ pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardW
     let widget = candidates.next()?;
     if candidates.next().is_some() { return None; }
     let key = |suffix: &str| widget_key(&widget.id, suffix);
+    if let Some(expanded) = view.expansion.as_ref() {
+        let current = view.output.as_ref().filter(|out| out.execution == expanded.execution)?;
+        return Some(expanded_table(widget, &current.table, k));
+    }
     let close = |state: &mut AppState, tx: &mut Tx| state.close_native_workflow_widget_drawer(tx);
     let button = Button::new(t("common.close")).variant(ButtonVariant::Ghost)
         .on_press_tx(close).build(k).key(CLOSE);
@@ -299,6 +369,25 @@ pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardW
     Some(row().key(key("history-overlay")).absolute(0.0, 0.0).w_full().h_full().justify_end()
         .child(el().absolute(0.0, 0.0).w_full().h_full().a11y_hidden().fill(Color::BLACK.alpha(SCRIM_ALPHA)))
         .child(k.elevate(aside, &k.elevation.overlay)))
+}
+
+fn expanded_table(widget: &NativeDashboardWidgetIdentity, table: &ProjectionTable, k: &Kit) -> El {
+    let close = |state: &mut AppState, tx: &mut Tx| state.close_native_workflow_widget_expansion(tx);
+    let button = Button::new(t("dashboard.collapse")).variant(ButtonVariant::Ghost)
+        .on_press_tx(close).build(k).key(EXPAND_CLOSE);
+    let title = row().w_full().shrink().gap(8.0).px(16.0).py(8.0).center_y()
+        .border(1.0, k.c.border_base)
+        .child(text(widget.title.clone()).font(k.ty.body).color(k.c.text_base)
+            .grow(1.0).min_w(0.0).truncate())
+        .child(focused_enter(button, EXPAND_CLOSE.to_owned(), close));
+    // Actual checked result, held in the same projection View. Expansion
+    // is purely presentation: it cannot read an archive or enter the FIFO.
+    col().key(widget_key(&widget.id, "expanded")).absolute(0.0, 0.0).w_full().h_full()
+        .min_h(0.0).min_w(0.0).fill(k.c.bg_base)
+        .role("dialog").label(widget.title.clone()).modal_tx(false, close)
+        .child(title)
+        .child(output(table, widget_key(&widget.id, "expanded-result"),
+            t("dashboard.workflowProjectionOutput"), k))
 }
 
 fn output(table: &ProjectionTable, key: String, label: &str, k: &Kit) -> El {

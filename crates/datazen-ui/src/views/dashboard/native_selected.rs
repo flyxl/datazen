@@ -36,7 +36,7 @@ impl Selection {
     }
 
     pub(super) fn admits_query_history(&self) -> bool {
-        self.admits_workflow_widget() && !self.workflow_widget.drawer_is_open()
+        self.admits_workflow_widget() && !self.workflow_widget.presentation_is_open()
     }
 }
 
@@ -245,7 +245,7 @@ impl AppState {
         // generic select(), widget refresh, registration or execution.
         let key = format!("dashboard-exact-board-{}", created.id);
         self.native_dashboard_selection.history.close();
-        self.native_dashboard_selection.workflow_widget.close_drawer();
+        self.native_dashboard_selection.workflow_widget.close_presentations();
         self.native_dashboard_selection.board = Some(created.id);
         tx.scroll_into_view_in(TAB_STRIP, key.clone());
         if tx.by_keys() && tx.focused() == Some(NEW_BOARD) {
@@ -288,7 +288,7 @@ impl AppState {
         let selection = &mut self.native_dashboard_selection;
         selection.expanded = None;
         selection.history.close();
-        selection.workflow_widget.close_drawer();
+        selection.workflow_widget.close_presentations();
         selection.expand_serial = selection.expand_serial.saturating_add(1);
     }
 
@@ -727,8 +727,13 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
         (_, Some(Ok(chart))) => (None, None, Some(RetainedBody::QueryChart(chart))),
         (table, chart) => (table.and_then(Result::err), chart.and_then(Result::err), None),
     };
+    let workflow_target = datazen_ui_api::native_dashboard_workflow_widget::Target {
+        board: board.to_owned(), widget: widget.id.clone(), workflow: widget.workflow_id.clone(),
+    };
+    let has_active_projection = widget.source == NativeDashboardWidgetSource::SavedWorkflowTable
+        && super::native_workflow_widget::has_current_output(state, &workflow_target);
     if let Some(body) = &retained {
-        if !state.native_dashboard_selection.query_refresh.has_pending() {
+        if !has_active_projection && !state.native_dashboard_selection.query_refresh.has_pending() {
             let request = RetainedExpansion {
                 board: board.to_owned(), widget: widget.clone(), body: body.clone(),
                 serial: state.native_dashboard_selection.expand_serial, opener_ring: false,
@@ -760,13 +765,10 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
     tile = tile.child(header.children(super::native_delete::action(state, k, selected, Some(widget))));
     match widget.source {
         NativeDashboardWidgetSource::SavedWorkflowTable => {
-            let target = datazen_ui_api::native_dashboard_workflow_widget::Target {
-                board: board.to_owned(), widget: widget.id.clone(), workflow: widget.workflow_id.clone(),
-            };
-            let in_scope = super::native_workflow_widget::visible(state, &target, k);
+            let in_scope = super::native_workflow_widget::visible(state, &workflow_target, k);
             if in_scope.is_some() { tile = tile.h(320.0); }
             tile = tile.children(in_scope);
-            if super::native_workflow_widget::has_current_output(state, &target) {
+            if has_active_projection {
                 // The verified current run is the active content, rather
                 // than a second result appended to an old creation capture.
             } else if let Some(RetainedBody::Table(data)) = &retained {
