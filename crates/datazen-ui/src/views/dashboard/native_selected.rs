@@ -591,11 +591,11 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
                 Some(expanded_chart(state, chart, &widget.title, theme, k))
             }
             Expansion::Retained(open) => {
-                if !readback.widgets.iter().any(|widget| open.matches_tile(id, widget)) { return None; }
+                let widget = readback.widgets.iter().find(|widget| open.matches_tile(id, widget))?;
                 // Use only normal tile readback, never issue a separate capture
                 // request from the expansion callback, view, or poll. The chart
                 // API has no native capture revision to detect identical replacement.
-                Some(expanded_retained(open, retained_ready.as_ref() == Some(&open.body), dark, k))
+                Some(expanded_retained(open, &widget.title, retained_ready.as_ref() == Some(&open.body), dark, k))
             }
         }
     });
@@ -629,7 +629,7 @@ fn expanded_chart(state: &AppState, chart: &ExpandedChart, title: &str, theme: t
             .child(body))
 }
 
-fn expanded_retained(open: &RetainedExpansion, current: bool, dark: bool, k: &Kit) -> El {
+fn expanded_retained(open: &RetainedExpansion, title: &str, current: bool, dark: bool, k: &Kit) -> El {
     let serial = open.serial;
     let collapse = move |state: &mut AppState, tx: &mut Tx| state.collapse_retained_dashboard_widget(serial, tx);
     let button = Button::new(t("dashboard.collapse")).variant(ButtonVariant::Ghost)
@@ -645,13 +645,13 @@ fn expanded_retained(open: &RetainedExpansion, current: bool, dark: bool, k: &Ki
     };
     col().key(format!("dashboard-exact-retained-expanded-{serial}"))
         .absolute(0.0, 0.0).w_full().h_full().min_h(0.0)
-        .fill(k.c.page).role("dialog").label(open.widget.title.clone())
+        .fill(k.c.page).role("dialog").label(title.to_owned())
         .modal_tx(false, collapse)
         .child(row().w_full().shrink().gap(8.0).px(16.0).py(8.0).center_y().justify_between()
             .border(1.0, k.c.border_base)
-            .child(text(open.widget.title.clone()).font(k.ty.body).color(k.c.text_base).truncate())
+            .child(text(title.to_owned()).font(k.ty.body).color(k.c.text_base).grow(1.0).min_w(0.0).truncate())
             .child(crate::ui::dialog::focused_enter(button, RETAINED_COLLAPSE.into(), collapse)))
-        .child(col().key("dashboard-exact-retained-expanded-content").w_full().grow(1.0)
+        .child(col().key("dashboard-exact-retained-expanded-content").w_full().grow(1.0).min_w(0.0)
             .min_h(0.0).padding(16.0).child(rendered))
 }
 
