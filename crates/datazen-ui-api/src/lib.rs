@@ -4226,6 +4226,11 @@ pub trait DesktopAdapter {
         Err(NativeDashboardQueryChartConfigUpdateError::Unavailable)
     }
 
+    /// Authorize a display-only switch for one already-retained Query result.
+    /// Does not read a result or history record, refresh, or persist a preference.
+    fn native_dashboard_query_view_is_current(&self, _board: &str, _widget: &str, _workflow: &str,
+        _scope: &NativeDashboardQueryRunScope, _revision: &NativeDashboardQueryChartConfigRevision) -> bool { false }
+
     fn native_dashboard_query_run_scope(&self, _board: &str, _widget: &str, _workflow: &str)
         -> Option<NativeDashboardQueryRunScope> { None }
     fn read_native_dashboard_query_run_index(&self, _scope: &NativeDashboardQueryRunScope)

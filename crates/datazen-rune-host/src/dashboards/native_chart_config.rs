@@ -219,6 +219,24 @@ mod tests {
     }
 
     #[test]
+    fn presentation_proof_never_accepts_another_capture_or_stale_disk_revision() {
+        let (_dir,path,store)=fixture(true);
+        let request=proposal(&store,"widget");
+        let scope=store.query_run_scope("board","widget","flow-widget").unwrap();
+        let other=store.query_run_scope("board","neighbor","flow-neighbor").unwrap();
+        let old=fs::read(&path).unwrap();
+        assert!(store.query_view_is_current("board","widget","flow-widget",&scope,&request.expected));
+        assert!(!store.query_view_is_current("board","widget","flow-widget",&other,&request.expected));
+        assert!(!store.query_view_is_current("board","neighbor","flow-neighbor",&scope,&request.expected));
+        assert_eq!(fs::read(&path).unwrap(),old);
+        let newer=std::str::from_utf8(&old).unwrap().replacen("Shared title","Different title",1);
+        assert_ne!(newer.as_bytes(),old);
+        fs::write(&path,&newer).unwrap();
+        assert!(!store.query_view_is_current("board","widget","flow-widget",&scope,&request.expected));
+        assert_eq!(fs::read_to_string(path).unwrap(),newer);
+    }
+
+    #[test]
     fn config_saves_only_owned_chart_and_preserves_opaque_catalog() {
         let (_dir, path, store) = fixture(true);
         let before = fs::read(&path).unwrap();
