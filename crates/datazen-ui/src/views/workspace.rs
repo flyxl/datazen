@@ -69,7 +69,7 @@ pub fn page_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Ve
         Section::WorkspacePages => pages_route::view(state, dark),
         Section::Settings => settings_page(state, theme, dark, layer),
         Section::Tools => tools_page(state, theme, dark, layer),
-        Section::Dashboards => dashboards_page(state, theme, dark),
+        Section::Dashboards => dashboards_page(state, theme, dark, layer),
         // T145: the workflow window's page port — the lite editor that stood
         // here until this port swapped the whole section.
         Section::Workflows => workflow_page(state, theme, dark),

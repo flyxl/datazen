@@ -75,6 +75,9 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut layer = modal_layer(state, theme, dark);
 
     let titlebar = connection_titlebar(state, dark, chrome, &mut layer);
+    // Only Dashboard Expand spans the whole body below the title bar.
+    // Keep general dialogs, Settings and all other modes on their old layers.
+    let mut dashboard_body_overlays = Vec::new();
 
     let body = row()
         .key("datazen-body")
@@ -116,8 +119,10 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         // ContentView. Each existing Rune page owns its own controls and
         // any padding, with no generic database title or status footer.
         let embedded = match state.active {
+            Section::Dashboards => Some(page_body(
+                state, theme, dark, &mut dashboard_body_overlays,
+            )),
             Section::Workflows
-            | Section::Dashboards
             | Section::WorkspacePages
             | Section::Wapps
             | Section::Tools => Some(page_body(state, theme, dark, &mut layer)),
@@ -177,7 +182,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .min_h(0.0)
                 .min_w(0.0)
                 .child(titlebar)
-                .child(body),
+                .child(body.children(dashboard_body_overlays)),
         )
         .children(crate::views::navigator::order_live::ghost(state, dark))
         .children(layer)

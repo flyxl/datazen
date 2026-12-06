@@ -215,6 +215,8 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "dashboard.workflowProjectionOutput" => Some(("本次运行结果", "Current run result")),
         "dashboard.workflowProjectionHistoryOutput" => Some(("历史运行结果", "Saved run result")),
         "dashboard.workflowProjectionHistoryEmpty" => Some(("没有已保存的运行。", "No saved runs.")),
+        "dashboard.projectionRemoveSeries" => Some(("移除系列 {field}", "Remove series {field}")),
+        "dashboard.projectionPresentationSaveFailed" => Some(("无法保存显示设置。请重新检查该报表。", "Could not save display settings. Check this report again.")),
         "dashboard.projectionSeriesUnavailable" => Some(("无法显示此结果。", "This result is unavailable.")),
         "dashboard.projectionSeriesChartUnavailable" => Some(("无法精确绘制此结果；请切换到表格查看。", "This result cannot be plotted exactly. Switch to Table to see the values.")),
         "dashboard.workflowProjectionOutputEmpty" => Some(("没有返回行。", "No rows returned.")),
