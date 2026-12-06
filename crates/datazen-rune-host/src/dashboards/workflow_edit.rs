@@ -182,11 +182,38 @@ fn contains_template(value: &Value) -> bool {
     }
 }
 
+fn can_edit_variable_metadata(draft: &Draft) -> bool {
+    !draft.schedule_enabled && !draft.variables.is_empty() && validate_create_variables(draft).is_ok()
+}
+
+fn apply_variable_metadata(out: &mut Value, old: &Draft, draft: &Draft) -> Result<(), Error> {
+    if old.variables == draft.variables { return Ok(()); }
+    if old.variables.len() != draft.variables.len() || !can_edit_variable_metadata(old) {
+        return Err(Error::Unsupported);
+    }
+    let nodes = out.get_mut("variables").and_then(Value::as_sequence_mut).ok_or(Error::Unsupported)?;
+    if nodes.len() != old.variables.len() { return Err(Error::Unsupported); }
+    for ((before, after), node) in old.variables.iter().zip(&draft.variables).zip(nodes) {
+        if before.name != after.name || before.kind != after.kind
+            || node.get("name").and_then(Value::as_str) != Some(before.name.as_str())
+            || node.get("type").and_then(Value::as_str) != Some(before.kind.as_str()) {
+            return Err(Error::Unsupported);
+        }
+        if before.description != after.description {
+            if !bounded_text(&after.description, 4096) { return Err(Error::Invalid); }
+            set(node, "description", string(&after.description))?;
+        }
+        if before.required != after.required { set(node, "required", Value::Bool(after.required))?; }
+    }
+    validate_create_variables(draft)
+}
+
 fn overlay(original: &Value, old: &Draft, draft: &Draft, from_yaml: bool) -> Result<Value, Error> {
     validate(draft)?;
-    if draft.variables != old.variables || draft.schedule_enabled != old.schedule_enabled ||
+    if draft.schedule_enabled != old.schedule_enabled ||
         draft.schedule_interval_secs != old.schedule_interval_secs { return Err(Error::Unsupported); }
     let mut out = original.clone();
+    apply_variable_metadata(&mut out, old, draft)?;
     let old_nodes = original.get("steps").and_then(Value::as_sequence).ok_or(Error::Invalid)?;
     if old_nodes.len() != old.steps.len() { return Err(Error::Invalid); }
     let identity_changed = old.steps.iter().map(|s| &s.id).ne(draft.steps.iter().map(|s| &s.id));
@@ -415,7 +442,7 @@ fn create_document(input: CreateInput) -> Result<Document, Error> {
     if projection(&source, &id)? != draft {
         return Err(Error::Invalid);
     }
-    Ok(Document { id, title: draft.name.clone(), revision: String::new(), draft: Some(draft), yaml: source })
+    Ok(Document { id, title: draft.name.clone(), revision: String::new(), editable_variable_metadata: false, draft: Some(draft), yaml: source })
 }
 
 fn inspect(blob: &Blob, id: &str, cache: &[WorkflowDefinitionRecord])
@@ -532,7 +559,7 @@ impl FileWorkflowStore {
         // eligibility: unsupported/legacy data can still show its full YAML.
         let mut document = Document {
             id: id.to_owned(), title: selected.name.clone(), revision: String::new(), draft: None,
-            yaml: selected.definition_yaml.clone(),
+            editable_variable_metadata: false, yaml: selected.definition_yaml.clone(),
         };
         if document.yaml.len() > YAML_MAX { return Err(Error::Unsupported); }
         let eligible = (|| {
@@ -549,6 +576,7 @@ impl FileWorkflowStore {
         })();
         if let Ok((revision, draft)) = eligible {
             document.revision = revision;
+            document.editable_variable_metadata = can_edit_variable_metadata(&draft);
             document.draft = Some(draft);
         }
         Ok(document)
@@ -562,7 +590,7 @@ impl FileWorkflowStore {
         let revision = revision(&blob, id);
         if expected != revision.as_str() { return Err(Error::Changed); }
         let (draft, yaml) = replacement(&cache[index], input)?;
-        Ok(Document { id: id.to_owned(), title: draft.name.clone(), revision, draft: Some(draft), yaml })
+        Ok(Document { id: id.to_owned(), title: draft.name.clone(), revision, editable_variable_metadata: can_edit_variable_metadata(&draft), draft: Some(draft), yaml })
     }
 
     pub(crate) fn native_edit_save(&self, id: &str, expected: &str, input: Input) -> Result<(), Error>
@@ -770,10 +798,57 @@ steps: []
         assert_eq!(unchanged.yaml, exact);
         let mut changed_variable = draft;
         changed_variable.variables[0].required = false;
-        assert_eq!(
-            reopened.native_edit_preview("typed", &saved.revision, Input::Visual(changed_variable)).unwrap_err(),
-            Error::Unsupported,
-        );
+        assert!(saved.editable_variable_metadata);
+        let updated = reopened.native_edit_preview("typed", &saved.revision, Input::Visual(changed_variable.clone())).unwrap();
+        assert_eq!(updated.draft, Some(changed_variable));
+        assert_eq!(reopened.native_edit_open("typed").unwrap().yaml, exact);
+    }
+
+    #[test]
+    fn saved_variable_metadata_preserves_defaults_opaque_rows_and_rejects_stale_or_unrepresented_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LEAF);
+        let peer = to_raw(&record("peer")).unwrap();
+        let peer_text = peer.get().to_owned();
+        let mut selected = record("selected");
+        let raw_yaml = selected.definition_yaml.replace("default: untouched",
+            "default: untouched\n    future_flag: [keep, 7]\n  - name: n\n    type: number\n    description: num\n    default: 42");
+        let raw_yaml = raw_yaml.replace("{{steps.producer.rows[0].picked_id}}", "{{n}}");
+        selected.definition_yaml = raw_yaml.clone();
+        fs::write(&path, serde_json::to_vec(&[peer, to_raw(&selected).unwrap()]).unwrap()).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let open = store.native_edit_open("selected").unwrap();
+        assert!(open.editable_variable_metadata);
+        let before = fs::read(&path).unwrap();
+        let mut draft = open.draft.unwrap();
+        draft.variables[0].description = "已保存的说明".into();
+        draft.variables[1].required = true;
+        let preview = store.native_edit_preview("selected", &open.revision, Input::Visual(draft.clone())).unwrap();
+        assert_eq!(preview.draft, Some(draft.clone()));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let mut expected = yaml(&raw_yaml).unwrap();
+        expected["variables"][0]["description"] = string("已保存的说明");
+        expected["variables"][1]["required"] = Value::Bool(true);
+        assert_eq!(yaml(&preview.yaml).unwrap(), expected);
+        for tamper in [preview.yaml.replace("default: 42", "default: 99"),
+            preview.yaml.replace("future_flag:", "new_flag:"), preview.yaml.replace("name: n\n", "name: x\n")] {
+            assert_ne!(tamper, preview.yaml);
+            assert!(store.native_edit_save("selected", &open.revision, Input::Yaml(tamper)).is_err());
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+        let mut reordered = draft.clone();
+        reordered.variables.swap(0, 1);
+        assert!(store.native_edit_save("selected", &open.revision, Input::Visual(reordered)).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        store.native_edit_save("selected", &open.revision, Input::Yaml(preview.yaml.clone())).unwrap();
+        let after = fs::read(&path).unwrap();
+        let saved_records: Vec<Box<RawValue>> = serde_json::from_slice(&after).unwrap();
+        assert_eq!(saved_records[0].get(), peer_text);
+        assert_eq!(store.native_edit_save("selected", &open.revision, Input::Visual(draft.clone())), Err(Error::Changed));
+        assert_eq!(fs::read(&path).unwrap(), after);
+        let fresh = FileWorkflowStore::open(&path).unwrap().native_edit_open("selected").unwrap();
+        assert_eq!(fresh.draft, Some(draft));
+        assert_eq!(fresh.yaml, preview.yaml);
     }
 
     #[test]

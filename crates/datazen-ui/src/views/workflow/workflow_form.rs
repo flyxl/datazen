@@ -623,6 +623,7 @@ pub enum WorkflowFormVariant {
 pub struct WorkflowForm<'a, S: 'static> {
     editing_id: Option<&'a str>,
     native_create: bool,
+    editable_saved_variable_metadata: bool,
     saved_steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep],
     connections: &'a [WorkflowConnectionOption],
     variant: WorkflowFormVariant,
@@ -644,6 +645,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             editing_id: None,
             native_create: false,
             saved_steps: &[],
+            editable_saved_variable_metadata: false,
             connections,
             variant: WorkflowFormVariant::Page,
             show_action_bar: true,
@@ -668,6 +670,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
 
     pub(super) fn lock_saved_step_ids(mut self, steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep]) -> Self {
         self.saved_steps = steps;
+        self
+    }
+
+    pub(super) fn editable_saved_variable_metadata(mut self, value: bool) -> Self {
+        self.editable_saved_variable_metadata = value;
         self
     }
 
@@ -1050,7 +1057,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             );
         if protected {
             header = header.child(
-                text("Saved variables are read-only".to_owned())
+                text(if self.editable_saved_variable_metadata { "Saved variable names and types are read-only" } else { "Saved variables are read-only" }.to_owned())
                     .key("workflow-form-variables-read-only")
                     .font(hint_style(k))
                     .color(k.c.text_muted),
@@ -1070,7 +1077,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         let mut section = col().gap(8.0).child(header);
         for (i, var) in draft.variables.iter().enumerate() {
             section = section.child(variable_row(
-                self.slots, s, k, dark, i, var, protected, self.native_create, layer,
+                self.slots, s, k, dark, i, var, protected, protected && !self.editable_saved_variable_metadata, self.native_create, layer,
             ));
         }
         section
@@ -1236,6 +1243,7 @@ fn variable_row<S: 'static>(
     i: usize,
     var: &WorkflowVariableDraft,
     protected: bool,
+    metadata_locked: bool,
     native_create: bool,
     layer: &mut Vec<El>,
 ) -> El {
@@ -1312,7 +1320,7 @@ fn variable_row<S: 'static>(
     // description input, w-[35%].
     var_row = var_row.child(
         TextField::new(format!("{key}-description"), &var.description)
-            .disabled(protected)
+            .disabled(metadata_locked)
             .height(INPUT_H)
             .placeholder(t("workflows.form.varDesc"))
             .on_edit(move |s: &mut S| {
@@ -1328,9 +1336,10 @@ fn variable_row<S: 'static>(
     // required checkbox, whitespace-nowrap.
     var_row = var_row.child(
         Checkbox::new(format!("{key}-required"), var.required)
-            .disabled(protected)
+            .disabled(metadata_locked)
             .label(t("workflows.form.varRequired").to_owned())
             .on_toggle(move |s: &mut S| {
+                if metadata_locked { return; }
                 let draft = (slots.draft_mut)(s);
                 if let Some(var) = draft.variables.get_mut(i) {
                     var.required = !var.required;

@@ -35,6 +35,8 @@ pub struct Document {
     pub revision: String,
     /// Absent when only the selected saved definition can safely be shown.
     pub draft: Option<Draft>,
+    /// Existing exact-ID static declarations: edit descriptions/required flags only.
+    pub editable_variable_metadata: bool,
     pub yaml: String,
 }
 
