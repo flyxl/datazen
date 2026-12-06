@@ -302,7 +302,16 @@ pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardW
 }
 
 fn output(table: &ProjectionTable, key: String, label: &str, k: &Kit) -> El {
-    let mut grid = col().key("actual-projection-table").role("table").w_full().min_w(160.0)
+    let viewport_key = format!("{key}-viewport");
+    // A horizontal Rune scroller measures its child's intrinsic width,
+    // so a percent-width table inside it collapses to its minimum. Use
+    // the committed viewport width; preserve horizontal scrolling for
+    // long authentic column names instead of forcing a wider drawer.
+    let viewport_width = rune::memo::layout_with(&viewport_key, |rect| rect[2])
+        .filter(|width| width.is_finite() && *width > 0.0).unwrap_or(160.0);
+    let content_width = (72.0 + table.column.len() as f32 * 8.0).max(160.0);
+    let grid_width = viewport_width.max(content_width);
+    let mut grid = col().key("actual-projection-table").role("table").w(grid_width).min_w(grid_width)
         .border(1.0, k.c.border_base);
     let header = row().key("actual-projection-header").role("row").w_full().h(38.0)
         .fill(k.c.layer_02).border(1.0, k.c.border_base).center_y().sticky_top(0.0).shrink()
@@ -327,5 +336,5 @@ fn output(table: &ProjectionTable, key: String, label: &str, k: &Kit) -> El {
     }
     col().key(key).w_full().grow(1.0).min_w(0.0).min_h(0.0).gap(4.0)
         .child(text(label).font(k.ty.text_xsmall).color(k.c.text_muted))
-        .child(col().w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll_xy().child(grid))
+        .child(col().key(viewport_key).w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll_xy().child(grid))
 }
