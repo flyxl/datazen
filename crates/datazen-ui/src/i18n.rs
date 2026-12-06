@@ -282,6 +282,11 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "settings.startupDiagnosticUncertain" => Some(("设置可能已更改，但无法确认是否持久保存。请重新检查。", "The preference may have changed, but durable storage could not be confirmed. Check again.")),
         "settings.startupDiagnosticCheckAgain" => Some(("重新检查", "Check again")),
         "settings.nativeMcpLaunch" => Some(("在本地 MCP 客户端中配置以下启动命令。打开设置不会启动服务器。", "Configure this launch command in your local MCP client. Opening Settings does not start a server.")),
+        "settings.nativeMcpUnavailable" => Some(("此宿主不支持 Native MCP stdio 启动。", "This host does not support Native MCP stdio launch.")),
+        "settings.nativeMcpConsent" => Some((
+            "默认禁止启动。请在终端为已初始化的默认本地配置显式启用；禁用后，新会话无法启动。已在运行的会话请在客户端关闭。",
+            "Launch is disabled by default. Enable it explicitly from a terminal for the initialized default local profile. Disabling stops new launches; close existing sessions in the client.",
+        )),
         "settings.nativeMcpScope" => Some(("此模式仅公开宿主能力说明，不读取连接或查询历史，不执行 SQL，也不监听网络端口。", "This mode only exposes host capabilities. It does not read connections or query history, execute SQL, or listen on a network port.")),
         "settings.nativeMcpClientReadOnly" => Some((
             "此 Rune 构建只能查看已保存的 MCP 客户端配置，不能编辑或连接服务器。",

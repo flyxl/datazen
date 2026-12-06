@@ -6,6 +6,7 @@
 
 #[cfg(target_os = "linux")]
 mod first_run;
+#[cfg(target_os = "linux")]
 mod native_mcp_stdio;
 #[cfg(target_os = "linux")]
 mod startup_file_logging;
@@ -37,11 +38,34 @@ fn replace_saved_passwords() -> Result<(), &'static str> {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if let Some(enable) = std::env::args_os().nth(1).and_then(|arg| match arg.to_str() {
+        Some("--enable-mcp-server") => Some(true),
+        Some("--disable-mcp-server") => Some(false),
+        _ => None,
+    }) {
+        if std::env::args_os().len() != 2 || datazen_rune_host::native_mcp_consent::configure(enable).is_err() {
+            eprintln!("Could not change MCP launch permission for the verified default local profile.");
+            std::process::exit(2);
+        }
+        return;
+    }
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--mcp-server") {
         if std::env::args_os().len() != 2 || io::stdin().is_terminal() || io::stdout().is_terminal() {
             eprintln!("Launch --mcp-server from a local MCP client with piped stdin and stdout.");
             std::process::exit(2);
         }
+        #[cfg(target_os = "linux")]
+        if !datazen_rune_host::native_mcp_consent::allowed() {
+            eprintln!("MCP launch permission is off or unavailable for this local profile.");
+            std::process::exit(3);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            eprintln!("This platform does not support Native MCP launch permission.");
+            std::process::exit(3);
+        }
+        #[cfg(target_os = "linux")]
         if native_mcp_stdio::serve(io::stdin().lock(), io::stdout().lock()).is_err() {
             std::process::exit(1);
         }
