@@ -12905,7 +12905,7 @@
       "workstream": {
         "development": "workflow_placeholder_cleanup",
         "integrationVerification": "e2e",
-        "latest": "Cloud Linux Native 浅色：08918a0 实际验证同 ID 保存／重开、受支持的 YAML 步骤重排、单次只读执行→历史→关闭；无效引用拒绝且不写入。bb59ff6 的只读 YAML 长行换行、溢出滚动、复制原始内容逐字一致；除隔离的合成流程保存及执行记录外，无数据写入。整页同版验收仍开放。 5d29f7e 实测从正式入口新建并保存受支持的 Query 流程：根及步骤作用域、稳定 ID、依赖重开保留；重复 ID 拒绝，同名流程各自可打开，不自动执行。高级值编辑、Reveal 仍待验收。",
+        "latest": "Cloud Linux Native 浅色：08918a0 实际验证同 ID 保存／重开、受支持的 YAML 步骤重排、单次只读执行→历史→关闭；无效引用拒绝且不写入。bb59ff6 的只读 YAML 长行换行、溢出滚动、复制原始内容逐字一致；除隔离的合成流程保存及执行记录外，无数据写入。整页同版验收仍开放。 5d29f7e 实测从正式入口新建并保存受支持的 Query 流程：根及步骤作用域、稳定 ID、依赖重开保留；重复 ID 拒绝，同名流程各自可打开，不自动执行。高级值编辑、Reveal 仍待验收。 5d60f62：Linux Basic 构建通过；浅色 1440 无头 UI 验证 7/7，覆盖静态字符串／数字在 Visual／YAML 中保存和重开，以及拒绝移除被引用项且文件字节不变。未执行 SQL，未做桌面验收；运行、进阶值和 Reveal 仍待验收。",
         "unverifiedCandidateCommits": [
           "4bb1054fccd958c1e8bffb96603c34f566c9cb39"
         ],
