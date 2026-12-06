@@ -490,17 +490,20 @@ async fn projection_named_integer_columns_preserve_order_and_null_and_refuse_dyn
     let proof = crate::preflight_retained_main_integer_projection(
         &driver, &handle, "report_metric", "id", &["fees","total"], 1, &expected,
     ).await.unwrap();
+    wait_idle(&pool).await;
     let rows = crate::read_retained_main_integer_projection(
         &driver, &handle, "report_metric", "id", &["fees","total"], 1, &proof,
     ).await.unwrap();
     assert_eq!(rows, vec![crate::RetainedIntegerRow {primary_key:1, values:vec![None,Some(123)]}]);
-    assert!(crate::read_retained_main_integer_projection(
+    wait_idle(&pool).await;
+    assert!(matches!(crate::read_retained_main_integer_projection(
         &driver, &handle, "report_metric", "id", &["fees","total"], 3, &proof,
-    ).await.is_err());
+    ).await, Err(DriverError::NotSupported(_))));
     for columns in [&["label"][..], &["absent"][..], &["fees","FEES"][..], &["id"][..]] {
-        assert!(crate::preflight_retained_main_integer_projection(
+        wait_idle(&pool).await;
+        assert!(matches!(crate::preflight_retained_main_integer_projection(
             &driver, &handle, "report_metric", "id", columns, 3, &expected,
-        ).await.is_err());
+        ).await, Err(DriverError::NotSupported(_))));
     }
     assert_eq!(std::fs::read(&original).unwrap(),before);
     driver.disconnect(handle).await.unwrap();
