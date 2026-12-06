@@ -105,11 +105,23 @@ pub(super) fn observe_saved_workflow(
     select_saved_workflow(&observed.bytes, selected_id, cached)
 }
 
+pub(super) fn observe_hidden_dashboard_workflow(
+    anchor: &ProfileAnchor, data_dir: &Path, cached: &WorkflowDefinitionRecord,
+) -> Result<SavedWorkflowSnapshot,Error> {
+    let observed=current(anchor,data_dir)?;
+    select_workflow_kind(&observed.bytes,&cached.id,cached,WorkflowVisibility::DashboardHidden)
+}
+
 fn select_saved_workflow(
     bytes: &[u8],
     selected_id: &str,
     cached: &WorkflowDefinitionRecord,
 ) -> Result<SavedWorkflowSnapshot, Error> {
+    select_workflow_kind(bytes,selected_id,cached,WorkflowVisibility::User)
+}
+
+fn select_workflow_kind(bytes:&[u8],selected_id:&str,cached:&WorkflowDefinitionRecord,
+    kind:WorkflowVisibility)->Result<SavedWorkflowSnapshot,Error> {
     use sha2::{Digest, Sha256};
     if selected_id.is_empty() || cached.id != selected_id { return Err(Error::Changed); }
     let records: Vec<WorkflowDefinitionRecord> = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
@@ -119,7 +131,7 @@ fn select_saved_workflow(
     }
     let record = records.into_iter().find(|record| record.id == selected_id)
         .ok_or(Error::Missing)?;
-    if record.visibility != WorkflowVisibility::User || &record != cached {
+    if record.visibility != kind || &record != cached {
         return Err(Error::Changed);
     }
     if record.definition_yaml.is_empty()

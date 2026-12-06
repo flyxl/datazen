@@ -12,7 +12,7 @@ pub(crate) struct TitleLease {
     pub(crate) target: Target,
 }
 
-fn error(e: DiskError) -> Error {
+pub(super) fn error(e: DiskError) -> Error {
     match e {
         DiskError::CatalogChanged => Error::Stale,
         DiskError::PersistFailed => Error::PersistFailed,
@@ -87,10 +87,10 @@ impl FileDashboardStore {
 
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 pub(crate) struct ReportLease {
-    original: File,
-    metadata: Metadata,
-    raw: Vec<u8>,
-    board: String,
+    pub(super) original: File,
+    pub(super) metadata: Metadata,
+    pub(super) raw: Vec<u8>,
+    pub(super) board: String,
 }
 
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
@@ -140,12 +140,16 @@ impl FileDashboardStore {
 
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 fn append_widget(raw: &[u8], row: &super::WidgetRecord) -> Result<Box<serde_json::value::RawValue>, Error> {
+    append_report_row(raw,"widgets",row)
+}
+
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+pub(super) fn append_report_row(raw: &[u8], field: &str, row: &impl serde::Serialize)
+    -> Result<Box<serde_json::value::RawValue>, Error> {
     use serde_json::value::RawValue;
-    #[derive(serde::Deserialize)]
-    struct Envelope<'a> { #[serde(borrow)] widgets: Option<&'a RawValue> }
     let text=std::str::from_utf8(raw).map_err(|_| Error::Refused)?;
-    let env: Envelope=serde_json::from_str(text).map_err(|_| Error::Refused)?;
-    let array=env.widgets.ok_or(Error::Refused)?.get();
+    let env: std::collections::BTreeMap<String,&RawValue>=serde_json::from_str(text).map_err(|_| Error::Refused)?;
+    let array=env.get(field).ok_or(Error::Refused)?.get();
     let inner=array.strip_prefix('[').and_then(|s| s.strip_suffix(']')).ok_or(Error::Refused)?;
     let start=(array.as_ptr() as usize).checked_sub(text.as_ptr() as usize).ok_or(Error::Refused)?;
     let close=start.checked_add(array.len()-1).ok_or(Error::Refused)?;
@@ -156,7 +160,7 @@ fn append_widget(raw: &[u8], row: &super::WidgetRecord) -> Result<Box<serde_json
     RawValue::from_string(out).map_err(|_| Error::Refused)
 }
 
-fn verified(raw: &[u8], doc: &DashboardDocument) -> Result<(), Error> {
+pub(super) fn verified(raw: &[u8], doc: &DashboardDocument) -> Result<(), Error> {
     // Reject duplicate members everywhere before deserializing a typed projection.
     if raw.len() > 4 * 1024 * 1024 || !std::str::from_utf8(raw).is_ok_and(|s| super::known_dashboard_document(s, false)) { return Err(Error::Refused); }
     let projected: DashboardDocument = serde_json::from_slice(raw).map_err(|_| Error::Refused)?;

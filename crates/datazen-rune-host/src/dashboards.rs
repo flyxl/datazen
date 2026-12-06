@@ -22,6 +22,8 @@ mod workflow_projection_recipe;
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 pub(crate) mod workflow_widget_history;
 pub(crate) use native_query::RunResult as DashboardQueryRunResult;
+#[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+pub(crate) use native_query::CapturedAddSource;
 #[cfg(target_os = "linux")]
 mod workflow_observation;
 mod workflow_edit;
@@ -171,6 +173,19 @@ impl FileWorkflowStore {
         let temp = self.path.with_extension("json.tmp");
         std::fs::write(&temp, text).map_err(|error| error.to_string())?;
         std::fs::rename(&temp, &self.path).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+impl FileWorkflowStore {
+    pub(crate) fn verified_captured_query_recipe(&self,
+        anchor:&crate::startup_diagnostics_consent::ProfileAnchor,data:&Path,id:&str)
+        -> Option<(WorkflowDefinition,[u8;32])> {
+        let cached=self.get_workflow(&host_scope(),id).ok()??;
+        let saved=workflow_observation::observe_hidden_dashboard_workflow(anchor,data,&cached).ok()?;
+        let definition=datazen::workflow::domain::repository::decode_definition(&saved.record.definition_yaml).ok()?;
+        (definition.id==id && definition.visibility==WorkflowVisibility::DashboardHidden)
+            .then_some((definition,saved.content_revision))
     }
 }
 

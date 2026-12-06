@@ -103,7 +103,11 @@ impl AppState {
 
     pub(super) fn retire_widget_title_edit(&mut self) {
         if let Some(draft) = self.native_dashboard_selection.widget_edit.creation.take() {
-            self.desktop.release_native_dashboard_report(draft.lease);
+            if draft.captured {
+                self.desktop.release_native_dashboard_captured_query_add(draft.lease);
+            } else {
+                self.desktop.release_native_dashboard_report(draft.lease);
+            }
         }
         let edit = &mut self.native_dashboard_selection.widget_edit;
         edit.feedback = None;
@@ -311,12 +315,14 @@ pub(super) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Opt
 
 
 const ADD: &str = "dashboard-exact-add-report";
+const ADD_CAPTURE: &str = "dashboard-exact-add-captured-query-report";
 const CREATE_INPUT: &str = "dashboard-report-create-title";
 const CREATE_SAVE: &str = "dashboard-report-create-save";
 const CREATE_CANCEL: &str = "dashboard-report-create-cancel";
 
 struct CreateDraft {
     board: String,
+    captured: bool,
     lease: LeaseId,
     choices: Vec<datazen_ui_api::native_dashboard_widget_edit::WorkflowChoice>,
     selected: Option<String>,
@@ -325,25 +331,29 @@ struct CreateDraft {
 }
 
 impl AppState {
-    fn open_manual_report(&mut self, board: &str, tx: &mut Tx) {
+    fn open_manual_report(&mut self, board: &str, captured:bool, tx: &mut Tx) {
         if !self.report_board_is_current(board) || !self.native_dashboard_selection.admits_query_history()
             || self.native_dashboard_selection.query_refresh.has_pending()
         { return; }
-        let prepared = match self.desktop.prepare_native_dashboard_report(board) {
+        let prepared = match if captured {
+            self.desktop.prepare_native_dashboard_captured_query_add(board)
+        } else { self.desktop.prepare_native_dashboard_report(board) } {
             Ok(p) => p,
             Err(_) => {
-                self.native_dashboard_selection.widget_edit.feedback = Some((board.into(),"dashboard.nativeReportUnavailable"));
+                let notice=if captured {"dashboard.nativeCapturedReportUnavailable"} else {"dashboard.nativeReportUnavailable"};
+                self.native_dashboard_selection.widget_edit.feedback = Some((board.into(),notice));
                 return;
             }
         };
         let widget_edit = &mut self.native_dashboard_selection.widget_edit;
         let Some(serial)=widget_edit.serial.checked_add(1) else {
-            self.desktop.release_native_dashboard_report(prepared.lease_id);
+            if captured { self.desktop.release_native_dashboard_captured_query_add(prepared.lease_id); }
+            else { self.desktop.release_native_dashboard_report(prepared.lease_id); }
             return;
         };
         widget_edit.serial = serial;
         widget_edit.feedback = None;
-        widget_edit.creation = Some(CreateDraft {board:board.into(),lease:prepared.lease_id,
+        widget_edit.creation = Some(CreateDraft {board:board.into(),captured,lease:prepared.lease_id,
             choices:prepared.choices,selected:None,title:TextEdit::new(String::new()),
             ring:tx.by_keys() || tx.focus_visible()});
         tx.focus(CREATE_INPUT,tx.by_keys());
@@ -360,24 +370,40 @@ impl AppState {
         let editor = &mut self.native_dashboard_selection.widget_edit;
         let Some(draft) = editor.creation.take() else { return; };
         if save && selected_board {
-            let result = self.desktop.commit_native_dashboard_report(draft.lease,
-                draft.selected.as_deref().unwrap_or_default(), &draft.title.text);
-            if result.is_err() { editor.feedback=Some((draft.board,"dashboard.nativeReportUnavailable")); }
+            let selected=draft.selected.as_deref().unwrap_or_default();
+            let result = if draft.captured {
+                self.desktop.commit_native_dashboard_captured_query_add(draft.lease,selected,&draft.title.text)
+            } else {
+                self.desktop.commit_native_dashboard_report(draft.lease,selected,&draft.title.text)
+            };
+            let notice=if draft.captured {"dashboard.nativeCapturedReportUnavailable"} else {"dashboard.nativeReportUnavailable"};
+            if result.is_err() { editor.feedback=Some((draft.board,notice)); }
+        } else if draft.captured {
+            self.desktop.release_native_dashboard_captured_query_add(draft.lease);
         } else {
             self.desktop.release_native_dashboard_report(draft.lease);
         }
-        if selected_board { tx.return_focus(ADD,draft.ring || tx.by_keys() || tx.focus_visible()); }
+        if selected_board {
+            tx.return_focus(if draft.captured {ADD_CAPTURE} else {ADD},draft.ring || tx.by_keys() || tx.focus_visible());
+        }
     }
 }
 
 pub(super) fn add_report(state: &AppState, board: &str, k: &Kit) -> Option<El> {
-    if !state.desktop.supports_native_dashboard_report_create() { return None; }
-    let board=board.to_owned();
-    let activate=move |state: &mut AppState, tx: &mut Tx| state.open_manual_report(&board,tx);
-    let button=Button::new(t("dashboard.nativeReportAdd")).variant(ButtonVariant::Ghost)
-        .on_press_tx(activate.clone()).build(k).key(ADD);
-    Some(col().w_full().min_h(180.0).center().border(1.0,k.c.border_base)
-        .child(focused_enter(button,ADD.into(),activate)))
+    let manual=state.desktop.supports_native_dashboard_report_create();
+    let captured=state.desktop.supports_native_dashboard_captured_query_add();
+    if !(manual || captured) {return None;}
+    let buttons=[(false,manual,ADD,"dashboard.nativeReportAdd"),
+        (true,captured,ADD_CAPTURE,"dashboard.nativeCapturedReportAdd")];
+    Some(col().w_full().min_h(180.0).center().gap(8.0).border(1.0,k.c.border_base)
+        .children(buttons.into_iter().filter_map(|(from_capture,available,key,label)| {
+            if !available {return None;}
+            let board=board.to_owned();
+            let activate=move |state: &mut AppState, tx: &mut Tx|state.open_manual_report(&board,from_capture,tx);
+            let button=Button::new(t(label)).variant(ButtonVariant::Ghost)
+                .on_press_tx(activate.clone()).build(k).key(key);
+            Some(focused_enter(button,key.into(),activate))
+        })))
 }
 
 fn create_overlay(state: &AppState, board: &str, draft: &CreateDraft, dark: bool, k: &Kit) -> Option<El> {
@@ -410,11 +436,12 @@ fn create_overlay(state: &AppState, board: &str, draft: &CreateDraft, dark: bool
     let save_button=if can_save { focused_enter(save_button,CREATE_SAVE.into(),save) } else { save_button };
     let cancel_button=focused_enter(Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
         .on_press_tx(cancel).build(k).key(CREATE_CANCEL),CREATE_CANCEL.into(),cancel);
-    let label=t("dashboard.nativeReportAdd");
+    let label=t(if draft.captured {"dashboard.nativeCapturedReportAdd"} else {"dashboard.nativeReportAdd"});
+    let description=t(if draft.captured {"dashboard.nativeCapturedReportDescription"} else {"dashboard.nativeReportManualWorkflow"});
     let pane=col().key("dashboard-report-create-panel").role("dialog").label(label).modal_tx(false,cancel)
         .w_full().max_w(448.0).h_full().min_h(0.0).padding(16.0).gap(12.0).fill(k.c.bg_base)
         .child(text(label).font(k.ty.body).color(k.c.text_base))
-        .child(text(t("dashboard.nativeReportManualWorkflow")).wrap().color(k.c.text_muted))
+        .child(text(description).wrap().color(k.c.text_muted))
         .child(field).child(list)
         .child(row().w_full().justify_end().gap(8.0).child(cancel_button).child(save_button));
     Some(row().absolute(0.0,0.0).w_full().h_full().justify_end()
