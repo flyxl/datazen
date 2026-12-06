@@ -113,6 +113,7 @@ fn configured_model(table: &ProjectionTable, choice:&ProjectionPresentation) -> 
         Some(values)
     }).collect::<Option<Vec<_>>>()?;
     Some(NativeDashboardQueryChart {
+        preferred_display:choice.display,
         config:ChartConfig {
             chart_type:ChartType::Bar, x_axis:Some(x_key),
             y_axes:choice.y_axes.clone(), ..ChartConfig::default()

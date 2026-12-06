@@ -8824,6 +8824,28 @@ impl DesktopAdapter for LiveAdapter {
         self.attach_query_dashboard(target, source, title, config)
     }
 
+    fn update_native_dashboard_query_view(
+        &mut self, request:datazen_ui_api::NativeDashboardQueryViewUpdate,
+    )->Result<datazen_ui_api::NativeDashboardQueryChartConfigOutcome,datazen_ui_api::NativeDashboardQueryChartConfigUpdateError> {
+        use datazen_ui_api::{NativeDashboardQueryChartConfigOutcome as Outcome,
+            NativeDashboardQueryChartConfigUpdateError as Error,NativeDashboardWidgetSource};
+        let board=self.read_native_dashboard(&request.board_id).map_err(|_|Error::Unavailable)?
+            .ok_or(Error::Stale)?;
+        if !board.widgets.iter().any(|w|w.id==request.widget_id && w.workflow_id==request.workflow_id
+            && w.source==NativeDashboardWidgetSource::RetainedQueryChart) {return Err(Error::Stale);}
+        let (source,_,revision,_)=self.dashboard_store.query_chart(
+            &request.board_id,&request.widget_id,&request.workflow_id).map_err(|_|Error::Stale)?;
+        if revision.as_ref()!=Some(&request.expected) || !self.dashboard_store.query_view_is_current(
+            &request.board_id,&request.widget_id,&request.workflow_id,&request.scope,&request.expected
+        ) {return Err(Error::Stale);}
+        // A display mutation is admitted from a genuine currently readable
+        // artifact, never from the short-lived paint cache or a query/session.
+        self.verify_retained_dashboard_view_artifact(&source).ok_or(Error::Unavailable)?;
+        let result=self.dashboard_store.update_retained_query_view(&request,&source)?;
+        if matches!(result,Outcome::Updated {..}) {self.query_dashboard.forget_chart(&request.widget_id);}
+        Ok(result)
+    }
+
     fn update_native_dashboard_query_chart_config(
         &mut self,
         request: datazen_ui_api::NativeDashboardQueryChartConfigUpdate,
