@@ -5,7 +5,8 @@ use rustix::fs::{Dir, Mode, OFlags, RenameFlags, openat, renameat_with};
 use std::{fs::File, io::{Read, Write}, os::unix::fs::MetadataExt};
 use uuid::Uuid;
 
-const MAX_BYTES: u64 = 16 * 1024;
+const MAX_V2_BYTES: u64 = 16 * 1024;
+const MAX_BYTES: u64 = 48 * 1024;
 const MAX_PROFILE_ENTRIES: usize = 4096;
 const MAX_SCOPE_RECORDS: usize = 512;
 const MAX_VISIBLE_RUNS: usize = 50;
@@ -27,6 +28,15 @@ struct Terminal {
     completed_at_ms: u64,
     key: Key,
     integer_rows: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    series: Vec<TerminalSeries>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TerminalSeries {
+    column: String,
+    values: Vec<Option<i64>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -63,14 +73,39 @@ impl Key {
 // Not an IPC/API type. Call only after a valid typed driver result from the
 // exact host-issued request, never when rendering a creation capture.
 impl Terminal {
+    #[cfg(test)]
     fn from_driver_success(execution: Uuid, key: Key, rows: Vec<Option<i64>>) -> Result<Self, Error> {
-        if execution.get_version_num() != 4 || rows.len() > 256 { return Err(Error::Invalid); }
+        if rows.len() > 256 { return Err(Error::Invalid); }
         let integer_rows = rows.into_iter().collect::<Option<Vec<_>>>().ok_or(Error::Invalid)?;
+        Self::from_projection(execution,key,integer_rows,Vec::new())
+    }
+
+    fn from_projection(execution: Uuid, key: Key, integer_rows: Vec<i64>, series: Vec<TerminalSeries>) -> Result<Self, Error> {
+        if execution.get_version_num() != 4 { return Err(Error::Invalid); }
+        let version = if series.is_empty() { 2 } else { 3 };
         let completed_at_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH).ok()
             .and_then(|age| u64::try_from(age.as_millis()).ok())
             .ok_or(Error::Unavailable)?;
-        Ok(Self { version: 2, execution, completed_at_ms, key, integer_rows })
+        let terminal = Self { version, execution, completed_at_ms, key, integer_rows, series };
+        terminal.valid_shape().then_some(terminal).ok_or(Error::Invalid)
+    }
+
+    fn matches_series(&self, columns: &[String]) -> bool {
+        self.series.iter().map(|series| series.column.as_str()).eq(columns.iter().map(String::as_str))
+    }
+
+    fn valid_shape(&self) -> bool {
+        self.integer_rows.len() <= 256 && match self.version {
+            2 => self.series.is_empty(),
+            3 => !self.series.is_empty() && self.series.len() <= 7 &&
+                self.integer_rows.windows(2).all(|pair| pair[0] < pair[1]) &&
+                self.series.iter().enumerate().all(|(i,s)| {
+                    s.values.len() == self.integer_rows.len() && !s.column.is_empty() &&
+                    s.column.len() <= 255 && !self.series[..i].iter().any(|prev| prev.column.eq_ignore_ascii_case(&s.column))
+                }),
+            _ => false,
+        }
     }
 }
 
@@ -90,7 +125,7 @@ fn publish_checked(root: &File, result: Terminal, authorized: impl Fn() -> bool)
         OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::RUSR | Mode::WUSR)
         .map_err(|_| Error::Unavailable)?);
     let operation = (|| {
-        if bytes.len() as u64 > MAX_BYTES { return Err(Error::Invalid); }
+        if bytes.len() as u64 > if result.version == 2 { MAX_V2_BYTES } else { MAX_BYTES } { return Err(Error::Invalid); }
         file.write_all(&bytes).and_then(|()| file.sync_all()).map_err(|_| Error::Unavailable)?;
         if !authorized() { return Err(Error::Unavailable); }
         renameat_with(root, stage.as_str(), root, destination.as_str(), RenameFlags::NOREPLACE)
@@ -116,13 +151,14 @@ fn read_record(root: &File, execution: Uuid, currently_verified: &Key) -> Result
     file.take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|_| Error::Unavailable)?;
     if bytes.len() as u64 != metadata.len() { return Err(Error::Invalid); }
     let result: Terminal = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
-    if result.version != 2 || result.execution != execution || result.integer_rows.len() > 256 {
+    if !result.valid_shape() || result.execution != execution || (result.version == 2 && metadata.len() > MAX_V2_BYTES) {
         return Err(Error::Invalid);
     }
     if result.key != *currently_verified { return Err(Error::WrongScope); }
     Ok(result)
 }
 
+#[cfg(test)]
 fn read_exact(root: &File, execution: Uuid, currently_verified: &Key) -> Result<Vec<i64>, Error> {
     Ok(read_record(root, execution, currently_verified)?.integer_rows)
 }
@@ -134,7 +170,7 @@ pub(crate) struct RunSummary {
     pub(crate) row_count: usize,
 }
 
-fn list_exact(root: &File, key: &Key) -> Result<Vec<RunSummary>, Error> {
+fn list_exact(root: &File, key: &Key, columns: &[String]) -> Result<Vec<RunSummary>, Error> {
     let prefix = key.prefix();
     let mut scoped = Vec::new();
     for (position, entry) in Dir::read_from(root).map_err(|_| Error::Unavailable)?.enumerate() {
@@ -149,6 +185,7 @@ fn list_exact(root: &File, key: &Key) -> Result<Vec<RunSummary>, Error> {
             return Err(Error::Invalid);
         }
         let record = read_record(root, execution, key)?;
+        if !record.matches_series(columns) { return Err(Error::WrongScope); }
         scoped.push(RunSummary { execution, completed_at_ms: record.completed_at_ms,
             row_count: record.integer_rows.len() });
     }
@@ -160,6 +197,30 @@ fn list_exact(root: &File, key: &Key) -> Result<Vec<RunSummary>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn named_integer_result_preserves_nulls_and_refuses_wrong_series_even_in_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = File::open(dir.path()).unwrap();
+        let id = Uuid::new_v4();
+        let key = Key { widget_birth:[1;32], workflow_revision:[3;32], connection_store_revision:[5;32], sqlite_main_identity_digest:[7;32] };
+        let series = vec![TerminalSeries {column:"amount".into(),values:vec![None,Some(-3)]},
+            TerminalSeries {column:"fee".into(),values:vec![Some(i64::MAX),Some(0)]}];
+        let good = Terminal::from_projection(id,key.clone(),vec![4,9],series).unwrap();
+        assert_eq!(good.version,3);
+        publish(&root,good).unwrap();
+        drop(root);
+        let root = File::open(dir.path()).unwrap();
+        let record = read_record(&root,id,&key).unwrap();
+        assert_eq!(record.integer_rows,vec![4,9]);
+        assert_eq!(record.series[0].values,vec![None,Some(-3)]);
+        assert_eq!(record.series[1].values,vec![Some(i64::MAX),Some(0)]);
+        assert_eq!(list_exact(&root,&key,&["amount".into(),"fee".into()]).unwrap()[0].row_count,2);
+        assert_eq!(list_exact(&root,&key,&["fee".into(),"amount".into()]),Err(Error::WrongScope));
+        assert_eq!(list_exact(&root,&key,&[]),Err(Error::WrongScope));
+        assert!(matches!(Terminal::from_projection(Uuid::new_v4(),key,vec![4,9],
+            vec![TerminalSeries {column:"amount".into(),values:vec![None]}]),Err(Error::Invalid)));
+    }
 
     #[test]
     fn restart_never_overwrites_and_refuses_other_revision_or_birth() {
@@ -177,15 +238,15 @@ mod tests {
         assert_eq!(read_exact(&root, execution, &Key { workflow_revision: [4;32], ..original.clone() }), Err(Error::Unavailable));
         assert_eq!(read_exact(&root, execution, &Key { connection_store_revision: [6;32], ..original.clone() }), Err(Error::Unavailable));
         assert_eq!(read_exact(&root, execution, &Key { sqlite_main_identity_digest: [8;32], ..original.clone() }), Err(Error::Unavailable));
-        let history = list_exact(&root, &original).unwrap();
+        let history = list_exact(&root, &original, &[]).unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].execution, execution);
         assert_eq!(history[0].row_count, 1);
         let other = Key { widget_birth: [2;32], ..original.clone() };
-        assert!(list_exact(&root, &other).unwrap().is_empty());
+        assert!(list_exact(&root, &other, &[]).unwrap().is_empty());
         std::fs::rename(dir.path().join(event_name(&original, execution)),
             dir.path().join(event_name(&other, execution))).unwrap();
-        assert_eq!(list_exact(&root, &other), Err(Error::WrongScope));
+        assert_eq!(list_exact(&root, &other, &[]), Err(Error::WrongScope));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }
@@ -233,17 +294,17 @@ impl RunIntent {
     pub(crate) fn admits_recipe(&self, data: &Path, dashboards: &FileDashboardStore,
         workflows: &FileWorkflowStore, connection: &str,
     ) -> Option<()> {
-        self.projection_column(data, dashboards, workflows, connection).map(|_| ())
+        self.projection_columns(data, dashboards, workflows, connection).map(|_| ())
     }
 
-    fn projection_column(&self, data: &Path, dashboards: &FileDashboardStore,
+    fn projection_columns(&self, data: &Path, dashboards: &FileDashboardStore,
         workflows: &FileWorkflowStore, connection: &str,
-    ) -> Option<String> {
+    ) -> Option<(String, Vec<String>)> {
         let (key, definition) = source(&self.anchor, data, dashboards, workflows,
             &self.board, &self.widget, &self.workflow, &self.sqlite_main_identity)?;
         if key != self.key { return None; }
-        let projection = workflow_projection_recipe::parse(definition.select(&self.workflow,connection)?)?;
-        Some(projection.column.to_owned())
+        let projection = definition.project(&self.workflow,connection)?;
+        Some((projection.column.to_owned(), projection.additional.into_iter().map(str::to_owned).collect()))
     }
 
     /// Read only by exact run ID and current widget/recipe, never execute a
@@ -254,25 +315,29 @@ impl RunIntent {
     ) -> Option<datazen_ui_api::native_dashboard_workflow_widget::ProjectionTable> {
         let recheck = || {
             if !session_still_current() { return None; }
-            self.projection_column(data, dashboards, workflows, connection)
+            self.projection_columns(data, dashboards, workflows, connection)
         };
         if execution.get_version_num() != 4 { return None; }
-        let column = recheck()?;
+        let columns = recheck()?;
         let root = self.anchor.try_clone_current_root()?;
-        let rows = read_exact(&root, execution, &self.key).ok()?;
-        if recheck()? != column { return None; }
-        Some(datazen_ui_api::native_dashboard_workflow_widget::ProjectionTable { column, rows })
+        let record = read_record(&root, execution, &self.key).ok()?;
+        if recheck()? != columns || !record.matches_series(&columns.1) {
+            return None;
+        }
+        use datazen_ui_api::native_dashboard_workflow_widget::{ProjectionTable,ProjectionNumericSeries};
+        Some(ProjectionTable { column:columns.0, rows:record.integer_rows,
+            series:record.series.into_iter().map(|s| ProjectionNumericSeries {column:s.column, values:s.values}).collect() })
     }
 
     pub(crate) fn list(&self, data: &Path, dashboards: &FileDashboardStore,
         workflows: &FileWorkflowStore, connection: &str, session_still_current: impl Fn() -> bool,
     ) -> Option<Vec<RunSummary>> {
         if !session_still_current() { return None; }
-        self.admits_recipe(data, dashboards, workflows, connection)?;
+        let columns = self.projection_columns(data, dashboards, workflows, connection)?;
         let root = self.anchor.try_clone_current_root()?;
-        let history = list_exact(&root, &self.key).ok()?;
-        self.admits_recipe(data, dashboards, workflows, connection)?;
-        session_still_current().then_some(history)
+        let history = list_exact(&root, &self.key, &columns.1).ok()?;
+        let rechecked = self.projection_columns(data, dashboards, workflows, connection)?;
+        (rechecked == columns && session_still_current()).then_some(history)
     }
 
     pub(crate) async fn preflight(&self, data: &Path, dashboards: &FileDashboardStore,
@@ -283,9 +348,9 @@ impl RunIntent {
         let (key, definition) = source(&self.anchor, data, dashboards, workflows, &self.board,
             &self.widget, &self.workflow, &self.sqlite_main_identity)?;
         if key != self.key { return None; }
-        let projection = workflow_projection_recipe::parse(definition.select(&self.workflow,connection)?)?;
-        let proof = datazen_driver_sqlite::preflight_retained_main_integer_column(
-            driver, handle, projection.table, projection.column, projection.limit, &self.sqlite_main_identity,
+        let projection = definition.project(&self.workflow,connection)?;
+        let proof = datazen_driver_sqlite::preflight_retained_main_integer_projection(
+            driver, handle, projection.table, projection.column, &projection.additional, projection.limit, &self.sqlite_main_identity,
         ).await.ok()?;
         self.admits_recipe(data, dashboards, workflows, connection)?;
         (session_still_current() && proof.still_current()).then_some(proof)
@@ -301,15 +366,23 @@ impl RunIntent {
             (key == self.key && session_still_current() && proof.still_current()).then_some(definition)
         };
         let definition = recheck()?;
-        let sql = definition.select(&self.workflow,connection)?;
-        let projection = workflow_projection_recipe::parse(sql)?;
-        let rows = datazen_driver_sqlite::read_retained_main_integer_column(
-            driver, handle, projection.table, projection.column, projection.limit, proof,
+        let projection = definition.project(&self.workflow,connection)?;
+        let rows = datazen_driver_sqlite::read_retained_main_integer_projection(
+            driver, handle, projection.table, projection.column, &projection.additional, projection.limit, proof,
         ).await.ok()?;
         recheck()?;
         let root = self.anchor.try_clone_current_root()?;
         let execution = Uuid::new_v4();
-        let terminal = Terminal::from_driver_success(execution, self.key.clone(), rows).ok()?;
+        let mut keys = Vec::with_capacity(rows.len());
+        let mut series: Vec<TerminalSeries> = projection.additional.iter().map(|column| TerminalSeries {
+            column:(*column).to_owned(), values:Vec::with_capacity(rows.len()),
+        }).collect();
+        for row in rows {
+            if row.values.len() != series.len() { return None; }
+            keys.push(row.primary_key);
+            for (column, value) in series.iter_mut().zip(row.values) { column.values.push(value); }
+        }
+        let terminal = Terminal::from_projection(execution,self.key.clone(),keys,series).ok()?;
         publish_checked(&root, terminal, || recheck().is_some()).ok()?;
         // Even a genuinely archived result cannot become current if the
         // workflow or widget changed between revalidation and publication.
@@ -324,10 +397,10 @@ enum GuardedRecipe {
 }
 
 impl GuardedRecipe {
-    fn select<'a>(&'a self,id:&str,connection:&str)->Option<&'a str> {
+    fn project<'a>(&'a self,id:&str,connection:&str)->Option<workflow_projection_recipe::Projection<'a>> {
         match self {
-            Self::Workflow(definition)=>select_recipe(definition,id,connection),
-            Self::Pending {connection:owner,sql} if owner==connection=>Some(sql),
+            Self::Workflow(definition)=>workflow_projection_recipe::parse(select_recipe(definition,id,connection)?),
+            Self::Pending {connection:owner,sql} if owner==connection=>workflow_projection_recipe::parse_pending(sql),
             Self::Pending {..}=>None,
         }
     }

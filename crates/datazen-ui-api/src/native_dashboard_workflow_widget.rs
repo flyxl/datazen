@@ -29,6 +29,15 @@ pub struct RunSummary {
 pub struct ProjectionTable {
     pub column: String,
     pub rows: Vec<i64>,
+    /// Exact ordinary INTEGER columns, in SQL projection order. Each value
+    /// vector is aligned with the primary-key rows, including genuine NULLs.
+    pub series: Vec<ProjectionNumericSeries>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectionNumericSeries {
+    pub column: String,
+    pub values: Vec<Option<i64>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]

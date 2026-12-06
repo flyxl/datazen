@@ -1,5 +1,6 @@
-//! Opt-in, typed projection of one ordinary SQLite main table column. Not a
-//! user-SQL execution API. Returns a bounded ascending prefix of a verified rowid-alias primary key.
+//! Opt-in, typed projection of an ordinary SQLite main table. Not a user-SQL
+//! execution API. A verified INTEGER PRIMARY KEY determines row order; optional
+//! named ordinary INTEGER columns retain their exact values or actual NULLs.
 use super::retained_main_connection::{acquire_exact_main, begin_exact_main_on};
 use super::retained_projection_identity::ProjectionMainProof;
 use datazen_driver_api::{
@@ -29,7 +30,7 @@ impl Drop for Guard {
     }
 }
 
-struct Scope<'a> { table: &'a [u8], column: &'a [u8], proof: &'a ProjectionMainProof, deadline: Instant }
+struct Scope<'a> { table: &'a [u8], column: &'a [u8], additional: &'a [&'a str], proof: &'a ProjectionMainProof, deadline: Instant }
 unsafe extern "C" fn authorize(ctx: *mut c_void, action: c_int, a: *const c_char,
                                b: *const c_char, db: *const c_char, source: *const c_char) -> c_int {
     // SQLite supplies null or NUL-terminated strings; ctx stays alive until
@@ -42,7 +43,7 @@ unsafe extern "C" fn authorize(ctx: *mut c_void, action: c_int, a: *const c_char
     if !scope.proof.still_current() || Instant::now() >= scope.deadline { return ffi::SQLITE_DENY; }
     match action {
         ffi::SQLITE_SELECT => ffi::SQLITE_OK,
-        ffi::SQLITE_READ if matches(a, scope.table) && (matches(b, scope.column) || matches(b, b""))
+        ffi::SQLITE_READ if matches(a, scope.table) && (matches(b, scope.column) || scope.additional.iter().any(|c| matches(b,c.as_bytes())) || matches(b, b""))
                             && matches(db, b"main") => ffi::SQLITE_OK,
         _ => ffi::SQLITE_DENY,
     }
@@ -54,19 +55,31 @@ unsafe extern "C" fn progress(ctx: *mut c_void) -> c_int {
     i32::from(!scope.proof.still_current() || Instant::now() >= scope.deadline)
 }
 
-fn validate_target(table: &str, column: &str, limit: u16) -> Result<(), DriverError> {
-    if !(1..=256).contains(&limit) || [table, column].iter().any(|s|
+/// Each projected row consists of its exact primary key and one aligned value
+/// for each additional column, in requested order.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RetainedIntegerRow {
+    pub primary_key: i64,
+    pub values: Vec<Option<i64>>,
+}
+
+fn validate_target(table: &str, column: &str, additional: &[&str], limit: u16) -> Result<(), DriverError> {
+    if !(1..=256).contains(&limit) || additional.len() > 7 || [table, column].into_iter().chain(additional.iter().copied()).any(|s|
         s.trim().is_empty() || s.len() > 255 || s.contains('\0')) ||
         table.to_ascii_lowercase().starts_with("sqlite_") { return Err(refused()); }
+    if additional.iter().enumerate().any(|(i, name)| {
+        name.eq_ignore_ascii_case(column) || additional[..i].iter().any(|prev| name.eq_ignore_ascii_case(prev))
+    }) { return Err(refused()); }
     Ok(())
 }
 
 async fn verify_integer_primary_key(
-    conn: &mut sqlx::SqliteConnection, table: &str, column: &str,
+    conn: &mut sqlx::SqliteConnection, table: &str, column: &str, additional: &[&str],
 ) -> Result<(), DriverError> {
     let pragma = format!("PRAGMA main.table_xinfo({})", sql_string(table));
     let mut exact = false;
     let mut primary_columns = 0;
+    let mut checked = vec![false; additional.len()];
     {
         use futures_util::TryStreamExt;
         let mut cols = sqlx::query(&pragma).fetch(&mut *conn);
@@ -77,9 +90,11 @@ async fn verify_integer_primary_key(
             }
             let pk = col.try_get::<i64, _>("pk").map_err(|_| refused())?;
             primary_columns += usize::from(pk != 0);
-            if col.try_get::<&str,_>("name").map_err(|_| refused())? == column {
-                exact = pk == 1 && col.try_get::<&str,_>("type").map_err(|_| refused())?
-                    .eq_ignore_ascii_case("INTEGER");
+            let name = col.try_get::<&str,_>("name").map_err(|_| refused())?;
+            let is_integer = col.try_get::<&str,_>("type").map_err(|_| refused())?.eq_ignore_ascii_case("INTEGER");
+            if name == column { exact = pk == 1 && is_integer; }
+            if let Some(index) = additional.iter().position(|candidate| *candidate == name) {
+                checked[index] = pk == 0 && is_integer;
             }
         }
     }
@@ -90,7 +105,7 @@ async fn verify_integer_primary_key(
             return Err(refused());
         }
     }
-    if !exact || primary_columns != 1 { return Err(refused()); }
+    if !exact || primary_columns != 1 || checked.contains(&false) { return Err(refused()); }
     Ok(())
 }
 
@@ -101,7 +116,14 @@ pub async fn preflight_retained_main_integer_column(
     driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
     limit: u16, expected_identity: &str,
 ) -> Result<ProjectionMainProof, DriverError> {
-    validate_target(table, column, limit)?;
+    preflight_retained_main_integer_projection(driver, handle, table, column, &[], limit, expected_identity).await
+}
+
+pub async fn preflight_retained_main_integer_projection(
+    driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
+    additional: &[&str], limit: u16, expected_identity: &str,
+) -> Result<ProjectionMainProof, DriverError> {
+    validate_target(table, column, additional, limit)?;
     tokio::time::timeout(Duration::from_millis(500), async {
         let (_, mut connection) = acquire_exact_main(driver, handle).await?;
         let proof = {
@@ -110,7 +132,7 @@ pub async fn preflight_retained_main_integer_column(
                 .ok_or_else(refused)?
         };
         let mut tx = begin_exact_main_on(connection, table).await?;
-        verify_integer_primary_key(&mut tx, table, column).await?;
+        verify_integer_primary_key(&mut tx, table, column, additional).await?;
         let current = {
             let mut raw = tx.lock_handle().await.map_err(|_| refused())?;
             unsafe { proof.matches_locked_handle(raw.as_raw_handle().as_ptr()) }
@@ -134,9 +156,24 @@ pub async fn read_retained_main_integer_column(
 
 pub(super) async fn read_guarded(
     driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
-    limit: u16, proof: &ProjectionMainProof, mut after_step: impl FnMut(),
+    limit: u16, proof: &ProjectionMainProof, after_step: impl FnMut(),
 ) -> Result<Vec<Option<i64>>, DriverError> {
-    validate_target(table, column, limit)?;
+    read_projection_guarded(driver, handle, table, column, &[], limit, proof, after_step)
+        .await.map(|rows| rows.into_iter().map(|row| Some(row.primary_key)).collect())
+}
+
+pub async fn read_retained_main_integer_projection(
+    driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
+    additional: &[&str], limit: u16, proof: &ProjectionMainProof,
+) -> Result<Vec<RetainedIntegerRow>, DriverError> {
+    read_projection_guarded(driver, handle, table, column, additional, limit, proof, || {}).await
+}
+
+async fn read_projection_guarded(
+    driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
+    additional: &[&str], limit: u16, proof: &ProjectionMainProof, mut after_step: impl FnMut(),
+) -> Result<Vec<RetainedIntegerRow>, DriverError> {
+    validate_target(table, column, additional, limit)?;
     let budget = Duration::from_millis(500);
     let deadline = Instant::now() + budget;
     tokio::time::timeout(budget, async {
@@ -148,14 +185,16 @@ pub(super) async fn read_guarded(
         }
         let mut tx = begin_exact_main_on(connection, table).await?;
         let result = async {
-            verify_integer_primary_key(&mut tx, table, column).await?;
+            verify_integer_primary_key(&mut tx, table, column, additional).await?;
             if Instant::now() >= deadline { return Err(refused()); }
+            let select = std::iter::once(column).chain(additional.iter().copied())
+                .map(|name| quote_ident("sqlite", name)).collect::<Vec<_>>().join(", ");
             let sql = CString::new(format!("SELECT {} FROM main.{} ORDER BY {} ASC LIMIT {}",
-                quote_ident("sqlite", column), quote_ident("sqlite", table), quote_ident("sqlite", column), limit))
+                select, quote_ident("sqlite", table), quote_ident("sqlite", column), limit))
                 .map_err(|_| refused())?;
             let mut lock = tx.lock_handle().await.map_err(|_| refused())?;
             let db = lock.as_raw_handle().as_ptr();
-            let mut scope = Scope { table: table.as_bytes(), column: column.as_bytes(), proof, deadline };
+            let mut scope = Scope { table: table.as_bytes(), column: column.as_bytes(), additional, proof, deadline };
             // Both callbacks run while this exact raw attachment is locked,
             // and are removed by the guard before releasing the handle.
             let context = (&mut scope as *mut Scope<'_>).cast();
@@ -171,7 +210,7 @@ pub(super) async fn read_guarded(
                     tail != sql.as_ptr().add(sql.as_bytes().len()) ||
                     ffi::sqlite3_stmt_readonly(stmt) != 1 ||
                     ffi::sqlite3_bind_parameter_count(stmt) != 0 ||
-                    ffi::sqlite3_column_count(stmt) != 1 { return Err(refused()); }
+                    ffi::sqlite3_column_count(stmt) != 1 + additional.len() as i32 { return Err(refused()); }
                 let mut values = Vec::new();
                 loop {
                     if Instant::now() >= deadline || !proof.matches_locked_handle(db) { return Err(refused()); }
@@ -181,10 +220,14 @@ pub(super) async fn read_guarded(
                     match step {
                         ffi::SQLITE_DONE => return Ok(values),
                         ffi::SQLITE_ROW if values.len() < usize::from(limit) => {
-                            values.push(match ffi::sqlite3_column_type(stmt, 0) {
-                                ffi::SQLITE_INTEGER => Some(ffi::sqlite3_column_int64(stmt, 0)),
-                                _ => return Err(refused()),
-                            });
+                            if ffi::sqlite3_column_type(stmt, 0) != ffi::SQLITE_INTEGER { return Err(refused()); }
+                            let primary_key = ffi::sqlite3_column_int64(stmt, 0);
+                            let cells = (1..=additional.len() as i32).map(|index| match ffi::sqlite3_column_type(stmt, index) {
+                                ffi::SQLITE_NULL => Ok(None),
+                                ffi::SQLITE_INTEGER => Ok(Some(ffi::sqlite3_column_int64(stmt, index))),
+                                _ => Err(refused()),
+                            }).collect::<Result<Vec<_>, _>>()?;
+                            values.push(RetainedIntegerRow { primary_key, values: cells });
                         }
                         _ => return Err(refused()),
                     }

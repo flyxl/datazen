@@ -28,5 +28,6 @@ mod query_refresh;
 mod native_query_history;
 mod native_widget_edit;
 mod native_workflow_widget;
+mod native_projection_series;
 
 pub(super) mod native_rename;
