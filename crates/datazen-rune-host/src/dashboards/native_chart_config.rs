@@ -218,6 +218,35 @@ mod tests {
             expected: revision.unwrap(), config }
     }
 
+    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+    #[test]
+    fn captured_query_add_inserts_a_distinct_lifetime_and_preserves_original_bytes_and_runs() {
+        let (_dir,path,store)=fixture(true);
+        let scope=super::super::host_scope();
+        let first=store.prepare_manual_report(&scope,"board").unwrap();
+        let choice=store.captured_add_sources(&first).unwrap().remove(0);
+        let old=fs::read_to_string(&path).unwrap();
+        let wrong=store.prepare_manual_report(&scope,"board").unwrap();
+        use datazen_ui_api::native_dashboard_widget_edit::Error as EditError;
+        assert_eq!(store.commit_captured_query_add(wrong,&choice,"same",||false),Err(EditError::Stale));
+        assert_eq!(fs::read_to_string(&path).unwrap(),old);
+        let stale=store.prepare_manual_report(&scope,"board").unwrap();
+        let id=store.commit_captured_query_add(first,&choice,"same",||true).unwrap();
+        assert_ne!(id,choice.widget);
+        assert_eq!(store.commit_captured_query_add(stale,&choice,"other",||true),Err(EditError::Stale));
+        let after=fs::read_to_string(&path).unwrap();
+        let before_value:serde_json::Value=serde_json::from_str(&old).unwrap();
+        let after_value:serde_json::Value=serde_json::from_str(&after).unwrap();
+        assert_eq!(after_value["widgets"].as_array().unwrap()[..2],before_value["widgets"].as_array().unwrap()[..]);
+        assert_eq!(after_value["query_captures"].as_array().unwrap()[..2],before_value["query_captures"].as_array().unwrap()[..]);
+        let (source,_,revision)=store.query_chart("board",&id,&choice.workflow).unwrap();
+        assert_eq!(source,choice.artifact);
+        let lifetime=store.query_run_scope("board",&id,&choice.workflow).unwrap();
+        assert!(lifetime!=choice.scope);
+        assert!(store.query_run_index(&lifetime).unwrap().is_empty());
+        assert!(store.query_view_is_current("board",&id,&choice.workflow,&lifetime,&revision.unwrap()));
+    }
+
     #[test]
     fn presentation_proof_never_accepts_another_capture_or_stale_disk_revision() {
         let (_dir,path,store)=fixture(true);

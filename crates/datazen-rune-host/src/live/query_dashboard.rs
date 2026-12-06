@@ -133,6 +133,31 @@ impl LiveAdapter {
         )
     }
 
+    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+    pub(super) fn captured_report_authority(&self,
+        anchor:&crate::startup_diagnostics_consent::ProfileAnchor,
+        owner:&super::QueuedSqlOwner, source:&crate::dashboards::CapturedAddSource) -> Option<[u8;32]> {
+        let (recipe,revision)=self.workflow_edit_store.verified_captured_query_recipe(
+            anchor,&self.data_dir,&source.workflow)?;
+        if recipe.connection.as_deref()!=Some(owner.connection.as_str()) || recipe.database.as_deref()!=Some("main")
+            || !recipe.blocks.is_empty() || !recipe.variables.is_empty() || recipe.schedule.is_some() {
+            return None;
+        }
+        let [WorkflowStep::Query { sql, connection:None, database:None,.. }]=recipe.steps.as_slice() else {return None;};
+        let profile=self.plain_config(&owner.connection).ok()?;
+        if !ScriptDialect::linked_driver(&profile.database_type).is_some_and(|d|d.is_single_read_select(sql))
+            || refresh_binding(&profile,recipe.database.as_deref(),sql)!=source.refresh_binding {
+            return None;
+        }
+        let table=self.sync_runtime.block_on(live_query_export::retained_table(
+            &self.runtime,&source.artifact,CHART_ROWS)).ok()?;
+        if table.rows.is_empty() || table.truncated || table.columns.iter().map(|c|c.name.as_str())
+            .ne(source.artifact.columns.iter().map(String::as_str)) {
+            return None;
+        }
+        Some(revision)
+    }
+
     pub(super) fn dashboard_query_chart(
         &self,
         board: &str,

@@ -732,6 +732,16 @@ struct NativeManualReportDraft {
     revisions: std::collections::HashMap<String,[u8;32]>,
 }
 
+#[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+struct NativeCapturedReportDraft {
+    id:datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    lease:crate::dashboards::native_widget_edit::ReportLease,
+    owner:QueuedSqlOwner,
+    main:String,
+    profile:[u8;32],
+    sources:std::collections::HashMap<String,(crate::dashboards::CapturedAddSource,[u8;32])>,
+}
+
 enum QueuedSqlAdmission {
     Legacy,
     ExactSql(Option<QueuedSqlOwner>),
@@ -1183,6 +1193,8 @@ pub struct LiveAdapter {
     dashboard_store: Arc<crate::dashboards::FileDashboardStore>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     dashboard_manual_report: Option<NativeManualReportDraft>,
+    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+    dashboard_captured_report:Option<NativeCapturedReportDraft>,
     dashboard_widget_title: Option<(datazen_ui_api::native_dashboard_widget_edit::LeaseId, crate::dashboards::native_widget_edit::TitleLease)>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     workflow_widget_ui_pending: Option<(workflow_widget_ui::Target, workflow_widget_ui::Operation,
@@ -2939,6 +2951,8 @@ impl LiveAdapter {
             dashboard_store,
             #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
             dashboard_manual_report: None,
+            #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+            dashboard_captured_report:None,
             dashboard_widget_title: None,
             #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
             workflow_widget_ui_pending: None,
@@ -8848,6 +8862,56 @@ impl DesktopAdapter for LiveAdapter {
     fn release_native_dashboard_report(&mut self, lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
         if self.dashboard_manual_report.as_ref().is_some_and(|draft| draft.id == lease) {
             self.dashboard_manual_report = None;
+        }
+    }
+
+    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+    fn supports_native_dashboard_captured_query_add(&self)->bool {
+        self.supports_native_dashboard_report_create()
+    }
+
+    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+    fn prepare_native_dashboard_captured_query_add(&mut self,board:&str)
+        ->Result<datazen_ui_api::native_dashboard_widget_edit::PreparedReport,datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::{Error,LeaseId,PreparedReport,WorkflowChoice};
+        self.dashboard_captured_report=None;
+        let (owner,main)=self.native_workflow_widget_owner().ok_or(Error::Unavailable)?;
+        let anchor=self.startup_diagnostics.as_ref().and_then(|d|d.profile.try_clone_current()).ok_or(Error::Unavailable)?;
+        let profile=anchor.workflow_projection_store_revision().ok_or(Error::Unavailable)?;
+        let lease=self.dashboard_store.prepare_manual_report(&crate::dashboards::host_scope(),board)?;
+        let mut sources=std::collections::HashMap::new();
+        let mut choices=Vec::new();
+        for source in self.dashboard_store.captured_add_sources(&lease)?.into_iter().take(24) {
+            let Some(workflow_revision)=self.captured_report_authority(&anchor,&owner,&source) else {continue;};
+            let id=source.widget.clone();
+            choices.push(WorkflowChoice {id:id.clone(),name:format!("{} · {}",source.board_name,source.title)});
+            sources.insert(id,(source,workflow_revision));
+        }
+        if choices.is_empty() {return Err(Error::Unavailable);}
+        let id=LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
+        self.dashboard_captured_report=Some(NativeCapturedReportDraft {id:id.clone(),lease,owner,main,profile,sources});
+        Ok(PreparedReport {lease_id:id,choices})
+    }
+
+    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+    fn commit_native_dashboard_captured_query_add(&mut self,lease:datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        requested:&str,title:&str)->Result<String,datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::Error;
+        if !self.dashboard_captured_report.as_ref().is_some_and(|d|d.id==lease) {return Err(Error::Stale);}
+        let NativeCapturedReportDraft {lease,owner,main,profile,sources,..}=self.dashboard_captured_report.take().ok_or(Error::Stale)?;
+        let (source,revision)=sources.get(requested).ok_or(Error::Refused)?;
+        let anchor=self.startup_diagnostics.as_ref().and_then(|d|d.profile.try_clone_current()).ok_or(Error::Stale)?;
+        let current=|| self.native_workflow_widget_owner().is_some_and(|(o,m)|o==owner && m==main)
+            && anchor.workflow_projection_store_revision()==Some(profile)
+            && self.captured_report_authority(&anchor,&owner,source).as_ref()==Some(revision);
+        if !current() {return Err(Error::Stale);}
+        self.dashboard_store.commit_captured_query_add(lease,source,title,current)
+    }
+
+    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+    fn release_native_dashboard_captured_query_add(&mut self,lease:datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
+        if self.dashboard_captured_report.as_ref().is_some_and(|d|d.id==lease) {
+            self.dashboard_captured_report=None;
         }
     }
 

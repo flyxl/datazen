@@ -142,6 +142,87 @@ impl DashboardQueryCapture {
     }
 }
 
+#[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+#[derive(Clone)]
+pub(crate) struct CapturedAddSource {
+    pub(crate) board:String,
+    pub(crate) board_name:String,
+    pub(crate) widget:String,
+    pub(crate) title:String,
+    pub(crate) workflow:String,
+    pub(crate) artifact:NativeQueryArtifact,
+    pub(crate) refresh_binding:String,
+    pub(crate) scope:Scope,
+    pub(crate) revision:datazen_ui_api::NativeDashboardQueryChartConfigRevision,
+}
+
+#[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+impl FileDashboardStore {
+    pub(crate) fn captured_add_sources(&self, lease:&super::native_widget_edit::ReportLease)
+        -> Result<Vec<CapturedAddSource>,datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::Error;
+        let doc=self.state.lock().map_err(|_|Error::Unavailable)?;
+        super::native_widget_edit::verified(&lease.raw,&doc)?;
+        if !Self::catalog_is_valid(&doc) || doc.query_captures.len()>128 {return Err(Error::Refused);}
+        Ok(doc.query_captures.iter().filter_map(|c| {
+            let board=doc.dashboards.iter().find(|b|b.id==c.board_id && b.enabled)?;
+            let row=doc.widgets.iter().find(|w|w.id==c.widget_id && w.dashboard_id==board.id
+                && w.workflow_id==c.workflow_id && w.enabled && w.view_mode=="chart"
+                && w.refresh_mode=="manual" && w.refresh_sec.is_none())?;
+            let source=c.displayed_source();
+            if source.row_count==0 || source.row_count>1000 || source.statement_index!=0 {return None;}
+            Some(CapturedAddSource {board:board.id.clone(),board_name:board.name.clone(),
+                widget:row.id.clone(),title:row.title.clone(),workflow:c.workflow_id.clone(),
+                artifact:source.clone(),refresh_binding:c.refresh_binding.clone()?,
+                scope:c.scope(&doc)?,revision:super::native_chart_config::revision(row,c)?})
+        }).collect())
+    }
+
+    pub(crate) fn commit_captured_query_add(&self, lease:super::native_widget_edit::ReportLease,
+        source:&CapturedAddSource, title:&str, eligible:impl FnOnce()->bool)
+        -> Result<String,datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::{Error,validate_title};
+        use super::native_widget_edit::{error,verified,append_report_row};
+        validate_title(title)?;
+        let mut doc=self.state.lock().map_err(|_|Error::Unavailable)?;
+        if !self.known_board_shape || !Self::catalog_is_valid(&doc) {return Err(Error::Refused);}
+        verified(&lease.raw,&doc)?;
+        let old=doc.query_captures.iter().find(|c|c.board_id==source.board && c.widget_id==source.widget
+            && c.workflow_id==source.workflow && c.displayed_source()==&source.artifact
+            && c.refresh_binding.as_deref()==Some(source.refresh_binding.as_str())
+            && c.scope(&doc).as_ref()==Some(&source.scope)).ok_or(Error::Stale)?;
+        let old_row=doc.widgets.iter().find(|w|w.dashboard_id==old.board_id && w.id==old.widget_id
+            && w.workflow_id==old.workflow_id).ok_or(Error::Stale)?;
+        if super::native_chart_config::revision(old_row,old).as_ref()!=Some(&source.revision) {return Err(Error::Stale);}
+        let record=doc.dashboards.iter().find(|b|b.id==lease.board && b.enabled).ok_or(Error::Stale)?;
+        let mut rows:Vec<_>=doc.widgets.iter().filter(|w|w.dashboard_id==record.id).collect();
+        rows.sort_by_key(|w|w.sort_order);
+        let order=rows.last().map_or(Some(0),|w|w.sort_order.checked_add(1)).ok_or(Error::Refused)?;
+        let siblings=rows.into_iter().map(dashboard_rules::widget_from_record).collect::<Result<Vec<_>,_>>()
+            .map_err(|_|Error::Refused)?;
+        if siblings.iter().any(|w|w.layout.y.checked_add(w.layout.h).and_then(|y|y.checked_add(4)).is_none()) {return Err(Error::Refused);}
+        let board=dashboard_rules::dashboard_from_record(record,siblings);
+        // An actual new report with its own scope. Do not inherit any run records,
+        // run IDs, editable mappings, alert/refresh settings or arbitrary chart SQL.
+        let widget=visible_workflow_widget(&board,&source.workflow,title.trim().into(),ViewMode::Chart,None);
+        let mut row=dashboard_rules::widget_to_record(&widget,&board.id,order);
+        row.chart_config_json=old_row.chart_config_json.clone();
+        let capture=DashboardQueryCapture {
+            board_id:board.id.clone(),widget_id:widget.id.clone(),workflow_id:source.workflow.clone(),
+            source:source.artifact.clone(),refreshed_source:None,refresh_binding:Some(source.refresh_binding.clone()),
+            runs:vec![],incarnation:Some(uuid::Uuid::new_v4().to_string()),
+        };
+        let disk=append_report_row(&lease.raw,"widgets",&row)?;
+        let disk=append_report_row(disk.get().as_bytes(),"query_captures",&capture)?;
+        let mut candidate=doc.clone();candidate.widgets.push(row);candidate.query_captures.push(capture);
+        if !Self::catalog_is_valid(&candidate) {return Err(Error::Refused);}
+        verified(disk.get().as_bytes(),&candidate)?;
+        self.publish_checked_document(&lease.original,&lease.raw,&lease.metadata,&disk,eligible).map_err(error)?;
+        *doc=candidate;
+        Ok(widget.id)
+    }
+}
+
 fn valid_query_source(source: &NativeQueryArtifact) -> bool {
     !source.execution_id.is_empty() && !source.artifact_id.is_empty()
         && (source.row_count == 0 || !source.columns.is_empty())
