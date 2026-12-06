@@ -832,7 +832,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             if !self.native_create { root = root.child(self.schedule_box(s, k, dark)); }
         }
 
-        if !self.native_create { root = root.child(self.variables_section(s, k, dark, layer)); }
+        root = root.child(self.variables_section(s, k, dark, layer));
         root = root.child(self.steps_section(s, k, dark, layer));
 
         if compact {
@@ -1069,7 +1069,9 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         }
         let mut section = col().gap(8.0).child(header);
         for (i, var) in draft.variables.iter().enumerate() {
-            section = section.child(variable_row(self.slots, s, k, dark, i, var, protected, layer));
+            section = section.child(variable_row(
+                self.slots, s, k, dark, i, var, protected, self.native_create, layer,
+            ));
         }
         section
     }
@@ -1234,6 +1236,7 @@ fn variable_row<S: 'static>(
     i: usize,
     var: &WorkflowVariableDraft,
     protected: bool,
+    native_create: bool,
     layer: &mut Vec<El>,
 ) -> El {
     let key = format!("workflow-form-variable-{i}");
@@ -1261,23 +1264,26 @@ fn variable_row<S: 'static>(
     );
 
     // type select, w-[20%]; show even an unrecognized saved kind unchanged.
-    let base_labels = vec![
-        "string".to_owned(),
-        "number".to_owned(),
-        t("workflows.form.varTypeConnection").to_owned(),
-    ];
-    let current = match var.var_type.as_str() {
-        "string" => Some(base_labels[0].clone()),
-        "number" => Some(base_labels[1].clone()),
-        "connection" => Some(base_labels[2].clone()),
-        other if protected => Some(other.to_owned()),
-        _ => None,
+    let label_for = |kind: &str| {
+        if kind == "connection" {
+            t("workflows.form.varTypeConnection").to_owned()
+        } else {
+            kind.to_owned()
+        }
     };
-    let (type_labels, type_values) = if protected {
-        (current.iter().cloned().collect(), vec![var.var_type.as_str()])
+    let editable_types: &'static [&'static str] = if native_create {
+        &["string", "number"]
     } else {
-        (base_labels, vec!["string", "number", "connection"])
+        &["string", "number", "connection"]
     };
+    let current = (protected || editable_types.contains(&var.var_type.as_str()))
+        .then(|| label_for(&var.var_type));
+    let type_values = if protected {
+        vec![var.var_type.as_str()]
+    } else {
+        editable_types.to_vec()
+    };
+    let type_labels: Vec<String> = type_values.iter().map(|kind| label_for(kind)).collect();
     var_row = var_row.child(
         Select::new(format!("{key}-type"), &type_labels)
             .disabled(protected)
@@ -1291,9 +1297,11 @@ fn variable_row<S: 'static>(
             })
             .on_close(move |s: &mut S| (slots.set_open)(s, None))
             .on_choose(move |s: &mut S, value: &str, _tx| {
-                let draft = (slots.draft_mut)(s);
-                if let Some(var) = draft.variables.get_mut(i) {
-                    var.var_type = value.to_owned();
+                if !protected && editable_types.contains(&value) {
+                    let draft = (slots.draft_mut)(s);
+                    if let Some(var) = draft.variables.get_mut(i) {
+                        var.var_type = value.to_owned();
+                    }
                 }
                 (slots.set_open)(s, None);
             })
@@ -1341,6 +1349,13 @@ fn variable_row<S: 'static>(
                 let draft = (slots.draft_mut)(s);
                 if i < draft.variables.len() {
                     draft.variables.remove(i);
+                    // Variable select keys index the draft; don't let an open
+                    // menu inherit the identity of a row that shifted.
+                    if native_create
+                        && matches!((slots.open)(s), Some(WorkflowFormSelect::VariableType(_)))
+                    {
+                        (slots.set_open)(s, None);
+                    }
                 }
             },
         ));

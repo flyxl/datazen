@@ -380,20 +380,24 @@ impl AppState {
 
     fn native_create_input(&self) -> Result<datazen_ui_api::native_workflow_edit::CreateInput,
                                             datazen_ui_api::native_workflow_edit::Error> {
-        use datazen_ui_api::native_workflow_edit::{CreateInput, Draft, Error, QueryStep};
+        use datazen_ui_api::native_workflow_edit::{CreateInput, Draft, Error, QueryStep, Variable};
         use crate::views::workflow_form::WorkflowStepKind;
         if self.workflow_editor_mode == WorkflowEditorMode::Yaml {
             return Ok(CreateInput::Yaml(self.workflow_yaml.doc().to_owned()));
         }
         let draft = &self.workflow_draft;
-        if !draft.variables.is_empty() || draft.schedule_enabled
+        if draft.schedule_enabled
             || draft.steps.iter().any(|step| step.kind != WorkflowStepKind::Query) {
             return Err(Error::Unsupported);
         }
         Ok(CreateInput::Visual { id: draft.id.text.clone(), draft: Draft {
             name: draft.name.text.clone(), description: draft.description.text.clone(),
             connection: draft.connection.clone(), database: draft.database.clone(),
-            variables: Vec::new(), schedule_enabled: false, schedule_interval_secs: None,
+            variables: draft.variables.iter().map(|v| Variable {
+                name: v.name.text.clone(), kind: v.var_type.clone(),
+                description: v.description.text.clone(), required: v.required,
+            }).collect(),
+            schedule_enabled: false, schedule_interval_secs: None,
             steps: draft.steps.iter().map(|step| QueryStep {
                 id: step.id.text.clone(), sql: step.sql.text.clone(),
                 connection: step.connection.clone(), database: step.database.clone(),
@@ -1207,10 +1211,33 @@ mod context_menu_tests {
     use super::*;
 
     #[test]
-    fn native_create_keeps_scope_and_never_retries_duplicate_through_legacy_save() {
+    fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_through_legacy_save() {
         use crate::test_support::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
-        use datazen_ui_api::native_workflow_edit::{CreateInput, Error};
-        struct Adapter;
+        use crate::views::workflow_form::WorkflowVariableDraft;
+        use datazen_ui_api::native_workflow_edit::{CreateInput, Document, Draft, Error, Variable};
+        use std::cell::RefCell;
+        const YAML: &str = "variables: [count, grapheme]";
+        const BAD_YAML: &str = "variables: [";
+        fn expected_variables() -> Vec<Variable> {
+            vec![
+                Variable {
+                    name: "count".into(),
+                    kind: "number".into(),
+                    description: "  Keep original spacing  ".into(),
+                    required: true,
+                },
+                Variable {
+                    name: "grapheme".into(),
+                    kind: "string".into(),
+                    description: "中文说明".into(),
+                    required: false,
+                },
+            ]
+        }
+        #[derive(Default)]
+        struct Adapter {
+            preview: RefCell<Option<Draft>>,
+        }
         impl DesktopAdapter for Adapter {
             fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(Vec::new()) }
             fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>)
@@ -1224,13 +1251,36 @@ mod context_menu_tests {
                     variables: Vec::new(), scheduled: None,
                 }).collect())
             }
+            fn preview_native_workflow_create(&self, input: CreateInput) -> Result<Document, Error> {
+                let draft = match input {
+                    CreateInput::Visual { id, draft } => {
+                        assert_eq!(id, "peer-a");
+                        assert_eq!(draft.variables, expected_variables());
+                        *self.preview.borrow_mut() = Some(draft.clone());
+                        draft
+                    }
+                    CreateInput::Yaml(yaml) if yaml == BAD_YAML => return Err(Error::Invalid),
+                    CreateInput::Yaml(yaml) => {
+                        assert_eq!(yaml, YAML);
+                        self.preview.borrow().as_ref().unwrap().clone()
+                    }
+                };
+                Ok(Document {
+                    id: "peer-a".into(),
+                    title: "same".into(),
+                    revision: String::new(),
+                    draft: Some(draft),
+                    yaml: YAML.into(),
+                })
+            }
             fn create_native_workflow(&mut self, input: CreateInput) -> Result<(), Error> {
                 let CreateInput::Visual { id, draft } = input else { panic!("expected visual") };
                 assert_eq!(id, "peer-a");
                 assert_eq!(draft.connection.as_deref(), Some("default-profile"));
                 assert_eq!(draft.steps[0].database.as_deref(), Some("archive"));
                 assert_eq!(draft.steps[0].id, "step1");
-                assert!(draft.variables.is_empty() && !draft.schedule_enabled && draft.schedule_interval_secs.is_none());
+                assert_eq!(draft.variables, expected_variables());
+                assert!(!draft.schedule_enabled && draft.schedule_interval_secs.is_none());
                 Err(Error::DuplicateId)
             }
             fn save_workflow(&mut self, _: &str, _: &[String]) -> Result<(), String> {
@@ -1238,7 +1288,7 @@ mod context_menu_tests {
             }
         }
         let mut state = AppState::default();
-        state.desktop = Box::new(Adapter);
+        state.desktop = Box::new(Adapter::default());
         state.fetch_workflow_list();
         for id in ["peer-a", "peer-b"] {
             assert_eq!(state.saved_workflow_menu_target(id), Ok(Some(id.into())));
@@ -1250,6 +1300,28 @@ mod context_menu_tests {
         state.workflow_draft.connection = Some("default-profile".into());
         state.workflow_draft.steps[0].sql = TextEdit::new("SELECT 1".into());
         state.workflow_draft.steps[0].database = Some("archive".into());
+        state.workflow_draft.variables = expected_variables().into_iter().map(|variable| {
+            WorkflowVariableDraft {
+                name: TextEdit::new(variable.name),
+                var_type: variable.kind,
+                description: TextEdit::new(variable.description),
+                required: variable.required,
+            }
+        }).collect();
+
+        state.set_workflow_editor_mode(WorkflowEditorMode::Yaml);
+        assert_eq!(state.workflow_editor_mode, WorkflowEditorMode::Yaml);
+        assert_eq!(state.workflow_yaml.doc(), YAML);
+        state.workflow_yaml = SqlEditor::from_doc(BAD_YAML);
+        state.set_workflow_editor_mode(WorkflowEditorMode::Visual);
+        assert_eq!(state.workflow_editor_mode, WorkflowEditorMode::Yaml);
+        assert_eq!(state.workflow_yaml.doc(), BAD_YAML);
+        assert_eq!(state.saved_edit_feedback, Some(Err(Error::Invalid)));
+
+        state.workflow_yaml = SqlEditor::from_doc(YAML);
+        state.set_workflow_editor_mode(WorkflowEditorMode::Visual);
+        assert_eq!(state.workflow_editor_mode, WorkflowEditorMode::Visual);
+        assert_eq!(state.saved_edit_feedback, None);
         state.save_workflow_edit_panel();
         assert!(state.creating_native_workflow());
         assert_eq!(state.saved_edit_feedback, Some(Err(Error::DuplicateId)));

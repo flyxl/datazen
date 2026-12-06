@@ -2,6 +2,8 @@
 //! mutex coordinates current-process callers only. The fresh store-path and revision checks
 //! detect observed external changes; they are not a cross-process CAS.
 use super::{FileWorkflowStore, WorkflowDefinitionRecord, WorkflowStep, WorkflowVisibility};
+use datazen::sql_template::{render_sql_template_with_resolver, SqlTemplateDialect};
+use datazen::workflow::application::context::WorkflowContext;
 use datazen::workflow::domain::repository::decode_definition;
 use datazen_ui_api::native_workflow_edit::{CreateInput, Document, Draft, Error, Input, QueryStep, Variable};
 use serde_json::value::RawValue;
@@ -253,7 +255,13 @@ fn replacement(record: &WorkflowDefinitionRecord, input: Input) -> Result<(Draft
     Ok((draft, written))
 }
 
-const CREATE_FIELDS: &[&str] = &["id", "name", "description", "version", "connection", "database", "steps"];
+const CREATE_FIELDS: &[&str] = &[
+    "id", "name", "description", "version", "connection", "database", "steps", "variables",
+];
+const CREATE_VARIABLE_FIELDS: &[&str] = &["name", "type", "description", "required"];
+const CREATE_RESERVED_VARIABLES: &[&str] = &[
+    "steps", "current_month", "current_date", "current_year", "current_time",
+];
 const CREATE_STEP_FIELDS: &[&str] = &["type", "id", "sql", "connection", "database"];
 
 fn require_fields(value: &Value, allowed: &[&str]) -> Result<(), Error> {
@@ -264,11 +272,60 @@ fn require_fields(value: &Value, allowed: &[&str]) -> Result<(), Error> {
     Ok(())
 }
 
+fn valid_create_variable_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    name.len() <= 128
+        && bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !CREATE_RESERVED_VARIABLES.iter().any(|reserved| name.eq_ignore_ascii_case(reserved))
+}
+
+fn validate_create_variables(draft: &Draft) -> Result<(), Error> {
+    if draft.variables.is_empty() {
+        // Step-only Create and saved Edit retain their existing validation.
+        return Ok(());
+    }
+    if draft.variables.len() > MAX_STEPS {
+        return Err(Error::Unsupported);
+    }
+    let mut names = HashSet::new();
+    let mut probe = WorkflowContext::new(&serde_json::Value::Null);
+    for variable in &draft.variables {
+        if !valid_create_variable_name(&variable.name) || !names.insert(variable.name.as_str())
+            || !bounded_text(&variable.description, 4096)
+        {
+            return Err(Error::Invalid);
+        }
+        let sample = match variable.kind.as_str() {
+            "string" => serde_json::Value::String("workflow validation".into()),
+            "number" => serde_json::Value::from(1),
+            _ => return Err(Error::Unsupported),
+        };
+        probe.set_variable(&variable.name, sample);
+    }
+
+    // The profile is not resolved at save time. Require templated SQL to pass
+    // both quote modes of the same pure renderer used by Workflow execution.
+    // Probe values and step results are never stored, logged, or sent to a driver.
+    // A step's actual result type is only known at run time.
+    for step in &draft.steps {
+        if step.sql.contains("{{") {
+            for dialect in [SqlTemplateDialect::Standard, SqlTemplateDialect::BackslashEscapes] {
+                render_sql_template_with_resolver(&step.sql, dialect, |expr| {
+                    probe.resolve_expression_value(expr)
+                }).map_err(|_| Error::Invalid)?;
+            }
+        }
+        probe.set_step_result(&step.id, serde_json::Value::Null);
+    }
+    Ok(())
+}
+
 fn validate_create(id: &str, draft: &Draft) -> Result<(), Error> {
     if !valid_id(id) {
         return Err(Error::Invalid);
     }
-    if !draft.variables.is_empty() || draft.schedule_enabled || draft.schedule_interval_secs.is_some() {
+    if draft.schedule_enabled || draft.schedule_interval_secs.is_some() {
         return Err(Error::Unsupported);
     }
     let blank = |scope: &Option<String>| scope.as_ref().is_some_and(|v| v.trim().is_empty());
@@ -277,7 +334,8 @@ fn validate_create(id: &str, draft: &Draft) -> Result<(), Error> {
     {
         return Err(Error::Invalid);
     }
-    validate(draft)
+    validate(draft)?;
+    validate_create_variables(draft)
 }
 
 fn create_document(input: CreateInput) -> Result<Document, Error> {
@@ -291,6 +349,18 @@ fn create_document(input: CreateInput) -> Result<Document, Error> {
             set(&mut document, "description", string(&draft.description))?;
             optional(&mut document, "connection", None, draft.connection.as_deref())?;
             optional(&mut document, "database", None, draft.database.as_deref())?;
+            if !draft.variables.is_empty() {
+                let mut variables = Vec::with_capacity(draft.variables.len());
+                for variable in &draft.variables {
+                    let mut row = Value::Mapping(serde_yaml::Mapping::new());
+                    set(&mut row, "name", string(&variable.name))?;
+                    set(&mut row, "type", string(&variable.kind))?;
+                    set(&mut row, "description", string(&variable.description))?;
+                    set(&mut row, "required", Value::Bool(variable.required))?;
+                    variables.push(row);
+                }
+                set(&mut document, "variables", Value::Sequence(variables))?;
+            }
             let mut rows = Vec::with_capacity(draft.steps.len());
             for step in &draft.steps {
                 let mut row = Value::Mapping(serde_yaml::Mapping::new());
@@ -308,6 +378,18 @@ fn create_document(input: CreateInput) -> Result<Document, Error> {
         CreateInput::Yaml(source) => {
             let document = yaml(&source)?;
             require_fields(&document, CREATE_FIELDS)?;
+            if let Some(variables) = document.get("variables") {
+                let variables = variables.as_sequence().ok_or(Error::Invalid)?;
+                if variables.len() > MAX_STEPS {
+                    return Err(Error::Unsupported);
+                }
+                for variable in variables {
+                    require_fields(variable, CREATE_VARIABLE_FIELDS)?;
+                    if variable.get("required").is_some_and(|value| value.as_bool().is_none()) {
+                        return Err(Error::Invalid);
+                    }
+                }
+            }
             let id = document.get("id").and_then(Value::as_str).filter(|id| valid_id(id))
                 .ok_or(Error::Invalid)?.to_owned();
             let rows = document.get("steps").and_then(Value::as_sequence).ok_or(Error::Invalid)?;
@@ -633,6 +715,131 @@ steps: []
         )), Err(Error::Unsupported));
         let after = read(&path).unwrap();
         assert!(before == after);
+    }
+
+    fn query_with_variables() -> Draft {
+        let mut draft = new_query();
+        draft.variables = vec![
+            Variable { name: "min_id".into(), kind: "number".into(),
+                description: "Minimum ID".into(), required: true },
+            Variable { name: "customer".into(), kind: "string".into(),
+                description: "中文客户名".into(), required: false },
+        ];
+        draft.steps[1].sql = "SELECT {{steps.upstream.rows.0.value}} WHERE id >= {{min_id}} AND name = '{{customer}}'".into();
+        draft
+    }
+
+    #[test]
+    fn native_create_variables_visual_yaml_preserves_types_and_exact_saved_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LEAF);
+        let packed = serde_json::to_string_pretty(&record("peer")).unwrap();
+        let peer = format!(r#"{{"future_field": {{ "n": 3 }}, {}"#, &packed[1..]);
+        let before = format!("[{peer}]");
+        fs::write(&path, &before).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let draft = query_with_variables();
+
+        let visual = FileWorkflowStore::native_create_preview(CreateInput::Visual {
+            id: "typed".into(), draft: draft.clone(),
+        }).unwrap();
+        assert_eq!(visual.draft, Some(draft.clone()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        let parsed = yaml(&visual.yaml).unwrap();
+        assert_eq!(parsed["variables"][0]["type"].as_str(), Some("number"));
+        assert_eq!(parsed["variables"][0]["required"].as_bool(), Some(true));
+        assert_eq!(parsed["variables"][1]["type"].as_str(), Some("string"));
+        assert_eq!(parsed["variables"][1]["required"].as_bool(), Some(false));
+        assert_eq!(parsed["variables"][1]["description"].as_str(), Some("中文客户名"));
+        assert!(parsed["variables"][0].get("default").is_none());
+
+        let exact = format!("# Preserved source\n{}\n", visual.yaml);
+        let preview = FileWorkflowStore::native_create_preview(CreateInput::Yaml(exact.clone())).unwrap();
+        assert_eq!(preview.draft.as_ref(), Some(&draft));
+        assert_eq!(preview.yaml, exact);
+        store.native_create(CreateInput::Yaml(exact.clone())).unwrap();
+
+        let raw: Vec<Box<RawValue>> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw.len(), 2);
+        assert_eq!(raw[0].get(), peer);
+        let reopened = FileWorkflowStore::open(&path).unwrap();
+        let saved = reopened.native_edit_open("typed").unwrap();
+        assert_eq!(saved.draft.as_ref(), Some(&draft));
+        assert_eq!(saved.yaml, exact);
+        let unchanged = reopened.native_edit_preview("typed", &saved.revision, Input::Visual(draft.clone())).unwrap();
+        assert_eq!(unchanged.yaml, exact);
+        let mut changed_variable = draft;
+        changed_variable.variables[0].required = false;
+        assert_eq!(
+            reopened.native_edit_preview("typed", &saved.revision, Input::Visual(changed_variable)).unwrap_err(),
+            Error::Unsupported,
+        );
+    }
+
+    #[test]
+    fn native_create_rejects_bad_variables_unresolved_templates_and_scope_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LEAF);
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let create = |draft| store.native_create(CreateInput::Visual { id: "rejected".into(), draft });
+        let mut duplicate = query_with_variables();
+        duplicate.variables.push(duplicate.variables[0].clone());
+        assert_eq!(create(duplicate), Err(Error::Invalid));
+        for name in ["steps", "current_month", "current_date", "current_year", "current_time", "a.b", "1name", " "] {
+            let mut draft = query_with_variables();
+            draft.variables[0].name = name.into();
+            draft.steps[1].sql = "SELECT 1".into();
+            assert_eq!(create(draft), Err(Error::Invalid), "{name:?}");
+        }
+        let mut unsupported_kind = query_with_variables();
+        unsupported_kind.variables[1].kind = "connection".into();
+        assert_eq!(create(unsupported_kind), Err(Error::Unsupported));
+
+        for (sql, expected) in [
+            ("SELECT {{not_declared}}", Error::Unsupported),
+            ("SELECT {{customer}}", Error::Invalid),
+            ("SELECT column{{min_id}}", Error::Invalid),
+            ("SELECT \"{{min_id}}\"", Error::Invalid),
+            ("SELECT 1 -- {{min_id}}", Error::Invalid),
+            ("SELECT {{min_id", Error::Dependency),
+            ("SELECT {{steps.upstream..value}}", Error::Invalid),
+        ] {
+            let mut draft = query_with_variables();
+            draft.steps[1].sql = sql.into();
+            assert_eq!(create(draft), Err(expected), "{sql}");
+        }
+
+        let mut remove_in_use = query_with_variables();
+        remove_in_use.variables.pop();
+        assert_eq!(create(remove_in_use), Err(Error::Unsupported));
+        let mut dynamic_connection = query_with_variables();
+        dynamic_connection.connection = Some("{{customer}}".into());
+        assert_eq!(create(dynamic_connection), Err(Error::Invalid));
+        let mut dynamic_database = query_with_variables();
+        dynamic_database.steps[0].database = Some("{{customer}}".into());
+        assert_eq!(create(dynamic_database), Err(Error::Invalid));
+        let mut scheduled = query_with_variables();
+        scheduled.schedule_enabled = true;
+        assert_eq!(create(scheduled), Err(Error::Unsupported));
+
+        let sample_yaml = "id: rejected
+name: New
+description: test
+steps: [{id: query, type: query, sql: SELECT 1}]
+variables:
+  - name: min_id
+    type: number
+    description: Minimum ID
+";
+        for field in ["    default: 42\n", "    default: null\n", "    kind: number\n", "    binding: profile-a\n"] {
+            assert_eq!(store.native_create(CreateInput::Yaml(format!("{sample_yaml}{field}"))), Err(Error::Unsupported));
+        }
+        assert_eq!(store.native_create(CreateInput::Yaml(format!("{sample_yaml}    required: null\n"))), Err(Error::Invalid));
+        assert_eq!(
+            store.native_create(CreateInput::Yaml(sample_yaml.replace("type: query", "type: command"))),
+            Err(Error::Unsupported),
+        );
+        assert!(!path.exists());
     }
 
     fn record(id: &str) -> WorkflowDefinitionRecord {
