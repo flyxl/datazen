@@ -2,7 +2,7 @@
 use super::{AppState, KvPubSubAction, KvRead, KvReadKind, KvReply, TextEdit};
 use datazen_ui_api::native_kv::{KvPubSubGroup, KvPubSubMessage};
 use rune::Tx;
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
 type Pane = (u32, u64);
 
@@ -15,7 +15,8 @@ pub(super) struct Live {
     owner: Option<Pane>,
     opened: BTreeSet<Pane>,
     high_water: u64,
-    cleared_through: u64,
+    // A local Clear belongs to the live pane, not one foreground visit.
+    cleared_through: BTreeMap<Pane, u64>,
     pending: Option<KvRead>,
     due: Option<f64>,
 }
@@ -24,6 +25,7 @@ impl Live {
     pub(super) fn opened(&self, db: u32, pane: u64) -> bool { self.opened.contains(&(db, pane)) }
     pub(super) fn forget(&mut self, db: u32, pane: u64) {
         self.opened.remove(&(db, pane));
+        self.cleared_through.remove(&(db, pane));
         if self.owner == Some((db, pane)) { self.show(None); }
     }
     pub(super) fn operation_pending(&self) -> bool {
@@ -37,8 +39,7 @@ impl Live {
             self.rows.clear();
             self.filter = TextEdit::default();
             self.error = None;
-            self.high_water = 0;
-            self.cleared_through = 0;
+            self.high_water = owner.and_then(|pane| self.cleared_through.get(&pane).copied()).unwrap_or_default();
             self.due = owner.filter(|pane| self.opened.contains(pane)).map(|_| 0.0);
         }
     }
@@ -50,7 +51,10 @@ impl Live {
         self.error = None;
     }
     pub(super) fn clear(&mut self) {
-        self.cleared_through = self.high_water;
+        if let Some(owner) = self.owner {
+            let floor = self.cleared_through.entry(owner).or_default();
+            *floor = (*floor).max(self.high_water);
+        }
         self.rows.clear();
     }
     pub(super) fn receive(&mut self, request: &KvRead, pane: u64, owner: Option<Pane>, result: Result<KvReply, String>) {
@@ -65,7 +69,8 @@ impl Live {
             Ok(KvReply::PubSubGroups(snapshot)) => {
                 self.groups = snapshot.groups;
                 self.high_water = self.high_water.max(snapshot.messages.high_water);
-                self.rows = snapshot.messages.rows.into_iter().filter(|row| row.id > self.cleared_through).collect();
+                let floor = owner.and_then(|pane| self.cleared_through.get(&pane).copied()).unwrap_or_default();
+                self.rows = snapshot.messages.rows.into_iter().filter(|row| row.id > floor).collect();
                 self.due = (!self.groups.is_empty()).then_some(0.0);
                 self.error = None;
             }
@@ -97,4 +102,50 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     state.dispatch_kv(request);
     tx.wake_after(Duration::from_millis(100));
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::native_kv::{KvPubSubGroups, KvPubSubSnapshot};
+
+    fn deliver(live: &mut Live, owner: Pane, seq: u64, ids: &[u64]) {
+        let request = KvRead {
+            connection_id: "isolated-fixture".into(), session_generation: 1,
+            request_id: seq, db_index: Some(owner.0),
+            kind: KvReadKind::PubSubGroups { pane: owner.1, action: KvPubSubAction::Read },
+        };
+        live.start(request.clone(), owner);
+        live.receive(&request, owner.1, Some(owner), Ok(KvReply::PubSubGroups(KvPubSubGroups {
+            groups: Vec::new(),
+            messages: KvPubSubSnapshot {
+                high_water: ids.iter().copied().max().unwrap_or_default(),
+                rows: ids.iter().map(|id| KvPubSubMessage {
+                    id: *id, timestamp_ms: 0, channel: "fixture".into(), payload: "note".into(),
+                }).collect(),
+            },
+        })));
+    }
+
+    #[test]
+    fn clearing_is_per_incarnation_through_db_switch_and_keeps_later_messages() {
+        let mut live = Live::default();
+        let first = (0, 1);
+        let other = (2, 2);
+        deliver(&mut live, first, 1, &[2]);
+        live.clear();
+        assert!(live.rows.is_empty());
+        live.show(None); // Closing/reopening the tools without closing the DB tab.
+        deliver(&mut live, first, 2, &[2, 3]);
+        assert_eq!(live.rows.iter().map(|msg| msg.id).collect::<Vec<_>>(), [3]);
+        deliver(&mut live, other, 3, &[1]);
+        assert_eq!(live.rows.iter().map(|msg| msg.id).collect::<Vec<_>>(), [1]);
+        deliver(&mut live, first, 4, &[2, 3, 4]);
+        assert_eq!(live.rows.iter().map(|msg| msg.id).collect::<Vec<_>>(), [3, 4]);
+        live.forget(first.0, first.1);
+        assert!(!live.cleared_through.contains_key(&first));
+        assert!(!live.opened(first.0, first.1));
+        deliver(&mut live, (0, 3), 5, &[5]);
+        assert_eq!(live.rows.iter().map(|msg| msg.id).collect::<Vec<_>>(), [5]);
+    }
 }
