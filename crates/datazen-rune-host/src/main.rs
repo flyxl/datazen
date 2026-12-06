@@ -6,6 +6,7 @@
 
 #[cfg(target_os = "linux")]
 mod first_run;
+mod native_mcp_stdio;
 #[cfg(target_os = "linux")]
 mod startup_file_logging;
 
@@ -36,6 +37,16 @@ fn replace_saved_passwords() -> Result<(), &'static str> {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--mcp-server") {
+        if std::env::args_os().len() != 2 || io::stdin().is_terminal() || io::stdout().is_terminal() {
+            eprintln!("Launch --mcp-server from a local MCP client with piped stdin and stdout.");
+            std::process::exit(2);
+        }
+        if native_mcp_stdio::serve(io::stdin().lock(), io::stdout().lock()).is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(all(feature = "native-query-regex", target_os = "linux", target_arch = "x86_64", target_pointer_width = "64"))]
     if std::env::args_os().nth(1).is_some_and(|arg| arg == datazen_regex_worker::WORKER_ARG) {
         // Before logging, opening user data, constructing a driver or starting Rune.

@@ -8895,6 +8895,8 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
+    fn supports_native_mcp_stdio(&self) -> bool { true }
+
     fn supports_native_ai_profiles(&self) -> bool {
         true
     }

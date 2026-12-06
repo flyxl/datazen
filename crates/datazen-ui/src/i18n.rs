@@ -281,6 +281,8 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "settings.startupDiagnosticStale" => Some(("保存前偏好已发生变化，本次未保存。请核对当前状态后再操作。", "The preference changed before this action and was not overwritten. Review the current state before trying again.")),
         "settings.startupDiagnosticUncertain" => Some(("设置可能已更改，但无法确认是否持久保存。请重新检查。", "The preference may have changed, but durable storage could not be confirmed. Check again.")),
         "settings.startupDiagnosticCheckAgain" => Some(("重新检查", "Check again")),
+        "settings.nativeMcpLaunch" => Some(("在本地 MCP 客户端中配置以下启动命令。打开设置不会启动服务器。", "Configure this launch command in your local MCP client. Opening Settings does not start a server.")),
+        "settings.nativeMcpScope" => Some(("此模式仅公开宿主能力说明，不读取连接或查询历史，不执行 SQL，也不监听网络端口。", "This mode only exposes host capabilities. It does not read connections or query history, execute SQL, or listen on a network port.")),
         "settings.nativeMcpClientReadOnly" => Some((
             "此 Rune 构建只能查看已保存的 MCP 客户端配置，不能编辑或连接服务器。",
             "This Rune build can only display saved MCP client configurations. Editing and connecting are unavailable.",

@@ -289,6 +289,12 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
         "ai" if state.desktop.supports_native_ai_profiles() => native_ai_profiles::view(state, dark, layer),
         "ai" => placeholder_section("ai", t("common.aiAssistant"), theme),
         "prompts" => prompts_live::view(state, dark),
+        "mcpServer" if state.desktop.supports_native_mcp_stdio() => col()
+            .key("settings-section-mcpServer").w_full().gap(12.0)
+            .child(section_title(t("settings.mcp.title"), theme))
+            .child(text(t("settings.nativeMcpLaunch")).color(theme.text).w_full().wrap())
+            .child(text("datazen-native --mcp-server").key("native-mcp-command").color(theme.text).w_full().wrap())
+            .child(text(t("settings.nativeMcpScope")).color(theme.text_secondary).w_full().wrap()),
         "mcpServer" => placeholder_section("mcpServer", t("settings.mcp.title"), theme),
         "mcpClient" => mcp_client_inventory_live::view(state, theme),
         "tunnels" if state.desktop.supports_native_saved_tunnels() => tunnels_live::view(state, dark, layer),
