@@ -625,6 +625,8 @@ pub struct WorkflowForm<'a, S: 'static> {
     native_create: bool,
     editable_saved_variable_metadata: bool,
     renamable_saved_variables: &'a [usize],
+    removable_saved_variables: &'a [usize],
+    original_variable_count: Option<usize>,
     saved_steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep],
     connections: &'a [WorkflowConnectionOption],
     variant: WorkflowFormVariant,
@@ -648,6 +650,8 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             saved_steps: &[],
             editable_saved_variable_metadata: false,
             renamable_saved_variables: &[],
+            removable_saved_variables: &[],
+            original_variable_count: None,
             connections,
             variant: WorkflowFormVariant::Page,
             show_action_bar: true,
@@ -672,6 +676,12 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
 
     pub(super) fn lock_saved_step_ids(mut self, steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep]) -> Self {
         self.saved_steps = steps;
+        self
+    }
+
+    pub(super) fn removable_saved_variables(mut self, rows: &'a [usize], count: Option<usize>) -> Self {
+        self.removable_saved_variables = rows;
+        self.original_variable_count = count;
         self
     }
 
@@ -1048,6 +1058,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
         let protected = !self.saved_steps.is_empty();
+        let staged_removal = self.original_variable_count.is_some_and(|count| draft.variables.len() < count);
         // Header: `flex items-center justify-between mb-2` with the accent
         // `+ 添加变量` text button.
         let mut header = row()
@@ -1064,7 +1075,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             );
         if protected {
             header = header.child(
-                text(if !self.renamable_saved_variables.is_empty() { "Rename one unused variable per save; types are read-only" } else if self.editable_saved_variable_metadata { "Saved variable names and types are read-only" } else { "Saved variables are read-only" }.to_owned())
+                text(if staged_removal { "One variable will be removed on Save; use Cancel to discard" } else if !self.removable_saved_variables.is_empty() { "Remove one unused variable without a default, then Save" } else if !self.renamable_saved_variables.is_empty() { "Rename one unused variable per save; types are read-only" } else if self.editable_saved_variable_metadata { "Saved variable names and types are read-only" } else { "Saved variables are read-only" }.to_owned())
                     .key("workflow-form-variables-read-only")
                     .font(hint_style(k))
                     .color(k.c.text_muted),
@@ -1084,7 +1095,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         let mut section = col().gap(8.0).child(header);
         for (i, var) in draft.variables.iter().enumerate() {
             section = section.child(variable_row(
-                self.slots, s, k, dark, i, var, protected, protected && !self.renamable_saved_variables.contains(&i), protected && !self.editable_saved_variable_metadata, self.native_create, layer,
+                self.slots, s, k, dark, i, var, protected, protected && (staged_removal || !self.renamable_saved_variables.contains(&i)), protected && (staged_removal || !self.editable_saved_variable_metadata), (!protected).then_some(draft.variables.len()).or_else(|| (!staged_removal && self.removable_saved_variables.contains(&i)).then_some(draft.variables.len())), self.native_create, layer,
             ));
         }
         section
@@ -1252,6 +1263,7 @@ fn variable_row<S: 'static>(
     protected: bool,
     name_locked: bool,
     metadata_locked: bool,
+    removable_at_count: Option<usize>,
     native_create: bool,
     layer: &mut Vec<El>,
 ) -> El {
@@ -1356,21 +1368,19 @@ fn variable_row<S: 'static>(
             .build(k),
     );
 
-    // remove: lucide Trash2 (the registry's ICON_TRASH) at h-3.5 (14pt).
-    if !protected {
+    if let Some(expected_count) = removable_at_count {
+        let expected_name = var.name.text.clone();
         var_row = var_row.child(trash_button(
             k,
             format!("{key}-remove"),
             t("common.delete"),
             move |s: &mut S| {
-                let draft = (slots.draft_mut)(s);
-                if i < draft.variables.len() {
-                    draft.variables.remove(i);
-                    // Variable select keys index the draft; don't let an open
-                    // menu inherit the identity of a row that shifted.
-                    if native_create
-                        && matches!((slots.open)(s), Some(WorkflowFormSelect::VariableType(_)))
-                    {
+                let variables = &mut (slots.draft_mut)(s).variables;
+                if variables.len() == expected_count
+                    && variables.get(i).is_some_and(|row| row.name.text == expected_name)
+                {
+                    variables.remove(i);
+                    if native_create && matches!((slots.open)(s), Some(WorkflowFormSelect::VariableType(_))) {
                         (slots.set_open)(s, None);
                     }
                 }
