@@ -186,19 +186,57 @@ fn can_edit_variable_metadata(draft: &Draft) -> bool {
     !draft.schedule_enabled && !draft.variables.is_empty() && validate_create_variables(draft).is_ok()
 }
 
+// A name is also a template binding, not just display metadata. Only offer
+// rename for the small, fully understood v1 document. Future execution fields
+// may refer to a variable without using SQL template syntax.
+fn unused_rename_slots(source: &Value, draft: &Draft) -> Vec<usize> {
+    if source.get("version").and_then(Value::as_str) != Some("1")
+        || require_fields(source, CREATE_FIELDS).is_err() || validate(draft).is_err()
+        || !source.get("steps").and_then(Value::as_sequence).is_some_and(|rows| rows.iter().all(|r| require_fields(r, CREATE_STEP_FIELDS).is_ok()))
+        || !source.get("variables").and_then(Value::as_sequence).is_some_and(|rows| {
+            rows.len() == draft.variables.len() && rows.iter().zip(&draft.variables).all(|(r, v)| {
+                require_fields(r, &["name", "type", "description", "required", "default"]).is_ok()
+                    && r.get("default").is_none_or(|x| match v.kind.as_str() {
+                        "string" => x.as_str().is_some_and(|s| !s.contains("{{")),
+                        "number" => x.is_number(),
+                        _ => false,
+                    })
+            })
+        })
+    { return vec![]; }
+    let mut used = HashSet::new();
+    if validate_variable_bindings(draft, |expr| {
+        if !expr.starts_with("steps.") { used.insert(expr.to_owned()); }
+    }).is_err() { return vec![]; }
+    draft.variables.iter().enumerate().filter_map(|(i, v)| (!used.contains(&v.name)).then_some(i)).collect()
+}
+
 fn apply_variable_metadata(out: &mut Value, old: &Draft, draft: &Draft) -> Result<(), Error> {
     if old.variables == draft.variables { return Ok(()); }
     if old.variables.len() != draft.variables.len() || !can_edit_variable_metadata(old) {
         return Err(Error::Unsupported);
     }
+    let renames: Vec<_> = old.variables.iter().zip(&draft.variables).enumerate()
+        .filter_map(|(i, (a, b))| (a.name != b.name).then_some(i)).collect();
+    if !renames.is_empty() {
+        // One isolated rename, never a reorder/swap or an implicit SQL rewrite.
+        let [i] = renames.as_slice() else { return Err(Error::Unsupported); };
+        let mut expected = old.clone();
+        let name = &draft.variables[*i].name;
+        if !valid_create_variable_name(name) || old.variables.iter().any(|v| v.name.eq_ignore_ascii_case(name))
+            || !unused_rename_slots(out, old).contains(i) { return Err(Error::Unsupported); }
+        expected.variables[*i].name = name.clone();
+        if expected != *draft { return Err(Error::Unsupported); }
+    }
     let nodes = out.get_mut("variables").and_then(Value::as_sequence_mut).ok_or(Error::Unsupported)?;
     if nodes.len() != old.variables.len() { return Err(Error::Unsupported); }
     for ((before, after), node) in old.variables.iter().zip(&draft.variables).zip(nodes) {
-        if before.name != after.name || before.kind != after.kind
+        if before.kind != after.kind
             || node.get("name").and_then(Value::as_str) != Some(before.name.as_str())
             || node.get("type").and_then(Value::as_str) != Some(before.kind.as_str()) {
             return Err(Error::Unsupported);
         }
+        if before.name != after.name { set(node, "name", string(&after.name))?; }
         if before.description != after.description {
             if !bounded_text(&after.description, 4096) { return Err(Error::Invalid); }
             set(node, "description", string(&after.description))?;
@@ -308,6 +346,10 @@ fn valid_create_variable_name(name: &str) -> bool {
 }
 
 fn validate_create_variables(draft: &Draft) -> Result<(), Error> {
+    validate_variable_bindings(draft, |_| {})
+}
+
+fn validate_variable_bindings(draft: &Draft, mut binding: impl FnMut(&str)) -> Result<(), Error> {
     if draft.variables.is_empty() {
         // Step-only Create and saved Edit retain their existing validation.
         return Ok(());
@@ -339,6 +381,7 @@ fn validate_create_variables(draft: &Draft) -> Result<(), Error> {
         if step.sql.contains("{{") {
             for dialect in [SqlTemplateDialect::Standard, SqlTemplateDialect::BackslashEscapes] {
                 render_sql_template_with_resolver(&step.sql, dialect, |expr| {
+                    binding(expr);
                     probe.resolve_expression_value(expr)
                 }).map_err(|_| Error::Invalid)?;
             }
@@ -442,7 +485,7 @@ fn create_document(input: CreateInput) -> Result<Document, Error> {
     if projection(&source, &id)? != draft {
         return Err(Error::Invalid);
     }
-    Ok(Document { id, title: draft.name.clone(), revision: String::new(), editable_variable_metadata: false, draft: Some(draft), yaml: source })
+    Ok(Document { id, title: draft.name.clone(), revision: String::new(), editable_variable_metadata: false, renamable_variable_rows: vec![], draft: Some(draft), yaml: source })
 }
 
 fn inspect(blob: &Blob, id: &str, cache: &[WorkflowDefinitionRecord])
@@ -559,7 +602,7 @@ impl FileWorkflowStore {
         // eligibility: unsupported/legacy data can still show its full YAML.
         let mut document = Document {
             id: id.to_owned(), title: selected.name.clone(), revision: String::new(), draft: None,
-            editable_variable_metadata: false, yaml: selected.definition_yaml.clone(),
+            editable_variable_metadata: false, renamable_variable_rows: vec![], yaml: selected.definition_yaml.clone(),
         };
         if document.yaml.len() > YAML_MAX { return Err(Error::Unsupported); }
         let eligible = (|| {
@@ -577,6 +620,7 @@ impl FileWorkflowStore {
         if let Ok((revision, draft)) = eligible {
             document.revision = revision;
             document.editable_variable_metadata = can_edit_variable_metadata(&draft);
+            document.renamable_variable_rows = unused_rename_slots(&yaml(&document.yaml)?, &draft);
             document.draft = Some(draft);
         }
         Ok(document)
@@ -589,8 +633,10 @@ impl FileWorkflowStore {
         let (_, index) = inspect(&blob, id, &cache)?;
         let revision = revision(&blob, id);
         if expected != revision.as_str() { return Err(Error::Changed); }
+        let original = &cache[index].definition_yaml;
+        let renamable_variable_rows = unused_rename_slots(&yaml(original)?, &projection(original, id)?);
         let (draft, yaml) = replacement(&cache[index], input)?;
-        Ok(Document { id: id.to_owned(), title: draft.name.clone(), revision, editable_variable_metadata: can_edit_variable_metadata(&draft), draft: Some(draft), yaml })
+        Ok(Document { id: id.to_owned(), title: draft.name.clone(), revision, renamable_variable_rows, editable_variable_metadata: can_edit_variable_metadata(&draft), draft: Some(draft), yaml })
     }
 
     pub(crate) fn native_edit_save(&self, id: &str, expected: &str, input: Input) -> Result<(), Error>
@@ -849,6 +895,69 @@ steps: []
         let fresh = FileWorkflowStore::open(&path).unwrap().native_edit_open("selected").unwrap();
         assert_eq!(fresh.draft, Some(draft));
         assert_eq!(fresh.yaml, preview.yaml);
+    }
+
+    #[test]
+    fn saved_rename_is_single_unused_binding_only_without_changing_other_records_or_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LEAF);
+        let peer = to_raw(&record("neighbor")).unwrap();
+        let peer_exact = peer.get().to_owned();
+        let mut selected = record("selected");
+        selected.definition_yaml = "id: selected
+name: Same title
+description: synthetic
+version: '1'
+variables:
+  - {name: bound, type: number, description: used, default: 42}
+  - {name: unused, type: string, default: '007', description: keep, required: false}
+steps:
+  - {type: query, id: read, sql: 'SELECT {{bound}} AS n'}
+".into();
+        fs::write(&path, serde_json::to_vec(&[peer, to_raw(&selected).unwrap()]).unwrap()).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let open = store.native_edit_open("selected").unwrap();
+        let untouched = fs::read(&path).unwrap();
+        let parsed = yaml(&selected.definition_yaml).unwrap();
+        let projected = projection(&selected.definition_yaml, "selected").unwrap();
+        assert!(validate(&projected).is_ok());
+        assert!(validate_create_variables(&projected).is_ok());
+        assert!(require_fields(&parsed, CREATE_FIELDS).is_ok());
+        assert_eq!(unused_rename_slots(&parsed, &projected), vec![1]);
+        assert_eq!(open.renamable_variable_rows, vec![1]);
+        let old = open.draft.clone().unwrap();
+        for (index, name) in [(0, "fresh"), (1, "bound"), (1, "current_time")] {
+            let mut bad = old.clone();
+            bad.variables[index].name = name.into();
+            assert!(store.native_edit_save("selected", &open.revision, Input::Visual(bad)).is_err());
+        }
+        // Can't conceal a formerly used binding by rewriting its SQL too.
+        let mut rewritten = old.clone();
+        rewritten.variables[0].name = "fresh".into();
+        rewritten.steps[0].sql = "SELECT {{fresh}}".into();
+        assert!(store.native_edit_save("selected", &open.revision, Input::Visual(rewritten)).is_err());
+        let mut rename = old;
+        rename.variables[1].name = "fresh".into();
+        let preview = store.native_edit_preview("selected", &open.revision, Input::Visual(rename.clone())).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), untouched);
+        let mut expected = yaml(&open.yaml).unwrap();
+        expected["variables"][1]["name"] = string("fresh");
+        assert_eq!(yaml(&preview.yaml).unwrap(), expected);
+        let mut opaque = yaml(&open.yaml).unwrap();
+        set(&mut opaque, "future_binding", string("unused")).unwrap();
+        assert!(unused_rename_slots(&opaque, open.draft.as_ref().unwrap()).is_empty());
+        let mut forged = expected.clone();
+        forged["variables"][0]["default"] = Value::Number(99.into());
+        assert!(store.native_edit_save("selected", &open.revision, Input::Yaml(serde_yaml::to_string(&forged).unwrap())).is_err());
+        assert_eq!(fs::read(&path).unwrap(), untouched);
+        store.native_edit_save("selected", &open.revision, Input::Yaml(preview.yaml.clone())).unwrap();
+        let after = fs::read(&path).unwrap();
+        assert_eq!(store.native_edit_save("selected", &open.revision, Input::Visual(rename)), Err(Error::Changed));
+        assert_eq!(fs::read(&path).unwrap(), after);
+        let records: Vec<Box<RawValue>> = serde_json::from_slice(&after).unwrap();
+        assert_eq!(records[0].get(), peer_exact);
+        let reopened = FileWorkflowStore::open(&path).unwrap().native_edit_open("selected").unwrap();
+        assert_eq!(yaml(&reopened.yaml).unwrap(), expected);
     }
 
     #[test]

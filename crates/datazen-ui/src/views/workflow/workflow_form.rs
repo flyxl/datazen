@@ -624,6 +624,7 @@ pub struct WorkflowForm<'a, S: 'static> {
     editing_id: Option<&'a str>,
     native_create: bool,
     editable_saved_variable_metadata: bool,
+    renamable_saved_variables: &'a [usize],
     saved_steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep],
     connections: &'a [WorkflowConnectionOption],
     variant: WorkflowFormVariant,
@@ -646,6 +647,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             native_create: false,
             saved_steps: &[],
             editable_saved_variable_metadata: false,
+            renamable_saved_variables: &[],
             connections,
             variant: WorkflowFormVariant::Page,
             show_action_bar: true,
@@ -670,6 +672,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
 
     pub(super) fn lock_saved_step_ids(mut self, steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep]) -> Self {
         self.saved_steps = steps;
+        self
+    }
+
+    pub(super) fn renamable_saved_variables(mut self, rows: &'a [usize]) -> Self {
+        self.renamable_saved_variables = rows;
         self
     }
 
@@ -1057,7 +1064,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             );
         if protected {
             header = header.child(
-                text(if self.editable_saved_variable_metadata { "Saved variable names and types are read-only" } else { "Saved variables are read-only" }.to_owned())
+                text(if !self.renamable_saved_variables.is_empty() { "Rename one unused variable per save; types are read-only" } else if self.editable_saved_variable_metadata { "Saved variable names and types are read-only" } else { "Saved variables are read-only" }.to_owned())
                     .key("workflow-form-variables-read-only")
                     .font(hint_style(k))
                     .color(k.c.text_muted),
@@ -1077,7 +1084,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         let mut section = col().gap(8.0).child(header);
         for (i, var) in draft.variables.iter().enumerate() {
             section = section.child(variable_row(
-                self.slots, s, k, dark, i, var, protected, protected && !self.editable_saved_variable_metadata, self.native_create, layer,
+                self.slots, s, k, dark, i, var, protected, protected && !self.renamable_saved_variables.contains(&i), protected && !self.editable_saved_variable_metadata, self.native_create, layer,
             ));
         }
         section
@@ -1243,6 +1250,7 @@ fn variable_row<S: 'static>(
     i: usize,
     var: &WorkflowVariableDraft,
     protected: bool,
+    name_locked: bool,
     metadata_locked: bool,
     native_create: bool,
     layer: &mut Vec<El>,
@@ -1258,7 +1266,7 @@ fn variable_row<S: 'static>(
     // name input, w-[25%] → a 5/16 grow share of the row.
     var_row = var_row.child(
         TextField::new(format!("{key}-name"), &var.name)
-            .disabled(protected)
+            .disabled(name_locked)
             .height(INPUT_H)
             .placeholder(t("workflows.form.varName"))
             .on_edit(move |s: &mut S| {

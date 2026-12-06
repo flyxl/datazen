@@ -1982,6 +1982,7 @@ fn edit_pane(
                     )
                     .editing_id(edit.editing_id.as_deref())
                     .lock_saved_step_ids(saved_steps)
+                    .renamable_saved_variables(original.map_or(&[], |doc| doc.renamable_variable_rows.as_slice()))
                     .editable_saved_variable_metadata(original.is_some_and(|doc| doc.editable_variable_metadata))
                     .native_create(edit.native_create)
                     .variant(WorkflowFormVariant::Page)

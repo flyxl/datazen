@@ -1270,7 +1270,7 @@ mod context_menu_tests {
                     title: "same".into(),
                     revision: String::new(),
                     draft: Some(draft),
-                    editable_variable_metadata: false,
+                    editable_variable_metadata: false, renamable_variable_rows: vec![],
                     yaml: YAML.into(),
                 })
             }
