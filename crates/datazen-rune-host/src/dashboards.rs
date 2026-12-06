@@ -12,6 +12,7 @@
 //! the one scope.
 
 mod native_chart_config;
+mod writer_gate;
 mod native_delete;
 pub(crate) mod native_widget_edit;
 mod native_query;
@@ -465,7 +466,7 @@ impl FileDashboardStore {
     ) -> Result<serde_json::Value, datazen_ui_api::native_dashboard_board_rename::Error> {
         use datazen_ui_api::native_dashboard_board_rename::Error;
 
-        let original = serde_json::from_slice::<serde_json::Value>(raw).map_err(|_| Error::InvalidCatalog)?;
+        let native_widget_edit::UniqueJson(original) = serde_json::from_slice(raw).map_err(|_| Error::InvalidCatalog)?;
         let mut comparison = original.as_object().cloned().ok_or(Error::InvalidCatalog)?;
         let expected = serde_json::to_value(expected).map_err(|_| Error::InvalidCatalog)?;
         // These two known arrays are omitted by the canonical serializer when
@@ -541,7 +542,15 @@ impl FileDashboardStore {
     fn publish_renamed_document(
         &self, original: &std::fs::File, raw: &[u8], metadata: &std::fs::Metadata, document: &impl serde::Serialize,
     ) -> Result<(), datazen_ui_api::native_dashboard_board_rename::Error> {
+        self.publish_checked_document(original, raw, metadata, document, || true)
+    }
+
+    fn publish_checked_document(
+        &self, original: &std::fs::File, raw: &[u8], metadata: &std::fs::Metadata,
+        document: &impl serde::Serialize, eligible: impl FnOnce() -> bool,
+    ) -> Result<(), datazen_ui_api::native_dashboard_board_rename::Error> {
         use datazen_ui_api::native_dashboard_board_rename::Error;
+        let writer = writer_gate::Gate::acquire(&self.path).map_err(|_| Error::PersistFailed)?;
 
         let parent = self.path.parent().filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
@@ -569,6 +578,8 @@ impl FileDashboardStore {
                 return Err(Error::CatalogChanged);
             }
         }
+        if !eligible() { return Err(Error::CatalogChanged); }
+        writer.verify(&self.path).map_err(|_| Error::PersistFailed)?;
         stage.persist(&self.path).map(|_| ()).map_err(|_| Error::PersistFailed)
     }
 
@@ -700,6 +711,7 @@ impl FileDashboardStore {
         after: &DashboardDocument,
     ) -> Result<(), NativeWorkflowDashboardBindError> {
         use NativeWorkflowDashboardBindError as Error;
+        let writer = writer_gate::Gate::acquire(&self.path).map_err(|_| Error::PersistFailed)?;
         let checked = |path: &Path| -> Result<Option<(Vec<u8>, std::fs::Permissions)>, Error> {
             match std::fs::symlink_metadata(path) {
                 Ok(meta) if meta.is_file() => {
@@ -723,7 +735,7 @@ impl FileDashboardStore {
             }) => {}
             Some((raw, _)) => {
                 let snapshot = serde_json::to_value(before).map_err(|_| Error::InvalidCatalog)?;
-                let disk = serde_json::from_slice::<serde_json::Value>(raw)
+                let native_widget_edit::UniqueJson(disk) = serde_json::from_slice(raw)
                     .map_err(|_| Error::InvalidCatalog)?;
                 if disk != snapshot { return Err(Error::CatalogChanged); }
             }
@@ -743,6 +755,7 @@ impl FileDashboardStore {
             original.as_ref().map(|(bytes, _)| bytes) {
             return Err(Error::CatalogChanged);
         }
+        writer.verify(&self.path).map_err(|_| Error::PersistFailed)?;
         let result = if original.is_some() { stage.persist(&self.path) }
             else { stage.persist_noclobber(&self.path) };
         result.map(|_| ()).map_err(|_| Error::PersistFailed)
@@ -859,8 +872,10 @@ impl FileDashboardStore {
     }
 
     fn publish_first_board(&self, document: &DashboardDocument) -> io::Result<()> {
+        let writer = writer_gate::Gate::acquire(&self.path)?;
         let (mut stage, replace) = self.stage_first_board(document)?;
         stage.as_file_mut().sync_all()?;
+        writer.verify(&self.path)?;
         let result = if replace { stage.persist(&self.path) } else { stage.persist_noclobber(&self.path) };
         result.map(|_| ()).map_err(|error| error.error)
     }
@@ -892,15 +907,10 @@ impl FileDashboardStore {
         Ok((stage, replace))
     }
 
-    fn persist(&self, document: &DashboardDocument) -> Result<(), DashboardRepositoryError> {
-        let text = serde_json::to_string_pretty(document).map_err(|error| {
-            DashboardRepositoryError::Db(format!("serialize the dashboard: {error}"))
-        })?;
-        let temp = self.path.with_extension("json.tmp");
-        std::fs::write(&temp, text)
-            .map_err(|error| DashboardRepositoryError::Db(error.to_string()))?;
-        std::fs::rename(&temp, &self.path)
-            .map_err(|error| DashboardRepositoryError::Db(error.to_string()))
+    fn persist(&self, before: &DashboardDocument, after: &DashboardDocument) -> Result<(), DashboardRepositoryError> {
+        self.publish_workflow_binding(before, after)
+            .map_err(|_| DashboardRepositoryError::Db("dashboard document changed or could not be written".into()))
+
     }
 }
 
@@ -908,7 +918,7 @@ fn known_dashboard_document(text: &str, require_empty: bool) -> bool {
     if text.trim().is_empty() {
         return true;
     }
-    let Ok(serde_json::Value::Object(document)) = serde_json::from_str(text) else {
+    let Ok(native_widget_edit::UniqueJson(serde_json::Value::Object(document))) = serde_json::from_str(text) else {
         return false;
     };
     document.iter().all(|(key, value)| matches!(key.as_str(), "dashboards" | "widgets" | "workflow_captures" | "query_captures")
@@ -943,7 +953,8 @@ impl DashboardRepository for FileDashboardStore {
         _scope: &OrganizationScope,
         row: &DashboardRecord,
     ) -> Result<(), DashboardRepositoryError> {
-        let mut document = self.state.lock().expect("the dashboard store lock");
+        let mut current = self.state.lock().expect("the dashboard store lock");
+        let mut document = current.clone();
         match document
             .dashboards
             .iter_mut()
@@ -952,7 +963,9 @@ impl DashboardRepository for FileDashboardStore {
             Some(existing) => *existing = row.clone(),
             None => document.dashboards.push(row.clone()),
         }
-        self.persist(&document)
+        self.persist(&current, &document)?;
+        *current = document;
+        Ok(())
     }
 
     fn delete_dashboard_row(
@@ -960,9 +973,12 @@ impl DashboardRepository for FileDashboardStore {
         _scope: &OrganizationScope,
         id: &str,
     ) -> Result<(), DashboardRepositoryError> {
-        let mut document = self.state.lock().expect("the dashboard store lock");
+        let mut current = self.state.lock().expect("the dashboard store lock");
+        let mut document = current.clone();
         document.remove_board(id);
-        self.persist(&document)
+        self.persist(&current, &document)?;
+        *current = document;
+        Ok(())
     }
 
     fn set_dashboard_refresh_paused(
@@ -971,14 +987,17 @@ impl DashboardRepository for FileDashboardStore {
         id: &str,
         paused: bool,
     ) -> Result<(), DashboardRepositoryError> {
-        let mut document = self.state.lock().expect("the dashboard store lock");
+        let mut current = self.state.lock().expect("the dashboard store lock");
+        let mut document = current.clone();
         let record = document
             .dashboards
             .iter_mut()
             .find(|record| record.id == id)
             .ok_or_else(|| DashboardRepositoryError::NotFound(id.to_owned()))?;
         record.refresh_paused = paused;
-        self.persist(&document)
+        self.persist(&current, &document)?;
+        *current = document;
+        Ok(())
     }
 
     fn list_widget_rows(
@@ -1018,7 +1037,8 @@ impl DashboardRepository for FileDashboardStore {
         _scope: &OrganizationScope,
         row: &WidgetRecord,
     ) -> Result<(), DashboardRepositoryError> {
-        let mut document = self.state.lock().expect("the dashboard store lock");
+        let mut current = self.state.lock().expect("the dashboard store lock");
+        let mut document = current.clone();
         match document
             .widgets
             .iter_mut()
@@ -1035,7 +1055,9 @@ impl DashboardRepository for FileDashboardStore {
             link.widget_id != row.id || (link.board_id == row.dashboard_id
                 && link.workflow_id == row.workflow_id && row.view_mode == "chart")
         });
-        self.persist(&document)
+        self.persist(&current, &document)?;
+        *current = document;
+        Ok(())
     }
 
     fn delete_widget_row(
@@ -1043,9 +1065,12 @@ impl DashboardRepository for FileDashboardStore {
         _scope: &OrganizationScope,
         id: &str,
     ) -> Result<(), DashboardRepositoryError> {
-        let mut document = self.state.lock().expect("the dashboard store lock");
+        let mut current = self.state.lock().expect("the dashboard store lock");
+        let mut document = current.clone();
         document.remove_widget(id);
-        self.persist(&document)
+        self.persist(&current, &document)?;
+        *current = document;
+        Ok(())
     }
 
     fn find_workflow_refs(
@@ -1153,6 +1178,12 @@ pub(crate) fn form_view_mode() -> ViewMode {
 }
 
 #[cfg(test)]
+fn entries_without_writer_lock(path: &Path) -> usize {
+    std::fs::read_dir(path).unwrap().map(Result::unwrap)
+        .filter(|e| e.file_name() != ".datazen-dashboard-writer-v1.lock").count()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use datazen::dashboard::application::create::create_widget_from_sql;
@@ -1166,6 +1197,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(file)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn native_dashboard_writers_refuse_contention_and_stale_cached_documents() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("dashboards.json");
+        let older = FileDashboardStore::open(&path).unwrap();
+        let newer = FileDashboardStore::open(&path).unwrap();
+        let gate = writer_gate::Gate::acquire(&path).unwrap();
+        assert!(newer.create_first_board("blocked").is_err());
+        assert!(!path.exists());
+        drop(gate);
+        let winner = newer.create_first_board("winner").unwrap();
+        let disk = std::fs::read(&path).unwrap();
+        let stale = dashboard_rules::dashboard_to_record(&empty_dashboard("stale", "loser"));
+        assert!(older.upsert_dashboard_row(&host_scope(), &stale).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), disk);
+        assert!(older.list_dashboard_rows(&host_scope()).unwrap().is_empty());
+        let reopened = FileDashboardStore::open(&path).unwrap();
+        assert_eq!(reopened.native_board().unwrap(), Some(winner));
+    }
+
+    #[test]
+    fn dashboard_publishers_refuse_duplicate_keys_even_if_last_value_matches_cache() {
+        let root=tempfile::tempdir().unwrap();
+        let path=root.path().join("dashboards.json");
+        let store=FileDashboardStore::open(&path).unwrap();
+        let board=store.create_first_board("winner").unwrap();
+        let canonical=std::fs::read_to_string(&path).unwrap();
+        let duplicate=canonical.replacen(r#""name": "winner""#,
+            r#""name": "different", "name": "winner""#,1);
+        assert_ne!(duplicate,canonical);
+        std::fs::write(&path,&duplicate).unwrap();
+        let row=dashboard_rules::dashboard_to_record(&empty_dashboard("new","not added"));
+        assert!(store.upsert_dashboard_row(&host_scope(),&row).is_err());
+        use datazen_ui_api::native_dashboard_board_rename::{Error,Request};
+        assert_eq!(store.rename_native_board(Request {expected:board,name:"not renamed".into()}), Err(Error::InvalidCatalog));
+        assert_eq!(std::fs::read_to_string(path).unwrap(),duplicate);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn native_dashboard_writer_refuses_substituted_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("dashboards.json");
+        let lock = root.path().join(".datazen-dashboard-writer-v1.lock");
+        let first = writer_gate::Gate::acquire(&path).unwrap();
+        std::fs::rename(&lock, root.path().join("parked-lock")).unwrap();
+        let second = writer_gate::Gate::acquire(&path).unwrap();
+        assert!(first.verify(&path).is_err());
+        assert!(second.verify(&path).is_ok());
     }
 
     fn definition(name: &str, sql: &str) -> WorkflowDefinition {
@@ -1342,7 +1425,7 @@ mod native_first_board_tests {
         assert_eq!(std::fs::read(&file).unwrap(), prior);
         assert!(store.native_board().unwrap().is_none());
         assert!(FileDashboardStore::open(&file).unwrap().native_board().unwrap().is_none());
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+        assert_eq!(entries_without_writer_lock(root.path()), 1);
     }
 
     #[test]
@@ -1663,7 +1746,7 @@ mod native_dashboard_catalog_tests {
         // This projection doesn't change the singleton compatibility path.
         assert_eq!(store.native_board(), Err(UNSUPPORTED_BOARDS.into()));
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+        assert_eq!(entries_without_writer_lock(root.path()), 1);
     }
 
     #[test]
@@ -1820,7 +1903,7 @@ mod native_dashboard_binding_tests {
         }
         assert_eq!(std::fs::read(&workflows).unwrap(), workflow_bytes);
         assert!(!root.path().join("workflow-history.json").exists());
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
+        assert_eq!(entries_without_writer_lock(root.path()), 2);
     }
 
     #[test]
@@ -1860,6 +1943,6 @@ mod native_dashboard_binding_tests {
         assert_eq!(dashboards.list_native_dashboard_boards().unwrap().len(), 2);
         assert_eq!(std::fs::read(&path).unwrap(), external);
         assert_eq!(std::fs::read(&workflows).unwrap(), workflow_bytes);
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
+        assert_eq!(entries_without_writer_lock(root.path()), 2);
     }
 }

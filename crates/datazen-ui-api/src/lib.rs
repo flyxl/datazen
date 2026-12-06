@@ -4263,6 +4263,18 @@ pub trait DesktopAdapter {
         Err(native_dashboard_widget_edit::Error::Unsupported)
     }
 
+    fn supports_native_dashboard_report_create(&self) -> bool { false }
+
+    fn prepare_native_dashboard_report(&mut self, _board: &str)
+        -> Result<native_dashboard_widget_edit::PreparedReport, native_dashboard_widget_edit::Error>
+    { Err(native_dashboard_widget_edit::Error::Unsupported) }
+
+    fn commit_native_dashboard_report(&mut self, _lease: native_dashboard_widget_edit::LeaseId,
+        _workflow: &str, _title: &str) -> Result<String, native_dashboard_widget_edit::Error>
+    { Err(native_dashboard_widget_edit::Error::Unsupported) }
+
+    fn release_native_dashboard_report(&mut self, _lease: native_dashboard_widget_edit::LeaseId) {}
+
     fn release_native_dashboard_widget_title(&mut self, _lease_id: native_dashboard_widget_edit::LeaseId) {}
 
     fn read_native_dashboard_query_chart(

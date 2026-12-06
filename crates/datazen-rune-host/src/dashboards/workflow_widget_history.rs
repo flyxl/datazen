@@ -329,6 +329,15 @@ fn source(anchor: &ProfileAnchor, data: &Path, dashboards: &FileDashboardStore,
     Some((Key::from_observations(&birth, saved.content_revision, store_revision, sqlite_main_identity), definition))
 }
 
+pub(crate) fn manual_report_source_revision(anchor: &ProfileAnchor, data: &Path,
+    workflows: &FileWorkflowStore, workflow: &str, connection: &str) -> Option<[u8;32]> {
+    let cached = workflows.get_workflow(&host_scope(), workflow).ok()??;
+    let saved = observe_saved_workflow(anchor, data, workflow, &cached).ok()?;
+    let definition = decode_projection_workflow(&saved.record.definition_yaml)?;
+    workflow_projection_recipe::parse(select_recipe(&definition, workflow, connection)?)?;
+    Some(saved.content_revision)
+}
+
 fn select_recipe<'a>(d: &'a WorkflowDefinition, id: &str, connection: &str) -> Option<&'a str> {
     if d.id != id || d.visibility != WorkflowVisibility::User
         || !matches!(d.version.as_deref(), None | Some("1"))

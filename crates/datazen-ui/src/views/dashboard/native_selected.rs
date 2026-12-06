@@ -564,7 +564,8 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     if readback.widgets.is_empty() {
         report = report.child(notice(k, "dashboard-exact-empty", "dashboard.nativeNoWidget", false));
     }
-    if !readback.widgets.is_empty() {
+    let add_report=super::native_widget_edit::add_report(state,&readback.board.id,k);
+    if !readback.widgets.is_empty() || add_report.is_some() {
         // React's Dashboard uses auto-fill tracks with a 420pt goal and
         // a 12pt gap. Use the grid's committed width inside the report
         // padding, not the window width or sidebar width.
@@ -586,7 +587,7 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
                         retained_ready = retained;
                     }
                     tile.min_w(0.0)
-                })),
+                })).children(add_report),
         );
     }
     let page = page.child(report);
@@ -758,6 +759,9 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
             .map(|expected| Source::QueryChart { expected }),
         Some(RetainedBody::Table(_)) => widget.captured_run_id.clone()
             .map(|run_id| Source::WorkflowTable { run_id }),
+        None if widget.source == NativeDashboardWidgetSource::SavedWorkflowTable
+            && widget.captured_run_id.is_none() => state.desktop.native_dashboard_workflow_widget_scope(&workflow_target)
+                .map(|ticket| Source::Projection {ticket}),
         None => None,
     };
     header = header.children(title_source.and_then(|source|

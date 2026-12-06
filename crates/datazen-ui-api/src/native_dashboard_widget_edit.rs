@@ -1,4 +1,4 @@
-//! Saved, capture-bound widget titles only. No generic widget configuration.
+//! Scoped report creation and title editing; no generic widget configuration.
 use crate::NativeDashboardQueryChartConfigRevision;
 
 pub const MAX_TITLE_BYTES: usize = 256;
@@ -6,6 +6,7 @@ pub const MAX_TITLE_BYTES: usize = 256;
 pub enum Source {
     QueryChart { expected: NativeDashboardQueryChartConfigRevision },
     WorkflowTable { run_id: String },
+    Projection { ticket: crate::native_dashboard_workflow_widget::Ticket },
 }
 #[derive(Clone, PartialEq)]
 pub struct Target {
@@ -35,4 +36,15 @@ pub fn validate_title(text: &str) -> Result<(), Error> {
         return Err(Error::InvalidTitle);
     }
     Ok(())
+}
+
+
+#[derive(Clone)]
+pub struct WorkflowChoice {
+    pub id: String,
+    pub name: String,
+}
+pub struct PreparedReport {
+    pub lease_id: LeaseId,
+    pub choices: Vec<WorkflowChoice>,
 }
