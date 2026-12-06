@@ -764,9 +764,10 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
     let mut tile = col().key(format!("dashboard-exact-widget-{}", widget.id))
         .w_full().gap(6.0).padding(8.0).radius(k.radius.md).fill(k.c.bg_base)
         .border(1.0, k.c.border_base);
+    let pending_title_min = if widget.source == NativeDashboardWidgetSource::PendingQueryReport { 56.0 } else { 0.0 };
     let mut header = row().w_full().center_y().gap(4.0).min_h(24.0).child(
         text(widget.title.clone()).font(k.ty.text_xsmall_medium).color(k.c.text_base)
-            .grow(1.0).min_w(0.0).truncate(),
+            .grow(1.0).min_w(pending_title_min).truncate(),
     );
     let table = (widget.source == NativeDashboardWidgetSource::SavedWorkflowTable).then(|| {
         widget.captured_run_id.as_deref().map(|run_id| {
@@ -827,6 +828,19 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
     };
     header = header.children(title_source.and_then(|source|
         super::native_widget_edit::button(state, board, widget, source, k)));
+    let mut pending_body = None;
+    if widget.source == NativeDashboardWidgetSource::PendingQueryReport {
+        // Other source layouts are unaffected. The pending report title
+        // shares one wrapping header with the exact qualified controls.
+        header = header.flex_wrap();
+        if let Some((actions, body)) = super::native_workflow_widget::pending_chrome(state, &workflow_target, dark, k) {
+            header = header.children(actions);
+            pending_body = Some(body);
+        }
+        if state.desktop.supports_native_dashboard_pending_query() {
+            header = header.child(super::native_widget_edit::pending_button(board, Some(&widget.id), k));
+        }
+    }
     tile = tile.child(header.children(super::native_delete::action(state, k, selected, Some(widget))))
         .children(switch);
     match widget.source {
@@ -890,13 +904,11 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
             tile = tile.child(actions).child(super::super::dashboards_workflows::bar_chart(state, native_id, theme));
         }
         NativeDashboardWidgetSource::PendingQueryReport => {
-            if state.desktop.supports_native_dashboard_pending_query() {
-                tile=tile.child(super::native_widget_edit::pending_button(board,Some(&widget.id),k));
-            }
-            if let Some(panel)=super::native_workflow_widget::visible(state,&workflow_target,true,dark,k) {
-                tile=tile.h(320.0).child(panel);
+            if let Some(body) = pending_body {
+                tile = tile.h(320.0).child(body);
             } else {
-                tile=tile.child(notice(k,"dashboard-pending-query-source-required","dashboard.pendingQuerySourceRequired",false));
+                tile = tile.child(notice(k, "dashboard-pending-query-source-required",
+                    "dashboard.pendingQuerySourceRequired", false));
             }
         }
         NativeDashboardWidgetSource::MissingWorkflow => {
