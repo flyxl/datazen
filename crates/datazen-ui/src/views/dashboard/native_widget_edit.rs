@@ -1,10 +1,10 @@
 //! Explicit title-only edit for one exact, supported Native retained tile.
 use datazen_ui_api::{
-    native_dashboard_widget_edit::{validate_title, Error, LeaseId, Outcome, Source, Target},
+    native_dashboard_widget_edit::{validate_title, Error, LeaseId, Outcome, PendingTarget, Source, Target},
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
 use rune::{col, el, row, text, Color, El, Key, Mods, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{Button, ButtonVariant, Kit, TextArea};
 
 use crate::{
     i18n::t,
@@ -22,6 +22,7 @@ pub(super) struct WidgetEdit {
     serial: u64,
     draft: Option<Draft>,
     creation: Option<CreateDraft>,
+    pending: Option<PendingDraft>,
     feedback: Option<(String, &'static str)>,
 }
 
@@ -35,7 +36,7 @@ struct Draft {
 }
 
 impl WidgetEdit {
-    pub(super) fn is_open(&self) -> bool { self.draft.is_some() || self.creation.is_some() }
+    pub(super) fn is_open(&self) -> bool { self.draft.is_some() || self.creation.is_some() || self.pending.is_some() }
 }
 
 fn opener(widget_id: &str) -> String {
@@ -102,6 +103,9 @@ impl AppState {
     }
 
     pub(super) fn retire_widget_title_edit(&mut self) {
+        if let Some(draft)=self.native_dashboard_selection.widget_edit.pending.take() {
+            self.desktop.release_native_dashboard_pending_query(draft.lease);
+        }
         if let Some(draft) = self.native_dashboard_selection.widget_edit.creation.take() {
             if draft.captured {
                 self.desktop.release_native_dashboard_captured_query_add(draft.lease);
@@ -157,6 +161,7 @@ impl AppState {
             serial,
             feedback: None,
             creation: None,
+            pending: None,
             draft: Some(Draft {
                 target: target.clone(), lease: prepared.lease_id,
                 original_title: prepared.title.clone(), title: TextEdit::new(prepared.title),
@@ -254,6 +259,7 @@ pub(super) fn notice(state: &AppState, board: &str, k: &Kit) -> Option<El> {
 
 pub(super) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Option<El> {
     let edit = &state.native_dashboard_selection.widget_edit;
+    if let Some(draft)=edit.pending.as_ref() {return pending_overlay(state,board,draft,dark,k);}
     if let Some(draft) = edit.creation.as_ref() { return create_overlay(state, board, draft, dark, k); }
     let draft = edit.draft.as_ref()?;
     if board != draft.target.board_id { return None; }
@@ -392,7 +398,8 @@ impl AppState {
 pub(super) fn add_report(state: &AppState, board: &str, k: &Kit) -> Option<El> {
     let manual=state.desktop.supports_native_dashboard_report_create();
     let captured=state.desktop.supports_native_dashboard_captured_query_add();
-    if !(manual || captured) {return None;}
+    let pending=state.desktop.supports_native_dashboard_pending_query();
+    if !(manual || captured || pending) {return None;}
     let buttons=[(false,manual,ADD,"dashboard.nativeReportAdd"),
         (true,captured,ADD_CAPTURE,"dashboard.nativeCapturedReportAdd")];
     Some(col().w_full().min_h(180.0).center().gap(8.0).border(1.0,k.c.border_base)
@@ -403,7 +410,7 @@ pub(super) fn add_report(state: &AppState, board: &str, k: &Kit) -> Option<El> {
             let button=Button::new(t(label)).variant(ButtonVariant::Ghost)
                 .on_press_tx(activate.clone()).build(k).key(key);
             Some(focused_enter(button,key.into(),activate))
-        })))
+        })).children(pending.then(||pending_button(board,None,k))))
 }
 
 fn create_overlay(state: &AppState, board: &str, draft: &CreateDraft, dark: bool, k: &Kit) -> Option<El> {
@@ -443,6 +450,125 @@ fn create_overlay(state: &AppState, board: &str, draft: &CreateDraft, dark: bool
         .child(text(label).font(k.ty.body).color(k.c.text_base))
         .child(text(description).wrap().color(k.c.text_muted))
         .child(field).child(list)
+        .child(row().w_full().justify_end().gap(8.0).child(cancel_button).child(save_button));
+    Some(row().absolute(0.0,0.0).w_full().h_full().justify_end()
+        .child(el().absolute(0.0,0.0).w_full().h_full().a11y_hidden().fill(Color::BLACK.alpha(0.4)))
+        .child(k.elevate(pane,&k.elevation.overlay)))
+}
+
+const PENDING_TITLE:&str="dashboard-pending-query-title";
+const PENDING_SQL:&str="dashboard-pending-query-sql";
+const PENDING_SAVE:&str="dashboard-pending-query-save";
+const PENDING_CANCEL:&str="dashboard-pending-query-cancel";
+
+struct PendingDraft {
+    target:PendingTarget,
+    lease:LeaseId,
+    title:TextEdit,
+    sql:TextEdit,
+    opener_ring:bool,
+    invalid:bool,
+}
+
+fn pending_key(widget:Option<&str>)->String {
+    widget.map(|id|format!("dashboard-edit-pending-query-{id}"))
+        .unwrap_or_else(||"dashboard-add-pending-query".to_owned())
+}
+
+impl AppState {
+    fn open_pending_query(&mut self,target:PendingTarget, tx:&mut Tx) {
+        if !self.report_board_is_current(&target.board) || !self.native_dashboard_selection.admits_query_history()
+            || self.native_dashboard_selection.query_refresh.has_pending() {return;}
+        if let Some(id)=target.widget.as_deref() {
+            let current=self.desktop.read_native_dashboard(&target.board).ok().flatten().is_some_and(|r|
+                r.widgets.iter().any(|w|w.id==id && w.source==NativeDashboardWidgetSource::PendingQueryReport));
+            if !current {return;}
+        }
+        let prepared=match self.desktop.prepare_native_dashboard_pending_query(target.clone()){
+            Ok(p)=>p,
+            Err(_)=>{
+                self.native_dashboard_selection.widget_edit.feedback=Some((target.board,"dashboard.pendingQueryStale"));
+                return;
+            }
+        };
+        let e=&mut self.native_dashboard_selection.widget_edit;
+        let Some(serial)=e.serial.checked_add(1) else {
+            self.desktop.release_native_dashboard_pending_query(prepared.lease_id);return;
+        };
+        e.serial=serial;
+        e.feedback=None;
+        e.pending=Some(PendingDraft {target,lease:prepared.lease_id,title:TextEdit::new(prepared.title),
+            sql:TextEdit::new(prepared.sql),opener_ring:tx.by_keys()||tx.focus_visible(),invalid:false});
+        tx.focus(PENDING_TITLE,tx.by_keys());
+    }
+
+    fn finish_pending_query(&mut self,serial:u64,save:bool,tx:&mut Tx) {
+        let e=&self.native_dashboard_selection.widget_edit;
+        if serial!=e.serial {return;}
+        let Some(draft)=e.pending.as_ref() else {return;};
+        let active=self.report_board_is_current(&draft.target.board);
+        if save && active {
+            if !pending_can_save(draft) {return;}
+            let outcome=self.desktop.commit_native_dashboard_pending_query(draft.lease.clone(),&draft.title.text,&draft.sql.text);
+            if matches!(outcome,Err(Error::Refused)|Err(Error::InvalidTitle)) {
+                if let Some(d)=self.native_dashboard_selection.widget_edit.pending.as_mut(){d.invalid=true;}
+                return;
+            }
+            if outcome.is_err() {
+                self.native_dashboard_selection.widget_edit.feedback=Some((draft.target.board.clone(),"dashboard.pendingQueryStale"));
+            }
+        }
+        let Some(draft)=self.native_dashboard_selection.widget_edit.pending.take() else {return;};
+        self.desktop.release_native_dashboard_pending_query(draft.lease);
+        if active {tx.return_focus(pending_key(draft.target.widget.as_deref()),draft.opener_ring||tx.by_keys()||tx.focus_visible());}
+    }
+}
+
+fn pending_can_save(draft:&PendingDraft)->bool {
+    valid_title(&draft.title.text) && !draft.sql.text.trim().is_empty() && draft.sql.text.len()<=4096
+        && draft.title.preedit().is_none() && draft.sql.preedit().is_none() && !draft.invalid
+}
+
+pub(super) fn pending_button(board:&str,widget:Option<&str>,k:&Kit)->El {
+    let key=pending_key(widget);
+    let label=t(if widget.is_some() {"dashboard.editPendingQuery"} else {"dashboard.addPendingQuery"});
+    let target=PendingTarget {board:board.into(),widget:widget.map(str::to_owned)};
+    let activate=move |s:&mut AppState,tx:&mut Tx|s.open_pending_query(target.clone(),tx);
+    let button=Button::new(label).variant(ButtonVariant::Ghost).on_press_tx(activate.clone()).build(k).key(key.clone());
+    focused_enter(button,key,activate)
+}
+
+fn pending_overlay(state:&AppState,board:&str,draft:&PendingDraft,dark:bool,k:&Kit)->Option<El> {
+    if board!=draft.target.board {return None;}
+    let serial=state.native_dashboard_selection.widget_edit.serial;
+    let cancel=move |s:&mut AppState,tx:&mut Tx|s.finish_pending_query(serial,false,tx);
+    let save=move |s:&mut AppState,tx:&mut Tx|s.finish_pending_query(serial,true,tx);
+    let title=TextField::new(PENDING_TITLE,&draft.title).label(t("dashboard.nativeWidgetTitleField"))
+        .on_edit(|s:&mut AppState|{
+            let d=s.native_dashboard_selection.widget_edit.pending.as_mut().expect("pending title mounted");
+            d.invalid=false;
+            &mut d.title
+        }).build(dark).w_full();
+    let sql=TextArea::new(&draft.sql).placeholder("SELECT ...").rows(6)
+        .on_edit(|s:&mut AppState|{
+            let d=s.native_dashboard_selection.widget_edit.pending.as_mut().expect("pending SQL mounted");
+            d.invalid=false;
+            &mut d.sql
+        }).build(k).key(PENDING_SQL).w_full().h(154.0);
+    let enabled=pending_can_save(draft);
+    let save_button=Button::new(t("common.save")).disabled(!enabled).on_press_tx(save).build(k).key(PENDING_SAVE);
+    let save_button=if enabled {focused_enter(save_button,PENDING_SAVE.into(),save)} else {save_button};
+    let cancel_button=focused_enter(Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
+        .on_press_tx(cancel).build(k).key(PENDING_CANCEL),PENDING_CANCEL.into(),cancel);
+    let label=t(if draft.target.widget.is_some() {"dashboard.editPendingQuery"} else {"dashboard.addPendingQuery"});
+    let pane=col().key("dashboard-pending-query-panel").role("dialog").label(label).modal_tx(false,cancel)
+        .w_full().max_w(448.0).h_full().padding(16.0).gap(10.0).fill(k.c.bg_base)
+        .child(text(label).font(k.ty.body).color(k.c.text_base))
+        .child(text(t("dashboard.pendingQueryScope")).color(k.c.text_muted).wrap())
+        .child(title)
+        .child(text(t("dashboard.pendingQuerySql")).font(k.ty.text_xsmall).color(k.c.text_base))
+        .child(sql)
+        .children(draft.invalid.then(||text(t("dashboard.pendingQueryInvalid")).role("status").color(k.c.danger.fg).wrap()))
         .child(row().w_full().justify_end().gap(8.0).child(cancel_button).child(save_button));
     Some(row().absolute(0.0,0.0).w_full().h_full().justify_end()
         .child(el().absolute(0.0,0.0).w_full().h_full().a11y_hidden().fill(Color::BLACK.alpha(0.4)))

@@ -205,14 +205,15 @@ pub(crate) struct RunIntent {
     workflow: String,
     sqlite_main_identity: String,
     key: Key,
+    pub(crate) pending_report: bool,
 }
 
 impl RunIntent {
     pub(crate) fn prepare(anchor: ProfileAnchor, data: &Path, dashboards: &FileDashboardStore,
         workflows: &FileWorkflowStore, board: &str, widget: &str, workflow: &str, sqlite_main_identity: &str,
     ) -> Option<Self> {
-        let key = source(&anchor, data, dashboards, workflows, board, widget, workflow, sqlite_main_identity)?.0;
-        Some(Self { anchor, board: board.to_owned(), widget: widget.to_owned(), workflow: workflow.to_owned(), sqlite_main_identity: sqlite_main_identity.to_owned(), key })
+        let (key,recipe) = source(&anchor, data, dashboards, workflows, board, widget, workflow, sqlite_main_identity)?;
+        Some(Self { anchor, board: board.to_owned(), widget: widget.to_owned(), workflow: workflow.to_owned(), sqlite_main_identity: sqlite_main_identity.to_owned(), key, pending_report: matches!(recipe,GuardedRecipe::Pending {..}) })
     }
 
     pub(crate) fn ticket(&self, generation: u32, handle_id: &str, pool_id: &str)
@@ -241,7 +242,7 @@ impl RunIntent {
         let (key, definition) = source(&self.anchor, data, dashboards, workflows,
             &self.board, &self.widget, &self.workflow, &self.sqlite_main_identity)?;
         if key != self.key { return None; }
-        let projection = workflow_projection_recipe::parse(select_recipe(&definition, &self.workflow, connection)?)?;
+        let projection = workflow_projection_recipe::parse(definition.select(&self.workflow,connection)?)?;
         Some(projection.column.to_owned())
     }
 
@@ -274,7 +275,7 @@ impl RunIntent {
         session_still_current().then_some(history)
     }
 
-    pub(crate) async fn preflight(self, data: &Path, dashboards: &FileDashboardStore,
+    pub(crate) async fn preflight(&self, data: &Path, dashboards: &FileDashboardStore,
         workflows: &FileWorkflowStore, connection: &str, driver: &Arc<dyn DatabaseDriver>,
         handle: &ConnectionHandle, session_still_current: impl Fn() -> bool,
     ) -> Option<datazen_driver_sqlite::ProjectionMainProof> {
@@ -282,7 +283,7 @@ impl RunIntent {
         let (key, definition) = source(&self.anchor, data, dashboards, workflows, &self.board,
             &self.widget, &self.workflow, &self.sqlite_main_identity)?;
         if key != self.key { return None; }
-        let projection = workflow_projection_recipe::parse(select_recipe(&definition, &self.workflow, connection)?)?;
+        let projection = workflow_projection_recipe::parse(definition.select(&self.workflow,connection)?)?;
         let proof = datazen_driver_sqlite::preflight_retained_main_integer_column(
             driver, handle, projection.table, projection.column, projection.limit, &self.sqlite_main_identity,
         ).await.ok()?;
@@ -300,7 +301,7 @@ impl RunIntent {
             (key == self.key && session_still_current() && proof.still_current()).then_some(definition)
         };
         let definition = recheck()?;
-        let sql = select_recipe(&definition, &self.workflow, connection)?;
+        let sql = definition.select(&self.workflow,connection)?;
         let projection = workflow_projection_recipe::parse(sql)?;
         let rows = datazen_driver_sqlite::read_retained_main_integer_column(
             driver, handle, projection.table, projection.column, projection.limit, proof,
@@ -317,16 +318,40 @@ impl RunIntent {
     }
 }
 
+enum GuardedRecipe {
+    Workflow(WorkflowDefinition),
+    Pending {connection:String,sql:String},
+}
+
+impl GuardedRecipe {
+    fn select<'a>(&'a self,id:&str,connection:&str)->Option<&'a str> {
+        match self {
+            Self::Workflow(definition)=>select_recipe(definition,id,connection),
+            Self::Pending {connection:owner,sql} if owner==connection=>Some(sql),
+            Self::Pending {..}=>None,
+        }
+    }
+}
+
 fn source(anchor: &ProfileAnchor, data: &Path, dashboards: &FileDashboardStore,
     workflows: &FileWorkflowStore, board: &str, widget: &str, workflow: &str, sqlite_main_identity: &str,
-) -> Option<(Key, WorkflowDefinition)> {
+) -> Option<(Key, GuardedRecipe)> {
     if !anchor.app_root_matches(data) { return None; }
     let store_revision = anchor.workflow_projection_store_revision()?;
+    if let Some((birth,revision,connection,sql))=dashboards.pending_projection(board,widget,workflow,store_revision,sqlite_main_identity) {
+        use sha2::{Digest,Sha256};
+        let mut digest=Sha256::new();
+        digest.update(b"datazen-workflow-projection-main-file-id-v1");
+        digest.update(sqlite_main_identity.as_bytes());
+        let key=Key {widget_birth:birth,workflow_revision:revision,
+            connection_store_revision:store_revision,sqlite_main_identity_digest:digest.finalize().into()};
+        return Some((key,GuardedRecipe::Pending {connection,sql}));
+    }
     let birth = dashboards.workflow_table_lifetime(board, widget, workflow)?;
     let cached = workflows.get_workflow(&host_scope(), workflow).ok()??;
     let saved = observe_saved_workflow(anchor, data, workflow, &cached).ok()?;
     let definition = decode_projection_workflow(&saved.record.definition_yaml)?;
-    Some((Key::from_observations(&birth, saved.content_revision, store_revision, sqlite_main_identity), definition))
+    Some((Key::from_observations(&birth, saved.content_revision, store_revision, sqlite_main_identity), GuardedRecipe::Workflow(definition)))
 }
 
 pub(crate) fn manual_report_source_revision(anchor: &ProfileAnchor, data: &Path,

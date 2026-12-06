@@ -48,3 +48,17 @@ pub struct PreparedReport {
     pub lease_id: LeaseId,
     pub choices: Vec<WorkflowChoice>,
 }
+
+
+/// Pending reports have never executed. They do not refer to a retained SQL
+/// capture or existing Workflow. Changing SQL advances the recipe revision.
+#[derive(Clone)]
+pub struct PendingTarget {
+    pub board: String,
+    pub widget: Option<String>,
+}
+pub struct PreparedPendingQuery {
+    pub lease_id: LeaseId,
+    pub title: String,
+    pub sql: String,
+}

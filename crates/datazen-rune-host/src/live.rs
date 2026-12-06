@@ -742,6 +742,15 @@ struct NativeCapturedReportDraft {
     sources:std::collections::HashMap<String,(crate::dashboards::CapturedAddSource,[u8;32])>,
 }
 
+#[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
+struct NativePendingQueryDraft {
+    id:datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    lease:crate::dashboards::pending_query_report::PendingLease,
+    owner:QueuedSqlOwner,
+    main:String,
+    profile:[u8;32],
+}
+
 enum QueuedSqlAdmission {
     Legacy,
     ExactSql(Option<QueuedSqlOwner>),
@@ -1195,6 +1204,8 @@ pub struct LiveAdapter {
     dashboard_manual_report: Option<NativeManualReportDraft>,
     #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
     dashboard_captured_report:Option<NativeCapturedReportDraft>,
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
+    dashboard_pending_query:Option<NativePendingQueryDraft>,
     dashboard_widget_title: Option<(datazen_ui_api::native_dashboard_widget_edit::LeaseId, crate::dashboards::native_widget_edit::TitleLease)>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     workflow_widget_ui_pending: Option<(workflow_widget_ui::Target, workflow_widget_ui::Operation,
@@ -1913,10 +1924,22 @@ impl LiveAdapter {
                                                     connection, &driver, &handle, current))?;
                                                 let scoped = worker_session.lock().ok().and_then(|live| QueuedSqlAdmission::snapshot(&live))?;
                                                 if scoped != owner { return None; }
+                                                let latest = if intent.pending_report {
+                                                    let current = || current() && physical.still_current();
+                                                    match intent.list(data,dashboard_store,definition_store,connection,current)?.first() {
+                                                        Some(row) => {
+                                                            let exact=row.execution;
+                                                            let table=intent.read(data,dashboard_store,definition_store,connection,exact,current)?;
+                                                            Some((exact.to_string(),table))
+                                                        }
+                                                        None => None,
+                                                    }
+                                                } else {None};
                                                 let physical = Arc::new(physical);
                                                 *worker_workflow_widget_physical.lock().ok()? = Some((ticket, physical.clone()));
                                                 workflow_projection_proof = Some((ticket, scoped, physical));
-                                                Some(Outcome::Qualified(ticket))
+                                                if intent.pending_report {Some(Outcome::QualifiedPending {ticket,latest})}
+                                                else {Some(Outcome::Qualified(ticket))}
                                             }
                                             Operation::Run(proof) if proof == ticket => {
                                                 let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
@@ -2953,6 +2976,8 @@ impl LiveAdapter {
             dashboard_manual_report: None,
             #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
             dashboard_captured_report:None,
+            #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
+            dashboard_pending_query:None,
             dashboard_widget_title: None,
             #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
             workflow_widget_ui_pending: None,
@@ -5999,7 +6024,7 @@ impl DesktopAdapter for LiveAdapter {
         let scoped = self.native_dashboard_workflow_widget_scope(&target) == Some(ticket)
             && self.native_dashboard_workflow_widget_qualified(ticket);
         if !scoped { result = Outcome::Unavailable; }
-        if matches!(&result, Outcome::Qualified(proof) if *proof == ticket) {
+        if matches!(&result, Outcome::Qualified(proof) | Outcome::QualifiedPending {ticket:proof,..} if *proof == ticket) {
             self.workflow_widget_ui_qualified = Some(ticket);
         } else if !scoped {
             self.workflow_widget_ui_qualified = None;
@@ -8866,6 +8891,51 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
+    fn supports_native_dashboard_pending_query(&self)->bool {
+        self.supports_native_dashboard_report_create()
+    }
+
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
+    fn prepare_native_dashboard_pending_query(&mut self,target:datazen_ui_api::native_dashboard_widget_edit::PendingTarget)
+        -> Result<datazen_ui_api::native_dashboard_widget_edit::PreparedPendingQuery,datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::{Error,LeaseId,PreparedPendingQuery};
+        self.dashboard_pending_query=None;
+        let (owner,main)=self.native_workflow_widget_owner().ok_or(Error::Unavailable)?;
+        let profile=self.startup_diagnostics.as_ref().and_then(|d|d.profile.workflow_projection_store_revision()).ok_or(Error::Unavailable)?;
+        let (lease,title,sql)=self.dashboard_store.prepare_pending_query(target)?;
+        if let Some((old_sql,binding))=&lease.original {
+            if crate::dashboards::pending_query_report::projection_binding(profile,&main,&owner.connection,old_sql).as_ref()!=Some(binding) {return Err(Error::Stale);}
+        }
+        let id=LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
+        self.dashboard_pending_query=Some(NativePendingQueryDraft {id:id.clone(),lease,owner,main,profile});
+        Ok(PreparedPendingQuery {lease_id:id,title,sql})
+    }
+
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
+    fn commit_native_dashboard_pending_query(&mut self,lease:datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        title:&str,sql:&str)->Result<String,datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::{Error,validate_title};
+        if !self.dashboard_pending_query.as_ref().is_some_and(|d|d.id==lease) {return Err(Error::Stale);}
+        validate_title(title)?;
+        let draft=self.dashboard_pending_query.as_ref().ok_or(Error::Stale)?;
+        use crate::dashboards::pending_query_report::projection_binding;
+        let binding=projection_binding(draft.profile,&draft.main,&draft.owner.connection,sql).ok_or(Error::Refused)?;
+        let NativePendingQueryDraft {lease,owner,main,profile,..}=self.dashboard_pending_query.take().ok_or(Error::Stale)?;
+        let original=lease.original.clone();
+        let eligible=|| self.native_workflow_widget_owner().is_some_and(|(o,m)|o==owner && m==main)
+            && self.startup_diagnostics.as_ref().and_then(|d|d.profile.workflow_projection_store_revision())==Some(profile)
+            && projection_binding(profile,&main,&owner.connection,sql).as_ref()==Some(&binding)
+            && original.as_ref().is_none_or(|(old,proof)|projection_binding(profile,&main,&owner.connection,old).as_ref()==Some(proof));
+        if !eligible() {return Err(Error::Stale);}
+        self.dashboard_store.commit_pending_query(lease,&owner.connection,&binding,title,sql,eligible)
+    }
+
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
+    fn release_native_dashboard_pending_query(&mut self,lease:datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
+        if self.dashboard_pending_query.as_ref().is_some_and(|draft|draft.id==lease) {self.dashboard_pending_query=None;}
+    }
+
     fn supports_native_dashboard_captured_query_add(&self)->bool {
         self.supports_native_dashboard_report_create()
     }

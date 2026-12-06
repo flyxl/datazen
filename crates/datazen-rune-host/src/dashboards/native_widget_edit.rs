@@ -172,7 +172,7 @@ pub(super) fn verified(raw: &[u8], doc: &DashboardDocument) -> Result<(), Error>
 
 // Replace the two exact source spans, not the object or document serialization.
 // All unowned number lexemes, escapes, future fields and whitespace survive.
-fn patched(raw: &[u8], i: usize, id: &str, title: &str, updated: &str) -> Result<Box<serde_json::value::RawValue>, Error> {
+pub(super) fn patched(raw: &[u8], i: usize, id: &str, title: &str, updated: &str) -> Result<Box<serde_json::value::RawValue>, Error> {
     use serde_json::value::RawValue;
     #[derive(serde::Deserialize)]
     struct Envelope<'a> { #[serde(borrow)] widgets: Vec<&'a RawValue> }
