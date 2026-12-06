@@ -271,7 +271,33 @@ pub(super) fn has_current_output(state: &AppState, target: &Target) -> bool {
         && state.desktop.native_dashboard_workflow_widget_qualified(view.scope))
 }
 
-pub(super) fn visible(state: &AppState, target: &Target, pending:bool, dark:bool, k: &Kit) -> Option<El> {
+struct ProjectionPresentation {
+    controls: Vec<El>,
+    contents: Vec<El>,
+    fills_output: bool,
+}
+
+pub(super) fn visible(state: &AppState, target: &Target, pending: bool, dark: bool, k: &Kit) -> Option<El> {
+    let view = presentation(state, target, pending, dark, k)?;
+    let panel = col().key(widget_key(&target.widget, "panel")).w_full().gap(4.0)
+        .child(row().gap(4.0).children(view.controls)).children(view.contents);
+    Some(if view.fills_output { panel.grow(1.0).min_h(0.0) } else { panel })
+}
+
+/// Pending SQL reports put their already-qualified actions in the card's
+/// header. Same buttons, scoped callbacks and focus keys; no live reads here.
+pub(super) fn pending_chrome(
+    state: &AppState, target: &Target, dark: bool, k: &Kit,
+) -> Option<(Vec<El>, El)> {
+    let view = presentation(state, target, true, dark, k)?;
+    let body = col().key(widget_key(&target.widget, "panel")).w_full().min_w(0.0)
+        .min_h(0.0).gap(4.0).children(view.contents);
+    Some((view.controls, if view.fills_output { body.grow(1.0) } else { body }))
+}
+
+fn presentation(
+    state: &AppState, target: &Target, pending: bool, dark: bool, k: &Kit,
+) -> Option<ProjectionPresentation> {
     if !state.native_dashboard_selection.admits_workflow_widget() { return None; }
     let scope = state.desktop.native_dashboard_workflow_widget_scope(target)?;
     let feature = &state.native_dashboard_selection.workflow_widget;
@@ -279,43 +305,45 @@ pub(super) fn visible(state: &AppState, target: &Target, pending:bool, dark:bool
     let available = view.is_some_and(|view| view.qualified)
         && state.desktop.native_dashboard_workflow_widget_qualified(scope);
     let key = |suffix: &str| widget_key(&target.widget, suffix);
-    let mut panel = col().key(key("panel")).w_full().gap(4.0);
-    let mut controls = row().gap(4.0);
+    let mut result = ProjectionPresentation { controls: Vec::new(), contents: Vec::new(), fills_output: false };
     if feature.pending && !view.is_some_and(|view| view.drawer_open) {
-        controls = controls.child(text(t("dashboard.workflowProjectionPending")).role("status").color(k.c.text_muted));
+        result.controls.push(text(t("dashboard.workflowProjectionPending")).role("status").color(k.c.text_muted));
     } else if available {
-        controls = controls.child(control(target, Operation::Run(scope), t("dashboard.workflowProjectionRun"), key("run"), k))
-            .child(control(target, Operation::History(scope), t("dashboard.history"), key("history"), k));
+        result.controls.push(control(target, Operation::Run(scope), t("dashboard.workflowProjectionRun"), key("run"), k));
+        result.controls.push(control(target, Operation::History(scope), t("dashboard.history"), key("history"), k));
         if let Some(current) = view.and_then(|view| view.output.as_ref()) {
             let target = target.clone();
             let execution = current.execution.clone();
             let expand_key = key("expand");
-            let invoke = move |state: &mut AppState, tx: &mut Tx| {
+            let invoke = move |state: &mut AppState, tx: &mut rune::Tx| {
                 state.open_native_workflow_widget_expansion(&target, scope, &execution, tx);
             };
             let expand = Button::new(t("dashboard.expand")).variant(ButtonVariant::Ghost)
                 .on_press_tx(invoke.clone()).build(k).key(expand_key.clone());
-            controls = controls.child(focused_enter(expand, expand_key, invoke));
+            result.controls.push(focused_enter(expand, expand_key, invoke));
         }
     } else {
-        controls = controls.child(control(target, Operation::Check, t("dashboard.workflowProjectionCheck"), key("check"), k));
+        result.controls.push(control(target, Operation::Check, t("dashboard.workflowProjectionCheck"), key("check"), k));
     }
-    panel = panel.child(controls);
     if let Some(view) = view {
         if view.failed || (view.qualified && !available) {
-            panel = panel.child(text(t("dashboard.workflowProjectionUnavailable")).role("status").color(k.c.danger.fg));
+            result.contents.push(text(t("dashboard.workflowProjectionUnavailable")).role("status").color(k.c.danger.fg));
         }
-        if !available { return Some(panel); }
+        if !available { return Some(result); }
         if let Some(current) = view.output.as_ref() {
-            panel=panel.grow(1.0).min_h(0.0);
-            if pending {panel=panel.child(projection_views(target,scope,view.chart,k));}
-            panel=panel.child(if pending && view.chart {projection_chart(&current.table,key("chart-output"),dark)}
-                    else {output(&current.table,key("current"),t("dashboard.workflowProjectionOutput"),k)});
+            result.fills_output = true;
+            if pending { result.controls.insert(0, projection_views(target, scope, view.chart, k)); }
+            result.contents.push(if pending && view.chart {
+                projection_chart(&current.table, key("chart-output"), dark)
+            } else {
+                output(&current.table, key("current"),
+                    (!pending).then(|| t("dashboard.workflowProjectionOutput")), k)
+            });
         } else if pending && !view.failed {
-            panel=panel.child(text(t("dashboard.pendingQueryNotRun")).key(key("not-run")).role("status").color(k.c.text_muted));
+            result.contents.push(text(t("dashboard.pendingQueryNotRun")).key(key("not-run")).role("status").color(k.c.text_muted));
         }
     }
-    Some(panel)
+    Some(result)
 }
 
 pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardWidgetIdentity], dark:bool, k: &Kit) -> Option<El> {
@@ -335,8 +363,8 @@ pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardW
     let key = |suffix: &str| widget_key(&widget.id, suffix);
     if let Some(expanded) = view.expansion.as_ref() {
         let current = view.output.as_ref().filter(|out| out.execution == expanded.execution)?;
-        return Some(expanded_table(widget,&current.table,
-            widget.source==NativeDashboardWidgetSource::PendingQueryReport && view.chart,dark,k));
+        let pending = widget.source == NativeDashboardWidgetSource::PendingQueryReport;
+        return Some(expanded_table(widget, &current.table, pending, view.chart && pending, dark, k));
     }
     let close = |state: &mut AppState, tx: &mut Tx| state.close_native_workflow_widget_drawer(tx);
     let button = Button::new(t("common.close")).variant(ButtonVariant::Ghost)
@@ -380,7 +408,7 @@ pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardW
         detail = detail.child(text(t("dashboard.workflowProjectionUnavailable")).role("status").color(k.c.danger.fg));
     }
     if let Some(table) = view.detail.as_ref() {
-        detail = detail.child(output(table, key("archive"), t("dashboard.workflowProjectionHistoryOutput"), k));
+        detail = detail.child(output(table, key("archive"), Some(t("dashboard.workflowProjectionHistoryOutput")), k));
     }
     let aside = col().key(key("history-drawer")).role("dialog").label(t("dashboard.runHistory"))
         .w_full().h_full().max_w(DRAWER_MAX_W).min_h(0.0).fill(k.c.bg_base)
@@ -391,7 +419,10 @@ pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardW
         .child(k.elevate(aside, &k.elevation.overlay)))
 }
 
-fn expanded_table(widget: &NativeDashboardWidgetIdentity, table: &ProjectionTable, chart:bool,dark:bool,k: &Kit) -> El {
+fn expanded_table(
+    widget: &NativeDashboardWidgetIdentity, table: &ProjectionTable,
+    pending: bool, chart: bool, dark: bool, k: &Kit,
+) -> El {
     let close = |state: &mut AppState, tx: &mut Tx| state.close_native_workflow_widget_expansion(tx);
     let button = Button::new(t("dashboard.collapse")).variant(ButtonVariant::Ghost)
         .on_press_tx(close).build(k).key(EXPAND_CLOSE);
@@ -407,7 +438,8 @@ fn expanded_table(widget: &NativeDashboardWidgetIdentity, table: &ProjectionTabl
         .role("dialog").label(widget.title.clone()).modal_tx(false, close)
         .child(title)
         .child(if chart {projection_chart(table,widget_key(&widget.id,"expanded-chart"),dark)}
-            else {output(table,widget_key(&widget.id,"expanded-result"),t("dashboard.workflowProjectionOutput"),k)})
+            else {output(table,widget_key(&widget.id,"expanded-result"),
+                (!pending).then(|| t("dashboard.workflowProjectionOutput")),k)})
 }
 
 fn projection_views(target:&Target,scope:Ticket,chart:bool,k:&Kit)->El {
@@ -450,7 +482,7 @@ fn projection_chart(table:&ProjectionTable,key:String,dark:bool)->El {
     col().key(key).w_full().min_h(0.0).grow(1.0).child(super::query_result_chart::mount_retained(&rendered,dark,None))
 }
 
-fn output(table: &ProjectionTable, key: String, label: &str, k: &Kit) -> El {
+fn output(table: &ProjectionTable, key: String, label: Option<&str>, k: &Kit) -> El {
     let viewport_key = format!("{key}-viewport");
     // A horizontal Rune scroller measures its child's intrinsic width,
     // so a percent-width table inside it collapses to its minimum. Use
@@ -484,6 +516,6 @@ fn output(table: &ProjectionTable, key: String, label: &str, k: &Kit) -> El {
         grid = grid.child(text(t("dashboard.workflowProjectionOutputEmpty")).role("status").px(8.0).color(k.c.text_muted));
     }
     col().key(key).w_full().grow(1.0).min_w(0.0).min_h(0.0).gap(4.0)
-        .child(text(label).font(k.ty.text_xsmall).color(k.c.text_muted))
+        .children(label.map(|label| text(label).font(k.ty.text_xsmall).color(k.c.text_muted)))
         .child(col().key(viewport_key).w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll_xy().child(grid))
 }
