@@ -232,11 +232,17 @@ impl RunIntent {
     pub(crate) fn admits_recipe(&self, data: &Path, dashboards: &FileDashboardStore,
         workflows: &FileWorkflowStore, connection: &str,
     ) -> Option<()> {
+        self.projection_column(data, dashboards, workflows, connection).map(|_| ())
+    }
+
+    fn projection_column(&self, data: &Path, dashboards: &FileDashboardStore,
+        workflows: &FileWorkflowStore, connection: &str,
+    ) -> Option<String> {
         let (key, definition) = source(&self.anchor, data, dashboards, workflows,
             &self.board, &self.widget, &self.workflow, &self.sqlite_main_identity)?;
         if key != self.key { return None; }
-        workflow_projection_recipe::parse(select_recipe(&definition, &self.workflow, connection)?)?;
-        Some(())
+        let projection = workflow_projection_recipe::parse(select_recipe(&definition, &self.workflow, connection)?)?;
+        Some(projection.column.to_owned())
     }
 
     /// Read only by exact run ID and current widget/recipe, never execute a
@@ -244,17 +250,17 @@ impl RunIntent {
     pub(crate) fn read(&self, data: &Path, dashboards: &FileDashboardStore,
         workflows: &FileWorkflowStore, connection: &str, execution: Uuid,
         session_still_current: impl Fn() -> bool,
-    ) -> Option<Vec<i64>> {
+    ) -> Option<datazen_ui_api::native_dashboard_workflow_widget::ProjectionTable> {
         let recheck = || {
             if !session_still_current() { return None; }
-            self.admits_recipe(data, dashboards, workflows, connection)
+            self.projection_column(data, dashboards, workflows, connection)
         };
         if execution.get_version_num() != 4 { return None; }
-        recheck()?;
+        let column = recheck()?;
         let root = self.anchor.try_clone_current_root()?;
         let rows = read_exact(&root, execution, &self.key).ok()?;
-        recheck()?;
-        Some(rows)
+        if recheck()? != column { return None; }
+        Some(datazen_ui_api::native_dashboard_workflow_widget::ProjectionTable { column, rows })
     }
 
     pub(crate) fn list(&self, data: &Path, dashboards: &FileDashboardStore,

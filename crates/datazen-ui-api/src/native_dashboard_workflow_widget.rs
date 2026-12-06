@@ -24,11 +24,18 @@ pub struct RunSummary {
     pub row_count: usize,
 }
 
+/// Exact selected column name from the authoritative qualified recipe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectionTable {
+    pub column: String,
+    pub rows: Vec<i64>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Unavailable,
     Qualified(Ticket),
-    Completed { execution: String, rows: Vec<i64> },
+    Completed { execution: String, table: ProjectionTable },
     History(Vec<RunSummary>),
-    Detail { execution: String, rows: Vec<i64> },
+    Detail { execution: String, table: ProjectionTable },
 }
