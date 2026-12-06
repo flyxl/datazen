@@ -39,6 +39,8 @@ pub struct Document {
     pub editable_variable_metadata: bool,
     /// Stable variable positions eligible for an isolated rename at this revision.
     pub renamable_variable_rows: Vec<usize>,
+    /// Original unused rows without a default eligible for Visual staged removal.
+    pub removable_variable_rows: Vec<usize>,
     pub yaml: String,
 }
 

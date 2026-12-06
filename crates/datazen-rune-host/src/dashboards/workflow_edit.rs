@@ -211,8 +211,26 @@ fn unused_rename_slots(source: &Value, draft: &Draft) -> Vec<usize> {
     draft.variables.iter().enumerate().filter_map(|(i, v)| (!used.contains(&v.name)).then_some(i)).collect()
 }
 
-fn apply_variable_metadata(out: &mut Value, old: &Draft, draft: &Draft) -> Result<(), Error> {
+fn removable_variable_rows(source: &Value, draft: &Draft) -> Vec<usize> {
+    let Some(rows) = source.get("variables").and_then(Value::as_sequence) else { return vec![]; };
+    unused_rename_slots(source, draft).into_iter().filter(|&i| {
+        rows.get(i).is_some_and(|row| row.get("default").is_none())
+    }).collect()
+}
+
+fn apply_variable_metadata(out: &mut Value, old: &Draft, draft: &Draft, from_yaml: bool) -> Result<(), Error> {
     if old.variables == draft.variables { return Ok(()); }
+    if old.variables.len() == draft.variables.len() + 1 {
+        if from_yaml { return Err(Error::Unsupported); }
+        let Some(index) = removable_variable_rows(out, old).into_iter().find(|&i| {
+            let mut expected = old.clone();
+            expected.variables.remove(i);
+            expected == *draft
+        }) else { return Err(Error::Unsupported); };
+        out.get_mut("variables").and_then(Value::as_sequence_mut)
+            .ok_or(Error::Unsupported)?.remove(index);
+        return validate_create_variables(draft);
+    }
     if old.variables.len() != draft.variables.len() || !can_edit_variable_metadata(old) {
         return Err(Error::Unsupported);
     }
@@ -251,7 +269,7 @@ fn overlay(original: &Value, old: &Draft, draft: &Draft, from_yaml: bool) -> Res
     if draft.schedule_enabled != old.schedule_enabled ||
         draft.schedule_interval_secs != old.schedule_interval_secs { return Err(Error::Unsupported); }
     let mut out = original.clone();
-    apply_variable_metadata(&mut out, old, draft)?;
+    apply_variable_metadata(&mut out, old, draft, from_yaml)?;
     let old_nodes = original.get("steps").and_then(Value::as_sequence).ok_or(Error::Invalid)?;
     if old_nodes.len() != old.steps.len() { return Err(Error::Invalid); }
     let identity_changed = old.steps.iter().map(|s| &s.id).ne(draft.steps.iter().map(|s| &s.id));
@@ -485,7 +503,7 @@ fn create_document(input: CreateInput) -> Result<Document, Error> {
     if projection(&source, &id)? != draft {
         return Err(Error::Invalid);
     }
-    Ok(Document { id, title: draft.name.clone(), revision: String::new(), editable_variable_metadata: false, renamable_variable_rows: vec![], draft: Some(draft), yaml: source })
+    Ok(Document { id, title: draft.name.clone(), revision: String::new(), editable_variable_metadata: false, renamable_variable_rows: vec![], removable_variable_rows: vec![], draft: Some(draft), yaml: source })
 }
 
 fn inspect(blob: &Blob, id: &str, cache: &[WorkflowDefinitionRecord])
@@ -602,7 +620,7 @@ impl FileWorkflowStore {
         // eligibility: unsupported/legacy data can still show its full YAML.
         let mut document = Document {
             id: id.to_owned(), title: selected.name.clone(), revision: String::new(), draft: None,
-            editable_variable_metadata: false, renamable_variable_rows: vec![], yaml: selected.definition_yaml.clone(),
+            editable_variable_metadata: false, renamable_variable_rows: vec![], removable_variable_rows: vec![], yaml: selected.definition_yaml.clone(),
         };
         if document.yaml.len() > YAML_MAX { return Err(Error::Unsupported); }
         let eligible = (|| {
@@ -620,7 +638,9 @@ impl FileWorkflowStore {
         if let Ok((revision, draft)) = eligible {
             document.revision = revision;
             document.editable_variable_metadata = can_edit_variable_metadata(&draft);
-            document.renamable_variable_rows = unused_rename_slots(&yaml(&document.yaml)?, &draft);
+            let source = yaml(&document.yaml)?;
+            document.renamable_variable_rows = unused_rename_slots(&source, &draft);
+            document.removable_variable_rows = removable_variable_rows(&source, &draft);
             document.draft = Some(draft);
         }
         Ok(document)
@@ -634,9 +654,13 @@ impl FileWorkflowStore {
         let revision = revision(&blob, id);
         if expected != revision.as_str() { return Err(Error::Changed); }
         let original = &cache[index].definition_yaml;
-        let renamable_variable_rows = unused_rename_slots(&yaml(original)?, &projection(original, id)?);
+        let previous = projection(original, id)?;
+        if matches!(&input, Input::Visual(draft) if draft.variables.len() < previous.variables.len()) {
+            return Err(Error::Unsupported);
+        }
+        let renamable_variable_rows = unused_rename_slots(&yaml(original)?, &previous);
         let (draft, yaml) = replacement(&cache[index], input)?;
-        Ok(Document { id: id.to_owned(), title: draft.name.clone(), revision, renamable_variable_rows, editable_variable_metadata: can_edit_variable_metadata(&draft), draft: Some(draft), yaml })
+        Ok(Document { id: id.to_owned(), title: draft.name.clone(), revision, renamable_variable_rows, removable_variable_rows: vec![], editable_variable_metadata: can_edit_variable_metadata(&draft), draft: Some(draft), yaml })
     }
 
     pub(crate) fn native_edit_save(&self, id: &str, expected: &str, input: Input) -> Result<(), Error>
@@ -958,6 +982,55 @@ steps:
         assert_eq!(records[0].get(), peer_exact);
         let reopened = FileWorkflowStore::open(&path).unwrap().native_edit_open("selected").unwrap();
         assert_eq!(yaml(&reopened.yaml).unwrap(), expected);
+    }
+
+    #[test]
+    fn saved_unused_removal_requires_exact_visual_save_and_preserves_survivors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LEAF);
+        let mut selected = record("selected");
+        selected.definition_yaml = "id: selected
+name: Same title
+description: synthetic
+version: '1'
+variables:
+  - {name: used, type: number, description: bound}
+  - {name: keep, type: string, description: defaulted, default: '007'}
+  - {name: drop, type: string, description: removable}
+steps:
+  - {type: query, id: read, sql: 'SELECT {{used}}'}
+".into();
+        let peer = to_raw(&record("peer")).unwrap();
+        let peer_exact = peer.get().to_owned();
+        let before = serde_json::to_vec(&[peer, to_raw(&selected).unwrap()]).unwrap();
+        fs::write(&path, &before).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let open = store.native_edit_open("selected").unwrap();
+        assert_eq!(open.removable_variable_rows, vec![2]);
+        let draft = open.draft.unwrap();
+        for other in [0, 1] {
+            let mut invalid = draft.clone();
+            invalid.variables.remove(other);
+            assert!(store.native_edit_save("selected", &open.revision, Input::Visual(invalid)).is_err());
+        }
+        let mut valid = draft;
+        valid.variables.remove(2);
+        let mut changed = valid.clone();
+        changed.steps[0].sql = "SELECT 1".into();
+        assert!(store.native_edit_save("selected", &open.revision, Input::Visual(changed)).is_err());
+        assert!(store.native_edit_preview("selected", &open.revision, Input::Visual(valid.clone())).is_err());
+        let mut expect = yaml(&open.yaml).unwrap();
+        expect["variables"].as_sequence_mut().unwrap().remove(2);
+        assert!(store.native_edit_save("selected", &open.revision, Input::Yaml(serde_yaml::to_string(&expect).unwrap())).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        store.native_edit_save("selected", &open.revision, Input::Visual(valid.clone())).unwrap();
+        let after = fs::read(&path).unwrap();
+        let rows: Vec<Box<RawValue>> = serde_json::from_slice(&after).unwrap();
+        assert_eq!(rows[0].get(), peer_exact);
+        assert_eq!(store.native_edit_save("selected", &open.revision, Input::Visual(valid)), Err(Error::Changed));
+        assert_eq!(fs::read(&path).unwrap(), after);
+        let fresh = FileWorkflowStore::open(&path).unwrap().native_edit_open("selected").unwrap();
+        assert_eq!(yaml(&fresh.yaml).unwrap(), expect);
     }
 
     #[test]
