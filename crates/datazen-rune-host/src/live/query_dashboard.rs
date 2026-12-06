@@ -158,13 +158,21 @@ impl LiveAdapter {
         Some(revision)
     }
 
+    pub(super) fn verify_retained_dashboard_view_artifact(&self,source:&NativeQueryArtifact)->Option<()> {
+        let table=self.sync_runtime.block_on(live_query_export::retained_table(
+            &self.runtime,source,CHART_ROWS)).ok()?;
+        // The existing chart route may display bounded or empty artifacts;
+        // confirm exact column lineage without widening either behavior.
+        table.columns.iter().map(|c|c.name.as_str()).eq(source.columns.iter().map(String::as_str)).then_some(())
+    }
+
     pub(super) fn dashboard_query_chart(
         &self,
         board: &str,
         widget: &str,
         workflow: &str,
     ) -> ChartResult {
-        let (source, config, config_revision) =
+        let (source, config, config_revision, preferred_display) =
             self.dashboard_store.query_chart(board, widget, workflow)?;
         let mut cache = self
             .query_dashboard
@@ -186,7 +194,7 @@ impl LiveAdapter {
                 CHART_ROWS,
             ))
             .map(|table| Arc::new(NativeDashboardQueryChart {
-                config, table, config_revision: config_revision.clone(),
+                config, table, config_revision: config_revision.clone(),preferred_display,
             }))
             .map_err(capture_error);
         if cache.len() >= MAX_QUERY_SOURCES && !cache.contains_key(widget) {

@@ -6,7 +6,8 @@ use datazen_ui_api::{
     NativeDashboardQueryChartConfigOutcome as Outcome,
     NativeDashboardQueryChartConfigRevision as Revision,
     NativeDashboardQueryChartConfigUpdate as Update,
-    NativeDashboardQueryChartConfigUpdateError as Error,
+    NativeDashboardQueryChartConfigUpdateError as Error, NativeDashboardQueryViewUpdate,
+    native_dashboard_workflow_widget::ProjectionDisplay,
 };
 use serde_json::value::{to_raw_value, RawValue};
 use sha2::{Digest, Sha256};
@@ -23,7 +24,102 @@ pub(super) fn revision(row: &WidgetRecord, capture: &DashboardQueryCapture) -> O
     Some(Revision::from_host_revision(format!("{:x}", hash.finalize())))
 }
 
+const RETAINED_DISPLAY_KEY:&str="datazenNativeRetainedDisplay";
+
+#[derive(serde::Serialize,serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetainedDisplay {
+    version:u8,
+    lifetime:String,
+    display:ProjectionDisplay,
+}
+
+pub(super) fn retained_display(row:&WidgetRecord,capture:&DashboardQueryCapture,doc:&DashboardDocument)->ProjectionDisplay {
+    let Some(binding)=capture.lifetime_binding(doc) else {return ProjectionDisplay::Chart};
+    row.chart_config_json.as_deref()
+        .filter(|json|json.len()<=MAX_CONFIG)
+        .and_then(|json|raw_fields(json).ok())
+        .and_then(|mut fields|fields.remove(RETAINED_DISPLAY_KEY))
+        .and_then(|pref|serde_json::from_str::<RetainedDisplay>(pref.get()).ok())
+        .filter(|pref|pref.version==1 && pref.lifetime==binding)
+        .map_or(ProjectionDisplay::Chart,|pref|pref.display)
+}
+
+fn splice_value(source:&str,value:&RawValue,replacement:&str)->Result<String,Error> {
+    let before=value.get();
+    let start=(before.as_ptr() as usize).checked_sub(source.as_ptr() as usize).ok_or(Error::Unavailable)?;
+    let end=start.checked_add(before.len()).ok_or(Error::Unavailable)?;
+    if source.get(start..end)!=Some(before) {return Err(Error::Unavailable);}
+    let mut out=source.to_owned();
+    out.replace_range(start..end,replacement);
+    Ok(out)
+}
+
+fn patch_retained_display(raw:&[u8],index:usize,pref:RetainedDisplay)->Result<(Box<RawValue>,String),Error> {
+    #[derive(serde::Deserialize)]
+    struct Widgets<'a> {#[serde(borrow)] widgets:Vec<&'a RawValue>}
+    let doc=std::str::from_utf8(raw).map_err(|_|Error::Unavailable)?;
+    let widgets:Widgets=serde_json::from_str(doc).map_err(|_|Error::Unavailable)?;
+    let widget=widgets.widgets.get(index).ok_or(Error::Stale)?;
+    raw_fields(widget.get()).map_err(|_|Error::Unavailable)?;
+    let raw_widget:BTreeMap<String,&RawValue>=serde_json::from_str(widget.get()).map_err(|_|Error::Unavailable)?;
+    let config=raw_widget.get("chartConfigJson").ok_or(Error::Unavailable)?;
+    let old:String=serde_json::from_str(config.get()).map_err(|_|Error::Unavailable)?;
+    if old.len()>MAX_CONFIG {return Err(Error::InvalidConfig);}
+    raw_fields(&old).map_err(|_|Error::Unavailable)?;
+    let fields:BTreeMap<String,&RawValue>=serde_json::from_str(&old).map_err(|_|Error::Unavailable)?;
+    let value=serde_json::to_string(&pref).map_err(|_|Error::InvalidConfig)?;
+    let updated=if let Some(slot)=fields.get(RETAINED_DISPLAY_KEY) {
+        splice_value(&old,slot,&value)?
+    } else {
+        let end=old.trim_end().len().checked_sub(1).ok_or(Error::Unavailable)?;
+        if old.as_bytes().get(end)!=Some(&b'}') {return Err(Error::Unavailable);}
+        let comma=if fields.is_empty(){""}else{","};
+        let mut updated=old;
+        updated.insert_str(end,&format!("{comma}\"{RETAINED_DISPLAY_KEY}\":{value}"));
+        updated
+    };
+    if updated.len()>MAX_CONFIG {return Err(Error::InvalidConfig);}
+    let replacement=serde_json::to_string(&updated).map_err(|_|Error::InvalidConfig)?;
+    let patched=splice_value(doc,config,&replacement)?;
+    Ok((RawValue::from_string(patched).map_err(|_|Error::Unavailable)?,updated))
+}
+
 impl FileDashboardStore {
+    pub(crate) fn update_retained_query_view(&self,request:&NativeDashboardQueryViewUpdate,
+        source:&NativeQueryArtifact)->Result<Outcome,Error> {
+        let mut current=self.state.lock().map_err(|_|Error::Unavailable)?;
+        if !self.known_board_shape || !Self::catalog_is_valid(&current) {return Err(Error::Unavailable);}
+        let index=current.widgets.iter().position(|w|
+            w.dashboard_id==request.board_id && w.id==request.widget_id && w.workflow_id==request.workflow_id
+            && w.enabled && w.view_mode=="chart").ok_or(Error::Stale)?;
+        let row=&current.widgets[index];
+        let capture=current.query_captures.iter().find(|c|
+            c.board_id==request.board_id && c.widget_id==request.widget_id && c.workflow_id==request.workflow_id)
+            .ok_or(Error::Stale)?;
+        if capture.scope(&current).as_ref()!=Some(&request.scope) || capture.displayed_source()!=source {
+            return Err(Error::Stale);
+        }
+        let expected=revision(row,capture).ok_or(Error::Unavailable)?;
+        if expected!=request.expected {return Err(Error::Stale);}
+        let changed=retained_display(row,capture,&current)!=request.display;
+        let (original,raw,metadata)=self.rename_disk_snapshot(changed).map_err(disk_error)?;
+        verified_document(&raw,&current)?;
+        if !changed {return Ok(Outcome::Unchanged {revision:expected});}
+        let (disk,updated)=patch_retained_display(&raw,index,RetainedDisplay {
+            version:1,lifetime:capture.lifetime_binding(&current).ok_or(Error::Stale)?,display:request.display,
+        })?;
+        let mut candidate=row.clone();
+        candidate.chart_config_json=Some(updated);
+        let next=revision(&candidate,capture).ok_or(Error::InvalidConfig)?;
+        let mut expected_document=current.clone();
+        expected_document.widgets[index]=candidate.clone();
+        verified_document(disk.get().as_bytes(),&expected_document)?;
+        self.publish_checked_document(&original,&raw,&metadata,&disk,||true).map_err(disk_error)?;
+        current.widgets[index]=candidate;
+        Ok(Outcome::Updated {revision:next})
+    }
+
     pub(crate) fn update_query_chart_config(&self, request: &Update) -> Result<Outcome, Error> {
         let mut current = self.state.lock().map_err(|_| Error::Unavailable)?;
         if !self.known_board_shape || !Self::catalog_is_valid(&current) {
@@ -213,9 +309,67 @@ mod tests {
 
     fn proposal(store: &FileDashboardStore, id: &str) -> Update {
         let workflow_id = format!("flow-{id}");
-        let (_, config, revision) = store.query_chart("board", id, &workflow_id).unwrap();
+        let (_, config, revision, _) = store.query_chart("board", id, &workflow_id).unwrap();
         Update { board_id: "board".into(), widget_id: id.into(), workflow_id,
             expected: revision.unwrap(), config }
+    }
+
+    fn view_request(store:&FileDashboardStore,id:&str,display:ProjectionDisplay)->(NativeDashboardQueryViewUpdate,NativeQueryArtifact) {
+        let workflow_id=format!("flow-{id}");
+        let (source,_,expected,_)=store.query_chart("board",id,&workflow_id).unwrap();
+        let scope=store.query_run_scope("board",id,&workflow_id).unwrap();
+        (NativeDashboardQueryViewUpdate {
+            board_id:"board".into(),widget_id:id.into(),workflow_id,scope,expected:expected.unwrap(),display,
+        },source)
+    }
+
+    #[test]
+    fn retained_display_patch_reopens_and_preserves_all_bytes_except_the_owned_chart_config_field() {
+        let (_dir,path,store)=fixture(true);
+        let before=fs::read_to_string(&path).unwrap();
+        let original:Value=serde_json::from_str(&before).unwrap();
+        let raw_config=original["widgets"][0]["chartConfigJson"].as_str().unwrap();
+        let (request,source)=view_request(&store,"widget",ProjectionDisplay::Table);
+        let (neighbor,neighbor_source)=view_request(&store,"neighbor",ProjectionDisplay::Table);
+        let stale_store=FileDashboardStore::open(&path).unwrap();
+        assert_eq!(store.update_retained_query_view(&request,&neighbor_source),Err(Error::Stale));
+        assert_eq!(fs::read_to_string(&path).unwrap(),before);
+        assert!(matches!(store.update_retained_query_view(&request,&source),Ok(Outcome::Updated{..})));
+        let after=fs::read_to_string(&path).unwrap();
+        let parsed:Value=serde_json::from_str(&after).unwrap();
+        let updated=parsed["widgets"][0]["chartConfigJson"].as_str().unwrap();
+        assert_eq!(after.replacen(&serde_json::to_string(updated).unwrap(),&serde_json::to_string(raw_config).unwrap(),1),before);
+        assert_eq!(parsed["widgets"][0]["viewMode"],"chart");
+        assert_eq!(parsed["query_captures"],original["query_captures"]);
+        assert_eq!(stale_store.update_retained_query_view(&neighbor,&neighbor_source),Err(Error::Stale));
+        assert_eq!(store.update_retained_query_view(&request,&source),Err(Error::Stale));
+        assert_eq!(fs::read_to_string(&path).unwrap(),after);
+        let reopened=FileDashboardStore::open(&path).unwrap();
+        assert_eq!(reopened.query_chart("board","widget","flow-widget").unwrap().3,ProjectionDisplay::Table);
+        assert_eq!(reopened.query_chart("board","neighbor","flow-neighbor").unwrap().3,ProjectionDisplay::Chart);
+        let (noop,source)=view_request(&reopened,"widget",ProjectionDisplay::Table);
+        assert!(matches!(reopened.update_retained_query_view(&noop,&source),Ok(Outcome::Unchanged{..})));
+        assert_eq!(fs::read_to_string(&path).unwrap(),after);
+        let mut axis=proposal(&reopened,"widget");
+        axis.config.color_scheme="warm".into();
+        reopened.update_query_chart_config(&axis).unwrap();
+        assert_eq!(FileDashboardStore::open(&path).unwrap().query_chart("board","widget","flow-widget").unwrap().3,ProjectionDisplay::Table);
+    }
+
+    #[test]
+    fn retained_preference_does_not_follow_a_reincarnated_capture_with_reused_ids() {
+        let (_dir,path,store)=fixture(false);
+        let (request,source)=view_request(&store,"widget",ProjectionDisplay::Table);
+        store.update_retained_query_view(&request,&source).unwrap();
+        let disk=fs::read(&path).unwrap();
+        let mut replaced:Value=serde_json::from_slice(&disk).unwrap();
+        replaced["query_captures"][0]["incarnation"]=json!(uuid::Uuid::new_v4());
+        fs::write(&path,serde_json::to_vec(&replaced).unwrap()).unwrap();
+        let reopened=FileDashboardStore::open(&path).unwrap();
+        assert_ne!(reopened.query_run_scope("board","widget","flow-widget").unwrap(),request.scope);
+        assert_eq!(reopened.query_chart("board","widget","flow-widget").unwrap().3,ProjectionDisplay::Chart);
+        assert_eq!(reopened.update_retained_query_view(&request,&source),Err(Error::Stale));
+        assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),replaced);
     }
 
     #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
@@ -239,7 +393,7 @@ mod tests {
         let after_value:serde_json::Value=serde_json::from_str(&after).unwrap();
         assert_eq!(after_value["widgets"].as_array().unwrap()[..2],before_value["widgets"].as_array().unwrap()[..]);
         assert_eq!(after_value["query_captures"].as_array().unwrap()[..2],before_value["query_captures"].as_array().unwrap()[..]);
-        let (source,_,revision)=store.query_chart("board",&id,&choice.workflow).unwrap();
+        let (source,_,revision,_)=store.query_chart("board",&id,&choice.workflow).unwrap();
         assert_eq!(source,choice.artifact);
         let lifetime=store.query_run_scope("board",&id,&choice.workflow).unwrap();
         assert!(lifetime!=choice.scope);

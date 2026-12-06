@@ -2285,6 +2285,7 @@ pub struct NativeDashboardQueryRefresh {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativeDashboardQueryChart {
+    pub preferred_display: native_dashboard_workflow_widget::ProjectionDisplay,
     pub config: ChartConfig,
     pub table: dashboard_types::NativeWorkflowDashboardTable,
     /// Exact config and artifact lease for explicit edits; absence never
@@ -2306,6 +2307,15 @@ impl std::fmt::Debug for NativeDashboardQueryChartConfigRevision {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("NativeDashboardQueryChartConfigRevision(..)")
     }
+}
+
+pub struct NativeDashboardQueryViewUpdate {
+    pub board_id: String,
+    pub widget_id: String,
+    pub workflow_id: String,
+    pub scope: NativeDashboardQueryRunScope,
+    pub expected: NativeDashboardQueryChartConfigRevision,
+    pub display: native_dashboard_workflow_widget::ProjectionDisplay,
 }
 
 pub struct NativeDashboardQueryChartConfigUpdate {
@@ -4218,6 +4228,12 @@ pub trait DesktopAdapter {
         _config: ChartConfig,
     ) -> Result<NativeWorkflowDashboardBinding, NativeWorkflowDashboardBindError> {
         Err(NativeWorkflowDashboardBindError::Unsupported)
+    }
+
+    fn update_native_dashboard_query_view(
+        &mut self, _request: NativeDashboardQueryViewUpdate,
+    ) -> Result<NativeDashboardQueryChartConfigOutcome, NativeDashboardQueryChartConfigUpdateError> {
+        Err(NativeDashboardQueryChartConfigUpdateError::Unavailable)
     }
 
     fn update_native_dashboard_query_chart_config(

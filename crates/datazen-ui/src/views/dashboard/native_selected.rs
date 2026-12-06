@@ -9,6 +9,7 @@ use datazen_ui_api::{
     NativeDashboardQueryChart, NativeDashboardWidgetSource, NativeDashboardQueryRunScope,
     NativeDashboardQueryChartConfigRevision, NativeDashboardQueryChartConfigUpdate,
     NativeDashboardQueryChartConfigOutcome, NativeDashboardQueryChartConfigUpdateError,
+    NativeDashboardQueryViewUpdate, native_dashboard_workflow_widget::ProjectionDisplay,
 };
 use rune::{col, row, text, El, Mods, ScrollPos, ScrollSpec, Tx, tok};
 use rune_kit::{Button, ButtonVariant, Kit};
@@ -23,7 +24,7 @@ pub(crate) struct Selection {
     pub(super) workflow_widget: super::native_workflow_widget::WorkflowWidget,
     pub(super) rename: super::native_rename::RenameState,
     expanded: Option<Expansion>,
-    table_views: Vec<QueryViewOwner>,
+    retained_view_notice: Option<(QueryViewOwner, ChartSaveNotice)>,
     pub(super) history: super::native_query_history::History,
     pub(super) widget_edit: super::native_widget_edit::WidgetEdit,
     expand_serial: u64,
@@ -387,14 +388,16 @@ impl AppState {
         let Ok(boards)=self.desktop.list_native_dashboard_boards() else { return; };
         let active=state.board.as_deref().or_else(||boards.first().map(|b|b.id.as_str()));
         if active!=Some(owner.board.as_str()) || !owner.current(self,revision) {return;}
-        let list=&mut self.native_dashboard_selection.table_views;
-        list.retain(|stored| stored!=owner);
-        // Preserve other active widget choices without creating an unbounded
-        // cache of deleted/rebound widgets. Restart defaults back to Chart.
-        if table {
-            if list.len()>=64 { list.remove(0); }
-            list.push(owner.clone());
-        }
+        let result=self.desktop.update_native_dashboard_query_view(NativeDashboardQueryViewUpdate {
+            board_id:owner.board.clone(),widget_id:owner.widget.clone(),workflow_id:owner.workflow.clone(),
+            scope:owner.scope.clone(),expected:revision.clone(),
+            display:if table {ProjectionDisplay::Table}else{ProjectionDisplay::Chart},
+        });
+        self.native_dashboard_selection.retained_view_notice=result.err().map(|error|(owner.clone(),match error {
+            NativeDashboardQueryChartConfigUpdateError::InvalidConfig=>ChartSaveNotice::Invalid,
+            NativeDashboardQueryChartConfigUpdateError::Stale=>ChartSaveNotice::Stale,
+            _=>ChartSaveNotice::Unverified,
+        }));
         tx.focus(query_view_key(&owner.widget,table),tx.by_keys() || tx.focus_visible());
     }
 
@@ -791,7 +794,9 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
     };
     let query=match &retained { Some(RetainedBody::QueryChart(chart)) => Some(chart), _=>None };
     let query_view=query.and_then(|chart|Some((QueryViewOwner::for_widget(state,board,widget)?,chart.config_revision.as_ref()?)));
-    let table_selected=query_view.as_ref().is_some_and(|(owner,_)|state.native_dashboard_selection.table_views.contains(owner));
+    let table_selected=query.is_some_and(|chart|chart.preferred_display==ProjectionDisplay::Table);
+    let view_notice=state.native_dashboard_selection.retained_view_notice.as_ref().and_then(|(saved,notice)|
+        query_view.as_ref().filter(|(owner,_)|owner==saved).map(|_|*notice));
     let query_view_valid=query_view.as_ref().is_some_and(|(owner,revision)|owner.current(state,revision));
     let selected_table=table_selected && query_view_valid;
     let switch = query_view.as_ref().filter(|_|query_view_valid)
@@ -835,6 +840,9 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
     };
     header = header.children(title_source.and_then(|source|
         super::native_widget_edit::button(state, board, widget, source, k)));
+    if let Some(status)=view_notice {
+        tile=tile.child(notice(k,"dashboard-retained-display-notice",status.message(),true));
+    }
     let mut pending_body = None;
     if widget.source == NativeDashboardWidgetSource::PendingQueryReport {
         // Other source layouts are unaffected. The pending report title

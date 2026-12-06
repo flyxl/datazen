@@ -43,13 +43,16 @@ impl DashboardQueryCapture {
             workflow_id: self.workflow_id.clone(), source: self.source.clone(),
             refreshed_source: self.refreshed_source.clone(), refresh_binding: self.refresh_binding.clone() }
     }
-    fn scope(&self, doc: &DashboardDocument) -> Option<Scope> {
+    pub(super) fn scope(&self, doc: &DashboardDocument) -> Option<Scope> {
+        self.lifetime_binding(doc).map(Scope::from_host_revision)
+    }
+    pub(super) fn lifetime_binding(&self, doc: &DashboardDocument) -> Option<String> {
         let board = doc.dashboards.iter().find(|b| b.id == self.board_id && b.enabled)?;
         let widget = doc.widgets.iter().find(|w| w.id == self.widget_id && w.enabled &&
             w.dashboard_id == board.id && w.workflow_id == self.workflow_id && w.view_mode == "chart")?;
         let bytes = serde_json::to_vec(&("datazen-query-widget-lifetime-v1", &board.id, &board.created_at,
             &widget.id, &widget.created_at, &self.workflow_id, &self.source.execution_id, &self.source.artifact_id, &self.incarnation)).ok()?;
-        Some(Scope::from_host_revision(format!("{:x}", Sha256::digest(bytes))))
+        Some(format!("{:x}", Sha256::digest(bytes)))
     }
 }
 impl FileDashboardStore {
@@ -387,7 +390,8 @@ impl FileDashboardStore {
         widget: &str,
         workflow: &str,
     ) -> Result<(NativeQueryArtifact, datazen_ui_api::ChartConfig,
-        Option<datazen_ui_api::NativeDashboardQueryChartConfigRevision>), NativeDashboardCaptureError>
+        Option<datazen_ui_api::NativeDashboardQueryChartConfigRevision>,
+        datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay), NativeDashboardCaptureError>
     {
         use NativeDashboardCaptureError as Error;
 
@@ -409,7 +413,8 @@ impl FileDashboardStore {
             .and_then(|config| serde_json::from_str(config).ok())
             .ok_or(Error::Unavailable)?;
         let revision = super::native_chart_config::revision(row, capture);
-        Ok((capture.displayed_source().clone(), config, revision))
+        let display=super::native_chart_config::retained_display(row,capture,&current);
+        Ok((capture.displayed_source().clone(), config, revision, display))
     }
     pub(crate) fn query_refresh_record(
         &self,
