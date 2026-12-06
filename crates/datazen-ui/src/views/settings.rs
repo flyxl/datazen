@@ -294,8 +294,13 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
             .child(section_title(t("settings.mcp.title"), theme))
             .child(text(t("settings.nativeMcpLaunch")).color(theme.text).w_full().wrap())
             .child(text("datazen-native --mcp-server").key("native-mcp-command").color(theme.text).w_full().wrap())
+            .child(text(t("settings.nativeMcpConsent")).color(theme.text_secondary).w_full().wrap())
+            .child(text("datazen-native --enable-mcp-server").key("native-mcp-enable-command").color(theme.text).w_full().wrap())
+            .child(text("datazen-native --disable-mcp-server").key("native-mcp-disable-command").color(theme.text).w_full().wrap())
             .child(text(t("settings.nativeMcpScope")).color(theme.text_secondary).w_full().wrap()),
-        "mcpServer" => placeholder_section("mcpServer", t("settings.mcp.title"), theme),
+        "mcpServer" => col().key("settings-section-mcpServer").w_full().gap(12.0)
+            .child(section_title(t("settings.mcp.title"), theme))
+            .child(text(t("settings.nativeMcpUnavailable")).color(theme.text_secondary).w_full().wrap()),
         "mcpClient" => mcp_client_inventory_live::view(state, theme),
         "tunnels" if state.desktop.supports_native_saved_tunnels() => tunnels_live::view(state, dark, layer),
         "tunnels" => placeholder_section("tunnels", t("settings.tunnels.title"), theme),
