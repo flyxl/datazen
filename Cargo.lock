@@ -2612,6 +2612,7 @@ dependencies = [
  "datazen",
  "datazen-driver-api",
  "futures-util",
+ "libc",
  "libsqlite3-sys",
  "same-file",
  "serde_json",

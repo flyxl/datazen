@@ -6,6 +6,8 @@ description = "DataZen sqlite database driver"
 license = "GPL-3.0-or-later"
 
 [features]
+# Explicit opt-in to the retained, typed main-column projection (no SQL API).
+retained-main-projection = ["dep:libc"]
 # Only the core dev-dependency enables this fixture bridge.
 test-retained-read = []
 test-retained-main-plan = ["datazen-driver-api/sqlite-retained-main"]
@@ -27,6 +29,9 @@ futures-util = "0.3"
 
 # Must match SQLx 0.8.6 raw handle ABI.
 libsqlite3-sys = "=0.30.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true, optional = true }
 
 [dev-dependencies]
 datazen = { workspace = true, features = ["schema_diff", "data_transfer"] }

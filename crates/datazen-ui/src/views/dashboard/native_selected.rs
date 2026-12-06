@@ -20,6 +20,7 @@ pub(crate) struct Selection {
     pub(super) board: Option<String>,
     pub(super) deletion: super::native_delete::DeleteState,
     pub(super) query_refresh: super::query_refresh::RefreshState,
+    pub(super) workflow_widget: super::native_workflow_widget::WorkflowWidget,
     pub(super) rename: super::native_rename::RenameState,
     expanded: Option<Expansion>,
     pub(super) history: super::native_query_history::History,
@@ -29,6 +30,10 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
+    pub(super) fn admits_workflow_widget(&self) -> bool {
+        self.admits_query_history()
+    }
+
     pub(super) fn admits_query_history(&self) -> bool {
         self.expanded.is_none() && !self.history.is_open() && !self.deletion.has_prompt()
             && !self.rename.is_active() && !self.widget_edit.is_open()
@@ -752,10 +757,14 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
     tile = tile.child(header.children(super::native_delete::action(state, k, selected, Some(widget))));
     match widget.source {
         NativeDashboardWidgetSource::SavedWorkflowTable => {
+            let target = datazen_ui_api::native_dashboard_workflow_widget::Target {
+                board: board.to_owned(), widget: widget.id.clone(), workflow: widget.workflow_id.clone(),
+            };
+            tile = tile.children(super::native_workflow_widget::visible(state, &target, k));
             if let Some(RetainedBody::Table(data)) = &retained {
                 if !data.rows.is_empty() { tile = tile.h(320.0); }
                 tile = tile.child(captured_table(data, k));
-            } else {
+            } else if !super::native_workflow_widget::has_current_output(state, &target) {
                 let (key, message, error) = match table_error {
                     _ if widget.captured_run_id.is_none() => ("dashboard-exact-output-not-run", "dashboard.nativeWorkflowNotRun", false),
                     Some(NativeDashboardCaptureError::NoLongerRetained) => ("dashboard-exact-output-no-longer-retained", "dashboard.nativeWorkflowCaptureRemoved", false),

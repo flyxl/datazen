@@ -15,6 +15,7 @@ mod native_mcp_inventory;
 pub mod native_navigator_objects;
 pub mod native_dashboard_board_rename;
 pub mod native_dashboard_widget_edit;
+pub mod native_dashboard_workflow_widget;
 mod native_saved_tunnels;
 mod native_startup_diagnostics;
 pub use native_startup_diagnostics::{
@@ -4235,6 +4236,16 @@ pub trait DesktopAdapter {
         -> Result<NativeDashboardQueryRunDetail, NativeDashboardCaptureError> {
         Err(NativeDashboardCaptureError::Unavailable)
     }
+
+    fn native_dashboard_workflow_widget_scope(&self, _target: &native_dashboard_workflow_widget::Target)
+        -> Option<native_dashboard_workflow_widget::Ticket> { None }
+    fn native_dashboard_workflow_widget_qualified(&self, _ticket: native_dashboard_workflow_widget::Ticket)
+        -> bool { false }
+    fn begin_native_dashboard_workflow_widget(&mut self, _target: &native_dashboard_workflow_widget::Target,
+        _operation: native_dashboard_workflow_widget::Operation) -> bool { false }
+    fn poll_native_dashboard_workflow_widget(&mut self)
+        -> Option<(native_dashboard_workflow_widget::Target, native_dashboard_workflow_widget::Operation,
+            native_dashboard_workflow_widget::Outcome)> { None }
 
     fn supports_native_dashboard_widget_title_edit(&self) -> bool {
         false

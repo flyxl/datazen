@@ -196,6 +196,24 @@ impl ProfileAnchor {
         self.is_current().then_some(root)
     }
 
+    /// Bind saved projection receipts to the exact private connection-store
+    /// revision without reading or serializing credentials.
+    #[cfg(feature = "native-workflow-widget-run")]
+    pub(crate) fn workflow_projection_store_revision(&self) -> Option<[u8; 32]> {
+        use sha2::{Digest, Sha256};
+        if !self.is_current() { return None; }
+        let s = &self.store_identity;
+        let mut hash = Sha256::new();
+        hash.update(b"datazen-workflow-projection-connection-store-v1");
+        for n in [s.object.0, s.object.1, u64::from(s.mode), s.len] {
+            hash.update(n.to_le_bytes());
+        }
+        for n in [s.modified.0, s.modified.1, s.changed.0, s.changed.1] {
+            hash.update(n.to_le_bytes());
+        }
+        self.is_current().then(|| hash.finalize().into())
+    }
+
     /// Duplicate the existing verified descriptors for initial startup
     /// handoff. Never admit a newly resolved connection store here.
     pub fn try_clone_current(&self) -> Option<Self> {
