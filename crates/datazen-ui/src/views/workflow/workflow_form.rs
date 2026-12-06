@@ -1075,7 +1075,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             );
         if protected {
             header = header.child(
-                text(if staged_removal { "One variable will be removed on Save; use Cancel to discard" } else if !self.removable_saved_variables.is_empty() { "Remove one unused variable without a default, then Save" } else if !self.renamable_saved_variables.is_empty() { "Rename one unused variable per save; types are read-only" } else if self.editable_saved_variable_metadata { "Saved variable names and types are read-only" } else { "Saved variables are read-only" }.to_owned())
+                text(if staged_removal { "One variable will be removed on Save; use Cancel to discard" } else if !self.removable_saved_variables.is_empty() { "Change the type or remove one unused variable without a default, then Save" } else if !self.renamable_saved_variables.is_empty() { "Rename one unused variable per save; types are read-only" } else if self.editable_saved_variable_metadata { "Saved variable names and types are read-only" } else { "Saved variables are read-only" }.to_owned())
                     .key("workflow-form-variables-read-only")
                     .font(hint_style(k))
                     .color(k.c.text_muted),
@@ -1095,7 +1095,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         let mut section = col().gap(8.0).child(header);
         for (i, var) in draft.variables.iter().enumerate() {
             section = section.child(variable_row(
-                self.slots, s, k, dark, i, var, protected, protected && (staged_removal || !self.renamable_saved_variables.contains(&i)), protected && (staged_removal || !self.editable_saved_variable_metadata), (!protected).then_some(draft.variables.len()).or_else(|| (!staged_removal && self.removable_saved_variables.contains(&i)).then_some(draft.variables.len())), self.native_create, layer,
+                self.slots, s, k, dark, i, var, protected, protected && (staged_removal || !self.renamable_saved_variables.contains(&i)), protected && (staged_removal || !self.removable_saved_variables.contains(&i)), protected && (staged_removal || !self.editable_saved_variable_metadata), (!protected).then_some(draft.variables.len()).or_else(|| (!staged_removal && self.removable_saved_variables.contains(&i)).then_some(draft.variables.len())), self.native_create, layer,
             ));
         }
         section
@@ -1262,6 +1262,7 @@ fn variable_row<S: 'static>(
     var: &WorkflowVariableDraft,
     protected: bool,
     name_locked: bool,
+    type_locked: bool,
     metadata_locked: bool,
     removable_at_count: Option<usize>,
     native_create: bool,
@@ -1299,14 +1300,14 @@ fn variable_row<S: 'static>(
             kind.to_owned()
         }
     };
-    let editable_types: &'static [&'static str] = if native_create {
+    let editable_types: &'static [&'static str] = if native_create || protected {
         &["string", "number"]
     } else {
         &["string", "number", "connection"]
     };
     let current = (protected || editable_types.contains(&var.var_type.as_str()))
         .then(|| label_for(&var.var_type));
-    let type_values = if protected {
+    let type_values = if type_locked {
         vec![var.var_type.as_str()]
     } else {
         editable_types.to_vec()
@@ -1314,18 +1315,18 @@ fn variable_row<S: 'static>(
     let type_labels: Vec<String> = type_values.iter().map(|kind| label_for(kind)).collect();
     var_row = var_row.child(
         Select::new(format!("{key}-type"), &type_labels)
-            .disabled(protected)
+            .disabled(type_locked)
             .values(&type_values)
             .current(current.as_deref())
             .label(t("workflows.form.varType"))
-            .open(!protected && (slots.open)(s) == Some(WorkflowFormSelect::VariableType(i)))
+            .open(!type_locked && (slots.open)(s) == Some(WorkflowFormSelect::VariableType(i)))
             .on_toggle(move |s: &mut S| {
                 let next = toggle(s, slots, WorkflowFormSelect::VariableType(i));
                 (slots.set_open)(s, next)
             })
             .on_close(move |s: &mut S| (slots.set_open)(s, None))
             .on_choose(move |s: &mut S, value: &str, _tx| {
-                if !protected && editable_types.contains(&value) {
+                if !type_locked && editable_types.contains(&value) {
                     let draft = (slots.draft_mut)(s);
                     if let Some(var) = draft.variables.get_mut(i) {
                         var.var_type = value.to_owned();

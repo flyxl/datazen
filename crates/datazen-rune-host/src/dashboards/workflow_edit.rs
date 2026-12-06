@@ -234,6 +234,21 @@ fn apply_variable_metadata(out: &mut Value, old: &Draft, draft: &Draft, from_yam
     if old.variables.len() != draft.variables.len() || !can_edit_variable_metadata(old) {
         return Err(Error::Unsupported);
     }
+    let changed_types: Vec<_> = old.variables.iter().zip(&draft.variables).enumerate()
+        .filter_map(|(i, (a, b))| (a.kind != b.kind).then_some(i)).collect();
+    if !changed_types.is_empty() {
+        let [i] = changed_types.as_slice() else { return Err(Error::Unsupported); };
+        let mut expected = old.clone();
+        let kind = &draft.variables[*i].kind;
+        if from_yaml || !matches!(kind.as_str(), "string" | "number")
+            || !removable_variable_rows(out, old).contains(i) { return Err(Error::Unsupported); }
+        expected.variables[*i].kind = kind.clone();
+        if expected != *draft { return Err(Error::Unsupported); }
+        let node = out.get_mut("variables").and_then(Value::as_sequence_mut)
+            .and_then(|rows| rows.get_mut(*i)).ok_or(Error::Unsupported)?;
+        set(node, "type", string(kind))?;
+        return validate_create_variables(draft);
+    }
     let renames: Vec<_> = old.variables.iter().zip(&draft.variables).enumerate()
         .filter_map(|(i, (a, b))| (a.name != b.name).then_some(i)).collect();
     if !renames.is_empty() {
@@ -655,7 +670,8 @@ impl FileWorkflowStore {
         if expected != revision.as_str() { return Err(Error::Changed); }
         let original = &cache[index].definition_yaml;
         let previous = projection(original, id)?;
-        if matches!(&input, Input::Visual(draft) if draft.variables.len() < previous.variables.len()) {
+        if matches!(&input, Input::Visual(draft) if draft.variables.len() < previous.variables.len()
+            || previous.variables.iter().zip(&draft.variables).any(|(old, next)| old.kind != next.kind)) {
             return Err(Error::Unsupported);
         }
         let renamable_variable_rows = unused_rename_slots(&yaml(original)?, &previous);
@@ -1021,6 +1037,58 @@ steps:
         assert!(store.native_edit_preview("selected", &open.revision, Input::Visual(valid.clone())).is_err());
         let mut expect = yaml(&open.yaml).unwrap();
         expect["variables"].as_sequence_mut().unwrap().remove(2);
+        assert!(store.native_edit_save("selected", &open.revision, Input::Yaml(serde_yaml::to_string(&expect).unwrap())).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        store.native_edit_save("selected", &open.revision, Input::Visual(valid.clone())).unwrap();
+        let after = fs::read(&path).unwrap();
+        let rows: Vec<Box<RawValue>> = serde_json::from_slice(&after).unwrap();
+        assert_eq!(rows[0].get(), peer_exact);
+        assert_eq!(store.native_edit_save("selected", &open.revision, Input::Visual(valid)), Err(Error::Changed));
+        assert_eq!(fs::read(&path).unwrap(), after);
+        let fresh = FileWorkflowStore::open(&path).unwrap().native_edit_open("selected").unwrap();
+        assert_eq!(yaml(&fresh.yaml).unwrap(), expect);
+    }
+
+    #[test]
+    fn saved_unused_type_change_requires_exact_visual_save_and_preserves_survivors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LEAF);
+        let mut selected = record("selected");
+        selected.definition_yaml = "id: selected
+name: Same title
+description: synthetic
+version: '1'
+variables:
+  - {name: used, type: number, description: bound}
+  - {name: keep, type: string, description: defaulted, default: '007'}
+  - {name: drop, type: string, description: removable}
+steps:
+  - {type: query, id: read, sql: 'SELECT {{used}}'}
+".into();
+        let peer = to_raw(&record("peer")).unwrap();
+        let peer_exact = peer.get().to_owned();
+        let before = serde_json::to_vec(&[peer, to_raw(&selected).unwrap()]).unwrap();
+        fs::write(&path, &before).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let open = store.native_edit_open("selected").unwrap();
+        assert_eq!(open.removable_variable_rows, vec![2]);
+        let draft = open.draft.unwrap();
+        for other in [0, 1] {
+            let mut invalid = draft.clone();
+            invalid.variables[other].kind = if other == 0 { "string" } else { "number" }.into();
+            assert!(store.native_edit_save("selected", &open.revision, Input::Visual(invalid)).is_err());
+        }
+        let mut valid = draft;
+        valid.variables[2].kind = "number".into();
+        let mut invalid_kind = valid.clone();
+        invalid_kind.variables[2].kind = "connection".into();
+        assert!(store.native_edit_save("selected", &open.revision, Input::Visual(invalid_kind)).is_err());
+        let mut changed = valid.clone();
+        changed.steps[0].sql = "SELECT 1".into();
+        assert!(store.native_edit_save("selected", &open.revision, Input::Visual(changed)).is_err());
+        assert!(store.native_edit_preview("selected", &open.revision, Input::Visual(valid.clone())).is_err());
+        let mut expect = yaml(&open.yaml).unwrap();
+        expect["variables"][2]["type"] = string("number");
         assert!(store.native_edit_save("selected", &open.revision, Input::Yaml(serde_yaml::to_string(&expect).unwrap())).is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
         store.native_edit_save("selected", &open.revision, Input::Visual(valid.clone())).unwrap();
