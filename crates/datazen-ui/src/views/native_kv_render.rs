@@ -691,6 +691,16 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         header = header.child(text("Key details").font(type_::LABEL).color(kit.c.text_base));
     }
     let mut body = col().key("native-kv-detail-content").w_full().gap(8.0).padding(12.0);
+    // ScrollXY deliberately gives its child unrestricted intrinsic width.
+    // String mode wraps within the actual pane; other typed detail grids
+    // retain their existing horizontal scrolling.
+    if state.detail.as_ref().is_some_and(|value| value.key_type.eq_ignore_ascii_case("string")) {
+        let viewport = rune::memo::layout_size("native-kv-detail-scroll")
+            .map(|[width, _]| width).filter(|width| width.is_finite() && *width > 0.0);
+        if let Some(width) = viewport {
+            body = body.w(width).min_w(0.0);
+        }
+    }
     if state.detail_request.is_some() {
         body = body.child(text("Loading value…").key("native-kv-detail-loading").color(kit.c.text_muted));
     } else if let Some(error) = &state.detail_error {
