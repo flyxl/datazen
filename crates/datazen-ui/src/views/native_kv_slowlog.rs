@@ -52,29 +52,46 @@ fn summary(command: &str) -> String {
     s
 }
 
-const WIDTHS: [f32; 5] = [72.0, 168.0, 100.0, 300.0, 192.0];
-fn line(values: [String; 5], dark: bool, header: bool) -> El {
+// At compact widths the Command column must remain visible alongside ID,
+// Time and Duration. Client remains a real, horizontally reachable column.
+fn column_widths(viewport: f32) -> [f32; 5] {
+    if viewport >= 620.0 {
+        [44.0, 156.0, 84.0, viewport - 434.0, 150.0]
+    } else {
+        [36.0, 86.0, 63.0, (viewport - 185.0).clamp(80.0, 240.0), 144.0]
+    }
+}
+
+fn line(values: [String; 5], widths: [f32; 5], dark: bool, header: bool) -> El {
     let kit = crate::ui::kit::kit(dark);
     let mut line = row().w_full().min_h(32.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base);
     if header { line = line.fill(kit.c.layer_01); }
-    for (value, width) in values.into_iter().zip(WIDTHS) {
-        line = line.child(col().w(width).px(8.0).py(6.0)
-            .child(text(value).font(type_::LABEL).color(kit.c.text_base).wrap()));
+    for (index, (value, width)) in values.into_iter().zip(widths).enumerate() {
+        let mut cell = col().w(width).min_w(width).px(8.0).py(6.0);
+        if header {
+            cell = cell.key(format!("native-kv-slowlog-column-{index}"));
+        }
+        line = line.child(cell.child(text(value).font(type_::LABEL)
+            .color(kit.c.text_base).wrap_anywhere()));
     }
     line
 }
 
 fn table(entries: &[KvSlowLogEntry], dark: bool) -> El {
-    let header = line(["ID", "Time", "Duration", "Command", "Client"].map(String::from), dark, true);
+    let width = rune::memo::layout_size("native-kv-slowlog-x")
+        .map(|[width, _]| width).filter(|width| width.is_finite() && *width > 0.0)
+        .unwrap_or(300.0);
+    let widths = column_widths(width);
+    let header = line(["ID", "Time", "Duration", "Command", "Client"].map(String::from), widths, dark, true);
     let mut rows = col().w_full();
     for e in entries {
         rows = rows.child(line([e.id.to_string(), timestamp(e.timestamp), duration(e.duration_us),
             summary(&e.command), e.client_addr.as_deref().filter(|v| !v.is_empty()).unwrap_or("no client info").into()],
-            dark, false).key(format!("native-kv-slowlog-row-{}", e.id)));
+            widths, dark, false).key(format!("native-kv-slowlog-row-{}", e.id)));
     }
     col().key("native-kv-slowlog-x").w_full().min_w(0.0).min_h(0.0).grow(1.0).scroll_x()
-        .child(col().w(WIDTHS.iter().sum()).h_full().min_h(0.0).child(header)
+        .child(col().w(widths.iter().sum()).h_full().min_h(0.0).child(header)
             .child(col().key("native-kv-slowlog-y").w_full().min_h(0.0).grow(1.0)
                 .scroll(rune::ScrollSpec { stick_bottom: false }).child(rows)))
 }
