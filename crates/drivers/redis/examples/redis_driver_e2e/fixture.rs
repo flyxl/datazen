@@ -692,7 +692,7 @@ pub async fn run_cli(mut args: impl Iterator<Item = String>) {
     if json.as_deref() == Some("pubsub") {
         pubsub::run(&mut suite, &cfg.id).await;
         pubsub::authorized_ack(&mut suite, &cfg, &proof).await;
-        driver.disconnect(&handle).await.unwrap();
+        driver.disconnect(handle).await.unwrap();
         println!("Redis scoped Pub/Sub acknowledgment journey passed");
         return;
     }

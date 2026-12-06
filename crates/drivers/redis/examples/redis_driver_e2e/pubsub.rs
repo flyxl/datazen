@@ -230,7 +230,7 @@ pub async fn authorized_ack(j: &mut Journey<'_>, cfg: &ConnectionConfig, nonce: 
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
     }).await.expect("the partially acknowledged socket must be gone");
-    j.driver.disconnect(&handle).await.unwrap();
+    j.driver.disconnect(handle).await.unwrap();
     let removed: usize = j.read("ACL", &["DELUSER", user]).await;
     assert_eq!(removed, 1);
 }
