@@ -297,7 +297,11 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
         };
     }
     if vm.string_view.mode == Mode::Text {
-        return body.child(text(detail.preview.clone()).key("native-kv-value").color(theme.text));
+        return body.child(col().key("native-kv-string-value-surface").w_full().min_w(0.0)
+            .min_h(160.0).padding(10.0).radius(8.0).fill(kit.c.layer_01)
+            .border(1.0, kit.c.border_base)
+            .child(text(detail.preview.clone()).key("native-kv-value").color(theme.text)
+                .min_w(0.0).wrap_anywhere()));
     }
     if matches!(vm.string_view.mode, Mode::Base64 | Mode::Json) {
         let unavailable = |reason: &'static str| {
