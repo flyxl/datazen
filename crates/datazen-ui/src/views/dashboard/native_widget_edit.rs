@@ -561,15 +561,33 @@ fn pending_overlay(state:&AppState,board:&str,draft:&PendingDraft,dark:bool,k:&K
     let cancel_button=focused_enter(Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
         .on_press_tx(cancel).build(k).key(PENDING_CANCEL),PENDING_CANCEL.into(),cancel);
     let label=t(if draft.target.widget.is_some() {"dashboard.editPendingQuery"} else {"dashboard.addPendingQuery"});
+    let close_key = "dashboard-pending-query-close";
+    let close = rune_kit::IconButton::new(&crate::icons::ICON_X)
+        .variant(rune_kit::IconButtonVariant::Ghost)
+        .control_size(rune_kit::ControlSize::Large)
+        .label(t("common.close")).on_press_tx(cancel).build(k).key(close_key);
+    let header = row().key("dashboard-pending-query-header").w_full().shrink()
+        .px(16.0).py(12.0).gap(8.0).center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+        .child(text(label).grow(1.0).min_w(0.0).truncate().font(k.ty.body).color(k.c.text_base))
+        .child(focused_enter(close, close_key.to_owned(), cancel));
+    let body = col().key("dashboard-pending-query-body").w_full().grow(1.0)
+        .min_h(0.0).min_w(0.0).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(col().w_full().min_w(0.0).shrink().padding(16.0).gap(10.0)
+            .child(text(t("dashboard.pendingQueryScope")).color(k.c.text_muted).wrap())
+            .child(title)
+            .child(text(t("dashboard.pendingQuerySql")).font(k.ty.text_xsmall).color(k.c.text_base))
+            .child(sql)
+            .children(draft.invalid.then(||text(t("dashboard.pendingQueryInvalid"))
+                .role("status").color(k.c.danger.fg).wrap())));
+    let footer = row().key("dashboard-pending-query-footer").w_full().shrink()
+        .px(16.0).py(12.0).gap(8.0).justify_end().center_y()
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
+        .child(cancel_button).child(save_button);
     let pane=col().key("dashboard-pending-query-panel").role("dialog").label(label).modal_tx(false,cancel)
-        .w_full().max_w(448.0).h_full().padding(16.0).gap(10.0).fill(k.c.bg_base)
-        .child(text(label).font(k.ty.body).color(k.c.text_base))
-        .child(text(t("dashboard.pendingQueryScope")).color(k.c.text_muted).wrap())
-        .child(title)
-        .child(text(t("dashboard.pendingQuerySql")).font(k.ty.text_xsmall).color(k.c.text_base))
-        .child(sql)
-        .children(draft.invalid.then(||text(t("dashboard.pendingQueryInvalid")).role("status").color(k.c.danger.fg).wrap()))
-        .child(row().w_full().justify_end().gap(8.0).child(cancel_button).child(save_button));
+        .w_full().max_w(448.0).h_full().min_h(0.0).min_w(0.0).fill(k.c.bg_base)
+        .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
+        .child(header).child(body).child(footer);
     Some(row().absolute(0.0,0.0).w_full().h_full().justify_end()
         .child(el().absolute(0.0,0.0).w_full().h_full().a11y_hidden().fill(Color::BLACK.alpha(0.4)))
         .child(k.elevate(pane,&k.elevation.overlay)))
