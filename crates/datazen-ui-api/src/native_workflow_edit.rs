@@ -41,6 +41,8 @@ pub struct Document {
     pub renamable_variable_rows: Vec<usize>,
     /// Original unused rows without a default eligible for Visual staged removal.
     pub removable_variable_rows: Vec<usize>,
+    /// An isolated append is permitted in Visual Save for this saved revision.
+    pub can_append_variable: bool,
     pub yaml: String,
 }
 

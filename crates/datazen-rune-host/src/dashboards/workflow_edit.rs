@@ -189,11 +189,11 @@ fn can_edit_variable_metadata(draft: &Draft) -> bool {
 // A name is also a template binding, not just display metadata. Only offer
 // rename for the small, fully understood v1 document. Future execution fields
 // may refer to a variable without using SQL template syntax.
-fn unused_rename_slots(source: &Value, draft: &Draft) -> Vec<usize> {
+fn known_binding_document(source: &Value, draft: &Draft) -> bool {
     if source.get("version").and_then(Value::as_str) != Some("1")
         || require_fields(source, CREATE_FIELDS).is_err() || validate(draft).is_err()
         || !source.get("steps").and_then(Value::as_sequence).is_some_and(|rows| rows.iter().all(|r| require_fields(r, CREATE_STEP_FIELDS).is_ok()))
-        || !source.get("variables").and_then(Value::as_sequence).is_some_and(|rows| {
+        || !source.get("variables").is_none_or(|value| value.as_sequence().is_some_and(|rows| {
             rows.len() == draft.variables.len() && rows.iter().zip(&draft.variables).all(|(r, v)| {
                 require_fields(r, &["name", "type", "description", "required", "default"]).is_ok()
                     && r.get("default").is_none_or(|x| match v.kind.as_str() {
@@ -202,8 +202,18 @@ fn unused_rename_slots(source: &Value, draft: &Draft) -> Vec<usize> {
                         _ => false,
                     })
             })
-        })
-    { return vec![]; }
+        }))
+    { return false; }
+    true
+}
+
+fn can_append_variable(source: &Value, draft: &Draft) -> bool {
+    draft.variables.len() < MAX_STEPS && known_binding_document(source, draft)
+        && validate_variable_bindings(draft, |_| {}).is_ok()
+}
+
+fn unused_rename_slots(source: &Value, draft: &Draft) -> Vec<usize> {
+    if !known_binding_document(source, draft) { return vec![]; }
     let mut used = HashSet::new();
     if validate_variable_bindings(draft, |expr| {
         if !expr.starts_with("steps.") { used.insert(expr.to_owned()); }
@@ -220,6 +230,28 @@ fn removable_variable_rows(source: &Value, draft: &Draft) -> Vec<usize> {
 
 fn apply_variable_metadata(out: &mut Value, old: &Draft, draft: &Draft, from_yaml: bool) -> Result<(), Error> {
     if old.variables == draft.variables { return Ok(()); }
+    if draft.variables.len() == old.variables.len() + 1 {
+        if from_yaml || !can_append_variable(out, old) { return Err(Error::Unsupported); }
+        let (new, survivors) = draft.variables.split_last().ok_or(Error::Invalid)?;
+        let mut expected = old.clone();
+        expected.variables.push(new.clone());
+        if expected != *draft || survivors != old.variables.as_slice()
+            || old.variables.iter().any(|v| v.name.eq_ignore_ascii_case(&new.name)) {
+            return Err(Error::Unsupported);
+        }
+        validate_variable_bindings(draft, |_| {})?;
+        let mut row = Value::Mapping(serde_yaml::Mapping::new());
+        set(&mut row, "name", string(&new.name))?;
+        set(&mut row, "type", string(&new.kind))?;
+        set(&mut row, "description", string(&new.description))?;
+        set(&mut row, "required", Value::Bool(new.required))?;
+        if let Some(rows) = out.get_mut("variables").and_then(Value::as_sequence_mut) {
+            rows.push(row);
+        } else {
+            set(out, "variables", Value::Sequence(vec![row]))?;
+        }
+        return Ok(());
+    }
     if old.variables.len() == draft.variables.len() + 1 {
         if from_yaml { return Err(Error::Unsupported); }
         let Some(index) = removable_variable_rows(out, old).into_iter().find(|&i| {
@@ -379,14 +411,11 @@ fn valid_create_variable_name(name: &str) -> bool {
 }
 
 fn validate_create_variables(draft: &Draft) -> Result<(), Error> {
+    if draft.variables.is_empty() { return Ok(()); }
     validate_variable_bindings(draft, |_| {})
 }
 
 fn validate_variable_bindings(draft: &Draft, mut binding: impl FnMut(&str)) -> Result<(), Error> {
-    if draft.variables.is_empty() {
-        // Step-only Create and saved Edit retain their existing validation.
-        return Ok(());
-    }
     if draft.variables.len() > MAX_STEPS {
         return Err(Error::Unsupported);
     }
@@ -518,7 +547,7 @@ fn create_document(input: CreateInput) -> Result<Document, Error> {
     if projection(&source, &id)? != draft {
         return Err(Error::Invalid);
     }
-    Ok(Document { id, title: draft.name.clone(), revision: String::new(), editable_variable_metadata: false, renamable_variable_rows: vec![], removable_variable_rows: vec![], draft: Some(draft), yaml: source })
+    Ok(Document { id, title: draft.name.clone(), revision: String::new(), editable_variable_metadata: false, renamable_variable_rows: vec![], removable_variable_rows: vec![], can_append_variable: false, draft: Some(draft), yaml: source })
 }
 
 fn inspect(blob: &Blob, id: &str, cache: &[WorkflowDefinitionRecord])
@@ -635,7 +664,7 @@ impl FileWorkflowStore {
         // eligibility: unsupported/legacy data can still show its full YAML.
         let mut document = Document {
             id: id.to_owned(), title: selected.name.clone(), revision: String::new(), draft: None,
-            editable_variable_metadata: false, renamable_variable_rows: vec![], removable_variable_rows: vec![], yaml: selected.definition_yaml.clone(),
+            editable_variable_metadata: false, renamable_variable_rows: vec![], removable_variable_rows: vec![], can_append_variable: false, yaml: selected.definition_yaml.clone(),
         };
         if document.yaml.len() > YAML_MAX { return Err(Error::Unsupported); }
         let eligible = (|| {
@@ -656,6 +685,7 @@ impl FileWorkflowStore {
             let source = yaml(&document.yaml)?;
             document.renamable_variable_rows = unused_rename_slots(&source, &draft);
             document.removable_variable_rows = removable_variable_rows(&source, &draft);
+            document.can_append_variable = can_append_variable(&source, &draft);
             document.draft = Some(draft);
         }
         Ok(document)
@@ -670,13 +700,13 @@ impl FileWorkflowStore {
         if expected != revision.as_str() { return Err(Error::Changed); }
         let original = &cache[index].definition_yaml;
         let previous = projection(original, id)?;
-        if matches!(&input, Input::Visual(draft) if draft.variables.len() < previous.variables.len()
+        if matches!(&input, Input::Visual(draft) if draft.variables.len() != previous.variables.len()
             || previous.variables.iter().zip(&draft.variables).any(|(old, next)| old.kind != next.kind)) {
             return Err(Error::Unsupported);
         }
         let renamable_variable_rows = unused_rename_slots(&yaml(original)?, &previous);
         let (draft, yaml) = replacement(&cache[index], input)?;
-        Ok(Document { id: id.to_owned(), title: draft.name.clone(), revision, renamable_variable_rows, removable_variable_rows: vec![], editable_variable_metadata: can_edit_variable_metadata(&draft), draft: Some(draft), yaml })
+        Ok(Document { id: id.to_owned(), title: draft.name.clone(), revision, renamable_variable_rows, removable_variable_rows: vec![], can_append_variable: false, editable_variable_metadata: can_edit_variable_metadata(&draft), draft: Some(draft), yaml })
     }
 
     pub(crate) fn native_edit_save(&self, id: &str, expected: &str, input: Input) -> Result<(), Error>
@@ -1089,6 +1119,63 @@ steps:
         assert!(store.native_edit_preview("selected", &open.revision, Input::Visual(valid.clone())).is_err());
         let mut expect = yaml(&open.yaml).unwrap();
         expect["variables"][2]["type"] = string("number");
+        assert!(store.native_edit_save("selected", &open.revision, Input::Yaml(serde_yaml::to_string(&expect).unwrap())).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        store.native_edit_save("selected", &open.revision, Input::Visual(valid.clone())).unwrap();
+        let after = fs::read(&path).unwrap();
+        let rows: Vec<Box<RawValue>> = serde_json::from_slice(&after).unwrap();
+        assert_eq!(rows[0].get(), peer_exact);
+        assert_eq!(store.native_edit_save("selected", &open.revision, Input::Visual(valid)), Err(Error::Changed));
+        assert_eq!(fs::read(&path).unwrap(), after);
+        let fresh = FileWorkflowStore::open(&path).unwrap().native_edit_open("selected").unwrap();
+        assert_eq!(yaml(&fresh.yaml).unwrap(), expect);
+    }
+
+    #[test]
+    fn saved_add_requires_exact_visual_save_and_never_captures_existing_binding() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LEAF);
+        let mut selected = record("selected");
+        selected.definition_yaml = "id: selected
+name: Same title
+description: synthetic
+version: '1'
+variables:
+  - {name: used, type: number, description: bound}
+  - {name: keep, type: string, description: defaulted, default: '007'}
+  - {name: drop, type: string, description: removable}
+steps:
+  - {type: query, id: read, sql: 'SELECT {{used}}'}
+".into();
+        let peer = to_raw(&record("peer")).unwrap();
+        let peer_exact = peer.get().to_owned();
+        let before = serde_json::to_vec(&[peer, to_raw(&selected).unwrap()]).unwrap();
+        fs::write(&path, &before).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let open = store.native_edit_open("selected").unwrap();
+        assert_eq!(open.removable_variable_rows, vec![2]);
+        let draft = open.draft.unwrap();
+        assert!(open.can_append_variable);
+        let mut valid = draft;
+        valid.variables.push(Variable { name: "added".into(), kind: "number".into(), description: "新数值".into(), required: true });
+        let mut invalid_kind = valid.clone();
+        invalid_kind.variables[3].kind = "connection".into();
+        assert!(store.native_edit_save("selected", &open.revision, Input::Visual(invalid_kind)).is_err());
+        let mut duplicate = valid.clone();
+        duplicate.variables[3].name = "USED".into();
+        assert!(store.native_edit_save("selected", &open.revision, Input::Visual(duplicate)).is_err());
+        let mut unresolved = valid.clone();
+        unresolved.variables.pop();
+        unresolved.steps[0].sql = "SELECT {{added}}".into();
+        assert!(!can_append_variable(&yaml(&open.yaml).unwrap(), &unresolved));
+        let mut changed = valid.clone();
+        changed.steps[0].sql = "SELECT 1".into();
+        assert!(store.native_edit_save("selected", &open.revision, Input::Visual(changed)).is_err());
+        assert!(store.native_edit_preview("selected", &open.revision, Input::Visual(valid.clone())).is_err());
+        let mut expect = yaml(&open.yaml).unwrap();
+        expect["variables"].as_sequence_mut().unwrap().push(
+            serde_yaml::from_str("{name: added, type: number, description: 新数值, required: true}").unwrap());
+
         assert!(store.native_edit_save("selected", &open.revision, Input::Yaml(serde_yaml::to_string(&expect).unwrap())).is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
         store.native_edit_save("selected", &open.revision, Input::Visual(valid.clone())).unwrap();
