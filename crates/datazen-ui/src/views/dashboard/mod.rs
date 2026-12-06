@@ -27,5 +27,6 @@ pub(crate) mod query_result_chart;
 mod query_refresh;
 mod native_query_history;
 mod native_widget_edit;
+mod native_workflow_widget;
 
 pub(super) mod native_rename;

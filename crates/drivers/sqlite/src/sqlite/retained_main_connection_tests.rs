@@ -312,3 +312,159 @@ async fn explicit_pool_close_retires_exact_lease_and_owned_progress_state() {
     assert_eq!(opens.load(Ordering::Relaxed), 1, "the retired lease was not reopened");
     driver.disconnect(handle).await.unwrap();
 }
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+#[tokio::test]
+async fn projection_reads_only_ordinary_main_integer_on_the_supplied_handle() {
+    use super::super::retained_projection::read_retained_main_integer_column as project;
+    let (scratch, _sqlite, driver, handle, pool, _) = fixture().await;
+    let (other, _, other_driver, other_handle, other_pool, _) = fixture().await;
+    for (db, marker) in [(&scratch, 71_i64), (&other, 92_i64)] {
+        let writer = SqlitePoolOptions::new().max_connections(1).connect_with(
+            SqliteConnectOptions::new().filename(db.0.join("retained.sqlite"))).await.unwrap();
+        sqlx::query("CREATE TABLE main.marker (v INTEGER PRIMARY KEY)").execute(&writer).await.unwrap();
+        sqlx::query("INSERT INTO main.marker VALUES (? + 9), (?)")
+            .bind(marker).bind(marker).execute(&writer).await.unwrap();
+        for ddl in ["CREATE TABLE descending (v INTEGER PRIMARY KEY DESC)",
+                    "CREATE TABLE unrow (v INTEGER PRIMARY KEY) WITHOUT ROWID",
+                    "CREATE TABLE compounds (v INTEGER, k INTEGER, PRIMARY KEY(v,k))",
+                    "CREATE TABLE ordinary (v INTEGER)"] {
+            sqlx::query(ddl).execute(&writer).await.unwrap();
+        }
+        writer.close().await;
+    }
+    let main_bytes = std::fs::read(scratch.0.join("retained.sqlite")).unwrap();
+    let other_bytes = std::fs::read(other.0.join("retained.sqlite")).unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    sqlx::query("CREATE TEMP TABLE marker (v INTEGER)").execute(&mut *conn).await.unwrap();
+    sqlx::query("INSERT INTO temp.marker VALUES (13)").execute(&mut *conn).await.unwrap();
+    sqlx::query("ATTACH DATABASE ? AS other").bind(other.0.join("retained.sqlite").to_str().unwrap())
+        .execute(&mut *conn).await.unwrap();
+    drop(conn);
+    drop(other_pool.acquire().await.unwrap());
+    let expected = crate::sqlite_existing_file_identity(&scratch.0.join("retained.sqlite")).unwrap();
+    let other_expected = crate::sqlite_existing_file_identity(&other.0.join("retained.sqlite")).unwrap();
+    wait_idle(&pool).await;
+    let proof = crate::preflight_retained_main_integer_column(&driver, &handle, "marker", "v", 2, &expected).await.unwrap();
+    wait_idle(&pool).await;
+    assert_eq!(project(&driver, &handle, "marker", "v", 2, &proof).await.unwrap(), [Some(71), Some(80)]);
+    wait_idle(&other_pool).await;
+    let other_proof = crate::preflight_retained_main_integer_column(
+        &other_driver, &other_handle, "marker", "v", 1, &other_expected).await.unwrap();
+    wait_idle(&other_pool).await;
+    assert_eq!(project(&other_driver, &other_handle, "marker", "v", 1, &other_proof).await.unwrap(), [Some(92)]);
+    wait_idle(&other_pool).await;
+    assert!(project(&other_driver, &other_handle, "marker", "v", 1, &proof).await.is_err());
+    // A mismatch permanently revoked the reused proof above. Use a fresh,
+    // genuinely established proof for the original recipe safety checks.
+    wait_idle(&pool).await;
+    let proof = crate::preflight_retained_main_integer_column(&driver, &handle, "marker", "v", 2, &expected).await.unwrap();
+    for (table, col, n) in [("other.marker","v",1), ("marker","absent",1),
+                             ("report","id",1),("search","body",1),("marker","v",257), ("descending","v",1), ("unrow","v",1), ("compounds","v",1), ("ordinary","v",1)] {
+        wait_idle(&pool).await;
+        assert!(project(&driver, &handle, table, col, n, &proof).await.is_err());
+    }
+    assert_eq!(std::fs::read(scratch.0.join("retained.sqlite")).unwrap(), main_bytes);
+    assert_eq!(std::fs::read(other.0.join("retained.sqlite")).unwrap(), other_bytes);
+    driver.disconnect(handle).await.unwrap();
+    other_driver.disconnect(other_handle).await.unwrap();
+}
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+#[tokio::test]
+async fn projection_rejects_writable_handle_even_for_a_pure_read() {
+    let (scratch, sqlite, driver, handle, readonly_pool, _) = fixture().await;
+    readonly_pool.close().await;
+    let path = scratch.0.join("retained.sqlite");
+    let writable = SqlitePoolOptions::new().max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
+    sqlx::query("CREATE TABLE marker (id INTEGER PRIMARY KEY)").execute(&writable).await.unwrap();
+    sqlite.pools.write().await.insert(handle.id.clone(), writable.clone());
+    wait_idle(&writable).await;
+    let before = std::fs::read(&path).unwrap();
+    let expected = crate::sqlite_existing_file_identity(&path).unwrap();
+    assert!(matches!(crate::preflight_retained_main_integer_column(
+        &driver, &handle, "marker", "id", 1, &expected).await, Err(DriverError::NotSupported(_))));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    driver.disconnect(handle).await.unwrap();
+}
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+async fn replacement(scratch: &Scratch) -> PathBuf {
+    let substitute = scratch.0.join("substitute.sqlite");
+    let seed = SqlitePoolOptions::new().max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(&substitute).create_if_missing(true))
+        .await.unwrap();
+    sqlx::query(&format!("CREATE TABLE main.{} (id INTEGER PRIMARY KEY)", quote_ident("sqlite", TABLE)))
+        .execute(&seed).await.unwrap();
+    sqlx::query(&format!("INSERT INTO main.{} VALUES (987654)", quote_ident("sqlite", TABLE)))
+        .execute(&seed).await.unwrap();
+    seed.close().await;
+    substitute
+}
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+#[tokio::test]
+async fn projection_rejects_name_replacement_after_check_and_real_pool_churn() {
+    let (scratch, _sqlite, driver, handle, pool, opens) = fixture().await;
+    let original = scratch.0.join("retained.sqlite");
+    let expected = crate::sqlite_existing_file_identity(&original).unwrap();
+    let substitute = replacement(&scratch).await;
+    drop(pool.acquire().await.unwrap());
+    wait_idle(&pool).await;
+    let proof = crate::preflight_retained_main_integer_column(&driver, &handle, TABLE, "id", 3, &expected).await.unwrap();
+    let previous = scratch.0.join("original.sqlite");
+    std::fs::rename(&original, &previous).unwrap();
+    std::fs::rename(substitute, &original).unwrap();
+    let first = pool.acquire().await.unwrap();
+    first.close().await.unwrap();
+    let mut reopened = pool.acquire().await.unwrap();
+    let observed: i64 = sqlx::query_scalar(&format!("SELECT id FROM main.{}", quote_ident("sqlite", TABLE)))
+        .fetch_one(&mut *reopened).await.unwrap();
+    assert_eq!(observed, 987654, "real pool opened the substituted file");
+    drop(reopened);
+    wait_idle(&pool).await;
+    assert_eq!(opens.load(Ordering::Relaxed), 2);
+    assert!(crate::read_retained_main_integer_column(&driver, &handle, TABLE, "id", 3, &proof).await.is_err());
+    // A fresh proof cannot accept an actual new VFS object merely because
+    // the host's original identity and pool ID have stayed unchanged.
+    assert!(crate::preflight_retained_main_integer_column(&driver, &handle, TABLE, "id", 3, &expected).await.is_err());
+    driver.disconnect(handle).await.unwrap();
+}
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+#[tokio::test]
+async fn projection_discards_all_rows_on_inflight_rename_aba() {
+    let (scratch, _sqlite, driver, handle, pool, _) = fixture().await;
+    // Start with two actual source rows before the read-only checkout.
+    let original = scratch.0.join("retained.sqlite");
+    let writable = SqlitePoolOptions::new().max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(&original)).await.unwrap();
+    sqlx::query(&format!("INSERT INTO main.{} VALUES (7),(8)", quote_ident("sqlite", TABLE)))
+        .execute(&writable).await.unwrap();
+    writable.close().await;
+    let before = std::fs::read(&original).unwrap();
+    let substitute = replacement(&scratch).await;
+    let expected = crate::sqlite_existing_file_identity(&original).unwrap();
+    drop(pool.acquire().await.unwrap());
+    wait_idle(&pool).await;
+    let proof = crate::preflight_retained_main_integer_column(&driver, &handle, TABLE, "id", 3, &expected).await.unwrap();
+    wait_idle(&pool).await;
+    let mut hit = false;
+    let result = crate::sqlite::retained_projection::read_guarded(
+        &driver, &handle, TABLE, "id", 3, &proof, || {
+            assert!(!hit, "fail closed at the first observed step boundary");
+            hit = true;
+            let parked = scratch.0.join("parked.sqlite");
+            std::fs::rename(&original, &parked).unwrap();
+            std::fs::rename(&substitute, &original).unwrap();
+            std::fs::rename(&original, &substitute).unwrap();
+            std::fs::rename(&parked, &original).unwrap();
+        },
+    ).await;
+    assert!(hit, "the external namespace change was injected after real sqlite3_step");
+    assert!(result.is_err(), "even an ABA immediately back to the original must discard every row");
+    assert!(!proof.still_current());
+    assert_eq!(std::fs::read(&original).unwrap(), before);
+    driver.disconnect(handle).await.unwrap();
+}

@@ -23,6 +23,7 @@ native-query-regex = ["dep:datazen-regex-worker", "dep:crossbeam-queue"]
 native-sql-formatter = ["dep:crossbeam-queue", "dep:datazen-sql-formatter"]
 # Private Linux-only retained read and one-shot UI acceptance protocol.
 native-retained-table-time-display = ["datazen/sqlite-retained-main", "datazen-driver-api/sqlite-retained-main", "datazen-driver-sqlite/test-retained-main-plan"]
+native-workflow-widget-run = ["datazen-driver-sqlite/retained-main-projection"]
 
 [dependencies]
 resvg = { version = "0.45", default-features = false }

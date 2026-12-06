@@ -15,6 +15,11 @@ mod native_chart_config;
 mod native_delete;
 pub(crate) mod native_widget_edit;
 mod native_query;
+mod workflow_widget_lifetime;
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+mod workflow_projection_recipe;
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+pub(crate) mod workflow_widget_history;
 pub(crate) use native_query::RunResult as DashboardQueryRunResult;
 #[cfg(target_os = "linux")]
 mod workflow_observation;
@@ -1728,6 +1733,36 @@ mod native_dashboard_binding_tests {
 
     fn existing(id: &str) -> NativeWorkflowDashboardTarget {
         NativeWorkflowDashboardTarget::Existing { id: id.into() }
+    }
+
+    #[test]
+    fn workflow_run_scope_reads_current_incarnation_and_never_adopts_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("dashboards.json");
+        let workflows = root.path().join("workflows.json");
+        let visible = record("saved-id", WorkflowVisibility::User);
+        std::fs::write(&workflows, serde_json::to_vec(&[visible]).unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&two_boards()).unwrap()).unwrap();
+        let registry = FileWorkflowStore::open(&workflows).unwrap();
+        let store = FileDashboardStore::open(&path).unwrap();
+        let a = store.bind_visible_workflow(&registry, existing("ops"), "saved-id", None).unwrap();
+        let b = store.bind_visible_workflow(&registry, existing("ops"), "saved-id", None).unwrap();
+        let original = store.workflow_table_lifetime("ops", &a.widget_id, "saved-id").unwrap();
+        assert_ne!(store.workflow_table_lifetime("ops", &b.widget_id, "saved-id"), Some(original.clone()));
+        assert!(store.workflow_table_lifetime("default", &a.widget_id, "saved-id").is_none());
+        assert!(store.workflow_table_lifetime("ops", &a.widget_id, "other").is_none());
+        let reopened = FileDashboardStore::open(&path).unwrap();
+        assert_eq!(reopened.workflow_table_lifetime("ops", &a.widget_id, "saved-id"), Some(original.clone()));
+        let mut document: DashboardDocument = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let row = document.widgets.iter_mut().find(|w| w.id == a.widget_id).unwrap();
+        row.created_at = "2020-01-01T00:00:00Z".into();
+        let changed = serde_json::to_vec(&document).unwrap();
+        std::fs::write(&path, &changed).unwrap();
+        assert!(reopened.workflow_table_lifetime("ops", &a.widget_id, "saved-id").is_none());
+        let replaced = FileDashboardStore::open(&path).unwrap();
+        assert_ne!(replaced.workflow_table_lifetime("ops", &a.widget_id, "saved-id"), Some(original));
+        assert!(replaced.workflow_table_lifetime("ops", &a.widget_id, "saved-id").is_some());
+        assert_eq!(std::fs::read(&path).unwrap(), changed);
     }
 
     #[test]

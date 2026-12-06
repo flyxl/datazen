@@ -89,6 +89,52 @@ fn parse(bytes: &[u8]) -> Result<Vec<UnknownOriginRow>, Error> {
         .map(|record| UnknownOriginRow { id: record.id, title: record.name }).collect())
 }
 
+/// An exact disk-backed saved-record observation, not an edit or execution lease.
+pub(super) struct SavedWorkflowSnapshot {
+    pub(super) record: WorkflowDefinitionRecord,
+    pub(super) content_revision: [u8; 32],
+}
+
+pub(super) fn observe_saved_workflow(
+    anchor: &ProfileAnchor,
+    data_dir: &Path,
+    selected_id: &str,
+    cached: &WorkflowDefinitionRecord,
+) -> Result<SavedWorkflowSnapshot, Error> {
+    let observed = current(anchor, data_dir)?;
+    select_saved_workflow(&observed.bytes, selected_id, cached)
+}
+
+fn select_saved_workflow(
+    bytes: &[u8],
+    selected_id: &str,
+    cached: &WorkflowDefinitionRecord,
+) -> Result<SavedWorkflowSnapshot, Error> {
+    use sha2::{Digest, Sha256};
+    if selected_id.is_empty() || cached.id != selected_id { return Err(Error::Changed); }
+    let records: Vec<WorkflowDefinitionRecord> = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
+    let mut seen = HashSet::new();
+    if records.iter().any(|record| record.id.is_empty() || !seen.insert(record.id.as_str())) {
+        return Err(Error::DuplicateId);
+    }
+    let record = records.into_iter().find(|record| record.id == selected_id)
+        .ok_or(Error::Missing)?;
+    if record.visibility != WorkflowVisibility::User || &record != cached {
+        return Err(Error::Changed);
+    }
+    if record.definition_yaml.is_empty()
+        || chrono::DateTime::parse_from_rfc3339(&record.created_at).is_err()
+        || chrono::DateTime::parse_from_rfc3339(&record.updated_at).is_err()
+    {
+        return Err(Error::Invalid);
+    }
+    // Serde preserves the YAML string byte-for-byte; the hash also incorporates
+    // exact record ID, visibility, birth, and modification time.
+    let encoded = serde_json::to_vec(&("datazen-saved-workflow-source-v1", &record))
+        .map_err(|_| Error::Invalid)?;
+    Ok(SavedWorkflowSnapshot { record, content_revision: Sha256::digest(encoded).into() })
+}
+
 fn on_disappearance(error: Error) -> Error {
     if error == Error::Missing { Error::Changed } else { error }
 }
@@ -271,6 +317,38 @@ mod tests {
         document.widgets[0].dashboard_id = "dangling".into();
         fs::write(dashboards, serde_json::to_vec(&document).unwrap()).unwrap();
         assert!(matches!(project_links(stable_pair(&root).unwrap(), "chosen"), Err(Error::Invalid)));
+    }
+
+    #[test]
+    fn saved_source_disk_must_match_exact_cached_record_and_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = File::open(dir.path()).unwrap();
+        let path = dir.path().join(Leaf::Workflows.name());
+        let timestamp = "2026-01-01T00:00:00Z".to_owned();
+        let saved = WorkflowDefinitionRecord {
+            id: "chosen".into(), name: "Same".into(), description: String::new(),
+            visibility: WorkflowVisibility::User, definition_yaml: "id: chosen\n".into(),
+            created_at: timestamp.clone(), updated_at: timestamp,
+        };
+        let mut other = saved.clone();
+        other.id = "other".into();
+        let bytes = serde_json::to_vec(&[saved.clone(), other.clone()]).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let read = || receipt(&root, Leaf::Workflows).unwrap().bytes;
+        let a = select_saved_workflow(&read(), "chosen", &saved).unwrap();
+        assert_eq!(a.record, saved);
+        assert_ne!(a.content_revision, select_saved_workflow(&read(), "other", &other).unwrap().content_revision);
+        assert!(matches!(select_saved_workflow(&read(), "other", &saved), Err(Error::Changed)));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+
+        let mut changed = saved.clone();
+        changed.definition_yaml.push(' ');
+        fs::write(&path, serde_json::to_vec(&[changed.clone(), other]).unwrap()).unwrap();
+        assert!(matches!(select_saved_workflow(&read(), "chosen", &saved), Err(Error::Changed)));
+        assert_ne!(a.content_revision, select_saved_workflow(&read(), "chosen", &changed).unwrap().content_revision);
+
+        fs::write(&path, serde_json::to_vec(&[changed.clone(), changed.clone()]).unwrap()).unwrap();
+        assert!(matches!(select_saved_workflow(&read(), "chosen", &changed), Err(Error::DuplicateId)));
     }
 
     #[test]

@@ -159,8 +159,29 @@ enum WorkflowRunTarget {
     SavedId(String),
 }
 
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+use datazen_ui_api::native_dashboard_workflow_widget as workflow_widget_ui;
+
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+enum NativeWorkflowWidgetJob {
+    Interactive {
+        operation: workflow_widget_ui::Operation,
+        ticket: workflow_widget_ui::Ticket,
+        reply: tokio::sync::oneshot::Sender<workflow_widget_ui::Outcome>,
+    },
+    Check(tokio::sync::oneshot::Sender<bool>),
+    Run(tokio::sync::oneshot::Sender<Option<uuid::Uuid>>),
+}
+
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    RunNativeWorkflowWidget {
+        intent: crate::dashboards::workflow_widget_history::RunIntent,
+        owner: QueuedSqlOwner,
+        main_id: String,
+        operation: NativeWorkflowWidgetJob,
+    },
     PreviewTableRead {
         epoch: u64,
         session: QueuedSqlAdmission,
@@ -1151,6 +1172,14 @@ pub struct LiveAdapter {
     /// it and the registry.
     dashboard_store: Arc<crate::dashboards::FileDashboardStore>,
     dashboard_widget_title: Option<(datazen_ui_api::native_dashboard_widget_edit::LeaseId, crate::dashboards::native_widget_edit::TitleLease)>,
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    workflow_widget_ui_pending: Option<(workflow_widget_ui::Target, workflow_widget_ui::Operation,
+        workflow_widget_ui::Ticket, tokio::sync::oneshot::Receiver<workflow_widget_ui::Outcome>)>,
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    workflow_widget_ui_qualified: Option<workflow_widget_ui::Ticket>,
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    workflow_widget_physical: Arc<Mutex<Option<(workflow_widget_ui::Ticket,
+        Arc<datazen_driver_sqlite::ProjectionMainProof>)>>>,
     query_dashboard: Arc<query_dashboard::QueryDashboard>,
     /// The profiles handle the runtime was assembled with (N13): the
     /// workflow and widget query paths carry the same config revision the
@@ -1164,6 +1193,83 @@ pub struct LiveAdapter {
 // adapter answers from the caches those jobs fill.
 
 impl LiveAdapter {
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn request_native_workflow_widget_run(
+        &self, board: &str, widget: &str, workflow: &str,
+    ) -> Option<tokio::sync::oneshot::Receiver<Option<uuid::Uuid>>> {
+        let (reply, subscription) = tokio::sync::oneshot::channel();
+        self.queue_native_workflow_widget(board, widget, workflow, NativeWorkflowWidgetJob::Run(reply))?;
+        Some(subscription)
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn request_native_workflow_widget_capability(
+        &self, board: &str, widget: &str, workflow: &str,
+    ) -> Option<tokio::sync::oneshot::Receiver<bool>> {
+        let (reply, subscription) = tokio::sync::oneshot::channel();
+        self.queue_native_workflow_widget(board, widget, workflow, NativeWorkflowWidgetJob::Check(reply))?;
+        Some(subscription)
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn queue_native_workflow_widget(
+        &self, board: &str, widget: &str, workflow: &str, operation: NativeWorkflowWidgetJob,
+    ) -> Option<()> {
+        let anchor = self.startup_diagnostics.as_ref()?.profile.try_clone_current()?;
+        let (owner, main_id) = self.native_workflow_widget_owner()?;
+        let intent = crate::dashboards::workflow_widget_history::RunIntent::prepare(
+            anchor, &self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
+            board, widget, workflow, &main_id,
+        )?;
+        intent.admits_recipe(&self.data_dir, &self.dashboard_store, &self.workflow_edit_store, &owner.connection)?;
+        self.jobs.lock().ok()?.send(HostJob::RunNativeWorkflowWidget { intent, owner, main_id, operation }).ok()?;
+        Some(())
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn native_workflow_widget_owner(&self) -> Option<(QueuedSqlOwner, String)> {
+        let live = self.session.lock().ok()?;
+        let sqlite = datazen_driver_sqlite::factory().create();
+        if !live.read_only || live.database.as_deref() != Some("main")
+            || !Arc::ptr_eq(live.driver.as_ref()?, &sqlite)
+        {
+            return None;
+        }
+        Some((QueuedSqlAdmission::snapshot(&live)?, live.sqlite_backup_identity.clone()?))
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn read_native_workflow_widget_terminal(
+        &self, board: &str, widget: &str, workflow: &str, execution: uuid::Uuid,
+    ) -> Option<Vec<i64>> {
+        let (owner, main_id) = self.native_workflow_widget_owner()?;
+        let anchor = self.startup_diagnostics.as_ref()?.profile.try_clone_current()?;
+        let intent = crate::dashboards::workflow_widget_history::RunIntent::prepare(
+            anchor, &self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
+            board, widget, workflow, &main_id,
+        )?;
+        intent.read(&self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
+            &owner.connection, execution, || {
+                self.native_workflow_widget_owner().is_some_and(|(live, id)| live == owner && id == main_id)
+            })
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn list_native_workflow_widget_terminals(
+        &self, board: &str, widget: &str, workflow: &str,
+    ) -> Option<Vec<crate::dashboards::workflow_widget_history::RunSummary>> {
+        let (owner, main_id) = self.native_workflow_widget_owner()?;
+        let anchor = self.startup_diagnostics.as_ref()?.profile.try_clone_current()?;
+        let intent = crate::dashboards::workflow_widget_history::RunIntent::prepare(
+            anchor, &self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
+            board, widget, workflow, &main_id,
+        )?;
+        intent.list(&self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
+            &owner.connection, || {
+                self.native_workflow_widget_owner().is_some_and(|(live, id)| live == owner && id == main_id)
+            })
+    }
+
     /// The host's execution runtime (N5): open sessions, execute, read
     /// results back through the use cases over the three host parts.
     pub fn runtime(&self) -> &Arc<RuntimeConnectionUseCases> {
@@ -1393,6 +1499,12 @@ impl LiveAdapter {
         let worker_settings = Arc::clone(&settings_document);
         let worker_registry = Arc::clone(&registry);
         let worker_workflows = Arc::clone(&workflows);
+        #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+        let worker_workflow_store = Arc::clone(&workflow_store);
+        #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+        let workflow_widget_physical = Arc::new(Mutex::new(None));
+        #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+        let worker_workflow_widget_physical = Arc::clone(&workflow_widget_physical);
         let worker_dashboard_store = Arc::clone(&dashboard_store);
         let query_dashboard = Arc::new(query_dashboard::QueryDashboard::default());
         let worker_query_dashboard = Arc::clone(&query_dashboard);
@@ -1425,6 +1537,17 @@ impl LiveAdapter {
                         // instead of dying silently.
                         while let Some(job) = job_rx.blocking_recv() {
                             let answer = match job {
+                                #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+                                HostJob::RunNativeWorkflowWidget { operation, .. } => {
+                                    match operation {
+                                        NativeWorkflowWidgetJob::Interactive { reply, .. } => {
+                                            let _ = reply.send(workflow_widget_ui::Outcome::Unavailable);
+                                        }
+                                        NativeWorkflowWidgetJob::Check(reply) => { let _ = reply.send(false); }
+                                        NativeWorkflowWidgetJob::Run(reply) => { let _ = reply.send(None); }
+                                    }
+                                    continue;
+                                }
                                 #[cfg(target_os = "linux")]
                                 HostJob::QueryRetention(_, _, reply) => {
                                     let _ = reply.send(Err(datazen_ui_api::native_query_retention::Error::Unavailable));
@@ -1716,7 +1839,18 @@ impl LiveAdapter {
                 let mut result_leases = live_result_write::Leases::default();
                 let mut retained = retained_redis::Sessions::default();
                 let mut recent = redis_recent::Recent::default();
+                #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+                let mut workflow_projection_proof: Option<(workflow_widget_ui::Ticket,
+                    QueuedSqlOwner, Arc<datazen_driver_sqlite::ProjectionMainProof>)> = None;
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
+                    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+                    if workflow_projection_proof.as_ref().is_some_and(|(_, owner, proof)| {
+                        !proof.still_current() || worker_session.lock().ok().and_then(|live|
+                            QueuedSqlAdmission::snapshot(&live)).as_ref() != Some(owner)
+                    }) {
+                        workflow_projection_proof = None;
+                        if let Ok(mut clear) = worker_workflow_widget_physical.lock() { *clear = None; }
+                    }
                     let current = live_result_write::attachment(&worker_session);
                     runtime.block_on(result_leases.prune(&worker_runtime, current.as_deref()));
                     let attached_generation = worker_session.lock().ok()
@@ -1725,6 +1859,96 @@ impl LiveAdapter {
                     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                     retained_time_read.prune(&worker_time_display, &worker_session);
                     let answer = match job {
+                        #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+                        HostJob::RunNativeWorkflowWidget { intent, owner, main_id, operation } => {
+                            let read_session = || {
+                                let live = worker_session.lock().ok()?;
+                                if QueuedSqlAdmission::snapshot(&live).as_ref() != Some(&owner)
+                                    || !live.read_only || live.database.as_deref() != Some("main")
+                                    || live.sqlite_backup_identity.as_ref() != Some(&main_id)
+                                { return None; }
+                                Some((live.driver.clone()?, live.handle.clone()?))
+                            };
+                            match operation {
+                                NativeWorkflowWidgetJob::Interactive { operation, ticket, reply } => {
+                                    use workflow_widget_ui::{Operation, Outcome};
+                                    let result = read_session().and_then(|(driver, handle)| {
+                                        if intent.ticket(owner.generation, &owner.handle_id, &owner.pool_id) != ticket {
+                                            return None;
+                                        }
+                                        let current = || read_session().is_some();
+                                        let definition_store = &worker_workflow_store;
+                                        let dashboard_store = &worker_dashboard_store;
+                                        let data = &worker_data_dir;
+                                        let connection = &owner.connection;
+                                        match operation {
+                                            Operation::Check => {
+                                                workflow_projection_proof = None;
+                                                *worker_workflow_widget_physical.lock().ok()? = None;
+                                                let physical = runtime.block_on(intent.preflight(data, dashboard_store, definition_store,
+                                                    connection, &driver, &handle, current))?;
+                                                let scoped = worker_session.lock().ok().and_then(|live| QueuedSqlAdmission::snapshot(&live))?;
+                                                if scoped != owner { return None; }
+                                                let physical = Arc::new(physical);
+                                                *worker_workflow_widget_physical.lock().ok()? = Some((ticket, physical.clone()));
+                                                workflow_projection_proof = Some((ticket, scoped, physical));
+                                                Some(Outcome::Qualified(ticket))
+                                            }
+                                            Operation::Run(proof) if proof == ticket => {
+                                                let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
+                                                if qualified != &ticket || !physical.still_current() { return None; }
+                                                let execution = runtime.block_on(intent.run(data, dashboard_store,
+                                                    definition_store, connection, &driver, &handle, physical, current))?;
+                                                let rows = intent.read(data, dashboard_store, definition_store,
+                                                    connection, execution, current)?;
+                                                physical.still_current().then_some(Outcome::Completed { execution: execution.to_string(), rows })
+                                            }
+                                            Operation::History(proof) if proof == ticket => {
+                                                let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
+                                                if qualified != &ticket || !physical.still_current() { return None; }
+                                                let list = intent.list(data, dashboard_store, definition_store, connection, current)?;
+                                                physical.still_current().then_some(Outcome::History(list.into_iter().map(|r| workflow_widget_ui::RunSummary {
+                                                    execution: r.execution.to_string(),
+                                                    completed_at_ms: r.completed_at_ms, row_count: r.row_count,
+                                                }).collect()))
+                                            }
+                                            Operation::Detail(proof, id) if proof == ticket => {
+                                                let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
+                                                if qualified != &ticket || !physical.still_current() { return None; }
+                                                let execution = uuid::Uuid::parse_str(&id).ok()?;
+                                                if execution.to_string() != id { return None; }
+                                                let rows = intent.read(data, dashboard_store, definition_store,
+                                                    connection, execution, current)?;
+                                                physical.still_current().then_some(Outcome::Detail { execution: id, rows })
+                                            }
+                                            _ => None,
+                                        }
+                                    }).unwrap_or(Outcome::Unavailable);
+                                    let _ = reply.send(result);
+                                }
+                                NativeWorkflowWidgetJob::Check(reply) => {
+                                    let qualified = read_session().and_then(|(driver, handle)| runtime.block_on(intent.preflight(
+                                        &worker_data_dir, &worker_dashboard_store, &worker_workflow_store,
+                                        &owner.connection, &driver, &handle, || read_session().is_some(),
+                                    ))).is_some();
+                                    let _ = reply.send(qualified);
+                                }
+                                NativeWorkflowWidgetJob::Run(reply) => {
+                                    let result = read_session().and_then(|(driver, handle)| {
+                                        let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
+                                        if &intent.ticket(owner.generation, &owner.handle_id, &owner.pool_id) != qualified {
+                                            return None;
+                                        }
+                                        runtime.block_on(intent.run(
+                                            &worker_data_dir, &worker_dashboard_store, &worker_workflow_store,
+                                            &owner.connection, &driver, &handle, physical, || read_session().is_some(),
+                                        ))
+                                    });
+                                    let _ = reply.send(result);
+                                }
+                            }
+                            continue;
+                        }
                         HostJob::EndEditorTransaction { tab, confirmation } => {
                             if let Some(request) = confirmation {
                                 let current = worker_session.lock().is_ok_and(|live| {
@@ -2702,6 +2926,12 @@ impl LiveAdapter {
             import_next_handle: std::sync::atomic::AtomicU64::new(1),
             dashboard_store,
             dashboard_widget_title: None,
+            #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+            workflow_widget_ui_pending: None,
+            #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+            workflow_widget_ui_qualified: None,
+            #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+            workflow_widget_physical,
             query_dashboard,
             profiles,
         }
@@ -5682,6 +5912,73 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn native_dashboard_workflow_widget_scope(&self, target: &workflow_widget_ui::Target)
+        -> Option<workflow_widget_ui::Ticket> {
+        let (owner, main_id) = self.native_workflow_widget_owner()?;
+        let anchor = self.startup_diagnostics.as_ref()?.profile.try_clone_current()?;
+        let intent = crate::dashboards::workflow_widget_history::RunIntent::prepare(
+            anchor, &self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
+            &target.board, &target.widget, &target.workflow, &main_id,
+        )?;
+        intent.admits_recipe(&self.data_dir, &self.dashboard_store, &self.workflow_edit_store, &owner.connection)?;
+        Some(intent.ticket(owner.generation, &owner.handle_id, &owner.pool_id))
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn native_dashboard_workflow_widget_qualified(&self, ticket: workflow_widget_ui::Ticket) -> bool {
+        self.workflow_widget_physical.lock().ok().and_then(|physical|
+            physical.as_ref().filter(|(bound, _)| *bound == ticket).map(|(_, proof)| Arc::clone(proof))
+        ).is_some_and(|proof| proof.still_current())
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn begin_native_dashboard_workflow_widget(&mut self, target: &workflow_widget_ui::Target,
+        operation: workflow_widget_ui::Operation) -> bool {
+        use workflow_widget_ui::Operation;
+        if self.workflow_widget_ui_pending.is_some() { return false; }
+        let Some(ticket) = self.native_dashboard_workflow_widget_scope(target) else { return false };
+        match &operation {
+            Operation::Check => { self.workflow_widget_ui_qualified = None; }
+            Operation::Run(proof) | Operation::History(proof) | Operation::Detail(proof, _)
+                if *proof == ticket && self.workflow_widget_ui_qualified == Some(ticket)
+                    && self.native_dashboard_workflow_widget_qualified(ticket) => {}
+            _ => return false,
+        }
+        let (reply, receive) = tokio::sync::oneshot::channel();
+        if self.queue_native_workflow_widget(&target.board, &target.widget, &target.workflow,
+            NativeWorkflowWidgetJob::Interactive { operation: operation.clone(), ticket, reply }).is_none()
+        {
+            return false;
+        }
+        self.workflow_widget_ui_pending = Some((target.clone(), operation, ticket, receive));
+        true
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn poll_native_dashboard_workflow_widget(&mut self)
+        -> Option<(workflow_widget_ui::Target, workflow_widget_ui::Operation, workflow_widget_ui::Outcome)> {
+        use workflow_widget_ui::Outcome;
+        let (target, operation, ticket, mut receive) = self.workflow_widget_ui_pending.take()?;
+        let mut result = match receive.try_recv() {
+            Ok(value) => value,
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
+                self.workflow_widget_ui_pending = Some((target, operation, ticket, receive));
+                return None;
+            }
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed) => Outcome::Unavailable,
+        };
+        let scoped = self.native_dashboard_workflow_widget_scope(&target) == Some(ticket)
+            && self.native_dashboard_workflow_widget_qualified(ticket);
+        if !scoped { result = Outcome::Unavailable; }
+        if matches!(&result, Outcome::Qualified(proof) if *proof == ticket) {
+            self.workflow_widget_ui_qualified = Some(ticket);
+        } else if !scoped {
+            self.workflow_widget_ui_qualified = None;
+        }
+        Some((target, operation, result))
+    }
+
     fn native_redis_lease_generation(&self, id: &str, open_generation: u32) -> Option<u32> {
         let live = self.session.lock().ok()?;
         (live.generation == open_generation && live.connection.as_deref() == Some(id)
@@ -9576,6 +9873,201 @@ mod tests {
             ],
             "the declaration is the basic preset, sorted"
         );
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    #[test]
+    fn explicit_workflow_widget_fifo_records_only_current_readonly_main() {
+        use crate::startup_diagnostics_consent::{DefaultProfile, ProfileAnchor};
+        use std::os::unix::fs::PermissionsExt;
+        let temporary = tempfile::tempdir().unwrap();
+        let base = temporary.path().canonicalize().unwrap();
+        let dir = base.join("datazen-native");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let database = dir.join("live.db");
+        create_sqlite_file(&database);
+        let before = std::fs::read(&database).unwrap();
+        let connections = dir.join("connections.json");
+        let mut config = sqlite_config("live", Some(database.to_string_lossy().into_owned()));
+        config.read_only = true;
+        save_connection(&connections, config);
+        std::fs::set_permissions(&connections, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let anchor = ProfileAnchor::capture(DefaultProfile {
+            connections: &connections, override_present: false,
+            xdg_data_home: Some(base.as_os_str()), home: None,
+        }).unwrap();
+        let widget = uuid::Uuid::new_v4().to_string();
+        let sibling = uuid::Uuid::new_v4().to_string();
+        let unsupported = uuid::Uuid::new_v4().to_string();
+        let date = "2026-01-01T00:00:00Z";
+        let path = dir.join("workflows.json");
+        let yaml = r#"id: wf
+name: Fixture
+description: ''
+connection: live
+database: main
+steps:
+  - type: query
+    id: step
+    sql: 'SELECT "id" FROM main."users" ORDER BY "id" ASC LIMIT 3'
+"#;
+        let unsupported_yaml = yaml.replacen("id: wf", "id: wf-unsupported", 1)
+            .replace("\"id\"", "\"missing\"");
+        let mut workflow = serde_json::json!([{"id":"wf","name":"Fixture","description":"",
+            "visibility":"user","definitionYaml":yaml,"createdAt":date,"updatedAt":date},
+            {"id":"wf-unsupported","name":"Unsupported","description":"",
+                "visibility":"user","definitionYaml":unsupported_yaml,"createdAt":date,"updatedAt":date}]);
+        std::fs::write(&path, serde_json::to_vec(&workflow).unwrap()).unwrap();
+        std::fs::write(dir.join("dashboards.json"), serde_json::to_vec(&serde_json::json!({
+            "dashboards":[{"id":"b","name":"Board","createdAt":date,"updatedAt":date,"layoutCols":12,
+                "layoutRowHeight":4,"enabled":true,"refreshPaused":false}],
+            "widgets":[{"id":widget,"dashboardId":"b","title":"Widget","workflowId":"wf","viewMode":"table",
+                "layoutX":0,"layoutY":0,"layoutW":6,"layoutH":4,"refreshMode":"manual","enabled":true,
+                "sortOrder":0,"createdAt":date,"updatedAt":date},
+                {"id":sibling,"dashboardId":"b","title":"Widget","workflowId":"wf","viewMode":"table",
+                "layoutX":6,"layoutY":0,"layoutW":6,"layoutH":4,"refreshMode":"manual","enabled":true,
+                "sortOrder":1,"createdAt":date,"updatedAt":date},
+                {"id":unsupported,"dashboardId":"b","title":"Unsupported","workflowId":"wf-unsupported","viewMode":"table",
+                "layoutX":0,"layoutY":4,"layoutW":6,"layoutH":4,"refreshMode":"manual","enabled":true,
+                "sortOrder":2,"createdAt":date,"updatedAt":date}]
+        })).unwrap()).unwrap();
+        let mut adapter = LiveAdapter::with_file_repository(
+            Arc::new(FileConnectionRepository::open(&connections).unwrap()), &dir,
+        ).with_startup_diagnostics(anchor);
+        assert!(adapter.request_native_workflow_widget_run("b", &widget, "wf").is_none());
+        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 1, id: "live".into() }));
+        poll_open(&mut adapter).expect("read-only SQLite opens");
+        assert!(adapter.request_native_workflow_widget_run("wrong", &widget, "wf").is_none());
+        assert!(adapter.request_native_workflow_widget_capability("wrong", &widget, "wf").is_none());
+        for (target, workflow_id, qualified) in [
+            (&widget, "wf", true), (&unsupported, "wf-unsupported", false),
+        ] {
+            let mut capability = adapter.request_native_workflow_widget_capability("b", target, workflow_id)
+                .expect("admitted saved recipe");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            loop {
+                match capability.try_recv() {
+                    Ok(value) => { assert_eq!(value, qualified); break; }
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) if std::time::Instant::now() < deadline =>
+                        std::thread::sleep(std::time::Duration::from_millis(10)),
+                    Err(error) => panic!("unexpected metadata qualification: {error}"),
+                }
+            }
+        }
+        assert_eq!(std::fs::read(&database).unwrap(), before);
+        assert!(!std::fs::read_dir(&dir).unwrap().flatten().any(|entry|
+            entry.file_name().to_string_lossy().starts_with("workflow-widget-run-v2-")));
+        use workflow_widget_ui::{Operation, Outcome, Target};
+        fn delivered(adapter: &mut LiveAdapter, target: &Target, operation: Operation) -> Outcome {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            loop {
+                if let Some((origin, action, result)) = adapter.poll_native_dashboard_workflow_widget() {
+                    assert_eq!(&origin, target);
+                    assert_eq!(action, operation);
+                    return result;
+                }
+                assert!(std::time::Instant::now() < deadline, "Dashboard UI mailbox timed out");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        let target = Target { board: "b".into(), widget: widget.clone(), workflow: "wf".into() };
+        let expected_scope = adapter.native_dashboard_workflow_widget_scope(&target).unwrap();
+        assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(expected_scope)));
+        assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::Check));
+        let Outcome::Qualified(ticket) = delivered(&mut adapter, &target, Operation::Check)
+            else { panic!("explicit metadata Check should qualify this real SQLite table") };
+        assert_eq!(ticket, expected_scope);
+        assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket)));
+        assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket)));
+        let Outcome::Completed { execution, rows } = delivered(&mut adapter, &target, Operation::Run(ticket))
+            else { panic!("explicit Run should publish and return rows") };
+        assert_eq!(rows, [0, 1, 2]);
+        assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::History(ticket)));
+        let Outcome::History(index) = delivered(&mut adapter, &target, Operation::History(ticket))
+            else { panic!("history must reopen real saved records") };
+        assert_eq!(index.len(), 1);
+        assert_eq!(index[0].execution, execution);
+        let detail = Operation::Detail(ticket, execution.clone());
+        assert!(adapter.begin_native_dashboard_workflow_widget(&target, detail.clone()));
+        assert_eq!(delivered(&mut adapter, &target, detail),
+            Outcome::Detail { execution: execution.clone(), rows: vec![0, 1, 2] });
+        let execution = uuid::Uuid::parse_str(&execution).unwrap();
+        let event = std::fs::read_dir(&dir).unwrap().flatten().find(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("workflow-widget-run-v2-") && name.ends_with(&format!("-{execution}.json"))
+        }).expect("actual ledger event").path();
+        let record: serde_json::Value = serde_json::from_slice(&std::fs::read(event).unwrap()).unwrap();
+        assert_eq!(record["integer_rows"], serde_json::json!([0,1,2]));
+        assert_eq!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution), Some(vec![0,1,2]));
+        let history = adapter.list_native_workflow_widget_terminals("b", &widget, "wf").unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].execution, execution);
+        assert_eq!(history[0].row_count, 3);
+        assert!(adapter.list_native_workflow_widget_terminals("b", &sibling, "wf").unwrap().is_empty());
+        assert!(adapter.read_native_workflow_widget_terminal("wrong", &widget, "wf", execution).is_none());
+        assert!(adapter.read_native_workflow_widget_terminal("b", &sibling, "wf", execution).is_none());
+        assert!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", uuid::Uuid::new_v4()).is_none());
+        assert_eq!(std::fs::read(&database).unwrap(), before);
+        // Reopen from the actual stores and session, not a cached receipt.
+        drop(adapter);
+        let anchor = ProfileAnchor::capture(DefaultProfile {
+            connections: &connections, override_present: false,
+            xdg_data_home: Some(base.as_os_str()), home: None,
+        }).unwrap();
+        let mut adapter = LiveAdapter::with_file_repository(
+            Arc::new(FileConnectionRepository::open(&connections).unwrap()), &dir,
+        ).with_startup_diagnostics(anchor);
+        assert!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution).is_none());
+        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 2, id: "live".into() }));
+        poll_open(&mut adapter).expect("same read-only SQLite store reopens");
+        assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket)));
+        assert_eq!(adapter.list_native_workflow_widget_terminals("b", &widget, "wf")
+            .unwrap().first().unwrap().execution, execution);
+        assert_eq!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution), Some(vec![0,1,2]));
+        // A valid UI Check must not authorize a later Run when the physical
+        // file was substituted while the profile/session IDs remained stable.
+        assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::Check));
+        let Outcome::Qualified(ticket2) = delivered(&mut adapter, &target, Operation::Check)
+            else { panic!("original file should qualify before substitution") };
+        let parked = dir.join("parked-fixture.db");
+        std::fs::rename(&database, &parked).unwrap();
+        create_sqlite_file(&database);
+        assert!(!adapter.native_dashboard_workflow_widget_qualified(ticket2));
+        assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket2)));
+        assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::History(ticket2)));
+        assert!(!adapter.begin_native_dashboard_workflow_widget(&target,
+            Operation::Detail(ticket2, execution.to_string())));
+        assert_eq!(std::fs::read(&parked).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().flatten().filter(|entry|
+            entry.file_name().to_string_lossy().starts_with("workflow-widget-run-v2-")).count(), 1);
+        std::fs::rename(&database, dir.join("substitute-fixture.db")).unwrap();
+        std::fs::rename(&parked, &database).unwrap();
+        workflow[0]["definitionYaml"] = format!("{yaml}\n").into();
+        std::fs::write(path, serde_json::to_vec(&workflow).unwrap()).unwrap();
+        assert!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution).is_none());
+        assert!(adapter.request_native_workflow_widget_run("b", &widget, "wf").is_none());
+        // Restore the original definition but replace the SQLite file
+        // behind the same saved path. A new session must not inherit the result.
+        drop(adapter);
+        workflow[0]["definitionYaml"] = yaml.into();
+        std::fs::write(dir.join("workflows.json"), serde_json::to_vec(&workflow).unwrap()).unwrap();
+        std::fs::rename(&database, dir.join("original.db")).unwrap();
+        create_sqlite_file(&database);
+        let anchor = ProfileAnchor::capture(DefaultProfile {
+            connections: &connections, override_present: false,
+            xdg_data_home: Some(base.as_os_str()), home: None,
+        }).unwrap();
+        let mut adapter = LiveAdapter::with_file_repository(
+            Arc::new(FileConnectionRepository::open(&connections).unwrap()), &dir,
+        ).with_startup_diagnostics(anchor);
+        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 3, id: "live".into() }));
+        poll_open(&mut adapter).expect("same path now opens a different SQLite file");
+        assert!(adapter.list_native_workflow_widget_terminals("b", &widget, "wf").unwrap().is_empty());
+        assert!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution).is_none());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().flatten().filter(|entry|
+            entry.file_name().to_string_lossy().starts_with("workflow-widget-run-v2-")).count(), 1);
     }
 
     #[test]
