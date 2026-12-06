@@ -4350,6 +4350,9 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// The host binary accepts --mcp-server for its public capability resource.
+    fn supports_native_mcp_stdio(&self) -> bool { false }
+
     /// The real encrypted model profile store exposed from native Settings.
     fn supports_native_ai_profiles(&self) -> bool {
         false
