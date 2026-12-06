@@ -529,7 +529,9 @@ impl AppState {
 
 }
 
-pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub(in crate::views) fn page(
+    state: &AppState, theme: tok::Theme, dark: bool, body_overlays: &mut Vec<El>,
+) -> El {
     let k = kit(dark);
     let mut page = col().key("dashboards-page").w_full().grow(1.0).min_h(0.0).fill(k.c.page);
     let boards = match state.desktop.list_native_dashboard_boards() {
@@ -637,7 +639,7 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
         );
     }
     let page = page.child(report);
-    let overlay = state.native_dashboard_selection.expanded.as_ref().and_then(|expansion| {
+    let expanded = state.native_dashboard_selection.expanded.as_ref().and_then(|expansion| {
         match expansion {
             Expansion::Legacy(chart) => {
                 if !chart.has_current_bars(state) { return None; }
@@ -660,8 +662,13 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     });
     let history = super::native_query_history::overlay(state, &readback.board.id, &readback.widgets, k);
     let edit = super::native_widget_edit::overlay(state, &readback.board.id, dark, k);
-    let workflow_history = super::native_workflow_widget::overlay(state,&readback.board.id,&readback.widgets,dark,k);
-    page.children(overlay).children(history).children(edit).children(workflow_history)
+    // The same selected readback authorizes Expand; just place the resulting
+    // modal in the Dashboard body layer. Drawers still belong to this page.
+    body_overlays.extend(expanded);
+    let workflow_history = super::native_workflow_widget::overlay(
+        state, &readback.board.id, &readback.widgets, dark, k, body_overlays,
+    );
+    page.children(history).children(edit).children(workflow_history)
 }
 
 fn expanded_chart(state: &AppState, chart: &ExpandedChart, title: &str, theme: tok::Theme, k: &Kit) -> El {

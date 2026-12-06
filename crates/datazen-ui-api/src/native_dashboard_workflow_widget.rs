@@ -50,3 +50,35 @@ pub enum Outcome {
     History(Vec<RunSummary>),
     Detail { execution: String, table: ProjectionTable },
 }
+
+/// A view choice changes no recipe, execution authority, or stored result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectionDisplay {
+    Table,
+    Chart,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectionPresentation {
+    pub display: ProjectionDisplay,
+    /// None is the zero-based row index, not a fabricated database field.
+    pub x_axis: Option<String>,
+    pub y_axes: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectionPresentationRevision(Option<String>);
+impl ProjectionPresentationRevision {
+    #[doc(hidden)]
+    pub fn from_host_id(value: Option<String>) -> Self { Self(value) }
+}
+
+/// Qualified readback. No preferences yet means use the typed projection
+/// defaults. None at the API entry means unavailable, not defaults.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectionPresentationSnapshot {
+    pub revision: ProjectionPresentationRevision,
+    pub choices: Option<ProjectionPresentation>,
+}

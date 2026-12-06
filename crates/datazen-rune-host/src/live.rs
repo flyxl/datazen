@@ -6032,6 +6032,44 @@ impl DesktopAdapter for LiveAdapter {
         Some((target, operation, result))
     }
 
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn read_native_dashboard_projection_presentation(&self,target:&workflow_widget_ui::Target,
+        ticket:workflow_widget_ui::Ticket) -> Option<workflow_widget_ui::ProjectionPresentationSnapshot> {
+        use workflow_widget_ui::{ProjectionPresentationRevision,ProjectionPresentationSnapshot};
+        let current=|| self.workflow_widget_ui_qualified==Some(ticket)
+            && self.native_dashboard_workflow_widget_qualified(ticket)
+            && self.native_dashboard_workflow_widget_scope(target)==Some(ticket);
+        if !current() { return None; }
+        let (lease,choices)=self.dashboard_store.prepare_pending_presentation(&target.board,&target.widget,&target.workflow).ok()?;
+        current().then(|| ProjectionPresentationSnapshot {
+            revision:ProjectionPresentationRevision::from_host_id(lease.presentation_revision),choices,
+        })
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn save_native_dashboard_projection_presentation(&mut self,target:&workflow_widget_ui::Target,
+        ticket:workflow_widget_ui::Ticket,expected:workflow_widget_ui::ProjectionPresentationRevision,
+        choices:workflow_widget_ui::ProjectionPresentation)
+        ->Result<workflow_widget_ui::ProjectionPresentationSnapshot,datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::Error;
+        use workflow_widget_ui::ProjectionPresentationRevision;
+        if self.workflow_widget_ui_qualified!=Some(ticket) || self.workflow_widget_ui_pending.is_some()
+            || !self.native_dashboard_workflow_widget_qualified(ticket)
+            || self.native_dashboard_workflow_widget_scope(target)!=Some(ticket) { return Err(Error::Stale); }
+        let owner=self.native_workflow_widget_owner().ok_or(Error::Stale)?;
+        let anchor=&self.startup_diagnostics.as_ref().ok_or(Error::Stale)?.profile;
+        let profile=anchor.workflow_projection_store_revision().ok_or(Error::Stale)?;
+        let (lease,_)=self.dashboard_store.prepare_pending_presentation(&target.board,&target.widget,&target.workflow)?;
+        if ProjectionPresentationRevision::from_host_id(lease.presentation_revision.clone())!=expected
+            || self.native_dashboard_workflow_widget_scope(target)!=Some(ticket) {return Err(Error::Stale);}
+        self.dashboard_store.commit_pending_presentation(lease,choices,|| {
+            self.native_workflow_widget_owner().as_ref()==Some(&owner)
+                && anchor.workflow_projection_store_revision()==Some(profile)
+                && self.native_dashboard_workflow_widget_qualified(ticket)
+        })?;
+        self.read_native_dashboard_projection_presentation(target,ticket).ok_or(Error::Stale)
+    }
+
     fn native_redis_lease_generation(&self, id: &str, open_generation: u32) -> Option<u32> {
         let live = self.session.lock().ok()?;
         (live.generation == open_generation && live.connection.as_deref() == Some(id)

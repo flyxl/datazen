@@ -4253,6 +4253,18 @@ pub trait DesktopAdapter {
         -> Option<(native_dashboard_workflow_widget::Target, native_dashboard_workflow_widget::Operation,
             native_dashboard_workflow_widget::Outcome)> { None }
 
+    fn read_native_dashboard_projection_presentation(&self, _target: &native_dashboard_workflow_widget::Target,
+        _ticket: native_dashboard_workflow_widget::Ticket)
+        -> Option<native_dashboard_workflow_widget::ProjectionPresentationSnapshot> { None }
+
+    fn save_native_dashboard_projection_presentation(&mut self, _target: &native_dashboard_workflow_widget::Target,
+        _ticket: native_dashboard_workflow_widget::Ticket,
+        _expected: native_dashboard_workflow_widget::ProjectionPresentationRevision,
+        _choices: native_dashboard_workflow_widget::ProjectionPresentation)
+        -> Result<native_dashboard_workflow_widget::ProjectionPresentationSnapshot,native_dashboard_widget_edit::Error> {
+        Err(native_dashboard_widget_edit::Error::Unsupported)
+    }
+
     fn supports_native_dashboard_widget_title_edit(&self) -> bool {
         false
     }

@@ -1,7 +1,7 @@
 //! Named integer projection presentation. No run/lease/selection controls.
 use datazen_ui_api::{
     dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable},
-    native_dashboard_workflow_widget::ProjectionTable,
+    native_dashboard_workflow_widget::{ProjectionDisplay,ProjectionPresentation,ProjectionTable},
     ChartConfig, ChartType, NativeDashboardQueryChart,
 };
 use rune::{col, row, text, El};
@@ -65,47 +65,77 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
         .child(col().key(viewport).w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll_xy().child(grid))
 }
 
-fn chart_model(table: &ProjectionTable) -> Option<NativeDashboardQueryChart> {
-    // Preserve exact primary keys as categorical labels, avoiding a lossy
-    // i64→f64 conversion. Series with any non-representable number are not
-    // auto-rounded (the typed table still displays the exact value).
-    if !valid(table)
-        || table.series.iter().flat_map(|s| s.values.iter().flatten())
-            .any(|&v| ((v as f64) as i128) != i128::from(v))
-    {
+pub(super) fn fields(table:&ProjectionTable)->Vec<String> {
+    std::iter::once(table.column.clone()).chain(table.series.iter().map(|s|s.column.clone())).collect()
+}
+
+pub(super) fn defaults(table:&ProjectionTable)->ProjectionPresentation {
+    ProjectionPresentation {
+        display:ProjectionDisplay::Table,
+        x_axis:(!table.series.is_empty()).then(||table.column.clone()),
+        y_axes:if table.series.is_empty() {vec![table.column.clone()]}
+            else {table.series.iter().map(|s|s.column.clone()).collect()},
+    }
+}
+
+fn configured_model(table: &ProjectionTable, choice:&ProjectionPresentation) -> Option<NativeDashboardQueryChart> {
+    let fields=fields(table);
+    if choice.y_axes.is_empty() ||
+        !table.series.iter().all(|s| s.values.len()==table.rows.len()) ||
+        choice.x_axis.as_ref().is_some_and(|name| !fields.contains(name)) ||
+        !choice.y_axes.iter().all(|name| fields.contains(name)) {
         return None;
     }
-    let column = |name: &str, data_type: &str, nullable| NativeWorkflowDashboardColumn {
-        name: name.to_owned(), data_type: data_type.into(), nullable,
+    let cell=|row:usize,column:&str| {
+        if column==table.column {Some(table.rows[row])}
+        else {table.series.iter().find(|s| s.column==column).and_then(|s|s.values[row])}
     };
-    let columns = std::iter::once(column(&table.column, "TEXT", false))
-        .chain(table.series.iter().map(|s| column(&s.column, "INTEGER", true))).collect();
-    let rows = table.rows.iter().enumerate().map(|(i,id)| {
-        std::iter::once(serde_json::Value::String(id.to_string()))
-            .chain(table.series.iter().map(|s| s.values[i].map_or(serde_json::Value::Null, Into::into)))
-            .collect()
-    }).collect();
+    // Use an internal abscissa key so X and Y may both use the primary
+    // key (or any other selected field) without overwriting actual values.
+    let mut x_key=String::from("__projection_x");
+    while fields.contains(&x_key) {x_key.push('_');}
+    let column=|name:&str, data_type:&str, nullable| NativeWorkflowDashboardColumn {
+        name:name.to_owned(),data_type:data_type.into(),nullable,
+    };
+    let columns=std::iter::once(column(&x_key,"TEXT",false))
+        .chain(choice.y_axes.iter().map(|name|column(name,"INTEGER",true))).collect();
+    let rows=(0..table.rows.len()).map(|row| {
+        let x=match choice.x_axis.as_deref() {
+            Some(name)=>cell(row,name).map_or_else(||"NULL".to_owned(),|v|v.to_string()),
+            None=>row.to_string(),
+        };
+        let mut values=vec![serde_json::Value::String(x)];
+        for name in &choice.y_axes {
+            let value=cell(row,name);
+            if value.is_some_and(|v|((v as f64) as i128)!=i128::from(v)) {return None;}
+            values.push(value.map_or(serde_json::Value::Null,Into::into));
+        }
+        Some(values)
+    }).collect::<Option<Vec<_>>>()?;
     Some(NativeDashboardQueryChart {
-        config: ChartConfig {
-            chart_type: ChartType::Bar,
-            x_axis: Some(table.column.clone()),
-            y_axes: table.series.iter().map(|s| s.column.clone()).collect(),
-            ..ChartConfig::default()
+        config:ChartConfig {
+            chart_type:ChartType::Bar, x_axis:Some(x_key),
+            y_axes:choice.y_axes.clone(), ..ChartConfig::default()
         },
-        table: NativeWorkflowDashboardTable {columns, rows, truncated:false},
+        table:NativeWorkflowDashboardTable {columns,rows,truncated:false},
         config_revision:None,
     })
 }
 
-pub(super) fn chart(table: &ProjectionTable, key: String, dark: bool, k: &Kit) -> El {
-    let container = col().key(key).w_full().min_h(0.0).grow(1.0);
-    let Some(model) = chart_model(table) else {
+#[cfg(test)]
+fn chart_model(table:&ProjectionTable)->Option<NativeDashboardQueryChart> {
+    configured_model(table,&defaults(table))
+}
+
+pub(super) fn chart(table: &ProjectionTable, key: String, choice:&ProjectionPresentation, dark: bool, k: &Kit) -> El {
+    let container=col().key(key).w_full().min_h(0.0).min_w(0.0).grow(1.0);
+    let Some(model)=configured_model(table,choice) else {
         return container.child(text(t("dashboard.projectionSeriesChartUnavailable"))
             .role("status").color(k.c.text_muted));
     };
-    let labels = row().key("projection-series-axes").role("status").w_full()
-        .child(text(format!("X: {}  ·  Y: {}", table.column, model.config.y_axes.join(", ")))
-            .font(k.ty.text_xsmall).color(k.c.text_muted).selectable(true).truncate());
+    let labels=row().key("projection-series-axes").role("status").w_full()
+        .child(text(format!("X: {}  ·  Y: {}", choice.x_axis.as_deref().unwrap_or_else(||t("chart.autoIndex")),
+            model.config.y_axes.join(", "))).font(k.ty.text_xsmall).color(k.c.text_muted).selectable(true).truncate());
     container.child(labels).child(super::query_result_chart::mount_retained(&model,dark,None))
 }
 
@@ -120,11 +150,19 @@ mod tests {
             series:vec![ProjectionNumericSeries {column:"amount".into(),values:vec![None,Some(-4)]},
                 ProjectionNumericSeries {column:"fee".into(),values:vec![Some(0),Some(12)]}] };
         let chart=chart_model(&projection).unwrap();
-        assert_eq!(chart.config.x_axis.as_deref(),Some("id"));
+        assert_eq!(chart.config.x_axis.as_deref(),Some("__projection_x"));
         assert_eq!(chart.config.y_axes,vec!["amount","fee"]);
         assert_eq!(chart.table.rows[0],vec![serde_json::json!("2"),serde_json::Value::Null,serde_json::json!(0)]);
         assert_eq!(chart.table.rows[1][0],serde_json::json!(i64::MAX.to_string()));
         assert_eq!(chart.table.rows[1][1],serde_json::json!(-4));
+        let mut choice=defaults(&projection);
+        choice.x_axis=None;
+        choice.y_axes=vec!["amount".into(),"fee".into()];
+        assert_eq!(configured_model(&projection,&choice).unwrap().table.rows[1][0],serde_json::json!("1"));
+        choice.x_axis=Some("id".into());
+        choice.y_axes=vec!["id".into(),"fee".into()];
+        assert_eq!(configured_model(&projection,&choice).unwrap().table.rows[0],
+            vec![serde_json::json!("2"),serde_json::json!(2),serde_json::json!(0)]);
         projection.series[0].values[0]=Some(i64::MAX);
         assert!(chart_model(&projection).is_none(),"do not round actual values onto chart");
         projection.series[0].values.pop();
