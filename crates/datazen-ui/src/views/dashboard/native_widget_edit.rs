@@ -397,8 +397,8 @@ fn create_overlay(state: &AppState, board: &str, draft: &CreateDraft, dark: bool
             let key=format!("dashboard-report-source-{id}");
             let activate=move |s:&mut AppState,_:&mut Tx| {
                 let e=&mut s.native_dashboard_selection.widget_edit;
-                if e.serial==serial && let Some(d)=e.creation.as_mut() {
-                    d.selected=Some(id.clone());
+                if e.serial==serial {
+                    if let Some(d)=e.creation.as_mut() { d.selected=Some(id.clone()); }
                 }
             };
             let label=format!("{} ({})",choice.name,choice.id);
