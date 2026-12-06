@@ -6,7 +6,7 @@ use std::ops::{Deref, DerefMut};
 use datazen_ui_api::{
     native_kv::{
         KvChange, KvCollectionEdit, KvDetail, KvFolderChild, KvFolderPage, KvKey, KvOverview, KvRead,
-        KvReadKind, KvReply, KvTool, NativeKvDriver, RedisKeyType, KV_EDIT_MAX_BYTES,
+        KvPubSubAction, KvReadKind, KvReply, KvTool, NativeKvDriver, RedisKeyType, KV_EDIT_MAX_BYTES,
         KV_TTL_MAX_SECONDS,
     },
     AdapterJob,
@@ -155,6 +155,7 @@ struct DatabasePicker {
 
 struct DatabaseTab {
     database: u32,
+    incarnation: u64,
     id: String,
 }
 
@@ -451,6 +452,14 @@ impl KvWorkbench {
         ))
     }
 
+    fn pubsub_pane(&self) -> Option<(u32, u64)> {
+        if self.overview_visible || self.tools.section != tools::Section::PubSub || !self.tools.open {
+            return None;
+        }
+        let db = self.pane.db_index?;
+        self.database_tabs.iter().find(|tab| tab.database == db).map(|tab| (db, tab.incarnation))
+    }
+
     fn database_tool_route(&self) -> Option<DatabaseToolRoute> {
         if self.overview_visible || !self.tools.open {
             return None;
@@ -509,6 +518,7 @@ impl KvWorkbench {
             self.tab_sequence += 1;
             self.database_tabs.push(DatabaseTab {
                 database: db,
+                incarnation: self.tab_sequence,
                 id: format!("kv-{}-{}", self.session_generation, self.tab_sequence),
             });
         }
@@ -803,9 +813,13 @@ impl KvWorkbench {
             self.receive_list_page(request, result);
             return None;
         }
-        if self.pubsub.pending_id() == Some(request.request_id) {
-            let route = self.database_tool_route();
-            self.pubsub.receive(&request, route.as_ref(), result);
+        if let KvReadKind::PubSubGroups { pane, action } = &request.kind {
+            if matches!(action, KvPubSubAction::Close) {
+                if let Err(error) = result { self.edit_notice = Some(error); }
+            } else {
+                let owner = self.pubsub_pane();
+                self.pubsub.receive(&request, *pane, owner, result);
+            }
             return None;
         }
         if matches!(request.kind, KvReadKind::StreamGroups { .. }) {
@@ -942,7 +956,6 @@ impl KvWorkbench {
                             | KvTool::DeleteMarked { .. }
                             | KvTool::Import { .. }
                     );
-                self.pubsub.manual_reply(&op, &result);
                 if let Some(count) = match &op {
                     KvTool::Console(_) => Some(1),
                     KvTool::ConsoleBatch(commands) => Some(commands.len()),
@@ -1147,9 +1160,20 @@ impl AppState {
                 }
             }
             PanelTabAction::Close(id) => {
-                if let Some(request) = vm.close_database_tab(&id) {
-                    self.dispatch_kv(request);
-                }
+                let closed = vm.database_tabs.iter().find(|tab| tab.id == id)
+                    .map(|tab| (tab.database, tab.incarnation));
+                let next = vm.close_database_tab(&id);
+                let cleanup = closed.and_then(|(db, pane)| {
+                    (!vm.database_tabs.iter().any(|tab| tab.id == id) && vm.pubsub.opened(db, pane))
+                        .then(|| {
+                            vm.pubsub.forget(db, pane);
+                            let mut request = vm.request(KvReadKind::PubSubGroups { pane, action: KvPubSubAction::Close });
+                            request.db_index = Some(db);
+                            request
+                        })
+                });
+                if let Some(request) = cleanup { self.dispatch_kv(request); }
+                if let Some(request) = next { self.dispatch_kv(request); }
             }
             PanelTabAction::ContextMenu(_) => {}
         }
@@ -1244,6 +1268,17 @@ impl AppState {
         }
     }
 
+    fn kv_pubsub(&mut self, action: KvPubSubAction) {
+        if self.connect_loading.is_some() { return; }
+        let Some(vm) = &mut self.native_kv else { return; };
+        let Some((db, pane)) = vm.pubsub_pane() else { return; };
+        if vm.pubsub.operation_pending() { return; }
+        let mut request = vm.request(KvReadKind::PubSubGroups { pane, action });
+        request.db_index = Some(db);
+        vm.pubsub.start(request.clone(), (db, pane));
+        self.dispatch_kv(request);
+    }
+
     fn kv_tool(&mut self, tool: KvTool) {
         let Some(vm) = &mut self.native_kv else {
             return;
@@ -1253,12 +1288,6 @@ impl AppState {
             || self.connect_loading.is_some()
         {
             return;
-        }
-        if matches!(tool, KvTool::Messages) && vm.pubsub.pending_id().is_some() {
-            return;
-        }
-        if matches!(tool, KvTool::Unsubscribe) {
-            vm.pubsub.pause();
         }
         if let KvTool::Console(command) = &tool {
             vm.tools.record_console(command);

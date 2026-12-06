@@ -26,6 +26,8 @@ mod overview_big_keys;
 mod slowlog;
 #[path = "native_kv_stream_groups.rs"]
 mod stream_groups;
+#[path = "native_kv_pubsub_groups.rs"]
+mod pubsub_groups;
 #[path = "native_kv_tools.rs"]
 mod tools;
 
@@ -36,7 +38,7 @@ pub(super) struct KvSessionState {
     pub cluster: bool,
     pub(super) typed_create_standalone: bool,
     pub monitor: Option<String>,
-    pub subscription: Option<String>,
+    pub(super) pubsub_groups: pubsub_groups::Groups,
     pub(super) search: Option<super::native_kv_string_search::LegacySearch>,
     pub(super) string_search_standalone: bool,
     pub(super) string_search: super::native_kv_string_search::Gate,
@@ -183,9 +185,7 @@ pub(super) async fn pause_for_retention(live: &mut LiveSession) -> bool {
     if let Some(search) = state.search.take() {
         ok &= call(driver.as_ref(), handle, "scan_abort", json!({"taskId":search.into_task()})).await.is_ok();
     }
-    if let Some(id) = state.subscription.take() {
-        ok &= call(driver.as_ref(), handle, "pubsub_unsubscribe", json!({"subscriptionId":id})).await.is_ok();
-    }
+    ok &= state.pubsub_groups.stop_all(driver.as_ref(), handle).await;
     if let Some(id) = state.monitor.take() {
         ok &= call(driver.as_ref(), handle, "monitor_stop", json!({"monitorId":id})).await.is_ok();
     }
@@ -434,15 +434,10 @@ pub(super) async fn read(
             drop(session);
             stream_groups::decode(result.map_err(stream_groups::read_error)?.data).map(KvReply::StreamGroups)
         }
-        KvReadKind::PubSubMessages => {
-            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
-            if session.connection.as_deref() != Some(request.connection_id.as_str())
-                || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
-            {
-                return Err("This Redis session is no longer active.".into());
-            }
-            let subscription = session.kv_state.subscription.as_deref().ok_or("Subscribe first.")?;
-            tools::pubsub_snapshot(&request.connection_id, subscription).map(KvReply::PubSubMessages)
+        KvReadKind::PubSubGroups { pane, action } => {
+            pubsub_groups::run(live, request, &handle, driver.as_ref(), db, *pane, action)
+                .await
+                .map(KvReply::PubSubGroups)
         }
         KvReadKind::OverviewBigKeys(seed) => {
             if cluster || request.db_index.is_none() {
@@ -509,7 +504,6 @@ pub(super) async fn read(
             db,
             writable,
             cluster,
-            &request.connection_id,
             op,
         )
         .await

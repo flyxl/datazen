@@ -813,7 +813,7 @@ pub(super) async fn dispatch(
                 .ok_or_else(|| {
                     DriverError::InvalidConfig("command input requires 'subscriptionId'".into())
                 })?;
-            crate::ops::pubsub::unsubscribe(sub_id)
+            crate::ops::pubsub::unsubscribe(&handle.pool_id, sub_id)
                 .await
                 .map_err(DriverError::QueryFailed)?;
             Ok(ok())

@@ -1,211 +1,100 @@
-//! One bounded host snapshot at a time, only while the subscribed pane is foreground.
-use super::{AppState, DatabaseToolRoute, KvRead, KvReadKind, KvReply, KvTool, TextEdit};
-use datazen_ui_api::native_kv::{KvPubSubMessage, KvPubSubSnapshot};
+//! Foreground snapshots are always attributed to the exact local pane incarnation.
+use super::{AppState, KvPubSubAction, KvRead, KvReadKind, KvReply, TextEdit};
+use datazen_ui_api::native_kv::{KvPubSubGroup, KvPubSubMessage};
 use rune::Tx;
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
+
+type Pane = (u32, u64);
 
 #[derive(Default)]
 pub(super) struct Live {
-    pub(super) subscribed: bool,
     pub(super) rows: Vec<KvPubSubMessage>,
+    pub(super) groups: Vec<KvPubSubGroup>,
     pub(super) filter: TextEdit,
     pub(super) error: Option<String>,
+    owner: Option<Pane>,
+    opened: BTreeSet<Pane>,
     high_water: u64,
     cleared_through: u64,
-    paused: bool,
+    pending: Option<KvRead>,
     due: Option<f64>,
-    // Keep the transport slot through navigation until it really completes.
-    pending: Option<(KvRead, Option<DatabaseToolRoute>)>,
 }
 
 impl Live {
-    pub(super) fn pending_id(&self) -> Option<u64> {
-        self.pending.as_ref().map(|(r, _)| r.request_id)
+    pub(super) fn opened(&self, db: u32, pane: u64) -> bool { self.opened.contains(&(db, pane)) }
+    pub(super) fn forget(&mut self, db: u32, pane: u64) {
+        self.opened.remove(&(db, pane));
+        if self.owner == Some((db, pane)) { self.show(None); }
     }
-
-    pub(super) fn pause(&mut self) {
-        self.paused = true;
-        self.hide();
+    pub(super) fn operation_pending(&self) -> bool {
+        self.pending.as_ref().is_some_and(|r| !matches!(&r.kind,
+            KvReadKind::PubSubGroups { action: KvPubSubAction::Read, .. }))
     }
-
-    fn hide(&mut self) {
-        self.due = None;
-        if let Some((_, owner)) = &mut self.pending {
-            *owner = None;
+    pub(super) fn show(&mut self, owner: Option<Pane>) {
+        if self.owner != owner {
+            self.owner = owner;
+            self.groups.clear();
+            self.rows.clear();
+            self.filter = TextEdit::default();
+            self.error = None;
+            self.high_water = 0;
+            self.cleared_through = 0;
+            self.due = owner.filter(|pane| self.opened.contains(pane)).map(|_| 0.0);
         }
     }
-
-    pub(super) fn manual_reply(&mut self, op: &KvTool, result: &Result<KvReply, String>) {
-        match (op, result) {
-            (KvTool::Subscribe { .. }, Ok(KvReply::Tool(_))) => {
-                self.subscribed = true;
-                self.paused = false;
-                self.reset_rows();
-                self.due = None;
-            }
-            (KvTool::Unsubscribe, Ok(KvReply::Tool(_))) => {
-                self.subscribed = false;
-                self.reset_rows();
-                self.pause();
-            }
-            _ => {}
-        }
+    pub(super) fn start(&mut self, request: KvRead, pane: Pane) {
+        self.show(Some(pane));
+        self.opened.insert(pane);
+        // An explicit FIFO operation supersedes a pending read visually.
+        self.pending = Some(request);
+        self.error = None;
     }
-
-    /// Clear only the local transcript. The host subscription and its bounded
-    /// snapshot are untouched; a delayed replay cannot resurrect cleared rows.
     pub(super) fn clear(&mut self) {
         self.cleared_through = self.high_water;
         self.rows.clear();
     }
-
-    pub(super) fn request_refresh(&mut self) {
-        if self.subscribed {
-            self.paused = false;
-            self.error = None;
-            self.due = Some(0.0);
-        }
-    }
-
-    fn reset_rows(&mut self) {
-        self.rows.clear();
-        self.error = None;
-        // Don't lower the cursor on a same-generation subscribe replacement.
-        self.cleared_through = self.high_water;
-    }
-
-    fn replace_snapshot(&mut self, snapshot: KvPubSubSnapshot) {
-        if snapshot.high_water < self.high_water {
-            return;
-        }
-        self.high_water = snapshot.high_water;
-        self.rows = snapshot.rows.into_iter()
-            .filter(|message| message.id > self.cleared_through)
-            .collect();
-        self.error = None;
-    }
-
-    pub(super) fn receive(&mut self, request: &KvRead, current: Option<&DatabaseToolRoute>, result: Result<KvReply, String>) {
-        let Some((expected, owner)) = self.pending.take() else { return };
-        if expected != *request || owner.is_none() || owner.as_ref() != current || !self.subscribed || self.paused {
+    pub(super) fn receive(&mut self, request: &KvRead, pane: u64, owner: Option<Pane>, result: Result<KvReply, String>) {
+        if self.pending.as_ref() != Some(request) { return; }
+        self.pending = None;
+        if request.db_index.map(|db| (db, pane)) != owner || self.owner != owner {
+            // Re-read authority if the user navigates back.
+            self.due = self.owner.filter(|pane| self.opened.contains(pane)).map(|_| 0.0);
             return;
         }
         match result {
-            // The host returns the bounded full snapshot, not a delta. Replace rather
-            // than append; identical legitimate publications in one snapshot remain.
-            Ok(KvReply::PubSubMessages(snapshot)) => self.replace_snapshot(snapshot),
-            other => {
-                self.error = Some(other.err().unwrap_or_else(|| "Unexpected Redis messages response.".into()));
-                self.pause();
+            Ok(KvReply::PubSubGroups(snapshot)) => {
+                self.groups = snapshot.groups;
+                self.high_water = self.high_water.max(snapshot.messages.high_water);
+                self.rows = snapshot.messages.rows.into_iter().filter(|row| row.id > self.cleared_through).collect();
+                self.due = (!self.groups.is_empty()).then_some(0.0);
+                self.error = None;
             }
+            Err(error) => { self.due = None; self.error = Some(error); }
+            _ => { self.due = None; self.error = Some("Unexpected Redis subscription response.".into()); }
         }
     }
 }
 
 pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
-    let Some(vm) = &mut state.native_kv else { return false };
-    if state.active != crate::types::Section::Workspace
-        || state.connect_loading.is_some()
-        || state.desktop_connection.as_ref() != Some(&vm.connection_id)
-        || state.navigator_value_search_session_generation != Some(vm.session_generation)
-        || vm.tools.section != super::tools::Section::PubSub
-        || !vm.pubsub.subscribed || vm.pubsub.paused
-    {
-        vm.pubsub.hide();
+    let Some(vm) = &mut state.native_kv else { return false; };
+    let active = state.active == crate::types::Section::Workspace
+        && state.connect_loading.is_none()
+        && state.desktop_connection.as_ref() == Some(&vm.connection_id)
+        && state.navigator_value_search_session_generation == Some(vm.session_generation);
+    let owner = active.then(|| vm.pubsub_pane()).flatten();
+    vm.pubsub.show(owner);
+    let (Some((db, pane)), Some(due)) = (owner, vm.pubsub.due) else { return false; };
+    if vm.pubsub.pending.is_some() { tx.wake_after(Duration::from_millis(100)); return false; }
+    if due == 0.0 {
+        vm.pubsub.due = Some(now + 0.5);
+        tx.wake_after(Duration::from_millis(500));
         return false;
     }
-    let Some(owner) = vm.database_tool_route() else {
-        vm.pubsub.hide();
-        return false;
-    };
-    if vm.tools.request.is_some() || vm.pubsub.pending.is_some() {
-        tx.wake_after(Duration::from_millis(100));
-        return false;
-    }
-    let due = *vm.pubsub.due.get_or_insert(now + 0.5);
-    if now < due {
-        tx.wake_after(Duration::from_secs_f64(due - now));
-        return false;
-    }
-    let req = vm.request(KvReadKind::PubSubMessages);
-    vm.pubsub.pending = Some((req.clone(), Some(owner)));
-    vm.pubsub.due = Some(now + 0.5);
-    state.dispatch_kv(req);
+    if now < due { tx.wake_after(Duration::from_secs_f64(due - now)); return false; }
+    let mut request = vm.request(KvReadKind::PubSubGroups { pane, action: KvPubSubAction::Read });
+    request.db_index = Some(db);
+    vm.pubsub.start(request.clone(), (db, pane));
+    state.dispatch_kv(request);
     tx.wake_after(Duration::from_millis(100));
     true
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn route() -> DatabaseToolRoute {
-        DatabaseToolRoute { connection: "fixture".into(), generation: 1, pane_id: "db0".into(), view_epoch: 2 }
-    }
-    fn req(id: u64) -> KvRead {
-        KvRead { connection_id: "fixture".into(), session_generation: 1, request_id: id, db_index: Some(0), kind: KvReadKind::PubSubMessages }
-    }
-    fn ok(s: &str) -> Result<KvReply, String> { Ok(KvReply::Tool(s.into())) }
-    pub(super) fn snapshot(high_water: u64, ids: &[u64]) -> KvPubSubSnapshot {
-        KvPubSubSnapshot {
-            high_water,
-            rows: ids.iter().copied().map(|id| KvPubSubMessage {
-                id, channel: "same".into(), payload: "same payload".into(), timestamp_ms: id
-            }).collect(),
-        }
-    }
-
-    #[test]
-    fn subscription_requires_success_and_snapshots_replace() {
-        let mut live = Live::default();
-        let op = KvTool::Subscribe { channels: "news".into(), patterns: String::new() };
-        live.manual_reply(&op, &Err("ACL".into()));
-        assert!(!live.subscribed);
-        live.manual_reply(&op, &ok("Subscribed."));
-        assert!(live.subscribed);
-        for id in 1..=2 {
-            let r = req(id);
-            live.pending = Some((r.clone(), Some(route())));
-            live.receive(&r, Some(&route()), Ok(KvReply::PubSubMessages(snapshot(2, &[1, 2]))));
-        }
-        assert_eq!(live.rows.iter().map(|r| r.id).collect::<Vec<_>>(), [1, 2]);
-        live.manual_reply(&KvTool::Unsubscribe, &ok("Unsubscribed."));
-        assert!(!live.subscribed);
-        assert!(live.rows.is_empty());
-    }
-    #[test]
-    fn hidden_pending_slot_is_drained_without_paint_and_failure_stops_until_manual_read() {
-        let mut live = Live { subscribed: true, ..Default::default() };
-        let r = req(1);
-        live.pending = Some((r.clone(), Some(route())));
-        live.hide();
-        assert_eq!(live.pending_id(), Some(1));
-        live.receive(&r, Some(&route()), Ok(KvReply::PubSubMessages(snapshot(1, &[1]))));
-        assert!(live.pending.is_none() && live.rows.is_empty());
-        let r = req(2);
-        live.pending = Some((r.clone(), Some(route())));
-        live.receive(&r, Some(&route()), Err("lost".into()));
-        assert!(live.paused);
-        live.request_refresh();
-        assert!(!live.paused);
-    }
-}
-
-#[cfg(test)]
-mod clear_tests {
-    use super::{tests::snapshot, *};
-
-    #[test]
-    fn clear_fences_same_and_older_snapshots_without_hiding_new_duplicate_messages() {
-        let mut live = Live::default();
-        live.replace_snapshot(snapshot(9, &[3, 6]));
-        live.clear();
-        live.hide(); // section/DB owner change does not reset the connection watermark
-        live.replace_snapshot(snapshot(9, &[3, 6]));
-        assert!(live.rows.is_empty());
-        live.replace_snapshot(snapshot(11, &[6, 10, 11]));
-        assert_eq!(live.rows.iter().map(|row| row.id).collect::<Vec<_>>(), [10, 11]);
-        live.replace_snapshot(snapshot(9, &[6]));
-        assert_eq!(live.rows.len(), 2);
-    }
 }

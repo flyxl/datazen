@@ -93,9 +93,10 @@ pub fn build_connection_plan(config: &ConnectionConfig) -> Result<ConnectionPlan
 ///
 /// Cluster topology uses the first seed node as a standalone client (Pub/Sub is
 /// node-local on Cluster).
+#[allow(deprecated)] // pinned redis-rs RESP2 same-socket subscription acknowledgment
 pub async fn open_pubsub_connection(
     plan: &ConnectionPlan,
-) -> Result<redis::aio::PubSub, DriverError> {
+) -> Result<redis::aio::Connection, DriverError> {
     match plan {
         ConnectionPlan::Standalone(p) => {
             open_standalone_pubsub_with_fallback(

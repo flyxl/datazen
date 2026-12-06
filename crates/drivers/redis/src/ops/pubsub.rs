@@ -5,7 +5,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use datazen_driver_api::{DriverEvent, DriverEventSink};
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
+use std::pin::Pin;
 use redis::aio::ConnectionLike;
 use redis::AsyncCommands;
 use serde::Serialize;
@@ -202,13 +203,22 @@ async fn remove_subscription(subscription_id: &str) {
     reg.subs.remove(subscription_id);
 }
 
-pub async fn unsubscribe(subscription_id: &str) -> Result<(), String> {
-    let mut reg = registry().lock().await;
-    let entry = reg
-        .subs
-        .remove(subscription_id)
-        .ok_or_else(|| format!("subscription not found: {subscription_id}"))?;
-    entry.handle.abort();
+/// Remove only a subscription owned by the exact driver session issuing the request.
+/// Missing and out-of-scope IDs deliberately have the same observable result.
+pub async fn unsubscribe(pool_id: &str, subscription_id: &str) -> Result<(), String> {
+    let handle = {
+        let mut reg = registry().lock().await;
+        match reg.subs.entry(subscription_id.to_owned()) {
+            std::collections::hash_map::Entry::Occupied(entry)
+                if entry.get().pool_id == pool_id =>
+            {
+                entry.remove().handle
+            }
+            _ => return Err("subscription not found in this session".into()),
+        }
+    };
+    handle.abort();
+    let _ = handle.await;
     Ok(())
 }
 
@@ -262,7 +272,7 @@ pub async fn start_subscription(
     // entry before it has been registered.
     let mut reg = registry().lock().await;
     let handle = tokio::spawn(async move {
-        let mut stream = pubsub.into_on_message();
+        let mut stream = pubsub;
         while let Some(msg) = stream.next().await {
             let channel = msg.get_channel_name().to_string();
             {
@@ -329,29 +339,48 @@ pub async fn pubsub_stats(pool_id: &str) -> PubSubStats {
     }
 }
 
+type SubscriptionStream = Pin<Box<dyn Stream<Item = redis::Msg> + Send>>;
+
+fn subscription_ack(reply: redis::Value, command: &str, target: &str, count: usize) -> Result<(), String> {
+    // 0.27's high-level PubSub sink erases all successful Value variants,
+    // including a RESP2 ServerError carried by the codec. The server error
+    // must be handled before we can publish an active subscription.
+    let reply = reply.extract_error().map_err(|_| "Redis refused the subscription.".to_owned())?;
+    let redis::Value::Array(ack) = reply else {
+        return Err("Redis did not acknowledge the subscription.".into());
+    };
+    match ack.as_slice() {
+        [redis::Value::BulkString(kind), redis::Value::BulkString(name), redis::Value::Int(active)]
+            if kind.eq_ignore_ascii_case(command.as_bytes()) && name.as_slice() == target.as_bytes()
+                && usize::try_from(*active).ok() == Some(count) => Ok(()),
+        _ => Err("Redis did not acknowledge the subscription.".into()),
+    }
+}
+
+#[allow(deprecated)] // pinned redis-rs public RESP2 connection supplies the exact same-socket reply
 async fn open_subscriptions(
     plan: &ConnectionPlan,
     channels: &[String],
     patterns: &[String],
-) -> Result<redis::aio::PubSub, String> {
-    let mut pubsub = open_pubsub_connection(plan)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    for ch in channels {
-        pubsub
-            .subscribe(ch)
-            .await
-            .map_err(|e| format!("SUBSCRIBE {ch}: {e}"))?;
+) -> Result<SubscriptionStream, String> {
+    let mut socket = open_pubsub_connection(plan).await
+        .map_err(|_| "Redis subscriber connection is unavailable.".to_owned())?;
+    let mut installed = std::collections::HashSet::new();
+    for (kind, target) in channels.iter().map(|name| ("SUBSCRIBE", name))
+        .chain(patterns.iter().map(|name| ("PSUBSCRIBE", name)))
+    {
+        installed.insert((kind, target.as_str()));
+        let mut command = redis::cmd(kind);
+        command.arg(target);
+        let reply = socket.req_packed_command(&command).await
+            .map_err(|_| "Redis refused or interrupted the subscription.".to_owned())?;
+        subscription_ack(reply, kind, target, installed.len())?;
     }
-    for pat in patterns {
-        pubsub
-            .psubscribe(pat)
-            .await
-            .map_err(|e| format!("PSUBSCRIBE {pat}: {e}"))?;
-    }
-
-    Ok(pubsub)
+    // Nothing is registered until all commands were acknowledged. Any
+    // early return drops this dedicated transport, including a partially
+    // subscribed group. In particular, unsolicited message frames are not
+    // valid acknowledgments and cannot cause an Active group to appear.
+    Ok(Box::pin(socket.into_pubsub().into_on_message()))
 }
 
 #[cfg(test)]
@@ -362,6 +391,25 @@ mod tests {
     use datazen_driver_api::SslMode;
     use std::sync::Mutex;
     use std::time::Duration;
+
+    #[test]
+    fn only_a_matching_positive_ack_can_activate_a_group() {
+        use redis::Value::{Array, BulkString, Int, Nil};
+        let ack = |kind: &str, name: &str, count| Array(vec![
+            BulkString(kind.as_bytes().to_vec()), BulkString(name.as_bytes().to_vec()), Int(count),
+        ]);
+        assert!(subscription_ack(ack("subscribe", "fixture", 1), "SUBSCRIBE", "fixture", 1).is_ok());
+        assert!(subscription_ack(ack("psubscribe", "fixture:*", 2), "PSUBSCRIBE", "fixture:*", 2).is_ok());
+        assert!(subscription_ack(ack("subscribe", "other", 1), "SUBSCRIBE", "fixture", 1).is_err());
+        assert!(subscription_ack(ack("message", "fixture", 1), "SUBSCRIBE", "fixture", 1).is_err());
+        assert!(subscription_ack(ack("subscribe", "fixture", 0), "SUBSCRIBE", "fixture", 1).is_err());
+        assert!(subscription_ack(Nil, "SUBSCRIBE", "fixture", 1).is_err());
+        let denied = redis::parse_redis_value(b"-NOPERM Redis refused this channel\r\n").unwrap();
+        assert_eq!(
+            subscription_ack(denied, "SUBSCRIBE", "fixture", 1).unwrap_err(),
+            "Redis refused the subscription."
+        );
+    }
 
     /// A sink that records what it was handed.
     #[derive(Default)]
@@ -601,10 +649,40 @@ mod tests {
 
     #[tokio::test]
     async fn unsubscribe_unknown_id_returns_error() {
-        let err = unsubscribe("nonexistent-subscription-id")
+        let err = unsubscribe("fixture-driver-session", "nonexistent-subscription-id")
             .await
             .unwrap_err();
         assert!(err.contains("subscription not found"));
+    }
+
+    #[tokio::test]
+    async fn unsubscribe_removes_only_the_owned_group_and_keeps_other_groups() {
+        let owner = "fixture-owner-with-two-groups";
+        let first = "fixture-owned-first";
+        let second = "fixture-owned-second";
+        {
+            let mut reg = registry().lock().await;
+            for id in [first, second] {
+                reg.subs.insert(
+                    id.into(),
+                    SubscriptionEntry {
+                        pool_id: owner.into(),
+                        channels: vec![id.into()],
+                        patterns: Vec::new(),
+                        handle: tokio::spawn(std::future::pending::<()>()),
+                    },
+                );
+            }
+        }
+        let unknown = unsubscribe("fixture-other-owner", "fixture-absent-group").await;
+        let denied = unsubscribe("fixture-other-owner", first).await;
+        assert_eq!(denied, unknown);
+        assert_eq!(list_active_subscriptions(owner).await.len(), 2);
+        unsubscribe(owner, first).await.unwrap();
+        let remaining = list_active_subscriptions(owner).await;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].subscription_id, second);
+        unsubscribe(owner, second).await.unwrap();
     }
 
     #[tokio::test]
