@@ -295,6 +295,7 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
             .child(text(t("settings.nativeMcpLaunch")).color(theme.text).w_full().wrap())
             .child(text("datazen-native --mcp-server").key("native-mcp-command").color(theme.text).w_full().wrap())
             .child(text(t("settings.nativeMcpConsent")).color(theme.text_secondary).w_full().wrap())
+            .child(mcp_launch_controls(state, theme, dark))
             .child(text("datazen-native --enable-mcp-server").key("native-mcp-enable-command").color(theme.text).w_full().wrap())
             .child(text("datazen-native --disable-mcp-server").key("native-mcp-disable-command").color(theme.text).w_full().wrap())
             .child(text(t("settings.nativeMcpScope")).color(theme.text_secondary).w_full().wrap()),
@@ -997,4 +998,47 @@ pub fn progress_panel(snapshot: &ProgressSnapshot, prefix: &str, theme: tok::The
         );
     }
     panel
+}
+
+
+fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    use datazen_ui_api::NativeMcpLaunchPermission as P;
+    use rune_kit::Button;
+    use crate::types::Section;
+    let permission = state.native_mcp_launch_permission;
+    let status = match permission {
+        P::Disabled => "settings.nativeMcpDisabled",
+        P::Enabled => "settings.nativeMcpEnabled",
+        P::Unavailable => "settings.nativeMcpProfileUnavailable",
+        P::Invalid => "settings.nativeMcpInvalid",
+    };
+    let k = crate::ui::kit::kit(dark);
+    let mut controls = col().key("native-mcp-permission").w_full().gap(8.0)
+        .child(text(t(status)).key("native-mcp-permission-status").role("status")
+            .color(theme.text_secondary).w_full().wrap())
+        .child(Button::new(t("settings.nativeMcpRefresh")).build(&k).key("native-mcp-refresh")
+            .on_press(|state: &mut AppState| {
+                if state.active == Section::Settings && state.settings_section() == "mcpServer" {
+                    state.native_mcp_launch_permission = state.desktop.native_mcp_launch_permission();
+                    state.native_mcp_launch_saved = None;
+                }
+            }));
+    if matches!(permission, P::Enabled | P::Disabled) {
+        let enable = permission == P::Disabled;
+        controls = controls.child(Button::new(t(if enable { "settings.nativeMcpEnable" } else { "settings.nativeMcpDisable" }))
+            .build(&k).key(if enable { "native-mcp-enable" } else { "native-mcp-disable" })
+            .on_press(move |state: &mut AppState| {
+                if state.active != Section::Settings || state.settings_section() != "mcpServer"
+                    || state.native_mcp_launch_permission != permission { return; }
+                let saved = state.desktop.change_native_mcp_launch_permission(permission, enable);
+                let latest = state.desktop.native_mcp_launch_permission();
+                state.native_mcp_launch_permission = latest;
+                state.native_mcp_launch_saved = Some(saved && latest == if enable { P::Enabled } else { P::Disabled });
+            }));
+    }
+    if let Some(saved) = state.native_mcp_launch_saved {
+        controls = controls.child(text(t(if saved { "settings.nativeMcpSaved" } else { "settings.nativeMcpSaveFailed" }))
+            .key("native-mcp-permission-outcome").role("status").color(theme.text_secondary).w_full().wrap());
+    }
+    controls
 }

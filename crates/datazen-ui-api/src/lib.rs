@@ -4350,6 +4350,15 @@ pub trait DesktopAdapter {
         false
     }
 
+    fn native_mcp_launch_permission(&self) -> NativeMcpLaunchPermission {
+        NativeMcpLaunchPermission::Unavailable
+    }
+
+    /// Apply only to the displayed permission, without launching any process.
+    fn change_native_mcp_launch_permission(&mut self, _expected: NativeMcpLaunchPermission, _enable: bool) -> bool {
+        false
+    }
+
     /// The host binary accepts --mcp-server for its public capability resource.
     fn supports_native_mcp_stdio(&self) -> bool { false }
 
@@ -7554,4 +7563,13 @@ mod tests {
             "run_workflow is not wired yet"
         );
     }
+}
+
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeMcpLaunchPermission {
+    Disabled,
+    Enabled,
+    Unavailable,
+    Invalid,
 }

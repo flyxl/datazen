@@ -177,6 +177,10 @@ impl AppState {
         if section == "tunnels" {
             self.refresh_native_tunnels();
         }
+        self.native_mcp_launch_saved = None;
+        if section == "mcpServer" {
+            self.native_mcp_launch_permission = self.desktop.native_mcp_launch_permission();
+        }
         self.native_mcp_inventory = if section == "mcpClient" {
             Some(self.desktop.read_native_mcp_client_inventory())
         } else {
