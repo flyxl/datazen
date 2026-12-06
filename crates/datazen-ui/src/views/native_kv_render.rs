@@ -175,24 +175,36 @@ fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) 
             }
         }
     }
-    let banner = row().key("native-kv-overview-banner").w_full().min_w(0.0)
-        .gap(8.0).px(16.0).py(8.0).center_y().flex_wrap().fill(k.c.layer_01)
+    // Keep real navigation in the first row. Badges, not actions, may move
+    // below it when this viewport cannot fit both.
+    let inline_badges = viewport_width.is_some_and(|width| width >= 800.0);
+    let title = text(name.unwrap_or_else(|| "Redis Overview".into()))
+        .key("native-kv-overview-title").font(type_::TITLE).color(theme.text)
+        .grow(1.0).min_w(0.0).truncate();
+    let controls = row().key("native-kv-overview-actions").gap(6.0).center_y()
+        .child(control("native-kv-overview-refresh", "Refresh overview", theme)
+            .on_press(AppState::kv_refresh_overview))
+        .child(control("native-kv-disconnect", "Disconnect", theme)
+            .on_press(|s: &mut AppState| {
+                if s.kv_can_leave() {
+                    s.disconnect();
+                    s.active = crate::types::Section::Connections;
+                }
+            }));
+    let mut heading = row().key("native-kv-overview-heading").w_full().min_w(0.0)
+        .gap(8.0).center_y().child(title);
+    let subordinate_badges = if inline_badges {
+        heading = heading.child(badges);
+        None
+    } else if sections.is_some() {
+        Some(badges)
+    } else {
+        None
+    };
+    let banner = col().key("native-kv-overview-banner").w_full().min_w(0.0)
+        .gap(6.0).px(16.0).py(8.0).fill(k.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(col().min_w(0.0).gap(2.0)
-            .child(text(name.unwrap_or_else(|| "Redis Overview".into()))
-                .font(type_::TITLE).color(theme.text).wrap()))
-        .child(badges)
-        .child(rune::el().grow(1.0))
-        .child(row().gap(6.0).flex_wrap()
-            .child(control("native-kv-overview-refresh", "Refresh overview", theme)
-                .on_press(AppState::kv_refresh_overview))
-            .child(control("native-kv-disconnect", "Disconnect", theme)
-                .on_press(|s: &mut AppState| {
-                    if s.kv_can_leave() {
-                        s.disconnect();
-                        s.active = crate::types::Section::Connections;
-                    }
-                })));
+        .child(heading.child(controls)).children(subordinate_badges);
 
     let mut contents = col().w_full().min_w(0.0).padding(12.0).gap(8.0);
     // A scroll child may otherwise negotiate its width from the intrinsic
@@ -239,7 +251,9 @@ fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) 
         let (memory, activity): (Vec<_>, Vec<_>) = sections.performance.iter().copied()
             .partition(|line| ["Used memory:", "Max memory:", "Fragmentation ratio:"]
                 .iter().any(|prefix| line.starts_with(*prefix)));
-        let server = overview_metric_lines(&sections.server, theme, dark);
+        let mut server_facts = sections.server;
+        server_facts.extend(activity);
+        let server = overview_metric_lines(&server_facts, theme, dark);
         let server_body = overview_columns(server,
             col().gap(5.0).child(text("Memory").font(type_::LABEL).color(theme.text))
                 .child(overview_memory_meter(memory_sample, theme, dark))
@@ -247,7 +261,7 @@ fn overview(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark: bool) 
         contents = contents.child(overview_card(
             "native-kv-overview-server-card", "Server", server_body, theme, dark,
         ));
-        let mut perf = col().gap(8.0).child(overview_metric_lines(&activity, theme, dark));
+        let mut perf = col().gap(8.0);
         if !sections.slow.is_empty() {
             perf = perf.child(text("Recent slow commands").font(type_::LABEL).color(theme.text))
                 .child(overview_lines(&sections.slow, theme));
@@ -345,7 +359,21 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
                         .focus_selected(state.persistent)
                         .on_press(|s: &mut AppState| s.kv_adjust_scan(false)),
                 );
+    let mut actions = row().key("native-kv-existing-actions").w_full().min_w(0.0)
+        .center_y().gap(4.0).flex_wrap()
+        .child(control("native-kv-exact", "Open exact key", theme).on_press(AppState::kv_lookup_exact_key))
+        .child(control("native-kv-server-folders",
+            if state.server_folders.is_some() { "Back to scanned list" }
+            else { "Browse server folders" }, theme).on_press(AppState::kv_toggle_server_folders));
+    if state.server_folders.is_none()
+        && state.scan_error.is_none()
+        && (state.started || !state.keys.is_empty())
+    {
+        actions = actions.child(text(format!("{} keys loaded", state.keys.len()))
+            .key("native-kv-loaded").font(type_::LABEL).color(theme.text));
+    }
     let mut left = col().key("native-kv-list").h_full().gap(4.0)
+        .child(actions.children(super::typed_create::launcher(state, theme)))
         .child(
             row().key("native-kv-search-row").w_full().min_w(0.0).center_y().gap(4.0).flex_wrap()
                 .child(row().min_w(112.0).grow(1.0).center_y().gap(4.0)
@@ -432,6 +460,8 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
     if let Some(error) = &state.scan_error {
         left = left.child(text(error.clone()).key("native-kv-scan-error").w_full().wrap());
     }
+    left = left.children(super::loaded_marks::view(state, theme, dark))
+        .children(super::typed_create::status(state, theme));
     left = left.child(
         col()
             .grow(1.0)
@@ -443,22 +473,6 @@ pub(super) fn redis_workbench(app: &AppState, state: &KvWorkbench, theme: tok::T
             .child(keys),
     );
 
-    let mut actions = row().key("native-kv-existing-actions").w_full().min_w(0.0)
-        .center_y().gap(4.0).flex_wrap()
-        .child(control("native-kv-exact", "Open exact key", theme).on_press(AppState::kv_lookup_exact_key))
-        .child(control("native-kv-server-folders",
-            if state.server_folders.is_some() { "Back to scanned list" }
-            else { "Browse server folders" }, theme).on_press(AppState::kv_toggle_server_folders));
-    if state.server_folders.is_none()
-        && state.scan_error.is_none()
-        && (state.started || !state.keys.is_empty())
-    {
-        actions = actions.child(text(format!("{} keys loaded", state.keys.len()))
-            .key("native-kv-loaded").font(type_::LABEL).color(theme.text));
-    }
-    left = left.child(actions.children(super::typed_create::launcher(state, theme)))
-        .children(super::loaded_marks::view(state, theme, dark))
-        .children(super::typed_create::status(state, theme));
     let left = super::string_search::left_view(state, theme, dark, console, left, tree_toggle);
 
     let detail = || right_detail(state, theme, dark);
@@ -645,8 +659,34 @@ fn right_detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         .px(12.0).py(8.0).fill(kit.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base);
     if let Some(key) = &state.selected {
-        header = header.child(text(key.clone()).key("native-kv-selected")
-            .font(type_::TITLE).color(kit.c.text_base).min_w(0.0).truncate().help(key.clone()));
+        let title = text(key.clone()).key("native-kv-selected").font(type_::TITLE)
+            .color(kit.c.text_base).min_w(0.0).grow(1.0).truncate().help(key.clone());
+        let mut selection = row().key("native-kv-selected-actions").w_full().min_w(0.0)
+            .center_y().gap(6.0).child(title);
+        if state.lease_confirmed && state.detail_request.is_none() && state.edit_request.is_none()
+            && state.draft.is_none() {
+            let (connection, generation) = state.tab_owner();
+            let connection = connection.to_owned();
+            let db = state.pane.db_index;
+            let view_epoch = state.tool_view_epoch;
+            let key = key.clone();
+            selection = selection.child(control("native-kv-detail-refresh", "Refresh value", theme)
+                .on_press(move |s: &mut AppState| {
+                    if s.active == crate::types::Section::Workspace
+                        && s.desktop_connection.as_deref() == Some(connection.as_str())
+                        && s.native_kv.as_ref().is_some_and(|vm| {
+                            vm.lease_confirmed && vm.tab_owner() == (connection.as_str(), generation)
+                                && vm.pane.db_index == db && vm.tool_view_epoch == view_epoch
+                                && vm.selected.as_deref() == Some(key.as_str())
+                                && vm.detail_request.is_none() && vm.edit_request.is_none()
+                                && vm.draft.is_none()
+                        })
+                    {
+                        s.kv_select(key.clone());
+                    }
+                }));
+        }
+        header = header.child(selection);
     } else {
         header = header.child(text("Key details").font(type_::LABEL).color(kit.c.text_base));
     }
