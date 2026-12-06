@@ -970,10 +970,20 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     // Any grow(), even with zero weight, sets Rune's flex basis to zero.
     let mut root = if layout_all { root } else { root.grow(1.0).min_h(0.0) };
     if layout_console {
+        let kit = crate::ui::kit::kit(dark);
+        let header = row().key("native-kv-console-toolbar").w_full().min_w(0.0)
+            .gap(6.0).center_y().px(12.0).py(6.0).fill(kit.c.layer_01)
+            .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
+            .child(text("Enter: run · ↑/↓: history · Tab: complete")
+                .key("native-kv-console-shortcuts").color(kit.c.text_muted)
+                .grow(1.0).min_w(0.0).wrap())
+            .child(text("Read-only console").key("native-kv-console-heading")
+                .color(kit.c.text_base));
         let mut footer = col()
             .key("native-kv-console-footer")
-            .w_full()
-            .gap(4.0);
+            .w_full().min_w(0.0)
+            .gap(4.0).px(12.0).py(6.0).fill(kit.c.layer_01)
+            .border_sides([1.0, 0.0, 0.0, 0.0], kit.c.border_base);
         footer = footer.child(suggestions);
         if !panel.console_queue.is_empty() {
             footer = footer.child(queued);
@@ -982,7 +992,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             footer = footer.child(console_completions::set_review(state, theme));
         }
         return root
-            .child(text("Read-only console").key("native-kv-console-heading").color(theme.text))
+            .child(header)
             .child(super::transcript::view(state, theme))
             .child(footer.child(footer_actions).child(console));
     }

@@ -86,7 +86,7 @@ pub(super) fn record(vm: &mut KvWorkbench, id: u64, count: usize, reply: Result<
 
 pub(super) fn view(vm: &KvWorkbench, theme: Theme) -> El {
     let mut scroll = col().key("native-kv-console-output-scroll")
-        .grow(1.0).min_h(0.0).w_full().gap(4.0)
+        .grow(1.0).min_h(0.0).w_full().gap(4.0).px(12.0).py(8.0)
         .scroll(rune::ScrollSpec { stick_bottom: true });
     let other = if vm.tools.request.is_some() { "Working…" }
         else if vm.tools.output == LATEST { "" } else { vm.tools.output.as_str() };
@@ -97,7 +97,13 @@ pub(super) fn view(vm: &KvWorkbench, theme: Theme) -> El {
         } else { format!("native-kv-console-group-{id}") };
         scroll = scroll.child(text(group.to_string()).key(key).color(theme.text).wrap());
     }
+    if groups.is_empty() && other.is_empty() {
+        scroll = scroll.child(text("Welcome to the Redis command console")
+            .key("native-kv-console-empty").color(theme.text).wrap());
+    }
     if !other.is_empty() || groups.is_empty() {
+        // Keep the existing empty output node and key for current accessibility
+        // and automation consumers without reporting a fabricated result.
         scroll = scroll.child(text(other.to_owned()).key("native-kv-tool-output").color(theme.text).wrap());
     }
     scroll
