@@ -660,7 +660,7 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     });
     let history = super::native_query_history::overlay(state, &readback.board.id, &readback.widgets, k);
     let edit = super::native_widget_edit::overlay(state, &readback.board.id, dark, k);
-    let workflow_history = super::native_workflow_widget::overlay(state, &readback.board.id, &readback.widgets, k);
+    let workflow_history = super::native_workflow_widget::overlay(state,&readback.board.id,&readback.widgets,dark,k);
     page.children(overlay).children(history).children(edit).children(workflow_history)
 }
 
@@ -831,7 +831,7 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
         .children(switch);
     match widget.source {
         NativeDashboardWidgetSource::SavedWorkflowTable => {
-            let in_scope = super::native_workflow_widget::visible(state, &workflow_target, k);
+            let in_scope = super::native_workflow_widget::visible(state,&workflow_target,false,dark,k);
             if in_scope.is_some() { tile = tile.h(320.0); }
             tile = tile.children(in_scope);
             if has_active_projection {
@@ -888,6 +888,16 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
                     .build(k).key(format!("dashboard-exact-chart-expand-{native_id}")));
             }
             tile = tile.child(actions).child(super::super::dashboards_workflows::bar_chart(state, native_id, theme));
+        }
+        NativeDashboardWidgetSource::PendingQueryReport => {
+            if state.desktop.supports_native_dashboard_pending_query() {
+                tile=tile.child(super::native_widget_edit::pending_button(board,Some(&widget.id),k));
+            }
+            if let Some(panel)=super::native_workflow_widget::visible(state,&workflow_target,true,dark,k) {
+                tile=tile.h(320.0).child(panel);
+            } else {
+                tile=tile.child(notice(k,"dashboard-pending-query-source-required","dashboard.pendingQuerySourceRequired",false));
+            }
         }
         NativeDashboardWidgetSource::MissingWorkflow => {
             tile = tile.child(notice(k, "dashboard-exact-workflow-missing", "dashboard.nativeWorkflowMissing", true));

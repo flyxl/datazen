@@ -23,6 +23,9 @@ impl FileDashboardStore {
         if !self.known_board_shape || !Self::catalog_is_valid(&live) {
             return None;
         }
+        // An invalid pending SQL binding can never fall back to an unrelated
+        // registered Workflow sharing a synthesized or hostile matching ID.
+        if live.pending_query_reports.iter().any(|r|r.widget_id==widget_id) {return None;}
         let (_, raw, _) = self.rename_disk_snapshot(false).ok()?;
         native_chart_config::verified_document(&raw, &live).ok()?;
         let board = live.dashboards.iter().find(|b| b.id == board_id && b.enabled)?;

@@ -35,6 +35,8 @@ pub struct ProjectionTable {
 pub enum Outcome {
     Unavailable,
     Qualified(Ticket),
+    /// Restores a previously stored result without submitting anything.
+    QualifiedPending { ticket: Ticket, latest: Option<(String, ProjectionTable)> },
     Completed { execution: String, table: ProjectionTable },
     History(Vec<RunSummary>),
     Detail { execution: String, table: ProjectionTable },

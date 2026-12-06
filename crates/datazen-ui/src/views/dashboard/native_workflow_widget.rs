@@ -24,6 +24,8 @@ struct View {
     drawer_ring: bool,
     selected_run: Option<String>,
     expansion: Option<Expansion>,
+    chart: bool,
+    pending_report: bool,
 }
 
 struct CurrentProjection {
@@ -99,7 +101,7 @@ impl AppState {
             feature.state = Some(View {
                 target: target.clone(), scope, qualified: false, failed: false,
                 output: None, history: None, detail: None,
-                drawer_open: false, drawer_ring: false, selected_run: None, expansion: None,
+                drawer_open: false, drawer_ring: false, selected_run: None, expansion: None, chart:false, pending_report:false,
             });
         }
         let Some(view) = feature.state.as_mut() else { return };
@@ -202,6 +204,12 @@ impl AppState {
         }
         tx.wake_after(std::time::Duration::from_millis(250));
         let auto_select = match outcome {
+            Outcome::QualifiedPending {ticket,latest} if ticket==view.scope => {
+                view.qualified=true;
+                view.pending_report=true;
+                view.output=latest.map(|(execution,table)|CurrentProjection {execution,table});
+                None
+            }
             Outcome::Qualified(ticket) if ticket == view.scope => {
                 view.qualified = true;
                 None
@@ -226,6 +234,12 @@ impl AppState {
             Outcome::Unavailable if !matches!(operation, Operation::History(_) | Operation::Detail(..))
                 || view.drawer_open => {
                 view.failed = true;
+                if view.pending_report && matches!(operation,Operation::Run(_)) {
+                    // A failed pending-Query Run cannot label an older success
+                    // as the current terminal. History remains separately scoped.
+                    view.output=None;
+                    view.chart=false;
+                }
                 None
             }
             _ => None,
@@ -257,7 +271,7 @@ pub(super) fn has_current_output(state: &AppState, target: &Target) -> bool {
         && state.desktop.native_dashboard_workflow_widget_qualified(view.scope))
 }
 
-pub(super) fn visible(state: &AppState, target: &Target, k: &Kit) -> Option<El> {
+pub(super) fn visible(state: &AppState, target: &Target, pending:bool, dark:bool, k: &Kit) -> Option<El> {
     if !state.native_dashboard_selection.admits_workflow_widget() { return None; }
     let scope = state.desktop.native_dashboard_workflow_widget_scope(target)?;
     let feature = &state.native_dashboard_selection.workflow_widget;
@@ -293,14 +307,18 @@ pub(super) fn visible(state: &AppState, target: &Target, k: &Kit) -> Option<El> 
         }
         if !available { return Some(panel); }
         if let Some(current) = view.output.as_ref() {
-            panel = panel.grow(1.0).min_h(0.0)
-                .child(output(&current.table, key("current"), t("dashboard.workflowProjectionOutput"), k));
+            panel=panel.grow(1.0).min_h(0.0);
+            if pending {panel=panel.child(projection_views(target,scope,view.chart,k));}
+            panel=panel.child(if pending && view.chart {projection_chart(&current.table,key("chart-output"),dark)}
+                    else {output(&current.table,key("current"),t("dashboard.workflowProjectionOutput"),k)});
+        } else if pending && !view.failed {
+            panel=panel.child(text(t("dashboard.pendingQueryNotRun")).key(key("not-run")).role("status").color(k.c.text_muted));
         }
     }
     Some(panel)
 }
 
-pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardWidgetIdentity], k: &Kit) -> Option<El> {
+pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardWidgetIdentity], dark:bool, k: &Kit) -> Option<El> {
     use super::run_history_drawer::{DRAWER_MAX_W, LIST_W, SCRIM_ALPHA};
     let feature = &state.native_dashboard_selection.workflow_widget;
     let view = feature.state.as_ref().filter(|view| view.qualified && (view.drawer_open || view.expansion.is_some()))?;
@@ -310,13 +328,15 @@ pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardW
         || !state.desktop.native_dashboard_workflow_widget_qualified(view.scope)
     { return None; }
     let mut candidates = widgets.iter().filter(|widget| widget.id == view.target.widget
-        && widget.workflow_id == view.target.workflow && widget.source == NativeDashboardWidgetSource::SavedWorkflowTable);
+        && widget.workflow_id == view.target.workflow && matches!(widget.source,
+            NativeDashboardWidgetSource::SavedWorkflowTable|NativeDashboardWidgetSource::PendingQueryReport));
     let widget = candidates.next()?;
     if candidates.next().is_some() { return None; }
     let key = |suffix: &str| widget_key(&widget.id, suffix);
     if let Some(expanded) = view.expansion.as_ref() {
         let current = view.output.as_ref().filter(|out| out.execution == expanded.execution)?;
-        return Some(expanded_table(widget, &current.table, k));
+        return Some(expanded_table(widget,&current.table,
+            widget.source==NativeDashboardWidgetSource::PendingQueryReport && view.chart,dark,k));
     }
     let close = |state: &mut AppState, tx: &mut Tx| state.close_native_workflow_widget_drawer(tx);
     let button = Button::new(t("common.close")).variant(ButtonVariant::Ghost)
@@ -371,7 +391,7 @@ pub(super) fn overlay(state: &AppState, board: &str, widgets: &[NativeDashboardW
         .child(k.elevate(aside, &k.elevation.overlay)))
 }
 
-fn expanded_table(widget: &NativeDashboardWidgetIdentity, table: &ProjectionTable, k: &Kit) -> El {
+fn expanded_table(widget: &NativeDashboardWidgetIdentity, table: &ProjectionTable, chart:bool,dark:bool,k: &Kit) -> El {
     let close = |state: &mut AppState, tx: &mut Tx| state.close_native_workflow_widget_expansion(tx);
     let button = Button::new(t("dashboard.collapse")).variant(ButtonVariant::Ghost)
         .on_press_tx(close).build(k).key(EXPAND_CLOSE);
@@ -386,8 +406,48 @@ fn expanded_table(widget: &NativeDashboardWidgetIdentity, table: &ProjectionTabl
         .min_h(0.0).min_w(0.0).fill(k.c.bg_base)
         .role("dialog").label(widget.title.clone()).modal_tx(false, close)
         .child(title)
-        .child(output(table, widget_key(&widget.id, "expanded-result"),
-            t("dashboard.workflowProjectionOutput"), k))
+        .child(if chart {projection_chart(table,widget_key(&widget.id,"expanded-chart"),dark)}
+            else {output(table,widget_key(&widget.id,"expanded-result"),t("dashboard.workflowProjectionOutput"),k)})
+}
+
+fn projection_views(target:&Target,scope:Ticket,chart:bool,k:&Kit)->El {
+    row().gap(4.0).shrink().children([true,false].into_iter().map(|mode|{
+        let target=target.clone();
+        let key=widget_key(&target.widget,if mode {"show-chart"} else {"show-table"});
+        let restore=key.clone();
+        let on_press=move |state:&mut AppState,tx:&mut Tx|{
+            if state.active!=Section::Dashboards || !state.native_dashboard_selection.admits_workflow_widget()
+                || state.desktop.native_dashboard_workflow_widget_scope(&target)!=Some(scope)
+                || !state.desktop.native_dashboard_workflow_widget_qualified(scope) {return;}
+            let feature=&mut state.native_dashboard_selection.workflow_widget;
+            if feature.pending {return;}
+            if let Some(view)=feature.state.as_mut().filter(|v|v.target==target && v.scope==scope
+                && v.output.is_some() && !v.drawer_open && v.expansion.is_none()) {
+                view.chart=mode;
+                tx.focus(restore.clone(),tx.by_keys()||tx.focus_visible());
+            }
+        };
+        let button=Button::new(t(if mode {"dashboard.viewChart"} else {"dashboard.viewTable"}))
+            .variant(if mode==chart {ButtonVariant::Contrast} else {ButtonVariant::Ghost})
+            .on_press_tx(on_press.clone()).build(k).key(key.clone());
+        focused_enter(button,key,on_press)
+    }))
+}
+
+fn projection_chart(table:&ProjectionTable,key:String,dark:bool)->El {
+    use datazen_ui_api::{NativeDashboardQueryChart,ChartConfig,ChartType,
+        dashboard_types::{NativeWorkflowDashboardTable,NativeWorkflowDashboardColumn}};
+    // X is the actual result ordering, not an invented data field.
+    let position=if table.column=="#" {"# row"} else {"#"};
+    let column=|name:&str|NativeWorkflowDashboardColumn {name:name.to_owned(),data_type:"INTEGER".into(),nullable:false};
+    let rendered=NativeDashboardQueryChart {
+        config:ChartConfig {chart_type:ChartType::Bar,x_axis:Some(position.into()),
+            y_axes:vec![table.column.clone()],..ChartConfig::default()},
+        table:NativeWorkflowDashboardTable {columns:vec![column(position),column(&table.column)],
+            rows:table.rows.iter().enumerate().map(|(n,value)|vec![(n+1).into(),(*value).into()]).collect(),truncated:false},
+        config_revision:None,
+    };
+    col().key(key).w_full().min_h(0.0).grow(1.0).child(super::query_result_chart::mount_retained(&rendered,dark,None))
 }
 
 fn output(table: &ProjectionTable, key: String, label: &str, k: &Kit) -> El {

@@ -2227,6 +2227,7 @@ pub enum NativeWorkflowDashboardBindError {
 pub enum NativeDashboardWidgetSource {
     SavedWorkflowTable,
     RetainedQueryChart,
+    PendingQueryReport,
     LegacyDefaultChart { native_id: u64 },
     MissingWorkflow,
     UnsupportedWidget,
@@ -4277,6 +4278,15 @@ pub trait DesktopAdapter {
     fn commit_native_dashboard_report(&mut self, _lease: native_dashboard_widget_edit::LeaseId,
         _workflow: &str, _title: &str) -> Result<String, native_dashboard_widget_edit::Error>
     { Err(native_dashboard_widget_edit::Error::Unsupported) }
+
+    fn supports_native_dashboard_pending_query(&self) -> bool { false }
+    fn prepare_native_dashboard_pending_query(&mut self, _target: native_dashboard_widget_edit::PendingTarget)
+        -> Result<native_dashboard_widget_edit::PreparedPendingQuery, native_dashboard_widget_edit::Error>
+    { Err(native_dashboard_widget_edit::Error::Unsupported) }
+    fn commit_native_dashboard_pending_query(&mut self, _lease: native_dashboard_widget_edit::LeaseId,
+        _title: &str, _sql: &str) -> Result<String, native_dashboard_widget_edit::Error>
+    { Err(native_dashboard_widget_edit::Error::Unsupported) }
+    fn release_native_dashboard_pending_query(&mut self, _lease: native_dashboard_widget_edit::LeaseId) {}
 
     fn supports_native_dashboard_captured_query_add(&self) -> bool { false }
 

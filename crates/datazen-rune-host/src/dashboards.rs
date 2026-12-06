@@ -16,6 +16,7 @@ mod writer_gate;
 mod native_delete;
 pub(crate) mod native_widget_edit;
 mod native_query;
+pub(crate) mod pending_query_report;
 mod workflow_widget_lifetime;
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 mod workflow_projection_recipe;
@@ -263,6 +264,8 @@ struct DashboardDocument {
     workflow_captures: Vec<DashboardWorkflowCapture>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     query_captures: Vec<native_query::DashboardQueryCapture>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_query_reports: Vec<pending_query_report::Recipe>,
 }
 
 impl DashboardDocument {
@@ -271,12 +274,14 @@ impl DashboardDocument {
         self.widgets.retain(|widget| widget.dashboard_id != id);
         self.workflow_captures.retain(|link| link.board_id != id);
         self.query_captures.retain(|link| link.board_id != id);
+        self.pending_query_reports.retain(|row| row.board_id != id);
     }
 
     fn remove_widget(&mut self, id: &str) {
         self.widgets.retain(|widget| widget.id != id);
         self.workflow_captures.retain(|link| link.widget_id != id);
         self.query_captures.retain(|link| link.widget_id != id);
+        self.pending_query_reports.retain(|row| row.widget_id != id);
     }
 }
 
@@ -373,7 +378,7 @@ impl FileDashboardStore {
         }
         // Only persisted board and widget rows belong to one registry
         // snapshot. Release its lock before touching the workflow registry.
-        let (board, mut widgets, captures, query_widgets) = {
+        let (board, mut widgets, captures, query_widgets, pending_widgets) = {
             let current = self.state.lock().map_err(|_| Error::Unavailable)?;
             if !Self::catalog_is_valid(&current) {
                 return Err(Error::InvalidCatalog);
@@ -388,7 +393,9 @@ impl FileDashboardStore {
                 .collect::<std::collections::HashMap<_, _>>();
             let query_widgets = current.query_captures.iter().filter(|capture| capture.board_id == id)
                 .map(|capture| capture.widget_id.clone()).collect::<HashSet<_>>();
-            (NativeDashboardBoard { id: board.id.clone(), name: board.name.clone() }, widgets, captures, query_widgets)
+            let pending_widgets=current.pending_query_reports.iter().filter(|recipe|recipe.board_id==id)
+                .map(|recipe|recipe.widget_id.clone()).collect::<HashSet<_>>();
+            (NativeDashboardBoard { id: board.id.clone(), name: board.name.clone() }, widgets, captures, query_widgets,pending_widgets)
         };
         widgets.sort_by_key(|row| row.sort_order);
         let mut native_ids = std::collections::HashMap::new();
@@ -396,6 +403,10 @@ impl FileDashboardStore {
             *native_ids.entry(widget_ui_id(&row.id)).or_insert(0) += 1;
         }
         let widgets = widgets.into_iter().map(|row| {
+            if pending_widgets.contains(&row.id) {
+                return Ok(NativeDashboardWidgetIdentity { id:row.id,title:row.title,workflow_id:row.workflow_id,
+                    source:NativeDashboardWidgetSource::PendingQueryReport,captured_run_id:None });
+            }
             let record = registry.get_workflow(&host_scope(), &row.workflow_id)
                 .map_err(|_| Error::Unavailable)?;
             let source = match record {
@@ -487,7 +498,7 @@ impl FileDashboardStore {
         // These two known arrays are omitted by the canonical serializer when
         // empty. Normalize their encoding ONLY for comparison; everything else,
         // including unknown nested fields, must still match the live snapshot.
-        for key in ["workflow_captures", "query_captures"] {
+        for key in ["workflow_captures", "query_captures", "pending_query_reports"] {
             if comparison.get(key).and_then(serde_json::Value::as_array).is_some_and(Vec::is_empty) {
                 comparison.remove(key);
             }
@@ -634,7 +645,18 @@ impl FileDashboardStore {
                             row.dashboard_id == capture.board_id && row.workflow_id == capture.workflow_id
                                 && row.view_mode == "chart"
                         })
-                })
+                }) && {
+                    let mut known_recipes=HashSet::new();
+                    document.pending_query_reports.iter().all(|recipe| {
+                    linked.insert(recipe.widget_id.as_str()) && known_recipes.insert(recipe.recipe_id.as_str())
+                        && recipe.structurally_valid()
+                        && document.dashboards.iter().any(|board|board.id==recipe.board_id && board.created_at==recipe.board_birth)
+                        && widgets.get(recipe.widget_id.as_str()).is_some_and(|row|
+                            row.dashboard_id==recipe.board_id && row.workflow_id==recipe.recipe_id
+                            && row.view_mode=="table" && row.refresh_mode=="manual" && row.refresh_sec.is_none()
+                            && row.chart_config_json.is_none() && row.alert_json.is_none())
+                    })
+                }
             }
         }
     }
@@ -756,6 +778,7 @@ impl FileDashboardStore {
             }
             None => return Err(Error::CatalogChanged),
         }
+        if !Self::catalog_is_valid(after) { return Err(Error::InvalidCatalog); }
         let parent = self.path.parent().filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let mut stage = tempfile::Builder::new().prefix(".dashboard-bind-").tempfile_in(parent)
@@ -936,7 +959,7 @@ fn known_dashboard_document(text: &str, require_empty: bool) -> bool {
     let Ok(native_widget_edit::UniqueJson(serde_json::Value::Object(document))) = serde_json::from_str(text) else {
         return false;
     };
-    document.iter().all(|(key, value)| matches!(key.as_str(), "dashboards" | "widgets" | "workflow_captures" | "query_captures")
+    document.iter().all(|(key, value)| matches!(key.as_str(), "dashboards" | "widgets" | "workflow_captures" | "query_captures" | "pending_query_reports")
         && value.as_array().is_some_and(|rows| !require_empty || rows.is_empty()))
 }
 
@@ -1461,6 +1484,7 @@ mod native_first_board_tests {
             widgets: Vec::new(),
             workflow_captures: Vec::new(),
             query_captures: Vec::new(),
+            pending_query_reports: Vec::new(),
         };
         let bytes = serde_json::to_vec(&foreign).unwrap();
         std::fs::write(&file, &bytes).unwrap();
@@ -1606,6 +1630,7 @@ mod native_dashboard_board_rename_tests {
                 board_id: a.id.clone(), widget_id: widget.id, workflow_id: "fixture-flow".into(), run_id: "fixture-run".into(),
             }],
             query_captures: Vec::new(),
+            pending_query_reports: Vec::new(),
         };
         let prior = serde_json::to_value(&before).unwrap();
         std::fs::write(&path, serde_json::to_vec(&prior).unwrap()).unwrap();
@@ -1744,6 +1769,7 @@ mod native_dashboard_catalog_tests {
             widgets: Vec::new(),
             workflow_captures: Vec::new(),
             query_captures: Vec::new(),
+            pending_query_reports: Vec::new(),
         };
         let bytes = serde_json::to_vec(&document).unwrap();
         std::fs::write(&path, &bytes).unwrap();
@@ -1781,6 +1807,7 @@ mod native_dashboard_catalog_tests {
             widgets: Vec::new(),
             workflow_captures: Vec::new(),
             query_captures: Vec::new(),
+            pending_query_reports: Vec::new(),
         };
         let data = serde_json::to_vec(&document).unwrap();
         let unknown = br#"{"dashboards":[],"widgets":[],"unknown":["retain"]}"#;
@@ -1826,6 +1853,7 @@ mod native_dashboard_binding_tests {
             widgets: Vec::new(),
             workflow_captures: Vec::new(),
             query_captures: Vec::new(),
+            pending_query_reports: Vec::new(),
         }
     }
 
