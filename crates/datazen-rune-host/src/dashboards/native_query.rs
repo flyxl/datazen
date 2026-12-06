@@ -61,6 +61,17 @@ impl FileDashboardStore {
         super::native_chart_config::verified_document(&raw, &guard).map_err(projection_error)?;
         f(&guard).ok_or(Error::IdentityMismatch)
     }
+    pub(crate) fn query_view_is_current(&self, board: &str, widget: &str, workflow: &str,
+        scope: &Scope, revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision) -> bool {
+        self.read_run_capture(|d| {
+            let capture=d.query_captures.iter().find(|c|
+                c.board_id==board && c.widget_id==widget && c.workflow_id==workflow)?;
+            let row=d.widgets.iter().find(|w|w.dashboard_id==board && w.id==widget && w.workflow_id==workflow)?;
+            (capture.scope(d).as_ref()==Some(scope)
+                && super::native_chart_config::revision(row,capture).as_ref()==Some(revision)).then_some(())
+        }).is_ok()
+    }
+
     pub(crate) fn query_run_scope(&self, b: &str, w: &str, wf: &str) -> Option<Scope> {
         let d = self.state.lock().ok()?;
         if !self.known_board_shape { return None; }

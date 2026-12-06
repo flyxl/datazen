@@ -6,7 +6,7 @@ use datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable;
 use datazen_ui_api::native_dashboard_board_create::Request as NewBoardRequest;
 use datazen_ui_api::{
     NativeDashboardBoard, NativeDashboardCaptureError, NativeDashboardWidgetIdentity,
-    NativeDashboardQueryChart, NativeDashboardWidgetSource,
+    NativeDashboardQueryChart, NativeDashboardWidgetSource, NativeDashboardQueryRunScope,
     NativeDashboardQueryChartConfigRevision, NativeDashboardQueryChartConfigUpdate,
     NativeDashboardQueryChartConfigOutcome, NativeDashboardQueryChartConfigUpdateError,
 };
@@ -23,6 +23,7 @@ pub(crate) struct Selection {
     pub(super) workflow_widget: super::native_workflow_widget::WorkflowWidget,
     pub(super) rename: super::native_rename::RenameState,
     expanded: Option<Expansion>,
+    table_views: Vec<QueryViewOwner>,
     pub(super) history: super::native_query_history::History,
     pub(super) widget_edit: super::native_widget_edit::WidgetEdit,
     expand_serial: u64,
@@ -37,6 +38,27 @@ impl Selection {
 
     pub(super) fn admits_query_history(&self) -> bool {
         self.admits_workflow_widget() && !self.workflow_widget.presentation_is_open()
+    }
+}
+
+/// Presentation preference only. Life and revision checks come from the
+/// retained Query store; these strings are neither connection nor SQL inputs.
+#[derive(Clone, PartialEq, Eq)]
+struct QueryViewOwner {
+    board: String,
+    widget: String,
+    workflow: String,
+    scope: NativeDashboardQueryRunScope,
+}
+
+impl QueryViewOwner {
+    fn for_widget(state:&AppState, board:&str, widget:&NativeDashboardWidgetIdentity) -> Option<Self> {
+        Some(Self { board:board.into(), widget:widget.id.clone(),workflow:widget.workflow_id.clone(),
+            scope:state.desktop.native_dashboard_query_run_scope(board,&widget.id,&widget.workflow_id)? })
+    }
+
+    fn current(&self,state:&AppState,revision:&NativeDashboardQueryChartConfigRevision) -> bool {
+        state.desktop.native_dashboard_query_view_is_current(&self.board,&self.widget,&self.workflow,&self.scope,revision)
     }
 }
 
@@ -59,6 +81,7 @@ struct RetainedExpansion {
     serial: u64,
     opener_ring: bool,
     config: RetainedChartControls,
+    table_owner: Option<QueryViewOwner>,
 }
 
 #[derive(Clone, Default)]
@@ -356,7 +379,30 @@ impl AppState {
         }
     }
 
+    fn select_retained_query_view(&mut self, owner: &QueryViewOwner,
+        revision: &NativeDashboardQueryChartConfigRevision, table: bool, tx: &mut Tx) {
+        let state=&self.native_dashboard_selection;
+        if self.active!=Section::Dashboards || self.dashboard_report_open
+            || !state.admits_query_history() || state.query_refresh.has_pending() { return; }
+        let Ok(boards)=self.desktop.list_native_dashboard_boards() else { return; };
+        let active=state.board.as_deref().or_else(||boards.first().map(|b|b.id.as_str()));
+        if active!=Some(owner.board.as_str()) || !owner.current(self,revision) {return;}
+        let list=&mut self.native_dashboard_selection.table_views;
+        list.retain(|stored| stored!=owner);
+        // Preserve other active widget choices without creating an unbounded
+        // cache of deleted/rebound widgets. Restart defaults back to Chart.
+        if table {
+            if list.len()>=64 { list.remove(0); }
+            list.push(owner.clone());
+        }
+        tx.focus(query_view_key(&owner.widget,table),tx.by_keys() || tx.focus_visible());
+    }
+
     fn retained_expansion_is_current(&self, retained: &RetainedExpansion) -> bool {
+        if let Some(owner)=&retained.table_owner {
+            if !matches!(&retained.body,RetainedBody::QueryChart(chart) if chart.config_revision.as_ref()
+                .is_some_and(|revision|owner.current(self,revision))) { return false; }
+        }
         if self.active != Section::Dashboards || self.native_dashboard_selection.query_refresh.has_pending() {
             return false;
         }
@@ -603,7 +649,12 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
                 // Use only normal tile readback, never issue a separate capture
                 // request from the expansion callback, view, or poll. The chart
                 // API has no native capture revision to detect identical replacement.
-                Some(expanded_retained(open, &widget.title, retained_ready.as_ref() == Some(&open.body), dark, k))
+                let exact_table=open.table_owner.as_ref().is_none_or(|owner| {
+                    matches!(&open.body,RetainedBody::QueryChart(chart) if chart.config_revision.as_ref()
+                        .is_some_and(|revision|owner.current(state,revision)))
+                });
+                Some(expanded_retained(open, &widget.title,
+                    exact_table && retained_ready.as_ref() == Some(&open.body), dark, k))
             }
         }
     });
@@ -645,6 +696,8 @@ fn expanded_retained(open: &RetainedExpansion, title: &str, current: bool, dark:
         .on_press_tx(collapse).build(k).key(RETAINED_COLLAPSE);
     let rendered = match (&open.body, current) {
         (RetainedBody::Table(data), true) => captured_table(data, k),
+        (RetainedBody::QueryChart(chart), true) if open.table_owner.is_some() =>
+            query_view_table(&chart.table,true,k),
         (RetainedBody::QueryChart(chart), true) => expanded_query_chart(open, chart, dark, k),
         (_, false) => notice(k, "dashboard-exact-retained-unavailable",
             match &open.body {
@@ -728,17 +781,25 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
         (_, Some(Ok(chart))) => (None, None, Some(RetainedBody::QueryChart(chart))),
         (table, chart) => (table.and_then(Result::err), chart.and_then(Result::err), None),
     };
+    let query=match &retained { Some(RetainedBody::QueryChart(chart)) => Some(chart), _=>None };
+    let query_view=query.and_then(|chart|Some((QueryViewOwner::for_widget(state,board,widget)?,chart.config_revision.as_ref()?)));
+    let table_selected=query_view.as_ref().is_some_and(|(owner,_)|state.native_dashboard_selection.table_views.contains(owner));
+    let query_view_valid=query_view.as_ref().is_some_and(|(owner,revision)|owner.current(state,revision));
+    let selected_table=table_selected && query_view_valid;
+    let switch = query_view.as_ref().filter(|_|query_view_valid)
+        .map(|(owner,revision)|query_view_switch(owner,revision,selected_table,k));
     let workflow_target = datazen_ui_api::native_dashboard_workflow_widget::Target {
         board: board.to_owned(), widget: widget.id.clone(), workflow: widget.workflow_id.clone(),
     };
     let has_active_projection = widget.source == NativeDashboardWidgetSource::SavedWorkflowTable
         && super::native_workflow_widget::has_current_output(state, &workflow_target);
     if let Some(body) = &retained {
-        if !has_active_projection && !state.native_dashboard_selection.query_refresh.has_pending() {
+        if !has_active_projection && (!table_selected || selected_table) && !state.native_dashboard_selection.query_refresh.has_pending() {
             let request = RetainedExpansion {
                 board: board.to_owned(), widget: widget.clone(), body: body.clone(),
                 serial: state.native_dashboard_selection.expand_serial, opener_ring: false,
                 config: RetainedChartControls::default(),
+                table_owner: query_view.as_ref().filter(|_|selected_table).map(|(owner,_)|owner.clone()),
             };
             let key = request.opener();
             let invoke = move |state: &mut AppState, tx: &mut Tx| {
@@ -766,7 +827,8 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
     };
     header = header.children(title_source.and_then(|source|
         super::native_widget_edit::button(state, board, widget, source, k)));
-    tile = tile.child(header.children(super::native_delete::action(state, k, selected, Some(widget))));
+    tile = tile.child(header.children(super::native_delete::action(state, k, selected, Some(widget))))
+        .children(switch);
     match widget.source {
         NativeDashboardWidgetSource::SavedWorkflowTable => {
             let in_scope = super::native_workflow_widget::visible(state, &workflow_target, k);
@@ -789,7 +851,11 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
             }
         }
         NativeDashboardWidgetSource::RetainedQueryChart => {
-            let chart = if let Some(RetainedBody::QueryChart(chart)) = &retained {
+            let chart = if table_selected && !query_view_valid {
+                notice(k,"dashboard-exact-query-table-stale","dashboard.nativeAttachStaleQuery",true)
+            } else if selected_table {
+                query_view_table(&query.expect("an exact presentation has its retained result").table,false,k)
+            } else if let Some(RetainedBody::QueryChart(chart)) = &retained {
                 super::query_result_chart::mount_inline(chart, dark)
             } else {
                 let (key, message, error) = match chart_error {
@@ -838,27 +904,56 @@ fn notice(k: &Kit, key: &str, message: &str, error: bool) -> El {
         .color(if error { k.c.danger.fg } else { k.c.text_muted })
 }
 
+fn query_view_key(widget:&str,table:bool)->String {
+    format!("dashboard-query-view-{}-{widget}",if table {"table"} else {"chart"})
+}
+
+fn query_view_switch(owner:&QueryViewOwner,revision:&NativeDashboardQueryChartConfigRevision,selected:bool,k:&Kit)->El {
+    row().role("group").w_full().shrink().gap(4.0).children([false,true].into_iter().map(|table|{
+        let key=query_view_key(&owner.widget,table);
+        let owner=owner.clone();
+        let revision=revision.clone();
+        let activate=move |state:&mut AppState,tx:&mut Tx|state.select_retained_query_view(&owner,&revision,table,tx);
+        let label=t(if table {"dashboard.viewTable"} else {"dashboard.viewChart"});
+        let button=Button::new(label).variant(if selected==table {ButtonVariant::Contrast} else {ButtonVariant::Ghost})
+            .on_press_tx(activate.clone()).build(k).key(key.clone());
+        crate::ui::dialog::focused_enter(button,key,activate)
+    }))
+}
+
+fn query_view_table(data:&NativeWorkflowDashboardTable,expanded:bool,k:&Kit)->El {
+    // Same authorized table, and same grid builder as retained History.
+    // Bound the inline result; expanded presentation may still scroll it.
+    let area=col().key("dashboard-query-retained-table").w_full().min_w(0.0);
+    let area=if expanded {area.grow(1.0).min_h(0.0)} else {area.h(248.0)};
+    captured_grid(data,k,area,"dashboard.emptyResult",true)
+}
+
 fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
     let content = col().key("dashboard-exact-workflow-table").w_full().gap(4.0)
         .child(notice(k, "dashboard-exact-output-captured", "dashboard.nativeWorkflowCaptured", false));
-    captured_grid(data, k, content, "dashboard.nativeWorkflowNoRows")
+    captured_grid(data, k, content, "dashboard.nativeWorkflowNoRows",false)
 }
 
 pub(super) fn query_history_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
     captured_grid(data, k, col().key("dashboard-query-history-table").w_full().min_w(0.0).gap(4.0),
-        "dashboard.emptyResult")
+        "dashboard.emptyResult",false)
 }
 
-fn captured_grid(data: &NativeWorkflowDashboardTable, k: &Kit, mut content: El, empty: &str) -> El {
+fn captured_grid(data: &NativeWorkflowDashboardTable, k: &Kit, mut content: El, empty: &str, numbered: bool) -> El {
     let populated = !data.rows.is_empty();
     if populated {
         content = content.grow(1.0).min_h(0.0);
     }
-    let width = (data.columns.len() as f32 * 128.0 - 8.0).max(0.0);
+    let width = (data.columns.len() as f32 * 128.0 - 8.0).max(0.0) + if numbered { 48.0 } else { 0.0 };
     let mut grid = col().key("dashboard-exact-data-grid").w(width).min_w(width);
     let mut headers = row().key("dashboard-exact-data-headers").gap(8.0);
     if populated {
         headers = headers.sticky_top(0.0).shrink().fill(k.c.layer_02);
+    }
+    if numbered {
+        headers = headers.child(text("#").role("columnheader").w(40.0).px(8.0)
+            .font(k.ty.text_xsmall).color(k.c.text_muted));
     }
     for (index, column) in data.columns.iter().enumerate() {
         headers = headers.child(
@@ -871,6 +966,11 @@ fn captured_grid(data: &NativeWorkflowDashboardTable, k: &Kit, mut content: El, 
     for (index, values) in data.rows.iter().enumerate() {
         let mut cells = row().key(format!("dashboard-exact-value-row-{index}"))
             .h(28.0).shrink().center_y().gap(8.0);
+        if numbered {
+            cells=cells.child(text((index+1).to_string()).role("rowheader")
+                .key(format!("dashboard-query-retained-row-number-{index}")).w(40.0).px(8.0)
+                .font(k.ty.text_xsmall).color(k.c.text_muted));
+        }
         for (ordinal, value) in values.iter().enumerate() {
             let value = match value {
                 serde_json::Value::Null => "NULL".to_owned(),
@@ -911,6 +1011,7 @@ mod retained_expansion_tests {
         let lease = RetainedExpansion {
             board: "board-a".into(), widget: widget.clone(), serial: 0, opener_ring: false,
             config: RetainedChartControls::default(),
+            table_owner: None,
             body: RetainedBody::Table(Arc::new(NativeWorkflowDashboardTable {
                 columns: Vec::new(), rows: Vec::new(), truncated: false,
             })),

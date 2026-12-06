@@ -8760,6 +8760,12 @@ impl DesktopAdapter for LiveAdapter {
         Ok(outcome)
     }
 
+    fn native_dashboard_query_view_is_current(&self, board: &str, widget: &str, workflow: &str,
+        scope: &datazen_ui_api::NativeDashboardQueryRunScope,
+        revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision) -> bool {
+        self.dashboard_store.query_view_is_current(board,widget,workflow,scope,revision)
+    }
+
     fn native_dashboard_query_run_scope(&self, board: &str, widget: &str, workflow: &str)
         -> Option<datazen_ui_api::NativeDashboardQueryRunScope> {
         self.dashboard_store.query_run_scope(board, widget, workflow)
