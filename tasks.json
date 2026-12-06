@@ -13383,7 +13383,16 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": ""
+      "notes": "",
+      "workstream": {
+        "development": "settings-mcp-server-light",
+        "integrationVerification": "e2e",
+        "latest": "已认领，进行中；尚未验收。",
+        "claim": {
+          "owner": "settings-mcp-server-light",
+          "scope": "仅 Cloud Linux Native 浅色：在隔离合成 HOME 内接通并验证 MCP stdio Server 设置页的状态、配置持久化、启用／禁用和异常状态，以及真实只读工具与权限范围；不使用私有或用户数据，不接入通用攻击性或写入工具。"
+        }
+      }
     },
     {
       "id": "SET.mcpClient",
