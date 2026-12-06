@@ -21,6 +21,7 @@ struct View {
     output: Option<CurrentProjection>,
     history: Option<Vec<RunSummary>>,
     detail: Option<ProjectionTable>,
+    history_chart: bool,
     drawer_open: bool,
     drawer_ring: bool,
     selected_run: Option<String>,
@@ -79,6 +80,7 @@ impl View {
         self.history = None;
         self.detail = None;
         self.selected_run = None;
+        self.history_chart = false;
     }
 
     fn revoke(&mut self, static_scope_still_matches: bool, tx: &mut Tx) {
@@ -116,7 +118,7 @@ impl AppState {
         if feature.state.as_ref().is_none_or(|view| view.target != *target || view.scope != scope) {
             feature.state = Some(View {
                 target: target.clone(), scope, qualified: false, failed: false,
-                output: None, history: None, detail: None,
+                output: None, history: None, detail: None, history_chart: false,
                 drawer_open: false, drawer_ring: false, selected_run: None, expansion: None, chart:false, pending_report:false,
                 preferences:None, preference_failed:false, axis_picker:None,
             });
@@ -512,7 +514,19 @@ pub(super) fn overlay(
         detail = detail.child(text(t("dashboard.workflowProjectionUnavailable")).role("status").color(k.c.danger.fg));
     }
     if let Some(table) = view.detail.as_ref() {
-        detail = detail.child(output(table, key("archive"), Some(t("dashboard.workflowProjectionHistoryOutput")), k));
+        // Presentation belongs only to this loaded archival record. It
+        // neither mutates the live widget preference nor uses its result.
+        if view.pending_report && !view.failed && !feature.pending {
+            if let Some(execution) = view.selected_run.as_ref() {
+                detail = detail.child(history_views(&view.target, view.scope, execution, view.history_chart, k));
+            }
+        }
+        if view.pending_report && view.history_chart {
+            let prefs = super::native_projection_series::defaults(table);
+            detail = detail.child(projection_chart(table, key("archive-chart"), Some(&prefs), dark, k));
+        } else {
+            detail = detail.child(output(table, key("archive"), Some(t("dashboard.workflowProjectionHistoryOutput")), k));
+        }
     }
     let aside = col().key(key("history-drawer")).role("dialog").label(t("dashboard.runHistory"))
         .w_full().h_full().max_w(DRAWER_MAX_W).min_h(0.0).fill(k.c.bg_base)
@@ -521,6 +535,34 @@ pub(super) fn overlay(
     Some(row().key(key("history-overlay")).absolute(0.0, 0.0).w_full().h_full().justify_end()
         .child(el().absolute(0.0, 0.0).w_full().h_full().a11y_hidden().fill(Color::BLACK.alpha(SCRIM_ALPHA)))
         .child(k.elevate(aside, &k.elevation.overlay)))
+}
+
+fn history_views(target: &Target, scope: Ticket, execution: &str, chart: bool, k: &Kit) -> El {
+    row().gap(4.0).shrink().children([true, false].into_iter().map(|mode| {
+        let target = target.clone();
+        let execution = execution.to_owned();
+        let key = widget_key(&target.widget, if mode { "history-show-chart" } else { "history-show-table" });
+        let restore = key.clone();
+        let press = move |state: &mut AppState, tx: &mut Tx| {
+            if state.active != Section::Dashboards || state.dashboard_report_open
+                || !state.native_dashboard_selection.admits_workflow_widget()
+                || state.desktop.native_dashboard_workflow_widget_scope(&target) != Some(scope)
+                || !state.desktop.native_dashboard_workflow_widget_qualified(scope) { return; }
+            let feature = &mut state.native_dashboard_selection.workflow_widget;
+            if feature.pending { return; }
+            let Some(view) = feature.state.as_mut().filter(|v| {
+                v.target == target && v.scope == scope && v.qualified && v.pending_report
+                    && v.drawer_open && v.expansion.is_none() && !v.failed
+                    && v.detail.is_some() && v.selected_run.as_deref() == Some(execution.as_str())
+            }) else { return; };
+            view.history_chart = mode;
+            tx.focus(restore.clone(), tx.by_keys() || tx.focus_visible());
+        };
+        let button = Button::new(t(if mode { "dashboard.viewChart" } else { "dashboard.viewTable" }))
+            .variant(if mode == chart { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
+            .on_press_tx(press.clone()).build(k).key(key.clone());
+        focused_enter(button, key, press)
+    }))
 }
 
 fn expanded_table(
