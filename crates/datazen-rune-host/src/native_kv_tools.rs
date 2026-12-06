@@ -30,6 +30,7 @@ struct Capture {
     events: VecDeque<Captured>,
 }
 
+#[cfg(test)]
 impl Capture {
     fn snapshot(&self, connection: &str, subscription: &str) -> KvPubSubSnapshot {
         let rows = self
@@ -74,12 +75,16 @@ impl DriverEventSink for Messages {
     }
 }
 
-pub(super) fn pubsub_snapshot(
+pub(super) fn pubsub_snapshot_groups(
     connection: &str,
-    subscription: &str,
+    subscriptions: &[String],
 ) -> Result<KvPubSubSnapshot, String> {
     let capture = messages().0.lock().map_err(|_| "Redis messages are unavailable.")?;
-    Ok(capture.snapshot(connection, subscription))
+    let rows = capture.events.iter()
+        .filter(|event| event.connection == connection && subscriptions.contains(&event.subscription))
+        .map(|event| event.message.clone())
+        .collect();
+    Ok(KvPubSubSnapshot { rows, high_water: capture.high_water })
 }
 
 fn messages() -> &'static Arc<Messages> {
@@ -197,20 +202,12 @@ pub(super) async fn run_console(
 pub(super) async fn stop_owned(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
-    state: KvSessionState,
+    mut state: KvSessionState,
 ) {
     if let Some(task) = state.search.map(|s| s.into_task()) {
         let _ = call(driver, handle, "scan_abort", json!({"taskId":task})).await;
     }
-    if let Some(id) = state.subscription {
-        let _ = call(
-            driver,
-            handle,
-            "pubsub_unsubscribe",
-            json!({"subscriptionId": id}),
-        )
-        .await;
-    }
+    let _ = state.pubsub_groups.stop_all(driver, handle).await;
     if let Some(id) = state.monitor {
         let _ = call(driver, handle, "monitor_stop", json!({"monitorId": id})).await;
     }
@@ -229,7 +226,6 @@ pub(super) async fn run(
     db: u32,
     writable: bool,
     cluster: bool,
-    connection: &str,
     op: &KvTool,
 ) -> Result<String, String> {
     let (command, args) = match op {
@@ -353,73 +349,6 @@ pub(super) async fn run(
             call(driver, handle, "monitor_stop", json!({"monitorId": id})).await?;
             target(live)?.kv_state.monitor = None;
             return Ok("Monitor stopped.".into());
-        }
-        KvTool::Subscribe { channels, patterns } => {
-            let names = |text: &str| -> Vec<String> {
-                text.split(',')
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            };
-            let channels = names(&channels);
-            let patterns = names(&patterns);
-            let count = channels.len() + patterns.len();
-            if count == 0 || count > 8 || channels.iter().chain(&patterns).any(|s| s.len() > 256) {
-                return Err(
-                    "Enter one to eight comma-separated channels or patterns, each at most 256 bytes."
-                        .into(),
-                );
-            }
-            if target(live)?.kv_state.subscription.is_some() {
-                return Err("Unsubscribe before changing channels.".into());
-            }
-            let _ = messages();
-            let data = call(
-                driver,
-                handle,
-                "pubsub_subscribe",
-                json!({"channels": channels, "patterns": patterns}),
-            )
-            .await?;
-            let id = data
-                .as_str()
-                .ok_or("Redis did not confirm the subscription.")?;
-            target(live)?.kv_state.subscription = Some(id.into());
-            return Ok("Subscribed.".into());
-        }
-        KvTool::Messages => {
-            let id = target(live)?
-                .kv_state
-                .subscription
-                .clone()
-                .ok_or("Subscribe first.")?;
-            let rows: Vec<Value> = pubsub_snapshot(connection, &id)?
-                .rows.into_iter()
-                .map(|row| json!({
-                    "connectionId": connection,
-                    "subscriptionId": id,
-                    "channel": row.channel,
-                    "payload": row.payload,
-                }))
-                .collect();
-            return Ok(json_output(&json!(rows)));
-        }
-        KvTool::Unsubscribe => {
-            let id = target(live)?
-                .kv_state
-                .subscription
-                .clone()
-                .ok_or("No subscription is active.")?;
-            call(
-                driver,
-                handle,
-                "pubsub_unsubscribe",
-                json!({"subscriptionId": id}),
-            )
-            .await?;
-            target(live)?.kv_state.subscription = None;
-            return Ok("Unsubscribed.".into());
         }
         KvTool::Export { keys, path } => {
             return archive::export(driver, handle, db, keys, path).await

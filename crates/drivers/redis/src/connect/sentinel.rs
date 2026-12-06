@@ -25,10 +25,11 @@ pub(crate) async fn open_sentinel_conn(
     Ok((client, connection))
 }
 
+#[allow(deprecated)] // pinned redis-rs RESP2 same-socket subscription acknowledgment
 pub(crate) async fn open_sentinel_pubsub(
     plan: &SentinelPlan,
     timeout: Duration,
-) -> Result<redis::aio::PubSub, DriverError> {
+) -> Result<redis::aio::Connection, DriverError> {
     let node_info = sentinel_node_info(plan);
     let mut sentinel = Sentinel::build(plan.sentinel_urls.clone())
         .map_err(|e| DriverError::ConnectionFailed(e.to_string()))?;
@@ -37,7 +38,7 @@ pub(crate) async fn open_sentinel_pubsub(
         sentinel.async_master_for(&plan.master_name, Some(&node_info)),
     )
     .await?;
-    connect_with_timeout(timeout, master_client.get_async_pubsub()).await
+    connect_with_timeout(timeout, master_client.get_async_connection()).await
 }
 
 pub(crate) fn plaintext_url(url: &str) -> String {

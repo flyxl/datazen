@@ -657,7 +657,7 @@ pub async fn run_cli(mut args: impl Iterator<Item = String>) {
     let proof = args.next().expect("disposable fixture nonce");
     let json = args.next();
     assert!(args.next().is_none() && !proof.is_empty());
-    assert!(json.as_deref().is_none_or(|arg| arg == "json"));
+    assert!(json.as_deref().is_none_or(|arg| matches!(arg, "json" | "pubsub")));
     let redis = redis::Client::open(format!("redis://127.0.0.1:{port}/0")).unwrap();
     let mut oracle = redis.get_multiplexed_async_connection().await.unwrap();
     let observed: Option<String> = redis::cmd("GET")
@@ -689,6 +689,13 @@ pub async fn run_cli(mut args: impl Iterator<Item = String>) {
         handle: &handle,
         oracle,
     };
+    if json.as_deref() == Some("pubsub") {
+        pubsub::run(&mut suite, &cfg.id).await;
+        pubsub::authorized_ack(&mut suite, &cfg, &proof).await;
+        driver.disconnect(&handle).await.unwrap();
+        println!("Redis scoped Pub/Sub acknowledgment journey passed");
+        return;
+    }
     suite.catalog().await;
     suite.keys().await;
     suite.aggregates().await;

@@ -518,29 +518,18 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         (None, controls.child(text("Channels").color(theme.text)).child(channel)
             .child(text("Patterns").color(theme.text)).child(patterns))
     };
-    let read_messages = if layout_pubsub {
-        control("native-kv-read-messages", "Read messages", theme).on_press(|s: &mut AppState| {
-            if let Some(vm) = &mut s.native_kv {
-                vm.pubsub.request_refresh();
-            }
-        })
-    } else {
-        button("native-kv-read-messages", "Read messages", KvTool::Messages)
-    };
     pubsub = pubsub.child(
-            control("native-kv-subscribe", "Subscribe", theme).on_press(|s: &mut AppState| {
-                event(s, |p| KvTool::Subscribe {
-                    channels: p.channel.text.clone(),
-                    patterns: p.patterns.text.clone(),
-                });
-            }),
-        )
-        .child(read_messages)
-        .child(button(
-            "native-kv-unsubscribe",
-            "Unsubscribe",
-            KvTool::Unsubscribe,
-        ));
+        control("native-kv-subscribe", "Subscribe", theme).on_press(|s: &mut AppState| {
+            let Some(vm) = &s.native_kv else { return; };
+            let channels = vm.tools.channel.text.clone();
+            let patterns = vm.tools.patterns.text.clone();
+            s.kv_pubsub(super::KvPubSubAction::Add { channels, patterns });
+        }),
+    ).child(
+        control("native-kv-read-messages", "Read messages", theme).on_press(|s: &mut AppState| {
+            s.kv_pubsub(super::KvPubSubAction::Read);
+        }),
+    );
     if state.writable {
         pubsub =
             pubsub
@@ -1048,11 +1037,29 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     if panel.section.shows(Section::PubSub) {
         let heading = text("Pub/Sub: comma-separated channels or patterns").color(theme.text).wrap();
         if let Some([_, height]) = pubsub_size {
+            let groups = state.pubsub.groups.iter().fold(
+                col().gap(4.0).w_full(), |list, group| {
+                    let id = group.id;
+                    let label = group.channels.iter().map(|name| format!("Channel: {name}"))
+                        .chain(group.patterns.iter().map(|name| format!("Pattern: {name}")))
+                        .collect::<Vec<_>>().join(", ");
+                    let key = format!("native-kv-unsubscribe-{id}");
+                    list.child(col().w_full().gap(3.0)
+                        .child(text(label).color(theme.text).wrap())
+                        .child(control(&key, "Unsubscribe", theme).on_press(move |s: &mut AppState| {
+                            s.kv_pubsub(super::KvPubSubAction::Remove { group: id });
+                        })))
+                },
+            );
             let form = tool_header("native-kv-pubsub-toolbar", dark)
-                .child(heading).children(inputs).child(pubsub);
+                .child(heading).children(inputs).child(pubsub).child(groups);
             return root.gap(0.0).child(pubsub_layout(state, form, pubsub_wide, height, theme, dark));
         }
-        root = root.child(heading).child(pubsub);
+        root = root.child(heading).child(
+            control("native-kv-open-pubsub", "Open Pub/Sub", theme).on_press(|s: &mut AppState| {
+                s.kv_show_tools(Some(Section::PubSub));
+            }),
+        );
     }
     if layout_all {
         // The section tabs are a sibling above this viewport. Scroll the
@@ -1109,7 +1116,7 @@ fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: 
         }).build(kit).key("native-kv-pubsub-clear");
     let heading = tool_header("native-kv-pubsub-messages-heading", dark)
         .child(row().gap(8.0).flex_wrap()
-            .child(text(if live.subscribed { "Messages · Subscribed" } else { "Messages" }).color(theme.text))
+            .child(text(if !live.groups.is_empty() { "Messages · Subscribed" } else { "Messages" }).color(theme.text))
             .child(text(count).key("native-kv-pubsub-count").color(kit.c.text_muted)))
         .child(row().center_y().gap(6.0).flex_wrap().child(search).child(clear));
     let status = if panel.request.is_some() {
@@ -1126,7 +1133,7 @@ fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: 
     if shown.is_empty() {
         let empty = if !live.rows.is_empty() {
             "No matching messages."
-        } else if live.subscribed {
+        } else if !live.groups.is_empty() {
             "Waiting for messages…"
         } else {
             "Subscribe to channels or patterns to see messages."

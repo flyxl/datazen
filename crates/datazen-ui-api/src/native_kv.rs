@@ -61,8 +61,8 @@ pub enum KvReadKind {
     SlowLog,
     /// Read-only XINFO GROUPS for the exact selected stream.
     StreamGroups { key: String },
-    /// Bounded local snapshot of the active Redis Pub/Sub subscription.
-    PubSubMessages,
+    /// A host-owned group operation for one concrete database pane incarnation.
+    PubSubGroups { pane: u64, action: KvPubSubAction },
     OverviewBigKeys(KvOverviewBigKeysSeed),
     Tool(KvTool),
 }
@@ -80,7 +80,7 @@ pub enum KvReply {
     CreatedTypedKey(KvCreateKeyOutcome),
     SlowLog(Vec<KvSlowLogEntry>),
     StreamGroups(Vec<KvStreamGroup>),
-    PubSubMessages(KvPubSubSnapshot),
+    PubSubGroups(KvPubSubGroups),
     Console(Vec<KvConsoleResult>),
     Overview(KvOverview),
     OverviewBigKeys(KvOverviewBigKeys),
@@ -265,6 +265,47 @@ impl std::fmt::Debug for KvConsoleResult {
             Self::ReadFailed => f.write_str("ReadFailed"),
         }
     }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum KvPubSubAction {
+    Add { channels: String, patterns: String },
+    Remove { group: u64 },
+    Read,
+    Close,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct KvPubSubGroup {
+    /// Opaque, host-minted pane-local ID; never the driver's ID.
+    pub id: u64,
+    pub channels: Vec<String>,
+    pub patterns: Vec<String>,
+}
+
+impl std::fmt::Debug for KvPubSubAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Add { .. } => f.write_str("Add"),
+            Self::Remove { group } => f.debug_tuple("Remove").field(group).finish(),
+            Self::Read => f.write_str("Read"),
+            Self::Close => f.write_str("Close"),
+        }
+    }
+}
+
+impl std::fmt::Debug for KvPubSubGroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KvPubSubGroup").field("id", &self.id)
+            .field("channel_count", &self.channels.len())
+            .field("pattern_count", &self.patterns.len()).finish()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KvPubSubGroups {
+    pub groups: Vec<KvPubSubGroup>,
+    pub messages: KvPubSubSnapshot,
 }
 
 /// Oldest-first observations attributed only to the request's current subscription.
@@ -613,16 +654,10 @@ pub enum KvTool {
     MonitorStart,
     MonitorRead,
     MonitorStop,
-    Subscribe {
-        channels: String,
-        patterns: String,
-    },
-    Messages,
     Publish {
         channel: String,
         message: String,
     },
-    Unsubscribe,
     Export {
         keys: Vec<String>,
         path: std::path::PathBuf,

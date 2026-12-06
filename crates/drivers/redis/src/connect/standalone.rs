@@ -52,24 +52,26 @@ pub(crate) async fn open_standalone_conn_with_fallback(
     }
 }
 
+#[allow(deprecated)] // pinned redis-rs RESP2 same-socket subscription acknowledgment
 pub(crate) async fn open_standalone_pubsub(
     url: &str,
     tls: &TlsPlan,
     username: Option<&str>,
     password: Option<&str>,
     timeout: Duration,
-) -> Result<redis::aio::PubSub, DriverError> {
+) -> Result<redis::aio::Connection, DriverError> {
     let client = open_standalone_client(url, tls, username, password)?;
-    connect_with_timeout(timeout, client.get_async_pubsub()).await
+    connect_with_timeout(timeout, client.get_async_connection()).await
 }
 
+#[allow(deprecated)] // pinned redis-rs RESP2 same-socket subscription acknowledgment
 pub(crate) async fn open_standalone_pubsub_with_fallback(
     url: &str,
     tls: &TlsPlan,
     username: Option<&str>,
     password: Option<&str>,
     timeout: Duration,
-) -> Result<redis::aio::PubSub, DriverError> {
+) -> Result<redis::aio::Connection, DriverError> {
     let tls_timeout = if tls.prefer_fallback {
         timeout.min(PREFER_TLS_PROBE)
     } else {
