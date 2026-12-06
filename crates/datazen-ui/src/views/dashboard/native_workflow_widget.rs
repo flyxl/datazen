@@ -334,7 +334,7 @@ fn presentation(
             result.fills_output = true;
             if pending { result.controls.insert(0, projection_views(target, scope, view.chart, k)); }
             result.contents.push(if pending && view.chart {
-                projection_chart(&current.table, key("chart-output"), dark)
+                projection_chart(&current.table, key("chart-output"), dark, k)
             } else {
                 output(&current.table, key("current"),
                     (!pending).then(|| t("dashboard.workflowProjectionOutput")), k)
@@ -437,7 +437,7 @@ fn expanded_table(
         .min_h(0.0).min_w(0.0).fill(k.c.bg_base)
         .role("dialog").label(widget.title.clone()).modal_tx(false, close)
         .child(title)
-        .child(if chart {projection_chart(table,widget_key(&widget.id,"expanded-chart"),dark)}
+        .child(if chart {projection_chart(table,widget_key(&widget.id,"expanded-chart"),dark,k)}
             else {output(table,widget_key(&widget.id,"expanded-result"),
                 (!pending).then(|| t("dashboard.workflowProjectionOutput")),k)})
 }
@@ -466,7 +466,10 @@ fn projection_views(target:&Target,scope:Ticket,chart:bool,k:&Kit)->El {
     }))
 }
 
-fn projection_chart(table:&ProjectionTable,key:String,dark:bool)->El {
+fn projection_chart(table:&ProjectionTable,key:String,dark:bool,k:&Kit)->El {
+    if !table.series.is_empty() {
+        return super::native_projection_series::chart(table,key,dark,k);
+    }
     use datazen_ui_api::{NativeDashboardQueryChart,ChartConfig,ChartType,
         dashboard_types::{NativeWorkflowDashboardTable,NativeWorkflowDashboardColumn}};
     // X is the actual result ordering, not an invented data field.
@@ -483,6 +486,9 @@ fn projection_chart(table:&ProjectionTable,key:String,dark:bool)->El {
 }
 
 fn output(table: &ProjectionTable, key: String, label: Option<&str>, k: &Kit) -> El {
+    if !table.series.is_empty() {
+        return super::native_projection_series::output(table,key,label,k);
+    }
     let viewport_key = format!("{key}-viewport");
     // A horizontal Rune scroller measures its child's intrinsic width,
     // so a percent-width table inside it collapses to its minimum. Use

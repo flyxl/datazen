@@ -15,7 +15,8 @@ mod retained_projection;
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
 mod retained_projection_identity;
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
-pub use retained_projection::{preflight_retained_main_integer_column, read_retained_main_integer_column};
+pub use retained_projection::{preflight_retained_main_integer_column, read_retained_main_integer_column,
+    preflight_retained_main_integer_projection, read_retained_main_integer_projection, RetainedIntegerRow};
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
 pub use retained_projection_identity::ProjectionMainProof;
 #[cfg(feature = "test-retained-main-plan")]

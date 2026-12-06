@@ -34,7 +34,7 @@ pub(crate) fn valid_sql_shape(sql:&str)->bool {
 pub(crate) fn projection_binding(profile:[u8;32],main:&str,connection:&str,sql:&str)->Option<String> {
     use sha2::{Digest,Sha256};
     if !valid_sql_shape(sql) {return None;}
-    super::workflow_projection_recipe::parse(sql)?;
+    super::workflow_projection_recipe::parse_pending(sql)?;
     let mut hash=Sha256::new();
     hash.update(b"datazen-pending-guarded-query-v1");
     hash.update(profile);

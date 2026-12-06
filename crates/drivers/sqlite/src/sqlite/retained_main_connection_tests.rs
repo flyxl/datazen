@@ -468,3 +468,40 @@ async fn projection_discards_all_rows_on_inflight_rename_aba() {
     assert_eq!(std::fs::read(&original).unwrap(), before);
     driver.disconnect(handle).await.unwrap();
 }
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+#[tokio::test]
+async fn projection_named_integer_columns_preserve_order_and_null_and_refuse_dynamic_text() {
+    let (scratch, _sqlite, driver, handle, pool, _) = fixture().await;
+    let original = scratch.0.join("retained.sqlite");
+    let writable = SqlitePoolOptions::new().max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(&original)).await.unwrap();
+    for sql in [
+        "CREATE TABLE report_metric (id INTEGER PRIMARY KEY, total INTEGER, fees INTEGER, label TEXT)",
+        "INSERT INTO report_metric VALUES(3,-5,2,'third'),(1,123,NULL,'first'),(2,'not numeric',0,'second')",
+    ] {
+        sqlx::query(sql).execute(&writable).await.unwrap();
+    }
+    writable.close().await;
+    let before = std::fs::read(&original).unwrap();
+    let expected = crate::sqlite_existing_file_identity(&original).unwrap();
+    drop(pool.acquire().await.unwrap());
+    wait_idle(&pool).await;
+    let proof = crate::preflight_retained_main_integer_projection(
+        &driver, &handle, "report_metric", "id", &["fees","total"], 1, &expected,
+    ).await.unwrap();
+    let rows = crate::read_retained_main_integer_projection(
+        &driver, &handle, "report_metric", "id", &["fees","total"], 1, &proof,
+    ).await.unwrap();
+    assert_eq!(rows, vec![crate::RetainedIntegerRow {primary_key:1, values:vec![None,Some(123)]}]);
+    assert!(crate::read_retained_main_integer_projection(
+        &driver, &handle, "report_metric", "id", &["fees","total"], 3, &proof,
+    ).await.is_err());
+    for columns in [&["label"][..], &["absent"][..], &["fees","FEES"][..], &["id"][..]] {
+        assert!(crate::preflight_retained_main_integer_projection(
+            &driver, &handle, "report_metric", "id", columns, 3, &expected,
+        ).await.is_err());
+    }
+    assert_eq!(std::fs::read(&original).unwrap(),before);
+    driver.disconnect(handle).await.unwrap();
+}

@@ -10234,7 +10234,7 @@ steps:
         assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket)));
         let Outcome::Completed { execution, table } = delivered(&mut adapter, &target, Operation::Run(ticket))
             else { panic!("explicit Run should publish and return rows") };
-        assert_eq!(table, ProjectionTable { column: "customer_number".into(), rows: vec![0, 1, 2] });
+        assert_eq!(table, ProjectionTable { column: "customer_number".into(), rows: vec![0, 1, 2], series: vec![] });
         assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::History(ticket)));
         let Outcome::History(index) = delivered(&mut adapter, &target, Operation::History(ticket))
             else { panic!("history must reopen real saved records") };
