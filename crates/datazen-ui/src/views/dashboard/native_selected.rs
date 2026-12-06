@@ -911,11 +911,17 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
             tile = tile.child(actions).child(super::super::dashboards_workflows::bar_chart(state, native_id, theme));
         }
         NativeDashboardWidgetSource::PendingQueryReport => {
+            // Keep this report's grid slot when its connection no longer
+            // qualifies. The live body and its controls stay absent until
+            // the original read-only source returns.
+            tile = tile.h(320.0);
             if let Some(body) = pending_body {
-                tile = tile.h(320.0).child(body);
+                tile = tile.child(body);
             } else {
-                tile = tile.child(notice(k, "dashboard-pending-query-source-required",
-                    "dashboard.pendingQuerySourceRequired", false));
+                tile = tile.child(col().key("dashboard-pending-query-source-status")
+                    .w_full().grow(1.0).min_h(0.0).px(8.0).center()
+                    .child(notice(k, "dashboard-pending-query-source-required",
+                        "dashboard.pendingQuerySourceRequired", false).align(rune::Align::Center)));
             }
         }
         NativeDashboardWidgetSource::MissingWorkflow => {
