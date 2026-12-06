@@ -1982,6 +1982,7 @@ fn edit_pane(
                     )
                     .editing_id(edit.editing_id.as_deref())
                     .lock_saved_step_ids(saved_steps)
+                    .allow_saved_variable_append(original.is_some_and(|doc| doc.can_append_variable))
                     .removable_saved_variables(original.map_or(&[], |doc| doc.removable_variable_rows.as_slice()), original.and_then(|doc| doc.draft.as_ref()).map(|draft| draft.variables.len()))
                     .renamable_saved_variables(original.map_or(&[], |doc| doc.renamable_variable_rows.as_slice()))
                     .editable_saved_variable_metadata(original.is_some_and(|doc| doc.editable_variable_metadata))
