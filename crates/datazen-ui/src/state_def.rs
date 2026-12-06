@@ -261,6 +261,8 @@ pub struct AppState {
     /// Selected settings section (A6): grouped navigation + deep-link within
     /// the settings page. Addressable by key so a specific section can be opened.
     pub(crate) settings_content: crate::views::settings_content_state::SettingsContentState,
+    pub(crate) native_mcp_launch_permission: datazen_ui_api::NativeMcpLaunchPermission,
+    pub(crate) native_mcp_launch_saved: Option<bool>,
     pub(crate) native_mcp_inventory: Option<Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError>>,
     pub(crate) native_tunnels: crate::views::tunnels_live::NativeTunnels,
     pub(crate) language_pack_preview: crate::views::LanguagePackPreviewState,
@@ -840,6 +842,8 @@ impl Default for AppState {
             max_rows_input: TextEdit::new(String::new()),
             settings_error: None,
             settings_content: Default::default(),
+            native_mcp_launch_permission: datazen_ui_api::NativeMcpLaunchPermission::Unavailable,
+            native_mcp_launch_saved: None,
             native_mcp_inventory: None,
             native_tunnels: Default::default(),
             language_pack_preview: Default::default(),

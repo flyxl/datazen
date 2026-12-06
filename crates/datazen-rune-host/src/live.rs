@@ -8895,6 +8895,24 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
+    #[cfg(target_os = "linux")]
+    fn native_mcp_launch_permission(&self) -> datazen_ui_api::NativeMcpLaunchPermission {
+        if crate::default_connections_path().parent() != Some(self.data_dir.as_path()) {
+            return datazen_ui_api::NativeMcpLaunchPermission::Unavailable;
+        }
+        crate::native_mcp_consent::status()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn change_native_mcp_launch_permission(
+        &mut self, expected: datazen_ui_api::NativeMcpLaunchPermission, enable: bool,
+    ) -> bool {
+        use datazen_ui_api::NativeMcpLaunchPermission as P;
+        matches!((expected, enable), (P::Disabled, true) | (P::Enabled, false))
+            && crate::default_connections_path().parent() == Some(self.data_dir.as_path())
+            && crate::native_mcp_consent::configure_change(enable).is_ok()
+    }
+
     fn supports_native_mcp_stdio(&self) -> bool { cfg!(target_os = "linux") }
 
     fn supports_native_ai_profiles(&self) -> bool {

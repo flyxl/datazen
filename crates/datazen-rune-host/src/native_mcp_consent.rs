@@ -26,13 +26,33 @@ fn marker(root: &File) -> Result<(), Errno> {
     }
 }
 
+pub fn status() -> datazen_ui_api::NativeMcpLaunchPermission {
+    use datazen_ui_api::NativeMcpLaunchPermission as P;
+    let Some(anchor) = profile() else { return P::Unavailable };
+    let Some(root) = anchor.try_clone_current_root() else { return P::Unavailable };
+    let state = match marker(&root) {
+        Ok(()) => P::Enabled,
+        Err(Errno::NOENT) => P::Disabled,
+        Err(_) => P::Invalid,
+    };
+    if anchor.is_current() { state } else { P::Unavailable }
+}
+
 pub fn allowed() -> bool {
-    profile().is_some_and(|anchor| {
-        anchor.try_clone_current_root().is_some_and(|root| marker(&root).is_ok()) && anchor.is_current()
-    })
+    status() == datazen_ui_api::NativeMcpLaunchPermission::Enabled
 }
 
 pub fn configure(enable: bool) -> Result<(), ()> {
+    configure_inner(enable, false)
+}
+
+/// An explicit Settings action is stale if the on-disk state is already the
+/// intended target. CLI enable/disable remain idempotent.
+pub(crate) fn configure_change(enable: bool) -> Result<(), ()> {
+    configure_inner(enable, true)
+}
+
+fn configure_inner(enable: bool, require_change: bool) -> Result<(), ()> {
     let anchor = profile().ok_or(())?;
     let root = anchor.try_clone_current_root().ok_or(())?;
     match (enable, marker(&root)) {
@@ -41,6 +61,7 @@ pub fn configure(enable: bool) -> Result<(), ()> {
             openat(&root, NAME, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::RUSR | Mode::WUSR).map_err(|_| ())?;
         }
         (false, Ok(())) => unlinkat(&root, NAME, AtFlags::empty()).map_err(|_| ())?,
+        _ if require_change => return Err(()),
         _ => {}
     }
     root.sync_all().map_err(|_| ())?;
