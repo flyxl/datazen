@@ -31,12 +31,12 @@ pub(crate) struct Selection {
 
 impl Selection {
     pub(super) fn admits_workflow_widget(&self) -> bool {
-        self.admits_query_history()
+        self.expanded.is_none() && !self.history.is_open() && !self.deletion.has_prompt()
+            && !self.rename.is_active() && !self.widget_edit.is_open()
     }
 
     pub(super) fn admits_query_history(&self) -> bool {
-        self.expanded.is_none() && !self.history.is_open() && !self.deletion.has_prompt()
-            && !self.rename.is_active() && !self.widget_edit.is_open()
+        self.admits_workflow_widget() && !self.workflow_widget.drawer_is_open()
     }
 }
 
@@ -245,6 +245,7 @@ impl AppState {
         // generic select(), widget refresh, registration or execution.
         let key = format!("dashboard-exact-board-{}", created.id);
         self.native_dashboard_selection.history.close();
+        self.native_dashboard_selection.workflow_widget.close_drawer();
         self.native_dashboard_selection.board = Some(created.id);
         tx.scroll_into_view_in(TAB_STRIP, key.clone());
         if tx.by_keys() && tx.focused() == Some(NEW_BOARD) {
@@ -287,6 +288,7 @@ impl AppState {
         let selection = &mut self.native_dashboard_selection;
         selection.expanded = None;
         selection.history.close();
+        selection.workflow_widget.close_drawer();
         selection.expand_serial = selection.expand_serial.saturating_add(1);
     }
 
@@ -606,7 +608,8 @@ pub(in crate::views) fn page(state: &AppState, theme: tok::Theme, dark: bool) ->
     });
     let history = super::native_query_history::overlay(state, &readback.board.id, &readback.widgets, k);
     let edit = super::native_widget_edit::overlay(state, &readback.board.id, dark, k);
-    page.children(overlay).children(history).children(edit)
+    let workflow_history = super::native_workflow_widget::overlay(state, &readback.board.id, &readback.widgets, k);
+    page.children(overlay).children(history).children(edit).children(workflow_history)
 }
 
 fn expanded_chart(state: &AppState, chart: &ExpandedChart, title: &str, theme: tok::Theme, k: &Kit) -> El {
@@ -760,11 +763,16 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
             let target = datazen_ui_api::native_dashboard_workflow_widget::Target {
                 board: board.to_owned(), widget: widget.id.clone(), workflow: widget.workflow_id.clone(),
             };
-            tile = tile.children(super::native_workflow_widget::visible(state, &target, k));
-            if let Some(RetainedBody::Table(data)) = &retained {
+            let in_scope = super::native_workflow_widget::visible(state, &target, k);
+            if in_scope.is_some() { tile = tile.h(320.0); }
+            tile = tile.children(in_scope);
+            if super::native_workflow_widget::has_current_output(state, &target) {
+                // The verified current run is the active content, rather
+                // than a second result appended to an old creation capture.
+            } else if let Some(RetainedBody::Table(data)) = &retained {
                 if !data.rows.is_empty() { tile = tile.h(320.0); }
                 tile = tile.child(captured_table(data, k));
-            } else if !super::native_workflow_widget::has_current_output(state, &target) {
+            } else {
                 let (key, message, error) = match table_error {
                     _ if widget.captured_run_id.is_none() => ("dashboard-exact-output-not-run", "dashboard.nativeWorkflowNotRun", false),
                     Some(NativeDashboardCaptureError::NoLongerRetained) => ("dashboard-exact-output-no-longer-retained", "dashboard.nativeWorkflowCaptureRemoved", false),

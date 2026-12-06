@@ -1251,7 +1251,7 @@ impl LiveAdapter {
         intent.read(&self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
             &owner.connection, execution, || {
                 self.native_workflow_widget_owner().is_some_and(|(live, id)| live == owner && id == main_id)
-            })
+            }).map(|table| table.rows)
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
@@ -1899,9 +1899,9 @@ impl LiveAdapter {
                                                 if qualified != &ticket || !physical.still_current() { return None; }
                                                 let execution = runtime.block_on(intent.run(data, dashboard_store,
                                                     definition_store, connection, &driver, &handle, physical, current))?;
-                                                let rows = intent.read(data, dashboard_store, definition_store,
+                                                let table = intent.read(data, dashboard_store, definition_store,
                                                     connection, execution, current)?;
-                                                physical.still_current().then_some(Outcome::Completed { execution: execution.to_string(), rows })
+                                                physical.still_current().then_some(Outcome::Completed { execution: execution.to_string(), table })
                                             }
                                             Operation::History(proof) if proof == ticket => {
                                                 let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
@@ -1917,9 +1917,9 @@ impl LiveAdapter {
                                                 if qualified != &ticket || !physical.still_current() { return None; }
                                                 let execution = uuid::Uuid::parse_str(&id).ok()?;
                                                 if execution.to_string() != id { return None; }
-                                                let rows = intent.read(data, dashboard_store, definition_store,
+                                                let table = intent.read(data, dashboard_store, definition_store,
                                                     connection, execution, current)?;
-                                                physical.still_current().then_some(Outcome::Detail { execution: id, rows })
+                                                physical.still_current().then_some(Outcome::Detail { execution: id, table })
                                             }
                                             _ => None,
                                         }
@@ -9887,6 +9887,14 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         let database = dir.join("live.db");
         create_sqlite_file(&database);
+        let fixture_write = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        fixture_write.block_on(async {
+            let driver = datazen_driver_sqlite::factory().create();
+            let config = sqlite_config("fixture", Some(database.to_string_lossy().into_owned()));
+            let handle = driver.connect(&config).await.unwrap();
+            driver.execute(&handle, "ALTER TABLE users RENAME COLUMN id TO customer_number").await.unwrap();
+            driver.disconnect(handle).await.unwrap();
+        });
         let before = std::fs::read(&database).unwrap();
         let connections = dir.join("connections.json");
         let mut config = sqlite_config("live", Some(database.to_string_lossy().into_owned()));
@@ -9910,10 +9918,10 @@ database: main
 steps:
   - type: query
     id: step
-    sql: 'SELECT "id" FROM main."users" ORDER BY "id" ASC LIMIT 3'
+    sql: 'SELECT "customer_number" FROM main."users" ORDER BY "customer_number" ASC LIMIT 3'
 "#;
         let unsupported_yaml = yaml.replacen("id: wf", "id: wf-unsupported", 1)
-            .replace("\"id\"", "\"missing\"");
+            .replace("\"customer_number\"", "\"missing\"");
         let mut workflow = serde_json::json!([{"id":"wf","name":"Fixture","description":"",
             "visibility":"user","definitionYaml":yaml,"createdAt":date,"updatedAt":date},
             {"id":"wf-unsupported","name":"Unsupported","description":"",
@@ -9958,7 +9966,7 @@ steps:
         assert_eq!(std::fs::read(&database).unwrap(), before);
         assert!(!std::fs::read_dir(&dir).unwrap().flatten().any(|entry|
             entry.file_name().to_string_lossy().starts_with("workflow-widget-run-v2-")));
-        use workflow_widget_ui::{Operation, Outcome, Target};
+        use workflow_widget_ui::{Operation, Outcome, ProjectionTable, Target};
         fn delivered(adapter: &mut LiveAdapter, target: &Target, operation: Operation) -> Outcome {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
             loop {
@@ -9980,9 +9988,9 @@ steps:
         assert_eq!(ticket, expected_scope);
         assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket)));
         assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket)));
-        let Outcome::Completed { execution, rows } = delivered(&mut adapter, &target, Operation::Run(ticket))
+        let Outcome::Completed { execution, table } = delivered(&mut adapter, &target, Operation::Run(ticket))
             else { panic!("explicit Run should publish and return rows") };
-        assert_eq!(rows, [0, 1, 2]);
+        assert_eq!(table, ProjectionTable { column: "customer_number".into(), rows: vec![0, 1, 2] });
         assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::History(ticket)));
         let Outcome::History(index) = delivered(&mut adapter, &target, Operation::History(ticket))
             else { panic!("history must reopen real saved records") };
@@ -9991,7 +9999,7 @@ steps:
         let detail = Operation::Detail(ticket, execution.clone());
         assert!(adapter.begin_native_dashboard_workflow_widget(&target, detail.clone()));
         assert_eq!(delivered(&mut adapter, &target, detail),
-            Outcome::Detail { execution: execution.clone(), rows: vec![0, 1, 2] });
+            Outcome::Detail { execution: execution.clone(), table: table.clone() });
         let execution = uuid::Uuid::parse_str(&execution).unwrap();
         let event = std::fs::read_dir(&dir).unwrap().flatten().find(|entry| {
             let name = entry.file_name();
