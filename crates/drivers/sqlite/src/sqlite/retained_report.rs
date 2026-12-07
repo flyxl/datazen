@@ -29,6 +29,71 @@ pub struct SqliteRetainedReport {
     proof: ProjectionMainProof,
 }
 
+/// Captured by the driver from the VFS attached to the existing pool.
+pub(super) struct SqliteReportSource {
+    // Keep the matched inode alive for the lifetime of this source so deletion
+    // followed by filesystem inode reuse cannot retarget a long-lived token.
+    _pin: same_file::Handle,
+    driver: Arc<dyn DatabaseDriver>,
+    handle_id: String,
+    pool_id: String,
+    identity: String,
+}
+
+pub(super) async fn retain_source(
+    driver: Arc<dyn DatabaseDriver>, handle: &ConnectionHandle,
+) -> Result<SqliteReportSource, DriverError> {
+    tokio::time::timeout(BUDGET, async {
+        use std::{hash::Hash, os::unix::{ffi::OsStrExt, fs::OpenOptionsExt}};
+        // SQLx returns a dropped catalog checkout asynchronously. Wait only
+        // for an already-open pool member; never use acquire(), which could
+        // establish a replacement physical connection. The outer deadline
+        // bounds the wait and all non-busy failures remain terminal.
+        let (_, mut connection) = loop {
+            match acquire_exact_main(&driver, handle).await {
+                Err(DriverError::PoolExhausted) => tokio::time::sleep(Duration::from_millis(2)).await,
+                result => break result?,
+            }
+        };
+        let (pin, identity, proof) = {
+            let mut raw = connection.lock_handle().await.map_err(|_| refuse())?;
+            let db = raw.as_raw_handle().as_ptr();
+            // No SQL, opening another pool, or second physical checkout.
+            let fname = unsafe { ffi::sqlite3_db_filename(db, c"main".as_ptr()) };
+            if fname.is_null() { return Err(refuse()); }
+            let path = std::ffi::OsStr::from_bytes(unsafe { CStr::from_ptr(fname) }.to_bytes());
+            let file = std::fs::OpenOptions::new().read(true)
+                .custom_flags(libc::O_PATH | libc::O_CLOEXEC | libc::O_NOFOLLOW)
+                .open(path).map_err(|_| refuse())?;
+            if !file.metadata().map_err(|_|refuse())?.is_file() { return Err(refuse()); }
+            let pin = same_file::Handle::from_file(file).map_err(|_| refuse())?;
+            let mut hash = super::FileIdentityHasher::default();
+            pin.hash(&mut hash);
+            let identity = serde_json::json!({"driver":"sqlite","fileId":hash.0}).to_string();
+            let proof = unsafe { ProjectionMainProof::establish(db, &identity) }
+                .filter(ProjectionMainProof::still_current).ok_or_else(refuse)?;
+            (pin, identity, proof)
+        };
+        connection.return_to_pool().await;
+        if !proof.still_current() { return Err(refuse()); }
+        Ok(SqliteReportSource {
+            driver, handle_id: handle.id.clone(), pool_id: handle.pool_id.clone(),
+            identity, _pin: pin,
+        })
+    }).await.map_err(|_| refuse())?
+}
+
+#[async_trait::async_trait]
+impl datazen_driver_api::retained_report::RetainedReportSource for SqliteReportSource {
+    async fn open(&self, handle: &ConnectionHandle) -> Result<Box<dyn RetainedReportRead>, DriverError> {
+        if self.handle_id != handle.id || self.pool_id != handle.pool_id {
+            return Err(refuse());
+        }
+        let report = open_retained_report(Arc::clone(&self.driver), handle, &self.identity).await?;
+        Ok(Box::new(report))
+    }
+}
+
 /// Driver factory glue. `expected_identity` must be from the selected live
 /// connection's existing file observation, never a newly resolved pathname.
 pub async fn open_retained_report(driver: Arc<dyn DatabaseDriver>, handle: &ConnectionHandle,

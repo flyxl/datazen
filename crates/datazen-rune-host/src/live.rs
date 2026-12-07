@@ -693,6 +693,12 @@ struct LiveSession {
     /// offered exactly one namespace; a multi-database fallback is not a choice.
     dashboard_save_database_verified: bool,
     sqlite_backup_identity: Option<String>,
+    // Immutable provenance for this open. Never refresh from the current
+    // profile on a report click, including after an object-filter save.
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    opened_report_profile: Option<Arc<crate::store::saved_delete::SavedDeleteTicket>>,
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    retained_report_source: Option<Arc<dyn datazen_driver_api::retained_report::RetainedReportSource>>,
     query_databases: Option<datazen_ui_api::QueryDatabaseContext>,
     table_targets: LiveTableTargets,
     /// The connection id the session was opened for (N4's read context).
@@ -2278,6 +2284,13 @@ impl LiveAdapter {
                             let bound_config = worker_delete_repository.as_ref().and_then(|repo| repo
                                 .sqlite_open_with_saved_revision(&crate::host_connection_scope(), &id)
                                 .ok().flatten());
+                            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                            let bound_config = worker_delete_repository.as_ref().and_then(|repo| {
+                                let (ticket, config) = repo.report_open_with_saved_revision(
+                                    &crate::host_connection_scope(), &id).ok().flatten()?;
+                                let driver = runtime.block_on(registry.get(&config.database_type))?;
+                                driver.supports_retained_report().then_some((ticket, config))
+                            }).or(bound_config);
                             #[cfg(unix)]
                             let (catalog, opened, recent_storage) = match bound_config {
                                 Some((ticket, config)) => (
@@ -2322,11 +2335,24 @@ impl LiveAdapter {
                                 // this very ticket. A post-open check only detects
                                 // invalidation; it does not infer provenance by path.
                                 let attachment = worker_session.lock().ok().and_then(|session| sqlite_close_owner(&session));
+                                let opened = opened.map(Arc::new);
+                                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                                if let Ok(mut session) = worker_session.lock() {
+                                    session.opened_report_profile = opened.as_ref().filter(|ticket| {
+                                        session.retained_report_source.is_some()
+                                            && QueuedSqlAdmission::snapshot(&session).is_some_and(|owner|
+                                                owner.generation == generation && owner.connection == id_for_answer)
+                                            && worker_delete_repository.as_ref().is_some_and(|repo|
+                                                repo.report_open_ticket_current(&crate::host_connection_scope(), ticket)
+                                                    .unwrap_or(false))
+                                    }).cloned();
+                                }
+                                // Deletion retains its independent SQLite-specific gate.
                                 opened_profile = opened.zip(attachment).and_then(|(ticket, owner)| {
                                     let repo = worker_delete_repository.as_ref()?;
                                     let identical = repo.saved_delete_ticket_current(&crate::host_connection_scope(), &ticket).ok()?;
                                     (identical && owner.session_generation == generation
-                                        && owner.connection_id == id_for_answer).then_some((owner, Arc::new(ticket)))
+                                        && owner.connection_id == id_for_answer).then_some((owner, ticket))
                                 });
                                 if let Ok(mut advertised) = worker_delete_owner.lock() {
                                     *advertised = opened_profile.as_ref().map(|(owner, _)| owner.clone());
@@ -3133,6 +3159,10 @@ impl LiveAdapter {
             database: source_config.database.clone(),
             dashboard_save_database_verified: false,
             sqlite_backup_identity: None,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            opened_report_profile: None,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            retained_report_source: None,
             query_databases: None,
             table_targets: Default::default(),
             connection: Some(source_connection.to_owned()),
@@ -3462,6 +3492,10 @@ async fn open_connection_config(
                 database: Some(format!("db{db}")),
                 dashboard_save_database_verified: false,
                 sqlite_backup_identity: None,
+                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                opened_report_profile: None,
+                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                retained_report_source: None,
                 query_databases: None,
                 table_targets: Default::default(),
                 connection: Some(id.to_owned()),
@@ -3555,6 +3589,12 @@ async fn open_connection_config(
         .or_else(|| databases.first().cloned());
     let dashboard_save_database_verified =
         dashboard_save_namespace_is_verified(config.database.as_deref(), database.as_deref(), &databases);
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    let retained_report_source = match database.as_deref() {
+        Some(namespace) if config.read_only && driver.supports_retained_report() =>
+            driver.retain_report_source(&handle, namespace).await.ok().map(Arc::from),
+        _ => None,
+    };
     let sqlite_backup_identity = if config.database_type == "sqlite" {
         driver
             .physical_database_identity(&handle, "main")
@@ -3596,6 +3636,10 @@ async fn open_connection_config(
             database,
             dashboard_save_database_verified,
             sqlite_backup_identity,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            opened_report_profile: None,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            retained_report_source,
             query_databases,
             table_targets,
             connection: Some(id.to_owned()),
@@ -10363,6 +10407,15 @@ mod tests {
             widget.source==datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart{native_id:id}).unwrap();
         let request=RunRequest{board_id:board.id,widget_id:widget.id,workflow_id:widget.workflow_id,generation:2};
         assert!(adapter.supports_native_legacy_dashboard_report());
+        {
+            let s = adapter.session.lock().unwrap();
+            assert!(s.read_only, "opened session is not read-only");
+            assert!(s.driver.as_ref().is_some_and(|d| d.supports_retained_report()), "driver did not advertise report capability");
+            assert!(s.retained_report_source.is_some(), "driver did not retain the actual open source");
+            assert!(s.opened_report_profile.is_some(), "profile ticket was not bound to the actual open");
+            assert!(QueuedSqlAdmission::snapshot(&s).is_some() && s.database.is_some(), "SQL session ownership missing");
+        }
+        assert!(adapter.dashboard_store.legacy_report_cached_shape(&request), "saved widget shape unavailable");
         assert!(adapter.native_legacy_dashboard_report_available(&request));
         assert!(!adapter.begin_job(AdapterJob::WidgetBars{generation:2,id}),"unbound fallback unavailable in opt-in");
         let wrong=RunRequest{widget_id:uuid::Uuid::new_v4().to_string(),..request.clone()};
@@ -10382,8 +10435,49 @@ mod tests {
             assert!(std::time::Instant::now()<deadline,"real exact report queue timed out");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(request)),"same request cannot rerun");
+        assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(request.clone())),"same request cannot rerun");
         assert!(std::fs::read(&db).unwrap()==bytes,"the explicit report changed database bytes");
+        let histories = || ["query-history.json","workflow-run-history.json"].map(|name| {
+            match std::fs::read(dir.join(name)) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind()==std::io::ErrorKind::NotFound => None,
+                Err(e) => panic!("unexpected history read error: {e}"),
+            }
+        });
+        let history_before=histories();
+        // One real open remains active. Replace its database *at the same
+        // pathname* with an identical copy: equal bytes are NOT identity.
+        let original=dir.join("live-original.db");
+        std::fs::rename(&db,&original).unwrap();
+        std::fs::copy(&original,&db).unwrap();
+        let replaced=RunRequest{generation:3,..request.clone()};
+        assert!(adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(replaced.clone())));
+        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(3);
+        'refused: loop {
+            for answer in adapter.poll_jobs() {
+                if let AdapterDelivery::NativeLegacyDashboardReportRan{request:actual,result}=answer {
+                    assert_eq!(actual,replaced);
+                    assert!(result.is_err(),"replacement must never deliver rows");
+                    break 'refused;
+                }
+            }
+            assert!(std::time::Instant::now()<deadline,"replaced source reply timed out");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(histories(),history_before);
+        // Restore the original inode, isolate the second case: an independent
+        // writer switches the same public profile ID to a different file
+        // while the originally opened A handle and its generation remain live.
+        std::fs::rename(&original,&db).unwrap();
+        let other=dir.join("other.db");
+        std::fs::copy(&db,&other).unwrap();
+        let mut changed=sqlite_config("live",Some(other.to_string_lossy().into_owned()));
+        changed.read_only=true;
+        save_connection(&connections,changed);
+        assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(
+            RunRequest{generation:4,..request})),"reassigned profile must not enqueue or silently reconnect");
+        assert!(!adapter.poll_jobs().iter().any(|d|matches!(d,AdapterDelivery::NativeLegacyDashboardReportRan{..})));
+        assert_eq!(histories(),history_before);
     }
 
     // Test-only addition to live.rs's tests module; run the existing exact host owner target.

@@ -429,6 +429,14 @@ pub trait DatabaseDriver: Send + Sync {
     /// eligibility for any particular connection or saved recipe.
     fn supports_retained_report(&self) -> bool { false }
 
+    /// Capture optional report authority for this namespace on the exact
+    /// existing session. A driver unable to prove the source must refuse.
+    async fn retain_report_source(
+        &self, _handle: &ConnectionHandle, _namespace: &str,
+    ) -> Result<Box<dyn crate::retained_report::RetainedReportSource>, DriverError> {
+        Err(DriverError::Unsupported("retained report source".into()))
+    }
+
     /// Obtain an optional read-only report port bound to the existing live
     /// handle and a previously observed immutable namespace proof. No reconnect.
     async fn open_retained_report(

@@ -25,6 +25,15 @@ pub enum ReportSelect {
     Columns { table: String, label: String, value: String, limit: u16 },
 }
 
+/// Opaque authority captured from a live session at open time, before a
+/// report is selected. Implementations must reject a changed physical source
+/// and must never reconnect. Capturing it must not initialize the source.
+#[async_trait::async_trait]
+pub trait RetainedReportSource: Send + Sync {
+    async fn open(&self, handle: &ConnectionHandle)
+        -> Result<Box<dyn RetainedReportRead>, DriverError>;
+}
+
 /// Created from a checked live driver claim. No authority to open a new session.
 #[async_trait::async_trait]
 pub trait RetainedReportRead: Send + Sync {
