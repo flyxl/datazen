@@ -2486,6 +2486,7 @@ dependencies = [
  "datazen",
  "datazen-driver-api",
  "futures-util",
+ "libc",
  "libsqlite3-sys",
  "same-file",
  "serde_json",
@@ -2578,7 +2579,6 @@ version = "0.1.0"
 dependencies = [
  "regex",
  "url",
- "zip 2.4.2",
 ]
 
 [[package]]
@@ -2606,7 +2606,6 @@ name = "datazen-rune-host"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "axum",
  "base64 0.22.1",
  "calamine",
  "chrono",
@@ -2617,7 +2616,6 @@ dependencies = [
  "datazen-driver-postgres",
  "datazen-driver-redis",
  "datazen-driver-sqlite",
- "datazen-infra",
  "datazen-local-jobs",
  "datazen-regex-worker",
  "datazen-sql-formatter",
@@ -2629,13 +2627,13 @@ dependencies = [
  "keyring",
  "rand 0.8.7",
  "resvg",
- "rmcp",
  "rune",
+ "rusqlite",
  "rustix 1.1.4",
  "serde",
  "serde_json",
+ "serde_norway",
  "sha2 0.10.9",
- "subtle",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -2717,12 +2715,13 @@ dependencies = [
  "datazen-er-layout",
  "datazen-sql",
  "datazen-ui-api",
+ "flate2",
  "futures",
  "iana-time-zone",
- "objc2 0.6.5",
  "parley",
  "regex",
  "resvg",
+ "rmpv",
  "rune",
  "rune-kit",
  "rust_xlsxwriter",
