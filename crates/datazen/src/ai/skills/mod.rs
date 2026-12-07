@@ -451,7 +451,19 @@ struct Frontmatter {
 
 fn read_frontmatter(path: &Path) -> Result<Frontmatter, SkillError> {
     let file = fs::File::open(path).map_err(|error| SkillError::Io(error.to_string()))?;
-    let mut reader = BufReader::new(file);
+    parse_frontmatter(file, path)
+}
+
+/// Read only the bounded header of an already opened regular manifest. Native
+/// callers retain directory authority; this function never opens a path.
+pub fn inventory_name(file: fs::File, directory_name: &str) -> Option<String> {
+    let header = parse_frontmatter(file, Path::new(SKILL_FILE)).ok()?;
+    let name = header.name.unwrap_or_else(|| directory_name.to_owned());
+    valid_skill_name(&name).then_some(name)
+}
+
+fn parse_frontmatter(file: fs::File, path: &Path) -> Result<Frontmatter, SkillError> {
+    let mut reader = BufReader::new(file.take(MAX_FRONTMATTER_BYTES as u64 + 8));
     let mut line = String::new();
     if reader
         .read_line(&mut line)
