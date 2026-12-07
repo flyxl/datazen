@@ -144,6 +144,8 @@ impl RetainedReportRead for SqliteRetainedReport {
 
     fn still_current(&self) -> bool { self.proof.still_current() }
 
+    fn current_history_identity(&self) -> Option<[u8; 32]> { self.proof.current_history_identity() }
+
 
     async fn read(&self, handle: &ConnectionHandle, plan: &ReportSelect)->Result<Vec<ReportRow>,DriverError>{
         if self.handle_id!=handle.id || self.pool_id!=handle.pool_id || !self.proof.still_current() {
