@@ -13,14 +13,16 @@ fn active(s: &AppState) -> bool {
         && s.native_ai_profiles.settings.is_some()
 }
 impl AppState {
+    pub(crate) fn retire_native_skill_inventory(&mut self) -> bool {
+        let panel = &mut self.native_ai_profiles.skills;
+        if panel.epoch.take().is_none() { return false; }
+        panel.picking = false; panel.pending = None; panel.result = None;
+        true
+    }
     pub(crate) fn poll_native_skill_inventory(&mut self, tx: &mut rune::Tx) -> bool {
         let on = active(self);
+        if !on { return self.retire_native_skill_inventory(); }
         let panel = &mut self.native_ai_profiles.skills;
-        if !on {
-            if panel.epoch.take().is_none() { return false; }
-            panel.picking = false; panel.pending = None; panel.result = None;
-            return true;
-        }
         if panel.epoch.is_none() {
             let Some(id) = panel.sequence.checked_add(1) else { return false; };
             panel.sequence = id; panel.epoch = Some(id); return true;
