@@ -283,6 +283,11 @@ impl SqlEditor {
         self.focused = true;
     }
 
+    pub(crate) fn blur(&mut self) {
+        self.focused = false;
+        self.document.focused = false;
+    }
+
     pub fn cursor_count(&self) -> usize {
         self.selection.len()
     }

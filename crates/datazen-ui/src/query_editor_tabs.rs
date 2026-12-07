@@ -299,7 +299,7 @@ impl AppState {
         self.sql.preedit("");
         self.sql.dismiss_find();
         self.sql.goto_lease = None;
-        self.sql.focused = false;
+        self.sql.blur();
         self.query_editor_tabs.scroll_mount = None;
         #[cfg(datazen_native_query_soft_wrap)]
         {
