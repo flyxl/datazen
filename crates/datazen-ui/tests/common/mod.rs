@@ -520,6 +520,7 @@ impl DesktopAdapter for JobAdapter {
             | AdapterJob::ReviewNativeTransferSqlFile { .. }
             | AdapterJob::RunNativeTransferSqlFile { .. }
             | AdapterJob::NativeMigrationProfiles { .. }
+            | AdapterJob::RunNativeLegacyDashboardReport(_)
             | AdapterJob::RefreshNativeDashboardQuery(_)
             | AdapterJob::NativePrompts { .. }
             | AdapterJob::ReadSqliteSchemaCatalog { .. }
