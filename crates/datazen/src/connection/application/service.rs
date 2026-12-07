@@ -15,6 +15,8 @@ use crate::connection::domain::{ConnectionRepository, ConnectionRepositoryError,
 pub enum ConnectionError {
     #[error("connection not found: {0}")]
     NotFound(String),
+    #[error("The connection target or access scope changed. Re-enter credentials for the new target; saved credentials were not reused.")]
+    CredentialsMustBeReentered,
     #[error(transparent)]
     Repository(#[from] ConnectionRepositoryError),
 }
@@ -51,7 +53,40 @@ fn redact_ssh_secrets(ssh: &mut datazen_driver_api::SshTunnelConfig) {
 /// The connection form echoes secrets as `None`; an update that keeps the
 /// existing password must not overwrite it with nothing. `None` on a *new*
 /// connection is legal — there is no saved copy to merge from.
-pub fn merge_missing_secrets(config: &mut ConnectionConfig, saved: ConnectionConfig) {
+pub fn merge_missing_secrets(config: &mut ConnectionConfig, saved: ConnectionConfig) -> Result<(), ConnectionError> {
+    if !would_inherit_secret(config, &saved) {
+        return Ok(());
+    }
+    // Resolve only in a private copy: neither the Test command nor Save
+    // receives the old secret unless classification admits this edit.
+    let mut resolved = config.clone();
+    merge_same_authority(&mut resolved, saved.clone());
+    if saved.classify_edit(&resolved) == datazen_driver_api::ConnectionEditImpact::ConfirmationRequired {
+        return Err(ConnectionError::CredentialsMustBeReentered);
+    }
+    *config = resolved;
+    Ok(())
+}
+
+// Mirrors the *only* fields merged below. Empty incoming nested structures are
+// never synthesized. Secret values are not logged, hashed or exposed as facts.
+fn would_inherit_secret(next: &ConnectionConfig, old: &ConnectionConfig) -> bool {
+    fn missing<T>(next: &Option<T>, old: &Option<T>) -> bool {
+        next.is_none() && old.is_some()
+    }
+    fn ssh(next: &datazen_driver_api::SshTunnelConfig, old: &datazen_driver_api::SshTunnelConfig) -> bool {
+        missing(&next.password, &old.password) || missing(&next.passphrase, &old.passphrase)
+            || next.jump.as_deref().zip(old.jump.as_deref()).is_some_and(|(n,o)| ssh(n,o))
+    }
+    missing(&next.password, &old.password)
+        || next.ssh_tunnel.as_ref().zip(old.ssh_tunnel.as_ref()).is_some_and(|(n,o)| ssh(n,o))
+        || next.http_proxy_tunnel.as_ref().zip(old.http_proxy_tunnel.as_ref()).is_some_and(|(n,o)|
+            missing(&n.password, &o.password) || missing(&n.headers, &o.headers))
+        || next.websocket_tunnel.as_ref().zip(old.websocket_tunnel.as_ref()).is_some_and(|(n,o)|
+            missing(&n.auth_token, &o.auth_token) || missing(&n.headers, &o.headers))
+}
+
+fn merge_same_authority(config: &mut ConnectionConfig, saved: ConnectionConfig) {
     if config.password.is_none() {
         config.password = saved.password;
     }
@@ -151,7 +186,7 @@ impl ConnectionService {
     ) -> Result<(), ConnectionError> {
         if !clear_missing_credentials {
             if let Some(saved) = self.repository.get(scope, &config.id).await? {
-                merge_missing_secrets(&mut config, saved);
+                merge_missing_secrets(&mut config, saved)?;
             }
         }
         self.repository.save(scope, config).await?;
@@ -627,7 +662,7 @@ mod tests {
         echoed.websocket_tunnel.as_mut().unwrap().auth_token = None;
         echoed.websocket_tunnel.as_mut().unwrap().headers = None;
 
-        merge_missing_secrets(&mut echoed, saved);
+        merge_missing_secrets(&mut echoed, saved).unwrap();
         assert_eq!(echoed.password.as_deref(), Some("db-password-marker"));
         let ssh = echoed.ssh_tunnel.as_ref().unwrap();
         assert_eq!(ssh.password.as_deref(), Some("ssh-password-marker"));

@@ -165,7 +165,70 @@ fn default_max_pool_size() -> u32 {
     10
 }
 
+/// How saving a fully resolved edit to an existing connection affects its consumers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionEditImpact {
+    /// Only presentation metadata changed (or nothing changed).
+    PresentationOnly,
+    /// The common connection target is unchanged, but live handles should be renewed.
+    ReconnectRequired,
+    /// The target, principal, access scope or opaque routing may change.
+    ConfirmationRequired,
+}
+
 impl ConnectionConfig {
+    /// Classify only after the host merges unchanged redacted credentials.
+    ///
+    /// Anything this API cannot prove to be presentation-only or unambiguously
+    /// reconnect-only stays in the confirmation class. In particular, opaque
+    /// options and proxy/tunnel changes might change the effective target even
+    /// if the displayed host/database are identical. This is not a proof of
+    /// physical server or file identity.
+    pub fn classify_edit(&self, proposed: &Self) -> ConnectionEditImpact {
+        use ConnectionEditImpact::*;
+        fn without_keys(value: &mut serde_json::Map<String, serde_json::Value>, keys: &[&str]) {
+            for key in keys {
+                value.remove(*key);
+            }
+        }
+        let (Ok(serde_json::Value::Object(mut old)), Ok(serde_json::Value::Object(mut new))) =
+            (serde_json::to_value(self), serde_json::to_value(proposed))
+        else {
+            return ConfirmationRequired;
+        };
+        let presentation = ["name", "colorTag", "group", "pinned", "lastConnectedAt", "serverVersion"];
+        without_keys(&mut old, &presentation);
+        without_keys(&mut new, &presentation);
+        if old == new {
+            return PresentationOnly;
+        }
+        // Do not remove the username: a new auth principal can change the
+        // default schema or access scope on the same host.
+        let reconnect = ["password", "connectionTimeout", "maxPoolSize"];
+        without_keys(&mut old, &reconnect);
+        without_keys(&mut new, &reconnect);
+        // A transport password rotation is not a routing change. Strip only
+        // typed password/passphrase fields, never the principal, host, port,
+        // key path, opaque headers, options, or an independently named tunnel.
+        fn without_transport_passwords(fields: &mut serde_json::Map<String, serde_json::Value>) {
+            let mut hop = fields.get_mut("sshTunnel");
+            while let Some(serde_json::Value::Object(ssh)) = hop {
+                without_keys(ssh, &["password", "passphrase"]);
+                hop = ssh.get_mut("jump");
+            }
+            if let Some(serde_json::Value::Object(proxy)) = fields.get_mut("httpProxyTunnel") {
+                without_keys(proxy, &["password"]);
+            }
+        }
+        without_transport_passwords(&mut old);
+        without_transport_passwords(&mut new);
+        if old == new {
+            ReconnectRequired
+        } else {
+            ConfirmationRequired
+        }
+    }
+
     /// Pool size for sqlx drivers: at least 1, capped at 100.
     pub fn effective_max_pool_size(&self) -> u32 {
         self.max_pool_size.clamp(1, 100)
@@ -203,6 +266,34 @@ mod connection_config_tests {
             options: None,
             read_only: false,
             pinned: false,
+        }
+    }
+
+    #[test]
+    fn connection_edit_impact_distinguishes_rename_reconnect_and_target_change() {
+        use ConnectionEditImpact::*;
+        let original = dummy_connection_config();
+        let mut proposed = original.clone();
+        proposed.name = "renamed".into();
+        proposed.pinned = true;
+        assert_eq!(original.classify_edit(&proposed), PresentationOnly);
+        proposed.password = Some("synthetic-new-password".into());
+        assert_eq!(original.classify_edit(&proposed), ReconnectRequired);
+        proposed.database = Some("1".into());
+        assert_eq!(original.classify_edit(&proposed), ConfirmationRequired);
+    }
+
+    #[test]
+    fn connection_edit_impact_does_not_guess_about_principals_and_opaque_routing() {
+        use ConnectionEditImpact::*;
+        let original = dummy_connection_config();
+        for proposed in [
+            ConnectionConfig { username: Some("another-principal".into()), ..original.clone() },
+            ConnectionConfig { tunnel_id: Some("another-route".into()), ..original.clone() },
+            ConnectionConfig { options: Some(serde_json::Map::from_iter([("routing".into(), json!("other"))])), ..original.clone() },
+            ConnectionConfig { read_only: true, ..original.clone() },
+        ] {
+            assert_eq!(original.classify_edit(&proposed), ConfirmationRequired);
         }
     }
 
