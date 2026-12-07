@@ -10684,6 +10684,72 @@ mod tests {
         assert_eq!(histories(),history_before);
     }
 
+    #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
+    #[test]
+    fn integer_table_live_queue_publishes_reopens_and_revokes_display() {
+        use crate::startup_diagnostics_consent::{DefaultProfile,ProfileAnchor};
+        use datazen_ui_api::native_dashboard_integer_table::{Action,Outcome,Target};
+        use datazen_ui_api::native_dashboard_sql_add::Request;
+        use std::os::unix::fs::PermissionsExt;
+        fn act(a:&mut LiveAdapter,t:&Target,op:Action)->Outcome{
+            assert!(a.begin_native_dashboard_integer_table(t,op.clone()),"explicit action refused: {op:?}");
+            let end=std::time::Instant::now()+std::time::Duration::from_secs(5);
+            loop {a.poll_jobs();
+                if let Some((target,actual,result))=a.poll_native_dashboard_integer_table(){
+                    assert_eq!((&target,&actual),(t,&op)); return result;
+                }
+                assert!(std::time::Instant::now()<end,"queue timeout");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        let tmp=tempfile::tempdir().unwrap();let base=tmp.path().canonicalize().unwrap();let dir=base.join("datazen-native");
+        std::fs::create_dir(&dir).unwrap();std::fs::set_permissions(&dir,std::fs::Permissions::from_mode(0o700)).unwrap();
+        let db=dir.join("fixture.db");let c=rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE items (id INTEGER PRIMARY KEY, qty INTEGER, fee INTEGER) STRICT;
+            INSERT INTO items VALUES(1,NULL,9223372036854775807),(2,-7,NULL)").unwrap();drop(c);
+        let connections=dir.join("connections.json");
+        let mut config=sqlite_config("live",Some(db.to_string_lossy().into_owned()));config.read_only=true;
+        save_connection(&connections,config);std::fs::set_permissions(&connections,std::fs::Permissions::from_mode(0o600)).unwrap();
+        let open=||{
+            let anchor=ProfileAnchor::capture(DefaultProfile{connections:&connections,override_present:false,
+                xdg_data_home:Some(base.as_os_str()),home:None}).unwrap();
+            let mut a=LiveAdapter::with_file_repository(Arc::new(FileConnectionRepository::open(&connections).unwrap()),&dir)
+                .with_startup_diagnostics(anchor);
+            assert!(a.begin_job(AdapterJob::OpenConnection{generation:1,id:"live".into()}));poll_open(&mut a).unwrap();a
+        };
+        let mut a=open();
+        let board=a.create_first_native_dashboard("Reports").unwrap();
+        let p=a.prepare_native_dashboard_sql_add(&board.id).unwrap();
+        let widget=a.save_native_dashboard_sql_add(Request{lease:p.lease,board_id:p.board_id,connection_id:p.connection_id,
+            sql:"SELECT id, qty, fee FROM items ORDER BY id ASC LIMIT 12".into(),title:Some("Saved table".into()),
+            view_mode:datazen_ui_api::dashboard_types::ViewMode::Table,chart_config:None}).unwrap();
+        let saved=a.read_native_dashboard(&board.id).unwrap().unwrap();
+        let w=saved.widgets.iter().find(|w|w.id==widget).unwrap();
+        let target=Target{board:board.id,widget,workflow:w.workflow_id.clone()};
+        assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.is_empty()));
+        let Outcome::Published(id)=act(&mut a,&target,Action::Run) else{panic!("no published run")};
+        drop(a);let mut a=open();
+        // Change live row values in-place; archived detail must not reread this query.
+        let c=rusqlite::Connection::open(&db).unwrap();c.execute("UPDATE items SET qty=123 WHERE id=2",[]).unwrap();drop(c);
+        let Outcome::History(v)=act(&mut a,&target,Action::History) else{panic!("no history")};
+        assert_eq!(v.len(),1);assert_eq!(v[0].execution,id);assert_eq!(v[0].row_count,2);
+        let Outcome::Detail(table)=act(&mut a,&target,Action::Detail(id.clone())) else{panic!("no detail")};
+        assert_eq!(table.columns,["id","qty","fee"]);assert_eq!(table.rows,
+            [vec![Some(1),None,Some(i64::MAX)],vec![Some(2),Some(-7),None]]);
+        let lease=a.native_dashboard_integer_table_display_lease(&target).unwrap();
+        assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
+        let recipe=dir.join("workflows.json");let recipe_backup=dir.join("old-workflows");
+        std::fs::rename(&recipe,&recipe_backup).unwrap();std::fs::copy(&recipe_backup,&recipe).unwrap();
+        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        std::fs::rename(&recipe_backup,&recipe).unwrap();
+        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.len()==1));
+        let lease=a.native_dashboard_integer_table_display_lease(&target).unwrap();
+        let old=dir.join("original.db");std::fs::rename(&db,&old).unwrap();std::fs::copy(&old,&db).unwrap();
+        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        assert!(!a.begin_native_dashboard_integer_table(&target,Action::Detail(id)));
+    }
+
     // Test-only addition to live.rs's tests module; run the existing exact host owner target.
     #[cfg(target_os="linux")]
     #[test]
