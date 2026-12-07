@@ -1,6 +1,9 @@
 """Real native replay for the legacy populated connections landing."""
+import json
+import os
 import sqlite3
 import sys
+import unittest
 
 from offline import fill, key
 from scenarios import fixture, tap, visible
@@ -153,8 +156,6 @@ class ConnectionLandingJourney:
         self.assertEqual(read_fixture(), original)
 
     def _new_folder_replay_fixture(self):
-        import json
-
         fixture(self.store, self.db)
         document = json.loads(self.store.read_bytes())
         document["groups"] = ["Existing folder"]
@@ -177,8 +178,6 @@ class ConnectionLandingJourney:
         return caret[0]
 
     def test_native_navigator_new_folder_blank_dismiss_and_trimmed_enter(self):
-        import json
-
         document, before = self._new_folder_replay_fixture()
         opener = "navigator-new-group"
         dialog = opener + "-dialog"
@@ -253,7 +252,6 @@ class ConnectionLandingJourney:
                 )
 
     def test_native_navigator_folder_create_rename_and_cancel_keep_real_members(self):
-        import json
         fixture(self.store, self.db)
         document = json.loads(self.store.read_bytes())
         document["groups"] = ["old", "unrelated"]
@@ -270,7 +268,7 @@ class ConnectionLandingJourney:
 
         def ask_rename(name):
             return [dict(tap(1.0, row(name)), button="secondary"),
-                    tap(1.8, "navigator-folder-context-item1")]
+                    tap(1.8, "navigator-folder-context-item2")]
 
         initial = self.replay([], until=1.2)
         for name in document["groups"]:
@@ -312,4 +310,130 @@ class ConnectionLandingJourney:
         reopened = self.replay([], until=1.3)
         self.expect_rendered(reopened, key=row("new"))
         self.expect_rendered(reopened, key="nav-conn-other-id")
+        self.assertEqual(self.db.read_bytes(), db_before)
+
+    def _delete_group_fixture(self):
+        fixture(self.store, self.db)
+        document = json.loads(self.store.read_bytes())
+        member = document["connections"][0]
+        member.update(group="Team", readOnly=True, futureField={"keep": [1, 2]})
+        document["connections"].extend([
+            dict(member, id="second-member"),
+            dict(member, id="decoy", group="team"),
+        ])
+        document["groups"] = ["Team", "team", "Empty"]
+        self.store.write_text(json.dumps(document), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        return document
+
+    def _open_group_delete(self, name):
+        row = "nav-folder-" + name.encode().hex()
+        return row, [dict(tap(.8, row), button="secondary"),
+                     tap(1.75, "navigator-folder-context-item3")]
+
+    def _expect_delete_focus(self, tree, target):
+        self.assertTrue(any(node.get("key") == target and node.get("focusable")
+                            and node.get("focused") and not node.get("exiting")
+                            for node in tree["elements"]), f"Expected focus on {target}")
+
+    def test_native_navigator_delete_group_retains_all_connections_through_restart(self):
+        document = self._delete_group_fixture()
+        untouched = self.store.read_bytes(), self.db.read_bytes()
+        row, open_delete = self._open_group_delete("Team")
+        dialog = "navigator-delete-group-dialog"
+        narrow = {"size": "960x640"}
+        review = self.replay(open_delete, until=2.45, **narrow)
+        self.expect_rendered(review, key=dialog)
+        self.expect_rendered(review, key=dialog + "-message-text", text=(
+            'Are you sure you want to delete group "Team"? '
+            'Connections in this group will be moved to ungrouped.'
+        ))
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), untouched)
+
+        for dismiss in (tap(2.7, "confirm-dialog-cancel"), key(2.7, "Escape"),
+                        tap(2.7, dialog + "-close")):
+            with self.subTest(dismiss=dismiss):
+                closed = self.replay([*open_delete, dismiss], until=3.45, **narrow)
+                self.assertFalse(visible(closed, key=dialog))
+                self._expect_delete_focus(closed, row)
+                self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), untouched)
+
+        keyboard = [*open_delete, key(2.65, "Escape"), key(3.2, "ContextMenu"),
+                    key(3.6, "Down"), key(3.9, "Down"), key(4.4, "Enter"),
+                    key(5.0, "Tab"), key(5.3, "Tab")]
+        ready = self.replay(keyboard, until=5.65, **narrow)
+        self.expect_rendered(ready, key=dialog)
+        self._expect_delete_focus(ready, "confirm-dialog-ok")
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), untouched)
+        deleted = self.replay([*keyboard, key(5.9, "Enter")], until=6.65, **narrow)
+        self.assertFalse(visible(deleted, key=dialog))
+        self.assertFalse(visible(deleted, key=row))
+        self._expect_delete_focus(deleted, "nav-group-all")
+        document["groups"].remove("Team")
+        for member in document["connections"][:2]:
+            del member["group"]
+        self.assertEqual(json.loads(self.store.read_bytes()), document)
+
+        empty, open_empty_delete = self._open_group_delete("Empty")
+        deleted = self.replay([*open_empty_delete, tap(2.7, "confirm-dialog-ok")], until=3.45, **narrow)
+        self.assertFalse(visible(deleted, key=empty))
+        document["groups"].remove("Empty")
+        saved = self.store.read_bytes()
+        self.assertEqual(json.loads(saved), document)
+        restarted = self.replay([], until=1.2, **narrow)
+        self.assertFalse(visible(restarted, key=row))
+        self.assertFalse(visible(restarted, key=empty))
+        for identifier in ("e2e-sqlite", "second-member", "decoy"):
+            self.expect_rendered(restarted, key=f"nav-conn-{identifier}")
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), (saved, untouched[1]))
+
+    @unittest.skipUnless(os.name == "posix", "replay markers require a POSIX pipe")
+    def test_native_navigator_delete_group_refuses_stale_review_and_denied_write(self):
+        document = self._delete_group_fixture()
+        row, open_delete = self._open_group_delete("Team")
+        dialog = "navigator-delete-group-dialog"
+        failure = dialog + "-description"
+        sidecar = self.store.with_name(self.store.name + ".lock")
+        db_before = self.db.read_bytes()
+        updated = self.store.read_bytes()
+
+        def add_late_member():
+            nonlocal updated
+            document["connections"].append(dict(document["connections"][0], id="late-member"))
+            updated = json.dumps(document).encode()
+            staged = self.root / "store-external-update.json"
+            staged.write_bytes(updated)
+            staged.replace(self.store)
+
+        def deny_write():
+            sidecar.unlink(missing_ok=True)
+            sidecar.mkdir()
+
+        mark = {"t": 2.45, "type": "mark", "name": "before-group-delete", "key": dialog}
+        confirm = tap(3.6, "confirm-dialog-ok")
+        for change in (add_late_member, deny_write):
+            with self.subTest(change=change.__name__):
+                rejected = self.replay([*open_delete, mark, confirm], until=4.45,
+                                       marker_callbacks={mark["name"]: change})
+                self.expect_rendered(rejected, key=failure)
+                self.expect_rendered(rejected, key=dialog)
+                self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), (updated, db_before))
+
+        failed_cancel = self.replay([*open_delete, confirm, key(4.45, "Escape")], until=5.2)
+        self.assertFalse(visible(failed_cancel, key=dialog))
+        self._expect_delete_focus(failed_cancel, row)
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), (updated, db_before))
+        sidecar.rmdir()
+
+        # Reopening after the refusal supplies a fresh review of the late member.
+        recovered = self.replay([*open_delete, confirm], until=4.45)
+        self.assertFalse(visible(recovered, key=row))
+        self.expect_rendered(recovered, key="nav-conn-late-member")
+        document["groups"].remove("Team")
+        for member in document["connections"]:
+            if member["group"] == "Team":
+                del member["group"]
+        self.assertEqual(json.loads(self.store.read_bytes()), document)
         self.assertEqual(self.db.read_bytes(), db_before)
