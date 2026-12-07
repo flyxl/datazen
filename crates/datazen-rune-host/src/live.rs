@@ -1183,7 +1183,7 @@ pub struct LiveAdapter {
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     legacy_report_pending: bool,
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
-    integer_table_reply: (bool, Option<legacy_dashboard_report::stock::Answer>),
+    integer_table_reply: (bool, Option<legacy_dashboard_report::stock::Answer>, Option<legacy_dashboard_report::stock::DisplayGuard>),
     structure_fk_sidecars: std::collections::HashMap<(u32, String), Option<StructureFkSidecar>>,
     /// Lists redacted profiles and resolves credentials for the connection worker.
     service: Arc<ConnectionService>,
@@ -3074,7 +3074,7 @@ impl LiveAdapter {
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
             legacy_report_pending: false,
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
-            integer_table_reply: (false, None),
+            integer_table_reply: (false, None, None),
             structure_fk_sidecars: std::collections::HashMap::new(),
             service,
             session,
@@ -6195,6 +6195,7 @@ impl DesktopAdapter for LiveAdapter {
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
     fn begin_native_dashboard_integer_table(&mut self, target: &workflow_widget_ui::Target,
         action: datazen_ui_api::native_dashboard_integer_table::Action) -> bool {
+        self.integer_table_reply.2 = None;
         if self.integer_table_reply.0 || !self.supports_native_dashboard_integer_table(target) { return false; }
         let request = datazen_ui_api::native_legacy_dashboard_report::RunRequest {
             board_id: target.board.clone(), widget_id: target.widget.clone(), workflow_id: target.workflow.clone(),
@@ -6214,7 +6215,20 @@ impl DesktopAdapter for LiveAdapter {
         datazen_ui_api::native_dashboard_integer_table::Action, datazen_ui_api::native_dashboard_integer_table::Outcome)> {
         let answer = self.integer_table_reply.1.take()?;
         self.integer_table_reply.0 = false;
-        Some(answer.finish(self))
+        let (target,action,outcome,guard)=answer.finish(self);
+        self.integer_table_reply.2=guard;
+        Some((target,action,outcome))
+    }
+
+    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
+    fn native_dashboard_integer_table_display_lease(&mut self,target:&workflow_widget_ui::Target)
+        ->Option<datazen_ui_api::native_dashboard_integer_table::DisplayLease> {
+        self.integer_table_reply.2.as_ref().filter(|g|&g.target==target && g.current(self)).map(|g|g.lease.clone())
+    }
+    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
+    fn native_dashboard_integer_table_display_current(&self,target:&workflow_widget_ui::Target,
+        lease:&datazen_ui_api::native_dashboard_integer_table::DisplayLease)->bool {
+        self.integer_table_reply.2.as_ref().is_some_and(|g| &g.target==target && &g.lease==lease && g.current(self))
     }
 
     fn native_connection_reference_preview(&self, connection_id: &str)

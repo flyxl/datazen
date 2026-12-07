@@ -288,14 +288,32 @@ pub(super) mod stock {
         pub(in crate::live) fn unavailable(packet: Packet) -> Self {
             Self { packet, proof: None, outcome: Outcome::Unavailable }
         }
-        pub(in crate::live) fn finish(self, adapter: &LiveAdapter) -> (Target, Action, Outcome) {
-            let valid = self.proof.as_ref().is_some_and(|(proof, source, profile)| {
-                proof.current_history_identity() == Some(*source)
-                    && self.packet.job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles).is_ok()
-                    && self.packet.job.anchor.workflow_projection_store_revision() == Some(*profile)
-                    && proof.current_history_identity() == Some(*source)
-            });
-            (self.packet.target, self.packet.action, if valid { self.outcome } else { Outcome::Unavailable })
+        pub(in crate::live) fn finish(self, adapter: &LiveAdapter) -> (Target, Action, Outcome, Option<DisplayGuard>) {
+            let Packet {target, action, job} = self.packet;
+            let guard = self.proof.map(|(reader,source,profile)| DisplayGuard {
+                target:target.clone(), job, reader, source, profile, revoked:std::sync::atomic::AtomicBool::new(false),
+                lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease::from_host_nonce(*uuid::Uuid::new_v4().as_bytes()),
+            }).filter(|g|g.current(adapter));
+            let outcome=if guard.is_some() {self.outcome} else {Outcome::Unavailable};
+            (target,action,outcome,guard)
+        }
+    }
+    pub(in crate::live) struct DisplayGuard {
+        pub(in crate::live) target:Target,
+        pub(in crate::live) lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease,
+        job:IntegerTableJob, reader:Box<dyn RetainedReportRead>, source:[u8;32], profile:[u8;32],
+        revoked:std::sync::atomic::AtomicBool,
+    }
+    impl DisplayGuard {
+        pub(in crate::live) fn current(&self, adapter:&LiveAdapter)->bool {
+            use std::sync::atomic::Ordering::SeqCst;
+            if self.revoked.load(SeqCst) {return false;}
+            let ok=self.reader.current_history_identity()==Some(self.source)
+                && self.job.revalidate(&adapter.data_dir,&adapter.session,&adapter.profiles).is_ok()
+                && self.job.anchor.workflow_projection_store_revision()==Some(self.profile)
+                && self.reader.current_history_identity()==Some(self.source);
+            if !ok {self.revoked.store(true,SeqCst);}
+            ok && !self.revoked.load(SeqCst)
         }
     }
 
