@@ -2261,6 +2261,8 @@ pub enum NativeDashboardWidgetSource {
     PendingQueryReport,
     /// A saved SQL recipe in Table mode with no attached or executed result.
     IdleSqlTable,
+    /// Saved manual SQL Chart with an explicit configuration and an admitted scalar recipe.
+    IdleSqlChart,
     LegacyDefaultChart { native_id: u64 },
     MissingWorkflow,
     UnsupportedWidget,
@@ -2927,6 +2929,10 @@ pub trait DesktopAdapter {
         -> Option<native_dashboard_integer_table::DisplayLease> { None }
     fn native_dashboard_integer_table_display_current(&self, _target: &native_dashboard_integer_table::Target,
         _lease: &native_dashboard_integer_table::DisplayLease) -> bool { false }
+
+    /// Exact saved presentation from this terminal display lease; never infers axes.
+    fn native_dashboard_integer_chart_config(&self, _target: &native_dashboard_integer_table::Target,
+        _lease: &native_dashboard_integer_table::DisplayLease) -> Option<ChartConfig> { None }
 
     fn release_native_dashboard_integer_display(&mut self, _target: &native_dashboard_integer_table::Target,
         _lease: &native_dashboard_integer_table::DisplayLease) {}

@@ -425,6 +425,10 @@ impl FileDashboardStore {
             }
             let record = registry.get_workflow(&host_scope(), &row.workflow_id)
                 .map_err(|_| Error::Unavailable)?;
+            #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+            let scalar_chart=record.as_ref().filter(|r|r.id==row.workflow_id && id==DEFAULT_DASHBOARD_ID
+                && !captures.contains_key(&row.id) && !query_widgets.contains(&row.id))
+                .and_then(|r|workflow_observation::scalar_chart_source(&row,r));
             let source = match record {
                 None => NativeDashboardWidgetSource::MissingWorkflow,
                 Some(record) if record.id != row.workflow_id => {
@@ -438,6 +442,8 @@ impl FileDashboardStore {
                     && row.view_mode == "table" && row.enabled && row.refresh_mode == "manual"
                     && row.refresh_sec.is_none() && !captures.contains_key(&row.id)
                     && stock_sql_add::is_idle_table_recipe(&row, &record) => NativeDashboardWidgetSource::IdleSqlTable,
+                #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+                Some(_) if scalar_chart.is_some() => scalar_chart.unwrap(),
                 Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
                     && id == DEFAULT_DASHBOARD_ID && row.view_mode == "chart"
                     && uuid::Uuid::parse_str(&row.id).is_ok()

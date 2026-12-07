@@ -6255,6 +6255,12 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
+    fn native_dashboard_integer_chart_config(&self,target:&workflow_widget_ui::Target,
+        lease:&datazen_ui_api::native_dashboard_integer_table::DisplayLease)->Option<datazen_ui_api::ChartConfig> {
+        self.integer_table_reply.2.as_ref().filter(|g|&g.target==target && &g.lease==lease && g.current(self))?.saved_chart()
+    }
+
+    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
     fn native_dashboard_integer_table_display_lease(&mut self,target:&workflow_widget_ui::Target)
         ->Option<datazen_ui_api::native_dashboard_integer_table::DisplayLease> {
         let guard = self.integer_table_reply.2.as_ref().filter(|g| &g.target == target)?;
