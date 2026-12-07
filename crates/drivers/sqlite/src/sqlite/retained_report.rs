@@ -14,7 +14,7 @@ fn refuse() -> DriverError {
     DriverError::NotSupported("The retained label/value report is unavailable.".into())
 }
 
-fn require_ready(source: ReportSourceState) -> Result<(), DriverError> {
+pub(super) fn require_ready(source: ReportSourceState) -> Result<(), DriverError> {
     match source {
         ReportSourceState::Ready=>Ok(()),
         ReportSourceState::NeedsInitialization=>Err(DriverError::NotSupported(SOURCE_NEEDS_INITIALIZATION.into())),
@@ -122,6 +122,26 @@ fn identifier(s:&str)->bool {
 
 #[async_trait::async_trait]
 impl RetainedReportRead for SqliteRetainedReport {
+    async fn read_integer_table(
+        self: Box<Self>, handle: &ConnectionHandle,
+        plan: &datazen_driver_api::retained_report::IntegerReportProjection,
+    ) -> Result<datazen_driver_api::retained_report::RetainedTableReceipt, DriverError> {
+        use datazen_driver_api::retained_report::{IntegerReportTable, RetainedTableReceipt};
+        if self.handle_id != handle.id || self.pool_id != handle.pool_id ||
+            plan.additional.len() > 7 || !self.proof.still_current() { return Err(refuse()); }
+        let additional = plan.additional.iter().map(String::as_str).collect::<Vec<_>>();
+        let result = super::retained_projection::read_projection_guarded(
+            &self.driver, handle, &plan.table, &plan.primary_key, &additional,
+            plan.limit, &self.proof, true, || {},
+        ).await?;
+        let columns = std::iter::once(&plan.primary_key).chain(&plan.additional).cloned().collect();
+        let rows = result.into_iter().map(|row| {
+            std::iter::once(Some(row.primary_key)).chain(row.values).collect()
+        }).collect();
+        if !self.proof.still_current() { return Err(refuse()); }
+        Ok(RetainedTableReceipt { table: IntegerReportTable { columns, rows }, reader: self })
+    }
+
     fn still_current(&self) -> bool { self.proof.still_current() }
 
 
