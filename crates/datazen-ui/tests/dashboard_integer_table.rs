@@ -6,7 +6,7 @@ use datazen_ui_api::{native_dashboard_integer_table::*, ColumnFilter,ColumnSort,
 use rune::{Env,Runtime};
 use std::{cell::RefCell,rc::Rc};
 #[derive(Default)]
-struct Recorder {releases:usize,calls:Vec<Action>, log:Vec<String>, pending:Option<Action>, valid:bool, paused:bool}
+struct Recorder {scalar:bool,releases:usize,calls:Vec<Action>, log:Vec<String>, pending:Option<Action>, valid:bool, paused:bool}
 struct Host(Rc<RefCell<Recorder>>);
 fn target()->Target{Target{board:"default".into(),widget:"44".into(),workflow:"recipe".into()}}
 fn board()->NativeDashboardBoard{NativeDashboardBoard{id:"default".into(),name:"Test".into()}}
@@ -31,6 +31,11 @@ impl DesktopAdapter for Host{
         let result=match &a{
             Action::Run=>{r.log.insert(0,"new".into());Outcome::Published("new".into())}
             Action::History=>Outcome::History(r.log.iter().map(|id|RunSummary{execution:id.clone(),completed_at_ms:1700000000000,row_count:1}).collect()),
+            Action::Detail(id) if r.scalar && r.log.contains(id)=>Outcome::ScalarDetail(ScalarTable{
+                columns:vec!["mixed".into()],
+                rows:vec![vec![ReportScalar::Text(format!("标签-{id}"))], vec![ReportScalar::Real(-0.125)],
+                    vec![ReportScalar::Integer(i64::MAX)], vec![ReportScalar::Null]],
+            }),
             Action::Detail(id) if r.log.contains(id)=>Outcome::Detail(IntegerTable{columns:vec!["real_integer".into(),"nullable".into()],rows:vec![vec![
                 Some(if id=="old"{i64::MIN}else{i64::MAX}),None]]}),
             _=>Outcome::Unavailable,
@@ -100,4 +105,26 @@ fn closing_visible_history_releases_the_display_observation(){
     click(&mut rt,"run-history-drawer-close");
     assert_eq!(r.borrow().releases,1);
     assert_eq!(r.borrow().calls,[Action::History,Action::Detail("old".into())]);
+}
+
+#[test]
+fn mounted_scalar_snapshot_run_and_history_keep_types_without_reexecution() {
+    for size in [(960.,640.),(1440.,900.)] {
+        let r=Rc::new(RefCell::new(Recorder{scalar:true,valid:true,log:vec!["old".into()],..Recorder::default()}));
+        let mut rt=mount(r.clone(),size);
+        click(&mut rt,"dashboard-integer-44-run");
+        assert_eq!(r.borrow().calls,[Action::Run,Action::Detail("new".into())]);
+        let rendered=rt.accessibility_json().to_string();
+        for value in ["标签-new","-0.125","9223372036854775807","NULL"] {assert!(rendered.contains(value),"{value}");}
+        drop(rt); r.borrow_mut().calls.clear();
+        let mut rt=mount(r.clone(),size);
+        click(&mut rt,"dashboard-integer-44-history");
+        click(&mut rt,"run-history-drawer-entry-old");
+        assert_eq!(r.borrow().calls,[Action::History,Action::Detail("new".into()),Action::Detail("old".into())]);
+        let rendered=rt.accessibility_json().to_string();
+        assert!(rendered.contains("标签-old") && !rendered.contains("标签-new"));
+        r.borrow_mut().valid=false; rt.invalidate(); frames(&mut rt);
+        assert!(rt.find("dashboard-exact-data-grid").is_none());
+        assert!(!rt.accessibility_json().to_string().contains("标签-old"));
+    }
 }

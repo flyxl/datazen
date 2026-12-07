@@ -1001,12 +1001,12 @@ fn captured_grid(data: &NativeWorkflowDashboardTable, k: &Kit, content: El, empt
     captured_cells(columns,&data.rows,data.truncated,k,content,empty,numbered)
 }
 
-// IntegerTable's wire contract guarantees INTEGER values, not catalog column
-// nullability. Render only the labels/types and cells it actually carries.
-pub(super) fn integer_table(data:&datazen_ui_api::native_dashboard_integer_table::IntegerTable,k:&Kit)->El {
-    let columns=data.columns.iter().map(|name|(name.as_str(),"INTEGER"));
-    let rows:Vec<Vec<_>>=data.rows.iter().map(|row|row.iter().copied().map(serde_json::Value::from).collect()).collect();
-    captured_cells(columns,&rows,false,k,col().key("dashboard-integer-table").w_full().min_w(0.0).gap(4.0),"dashboard.nativeWorkflowNoRows",false)
+// Use the same captured grid as other reports. Scalar snapshots contain no
+// declared types, so leave that header line empty rather than guessing one.
+pub(super) fn integer_table(data:&super::native_integer_tile::DisplayTable,k:&Kit)->El {
+    let kind = if data.integer_only { "INTEGER" } else { "" };
+    let columns=data.columns.iter().map(|name|(name.as_str(),kind));
+    captured_cells(columns,&data.rows,false,k,col().key("dashboard-integer-table").w_full().min_w(0.0).gap(4.0),"dashboard.nativeWorkflowNoRows",false)
 }
 
 fn captured_cells<'a>(columns:impl ExactSizeIterator<Item=(&'a str,&'a str)>, rows:&[Vec<serde_json::Value>],truncated:bool,k:&Kit,mut content:El,empty:&str,numbered:bool)->El {

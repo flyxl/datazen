@@ -1,6 +1,6 @@
 //! Explicit stock table actions. The only automatic follow-up is a read of
 //! a published or explicitly selected history result, never a Run.
-use datazen_ui_api::{native_dashboard_integer_table::{Action, DisplayLease, IntegerTable, Outcome, Target},
+use datazen_ui_api::{native_dashboard_integer_table::{Action, DisplayLease, IntegerTable, Outcome, ReportScalar, ScalarTable, Target},
     NativeDashboardWidgetIdentity as Widget, NativeDashboardWidgetSource as Source};
 use rune::{col, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, Kit};
@@ -12,7 +12,7 @@ pub(super) struct IntegerState {
     pub(super) drawer: RunHistoryDrawerState,
     next_check: f64,
     lease: Option<DisplayLease>,
-    owner: Option<Target>, pending: Option<Action>, latest: Option<IntegerTable>, detail: Option<IntegerTable>, failed: bool,
+    owner: Option<Target>, pending: Option<Action>, latest: Option<DisplayTable>, detail: Option<DisplayTable>, failed: bool,
 }
 impl IntegerState {
     pub(super) fn reset(&mut self, desktop:&mut dyn datazen_ui_api::DesktopAdapter) {
@@ -23,9 +23,36 @@ impl IntegerState {
 }
 fn target(board:&str,w:&Widget)->Target { Target{ board:board.into(),widget:w.id.clone(),workflow:w.workflow_id.clone() } }
 fn vm(w:&Widget)->ChartWidgetVm { ChartWidgetVm {id:w.id.clone(),title:w.title.clone(),view_mode:TileViewMode::Table,chart_config:None,enabled:true} }
-fn table(t:IntegerTable)->Option<IntegerTable> {
-    if t.columns.is_empty() || t.rows.iter().any(|r|r.len()!=t.columns.len()) {return None}
-    Some(t)
+// A display projection only. Never infer schema, chart configuration or SQL
+// from retained values. Convert once per accepted reply (not per frame).
+pub(super) struct DisplayTable {
+    pub(super) columns: Vec<String>,
+    pub(super) rows: Vec<Vec<serde_json::Value>>,
+    pub(super) integer_only: bool,
+}
+impl DisplayTable {
+    fn from_detail(reply: Outcome) -> Option<Self> {
+        use serde_json::{Number, Value};
+        let table = match reply {
+            Outcome::Detail(IntegerTable { columns, rows }) => Self {
+                columns,
+                rows: rows.into_iter().map(|r| r.into_iter().map(Value::from).collect()).collect(),
+                integer_only: true,
+            },
+            Outcome::ScalarDetail(ScalarTable { columns, rows }) => Self {
+                columns,
+                rows: rows.into_iter().map(|r| r.into_iter().map(|v| Some(match v {
+                    ReportScalar::Null => Value::Null,
+                    ReportScalar::Integer(n) => Value::from(n),
+                    ReportScalar::Real(n) => Value::Number(Number::from_f64(n)?),
+                    ReportScalar::Text(s) => Value::String(s),
+                })).collect::<Option<Vec<_>>>()).collect::<Option<Vec<_>>>()?,
+                integer_only: false,
+            },
+            _ => return None,
+        };
+        (!table.columns.is_empty() && table.rows.iter().all(|r| r.len() == table.columns.len())).then_some(table)
+    }
 }
 
 impl AppState {
@@ -112,8 +139,8 @@ impl AppState {
                     if let Some(id)=ui.drawer.selected_id.clone(){self.integer_detail(&owner,id,false)}
                 }else{ui.drawer.deliver_index_error(t("dashboard.nativeCatalogError").into(),ui.drawer.index_epoch);}
             }
-            (Action::Detail(id),Outcome::Detail(data))=>{
-                if let Some(data)=table(data) {
+            (Action::Detail(id),detail @ (Outcome::Detail(_) | Outcome::ScalarDetail(_)))=>{
+                if let Some(data)=DisplayTable::from_detail(detail) {
                     if ui.drawer.open && ui.drawer.selected_id.as_ref()==Some(&id){ui.drawer.loading_run=false;ui.detail=Some(data)}
                     else if !ui.drawer.open {ui.latest=Some(data)}
                 } else {ui.failed=true;if ui.drawer.open{ui.drawer.deliver_run_error(t("dashboard.nativeCatalogError").into(),ui.drawer.run_epoch);}}
