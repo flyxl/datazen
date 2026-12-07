@@ -36,6 +36,8 @@ pub(crate) mod native_sync_window;
 pub mod native_onboarding;
 pub(crate) mod query_favorite;
 mod query_shortcuts;
+#[cfg(target_arch = "wasm32")]
+mod web_backend;
 
 use crate::constants::{APP_FONTS, APP_FONT_FAMILIES};
 use crate::sql_editor;
@@ -698,9 +700,9 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
     handled
 }
 
-/// WebAssembly entrypoint consumed by wasm-bindgen.
+/// Explicit entrypoint for the standalone WebAssembly preview.
 #[cfg(target_arch = "wasm32")]
-#[wasm_bindgen::prelude::wasm_bindgen(start)]
+#[wasm_bindgen::prelude::wasm_bindgen]
 pub fn start() {
     run();
 }

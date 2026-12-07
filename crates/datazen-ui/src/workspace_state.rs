@@ -1707,6 +1707,7 @@ impl AppState {
                 }
             }
             AdapterDelivery::KvRead { request, result } => self.receive_kv(request, result),
+            AdapterDelivery::ConnectionsListed(result) => self.apply_connection_list(result),
             AdapterDelivery::ConnectionOpened {
                 generation,
                 id,

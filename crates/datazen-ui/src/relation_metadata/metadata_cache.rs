@@ -39,7 +39,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use rune::time::{SystemTime, UNIX_EPOCH};
 
 use super::identity::{
     build_editor_relation_key, has_namespace, qualified_name_text, relation_base_name,

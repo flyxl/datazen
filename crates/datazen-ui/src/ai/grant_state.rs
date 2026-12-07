@@ -43,7 +43,7 @@
 //!   calling the `on_*` methods. `Warn` carries the message plus the original
 //!   error text so the host's `onWarn` can log both.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use rune::time::{SystemTime, UNIX_EPOCH};
 
 /// `GrantTimerHandle` — the opaque value a timer scheduler returns. The React
 /// side uses `ReturnType<typeof setTimeout>`; here the machine allocates its

@@ -41,7 +41,7 @@ pub use statement_ranges::sqlite_statement_ranges;
 use async_trait::async_trait;
 use datazen_driver_api::*;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Column, Row, Sqlite, SqlitePool, ValueRef};
+use sqlx::{Column, Row, Sqlite, SqlitePool, Statement, ValueRef};
 use std::collections::HashMap;
 use std::path::Path;
 use std::str::FromStr;
@@ -145,8 +145,11 @@ impl SqliteDriver {
     }
 
     fn columns_of_row(row: &sqlx::sqlite::SqliteRow) -> Vec<ColumnInfo> {
-        row.columns()
-            .iter()
+        Self::column_info(row.columns())
+    }
+
+    fn column_info(columns: &[sqlx::sqlite::SqliteColumn]) -> Vec<ColumnInfo> {
+        columns.iter()
             .map(|c| ColumnInfo {
                 name: c.name().to_string(),
                 data_type: c.type_info().to_string(),
@@ -248,7 +251,15 @@ impl SqliteDriver {
 
             match executor.fetch_all(sqlx::query(&limited_sql)).await {
                 Ok(rows) => {
-                    let (columns, result_rows) = Self::decode_rows_with_null_provenance(&rows, track);
+                    let (mut columns, result_rows) =
+                        Self::decode_rows_with_null_provenance(&rows, track);
+                    if columns.is_empty() {
+                        // An empty rowset still has a projection. Preparing the
+                        // statement recovers it without running the SQL again.
+                        if let Ok(statement) = executor.prepare(&limited_sql).await {
+                            columns = Self::column_info(statement.columns());
+                        }
+                    }
                     let truncated = limit.map_or(false, |l| result_rows.len() >= l as usize);
                     results.push(StatementResult {
                         sql: stmt.to_string(),
@@ -1117,6 +1128,20 @@ mod tests {
                 Some(Value::Integer(0)),
             ]]
         );
+        driver.disconnect(handle).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn empty_query_keeps_its_projection() {
+        let driver = SqliteDriver::new();
+        let handle = driver.connect(&test_config(":memory:")).await.unwrap();
+        let result = driver
+            .query_multi(&handle, "SELECT 'sample' AS projected WHERE 1 = 0", Some(1000))
+            .await
+            .unwrap();
+        let statement = &result.results[0];
+        assert!(statement.rows.is_empty());
+        assert_eq!(statement.columns[0].name, "projected");
         driver.disconnect(handle).await.unwrap();
     }
 

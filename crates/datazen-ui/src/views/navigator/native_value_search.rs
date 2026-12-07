@@ -1,12 +1,12 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use datazen_ui_api::{
     native_navigator_objects::{Operation, Pending, Reply, ValueMatch, ValuePredicate},
     NativeStructureTarget, NativeValueSearchScope, TabKind,
 };
-use rune::{El, Tx};
+use rune::{time::Instant, El, Tx};
 
 use super::database_value_search_dialog::{
     self as dialog, LocateIntent, SearchProgress, SearchResult, SearchStatus, SearchTarget,
