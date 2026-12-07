@@ -1,12 +1,13 @@
 //! Native settings wire the existing model profile editor to the host store.
 use datazen_ui_api::{
     native_ai_profiles::{NativeAiProfileEdit, NativeAiProfileError, NativeAiProfiles},
-    AiModelProfile, AiSettingsConfig, ProviderListItem,
+    AiModelProfile, AiSettingsConfig, PromptTemplate, ProviderListItem,
 };
 use rune::{El, TextEdit};
 
 use super::{
     ai::{
+        ai_context_settings::{AiContextSettings, AiContextState, PromptTemplateVm},
         model_profile_dialog::{
             ModelProfileDialog, ModelProfileDialogHost, ModelProfileDialogSlots,
         },
@@ -25,6 +26,8 @@ pub(crate) struct NativeAiSettings {
     draft: ModelProfileDraft,
     dropdown: Option<ModelFormSelect>,
     open_epoch: u64,
+    context: AiContextState,
+    unmounted_context_field: Option<TextEdit>,
 }
 
 impl NativeAiSettings {
@@ -39,6 +42,15 @@ impl NativeAiSettings {
             Ok(settings) => {
                 let changed =
                     self.error.take().is_some() || self.settings.as_ref() != Some(&settings);
+                if self.settings.as_ref().is_none_or(|old| {
+                    old.global_instructions != settings.global_instructions
+                        || old.prompt_templates != settings.prompt_templates
+                }) {
+                    self.context = AiContextState::from_config(
+                        &settings.global_instructions,
+                        &settings.prompt_templates.iter().cloned().map(context_vm).collect::<Vec<_>>(),
+                    );
+                }
                 self.settings = Some(settings);
                 changed
             }
@@ -166,10 +178,82 @@ impl ModelProfileDialogHost for AppState {
     }
 }
 
+fn context_vm(template: PromptTemplate) -> PromptTemplateVm {
+    PromptTemplateVm {
+        id: template.id,
+        name: template.name,
+        content: template.content,
+        database_types: template.database_types,
+        is_default: template.is_default,
+    }
+}
+
+fn save_context(s: &mut AppState) {
+    let ui = &s.native_ai_profiles;
+    let Some(settings) = &ui.settings else { return };
+    let Some((instructions, templates)) = ui.context.save_payload() else { return };
+    let edit = NativeAiProfileEdit::SaveContext {
+        expected_instructions: settings.global_instructions.clone(),
+        expected_templates: settings.prompt_templates.clone(),
+        instructions: instructions.to_owned(),
+        templates: templates.iter().map(|t| PromptTemplate {
+            id: t.id.clone(),
+            name: t.name.clone(),
+            content: t.content.clone(),
+            database_types: t.database_types.clone(),
+            is_default: t.is_default,
+        }).collect(),
+    };
+    s.edit_native_ai_profiles(edit);
+}
+
+fn context_view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
+    AiContextSettings::new("settings-native-ai-context", &state.native_ai_profiles.context)
+        .instructions_edit(|s: &mut AppState| &mut s.native_ai_profiles.context.instructions)
+        .on_begin_create(|s| {
+            let context = &mut s.native_ai_profiles.context;
+            let mut next = context.templates.len();
+            while context.templates.iter().any(|t| t.id == format!("native-template-{next}")) {
+                next += 1;
+            }
+            context.begin_create(format!("native-template-{next}"));
+        })
+        .on_begin_edit(|s, id| s.native_ai_profiles.context.begin_edit(&id))
+        .on_remove_template(|s, id| s.native_ai_profiles.context.remove_template(&id))
+        .on_apply_editor(|s| { s.native_ai_profiles.context.apply_editor(); })
+        .on_cancel_editor(|s| s.native_ai_profiles.context.cancel_editor())
+        .on_toggle_default(|s| s.native_ai_profiles.context.toggle_default())
+        .editor_name(|s| {
+            let ui = &mut s.native_ai_profiles;
+            match ui.context.editing.as_mut() {
+                Some(editor) => &mut editor.name,
+                None => ui.unmounted_context_field.get_or_insert_with(|| TextEdit::new(String::new())),
+            }
+        })
+        .editor_types(|s| {
+            let ui = &mut s.native_ai_profiles;
+            match ui.context.editing.as_mut() {
+                Some(editor) => &mut editor.types,
+                None => ui.unmounted_context_field.get_or_insert_with(|| TextEdit::new(String::new())),
+            }
+        })
+        .editor_content(|s| {
+            let ui = &mut s.native_ai_profiles;
+            match ui.context.editing.as_mut() {
+                Some(editor) => &mut editor.content,
+                None => ui.unmounted_context_field.get_or_insert_with(|| TextEdit::new(String::new())),
+            }
+        })
+        .on_save(|s, _| save_context(s))
+        .build(dark, layer)
+}
+
 pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let ui = &state.native_ai_profiles;
+    let context = ui.settings.as_ref().map(|_| context_view(state, dark, layer));
     AiSettingsSection::new("settings-native-ai", &ui.view)
         .models_only()
+        .context_settings(context)
         .settings_config(ui.settings.as_ref())
         .is_configured(ui.configured())
         .config_error(ui.error_label())

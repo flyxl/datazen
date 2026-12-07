@@ -374,34 +374,52 @@ pub(crate) fn read_mcp_client_inventory(
     data_dir: &Path,
 ) -> Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError> {
     use datazen_ui_api::NativeMcpClientInventoryError as Error;
-    let repository = FileSettingsRepository::open(&settings_path(data_dir));
-    let value = repository.strict_document().map_err(|_| Error::UnreadableSettings)?;
-    project_mcp_client_inventory(&value)
-}
+    let bytes = match std::fs::read(settings_path(data_dir)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => b"{}".to_vec(),
+        Err(_) => return Err(Error::UnreadableSettings),
+    };
+    // Validate the syntax separately from the inventory shape. Decoding the
+    // inventory via a Map would discard duplicates before validation.
+    let shape: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| Error::UnreadableSettings)?;
+    if !shape.is_object() {
+        return Err(Error::InvalidInventory);
+    }
 
-fn project_mcp_client_inventory(
-    value: &serde_json::Value,
-) -> Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError> {
-    use datazen_ui_api::{NativeMcpClientInventory, NativeMcpClientInventoryError as Error,
-        NativeMcpRuntimeSupport, SavedMcpClientSummary};
-    let object = value.as_object().ok_or(Error::InvalidInventory)?;
+    #[derive(serde::Deserialize)]
+    struct Server {
+        id: String,
+        name: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SettingsInventory {
+        #[serde(default)]
+        mcp_client_servers: Vec<Server>,
+    }
+
+    use datazen_ui_api::{NativeMcpClientInventory, NativeMcpRuntimeSupport, SavedMcpClientSummary};
+    if shape.get("mcpClientServers").and_then(|value| value.as_array())
+        .is_some_and(|rows| rows.iter().any(|row| !row.is_object()))
+    {
+        return Err(Error::InvalidInventory);
+    }
+    let inventory = serde_json::from_slice::<SettingsInventory>(&bytes)
+        .map_err(|_| Error::InvalidInventory)?;
+    if inventory.mcp_client_servers.len() > 1024 { return Err(Error::InvalidInventory); }
     let mut saved = Vec::new();
     let mut ids = std::collections::HashSet::new();
-    if let Some(configs) = object.get("mcpClientServers") {
-        let rows = configs.as_array().ok_or(Error::InvalidInventory)?;
-        if rows.len() > 1024 { return Err(Error::InvalidInventory); }
-        for row in rows {
-            let id = row.get("id").and_then(serde_json::Value::as_str)
-                .filter(|id| !id.is_empty() && id.len() <= 128
-                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
-                .ok_or(Error::InvalidInventory)?;
-            let name = row.get("name").and_then(serde_json::Value::as_str)
-                .filter(|name| !name.trim().is_empty() && name.len() <= 512
-                    && !name.contains("://") && !name.chars().any(char::is_control))
-                .ok_or(Error::InvalidInventory)?;
-            if !ids.insert(id) { return Err(Error::InvalidInventory); }
-            saved.push(SavedMcpClientSummary { id: id.to_owned(), display_name: name.to_owned() });
+    for Server { id, name } in inventory.mcp_client_servers {
+        if id.is_empty() || id.len() > 128
+            || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            || name.trim().is_empty() || name.len() > 512
+            || name.contains("://") || name.chars().any(char::is_control)
+            || !ids.insert(id.clone())
+        {
+            return Err(Error::InvalidInventory);
         }
+        saved.push(SavedMcpClientSummary { id, display_name: name });
     }
     Ok(NativeMcpClientInventory { saved, runtime: NativeMcpRuntimeSupport::Unsupported })
 }
@@ -432,6 +450,22 @@ mod mcp_inventory_tests {
         let safe = format!("{inventory:?}");
         assert!(!safe.contains("expose") && !safe.contains("SECRET"));
         assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn rejects_ambiguous_settings_without_rewriting_transport_fields() {
+        let root = tempfile::tempdir().unwrap();
+        let path = settings_path(root.path());
+        for bytes in [
+            br#"{"mcpClientServers":[],"mcpClientServers":[{"id":"x","name":"Name"}]}"#.as_slice(),
+            br#"{"mcpClientServers":[{"id":"old","id":"x","name":"Name"}]}"#.as_slice(),
+            br#"{"mcpClientServers":[{"id":"x","name":"Old","name":"Name"}]}"#.as_slice(),
+            br#"{"mcpClientServers":[["x","Name"]]}"#.as_slice(),
+        ] {
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(read_mcp_client_inventory(root.path()), Err(Error::InvalidInventory));
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
     }
 
     #[test]
