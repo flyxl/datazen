@@ -17,7 +17,7 @@
 //! touch the queue, the receipt, or the outboxes — draining them would
 //! destroy the history the wiring task reads.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use rune::time::{SystemTime, UNIX_EPOCH};
 
 use crate::state_def::AppState;
 

@@ -4,8 +4,8 @@
 
 use sqlx::{
     query::{Query, QueryScalar},
-    sqlite::{SqliteArguments, SqliteRow},
-    FromRow, Sqlite, SqlitePool,
+    sqlite::{SqliteArguments, SqliteRow, SqliteStatement},
+    Executor, FromRow, Sqlite, SqlitePool,
 };
 #[cfg(any(test, feature = "test-retained-read", feature = "test-retained-main-plan"))]
 use sqlx::SqliteConnection;
@@ -17,6 +17,17 @@ pub(super) enum ReadExecutor<'a> {
 }
 
 impl ReadExecutor<'_> {
+    pub(super) async fn prepare<'q>(
+        &mut self,
+        sql: &'q str,
+    ) -> Result<SqliteStatement<'q>, sqlx::Error> {
+        match self {
+            Self::Pool(pool) => pool.prepare(sql).await,
+            #[cfg(any(test, feature = "test-retained-read", feature = "test-retained-main-plan"))]
+            Self::Retained(connection) => connection.prepare(sql).await,
+        }
+    }
+
     pub(super) async fn fetch_all<'q>(
         &mut self,
         query: Query<'q, Sqlite, SqliteArguments<'q>>,

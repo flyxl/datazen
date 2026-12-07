@@ -28,40 +28,47 @@ git submodule update --init --recursive vendor/rune
 
 ## Toolchain
 
-Rune pins Rust 1.99.1 in its upstream `rust-toolchain.toml`. Commands run from the DataZen workspace root use its selected toolchain. Install and select the pinned toolchain explicitly:
+Run commands from the DataZen workspace root with Rust newer than 1.99.1.
+The WebAssembly build uses the active toolchain and has been tested with Rust
+1.100.0.
 
-~~~sh
-rustup toolchain install 1.99.1
-RUSTUP_TOOLCHAIN=1.99.1 cargo run -p datazen-ui --bin datazen-rune
-~~~
+## Rune Web
 
-## Web preview
-
-The WebAssembly package builds without a page around it (H6):
+The browser needs WebGPU and a secure origin (HTTPS or localhost). Build the
+WASM assets and the Web distribution from the workspace root:
 
 ~~~sh
 rustup target add wasm32-unknown-unknown
-cargo build -p datazen-ui --target wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.129 --locked
+pnpm --filter datazen-web build:rune-ui
+pnpm --filter datazen-web build
 ~~~
 
-The artifact is `target/wasm32-unknown-unknown/debug/datazen_ui.wasm`
-(a cdylib; the release profile plus wasm-opt shrinks it for shipping). The
-web host is WebGPU-only: the optional WebGL backend is NOT compiled in —
-wgpu's WebGL backend makes its hal instance `!Sync` on wasm32, which rune's
-process-wide instance cache requires, so that feature breaks the wasm
-build (rune's own web app ships WebGPU-only the same way).
+In a worktree whose `node_modules` is a symlink, use
+`npm --prefix packages/web run build:rune-ui` and
+`npm --prefix packages/web run build` if pnpm rejects the symlink.
 
-The standalone static page that mounts the wasm (H7) is `web/`:
+The Web build copies the generated bundle under `packages/web/dist/rune-ui/`.
+Serve that distribution with a DataZen Server built from the same checkout by
+setting `DATAZEN_SERVER_WEB_ROOT` to the absolute path of `packages/web/dist`.
+Sign in to the server and open `/?ui=rune` on the same origin. The regular Web
+entry remains available at `/`.
+
+In Rune, open a saved SQL connection from the Connections page, then open a
+query tab and run a statement such as `SELECT 1 AS result`. The server checks
+the statement with its read-only SQL guard and publishes the result through the
+existing artifact API. Rune displays up to 1,000 rows per query. This integration
+covers the connection inventory, session lifecycle and single-statement results.
+
+For a standalone rendering preview with demo data, run:
 
 ~~~sh
 crates/datazen-ui/web/build.sh
 python3 -m http.server -d crates/datazen-ui/web 8137
 ~~~
 
-`build.sh` regenerates the wasm-bindgen glue into `web/gen/` (gitignored);
-the page boots the same wasm the desktop runs, and the React host's index
-and routes stay untouched. A browser without WebGPU shows rune's own
-"WebGPU adapter unavailable" panel.
+The standalone page loads the same UI with its demo state and can be served
+without a DataZen Server.
 
 ## The desktop process (H1)
 
