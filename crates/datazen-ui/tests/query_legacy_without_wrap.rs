@@ -1,10 +1,11 @@
-//! The regular app must keep its existing Query surface without native wrap.
+//! The CodeEditor remains usable when the adapter does not support the wrap preference.
 #![cfg(not(feature = "native-query-soft-wrap"))]
-use datazen_ui::{sql_editor::SqlEditor, AppState, Env, Runtime};
+use datazen_ui::{sql_editor::SqlEditor, AppState};
+use rune::{Env, Runtime};
 use datazen_ui_api::{UnimplementedAdapter, WorkspaceApi};
 
 #[test]
-fn regular_native_entry_keeps_legacy_query_and_hides_unsupported_soft_wrap() {
+fn regular_native_entry_keeps_query_unwrapped_and_hides_unsupported_soft_wrap() {
     let doc = format!("SELECT '{}';\nSELECT 1;", "long 界e\u{301} ".repeat(60));
     let mut state = AppState::default();
     state.workspace.connect("local").unwrap();
@@ -25,14 +26,14 @@ fn regular_native_entry_keeps_legacy_query_and_hides_unsupported_soft_wrap() {
         settle(rt);
     }
     settle(&mut rt);
-    assert!(rt.presented("sql-line-0").is_some());
-    assert!(rt.presented("query-wrap-authored-0").is_none());
+    assert!(rt.presented("query-code-editor").is_some());
+    assert!(rt.presented("scroll-x").is_some(), "horizontal scrolling is available without wrap");
     click(&mut rt, "rail-settings");
     click(&mut rt, "settings-nav-editor");
     assert!(rt.presented("settings-font-size").is_some(), "the genuine Editor panel is open");
     assert!(rt.presented("settings-editor-soft-wrap-switch").is_none());
     click(&mut rt, "settings-back");
-    assert!(rt.presented("sql-line-0").is_some());
+    assert!(rt.presented("query-code-editor").is_some());
     assert_eq!(rt.state.sql.doc(), doc);
     assert_eq!((rt.state.sql.selection().main().anchor, rt.state.sql.main_head()), (7, 0));
     assert!(rt.state.query_result_tabs.is_empty());
