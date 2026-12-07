@@ -923,47 +923,8 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
             .child(tile_el)
     }
 
-    /// The dashed add-widget card (lines 470–479).
     fn add_widget_card(&self, k: &Kit) -> El {
-        let disabled = self.state.loading;
-        let mut card = col()
-            .key("dashboard-add-widget")
-            .w(GRID_MIN_COL) // the grid stretch (the 1fr simplification)
-            .min_h(ADD_CARD_MIN_H) // min-h-[320px]
-            .items_center()
-            .justify_center()
-            .gap(GRID_GAP) // gap-3
-            .radius(k.radius.lg) // rounded-lg
-            .border(2.0, k.alpha(k.c.border_base, 0.6)) // border-2 border-edge/60
-            .child(
-                icon(&ICON_PLUS, ADD_ICON) // h-8 w-8
-                    .key("dashboard-add-widget-icon")
-                    .color(k.c.text_muted)
-                    .opacity(0.6), // React opacity-60
-            )
-            .child(
-                text(t("dashboard.addWidget"))
-                    .key("dashboard-add-widget-text")
-                    .font(type_sm()) // text-sm
-                    .color(k.c.text_muted) // text-fg-muted
-                    .group_color(k.c.text_accent), // hover:text-accent
-            );
-        if disabled {
-            // React `disabled={loading}`: the control is inert.
-            return card;
-        }
-        card = card
-            .role("button")
-            .label(t("dashboard.addWidget"))
-            .focusable(true)
-            .focus_ring(2.0, 2.0, k.c.border_focus)
-            .hover_group()
-            .hover(k.alpha(k.c.bg_accent, 0.05)); // hover:bg-accent/5
-        if let Some(add_widget) = &self.on_add_widget {
-            let add_widget = Rc::clone(add_widget);
-            card = card.on_press(move |s: &mut S| add_widget(s));
-        }
-        card
+        add_widget_control(k, GRID_MIN_COL, self.state.loading, self.on_add_widget.clone())
     }
 
     /// The T175 drawer mount (lines 699–707): the panel's history widget
@@ -1000,4 +961,45 @@ pub fn monitor_toggle_glyph(paused: bool) -> &'static rune::Icon {
     } else {
         &ICON_PAUSE
     }
+}
+
+/// React DashboardPanel add card, shared with the production singleton grid.
+pub(in crate::views) fn add_widget_control<S: 'static>(k: &Kit, width: f32, disabled: bool, activate: Option<Rc<dyn Fn(&mut S)>>) -> El {
+    let mut card = col()
+        .key("dashboard-add-widget")
+        .w(width) // the grid stretch (the 1fr simplification)
+        .min_h(ADD_CARD_MIN_H) // min-h-[320px]
+        .items_center()
+        .justify_center()
+        .gap(GRID_GAP) // gap-3
+        .radius(k.radius.lg) // rounded-lg
+        .border(2.0, k.alpha(k.c.border_base, 0.6)) // border-2 border-edge/60
+        .child(
+            icon(&ICON_PLUS, ADD_ICON) // h-8 w-8
+                .key("dashboard-add-widget-icon")
+                .color(k.c.text_muted)
+                .opacity(0.6), // React opacity-60
+        )
+        .child(
+            text(t("dashboard.addWidget"))
+                .key("dashboard-add-widget-text")
+                .font(type_sm()) // text-sm
+                .color(k.c.text_muted) // text-fg-muted
+                .group_color(k.c.text_accent), // hover:text-accent
+        );
+    if disabled {
+        // React `disabled={loading}`: the control is inert.
+        return card;
+    }
+    card = card
+        .role("button")
+        .label(t("dashboard.addWidget"))
+        .focusable(true)
+        .focus_ring(2.0, 2.0, k.c.border_focus)
+        .hover_group()
+        .hover(k.alpha(k.c.bg_accent, 0.05)); // hover:bg-accent/5
+    if let Some(add_widget) = activate {
+        card = card.on_press(move |s: &mut S| add_widget(s));
+    }
+    card
 }

@@ -151,6 +151,8 @@ fn legacy_dashboard_navigation_and_inline_save_dispatch_all_default_board_rows()
     assert_eq!(*events.borrow(), [Event::Job(11), Event::Job(22)]);
     events.borrow_mut().clear();
 
+    // The normal board mounts the migrated DashboardPanel control, not a duplicate tile.
+    assert!(rt.find("dashboard-add-widget-icon").is_some());
     click(&mut rt, "dashboard-add-widget");
     assert!(events.borrow().is_empty(), "opening a draft does not dispatch");
     rt.state.widget_title = TextEdit::new("New Legacy");
