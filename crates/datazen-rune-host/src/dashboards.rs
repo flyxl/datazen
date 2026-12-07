@@ -434,6 +434,10 @@ impl FileDashboardStore {
                     && row.view_mode == "table" => NativeDashboardWidgetSource::SavedWorkflowTable,
                 Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
                     && query_widgets.contains(&row.id) => NativeDashboardWidgetSource::RetainedQueryChart,
+                Some(record) if id == DEFAULT_DASHBOARD_ID
+                    && row.view_mode == "table" && row.enabled && row.refresh_mode == "manual"
+                    && row.refresh_sec.is_none() && !captures.contains_key(&row.id)
+                    && stock_sql_add::is_idle_table_recipe(&row, &record) => NativeDashboardWidgetSource::IdleSqlTable,
                 Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
                     && id == DEFAULT_DASHBOARD_ID && row.view_mode == "chart"
                     && uuid::Uuid::parse_str(&row.id).is_ok()

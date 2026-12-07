@@ -15156,6 +15156,12 @@ steps:
         assert_eq!(workflow.database.as_deref(),Some("main"));
         let encoded=serde_json::to_string(&workflow).unwrap();
         assert!(encoded.contains("deliberately not executable!"));
+        let reopened = LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&settings).unwrap()), dir.path());
+        let readback = reopened.dashboard_store.read_native_dashboard(reopened.workflows.store(), &board.id).unwrap().unwrap();
+        use datazen_ui_api::NativeDashboardWidgetSource;
+        assert_eq!(readback.widgets[0].source, NativeDashboardWidgetSource::IdleSqlTable);
+        assert_eq!(readback.widgets[0].captured_run_id, None);
+        assert!(!dir.path().join("workflow-run-history.json").exists());
     }
 
     #[cfg(target_os="linux")]
