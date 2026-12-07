@@ -24,6 +24,7 @@ enum Event {
     Released,
     SaveGuarded,
     Scoped(String, String, String, u64),
+    UnexpectedIdleJob,
 }
 
 struct Host {
@@ -73,7 +74,8 @@ impl DesktopAdapter for Host {
             id: native_id.to_string(),
             title: format!("Legacy {native_id}"),
             workflow_id: format!("workflow-{native_id}"),
-            source: NativeDashboardWidgetSource::LegacyDefaultChart { native_id },
+            source: if native_id == 44 { NativeDashboardWidgetSource::IdleSqlTable }
+                else { NativeDashboardWidgetSource::LegacyDefaultChart { native_id } },
             captured_run_id: None,
         }).collect::<Vec<_>>();
         if self.guarded {
@@ -94,6 +96,10 @@ impl DesktopAdapter for Host {
         unreachable!("the spy always accepts the asynchronous bars job")
     }
     fn begin_job(&mut self, job: AdapterJob) -> bool {
+        if self.ids == [44] {
+            self.events.borrow_mut().push(Event::UnexpectedIdleJob);
+            return false;
+        }
         match job {
             AdapterJob::WidgetBars { id, .. } => {
                 self.events.borrow_mut().push(Event::Job(id));
@@ -312,5 +318,24 @@ fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failur
             click(&mut rt,"widget-editor-cancel");
             assert_eq!(*events.borrow(),[Event::Typed(false),Event::Released]);
         }
+    }
+}
+
+#[test]
+fn stock_sql_table_card_is_idle_without_a_capture_or_dispatch() {
+    for size in [(960.0, 640.0), (1440.0, 900.0)] {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let mut rt = Runtime::new(AppState::default(), view, size,
+            Env { system_dark: false, scale: 1.0 });
+        rt.state.desktop = Box::new(Host {
+            guarded: false, typed: true, stock: Some(true), ids: vec![44], events: events.clone(),
+        });
+        click(&mut rt, "rail-dashboards");
+        assert!(rt.find("dashboard-exact-widget-44").is_some());
+        assert!(rt.find("dashboard-stock-table-not-run").is_some());
+        assert!(rt.find("dashboard-exact-data-grid").is_none());
+        assert!(rt.find("dashboard-exact-retained-expand-44").is_none());
+        assert!(rt.find("dashboard-legacy-run-44").is_none());
+        assert!(events.borrow().is_empty());
     }
 }
