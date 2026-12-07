@@ -375,7 +375,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .on_delete_model(|s, id| {
             s.edit_native_ai_profiles(NativeAiProfileEdit::Delete(id));
         })
-        .model_dialog(|s, _, layer| ModelProfileDialog::new(dialog_slots(s)).build(s, layer))
+        .model_dialog(|s, _, layer| ModelProfileDialog::new(dialog_slots(s)).catalog_connection_labels().build(s, layer))
         .build(state, dark, layer);
     let Some(owner) = ui.context_mount else { return body };
     let kit = crate::ui::kit::kit(dark);
