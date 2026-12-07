@@ -89,3 +89,54 @@ impl Answer {
         (job.request,result)
     }
 }
+
+use datazen_ui_api::native_dashboard_widget_edit as title_ui;
+use crate::dashboards::legacy_report_title::LegacyTitleLease;
+
+/// Authority captured at opening. Save never borrows the active driver's query handle.
+pub(super) struct TitleJob {
+    anchor: ProfileAnchor,
+    owner: QueuedSqlOwner,
+    namespace: String,
+    source: Arc<dyn RetainedReportSource>,
+    revision: u64,
+    repository: Arc<FileConnectionRepository>,
+    opened: Arc<SavedDeleteTicket>,
+    lease: LegacyTitleLease,
+}
+
+pub(super) fn prepare_title(adapter: &LiveAdapter, target: title_ui::Target, generation: u64)
+    -> Result<(TitleJob, String), title_ui::Error>
+{
+    use title_ui::Error;
+    let request = ui::RunRequest {
+        board_id: target.board_id, widget_id: target.widget_id, workflow_id: target.workflow_id,
+        generation,
+    };
+    if !offer(adapter, &request) { return Err(Error::Refused); }
+    let anchor = adapter.startup_diagnostics.as_ref().and_then(|d| d.profile.try_clone_current()).ok_or(Error::Stale)?;
+    let repository = adapter.rename_repository.as_ref().cloned().ok_or(Error::Unavailable)?;
+    let (owner, namespace, source, opened) = {
+        let session = adapter.session.lock().map_err(|_| Error::Unavailable)?;
+        let (owner, namespace, source, _) = current_sql(&session).ok_or(Error::Stale)?;
+        let opened = session.opened_report_profile.as_ref().cloned().ok_or(Error::Stale)?;
+        (owner, namespace, source, opened)
+    };
+    let revision = adapter.profiles.revision_of(&owner.connection);
+    if !source_current(&repository, &opened)
+        || matches(&anchor, &owner, &namespace, &source, revision, &adapter.session, &adapter.profiles).is_none()
+    { return Err(Error::Stale); }
+    let (lease, title) = adapter.dashboard_store.prepare_legacy_title(&crate::dashboards::host_scope(),
+        &anchor, &adapter.data_dir, request, &owner.connection, &namespace)?;
+    Ok((TitleJob { anchor, owner, namespace, source, revision, repository, opened, lease }, title))
+}
+
+impl TitleJob {
+    pub(super) fn commit(self, adapter: &LiveAdapter, title: &str) -> Result<title_ui::Outcome, title_ui::Error> {
+        let Self { anchor, owner, namespace, source, revision, repository, opened, lease } = self;
+        adapter.dashboard_store.commit_legacy_title(&crate::dashboards::host_scope(), &anchor, &adapter.data_dir, lease, title, |request| {
+            request.generation == adapter.legacy_title_generation && supported(adapter) && source_current(&repository, &opened)
+                && matches(&anchor, &owner, &namespace, &source, revision, &adapter.session, &adapter.profiles).is_some()
+        })
+    }
+}

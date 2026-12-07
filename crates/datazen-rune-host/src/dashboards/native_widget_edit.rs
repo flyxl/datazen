@@ -25,6 +25,7 @@ fn exact(doc: &DashboardDocument, t: &Target) -> Result<usize, Error> {
     let i = doc.widgets.iter().position(|w| w.id == t.widget_id &&
         w.dashboard_id == t.board_id && w.workflow_id == t.workflow_id).ok_or(Error::Stale)?;
     let matches = match &t.source {
+        Source::LegacyReport => false,
         Source::Projection { .. } => doc.widgets[i].view_mode == "table"
             && doc.widgets[i].enabled && doc.widgets[i].refresh_mode == "manual"
             && doc.widgets[i].refresh_sec.is_none(),
@@ -360,7 +361,7 @@ mod store_tests {
             let after:serde_json::Value=serde_json::from_slice(&std::fs::read(&store.path).unwrap()).unwrap();
             assert_eq!(after["widgets"][0]["opaque"]["key"],"retained");
             let mut rebound=target.clone();
-            match &mut rebound.source { Source::Projection { .. } => panic!("fixture is retained"), Source::WorkflowTable {run_id}=>*run_id="other".into(), Source::QueryChart {expected}=>*expected=datazen_ui_api::NativeDashboardQueryChartConfigRevision::from_host_revision("stale".into()) }
+            match &mut rebound.source { Source::LegacyReport => unreachable!(), Source::Projection { .. } => panic!("fixture is retained"), Source::WorkflowTable {run_id}=>*run_id="other".into(), Source::QueryChart {expected}=>*expected=datazen_ui_api::NativeDashboardQueryChartConfigRevision::from_host_revision("stale".into()) }
             assert!(matches!(store.prepare_widget_title(&scope,rebound),Err(Error::Stale)));
         }
     }

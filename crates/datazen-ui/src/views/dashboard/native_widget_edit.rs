@@ -50,6 +50,7 @@ fn valid_title(raw: &str) -> bool {
 fn matches_target(widget: &NativeDashboardWidgetIdentity, target: &Target) -> bool {
     widget.id == target.widget_id && widget.workflow_id == target.workflow_id
         && match &target.source {
+            Source::LegacyReport => matches!(widget.source, NativeDashboardWidgetSource::LegacyDefaultChart { .. }) && widget.captured_run_id.is_none(),
             Source::Projection { .. } => widget.source == NativeDashboardWidgetSource::SavedWorkflowTable
                 && widget.captured_run_id.is_none(),
             Source::QueryChart { .. } => widget.source == NativeDashboardWidgetSource::RetainedQueryChart,
@@ -90,6 +91,7 @@ impl AppState {
             return false;
         }
         match &draft.target.source {
+            Source::LegacyReport => self.desktop.supports_native_legacy_dashboard_report(),
             Source::Projection { ticket } => self.desktop.native_dashboard_workflow_widget_scope(
                 &datazen_ui_api::native_dashboard_workflow_widget::Target { board:draft.target.board_id.clone(),
                     widget:draft.target.widget_id.clone(),workflow:draft.target.workflow_id.clone() }) == Some(*ticket),
@@ -235,7 +237,7 @@ fn error_key(error: Error) -> &'static str {
     }
 }
 
-pub(super) fn button(
+pub(crate) fn button(
     state: &AppState, board: &str, widget: &NativeDashboardWidgetIdentity, source: Source, k: &Kit,
 ) -> Option<El> {
     if !state.desktop.supports_native_dashboard_widget_title_edit() { return None; }
@@ -246,18 +248,18 @@ pub(super) fn button(
     let key = opener(&widget.id);
     let rendered = widget.title.clone();
     let open = move |state: &mut AppState, tx: &mut Tx| state.open_widget_title_edit(&target, &rendered, tx);
-    let button = Button::new(t("dashboard.nativeWidgetEditTitle")).variant(ButtonVariant::Ghost)
+    let button = Button::new(t(if matches!(&widget.source, NativeDashboardWidgetSource::LegacyDefaultChart { .. }) { "dashboard.legacyReportRename" } else { "dashboard.nativeWidgetEditTitle" })).variant(ButtonVariant::Ghost)
         .on_press_tx(open.clone()).build(k).key(key.clone());
     Some(focused_enter(button, key, open))
 }
 
-pub(super) fn notice(state: &AppState, board: &str, k: &Kit) -> Option<El> {
+pub(crate) fn notice(state: &AppState, board: &str, k: &Kit) -> Option<El> {
     let (id, key) = state.native_dashboard_selection.widget_edit.feedback.as_ref()?;
     (id == board).then(|| text(t(key)).key("dashboard-widget-title-feedback").role("status")
         .w_full().shrink().px(12.0).py(6.0).wrap().color(k.c.danger.fg))
 }
 
-pub(super) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Option<El> {
+pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Option<El> {
     let edit = &state.native_dashboard_selection.widget_edit;
     if let Some(draft)=edit.pending.as_ref() {return pending_overlay(state,board,draft,dark,k);}
     if let Some(draft) = edit.creation.as_ref() { return create_overlay(state, board, draft, dark, k); }
@@ -297,11 +299,12 @@ pub(super) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Opt
     let cancel_button = Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
         .on_press_tx(cancel).build(k).key(CANCEL);
     let source = match &draft.target.source {
+        Source::LegacyReport => "dashboard.legacyReportDisplayTitleOnly",
         Source::Projection { .. } => "dashboard.nativeReportManualWorkflow",
         Source::QueryChart { .. } => "dashboard.nativeWidgetTitleQuerySource",
         Source::WorkflowTable { .. } => "dashboard.nativeWidgetTitleWorkflowSource",
     };
-    let label = t("dashboard.nativeWidgetEditTitle");
+    let label = t(if matches!(&draft.target.source, Source::LegacyReport) { "dashboard.legacyReportRename" } else { "dashboard.nativeWidgetEditTitle" });
     let pane = col().key("dashboard-widget-title-panel").role("dialog").label(label)
         .w_full().max_w(420.0).h_full().min_h(0.0).padding(16.0).gap(12.0)
         .fill(k.c.bg_base).modal_tx(false, cancel)

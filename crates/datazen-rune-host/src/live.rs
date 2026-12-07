@@ -1250,7 +1250,9 @@ pub struct LiveAdapter {
     dashboard_captured_report:Option<NativeCapturedReportDraft>,
     #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
     dashboard_pending_query:Option<NativePendingQueryDraft>,
-    dashboard_widget_title: Option<(datazen_ui_api::native_dashboard_widget_edit::LeaseId, crate::dashboards::native_widget_edit::TitleLease)>,
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    legacy_title_generation: u64,
+    dashboard_widget_title: Option<(datazen_ui_api::native_dashboard_widget_edit::LeaseId, DashboardTitleLease)>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     workflow_widget_ui_pending: Option<(workflow_widget_ui::Target, workflow_widget_ui::Operation,
         workflow_widget_ui::Ticket, tokio::sync::oneshot::Receiver<workflow_widget_ui::Outcome>)>,
@@ -3101,6 +3103,8 @@ impl LiveAdapter {
             dashboard_captured_report:None,
             #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
             dashboard_pending_query:None,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            legacy_title_generation: 0,
             dashboard_widget_title: None,
             #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
             workflow_widget_ui_pending: None,
@@ -6142,6 +6146,12 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
         enqueue_query_retention(&jobs, owner, cancel, reply),
         Err(Error::Unavailable)
     );
+}
+
+enum DashboardTitleLease {
+    Existing(crate::dashboards::native_widget_edit::TitleLease),
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    Legacy(legacy_dashboard_report::TitleJob),
 }
 
 impl DesktopAdapter for LiveAdapter {
@@ -9359,7 +9369,21 @@ impl DesktopAdapter for LiveAdapter {
             }).as_ref() != Some(ticket) { return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Stale); }
         }
         self.dashboard_widget_title = None;
-        let (lease, title) = self.dashboard_store.prepare_widget_title(&crate::dashboards::host_scope(), target)?;
+        let (lease, title) = if matches!(&target.source, datazen_ui_api::native_dashboard_widget_edit::Source::LegacyReport) {
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            {
+                let generation = self.legacy_title_generation.checked_add(1)
+                    .ok_or(datazen_ui_api::native_dashboard_widget_edit::Error::Unavailable)?;
+                self.legacy_title_generation = generation;
+                let (lease, title) = legacy_dashboard_report::prepare_title(self, target, generation)?;
+                (DashboardTitleLease::Legacy(lease), title)
+            }
+            #[cfg(not(all(target_os = "linux", feature = "native-legacy-dashboard-report")))]
+            return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Unsupported);
+        } else {
+            let (lease, title) = self.dashboard_store.prepare_widget_title(&crate::dashboards::host_scope(), target)?;
+            (DashboardTitleLease::Existing(lease), title)
+        };
         let lease_id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
         self.dashboard_widget_title = Some((lease_id.clone(), lease));
         Ok(Prepared { lease_id, title })
@@ -9374,6 +9398,11 @@ impl DesktopAdapter for LiveAdapter {
         }
         validate_title(new_title)?;
         let (_, lease) = self.dashboard_widget_title.take().ok_or(Error::Stale)?;
+        let lease = match lease {
+            DashboardTitleLease::Existing(lease) => lease,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            DashboardTitleLease::Legacy(lease) => return lease.commit(self, new_title),
+        };
         if let datazen_ui_api::native_dashboard_widget_edit::Source::Projection {ticket} = &lease.target.source {
             #[cfg(not(all(target_os = "linux", feature = "native-workflow-widget-run")))]
             { let _ = ticket; return Err(Error::Unsupported); }
