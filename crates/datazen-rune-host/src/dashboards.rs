@@ -29,6 +29,8 @@ pub(crate) use native_query::CapturedAddSource;
 mod workflow_observation;
 #[cfg(all(target_os = "linux", any(test, feature = "native-legacy-dashboard-report")))]
 pub(crate) mod legacy_report_candidate;
+#[cfg(all(target_os = "linux", any(test, feature = "native-legacy-dashboard-report")))]
+pub(crate) mod legacy_report_title;
 mod workflow_edit;
 #[cfg(target_os = "linux")]
 mod workflow_transaction_lock;
