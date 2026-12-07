@@ -172,7 +172,7 @@ mod tests {
         vm.pane.db_index = Some(0);
         vm.pane.started = true;
         vm.pane.keys.push(key("loaded"));
-        vm.database_tabs.push(super::super::DatabaseTab { database: 0, id: "db0".into() });
+        vm.database_tabs.push(super::super::DatabaseTab { database: 0, id: "db0".into(), incarnation: 1 });
         assert!(refresh_hint(&vm, false).is_some());
         assert!(scope(&vm).is_none());
         vm.pane.scoped_scan_accepted = true;
@@ -189,7 +189,7 @@ mod tests {
         vm.pane.db_index = Some(0);
         vm.pane.started = true;
         vm.pane.keys.push(key("loaded"));
-        vm.database_tabs.push(super::super::DatabaseTab { database: 0, id: "db0".into() });
+        vm.database_tabs.push(super::super::DatabaseTab { database: 0, id: "db0".into(), incarnation: 1 });
         assert!(scope(&vm).is_none());
         vm.pane.scoped_scan_accepted = true;
         let old = scope(&vm).unwrap();
