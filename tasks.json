@@ -13826,7 +13826,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted; needs MCP approval event, not an ordinary fresh-start screen"
+      "notes": "Mounted; needs MCP approval event, not an ordinary fresh-start screen",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "mcp-incoming-approval-light",
+          "scope": "仅在隔离配置和合成数据库中验收真实本地 MCP 请求的审批弹框。浅色和窄窗对照 React，验证拒绝、取消、仅允许一次、异常及键盘回焦。"
+        }
+      }
     },
     {
       "id": "R02",
@@ -14059,7 +14066,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted; stop/cancel in visual test"
+      "notes": "Mounted; stop/cancel in visual test",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "app-data-import-warning-light",
+          "scope": "正式 File 菜单导入应用数据的警告弹框。仅浅色和窄窗，对照 React，验证确认、取消、异常、配置副作用和键盘回焦。"
+        }
+      }
     },
     {
       "id": "R11",
