@@ -12253,6 +12253,30 @@
       "statistics": "115 条真实原生 UI 流程，3,159/3,474 行（90.93%），17 个生产源文件，0 个零命中文件。",
       "verification": "只收集同一冻结插桩应用的正式通过进程。覆盖查询预览、写回和执行、JOIN、布尔与类型化筛选、隔离和元数据恢复、分组聚合、排序、DISTINCT 及预览隐藏后重开。LLVM 完整映射所有链接的私有生产文件，包含零命中，按源行去重。",
       "scope": "Editor Pro Native 私有生产源代码的 E2E 行覆盖率门槛，跨平台和完整 React 功能替换各自验收。"
+    },
+    "dashboard-basic-db-save-fa073a9": {
+      "exactTask": "DASH.widget",
+      "publicHostCommit": "fa073a9207e936e2dbb1dd8515086cd27be00337",
+      "testLogSHA256": "5eb3fc19ee24ccac3d3762b5d4770848e2592902ec645fb9ba16dcee837259db",
+      "statistics": "Cloud Linux Light app-backed 5/5",
+      "verification": "默认 Basic 普通 Add/Save 仅持久化已确认活动数据库，实际合成 SQLite 重启保留，A/B/A 与历史未绑定报告回归通过；不含单卡运行、编辑或桌面 GUI。",
+      "scope": "定向证据；不代表整项通过。"
+    },
+    "settings-r68-native-mounted-0dd8445": {
+      "exactTask": "R68",
+      "publicHostCommit": "0dd8445900a5af32bde9540adaa5fe04a05d9384",
+      "testLogSHA256": "7efd6913c0295394136c8f66c3dea40c87c3f5e5eda83a85eb1ad0c26c84f45a",
+      "statistics": "Cloud Linux Light app-backed 2/2 combined, 960×900 and 1440×900",
+      "verification": "实际 Settings→AI：打开新增模型资料、表单缺名不落盘、取消不写、显式保存合成密钥并验证加密存储。",
+      "scope": "定向证据；不代表整项通过。"
+    },
+    "settings-r69-native-mounted-0dd8445": {
+      "exactTask": "R69",
+      "publicHostCommit": "0dd8445900a5af32bde9540adaa5fe04a05d9384",
+      "testLogSHA256": "7efd6913c0295394136c8f66c3dea40c87c3f5e5eda83a85eb1ad0c26c84f45a",
+      "statistics": "Cloud Linux Light app-backed 2/2 combined, 960×900 and 1440×900",
+      "verification": "实际 Settings→AI：选用合成风险配置，取消不提交，显式确认后保存；无 Provider 执行。",
+      "scope": "定向证据；不代表整项通过。"
     }
   },
   "tasks": [
@@ -13078,7 +13102,8 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
-        "pilot-p2-e109d294-workflow-dashboard-published"
+        "pilot-p2-e109d294-workflow-dashboard-published",
+        "dashboard-basic-db-save-fa073a9"
       ],
       "notes": " [开发进度，非验收] 8e19362：已保存 Workflow 结果表限制卡片高度，独立双向滚动并保持表头；未运行对应回归。",
       "workstream": {
@@ -15453,7 +15478,9 @@
       "scope": "required",
       "light": "unverified",
       "dark": "after_light",
-      "evidence": [],
+      "evidence": [
+        "settings-r68-native-mounted-0dd8445"
+      ],
       "notes": "Mounted, distinct from inline onboarding AI form",
       "workStatus": "处理中",
       "workstream": {
@@ -15480,7 +15507,9 @@
       "scope": "required",
       "light": "unverified",
       "dark": "after_light",
-      "evidence": [],
+      "evidence": [
+        "settings-r69-native-mounted-0dd8445"
+      ],
       "notes": "Mounted conditional in shared model form",
       "workStatus": "处理中",
       "workstream": {
