@@ -417,6 +417,7 @@ pub struct RunHistoryDrawer<'a, S: 'static> {
     /// The `chartData` memo's output for `(loadedRun, widget.chartConfig)` —
     /// the T030/T182 transform seam (host-fed).
     chart_data: Option<&'a [ChartDataPoint]>,
+    typed_table: Option<&'a dyn Fn(&Kit) -> El>,
     on_close: Option<ActionFn<S>>,
     on_select: Option<SelectFn<S>>,
     on_view_mode_change: Option<ViewModeFn<S>>,
@@ -429,6 +430,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             state,
             widget,
             chart_data: None,
+            typed_table: None,
             on_close: None,
             on_select: None,
             on_view_mode_change: None,
@@ -438,6 +440,11 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     /// The `chartData` memo for `widget.chartConfig` over the loaded run
     /// (the transform seam; `None` while no run is loaded or the widget
     /// carries no config, which is React's memo returning null).
+    pub(super) fn typed_table(mut self, render: &'a dyn Fn(&Kit) -> El) -> Self {
+        self.typed_table = Some(render);
+        self
+    }
+
     pub fn chart_data(mut self, data: Option<&'a [ChartDataPoint]>) -> Self {
         self.chart_data = data;
         self

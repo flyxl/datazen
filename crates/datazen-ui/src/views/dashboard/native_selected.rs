@@ -27,13 +27,14 @@ pub(crate) struct Selection {
     retained_view_notice: Option<(QueryViewOwner, ChartSaveNotice)>,
     pub(super) history: super::native_query_history::History,
     pub(super) widget_edit: super::native_widget_edit::WidgetEdit,
+    pub(super) integer: super::native_integer_tile::IntegerState,
     expand_serial: u64,
     new_board_notice: Option<NewBoardNotice>,
 }
 
 impl Selection {
     pub(super) fn admits_workflow_widget(&self) -> bool {
-        self.expanded.is_none() && !self.history.is_open() && !self.deletion.has_prompt()
+        self.expanded.is_none() && !self.integer.drawer.open && !self.history.is_open() && !self.deletion.has_prompt()
             && !self.rename.is_active() && !self.widget_edit.is_open()
     }
 
@@ -314,6 +315,7 @@ impl AppState {
         selection.expanded = None;
         selection.history.close();
         selection.workflow_widget.close_presentations();
+        selection.integer.reset();
         selection.expand_serial = selection.expand_serial.saturating_add(1);
     }
 
@@ -669,6 +671,7 @@ pub(in crate::views) fn page(
     // The same selected readback authorizes Expand; just place the resulting
     // modal in the Dashboard body layer. Drawers still belong to this page.
     body_overlays.extend(expanded);
+    super::native_integer_tile::overlay(state, id, &readback.widgets, dark, body_overlays);
     let workflow_history = super::native_workflow_widget::overlay(
         state, &readback.board.id, &readback.widgets, dark, k, body_overlays,
     );
@@ -940,7 +943,7 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
         NativeDashboardWidgetSource::IdleSqlTable => {
             // The stock Save path supplies only a recipe, never a run or
             // artifact lease. Do not offer execution or an empty result grid.
-            tile = tile.child(notice(k, "dashboard-stock-table-not-run", "dashboard.nativeWorkflowNotRun", false));
+            tile = tile.child(super::native_integer_tile::body(state, board, widget, k));
         }
         NativeDashboardWidgetSource::MissingWorkflow => {
             tile = tile.child(notice(k, "dashboard-exact-workflow-missing", "dashboard.nativeWorkflowMissing", true));
@@ -982,7 +985,7 @@ fn query_view_table(data:&NativeWorkflowDashboardTable,expanded:bool,k:&Kit)->El
     captured_grid(data,k,area,"dashboard.emptyResult",true)
 }
 
-fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
+pub(super) fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
     let content = col().key("dashboard-exact-workflow-table").w_full().gap(4.0)
         .child(notice(k, "dashboard-exact-output-captured", "dashboard.nativeWorkflowCaptured", false));
     captured_grid(data, k, content, "dashboard.nativeWorkflowNoRows",false)
