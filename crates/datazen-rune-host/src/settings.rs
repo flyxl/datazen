@@ -14,6 +14,9 @@ use datazen::settings::domain::{
 use datazen_ui_api::types::LogLevel;
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "linux")]
+pub(crate) mod skill_inventory;
+
 #[path = "settings/time_display.rs"]
 pub(crate) mod time_display;
 
