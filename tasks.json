@@ -57,14 +57,30 @@
   },
   "lightStatusCounts": {
     "partial": 27,
-    "unverified": 56,
+    "unverified": 55,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 7,
     "not_applicable": 6,
-    "passed": 51
+    "passed": 52
   },
   "scopedEvidence": {
+    "macos-r34-navigator-single-table-export-light-20261207": {
+      "exactTask": "R34",
+      "sourceBaseCommit": "1819aea1a847a902ca4bb8e6d50fd778c1b447b4",
+      "nativeBinarySHA256": "f9cae0f43a231ef0271fad341af03ceeccffac18731da9f52bfab19a38dc0af8",
+      "comparisonArchiveSHA256": "57a0a0c764083cdef382d34129a1a9056de982969086db33f7c3e3456c3ead00",
+      "environment": "macOS arm64 正式 Rune 二进制、隔离只读 SQLite，React 桌面构建的单表导出弹框。英文浅色 960×640、700×560。",
+      "verification": "正式入口及相邻回放 4/4，导出弹框与菜单组件 47/47。先打开干扰表，再从目标表右键 Export Data，CSV 只含目标表的所选列。Esc 关闭回焦树节点；取消保存面板无写入并回焦 Export；扩展名不匹配提示失败、不写文件并支持键盘重试。成功后 Enter 关闭并回焦树节点。两尺寸核对格式、整表范围、选列、摘要、按钮顺序和可读性。",
+      "scope": "Navigator 整表单表导出。当前页及选中行沿用数据网格导出入口。保存面板以受控回执验证取消和真实落盘。深色待统一验收。",
+      "testLogSHA256": {
+        "final-standard": "6fe58cf1584bfc7c54760d5c730388582789396f0a929903a7657c7b7eda991a",
+        "final-narrow": "1780a7276f0ea26fb66efa6215ae950a26b894a367e5e408a219ceaf0113f578",
+        "final-neighbor": "2842368c119252b14046cadf38375557fa1304d1d0537a9181a5a5d4c626d207",
+        "components": "e772de7ca3c46addc35d4cd988031e20a82a31f5553b2d9bf7a27782daec5790",
+        "reactReference": "e2ff6f7e74af03bdd9ec2572df4667122e80c41ed21fe1ff7155f25a8111c55f"
+      }
+    },
     "macos-p01-p03-file-panels-light-20261207": {
       "exactTasks": [
         "P01",
@@ -14767,7 +14783,7 @@
       "area": "database",
       "kind": "app-dialog",
       "title": "Database/table export",
-      "entry": "Navigator data action > Export table",
+      "entry": "Navigator > table context > Export Data",
       "acceptance": [
         "从实际父入口打开，核对锚点/位置、区域与控件的顺序、按钮分组及窄窗行为。",
         "测试对应的准备/正常/错误或权限状态；键盘、提交或退出、Cancel 无副作用及焦点恢复。"
@@ -14777,17 +14793,13 @@
         "windows/connection/ExportDialog.tsx:294"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Different workflow from generic export of displayed results",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "navigator-table-export-light",
-          "scope": "从 Navigator 正式单表导出入口复用现有导出组件与 port。对照 React 浅色常规窗和窄窗，验收目标表隔离、取消不写文件、失败提示及键盘回焦。"
-        }
-      }
+      "evidence": [
+        "macos-r34-navigator-single-table-export-light-20261207"
+      ],
+      "notes": "从 Navigator 正式单表入口验收。复用导出组件与批量导出 port 的单表请求，只导出目标表所选列。",
+      "workStatus": "已完成"
     },
     {
       "id": "R35",

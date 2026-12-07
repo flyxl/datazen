@@ -23,6 +23,10 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 /// window keeps its plain layout.
 pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     let mut layer = Vec::new();
+    if super::navigator::native_batch_export::single::active(state) {
+        super::navigator::native_batch_export::single::mount(state, dark, &mut layer);
+        return layer;
+    }
     if state.table_commit_confirmation_active() {
         state.mount_table_commit_confirmation(dark, &mut layer);
         return layer;

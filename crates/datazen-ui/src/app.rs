@@ -195,6 +195,7 @@ pub(crate) fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
         || crate::views::navigator::connection_export_live::active(state)
         || crate::views::navigator::native_monitor::confirmation_active(state)
         || crate::views::navigator::native_batch_export::active(state)
+        || crate::views::navigator::native_batch_export::single::active(state)
         || state.native_query_favorite_active()
         || state.query_safety_notice_active()
         || crate::views::navigator::folder_live::blocks_keys(state)
@@ -596,6 +597,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
     dirty |= crate::views::navigator::native_monitor::poll(state, now, tx);
     dirty |= crate::views::navigator::native_batch_export::poll(state, tx);
+    dirty |= crate::views::navigator::native_batch_export::single::poll(state, tx);
     dirty |= crate::data_grid::native_export::poll(state, tx);
     if let Some(review) = state.desktop.poll_wapp_zip_review() {
         dirty |= state.deliver_wapp_review(review);

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use datazen_ui_api::native_batch_export::{Job, Outcome, Relation, Request, Spec};
 use datazen_ui_api::native_navigator_objects::Attachment;
+use datazen_ui_api::NativeStructureTarget;
 use rune::{El, FileDialogOptions, FileDialogResult, PointerPress, Tx};
 
 use crate::components::connection::batch_export_dialog::{
@@ -21,6 +22,8 @@ use crate::ui::{
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const DIALOG_KEY: &str = "batch-export-dialog";
 const TOOLBAR_OPENER: &str = "conn-toolbar-export";
+
+pub(crate) mod single;
 
 #[derive(Clone)]
 pub(crate) struct Scope {
@@ -158,7 +161,7 @@ pub(crate) fn open_toolbar(state: &mut AppState, tx: &mut Tx) {
 }
 
 pub(crate) fn open(state: &mut AppState, scope: Scope, opener: &str, tx: &mut Tx) {
-    if active(state) {
+    if active(state) || single::active(state) {
         return;
     }
     let Some(owner) = owner(state) else { return };
@@ -267,10 +270,23 @@ fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     let choose = menu.lease.clone();
     let close = menu.lease.clone();
+    let target = menu.scope.table.as_ref().zip(menu.scope.schema.as_ref()).map(|(table, schema)| {
+        NativeStructureTarget {
+            connection: menu.owner.connection.clone(),
+            session: menu.owner.generation,
+            database: menu.scope.database.clone(),
+            schema: schema.clone(),
+            table: table.clone(),
+        }
+    }).filter(|target| state.desktop_catalog.as_ref().is_some_and(|catalog| !target.is_view_in(catalog)));
+    if target.as_ref().is_some_and(|target| !single::available(state, target)) {
+        return;
+    }
+    let label = if target.is_some() { t("common.exportData").to_owned() } else { menu_label() };
     let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
     let _ = context_menu::<AppState>("navigator-batch-export-menu", anchor, Some(menu.point))
         .item(
-            Item::<AppState>::new(menu_label()).on_select_tx(move |state, tx| {
+            Item::<AppState>::new(label).on_select_tx(move |state, tx| {
                 if state
                     .native_batch_export
                     .menu
@@ -279,7 +295,11 @@ fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 {
                     if let Some(menu) = state.native_batch_export.menu.take() {
                         if owner(state).as_ref() == Some(&menu.owner) {
-                            open(state, menu.scope, &menu.opener, tx);
+                            if let Some(target) = &target {
+                                single::open(state, target.clone(), menu.opener, tx);
+                            } else {
+                                open(state, menu.scope, &menu.opener, tx);
+                            }
                         }
                     }
                 }
@@ -336,6 +356,7 @@ fn submit(state: &mut AppState, request: ExportRequest, tx: &mut Tx) {
         owner,
         database,
         tables,
+        columns: None,
         mode: request.mode,
         format: request.data_format,
         output: request.output_mode,
