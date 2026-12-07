@@ -249,6 +249,13 @@ async fn read_rows_guarded<R>(
         }
         let mut tx = begin_exact_main_on(connection, table).await?;
         let result = async {
+            // This decoder validates original UTF-8 bytes. Do not let SQLite
+            // transcode a malformed UTF-16 value into superficially valid text.
+            if !integer_only {
+                let encoding = sqlx::query_scalar::<_, String>("PRAGMA main.encoding")
+                    .fetch_one(&mut *tx).await.map_err(|_| refused())?;
+                if encoding != "UTF-8" { return Err(refused()); }
+            }
             verify_integer_primary_key(&mut tx, table, column, additional, integer_only).await?;
             if Instant::now() >= deadline { return Err(refused()); }
             let select = std::iter::once(column).chain(additional.iter().copied())
