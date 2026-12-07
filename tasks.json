@@ -60,11 +60,26 @@
     "unverified": 56,
     "gap_to_recheck": 9,
     "candidate_only": 3,
-    "pending_desktop_validation": 9,
+    "pending_desktop_validation": 7,
     "not_applicable": 6,
-    "passed": 49
+    "passed": 51
   },
   "scopedEvidence": {
+    "macos-p01-p03-file-panels-light-20261207": {
+      "exactTasks": [
+        "P01",
+        "P03"
+      ],
+      "sourceBaseCommit": "fcdf7c7dbf6ee62aba08aa221b166a407c86214d",
+      "environment": "macOS 浅色，Rune 隔离测试配置。",
+      "verification": "用户实测确认 macOS 打开及保存文件面板验收通过。此前从正式连接导出入口观察保存面板的 .datazenconnection 过滤和默认文件名。应用回归 7/7，覆盖 CSV、JSON、语言包 ZIP、应用数据 ZIP 和 Saved Views 文件往返及取消。",
+      "scope": "实际系统面板的选择、保存、取消和键盘回焦由用户确认；应用回归使用受控文件面板回执。深色待后续验收。",
+      "testLogSHA256": {
+        "wire-regression": "3e6d026d6a66d34bb00f24b87371a719bbd9a94bc1801fcafbeaf9a4e1aae08e",
+        "archive-regression": "da4ae0648532e006098971902ad8298ccbd2303fd03aa024fb6f350b40c8cfa0",
+        "saved-views-regression": "1236510ca70b43fae5e6d9a19d94fa21a143cc281266bc1a3b60832c0d0db3b6"
+      }
+    },
     "macos-r45-table-commit-confirmation-light-20261207": {
       "exactTask": "R45",
       "sourceBaseCommit": "15211a640fdcc0979b40a89a1fe528f3b1dc21e4",
@@ -16144,17 +16159,13 @@
         "crates/datazen-desktop/src/commands/dialog.rs:207-224"
       ],
       "scope": "required",
-      "light": "pending_desktop_validation",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Native open-file primitive, all caller/filter variants once",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "macos-native-file-panels-light",
-          "scope": "macOS 浅色，从正式入口验收系统打开文件面板的文件类型过滤、实际选择、取消无副作用及键盘回焦。"
-        }
-      }
+      "evidence": [
+        "macos-p01-p03-file-panels-light-20261207"
+      ],
+      "notes": "用户确认 macOS 浅色系统打开文件面板通过，包括文件过滤、选择、取消和键盘回焦。",
+      "workStatus": "已完成"
     },
     {
       "id": "P02",
@@ -16191,17 +16202,13 @@
         "crates/datazen-desktop/src/commands/export.rs:211"
       ],
       "scope": "required",
-      "light": "pending_desktop_validation",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Separate native choice mode; each filter not a new item",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "macos-native-file-panels-light",
-          "scope": "macOS 浅色，从正式入口验收系统保存文件面板的文件类型过滤、默认文件名、实际保存、取消无写入及键盘回焦。"
-        }
-      }
+      "evidence": [
+        "macos-p01-p03-file-panels-light-20261207"
+      ],
+      "notes": "用户确认 macOS 浅色系统保存文件面板通过，包括文件过滤、默认文件名、保存、取消和键盘回焦。",
+      "workStatus": "已完成"
     },
     {
       "id": "P04",
