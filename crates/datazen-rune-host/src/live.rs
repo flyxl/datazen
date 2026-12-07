@@ -991,6 +991,8 @@ struct StartupDiagnosticsPort {
     // Hold the launch-approved root, never a user-supplied path or env value.
     profile: crate::startup_diagnostics_consent::ProfileAnchor,
     review: Mutex<Option<StartupDiagnosticsReview>>,
+    #[cfg(feature = "native-ai-context-portal")]
+    context_open: crate::native_ai_context_open::ContextOpen,
 }
 
 #[cfg(target_os = "linux")]
@@ -1006,6 +1008,8 @@ impl StartupDiagnosticsPort {
         Self {
             profile,
             review: Mutex::new(None),
+            #[cfg(feature = "native-ai-context-portal")]
+            context_open: Default::default(),
         }
     }
 
@@ -9844,6 +9848,41 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn supports_native_mcp_stdio(&self) -> bool { cfg!(target_os = "linux") }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+    fn supports_ai_context_open(&self) -> bool { self.startup_diagnostics.is_some() }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+    fn begin_ai_context_open(&mut self, generation: u64) -> datazen_ui_api::native_ai_profiles::ContextOpenStatus {
+        use datazen_ui_api::native_ai_profiles::ContextOpenStatus::*;
+        let Some(port) = self.startup_diagnostics.as_mut() else { return Refused };
+        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
+        if port.context_open.begin(&port.profile, owner, String::new()).is_ok() { Pending } else { Refused }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+    fn poll_ai_context_open(&mut self, generation: u64) -> datazen_ui_api::native_ai_profiles::ContextOpenStatus {
+        use datazen_ui_api::native_ai_profiles::ContextOpenStatus::*;
+        use crate::native_ai_context_portal::Outcome;
+        let Some(port) = self.startup_diagnostics.as_mut() else { return Refused };
+        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
+        if !port.context_open.owned_by(owner) { return Refused }
+        match port.context_open.poll(&port.profile, owner) {
+            Some(Outcome::Accepted) => Accepted,
+            Some(Outcome::Cancelled) => Cancelled,
+            Some(_) => Refused,
+            None if port.context_open.owned_by(owner) => Pending,
+            None => Refused,
+        }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+    fn retire_ai_context_open(&mut self, generation: u64) {
+        if let Some(port) = self.startup_diagnostics.as_mut() {
+            let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
+            if port.context_open.owned_by(owner) { port.context_open.retire(); }
+        }
+    }
 
     fn supports_native_ai_profiles(&self) -> bool {
         true

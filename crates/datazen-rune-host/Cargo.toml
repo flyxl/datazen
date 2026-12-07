@@ -14,6 +14,7 @@ name = "datazen-native"
 path = "src/main.rs"
 
 [features]
+native-ai-context-portal = ["dep:zbus", "dep:futures-util"]
 default = ["native-sql-formatter"]
 native-query-soft-wrap = ["datazen-ui/native-query-soft-wrap"]
 # Linux verification only; intentionally distinct from the startup snapshot witness.
@@ -91,6 +92,8 @@ datazen-regex-worker = { path = "../datazen-regex-worker", optional = true }
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
 [target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "=6.2.1", default-features = false, features = ["tokio", "proxy"], optional = true }
+futures-util = { version = "0.3", optional = true }
 rusqlite = { workspace = true }
 
 [dev-dependencies]

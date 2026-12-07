@@ -4,6 +4,7 @@ use datazen_ui_api::{
     AiModelProfile, AiSettingsConfig, PromptTemplate, ProviderListItem,
 };
 use rune::{El, TextEdit};
+use datazen_ui_api::native_ai_profiles::ContextOpenStatus;
 
 use super::{
     ai::{
@@ -27,6 +28,9 @@ pub(crate) struct NativeAiSettings {
     dropdown: Option<ModelFormSelect>,
     open_epoch: u64,
     context: AiContextState,
+    context_mount_generation: u64,
+    context_mount: Option<u64>,
+    context_status: Option<ContextOpenStatus>,
     unmounted_context_field: Option<TextEdit>,
 }
 
@@ -91,6 +95,34 @@ impl AppState {
             .apply(self.desktop.read_native_ai_profiles())
     }
 
+    pub(crate) fn poll_settings_context_open(&mut self, tx: &mut rune::Tx) -> bool {
+        if !owns_model_settings(self) || !self.desktop.supports_ai_context_open() {
+            return self.retire_settings_context_open();
+        }
+        let ui = &mut self.native_ai_profiles;
+        if ui.context_mount.is_none() {
+            let Some(id) = ui.context_mount_generation.checked_add(1) else { return false; };
+            ui.context_mount_generation = id;
+            ui.context_mount = Some(id);
+            return true;
+        }
+        if ui.context_status != Some(ContextOpenStatus::Pending) { return false; }
+        let status = self.desktop.poll_ai_context_open(ui.context_mount.unwrap());
+        if status == ContextOpenStatus::Pending {
+            tx.wake_after(std::time::Duration::from_millis(50));
+            return false;
+        }
+        ui.context_status = Some(status);
+        true
+    }
+
+    fn retire_settings_context_open(&mut self) -> bool {
+        let Some(id) = self.native_ai_profiles.context_mount.take() else { return false; };
+        self.desktop.retire_ai_context_open(id);
+        self.native_ai_profiles.context_status = None;
+        true
+    }
+
     pub(crate) fn compact_workflow_available(&self) -> bool {
         self.native_ai_profiles.configured() || self.ai_chat_panel.is_configured()
     }
@@ -100,7 +132,7 @@ impl AppState {
         if was_open {
             self.close_model_profile_dialog();
         }
-        was_open
+        self.retire_settings_context_open() || was_open
     }
 
     fn open_native_ai_profile_dialog(&mut self, profile: Option<AiModelProfile>) {
@@ -251,7 +283,7 @@ fn context_view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let ui = &state.native_ai_profiles;
     let context = ui.settings.as_ref().map(|_| context_view(state, dark, layer));
-    AiSettingsSection::new("settings-native-ai", &ui.view)
+    let body = AiSettingsSection::new("settings-native-ai", &ui.view)
         .models_only()
         .context_settings(context)
         .settings_config(ui.settings.as_ref())
@@ -269,7 +301,30 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             s.edit_native_ai_profiles(NativeAiProfileEdit::Delete(id));
         })
         .model_dialog(|s, _, layer| ModelProfileDialog::new(dialog_slots()).build(s, layer))
-        .build(state, dark, layer)
+        .build(state, dark, layer);
+    let Some(owner) = ui.context_mount else { return body };
+    let kit = crate::ui::kit::kit(dark);
+    let mut action = rune_kit::Button::new(t("context.openDir"));
+    if ui.context_status != Some(ContextOpenStatus::Pending) {
+        action = action.on_press_tx(move |s: &mut AppState, tx| {
+            if !owns_model_settings(s) || !s.desktop.supports_ai_context_open()
+                || s.native_ai_profiles.context_mount != Some(owner)
+                || s.native_ai_profiles.context_status == Some(ContextOpenStatus::Pending) { return; }
+            s.native_ai_profiles.context_status = Some(s.desktop.begin_ai_context_open(owner));
+            tx.wake_after(std::time::Duration::from_millis(50));
+        });
+    }
+    let mut row = rune::row().w_full().gap(8.).child(action.build(&kit).key("settings-native-ai-open-context"));
+    if let Some(status) = ui.context_status {
+        let key = match status {
+            ContextOpenStatus::Pending => "settings.ai.contextPending",
+            ContextOpenStatus::Cancelled => "settings.ai.contextCancelled",
+            ContextOpenStatus::Accepted => "settings.ai.contextAccepted",
+            ContextOpenStatus::Refused => "settings.ai.contextRefused",
+        };
+        row = row.child(rune::text(t(key)).key("settings-native-ai-open-context-status"));
+    }
+    rune::col().w_full().gap(12.).child(row).child(body)
 }
 
 fn dialog_slots() -> ModelProfileDialogSlots<AppState> {
