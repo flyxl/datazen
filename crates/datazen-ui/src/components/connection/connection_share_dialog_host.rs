@@ -19,42 +19,16 @@
 //! matching the React `data-testid`s.
 
 use std::rc::Rc;
-use std::time::Duration;
 
-use rune::{icon, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{El, Tx};
 
 use crate::components::connection::connection_share_dialog::{
-    share_palette, ConnectionShareDialog, ImportResult, ImportSource, ShareAction, ShareEvent,
+    ConnectionShareDialog, ImportResult, ImportSource, ShareAction, ShareEvent,
     ShareMode, ShareOutput, ShareState,
 };
 use crate::i18n::t;
-use crate::icons::{ICON_CHECK, ICON_CIRCLE_ALERT, ICON_CIRCLE_CHECK, ICON_COPY};
-use crate::ui::dialog::{focused_enter, Dialog};
-
-const COPIED_FEEDBACK_MS: u64 = 1500;
-const MESSAGE_ROOT: &str = "result-message-dialog";
-
-/// `ResultMessageDialog`'s `kind`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MessageKind {
-    Error,
-    Success,
-}
-
-impl Default for MessageKind {
-    fn default() -> Self {
-        Self::Error
-    }
-}
-
-/// The three React `useState` values of `ResultMessageDialog`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MessageDialogState {
-    pub open: bool,
-    pub kind: MessageKind,
-    pub text: String,
-}
+use crate::ui::result_message::ResultMessageDialog;
+pub use crate::ui::result_message::{MessageDialogState, MessageKind};
 
 /// React's `fetchConnections()` + `fetchGroups()` after a successful import.
 /// The host that mounts this component injects the implementation.
@@ -263,7 +237,6 @@ impl<'a, S: 'static> HostView<'a, S> {
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
-        let k = &share_palette(dark);
         let host = self.host;
         let mut share_dialog = ConnectionShareDialog::<S>::new(
             &host.share,
@@ -278,85 +251,17 @@ impl<'a, S: 'static> HostView<'a, S> {
         }
         share_dialog.build(dark, layer);
 
-        if !host.message.open {
-            return;
+        if let Some(close) = self.on_message_close {
+            ResultMessageDialog::<S> {
+                message: &host.message,
+                epoch: host.share.epoch,
+                copied: self.copied,
+                on_close: close,
+                on_copy: self.on_copy.map(|copy| {
+                    Rc::new(move |s: &mut S, tx: &mut Tx, _: &str| copy(s, tx)) as _
+                }),
+            }
+            .mount(dark, layer);
         }
-        let error = host.message.kind == MessageKind::Error;
-        let (title, glyph, color) = if error {
-            (t("common.error"), &ICON_CIRCLE_ALERT, k.c.danger.fg)
-        } else {
-            (t("common.success"), &ICON_CIRCLE_CHECK, k.c.success.fg)
-        };
-        let mut message_dialog = Dialog::new(MESSAGE_ROOT, title)
-            .open(true)
-            .width(384.0)
-            .fit()
-            .body_max_height(280.0)
-            .child(
-                row()
-                    .w_full()
-                    .items_start()
-                    .gap(12.0)
-                    .child(icon(glyph, 20.0).mt(2.0).color(color))
-                    .child(
-                        text(host.message.text.clone())
-                            .key("result-message-text")
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                            .color(k.c.text_muted)
-                            .selectable(true)
-                            .wrap_anywhere(),
-                    ),
-            );
-
-        if error {
-            let label = if self.copied {
-                t("common.copied")
-            } else {
-                t("common.copy")
-            };
-            let glyph = if self.copied { &ICON_CHECK } else { &ICON_COPY };
-            let message = host.message.text.clone();
-            let on_copy = self.on_copy.clone();
-            let copy_message = move |s: &mut S, tx: &mut Tx| {
-                tx.copy(message.clone());
-                tx.wake_after(Duration::from_millis(COPIED_FEEDBACK_MS));
-                if let Some(handler) = &on_copy {
-                    handler(s, tx);
-                }
-            };
-            let copy = Button::new(label)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .icon(glyph)
-                .on_press_tx(copy_message.clone())
-                .build(k)
-                .key("result-message-copy");
-            message_dialog = message_dialog.footer(focused_enter(
-                copy,
-                "result-message-copy".to_owned(),
-                copy_message,
-            ));
-        }
-        message_dialog = message_dialog.footer(row().grow(1.0));
-        let mut ok = Button::new(t("common.ok"))
-            .variant(ButtonVariant::Submit)
-            .control_size(ControlSize::Regular);
-        let ok_key = "result-message-ok";
-        if let Some(on_close) = self.on_message_close.clone() {
-            let dismiss = move |s: &mut S, tx: &mut Tx| on_close(s, tx);
-            ok = ok.on_press_tx(dismiss.clone());
-            message_dialog = message_dialog
-                .footer(focused_enter(
-                    ok.build(k).key(ok_key),
-                    ok_key.to_owned(),
-                    dismiss.clone(),
-                ))
-                .on_close_tx_with_focused_enter(dismiss);
-        } else {
-            message_dialog = message_dialog.footer(ok.build(k).key(ok_key));
-        }
-        message_dialog.build(k, layer);
     }
 }

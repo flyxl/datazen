@@ -317,7 +317,9 @@ impl AiChatInputAreaState {
             return None;
         }
         let content = self.input.text.trim().to_string();
+        let focused = self.input.focused;
         self.input = TextEdit::new(String::new());
+        self.input.focused = focused;
         Some(content)
     }
 

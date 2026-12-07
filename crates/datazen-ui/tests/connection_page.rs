@@ -196,6 +196,18 @@ fn every_section_stays_reachable_after_the_port() {
         key_set(&rt).contains("workspace-view"),
         "Workspace mounts the extensions page browser"
     );
+    rt.update(|state, _| {
+        state.open_query_tab("First query");
+    });
+    rt.frame(0.0);
+    assert!(key_set(&rt).contains("tab-strip"));
+    rt.update(|state, _| {
+        let id = state.tabs.selected().expect("open query").id;
+        state.close_tab(id);
+    });
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(!key_set(&rt).contains("tab-strip"));
 }
 
 #[test]

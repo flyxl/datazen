@@ -155,6 +155,41 @@ impl AiWriteProposal {
     }
 }
 
+impl From<datazen_ui_api::AiWriteProposal> for AiWriteProposal {
+    fn from(value: datazen_ui_api::AiWriteProposal) -> Self {
+        Self {
+            proposal_id: value.proposal_id,
+            token: value.token,
+            connection_id: value.connection_id,
+            database: value.database,
+            sql: value.sql,
+            sql_hash: value.sql_hash,
+            created_at: value.created_at,
+            expires_at: value.expires_at,
+            diff: value.diff,
+            statements: value.statements.into_iter().map(|statement| AiWriteStatement {
+                index: u32::try_from(statement.index).unwrap_or(u32::MAX),
+                verb: statement.verb,
+                table: statement.table,
+                has_where: statement.has_where,
+                destructive: statement.destructive,
+                sql_hash: statement.sql_hash,
+            }).collect(),
+            impact: AiWriteImpact {
+                statement_count: u32::try_from(value.impact.statement_count).unwrap_or(u32::MAX),
+                tables: value.impact.tables,
+                has_where: value.impact.has_where,
+                destructive: value.impact.destructive,
+                writes_data: value.impact.writes_data,
+                schema_changes: value.impact.schema_changes,
+                summary: value.impact.summary,
+            },
+            production_protected: value.production_protected,
+            apply_allowed: value.apply_allowed && !value.production_protected,
+        }
+    }
+}
+
 /// Result of one successful apply (`types/ai.ts:248–255`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AiWriteApplyReceipt {
@@ -269,6 +304,14 @@ impl AiWriteProposalHostState {
         &self.deny_requests
     }
 
+    pub(crate) fn take_apply_request(&mut self) -> Option<AiWriteApplyRequest> {
+        self.apply_requests.pop()
+    }
+
+    pub(crate) fn take_deny_request(&mut self) -> Option<String> {
+        self.deny_requests.pop()
+    }
+
     pub fn open_epoch(&self) -> u64 {
         self.open_epoch
     }
@@ -319,6 +362,30 @@ impl AiWriteProposalHostState {
 
     fn drop_by_id(&mut self, proposal_id: &str) {
         self.queue.retain(|item| item.proposal_id != proposal_id);
+    }
+
+    pub(crate) fn retire_proposal(&mut self, proposal_id: &str) -> bool {
+        let current = self.current().is_some_and(|item| item.proposal_id == proposal_id);
+        self.drop_by_id(proposal_id);
+        if current {
+            self.responding = false;
+            self.error = None;
+            self.apply_requests.retain(|item| item.proposal_id != proposal_id);
+            self.deny_requests.retain(|id| id != proposal_id);
+        }
+        current
+    }
+
+    pub(crate) fn deny_current(&mut self, id: &str) {
+        if self.current().is_some_and(|item| item.proposal_id == id) {
+            self.deny();
+        }
+    }
+
+    pub(crate) fn allow_current(&mut self, id: &str) {
+        if self.current().is_some_and(|item| item.proposal_id == id) {
+            self.allow();
+        }
     }
 
     /// React's `deny` (`AiWriteProposalHost.tsx:68–81`): records the exact
@@ -407,7 +474,7 @@ impl AiWriteProposalHostState {
         let next = expires_ms.saturating_sub(now_ms as i64).max(0) as u64;
         let mut dirty = next != self.remaining_ms;
         self.remaining_ms = next;
-        if next == 0 && !self.timed_out.contains(&current.proposal_id) {
+        if next == 0 && !self.responding && !self.timed_out.contains(&current.proposal_id) {
             self.timed_out.insert(current.proposal_id.clone());
             self.deny();
             dirty = true;

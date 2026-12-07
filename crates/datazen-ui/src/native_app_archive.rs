@@ -1,0 +1,179 @@
+use std::{path::PathBuf, time::Duration};
+
+use datazen_ui_api::native_app_archive::{Failure, Outcome, Request};
+use rune::{text, El, FileDialogOptions, Tx};
+
+use crate::{
+    i18n::{t, with_language},
+    state_def::AppState,
+    ui::{confirm_dialog::ConfirmDialog, dialog::Dialog, kit::kit, result_message::MessageKind},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Intent {
+    Export,
+    Import,
+}
+
+impl Intent {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Export => "common.exportAppData",
+            Self::Import => "common.importAppData",
+        }
+    }
+}
+
+#[derive(Default)]
+enum Phase {
+    #[default]
+    Idle,
+    Picking,
+    Confirming(PathBuf),
+    Working(Intent),
+    Restarting,
+}
+
+#[derive(Default)]
+pub(crate) struct ArchiveDialog {
+    phase: Phase,
+    picker_epoch: u64,
+}
+
+pub(crate) fn active(state: &AppState) -> bool {
+    !matches!(state.app_archive.phase, Phase::Idle)
+}
+
+pub(crate) fn choose(state: &mut AppState, intent: Intent, tx: &mut Tx) {
+    if active(state)
+        || state.app_approval_active()
+        || crate::native_result_message::active(state)
+        || state.running_close_request.is_some()
+        || state.sql_close_request.is_some()
+        || !state.desktop.supports_native_app_archive()
+    {
+        return;
+    }
+    let mut options = FileDialogOptions {
+        title: with_language(state.builtin_language(), || t(intent.title()).to_owned()),
+        ..Default::default()
+    }
+    .filter("ZIP", &["zip"]);
+    state.app_archive.phase = Phase::Picking;
+    state.app_archive.picker_epoch = state.app_archive.picker_epoch.wrapping_add(1);
+    let epoch = state.app_archive.picker_epoch;
+    let answer = move |state: &mut AppState, result: rune::FileDialogResult, _: &mut Tx| {
+        if state.app_archive.picker_epoch != epoch
+            || !matches!(state.app_archive.phase, Phase::Picking)
+        {
+            return;
+        }
+        state.app_archive.phase = Phase::Idle;
+        match result {
+            Ok(None) => {}
+            Ok(Some(destination)) if intent == Intent::Export => {
+                start(state, intent, Request::Export { destination });
+            }
+            Ok(Some(source)) => state.app_archive.phase = Phase::Confirming(source),
+            Err(_) => show_failure(state, intent, Failure::Unavailable),
+        }
+    };
+    match intent {
+        Intent::Export => {
+            options.file_name = Some("datazen-app-data.zip".into());
+            tx.save_file(options, answer);
+        }
+        Intent::Import => tx.open_file(options, answer),
+    }
+}
+
+fn start(state: &mut AppState, intent: Intent, request: Request) {
+    match state.desktop.begin_native_app_archive(request) {
+        Ok(()) => state.app_archive.phase = Phase::Working(intent),
+        Err(error) => show_failure(state, intent, error),
+    }
+}
+
+fn show_success(state: &mut AppState, key: &str) {
+    let message = with_language(state.builtin_language(), || t(key).to_owned());
+    state.show_result_message(MessageKind::Success, message);
+}
+
+fn show_failure(state: &mut AppState, intent: Intent, error: Failure) {
+    let key = match error {
+        Failure::InvalidArchive => "appData.nativeInvalidArchive",
+        Failure::KeyUnavailable => "appData.nativeKeyUnavailable",
+        Failure::PathInsideProfile => "appData.nativeInsideProfile",
+        Failure::Unavailable if intent == Intent::Export => "common.exportFailed",
+        Failure::Unavailable => "common.importFailed",
+    };
+    let message = with_language(state.builtin_language(), || t(key).to_owned());
+    state.show_result_message(MessageKind::Error, message);
+}
+
+pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
+    if let Some(restored) = state.desktop.take_native_app_archive_restore() {
+        match restored {
+            Ok(()) => show_success(state, "appData.nativeRestored"),
+            Err(error) => show_failure(state, Intent::Import, error),
+        }
+        return true;
+    }
+    let Phase::Working(intent) = state.app_archive.phase else {
+        return false;
+    };
+    let Some(result) = state.desktop.poll_native_app_archive() else {
+        tx.wake_after(Duration::from_millis(40));
+        return false;
+    };
+    state.app_archive.phase = Phase::Idle;
+    match result {
+        Ok(Outcome::Exported) => show_success(state, "appData.exportSuccess"),
+        Ok(Outcome::RestoreQueued) => {
+            state.app_archive.phase = Phase::Restarting;
+            tx.relaunch();
+        }
+        Err(error) => show_failure(state, intent, error),
+    }
+    true
+}
+
+pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+    match &state.app_archive.phase {
+        Phase::Confirming(_) => ConfirmDialog::new(
+            "app-data-restore-confirm",
+            t("common.importAppData"),
+            t("appData.nativeImportConfirm"),
+        )
+        .settings_warning_style()
+        .confirm_label(t("appData.nativeImportAndRestart"))
+        .on_confirm(|state: &mut AppState| {
+            if !matches!(state.app_archive.phase, Phase::Confirming(_)) {
+                return;
+            }
+            if let Phase::Confirming(source) = std::mem::take(&mut state.app_archive.phase) {
+                start(state, Intent::Import, Request::RestoreOnRestart { source });
+            }
+        })
+        .on_cancel(|state: &mut AppState| {
+            if matches!(state.app_archive.phase, Phase::Confirming(_)) {
+                state.app_archive.phase = Phase::Idle;
+            }
+        })
+        .build(dark, layer),
+        Phase::Working(_) | Phase::Restarting => {
+            let (intent, status) = match &state.app_archive.phase {
+                Phase::Working(intent) => (*intent, "common.loading"),
+                _ => (Intent::Import, "appData.nativeRestarting"),
+            };
+            Dialog::new("app-data-archive-progress", t(intent.title()))
+                .open(true)
+                .width(384.0)
+                .fit()
+                .child(text(t(status)).role("status"))
+                .on_escape_only(|_: &mut AppState| {})
+                .build(kit(dark), layer);
+        }
+        _ => {}
+    }
+}

@@ -152,6 +152,8 @@ pub fn build(
     } else if state.native_kv.is_some() {
         super::native_kv::workbench_tab_strip(state, dark)
             .unwrap_or_else(|| row().key("tab-strip-absent").h(0.0))
+    } else if state.tabs.tabs().is_empty() {
+        row().key("tab-strip-absent").h(0.0)
     } else {
         super::chrome::tab_strip_with_context(state, theme, dark, layer)
     });

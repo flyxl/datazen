@@ -3,17 +3,17 @@
 //! ask. React routes each through its own hook/modal; here every choice is an
 //! injected [`QueryPanelAction`].
 
-use rune::{row, text, El};
+use std::rc::Rc;
+
+use rune::{El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
 use crate::ui::dialog::Dialog;
 use crate::ui::kit::kit;
 
-use super::{
-    MessageKind, QueryPanelAction, QueryPanelActionFn, QueryPanelVm, MESSAGE_DIALOG_KEY,
-    MESSAGE_OK_KEY,
-};
+use crate::ui::result_message::ResultMessageDialog;
+use super::{QueryPanelAction, QueryPanelActionFn, QueryPanelVm};
 
 /// Build all open dialogs into `layer`.
 #[allow(dead_code)] // dialog builder; remove when the workspace wires the panel host.
@@ -59,63 +59,18 @@ fn message_dialog<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) {
-    let k = kit(dark);
-    let title = match vm.message.kind {
-        MessageKind::Error => t("common.error"),
-        MessageKind::Success => t("common.success"),
-    };
-    let mut dialog = Dialog::new(MESSAGE_DIALOG_KEY, title)
-        .open(true)
-        .width(440.0)
-        .child(
-            row()
-                .key("result-message-text")
-                .w_full()
-                .min_w(0.0)
-                .child(
-                    text(vm.message.text.clone())
-                        .key("result-message-text-label")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_base)
-                        .wrap_anywhere(),
-                ),
-        );
-    // React's error dialog also offers a copy action; success hides it. The
-    // clipboard write and the 1500ms feedback revert are host concerns.
-    if vm.message.kind == MessageKind::Error {
-        let label = if vm.message_copied {
-            t("common.copied")
-        } else {
-            t("common.copy")
-        };
-        let mut copy = Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .build(k)
-            .key("result-message-copy")
-            .help(t("common.copy"));
-        if let Some(callback) = on_action.clone() {
-            let text = vm.message.text.clone();
-            copy = copy.on_press(move |s: &mut S| {
-                callback(s, QueryPanelAction::CopyMessage { text: text.clone() })
-            });
-        }
-        dialog = dialog.footer(copy);
+    let Some(on_close) = on_action.clone() else { return };
+    let on_copy = on_close.clone();
+    ResultMessageDialog::<S> {
+        message: &vm.message,
+        epoch: 0,
+        copied: vm.message_copied,
+        on_close: Rc::new(move |state, _| on_close(state, QueryPanelAction::CloseMessage)),
+        on_copy: Some(Rc::new(move |state: &mut S, _: &mut Tx, text: &str| {
+            on_copy(state, QueryPanelAction::CopyMessage { text: text.to_owned() });
+        })),
     }
-    let callback = on_action.clone();
-    let mut ok = Button::new(t("common.ok"))
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Regular)
-        .build(k)
-        .key(MESSAGE_OK_KEY);
-    if let Some(callback) = callback {
-        ok = ok.on_press(move |s: &mut S| callback(s, QueryPanelAction::CloseMessage));
-    }
-    dialog = dialog.footer(ok);
-    if let Some(callback) = on_action.clone() {
-        dialog = dialog.on_close(move |s: &mut S| callback(s, QueryPanelAction::CloseMessage));
-    }
-    dialog.build(k, layer);
+    .mount(dark, layer);
 }
 
 fn confirm<S: 'static>(

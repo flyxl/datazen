@@ -60,3 +60,34 @@ fn mounted_close_targets_only_pristine_draft_even_when_neighbor_is_selected() {
     assert!(rt.state.sql.redo());
     assert_eq!(rt.state.sql.doc(), "SELECT 42;");
 }
+
+#[test]
+fn mounted_context_close_ranges_keep_the_anchor_and_its_draft() {
+    let mut rt = runtime();
+    rt.state.workspace.connect("local").unwrap();
+    let left = rt.state.open_query_tab("Left").unwrap();
+    let anchor = rt.state.open_query_tab("Anchor").unwrap();
+    rt.state.sql.insert("SELECT 42;");
+    let right = rt.state.open_query_tab("Right").unwrap();
+    rt.frame(0.0);
+    secondary(&mut rt, anchor);
+    let (x, y) = rt.find("connection-tab-context-item2").expect("Close to the Right");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == right));
+    assert_eq!(rt.state.tabs.selected().unwrap().id, anchor);
+    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
+
+    secondary(&mut rt, anchor);
+    let (x, y) = rt.find("connection-tab-context-item1").expect("Close Others");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == left));
+    assert_eq!(rt.state.tabs.tabs().len(), 1);
+    assert_eq!(rt.state.tabs.selected().unwrap().id, anchor);
+    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
+}

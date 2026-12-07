@@ -514,6 +514,10 @@ impl AppState {
     }
 
     pub fn disconnect(&mut self) {
+        if self.native_query.is_some() {
+            self.sql_close_notice = Some("Finish running work and save or close your drafts before disconnecting.".into());
+            return;
+        }
         if !self.kv_can_leave() {
             return;
         }
@@ -678,7 +682,7 @@ impl AppState {
         self.running_close_request = Some(request);
         self.running_close_epoch = self.running_close_epoch.wrapping_add(1);
         self.running_close_outcome = None;
-        self.running_close_sql_copied = false;
+        self.running_close_sql_copied_until = None;
     }
 
     /// T071: the prompt's answer — React `handleClose(result)` plus the
@@ -688,8 +692,11 @@ impl AppState {
     /// settled promise resolves only once.
     pub fn answer_running_execution_close(&mut self, allowed: bool) {
         if let Some(request) = self.running_close_request.take() {
+            self.running_close_sql_copied_until = None;
             if allowed {
                 self.stop_confirmed_tab(&request);
+            } else {
+                self.discard_running_close_intent(&request);
             }
             self.running_close_outcome = Some((request, allowed));
         }

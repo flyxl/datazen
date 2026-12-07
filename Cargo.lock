@@ -2705,6 +2705,7 @@ version = "0.1.0"
 dependencies = [
  "regex",
  "url",
+ "zip 2.4.2",
 ]
 
 [[package]]
@@ -2732,6 +2733,7 @@ name = "datazen-rune-host"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
  "base64 0.22.1",
  "calamine",
  "chrono",
@@ -2742,6 +2744,7 @@ dependencies = [
  "datazen-driver-postgres",
  "datazen-driver-redis",
  "datazen-driver-sqlite",
+ "datazen-infra",
  "datazen-local-jobs",
  "datazen-regex-worker",
  "datazen-sql-formatter",
@@ -2753,6 +2756,7 @@ dependencies = [
  "keyring",
  "rand 0.8.7",
  "resvg",
+ "rmcp",
  "rune",
  "rusqlite",
  "rustix 1.1.4",
@@ -2760,6 +2764,7 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "sha2 0.10.9",
+ "subtle",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -2838,12 +2843,13 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
- "datazen-sql",
  "datazen-er-layout",
+ "datazen-sql",
  "datazen-ui-api",
  "flate2",
  "futures",
  "iana-time-zone",
+ "objc2 0.6.5",
  "parley",
  "regex",
  "resvg",
@@ -2858,6 +2864,7 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
  "wasm-bindgen",
+ "winit 0.30.13",
  "zip 2.4.2",
 ]
 
@@ -3299,6 +3306,11 @@ name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
+
+[[package]]
+name = "dpi"
+version = "0.1.1"
+source = "git+https://github.com/rust-windowing/winit.git?rev=e9809ef54b18499bb4f2cac945719ecc2a61061b#e9809ef54b18499bb4f2cac945719ecc2a61061b"
 
 [[package]]
 name = "dpi"
@@ -6076,7 +6088,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1dd04e60bc0b07438a6771710ee1698f98f6ebbc7f89b61264af1563b8aeb878"
 dependencies = [
  "crossbeam-channel",
- "dpi",
+ "dpi 0.1.2",
  "gtk",
  "keyboard-types",
  "objc2 0.6.5",
@@ -8762,7 +8774,7 @@ dependencies = [
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-sys 0.59.0",
- "winit",
+ "winit 0.30.13",
  "x11rb",
  "xkbcommon",
  "zbus 6.2.1",
@@ -10763,7 +10775,7 @@ dependencies = [
  "dbus",
  "dispatch2",
  "dlopen2",
- "dpi",
+ "dpi 0.1.2",
  "gdkwayland-sys",
  "gdkx11-sys",
  "gtk",
@@ -11136,7 +11148,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0b4bc95aed361b0019067d189a1174a603d460d0f6c72606512d59fc9c12ec8"
 dependencies = [
  "cookie",
- "dpi",
+ "dpi 0.1.2",
  "gtk",
  "http",
  "jni 0.21.1",
@@ -13435,8 +13447,14 @@ checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
+dependencies = [
+ "winit 0.30.13 (git+https://github.com/rust-windowing/winit.git?rev=e9809ef54b18499bb4f2cac945719ecc2a61061b)",
+]
+
+[[package]]
+name = "winit"
+version = "0.30.13"
+source = "git+https://github.com/rust-windowing/winit.git?rev=e9809ef54b18499bb4f2cac945719ecc2a61061b#e9809ef54b18499bb4f2cac945719ecc2a61061b"
 dependencies = [
  "ahash 0.8.12",
  "android-activity",
@@ -13450,7 +13468,7 @@ dependencies = [
  "core-foundation 0.9.4",
  "core-graphics 0.23.2",
  "cursor-icon",
- "dpi",
+ "dpi 0.1.1",
  "js-sys",
  "libc",
  "memmap2",
@@ -13583,7 +13601,7 @@ dependencies = [
  "crossbeam-channel",
  "dirs",
  "dom_query",
- "dpi",
+ "dpi 0.1.2",
  "dunce",
  "gdkx11",
  "gtk",
