@@ -37,11 +37,11 @@ impl AppState {
         self.dashboard_sql_add=Some(Draft{owner,drawer,sql});
     }
 
-    fn submit_stock_sql(&mut self, payload:WidgetSaveVm) {
+    fn submit_stock_sql(&mut self, mounted:&port::LeaseId, payload:WidgetSaveVm) {
         if self.active != Section::Dashboards || !self.dashboard_report_open { return }
         let Some(draft)=self.dashboard_sql_add.as_ref() else {return};
         let Some(hidden)=payload.hidden_sql else {return};
-        if hidden.connection_id != draft.owner.connection_id { return }
+        if &draft.owner.lease != mounted || hidden.connection_id != draft.owner.connection_id { return }
         let request=port::Request{lease:draft.owner.lease.clone(),board_id:draft.owner.board_id.clone(),
           connection_id:hidden.connection_id,sql:hidden.sql,title:Some(payload.widget.title),
           view_mode:match payload.widget.view_mode {TileViewMode::Chart=>api::dashboard_types::ViewMode::Chart,TileViewMode::Table=>api::dashboard_types::ViewMode::Table},
@@ -61,10 +61,14 @@ pub(crate) fn overlay(state:&AppState,dark:bool,layer:&mut Vec<El>) {
         .on_change(|s,sql| {if let Some(d)=s.dashboard_sql_add.as_mut(){d.drawer.set_hidden_sql(&sql);}})
         .build(dark);
     let sql = if let Some(error)=&state.widget_error { rune::col().w_full().child(rune::text(error.clone()).role("alert")).child(sql) } else {sql};
+    let close_owner=draft.owner.lease.clone();
+    let save_owner=close_owner.clone();
     WidgetEditorDrawer::<AppState>::new(&draft.drawer,&[],0)
         .state_fn(Rc::new(|s| &mut s.dashboard_sql_add.as_mut().expect("mounted stock drawer").drawer))
-        .sql_editor(sql).on_close(AppState::cancel_native_dashboard_report)
-        .on_save(AppState::submit_stock_sql).build(dark,layer);
+        .sql_editor(sql).on_close(move |s|{
+            if s.dashboard_sql_add.as_ref().is_some_and(|d|d.owner.lease==close_owner){s.cancel_native_dashboard_report();}
+        })
+        .on_save(move |s,p|s.submit_stock_sql(&save_owner,p)).build(dark,layer);
 }
 
 fn chart_config(c:chart::ChartConfig)->api::ChartConfig {
