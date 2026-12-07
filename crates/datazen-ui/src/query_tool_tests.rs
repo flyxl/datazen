@@ -192,7 +192,7 @@ fn stale_field_binding_can_not_edit_the_new_mount_or_the_sql_editor() {
         .query_tool_field_mut(first, QueryToolFieldId(7))
         .replace_text("first");
 
-    state.choose_query_database(initial.tab_id, "other");
+    state.choose_query_database(initial.tab_id, "other", &mut rune::Tx::default());
     let next = state.query_tool_entry().unwrap().0;
     state.toggle_query_tool(&next);
     let second = state.current_mount().unwrap().token;
