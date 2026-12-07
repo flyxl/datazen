@@ -16147,7 +16147,14 @@
       "light": "pending_desktop_validation",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Native open-file primitive, all caller/filter variants once"
+      "notes": "Native open-file primitive, all caller/filter variants once",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "macos-native-file-panels-light",
+          "scope": "macOS 浅色，从正式入口验收系统打开文件面板的文件类型过滤、实际选择、取消无副作用及键盘回焦。"
+        }
+      }
     },
     {
       "id": "P02",
@@ -16187,7 +16194,14 @@
       "light": "pending_desktop_validation",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Separate native choice mode; each filter not a new item"
+      "notes": "Separate native choice mode; each filter not a new item",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "macos-native-file-panels-light",
+          "scope": "macOS 浅色，从正式入口验收系统保存文件面板的文件类型过滤、默认文件名、实际保存、取消无写入及键盘回焦。"
+        }
+      }
     },
     {
       "id": "P04",
