@@ -1,0 +1,78 @@
+//! App-backed Light test. No real provider, filesystem profile, credentials or networking.
+use std::{cell::RefCell, rc::Rc, sync::mpsc::{channel, Sender}};
+use datazen_ui::{AppState, Section};
+use datazen_ui_api::{AiSettingsConfig, ColumnFilter, ColumnSort, ConnectionProfile,
+    DesktopAdapter, TablePage, native_ai_profiles::{LocalModelAction as Action,
+        LocalModelReply as Reply, LocalModelDelivery, NativeAiProfiles}};
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+#[derive(Default)]
+struct Probe { actions: Vec<String>, delivery: Option<Sender<Reply>> }
+struct Host(Rc<RefCell<Probe>>);
+impl DesktopAdapter for Host {
+    fn supports_local_model_actions(&self) -> bool { true }
+    fn supports_native_ai_profiles(&self) -> bool { true }
+    fn read_native_ai_profiles(&self) -> NativeAiProfiles {
+        Ok(AiSettingsConfig { active_profile_id: String::new(), profiles: vec![],
+            global_instructions: String::new(), prompt_templates: vec![], memory: Default::default(), skills: None })
+    }
+    fn begin_local_model_action(&mut self, action: Action) -> Option<LocalModelDelivery> {
+        let (tx,rx) = channel();
+        let mut p=self.0.borrow_mut();
+        p.actions.push(match action { Action::Fetch => "fetch".into(),
+            Action::Validate(model) => format!("validate:{model}") });
+        p.delivery=Some(tx);Some(rx)
+    }
+    fn list_connections(&mut self)->Result<Vec<ConnectionProfile>,String>{Ok(vec![])}
+    fn read_table_page(&mut self,_:&str,_:u32,_:u32,_:Option<&ColumnSort>,_:Option<&ColumnFilter>)->Result<TablePage,String>{Err("unused".into())}
+    fn commit_cells(&mut self,_:&str,_:&[(u32,String,String)])->Result<u32,String>{Err("unused".into())}
+}
+fn click(rt:&mut Runtime<AppState>, key:&str) {
+    let (x,y)=rt.find(key).unwrap_or_else(||panic!("missing {key}"));
+    rt.pointer_down(x,y);rt.frame(0.02);rt.pointer_up(x,y);rt.frame(0.02);
+}
+fn key(rt:&mut Runtime<AppState>, key:Key) {
+    rt.key(KeyEvent { key,mods:Mods::default() });rt.frame(0.02);
+}
+const FETCH:&str="ai-profile-form-fetch-models";
+const VALIDATE:&str="ai-profile-validate";
+#[test]
+fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_forms() {
+    let p=Rc::new(RefCell::new(Probe::default()));
+    let mut state=datazen_ui::start_shared_app_state(Some(Box::new(Host(p.clone()))));
+    state.active=Section::Settings;state.set_settings_section("ai");
+    let mut rt=Runtime::new(state,datazen_ui::view,(1440.,900.),Env{system_dark:false,scale:1.});
+    rt.poll=Some(datazen_ui::app_poll);rt.frame(0.);rt.frame(0.05);
+    click(&mut rt,"add-ai-model-button");
+    click(&mut rt,"ai-provider-select");
+    click(&mut rt,"option6"); // Canonical API provider order: Ollama.
+    // Ollama React preset pre-fills a literal six-letter placeholder. Explicitly clear it.
+    click(&mut rt,"ai-profile-form-api-key");key(&mut rt,Key::End);
+    for _ in 0..6 {key(&mut rt,Key::Backspace);}
+    assert!(p.borrow().actions.is_empty());
+    click(&mut rt,FETCH);
+    assert_eq!(p.borrow().actions, ["fetch"]);
+    assert!(p.borrow_mut().delivery.take().unwrap().send(Reply::Models(vec!["fixture:local".into()])).is_ok());
+    rt.frame(0.1);rt.frame(0.1);
+    assert!(rt.find("ai-profile-validate-check").is_none());
+    click(&mut rt,"ai-profile-form-model-select");click(&mut rt,"option0");
+    click(&mut rt,VALIDATE);
+    assert_eq!(p.borrow().actions, ["fetch","validate:fixture:local"]);
+    assert!(p.borrow_mut().delivery.take().unwrap().send(Reply::CatalogReachable).is_ok());
+    rt.frame(0.1);rt.frame(0.1);
+    assert!(rt.find("ai-profile-validate-check").is_some());
+
+    click(&mut rt,FETCH);
+    let old=p.borrow_mut().delivery.take().unwrap();
+    click(&mut rt,"ai-profile-form-endpoint");key(&mut rt,Key::End);key(&mut rt,Key::Backspace);
+    assert!(old.send(Reply::Models(vec!["stale".into()])).is_err());
+    assert!(rt.find(FETCH).is_none());assert!(rt.find("ai-profile-validate-check").is_none());
+    rt.paste("1");rt.frame(0.05);click(&mut rt,FETCH);
+    let dismissed=p.borrow_mut().delivery.take().unwrap();
+    key(&mut rt,Key::Escape);rt.frame(0.1);
+    assert!(dismissed.send(Reply::Models(vec!["stale".into()])).is_err());
+    click(&mut rt,"add-ai-model-button");
+    assert!(rt.find("ai-profile-form-model-select").is_none());
+    assert!(rt.find("ai-profile-validate-check").is_none());
+    assert_eq!(p.borrow().actions, ["fetch","validate:fixture:local","fetch","fetch"]);
+}

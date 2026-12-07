@@ -595,11 +595,23 @@ pub async fn stream_complete(
 /// many OpenAI-compatible APIs (DeepSeek, etc.) omit optional fields like
 /// `created` that the SDK treats as required.
 pub async fn fetch_models(cfg: &ProtocolConfig) -> Result<Vec<ModelInfo>, AiError> {
+    fetch_models_inner(cfg, false).await
+}
+
+#[path = "catalog_body.rs"]
+mod catalog_body;
+
+/// Native Settings explicit model actions never consume arbitrary response bodies.
+pub async fn fetch_models_bounded(cfg: &ProtocolConfig) -> Result<Vec<ModelInfo>, AiError> {
+    fetch_models_inner(cfg, true).await
+}
+
+async fn fetch_models_inner(cfg: &ProtocolConfig, bounded: bool) -> Result<Vec<ModelInfo>, AiError> {
     let base = normalize_base_url(&cfg.api_base);
     let url = format!("{}/models", base.trim_end_matches('/'));
     tracing::info!("openai_chat: fetch_models");
 
-    let resp = cfg
+    let mut resp = cfg
         .http_client
         .get(&url)
         .header("Authorization", format!("Bearer {}", cfg.api_key))
@@ -608,6 +620,7 @@ pub async fn fetch_models(cfg: &ProtocolConfig) -> Result<Vec<ModelInfo>, AiErro
         .map_err(|e| AiError::RequestFailed(e.to_string()))?;
 
     if !resp.status().is_success() {
+        if bounded { return Err(AiError::RequestFailed("Model catalog unavailable".into())); }
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
         return Err(map_http_error(status, &body));
@@ -622,10 +635,19 @@ pub async fn fetch_models(cfg: &ProtocolConfig) -> Result<Vec<ModelInfo>, AiErro
         id: String,
     }
 
-    let body: ModelsResponse = resp
-        .json()
-        .await
-        .map_err(|e| AiError::RequestFailed(format!("Failed to parse models: {e}")))?;
+    let body: ModelsResponse = if bounded {
+        let invalid = || AiError::RequestFailed("Invalid model catalog".into());
+        if resp.content_length().is_some_and(|n| n > catalog_body::LIMIT as u64) {
+            return Err(invalid());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|_| invalid())? {
+            catalog_body::append(&mut bytes, &chunk).map_err(|_| invalid())?;
+        }
+        serde_json::from_slice(&bytes).map_err(|_| invalid())?
+    } else {
+        resp.json().await.map_err(|e| AiError::RequestFailed(format!("Failed to parse models: {e}")))?
+    };
 
     Ok(body
         .data

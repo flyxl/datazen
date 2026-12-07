@@ -395,3 +395,39 @@ mod tests {
         assert!(!dir.path().join(".key").exists());
     }
 }
+
+// The settings adapter must opt into these actions; opening/saving a form must never dispatch one.
+pub(crate) mod model_actions;
+#[path = "ai_profiles/model_actions/transport.rs"]
+mod model_action_transport;
+
+
+pub(crate) fn begin_local_model_action(request: datazen_ui_api::native_ai_profiles::LocalModelAction)
+    -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
+    use datazen_ui_api::native_ai_profiles::{LocalModelAction as Request, LocalModelReply as Reply};
+    use model_actions::{Action, Draft, ModelActions, Outcome, Owner, OLLAMA};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let (action, model) = match &request {
+        Request::Fetch => (Action::Fetch, ""),
+        Request::Validate(model) => (Action::Validate, model.as_str()),
+    };
+    let owner = Owner { mount: 1, revision: 1 }; // Per-dispatch worker, not a shared dialog owner.
+    let mut guard = ModelActions::default();
+    let job = guard.click(owner, action, Draft { is_ollama: true, endpoint: Some(OLLAMA),
+        model, uses_secret: false, has_extra: false }).ok()?;
+    BUSY.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).ok()?;
+    struct Release;
+    impl Drop for Release { fn drop(&mut self) { BUSY.store(false, Ordering::Release); } }
+    let lease = Release;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new().name("settings-model-action".into()).spawn(move || {
+        let _lease = lease;
+        let reply = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()
+            .and_then(|rt| guard.finish(owner, job.ticket, rt.block_on(job.execute())))
+            .and_then(Result::ok);
+        let _ = tx.send(match reply { Some(Outcome::Models(v)) => Reply::Models(v),
+            Some(Outcome::CatalogReachable) => Reply::CatalogReachable, None => Reply::Unavailable });
+    }).ok()?;
+    Some(rx)
+}

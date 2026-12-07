@@ -4583,6 +4583,10 @@ pub trait DesktopAdapter {
     fn retire_ai_context_open(&mut self, _owner: u64) {}
 
     /// The real encrypted model profile store exposed from native Settings.
+    fn supports_local_model_actions(&self) -> bool { false }
+    fn begin_local_model_action(&mut self, _action: native_ai_profiles::LocalModelAction)
+        -> Option<native_ai_profiles::LocalModelDelivery> { None }
+
     fn supports_native_ai_profiles(&self) -> bool {
         false
     }
