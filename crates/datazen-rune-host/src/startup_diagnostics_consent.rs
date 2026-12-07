@@ -198,7 +198,7 @@ impl ProfileAnchor {
 
     /// Bind saved projection receipts to the exact private connection-store
     /// revision without reading or serializing credentials.
-    #[cfg(feature = "native-workflow-widget-run")]
+    #[cfg(any(feature = "native-workflow-widget-run", feature = "native-legacy-dashboard-report"))]
     pub(crate) fn workflow_projection_store_revision(&self) -> Option<[u8; 32]> {
         use sha2::{Digest, Sha256};
         if !self.is_current() { return None; }

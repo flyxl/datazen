@@ -388,6 +388,8 @@ enum HostJob {
     },
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     RunNativeLegacyDashboardReport(legacy_dashboard_report::Job),
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    RunNativeIntegerTable(legacy_dashboard_report::stock::Packet),
     RefreshNativeDashboardQuery(datazen_ui_api::NativeDashboardQueryRefresh),
     /// One widget's chart bars (E2): the widget's query runs over the live
     /// session the worker owns.
@@ -595,6 +597,8 @@ enum HostAnswer {
     },
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     NativeLegacyDashboardReportRan(legacy_dashboard_report::Answer),
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    NativeIntegerTableRan(legacy_dashboard_report::stock::Answer),
     NativeDashboardQueryRefreshed {
         request: datazen_ui_api::NativeDashboardQueryRefresh,
         result: Result<(), datazen_ui_api::NativeDashboardCaptureError>,
@@ -958,6 +962,7 @@ impl LiveSession {
 mod retained_redis;
 mod redis_recent;
 mod er_catalog;
+mod dashboard_sql_add;
 mod connection_share_export;
 mod connection_share_import;
 mod folder_port;
@@ -1132,6 +1137,7 @@ pub struct LiveAdapter {
     connection_share_import: connection_share_import::Worker,
     profile_archive: crate::profile_archive::Port,
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
+    dashboard_sql_add_draft: Option<dashboard_sql_add::Draft>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     language_pack_install: crate::installed_language_packs::InstallReviewSlot,
@@ -1177,6 +1183,8 @@ pub struct LiveAdapter {
     legacy_report_generation: u64,
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     legacy_report_pending: bool,
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    integer_table_reply: (bool, Option<legacy_dashboard_report::stock::Answer>, Option<legacy_dashboard_report::stock::DisplayGuard>),
     structure_fk_sidecars: std::collections::HashMap<(u32, String), Option<StructureFkSidecar>>,
     /// Lists redacted profiles and resolves credentials for the connection worker.
     service: Arc<ConnectionService>,
@@ -1822,6 +1830,9 @@ impl LiveAdapter {
                                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                                 HostJob::RunNativeLegacyDashboardReport(job) => HostAnswer::NativeLegacyDashboardReportRan(
                                     legacy_dashboard_report::Answer {job,result:Err(datazen_ui_api::native_legacy_dashboard_report::RunError::Unavailable)}),
+                                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+                                HostJob::RunNativeIntegerTable(packet) => HostAnswer::NativeIntegerTableRan(
+                                    legacy_dashboard_report::stock::Answer::unavailable(packet)),
                                 HostJob::WidgetBars { generation, id, .. } => HostAnswer::WidgetBars {
                                     generation,
                                     id,
@@ -2525,6 +2536,9 @@ impl LiveAdapter {
                         #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                         HostJob::RunNativeLegacyDashboardReport(job) => HostAnswer::NativeLegacyDashboardReportRan(
                             runtime.block_on(legacy_dashboard_report::run(job,&worker_data_dir,&worker_session,&worker_profiles))),
+                        #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+                        HostJob::RunNativeIntegerTable(packet) => HostAnswer::NativeIntegerTableRan(runtime.block_on(
+                            legacy_dashboard_report::stock::run(packet, &worker_data_dir, &worker_session, &worker_profiles))),
                         HostJob::WidgetBars { generation, id, session } => {
                             let bars = if session.allows(&worker_session) {
                                 runtime.block_on(widget_bars(
@@ -3031,6 +3045,7 @@ impl LiveAdapter {
             approvals: Default::default(),
             profile_archive: Default::default(),
             rename_repository: file_repository,
+            dashboard_sql_add_draft: None,
             rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             language_pack_install: Default::default(),
@@ -3059,6 +3074,8 @@ impl LiveAdapter {
             legacy_report_generation: 0,
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
             legacy_report_pending: false,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+            integer_table_reply: (false, None, None),
             structure_fk_sidecars: std::collections::HashMap::new(),
             service,
             session,
@@ -6197,6 +6214,68 @@ impl DesktopAdapter for LiveAdapter {
     ) -> Option<std::sync::mpsc::Receiver<Result<datazen_ui_api::native_table_toolbar::NamedViewReply, String>>> {
         table_toolbar::named_views(self.session.clone(), self.data_dir.clone(), target, request)
     }
+
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    fn supports_native_dashboard_integer_table(&self, target: &workflow_widget_ui::Target) -> bool {
+        self.startup_diagnostics.is_some() && target.board == crate::dashboards::DEFAULT_DASHBOARD_ID
+            && self.session.lock().is_ok_and(|s| s.read_only && s.dashboard_save_database_verified
+                && s.opened_report_profile.is_some() && s.retained_report_source.is_some())
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    fn begin_native_dashboard_integer_table(&mut self, target: &workflow_widget_ui::Target,
+        action: datazen_ui_api::native_dashboard_integer_table::Action) -> bool {
+        let previous=self.integer_table_reply.2.take();
+        if self.integer_table_reply.0 || !self.supports_native_dashboard_integer_table(target) { return false; }
+        let request = datazen_ui_api::native_legacy_dashboard_report::RunRequest {
+            board_id: target.board.clone(), widget_id: target.widget.clone(), workflow_id: target.workflow.clone(),
+            generation: 1, // one non-cloneable job per explicit action; never reused
+        };
+        let Ok(job) = legacy_dashboard_report::prepare_integer_table(self, request) else { return false; };
+        if let datazen_ui_api::native_dashboard_integer_table::Action::Detail(id)=&action {
+            if !previous.as_ref().is_some_and(|g|g.admits_detail(target,id,&job,self)) {return false;}
+        }
+        let predecessor=if matches!(action,datazen_ui_api::native_dashboard_integer_table::Action::Detail(_)) {previous} else {None};
+        let packet = legacy_dashboard_report::stock::Packet { target: target.clone(), action, job, predecessor };
+        if !self.jobs.lock().is_ok_and(|queue| queue.send(HostJob::RunNativeIntegerTable(packet)).is_ok()) {
+            return false;
+        }
+        self.integer_table_reply.0 = true;
+        true
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    fn poll_native_dashboard_integer_table(&mut self) -> Option<(workflow_widget_ui::Target,
+        datazen_ui_api::native_dashboard_integer_table::Action, datazen_ui_api::native_dashboard_integer_table::Outcome)> {
+        let answer = self.integer_table_reply.1.take()?;
+        self.integer_table_reply.0 = false;
+        let (target,action,outcome,guard)=answer.finish(self);
+        self.integer_table_reply.2=guard;
+        Some((target,action,outcome))
+    }
+
+    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
+    fn native_dashboard_integer_table_display_lease(&mut self,target:&workflow_widget_ui::Target)
+        ->Option<datazen_ui_api::native_dashboard_integer_table::DisplayLease> {
+        let guard = self.integer_table_reply.2.as_ref().filter(|g| &g.target == target)?;
+        if guard.current(self) { return Some(guard.lease.clone()); }
+        self.integer_table_reply.2.take();
+        None
+    }
+    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
+    fn native_dashboard_integer_table_display_current(&self,target:&workflow_widget_ui::Target,
+        lease:&datazen_ui_api::native_dashboard_integer_table::DisplayLease)->bool {
+        self.integer_table_reply.2.as_ref().is_some_and(|g| &g.target==target && &g.lease==lease && g.current(self))
+    }
+
+    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
+    fn release_native_dashboard_integer_display(&mut self, target:&workflow_widget_ui::Target,
+        lease:&datazen_ui_api::native_dashboard_integer_table::DisplayLease) {
+        if self.integer_table_reply.2.as_ref().is_some_and(|g| &g.target==target && &g.lease==lease) {
+            self.integer_table_reply.2.take();
+        }
+    }
+
     fn native_connection_reference_preview(&self, connection_id: &str)
         -> Option<datazen_ui_api::native_reference_preview::Preview> {
         self.read_native_reference_preview(connection_id)
@@ -8195,6 +8274,10 @@ impl DesktopAdapter for LiveAdapter {
                         deliveries.push(AdapterDelivery::NativeLegacyDashboardReportRan{request,result});
                     }
                 }
+                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+                HostAnswer::NativeIntegerTableRan(answer) => {
+                    if self.integer_table_reply.0 { self.integer_table_reply.1 = Some(answer); }
+                }
                 HostAnswer::WidgetBars {
                     generation,
                     id,
@@ -9566,6 +9649,20 @@ impl DesktopAdapter for LiveAdapter {
         }
     }
 
+    fn prepare_native_dashboard_sql_add(&mut self, board_id: &str) -> Result<datazen_ui_api::native_dashboard_sql_add::Prepared, datazen_ui_api::native_dashboard_sql_add::Error> {
+        self.prepare_stock_add(board_id)
+    }
+
+    fn save_native_dashboard_sql_add(&mut self, request: datazen_ui_api::native_dashboard_sql_add::Request) -> Result<String, datazen_ui_api::native_dashboard_sql_add::Error> {
+        self.save_stock_add(request)
+    }
+
+    fn release_native_dashboard_sql_add(&mut self, lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId) {
+        if self.dashboard_sql_add_draft.as_ref().is_some_and(|draft| &draft.id == lease) {
+            self.dashboard_sql_add_draft = None;
+        }
+    }
+
     fn save_dashboard_widget(&mut self, title: &str, query: &str) -> Result<u64, String> {
         if title.trim().is_empty() {
             return Err("a widget needs a title".into());
@@ -10646,6 +10743,91 @@ mod tests {
             RunRequest{generation:4,..request})),"reassigned profile must not enqueue or silently reconnect");
         assert!(!adapter.poll_jobs().iter().any(|d|matches!(d,AdapterDelivery::NativeLegacyDashboardReportRan{..})));
         assert_eq!(histories(),history_before);
+    }
+
+    #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
+    #[test]
+    fn integer_table_live_queue_publishes_reopens_and_revokes_display() { integer_display_case(false); }
+
+    #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
+    #[test]
+    #[ignore = "wall-clock continuity across the 60-second execution authority deadline"]
+    fn integer_table_archived_display_outlives_run_authority() { integer_display_case(true); }
+
+    #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
+    fn integer_display_case(wait_for_expiry:bool) {
+        use crate::startup_diagnostics_consent::{DefaultProfile,ProfileAnchor};
+        use datazen_ui_api::native_dashboard_integer_table::{Action,Outcome,Target};
+        use datazen_ui_api::native_dashboard_sql_add::Request;
+        use std::os::unix::fs::PermissionsExt;
+        fn act(a:&mut LiveAdapter,t:&Target,op:Action)->Outcome{
+            assert!(a.begin_native_dashboard_integer_table(t,op.clone()),"explicit action refused: {op:?}");
+            let end=std::time::Instant::now()+std::time::Duration::from_secs(5);
+            loop {a.poll_jobs();
+                if let Some((target,actual,result))=a.poll_native_dashboard_integer_table(){
+                    assert_eq!((&target,&actual),(t,&op)); return result;
+                }
+                assert!(std::time::Instant::now()<end,"queue timeout");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        let tmp=tempfile::tempdir().unwrap();let base=tmp.path().canonicalize().unwrap();let dir=base.join("datazen-native");
+        std::fs::create_dir(&dir).unwrap();std::fs::set_permissions(&dir,std::fs::Permissions::from_mode(0o700)).unwrap();
+        let db=dir.join("fixture.db");let c=rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE items (id INTEGER PRIMARY KEY, qty INTEGER, fee INTEGER) STRICT;
+            INSERT INTO items VALUES(1,NULL,9223372036854775807),(2,-7,NULL)").unwrap();drop(c);
+        let connections=dir.join("connections.json");
+        let mut config=sqlite_config("live",Some(db.to_string_lossy().into_owned()));config.read_only=true;
+        save_connection(&connections,config);std::fs::set_permissions(&connections,std::fs::Permissions::from_mode(0o600)).unwrap();
+        let open=||{
+            let anchor=ProfileAnchor::capture(DefaultProfile{connections:&connections,override_present:false,
+                xdg_data_home:Some(base.as_os_str()),home:None}).unwrap();
+            let mut a=LiveAdapter::with_file_repository(Arc::new(FileConnectionRepository::open(&connections).unwrap()),&dir)
+                .with_startup_diagnostics(anchor);
+            assert!(a.begin_job(AdapterJob::OpenConnection{generation:1,id:"live".into()}));poll_open(&mut a).unwrap();a
+        };
+        let mut a=open();
+        let board=a.create_first_native_dashboard("Reports").unwrap();
+        let p=a.prepare_native_dashboard_sql_add(&board.id).unwrap();
+        let widget=a.save_native_dashboard_sql_add(Request{lease:p.lease,board_id:p.board_id,connection_id:p.connection_id,
+            sql:"SELECT id, qty, fee FROM items ORDER BY id ASC LIMIT 12".into(),title:Some("Saved table".into()),
+            view_mode:datazen_ui_api::dashboard_types::ViewMode::Table,chart_config:None}).unwrap();
+        let saved=a.read_native_dashboard(&board.id).unwrap().unwrap();
+        let w=saved.widgets.iter().find(|w|w.id==widget).unwrap();
+        let target=Target{board:board.id,widget,workflow:w.workflow_id.clone()};
+        assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.is_empty()));
+        let Outcome::Published(id)=act(&mut a,&target,Action::Run) else{panic!("no published run")};
+        drop(a);let mut a=open();
+        // Change live row values in-place; archived detail must not reread this query.
+        let c=rusqlite::Connection::open(&db).unwrap();c.execute("UPDATE items SET qty=123 WHERE id=2",[]).unwrap();drop(c);
+        let Outcome::History(v)=act(&mut a,&target,Action::History) else{panic!("no history")};
+        assert_eq!(v.len(),1);assert_eq!(v[0].execution,id);assert_eq!(v[0].row_count,2);
+        let Outcome::Detail(table)=act(&mut a,&target,Action::Detail(id.clone())) else{panic!("no detail")};
+        assert_eq!(table.columns,["id","qty","fee"]);assert_eq!(table.rows,
+            [vec![Some(1),None,Some(i64::MAX)],vec![Some(2),Some(-7),None]]);
+        let lease=a.native_dashboard_integer_table_display_lease(&target).unwrap();
+        assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
+        if wait_for_expiry {
+            std::thread::sleep(std::time::Duration::from_secs(61));
+            assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
+        }
+        a.release_native_dashboard_integer_display(&target,&lease);
+        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.len()==1));
+        let next=a.native_dashboard_integer_table_display_lease(&target).unwrap();
+        a.release_native_dashboard_integer_display(&target,&lease);
+        let lease=next;
+        assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
+        let recipe=dir.join("workflows.json");let recipe_backup=dir.join("old-workflows");
+        std::fs::rename(&recipe,&recipe_backup).unwrap();std::fs::copy(&recipe_backup,&recipe).unwrap();
+        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        std::fs::rename(&recipe_backup,&recipe).unwrap();
+        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.len()==1));
+        let lease=a.native_dashboard_integer_table_display_lease(&target).unwrap();
+        let old=dir.join("original.db");std::fs::rename(&db,&old).unwrap();std::fs::copy(&old,&db).unwrap();
+        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        assert!(!a.begin_native_dashboard_integer_table(&target,Action::Detail(id)));
     }
 
     // Test-only addition to live.rs's tests module; run the existing exact host owner target.
@@ -15141,6 +15323,96 @@ steps:
         assert!(!dashboard_save_namespace_is_verified(None, None, &[]));
         assert!(dashboard_save_namespace_is_verified(Some("inventory"), Some("inventory"), &catalog));
         assert!(dashboard_save_namespace_is_verified(None, Some("sales"), &catalog[..1]));
+    }
+
+    #[test]
+    fn stock_sql_add_saves_selected_recipe_without_executing_or_rewriting_neighbors() {
+        use datazen_ui_api::native_dashboard_sql_add::{Error, Prepared, Request};
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("synthetic.db");
+        create_sqlite_file(&database);
+        let settings = dir.path().join("connections.json");
+        save_connection(&settings, sqlite_config("synthetic",Some(database.to_string_lossy().into_owned())));
+        let mut adapter = LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&settings).unwrap()), dir.path());
+        let board = adapter.create_first_native_dashboard("My board").unwrap();
+        assert!(adapter.prepare_native_dashboard_sql_add(&board.id).is_err());
+        adapter.begin_job(AdapterJob::OpenConnection { generation: 1, id: "synthetic".into() });
+        poll_open(&mut adapter).unwrap();
+        let req = |p: Prepared| Request {
+            lease: p.lease, board_id: p.board_id, connection_id: p.connection_id,
+            sql: "deliberately not executable!".into(), title: Some("Saved report".into()),
+            view_mode: datazen_ui_api::dashboard_types::ViewMode::Table,
+            chart_config: Some(datazen_ui_api::ChartConfig { show_grid: false, ..Default::default() }),
+        };
+        let path = dir.path().join("dashboards.json");
+        let original=std::fs::read(&path).unwrap();
+        let mut wrong=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        wrong.connection_id = "some-other-profile".into();
+        assert_eq!(adapter.save_native_dashboard_sql_add(wrong), Err(Error::Stale));
+        assert_eq!(std::fs::read(&path).unwrap(),original);
+        let old=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        let fresh=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        adapter.release_native_dashboard_sql_add(&old.lease);
+        assert_eq!(adapter.save_native_dashboard_sql_add(old), Err(Error::Stale));
+        let id=adapter.save_native_dashboard_sql_add(fresh.clone()).unwrap();
+        assert_eq!(adapter.save_native_dashboard_sql_add(fresh),Err(Error::Stale));
+        let get=|| serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();
+        let first=get()["widgets"][0].clone();
+        let next=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        assert_ne!(adapter.save_native_dashboard_sql_add(next).unwrap(),id);
+        assert_eq!(get()["widgets"][0],first);
+        let stored=dashboard_rules::get_dashboard(&crate::dashboards::host_scope(),adapter.dashboard_store.as_ref(),&board.id).unwrap();
+        let first=&stored.widgets[0];
+        assert_eq!(first.id,id);
+        assert_eq!(first.title,"Saved report");
+        assert_eq!(first.view_mode,ViewMode::Table);
+        assert!(!first.chart_config.as_ref().unwrap().show_grid);
+        let workflow=futures_executor::block_on(adapter.workflows.get(&crate::dashboards::host_scope(), &first.workflow_id)).unwrap();
+        assert_eq!(workflow.database.as_deref(),Some("main"));
+        let encoded=serde_json::to_string(&workflow).unwrap();
+        assert!(encoded.contains("deliberately not executable!"));
+        let reopened = LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&settings).unwrap()), dir.path());
+        let readback = reopened.dashboard_store.read_native_dashboard(reopened.workflows.store(), &board.id).unwrap().unwrap();
+        use datazen_ui_api::NativeDashboardWidgetSource;
+        assert_eq!(readback.widgets[0].source, NativeDashboardWidgetSource::IdleSqlTable);
+        assert_eq!(readback.widgets[0].captured_run_id, None);
+        assert!(!dir.path().join("workflow-run-history.json").exists());
+    }
+
+    #[cfg(target_os="linux")]
+    #[test]
+    fn stock_sql_add_final_publish_failure_keeps_old_board_and_does_not_retry_hidden_recipe() {
+        use datazen_ui_api::native_dashboard_sql_add::{Error, Request};
+        let dir = tempfile::tempdir().unwrap();
+        let database=dir.path().join("synthetic.db");
+        create_sqlite_file(&database);
+        let settings=dir.path().join("connections.json");
+        save_connection(&settings,sqlite_config("synthetic",Some(database.to_string_lossy().into_owned())));
+        let mut adapter=LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&settings).unwrap()),dir.path());
+        let board=adapter.create_first_native_dashboard("Synthetic").unwrap();
+        adapter.begin_job(AdapterJob::OpenConnection { generation:1, id:"synthetic".into() });
+        poll_open(&mut adapter).unwrap();
+        let p=adapter.prepare_native_dashboard_sql_add(&board.id).unwrap();
+        let req=Request { lease:p.lease, board_id:p.board_id, connection_id:p.connection_id,
+            sql:"not executed".into(), title:None, view_mode:datazen_ui_api::dashboard_types::ViewMode::Table, chart_config:None };
+        let dashboard=dir.path().join("dashboards.json");
+        let before=std::fs::read(&dashboard).unwrap();
+        let workflow=dir.path().join("workflows.json");
+        let records_before=std::fs::read(&workflow).map(|b|serde_json::from_slice::<Vec<serde_json::Value>>(&b).unwrap()).unwrap_or_default();
+        // The board writer is busy after the domain has written the hidden recipe.
+        // Only the synthetic test takes the same local lock as the real board writer.
+        let gate=std::fs::OpenOptions::new().read(true).write(true).open(dir.path().join(".datazen-dashboard-writer-v1.lock")).unwrap();
+        gate.try_lock().unwrap();
+        assert_eq!(adapter.save_native_dashboard_sql_add(req.clone()),Err(Error::PersistFailed));
+        assert_eq!(std::fs::read(&dashboard).unwrap(),before);
+        let recipes=std::fs::read(&workflow).unwrap();
+        let records:Vec<serde_json::Value>=serde_json::from_slice(&recipes).unwrap();
+        assert_eq!(records.len(),records_before.len()+1);
+        assert!(records.last().unwrap()["id"].as_str().unwrap().starts_with("dash-wf-"));
+        drop(gate);
+        assert_eq!(adapter.save_native_dashboard_sql_add(req),Err(Error::Stale));
+        assert_eq!(std::fs::read(&workflow).unwrap(),recipes);
+        assert_eq!(std::fs::read(&dashboard).unwrap(),before);
     }
 
     #[test]

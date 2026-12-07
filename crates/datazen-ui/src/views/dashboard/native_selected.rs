@@ -27,13 +27,14 @@ pub(crate) struct Selection {
     retained_view_notice: Option<(QueryViewOwner, ChartSaveNotice)>,
     pub(super) history: super::native_query_history::History,
     pub(super) widget_edit: super::native_widget_edit::WidgetEdit,
+    pub(super) integer: super::native_integer_tile::IntegerState,
     expand_serial: u64,
     new_board_notice: Option<NewBoardNotice>,
 }
 
 impl Selection {
     pub(super) fn admits_workflow_widget(&self) -> bool {
-        self.expanded.is_none() && !self.history.is_open() && !self.deletion.has_prompt()
+        self.expanded.is_none() && !self.integer.drawer.open && !self.history.is_open() && !self.deletion.has_prompt()
             && !self.rename.is_active() && !self.widget_edit.is_open()
     }
 
@@ -314,6 +315,7 @@ impl AppState {
         selection.expanded = None;
         selection.history.close();
         selection.workflow_widget.close_presentations();
+        selection.integer.reset(self.desktop.as_mut());
         selection.expand_serial = selection.expand_serial.saturating_add(1);
     }
 
@@ -669,6 +671,7 @@ pub(in crate::views) fn page(
     // The same selected readback authorizes Expand; just place the resulting
     // modal in the Dashboard body layer. Drawers still belong to this page.
     body_overlays.extend(expanded);
+    super::native_integer_tile::overlay(state, id, &readback.widgets, dark, body_overlays);
     let workflow_history = super::native_workflow_widget::overlay(
         state, &readback.board.id, &readback.widgets, dark, k, body_overlays,
     );
@@ -937,6 +940,11 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
                         "dashboard.pendingQuerySourceRequired", false).align(rune::Align::Center)));
             }
         }
+        NativeDashboardWidgetSource::IdleSqlTable => {
+            // The stock Save path supplies only a recipe, never a run or
+            // artifact lease. Do not offer execution or an empty result grid.
+            tile = tile.child(super::native_integer_tile::body(state, board, widget, k));
+        }
         NativeDashboardWidgetSource::MissingWorkflow => {
             tile = tile.child(notice(k, "dashboard-exact-workflow-missing", "dashboard.nativeWorkflowMissing", true));
         }
@@ -988,12 +996,25 @@ pub(super) fn query_history_table(data: &NativeWorkflowDashboardTable, k: &Kit) 
         "dashboard.emptyResult",false)
 }
 
-fn captured_grid(data: &NativeWorkflowDashboardTable, k: &Kit, mut content: El, empty: &str, numbered: bool) -> El {
-    let populated = !data.rows.is_empty();
+fn captured_grid(data: &NativeWorkflowDashboardTable, k: &Kit, content: El, empty: &str, numbered: bool) -> El {
+    let columns=data.columns.iter().map(|c|(c.name.as_str(),c.data_type.as_str()));
+    captured_cells(columns,&data.rows,data.truncated,k,content,empty,numbered)
+}
+
+// IntegerTable's wire contract guarantees INTEGER values, not catalog column
+// nullability. Render only the labels/types and cells it actually carries.
+pub(super) fn integer_table(data:&datazen_ui_api::native_dashboard_integer_table::IntegerTable,k:&Kit)->El {
+    let columns=data.columns.iter().map(|name|(name.as_str(),"INTEGER"));
+    let rows:Vec<Vec<_>>=data.rows.iter().map(|row|row.iter().copied().map(serde_json::Value::from).collect()).collect();
+    captured_cells(columns,&rows,false,k,col().key("dashboard-integer-table").w_full().min_w(0.0).gap(4.0),"dashboard.nativeWorkflowNoRows",false)
+}
+
+fn captured_cells<'a>(columns:impl ExactSizeIterator<Item=(&'a str,&'a str)>, rows:&[Vec<serde_json::Value>],truncated:bool,k:&Kit,mut content:El,empty:&str,numbered:bool)->El {
+    let populated = !rows.is_empty();
     if populated {
         content = content.grow(1.0).min_h(0.0);
     }
-    let width = (data.columns.len() as f32 * 128.0 - 8.0).max(0.0) + if numbered { 48.0 } else { 0.0 };
+    let width = (columns.len() as f32 * 128.0 - 8.0).max(0.0) + if numbered { 48.0 } else { 0.0 };
     let mut grid = col().key("dashboard-exact-data-grid").w(width).min_w(width);
     let mut headers = row().key("dashboard-exact-data-headers").gap(8.0);
     if populated {
@@ -1003,15 +1024,15 @@ fn captured_grid(data: &NativeWorkflowDashboardTable, k: &Kit, mut content: El, 
         headers = headers.child(text("#").role("columnheader").w(40.0).px(8.0)
             .font(k.ty.text_xsmall).color(k.c.text_muted));
     }
-    for (index, column) in data.columns.iter().enumerate() {
+    for (index, (name,kind)) in columns.enumerate() {
         headers = headers.child(
             col().key(format!("dashboard-exact-column-{index}")).w(120.0)
-                .child(text(column.name.clone()).font(k.ty.text_xsmall_medium).color(k.c.text_base).truncate())
-                .child(text(column.data_type.clone()).font(k.ty.text_xsmall).color(k.c.text_muted).truncate()),
+                .child(text(name.to_owned()).font(k.ty.text_xsmall_medium).color(k.c.text_base).truncate())
+                .child(text(kind.to_owned()).font(k.ty.text_xsmall).color(k.c.text_muted).truncate()),
         );
     }
     grid = grid.child(headers);
-    for (index, values) in data.rows.iter().enumerate() {
+    for (index, values) in rows.iter().enumerate() {
         let mut cells = row().key(format!("dashboard-exact-value-row-{index}"))
             .h(28.0).shrink().center_y().gap(8.0);
         if numbered {
@@ -1036,10 +1057,10 @@ fn captured_grid(data: &NativeWorkflowDashboardTable, k: &Kit, mut content: El, 
     } else {
         viewport.scroll_x().child(grid)
     });
-    if data.rows.is_empty() {
+    if rows.is_empty() {
         content = content.child(notice(k, "dashboard-exact-no-rows", empty, false));
     }
-    if data.truncated {
+    if truncated {
         content = content.child(notice(k, "dashboard-exact-truncated", "dashboard.nativeWorkflowTruncated", false));
     }
     content

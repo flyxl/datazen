@@ -626,3 +626,32 @@ async fn retained_report_stock_wal_after_ordinary_catalog_on_same_lease() {
     assert!(std::fs::read(&database).unwrap()==physical_before,"retained report changed main bytes");
     driver.disconnect(handle).await.unwrap();
 }
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+#[tokio::test]
+async fn retained_table_receipt_preserves_shape_and_i64_and_detects_replacement() {
+    use datazen_driver_api::retained_report::IntegerReportProjection;
+    let (scratch, _, driver, handle, pool, opens) = fixture().await;
+    let path = scratch.0.join("retained.sqlite");
+    let writer = SqlitePoolOptions::new().max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
+    for sql in [
+        "CREATE TABLE metric (id INTEGER PRIMARY KEY, total INTEGER, fees INTEGER)",
+        "INSERT INTO metric VALUES(1,9223372036854775807,NULL),(2,NULL,-9223372036854775808)",
+    ] { sqlx::query(sql).execute(&writer).await.unwrap(); }
+    writer.close().await;
+    drop(pool.acquire().await.unwrap());
+    wait_idle(&pool).await;
+    let source = driver.retain_report_source(&handle,"main").await.unwrap();
+    let reader = source.open(&handle).await.unwrap();
+    let plan = IntegerReportProjection { table:"metric".into(), primary_key:"id".into(),
+        additional:vec!["fees".into(),"total".into()], limit:2 };
+    let receipt = reader.read_integer_table(&handle,&plan).await.unwrap();
+    assert_eq!(receipt.table.columns, ["id","fees","total"]);
+    assert_eq!(receipt.table.rows, [vec![Some(1),None,Some(i64::MAX)],vec![Some(2),Some(i64::MIN),None]]);
+    assert_eq!(opens.load(Ordering::Relaxed),1);
+    assert!(receipt.reader.still_current());
+    std::fs::rename(&path,scratch.0.join("parked.sqlite")).unwrap();
+    assert!(!receipt.reader.still_current());
+    driver.disconnect(handle).await.unwrap();
+}

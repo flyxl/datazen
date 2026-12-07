@@ -19,8 +19,10 @@ mod native_mcp_inventory;
 pub mod native_navigator_objects;
 pub mod native_dashboard_board_rename;
 pub mod native_dashboard_widget_edit;
+pub mod native_dashboard_sql_add;
 pub mod native_legacy_dashboard_report;
 pub mod native_dashboard_workflow_widget;
+pub mod native_dashboard_integer_table;
 mod native_saved_tunnels;
 mod native_startup_diagnostics;
 pub use native_startup_diagnostics::{
@@ -2257,6 +2259,8 @@ pub enum NativeDashboardWidgetSource {
     SavedWorkflowTable,
     RetainedQueryChart,
     PendingQueryReport,
+    /// A saved SQL recipe in Table mode with no attached or executed result.
+    IdleSqlTable,
     LegacyDefaultChart { native_id: u64 },
     MissingWorkflow,
     UnsupportedWidget,
@@ -2913,6 +2917,20 @@ pub trait DesktopAdapter {
     ) -> Option<std::sync::mpsc::Receiver<Result<native_table_toolbar::NamedViewReply, String>>> {
         None
     }
+    fn supports_native_dashboard_integer_table(&self, _target: &native_dashboard_integer_table::Target) -> bool { false }
+    fn begin_native_dashboard_integer_table(&mut self, _target: &native_dashboard_integer_table::Target,
+        _action: native_dashboard_integer_table::Action) -> bool { false }
+    fn poll_native_dashboard_integer_table(&mut self) -> Option<(native_dashboard_integer_table::Target,
+        native_dashboard_integer_table::Action, native_dashboard_integer_table::Outcome)> { None }
+
+    fn native_dashboard_integer_table_display_lease(&mut self, _target: &native_dashboard_integer_table::Target)
+        -> Option<native_dashboard_integer_table::DisplayLease> { None }
+    fn native_dashboard_integer_table_display_current(&self, _target: &native_dashboard_integer_table::Target,
+        _lease: &native_dashboard_integer_table::DisplayLease) -> bool { false }
+
+    fn release_native_dashboard_integer_display(&mut self, _target: &native_dashboard_integer_table::Target,
+        _lease: &native_dashboard_integer_table::DisplayLease) {}
+
     /// Advisory persisted Native references only. None means unsupported, not empty.
     /// No ticket or capability for writing a connection is returned.
     fn native_connection_reference_preview(&self, _connection_id: &str)
@@ -4468,6 +4486,15 @@ pub trait DesktopAdapter {
     fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+
+    /// Prepare a one-opening lease for the selected board and live SQL session.
+    fn prepare_native_dashboard_sql_add(&mut self, _board_id: &str) -> Result<native_dashboard_sql_add::Prepared, native_dashboard_sql_add::Error> {
+        Err(native_dashboard_sql_add::Error::Unsupported)
+    }
+    fn save_native_dashboard_sql_add(&mut self, _request: native_dashboard_sql_add::Request) -> Result<String, native_dashboard_sql_add::Error> {
+        Err(native_dashboard_sql_add::Error::Unsupported)
+    }
+    fn release_native_dashboard_sql_add(&mut self, _lease: &native_dashboard_sql_add::LeaseId) {}
 
     /// Save a widget through the host's dashboard use case (N13): a title
     /// and its query text. An empty title is refused at the port. The
