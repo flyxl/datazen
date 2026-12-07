@@ -341,6 +341,14 @@ impl DatabaseDriver for ReuseDriver {
         self.inner.connect(config).await
     }
 
+    fn supports_retained_report(&self) -> bool { self.inner.supports_retained_report() }
+
+    async fn open_retained_report(
+        &self, handle: &ConnectionHandle, observed_namespace: &str,
+    ) -> Result<Box<dyn crate::retained_report::RetainedReportRead>, DriverError> {
+        self.inner.open_retained_report(handle, observed_namespace).await
+    }
+
     async fn connect_fixed_session(
         &self,
         config: &ConnectionConfig,

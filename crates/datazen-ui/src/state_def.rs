@@ -432,6 +432,7 @@ pub struct AppState {
     /// E2: the widget-bars generation — bumped by every bars request (a
     /// dashboards open, a widget save, a manual refresh).
     pub widget_bars_generation: u32,
+    pub(crate) native_legacy_report_runs: crate::views::dashboard::native_legacy_report::LegacyReportRuns,
     pub(crate) native_dashboard_selection: crate::views::dashboard::native_selected::Selection,
     /// E2: the loaded bars, per widget id — the bar chart's only read.
     /// Render never queries the widget's data live.
@@ -939,6 +940,7 @@ impl Default for AppState {
             structures: std::collections::BTreeMap::new(),
             connected_fk_actions: None,
             widget_bars_generation: 0,
+            native_legacy_report_runs: Default::default(),
             native_dashboard_selection: Default::default(),
             widget_bars: std::collections::BTreeMap::new(),
             export_format_index: 0,

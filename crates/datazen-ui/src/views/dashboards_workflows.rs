@@ -124,15 +124,16 @@ pub fn dashboards_page(
         .padding(16.0)
         .scroll(ScrollSpec { stick_bottom: false });
     for widget in &widgets {
-        list = list.child(report_tile(state, widget, theme, k, None, None));
+        list = list.child(report_tile(state, widget, theme, k, None, None, None));
     }
     page.child(list)
 }
 
 fn report_tile(
     state: &AppState, widget: &DashboardWidget, theme: tok::Theme, k: &rune_kit::Kit,
-    width: Option<f32>, delete: Option<El>,
+    width: Option<f32>, delete: Option<El>, report: Option<(Option<El>, El)>,
 ) -> El {
+    let (action, body) = report.unwrap_or_else(|| (None, bar_chart(state, widget.id, theme)));
     let tile = col()
         .key(format!("widget-{}", widget.id))
         .gap(4.0)
@@ -156,9 +157,10 @@ fn report_tile(
                     .font(type_::LABEL)
                     .color(theme.text),
                 )
+                .children(action)
                 .children(delete),
         )
-        .child(bar_chart(state, widget.id, theme));
+        .child(body);
     match width {
         Some(width) => tile.w(width).min_w(width).h(320.0),
         None => tile.w_full(),
@@ -186,18 +188,27 @@ fn native_report_grid(
         for index in from..(from + columns).min(count) {
             line = line.child(match widgets.get(index) {
                 Some(widget) => {
-                    let delete = readback.as_ref().and_then(|readback| {
-                        let mut matches = readback.widgets.iter().filter(|exact| {
+                    let exact = readback.as_ref().filter(|data| data.board.id == board.id).and_then(|data| {
+                        let mut matches = data.widgets.iter().filter(|exact| {
                             exact.source == (LegacyDefaultChart { native_id: widget.id })
                                 && exact.title == widget.title
                         });
                         let exact = matches.next()?;
-                        if matches.next().is_some() {
-                            return None;
-                        }
-                        native_delete::action(state, k, board, Some(exact))
+                        matches.next().is_none().then_some(exact)
                     });
-                    report_tile(state, widget, theme, k, Some(width), delete)
+                    let delete = exact.and_then(|exact| native_delete::action(state, k, board, Some(exact)));
+                    let report = state.desktop.supports_native_legacy_dashboard_report().then(|| {
+                        match exact {
+                            Some(exact) => {
+                                let (action, body) = super::dashboard::native_legacy_report::view(state, &board.id, exact, widget.id, k);
+                                (Some(action), body)
+                            }
+                            None => (None, text(t("dashboard.legacyReportUnavailable")).role("status")
+                                .key(format!("dashboard-legacy-run-{}-unavailable", widget.id))
+                                .wrap().color(k.c.text_muted)),
+                        }
+                    });
+                    report_tile(state, widget, theme, k, Some(width), delete, report)
                 },
                 None => add_report_tile(k, width),
             });
@@ -254,6 +265,9 @@ pub(super) fn report_toolbar(
 fn native_report_toolbar(
     state: &AppState, board: &datazen_ui_api::NativeDashboardBoard, count: usize, k: &rune_kit::Kit, dark: bool,
 ) -> El {
+    if state.desktop.supports_native_legacy_dashboard_report() {
+        return report_toolbar(state, board, count, k, dark);
+    }
     let mut refresh = Button::new(t("dashboard.refreshAll"))
         .variant(ButtonVariant::Ghost).control_size(ControlSize::Large).icon(&ICON_REFRESH);
     if count == 0 {
