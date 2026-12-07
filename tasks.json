@@ -65,6 +65,18 @@
     "passed": 43
   },
   "scopedEvidence": {
+    "linux-ba2dd2a-settings-ai-context-portal-injected": {
+      "exactTask": "SET.ai",
+      "statusScope": "linux_native_ai_context_opt_in_injected_only",
+      "publicHostCommit": "ba2dd2ad3c53a0efccc7fdc471fd3cb96dcb4c50",
+      "defaultHostCheckElapsed": "9m18s",
+      "lightMountTests": "2/2 (1440×900)",
+      "optInHostTests": "5/5",
+      "lightMountLogSHA256": "1327a9dcf8a03690dd1a68f92e9eede121c2e4512690da7e382cd443dd36fa45",
+      "optInHostLogSHA256": "fdf840578720d89ac17b28aa5957983bfc40404c585ce578d953fd0ec51e47e1",
+      "verification": "默认宿主 cargo check 通过；可选功能默认关闭。浅色挂载通过能力门控、仅显式点击发起、离页退休和结果后重试；宿主定向覆盖固定私有 context 目录、替换和非法文件拒绝、过期结果及响应映射。",
+      "scope": "仅合成注入和宿主定向证据；未调用真实桌面 Portal、未验证文件管理器实际打开、未实现自定义 Context 目录，模型调用及其他 AI 验收不在本次范围。"
+    },
     "mac-rune-shell-20261202": {
       "nativeCommit": "51f84a73f70a0ee757666f395cbc93f607e6ef4e",
       "nativeBinarySha256": "3524271d8c590a30e264da531618604dbe892b6e8aaa87323b990171312d16f3",
