@@ -4451,10 +4451,7 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
-    /// Save a widget through the host's dashboard use case (N13): a title
-    /// and its query text. An empty title is refused at the port. The
-    /// default answers the fixed error; the UI falls back to the memory
-    /// port.
+    /// Prepare a one-opening lease for the selected board and live SQL session.
     fn prepare_native_dashboard_sql_add(&mut self, _board_id: &str) -> Result<native_dashboard_sql_add::Prepared, native_dashboard_sql_add::Error> {
         Err(native_dashboard_sql_add::Error::Unsupported)
     }
@@ -4463,6 +4460,10 @@ pub trait DesktopAdapter {
     }
     fn release_native_dashboard_sql_add(&mut self, _lease: &native_dashboard_sql_add::LeaseId) {}
 
+    /// Save a widget through the host's dashboard use case (N13): a title
+    /// and its query text. An empty title is refused at the port. The
+    /// default answers the fixed error; the UI falls back to the memory
+    /// port.
     fn save_dashboard_widget(&mut self, _title: &str, _query: &str) -> Result<u64, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }

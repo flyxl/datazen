@@ -15158,6 +15158,42 @@ steps:
         assert!(encoded.contains("deliberately not executable!"));
     }
 
+    #[cfg(target_os="linux")]
+    #[test]
+    fn stock_sql_add_final_publish_failure_keeps_old_board_and_does_not_retry_hidden_recipe() {
+        use datazen_ui_api::native_dashboard_sql_add::{Error, Request};
+        let dir = tempfile::tempdir().unwrap();
+        let database=dir.path().join("synthetic.db");
+        create_sqlite_file(&database);
+        let settings=dir.path().join("connections.json");
+        save_connection(&settings,sqlite_config("synthetic",Some(database.to_string_lossy().into_owned())));
+        let mut adapter=LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&settings).unwrap()),dir.path());
+        let board=adapter.create_first_native_dashboard("Synthetic").unwrap();
+        adapter.begin_job(AdapterJob::OpenConnection { generation:1, id:"synthetic".into() });
+        poll_open(&mut adapter).unwrap();
+        let p=adapter.prepare_native_dashboard_sql_add(&board.id).unwrap();
+        let req=Request { lease:p.lease, board_id:p.board_id, connection_id:p.connection_id,
+            sql:"not executed".into(), title:None, view_mode:datazen_ui_api::dashboard_types::ViewMode::Table, chart_config:None };
+        let dashboard=dir.path().join("dashboards.json");
+        let before=std::fs::read(&dashboard).unwrap();
+        let workflow=dir.path().join("workflows.json");
+        let records_before=std::fs::read(&workflow).map(|b|serde_json::from_slice::<Vec<serde_json::Value>>(&b).unwrap()).unwrap_or_default();
+        // The board writer is busy after the domain has written the hidden recipe.
+        // Only the synthetic test takes the same local lock as the real board writer.
+        let gate=std::fs::OpenOptions::new().read(true).write(true).open(dir.path().join(".datazen-dashboard-writer-v1.lock")).unwrap();
+        gate.try_lock().unwrap();
+        assert_eq!(adapter.save_native_dashboard_sql_add(req.clone()),Err(Error::PersistFailed));
+        assert_eq!(std::fs::read(&dashboard).unwrap(),before);
+        let recipes=std::fs::read(&workflow).unwrap();
+        let records:Vec<serde_json::Value>=serde_json::from_slice(&recipes).unwrap();
+        assert_eq!(records.len(),records_before.len()+1);
+        assert!(records.last().unwrap()["id"].as_str().unwrap().starts_with("dash-wf-"));
+        drop(gate);
+        assert_eq!(adapter.save_native_dashboard_sql_add(req),Err(Error::Stale));
+        assert_eq!(std::fs::read(&workflow).unwrap(),recipes);
+        assert_eq!(std::fs::read(&dashboard).unwrap(),before);
+    }
+
     #[test]
     fn a_widget_survives_a_restart_and_its_bars_read_the_live_database() {
         let dir = temp_dir("widget-persist");
