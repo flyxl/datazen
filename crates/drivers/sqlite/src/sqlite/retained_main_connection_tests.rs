@@ -538,10 +538,12 @@ async fn retained_report_exact_literal_and_typed_rows() {
     assert!(capability.read(&other,&ReportSelect::Literal(literal.clone())).await.is_err());
     assert_eq!(capability.read(&handle,&ReportSelect::Literal(literal.clone())).await.unwrap(),vec![literal]);
     let query=|table:&str,label:&str,limit| ReportSelect::Columns{table:table.into(),label:label.into(),value:"amount".into(),limit};
-    wait_idle(&pool).await;
+    // The protected path uses try_acquire: a successful read must not
+    // report completion while this exact single checkout is still retiring.
+    assert_eq!(pool.num_idle(),1);
     assert_eq!(capability.read(&handle,&query("metrics","label",2)).await.unwrap(),vec![
         ReportRow{label:"alpha".into(),value:Integer(0)},ReportRow{label:"zeta".into(),value:Real(-1.25)}]);
-    wait_idle(&pool).await;
+    assert_eq!(pool.num_idle(),1);
     assert!(capability.read(&handle,&query("empty","label",1)).await.unwrap().is_empty());
     for refused in [query("bad","label",2),query("report","label",2),query("generated","label",2),
         query("metrics","missing",2),query("metrics","label",257)] {
