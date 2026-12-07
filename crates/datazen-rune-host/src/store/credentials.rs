@@ -118,7 +118,7 @@ impl FileConnectionRepository {
         })
     }
 
-    fn save_config_into(
+    pub(super) fn save_config_into(
         &self,
         state: &mut StoreFile,
         mut config: ConnectionConfig,

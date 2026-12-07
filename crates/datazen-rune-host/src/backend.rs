@@ -44,11 +44,12 @@ use datazen::shared::id::{
     ConfigRevision, ConnectionId, CredentialRevision, DbSessionId, IdempotencyKey, PolicyIsolationKey, SecretRef,
 };
 use datazen_driver_api::resource::ResultSink as _;
-use datazen_driver_api::{resource as dr, session as ds, ConnectionConfig, SslMode};
+use datazen_driver_api::{resource as dr, session as ds, ConnectionConfig};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 mod query_read_only_receipts;
+mod fresh_profile;
 pub(crate) mod profile_review;
 
 // ---------------------------------------------------------------------------
@@ -165,35 +166,10 @@ impl ProfileRepository for HostProfiles {
         if ctx.organization_id != crate::host_request_context().organization_id {
             return Err(PortError::NotFound("profile".into()));
         }
-        let config = ConnectionConfig {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: draft.name,
-            database_type: draft.driver_id,
-            database: draft.initial_namespace.database,
-            schema: draft.initial_namespace.schema,
-            host: None,
-            port: None,
-            username: None,
-            password: None,
-            ssl_mode: SslMode::default(),
-            connection_timeout: 30,
-            max_pool_size: 10,
-            ssh_tunnel: None,
-            tunnel_kind: None,
-            tunnel_id: None,
-            http_proxy_tunnel: None,
-            websocket_tunnel: None,
-            color_tag: None,
-            group: None,
-            last_connected_at: None,
-            server_version: None,
-            options: None,
-            read_only: false,
-            pinned: false,
-        };
+        let config = fresh_profile::config_from_draft(draft, uuid::Uuid::new_v4())?;
         let scope = ConnectionScope::new(ctx.organization_id.as_str());
         self.service
-            .save(&scope, config.clone())
+            .insert_new(&scope, config.clone())
             .await
             .map_err(|error| PortError::BackendUnavailable(error.to_string()))?;
         Ok(self.record(ctx, &config))

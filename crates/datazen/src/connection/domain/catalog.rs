@@ -76,6 +76,18 @@ pub trait ConnectionRepository: Send + Sync + 'static {
         config: ConnectionConfig,
     ) -> Result<(), ConnectionRepositoryError>;
 
+    /// Insert under a fresh identity. Implementations must check absence and
+    /// persist in the same store transaction. Never emulate with get + save.
+    async fn insert_new(
+        &self,
+        _scope: &ConnectionScope,
+        _config: ConnectionConfig,
+    ) -> Result<(), ConnectionRepositoryError> {
+        Err(ConnectionRepositoryError::BackendUnavailable(
+            "create-only connection storage is unavailable".into(),
+        ))
+    }
+
     /// Delete one connection config (never touches live sessions).
     async fn delete(
         &self,

@@ -173,6 +173,14 @@ impl ConnectionService {
         Ok(self.repository.get(scope, connection_id).await?)
     }
 
+    /// Insert a newly constructed configuration without looking up an
+    /// original profile, merging credentials, or falling back to an upsert.
+    pub async fn insert_new(
+        &self, scope: &ConnectionScope, config: ConnectionConfig,
+    ) -> Result<(), ConnectionError> {
+        Ok(self.repository.insert_new(scope, config).await?)
+    }
+
     /// Save with the form's credential-merge semantics.
     ///
     /// `clear_missing_credentials = true` writes the config verbatim (the user
