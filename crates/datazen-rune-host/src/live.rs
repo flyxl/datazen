@@ -10564,6 +10564,9 @@ mod tests {
             assert_ne!(id,sibling);
             let original=std::fs::read(&db).unwrap();
             let board=std::fs::read(dir.join("dashboards.json")).unwrap();
+            let board_info=adapter.native_dashboard_board().unwrap().unwrap();
+            let selected_widget=adapter.read_native_dashboard(&board_info.id).unwrap().unwrap().widgets
+                .into_iter().find(|w| w.source==datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart{native_id:id}).unwrap().id;
             let opt_in=adapter.supports_native_legacy_dashboard_report();
             assert_eq!(opt_in,cfg!(feature="native-legacy-dashboard-report"));
     
@@ -10577,6 +10580,25 @@ mod tests {
                 assert!(rt.find(&format!("{selected}-idle")).is_some());
                 assert!(rt.find(&format!("{other}-idle")).is_some());
                 assert!(rt.find(&format!("{selected}-output-rows")).is_none());
+                // A real selected card (two deliberately share a title) opens the
+                // title-only drawer. Cancel must not trigger Test/Run or write history.
+                let edit=format!("dashboard-widget-title-edit-{selected_widget}");
+                let history = || ["query-history.json","workflow-run-history.json","workflows.json"]
+                    .map(|name| match std::fs::read(dir.join(name)) {
+                        Ok(bytes) => Some(bytes),
+                        Err(e) if e.kind()==std::io::ErrorKind::NotFound => None,
+                        Err(e) => panic!("fixture read failed: {e}"),
+                    });
+                let history_before = history();
+                click(&mut rt,&edit);
+                wait(&mut rt,"dashboard-widget-title-input");
+                click(&mut rt,"dashboard-widget-title-cancel");
+                assert!(rt.find("dashboard-widget-title-input").is_none());
+                assert!(rt.find(&format!("{selected}-idle")).is_some());
+                assert!(rt.find(&format!("{other}-idle")).is_some());
+                assert_eq!(history(), history_before);
+                assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(),board);
+                assert_eq!(std::fs::read(&db).unwrap(),original);
                 click(&mut rt,&selected);
                 wait(&mut rt,&format!("{selected}-output-row-3-value"));
                 let els=rt.elements();
