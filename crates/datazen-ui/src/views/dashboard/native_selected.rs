@@ -625,11 +625,9 @@ pub(in crate::views) fn page(
         // padding, not the window width or sidebar width.
         const GRID: &str = "dashboard-exact-grid";
         const GAP: f32 = 12.0;
-        const MIN: f32 = 420.0;
-        let available = rune::memo::layout_with(GRID, |rect| rect[2])
-            .filter(|width| width.is_finite() && *width > 0.0)
-            .unwrap_or(MIN);
-        let columns = (((available + GAP) / (MIN + GAP)).floor() as usize).max(1);
+        let (columns, _) = crate::views::dashboards_workflows::dashboard_column_geometry(
+            rune::memo::layout_with(GRID, |rect| rect[2]),
+        );
         report = report.child(
             col().key(GRID).w_full().min_w(0.0).gap(GAP).equal_columns(columns)
                 .children(readback.widgets.iter().map(|widget| {

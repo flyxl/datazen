@@ -31,28 +31,31 @@ use crate::icons::{
 use crate::ui::palette;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
+/// Visual shell only: callers supply all actions and keep their own capability
+/// and ownership checks. In particular this helper never synthesizes controls.
+pub(in crate::views) fn card_header_shell(key: impl Into<String>, title: El) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .items_center()
+        .gap(HEADER_GAP)
+        .child(title.grow(1.0).min_w(0.0).truncate())
+}
+
 impl<'a, S: 'static> ChartWidgetTile<'a, S> {
     /// The tile's header strip (`flex shrink-0 items-center gap-1 border-b
     /// border-edge px-2 py-1.5`).
     pub(super) fn header(&self, k: &Kit, dark: bool) -> El {
-        let mut header = row()
-            .key("dashboard-tile-header")
-            .w_full()
-            .items_center()
-            .gap(HEADER_GAP)
-            .px(HEADER_PAD_X)
-            .py(HEADER_PAD_Y)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-            // React's `selectable` title: rune text is selectable by default.
-            .child(
-                text(self.widget.title.clone())
-                    .key("dashboard-tile-title")
-                    .grow(1.0) // React flex-1
-                    .min_w(0.0)
-                    .font(TextStyle::new(12.0, 500.0)) // text-xs font-medium
-                    .color(k.c.text_base)
-                    .truncate(),
-            );
+        let mut header = card_header_shell(
+            "dashboard-tile-header",
+            text(self.widget.title.clone())
+                .key("dashboard-tile-title")
+                .font(TextStyle::new(12.0, 500.0))
+                .color(k.c.text_base),
+        )
+        .px(HEADER_PAD_X)
+        .py(HEADER_PAD_Y)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
         if self.run.is_some_and(|run| run.alert_fired) {
             header = header.child(
                 icon(&ICON_ALERT_TRIANGLE, ICON_SIZE)
