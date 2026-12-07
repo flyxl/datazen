@@ -1892,6 +1892,11 @@ impl AppState {
                 target,
                 result,
             } => {
+                if crate::views::navigator::native_batch_export::single::receive_structure(
+                    self, generation, &target, &result,
+                ) {
+                    return;
+                }
                 if !self.bound_structure_is_current(&target) {
                     return;
                 }

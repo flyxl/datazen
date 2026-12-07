@@ -108,6 +108,8 @@ pub struct Spec {
     pub owner: Attachment,
     pub database: String,
     pub tables: Vec<Relation>,
+    /// Optional explicit projection for one table's data export.
+    pub columns: Option<Vec<String>>,
     pub mode: BatchExportMode,
     pub format: DataFormat,
     pub output: OutputMode,

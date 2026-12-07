@@ -224,6 +224,12 @@ fn resolve(session: &LiveSession, spec: &Spec) -> Option<Vec<ExportRelation>> {
     if !spec.owner.batch_export
         || navigator_objects::attachment(session).as_ref() != Some(&spec.owner)
         || spec.tables.is_empty()
+        || spec.columns.as_ref().is_some_and(|columns| {
+            spec.tables.len() != 1
+                || spec.mode != BatchExportMode::DataOnly
+                || columns.is_empty()
+                || columns.iter().collect::<HashSet<_>>().len() != columns.len()
+        })
     {
         return None;
     }
@@ -290,7 +296,7 @@ fn shared_request(spec: &Spec, relations: &[ExportRelation]) -> ExportTablesRequ
             .map(|(table, relation)| TableExportInput {
                 table_name: table.name.clone(),
                 schema: relation.physical_schema.clone(),
-                columns: Vec::new(),
+                columns: spec.columns.clone().unwrap_or_default(),
                 ddl: None,
                 primary_key: None,
                 source: Default::default(),

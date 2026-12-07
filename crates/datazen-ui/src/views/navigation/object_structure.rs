@@ -303,12 +303,23 @@ fn open_table_draft(state: &mut AppState, tx: &mut Tx, lease: &Rc<()>) {
 }
 
 fn batch_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
+    if let Target::Table(target) = &request.target {
+        if !batch::single::available(state, target) {
+            return None;
+        }
+        let lease = request.lease.clone();
+        return Some(Item::new(t("common.exportData")).icon(&crate::icons::ICON_DOWNLOAD).on_select_tx(move |state, tx| {
+            let Some(request) = consume(state, &lease).filter(|request| current(state, request))
+            else { return };
+            if let Target::Table(target) = request.target {
+                batch::single::open(state, target, request.opener, tx);
+            }
+        }));
+    }
     let scope = match &request.target {
         Target::Database(database) => BatchScope { database: database.clone(), schema: None, table: None },
         Target::Schema { database, schema } => BatchScope { database: database.clone(), schema: Some(schema.clone()), table: None },
-        Target::Table(target) => BatchScope {
-            database: target.database.clone(), schema: Some(target.schema.clone()), table: Some(target.table.clone()),
-        },
+        Target::Table(_) => return None,
     };
     if !batch::available(state, &scope) {
         return None;
