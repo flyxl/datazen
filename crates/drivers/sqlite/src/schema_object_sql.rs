@@ -37,7 +37,7 @@ impl SchemaObjectSql for SqliteSchemaObjectSql {
         if kind != ObjectKind::Trigger {
             return self.list_objects_sql(kind);
         }
-        let catalog = trigger_catalog(database);
+        let catalog = schema_catalog(database);
         Some(format!(
             "SELECT NULL AS schema, name, NULL AS target_schema, tbl_name AS target_name \
              FROM {catalog} WHERE type = 'trigger' ORDER BY name"
@@ -78,7 +78,7 @@ impl SchemaObjectSql for SqliteSchemaObjectSql {
             sql_string(name),
         )),
             ObjectKind::Trigger => {
-                let catalog = trigger_catalog(schema);
+                let catalog = schema_catalog(schema);
                 let name = sql_string(name);
                 let mut sql = format!(
                     "SELECT sql AS ddl FROM {catalog} WHERE type = 'trigger' AND name = {name}"
@@ -93,12 +93,18 @@ impl SchemaObjectSql for SqliteSchemaObjectSql {
         }
     }
 
+    fn view_definition_sql(&self, request: &ObjectDdlRequest<'_>) -> Option<String> {
+        let catalog = schema_catalog(request.schema);
+        let name = sql_string(request.name);
+        Some(format!("SELECT sql AS ddl FROM {catalog} WHERE type = 'view' AND name = {name}"))
+    }
+
     fn list_privileges_sql(&self) -> Option<String> {
         None
     }
 }
 
-fn trigger_catalog(database: Option<&str>) -> String {
+fn schema_catalog(database: Option<&str>) -> String {
     let database = SqliteDriver::effective_database(database.unwrap_or_default());
     format!("{}.sqlite_master", quote_ident("sqlite", database))
 }

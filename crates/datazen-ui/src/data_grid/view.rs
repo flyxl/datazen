@@ -513,7 +513,8 @@ fn status_banner(
         lines.push(("commit-loading-banner".into(), "Saving staged changes…".into()));
     }
     if let Some(reason) = grid.read_only_reason() {
-        lines.push(("grid-readonly".into(), format!("{}", t("query.gridReadOnly.tooltip").replace("{reason}", &reason))));
+        let reason = if state.selected_bound_view() { t("query.gridReadOnly.view") } else { reason };
+        lines.push(("grid-readonly".into(), t("query.gridReadOnly.tooltip").replace("{reason}", reason)));
     }
     if let Some(filter) = &state.filter {
         lines.push((
@@ -530,10 +531,12 @@ fn status_banner(
     }
     let mut col_el = col().key("grid-status-banner").w_full().gap(if compact { 2.0 } else { 4.0 });
     for (key, msg) in lines {
+        let wrap = key == "grid-readonly" && state.selected_bound_view();
         let mut label = text(msg.clone()).font(label_style()).color(muted);
-        let mut notice = row().key(key).w_full().h(24.0).px(8.0).center_y().radius(6.0).fill(well);
+        let mut notice = row().key(key).w_full().px(8.0).center_y().radius(6.0).fill(well);
+        notice = if wrap { notice.min_h(24.0).py(4.0) } else { notice.h(24.0) };
         if compact {
-            label = label.min_w(0.0).truncate();
+            label = if wrap { label.min_w(0.0).w_full().wrap() } else { label.min_w(0.0).truncate() };
             notice = notice.description(msg);
         }
         col_el = col_el.child(notice.child(label));

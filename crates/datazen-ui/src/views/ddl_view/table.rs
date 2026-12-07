@@ -27,13 +27,17 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
         .min_w(0.0)
         .grow(1.0)
         .min_h(0.0);
-    let result = match state.structures.get(title) {
-        Some(entry) if entry.loading => None,
-        Some(entry) => Some(entry.error.as_deref().map_or_else(
-            || entry.data.as_ref().ok_or_else(|| t("ddl.loadFailed")),
-            Err,
-        )),
-        None => Some(Err(t("ddl.loadFailed"))),
+    let result = if state.selected_bound_view() {
+        super::super::structure::bound_structure_result(state).map(|result| result.as_ref().map_err(String::as_str))
+    } else {
+        match state.structures.get(title) {
+            Some(entry) if entry.loading => None,
+            Some(entry) => Some(entry.error.as_deref().map_or_else(
+                || entry.data.as_ref().ok_or_else(|| t("ddl.loadFailed")),
+                Err,
+            )),
+            None => Some(Err(t("ddl.loadFailed"))),
+        }
     };
     let ddl = match result {
         None => {

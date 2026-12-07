@@ -13,8 +13,8 @@ pub enum TableView {
 }
 
 impl TableView {
-    pub(crate) fn supported_by_bound_table(self) -> bool {
-        matches!(self, Self::Data | Self::Columns)
+    pub(crate) fn supported_by_bound_table(self, is_view: bool) -> bool {
+        matches!(self, Self::Data | Self::Columns) || (is_view && self == Self::Ddl)
     }
 }
 

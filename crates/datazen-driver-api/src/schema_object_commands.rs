@@ -107,6 +107,7 @@ pub fn schema_object_command_definitions() -> Vec<DriverCommandDefinition> {
                     "name": { "type": "string", "description": "Object name" },
                     "schema": { "type": ["string", "null"], "description": "Schema name (optional)" },
                     "database": { "type": ["string", "null"], "description": "Database that owns the object (optional)" },
+                    "fullDefinition": { "type": "boolean", "description": "Request the complete definition when inspecting a view" },
                     "signature": { "type": ["string", "null"], "description": "Routine identity arguments (PostgreSQL overload disambiguation)" },
                     "targetSchema": { "type": ["string", "null"], "description": "Trigger target schema (optional)" },
                     "targetName": { "type": ["string", "null"], "description": "Trigger target relation (optional)" }
@@ -327,7 +328,9 @@ pub async fn execute_schema_object_command<D: DatabaseDriver + ?Sized>(
                 target_schema,
                 target_name,
             };
+            let full_view = parsed == ObjectKind::View && input["fullDefinition"].as_bool() == Some(true);
             let sql = match provider.as_ref() {
+                Some(provider) if full_view => provider.view_definition_sql(&ddl_request),
                 Some(provider) => provider.object_ddl_sql(&ddl_request),
                 None => None,
             };
@@ -339,7 +342,7 @@ pub async fn execute_schema_object_command<D: DatabaseDriver + ?Sized>(
             let result = query_in_target_database(driver, db_type, handle, &sql, database).await?;
             let ddl = extract_object_ddl_checked(&result)?;
             let view_metadata_sql = match provider.as_ref() {
-                Some(provider) if parsed == ObjectKind::View => {
+                Some(provider) if parsed == ObjectKind::View && !full_view => {
                     provider.view_metadata_sql(name, object_schema)
                 }
                 Some(_) => None,

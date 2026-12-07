@@ -57,12 +57,12 @@
   },
   "lightStatusCounts": {
     "partial": 27,
-    "unverified": 60,
+    "unverified": 59,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 45
+    "passed": 46
   },
   "scopedEvidence": {
     "linux-4388051-settings-ai-session-context-chooser": {
@@ -12353,6 +12353,24 @@
       "layout": "两组截图核对居中、警示图标、关闭、Cancel 和红色 Confirm，无裁切或重叠。面板同宽，原生面板高度相差 2 px。Rune 文案说明保留本地数据库、日志和密钥，以及重启生效。",
       "verification": "应用数据归档回归 3/3。选档取消、Cancel 和 Escape 不写入并回焦到 Databases；Tab/Enter 确认后下一次进程启动应用归档，保留数据库、日志和现有密钥；无效 ZIP 及密钥不匹配提示可复制的错误，配置未变。系统选档面板本身为独立验收范围。",
       "testLogSHA256": "97ac73980cecc2a5f981b055350e7afcae8391c45e93dc69b5bbcfaec4193d58"
+    },
+    "macos-db-view-sqlite-light-20261207": {
+      "exactTask": "DB.view",
+      "sourceBaseCommit": "954d239013eb55b1f2dbc78d4bbd2e0da816be73",
+      "sourceDiffSHA256": "fa95d5b3b2f182804f5641f15dfda7784960620632fba6268de54b2b1089aace",
+      "regressionSHA256": "de74b0c317f924afb1b4e177a7a79e656492daeb82e9bd4180e5daf38d8be901",
+      "nativeBinarySHA256": "57e05c22e629f0465b9d1407da885fba5d71de0794e2769524b1c6dbf1d08361",
+      "comparisonArchiveSHA256": "9f9e37d889c6b59afdd5859dade4a928d23b616d0c6233b5e92cbc82f5bb39b8",
+      "environment": "macOS 15.7.3 arm64，英文浅色 1×，700×560、960×640。正式 Rune 二进制离屏回放，真实隔离 SQLite。React 使用仓库 PanelContentRenderer 和同一视图夹具。",
+      "layout": "两种尺寸共六组截图，核对 Data、Structure、DDL 顺序、只读提示、结构六列与摘要、代码行号和复制按钮。窄窗结构表可横向滚动。通用网格工具栏仍有差异，由 DB.table-data 跟踪。",
+      "behavior": "独立 SQLite SELECT、PRAGMA 和 sqlite_schema 结果与 UI 一致。双击及 Enter 无法进入编辑，无提交和结构编辑入口，回放后 SQLite 数据与表定义一致。键盘进入 DDL 并复制。底表缺失时仍可读取 CREATE VIEW，Data/Structure 显示各自错误。",
+      "verification": "正式入口正常和异常两组回归通过；现有表 DDL 回归通过；SQLite schema-object 命令测试 6/6。端到端数据库范围为 SQLite。",
+      "testLogSHA256": {
+        "review-view-e2e": "43c044c14f799a3d8ec137ef8662c1db780d14b79e143b34cc91a76ee3a1cc65",
+        "review-error-e2e": "484c14e30e67062f21f27116b3ae6c1d288e1a0e5a64f92e5757e682380af136",
+        "review-table-ddl": "24ab8718984093a063e4ed88a853be30352f0ffe368f44a5d4cf3364ec94882c",
+        "sqlite-commands-workflow": "6ff18847b4d44e93f416a5a2f9cab75e10d12acc5d918e7afc9f416ff31d0eeb"
+      }
     }
   },
   "tasks": [
@@ -12721,10 +12739,13 @@
         "windows/connection/PanelContentRenderer.tsx"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "当前：公开 Native View 的 Data、Structure 已挂载；绑定 View 的 DDL 标签目前隐藏。底层已有类型化 DDL 能力，不等于该入口有完整 DDL UI。"
+      "evidence": [
+        "macos-db-view-sqlite-light-20261207"
+      ],
+      "notes": "从 Navigator 正式入口打开 SQLite 视图。Data、六列 Structure、完整 CREATE VIEW DDL 和只读保护通过浅色两尺寸实测。底表缺失时 Data 和 Structure 报错，仍可查看 DDL。通用数据网格工具栏由 DB.table-data 跟踪。",
+      "workStatus": "已完成"
     },
     {
       "id": "DB.create-table",

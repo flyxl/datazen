@@ -1822,6 +1822,14 @@ pub struct ColumnSpec {
     pub nullable: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StructureColumnDetail {
+    pub name: String,
+    pub default_value: Option<String>,
+    pub comment: Option<String>,
+    pub auto_increment: bool,
+}
+
 /// One table's structure, four reads in one answer (E1): the DDL, the
 /// columns, the indexes and the foreign keys. The job twin of the four
 /// synchronous catalog reads, fetched as one job so a remote driver costs
@@ -1831,9 +1839,12 @@ pub struct TableStructure {
     /// The driver's own DDL render; empty is the DDL view's empty state.
     pub ddl: String,
     pub columns: Vec<ColumnSpec>,
+    pub column_details: Vec<StructureColumnDetail>,
+    pub column_error: Option<String>,
     /// Exact declared identity from the driver; never infer from uniqueness.
     pub primary_keys: Vec<String>,
     pub indexes: Vec<IndexSpec>,
+    pub primary_index_names: Vec<String>,
     pub foreign_keys: Vec<ForeignKeySpec>,
 }
 

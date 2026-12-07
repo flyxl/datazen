@@ -95,7 +95,7 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
         er_view(state, database, schema, theme, dark)
     } else if query_selected(state) {
         query_workspace(state, theme, dark, layer)
-    } else if let Some(error) = state.table_read_error.as_ref().filter(|_| table_selected) {
+    } else if let Some(error) = state.table_read_error.as_ref().filter(|_| table_selected && !state.selected_bound_view()) {
         col().key("table-read-error").w_full().padding(16.0).gap(8.0).child(
             text(error.clone())
                 .font(type_::LABEL)
@@ -225,14 +225,22 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .unwrap_or_default();
     let bound = state.selected_bound_table().is_some();
     let body = match state.table_view {
+        TableView::Columns if state.selected_bound_view() => super::structure_view::bound_view(state, &title, dark),
         TableView::Columns if bound => super::bound_columns_view(state, theme),
+        TableView::Data if state.selected_bound_view() && state.table_read_error.is_some() => {
+            let error = state.table_read_error.as_deref().unwrap_or_default();
+            col().key("table-read-error").w_full().grow(1.0).center().padding(16.0).child(
+                crate::ui::copyable::CopyableError::new("view-data-error", error)
+                    .build::<AppState>(crate::ui::kit::kit(dark)),
+            )
+        }
         TableView::Data => {
             // React's DataTable scroll area inherits the parent bg-surface.
             // Give this table canvas that role without changing the status
             // wells, cells, or any query/result-preview surface.
-            let live_sqlite = live_sqlite_table_page(state);
+            let table_chrome = live_sqlite_table_page(state) || state.selected_bound_view();
             crate::data_grid::filter_sql::mount(state, dark, layer);
-            let viewport = if live_sqlite {
+            let viewport = if table_chrome {
                 crate::ui::theme::colors(dark).surface
             } else {
                 theme.control_off
@@ -244,7 +252,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 theme.control_off,
                 viewport,
                 dark,
-                live_sqlite,
+                table_chrome,
                 if bound {
                     None
                 } else {
@@ -259,7 +267,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         TableView::ForeignKeys => foreign_keys_view(state, &title, theme),
     };
     let workspace = col().key("table-workspace").w_full();
-    let workspace = if matches!(state.table_view, TableView::Data | TableView::Ddl) {
+    let workspace = if matches!(state.table_view, TableView::Data | TableView::Ddl) || state.selected_bound_view() {
         // Let the grid and DDL code each scroll within the remaining height.
         workspace.grow(1.0).min_h(0.0)
     } else {
@@ -289,8 +297,9 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     let selected = state.tabs.selected().map(|tab| tab.id);
     let bound = state.selected_bound_table();
+    let is_view = state.selected_bound_view();
     for (key, label, view) in tabs {
-        if bound.is_some() && !view.supported_by_bound_table() {
+        if bound.is_some() && !view.supported_by_bound_table(is_view) {
             continue;
         }
         let mounted_owner = bound.cloned();
@@ -324,7 +333,7 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
                     .a11y_hidden(),
             )
             .on_press_tx(activate.clone());
-        if view == TableView::Ddl {
+        if view == TableView::Ddl || is_view {
             tab = crate::ui::dialog::focused_enter(tab, key.to_owned(), activate);
         }
         if active {
@@ -340,6 +349,19 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
             tab = tab.hover(k.c.surface_raised);
         }
         strip = strip.child(tab);
+    }
+    if let Some(target) = bound.filter(|_| is_view) {
+        let name = state.desktop_connections.as_deref().unwrap_or_default().iter()
+            .find(|profile| profile.id == target.connection)
+            .map_or(target.connection.as_str(), |profile| profile.name.as_str());
+        let context_path = super::panel_content_renderer::format_context_path(
+            name, Some(&target.database), Some(&target.schema),
+        );
+        strip = strip.child(row().grow(1.0)).child(
+            row().h(36.0).shrink().px(16.0).center_y().child(
+                text(context_path).key("panel-context-path").truncate().font(k.ty.text_xsmall).color(k.c.text_faint),
+            ),
+        );
     }
     strip
 }

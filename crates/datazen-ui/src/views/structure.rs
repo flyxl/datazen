@@ -566,7 +566,7 @@ fn read_only_column_rows(columns: &[datazen_ui_api::ColumnSpec], theme: tok::The
     list
 }
 
-fn bound_structure_result(state: &AppState) -> Option<&Result<datazen_ui_api::TableStructure, String>> {
+pub(super) fn bound_structure_result(state: &AppState) -> Option<&Result<datazen_ui_api::TableStructure, String>> {
     state.bound_structure.as_ref().and_then(|(_, owner, result)|
         (state.selected_bound_table() == Some(owner)).then_some(result.as_ref()).flatten()
     )

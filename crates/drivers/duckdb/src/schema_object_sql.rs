@@ -11,6 +11,13 @@ use datazen_driver_api::schema_objects::{quote_ident, sql_string, ObjectKind};
 pub struct DuckDbSchemaObjectSql;
 
 impl SchemaObjectSql for DuckDbSchemaObjectSql {
+    fn view_definition_sql(&self, request: &ObjectDdlRequest<'_>) -> Option<String> {
+        Some(format!(
+            "SELECT sql AS ddl FROM duckdb_views() WHERE database_name = current_database() \
+             AND schema_name = {} AND view_name = {}",
+            sql_string(request.schema.unwrap_or("main")), sql_string(request.name),
+        ))
+    }
     fn list_objects_sql(&self, kind: ObjectKind) -> Option<String> {
         match kind {
             ObjectKind::Trigger => Some(
