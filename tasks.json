@@ -12254,6 +12254,15 @@
       "verification": "只收集同一冻结插桩应用的正式通过进程。覆盖查询预览、写回和执行、JOIN、布尔与类型化筛选、隔离和元数据恢复、分组聚合、排序、DISTINCT 及预览隐藏后重开。LLVM 完整映射所有链接的私有生产文件，包含零命中，按源行去重。",
       "scope": "Editor Pro Native 私有生产源代码的 E2E 行覆盖率门槛，跨平台和完整 React 功能替换各自验收。"
     },
+    "dashboard-legacy-retained-report-edd8241": {
+      "exactTask": "DASH.widget",
+      "publicHostCommit": "edd82414bb38895db5d2176e03fe4ecbfb790460",
+      "testedTree": "99f1dd46c1b9380f8693f6a2e65da3dd5709b76e",
+      "testLogSHA256": "e7c1931be6c8250b86a5de81e0c5d278246a8c675edc46135ca47027bd32d677",
+      "statistics": "Cloud Linux 宿主定向 3/3；其中真实适配器用例在 5 个新隔离环境各重跑一次，5/5。",
+      "verification": "用真实只读合成 SQLite 验证已选卡片返回准确行，拒绝重复请求和同路径替换物理文件，拒绝同 ID 的外部配置替换，不改数据库字节或历史。宿主绑定实际打开的配置版本与驱动提供的不透明来源；仅对已打开连接池成员短暂重试，不新建连接。",
+      "scope": "两个显式启用的 Cargo 功能；新入口默认关闭。未验证实际桌面或 React UI，不代表整个 Dashboard 或 Widget 通过。"
+    },
     "dashboard-basic-db-save-fa073a9": {
       "exactTask": "DASH.widget",
       "publicHostCommit": "fa073a9207e936e2dbb1dd8515086cd27be00337",
@@ -13103,7 +13112,8 @@
       "dark": "after_light",
       "evidence": [
         "pilot-p2-e109d294-workflow-dashboard-published",
-        "dashboard-basic-db-save-fa073a9"
+        "dashboard-basic-db-save-fa073a9",
+        "dashboard-legacy-retained-report-edd8241"
       ],
       "notes": " [开发进度，非验收] 8e19362：已保存 Workflow 结果表限制卡片高度，独立双向滚动并保持表头；未运行对应回归。",
       "workstream": {
