@@ -15041,7 +15041,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Confirmation is a dialog; named-view menu/panel itself excluded"
+      "notes": "Confirmation is a dialog; named-view menu/panel itself excluded",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "saved-view-confirmations-light",
+          "scope": "从正式 Saved Views 入口对照 React，复用现有确认框，验收浅色宽窗与窄窗的覆盖、取消和键盘回焦。"
+        }
+      }
     },
     {
       "id": "R49",
@@ -15060,7 +15067,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted confirmation"
+      "notes": "Mounted confirmation",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "saved-view-confirmations-light",
+          "scope": "从正式 Saved Views 入口对照 React，复用现有确认框，验收浅色宽窗与窄窗的删除、取消和键盘回焦。"
+        }
+      }
     },
     {
       "id": "R50",
