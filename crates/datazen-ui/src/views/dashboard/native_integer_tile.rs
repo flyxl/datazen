@@ -22,7 +22,9 @@ impl IntegerState {
         let epoch=self.drawer.index_epoch.saturating_add(1); *self = Self::default(); self.drawer.index_epoch=epoch; }
 }
 fn target(board:&str,w:&Widget)->Target { Target{ board:board.into(),widget:w.id.clone(),workflow:w.workflow_id.clone() } }
-fn vm(w:&Widget)->ChartWidgetVm { ChartWidgetVm {id:w.id.clone(),title:w.title.clone(),view_mode:TileViewMode::Table,chart_config:None,enabled:true} }
+fn is_chart(w: &Widget) -> bool { w.source == Source::IdleSqlChart }
+fn stock(w: &Widget) -> bool { matches!(w.source, Source::IdleSqlTable | Source::IdleSqlChart) }
+fn vm(w:&Widget)->ChartWidgetVm { ChartWidgetVm {id:w.id.clone(),title:w.title.clone(),view_mode:if is_chart(w) { TileViewMode::Chart } else { TileViewMode::Table },chart_config:None,enabled:true} }
 // A display projection only. Never infer schema, chart configuration or SQL
 // from retained values. Convert once per accepted reply (not per frame).
 pub(super) struct DisplayTable {
@@ -65,7 +67,7 @@ impl AppState {
         if board.board.id!=target.board {return None}
         let mut rows=board.widgets.into_iter().filter(|w|w.id==target.widget);
         let w=rows.next()?;
-        (rows.next().is_none() && w.captured_run_id.is_none() && w.source==Source::IdleSqlTable && w.workflow_id==target.workflow).then_some(w)
+        (rows.next().is_none() && w.captured_run_id.is_none() && stock(&w) && w.workflow_id==target.workflow).then_some(w)
     }
     fn integer_begin(&mut self,target:&Target,action:Action) {
         let Some(w)=self.integer_owner(target) else {return};
@@ -152,7 +154,7 @@ impl AppState {
         tx.wake_after(std::time::Duration::from_millis(40));true
     }
 }
-pub(super) fn body(state:&AppState,board:&str,w:&Widget,k:&Kit)->El {
+pub(super) fn body(state:&AppState,board:&str,w:&Widget,dark:bool,k:&Kit)->El {
     let target=target(board,w);
     let ui=&state.native_dashboard_selection.integer;
     let mut body=col().w_full().min_w(0.0).gap(4.0);
@@ -170,7 +172,9 @@ pub(super) fn body(state:&AppState,board:&str,w:&Widget,k:&Kit)->El {
             if ui.failed {return body.child(text(t("dashboard.nativeCatalogError")).color(k.c.danger.fg))}
             if let Some(data)=&ui.latest {
                 if !ui.lease.as_ref().is_some_and(|l|state.desktop.native_dashboard_integer_table_display_current(&target,l)){return body.child(text(t("dashboard.legacyReportSourceChanged")).color(k.c.danger.fg))}
-                return body.child(super::native_selected::integer_table(data,k))}
+                let config = ui.lease.as_ref().and_then(|lease| state.desktop.native_dashboard_integer_chart_config(&target, lease));
+                return body.child(if is_chart(w) { chart(data, config.as_ref(), dark) }
+                    else { super::native_selected::integer_table(data,k) })}
         }
     }
     body.child(text(t("dashboard.nativeWorkflowNotRun")).key("dashboard-stock-table-not-run").color(k.c.text_muted))
@@ -178,7 +182,7 @@ pub(super) fn body(state:&AppState,board:&str,w:&Widget,k:&Kit)->El {
 pub(super) fn overlay(state:&AppState,board:&str,widgets:&[Widget],dark:bool,layer:&mut Vec<El>) {
     let ui=&state.native_dashboard_selection.integer;
     let Some(owner)=ui.owner.as_ref().filter(|o|o.board==board && ui.drawer.open) else{return};
-    let Some(w)=widgets.iter().find(|w|w.source==Source::IdleSqlTable && target(board,w)==*owner) else{return};
+    let Some(w)=widgets.iter().find(|w|stock(w) && target(board,w)==*owner) else{return};
     let widget=vm(w);
     let key=owner.clone();let pick=key.clone();let epoch=ui.drawer.index_epoch;
     let proof=ui.lease.as_ref().is_some_and(|l|state.desktop.native_dashboard_integer_table_display_current(owner,l));
@@ -197,8 +201,55 @@ pub(super) fn overlay(state:&AppState,board:&str,widgets:&[Widget],dark:bool,lay
         });
     let render;
     if let Some(data)=ui.detail.as_ref().filter(|_|proof){
-        render=move |k:&Kit|super::native_selected::integer_table(data,k);
+        let config = ui.lease.as_ref().and_then(|lease| state.desktop.native_dashboard_integer_chart_config(owner, lease));
+        let valid = config.is_some();
+        let mode = ui.drawer.view_mode;
+        render=move |k:&Kit| {
+            if is_chart(w) && mode == TileViewMode::Chart { chart(data, config.as_ref(), dark) }
+            else { super::native_selected::integer_table(data,k) }
+        };
         drawer=drawer.typed_table(&render);
+        if is_chart(w) && valid {
+            let owner = owner.clone();
+            drawer = drawer.with_typed_view_toggle().on_view_mode_change(move |s: &mut AppState, mode| {
+                let ui = &mut s.native_dashboard_selection.integer;
+                if ui.owner.as_ref() == Some(&owner) && ui.drawer.index_epoch == epoch {
+                    ui.drawer.set_view_mode(mode);
+                }
+            });
+        }
     }
     drawer.build(dark,layer);
+}
+
+fn chart(data: &DisplayTable, config: Option<&datazen_ui_api::ChartConfig>, dark: bool) -> El {
+    use crate::components::chart::{
+        chart_empty_state::{ChartEmptyReason, ChartEmptyState},
+        chart_view::{ColumnInfo, StatementCell, StatementResult, MAX_CHART_ROWS},
+    };
+    use serde_json::Value;
+    let empty = |reason| col().key("dashboard-stock-scalar-chart").w_full().h(270.0)
+        .child(ChartEmptyState::new(reason).build(dark));
+    let Some(config) = config else { return empty(ChartEmptyReason::NoConfig) };
+    let unique = |name: &str| data.columns.iter().filter(|column| column.as_str() == name).count() == 1;
+    if !config.x_axis.as_ref().is_some_and(|x| unique(x))
+        || config.y_axes.is_empty() || !config.y_axes.iter().all(|y| unique(y))
+        || config.group_by.as_ref().is_some_and(|g| !unique(g)) {
+        return empty(ChartEmptyReason::NoConfig);
+    }
+    if data.rows.is_empty() { return empty(ChartEmptyReason::NoData); }
+    // Only the chart projection uses the shared floating-point renderer.
+    // The exact original integer and Unicode cells remain in the table.
+    let result = StatementResult {
+        columns: data.columns.iter().map(|name| ColumnInfo {
+            name: name.clone(), data_type: String::new()
+        }).collect(),
+        rows: data.rows.iter().take(MAX_CHART_ROWS).map(|row| row.iter().map(|cell| match cell {
+            Value::Null => StatementCell::Null,
+            Value::String(s) => StatementCell::Text(s.clone()),
+            Value::Number(n) => n.as_f64().map_or(StatementCell::Null, StatementCell::Number),
+            _ => StatementCell::NonScalar,
+        }).collect()).collect(),
+    };
+    super::query_result_chart::mount_stock_scalar(&result, config, dark)
 }

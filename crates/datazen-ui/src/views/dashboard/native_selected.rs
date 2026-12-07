@@ -940,10 +940,10 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
                         "dashboard.pendingQuerySourceRequired", false).align(rune::Align::Center)));
             }
         }
-        NativeDashboardWidgetSource::IdleSqlTable => {
+        NativeDashboardWidgetSource::IdleSqlTable | NativeDashboardWidgetSource::IdleSqlChart => {
             // The stock Save path supplies only a recipe, never a run or
             // artifact lease. Do not offer execution or an empty result grid.
-            tile = tile.child(super::native_integer_tile::body(state, board, widget, k));
+            tile = tile.child(super::native_integer_tile::body(state, board, widget, dark, k));
         }
         NativeDashboardWidgetSource::MissingWorkflow => {
             tile = tile.child(notice(k, "dashboard-exact-workflow-missing", "dashboard.nativeWorkflowMissing", true));
