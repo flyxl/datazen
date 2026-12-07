@@ -6195,13 +6195,16 @@ impl DesktopAdapter for LiveAdapter {
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
     fn begin_native_dashboard_integer_table(&mut self, target: &workflow_widget_ui::Target,
         action: datazen_ui_api::native_dashboard_integer_table::Action) -> bool {
-        self.integer_table_reply.2 = None;
+        let previous=self.integer_table_reply.2.take();
         if self.integer_table_reply.0 || !self.supports_native_dashboard_integer_table(target) { return false; }
         let request = datazen_ui_api::native_legacy_dashboard_report::RunRequest {
             board_id: target.board.clone(), widget_id: target.widget.clone(), workflow_id: target.workflow.clone(),
             generation: 1, // one non-cloneable job per explicit action; never reused
         };
         let Ok(job) = legacy_dashboard_report::prepare_integer_table(self, request) else { return false; };
+        if let datazen_ui_api::native_dashboard_integer_table::Action::Detail(id)=&action {
+            if !previous.as_ref().is_some_and(|g|g.admits_detail(target,id,&job,self)) {return false;}
+        }
         let packet = legacy_dashboard_report::stock::Packet { target: target.clone(), action, job };
         if !self.jobs.lock().is_ok_and(|queue| queue.send(HostJob::RunNativeIntegerTable(packet)).is_ok()) {
             return false;

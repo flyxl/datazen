@@ -291,7 +291,10 @@ pub(super) mod stock {
         pub(in crate::live) fn finish(self, adapter: &LiveAdapter) -> (Target, Action, Outcome, Option<DisplayGuard>) {
             let Packet {target, action, job} = self.packet;
             let guard = self.proof.map(|(reader,source,profile)| DisplayGuard {
-                target:target.clone(), job, reader, source, profile, revoked:std::sync::atomic::AtomicBool::new(false),
+                target:target.clone(), detail_ids:match &self.outcome {
+                    Outcome::Published(id)=>vec![id.clone()], Outcome::History(runs)=>runs.iter().map(|r|r.execution.clone()).collect(),
+                    _=>vec![],
+                }, job, reader, source, profile, revoked:std::sync::atomic::AtomicBool::new(false),
                 lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease::from_host_nonce(*uuid::Uuid::new_v4().as_bytes()),
             }).filter(|g|g.current(adapter));
             let outcome=if guard.is_some() {self.outcome} else {Outcome::Unavailable};
@@ -301,10 +304,16 @@ pub(super) mod stock {
     pub(in crate::live) struct DisplayGuard {
         pub(in crate::live) target:Target,
         pub(in crate::live) lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease,
+        detail_ids:Vec<String>,
         job:IntegerTableJob, reader:Box<dyn RetainedReportRead>, source:[u8;32], profile:[u8;32],
         revoked:std::sync::atomic::AtomicBool,
     }
     impl DisplayGuard {
+        pub(in crate::live) fn admits_detail(&self,target:&Target,id:&str,job:&IntegerTableJob,adapter:&LiveAdapter)->bool {
+            self.target==*target && self.detail_ids.iter().any(|previous| previous==id)
+                && self.job.observed==job.observed && self.job.owner==job.owner
+                && Arc::ptr_eq(&self.job.source,&job.source) && self.current(adapter)
+        }
         pub(in crate::live) fn current(&self, adapter:&LiveAdapter)->bool {
             use std::sync::atomic::Ordering::SeqCst;
             if self.revoked.load(SeqCst) {return false;}
