@@ -42,4 +42,13 @@ fn explicit_inventory_distinguishes_empty_error_rows_and_cancel() {
     rt.state.set_settings_section("ai");rt.frame(0.05);rt.frame(0.05);
     assert!(rt.find("ai-skills-preview-row-0").is_none());
     assert_eq!(calls.get(),3);
+
+    let (x,y)=rt.find("ai-skills-choose-folder").unwrap();
+    rt.pointer_down(x,y);rt.frame(0.02);rt.pointer_up(x,y);rt.frame(0.02);
+    rt.state.set_settings_section("general");rt.frame(0.05);
+    rt.state.set_settings_section("ai");rt.frame(0.05);
+    rt.resolve_file_dialog(Some(PathBuf::from("/fixture/rows"))).unwrap();
+    rt.frame(0.05);
+    assert_eq!(calls.get(),3);
+    assert!(rt.find("ai-skills-preview-row-0").is_none());
 }

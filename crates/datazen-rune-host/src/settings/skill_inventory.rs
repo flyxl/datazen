@@ -57,10 +57,11 @@ pub(crate) fn begin(path: std::path::PathBuf) -> Option<std::sync::mpsc::Receive
     let slot = Slot;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     std::thread::Builder::new().name("skill-inventory".into()).spawn(move || {
-        let _slot = slot;
+        let slot = slot;
         let found = crate::native_ai_context_selected_dir::open_exact(&path)
             .ok_or(()).and_then(|root| read(root.as_fd(), &HashSet::new()).map_err(|_| ()))
             .map(|rows| rows.into_iter().map(|row| row.name).collect());
+        drop(slot);
         let _ = tx.send(found);
     }).ok()?;
     Some(rx)
@@ -83,5 +84,25 @@ mod tests {
         let dir = File::open(root).unwrap();
         assert_eq!(read(dir.as_fd(), &HashSet::from(["custom:one".into()])),
                    Ok(vec![SkillRow{name:"example".into(),selected:true}]));
+    }
+
+    #[cfg(feature = "native-settings-skill-inventory")]
+    #[test]
+    fn worker_returns_names_empty_or_denial_without_persisting_anything() {
+        use std::{os::unix::fs::DirBuilderExt, time::Duration};
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().canonicalize().unwrap().join("approved");
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let lookup = |path| begin(path).unwrap().recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(lookup(root.clone()), Ok(vec![]));
+        fs::create_dir(root.join("sample")).unwrap();
+        let manifest = root.join("sample/SKILL.md");
+        let original = b"---\nname: example\n---\nsynthetic body";
+        fs::write(&manifest, original).unwrap();
+        assert_eq!(lookup(root.clone()), Ok(vec!["example".to_string()]));
+        assert_eq!(lookup(root.join("missing")), Err(()));
+        assert_eq!(fs::read(manifest).unwrap(), original);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(fixture.path()).unwrap().count(), 1);
     }
 }
