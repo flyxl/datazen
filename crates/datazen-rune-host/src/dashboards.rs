@@ -17,6 +17,7 @@ pub(crate) use connection_impact::persistent_workflow_and_dashboard_impact;
 mod writer_gate;
 mod native_delete;
 pub(crate) mod native_widget_edit;
+pub(crate) mod stock_sql_add;
 mod native_query;
 pub(crate) mod pending_query_report;
 mod workflow_widget_lifetime;
@@ -1154,11 +1155,17 @@ pub(crate) struct HostWidgets {
     registry: Arc<WorkflowRegistry>,
     store: Arc<FileDashboardStore>,
     report_database: Option<String>,
+    stock_add: Option<stock_sql_add::BoardLease>,
 }
 
 impl HostWidgets {
     pub fn new(registry: Arc<WorkflowRegistry>, store: Arc<FileDashboardStore>) -> Self {
-        Self { registry, store, report_database: None }
+        Self { registry, store, report_database: None, stock_add: None }
+    }
+
+    pub(crate) fn with_stock_add(mut self, lease: stock_sql_add::BoardLease) -> Self {
+        self.stock_add = Some(lease);
+        self
     }
 
     pub(crate) fn with_report_database(mut self, database: Option<String>) -> Self {
@@ -1170,6 +1177,10 @@ impl HostWidgets {
 #[async_trait]
 impl WidgetCreationHost for HostWidgets {
     fn dashboard(&self, scope: &OrganizationScope, id: &str) -> Result<Dashboard, String> {
+        if let Some(lease) = self.stock_add.as_ref() {
+            if *scope != host_scope() || id != DEFAULT_DASHBOARD_ID { return Err("wrong report owner".into()); }
+            return self.store.stock_add_board(lease);
+        }
         match dashboard_rules::get_dashboard(scope, self.store.as_ref(), id) {
             Ok(dashboard) => Ok(dashboard),
             Err(DashboardRepositoryError::NotFound(_)) => {
@@ -1189,6 +1200,10 @@ impl WidgetCreationHost for HostWidgets {
         scope: &OrganizationScope,
         dashboard: Dashboard,
     ) -> Result<(), String> {
+        if let Some(lease) = self.stock_add.as_ref() {
+            if *scope != host_scope() { return Err("wrong report owner".into()); }
+            return self.store.stock_add_append(lease, &dashboard);
+        }
         dashboard_rules::save_dashboard(scope, self.store.as_ref(), dashboard)
             .map_err(|error| error.to_string())
     }
