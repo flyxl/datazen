@@ -765,3 +765,74 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), corrupt);
     }
 }
+
+/// Count retained Native historical rows by stored owner, not by resolving a
+/// live connection. Never return the archived SQL, errors, or row contents.
+#[cfg(target_os = "linux")]
+pub(crate) fn collect_connection_impact(
+    data_dir: &Path,
+    connection_id: &str,
+    impact: &mut datazen::connection::impact::ConnectionImpact,
+) {
+    use datazen::connection::impact::{ReferenceCoverage, ReferenceKind, ReferencePoint};
+    use std::{io::Read, os::unix::fs::OpenOptionsExt};
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct QueryOwner { connection_id: String }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct MigrationOwner {
+        source_connection_id: Option<String>,
+        target_connection_id: Option<String>,
+    }
+
+    fn bounded_rows<T: serde::de::DeserializeOwned>(path: &Path) -> Option<Vec<T>> {
+        const MAX_BYTES: u64 = 16 * 1024 * 1024;
+        let file = match std::fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
+                Ok(file) => file,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+                Err(_) => return None,
+            };
+        if !file.metadata().ok()?.is_file() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return None;
+        }
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    let query = bounded_rows::<QueryOwner>(&data_dir.join("query-history.json"))
+        .map(|rows| rows.into_iter().filter(|r| r.connection_id == connection_id).count());
+    let migrations = bounded_rows::<MigrationOwner>(&data_dir.join("migration-runs.json"))
+        .map(|rows| rows.into_iter().filter(|r|
+            r.source_connection_id.as_deref() == Some(connection_id) ||
+            r.target_connection_id.as_deref() == Some(connection_id)).count());
+    if !connection_id.is_empty() {
+        for (id, label, count) in [
+            ("queryHistory", "Query history", query),
+            ("migrationHistory", "Migration history", migrations),
+        ] {
+            if let Some(count) = count.filter(|count| *count > 0) {
+                impact.references.push(ReferencePoint {
+                    kind: ReferenceKind::History,
+                    id: id.into(), parent_id: None,
+                    label: format!("{label} ({count})"),
+                    role: "historicalOwner".into(),
+                });
+            }
+        }
+    }
+    impact.coverage.insert(ReferenceKind::History,
+        if query.is_some() && migrations.is_some() && !connection_id.is_empty() {
+            ReferenceCoverage::Inspected
+        } else {
+            ReferenceCoverage::Unavailable
+        });
+    impact.sort_and_dedup();
+}

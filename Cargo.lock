@@ -2755,6 +2755,7 @@ dependencies = [
  "futures-executor",
  "futures-util",
  "keyring",
+ "libc",
  "rand 0.8.7",
  "resvg",
  "rmcp",

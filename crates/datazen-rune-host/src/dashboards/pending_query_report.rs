@@ -41,6 +41,7 @@ pub(super) struct Recipe {
     presentation:Option<SavedPresentation>,
 }
 impl Recipe {
+    pub(super) fn connection_id(&self) -> &str { &self.connection }
     pub(super) fn structurally_valid(&self)->bool {
         self.version==1 && uuid_v4_string(&self.recipe_id) && uuid_v4_string(&self.revision) && uuid_v4_string(&self.widget_id)
             && !self.connection.is_empty() && self.connection.len()<=256
