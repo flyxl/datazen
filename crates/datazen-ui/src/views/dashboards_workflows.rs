@@ -378,6 +378,47 @@ fn first_board_view(state: &AppState, k: &rune_kit::Kit) -> El {
     hero
 }
 
+// The existing WidgetBars delivery carries a String. At this one compatibility
+// edge identify only the complete, fixed host messages; never infer a
+// connection failure from a database's own error text or translate its payload.
+fn legacy_basic_report_error(error: &str) -> &str {
+    let key = match error {
+        "This report has no saved SQL connection. Choose a connection and save the report again." => "dashboard.legacyBasicUnbound",
+        "Open the report's saved SQL connection before running it." => "dashboard.legacyBasicWrongConnection",
+        "Select the report's saved SQL database before running it." => "dashboard.legacyBasicWrongDatabase",
+        "The SQL connection changed before the widget could run." => "dashboard.legacyBasicConnectionChanged",
+        "The dashboard report identity is ambiguous." => "dashboard.legacyBasicAmbiguous",
+        _ => return error,
+    };
+    t(key)
+}
+
+#[cfg(test)]
+mod legacy_basic_locale_tests {
+    use super::legacy_basic_report_error;
+    use crate::i18n::with_language;
+    use datazen_ui_api::BuiltinLanguage;
+
+    #[test]
+    fn only_exact_legacy_host_messages_get_localized() {
+        let cases = [
+            ("This report has no saved SQL connection. Choose a connection and save the report again.", "此报表没有保存 SQL 连接。请打开所需连接，然后保存一份新报表。"),
+            ("Open the report's saved SQL connection before running it.", "请先打开此报表保存的 SQL 连接，再运行报表。"),
+            ("Select the report's saved SQL database before running it.", "请先选择此报表保存的 SQL 数据库，再运行报表。"),
+            ("The SQL connection changed before the widget could run.", "报表运行前，SQL 连接已切换。请重新打开此报表的连接后再试。"),
+            ("The dashboard report identity is ambiguous.", "无法唯一确认此看板报表。"),
+        ];
+        with_language(BuiltinLanguage::English, || {
+            for (wire, _) in cases { let en = if wire == cases[0].0 { "This report has no saved SQL connection. Open the intended connection and save a new report." } else { wire }; assert_eq!(legacy_basic_report_error(wire), en); }
+        });
+        with_language(BuiltinLanguage::SimplifiedChinese, || {
+            for (en, zh) in cases { assert_eq!(legacy_basic_report_error(en), zh); }
+            let raw = "SQL driver: Open the report's saved SQL connection before running it.";
+            assert_eq!(legacy_basic_report_error(raw), raw);
+        });
+    }
+}
+
 /// A bar chart drawn with color blocks — the port's integers, no chart library.
 /// The zero bar keeps a visible sliver and its label. E2: the bars come
 /// from the widget's cache entry — the render never queries the widget's
@@ -395,7 +436,7 @@ pub(super) fn bar_chart_sized(state: &AppState, id: u64, theme: tok::Theme, char
         }
         Some(WidgetBarsState {
             error: Some(error), ..
-        }) => Some(error.clone()),
+        }) => Some(legacy_basic_report_error(error).to_owned()),
         Some(WidgetBarsState { bars: Some(_), .. }) => None,
         Some(WidgetBarsState { bars: None, .. }) => {
             Some("the widget's data is not loaded — refresh the page".to_owned())
@@ -404,12 +445,13 @@ pub(super) fn bar_chart_sized(state: &AppState, id: u64, theme: tok::Theme, char
     if let Some(sentence) = notice {
         return row()
             .key(format!("widget-chart-notice-{id}"))
+            .role("status")
             .w_full()
             .h(120.0)
             .px(8.0)
             .center_y()
             .child(
-                text(sentence)
+                text(sentence).w_full().wrap()
                     .font(type_::LABEL)
                     .color(theme.text_secondary),
             );
