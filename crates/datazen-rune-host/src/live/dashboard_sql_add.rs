@@ -84,7 +84,7 @@ impl LiveAdapter {
             let raw = serde_json::to_value(c).map_err(|_| Error::InvalidInput)?;
             serde_json::from_value::<datazen::dashboard::domain::types::ChartConfig>(raw).map_err(|_| Error::InvalidInput)
         }).transpose()?;
-        let host = crate::dashboards::HostWidgets::new(Arc::clone(&self.workflows), Arc::clone(&self.dashboard_store))
+        let host = crate::dashboards::HostWidgets::new(Arc::new(self.workflow_edit_store.stock_add_registry()), Arc::clone(&self.dashboard_store))
             .with_report_database(Some(draft.database)).with_stock_add(draft.board);
         let view = match request.view_mode {
             datazen_ui_api::dashboard_types::ViewMode::Chart => ViewMode::Chart,
