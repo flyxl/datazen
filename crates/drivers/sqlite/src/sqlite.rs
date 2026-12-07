@@ -41,7 +41,7 @@ pub use statement_ranges::sqlite_statement_ranges;
 use async_trait::async_trait;
 use datazen_driver_api::*;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Column, Row, Sqlite, SqlitePool, Statement, ValueRef};
+use sqlx::{Column, Row, Sqlite, SqlitePool, Statement, TypeInfo, ValueRef};
 use std::collections::HashMap;
 use std::path::Path;
 use std::str::FromStr;
@@ -177,8 +177,14 @@ impl SqliteDriver {
                             // A concrete SQLx decoder may yield its zero/empty
                             // value for SQLite NULL. Preserve SQL nullability
                             // before checking the declared or runtime type.
-                            if row.try_get_raw(i).ok()?.is_null() {
+                            let raw = row.try_get_raw(i).ok()?;
+                            if raw.is_null() {
                                 return track.then_some(Value::Null);
+                            }
+                            // Untyped projections can carry BLOB values even when
+                            // SQLite exposes no declared type for the column.
+                            if raw.type_info().name() == "BLOB" {
+                                return row.try_get::<Vec<u8>, _>(i).ok().map(Value::Bytes);
                             }
                             let type_name = col.type_info().to_string().to_uppercase();
                             match type_name.as_str() {
