@@ -144,7 +144,7 @@ impl RetainedReportRead for SqliteRetainedReport {
                     }
                     // A constant SELECT does not itself lock main. Establish a
                     // read snapshot using fixed metadata on this exact handle.
-                    let mut tx=sqlx::Transaction::begin(&mut *conn,None).await.map_err(|_|refuse())?;
+                    let mut tx=sqlx::Transaction::<sqlx::Sqlite>::begin(&mut *conn,None).await.map_err(|_|refuse())?;
                     let result=async {
                         sqlx::query_scalar::<_,i64>("PRAGMA main.schema_version")
                             .fetch_one(&mut *tx).await.map_err(|_|refuse())?;
