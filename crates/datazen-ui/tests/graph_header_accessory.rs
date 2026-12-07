@@ -14,13 +14,13 @@ struct State {
     submitted: Vec<String>,
     gestures: Vec<GraphAction>,
 }
-fn frame(s: &State) -> El {
+fn frame(s: &State, _: &mut rune::Cx<State>) -> El {
     const MOUNT: u64 = 1;
     let child: GraphHeaderAccessory = {
         let input = s.draft.clone();
         Rc::new(move |id| (id == "fq:name/a").then(|| {
             text_input(&input, type_::LABEL).key("fixture-header-edit").w(80.0).h(22.0)
-                .single_line(true).on_edit(|s: &mut State| {
+                .single_line().on_edit(|s: &mut State| {
                     if s.owner == MOUNT { &mut s.draft } else { &mut s.discard }
                 })
                 .on_input_change(|s: &mut State,_| {
