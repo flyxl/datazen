@@ -8,6 +8,8 @@ mod ai_profiles;
 #[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
 mod native_ai_context_directory;
 #[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
+mod native_ai_context_selected_dir;
+#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
 mod native_ai_context_open;
 #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
 mod native_ai_context_portal;
