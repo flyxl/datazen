@@ -15440,7 +15440,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted, distinct from inline onboarding AI form"
+      "notes": "Mounted, distinct from inline onboarding AI form",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "settings-ai-light",
+          "scope": "Cloud Linux 浅色：从真实 Settings → AI 入口验证弹窗、取消无写入、焦点和加密保存；仅合成数据，不调用模型。"
+        }
+      }
     },
     {
       "id": "R69",
@@ -15460,7 +15467,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted conditional in shared model form"
+      "notes": "Mounted conditional in shared model form",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "settings-ai-light",
+          "scope": "Cloud Linux 浅色：从真实 Settings → AI 入口验证弹窗、取消无写入、焦点和加密保存；仅合成数据，不调用模型。"
+        }
+      }
     },
     {
       "id": "R70",
