@@ -268,3 +268,50 @@ impl IntegerTableRead {
         Ok(self.receipt.table)
     }
 }
+
+#[cfg(feature = "native-workflow-widget-run")]
+pub(super) enum IntegerTableAction {
+    Run,
+    History,
+    Detail(uuid::Uuid),
+}
+
+#[cfg(feature = "native-workflow-widget-run")]
+pub(super) enum IntegerTableOutcome {
+    Published(uuid::Uuid),
+    History(Vec<crate::dashboards::workflow_widget_history::RunSummary>),
+    Detail(IntegerReportTable),
+}
+
+/// A mount event supplies one action. History and Detail open only the
+/// existing driver proof and return archived rows, never dispatching a Run.
+#[cfg(feature = "native-workflow-widget-run")]
+#[allow(dead_code)]
+pub(super) async fn handle_integer_table_action(
+    adapter: &LiveAdapter, request: ui::RunRequest, action: IntegerTableAction,
+) -> Result<IntegerTableOutcome, ui::RunError> {
+    use crate::dashboards::workflow_widget_history::IntegerTableHistory;
+    let job = prepare_integer_table(adapter, request)?;
+    let data = &adapter.data_dir;
+    let session = &adapter.session;
+    let profiles = &adapter.profiles;
+    match action {
+        IntegerTableAction::Run => {
+            let read = job.read(data, session, profiles).await?;
+            read.publish(adapter, |birth, workflow, profile, source, root, plan, table, current| {
+                let execution = uuid::Uuid::new_v4();
+                IntegerTableHistory::from_verified(birth, workflow, profile, source)
+                    .publish(root, execution, plan, &table, current).ok_or(ui::RunError::ReadFailed)?;
+                Ok(IntegerTableOutcome::Published(execution))
+            })
+        }
+        other => job.history(data, session, profiles, |birth, workflow, profile, source, root, plan, current| {
+            let history = IntegerTableHistory::from_verified(birth, workflow, profile, source);
+            match other {
+                IntegerTableAction::History => history.list(root, plan, current).map(IntegerTableOutcome::History),
+                IntegerTableAction::Detail(execution) => history.read(root, execution, plan, current).map(IntegerTableOutcome::Detail),
+                IntegerTableAction::Run => None,
+            }.ok_or(ui::RunError::Unavailable)
+        }).await,
+    }
+}
