@@ -592,6 +592,15 @@ impl FileWorkflowStore {
             created_at: now.clone(), updated_at: now,
         };
         let mut cache = self.state.lock().map_err(|_| Error::Unavailable)?;
+        self.append_new_record(&mut cache, record)
+    }
+
+    /// Shared persistence operation for a newly created workflow. Keep unrelated
+    /// rows as raw JSON and reject a changed/stale store. The caller holds the
+    /// same in-process mutex as ordinary workflow upserts and deletes.
+    pub(super) fn append_new_record(
+        &self, cache: &mut Vec<WorkflowDefinitionRecord>, record: WorkflowDefinitionRecord,
+    ) -> Result<(), Error> {
         let path = self.edit_path()?;
         let original = match read(&path) {
             Ok(blob) => Some(blob),
@@ -601,6 +610,8 @@ impl FileWorkflowStore {
         };
         let mut rows: Vec<Box<RawValue>> = match original.as_ref() {
             Some(blob) => {
+                let _: super::native_widget_edit::UniqueJson = serde_json::from_slice(&blob.raw)
+                    .map_err(|_| Error::Invalid)?;
                 let raw: Vec<Box<RawValue>> = serde_json::from_slice(&blob.raw).map_err(|_| Error::Invalid)?;
                 let decoded = raw.iter().map(|r| serde_json::from_str(r.get()))
                     .collect::<Result<Vec<WorkflowDefinitionRecord>, _>>().map_err(|_| Error::Invalid)?;

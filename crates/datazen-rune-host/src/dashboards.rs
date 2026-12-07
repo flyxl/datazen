@@ -226,6 +226,15 @@ impl WorkflowDefinitionRepository for FileWorkflowStore {
         record: &WorkflowDefinitionRecord,
     ) -> Result<(), String> {
         let mut records = self.state.lock().map_err(|_| "The workflow store is unavailable.")?;
+        // A Dashboard SQL Save creates one fresh hidden recipe. Do not rewrite
+        // the entire cached workflows.json (or use its legacy fixed .tmp path)
+        // just to append this one row. Existing workflow updates are unchanged.
+        if record.visibility == WorkflowVisibility::DashboardHidden
+            && !records.iter().any(|existing| existing.id == record.id)
+        {
+            return self.append_new_record(&mut records, record.clone())
+                .map_err(|_| "The workflow store changed or is unavailable.".to_owned());
+        }
         let mut candidate = records.clone();
         match candidate.iter_mut().find(|existing| existing.id == record.id) {
             Some(existing) => *existing = record.clone(),
@@ -1267,6 +1276,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(file)
+    }
+
+    #[test]
+    fn fresh_hidden_workflow_append_preserves_unknown_rows_and_rejects_stale_disk() {
+        let root=tempfile::tempdir().unwrap();
+        let path=root.path().join("workflows.json");
+        let raw=r#"{"id":"keep","name":"keep","description":"","visibility":"user","definitionYaml":"existing","createdAt":"t","updatedAt":"t","unknown":{"v":1.00}}"#;
+        std::fs::write(&path,format!("[{raw}]")).unwrap();
+        let store=FileWorkflowStore::open(&path).unwrap();
+        let record=WorkflowDefinitionRecord { id:"dash-wf-one".into(), name:"one".into(), description:String::new(),
+            definition_yaml:"synthetic".into(), visibility:WorkflowVisibility::DashboardHidden,
+            created_at:"t".into(), updated_at:"t".into() };
+        store.upsert_workflow(&host_scope(),&record).unwrap();
+        let new=std::fs::read_to_string(&path).unwrap();
+        assert!(new.contains(raw));
+        let updated=new.replace(r#""name":"keep""#,r#""name":"external edit""#);
+        assert_ne!(new,updated);
+        std::fs::write(&path,&updated).unwrap();
+        let mut next=record;
+        next.id="dash-wf-two".into();
+        assert!(store.upsert_workflow(&host_scope(),&next).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(),updated);
+        assert!(store.get_workflow(&host_scope(),&next.id).unwrap().is_none());
     }
 
     #[cfg(target_os = "linux")]
