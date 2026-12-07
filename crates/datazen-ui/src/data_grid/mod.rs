@@ -13,6 +13,8 @@ pub(crate) mod detail;
 pub(crate) mod native_export;
 pub(crate) mod field_filter;
 pub(crate) mod filter_sql;
+pub(crate) mod quick_filter;
+pub(crate) mod table_toolbar;
 pub(crate) mod freeze;
 mod input;
 mod close_tab;
@@ -27,6 +29,7 @@ mod quick_look_binary;
 mod quick_look_structured;
 pub(crate) mod scrollbars;
 mod view;
+mod view_grid_controls;
 
 pub(crate) mod temporal_paint;
 #[cfg(test)]

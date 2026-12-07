@@ -11,7 +11,7 @@ mod filter_values;
 pub mod filter_sql_preview_dialog;
 mod filter_token_input;
 mod filter_value_input;
-mod named_view_menu;
+pub(crate) mod named_view_menu;
 
 #[allow(unused_imports)] // consumed by the component tests until the filter panel view lands
 pub use filter_token_input::FilterTokenInput;

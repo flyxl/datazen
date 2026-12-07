@@ -10,7 +10,7 @@ import unittest
 
 import run as native
 from offline import key
-from scenarios import fixture, tap, visible
+from scenarios import fixture, tap, type_text, visible
 
 
 VIEW = "customer_view"
@@ -46,16 +46,40 @@ class DatabaseViewJourney(native.NativeJourneys):
         opened = [CONNECT, tap(3.25, f"tree-table-{VIEW}")]
         columns = [*opened, tap(5.2, "view-columns")]
         definition = [*columns, key(6.5, "Tab"), key(6.75, "Enter")]
+        wide_range_width = None
         for size in ("960x640", "700x560"):
             with self.subTest(size=size):
-                data = self.capture("data", [*opened,
+                idle = self.capture("data", opened, size=size, until=5.1)
+                for control in ("table-data-refresh", "table-filter-toggle", "table-column-filter-toggle",
+                                "table-data-select-all", "table-page-size-trigger", "table-no-primary-key-tip",
+                                "table-quick-filter"):
+                    self.expect_rendered(idle, key=control)
+                # React reserves 40 px for row numbers and sizes these columns
+                # to 127.5 px and 150 px for the corresponding fixture.
+                for column, width in (("head-rownum", 40), ("head-0", 128), ("head-1", 150)):
+                    self.assertAlmostEqual(self._settled_rect(idle, column)[2], width, delta=1)
+                header_width = self._settled_rect(idle, "data-grid-header")[2]
+                viewport_width = self._settled_rect(idle, "data-grid-scroll")[2]
+                self.assertAlmostEqual(header_width, viewport_width, delta=2)
+                refresh = self._settled_rect(idle, "table-data-refresh")
+                quick = self._settled_rect(idle, "table-quick-filter")
+                self.assertAlmostEqual(refresh[1], quick[1], delta=2)
+                self.assertGreaterEqual(quick[2], 72)
+                self.assertFalse(visible(idle, key="grid-readonly"))
+                range_width = self._settled_rect(idle, "grid-page-range")[2]
+                if wide_range_width is None:
+                    wide_range_width = range_width
+                self.assertGreaterEqual(range_width, wide_range_width)
+                data = self.capture("read-only", [*opened,
                     {**tap(4.65, "cell-0-1"), "type": "double-click"}, key(4.9, "Enter"),
                 ], size=size, until=5.2)
                 for index, value in enumerate(row):
                     self.expect_rendered(data, text=str(value), within=f"cell-0-{index}")
                 self.expect_rendered(data, key="grid-readonly")
-                self.expect_rendered(data, text="Read-only: This result comes from a view; editing views is not supported.",
-                                     within="grid-readonly")
+                self.expect_rendered(data, key="table-read-only-title",
+                                     text="Cannot edit cells: connection or driver is read-only.", within="grid-readonly")
+                self.expect_rendered(data, key="table-read-only-reason",
+                                     text="Views and materialized views are read-only in the data grid.", within="grid-readonly")
                 self.assertFalse(visible(data, key="commit-staged"))
                 self.assertFalse(any("grid-editor" in node.get("key", "") for node in data["elements"]))
                 for name in ("view-data", "view-columns", "view-ddl"):
@@ -92,6 +116,71 @@ class DatabaseViewJourney(native.NativeJourneys):
         ddl = self.replay([*opened, tap(5.2, "view-ddl")], until=6.4, size="960x640")
         self.expect_rendered(ddl, text=BROKEN_DDL, within="table-ddl")
 
+    def test_view_uses_live_shared_data_controls(self):
+        with closing(sqlite3.connect(self.db)) as database, database:
+            database.execute(
+                "CREATE VIEW paged_view AS WITH RECURSIVE seq(n) AS "
+                "(VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<60) "
+                "SELECT n, printf('entry-%02d',n) AS label FROM seq"
+            )
+        opened = [CONNECT, tap(3.25, "tree-table-paged_view")]
+        paging = [*opened, tap(4.8, "table-page-size-trigger"), tap(5.5, "option1"),
+                  tap(6.5, "page-next"), tap(7.6, "table-data-refresh")]
+        second = self.capture("page-two", paging, size="700x560", until=8.65)
+        self.expect_rendered(second, text="Page 2 / 2", within="grid-footer")
+        self.expect_rendered(second, text="entry-51", within="cell-0-1")
+        self.expect_rendered(second, text="50", within="table-page-size-trigger")
+        self.assertFalse(visible(second, key="commit-staged"))
+
+        toolbar = [*opened, tap(4.7, "table-filter-toggle"), tap(5.4, "filter-condition-column-trigger"),
+                   tap(5.9, "option1"), tap(6.3, "filter-condition-value"), type_text(6.55, "entry-57"),
+                   tap(7.3, "filter-apply")]
+        filtered = self.capture("filtered", toolbar, size="960x640", until=8.25)
+        self.expect_rendered(filtered, text="entry-57", within="cell-0-1")
+        self.assertFalse(visible(filtered, key="cell-1-1"))
+
+        quick = [*opened, tap(4.7, "table-quick-filter"),
+                 type_text(4.95, "label = 'entry-57'"), key(5.45, "Enter")]
+        expression = self.capture("quick-filter", quick, size="700x560", until=6.4)
+        self.expect_rendered(expression, text="entry-57", within="cell-0-1")
+        self.assertFalse(visible(expression, key="cell-1-1"))
+        invalid = [*quick, tap(6.6, "table-quick-filter"), key(6.8, "End"),
+                   type_text(7.05, " AND missing = 1"), key(7.55, "Enter")]
+        error = self.capture("quick-filter-error", invalid, size="700x560", until=8.35)
+        self.expect_rendered(error, text="Filter not applied: Unknown filter column: missing.",
+                             within="table-quick-filter-error")
+        self.expect_rendered(error, text="entry-57", within="cell-0-1")
+        self.assertFalse(visible(error, key="cell-1-1"))
+
+        blur = [*opened, tap(4.7, "table-quick-filter"),
+                type_text(4.95, "label = 'entry-57'"), tap(5.65, "table-data-select-all")]
+        blurred = self.capture("quick-filter-blur", blur, size="700x560", until=6.55)
+        self.expect_rendered(blurred, text="entry-57", within="cell-0-1")
+        self.assertFalse(visible(blurred, key="cell-1-1"))
+
+        projection = [*opened, tap(4.8, "table-column-filter-toggle"),
+                      tap(5.6, "column-filter-checkbox-label"), key(6.15, "Escape"),
+                      tap(6.85, "table-data-refresh")]
+        fields = self.capture("field-filter", projection, size="960x640", until=7.8)
+        self.expect_rendered(fields, key="head-0")
+        self.assertFalse(visible(fields, key="head-1"))
+        self.assertFalse(visible(fields, key="table-column-filter-popover"))
+
+    def test_view_resizes_and_scrolls_columns_in_a_narrow_window(self):
+        opened = [CONNECT, tap(3.25, f"tree-table-{VIEW}")]
+        resize = {"t": 4.7, "type": "drag", "key": "view-head-resize-0", "dx": 155, "dur": .35}
+        resized = self.capture("resized-grid", [*opened, resize, tap(5.65, "table-data-refresh")],
+                               size="700x560", until=6.6)
+        self.assertAlmostEqual(self._settled_rect(resized, "head-0")[2], 283, delta=2)
+        self.expect_rendered(resized, key="horizontal-scrollbar")
+
+        reopened = self.capture("scrolled-grid", [*opened,
+            {"t": 4.85, "type": "drag", "key": "horizontal-scrollbar/thumb", "dx": 125, "dur": .35},
+        ], size="700x560", until=5.9)
+        self.assertAlmostEqual(self._settled_rect(reopened, "head-0")[2], 283, delta=2)
+        self.assertLess(self._settled_rect(reopened, "head-1")[0], self._settled_rect(resized, "head-1")[0])
+        self.expect_rendered(reopened, text="fixture-lin", within="cell-0-1")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -105,4 +194,6 @@ if __name__ == "__main__":
     unittest.main(argv=[__file__, *(tests or [
         "DatabaseViewJourney.test_view_reads_data_structure_and_ddl_without_writing",
         "DatabaseViewJourney.test_unreadable_view_keeps_its_definition_available",
+        "DatabaseViewJourney.test_view_uses_live_shared_data_controls",
+        "DatabaseViewJourney.test_view_resizes_and_scrolls_columns_in_a_narrow_window",
     ])], verbosity=2)

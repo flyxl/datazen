@@ -208,6 +208,7 @@ mod metadata;
 mod migration_job_hydration;
 mod migration_job_verdict;
 mod named_views;
+pub mod native_table_toolbar;
 mod native_context_menu;
 pub mod native_csv_import;
 pub mod native_kv;
@@ -2894,6 +2895,24 @@ pub struct NativeGeneralLocaleEntryDelivery {
 }
 
 pub trait DesktopAdapter {
+    fn supports_native_table_toolbar(&self) -> bool { false }
+
+    fn begin_native_table_ai_filter(
+        &mut self,
+        _target: NativeStructureTarget,
+        _prompt: String,
+        _language: BuiltinLanguage,
+    ) -> Option<std::sync::mpsc::Receiver<Result<Vec<FilterCondition>, String>>> {
+        None
+    }
+
+    fn begin_native_named_views(
+        &mut self,
+        _target: NativeStructureTarget,
+        _request: native_table_toolbar::NamedViewRequest,
+    ) -> Option<std::sync::mpsc::Receiver<Result<native_table_toolbar::NamedViewReply, String>>> {
+        None
+    }
     /// Advisory persisted Native references only. None means unsupported, not empty.
     /// No ticket or capability for writing a connection is returned.
     fn native_connection_reference_preview(&self, _connection_id: &str)
@@ -4815,7 +4834,7 @@ pub enum AdapterJob {
     /// Read one table's structure, four reads in one job (E1): the DDL,
     /// the columns, the indexes and the foreign keys, over the live
     /// session — the structure views render the cached answer only.
-    ReadBoundTable { generation: u32, target: NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, value_search: Option<native_navigator_objects::ValuePredicate> },
+    ReadBoundTable { generation: u32, target: NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<FilterCondition>, value_search: Option<native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, target: NativeStructureTarget },
     ReadQueryCompletionColumns { serial: u64, target: NativeStructureTarget },
     ReadStructure {

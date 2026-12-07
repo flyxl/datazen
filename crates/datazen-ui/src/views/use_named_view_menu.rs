@@ -114,6 +114,8 @@ fn as_view_filter(filter: &NamedViewFilterVm) -> ViewFilter {
     ViewFilter {
         column: filter.column.clone(),
         operator: filter.operator.clone(),
+        value: None,
+        connector: None,
     }
 }
 

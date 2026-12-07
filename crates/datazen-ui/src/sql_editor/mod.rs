@@ -45,7 +45,8 @@ mod whole_word;
 mod whole_word_data;
 
 pub use highlight::highlight_sql;
-pub(crate) use highlight::highlight_with_palette;
+pub(crate) use highlight::{highlight_code_block, highlight_with_palette};
+pub(crate) use view::code_block_line_row;
 pub(crate) use syntax_theme::SyntaxPalette;
 pub use input::{on_ime, on_key};
 pub(crate) use input::on_query_key;

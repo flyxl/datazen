@@ -22,7 +22,7 @@ struct Lease {
 
 impl Lease {
     fn current(state: &AppState) -> Option<Self> {
-        let owner = Owner::current(state)?;
+        let owner = Owner::active_read_grid(state)?;
         if state.connect_loading.is_some() || state.table_loading.is_some()
             || state.commit_loading.is_some() || state.grid.is_editing()
             || state.active_cell_preview().is_some() || state.grid.cols == 0
@@ -92,7 +92,7 @@ fn choice<'a>(state: &'a AppState, owner: &Owner<'_>) -> Option<&'a Choice> {
 }
 
 pub(crate) fn restore_after_read(state: &mut AppState) {
-    let names = Owner::loaded(state)
+    let names = Owner::read_grid(state)
         .and_then(|owner| choice(state, &owner))
         .map(|choice| choice.visible.clone());
     state.grid.set_displayed_columns(names.as_deref());
@@ -102,7 +102,11 @@ fn change(state: &mut AppState, lease: Lease, names: Option<Vec<String>>) {
     if Lease::current(state) != Some(lease) {
         return;
     }
-    let Some(owner) = Owner::current(state) else { return; };
+    set_visible_columns(state, names);
+}
+
+pub(super) fn set_visible_columns(state: &mut AppState, names: Option<Vec<String>>) {
+    let Some(owner) = Owner::active_read_grid(state) else { return; };
     let tab = owner.tab;
     if let Some(visible) = names {
         let choice = Choice {
@@ -117,6 +121,11 @@ fn change(state: &mut AppState, lease: Lease, names: Option<Vec<String>>) {
     }
     state.table_freeze.dismiss();
     restore_after_read(state);
+}
+
+pub(super) fn visible_columns(state: &AppState) -> Option<Vec<String>> {
+    let owner = Owner::active_read_grid(state)?;
+    choice(state, &owner).map(|choice| choice.visible.clone())
 }
 
 fn current_popup(state: &AppState) -> Option<Popup> {
@@ -207,7 +216,7 @@ fn vm(state: &AppState) -> ui::TableColumnFilterVm {
 /// Return the actual inline trigger, and mount the anchored popup in the
 /// window layer (outside the grid's clipped scroll container).
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> {
-    Owner::current(state)?;
+    Owner::active_read_grid(state)?;
     let vm = vm(state);
     let mut trigger = ui::trigger(&vm, dark);
     if let Some(lease) = Lease::current(state) {

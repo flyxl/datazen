@@ -25,6 +25,8 @@ fn filter(column: &str, operator: &str) -> ViewFilter {
     ViewFilter {
         column: column.to_owned(),
         operator: operator.to_owned(),
+        value: None,
+        connector: None,
     }
 }
 
@@ -41,6 +43,10 @@ fn view(id: &str, name: &str) -> NamedView {
         }],
         visible_columns: Some(vec!["id".to_owned()]),
         is_default: false,
+        raw_where: None,
+        column_order: None,
+        created_at: String::new(),
+        updated_at: None,
     }
 }
 

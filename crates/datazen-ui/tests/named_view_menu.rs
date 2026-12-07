@@ -26,6 +26,8 @@ fn filter(column: &str, operator: &str) -> ViewFilter {
     ViewFilter {
         column: column.to_owned(),
         operator: operator.to_owned(),
+        value: None,
+        connector: None,
     }
 }
 
@@ -51,6 +53,10 @@ fn view(id: &str, name: &str) -> NamedView {
         }],
         visible_columns: Some(vec!["id".to_owned()]),
         is_default: false,
+        raw_where: None,
+        column_order: None,
+        created_at: String::new(),
+        updated_at: None,
     }
 }
 
@@ -455,7 +461,6 @@ fn export_writes_a_scoped_file_name() {
         rt.state.effects.last(),
         Some(&NamedViewEffect::WriteExport {
             file_name: "orders-views.json".to_owned(),
-            content: "{\"version\":1,\"views\":0}".to_owned(),
         })
     );
 }

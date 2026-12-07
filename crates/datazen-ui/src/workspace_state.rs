@@ -87,14 +87,18 @@ fn paired_fk_actions(keys: &[datazen_ui_api::ForeignKeySpec], actions: &[datazen
 impl AppState {
     /// Resolve an ordinary table in the live catalog, not in retained grid rows.
     fn table_page_size_owner(&self, title: &str) -> Option<TablePageSizeOwner> {
-        if self.connect_loading.is_some() || self.selected_bound_table().is_some()
-            || self.native_kv.is_some()
-        {
+        if self.connect_loading.is_some() || self.native_kv.is_some() {
             return None;
         }
         let tab = self.tabs.selected()?;
         if tab.kind != TabKind::Table || tab.title != title {
             return None;
+        }
+        if let Some(target) = self.selected_bound_table() {
+            return (self.selected_bound_view() && self.bound_structure_is_current(target)).then(|| TablePageSizeOwner {
+                tab: tab.id, connection: target.connection.clone(), session: target.session,
+                database: target.database.clone(), schema: target.schema.clone(), table: title.to_owned(),
+            });
         }
         let mut matches = self.desktop_catalog.as_ref()?.databases.iter()
             .flat_map(|db| db.schemas.iter().map(move |schema| (db, schema)))
@@ -332,7 +336,11 @@ impl AppState {
                     }
                 }
                 self.table_page = read.page.page;
-                self.grid.load_native_table_page(&read);
+                if self.selected_bound_view() {
+                    self.grid.load_catalog_view_page(&read);
+                } else {
+                    self.grid.load_native_table_page(&read);
+                }
                 crate::data_grid::filter_sql::bind_delivery(self);
                 self.grid.set_editable(read.page.read_only.is_none());
                 self.apply_table_column_widths();
@@ -1367,20 +1375,24 @@ impl AppState {
         if !self.bound_structure_is_current(&target) {
             return false;
         }
+        let page_size = self.effective_table_page_size(&target.table);
+        let read_owner = self.table_page_size_owner(&target.table);
         let generation = self.next_read_generation();
         if !self.desktop.begin_job(AdapterJob::ReadBoundTable {
             generation,
             target: target.clone(),
             page,
-            page_size: self.table_page_size(),
+            page_size,
             sort: self.manual_sort_for_table(&target.table).cloned(),
             filter: self.filter.clone(),
+            structured: if self.selected_bound_view() { self.effective_structured_filter() } else { Vec::new() },
             value_search: self.selected_bound_value_filter().cloned(),
         }) {
             return false;
         }
         self.table_read_error = None;
         self.table_loading = Some(generation);
+        self.table_page_size_read = read_owner.map(|owner| (owner, generation, page_size));
         self.grid.set_editable(false);
         self.bound_table = Some((generation, target, None));
         true

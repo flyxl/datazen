@@ -34,6 +34,24 @@ pub(super) struct Owner<'a> {
 }
 
 impl<'a> Owner<'a> {
+    pub(super) fn read_grid(state: &'a AppState) -> Option<Self> {
+        if let Some(owner) = Self::loaded(state) {
+            return Some(owner);
+        }
+        let target = state.selected_bound_table()?;
+        let tab = state.tabs.selected()?;
+        (state.selected_bound_view() && state.bound_structure_is_current(target)
+            && state.table_read_error.is_none() && state.grid.has_page()
+            && state.grid.table_label() == target.table).then_some(Self {
+                tab: tab.id, session: target.session, connection: &target.connection, table: &target.table,
+            })
+    }
+
+    pub(super) fn active_read_grid(state: &'a AppState) -> Option<Self> {
+        (state.active == Section::Workspace && state.table_view == TableView::Data)
+            .then(|| Self::read_grid(state)).flatten()
+    }
+
     pub(super) fn current(state: &'a AppState) -> Option<Self> {
         (state.active == Section::Workspace && state.table_view == TableView::Data)
             .then(|| Self::loaded(state)).flatten()
@@ -158,13 +176,23 @@ pub(super) fn frozen_columns(state: &AppState) -> Option<u32> {
 }
 
 pub(super) fn header_lease(state: &AppState) -> Option<HeaderLease> {
+    make_header_lease(state, Owner::current(state)?)
+}
+
+pub(super) fn view_header_lease(state: &AppState) -> Option<HeaderLease> {
+    if !state.selected_bound_view() {
+        return None;
+    }
+    make_header_lease(state, Owner::active_read_grid(state)?)
+}
+
+fn make_header_lease(state: &AppState, owner: Owner<'_>) -> Option<HeaderLease> {
     if state.connect_loading.is_some() || state.table_loading.is_some()
         || state.commit_loading.is_some() || state.grid.is_editing()
         || state.active_cell_preview().is_some()
     {
         return None;
     }
-    let owner = Owner::current(state)?;
     Some(HeaderLease {
         tab: owner.tab, session: owner.session, read: state.read_generation,
         display: state.grid.display_revision(),

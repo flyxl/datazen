@@ -38,6 +38,7 @@ struct DragSelection {
 
 pub struct DataGrid {
     pub(super) close_focus: Option<super::close_tab::Lease>,
+    pub(crate) view_read_only_tip_until: Option<f64>,
     pub rows: u32,
     pub cols: u32,
     edits: HashMap<(u32, u32), String>,
@@ -62,6 +63,9 @@ pub struct DataGrid {
     pub(super) filter_panel_value: TextEdit,
     pub(super) filter_draft_owner: Option<(u32, u32)>,
     pub(super) filter_panel_owner: Option<(u32, u32)>,
+    pub(super) quick_filter_error: Option<super::quick_filter::Error>,
+    pub(super) quick_filter_pending_blur: Option<(u32, u32)>,
+    pub(super) toolbar: super::table_toolbar::Toolbar,
     pub(super) filter_sql_owner: Option<(u32, u32, u32)>,
     pub(super) filter_sql_menu: Option<(super::freeze::HeaderLease, u64)>,
     pub(super) filter_sql_preview_opener: super::filter_sql::PreviewOpener,
@@ -158,6 +162,10 @@ impl DataGrid {
             filter_panel_value: TextEdit::new(String::new()),
             filter_draft_owner: None,
             filter_panel_owner: None,
+            quick_filter_error: None,
+            quick_filter_pending_blur: None,
+            toolbar: Default::default(),
+            view_read_only_tip_until: None,
             filter_sql_owner: None,
             filter_sql_menu: None,
             filter_sql_preview_opener: super::filter_sql::PreviewOpener::Structured,
@@ -740,6 +748,26 @@ impl DataGrid {
     /// Navigation coordinates can exist even though no cells are selected.
     pub fn has_selection(&self) -> bool {
         self.selection != Selection::None && self.rows > 0 && self.displayed_count() > 0
+    }
+
+    fn select_all_bounds(&self) -> Option<((u32, u32), (u32, u32))> {
+        let last_row = self.rows.checked_sub(1)?;
+        let last_column = self.displayed_count().checked_sub(1)?;
+        Some(((0, self.displayed_raw(0)?), (last_row, self.displayed_raw(last_column)?)))
+    }
+
+    pub(super) fn all_selected(&self) -> bool {
+        self.selection == Selection::Cells
+            && self.select_all_bounds().is_some_and(|(first, last)| self.anchor == first && self.focus == last)
+    }
+
+    pub(super) fn toggle_select_all(&mut self) {
+        if self.all_selected() {
+            self.clear_selection();
+        } else if let Some((first, last)) = self.select_all_bounds() {
+            self.select(first.0, first.1);
+            self.click_cell(last.0, last.1, true);
+        }
     }
 
     pub fn clear_selection(&mut self) {

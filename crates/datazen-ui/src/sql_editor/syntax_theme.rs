@@ -16,6 +16,40 @@ pub(crate) struct SyntaxPalette {
 }
 
 impl SyntaxPalette {
+    pub(crate) fn code_block_names(theme: SqlSyntaxTheme, dark: bool) -> (Color, Color) {
+        let preset = SQL_SYNTAX_PRESETS.iter().find(|preset| preset.id == theme.id());
+        let entries = preset.map(|preset| if dark { preset.dark.entries } else { preset.light.entries });
+        let token = |key, fallback| entries.and_then(|entries| entries.iter().find(|(name, _)| *name == key))
+            .and_then(|(_, value)| parse_color(value))
+            .or_else(|| color::hex(fallback)).unwrap_or(crate::ui::theme::colors(dark).fg);
+        (token("name", if dark { "#abb2bf" } else { "#111827" }),
+         token("typeName", if dark { "#e5c07b" } else { "#b45309" }))
+    }
+
+    pub(crate) fn code_block(theme: SqlSyntaxTheme, dark: bool) -> Self {
+        // Default CodeMirror tokens from the DataZen appearance stylesheet.
+        // Named presets continue to use the same shared settings table.
+        if theme != SqlSyntaxTheme::DEFAULT {
+            return Self::named(theme, dark);
+        }
+        let [keyword, string, number, comment, operator, punctuation, foreground] = if dark {
+            ["#93c5fd", "#6ee7b7", "#fbbf24", "#5f6879", "#67e8f9", "#8b94a7", "#e6eaf2"]
+        } else {
+            ["#285fc5", "#168363", "#b86d12", "#8498af", "#147e9c", "#58708d", "#26364d"]
+        };
+        let base = palette::code_palette(dark);
+        Self {
+            tokens: CodePalette {
+                keyword: color::hex(keyword).unwrap_or(base.keyword),
+                string: color::hex(string).unwrap_or(base.string),
+                number: color::hex(number).unwrap_or(base.number),
+                comment: color::hex(comment).unwrap_or(base.comment),
+            },
+            operator: color::hex(operator), punctuation: color::hex(punctuation),
+            foreground: color::hex(foreground), background: None, selection: None,
+        }
+    }
+
     pub fn live(theme: SqlSyntaxTheme, dark: bool) -> Self {
         if theme == SqlSyntaxTheme::DEFAULT {
             // Preserve the existing Rune SQL paint on missing or Default.

@@ -377,6 +377,16 @@ pub fn line_row(
         LineStyle { font: editor_font(), height: 18.0, caret_height: 16.0, ink: None, selection: None, find: None })
 }
 
+pub(crate) fn code_block_line_row(
+    index: usize, start: usize, line: &str, spans: &[Span], carets: &[(usize, bool)],
+    editor: &SqlEditor, dark: bool,
+) -> El {
+    line_row_with_style(index, start, line, spans, carets, editor, dark, LineStyle {
+        font: editor_font().family(rune::tok::Family::SystemMono), height: 18.0,
+        caret_height: 16.0, ink: None, selection: None, find: None,
+    })
+}
+
 fn line_row_with_style(
     index: usize,
     start: usize,

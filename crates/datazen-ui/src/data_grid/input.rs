@@ -47,9 +47,13 @@ pub(crate) fn on_table_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut 
     if state.selected_bound_table().is_some() && ev.is_command('c') {
         return true;
     }
+    if ev.key == Key::Enter && state.selected_bound_view() && state.grid.has_selection() {
+        state.grid.view_read_only_tip_until = Some(tx.clock() + 3.0);
+        return true;
+    }
     let projected = state.grid.is_projected();
     if projected
-        && (state.grid.displayed_count() == 0 || super::freeze::Owner::current(state).is_none())
+        && (state.grid.displayed_count() == 0 || super::freeze::Owner::active_read_grid(state).is_none())
     {
         return false;
     }
