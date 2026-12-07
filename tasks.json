@@ -57,12 +57,12 @@
   },
   "lightStatusCounts": {
     "partial": 27,
-    "unverified": 62,
+    "unverified": 60,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 43
+    "passed": 45
   },
   "scopedEvidence": {
     "linux-4388051-settings-ai-session-context-chooser": {
@@ -12322,6 +12322,37 @@
       "statistics": "Cloud Linux Light app-backed 2/2 combined, 960×900 and 1440×900",
       "verification": "实际 Settings→AI：选用合成风险配置，取消不提交，显式确认后保存；无 Provider 执行。",
       "scope": "定向证据；不代表整项通过。"
+    },
+    "macos-r01-light-narrow-20261207": {
+      "exactTask": "R01",
+      "sourceBaseCommit": "ab691b22a88a37eeeae23ecb16b958aa41ae0001",
+      "sourceDiffSHA256": "3a43484d7fb074609a4d138e10c2e8b5bb727e656dee720eef5d526068f69923",
+      "reactSourceCommit": "ab691b22a88a37eeeae23ecb16b958aa41ae0001",
+      "runeSubmoduleCommit": "2e4999f67064dd351e504bbdaaf71f0b601e2114",
+      "nativeBinarySHA256": "af8071f011a1cbcc3fb268daa56f4fe1946de04dab8919c6f7df7229ef8cb234",
+      "screenshotArchiveSHA256": "e9d8bc90d2fa1a215903dbe67b2e0e05472f272347605ffc99a46341246078af",
+      "environment": "macOS 15.7.3 arm64，英文浅色，离屏 1×，700×560 和 960×640。Rune 为正式二进制、回环 MCP 服务和隔离 SQLite；React 为仓库的实际 McpApprovalHost 和相同审批夹具。",
+      "layout": "两组截图核对居中、目标字段、SQL、脱敏参数、倒计时与 Stop／Deny／Allow once；无裁切或重叠。与 React 同宽，原生面板高度相差 8 px。",
+      "verification": "每尺寸 7/7。未授权、无效来源、越权作用域与 Safe Mode 请求拒绝；审阅期间不写；Deny、Stop、Escape 无写入并回到 SQL 编辑器；Allow once 仅更新目标行；批准后数据库出错无写入并回焦。凭据脱敏和审计记录验证通过。",
+      "testLogSHA256": {
+        "mcp-700": "c2607b6e82e290be161c4c5e8165a4d0ed9b930c3c6131734c9f916b6459d5c6",
+        "mcp-960": "1c455538521a1589154b721bacdc5e5bcc282063836fe2ec4bea979fd5c1380f",
+        "redaction-700": "2ce5fbb89cc763c676d0eea571c7c3a6426baeb168733a182612e80b7fdd0609",
+        "redaction-960": "a4abdef3428df45c77713b585e38f39bff233d39fd915106f51b67c8365974ed"
+      }
+    },
+    "macos-r10-light-narrow-20261207": {
+      "exactTask": "R10",
+      "sourceBaseCommit": "ab691b22a88a37eeeae23ecb16b958aa41ae0001",
+      "sourceDiffSHA256": "3a43484d7fb074609a4d138e10c2e8b5bb727e656dee720eef5d526068f69923",
+      "reactSourceCommit": "ab691b22a88a37eeeae23ecb16b958aa41ae0001",
+      "runeSubmoduleCommit": "2e4999f67064dd351e504bbdaaf71f0b601e2114",
+      "nativeBinarySHA256": "af8071f011a1cbcc3fb268daa56f4fe1946de04dab8919c6f7df7229ef8cb234",
+      "screenshotArchiveSHA256": "e9d8bc90d2fa1a215903dbe67b2e0e05472f272347605ffc99a46341246078af",
+      "environment": "macOS 15.7.3 arm64，英文浅色，离屏 1×，700×560 和 960×640。Rune 走正式 File 菜单、实际 ZIP 与隔离配置，文件面板选择与取消用受控回执。React 挂载仓库共享确认弹框并使用 ConnectionPage 同参数。",
+      "layout": "两组截图核对居中、警示图标、关闭、Cancel 和红色 Confirm，无裁切或重叠。面板同宽，原生面板高度相差 2 px。Rune 文案说明保留本地数据库、日志和密钥，以及重启生效。",
+      "verification": "应用数据归档回归 3/3。选档取消、Cancel 和 Escape 不写入并回焦到 Databases；Tab/Enter 确认后下一次进程启动应用归档，保留数据库、日志和现有密钥；无效 ZIP 及密钥不匹配提示可复制的错误，配置未变。系统选档面板本身为独立验收范围。",
+      "testLogSHA256": "97ac73980cecc2a5f981b055350e7afcae8391c45e93dc69b5bbcfaec4193d58"
     }
   },
   "tasks": [
@@ -13823,17 +13854,13 @@
         "components/McpApprovalHost.tsx:118"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted; needs MCP approval event, not an ordinary fresh-start screen",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "mcp-incoming-approval-light",
-          "scope": "仅在隔离配置和合成数据库中验收真实本地 MCP 请求的审批弹框。浅色和窄窗对照 React，验证拒绝、取消、仅允许一次、异常及键盘回焦。"
-        }
-      }
+      "evidence": [
+        "macos-r01-light-narrow-20261207"
+      ],
+      "notes": "应用级 MCP 审批从本机正式服务触发，浅色两种窄窗通过。与 React 对齐数据库、参数、按钮顺序及主题色；拒绝、停止、取消、仅允许一次、数据库错误及回焦实测通过。",
+      "workStatus": "已完成"
     },
     {
       "id": "R02",
@@ -14063,17 +14090,13 @@
         "windows/connection/ConnectionPage.tsx:635"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted; stop/cancel in visual test",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "app-data-import-warning-light",
-          "scope": "正式 File 菜单导入应用数据的警告弹框。仅浅色和窄窗，对照 React，验证确认、取消、异常、配置副作用和键盘回焦。"
-        }
-      }
+      "evidence": [
+        "macos-r10-light-narrow-20261207"
+      ],
+      "notes": "从 macOS File → Import App Data 正式入口验收浅色两种窄窗。确认、取消、异常及键盘回焦均通过。Rune 警告保留配置恢复范围与重启说明。",
+      "workStatus": "已完成"
     },
     {
       "id": "R11",

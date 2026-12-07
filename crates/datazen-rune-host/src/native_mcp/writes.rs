@@ -14,6 +14,7 @@ use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::mcp::{
     application::mutation::execute_approved_mutation,
     approval::{approval_preview, McpApprovalDecision, McpApprovalPort},
+    policy::McpCallPlan,
     sql_scope::{validate_mutation_scope, SqlScopeDialect},
 };
 use datazen_driver_api::ConnectionConfig;
@@ -58,6 +59,7 @@ struct Admission {
     profile: ConnectionConfig,
     fingerprint: [u8; 32],
     dialect: SqlScopeDialect,
+    plan: McpCallPlan,
 }
 
 impl WriteTool {
@@ -127,7 +129,7 @@ impl WriteTool {
         if let Some(namespace) = namespace {
             scoped["schema"] = json!(namespace);
         }
-        let plan = settings
+        let mut plan = settings
             .policy()
             .evaluate(TOOL, scoped.as_object())
             .map_err(|_| "The statement or its target is blocked by MCP policy.")?;
@@ -175,6 +177,8 @@ impl WriteTool {
                     "The statement targets a database or namespace outside the allowed scope.",
                 );
             }
+            plan.database = targets.database_label().or(plan.database);
+            plan.namespace = targets.namespace_label().or(plan.namespace);
         }
         if profile.read_only {
             return Err("The saved connection is read-only.");
@@ -192,6 +196,7 @@ impl WriteTool {
             profile,
             fingerprint,
             dialect,
+            plan,
         })
     }
 
@@ -210,7 +215,7 @@ impl WriteTool {
             .clone();
         let settings = self.settings()?;
         let first = self.admit(args, &settings).await?;
-        let preview = preview(request_id, args);
+        let preview = preview(request_id, args, &first.plan);
         let decision = tokio::select! {
             biased;
             () = self.cancel.cancelled() => McpApprovalDecision::Cancel,
@@ -298,17 +303,22 @@ fn parse_args(arguments: Option<Map<String, Value>>) -> Result<WriteArgs, &'stat
     Ok(args)
 }
 
-fn preview(request_id: &str, args: &WriteArgs) -> datazen::mcp::approval::McpApprovalRequest {
+fn preview(
+    request_id: &str,
+    args: &WriteArgs,
+    plan: &McpCallPlan,
+) -> datazen::mcp::approval::McpApprovalRequest {
     let now = Utc::now();
     let expires = now + chrono::Duration::milliseconds(APPROVAL_MS as i64);
+    let arguments = json!({"connection_id": &args.connection_id, "sql": &args.sql});
     approval_preview(
         request_id,
         TOOL,
-        Some(&args.connection_id),
-        None,
-        None,
+        plan.connection_id.as_deref(),
+        plan.database.as_deref(),
+        plan.namespace.as_deref(),
         Some(&args.sql),
-        None,
+        arguments.as_object(),
         &now.to_rfc3339(),
         &expires.to_rfc3339(),
         APPROVAL_MS,

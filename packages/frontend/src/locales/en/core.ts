@@ -190,7 +190,6 @@ const pack = {
     'This will overwrite all application data. Existing log files will be preserved. Backups do not include the encryption key — passwords remain usable only when restoring on this machine (or one with the same key). Continue?',
   'common.importFailed': 'Import failed',
   'appData.nativeImportConfirm': 'Importing replaces saved connections, preferences, and other application settings with those in the ZIP. Local databases, logs, and encryption keys stay in place. Saved credentials require the matching keys. DataZen will restart to apply the import.',
-  'appData.nativeImportAndRestart': 'Import and Restart',
   'appData.nativeRestored': 'App data imported successfully.',
   'appData.nativeRestarting': 'Restarting DataZen…',
   'appData.nativeInvalidArchive': 'The ZIP does not contain supported DataZen Native app data or is damaged.',

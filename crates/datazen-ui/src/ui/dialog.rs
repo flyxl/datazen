@@ -84,6 +84,7 @@ pub struct Dialog {
     max_height: Option<f32>,
     body_max_height: Option<f32>,
     click_outside: bool,
+    dividers: bool,
     header_pad: (f32, f32),
     body_pad: (f32, f32),
     footer_pad: (f32, f32),
@@ -114,6 +115,7 @@ impl Dialog {
             max_height: None,
             body_max_height: None,
             click_outside: false,
+            dividers: true,
             header_pad: (20.0, 16.0),
             body_pad: (20.0, 16.0),
             footer_pad: (20.0, 12.0),
@@ -227,6 +229,11 @@ impl Dialog {
 
     pub fn footer_height(mut self, height: f32) -> Self {
         self.footer_height = height;
+        self
+    }
+
+    pub(crate) fn without_dividers(mut self) -> Self {
+        self.dividers = false;
         self
     }
 
@@ -364,9 +371,13 @@ impl Dialog {
             .w_full()
             .px(self.header_pad.0)
             .py(self.header_pad.1)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
             .child(title)
             .children(dismiss);
+        let header = if self.dividers {
+            header.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
+        } else {
+            header
+        };
         let header = if self.description.is_some() { header.items_start() } else { header.items_center() };
 
         // A panel with a height of its own bounds the body, which grows into
@@ -407,19 +418,22 @@ impl Dialog {
             content = content.grow(1.0).min_h(0.0);
         }
         if !self.footer.is_empty() {
-            content = content.child(
-                row()
-                    .key(format!("{}-footer", self.key))
-                    .w_full()
-                    .h(self.footer_height)
-                    .px(self.footer_pad.0)
-                    .py(self.footer_pad.1)
-                    .center_y()
-                    .justify_end()
-                    .gap(8.0)
-                    .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
-                    .children(self.footer),
-            );
+            let footer = row()
+                .key(format!("{}-footer", self.key))
+                .w_full()
+                .h(self.footer_height)
+                .px(self.footer_pad.0)
+                .py(self.footer_pad.1)
+                .center_y()
+                .justify_end()
+                .gap(8.0)
+                .children(self.footer);
+            let footer = if self.dividers {
+                footer.border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
+            } else {
+                footer
+            };
+            content = content.child(footer);
         }
 
         let mut panel = col()
