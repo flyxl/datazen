@@ -145,7 +145,7 @@ fn app_with(guarded: bool, typed: bool, size: (f32, f32))
 }
 
 #[test]
-fn legacy_dashboard_navigation_and_inline_save_dispatch_all_default_board_rows() {
+fn default_board_sql_add_saves_without_running_new_or_sibling_cards() {
     let (mut rt, events) = application(false);
     click(&mut rt, "rail-dashboards");
     assert_eq!(*events.borrow(), [Event::Job(11), Event::Job(22)]);
@@ -159,9 +159,11 @@ fn legacy_dashboard_navigation_and_inline_save_dispatch_all_default_board_rows()
     rt.state.widget_query = TextEdit::new(LEGACY_QUERY);
     rt.invalidate();
     click(&mut rt, "widget-save");
-    assert_eq!(*events.borrow(), [
-        Event::SaveLegacy,Event::Job(11),Event::Job(22),Event::Job(33),
-    ]);
+    assert_eq!(*events.borrow(), [Event::SaveLegacy]);
+    assert!(rt.find("widget-save").is_none(), "closed after saving");
+    events.borrow_mut().clear();
+    click(&mut rt, "widget-refresh");
+    assert_eq!(*events.borrow(), [Event::Job(11),Event::Job(22),Event::Job(33)]);
 }
 
 #[test]

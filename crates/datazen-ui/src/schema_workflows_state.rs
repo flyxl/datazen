@@ -656,7 +656,7 @@ impl AppState {
             self.widget_title.text.trim(),
             self.widget_query.text.trim(),
         );
-        if self.finish_dashboard_report_save(saved) {
+        if self.finish_dashboard_report_save(saved, false) {
             self.dashboard_report_open = false;
         }
     }
@@ -681,16 +681,16 @@ impl AppState {
             }
             Err(error) => Err(error),
         };
-        self.finish_dashboard_report_save(saved);
+        self.finish_dashboard_report_save(saved, true);
     }
 
-    fn finish_dashboard_report_save(&mut self, saved: Result<u64, String>) -> bool {
+    fn finish_dashboard_report_save(&mut self, saved: Result<u64, String>, refresh_demo: bool) -> bool {
         match saved {
             Ok(_) => {
                 self.clear_dashboard_report_draft();
-                // E2: the new widget's bars ask for themselves through the
-                // same path as an explicit Refresh.
-                if !self.desktop.supports_native_legacy_dashboard_report() {
+                // React hidden-SQL Add persists without running any card. Only
+                // the older demo form retains its in-memory auto-refresh.
+                if refresh_demo && !self.desktop.supports_native_legacy_dashboard_report() {
                     self.refresh_widget_bars();
                 }
                 true
