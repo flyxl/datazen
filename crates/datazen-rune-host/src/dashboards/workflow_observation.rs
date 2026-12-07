@@ -18,7 +18,7 @@ impl Leaf {
 const LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Error { Unavailable, Missing, Changed, Oversize, Invalid, DuplicateId }
+pub(crate) enum Error { Unavailable, Missing, Changed, Oversize, Invalid, DuplicateId }
 
 #[derive(Debug, PartialEq, Eq)]
 struct Stamp(u64, u64, u64, i64, i64, i64, i64);
