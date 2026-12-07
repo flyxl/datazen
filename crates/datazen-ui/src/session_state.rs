@@ -50,6 +50,7 @@ impl AppState {
         if entering {
             self.retire_table_time_display_route();
             if self.active == Section::Dashboards {
+                self.native_legacy_report_runs.retire();
                 self.retire_exact_dashboard_chart();
                 self.retire_native_dashboard_delete();
                 self.retire_native_dashboard_rename();
@@ -89,7 +90,7 @@ impl AppState {
         if section == Section::Dashboards {
             // E2: entering the dashboards page asks for every widget's
             // bars — the chart renders the cached answers only.
-            if !self.uses_exact_dashboard_route() {
+            if !self.uses_exact_dashboard_route() && !self.desktop.supports_native_legacy_dashboard_report() {
                 self.refresh_widget_bars();
             }
         }
@@ -572,6 +573,7 @@ impl AppState {
         self.query_history.reset_context();
         self.structures.clear();
         self.widget_bars.clear();
+        self.native_legacy_report_runs.retire();
         self.inbound_refs = None;
         self.inbound_loading = None;
         self.fk_error = None;
