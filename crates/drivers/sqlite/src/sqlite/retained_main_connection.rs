@@ -41,9 +41,9 @@ pub(super) async fn begin_exact_main_readonly(
     Ok((sqlite, begin_exact_main_on(connection, table).await?))
 }
 
-pub(super) async fn begin_exact_main_on(
-    connection: sqlx::pool::PoolConnection<Sqlite>, table: &str,
-) -> Result<Transaction<'static, Sqlite>, DriverError> {
+pub(super) async fn begin_exact_main_on<'c>(
+    connection: impl Into<sqlx::pool::MaybePoolConnection<'c, Sqlite>>, table: &str,
+) -> Result<Transaction<'c, Sqlite>, DriverError> {
     let refused = || DriverError::NotSupported("The exact read-only SQLite main table is unavailable.".into());
     if table.trim().is_empty() || table.len() > 1024 || table.contains('\0') { return Err(refused()); }
     let unavailable = |_: sqlx::Error| DriverError::ConnectionFailed("The retained SQLite attachment is unavailable.".into());
