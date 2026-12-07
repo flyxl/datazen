@@ -94,7 +94,7 @@ pub async fn resolve_test_config(
     mut config: ConnectionConfig,
 ) -> Result<ConnectionConfig, ConnectionError> {
     if let Some(saved) = service.get(scope, &config.id).await? {
-        merge_missing_secrets(&mut config, saved);
+        merge_missing_secrets(&mut config, saved)?;
     }
     Ok(config)
 }
@@ -310,6 +310,63 @@ mod tests {
         let resolved = resolve_test_config(&scope(), &svc, echo).await.unwrap();
         assert_eq!(resolved.password.as_deref(), Some("stored-secret"));
         assert_eq!(resolved.name, "Renamed");
+    }
+
+    #[tokio::test]
+    async fn test_and_save_refuse_old_password_across_endpoint_change() {
+        let original = sample("same-id", Some("old-synthetic-marker"));
+        let svc = service(vec![original.clone()]);
+        let mut draft = original.clone();
+        draft.host = Some("new-target.invalid".into());
+        draft.password = None;
+        assert!(matches!(resolve_test_config(&scope(), &svc, draft.clone()).await,
+            Err(ConnectionError::CredentialsMustBeReentered)));
+        assert!(matches!(save_connection(&scope(), &svc, draft.clone(), false).await,
+            Err(ConnectionError::CredentialsMustBeReentered)));
+        let stored = svc.get(&scope(), "same-id").await.unwrap().unwrap();
+        assert_eq!(stored.host, original.host);
+        assert_eq!(stored.password, original.password);
+        draft.password = Some("new-synthetic-marker".into());
+        let resolved = resolve_test_config(&scope(), &svc, draft).await.unwrap();
+        assert_eq!(resolved.password.as_deref(), Some("new-synthetic-marker"));
+    }
+
+    #[tokio::test]
+    async fn test_and_save_refuse_old_password_across_named_tunnel_change() {
+        let mut original = sample("via-tunnel", Some("old-synthetic-marker"));
+        original.tunnel_id = Some("route-A".into());
+        let svc = service(vec![original.clone()]);
+        let mut draft = original.clone();
+        draft.tunnel_id = Some("route-B".into());
+        draft.password = None;
+        assert!(matches!(resolve_test_config(&scope(), &svc, draft.clone()).await,
+            Err(ConnectionError::CredentialsMustBeReentered)));
+        assert!(matches!(save_connection(&scope(), &svc, draft, false).await,
+            Err(ConnectionError::CredentialsMustBeReentered)));
+        let stored = svc.get(&scope(), "via-tunnel").await.unwrap().unwrap();
+        assert_eq!(stored.tunnel_id, original.tunnel_id);
+        assert_eq!(stored.password, original.password);
+    }
+
+    #[tokio::test]
+    async fn test_and_save_accept_same_target_inline_proxy_password_rotation() {
+        let mut original = sample("same-route", Some("synthetic-db-password"));
+        original.http_proxy_tunnel = Some(datazen_driver_api::HttpProxyTunnelConfig {
+            enabled: true, host: "proxy.invalid".into(), port: 8080, scheme: "https".into(),
+            username: Some("unchanged-user".into()), password: Some("old-proxy".into()),
+            headers: None, connect_timeout_secs: 30,
+        });
+        let svc = service(vec![original.clone()]);
+        let mut draft = original.clone();
+        draft.password = None;
+        draft.http_proxy_tunnel.as_mut().unwrap().password = Some("new-proxy".into());
+        let resolved = resolve_test_config(&scope(), &svc, draft.clone()).await.unwrap();
+        assert_eq!(resolved.password, original.password);
+        assert_eq!(resolved.http_proxy_tunnel.unwrap().password.as_deref(), Some("new-proxy"));
+        save_connection(&scope(), &svc, draft, false).await.unwrap();
+        let stored = svc.get(&scope(), "same-route").await.unwrap().unwrap();
+        assert_eq!(stored.password, original.password);
+        assert_eq!(stored.http_proxy_tunnel.unwrap().password.as_deref(), Some("new-proxy"));
     }
 
     #[tokio::test]
