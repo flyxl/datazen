@@ -80,7 +80,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         if remember {
             state.desktop.dismiss_migration_limitations(operation);
         }
-        let focus = if state.native_sync_child_lifetime.is_some() {
+        let focus = if state.in_migration_child_window() {
             format!("{prefix}-source-connection-field-trigger")
         } else {
             match tool {
