@@ -65,17 +65,21 @@ fn owned_input_receives_live_text_without_selection_or_graph_drag_and_title_can_
     let mut rt=mount(true);
     let (x,y)=rt.find("fixture-header-edit").expect("actual text input");
     rt.pointer_down(x,y);rt.pointer_up(x,y);
+    rt.frame(0.0);
     rt.key(KeyEvent{key:Key::Text("a".into()),mods:Mods::default()});
+    rt.frame(0.0);
     assert_eq!(rt.state.draft.text,"a");
     assert_eq!(rt.state.receipts,["a"]);
     assert!(rt.state.submitted.is_empty());
     drag(&mut rt,x-8.0,y);
     assert!(rt.state.gestures.is_empty(),"input selection must not reach graph drag or card selection");
     rt.key(KeyEvent{key:Key::Enter,mods:Mods::default()});
+    rt.frame(0.0);
     assert_eq!(rt.state.submitted,["a"]);
     // Keep the old mounted event closure momentarily, then retire its owner.
     rt.state.owner=2;
     rt.key(KeyEvent{key:Key::Text("z".into()),mods:Mods::default()});
+    rt.frame(0.0);
     assert_eq!(rt.state.draft.text,"a");
     assert_eq!(rt.state.receipts,["a"],"stale input must not publish to active owner");
     assert_eq!(rt.state.submitted,["a"]);
