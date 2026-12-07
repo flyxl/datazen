@@ -56,13 +56,13 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 28,
+    "partial": 27,
     "unverified": 62,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 42
+    "passed": 43
   },
   "scopedEvidence": {
     "linux-b0139a6-workflow-live-results-light": {
@@ -12198,6 +12198,20 @@
       "behavior": "指针和键盘可打开删除。Cancel、Escape 无写入并回焦发起行。确认删除只移除目标组并将所属连接移到未分组，保留其它分组、同名连接、未知字段、凭据及 SQLite 内容。永久化结果经重启复核。审阅后新加入成员和真实锁写失败均拒绝写入，显示错误，可退出回焦，解除失败后重新审阅成功。",
       "verification": "333 项 Rune 宿主单测、14 项共享确认弹框测试及 6 条生产 Native E2E 通过。两条 R13 正式入口 E2E 在加入键盘提交后使用同一二进制复跑通过。",
       "scope": "R13 浅色删除流程通过。"
+    },
+    "macos-pro-native-rebuilt-coverage-20261207": {
+      "exactTask": "PRO.coverage",
+      "publicHostCommit": "af49cee3c53bed4fe6c0c6f759bc13b68b8b808d",
+      "privateSourceCommit": "bd263fb27136b843ab7036cf91b76d2319a2c058",
+      "privateReplayCommit": "65a9d7a6b98bf0f42ec8b171003c2b33ec3dc391",
+      "runeCommit": "2e4999f67064dd351e504bbdaaf71f0b601e2114",
+      "nativeBinarySHA256": "0825d96b32c1db46d6561dcf645947445a3404d22fc3ce3391414a12f20aefe6",
+      "sourceInventorySHA256": "cf13d60e83614d0260aa365ad37ace1d6f183a6e7b4df6882eda4347e928ac9d",
+      "coverageReportSHA256": "98a5b156a7c5cf425eb2c124ebc0ed0adcc7f9980737bc5d3bfee53be7f79d84",
+      "environment": "macOS arm64，匹配编译器的 LLVM 工具。真实 Native Query Builder 与正式宿主接线，仅使用隔离 SQLite 和 PostgreSQL 夹具。",
+      "statistics": "115 条真实原生 UI 流程，3,159/3,474 行（90.93%），17 个生产源文件，0 个零命中文件。",
+      "verification": "只收集同一冻结插桩应用的正式通过进程。覆盖查询预览、写回和执行、JOIN、布尔与类型化筛选、隔离和元数据恢复、分组聚合、排序、DISTINCT 及预览隐藏后重开。LLVM 完整映射所有链接的私有生产文件，包含零命中，按源行去重。",
+      "scope": "Editor Pro Native 私有生产源代码的 E2E 行覆盖率门槛，跨平台和完整 React 功能替换各自验收。"
     }
   },
   "tasks": [
@@ -16222,7 +16236,7 @@
       ],
       "reactSource": [],
       "scope": "required_for_pro",
-      "light": "partial",
+      "light": "passed",
       "dark": "not_scheduled",
       "evidence": [
         "mac-pro-preview-coverage",
@@ -16235,15 +16249,17 @@
         "mac-pro-exact-stage12-is-null-scored",
         "mac-pro-exact-stage12-distinct-scored",
         "mac-pro-exact-stage12-clear-filter-scored",
-        "mac-pro-exact-stage12-null-stock-run-scored"
+        "mac-pro-exact-stage12-null-stock-run-scored",
+        "macos-pro-native-rebuilt-coverage-20261207"
       ],
-      "notes": "旧版 Linux 的 90.24% 保留为历史对照。2026-12-07 复核：可访问的私有分支 92e68ee 对应旧 Linux 的 15 个生产文件，已校验 macOS 的 LLVM 统计工具。尚缺台账对应的 Stage12 私有源码及装配版本，无法建立当前 18 文件的新同构建基线。最后的正式 macOS 结果仍为 54.86%。",
+      "notes": "旧 Linux 和遗失的 Stage12 构建保留为历史对照。2026-12-07 重建私有原生实现并重新采集完整范围。115 条真实原生 UI 流程，3,159/3,474 行（90.93%），17 个生产源文件，0 个零命中文件。",
       "workstream": {
         "development": "editor_pro",
         "integrationVerification": "Editor Pro verification",
-        "latest": "同一构建35条实际通过流程，2,331/4,249=54.86%。本次单表只读执行新增0行，距90%仍差1,494行；多表安全写入和实际字段编辑仍开放。",
+        "latest": "115 条真实原生 UI 流程，3,159/3,474 行（90.93%），17 个生产源文件，0 个零命中文件。 macOS Native 覆盖率门槛通过。",
         "unverifiedCandidateCommits": []
-      }
+      },
+      "workStatus": "已完成"
     },
     {
       "id": "WASM.tools.tabs",
@@ -16274,7 +16290,7 @@
     }
   ],
   "execution": {
-    "mode": "公开仓在云端按范围并行开发，云端构建与实际验收串行。涉及用户 Mac 先征求同意；私有 Editor Pro 继续暂停。",
+    "mode": "公开仓在云端按范围并行开发，云端构建与实际验收串行。涉及用户 Mac 先征求同意；Editor Pro 本轮 macOS 覆盖率验收已完成。",
     "rule": "所有已准备且可共存的公开版候选合一批编译打包，使用同一构建逐项串行验收；冲突或未准备好的单项注明原因，不计通过。",
     "priority": "先把正式版占位替换成真实实现，通过对应验收后移除旧占位。各独立源码线可并行；同机验证串行。Rune WASM 新标签暂停。 当前只做浅色：优先完成 SHELL.nav、SHELL.states、SHELL.split、WIN.main、WIN.sync、WIN.transfer、WIN.schemadiff、WIN.backup、WIN.restore、WIN.onboarding。 首阶段并行责任范围为 SHELL.nav、SHELL.states、WIN.sync、WIN.backup、WIN.onboarding；WIN.main 已单独启动，SHELL.nav 仍在处理；其余四项仅保留责任人并排队，按依赖启动。最后才做 QUERY.wrap 和 R73，两项均延后、不取消、不改既有验收等级；R73 既有 claim 和历史照旧。",
     "lanes": {
@@ -16362,9 +16378,9 @@
       "macPrivate": {
         "owner": "Editor Pro verification",
         "scope": "独立 Mac 磁盘和缓存里的私有 Editor Pro 构建与验收",
-        "build": "Stage12 同一私有插桩 Mac 构建，35条正式真实用例。",
-        "runtime": "2,331/4,249=54.86%（18文件、5零命中）。单表 IS NULL 写回并只读执行真实通过，但新增0行。",
-        "state": "暂停。以下构建和运行字段是历史证据，不代表当前正在执行。"
+        "build": "重建后冻结的独立 macOS arm64 插桩应用。",
+        "runtime": "115 条真实原生 UI 流程，3,159/3,474 行（90.93%），17 个生产源文件，0 个零命中文件。",
+        "state": "本轮验收已完成。"
       }
     },
     "paused": {
