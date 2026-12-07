@@ -1,6 +1,6 @@
 //! Live, worker-only reads for the neutral query workspace provider.
 use super::LiveSession;
-use datazen_driver_api::{TableInfo, TableType};
+use datazen_driver_api::{validate_schema_target, SchemaScope, TableInfo, TableType};
 use datazen_ui_api::native_query_tool_metadata::{
     Column, QualifiedRelation, ReadData, ReadError, ReadKind, ReadRequest, RelationKind,
 };
@@ -63,10 +63,20 @@ pub(super) async fn read(
         let schema = match &request.kind {
             ReadKind::Catalog => None,
             ReadKind::Columns(relation) => {
-                if &relation.database != database || relation.name.is_empty() {
+                let schema = relation.schema.as_deref();
+                if &relation.database != database
+                    || relation.name.is_empty()
+                    || validate_schema_target(
+                        driver.as_ref(),
+                        database,
+                        schema,
+                        SchemaScope::ExactSchema,
+                    )
+                    .is_err()
+                {
                     return Err(ReadError::UnknownRelation);
                 }
-                relation.schema.as_deref()
+                schema
             }
         };
         let catalog = driver
