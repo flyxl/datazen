@@ -148,6 +148,7 @@ pub(crate) fn view(
         .filter(|(pending, _)| pending.workflow_id == request.workflow_id);
     let pending = entry.is_some_and(|(_, slot)| slot.is_none());
     let available = state.desktop.native_legacy_dashboard_report_available(&request);
+    let rename = (available && !pending).then(|| super::native_widget_edit::button(state, board, exact, datazen_ui_api::native_dashboard_widget_edit::Source::LegacyReport, k)).flatten();
     let run = Button::new(t("dashboard.legacyReportRun")).variant(ButtonVariant::Ghost)
         .disabled(!available || pending)
         .on_press(move |state: &mut AppState| start(state, request.clone()))
@@ -168,5 +169,5 @@ pub(crate) fn view(
         _ if !available => notice(format!("{id}-unavailable"), "dashboard.legacyReportUnavailable", false, k),
         _ => notice(format!("{id}-idle"), "dashboard.legacyReportIdle", false, k),
     };
-    (run, result)
+    (row().gap(6.0).child(run).children(rename), result)
 }

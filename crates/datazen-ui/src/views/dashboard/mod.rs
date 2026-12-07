@@ -26,7 +26,7 @@ pub(crate) mod native_attach;
 pub(crate) mod query_result_chart;
 mod query_refresh;
 mod native_query_history;
-mod native_widget_edit;
+pub(super) mod native_widget_edit;
 mod native_workflow_widget;
 mod native_projection_series;
 mod native_projection_axes;

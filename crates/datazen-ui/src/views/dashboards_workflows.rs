@@ -87,6 +87,11 @@ pub fn dashboards_page(
     // In the real board Add is the final grid cell, including when no
     // reports exist; opening an inline draft suppresses just that cell.
     if let Some(board) = &board {
+        if state.desktop.supports_native_legacy_dashboard_report() {
+            use super::dashboard::native_widget_edit;
+            body_overlays.extend(native_widget_edit::overlay(state, &board.id, dark, k));
+            page = page.children(native_widget_edit::notice(state, &board.id, k));
+        }
         return page.child(native_report_grid(state, board, &widgets, theme, k));
     }
     if widgets.is_empty() {

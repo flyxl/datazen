@@ -209,6 +209,8 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "dashboard.nativeReportManualWorkflow" => Some(("已保存的工作流 · 手动运行 · 表格", "Saved workflow · Manual run · Table")),
         "dashboard.nativeReportUnavailable" => Some(("当前无法保存或没有可用的工作流。请重新打开后重试。", "Could not save this report or no workflow is available. Reopen the editor to try again.")),
         "dashboard.nativeWidgetEditTitle" => Some(("编辑标题", "Edit title")),
+        "dashboard.legacyReportRename" => Some(("重命名报表", "Rename report")),
+        "dashboard.legacyReportDisplayTitleOnly" => Some(("只修改显示标题，不更改 SQL 或历史。", "Changes the display title only, not SQL or history.")),
         "dashboard.nativeWidgetTitleField" => Some(("组件标题", "Widget title")),
         "dashboard.nativeWidgetTitleQuerySource" => Some(("来源：保留的查询结果", "Source: retained query result")),
         "dashboard.nativeWidgetTitleWorkflowSource" => Some(("来源：保留的工作流结果", "Source: retained workflow result")),

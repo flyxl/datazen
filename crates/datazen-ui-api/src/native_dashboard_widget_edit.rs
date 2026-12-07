@@ -4,6 +4,7 @@ use crate::NativeDashboardQueryChartConfigRevision;
 pub const MAX_TITLE_BYTES: usize = 256;
 #[derive(Clone, PartialEq)]
 pub enum Source {
+    LegacyReport,
     QueryChart { expected: NativeDashboardQueryChartConfigRevision },
     WorkflowTable { run_id: String },
     Projection { ticket: crate::native_dashboard_workflow_widget::Ticket },
