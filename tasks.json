@@ -15001,7 +15001,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Mounted"
+      "notes": "Mounted",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "table-commit-confirmation-light",
+          "scope": "复用 Saved Views 共用确认框，从正式表格 Commit 入口验收浅色和窄窗 React 对照、变更计数、取消无写入且保留草稿、键盘确认／回焦和只读。"
+        }
+      }
     },
     {
       "id": "R46",
