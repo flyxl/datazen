@@ -508,3 +508,119 @@ async fn projection_named_integer_columns_preserve_order_and_null_and_refuse_dyn
     assert_eq!(std::fs::read(&original).unwrap(),before);
     driver.disconnect(handle).await.unwrap();
 }
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+#[tokio::test]
+async fn retained_report_exact_literal_and_typed_rows() {
+    use datazen_driver_api::retained_report::{ReportNumber::*, ReportRow, ReportSelect, RetainedReportRead};
+    let (scratch, _sqlite, driver, handle, pool, opens) = fixture().await;
+    let path=scratch.0.join("retained.sqlite");
+    let seed=SqlitePoolOptions::new().max_connections(1).connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
+    for sql in [
+        "CREATE TABLE metrics(label TEXT, amount)",
+        "INSERT INTO metrics VALUES ('zeta',-1.25),('alpha',0)",
+        "CREATE TABLE empty(label TEXT, amount INTEGER)",
+        "CREATE TABLE bad(label TEXT, amount)",
+        "INSERT INTO bad VALUES('good',1),('invalid','no number')",
+        "CREATE TABLE generated(label TEXT GENERATED ALWAYS AS ('fallback'), amount INTEGER)",
+        "INSERT INTO generated(amount) VALUES(1)",
+    ] { sqlx::query(sql).execute(&seed).await.unwrap(); }
+    seed.close().await;
+    let original=std::fs::read(&path).unwrap();
+    let identity=crate::sqlite_existing_file_identity(&path).unwrap();
+    drop(pool.acquire().await.unwrap());
+    wait_idle(&pool).await;
+    let capability=crate::open_retained_report(Arc::clone(&driver),&handle,&identity).await.unwrap();
+    wait_idle(&pool).await;
+    let literal=ReportRow{label:"报告 'sample'".into(),value:Integer(42)};
+    let mut other=handle.clone();
+    other.id.push_str("-wrong");
+    assert!(capability.read(&other,&ReportSelect::Literal(literal.clone())).await.is_err());
+    assert_eq!(capability.read(&handle,&ReportSelect::Literal(literal.clone())).await.unwrap(),vec![literal]);
+    let query=|table:&str,label:&str,limit| ReportSelect::Columns{table:table.into(),label:label.into(),value:"amount".into(),limit};
+    wait_idle(&pool).await;
+    assert_eq!(capability.read(&handle,&query("metrics","label",2)).await.unwrap(),vec![
+        ReportRow{label:"alpha".into(),value:Integer(0)},ReportRow{label:"zeta".into(),value:Real(-1.25)}]);
+    wait_idle(&pool).await;
+    assert!(capability.read(&handle,&query("empty","label",1)).await.unwrap().is_empty());
+    for refused in [query("bad","label",2),query("report","label",2),query("generated","label",2),
+        query("metrics","missing",2),query("metrics","label",257)] {
+        wait_idle(&pool).await;
+        assert!(capability.read(&handle,&refused).await.is_err());
+    }
+    assert_eq!(opens.load(Ordering::Relaxed),1);
+    assert_eq!(std::fs::read(&path).unwrap(),original);
+    let previous=scratch.0.join("old.sqlite");
+    std::fs::rename(&path,&previous).unwrap();
+    std::fs::copy(&previous,&path).unwrap();
+    wait_idle(&pool).await;
+    assert!(capability.read(&handle,&query("metrics","label",2)).await.is_err());
+    assert_eq!(std::fs::read(&path).unwrap(),original);
+    driver.disconnect(handle).await.unwrap();
+}
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+#[tokio::test]
+async fn retained_report_stock_wal_after_ordinary_catalog_on_same_lease() {
+    use datazen_driver_api::retained_report::{ReportNumber, ReportRow, ReportSelect};
+    use std::os::unix::fs::MetadataExt;
+    let dirname = Scratch(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+    std::fs::create_dir(&dirname.0).unwrap();
+    let database = dirname.0.join("stock.sqlite");
+    std::fs::File::create(&database).unwrap();
+    let mut cfg: datazen_driver_api::ConnectionConfig=serde_json::from_value(serde_json::json!({
+        "id":"synthetic-wal","name":"Synthetic WAL","databaseType":"sqlite","database":database.to_str().unwrap()
+    })).unwrap();
+    let driver:Arc<dyn DatabaseDriver>=crate::SqliteFactory.driver();
+    let seed=driver.connect(&cfg).await.unwrap();
+    driver.execute(&seed,"CREATE TABLE chosen (label TEXT, amount REAL)").await.unwrap();
+    driver.execute(&seed,"INSERT INTO chosen VALUES ('fixture', -1.25)").await.unwrap();
+    let mode=driver.query(&seed,"PRAGMA journal_mode").await.unwrap();
+    assert_eq!(mode.rows[0][0],Some(datazen_driver_api::Value::String("wal".into())));
+    // Finish initialization entirely in the writable synthetic seed
+    // before measuring either the cold or warm read-only report attempt.
+    let checkpoint=driver.query(&seed,"PRAGMA wal_checkpoint(TRUNCATE)").await.unwrap();
+    assert_eq!(checkpoint.rows[0][0],Some(datazen_driver_api::Value::Integer(0)));
+    driver.disconnect(seed).await.unwrap();
+    cfg.read_only=true;
+    let handle=driver.connect(&cfg).await.unwrap();
+    let (wal,shm)=(database.with_extension("sqlite-wal"),database.with_extension("sqlite-shm"));
+    assert!(!wal.exists() && !shm.exists(),"fixture requires cold sidecars before real stock catalog");
+    let sqlite=crate::SqliteFactory.driver();
+    let pool=sqlite.pools.read().await.get(&handle.pool_id).unwrap().clone();
+    let observed=crate::sqlite_existing_file_identity(&database).unwrap();
+    wait_idle(&pool).await;
+    let cold_bytes=std::fs::read(&database).unwrap();
+    assert!(matches!(driver.open_retained_report(&handle,&observed).await,
+        Err(DriverError::NotSupported(reason)) if reason==datazen_driver_api::retained_report::SOURCE_NEEDS_INITIALIZATION));
+    assert!(!wal.exists()&&!shm.exists(),"report must not initialize cold sidecars");
+    assert!(std::fs::read(&database).unwrap()==cold_bytes,"cold refusal changed main bytes");
+    wait_idle(&pool).await;
+    std::os::unix::fs::symlink(dirname.0.join("not-a-sidecar"),&wal).unwrap();
+    assert!(matches!(driver.open_retained_report(&handle,&observed).await,
+        Err(DriverError::NotSupported(reason)) if reason!=datazen_driver_api::retained_report::SOURCE_NEEDS_INITIALIZATION));
+    assert!(std::fs::symlink_metadata(&wal).unwrap().file_type().is_symlink()&&!shm.exists());
+    std::fs::remove_file(&wal).unwrap();
+    let catalog=driver.get_tables(&handle,"main",None).await.unwrap();
+    assert_eq!(catalog.len(),1,"ordinary stock catalog read must see the real physical table");
+    let stat=|p:&std::path::Path| {
+        let m=std::fs::symlink_metadata(p).unwrap();
+        assert!(m.is_file()&&!m.file_type().is_symlink()&&m.nlink()==1);
+        (m.dev(),m.ino(),m.len(),m.mtime(),m.mtime_nsec(),m.ctime(),m.ctime_nsec())
+    };
+    let warm_sidecars=(stat(&wal),stat(&shm));
+    wait_idle(&pool).await;
+    let physical_before=std::fs::read(&database).unwrap();
+    let port=driver.open_retained_report(&handle,&observed).await.unwrap();
+    let output=port.read(&handle,&ReportSelect::Columns{
+        table:"chosen".into(),label:"label".into(),value:"amount".into(),limit:3,
+    }).await;
+    println!("warm WAL: before catalog sidecars absent; after catalog present; retained_result={:?}; stable_existing_sidecars={}",
+        output.as_ref().map(Vec::len),warm_sidecars==(stat(&wal),stat(&shm)));
+    assert_eq!(output.unwrap(),vec![ReportRow{label:"fixture".into(),value:ReportNumber::Real(-1.25)}]);
+    assert_eq!(warm_sidecars,(stat(&wal),stat(&shm)));
+    let catalog=driver.get_tables(&handle,"main",None).await.unwrap();
+    assert_eq!(catalog.len(),1);
+    assert!(std::fs::read(&database).unwrap()==physical_before,"retained report changed main bytes");
+    driver.disconnect(handle).await.unwrap();
+}
