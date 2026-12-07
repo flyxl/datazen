@@ -1,0 +1,264 @@
+//! Mounted callback witness for the legacy/default report vs guarded authoring.
+//! The adapter records only requests; no SQL is executed by this UI test.
+use datazen_ui::test_support::view;
+use datazen_ui::AppState;
+use datazen_ui_api::{
+    native_dashboard_widget_edit::{Error, LeaseId, PendingTarget, PreparedPendingQuery},
+    native_legacy_dashboard_report::{ReportNumber, ReportRow, RunError, RunRequest},
+    AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DashboardWidget,
+    DesktopAdapter, NativeDashboardBoard, NativeDashboardCatalogError, NativeDashboardReadback,
+    NativeDashboardWidgetIdentity, NativeDashboardWidgetSource, TablePage,
+};
+use rune::{Env, Runtime, TextEdit};
+use std::{cell::RefCell, rc::Rc};
+
+const LEGACY_QUERY: &str = "SELECT 'fixture' AS label, 1 AS value";
+const GUARDED_QUERY: &str = "SELECT \"id\" FROM main.\"customers\" ORDER BY \"id\" ASC LIMIT 2";
+
+#[derive(Debug, PartialEq, Eq)]
+enum Event {
+    Job(u64),
+    SaveLegacy,
+    SaveGuarded,
+    Scoped(String, String, String, u64),
+}
+
+struct Host {
+    guarded: bool,
+    typed: bool,
+    ids: Vec<u64>,
+    events: Rc<RefCell<Vec<Event>>>,
+}
+impl Host {
+    fn board() -> NativeDashboardBoard {
+        NativeDashboardBoard { id: "default".into(), name: "Synthetic board".into() }
+    }
+}
+impl DesktopAdapter for Host {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+    fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>) -> Result<TablePage, String> { unreachable!("no table work") }
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        unreachable!("no database writes")
+    }
+    fn native_dashboard_board(&self) -> Result<Option<NativeDashboardBoard>, String> {
+        Ok(Some(Self::board()))
+    }
+    fn list_native_dashboard_boards(&self) -> Result<Vec<NativeDashboardBoard>, NativeDashboardCatalogError> {
+        Ok(vec![Self::board()])
+    }
+    fn read_native_dashboard(&self, id: &str) -> Result<Option<NativeDashboardReadback>, NativeDashboardCatalogError> {
+        assert_eq!(id, "default");
+        let mut widgets = self.ids.iter().map(|&native_id| NativeDashboardWidgetIdentity {
+            id: native_id.to_string(),
+            title: format!("Legacy {native_id}"),
+            workflow_id: format!("workflow-{native_id}"),
+            source: NativeDashboardWidgetSource::LegacyDefaultChart { native_id },
+            captured_run_id: None,
+        }).collect::<Vec<_>>();
+        if self.guarded {
+            widgets.push(NativeDashboardWidgetIdentity {
+                id: "guarded".into(), title: "Guarded".into(), workflow_id: "recipe".into(),
+                source: NativeDashboardWidgetSource::PendingQueryReport, captured_run_id: None,
+            });
+        }
+        Ok(Some(NativeDashboardReadback { board: Self::board(), widgets }))
+    }
+    fn native_dashboard_report_session_open(&self) -> bool { true }
+    fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
+        Ok(self.ids.iter().map(|&id| DashboardWidget {
+            id, title: format!("Legacy {id}"), kind: "bar".into(),
+        }).collect())
+    }
+    fn widget_bars(&self, _: u64) -> Result<Vec<(String,u32)>, String> {
+        unreachable!("the spy always accepts the asynchronous bars job")
+    }
+    fn begin_job(&mut self, job: AdapterJob) -> bool {
+        match job {
+            AdapterJob::WidgetBars { id, .. } => {
+                self.events.borrow_mut().push(Event::Job(id));
+                true
+            }
+            AdapterJob::RunNativeLegacyDashboardReport(request) if self.typed => {
+                self.events.borrow_mut().push(Event::Scoped(request.board_id,
+                    request.widget_id, request.workflow_id, request.generation));
+                true
+            }
+            _ => false,
+        }
+    }
+    fn save_dashboard_widget(&mut self, title: &str, sql: &str) -> Result<u64,String> {
+        assert!(!self.guarded);
+        assert_eq!((title,sql), ("New Legacy",LEGACY_QUERY));
+        self.events.borrow_mut().push(Event::SaveLegacy);
+        self.ids.push(33);
+        Ok(33)
+    }
+    fn supports_native_legacy_dashboard_report(&self) -> bool { self.typed }
+    fn native_legacy_dashboard_report_available(&self, request: &RunRequest) -> bool {
+        self.typed && request.board_id == "default"
+            && request.widget_id != "11" // definitive unavailability control
+            && self.ids.iter().any(|id| request.widget_id==id.to_string()
+                && request.workflow_id==format!("workflow-{id}"))
+    }
+    fn supports_native_dashboard_pending_query(&self) -> bool { self.guarded }
+    fn prepare_native_dashboard_pending_query(&mut self, target: PendingTarget)
+        -> Result<PreparedPendingQuery,Error> {
+        assert!(self.guarded);
+        assert_eq!(target.board,"default");
+        assert!(target.widget.is_none());
+        Ok(PreparedPendingQuery {
+            lease_id: LeaseId::from_host_id("test-current-draft".into()),
+            title: "Guarded new".into(), sql: GUARDED_QUERY.into(),
+        })
+    }
+    fn commit_native_dashboard_pending_query(&mut self, lease: LeaseId, title: &str, sql: &str)
+        -> Result<String,Error> {
+        assert!(lease==LeaseId::from_host_id("test-current-draft".into()));
+        assert_eq!((title,sql),("Guarded new",GUARDED_QUERY));
+        self.events.borrow_mut().push(Event::SaveGuarded);
+        Ok("guarded-new".into())
+    }
+}
+
+fn click(rt: &mut Runtime<AppState>, key: &str) {
+    for _ in 0..24 { rt.frame(1.0 / 60.0); }
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing mounted {key}"));
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..8 { rt.frame(1.0 / 60.0); }
+}
+
+fn application(guarded: bool) -> (Runtime<AppState>, Rc<RefCell<Vec<Event>>>) {
+    app_with(guarded, false, (1440.0, 900.0))
+}
+
+fn app_with(guarded: bool, typed: bool, size: (f32, f32))
+    -> (Runtime<AppState>, Rc<RefCell<Vec<Event>>>) {
+    let mut rt = Runtime::new(AppState::default(), view, size,
+        Env { system_dark: false, scale: 1.0 });
+    let events = Rc::new(RefCell::new(Vec::new()));
+    rt.state.desktop = Box::new(Host { guarded, typed, ids: vec![11,22], events: events.clone() });
+    (rt, events)
+}
+
+#[test]
+fn legacy_dashboard_navigation_and_inline_save_dispatch_all_default_board_rows() {
+    let (mut rt, events) = application(false);
+    click(&mut rt, "rail-dashboards");
+    assert_eq!(*events.borrow(), [Event::Job(11), Event::Job(22)]);
+    events.borrow_mut().clear();
+
+    click(&mut rt, "dashboard-add-widget");
+    assert!(events.borrow().is_empty(), "opening a draft does not dispatch");
+    rt.state.widget_title = TextEdit::new("New Legacy");
+    rt.state.widget_query = TextEdit::new(LEGACY_QUERY);
+    rt.invalidate();
+    click(&mut rt, "widget-save");
+    assert_eq!(*events.borrow(), [
+        Event::SaveLegacy,Event::Job(11),Event::Job(22),Event::Job(33),
+    ]);
+}
+
+#[test]
+fn exact_dashboard_navigation_and_pending_save_dispatch_no_legacy_bars_jobs() {
+    let (mut rt, events) = application(true);
+    click(&mut rt, "rail-dashboards");
+    assert!(events.borrow().is_empty());
+    click(&mut rt, "dashboard-add-pending-query");
+    assert!(events.borrow().is_empty());
+    click(&mut rt, "dashboard-pending-query-save");
+    assert_eq!(*events.borrow(), [Event::SaveGuarded]);
+}
+
+#[test]
+fn supported_default_routes_only_approved_clicked_widget_and_ignores_wrong_source() {
+    for logical_size in [(960.0, 640.0), (1440.0, 900.0)] {
+        let (mut rt, events) = app_with(false, true, logical_size);
+        click(&mut rt, "rail-dashboards");
+        assert!(events.borrow().is_empty(), "entry must not execute any report");
+        assert!(rt.find("dashboard-legacy-run-11-unavailable").is_some());
+        click(&mut rt, "dashboard-legacy-run-11");
+        assert!(events.borrow().is_empty(), "unavailable action must not enqueue");
+
+        click(&mut rt, "dashboard-legacy-run-22");
+        let mut request = {
+            let events=events.borrow();
+            let [Event::Scoped(board,widget,workflow,generation)] = events.as_slice() else {
+                panic!("wrong dispatches: {events:?}");
+            };
+            assert_eq!((board.as_str(),widget.as_str(),workflow.as_str()),
+                ("default","22","workflow-22"));
+            RunRequest {board_id: board.clone(), widget_id: widget.clone(),
+                workflow_id: workflow.clone(), generation: *generation}
+        };
+        let mut wrong=request.clone();
+        wrong.workflow_id="another-recipe".into();
+        rt.state.deliver_host_job(AdapterDelivery::NativeLegacyDashboardReportRan {
+            request: wrong, result: Ok(vec![]) });
+        rt.invalidate(); rt.frame(1.0/60.0);
+        assert!(rt.find("dashboard-legacy-run-22-running").is_some());
+        assert!(rt.find("dashboard-legacy-run-22-output-empty").is_none());
+
+        rt.state.deliver_host_job(AdapterDelivery::NativeLegacyDashboardReportRan {
+            request: request.clone(), result: Ok(vec![
+                ReportRow {label:"Same".into(), value:ReportNumber::Real(-3.25)},
+                ReportRow {label:"Same".into(), value:ReportNumber::Integer(2)},
+                ReportRow {label:"零".into(), value:ReportNumber::Integer(0)},
+            ]) });
+        rt.invalidate();
+        for _ in 0..8 { rt.frame(1.0/60.0); }
+        let elements = rt.elements();
+        let element = |key: &str| elements.iter()
+            .find(|el| !el.exiting && el.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"));
+        let sign = |key: &str| element(key).rect;
+        let label = |key: &str| element(key).text.as_deref();
+        assert_eq!(label("dashboard-legacy-run-22-output-row-0-label"), Some("Same"));
+        assert_eq!(label("dashboard-legacy-run-22-output-row-1-label"), Some("Same"));
+        assert_eq!(label("dashboard-legacy-run-22-output-row-0-value"), Some("-3.25"));
+        assert_eq!(label("dashboard-legacy-run-22-output-row-1-value"), Some("2"));
+        assert_eq!(label("dashboard-legacy-run-22-output-row-2-value"), Some("0"));
+        let neg = sign("dashboard-legacy-run-22-output-row-0-negative");
+        let neg_axis = sign("dashboard-legacy-run-22-output-row-0-zero-axis");
+        let pos = sign("dashboard-legacy-run-22-output-row-1-positive");
+        let pos_axis = sign("dashboard-legacy-run-22-output-row-1-zero-axis");
+        assert!(neg[2] > 0.0 && neg[0] + neg[2] <= neg_axis[0] + 0.5);
+        assert!(pos[2] > 0.0 && pos[0] >= pos_axis[0] + pos_axis[2] - 0.5);
+        assert!(rt.find("dashboard-legacy-run-11-output").is_none());
+
+        click(&mut rt, "dashboard-legacy-run-22");
+        rt.state.deliver_host_job(AdapterDelivery::NativeLegacyDashboardReportRan {
+            request: request.clone(), result: Ok(vec![]) });
+        rt.invalidate(); rt.frame(1.0/60.0);
+        assert!(rt.find("dashboard-legacy-run-22-running").is_some());
+        request.generation += 1;
+        rt.state.deliver_host_job(AdapterDelivery::NativeLegacyDashboardReportRan {
+            request: request.clone(), result: Err(RunError::SourceNeedsInitialization) });
+        rt.invalidate(); rt.frame(1.0/60.0);
+        assert!(rt.find("dashboard-legacy-run-22-error").is_some());
+        assert!(rt.find("dashboard-legacy-run-22-output-rows").is_none());
+
+        click(&mut rt, "dashboard-legacy-run-22");
+        request.generation += 1;
+        rt.state.deliver_host_job(AdapterDelivery::NativeLegacyDashboardReportRan {
+            request, result: Ok(vec![]) });
+        rt.invalidate(); rt.frame(1.0/60.0);
+        assert!(rt.find("dashboard-legacy-run-22-output-empty").is_some());
+    }
+}
+
+#[test]
+fn supported_default_add_and_save_dispatch_no_job() {
+    let (mut rt, events) = app_with(false, true, (1440.0, 900.0));
+    click(&mut rt, "rail-dashboards");
+    click(&mut rt, "dashboard-add-widget");
+    assert!(events.borrow().is_empty());
+    rt.state.widget_title = TextEdit::new("New Legacy");
+    rt.state.widget_query = TextEdit::new(LEGACY_QUERY);
+    rt.invalidate();
+    click(&mut rt, "widget-save");
+    assert_eq!(*events.borrow(), [Event::SaveLegacy]);
+}

@@ -1712,6 +1712,7 @@ impl AppState {
                         // E2: the widgets' queries bind the connection —
                         // their bars reload with the new session.
                         self.widget_bars.clear();
+                        self.native_legacy_report_runs.retire();
                         // E3: the new session's catalog walks start clean.
                         self.inbound_refs = None;
                         self.inbound_loading = None;
@@ -1903,6 +1904,9 @@ impl AppState {
             }
             AdapterDelivery::NativeDashboardQueryRefreshed { request, result } => {
                 self.deliver_dashboard_query_refresh(request, result);
+            }
+            AdapterDelivery::NativeLegacyDashboardReportRan { request, result } => {
+                crate::views::dashboard::native_legacy_report::deliver(self, request, result);
             }
             AdapterDelivery::WidgetBarsRead {
                 generation,
