@@ -96,11 +96,11 @@ impl ProjectionMainProof {
     }
 
     pub(super) fn current_history_identity(&self) -> Option<[u8; 32]> {
-        use sha2::{Digest, Sha256};
         self.identity_if(|| self.still_current())
     }
 
     fn identity_if(&self, current: impl Fn() -> bool) -> Option<[u8; 32]> {
+        use sha2::{Digest, Sha256};
         if !current() { return None; }
         let m = fs::symlink_metadata(&self.path).ok()?;
         if !m.is_file() { return None; }
