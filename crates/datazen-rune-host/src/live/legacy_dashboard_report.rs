@@ -327,6 +327,9 @@ pub(super) mod stock {
         revoked:std::sync::atomic::AtomicBool,
     }
     impl DisplayGuard {
+        pub(in crate::live) fn saved_chart(&self)->Option<datazen_ui_api::ChartConfig> {
+            serde_json::from_str(self.job.observed.chart_json.as_deref()?).ok()
+        }
         pub(in crate::live) fn admits_detail(&self,target:&Target,id:&str,job:&IntegerTableJob,adapter:&LiveAdapter)->bool {
             self.target==*target && self.detail_ids.iter().any(|(previous, _)| previous==id)
                 && self.job.observed==job.observed && self.job.owner==job.owner

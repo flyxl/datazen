@@ -458,6 +458,7 @@ pub(super) fn observe_legacy_report(
 #[cfg(any(test, feature = "native-legacy-dashboard-report"))]
 #[derive(PartialEq, Eq)]
 pub(crate) struct IntegerTableObservation {
+    pub(crate) chart_json: Option<String>,
     pair: PairRevision,
     pub(crate) widget_birth: [u8; 32],
     pub(crate) workflow_revision: [u8; 32],
@@ -483,7 +484,11 @@ pub(crate) fn observe_integer_table(
     if !FileDashboardStore::catalog_is_valid(&doc) { return Err(Error::Invalid); }
     let board = doc.dashboards.iter().find(|b| b.id == request.board_id && b.enabled).ok_or(Error::Changed)?;
     let widget = doc.widgets.iter().find(|w| w.id == request.widget_id && w.dashboard_id == request.board_id &&
-        w.workflow_id == request.workflow_id && w.enabled && w.view_mode == "table").ok_or(Error::Missing)?;
+        w.workflow_id == request.workflow_id && w.enabled).ok_or(Error::Missing)?;
+    if doc.widgets.iter().filter(|r|r.workflow_id==widget.workflow_id).count()!=1
+        || doc.query_captures.iter().any(|r|r.widget_id==widget.id)
+        || doc.workflow_captures.iter().any(|r|r.widget_id==widget.id)
+        || doc.pending_query_reports.iter().any(|r|r.widget_id==widget.id) {return Err(Error::Changed);}
     let records: Vec<WorkflowDefinitionRecord> = serde_json::from_slice(&pair.workflows.bytes).map_err(|_| Error::Invalid)?;
     let mut seen = HashSet::new();
     if records.iter().any(|w| w.id.is_empty() || !seen.insert(w.id.as_str())) { return Err(Error::DuplicateId); }
@@ -495,6 +500,12 @@ pub(crate) fn observe_integer_table(
     }
     let [WorkflowStep::Query { sql, .. }] = def.steps.as_slice() else { return Err(Error::Invalid); };
     let plan = parse_integer_table(sql).ok_or(Error::Invalid)?;
+    let chart_json = match widget.view_mode.as_str() {
+        "table" => None,
+        #[cfg(all(feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+        "chart" if saved_scalar_chart(widget, &plan).is_some() => widget.chart_config_json.clone(),
+        _ => return Err(Error::Invalid),
+    };
     if stable_pair(&root)? != pair { return Err(Error::Changed); }
     anchor.try_clone_current_root().ok_or(Error::Changed)?;
     use sha2::{Digest, Sha256};
@@ -507,7 +518,47 @@ pub(crate) fn observe_integer_table(
         &widget.id, &widget.created_at, &widget.workflow_id)).map_err(|_| Error::Invalid)?;
     let workflow_revision = select_workflow_kind(&pair.workflows.bytes, &request.workflow_id,
         record, WorkflowVisibility::DashboardHidden)?.content_revision;
-    Ok((IntegerTableObservation { pair, widget_birth: Sha256::digest(birth).into(), workflow_revision }, plan))
+    let widget_birth = match chart_json.as_deref() {
+        None => Sha256::digest(birth),
+        Some(config) => Sha256::digest(serde_json::to_vec(&("datazen-scalar-chart-v1", birth, config)).map_err(|_|Error::Invalid)?),
+    };
+    Ok((IntegerTableObservation { pair, widget_birth:widget_birth.into(), workflow_revision, chart_json }, plan))
+}
+
+/// Reject unknown/duplicate keys, omitted axes, or bindings to absent columns.
+#[cfg(all(feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+fn saved_scalar_chart(widget:&super::WidgetRecord, plan:&datazen_driver_api::retained_report::IntegerReportProjection)
+    -> Option<datazen_ui_api::ChartConfig> {
+    if widget.view_mode!="chart" || widget.alert_json.is_some() || !widget.enabled || widget.refresh_mode!="manual"
+        || widget.refresh_sec.is_some() {return None;}
+    parse_saved_chart(widget.chart_config_json.as_deref()?,plan)
+}
+
+#[cfg(all(feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+fn parse_saved_chart(raw:&str,plan:&datazen_driver_api::retained_report::IntegerReportProjection)->Option<datazen_ui_api::ChartConfig> {
+    if raw.len()>8192{return None;}
+    super::native_chart_config::raw_fields(raw).ok()?;
+    let c:datazen_ui_api::ChartConfig=serde_json::from_str(raw).ok()?;
+    if c.time_domain.is_some() || c.time_ticks.is_some() ||
+        serde_json::to_value(&c).ok()?!=serde_json::from_str::<serde_json::Value>(raw).ok()? {return None;}
+    let projected=|name:&str| name==plan.primary_key || plan.additional.iter().any(|s|s==name);
+    let x=c.x_axis.as_deref()?;
+    if !projected(x) || c.y_axes.is_empty() || c.y_axes.len()>8 || c.y_axes.iter().any(|s| !projected(s))
+        || c.y_axes.iter().collect::<HashSet<_>>().len()!=c.y_axes.len()
+        || c.group_by.as_deref().is_some_and(|s|!projected(s)) {return None;}
+    Some(c)
+}
+
+#[cfg(all(feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+pub(super) fn scalar_chart_source(widget:&super::WidgetRecord,record:&WorkflowDefinitionRecord)
+    ->Option<datazen_ui_api::NativeDashboardWidgetSource> {
+    use datazen::workflow::domain::{model::WorkflowStep,repository::decode_definition};
+    if widget.view_mode!="chart" || !super::stock_sql_add::is_idle_table_recipe(widget,record){return None;}
+    let def=decode_definition(&record.definition_yaml).ok()?;
+    let [WorkflowStep::Query{sql,..}]=def.steps.as_slice() else{return None;};
+    let plan=parse_integer_table(sql)?;
+    use datazen_ui_api::NativeDashboardWidgetSource as Source;
+    Some(if saved_scalar_chart(widget,&plan).is_some(){Source::IdleSqlChart}else{Source::UnsupportedWidget})
 }
 
 /// Deliberately narrow: exact ordered projection, with no raw execution path.
@@ -553,4 +604,20 @@ fn integer_table_plan_rejects_semantic_broadening() {
         "SELECT id, qty FROM reports WHERE id=1 ORDER BY id ASC LIMIT 128",
         "SELECT id, qty FROM reports ORDER BY qty ASC LIMIT 128",
     ] { assert!(parse_integer_table(sql).is_none(), "{sql}"); }
+}
+
+
+#[cfg(all(test,feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+#[test]
+fn saved_chart_requires_exact_explicit_projected_configuration() {
+    let plan=parse_integer_table("SELECT id, city, total FROM reports ORDER BY id ASC LIMIT 6").unwrap();
+    let config=datazen_ui_api::ChartConfig {chart_type:datazen_ui_api::ChartType::Line,x_axis:Some("city".into()),
+        y_axes:vec!["total".into()],show_values:true,..Default::default()};
+    let raw=serde_json::to_string(&config).unwrap();
+    assert_eq!(parse_saved_chart(&raw,&plan),Some(config));
+    for bad in [raw.replace("city","unknown"),raw.replace("total","wrong"),
+        raw.replace(r#""city""#,"null"),raw.replacen('{',r#"{"extra":true,"#,1),
+        raw.replacen('{',r#"{"xAxis":"id","#,1)] {
+        assert!(parse_saved_chart(&bad,&plan).is_none());
+    }
 }
