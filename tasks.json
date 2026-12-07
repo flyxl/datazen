@@ -60,11 +60,19 @@
     "unverified": 55,
     "gap_to_recheck": 9,
     "candidate_only": 3,
-    "pending_desktop_validation": 7,
+    "pending_desktop_validation": 6,
     "not_applicable": 6,
-    "passed": 52
+    "passed": 53
   },
   "scopedEvidence": {
+    "macos-p02-directory-picker-closeout-20261207": {
+      "exactTask": "P02",
+      "sourceBaseCommit": "ebdf99fc9e2e5afb9b7e37334ab2964ec90ad1d0",
+      "environment": "macOS arm64，正式 Rune 二进制，隔离 SQLite 配置，英文浅色 960×640。",
+      "verification": "应用回放 2/2。通过 File → Import from DBeaver → Browse folder 验证目录模式、标题、取消保留原路径、选择回填和键盘回焦。迟到的文件选择回执不会落入已重新打开的导入弹框。未改写连接配置或数据库。",
+      "closure": "按用户确认关闭 P02，macOS 系统目录面板真窗实测免验。回放使用受控面板回执。Wapp 文件夹安装的产品接线由 R74 跟踪。",
+      "testLogSHA256": "d36d178033ab2b6117d5a4e2c6059869e66afba2f2cdbfad620c9fd1fa8a2ca4"
+    },
     "macos-r34-navigator-single-table-export-light-20261207": {
       "exactTask": "R34",
       "sourceBaseCommit": "1819aea1a847a902ca4bb8e6d50fd778c1b447b4",
@@ -16201,17 +16209,13 @@
         "crates/datazen-desktop/src/commands/wapps/mod.rs:73"
       ],
       "scope": "required",
-      "light": "pending_desktop_validation",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Separate native choice mode",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "macos-native-directory-picker-light",
-          "scope": "macOS 浅色，从正式目录浏览入口验收系统选目录、选择回填、取消无副作用和键盘回焦；核对台账中 Wapp 文件夹入口的正式接线。"
-        }
-      }
+      "evidence": [
+        "macos-p02-directory-picker-closeout-20261207"
+      ],
+      "notes": "正式 DBeaver 导入目录入口应用回放通过；按用户确认免验系统面板真窗。Wapp 文件夹安装入口归 R74。",
+      "workStatus": "已完成"
     },
     {
       "id": "P03",

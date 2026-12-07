@@ -7,10 +7,61 @@ import unittest
 from contextlib import closing
 
 from offline import fill, key
-from scenarios import fixture, tap, visible
+from scenarios import fixture, native_menu, tap, visible
 
 
 class ConnectionLandingJourney:
+    @unittest.skipUnless(sys.platform == "darwin", "macOS File menu entry")
+    def test_connection_import_folder_picker_refocus_and_preserve_path(self):
+        fixture(self.store, self.db)
+        self.env["HOME"] = str(self.root)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+        )
+        previous = self.root / "previous"
+        selected = self.root / "selected"
+        previous.mkdir()
+        selected.mkdir()
+        before = (self.store.read_bytes(), self.db.read_bytes())
+        field = "import-data-path"
+        browse = "import-browse-folder"
+        opened = [native_menu(.65, "import-connections-dbeaver"),
+                  tap(1.7, field), key(2.0, "a", cmd=True),
+                  {"t": 2.3, "type": "paste", "text": str(previous)}, tap(3.1, browse)]
+
+        def path_value(tree):
+            def values(node, inside_field=False):
+                inside_field = inside_field or node.get("key") == field
+                if inside_field and node.get("role") == "text-input":
+                    yield node["value"]
+                for child in node.get("children", ()):
+                    yield from values(child, inside_field)
+            result, = values(tree["accessibility"])
+            return result
+
+        def assert_refocus(tree):
+            self.assertTrue(any(node.get("key") == browse and node.get("focused")
+                                and not node.get("exiting") for node in tree["elements"]))
+            self.assertFalse(visible(tree, key="result-message-dialog"))
+            self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), before)
+
+        pending = self.replay(opened, size="960x640", until=3.85)
+        self.assertEqual(pending["fileDialog"]["kind"], "folder")
+        self.assertEqual(pending["fileDialog"]["title"], "Browse folder")
+        self.assertEqual(pending["fileDialog"]["filters"], [])
+        self.assertNotIn("fileName", pending["fileDialog"])
+        cancel = [*opened, {"t": 4.1, "type": "file-dialog-cancel"}]
+        cancelled = self.replay(cancel, size="960x640", until=4.85)
+        self.assertEqual(path_value(cancelled), str(previous))
+        assert_refocus(cancelled)
+        reopened = [*cancel, key(5.05, "Enter")]
+        pending_again = self.replay(reopened, size="960x640", until=5.7)
+        self.assertEqual(pending_again["fileDialog"]["kind"], "folder")
+        accepted = self.replay([*reopened, {"t": 5.8, "type": "file-dialog", "path": str(selected)}],
+                               size="960x640", until=6.6)
+        self.assertEqual(path_value(accepted), str(selected))
+        assert_refocus(accepted)
+
     def test_connection_import_ignores_picker_answer_from_dismissed_dialog(self):
         fixture(self.store, self.db)
         before = (self.store.read_bytes(), self.db.read_bytes())
