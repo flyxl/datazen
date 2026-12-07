@@ -9965,6 +9965,16 @@ impl DesktopAdapter for LiveAdapter {
         }
     }
 
+    fn supports_local_model_actions(&self) -> bool {
+        cfg!(all(target_os = "linux", feature = "native-ai-local-model-actions"))
+    }
+
+    fn begin_local_model_action(&mut self, action: datazen_ui_api::native_ai_profiles::LocalModelAction)
+        -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
+        if !self.supports_local_model_actions() { return None; }
+        crate::ai_profiles::begin_local_model_action(action)
+    }
+
     fn supports_native_ai_profiles(&self) -> bool {
         true
     }

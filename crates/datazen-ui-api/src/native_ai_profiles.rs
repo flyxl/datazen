@@ -33,3 +33,8 @@ pub type NativeAiProfiles = Result<AiSettingsConfig, NativeAiProfileError>;
 /// A desktop request receipt, never proof that a file manager rendered.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum ContextOpenStatus { Pending, Accepted, Cancelled, Refused }
+
+/// Native Settings does not pass provider secrets, URLs or free-form profile metadata.
+pub enum LocalModelAction { Fetch, Validate(String) }
+pub enum LocalModelReply { Models(Vec<String>), CatalogReachable, Unavailable }
+pub type LocalModelDelivery = std::sync::mpsc::Receiver<LocalModelReply>;
