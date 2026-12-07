@@ -1,7 +1,8 @@
 //! The regular app must keep its existing Query surface without native wrap.
 #![cfg(not(feature = "native-query-soft-wrap"))]
-use datazen_ui::{sql_editor::SqlEditor, AppState, Env, Runtime};
+use datazen_ui::{sql_editor::SqlEditor, AppState};
 use datazen_ui_api::{UnimplementedAdapter, WorkspaceApi};
+use rune::{Env, Runtime};
 
 #[test]
 fn regular_native_entry_keeps_legacy_query_and_hides_unsupported_soft_wrap() {
