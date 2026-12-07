@@ -136,7 +136,7 @@ impl RetainedReportRead for SqliteRetainedReport {
                 let mut raw=conn.lock_handle().await.map_err(|_|refuse())?;
                 require_ready(unsafe {self.proof.report_source_state(raw.as_raw_handle().as_ptr())})?;
             }
-            match plan {
+            let result = match plan {
                 ReportSelect::Literal(row) => {
                     if row.label.len()>LABEL_BYTES || row.label.as_bytes().contains(&0)
                         || matches!(row.value,ReportNumber::Real(n) if !n.is_finite()) {
@@ -144,7 +144,7 @@ impl RetainedReportRead for SqliteRetainedReport {
                     }
                     // A constant SELECT does not itself lock main. Establish a
                     // read snapshot using fixed metadata on this exact handle.
-                    let mut tx=sqlx::Transaction::begin(conn,None).await.map_err(|_|refuse())?;
+                    let mut tx=sqlx::Transaction::begin(&mut *conn,None).await.map_err(|_|refuse())?;
                     let result=async {
                         sqlx::query_scalar::<_,i64>("PRAGMA main.schema_version")
                             .fetch_one(&mut *tx).await.map_err(|_|refuse())?;
@@ -163,7 +163,7 @@ impl RetainedReportRead for SqliteRetainedReport {
                     let quote=|n:&str|quote_ident("sqlite", n);
                     let sql=CString::new(format!("SELECT {} AS label, {} AS value FROM main.{} ORDER BY 1, 2 LIMIT {}",
                         quote(label),quote(value),quote(table),limit)).map_err(|_|refuse())?;
-                    let mut tx=begin_exact_main_on(conn,table).await?;
+                    let mut tx=begin_exact_main_on(&mut *conn,table).await?;
                     // SQLite can interpret a missing double-quoted column as
                     // a string literal. Check schema before admitting it, and
                     // reject generated/hidden columns, including virtual ones.
@@ -191,7 +191,11 @@ impl RetainedReportRead for SqliteRetainedReport {
                     if !self.proof.still_current() {return Err(refuse());}
                     result
                 }
-            }
+            };
+            // A successful rollback leaves the checkout reusable. Await the
+            // return before reporting completion to the next protected action.
+            conn.return_to_pool().await;
+            result
         }).await.map_err(|_|refuse())?
     }
 }
