@@ -244,7 +244,11 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         field: TextField<'b>,
         access: fn(&mut S) -> &mut TextEdit,
     ) -> TextField<'b> {
-        field.on_edit(move |state: &mut S| (access)(state))
+        let field = field.on_edit(move |state: &mut S| (access)(state));
+        match self.on_catalog_draft_edit {
+            Some(on_change) => field.on_change(move |state: &mut S, _| on_change(state)),
+            None => field,
+        }
     }
 }
 

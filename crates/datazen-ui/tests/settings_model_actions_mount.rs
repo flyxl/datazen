@@ -54,6 +54,7 @@ fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_fo
     assert!(p.borrow().actions.is_empty());
     click(&mut rt,FETCH);
     assert_eq!(p.borrow().actions, ["fetch"]);
+    click(&mut rt,"ai-profile-form-endpoint"); // Focusing without editing must not drop the reply.
     assert!(p.borrow_mut().delivery.take().unwrap().send(Reply::Models(vec!["fixture:local".into()])).is_ok());
     rt.frame(0.1);rt.frame(0.1);
     assert!(rt.find("ai-profile-validate-check").is_none());
