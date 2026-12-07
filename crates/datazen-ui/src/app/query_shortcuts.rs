@@ -216,7 +216,7 @@ pub(super) fn close_pristine_query(state: &mut AppState, ev: &KeyEvent, tx: &mut
     if !CLOSE_TAB.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
         return false;
     }
-    if tx.key_repeat() {
+    if tx.key_repeat() || state.format_before_tab_close(ev, tx) {
         return true;
     }
     if state.native_query_selected() && state.has_query_shortcut_context()
