@@ -105,4 +105,14 @@ mod tests {
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
         assert_eq!(fs::read_dir(fixture.path()).unwrap().count(), 1);
     }
+
+    #[test]
+    fn scan_fails_closed_on_excess_candidates() {
+        let fixture = tempfile::tempdir().unwrap();
+        for i in 0..259 {
+            fs::create_dir(fixture.path().join(format!("not-a-skill-{i}"))).unwrap();
+        }
+        let dir = File::open(fixture.path()).unwrap();
+        assert_eq!(read(dir.as_fd(), &HashSet::new()), Err(InventoryError::Limit));
+    }
 }
