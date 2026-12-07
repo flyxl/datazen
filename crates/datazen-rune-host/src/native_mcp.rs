@@ -262,3 +262,56 @@ async fn authenticate(State(gate): State<TransportGate>, request: Request, next:
     };
     next.run(Request::from_parts(parts, Body::from(body))).await
 }
+
+/// Report an explicit saved MCP allowlist reference, including when HTTP is
+/// disabled today: enabling it later must not silently retarget that grant.
+/// Runtime approvals and authorization in other stores are not covered.
+#[cfg(target_os = "linux")]
+pub(crate) fn collect_connection_impact(
+    data_dir: &Path,
+    connection_id: &str,
+    impact: &mut datazen::connection::impact::ConnectionImpact,
+) {
+    use datazen::connection::impact::{ReferenceCoverage, ReferenceKind, ReferencePoint};
+    use std::{io::Read, os::unix::fs::OpenOptionsExt};
+
+    fn read_allowlist(data_dir: &Path) -> Option<Vec<String>> {
+        const MAX_SETTINGS: u64 = 4 * 1024 * 1024;
+        let file = match std::fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(crate::settings::settings_path(data_dir)) {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+                Err(_) => return None,
+            };
+        if !file.metadata().ok()?.is_file() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_SETTINGS + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 > MAX_SETTINGS {
+            return None;
+        }
+        // Direct typed parsing rejects duplicate recognized properties,
+        // unlike deserializing into a generic JSON object first.
+        Some(serde_json::from_slice::<Settings>(&bytes).ok()?.mcp_allowed_connection_ids)
+    }
+
+    let coverage = match read_allowlist(data_dir) {
+        Some(ids) if !connection_id.is_empty() => {
+            if ids.iter().any(|id| id == connection_id) {
+                impact.references.push(ReferencePoint {
+                    kind: ReferenceKind::McpPermission,
+                    id: "mcpAllowedConnectionIds".into(),
+                    parent_id: None,
+                    label: "MCP connection allowlist".into(),
+                    role: "allowedConnection".into(),
+                });
+            }
+            ReferenceCoverage::Inspected
+        }
+        _ => ReferenceCoverage::Unavailable,
+    };
+    impact.coverage.insert(ReferenceKind::McpPermission, coverage);
+    impact.sort_and_dedup();
+}

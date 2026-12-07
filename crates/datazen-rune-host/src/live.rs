@@ -138,6 +138,8 @@ mod live_sync;
 mod live_sync_child;
 #[path = "live_migration_profiles.rs"]
 mod live_migration_profiles;
+#[path = "live_reference_preview.rs"]
+mod live_reference_preview;
 #[path = "live_sync_recovery.rs"]
 mod live_sync_recovery;
 #[path = "live_transfer.rs"]
@@ -6159,6 +6161,11 @@ enum DashboardTitleLease {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn native_connection_reference_preview(&self, connection_id: &str)
+        -> Option<datazen_ui_api::native_reference_preview::Preview> {
+        self.read_native_reference_preview(connection_id)
+    }
+
     fn supports_native_legacy_dashboard_report(&self)->bool {
        #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
        { return legacy_dashboard_report::supported(self); }

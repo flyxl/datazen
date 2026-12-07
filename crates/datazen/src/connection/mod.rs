@@ -8,6 +8,7 @@ pub mod api;
 pub mod application;
 pub mod domain;
 pub mod dto;
+pub mod impact;
 
 pub use application::{
     merge_missing_secrets, redact_secrets, ConnectionError, ConnectionService, ProfileView,

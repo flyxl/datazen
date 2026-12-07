@@ -12,6 +12,8 @@
 //! the one scope.
 
 mod native_chart_config;
+mod connection_impact;
+pub(crate) use connection_impact::persistent_workflow_and_dashboard_impact;
 mod writer_gate;
 mod native_delete;
 pub(crate) mod native_widget_edit;

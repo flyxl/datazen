@@ -13,6 +13,7 @@ pub mod native_app_archive;
 pub mod native_connection_export;
 pub mod native_connection_import;
 pub mod native_connection_folders;
+pub mod native_reference_preview;
 pub mod native_dashboard_board_create;
 mod native_mcp_inventory;
 pub mod native_navigator_objects;
@@ -2882,6 +2883,11 @@ pub struct NativeGeneralLocaleEntryDelivery {
 }
 
 pub trait DesktopAdapter {
+    /// Advisory persisted Native references only. None means unsupported, not empty.
+    /// No ticket or capability for writing a connection is returned.
+    fn native_connection_reference_preview(&self, _connection_id: &str)
+        -> Option<native_reference_preview::Preview> { None }
+
     fn supports_native_legacy_dashboard_report(&self) -> bool { false }
 
     /// Snapshot-only hint; dispatch still must independently qualify.

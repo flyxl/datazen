@@ -304,3 +304,58 @@ pub(super) fn read_sync_profile(data_dir: &Path, id: &str) -> Option<SyncProfile
 #[cfg(test)]
 #[path = "live_migration_profiles/tests.rs"]
 mod tests;
+
+/// Read existing migration presets without opening either database or creating
+/// files. A failed kind or row makes coverage incomplete, but the other known
+/// references are still useful to the preview.
+pub(super) fn collect_connection_impact(
+    data_dir: &Path,
+    connection_id: &str,
+    impact: &mut datazen::connection::impact::ConnectionImpact,
+) {
+    use datazen::connection::impact::{ReferenceCoverage, ReferenceKind, ReferencePoint};
+
+    let mut complete = !connection_id.is_empty();
+    if complete {
+        for (kind, prefix) in [
+            (Kind::Transfer, "transfer"),
+            (Kind::Sync, "sync"),
+            (Kind::Schema, "schemaDiff"),
+        ] {
+            let Ok(rows) = ProfileFile::new(data_dir, kind).read() else {
+                complete = false;
+                continue;
+            };
+            for row in rows {
+                let Ok(stored) = StoredProfile::decode(kind, &row) else {
+                    complete = false;
+                    continue;
+                };
+                let summary = stored.summary();
+                let Ok(draft) = stored.into_draft() else {
+                    complete = false;
+                    continue;
+                };
+                for (endpoint, role) in std::iter::once((&draft.source, "source"))
+                    .chain(draft.target.as_ref().map(|target| (target, "target")))
+                {
+                    if endpoint.connection_id == connection_id {
+                        impact.references.push(ReferencePoint {
+                            kind: ReferenceKind::MigrationPreset,
+                            id: summary.revision.id.clone(),
+                            parent_id: Some(prefix.to_owned()),
+                            label: summary.name.clone(),
+                            role: role.to_owned(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    impact.coverage.insert(ReferenceKind::MigrationPreset, if complete {
+        ReferenceCoverage::Inspected
+    } else {
+        ReferenceCoverage::Unavailable
+    });
+    impact.sort_and_dedup();
+}
