@@ -26,6 +26,8 @@ pub struct ProjectionMainProof {
     valid: Mutex<bool>,
 }
 
+pub(super) enum ReportSourceState { Ready, NeedsInitialization, Unverifiable }
+
 fn c_path(path: &Path) -> Option<CString> {
     CString::new(path.as_os_str().as_bytes()).ok()
 }
@@ -119,6 +121,44 @@ impl ProjectionMainProof {
             }
         }
         false
+    }
+
+    /// Inspect the already-verified SQLite file using its own VFS descriptor,
+    /// never through a second OS fd and never via metadata SQL (SQLite can
+    /// initialize WAL/SHM on its first schema read). No lock or pager state is
+    /// changed; reject a partial/unrecognized header and end with the normal
+    /// namespace/physical proof recheck.
+    pub(super) unsafe fn report_source_state(&self, db: *mut ffi::sqlite3) -> ReportSourceState {
+        if !unsafe { self.matches_handle(db) } { return ReportSourceState::Unverifiable; }
+        let mut file: *mut ffi::sqlite3_file = std::ptr::null_mut();
+        if unsafe { ffi::sqlite3_file_control(db, c"main".as_ptr(), ffi::SQLITE_FCNTL_FILE_POINTER,
+            (&mut file as *mut *mut ffi::sqlite3_file).cast()) } != ffi::SQLITE_OK || file.is_null()
+        { return ReportSourceState::Unverifiable; }
+        let Some(methods) = (unsafe { (*file).pMethods.as_ref() }) else { return ReportSourceState::Unverifiable; };
+        let Some(read) = methods.xRead else { return ReportSourceState::Unverifiable; };
+        let mut header = [0u8; 20];
+        if unsafe { read(file, header.as_mut_ptr().cast(), header.len() as i32, 0) } != ffi::SQLITE_OK
+            || &header[..16] != b"SQLite format 3\0"
+        { return ReportSourceState::Unverifiable; }
+
+        use std::io::ErrorKind;
+        let sidecar = |suffix:&str| {
+            let mut name = self.path.as_os_str().to_owned();
+            name.push(suffix);
+            match fs::symlink_metadata(name) {
+                Ok(meta) if meta.is_file() && meta.nlink() == 1 => Some(Some(meta)),
+                Err(err) if err.kind() == ErrorKind::NotFound => Some(None),
+                _ => None,
+            }
+        };
+        let mode = match (&header[18..20],sidecar("-wal"),sidecar("-shm"),sidecar("-journal")) {
+            ([1,1],Some(None),Some(None),Some(None)) => ReportSourceState::Ready,
+            ([2,2],Some(Some(wal)),Some(Some(shm)),Some(None))
+                if wal.dev()==shm.dev() && (wal.dev(),wal.ino())!=(shm.dev(),shm.ino()) => ReportSourceState::Ready,
+            ([2,2],Some(wal),Some(shm),Some(None)) if wal.is_none() || shm.is_none() => ReportSourceState::NeedsInitialization,
+            _ => ReportSourceState::Unverifiable,
+        };
+        if !unsafe{self.matches_handle(db)} {ReportSourceState::Unverifiable} else {mode}
     }
 
     /// After authorized metadata establishes a read transaction, require

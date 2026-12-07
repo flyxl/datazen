@@ -15,6 +15,10 @@ mod retained_projection;
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
 mod retained_projection_identity;
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+mod retained_report;
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+pub use retained_report::{open_retained_report, SqliteRetainedReport};
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
 pub use retained_projection::{preflight_retained_main_integer_column, read_retained_main_integer_column,
     preflight_retained_main_integer_projection, read_retained_main_integer_projection, RetainedIntegerRow};
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
@@ -372,6 +376,22 @@ impl std::hash::Hasher for FileIdentityHasher {
 
 #[async_trait]
 impl DatabaseDriver for SqliteDriver {
+    fn supports_retained_report(&self) -> bool {
+        cfg!(all(target_os = "linux", feature = "retained-main-projection"))
+    }
+
+    #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+    async fn open_retained_report(
+        &self, handle: &ConnectionHandle, observed_namespace: &str,
+    ) -> Result<Box<dyn datazen_driver_api::retained_report::RetainedReportRead>, DriverError> {
+        let sqlite = crate::SqliteFactory.driver();
+        if !std::ptr::eq(self, sqlite.as_ref()) {
+            return Err(DriverError::NotSupported("The retained report source is unavailable.".into()));
+        }
+        let result = retained_report::open_retained_report(sqlite, handle, observed_namespace).await?;
+        Ok(Box::new(result))
+    }
+
     /// A SQLite config's `database` is the file: the location, not a namespace.
     /// Endpoint identity must keep the path — the observed namespace is the
     /// synthetic `main` for every file, which would make two files one endpoint.

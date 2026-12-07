@@ -30,5 +30,6 @@ mod native_widget_edit;
 mod native_workflow_widget;
 mod native_projection_series;
 mod native_projection_axes;
+pub(crate) mod native_legacy_report;
 
 pub(super) mod native_rename;

@@ -199,6 +199,7 @@ impl AppState {
         self.retire_native_dashboard_delete();
         self.retire_exact_dashboard_chart();
         self.native_dashboard_selection.new_board_notice = None;
+        self.native_legacy_report_runs.retire();
         self.native_dashboard_selection.board = Some(id.to_owned());
         self.select(Section::Dashboards);
     }
@@ -897,6 +898,10 @@ fn tile(state: &AppState, selected: &NativeDashboardBoard, widget: &NativeDashbo
             tile = tile.children(super::query_refresh::failure(state, &widget.id, k)).child(chart);
         }
         NativeDashboardWidgetSource::LegacyDefaultChart { native_id } => {
+            if state.desktop.supports_native_legacy_dashboard_report() {
+                let (action, body) = super::native_legacy_report::view(state, board, widget, native_id, k);
+                return (tile.h(320.0).child(action).child(body), retained);
+            }
             // Preserve the old bars if already cached. An explicit request
             // only touches this exact legacy hidden-SQL widget; route entry
             // and Workflow attachment never issue any such request.
