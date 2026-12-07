@@ -533,6 +533,8 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             );
         }
 
+        }
+
         // The configured content sections: `{settingsConfig && <…/>}`.
         if self.settings_config.is_some() {
             if let Some(context) = self.context_settings {
@@ -548,7 +550,6 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
         // AiToolBridgeSection mounts unconditionally.
         if let Some(bridge) = self.tool_bridge_section {
             section = section.child(bridge);
-        }
         }
 
         // The models header: title + hint, the configured badge, the add
