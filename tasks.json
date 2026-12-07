@@ -16204,7 +16204,14 @@
       "light": "pending_desktop_validation",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Separate native choice mode"
+      "notes": "Separate native choice mode",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "macos-native-directory-picker-light",
+          "scope": "macOS 浅色，从正式目录浏览入口验收系统选目录、选择回填、取消无副作用和键盘回焦；核对台账中 Wapp 文件夹入口的正式接线。"
+        }
+      }
     },
     {
       "id": "P03",
