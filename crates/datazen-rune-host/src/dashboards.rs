@@ -2066,3 +2066,7 @@ mod native_dashboard_binding_tests {
 
 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
 pub(crate) use workflow_observation::{observe_integer_table, IntegerTableObservation};
+#[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+pub(crate) fn stock_scalar_plan(sql:&str)->Option<datazen_driver_api::retained_report::IntegerReportProjection> {
+    workflow_observation::parse_integer_table(sql)
+}

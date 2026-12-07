@@ -95,6 +95,13 @@ pub trait RetainedReportRead: Send + Sync {
     /// transfer its observation, never recapture a possibly replaced source.
     fn into_display(self: Box<Self>) -> Option<Box<dyn RetainedReportDisplay>> { None }
 
+    /// Verify the projection's exact column names using only metadata on the
+    /// existing retained handle. Never prepare or read the report rows.
+    async fn preview_scalar_columns(&self, _handle: &ConnectionHandle, _plan: &ScalarReportProjection)
+        -> Result<Vec<String>, DriverError> {
+        Err(DriverError::NotSupported("Retained report column preview is unavailable.".into()))
+    }
+
     /// Exact scalar storage classes, never coerced to strings or numbers.
     /// At most 8 columns and 256 rows; 4096 UTF-8 bytes per text cell and
     /// 65536 bytes total (column names, then text bytes, 1/null, 8/number).

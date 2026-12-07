@@ -23,7 +23,7 @@ pub(super) struct Answer {
     pub(super) result: Result<Vec<ui::ReportRow>,ui::RunError>,
 }
 
-fn current_sql(session:&LiveSession)->Option<(QueuedSqlOwner,String,Arc<dyn RetainedReportSource>,ConnectionHandle)>{
+pub(super) fn current_sql(session:&LiveSession)->Option<(QueuedSqlOwner,String,Arc<dyn RetainedReportSource>,ConnectionHandle)>{
     session.opened_report_profile.as_ref()?;
     if !session.read_only {return None;}
     Some((QueuedSqlAdmission::snapshot(session)?,session.database.clone()?,
@@ -58,7 +58,7 @@ pub(super) fn prepare(adapter:&LiveAdapter,request:ui::RunRequest)->Option<Job>{
 // Check the original opened revision; do not synthesize a new open grant
 // from whichever row currently has the configured id. This is not called
 // during idle views. Worker and terminal checks repeat it across queue waits.
-fn source_current(repo:&FileConnectionRepository, opened:&SavedDeleteTicket)->bool {
+pub(super) fn source_current(repo:&FileConnectionRepository, opened:&SavedDeleteTicket)->bool {
     repo.report_open_ticket_current(&crate::host_connection_scope(),opened).unwrap_or(false)
 }
 

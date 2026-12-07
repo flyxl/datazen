@@ -24,8 +24,52 @@ impl LiveAdapter {
         Ok(prepared)
     }
 
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+    pub(super) fn preview_stock_add_columns(&self,lease:&LeaseId,sql:&str)->Result<Vec<String>,Error> {
+        use datazen_driver_api::retained_report::ScalarReportProjection;
+        let draft=self.dashboard_sql_add_draft.as_ref().filter(|d|&d.id==lease).ok_or(Error::Stale)?;
+        let plan=crate::dashboards::stock_scalar_plan(sql).ok_or(Error::InvalidInput)?;
+        let plan=ScalarReportProjection {table:plan.table,primary_key:plan.primary_key,additional:plan.additional,limit:plan.limit};
+        let repo=self.rename_repository.as_ref().ok_or(Error::Unavailable)?;
+        let snapshot=|| {
+            let session=self.session.lock().map_err(|_|Error::Unavailable)?;
+            let (owner,database,source,handle)=legacy_dashboard_report::current_sql(&session).ok_or(Error::Unavailable)?;
+            if owner!=draft.owner || database!=draft.database || !session.dashboard_save_database_verified {return Err(Error::Stale);}
+            let ticket=session.opened_report_profile.as_ref().cloned().ok_or(Error::Unavailable)?;
+            if !legacy_dashboard_report::source_current(repo,&ticket){return Err(Error::Stale);}
+            Ok((source,handle,ticket))
+        };
+        self.dashboard_store.stock_add_board(&draft.board).map_err(|_|Error::Stale)?;
+        let revision=self.profiles.revision_of(&draft.owner.connection);
+        let (source,handle,ticket)=snapshot()?;
+        let (columns,proof)=self.sync_runtime.block_on(async {
+            let proof=source.open(&handle).await.map_err(|_|Error::Unavailable)?;
+            let columns=proof.preview_scalar_columns(&handle,&plan).await.map_err(|_|Error::Unavailable)?;
+            Ok::<_,Error>((columns,proof))
+        })?;
+        let (current,_,current_ticket)=snapshot()?;
+        self.dashboard_store.stock_add_board(&draft.board).map_err(|_|Error::Stale)?;
+        if !Arc::ptr_eq(&source,&current) || !Arc::ptr_eq(&ticket,&current_ticket) ||
+            self.profiles.revision_of(&draft.owner.connection)!=revision || !proof.still_current() ||
+            !columns.iter().eq(std::iter::once(&plan.primary_key).chain(&plan.additional)) {return Err(Error::Stale);}
+        Ok(columns)
+    }
+
     pub(super) fn save_stock_add(&mut self, request: Request) -> Result<String,Error> {
         if !self.dashboard_sql_add_draft.as_ref().is_some_and(|d| d.id == request.lease) { return Err(Error::Stale); }
+        #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+        if request.view_mode==datazen_ui_api::dashboard_types::ViewMode::Chart &&
+            crate::dashboards::stock_scalar_plan(&request.sql).is_some() {
+            let config=request.chart_config.as_ref().ok_or(Error::InvalidInput)?;
+            let columns=self.preview_stock_add_columns(&request.lease,&request.sql)?;
+            let contains=|name:&String|columns.contains(name);
+            if !config.x_axis.as_ref().is_some_and(contains) || config.y_axes.is_empty() ||
+                !config.y_axes.iter().all(contains) ||
+                config.group_by.as_ref().is_some_and(|g|!contains(g)) ||
+                config.y_axes.iter().collect::<std::collections::HashSet<_>>().len()!=config.y_axes.len() {
+                return Err(Error::InvalidInput);
+            }
+        }
         let draft = self.dashboard_sql_add_draft.take().ok_or(Error::Stale)?;
         let session = self.session.lock().map_err(|_| Error::Unavailable)?;
         if request.board_id != crate::dashboards::DEFAULT_DASHBOARD_ID || request.connection_id != draft.owner.connection

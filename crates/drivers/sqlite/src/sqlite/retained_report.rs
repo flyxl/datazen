@@ -126,6 +126,15 @@ impl RetainedReportRead for SqliteRetainedReport {
         self.proof.into_display()
     }
 
+    async fn preview_scalar_columns(&self, handle: &ConnectionHandle,
+        plan: &datazen_driver_api::retained_report::ScalarReportProjection) -> Result<Vec<String>, DriverError> {
+        if self.handle_id != handle.id || self.pool_id != handle.pool_id { return Err(refuse()); }
+        let additional = plan.additional.iter().map(String::as_str).collect::<Vec<_>>();
+        super::retained_projection::preview_scalar_projection(
+            &self.driver, handle, &plan.table, &plan.primary_key, &additional, plan.limit, &self.proof,
+        ).await
+    }
+
     async fn read_scalar_table(
         self: Box<Self>, handle: &ConnectionHandle,
         plan: &datazen_driver_api::retained_report::ScalarReportProjection,

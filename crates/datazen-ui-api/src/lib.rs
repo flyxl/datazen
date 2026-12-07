@@ -4497,6 +4497,9 @@ pub trait DesktopAdapter {
     fn prepare_native_dashboard_sql_add(&mut self, _board_id: &str) -> Result<native_dashboard_sql_add::Prepared, native_dashboard_sql_add::Error> {
         Err(native_dashboard_sql_add::Error::Unsupported)
     }
+    /// Advisory metadata for exactly this opening and current editor SQL.
+    fn preview_native_dashboard_sql_add_columns(&self, _lease: &native_dashboard_sql_add::LeaseId, _sql: &str)
+        -> Result<Vec<String>, native_dashboard_sql_add::Error> { Err(native_dashboard_sql_add::Error::Unsupported) }
     fn save_native_dashboard_sql_add(&mut self, _request: native_dashboard_sql_add::Request) -> Result<String, native_dashboard_sql_add::Error> {
         Err(native_dashboard_sql_add::Error::Unsupported)
     }
