@@ -1296,10 +1296,10 @@ mod context_menu_tests {
         }
         assert_eq!(state.saved_workflow_menu_target("same"), Err(()));
         state.open_workflow_edit_panel(None);
-        state.workflow_draft.id = TextEdit::new("peer-a".into());
-        state.workflow_draft.name = TextEdit::new("same".into());
+        state.workflow_draft.id = TextEdit::new("peer-a");
+        state.workflow_draft.name = TextEdit::new("same");
         state.workflow_draft.connection = Some("default-profile".into());
-        state.workflow_draft.steps[0].sql = TextEdit::new("SELECT 1".into());
+        state.workflow_draft.steps[0].sql = TextEdit::new("SELECT 1");
         state.workflow_draft.steps[0].database = Some("archive".into());
         state.workflow_draft.variables = expected_variables().into_iter().map(|variable| {
             WorkflowVariableDraft {
