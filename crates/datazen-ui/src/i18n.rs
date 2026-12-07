@@ -523,6 +523,19 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_zh_cn_table_has_no_undocumented_empty_values() {
+        // `valueSearch.status.idle` is empty on purpose: it is a status line with
+        // nothing to report yet (see `i18n.rs`). Everything else must carry text —
+        // an empty value renders as a blank label or tooltip.
+        let empties: Vec<&str> = ZH_CN
+            .iter()
+            .filter(|(_, value)| value.is_empty())
+            .map(|(key, _)| *key)
+            .collect();
+        assert_eq!(empties, ["valueSearch.status.idle"]);
+    }
+
+    #[test]
     fn view_owned_pack_only_overlays_generated_keys_without_cross_view_state() {
         use super::*;
         let key = "common.cancel";
