@@ -4542,6 +4542,11 @@ pub trait DesktopAdapter {
         None
     }
 
+    fn supports_native_skill_inventory(&self) -> bool { false }
+    /// Only the explicit Skills folder-picker result, not a context folder or saved path.
+    fn begin_native_skill_inventory(&self, _selected: std::path::PathBuf)
+        -> Option<std::sync::mpsc::Receiver<Result<Vec<String>, ()>>> { None }
+
     fn supports_ai_context_session_directory(&self) -> bool { false }
     /// Called with the result of the current mount's explicit Folder chooser, never from text input.
     fn stage_ai_context_session_directory(&mut self, _owner: u64, _path: std::path::PathBuf) -> bool { false }

@@ -9939,6 +9939,15 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
+    #[cfg(all(target_os = "linux", feature = "native-settings-skill-inventory"))]
+    fn supports_native_skill_inventory(&self) -> bool { true }
+
+    #[cfg(all(target_os = "linux", feature = "native-settings-skill-inventory"))]
+    fn begin_native_skill_inventory(&self, selected: std::path::PathBuf)
+        -> Option<std::sync::mpsc::Receiver<Result<Vec<String>, ()>>> {
+        crate::settings::skill_inventory::begin(selected)
+    }
+
     fn read_native_ai_profiles(&self) -> datazen_ui_api::native_ai_profiles::NativeAiProfiles {
         self.ai_profiles.profiles()
     }

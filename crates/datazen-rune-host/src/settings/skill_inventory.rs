@@ -47,6 +47,25 @@ pub(crate) fn read(
     Ok(rows.into_iter().map(|(_, row)| row).collect())
 }
 
+#[cfg(feature = "native-settings-skill-inventory")]
+pub(crate) fn begin(path: std::path::PathBuf) -> Option<std::sync::mpsc::Receiver<Result<Vec<String>, ()>>> {
+    use std::{os::fd::AsFd, sync::atomic::{AtomicBool, Ordering}};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::AcqRel) { return None; }
+    struct Slot;
+    impl Drop for Slot { fn drop(&mut self) { BUSY.store(false, Ordering::Release); } }
+    let slot = Slot;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new().name("skill-inventory".into()).spawn(move || {
+        let _slot = slot;
+        let found = crate::native_ai_context_selected_dir::open_exact(&path)
+            .ok_or(()).and_then(|root| read(root.as_fd(), &HashSet::new()).map_err(|_| ()))
+            .map(|rows| rows.into_iter().map(|row| row.name).collect());
+        let _ = tx.send(found);
+    }).ok()?;
+    Some(rx)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

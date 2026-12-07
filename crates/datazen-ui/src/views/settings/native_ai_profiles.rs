@@ -19,8 +19,12 @@ use super::{
 };
 use crate::{i18n::t, AppState, Section};
 
+#[path = "native_skill_inventory.rs"]
+mod skill_inventory;
+
 #[derive(Default)]
 pub(crate) struct NativeAiSettings {
+    skills: skill_inventory::Panel,
     settings: Option<AiSettingsConfig>,
     error: Option<NativeAiProfileError>,
     view: AiSettingsSectionState,
@@ -293,6 +297,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let context = ui.settings.as_ref().map(|_| context_view(state, dark, layer));
     let body = AiSettingsSection::new("settings-native-ai", &ui.view)
         .models_only()
+        .skills_section(skill_inventory::view(state, dark))
         .context_settings(context)
         .settings_config(ui.settings.as_ref())
         .is_configured(ui.configured())
