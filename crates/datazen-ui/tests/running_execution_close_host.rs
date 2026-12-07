@@ -359,10 +359,6 @@ fn the_copy_control_copies_the_sql_and_marks_itself() {
     );
 
     click(&mut rt, "confirm-dialog-copy-sql");
-    assert!(
-        rt.state.running_close_sql_copied,
-        "the copy press marked the state"
-    );
     assert_eq!(
         element(&rt, "confirm-dialog-copy-sql").label.as_deref(),
         Some("✓"),

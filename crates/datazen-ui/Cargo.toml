@@ -82,6 +82,13 @@ parley = { version = "=0.12.0", default-features = false, features = ["std", "co
 skrifa = "=0.44.0"
 resvg = { version = "=0.45.1", default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+# The workspace Winit patch exposes the pre-close handler for Rune's main window.
+winit = { version = "=0.30.13", default-features = false }
+
 [dev-dependencies]
 # T043-S1: `futures::executor::block_on` drives the exporter's async
 # `plan_export` in tests (the UI crate is otherwise synchronous).
@@ -289,6 +296,10 @@ path = "tests/ai_write_proposal_host.rs"
 [[test]]
 name = "ai_write_proposal_host_audit"
 path = "tests/ai_write_proposal_host_audit.rs"
+
+[[test]]
+name = "app_approvals"
+path = "tests/app_approvals.rs"
 
 [[test]]
 name = "app_entry"

@@ -105,6 +105,8 @@ mod live_prompts;
 #[path = "live_query_command.rs"]
 mod live_query_command;
 mod editor_transactions;
+#[path = "native_ai_chat.rs"]
+mod native_ai_chat;
 #[path = "live_query_export.rs"]
 mod live_query_export;
 #[cfg(all(
@@ -1070,6 +1072,8 @@ pub struct LiveAdapter {
     general_locale_request: Option<(
         u64, native_locale_refresh::worker::GeneralOwner, native_locale_refresh::worker::GeneralRequest,
     )>,
+    mcp_listener: Option<crate::native_mcp::Listener>,
+    pub(crate) approvals: crate::native_approval_bridge::ApprovalBridge,
     #[cfg(target_os = "linux")]
     query_retention_reply: Option<(
         datazen_ui_api::native_query_retention::Owner,
@@ -1085,6 +1089,7 @@ pub struct LiveAdapter {
     folders: Option<folder_port::FileFolderPort>,
     connection_share_export: connection_share_export::Worker,
     connection_share_import: connection_share_import::Worker,
+    profile_archive: crate::profile_archive::Port,
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1186,6 +1191,7 @@ pub struct LiveAdapter {
     workflows: Arc<WorkflowRegistry>,
     workflow_edit_store: Arc<crate::dashboards::FileWorkflowStore>,
     ai_profiles: crate::ai_profiles::NativeAiProfileStore,
+    native_ai_chat: Option<native_ai_chat::NativeAiChat>,
     workflow_history: Arc<crate::workflow_run_history::FileWorkflowRunHistory>,
     /// The snippets' file store (T3): reads answer from the loaded file,
     /// writes persist atomically.
@@ -1305,6 +1311,20 @@ impl LiveAdapter {
             })
     }
 
+    /// Start the optional loopback listener against this window's approval port.
+    pub fn with_native_mcp_listener(mut self) -> Self {
+        match crate::native_mcp::start(
+            self.data_dir.clone(),
+            self.service.clone(),
+            self.registry.clone(),
+            self.approvals.clone(),
+        ) {
+            Ok(listener) => self.mcp_listener = listener,
+            Err(message) => tracing::warn!(target: "datazen_native_host", message, "Native MCP HTTP listener could not start"),
+        }
+        self
+    }
+
     /// The host's execution runtime (N5): open sessions, execute, read
     /// results back through the use cases over the three host parts.
     pub fn runtime(&self) -> &Arc<RuntimeConnectionUseCases> {
@@ -1381,6 +1401,14 @@ impl LiveAdapter {
         } else {
             None
         };
+        self
+    }
+
+    pub fn with_profile_archive(
+        mut self,
+        archive: Option<crate::profile_archive::ProfileArchive>,
+    ) -> Self {
+        self.profile_archive.attach(archive);
         self
     }
 
@@ -2699,6 +2727,12 @@ impl LiveAdapter {
                                 None
                             };
                             if let Some(error) = error {
+                                // A job refused before submission has no live execution
+                                // to settle. A pending close can finish for this exact
+                                // generation without a synthetic execution receipt.
+                                if answer_tx.send(HostAnswer::QueryTerminal { generation }).is_err() {
+                                    break;
+                                }
                                 let answer = if script {
                                     HostAnswer::QueryScriptPages { generation, pages: Err(error.into()) }
                                 } else {
@@ -2903,6 +2937,9 @@ impl LiveAdapter {
             folders: None,
             connection_share_export: Default::default(),
             connection_share_import: Default::default(),
+            mcp_listener: None,
+            approvals: Default::default(),
+            profile_archive: Default::default(),
             rename_repository: file_repository,
             rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -2966,6 +3003,7 @@ impl LiveAdapter {
             workflows,
             workflow_edit_store: workflow_store,
             ai_profiles: crate::ai_profiles::NativeAiProfileStore::new(data_dir),
+            native_ai_chat: None,
             workflow_history,
             snippets,
             favorites,
@@ -6124,6 +6162,38 @@ impl DesktopAdapter for LiveAdapter {
         Some(receiver)
     }
 
+    fn supports_native_ai_chat(&self) -> bool {
+        true
+    }
+
+    fn begin_native_ai_chat(&mut self, request: datazen_ui_api::native_ai_chat::NativeAiChatRequest) -> Option<String> {
+        if self.native_ai_chat.is_none() {
+            self.native_ai_chat = native_ai_chat::NativeAiChat::new(
+                self.data_dir.clone(), self.ai_profiles.clone(), self.approvals.clone(), self.service.clone(),
+                self.session.clone(), self.runtime.clone(), self.profiles.clone(),
+                self.backend.clone(),
+            ).ok();
+        }
+        self.native_ai_chat.as_mut()?.begin(request)
+    }
+
+    fn cancel_native_ai_chat(&mut self, request_id: &str) {
+        if let Some(chat) = &mut self.native_ai_chat {
+            chat.cancel(request_id);
+        }
+    }
+
+    fn poll_native_ai_chat(&mut self) -> Vec<datazen_ui_api::native_ai_chat::NativeAiChatUpdate> {
+        self.native_ai_chat.as_mut().map_or_else(Vec::new, native_ai_chat::NativeAiChat::poll)
+    }
+
+    fn native_approval_port(&mut self) -> Option<&mut dyn datazen_ui_api::native_approvals::NativeApprovalPort> {
+        if let Some(chat) = &self.native_ai_chat {
+            chat.retire_unavailable();
+        }
+        Some(&mut self.approvals)
+    }
+
     fn begin_native_er_catalog(&mut self, request: datazen_ui_api::native_er_catalog::Request)
         -> Result<datazen_ui_api::native_er_catalog::Pending, datazen_ui_api::native_er_catalog::Error>
     {
@@ -6335,6 +6405,29 @@ impl DesktopAdapter for LiveAdapter {
 
     fn poll_native_connection_import(&mut self) -> Option<datazen_ui_api::native_connection_import::Delivery> {
         self.connection_share_import.poll()
+    }
+
+    fn supports_native_app_archive(&self) -> bool {
+        self.profile_archive.available()
+    }
+
+    fn begin_native_app_archive(
+        &mut self,
+        request: datazen_ui_api::native_app_archive::Request,
+    ) -> Result<(), datazen_ui_api::native_app_archive::Failure> {
+        self.profile_archive.begin(request)
+    }
+
+    fn poll_native_app_archive(
+        &mut self,
+    ) -> Option<Result<datazen_ui_api::native_app_archive::Outcome, datazen_ui_api::native_app_archive::Failure>> {
+        self.profile_archive.poll()
+    }
+
+    fn take_native_app_archive_restore(
+        &mut self,
+    ) -> Option<Result<(), datazen_ui_api::native_app_archive::Failure>> {
+        self.profile_archive.take_startup()
     }
 
     fn supports_native_connection_export(&self) -> bool {

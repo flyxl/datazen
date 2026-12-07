@@ -704,6 +704,11 @@ class TcpSqlJourneys:
             self.assertFalse(visible(tree, key="tab-1"))
             self.assertFalse(visible(tree, key="sql-cancel"))
             self.expect_rendered(tree, key="workspace-empty")
+            self.assertTrue(any(
+                node.get("key") == "conn-toolbar-new-query"
+                and node.get("focused") and not node.get("exiting")
+                for node in tree["elements"]
+            ), "a confirmed close returns focus to New Query when the last tab is removed")
             stopped = [at for at, pid in observations if not pid and at > active[-1][0]]
             self.assertTrue(stopped, "the server statement did not stop while the native window was alive")
             self.assertLess(stopped[0] - active[0][0], 50, "natural sleep expiry must not count as a stop")

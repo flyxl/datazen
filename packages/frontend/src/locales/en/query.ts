@@ -117,6 +117,9 @@ const pack = {
   'query.session.switchFailed': 'Could not switch database: {message}',
   'query.session.closeTabActiveExecution': 'This tab has a running query. Close it anyway?',
   'query.session.closeTabActiveExecutionTitle': 'Close a tab with a running query?',
+  'query.session.closeWindowActiveExecution': 'A query is still running. Stop it and close this window?',
+  'query.session.closeWindowActiveExecutionTitle': 'Close the window with a running query?',
+  'query.session.closeWindowStopFailed': 'The query could not be stopped.',
   'query.session.closeTabActiveExecutionConfirm': 'Stop and close',
   'query.session.closeTabActiveExecutionMany':
     'This tab has {count} running queries. Close it anyway?',

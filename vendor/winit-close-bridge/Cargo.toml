@@ -1,0 +1,25 @@
+[package]
+name = "winit"
+version = "0.30.13"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+winit-upstream = { package = "winit", git = "https://github.com/rust-windowing/winit.git", rev = "e9809ef54b18499bb4f2cac945719ecc2a61061b", default-features = false }
+
+[features]
+default = ["winit-upstream/default"]
+android-game-activity = ["winit-upstream/android-game-activity"]
+android-native-activity = ["winit-upstream/android-native-activity"]
+mint = ["winit-upstream/mint"]
+rwh_04 = ["winit-upstream/rwh_04"]
+rwh_05 = ["winit-upstream/rwh_05"]
+rwh_06 = ["winit-upstream/rwh_06"]
+serde = ["winit-upstream/serde"]
+wayland = ["winit-upstream/wayland"]
+wayland-csd-adwaita = ["winit-upstream/wayland-csd-adwaita"]
+wayland-csd-adwaita-crossfont = ["winit-upstream/wayland-csd-adwaita-crossfont"]
+wayland-csd-adwaita-notitle = ["winit-upstream/wayland-csd-adwaita-notitle"]
+wayland-dlopen = ["winit-upstream/wayland-dlopen"]
+x11 = ["winit-upstream/x11"]

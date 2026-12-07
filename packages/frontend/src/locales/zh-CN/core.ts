@@ -181,6 +181,13 @@ const pack = {
   'appData.importConfirmMessage':
     '此操作将覆盖所有应用数据（现有日志文件会保留）。备份不含加密密钥——仅在本机（或拥有相同密钥的机器）上恢复时，已保存的密码仍可用。是否继续？',
   'common.importFailed': '导入失败',
+  'appData.nativeImportConfirm': '导入将用 ZIP 中的数据替换已保存的连接、偏好和其他应用设置。本地数据库、日志和加密密钥会保留。已保存的凭据需要匹配的密钥。DataZen 将重启以应用导入。',
+  'appData.nativeImportAndRestart': '导入并重启',
+  'appData.nativeRestored': '应用数据已成功导入。',
+  'appData.nativeRestarting': '正在重启 DataZen…',
+  'appData.nativeInvalidArchive': 'ZIP 不包含受支持的 DataZen Native 应用数据，或文件已损坏。',
+  'appData.nativeKeyUnavailable': 'DataZen 无法使用当前加密密钥解密已保存的凭据。',
+  'appData.nativeInsideProfile': '请选择应用数据目录以外的位置保存 ZIP。',
   'appData.backupKeyTitle': '备份加密密钥',
   'appData.backupKeyMessage':
     '是否现在另存加密密钥？请妥善保管；在其他机器恢复应用数据后，需要此密钥才能解密已保存的密码。',

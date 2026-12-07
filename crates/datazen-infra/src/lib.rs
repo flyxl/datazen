@@ -9,5 +9,7 @@
 //! to add needs `platform-api` or anything above it, it does not belong
 //! in this crate.
 
+#[cfg(feature = "archive")]
+pub mod archive_extract;
 pub mod path_safety;
 pub mod redaction;
