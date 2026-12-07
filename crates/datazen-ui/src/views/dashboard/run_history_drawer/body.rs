@@ -72,6 +72,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                     ),
             );
         }
+        if self.state.index_error.is_some() { return column; }
         if self.state.index.is_empty() {
             // React's `flex flex-1 items-center justify-center px-3
             // text-center text-xs text-fg-muted`.

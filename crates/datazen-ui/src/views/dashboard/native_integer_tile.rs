@@ -1,8 +1,7 @@
 //! Explicit stock table actions. The only automatic follow-up is a read of
 //! a published or explicitly selected history result, never a Run.
 use datazen_ui_api::{native_dashboard_integer_table::{Action, DisplayLease, IntegerTable, Outcome, Target},
-    NativeDashboardWidgetIdentity as Widget, NativeDashboardWidgetSource as Source,
-    dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable as Table}};
+    NativeDashboardWidgetIdentity as Widget, NativeDashboardWidgetSource as Source};
 use rune::{col, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, Kit};
 use crate::{i18n::t, state_def::AppState, types::Section};
@@ -12,18 +11,16 @@ use super::{chart_widget_tile::{ChartWidgetVm,TileViewMode},run_history_drawer::
 pub(super) struct IntegerState {
     pub(super) drawer: RunHistoryDrawerState,
     lease: Option<DisplayLease>,
-    owner: Option<Target>, pending: Option<Action>, latest: Option<Table>, detail: Option<Table>, failed: bool,
+    owner: Option<Target>, pending: Option<Action>, latest: Option<IntegerTable>, detail: Option<IntegerTable>, failed: bool,
 }
 impl IntegerState {
     pub(super) fn reset(&mut self) { let epoch=self.drawer.index_epoch.saturating_add(1); *self = Self::default(); self.drawer.index_epoch=epoch; }
 }
 fn target(board:&str,w:&Widget)->Target { Target{ board:board.into(),widget:w.id.clone(),workflow:w.workflow_id.clone() } }
 fn vm(w:&Widget)->ChartWidgetVm { ChartWidgetVm {id:w.id.clone(),title:w.title.clone(),view_mode:TileViewMode::Table,chart_config:None,enabled:true} }
-fn table(t:IntegerTable)->Option<Table> {
+fn table(t:IntegerTable)->Option<IntegerTable> {
     if t.columns.is_empty() || t.rows.iter().any(|r|r.len()!=t.columns.len()) {return None}
-    Some(Table{columns:t.columns.into_iter().map(|name|NativeWorkflowDashboardColumn{
-        name,data_type:"INTEGER".into(), nullable:true,
-    }).collect(),rows:t.rows.into_iter().map(|r|r.into_iter().map(serde_json::Value::from).collect()).collect(),truncated:false})
+    Some(t)
 }
 
 impl AppState {
@@ -99,7 +96,7 @@ impl AppState {
                 if let Some(data)=table(data) {
                     if ui.drawer.open && ui.drawer.selected_id.as_ref()==Some(&id){ui.drawer.loading_run=false;ui.detail=Some(data)}
                     else if !ui.drawer.open {ui.latest=Some(data)}
-                } else {ui.failed=true;}
+                } else {ui.failed=true;if ui.drawer.open{ui.drawer.deliver_run_error(t("dashboard.nativeCatalogError").into(),ui.drawer.run_epoch);}}
             }
             (Action::History,_) if ui.drawer.open=>{ui.drawer.deliver_index_error(t("dashboard.nativeCatalogError").into(),ui.drawer.index_epoch);}
             (Action::Detail(_),_) if ui.drawer.open=>{ui.drawer.deliver_run_error(t("dashboard.nativeCatalogError").into(),ui.drawer.run_epoch);}
@@ -115,17 +112,18 @@ pub(super) fn body(state:&AppState,board:&str,w:&Widget,k:&Kit)->El {
     let current=ui.owner.as_ref()==Some(&target);
     if state.desktop.supports_native_dashboard_integer_table(&target) {
         let mut bar=row().w_full().gap(4.0);
-        for (key,label,action) in [("run","query.run",Action::Run),("history","dashboard.history",Action::History)] {
+        for (key,label,action) in [("run","dashboard.workflowProjectionRun",Action::Run),("history","dashboard.history",Action::History)] {
             let owner=target.clone();
             bar=bar.child(Button::new(t(label)).variant(ButtonVariant::Ghost).disabled(ui.pending.is_some())
                 .on_press(move |s:&mut AppState|s.integer_begin(&owner,action.clone())).build(k).key(format!("dashboard-integer-{}-{key}",w.id)));
         }
         body=body.child(bar);
         if current {
+            if ui.pending.is_some() && !ui.drawer.open {return body.child(text(t("common.loading")).color(k.c.text_muted))}
             if ui.failed {return body.child(text(t("dashboard.nativeCatalogError")).color(k.c.danger.fg))}
             if let Some(data)=&ui.latest {
                 if !ui.lease.as_ref().is_some_and(|l|state.desktop.native_dashboard_integer_table_display_current(&target,l)){return body.child(text(t("dashboard.legacyReportSourceChanged")).color(k.c.danger.fg))}
-                return body.child(super::native_selected::captured_table(data,k))}
+                return body.child(super::native_selected::integer_table(data,k))}
         }
     }
     body.child(text(t("dashboard.nativeWorkflowNotRun")).key("dashboard-stock-table-not-run").color(k.c.text_muted))
@@ -152,7 +150,7 @@ pub(super) fn overlay(state:&AppState,board:&str,widgets:&[Widget],dark:bool,lay
         });
     let render;
     if let Some(data)=ui.detail.as_ref().filter(|_|proof){
-        render=|k:&Kit|super::native_selected::captured_table(data,k);
+        render=move |k:&Kit|super::native_selected::integer_table(data,k);
         drawer=drawer.typed_table(&render);
     }
     drawer.build(dark,layer);
