@@ -4534,6 +4534,9 @@ pub trait DesktopAdapter {
     fn supports_ai_context_session_directory(&self) -> bool { false }
     /// Called with the result of the current mount's explicit Folder chooser, never from text input.
     fn stage_ai_context_session_directory(&mut self, _owner: u64, _path: std::path::PathBuf) -> bool { false }
+    fn supports_ai_context_durable_directory(&self) -> bool { false }
+    fn save_ai_context_durable_directory(&mut self, _owner: u64) -> bool { false }
+    fn revoke_ai_context_durable_directory(&mut self) -> bool { false }
     fn approve_ai_context_session_directory(&mut self, _owner: u64) -> bool { false }
     fn supports_ai_context_open(&self) -> bool { false }
     fn begin_ai_context_open(&mut self, _owner: u64) -> native_ai_profiles::ContextOpenStatus {

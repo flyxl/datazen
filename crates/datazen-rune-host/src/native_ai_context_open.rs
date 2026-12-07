@@ -111,6 +111,13 @@ mod service {
             if self.request.is_some() {
                 return Err(Outcome::Failed);
             }
+            #[cfg(feature = "native-ai-context-durable")]
+            let directory = match crate::native_ai_context_approval::ContextApproval(anchor).acquire() {
+                Ok(Some(approved)) => approved.into_file(),
+                Ok(None) => prepare_for_explicit_open(anchor).ok_or(Outcome::Unavailable)?,
+                Err(_) => return Err(Outcome::Unavailable),
+            };
+            #[cfg(not(feature = "native-ai-context-durable"))]
             let directory = if let Some((_, selected)) = self.approved.as_ref().filter(|(id, _)| *id == owner) {
                 anchor.try_clone_current_root().ok_or(Outcome::Unavailable)?;
                 selected.revalidate().ok_or(Outcome::Unavailable)?
@@ -148,6 +155,21 @@ mod service {
             }
             self.approved = self.draft.take();
             true
+        }
+
+        #[cfg(feature = "native-ai-context-durable")]
+        pub(crate) fn save_directory(&mut self, anchor: &ProfileAnchor, owner: Owner) -> bool {
+            let Some((_, draft)) = self.draft.as_ref().filter(|(id, _)| *id == owner) else { return false };
+            if self.request.is_some() || crate::native_ai_context_approval::ContextApproval(anchor).approve(draft).is_err() {
+                return false;
+            }
+            self.draft = None;
+            true
+        }
+
+        #[cfg(feature = "native-ai-context-durable")]
+        pub(crate) fn revoke_directory(&self, anchor: &ProfileAnchor) -> bool {
+            self.request.is_none() && crate::native_ai_context_approval::ContextApproval(anchor).revoke().is_ok()
         }
 
         pub(crate) fn retire_directories(&mut self, owner: Owner) {
