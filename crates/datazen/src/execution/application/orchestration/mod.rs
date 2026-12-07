@@ -66,6 +66,7 @@ struct Inner {
     idle_activity: tokio::sync::Mutex<HashMap<SessionHandle, idle_activity::ActivityState>>,
     transaction_gates: Mutex<HashMap<SessionHandle, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     transaction_unknown: Mutex<std::collections::HashSet<SessionHandle>>,
+    pending_renewals: Mutex<std::collections::HashSet<SessionHandle>>,
     /// 出向端口：宿主取活连接的唯一入口。未接线是配置事实，不是故障。
     live: Mutex<LiveConnections>,
     /// 空闲回收策略。`deadline == None` 表示本部署不做空闲回收。
@@ -222,6 +223,7 @@ impl RuntimeConnectionUseCases {
                 idle_activity: tokio::sync::Mutex::new(HashMap::new()),
                 transaction_gates: Mutex::new(HashMap::new()),
                 transaction_unknown: Mutex::new(std::collections::HashSet::new()),
+                pending_renewals: Mutex::new(std::collections::HashSet::new()),
                 live: Mutex::new(LiveConnections::unwired()),
                 idle: Mutex::new(IdlePolicy::default()),
                 target_admissions: Mutex::new(HashMap::new()),
@@ -688,9 +690,20 @@ impl RuntimeConnectionUseCases {
         owner: OwnerRef,
         command: &str,
     ) -> Result<OpenSessionReceipt, ApiError> {
+        let profile = self.profile(ctx, &target.connection_id).await?;
+        self.create_session_with_profile(ctx, target, owner, command, &profile)
+            .await
+    }
+    async fn create_session_with_profile(
+        &self,
+        ctx: &RequestContext,
+        target: ExecutionTarget,
+        owner: OwnerRef,
+        command: &str,
+        profile: &ProfileRecord,
+    ) -> Result<OpenSessionReceipt, ApiError> {
         let rt_owner = convert::owner(ctx, &target.connection_id, &owner)?;
         self.reclaim_session_tombstones();
-        let profile = self.profile(ctx, &target.connection_id).await?;
         let id = DbSessionIdGenerator::new().generate();
         let view = self
             .inner

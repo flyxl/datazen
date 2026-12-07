@@ -317,6 +317,17 @@ impl SessionRegistry {
         self.read_table().contains(db_session_id)
     }
 
+    /// A coalescing wake scoped to the exact actor, never a ticket to use its replacement.
+    pub(crate) fn lifecycle_after_edit(
+        &self, handle: &crate::execution::runtime::connection::SessionHandle,
+    ) -> Result<tokio::sync::watch::Receiver<()>, RuntimeError> {
+        let record = self.locate(&handle.db_session_id)?;
+        if record.runtime_epoch.get() != handle.runtime_epoch.get() {
+            return Err(RuntimeError::UnknownSession(handle.db_session_id.to_string()));
+        }
+        Ok(record.actor.lifecycle())
+    }
+
     /// 登记表侧记录的世代号。
     ///
     /// 单会话的 epoch 权威归属在 actor 里；这里保留一份是给**登记表级**判定用的：

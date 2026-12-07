@@ -818,6 +818,153 @@ impl ConnectionUseCases for RuntimeConnectionUseCases {
 }
 
 impl RuntimeConnectionUseCases {
+    /// Renew an idle UI session immediately after a reviewed same-target edit.
+    ///
+    /// The host supplies the commit's versions, not freshly-read latest versions.
+    /// The original session owner and confirmed namespace are retained. No SQL,
+    /// transaction, or command from the old session is copied or replayed.
+    pub async fn reconnect_after_profile_edit(
+        &self,
+        ctx: &RequestContext,
+        prior: Option<&SessionHandle>,
+        prior_config: u64,
+        expected_config: u64,
+        expected_credentials: u64,
+        expected_route: u64,
+    ) -> Result<Option<OpenSessionReceipt>, ApiError> {
+        self.reconnect_reviewed_editor(
+            ctx, prior, prior_config, expected_config, expected_credentials, expected_route, None,
+        ).await
+    }
+
+    /// Await changes of the exact registered actor while it drains. The UI host
+    /// owns this future and drops it when the originating editor is retired.
+    /// It must pass the namespace captured by the reviewed edit, not the
+    /// namespace observed after an unrelated later click.
+    pub async fn reconnect_after_profile_edit_when_idle(
+        &self,
+        ctx: &RequestContext,
+        prior: &SessionHandle,
+        prior_config: u64,
+        expected_config: u64,
+        expected_credentials: u64,
+        expected_route: u64,
+        reviewed_namespace: &crate::connection::domain::NamespaceTarget,
+    ) -> Result<Option<OpenSessionReceipt>, ApiError> {
+        self.reconnect_reviewed_editor(
+            ctx, Some(prior), prior_config, expected_config, expected_credentials,
+            expected_route, Some(reviewed_namespace),
+        ).await
+    }
+
+    async fn reconnect_reviewed_editor(
+        &self,
+        ctx: &RequestContext,
+        prior: Option<&SessionHandle>,
+        prior_config: u64,
+        expected_config: u64,
+        expected_credentials: u64,
+        expected_route: u64,
+        wait_namespace: Option<&crate::connection::domain::NamespaceTarget>,
+    ) -> Result<Option<OpenSessionReceipt>, ApiError> {
+        let Some(prior) = prior else { return Ok(None); };
+        self.authorize(ctx, AuthorizationAction::Connect).await?;
+        let entry = self.session_entry(ctx, prior)?;
+        if entry.closed.is_some() || !entry.attached {
+            return Ok(None);
+        }
+        if ctx.is_delegated() || !matches!(&entry.owner, OwnerRef::Editor { .. }) {
+            return Err(ApiError::permission_denied("only an attached editor can reconnect"));
+        }
+        let mismatch = || ApiError::new(
+            ApiErrorCode::ConfigRevisionMismatch, "connection changed after the reviewed edit"
+        );
+        let matches_profile = |profile: &ProfileRecord| {
+            profile.config_revision.counter().get() == expected_config
+                && profile.credential_revision.counter().get() == expected_credentials
+                && profile.network_route_revision.counter().get() == expected_route
+        };
+        let profile = self.profile(ctx, &entry.initial.connection_id).await?;
+        if !matches_profile(&profile) {
+            return Err(mismatch());
+        }
+        struct Pending<'a>(&'a std::sync::Mutex<std::collections::HashSet<SessionHandle>>, &'a SessionHandle);
+        impl Drop for Pending<'_> {
+            fn drop(&mut self) { lock(self.0).remove(self.1); }
+        }
+        let _pending = if wait_namespace.is_some() {
+            if !lock(&self.inner.pending_renewals).insert(prior.clone()) {
+                return Err(ApiError::new(ApiErrorCode::ResourceBusy, "session renewal already pending"));
+            }
+            Some(Pending(&self.inner.pending_renewals, prior))
+        } else { None };
+        let _once = self.coordinate_admission(&format!(
+            "reconnect:{}:{}", prior.db_session_id.as_str(), prior.runtime_epoch.as_str()
+        )).await?;
+        // Subscribe before observing state: completion between the read and await is retained.
+        let mut wake = self.inner.registry.lifecycle_after_edit(&convert::handle(prior)?)
+            .map_err(convert::runtime)?;
+        let target = loop {
+            let current = self.profile(ctx, &entry.initial.connection_id).await?;
+            if !matches_profile(&current) {
+                return Err(mismatch());
+            }
+            let current = self.session_entry(ctx, prior)?;
+            if current.closed.is_some() || !current.attached {
+                return Ok(None);
+            }
+            // The regular application view marks the old handle stale as soon
+            // as the profile is committed. Inspect only the registry state;
+            // never execute a command to test whether the session is idle.
+            let old = self.inner.registry.session_view(&convert::handle(prior)?)
+                .await.map_err(convert::runtime)?;
+            let old = convert::session(old, entry.owner.clone(), entry.initial.clone(), entry.attached);
+            if old.config_revision.get() != prior_config
+                || wait_namespace.is_some_and(|reviewed| reviewed != &old.observed_context.namespace)
+            {
+                return Err(mismatch());
+            }
+            if old.session_defaults_usable()
+                && old.observed_context.transaction_state
+                    == crate::execution::domain::TransactionState::None
+            {
+                break ExecutionTarget::new(entry.initial.connection_id.clone(), old.observed_context.namespace);
+            }
+            let draining = old.active_execution_id.is_some()
+                || matches!(old.observed_context.transaction_state,
+                    crate::execution::domain::TransactionState::Active);
+            if wait_namespace.is_none() || !draining {
+                return Err(ApiError::new(
+                    ApiErrorCode::ResourceBusy, "the previous session is not idle and confirmed"
+                ));
+            }
+            if wake.changed().await.is_err() { return Ok(None); }
+        };
+        self.authorize_target(
+            ctx, AuthorizationAction::Connect, &target, "open_session", &serde_json::Value::Null
+        ).await?;
+        let closed = self.close_session(
+            ctx, CloseSessionRequest::new(prior.clone(), CloseMode::RequireNoTransaction)
+        ).await?;
+        if closed.state != SessionState::Closed || closed.resource_release != ResourceRelease::Confirmed {
+            return Err(ApiError::new(ApiErrorCode::ResourceBusy, "previous session release was not confirmed"));
+        }
+        let current = self.profile(ctx, &target.connection_id).await?;
+        if !matches_profile(&current) {
+            return Err(mismatch());
+        }
+        let receipt = self.create_session_with_profile(ctx, target.clone(), entry.owner, "", &profile).await?;
+        let stable = self.profile(ctx, &target.connection_id).await
+            .is_ok_and(|current| matches_profile(&current));
+        if !stable {
+            let _ = self.close_session(ctx, CloseSessionRequest::new(
+                receipt.session.handle, CloseMode::RequireNoTransaction
+            )).await;
+            return Err(mismatch());
+        }
+        Ok(Some(receipt))
+    }
+
     /// Close every live session opened on one persistent profile.
     ///
     /// `save_connection` bumps the profile's `config_revision`; sessions that

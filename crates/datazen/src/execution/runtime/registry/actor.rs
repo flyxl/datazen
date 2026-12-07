@@ -189,11 +189,18 @@ pub enum ControlCommand {
 #[derive(Clone)]
 pub struct SessionActor {
     db_session_id: DbSessionId,
+    lifecycle: tokio::sync::watch::Receiver<()>,
     exec_tx: mpsc::UnboundedSender<ExecCommand>,
     ctrl_tx: mpsc::UnboundedSender<ControlCommand>,
 }
 
 impl SessionActor {
+    pub(super) fn lifecycle(&self) -> tokio::sync::watch::Receiver<()> {
+        let mut receiver = self.lifecycle.clone();
+        receiver.borrow_and_update();
+        receiver
+    }
+
     pub fn db_session_id(&self) -> &DbSessionId {
         &self.db_session_id
     }
@@ -338,9 +345,11 @@ pub fn spawn_actor(
         view: placeholder,
     };
 
-    tokio::spawn(run_actor(state, request, exec_rx, ctrl_rx));
+    let (changes, lifecycle) = tokio::sync::watch::channel(());
+    tokio::spawn(run_actor(state, request, exec_rx, ctrl_rx, changes));
 
     SessionActor {
+        lifecycle,
         db_session_id,
         exec_tx,
         ctrl_tx,
@@ -365,13 +374,23 @@ async fn run_actor(
     open: OpenRequest,
     mut exec_rx: mpsc::UnboundedReceiver<ExecCommand>,
     mut ctrl_rx: mpsc::UnboundedReceiver<ControlCommand>,
+    changes: tokio::sync::watch::Sender<()>,
 ) {
     // Open 走队列而不是直连：它必须和后续请求**排在同一条 FIFO 上**，
     // 否则一次并发的 Execute 可能排在 Open 前面执行。
     let _ = open;
     let mut exec_open = true;
 
+    // Coalesced invalidation only; observers re-read the exact actor before acting.
+    // A read-only View must never wake another View or produce a busy loop.
+    let mut last = None;
     while exec_open || state.in_flight.is_some() {
+        let marker = (state.context_revision, state.view.state, state.view.attachment_state,
+            state.view.observed_context.transaction_state, state.view.active_execution_id.is_some());
+        if last != Some(marker) {
+            changes.send_replace(());
+            last = Some(marker);
+        }
         if state.in_flight.is_none() {
             tokio::select! {
                 biased;

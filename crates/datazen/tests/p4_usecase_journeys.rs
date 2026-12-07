@@ -1280,3 +1280,97 @@ async fn wait_on_a_missing_execution_maps_the_existing_not_found() {
         .unwrap_err();
     assert_eq!(error.code, datazen::shared::error::ApiErrorCode::NotFound);
 }
+
+
+#[tokio::test]
+async fn reconnect_after_profile_edit_retires_editor_and_opens_exact_revision_without_replay() {
+    let (service, backend, profiles, _) = setup();
+    let c = ctx("u", "c");
+    assert!(service.reconnect_after_profile_edit(&c, None, 1, 2, 0, 0).await.unwrap().is_none());
+    assert_eq!(backend.opened.load(Ordering::SeqCst), 0);
+
+    let first = open(&service, &c, "first").await;
+    let old = &first.session.handle;
+    profiles.revision.store(2, Ordering::SeqCst);
+    assert_eq!(
+        service.reconnect_after_profile_edit(&c, Some(old), 1, 3, 0, 0)
+            .await.unwrap_err().code,
+        ApiErrorCode::ConfigRevisionMismatch
+    );
+    assert_eq!(backend.closed.load(Ordering::SeqCst), 0);
+    let next = service.reconnect_after_profile_edit(&c, Some(old), 1, 2, 0, 0)
+        .await.unwrap().unwrap();
+    assert_ne!(&next.session.handle, old);
+    assert_eq!(next.session.config_revision.get(), 2);
+    assert_eq!(next.session.initial_target, first.session.initial_target);
+    assert_eq!(next.session.owner, first.session.owner);
+    assert_eq!(backend.closed.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.opened.load(Ordering::SeqCst), 2);
+    assert!(lock(&backend.ids).is_empty());
+    assert!(service.reconnect_after_profile_edit(&c, Some(old), 1, 2, 0, 0)
+        .await.unwrap().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconnect_waits_for_existing_execution_without_cancelling_or_replaying_it() {
+    let (service, backend, profiles, _) = setup();
+    let c = ctx("u", "c");
+    let first = open(&service, &c, "first").await;
+    let old = &first.session.handle;
+    let original = execute(&service, &c, old, "hold").await;
+    backend.started.notified().await;
+    profiles.revision.store(2, Ordering::SeqCst);
+    let wait = service.reconnect_after_profile_edit_when_idle(
+        &c, old, 1, 2, 0, 0, &first.session.observed_context.namespace,
+    );
+    tokio::pin!(wait);
+    tokio::select! {
+        biased;
+        early = &mut wait => panic!("reopened while SQL was still active: {early:?}"),
+        _ = tokio::time::sleep(std::time::Duration::from_secs(90)) => {}
+    }
+    // No unbounded queue of renewals for a busy handle.
+    let duplicate = service.reconnect_after_profile_edit_when_idle(
+        &c, old, 1, 2, 0, 0, &first.session.observed_context.namespace,
+    ).await.unwrap_err();
+    assert_eq!(duplicate.code, ApiErrorCode::ResourceBusy);
+    assert_eq!(backend.closed.load(Ordering::SeqCst), 0);
+    assert!(lock(&backend.cancelled).is_empty());
+    backend.release.notify_one();
+    let replacement = wait.await.unwrap().unwrap();
+    assert_eq!(replacement.session.config_revision.get(), 2);
+    assert_eq!(replacement.session.owner, first.session.owner);
+    assert_ne!(replacement.session.handle, *old);
+    assert_eq!(backend.closed.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.opened.load(Ordering::SeqCst), 2);
+    assert_eq!(lock(&backend.ids).len(), 1);
+    assert!(lock(&backend.cancelled).is_empty());
+    assert_eq!(terminal(&service, &c, &original.execution_id).await.state, ExecutionState::Succeeded);
+}
+
+#[tokio::test(start_paused = true)]
+async fn deferred_reconnect_refuses_a_newer_edit_without_touching_old_execution() {
+    let (service, backend, profiles, _) = setup();
+    let c = ctx("u", "c");
+    let first = open(&service, &c, "first").await;
+    let original = execute(&service, &c, &first.session.handle, "hold").await;
+    backend.started.notified().await;
+    profiles.revision.store(2, Ordering::SeqCst);
+    let wait = service.reconnect_after_profile_edit_when_idle(
+        &c, &first.session.handle, 1, 2, 0, 0, &first.session.observed_context.namespace,
+    );
+    tokio::pin!(wait);
+    tokio::select! {
+        biased;
+        early = &mut wait => panic!("reopened before subsequent edit: {early:?}"),
+        _ = tokio::time::sleep(std::time::Duration::from_millis(20)) => {}
+    }
+    profiles.revision.store(3, Ordering::SeqCst);
+    // Finishing the original execution wakes the intent; the stale edit must never reconnect.
+    backend.release.notify_one();
+    assert_eq!(wait.await.unwrap_err().code, ApiErrorCode::ConfigRevisionMismatch);
+    assert_eq!(backend.closed.load(Ordering::SeqCst), 0);
+    assert_eq!(backend.opened.load(Ordering::SeqCst), 1);
+    assert!(lock(&backend.cancelled).is_empty());
+    assert_eq!(terminal(&service, &c, &original.execution_id).await.state, ExecutionState::Succeeded);
+}
