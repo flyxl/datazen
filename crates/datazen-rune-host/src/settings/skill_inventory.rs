@@ -23,7 +23,7 @@ pub(crate) fn read(
         if index >= 258 { return Err(Limit); }
         let entry = entry.map_err(|_| Unavailable)?;
         let id = entry.file_name();
-        if matches!(id.to_bytes(), b"." | b"..") { continue; }
+        if id.to_bytes().len() > 255 || matches!(id.to_bytes(), b"." | b"..") { continue; }
         if entry.file_type() == FileType::Symlink { continue; }
         let Ok(key) = id.to_str() else { continue; };
         let child = match openat(directory, id, safe | OFlags::DIRECTORY, Mode::empty()) {

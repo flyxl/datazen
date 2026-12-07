@@ -153,6 +153,7 @@ impl AppState {
         if section == "ai" {
             self.refresh_native_ai_profiles();
         } else {
+            self.retire_native_skill_inventory();
             self.retire_native_ai_profile_dialog();
         }
         self.installed_language_packs = if section == "general" && self.active == crate::types::Section::Settings {
