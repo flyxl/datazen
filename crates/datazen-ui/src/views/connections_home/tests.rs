@@ -22,6 +22,7 @@ fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() 
             .collect(),
     );
     state.native_folders.view = Some(NativeFolderView {
+        deletable_names: Vec::new(),
         navigator: None,
         names: ["old", "Old", "empty-folder"]
             .into_iter()

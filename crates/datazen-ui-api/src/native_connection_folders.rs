@@ -3,6 +3,8 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeFolderView {
     pub names: Vec<String>,
+    /// Exact saved groups the adapter can safely remove.
+    pub deletable_names: Vec<String>,
     /// Stable connection ID and its exact case-sensitive folder label.
     pub memberships: Vec<(String, String)>,
     /// Persisted display order with non-sensitive Navigator metadata.
@@ -38,6 +40,7 @@ pub struct NativeFolderDraft {
 pub enum NativeFolderIntent {
     Create,
     Rename { from: String },
+    Delete { name: String },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,5 +65,9 @@ pub trait NativeConnectionFolders {
     /// draft on this adapter. A token can be submitted at most once.
     fn begin(&self, intent: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError>;
     fn cancel(&self, token: &str);
+    /// Remove the reviewed group and ungroup its members in one write.
+    fn confirm_delete(&self, _token: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
+        Err(NativeFolderError::Unavailable)
+    }
     fn submit(&self, token: &str, new_name: &str) -> Result<NativeFolderOutcome, NativeFolderError>;
 }
