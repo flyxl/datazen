@@ -1,0 +1,143 @@
+//! Explicit stock table actions. The only automatic follow-up is a read of
+//! a published or explicitly selected history result, never a Run.
+use datazen_ui_api::{native_dashboard_integer_table::{Action, IntegerTable, Outcome, Target},
+    NativeDashboardWidgetIdentity as Widget, NativeDashboardWidgetSource as Source,
+    dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable as Table}};
+use rune::{col, row, text, El, Tx};
+use rune_kit::{Button, ButtonVariant, Kit};
+use crate::{i18n::t, state_def::AppState, types::Section};
+use super::{chart_widget_tile::{ChartWidgetVm,TileViewMode},run_history_drawer::{RunHistoryDrawer,RunHistoryDrawerState,RunIndexEntryVm}};
+
+#[derive(Default)]
+pub(super) struct IntegerState {
+    pub(super) drawer: RunHistoryDrawerState,
+    owner: Option<Target>, pending: Option<Action>, latest: Option<Table>, detail: Option<Table>, failed: bool,
+}
+impl IntegerState {
+    pub(super) fn reset(&mut self) { *self = Self::default(); }
+}
+fn target(board:&str,w:&Widget)->Target { Target{ board:board.into(),widget:w.id.clone(),workflow:w.workflow_id.clone() } }
+fn vm(w:&Widget)->ChartWidgetVm { ChartWidgetVm {id:w.id.clone(),title:w.title.clone(),view_mode:TileViewMode::Table,chart_config:None,enabled:true} }
+fn table(t:IntegerTable)->Option<Table> {
+    if t.columns.is_empty() || t.rows.iter().any(|r|r.len()!=t.columns.len()) {return None}
+    Some(Table{columns:t.columns.into_iter().map(|name|NativeWorkflowDashboardColumn{
+        name,data_type:"INTEGER".into(), nullable:true,
+    }).collect(),rows:t.rows.into_iter().map(|r|r.into_iter().map(serde_json::Value::from).collect()).collect(),truncated:false})
+}
+
+impl AppState {
+    fn integer_owner(&self, target:&Target)->Option<Widget> {
+        if self.active!=Section::Dashboards || self.dashboard_report_open
+            || !self.desktop.supports_native_dashboard_integer_table(target) { return None }
+        let boards=self.desktop.list_native_dashboard_boards().ok()?;
+        if self.native_dashboard_selection.board.as_deref().or_else(||boards.first().map(|b|b.id.as_str()))!=Some(&target.board){return None}
+        let board=self.desktop.read_native_dashboard(&target.board).ok()??;
+        if board.board.id!=target.board {return None}
+        let mut rows=board.widgets.into_iter().filter(|w|w.id==target.widget);
+        let w=rows.next()?;
+        (rows.next().is_none() && w.source==Source::IdleSqlTable && w.workflow_id==target.workflow).then_some(w)
+    }
+    fn integer_begin(&mut self,target:&Target,action:Action) {
+        let Some(w)=self.integer_owner(target) else {return};
+        if !self.native_dashboard_selection.admits_query_history() {return}
+        let ui=&mut self.native_dashboard_selection.integer;
+        if ui.pending.is_some(){return}
+        if ui.owner.as_ref()!=Some(target){ui.reset();ui.owner=Some(target.clone())}
+        ui.failed=false;
+        if action==Action::Run {ui.latest=None}
+        if !self.desktop.begin_native_dashboard_integer_table(target,action.clone()){ui.failed=true;return}
+        if action==Action::History {ui.detail=None;ui.drawer.begin_resync(&target.board,&vm(&w))}
+        ui.pending=Some(action);
+    }
+    fn integer_detail(&mut self,target:&Target,id:String,select:bool) {
+        if self.integer_owner(target).is_none(){return}
+        let ui=&mut self.native_dashboard_selection.integer;
+        if ui.owner.as_ref()!=Some(target)||ui.pending.is_some()|| !ui.drawer.open ||
+            !ui.drawer.index.iter().any(|e|e.id==id){return}
+        if select && !ui.drawer.select(&id){return}
+        ui.detail=None;
+        let action=Action::Detail(id);
+        if self.desktop.begin_native_dashboard_integer_table(target,action.clone()){ui.pending=Some(action)}
+        else {ui.drawer.deliver_run_error(t("dashboard.nativeCatalogError").into(),ui.drawer.run_epoch);}
+    }
+    pub(crate) fn poll_integer_tile(&mut self,tx:&mut Tx)->bool {
+        let answer=self.desktop.poll_native_dashboard_integer_table();
+        let Some(owner)=self.native_dashboard_selection.integer.owner.clone() else {return false};
+        if self.integer_owner(&owner).is_none(){self.native_dashboard_selection.integer.reset();return true}
+        let ui=&mut self.native_dashboard_selection.integer;
+        let Some((target,action,outcome))=answer else {
+            if ui.pending.is_some(){tx.wake_after(std::time::Duration::from_millis(40));}
+            return false
+        };
+        if target!=owner || ui.pending.as_ref()!=Some(&action){return false}
+        ui.pending=None;
+        match (action,outcome) {
+            (Action::Run,Outcome::Published(id))=>{
+                let read=Action::Detail(id);
+                if self.desktop.begin_native_dashboard_integer_table(&owner,read.clone()){ui.pending=Some(read)}
+                else {ui.failed=true}
+            }
+            (Action::History,Outcome::History(rows)) if ui.drawer.open=>{
+                let entries=rows.into_iter().map(|r|{
+                    let ms=i64::try_from(r.completed_at_ms).ok()?;
+                    let stamp=chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms)?.to_rfc3339();
+                    Some(RunIndexEntryVm::from_wire(&r.execution,&stamp,"ok",false))
+                }).collect::<Option<Vec<_>>>();
+                if let Some(entries)=entries {
+                    ui.drawer.deliver_index(entries,ui.drawer.index_epoch);
+                    if let Some(id)=ui.drawer.selected_id.clone(){self.integer_detail(&owner,id,false)}
+                }else{ui.drawer.deliver_index_error(t("dashboard.nativeCatalogError").into(),ui.drawer.index_epoch);}
+            }
+            (Action::Detail(id),Outcome::Detail(data))=>{
+                if let Some(data)=table(data) {
+                    if ui.drawer.open && ui.drawer.selected_id.as_ref()==Some(&id){ui.drawer.loading_run=false;ui.detail=Some(data)}
+                    else if !ui.drawer.open {ui.latest=Some(data)}
+                } else {ui.failed=true;}
+            }
+            (Action::History,_) if ui.drawer.open=>{ui.drawer.deliver_index_error(t("dashboard.nativeCatalogError").into(),ui.drawer.index_epoch);}
+            (Action::Detail(_),_) if ui.drawer.open=>{ui.drawer.deliver_run_error(t("dashboard.nativeCatalogError").into(),ui.drawer.run_epoch);}
+            _=>ui.failed=true,
+        }
+        tx.wake_after(std::time::Duration::from_millis(40));true
+    }
+}
+pub(super) fn body(state:&AppState,board:&str,w:&Widget,k:&Kit)->El {
+    let target=target(board,w);
+    let ui=&state.native_dashboard_selection.integer;
+    let mut body=col().w_full().min_w(0.0).gap(4.0);
+    let current=ui.owner.as_ref()==Some(&target);
+    if state.desktop.supports_native_dashboard_integer_table(&target) {
+        let mut bar=row().w_full().gap(4.0);
+        for (key,label,action) in [("run","query.run",Action::Run),("history","dashboard.history",Action::History)] {
+            let owner=target.clone();
+            bar=bar.child(Button::new(t(label)).variant(ButtonVariant::Ghost).disabled(ui.pending.is_some())
+                .on_press(move |s:&mut AppState|s.integer_begin(&owner,action.clone())).build(k).key(format!("dashboard-integer-{}-{key}",w.id)));
+        }
+        body=body.child(bar);
+        if current {
+            if ui.failed {return body.child(text(t("dashboard.nativeCatalogError")).color(k.c.danger.fg))}
+            if let Some(data)=&ui.latest {return body.child(super::native_selected::captured_table(data,k))}
+        }
+    }
+    body.child(text(t("dashboard.nativeWorkflowNotRun")).key("dashboard-stock-table-not-run").color(k.c.text_muted))
+}
+pub(super) fn overlay(state:&AppState,board:&str,widgets:&[Widget],dark:bool,layer:&mut Vec<El>) {
+    let ui=&state.native_dashboard_selection.integer;
+    let Some(owner)=ui.owner.as_ref().filter(|o|o.board==board && ui.drawer.open) else{return};
+    let Some(w)=widgets.iter().find(|w|w.source==Source::IdleSqlTable && target(board,w)==*owner) else{return};
+    let widget=vm(w);
+    let key=owner.clone();let pick=key.clone();let epoch=ui.drawer.index_epoch;
+    let mut drawer=RunHistoryDrawer::new(&ui.drawer,&widget)
+        .on_close(move |s:&mut AppState|{
+            let ui=&mut s.native_dashboard_selection.integer;
+            if ui.owner.as_ref()==Some(&key)&&ui.drawer.index_epoch==epoch{ui.reset()}
+        }).on_select(move |s:&mut AppState,id|{
+            if s.native_dashboard_selection.integer.drawer.index_epoch==epoch{s.integer_detail(&pick,id,true)}
+        });
+    let render;
+    if let Some(data)=ui.detail.as_ref(){
+        render=|k:&Kit|super::native_selected::captured_table(data,k);
+        drawer=drawer.typed_table(&render);
+    }
+    drawer.build(dark,layer);
+}

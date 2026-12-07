@@ -578,6 +578,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
     dirty |= crate::views::native_table_import::poll(state, tx);
     dirty |= state.poll_native_workflow_widget(tx);
+    dirty |= state.poll_integer_tile(tx);
     if state.dashboard_query_refresh_pending() {
         tx.wake_after(std::time::Duration::from_millis(40));
     }
