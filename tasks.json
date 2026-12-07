@@ -12263,6 +12263,15 @@
       "verification": "用真实只读合成 SQLite 验证已选卡片返回准确行，拒绝重复请求和同路径替换物理文件，拒绝同 ID 的外部配置替换，不改数据库字节或历史。宿主绑定实际打开的配置版本与驱动提供的不透明来源；仅对已打开连接池成员短暂重试，不新建连接。",
       "scope": "两个显式启用的 Cargo 功能；新入口默认关闭。未验证实际桌面或 React UI，不代表整个 Dashboard 或 Widget 通过。"
     },
+    "dashboard-legacy-title-rename-8cdb588": {
+      "exactTask": "DASH.widget",
+      "publicHostCommit": "8cdb588f369d05abd52bf5a6478af16f30156213",
+      "testedTree": "e166205506610766983cbe75f9a51e16ab761948",
+      "testLogSHA256": "c35c8713d72d49833f3bab26a9b6e61b649b0ad5fbe0be2fa0a0f4af2cd5a50f",
+      "statistics": "Cloud Linux 浅色实际 Rune 挂载 1/1，覆盖 960×640、1440×900；同生产源码 d6a5055 的定向回归 4/4。",
+      "verification": "真实适配器和隔离只读 SQLite：同名卡片取消不写入；输入并保存后仅所选卡片标题和更新时间变更，重建运行时及宿主后仍可见。改名不执行 SQL、不写查询／工作流历史、不改配方；只有主动 Run 才返回所选卡片的 4 行。",
+      "scope": "仅显式启用的旧式报告卡片改名，不更改默认功能。未验证普通桌面、React 整体对齐或 Dashboard 整项。"
+    },
     "dashboard-basic-db-save-fa073a9": {
       "exactTask": "DASH.widget",
       "publicHostCommit": "fa073a9207e936e2dbb1dd8515086cd27be00337",
@@ -13113,7 +13122,8 @@
       "evidence": [
         "pilot-p2-e109d294-workflow-dashboard-published",
         "dashboard-basic-db-save-fa073a9",
-        "dashboard-legacy-retained-report-edd8241"
+        "dashboard-legacy-retained-report-edd8241",
+        "dashboard-legacy-title-rename-8cdb588"
       ],
       "notes": " [开发进度，非验收] 8e19362：已保存 Workflow 结果表限制卡片高度，独立双向滚动并保持表头；未运行对应回归。",
       "workstream": {
