@@ -22,6 +22,7 @@ pub mod native_dashboard_widget_edit;
 pub mod native_dashboard_sql_add;
 pub mod native_legacy_dashboard_report;
 pub mod native_dashboard_workflow_widget;
+pub mod native_dashboard_integer_table;
 mod native_saved_tunnels;
 mod native_startup_diagnostics;
 pub use native_startup_diagnostics::{
@@ -2897,6 +2898,12 @@ pub struct NativeGeneralLocaleEntryDelivery {
 }
 
 pub trait DesktopAdapter {
+    fn supports_native_dashboard_integer_table(&self, _target: &native_dashboard_integer_table::Target) -> bool { false }
+    fn begin_native_dashboard_integer_table(&mut self, _target: &native_dashboard_integer_table::Target,
+        _action: native_dashboard_integer_table::Action) -> bool { false }
+    fn poll_native_dashboard_integer_table(&mut self) -> Option<(native_dashboard_integer_table::Target,
+        native_dashboard_integer_table::Action, native_dashboard_integer_table::Outcome)> { None }
+
     /// Advisory persisted Native references only. None means unsupported, not empty.
     /// No ticket or capability for writing a connection is returned.
     fn native_connection_reference_preview(&self, _connection_id: &str)
