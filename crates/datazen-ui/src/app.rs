@@ -604,6 +604,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // mount tracking has to see the workspace being left, so the
     // unmount cancel fires on the transition.
     dirty = state.sync_ai_chat_panel(tx) || dirty;
+    dirty |= state.poll_native_skill_inventory(tx);
     dirty |= state.poll_settings_context_open(tx);
     dirty |= state.sync_query_tool_target();
     dirty |= state.poll_query_tool_metadata(tx);

@@ -9,7 +9,7 @@ mod ai_profiles;
 mod native_ai_context_approval;
 #[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
 mod native_ai_context_directory;
-#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
+#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal", feature = "native-settings-skill-inventory")))]
 mod native_ai_context_selected_dir;
 #[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
 mod native_ai_context_open;
