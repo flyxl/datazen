@@ -418,6 +418,7 @@ pub struct RunHistoryDrawer<'a, S: 'static> {
     /// the T030/T182 transform seam (host-fed).
     chart_data: Option<&'a [ChartDataPoint]>,
     typed_table: Option<&'a dyn Fn(&Kit) -> El>,
+    typed_view_toggle: bool,
     on_close: Option<ActionFn<S>>,
     on_select: Option<SelectFn<S>>,
     on_view_mode_change: Option<ViewModeFn<S>>,
@@ -431,6 +432,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             widget,
             chart_data: None,
             typed_table: None,
+            typed_view_toggle: false,
             on_close: None,
             on_select: None,
             on_view_mode_change: None,
@@ -442,6 +444,11 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     /// carries no config, which is React's memo returning null).
     pub(super) fn typed_table(mut self, render: &'a dyn Fn(&Kit) -> El) -> Self {
         self.typed_table = Some(render);
+        self
+    }
+
+    pub(super) fn with_typed_view_toggle(mut self) -> Self {
+        self.typed_view_toggle = true;
         self
     }
 

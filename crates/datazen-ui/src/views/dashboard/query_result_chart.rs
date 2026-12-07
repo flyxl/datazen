@@ -138,7 +138,22 @@ pub(super) fn mount_retained(chart: &NativeDashboardQueryChart, dark: bool, heig
         return empty.child(ChartEmptyState::new(ChartEmptyReason::NoData).build(dark));
     }
     let result = statement_result(chart);
-    let transform = transform_data(&result, &config);
+    mount_result(&result, config, dark, height, "dashboard-exact-query-chart", false)
+}
+
+pub(super) fn mount_stock_scalar(result: &StatementResult, config: &ApiConfig, dark: bool) -> El {
+    mount_result(result, render_vm(config), dark, Some(270.0), "dashboard-stock-scalar-chart", true)
+}
+
+fn mount_result(result: &StatementResult, config: ChartConfig, dark: bool, height: Option<f32>,
+    key: &'static str, require_numeric: bool) -> El {
+    let transform = transform_data(result, &config);
+    if require_numeric && !transform.data.iter().any(|row| transform.series_keys.iter().any(|series|
+        matches!(row.get(series), Some(crate::components::chart::chart_canvas::ChartValue::Number(n)) if n.is_finite())
+    )) {
+        return col().key(key).w_full().h(270.0)
+            .child(ChartEmptyState::new(ChartEmptyReason::NoNumericField).build(dark));
+    }
     let config = render_config(&config, &transform.series_keys);
     let renderers = NativeChartRenderers::default()
         .with_local_clock()
@@ -150,7 +165,7 @@ pub(super) fn mount_retained(chart: &NativeDashboardQueryChart, dark: bool, heig
         Some(height) => canvas.height(height),
         None => canvas,
     };
-    canvas.build().key("dashboard-exact-query-chart")
+    canvas.build().key(key)
 }
 
 fn statement_result(chart: &NativeDashboardQueryChart) -> StatementResult {
