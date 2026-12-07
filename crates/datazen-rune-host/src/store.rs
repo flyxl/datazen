@@ -142,6 +142,23 @@ impl ConnectionRepository for FileConnectionRepository {
         self.save_config(config)
     }
 
+    async fn insert_new(
+        &self,
+        scope: &ConnectionScope,
+        config: ConnectionConfig,
+    ) -> Result<(), ConnectionRepositoryError> {
+        check_scope(scope)?;
+        self.transaction(|state| {
+            if config.id.is_empty() || state.connections.iter().any(|row| row.config().id == config.id) {
+                return Err(ConnectionRepositoryError::BackendUnavailable(
+                    "fresh connection identity is unavailable".into(),
+                ));
+            }
+            self.save_config_into(state, config)?;
+            Ok(((), true))
+        })
+    }
+
     async fn delete(
         &self,
         scope: &ConnectionScope,

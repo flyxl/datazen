@@ -454,3 +454,26 @@ fn sparse_profiles_keep_unknown_nested_settings_through_migration_recovery_and_t
         );
     });
 }
+
+#[test]
+fn independent_insert_seals_only_supplied_password_and_preserves_original_ciphertext() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("connections.json");
+    let repo = open(&path);
+    let scope = desktop_scope();
+    let mut original = sqlite_config("old", None);
+    original.password = Some("old-synthetic-password".into());
+    block_on(repo.save(&scope, original)).unwrap();
+    let before = read(&path)["connections"][0].clone();
+
+    let mut fresh = sqlite_config("fresh", None);
+    fresh.password = Some("independently-typed-password".into());
+    block_on(repo.insert_new(&scope, fresh)).unwrap();
+    let after = read(&path);
+    assert_eq!(after["connections"][0], before);
+    assert_eq!(after["connections"][1]["passwordFormat"], "aes-256-gcm-v1");
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("independently-typed-password"));
+    let reopened = open(&path);
+    let fresh = block_on(reopened.get(&scope, "fresh")).unwrap().unwrap();
+    assert_eq!(fresh.password.as_deref(), Some("independently-typed-password"));
+}
