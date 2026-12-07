@@ -144,7 +144,6 @@ fn append_widget(raw: &[u8], row: &super::WidgetRecord) -> Result<Box<serde_json
     append_report_row(raw,"widgets",row)
 }
 
-#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 pub(super) fn append_report_row(raw: &[u8], field: &str, row: &impl serde::Serialize)
     -> Result<Box<serde_json::value::RawValue>, Error> {
     use serde_json::value::RawValue;

@@ -957,6 +957,7 @@ impl LiveSession {
 mod retained_redis;
 mod redis_recent;
 mod er_catalog;
+mod dashboard_sql_add;
 mod connection_share_export;
 mod connection_share_import;
 mod folder_port;
@@ -1131,6 +1132,7 @@ pub struct LiveAdapter {
     connection_share_import: connection_share_import::Worker,
     profile_archive: crate::profile_archive::Port,
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
+    dashboard_sql_add_draft: Option<dashboard_sql_add::Draft>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     language_pack_install: crate::installed_language_packs::InstallReviewSlot,
@@ -3030,6 +3032,7 @@ impl LiveAdapter {
             approvals: Default::default(),
             profile_archive: Default::default(),
             rename_repository: file_repository,
+            dashboard_sql_add_draft: None,
             rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             language_pack_install: Default::default(),
@@ -9536,6 +9539,20 @@ impl DesktopAdapter for LiveAdapter {
         }
     }
 
+    fn prepare_native_dashboard_sql_add(&mut self, board_id: &str) -> Result<datazen_ui_api::native_dashboard_sql_add::Prepared, datazen_ui_api::native_dashboard_sql_add::Error> {
+        self.prepare_stock_add(board_id)
+    }
+
+    fn save_native_dashboard_sql_add(&mut self, request: datazen_ui_api::native_dashboard_sql_add::Request) -> Result<String, datazen_ui_api::native_dashboard_sql_add::Error> {
+        self.save_stock_add(request)
+    }
+
+    fn release_native_dashboard_sql_add(&mut self, lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId) {
+        if self.dashboard_sql_add_draft.as_ref().is_some_and(|draft| &draft.id == lease) {
+            self.dashboard_sql_add_draft = None;
+        }
+    }
+
     fn save_dashboard_widget(&mut self, title: &str, query: &str) -> Result<u64, String> {
         if title.trim().is_empty() {
             return Err("a widget needs a title".into());
@@ -15091,6 +15108,54 @@ steps:
         assert!(!dashboard_save_namespace_is_verified(None, None, &[]));
         assert!(dashboard_save_namespace_is_verified(Some("inventory"), Some("inventory"), &catalog));
         assert!(dashboard_save_namespace_is_verified(None, Some("sales"), &catalog[..1]));
+    }
+
+    #[test]
+    fn stock_sql_add_saves_selected_recipe_without_executing_or_rewriting_neighbors() {
+        use datazen_ui_api::native_dashboard_sql_add::{Error, Prepared, Request};
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("synthetic.db");
+        create_sqlite_file(&database);
+        let settings = dir.path().join("connections.json");
+        save_connection(&settings, sqlite_config("synthetic",Some(database.to_string_lossy().into_owned())));
+        let mut adapter = LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&settings).unwrap()), dir.path());
+        let board = adapter.create_first_native_dashboard("My board").unwrap();
+        assert!(adapter.prepare_native_dashboard_sql_add(&board.id).is_err());
+        adapter.begin_job(AdapterJob::OpenConnection { generation: 1, id: "synthetic".into() });
+        poll_open(&mut adapter).unwrap();
+        let req = |p: Prepared| Request {
+            lease: p.lease, board_id: p.board_id, connection_id: p.connection_id,
+            sql: "deliberately not executable!".into(), title: Some("Saved report".into()),
+            view_mode: datazen_ui_api::dashboard_types::ViewMode::Table,
+            chart_config: Some(datazen_ui_api::ChartConfig { show_grid: false, ..Default::default() }),
+        };
+        let path = dir.path().join("dashboards.json");
+        let original=std::fs::read(&path).unwrap();
+        let mut wrong=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        wrong.connection_id = "some-other-profile".into();
+        assert_eq!(adapter.save_native_dashboard_sql_add(wrong), Err(Error::Stale));
+        assert_eq!(std::fs::read(&path).unwrap(),original);
+        let old=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        let fresh=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        adapter.release_native_dashboard_sql_add(&old.lease);
+        assert_eq!(adapter.save_native_dashboard_sql_add(old), Err(Error::Stale));
+        let id=adapter.save_native_dashboard_sql_add(fresh.clone()).unwrap();
+        assert_eq!(adapter.save_native_dashboard_sql_add(fresh),Err(Error::Stale));
+        let get=|| serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();
+        let first=get()["widgets"][0].clone();
+        let next=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        assert_ne!(adapter.save_native_dashboard_sql_add(next).unwrap(),id);
+        assert_eq!(get()["widgets"][0],first);
+        let stored=dashboard_rules::get_dashboard(&crate::dashboards::host_scope(),adapter.dashboard_store.as_ref(),&board.id).unwrap();
+        let first=&stored.widgets[0];
+        assert_eq!(first.id,id);
+        assert_eq!(first.title,"Saved report");
+        assert_eq!(first.view_mode,ViewMode::Table);
+        assert!(!first.chart_config.as_ref().unwrap().show_grid);
+        let workflow=futures_executor::block_on(adapter.workflows.get(&crate::dashboards::host_scope(), &first.workflow_id)).unwrap();
+        assert_eq!(workflow.database.as_deref(),Some("main"));
+        let encoded=serde_json::to_string(&workflow).unwrap();
+        assert!(encoded.contains("deliberately not executable!"));
     }
 
     #[test]
