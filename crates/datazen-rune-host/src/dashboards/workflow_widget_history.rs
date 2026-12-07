@@ -465,3 +465,84 @@ fn decode_projection_workflow(raw: &str) -> Option<WorkflowDefinition> {
     }
     serde_yaml::from_value(document).ok()
 }
+
+// A checked driver identity is deliberately not the legacy SQLite identity.
+// Keep the wire key unchanged; the driver domain-separates its digest.
+pub(crate) struct IntegerTableHistory(Key);
+
+use datazen_driver_api::retained_report::{IntegerReportProjection, IntegerReportTable};
+
+impl IntegerTableHistory {
+    pub(crate) fn from_verified(widget_birth: [u8; 32], workflow_revision: [u8; 32],
+        connection_store_revision: [u8; 32], source_digest: [u8; 32]) -> Self {
+        Self(Key { widget_birth, workflow_revision, connection_store_revision,
+            sqlite_main_identity_digest: source_digest })
+    }
+
+    pub(crate) fn publish(&self, root: &File, execution: Uuid, plan: &IntegerReportProjection,
+        table: &IntegerReportTable, current: impl Fn() -> bool) -> Option<()> {
+        let columns = std::iter::once(&plan.primary_key).chain(plan.additional.iter());
+        if !current() || !(1..=7).contains(&plan.additional.len()) || !(1..=256).contains(&plan.limit)
+            || plan.additional.iter().any(|c| c.eq_ignore_ascii_case(&plan.primary_key))
+            || !columns.eq(table.columns.iter()) || table.rows.len() > usize::from(plan.limit) { return None; }
+        let mut keys = Vec::with_capacity(table.rows.len());
+        let mut series: Vec<_> = plan.additional.iter().map(|column| TerminalSeries {
+            column: column.clone(), values: Vec::with_capacity(table.rows.len())
+        }).collect();
+        for row in &table.rows {
+            let (key, cells) = row.split_first()?;
+            if cells.len() != series.len() { return None; }
+            keys.push((*key)?);
+            for (s, cell) in series.iter_mut().zip(cells) { s.values.push(*cell); }
+        }
+        let result = Terminal::from_projection(execution, self.0.clone(), keys, series).ok()?;
+        publish_checked(root, result, &current).ok()?;
+        current().then_some(())
+    }
+
+    pub(crate) fn list(&self, root: &File, plan: &IntegerReportProjection,
+        current: impl Fn() -> bool) -> Option<Vec<RunSummary>> {
+        if !current() { return None; }
+        let runs = list_exact(root, &self.0, &plan.additional).ok()?;
+        current().then_some(runs)
+    }
+
+    pub(crate) fn read(&self, root: &File, execution: Uuid, plan: &IntegerReportProjection,
+        current: impl Fn() -> bool) -> Option<IntegerReportTable> {
+        if !current() || execution.get_version_num() != 4 { return None; }
+        let record = read_record(root, execution, &self.0).ok()?;
+        if record.version != 3 || !record.matches_series(&plan.additional)
+            || record.integer_rows.len() > usize::from(plan.limit) { return None; }
+        let columns = std::iter::once(plan.primary_key.clone()).chain(plan.additional.iter().cloned()).collect();
+        let rows = record.integer_rows.into_iter().enumerate().map(|(i, key)|
+            std::iter::once(Some(key)).chain(record.series.iter().map(|s| s.values[i])).collect()
+        ).collect();
+        current().then_some(IntegerReportTable { columns, rows })
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn typed_table_run_reopens_v3_without_executing_or_crossing_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let scope = |source| IntegerTableHistory::from_verified([1;32],[2;32],[3;32],[source;32]);
+    let plan = IntegerReportProjection { table:"sales".into(), primary_key:"id".into(),
+        additional:vec!["qty".into(),"fee".into()], limit:12 };
+    let columns = vec!["id".to_string(),"qty".into(),"fee".into()];
+    let rows = vec![vec![Some(i64::MIN),None,Some(i64::MAX)], vec![Some(2),Some(0),None]];
+    let root = File::open(dir.path()).unwrap();
+    let id = Uuid::new_v4();
+    let empty = Uuid::new_v4();
+    scope(4).publish(&root, id, &plan, &IntegerReportTable {columns:columns.clone(), rows:rows.clone()}, || true).unwrap();
+    scope(4).publish(&root, empty, &plan, &IntegerReportTable {columns:columns.clone(), rows:vec![]}, || true).unwrap();
+    drop(root);
+    let root = File::open(dir.path()).unwrap();
+    assert_eq!(scope(4).list(&root,&plan,|| true).unwrap().len(),2);
+    let loaded = scope(4).read(&root,id,&plan,|| true).unwrap();
+    assert_eq!((loaded.columns,loaded.rows),(columns.clone(),rows));
+    let loaded = scope(4).read(&root,empty,&plan,|| true).unwrap();
+    assert_eq!((loaded.columns,loaded.rows),(columns,vec![]));
+    assert!(scope(5).list(&root,&plan,|| true).unwrap().is_empty());
+    assert!(scope(5).read(&root,id,&plan,|| true).is_none());
+    assert!(scope(4).read(&root,id,&plan,|| false).is_none());
+}
