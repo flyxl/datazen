@@ -2,6 +2,8 @@
 //! A dialog keeps its opening snapshot; Cancel never calls the mutator.
 use super::{check_scope, ConnectionRepositoryError, ConnectionScope, FileConnectionRepository, StoreFile};
 use datazen_ui_api::native_connection_folders::{NativeFolderView, NativeNavigatorEntry};
+use datazen_ui_api::{PINNED_GROUP_KEY, RECENT_GROUP_KEY};
+use std::collections::{HashMap, HashSet};
 
 mod navigator;
 
@@ -54,9 +56,32 @@ impl FolderSnapshot {
         names
     }
 
+    fn deletable_names(&self) -> Vec<String> {
+        let Some(explicit) = &self.explicit else { return Vec::new(); };
+        let mut counts = HashMap::new();
+        for name in explicit {
+            *counts.entry(name.as_str()).or_insert(0) += 1;
+        }
+        let mut ids = HashSet::new();
+        let ambiguous_ids: HashSet<_> = self.navigator.iter()
+            .map(|entry| entry.id.as_str())
+            .filter(|id| id.is_empty() || !ids.insert(*id))
+            .collect();
+        let ambiguous_groups: HashSet<_> = self.memberships.iter()
+            .filter(|(id, _)| ambiguous_ids.contains(id.as_str()))
+            .map(|(_, name)| name.as_str())
+            .collect();
+        explicit.iter().filter(|name| {
+            let name = name.as_str();
+            !name.trim().is_empty() && !matches!(name, RECENT_GROUP_KEY | PINNED_GROUP_KEY)
+                && counts.get(name) == Some(&1) && !ambiguous_groups.contains(name)
+        }).cloned().collect()
+    }
+
     pub(crate) fn view(&self) -> NativeFolderView {
         NativeFolderView {
             names: self.names(),
+            deletable_names: self.deletable_names(),
             memberships: self.memberships.clone(),
             navigator: Some(self.navigator.clone()),
         }
@@ -68,6 +93,7 @@ impl FolderSnapshot {
 pub enum FolderEdit<'a> {
     Create { name: &'a str },
     Rename { from: &'a str, to: &'a str },
+    Delete { name: &'a str },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +142,20 @@ impl FileConnectionRepository {
                     for row in &mut s.connections {
                         if row.config().group.as_deref() == Some(from) {
                             row.set_folder_name(to);
+                        }
+                    }
+                }
+                FolderEdit::Delete { name } => {
+                    if !current.deletable_names().iter().any(|saved| saved == name) {
+                        return Ok((MissingSource, false));
+                    }
+                    let Some(groups) = s.groups.as_mut() else {
+                        return Ok((MissingSource, false));
+                    };
+                    groups.retain(|saved| saved != name);
+                    for row in &mut s.connections {
+                        if row.config().group.as_deref() == Some(name) {
+                            row.set_navigator_group(None);
                         }
                     }
                 }
