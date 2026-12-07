@@ -407,3 +407,49 @@ mod tests {
     }
 
 }
+
+// Read-only, exact pair admission for the isolated legacy report candidate.
+#[cfg(any(test, feature = "native-legacy-dashboard-report"))]
+#[derive(PartialEq)]
+pub(super) struct LegacyReportObservation {
+    pair: PairRevision,
+    pub(super) plan: datazen_driver_api::retained_report::ReportSelect,
+}
+
+#[cfg(any(test, feature = "native-legacy-dashboard-report"))]
+pub(super) fn observe_legacy_report(
+    anchor: &ProfileAnchor, data: &Path,
+    request: &datazen_ui_api::native_legacy_dashboard_report::RunRequest,
+    connection: &str,
+) -> Result<LegacyReportObservation, Error> {
+    use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep};
+    if !anchor.app_root_matches(data) || connection.is_empty() { return Err(Error::Unavailable); }
+    let root=anchor.try_clone_current_root().ok_or(Error::Unavailable)?;
+    let pair=stable_pair(&root)?;
+    let text=std::str::from_utf8(&pair.dashboards.bytes).map_err(|_|Error::Invalid)?;
+    if !known_dashboard_document(text,false){return Err(Error::Invalid);}
+    let doc:DashboardDocument=serde_json::from_str(text).map_err(|_|Error::Invalid)?;
+    if !FileDashboardStore::catalog_is_valid(&doc){return Err(Error::Invalid);}
+    if !super::legacy_report_candidate::allowed_widget(&doc,request){return Err(Error::Changed);}
+    let records:Vec<WorkflowDefinitionRecord>=serde_json::from_slice(&pair.workflows.bytes).map_err(|_|Error::Invalid)?;
+    let mut seen=HashSet::new();
+    if records.iter().any(|r|r.id.is_empty()||!seen.insert(r.id.as_str())){return Err(Error::DuplicateId);}
+    let record=records.iter().find(|r|r.id==request.workflow_id).ok_or(Error::Missing)?;
+    if record.visibility!=WorkflowVisibility::DashboardHidden{return Err(Error::Changed);}
+    let definition:WorkflowDefinition=serde_yaml::from_str(&record.definition_yaml).map_err(|_|Error::Invalid)?;
+    if definition.id!=request.workflow_id || definition.visibility!=WorkflowVisibility::DashboardHidden
+        || !matches!(definition.version.as_deref(),None|Some("1"))
+        || definition.connection.as_deref()!=Some(connection)
+        || !matches!(definition.database.as_deref(),None|Some("main"))
+        || !definition.blocks.is_empty()||!definition.variables.is_empty()||definition.output.is_some()
+        || definition.schedule.is_some()||definition.error_handling.is_some()
+        || !matches!(definition.timeout_secs,None|Some(60))
+    {return Err(Error::Changed);}
+    let [WorkflowStep::Query{id,sql,connection:None,database:None,timeout_secs:None|Some(60),on_error:None}]
+        =definition.steps.as_slice() else {return Err(Error::Invalid);};
+    if id!="q1" {return Err(Error::Invalid);}
+    let plan=super::legacy_report_candidate::parse(sql).ok_or(Error::Invalid)?;
+    if stable_pair(&root)?!=pair {return Err(Error::Changed);}
+    anchor.try_clone_current_root().ok_or(Error::Changed)?;
+    Ok(LegacyReportObservation{pair,plan})
+}
