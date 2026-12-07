@@ -2463,6 +2463,7 @@ impl LiveAdapter {
                                     &worker_session,
                                     &worker_workflows,
                                     &worker_dashboard_store,
+                                    &session,
                                     id,
                                 ))
                             } else {
@@ -2800,6 +2801,7 @@ impl LiveAdapter {
                                     target.as_ref(),
                                     configured_limit,
                                     pin.as_ref().map(|pin| &pin.handle),
+                                    None,
                                     &stop,
                                     Some(live_query_command::QueryReadOnlyObservation {
                                         backend: &worker_backend,
@@ -4243,6 +4245,42 @@ async fn structure_with_ddl(
 /// N13's synchronous form ran the same two reads on the adapter's runtime;
 /// a remote driver made them unbounded, so they moved onto the job
 /// channel whole.
+/// Only the old Dashboard path uses this constraint. It preserves the
+/// ordinary query executor on a matching source; it never binds an old
+/// report to whatever connection happens to be active.
+struct LegacyWidgetSource<'a> {
+    queued: &'a QueuedSqlAdmission,
+    connection: Option<&'a str>,
+    database: Option<&'a str>,
+    query_connection: Option<&'a str>,
+    query_database: Option<&'a str>,
+}
+
+impl LegacyWidgetSource<'_> {
+    fn check(&self, live: &LiveSession) -> Result<(), String> {
+        let QueuedSqlAdmission::ExactSql(Some(queued)) = self.queued else {
+            return Err("Open the report's saved SQL connection before running it.".into());
+        };
+        if QueuedSqlAdmission::snapshot(live).as_ref()!=Some(queued) {
+            return Err("The SQL connection changed before the widget could run.".into());
+        }
+        let Some(saved)=self.connection.filter(|id|!id.trim().is_empty()) else {
+            return Err("This report has no saved SQL connection. Choose a connection and save the report again.".into());
+        };
+        if saved!=queued.connection || self.query_connection.is_some_and(|id|id!=saved) {
+            return Err("Open the report's saved SQL connection before running it.".into());
+        }
+        if [self.database,self.query_database].into_iter().flatten()
+            .any(|database|database.trim().is_empty()||live.database.as_deref()!=Some(database)) {
+            return Err("Select the report's saved SQL database before running it.".into());
+        }
+        // Old Native saved reports have no database field. Preserve the
+        // existing current namespace on the confirmed profile; never pick a
+        // different namespace or pretend one was saved.
+        Ok(())
+    }
+}
+
 async fn widget_bars(
     runtime: &Arc<RuntimeConnectionUseCases>,
     backend: &crate::backend::HostSessionBackend,
@@ -4250,32 +4288,24 @@ async fn widget_bars(
     session: &Arc<Mutex<LiveSession>>,
     workflows: &Arc<WorkflowRegistry>,
     dashboard_store: &Arc<crate::dashboards::FileDashboardStore>,
+    queued: &QueuedSqlAdmission,
     id: u64,
 ) -> Result<Vec<(String, u32)>, String> {
     let scope = crate::dashboards::host_scope();
-    let widget = dashboard_rules::get_dashboard(
-        &scope,
-        dashboard_store.as_ref(),
-        crate::dashboards::DEFAULT_DASHBOARD_ID,
-    )
-    .map_err(|error| error.to_string())?
-    .widgets
-    .into_iter()
-    .find(|widget| crate::dashboards::widget_ui_id(&widget.id) == id)
-    .ok_or_else(|| format!("no widget {id}"))?;
-    let definition = workflows
-        .get(&scope, &widget.workflow_id)
-        .await
-        .ok_or("the widget's workflow is missing")?;
-    let sql = definition
-        .steps
-        .iter()
-        .find_map(|step| match step {
-            WorkflowStep::Query { sql, .. } => Some(sql.clone()),
-            _ => None,
-        })
-        .ok_or("the widget's workflow has no query step")?;
-    let page = run_query(runtime, backend, profiles, session, &sql).await?;
+    let dashboard=dashboard_rules::get_dashboard(
+        &scope,dashboard_store.as_ref(),crate::dashboards::DEFAULT_DASHBOARD_ID,
+    ).map_err(|error|error.to_string())?;
+    let mut widgets=dashboard.widgets.iter().filter(|widget|crate::dashboards::widget_ui_id(&widget.id)==id);
+    let widget=widgets.next().ok_or_else(||format!("no widget {id}"))?;
+    if widgets.next().is_some(){return Err("The dashboard report identity is ambiguous.".into());}
+    let definition=workflows.get(&scope,&widget.workflow_id).await.ok_or("the widget's workflow is missing")?;
+    let (sql,query_connection,query_database)=definition.steps.iter().find_map(|step|match step{
+        WorkflowStep::Query{sql,connection,database,..}=>Some((sql,connection.as_deref(),database.as_deref())),
+        _=>None,
+    }).ok_or("the widget's workflow has no query step")?;
+    let source=LegacyWidgetSource{queued,connection:definition.connection.as_deref(),database:definition.database.as_deref(),
+        query_connection,query_database};
+    let page = run_query(runtime, backend, profiles, session, sql, Some(&source)).await?;
     if page.columns.len() < 2 {
         return Err("the widget's query needs two columns: label and value".into());
     }
@@ -5115,6 +5145,7 @@ async fn run_query(
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
     sql: &str,
+    source: Option<&LegacyWidgetSource<'_>>,
 ) -> Result<TablePage, String> {
     let stop = std::sync::atomic::AtomicBool::new(false);
     let mut unused_refusal = false;
@@ -5128,6 +5159,7 @@ async fn run_query(
             None,
             None,
             None,
+            source,
             &stop,
             Some(live_query_command::QueryReadOnlyObservation {
                 backend,
@@ -5161,6 +5193,7 @@ async fn run_query_observed(
     target: Option<&datazen_ui_api::NativeQueryDatabase>,
     configured_limit: Option<u32>,
     editor_handle: Option<&datazen::execution::SessionHandle>,
+    legacy_widget_source: Option<&LegacyWidgetSource<'_>>,
     stop: &std::sync::atomic::AtomicBool,
     read_only: Option<live_query_command::QueryReadOnlyObservation<'_>>,
     note_execution: impl Fn(bool),
@@ -5173,6 +5206,9 @@ async fn run_query_observed(
 > {
     let (connection, database, dialect, writable) = {
         let session = session.lock().expect("the live session lock");
+        // Check binding inside the same snapshot that supplies the actual
+        // executor target; there is no check/re-read target gap.
+        if let Some(source)=legacy_widget_source {source.check(&session)?;}
         if !session.is_open() {
             return Err("the live session is not open".into());
         }
@@ -9965,6 +10001,7 @@ impl DesktopAdapter for LiveAdapter {
                         &self.profiles,
                         &self.session,
                         sql,
+                        None,
                     ));
                     results.push(match result {
                         Ok(page) => WorkflowStepResult {
@@ -11253,6 +11290,172 @@ steps:
             refused.contains("bars job"),
             "the sentence names the job path: {refused}"
         );
+    }
+
+    #[test]
+    fn ordinary_widget_uses_its_saved_source_not_the_active_other_profile() {
+        let scratch=tempfile::tempdir().unwrap();
+        let dir=scratch.path();
+        let db_a=dir.join("first.db");
+        let db_b=dir.join("second.db");
+        // Identical table and SELECT in two databases. Without the new
+        // constraint each widget would return the other source's data.
+        for (file,label,number) in [(&db_a,"A-actual",11),(&db_b,"B-actual",77)] {
+            let db=rusqlite::Connection::open(file).unwrap();
+            db.execute("CREATE TABLE chart (label TEXT,value INTEGER)",[]).unwrap();
+            db.execute("INSERT INTO chart VALUES (?1,?2)",(label,number)).unwrap();
+        }
+        let original_a=std::fs::read(&db_a).unwrap();
+        let original_b=std::fs::read(&db_b).unwrap();
+        let connections=dir.join("connections.json");
+        for (id,path) in [("profile-A",&db_a),("profile-B",&db_b)] {
+            let mut cfg=sqlite_config(id,Some(path.to_string_lossy().into_owned()));
+            cfg.read_only=true;
+            save_connection(&connections,cfg);
+        }
+        let mut adapter=LiveAdapter::with_file_repository(
+            Arc::new(FileConnectionRepository::open(&connections).unwrap()),dir);
+        assert!(!adapter.supports_native_legacy_dashboard_report(),"ordinary route only");
+        let open=|adapter:&mut LiveAdapter,generation,id:&str|{
+            assert!(adapter.begin_job(AdapterJob::OpenConnection{generation,id:id.into()}));
+            poll_open(adapter).expect("separate real SQLite profile");
+        };
+        let read=|adapter:&mut LiveAdapter,generation,id|{
+            assert!(adapter.begin_job(AdapterJob::WidgetBars{generation,id}));
+            poll_bars(adapter,id)
+        };
+        let sql="SELECT label, value FROM chart";
+        open(&mut adapter,1,"profile-A");
+        let a=adapter.save_dashboard_widget("Repeated title",sql).unwrap();
+        assert_eq!(read(&mut adapter,2,a).unwrap(),vec![("A-actual".into(),11)]);
+        open(&mut adapter,3,"profile-B");
+        let b=adapter.save_dashboard_widget("Repeated title",sql).unwrap();
+        let wrong=read(&mut adapter,4,a).unwrap_err();
+        assert!(wrong.contains("saved SQL connection"));
+        assert!(!wrong.contains("B-actual"));
+        assert_eq!(read(&mut adapter,5,b).unwrap(),vec![("B-actual".into(),77)]);
+        open(&mut adapter,6,"profile-A");
+        assert!(read(&mut adapter,7,b).unwrap_err().contains("saved SQL connection"));
+        assert_eq!(read(&mut adapter,8,a).unwrap(),vec![("A-actual".into(),11)]);
+        assert!(std::fs::read(db_a).unwrap()==original_a && std::fs::read(db_b).unwrap()==original_b);
+    }
+
+    #[test]
+    fn ordinary_widget_source_mounted_light_explicit_refusals_and_recovery() {
+        use datazen_ui::{app_poll,view,AppState};
+        use rune::{Env,Runtime};
+        fn wait(rt:&mut Runtime<AppState>,ready:impl Fn(&Runtime<AppState>)->bool,stage:&str) {
+            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
+            while !ready(rt) {
+                rt.frame(1.0/60.0);
+                assert!(std::time::Instant::now()<deadline,"Dashboard mounted timeout: {stage}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        fn dashboard(rt:&mut Runtime<AppState>) {
+            wait(rt,|r|r.find("rail-dashboards").is_some(),"rail");
+            let (x,y)=rt.find("rail-dashboards").unwrap();
+            rt.pointer_move(x,y);rt.frame(1.0/60.0);
+            rt.pointer_down(x,y);rt.pointer_up(x,y);
+            for _ in 0..6{rt.frame(1.0/60.0);}
+        }
+        fn shows(r:&Runtime<AppState>,key:&str,text:&str)->bool {
+            r.elements().iter().any(|e|!e.exiting&&e.path.contains(key)&&e.text.as_deref()==Some(text))
+        }
+        for size in [(960.0,640.0),(1440.0,900.0)] {
+            let scratch=tempfile::tempdir().unwrap();
+            let dir=scratch.path();
+            let (db_a,db_b)=(dir.join("a.db"),dir.join("b.db"));
+            let store=dir.join("connections.json");
+            for (path,id,label,n) in [(&db_a,"profile-A","A-only",23),(&db_b,"profile-B","B-only",97)] {
+                let db=rusqlite::Connection::open(path).unwrap();
+                db.execute("CREATE TABLE chart(label TEXT,value INTEGER)",[]).unwrap();
+                db.execute("INSERT INTO chart VALUES (?1,?2)",(label,n)).unwrap();
+                drop(db);
+                let mut config=sqlite_config(id,Some(path.to_string_lossy().into_owned()));
+                config.read_only=true;
+                save_connection(&store,config);
+            }
+            let make=||LiveAdapter::with_file_repository(
+                Arc::new(FileConnectionRepository::open(&store).unwrap()),dir);
+            let open=|adapter:&mut LiveAdapter,generation,id:&str| {
+                assert!(adapter.begin_job(AdapterJob::OpenConnection{generation,id:id.into()}));
+                poll_open(adapter).unwrap();
+            };
+            let sql="SELECT label, value FROM chart";
+            let mut setup=make();
+            open(&mut setup,1,"profile-A");
+            let a=setup.save_dashboard_widget("Same title",sql).unwrap();
+            let unbound=setup.save_dashboard_widget("Unbound",sql).unwrap();
+            open(&mut setup,2,"profile-B");
+            let b=setup.save_dashboard_widget("Same title",sql).unwrap();
+            let board=setup.native_dashboard_board().unwrap().unwrap();
+            let report=setup.read_native_dashboard(&board.id).unwrap().unwrap().widgets.into_iter()
+                .find(|widget|widget.source==datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart{native_id:unbound}).unwrap();
+            drop(setup);
+            // Create only a synthetic historical record, without silently
+            // adding a binding or altering the normal Save implementation.
+            let workflows=dir.join("workflows.json");
+            let mut records:serde_json::Value=serde_json::from_slice(&std::fs::read(&workflows).unwrap()).unwrap();
+            let row=records.as_array_mut().unwrap().iter_mut().find(|r|r["id"]==report.workflow_id).unwrap();
+            let mut spec:serde_yaml::Value=serde_yaml::from_str(row["definitionYaml"].as_str().unwrap()).unwrap();
+            spec.as_mapping_mut().unwrap().remove(serde_yaml::Value::String("connection".into()));
+            row["definitionYaml"]=serde_yaml::to_string(&spec).unwrap().into();
+            let workflow_bytes=serde_json::to_vec(&records).unwrap();
+            std::fs::write(&workflows,&workflow_bytes).unwrap();
+            let dashboard_bytes=std::fs::read(dir.join("dashboards.json")).unwrap();
+            let a_bytes=std::fs::read(&db_a).unwrap();
+            let b_bytes=std::fs::read(&db_b).unwrap();
+            let mut rt=Runtime::new(AppState::default(),view,size,Env{system_dark:false,scale:1.0});
+            rt.state.desktop=Box::new(make());
+            rt.state.sync_desktop_connections();
+            rt.poll=Some(app_poll);
+            let wrong="请先打开此报表保存的 SQL 连接，再运行报表。";
+            let missing="此报表没有保存 SQL 连接。请打开所需连接，然后保存一份新报表。";
+            let a_notice=format!("widget-chart-notice-{a}");
+            let b_notice=format!("widget-chart-notice-{b}");
+            let unbound_notice=format!("widget-chart-notice-{unbound}");
+            let a_chart=format!("widget-chart-{a}");
+            let b_chart=format!("widget-chart-{b}");
+            rt.state.open_connection("profile-B");
+            wait(&mut rt,|r|r.state.connection_is_open("profile-B"),"real B opens");
+            dashboard(&mut rt);
+            wait(&mut rt,|r|shows(r,&a_notice,wrong)&&shows(r,&unbound_notice,missing)&&r.find(&b_chart).is_some(),"B owns only its chart and A/unbound localized refusal");
+            assert!(rt.find(&a_chart).is_none(),"A cannot display B data");
+            assert!(rt.find(&format!("widget-chart-{unbound}")).is_none(),"unbound record does not run on B");
+            rt.state.open_connection("profile-A");
+            wait(&mut rt,|r|r.state.connection_is_open("profile-A"),"real A reopens");
+            dashboard(&mut rt);
+            wait(&mut rt,|r|shows(r,&b_notice,wrong)&&shows(r,&unbound_notice,missing)&&r.find(&a_chart).is_some(),"A recovers only its original chart");
+            assert!(rt.find(&b_chart).is_none(),"B cannot display A data");
+            assert!(std::fs::read(&db_a).unwrap()==a_bytes && std::fs::read(&db_b).unwrap()==b_bytes);
+            assert!(std::fs::read(workflows).unwrap()==workflow_bytes && std::fs::read(dir.join("dashboards.json")).unwrap()==dashboard_bytes);
+            println!("Ordinary Dashboard Light {}x{} exact profile refusal, unbound guidance, and recovery",size.0,size.1);
+        }
+    }
+
+    #[test]
+    fn ordinary_widget_source_refuses_unbound_and_explicit_other_namespace() {
+        let dir=temp_dir("widget-source-admission");
+        let adapter=opened_adapter(&dir);
+        let queued=QueuedSqlAdmission::capture(&adapter.session);
+        let live=adapter.session.lock().unwrap();
+        let mut source=LegacyWidgetSource{queued:&queued,connection:Some("live"),database:None,
+            query_connection:None,query_database:None};
+        assert!(source.check(&live).is_ok(),"old saved same-profile has no explicit namespace");
+        source.connection=None;
+        assert!(source.check(&live).unwrap_err().contains("no saved SQL connection"));
+        source.connection=Some("live");
+        source.database=Some("foreign-namespace");
+        assert!(source.check(&live).unwrap_err().contains("saved SQL database"));
+        source.database=Some("main");
+        source.query_database=Some("foreign-namespace");
+        assert!(source.check(&live).unwrap_err().contains("saved SQL database"));
+        source.query_database=None;
+        source.query_connection=Some("other-profile");
+        assert!(source.check(&live).unwrap_err().contains("saved SQL connection"));
+        source.query_connection=None;
+        assert!(source.check(&live).is_ok(),"exact explicit main on same profile");
     }
 
     #[test]
