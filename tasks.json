@@ -65,6 +65,47 @@
     "passed": 41
   },
   "scopedEvidence": {
+    "mac-rune-shell-20261202": {
+      "nativeCommit": "51f84a73f70a0ee757666f395cbc93f607e6ef4e",
+      "nativeBinarySha256": "3524271d8c590a30e264da531618604dbe892b6e8aaa87323b990171312d16f3",
+      "reactSourceCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "reactReportSha256": "a774055e56a34bf32edcf701bc5360f03b8f94438e3fadd7811ad501622e2ee5",
+      "earlierNativeCommit": "e802d7493cdd866a283e87dcbfd763a007bf754d",
+      "earlierNativeBinarySha256": "f63346055648f9a6a6fa74d833f5f4223a2f8638b439b47d2b8544b4f8c8d891",
+      "windowImageSha256": "ea4073fffde07d6eb2f3888ba54b5141142ace8b18bb312e072e7d84902a0728",
+      "captionSnapshotReportSha256": "850abc9e03dca2f207ffdf0aebebfcd348edc519a7daffe983e300ff1d1cabe7",
+      "environment": "macOS arm64，英语，Light 和 Dark。可见的原生主窗口 1440×816。Rune 回放覆盖 1440×900、1200×760 和 960×640，检查 1x 和 2x。Chromium 挂载正式 React 组件并使用隔离兼容夹具。Rune 使用一次性 SQLite 或本机 PostgreSQL。",
+      "layout": "两主题回放确认标题居中、窄窗长标题避开操作区、失焦和恢复、Settings 返回回焦。核对 Workflow、Dashboard、扩展和工具区域进入及返回后的主窗口和表格布局。",
+      "behavior": "两主题真实 SQLite 回放覆盖分隔条拖拽与持久化、标签横滚、键盘导航和区域往返恢复，独立核对文件。PostgreSQL 独立观察到取消后指定语句继续，确认后指定语句精确停止且最后一个标签关闭并回焦。较早同批构建验证损坏连接文件和同进程重试、SQLite 不支持精确停止时保留标签、查询错误弹窗及连接加密导出。",
+      "verification": "204 条定向 Rust 测试、20 条 React 参考测试、15 条原生回放和可见主窗口截图。全量 Rust 检查仍遇到既有 workspace_panel_state_store 夹具缺少 saved_id。"
+    },
+    "mac-rune-approval-fixture-20261202": {
+      "nativeCommit": "51f84a73f70a0ee757666f395cbc93f607e6ef4e",
+      "reactSourceCommit": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "reactReportSha256": "a774055e56a34bf32edcf701bc5360f03b8f94438e3fadd7811ad501622e2ee5",
+      "verification": "5 条 Rune 主窗口 Runtime 夹具测试验证 MCP 优先级、键盘长预览、取消、保护态、过期、错误恢复、精确 SQL 交接和回焦。React 参考在两种主题和两个尺寸下捕获两类审批弹窗。",
+      "scope": "只覆盖应用审批界面和类型化宿主回调。Rune 生产 MCP 服务器和 AI Agent 写入事件源尚缺，生产数据库副作用尚未验收。"
+    },
+    "mac-rune-shell-production-20261203": {
+      "nativeCommit": "d6b137a4c3b8857974f6db846f85d3d747bc8ada",
+      "nativeBinarySha256": "57664d58981149f180c4eb47a7e483545958f3f4c3e9a432de3e770cd6a689df",
+      "previousNativeCommit": "6abf50525c268474ff971600c255f8e5faf55838",
+      "previousNativeBinarySha256": "ea6e72ef2a4a71fdb95d5762f4dd237cc103527bc8e156e9c1f84a4129f8cf43",
+      "reportManifestSha256": "2cc57ee1352580894115e8ccfb7dabb1c6a5eb49af57aec9e1b717092f0295ef",
+      "environment": "macOS arm64，英文，亮暗使用 960×640，MCP 亮色另测 700×560。使用隔离 SQLite、本机 PostgreSQL 和本机测试模型服务。",
+      "layout": "核对审批面板居中、标题和预览顺序、窄窗操作组和键盘焦点。归档确认与共享结果面板居中，取消和关闭后恢复入口焦点。与 React 仍有详情列宽、主按钮样式和归档后的密钥步骤差异。",
+      "verification": "正式 Native 构建通过 12 条定向回放（壳层 4、MCP 4、AI 1、归档 3）。同轮较早构建通过启动/连接加密共享 4 条、真实 PostgreSQL 关签 2 条。实际 AppKit 关窗在两种主题下通过。审批 5、工作区快照 7、AI 2、归档恢复 3、MCP 作用域 13 项定向 Rust 测试通过。全量 UI 库测试的 9 项失败与修改前基线相同。",
+      "scope": "本条记录 macOS 桌面验收。Windows 和 Linux 的系统关窗接入另有记录。归档用实际进程交接验证启动恢复，文件选择由 Rune 回放送达，测试使用隔离配置。"
+    },
+    "rune-system-close-winit-20261203": {
+      "nativeCommit": "c26715542fcb116ea70ba0245084d145cebee958",
+      "nativeBinarySha256": "31df46f8f13a8f863586a98e995bf14c303579324a3ad646a9e9e47812ef065c",
+      "runeCommit": "2e4999f67064dd351e504bbdaaf71f0b601e2114",
+      "winitCommit": "e9809ef54b18499bb4f2cac945719ecc2a61061b",
+      "reportManifestSha256": "7c2dd92385bf27f4ce12b76d2a31d38b8a1cd9797d8d87c49f4717fcbc02b7e2",
+      "verification": "Windows x86_64 MSVC 和 Linux x86_64 GNU 的 UI 交叉检查通过。Debian 软换行补丁按现有脚本应用和验证，保留原有审核树，开启 native-query-soft-wrap 的 Linux UI 交叉检查通过。Winit 事件路由 1 项、查询关闭保护 9 项、macOS 正式回放 2 项通过。macOS AppKit 真实系统关窗在亮暗主题均验证取消保留查询及确认收到停止后关闭。",
+      "scope": "覆盖 Win32、X11、Wayland 的系统关窗事件分发。Windows 和 Linux 桌面实机仍需验收。Windows UI Automation 直接触发 Rune 自绘关窗按钮走独立的程序化关闭路径，查询确认尚未接入该路径。"
+    },
     "linux-b0139a6-workflow-live-results-light": {
       "exactTask": "WF.results",
       "statusScope": "linux_native_light_workflow_live_results",
