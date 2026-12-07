@@ -19,6 +19,13 @@ use rune::{row, text, tok, El};
 const READ_ERROR: &str = "Could not read migration run history.";
 
 impl AppState {
+    pub(super) fn in_migration_child_window(&self) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        { self.native_sync_child_lifetime.is_some() }
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        { false }
+    }
+
     fn native_migration_history_operation(&self) -> Option<MigrationOperation> {
         if self.active != Section::Tools
             || self.native_tools_backup_open
@@ -27,13 +34,9 @@ impl AppState {
             return None;
         }
         let transfer = &self.native_transfer;
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        let in_child_window = self.native_sync_child_lifetime.is_some();
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-        let in_child_window = false;
         Some(match transfer.tool {
             NativeTool::Transfer
-                if (transfer.busy() || transfer.mapping.open) && !in_child_window =>
+                if (transfer.busy() || transfer.mapping.open) && !self.in_migration_child_window() =>
             {
                 return None;
             }
