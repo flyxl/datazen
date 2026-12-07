@@ -125,10 +125,13 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             .child(self.enabled_row(k))
             .child(self.view_mode_block(k, layer));
         // React's `draft.viewMode === 'chart' && draft.chartConfig` gate.
-        if self.state.draft.view_mode == TileViewMode::Chart
-            && self.state.draft.chart_config.is_some()
-        {
-            body = body.child(self.chart_type_block(k, layer)).child(self.y_axes_block(k, dark));
+        if self.state.draft.view_mode == TileViewMode::Chart {
+            if let Some((columns, preview)) = &self.stock_axes {
+                body = body.child(preview.clone()).child(self.chart_type_block(k, layer));
+                if !columns.is_empty() { body = body.child(self.stock_axis_selects(columns, k, layer)); }
+            } else if self.state.draft.chart_config.is_some() {
+                body = body.child(self.chart_type_block(k, layer)).child(self.y_axes_block(k, dark));
+            }
         }
         body.child(self.alert_card(k, dark, layer))
     }
@@ -486,6 +489,22 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             layer,
         );
         label_block("widget-editor-chart-type", t("dashboard.chartType"), k, select)
+    }
+
+    fn stock_axis_selects(&self, columns: &[String], k: &Kit, layer: &mut Vec<El>) -> El {
+        let options = || columns.iter().map(|name| (name.clone(), name.clone())).collect();
+        let config = self.state.draft.chart_config.as_ref();
+        let x = self.select_field("widget-editor-stock-x", options(), config.and_then(|c| c.x_axis.as_deref()),
+            Some(t("chart.xAxis")), None, WidgetEditorSelect::ChartX, |state, value| {
+                state.draft.chart_config.get_or_insert_with(Default::default).x_axis = Some(value.to_owned());
+                state.open_select = None;
+            }, k, layer);
+        let y = self.select_field("widget-editor-stock-y", options(), config.and_then(|c| c.y_axes.first().map(String::as_str)),
+            Some(t("dashboard.yAxis")), None, WidgetEditorSelect::ChartY, |state, value| {
+                state.draft.chart_config.get_or_insert_with(Default::default).y_axes = vec![value.to_owned()];
+                state.open_select = None;
+            }, k, layer);
+        row().w_full().gap(8.0).child(x).child(y)
     }
 
     /// The y-axes `Input` (placeholder `v, count`) — React's

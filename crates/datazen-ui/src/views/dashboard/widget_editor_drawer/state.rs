@@ -213,6 +213,8 @@ pub enum WidgetEditorSelect {
     IntervalUnit,
     ViewMode,
     ChartType,
+    ChartX,
+    ChartY,
     AlertOperator,
 }
 

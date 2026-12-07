@@ -14,9 +14,49 @@ pub(crate) struct Draft {
     pub owner: port::Prepared,
     drawer: WidgetEditorDrawerState,
     sql: SqlCodeBlockState,
+    preview: Option<(String, Vec<String>)>,
+    preview_failed: bool,
+}
+
+impl Draft {
+    fn clear_preview(&mut self) {
+        self.preview = None;
+        self.preview_failed = false;
+        self.drawer.open_select = None;
+        if let Some(config) = self.drawer.draft.chart_config.as_mut() {
+            config.x_axis = None;
+            config.y_axes.clear();
+        }
+    }
+
+    fn columns(&self) -> &[String] {
+        self.preview.as_ref().filter(|(sql, _)| sql == &self.drawer.hidden_sql.sql
+            && self.drawer.hidden_sql.connection_id == self.owner.connection_id)
+            .map_or(&[], |(_, columns)| columns.as_slice())
+    }
+
+    fn can_save(&self) -> bool {
+        self.drawer.draft.view_mode != TileViewMode::Chart ||
+            self.drawer.draft.chart_config.as_ref().is_some_and(|c| {
+                c.x_axis.as_ref().is_some_and(|x| self.columns().contains(x))
+                    && !c.y_axes.is_empty() && c.y_axes.iter().all(|y| self.columns().contains(y))
+            })
+    }
 }
 
 impl AppState {
+    fn preview_stock_sql(&mut self, lease: &port::LeaseId) {
+        if self.active != Section::Dashboards || !self.dashboard_report_open { return }
+        let Some(d) = self.dashboard_sql_add.as_mut().filter(|d|
+            &d.owner.lease == lease && d.drawer.hidden_sql.connection_id == d.owner.connection_id) else { return };
+        let sql = d.drawer.hidden_sql.sql.clone();
+        d.clear_preview();
+        match self.desktop.preview_native_dashboard_sql_add_columns(lease, &sql) {
+            Ok(columns) if !columns.is_empty() => d.preview = Some((sql, columns)),
+            _ => d.preview_failed = true,
+        }
+    }
+
     pub(crate) fn open_stock_sql_drawer(&mut self) {
         let Ok(Some(board)) = self.desktop.native_dashboard_board() else { return };
         let owner = match self.desktop.prepare_native_dashboard_sql_add(&board.id) {
@@ -34,7 +74,7 @@ impl AppState {
             id:owner.connection_id.clone(), name:profile.map_or(owner.connection_id.as_str(),|c|c.name.as_str()).to_owned()
         }]);
         let sql = SqlCodeBlockState::new(hidden.sql,profile.map_or("sql", |c|c.engine.as_str()));
-        self.dashboard_sql_add=Some(Draft{owner,drawer,sql});
+        self.dashboard_sql_add=Some(Draft{owner,drawer,sql,preview:None,preview_failed:false});
     }
 
     fn submit_stock_sql(&mut self, mounted:&port::LeaseId, payload:WidgetSaveVm) {
@@ -42,7 +82,7 @@ impl AppState {
         let Some(draft)=self.dashboard_sql_add.as_ref() else {return};
         // The migrated drawer captures the rendered payload in its Save button.
         // Reject a delayed press if any field has since changed in the same lease.
-        if draft.drawer.save_payload().as_ref()!=Some(&payload) {return}
+        if !draft.can_save() || draft.drawer.save_payload().as_ref()!=Some(&payload) {return}
         let Some(hidden)=payload.hidden_sql else {return};
         if &draft.owner.lease != mounted || hidden.connection_id != draft.owner.connection_id { return }
         let request=port::Request{lease:draft.owner.lease.clone(),board_id:draft.owner.board_id.clone(),
@@ -59,15 +99,33 @@ impl AppState {
 
 pub(crate) fn overlay(state:&AppState,dark:bool,layer:&mut Vec<El>) {
     let Some(draft)=state.dashboard_sql_add.as_ref() else {return};
+    let sql_owner = draft.owner.lease.clone();
     let sql=SqlCodeBlock::<AppState>::new(&draft.sql)
         .state_access(|s| &mut s.dashboard_sql_add.as_mut().expect("mounted stock SQL editor").sql)
-        .on_change(|s,sql| {if let Some(d)=s.dashboard_sql_add.as_mut(){d.drawer.set_hidden_sql(&sql);}})
+        .on_change(move |s, sql| {
+            if let Some(d) = s.dashboard_sql_add.as_mut().filter(|d| d.owner.lease == sql_owner) {
+                if d.drawer.hidden_sql.sql != sql {
+                    d.clear_preview();
+                    d.drawer.set_hidden_sql(&sql);
+                }
+            }
+        })
         .build(dark);
     let sql = if let Some(error)=&state.widget_error { rune::col().w_full().child(rune::text(error.clone()).role("alert")).child(sql) } else {sql};
     let close_owner=draft.owner.lease.clone();
     let save_owner=close_owner.clone();
+    let preview_owner = close_owner.clone();
+    let k = crate::ui::kit::kit(dark);
+    let mut preview = rune::col().w_full().child(rune_kit::Button::new(crate::i18n::t("dashboard.previewSqlColumns"))
+        .disabled(draft.drawer.hidden_sql.connection_id != draft.owner.connection_id)
+        .on_press(move |s: &mut AppState| s.preview_stock_sql(&preview_owner))
+        .build(k).key("dashboard-stock-preview-columns"));
+    if draft.preview_failed {
+        preview = preview.child(rune::text(crate::i18n::t("dashboard.previewSqlColumnsUnavailable")).role("alert"));
+    }
     WidgetEditorDrawer::<AppState>::new(&draft.drawer,&[],0)
         .state_fn(Rc::new(|s| &mut s.dashboard_sql_add.as_mut().expect("mounted stock drawer").drawer))
+        .stock_axes(draft.columns(), preview, draft.can_save())
         .sql_editor(sql).on_close(move |s|{
             if s.dashboard_sql_add.as_ref().is_some_and(|d|d.owner.lease==close_owner){s.cancel_native_dashboard_report();}
         })

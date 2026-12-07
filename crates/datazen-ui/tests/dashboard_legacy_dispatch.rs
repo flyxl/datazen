@@ -21,6 +21,7 @@ enum Event {
     Job(u64),
     SaveLegacy,
     Typed(bool),
+    Preview,
     Released,
     SaveGuarded,
     Scoped(String, String, String, u64),
@@ -45,12 +46,20 @@ impl DesktopAdapter for Host {
         assert_eq!(board,"default");
         Ok(sql_add::Prepared{lease:sql_add::LeaseId::from_host_id("current-lease".into()),board_id:board.into(),connection_id:"selected".into()})
     }
+    fn preview_native_dashboard_sql_add_columns(&self, lease:&sql_add::LeaseId, sql:&str)->Result<Vec<String>,sql_add::Error>{
+        assert!(*lease==sql_add::LeaseId::from_host_id("current-lease".into()));
+        assert_eq!(sql,"SELECT 1 AS v");
+        self.events.borrow_mut().push(Event::Preview);
+        Ok(vec!["v".into()])
+    }
     fn save_native_dashboard_sql_add(&mut self,r:sql_add::Request)->Result<String,sql_add::Error>{
         assert!(r.lease==sql_add::LeaseId::from_host_id("current-lease".into()));
         assert_eq!((r.board_id.as_str(),r.connection_id.as_str(),r.sql.as_str()),("default","selected","SELECT 1 AS v"));
         assert!(!r.title.unwrap().is_empty());
         assert!(matches!(r.view_mode,datazen_ui_api::dashboard_types::ViewMode::Chart));
-        assert_eq!(r.chart_config.unwrap().y_axes,vec!["v"]);
+        let config = r.chart_config.unwrap();
+        assert_eq!(config.x_axis.as_deref(), Some("v"));
+        assert_eq!(config.y_axes, vec!["v"]);
         let ok=self.stock.unwrap();
         self.events.borrow_mut().push(Event::Typed(ok));
         if ok {self.ids.push(33);Ok("33".into())} else {Err(sql_add::Error::Unsupported)}
@@ -308,15 +317,24 @@ fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failur
         assert!(events.borrow().is_empty(),"explicit connection selection required");
         click(&mut rt,"widget-editor-connection-select-trigger");
         click(&mut rt,"option0");
+        assert!(events.borrow().is_empty());
+        assert!(rt.find("widget-editor-stock-x-trigger").is_none());
+        click(&mut rt,"dashboard-stock-preview-columns");
+        assert_eq!(*events.borrow(), [Event::Preview]);
+        click(&mut rt,"widget-editor-stock-x-trigger");
+        click(&mut rt,"option0");
+        click(&mut rt,"widget-editor-stock-y-trigger");
+        click(&mut rt,"option0");
+        assert_eq!(*events.borrow(), [Event::Preview], "choosing axes neither writes nor executes");
         click(&mut rt,"widget-editor-save");
         if ok {
-            assert_eq!(*events.borrow(),[Event::Typed(true), Event::Released]);
+            assert_eq!(*events.borrow(),[Event::Preview, Event::Typed(true), Event::Released]);
             assert!(rt.find("widget-editor-drawer").is_none());
         } else {
-            assert_eq!(*events.borrow(),[Event::Typed(false)]);
+            assert_eq!(*events.borrow(),[Event::Preview, Event::Typed(false)]);
             assert!(rt.find("widget-editor-drawer").is_some());
             click(&mut rt,"widget-editor-cancel");
-            assert_eq!(*events.borrow(),[Event::Typed(false),Event::Released]);
+            assert_eq!(*events.borrow(),[Event::Preview, Event::Typed(false),Event::Released]);
         }
     }
 }

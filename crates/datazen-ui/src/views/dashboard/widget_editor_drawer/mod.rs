@@ -221,6 +221,8 @@ pub struct WidgetEditorDrawer<'a, S: 'static> {
     /// The SQL editor seam's host-built surface (the T069
     /// axis-configurator convention).
     sql_editor: Option<El>,
+    stock_axes: Option<(&'a [String], El)>,
+    stock_save_ready: bool,
     state_fn: Option<DrawerStateFn<S>>,
     on_close: Option<ActionFn<S>>,
     on_open_workflow_editor: Option<ActionFn<S>>,
@@ -241,6 +243,8 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             user_workflows,
             now_ms,
             sql_editor: None,
+            stock_axes: None,
+            stock_save_ready: true,
             state_fn: None,
             on_close: None,
             on_open_workflow_editor: None,
@@ -248,6 +252,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             on_monitor_authorize: None,
             on_monitor_revoke: None,
         }
+    }
+
+    pub(super) fn stock_axes(mut self, columns: &'a [String], preview: El, save_ready: bool) -> Self {
+        self.stock_axes = Some((columns, preview));
+        self.stock_save_ready = save_ready;
+        self
     }
 
     /// The SQL editor seam: the host-built editing surface (the drawer
@@ -421,6 +431,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         let mut save = Button::new(t("common.save"))
             .variant(ButtonVariant::Contrast) // React primary (the T018 mapping)
             .control_size(ControlSize::Large); // React h-8 px-3 text-xs
+        if !self.stock_save_ready { return save.disabled(true).build(k).key(SAVE_KEY); }
         if let (Some(on_save), Some(payload)) = (&self.on_save, self.state.save_payload()) {
             let on_save = Rc::clone(on_save);
             save = save.on_press(move |s: &mut S| on_save(s, payload.clone()));
