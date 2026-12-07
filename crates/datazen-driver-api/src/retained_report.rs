@@ -56,9 +56,18 @@ pub trait RetainedReportSource: Send + Sync {
         -> Result<Box<dyn RetainedReportRead>, DriverError>;
 }
 
+/// Continuity of a previously verified result. Cannot execute, reopen or publish.
+pub trait RetainedReportDisplay: Send + Sync {
+    fn current_history_identity(&self) -> Option<[u8; 32]>;
+}
+
 /// Created from a checked live driver claim. No authority to open a new session.
 #[async_trait::async_trait]
 pub trait RetainedReportRead: Send + Sync {
+    /// Consume an unexpired reader at terminal delivery. Implementations must
+    /// transfer its observation, never recapture a possibly replaced source.
+    fn into_display(self: Box<Self>) -> Option<Box<dyn RetainedReportDisplay>> { None }
+
     /// Optional bounded table mode: never silently run a different query.
     async fn read_integer_table(self: Box<Self>, _handle: &ConnectionHandle, _plan: &IntegerReportProjection)
         -> Result<RetainedTableReceipt, DriverError> {

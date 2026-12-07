@@ -6227,12 +6227,23 @@ impl DesktopAdapter for LiveAdapter {
     #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
     fn native_dashboard_integer_table_display_lease(&mut self,target:&workflow_widget_ui::Target)
         ->Option<datazen_ui_api::native_dashboard_integer_table::DisplayLease> {
-        self.integer_table_reply.2.as_ref().filter(|g|&g.target==target && g.current(self)).map(|g|g.lease.clone())
+        let guard = self.integer_table_reply.2.as_ref().filter(|g| &g.target == target)?;
+        if guard.current(self) { return Some(guard.lease.clone()); }
+        self.integer_table_reply.2.take();
+        None
     }
     #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
     fn native_dashboard_integer_table_display_current(&self,target:&workflow_widget_ui::Target,
         lease:&datazen_ui_api::native_dashboard_integer_table::DisplayLease)->bool {
         self.integer_table_reply.2.as_ref().is_some_and(|g| &g.target==target && &g.lease==lease && g.current(self))
+    }
+
+    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
+    fn release_native_dashboard_integer_display(&mut self, target:&workflow_widget_ui::Target,
+        lease:&datazen_ui_api::native_dashboard_integer_table::DisplayLease) {
+        if self.integer_table_reply.2.as_ref().is_some_and(|g| &g.target==target && &g.lease==lease) {
+            self.integer_table_reply.2.take();
+        }
     }
 
     fn native_connection_reference_preview(&self, connection_id: &str)
@@ -10687,7 +10698,15 @@ mod tests {
 
     #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
     #[test]
-    fn integer_table_live_queue_publishes_reopens_and_revokes_display() {
+    fn integer_table_live_queue_publishes_reopens_and_revokes_display() { integer_display_case(false); }
+
+    #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
+    #[test]
+    #[ignore = "wall-clock continuity across the 60-second execution authority deadline"]
+    fn integer_table_archived_display_outlives_run_authority() { integer_display_case(true); }
+
+    #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
+    fn integer_display_case(wait_for_expiry:bool) {
         use crate::startup_diagnostics_consent::{DefaultProfile,ProfileAnchor};
         use datazen_ui_api::native_dashboard_integer_table::{Action,Outcome,Target};
         use datazen_ui_api::native_dashboard_sql_add::Request;
@@ -10738,6 +10757,17 @@ mod tests {
         assert_eq!(table.columns,["id","qty","fee"]);assert_eq!(table.rows,
             [vec![Some(1),None,Some(i64::MAX)],vec![Some(2),Some(-7),None]]);
         let lease=a.native_dashboard_integer_table_display_lease(&target).unwrap();
+        assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
+        if wait_for_expiry {
+            std::thread::sleep(std::time::Duration::from_secs(61));
+            assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
+        }
+        a.release_native_dashboard_integer_display(&target,&lease);
+        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.len()==1));
+        let next=a.native_dashboard_integer_table_display_lease(&target).unwrap();
+        a.release_native_dashboard_integer_display(&target,&lease);
+        let lease=next;
         assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
         let recipe=dir.join("workflows.json");let recipe_backup=dir.join("old-workflows");
         std::fs::rename(&recipe,&recipe_backup).unwrap();std::fs::copy(&recipe_backup,&recipe).unwrap();

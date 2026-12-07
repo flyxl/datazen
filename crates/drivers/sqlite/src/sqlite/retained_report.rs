@@ -122,6 +122,10 @@ fn identifier(s:&str)->bool {
 
 #[async_trait::async_trait]
 impl RetainedReportRead for SqliteRetainedReport {
+    fn into_display(self: Box<Self>) -> Option<Box<dyn datazen_driver_api::retained_report::RetainedReportDisplay>> {
+        self.proof.into_display()
+    }
+
     async fn read_integer_table(
         self: Box<Self>, handle: &ConnectionHandle,
         plan: &datazen_driver_api::retained_report::IntegerReportProjection,

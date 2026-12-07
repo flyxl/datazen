@@ -15,7 +15,11 @@ pub(super) struct IntegerState {
     owner: Option<Target>, pending: Option<Action>, latest: Option<IntegerTable>, detail: Option<IntegerTable>, failed: bool,
 }
 impl IntegerState {
-    pub(super) fn reset(&mut self) { let epoch=self.drawer.index_epoch.saturating_add(1); *self = Self::default(); self.drawer.index_epoch=epoch; }
+    pub(super) fn reset(&mut self, desktop:&mut dyn datazen_ui_api::DesktopAdapter) {
+        if let (Some(owner),Some(lease))=(&self.owner,&self.lease) {
+            desktop.release_native_dashboard_integer_display(owner,lease);
+        }
+        let epoch=self.drawer.index_epoch.saturating_add(1); *self = Self::default(); self.drawer.index_epoch=epoch; }
 }
 fn target(board:&str,w:&Widget)->Target { Target{ board:board.into(),widget:w.id.clone(),workflow:w.workflow_id.clone() } }
 fn vm(w:&Widget)->ChartWidgetVm { ChartWidgetVm {id:w.id.clone(),title:w.title.clone(),view_mode:TileViewMode::Table,chart_config:None,enabled:true} }
@@ -41,7 +45,7 @@ impl AppState {
         if !self.native_dashboard_selection.admits_query_history() {return}
         let ui=&mut self.native_dashboard_selection.integer;
         if ui.pending.is_some(){return}
-        if ui.owner.as_ref()!=Some(target){ui.reset();ui.owner=Some(target.clone())}
+        if ui.owner.as_ref()!=Some(target){ui.reset(self.desktop.as_mut());ui.owner=Some(target.clone())}
         ui.failed=false;
         ui.latest=None;ui.detail=None;ui.lease=None;
         if !self.desktop.begin_native_dashboard_integer_table(target,action.clone()){ui.failed=true;return}
@@ -61,7 +65,15 @@ impl AppState {
     }
     pub(crate) fn poll_integer_tile(&mut self,now:f64,tx:&mut Tx)->bool {
         let answer=self.desktop.poll_native_dashboard_integer_table();
-        let Some(owner)=self.native_dashboard_selection.integer.owner.clone() else {return false};
+        // Take the terminal observation immediately, even if the view closed
+        // while the worker was busy. An abandoned reply must drop its watch.
+        let terminal=answer.as_ref().and_then(|(target,_,_)|
+            self.desktop.native_dashboard_integer_table_display_lease(target)
+                .map(|lease|(target.clone(),lease)));
+        let discard=|desktop:&mut dyn datazen_ui_api::DesktopAdapter| {
+            if let Some((t,l))=&terminal {desktop.release_native_dashboard_integer_display(t,l)}
+        };
+        let Some(owner)=self.native_dashboard_selection.integer.owner.clone() else {discard(self.desktop.as_mut());return false};
         let state=&self.native_dashboard_selection.integer;
         if answer.is_none() && self.active==Section::Dashboards && !self.dashboard_report_open {
             if state.pending.is_some() {
@@ -69,19 +81,19 @@ impl AppState {
             }
             if state.lease.is_none() || now<state.next_check {return false}
         }
-        if self.integer_owner(&owner).is_none(){self.native_dashboard_selection.integer.reset();return true}
+        if self.integer_owner(&owner).is_none(){discard(self.desktop.as_mut());self.native_dashboard_selection.integer.reset(self.desktop.as_mut());return true}
         let ui=&mut self.native_dashboard_selection.integer;
         let Some((target,action,mut outcome))=answer else {
-            if ui.lease.as_ref().is_some_and(|l|!self.desktop.native_dashboard_integer_table_display_current(&owner,l)){ui.reset();ui.owner=Some(owner);ui.failed=true;return true}
+            if ui.lease.as_ref().is_some_and(|l|!self.desktop.native_dashboard_integer_table_display_current(&owner,l)){ui.reset(self.desktop.as_mut());ui.owner=Some(owner);ui.failed=true;return true}
             if ui.lease.is_some(){ui.next_check=now+0.5;tx.wake_after(std::time::Duration::from_millis(500));}
             return false
         };
-        if target!=owner || ui.pending.as_ref()!=Some(&action){return false}
+        if target!=owner || ui.pending.as_ref()!=Some(&action){discard(self.desktop.as_mut());return false}
         ui.pending=None;
         if outcome!=Outcome::Unavailable {
-            ui.lease=self.desktop.native_dashboard_integer_table_display_lease(&owner)
+            ui.lease=terminal.as_ref().map(|(_,l)|l.clone())
                 .filter(|l|self.desktop.native_dashboard_integer_table_display_current(&owner,l));
-            if ui.lease.is_none(){outcome=Outcome::Unavailable}
+            if ui.lease.is_none(){discard(self.desktop.as_mut());outcome=Outcome::Unavailable}
         }
         match (action,outcome) {
             (Action::Run,Outcome::Published(id))=>{
@@ -152,7 +164,7 @@ pub(super) fn overlay(state:&AppState,board:&str,widgets:&[Widget],dark:bool,lay
     let mut drawer=RunHistoryDrawer::new(drawer_state,&widget)
         .on_close(move |s:&mut AppState|{
             let ui=&mut s.native_dashboard_selection.integer;
-            if ui.owner.as_ref()==Some(&key)&&ui.drawer.index_epoch==epoch{ui.reset()}
+            if ui.owner.as_ref()==Some(&key)&&ui.drawer.index_epoch==epoch{ui.reset(s.desktop.as_mut())}
         }).on_select(move |s:&mut AppState,id|{
             if s.native_dashboard_selection.integer.drawer.index_epoch==epoch{s.integer_detail(&pick,id,true)}
         });

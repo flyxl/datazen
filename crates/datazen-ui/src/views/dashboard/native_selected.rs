@@ -315,7 +315,7 @@ impl AppState {
         selection.expanded = None;
         selection.history.close();
         selection.workflow_widget.close_presentations();
-        selection.integer.reset();
+        selection.integer.reset(self.desktop.as_mut());
         selection.expand_serial = selection.expand_serial.saturating_add(1);
     }
 

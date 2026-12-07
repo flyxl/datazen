@@ -2909,6 +2909,9 @@ pub trait DesktopAdapter {
     fn native_dashboard_integer_table_display_current(&self, _target: &native_dashboard_integer_table::Target,
         _lease: &native_dashboard_integer_table::DisplayLease) -> bool { false }
 
+    fn release_native_dashboard_integer_display(&mut self, _target: &native_dashboard_integer_table::Target,
+        _lease: &native_dashboard_integer_table::DisplayLease) {}
+
     /// Advisory persisted Native references only. None means unsupported, not empty.
     /// No ticket or capability for writing a connection is returned.
     fn native_connection_reference_preview(&self, _connection_id: &str)

@@ -6,7 +6,7 @@ use datazen_ui_api::{native_dashboard_integer_table::*, ColumnFilter,ColumnSort,
 use rune::{Env,Runtime};
 use std::{cell::RefCell,rc::Rc};
 #[derive(Default)]
-struct Recorder {calls:Vec<Action>, log:Vec<String>, pending:Option<Action>, valid:bool, paused:bool}
+struct Recorder {releases:usize,calls:Vec<Action>, log:Vec<String>, pending:Option<Action>, valid:bool, paused:bool}
 struct Host(Rc<RefCell<Recorder>>);
 fn target()->Target{Target{board:"default".into(),widget:"44".into(),workflow:"recipe".into()}}
 fn board()->NativeDashboardBoard{NativeDashboardBoard{id:"default".into(),name:"Test".into()}}
@@ -39,6 +39,11 @@ impl DesktopAdapter for Host{
     }
     fn native_dashboard_integer_table_display_lease(&mut self,_:&Target)->Option<DisplayLease>{
         self.0.borrow().valid.then(||DisplayLease::from_host_nonce([5;16]))
+    }
+    fn release_native_dashboard_integer_display(&mut self,t:&Target,l:&DisplayLease) {
+        assert_eq!(*t,target());
+        assert_eq!(l,&DisplayLease::from_host_nonce([5;16]));
+        self.0.borrow_mut().releases+=1;
     }
     fn native_dashboard_integer_table_display_current(&self,t:&Target,l:&DisplayLease)->bool{
         *t==target()&&self.0.borrow().valid&&l==&DisplayLease::from_host_nonce([5;16])
@@ -82,5 +87,17 @@ fn closing_history_during_index_fetch_drops_late_reply(){
     click(&mut rt,"run-history-drawer-close");r.borrow_mut().paused=false;
     rt.invalidate();frames(&mut rt);
     assert_eq!(r.borrow().calls,[Action::History]);
+    assert_eq!(r.borrow().releases,1,"orphaned terminal reply must release its exact lease");
     assert!(rt.find("run-history-drawer").is_none()&&rt.find("dashboard-exact-data-grid").is_none());
+}
+
+#[test]
+fn closing_visible_history_releases_the_display_observation(){
+    let r=Rc::new(RefCell::new(Recorder{valid:true,log:vec!["old".into()],..Recorder::default()}));
+    let mut rt=mount(r.clone(),(960.,640.));
+    click(&mut rt,"dashboard-integer-44-history");
+    assert!(rt.find("dashboard-exact-data-grid").is_some());
+    click(&mut rt,"run-history-drawer-close");
+    assert_eq!(r.borrow().releases,1);
+    assert_eq!(r.borrow().calls,[Action::History,Action::Detail("old".into())]);
 }

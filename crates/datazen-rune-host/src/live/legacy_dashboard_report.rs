@@ -274,7 +274,7 @@ impl IntegerTableRead {
 pub(super) mod stock {
     use super::*;
     use crate::dashboards::workflow_widget_history::IntegerTableHistory;
-    use datazen_driver_api::retained_report::RetainedReportRead;
+    use datazen_driver_api::retained_report::{RetainedReportDisplay, RetainedReportRead};
     use datazen_ui_api::native_dashboard_integer_table::{Action, IntegerTable, Outcome, RunSummary, Target};
     pub(in crate::live) struct Packet {
         pub target: Target, pub action: Action, pub job: IntegerTableJob,
@@ -291,15 +291,17 @@ pub(super) mod stock {
         }
         pub(in crate::live) fn finish(self, adapter: &LiveAdapter) -> (Target, Action, Outcome, Option<DisplayGuard>) {
             let Packet {target, action, job, predecessor} = self.packet;
-            let guard = self.proof.map(|(reader,source,profile)| DisplayGuard {
+            let guard = self.proof.and_then(|(reader,source,profile)| {
+                let observation = reader.into_display()?;
+                Some(DisplayGuard {
                 target:target.clone(), detail_ids:match &self.outcome {
                     Outcome::Published(id)=>vec![id.clone()], Outcome::History(runs)=>runs.iter().map(|r|r.execution.clone()).collect(),
                     Outcome::Detail(_) => predecessor.as_ref().filter(|g| g.current(adapter) && g.source==source && g.profile==profile)
                         .map(|g|g.detail_ids.clone()).unwrap_or_default(),
                     _=>vec![],
-                }, job, reader, source, profile, revoked:std::sync::atomic::AtomicBool::new(false),
+                }, job, observation, source, profile, revoked:std::sync::atomic::AtomicBool::new(false),
                 lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease::from_host_nonce(*uuid::Uuid::new_v4().as_bytes()),
-            }).filter(|g|g.current(adapter) && (!matches!(action, Action::Detail(_)) || !g.detail_ids.is_empty()));
+            })}).filter(|g|g.current(adapter) && (!matches!(action, Action::Detail(_)) || !g.detail_ids.is_empty()));
             let outcome=if guard.is_some() {self.outcome} else {Outcome::Unavailable};
             (target,action,outcome,guard)
         }
@@ -308,7 +310,7 @@ pub(super) mod stock {
         pub(in crate::live) target:Target,
         pub(in crate::live) lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease,
         detail_ids:Vec<String>,
-        job:IntegerTableJob, reader:Box<dyn RetainedReportRead>, source:[u8;32], profile:[u8;32],
+        job:IntegerTableJob, observation:Box<dyn RetainedReportDisplay>, source:[u8;32], profile:[u8;32],
         revoked:std::sync::atomic::AtomicBool,
     }
     impl DisplayGuard {
@@ -320,10 +322,10 @@ pub(super) mod stock {
         pub(in crate::live) fn current(&self, adapter:&LiveAdapter)->bool {
             use std::sync::atomic::Ordering::SeqCst;
             if self.revoked.load(SeqCst) {return false;}
-            let ok=self.reader.current_history_identity()==Some(self.source)
+            let ok=self.observation.current_history_identity()==Some(self.source)
                 && self.job.revalidate(&adapter.data_dir,&adapter.session,&adapter.profiles).is_ok()
                 && self.job.anchor.workflow_projection_store_revision()==Some(self.profile)
-                && self.reader.current_history_identity()==Some(self.source);
+                && self.observation.current_history_identity()==Some(self.source);
             if !ok {self.revoked.store(true,SeqCst);}
             ok && !self.revoked.load(SeqCst)
         }
