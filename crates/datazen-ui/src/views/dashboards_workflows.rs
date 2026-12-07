@@ -136,14 +136,14 @@ pub fn dashboards_page(
         .padding(16.0)
         .scroll(ScrollSpec { stick_bottom: false });
     for widget in &widgets {
-        list = list.child(report_tile(state, widget, theme, k, None, None, None));
+        list = list.child(report_tile(state, widget, theme, k, false, None, None));
     }
     page.child(list)
 }
 
 fn report_tile(
     state: &AppState, widget: &DashboardWidget, theme: tok::Theme, k: &rune_kit::Kit,
-    width: Option<f32>, delete: Option<El>, report: Option<(Option<El>, El)>,
+    native: bool, delete: Option<El>, report: Option<(Option<El>, El)>,
 ) -> El {
     let (action, body) = report.unwrap_or_else(|| (None, bar_chart(state, widget.id, theme)));
     let tile = col()
@@ -156,27 +156,20 @@ fn report_tile(
         .fill(k.c.bg_base)
         .border(1.0, k.c.border_base)
         .child(
-            row()
-                .key(format!("widget-head-{}", widget.id))
-                .w_full()
+            super::dashboard::chart_widget_tile::card_header_shell(
+                format!("widget-head-{}", widget.id),
+                text(if native { widget.title.clone() } else {
+                    format!("#{} · {} · {}", widget.id, widget.title, widget.kind)
+                })
+                .font(type_::LABEL)
+                .color(theme.text),
+            )
                 .h(24.0)
-                .center_y()
-                .child(
-                    text(if width.is_some() { widget.title.clone() } else {
-                        format!("#{} · {} · {}", widget.id, widget.title, widget.kind)
-                    })
-                    .grow(1.0).min_w(0.0).truncate()
-                    .font(type_::LABEL)
-                    .color(theme.text),
-                )
                 .children(action)
                 .children(delete),
         )
         .child(body);
-    match width {
-        Some(width) => tile.w(width).min_w(width).h(320.0),
-        None => tile.w_full(),
-    }
+    if native { tile.w_full().min_w(0.0).h(320.0) } else { tile.w_full() }
 }
 
 fn native_report_grid(
@@ -185,20 +178,11 @@ fn native_report_grid(
 ) -> El {
     use datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart;
     let readback = state.desktop.read_native_dashboard(&board.id).ok().flatten();
-    // CSS repeat(auto-fill, minmax(420px, 1fr)); reserve empty tracks on
-    // the last row. Measure the mounted content box, never the OS window.
-    const GAP: f32 = 12.0;
-    const MIN: f32 = 420.0;
-    let available = rune::memo::layout_with("dashboard-report-grid", |rect| rect[2])
-        .filter(|w| w.is_finite()).unwrap_or(MIN).max(MIN);
-    let columns = ((available + GAP) / (MIN + GAP)).floor() as usize;
-    let width = (available - GAP * (columns - 1) as f32) / columns as f32;
+    let available = rune::memo::layout_with("dashboard-report-grid", |rect| rect[2]);
+    let (columns, width) = dashboard_column_geometry(available);
     let count = widgets.len() + usize::from(!state.dashboard_report_open);
-    let mut grid = col().key("dashboard-report-grid").w_full().gap(GAP);
-    for from in (0..count).step_by(columns) {
-        let mut line = row().key(format!("dashboard-report-row-{from}")).w_full().min_h(320.0).gap(GAP);
-        for index in from..(from + columns).min(count) {
-            line = line.child(match widgets.get(index) {
+    let grid = col().key("dashboard-report-grid").w_full().min_w(0.0).gap(12.0).equal_columns(columns)
+        .children((0..count).map(|index| match widgets.get(index) {
                 Some(widget) => {
                     let exact = readback.as_ref().filter(|data| data.board.id == board.id).and_then(|data| {
                         let mut matches = data.widgets.iter().filter(|exact| {
@@ -220,16 +204,34 @@ fn native_report_grid(
                                 .wrap().color(k.c.text_muted)),
                         }
                     });
-                    report_tile(state, widget, theme, k, Some(width), delete, report)
+                    report_tile(state, widget, theme, k, true, delete, report)
                 },
                 None => add_report_tile(k, width),
-            });
-        }
-        grid = grid.child(line);
-    }
+            }));
     col().key(if widgets.is_empty() { "dashboard-empty" } else { "dashboard-widget-list" })
         .w_full().grow(1.0).min_h(0.0).padding(16.0)
         .scroll(ScrollSpec { stick_bottom: false }).child(grid)
+}
+
+/// CSS auto-fill geometry through the existing Native equal-column layout.
+pub(super) fn dashboard_column_geometry(available: Option<f32>) -> (usize, f32) {
+    const GAP: f32 = 12.0;
+    const MIN: f32 = 420.0;
+    let available = available.filter(|w| w.is_finite() && *w > 0.0).unwrap_or(MIN);
+    let columns = (((available + GAP) / (MIN + GAP)).floor() as usize).max(1);
+    let width = (available - GAP * (columns - 1) as f32) / columns as f32;
+    (columns, width)
+}
+
+#[cfg(test)]
+#[test]
+fn dashboard_column_geometry_uses_the_scroll_content_box() {
+    assert_eq!(dashboard_column_geometry(Some(400.0)), (1, 400.0));
+    assert_eq!(dashboard_column_geometry(Some(851.0)), (1, 851.0));
+    assert_eq!(dashboard_column_geometry(Some(852.0)), (2, 420.0));
+    assert_eq!(dashboard_column_geometry(Some(880.0)), (2, 434.0));
+    assert_eq!(dashboard_column_geometry(Some(960.0)), (2, 474.0));
+    assert_eq!(dashboard_column_geometry(Some(f32::NAN)), (1, 420.0));
 }
 
 fn dashboard_read_error(key: &str, error: String, k: &rune_kit::Kit) -> El {
@@ -272,6 +274,7 @@ pub(super) fn report_toolbar(
         .child(text(t("dashboard.widgetCount").replace("{count}", &count.to_string()))
             .key("dashboard-report-count").role("status")
             .font(k.ty.text_xsmall_medium).color(k.c.text_muted).truncate())
+        .child(row().grow(1.0).min_w(0.0).a11y_hidden())
 }
 
 fn native_report_toolbar(
@@ -305,7 +308,7 @@ fn add_report_tile(k: &rune_kit::Kit, width: f32) -> El {
     super::dashboard::dashboard_panel::add_widget_control(
         k, width, false,
         Some(std::rc::Rc::new(|state: &mut AppState| state.begin_native_dashboard_report())),
-    ).min_w(width).h(320.0)
+    ).min_w(0.0).h(320.0)
 }
 
 fn widget_form(
