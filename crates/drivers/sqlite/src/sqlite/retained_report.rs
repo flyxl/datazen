@@ -126,6 +126,23 @@ impl RetainedReportRead for SqliteRetainedReport {
         self.proof.into_display()
     }
 
+    async fn read_scalar_table(
+        self: Box<Self>, handle: &ConnectionHandle,
+        plan: &datazen_driver_api::retained_report::ScalarReportProjection,
+    ) -> Result<datazen_driver_api::retained_report::RetainedScalarTableReceipt, DriverError> {
+        use datazen_driver_api::retained_report::{ScalarReportTable, RetainedScalarTableReceipt};
+        if self.handle_id != handle.id || self.pool_id != handle.pool_id ||
+            plan.additional.len() > 7 || !self.proof.still_current() { return Err(refuse()); }
+        let additional = plan.additional.iter().map(String::as_str).collect::<Vec<_>>();
+        let rows = super::retained_projection::read_scalar_projection(
+            &self.driver, handle, &plan.table, &plan.primary_key, &additional,
+            plan.limit, &self.proof,
+        ).await?;
+        let columns = std::iter::once(&plan.primary_key).chain(&plan.additional).cloned().collect();
+        if !self.proof.still_current() { return Err(refuse()); }
+        Ok(RetainedScalarTableReceipt { table: ScalarReportTable { columns, rows }, reader: self })
+    }
+
     async fn read_integer_table(
         self: Box<Self>, handle: &ConnectionHandle,
         plan: &datazen_driver_api::retained_report::IntegerReportProjection,

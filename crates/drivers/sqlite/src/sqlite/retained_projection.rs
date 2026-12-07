@@ -74,7 +74,7 @@ fn validate_target(table: &str, column: &str, additional: &[&str], limit: u16) -
 }
 
 async fn verify_integer_primary_key(
-    conn: &mut sqlx::SqliteConnection, table: &str, column: &str, additional: &[&str],
+    conn: &mut sqlx::SqliteConnection, table: &str, column: &str, additional: &[&str], integer_only: bool,
 ) -> Result<(), DriverError> {
     let pragma = format!("PRAGMA main.table_xinfo({})", sql_string(table));
     let mut exact = false;
@@ -94,7 +94,7 @@ async fn verify_integer_primary_key(
             let is_integer = col.try_get::<&str,_>("type").map_err(|_| refused())?.eq_ignore_ascii_case("INTEGER");
             if name == column { exact = pk == 1 && is_integer; }
             if let Some(index) = additional.iter().position(|candidate| *candidate == name) {
-                checked[index] = pk == 0 && is_integer;
+                checked[index] = pk == 0 && (!integer_only || is_integer);
             }
         }
     }
@@ -132,7 +132,7 @@ pub async fn preflight_retained_main_integer_projection(
                 .ok_or_else(refused)?
         };
         let mut tx = begin_exact_main_on(connection, table).await?;
-        verify_integer_primary_key(&mut tx, table, column, additional).await?;
+        verify_integer_primary_key(&mut tx, table, column, additional, true).await?;
         let current = {
             let mut raw = tx.lock_handle().await.map_err(|_| refused())?;
             unsafe { proof.matches_locked_handle(raw.as_raw_handle().as_ptr()) }
@@ -171,8 +171,67 @@ pub async fn read_retained_main_integer_projection(
 
 pub(super) async fn read_projection_guarded(
     driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
-    additional: &[&str], limit: u16, proof: &ProjectionMainProof, require_ready_source: bool, mut after_step: impl FnMut(),
+    additional: &[&str], limit: u16, proof: &ProjectionMainProof, require_ready_source: bool, after_step: impl FnMut(),
 ) -> Result<Vec<RetainedIntegerRow>, DriverError> {
+    read_rows_guarded(driver, handle, table, column, additional, limit, proof,
+        require_ready_source, true, after_step, |stmt, primary_key| unsafe {
+            let cells = (1..=additional.len() as i32).map(|index| match ffi::sqlite3_column_type(stmt, index) {
+                ffi::SQLITE_NULL => Ok(None),
+                ffi::SQLITE_INTEGER => Ok(Some(ffi::sqlite3_column_int64(stmt, index))),
+                _ => Err(refused()),
+            }).collect::<Result<Vec<_>, _>>()?;
+            Ok(RetainedIntegerRow { primary_key, values: cells })
+        }).await
+}
+
+pub(super) async fn read_scalar_projection(
+    driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
+    additional: &[&str], limit: u16, proof: &ProjectionMainProof,
+) -> Result<Vec<Vec<datazen_driver_api::retained_report::ReportScalar>>, DriverError> {
+    use datazen_driver_api::retained_report::ReportScalar as Cell;
+    validate_target(table, column, additional, limit)?;
+    let mut remaining = 65536 - column.len() - additional.iter().map(|s| s.len()).sum::<usize>();
+    let mut charge = |bytes| {
+        remaining = remaining.checked_sub(bytes).ok_or_else(refused)?;
+        Ok::<(), DriverError>(())
+    };
+    read_rows_guarded(driver, handle, table, column, additional, limit, proof,
+        true, false, || {}, |stmt, primary_key| unsafe {
+            charge(8)?;
+            let mut row = Vec::with_capacity(1 + additional.len());
+            row.push(Cell::Integer(primary_key));
+            for index in 1..=additional.len() as i32 {
+                let cell = match ffi::sqlite3_column_type(stmt, index) {
+                    ffi::SQLITE_NULL => { charge(1)?; Cell::Null }
+                    ffi::SQLITE_INTEGER => { charge(8)?; Cell::Integer(ffi::sqlite3_column_int64(stmt, index)) }
+                    ffi::SQLITE_FLOAT => {
+                        charge(8)?;
+                        let n = ffi::sqlite3_column_double(stmt, index);
+                        if !n.is_finite() { return Err(refused()); }
+                        Cell::Real(n)
+                    }
+                    ffi::SQLITE_TEXT => {
+                        let text = ffi::sqlite3_column_text(stmt, index);
+                        let len = ffi::sqlite3_column_bytes(stmt, index);
+                        if text.is_null() || !(0..=4096).contains(&len) { return Err(refused()); }
+                        charge(len as usize)?;
+                        let bytes = std::slice::from_raw_parts(text, len as usize);
+                        Cell::Text(std::str::from_utf8(bytes).map_err(|_| refused())?.to_owned())
+                    }
+                    _ => return Err(refused()),
+                };
+                row.push(cell);
+            }
+            Ok(row)
+        }).await
+}
+
+async fn read_rows_guarded<R>(
+    driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
+    additional: &[&str], limit: u16, proof: &ProjectionMainProof, require_ready_source: bool,
+    integer_only: bool, mut after_step: impl FnMut(),
+    mut decode: impl FnMut(*mut ffi::sqlite3_stmt, i64) -> Result<R, DriverError>,
+) -> Result<Vec<R>, DriverError> {
     validate_target(table, column, additional, limit)?;
     let budget = Duration::from_millis(500);
     let deadline = Instant::now() + budget;
@@ -190,7 +249,7 @@ pub(super) async fn read_projection_guarded(
         }
         let mut tx = begin_exact_main_on(connection, table).await?;
         let result = async {
-            verify_integer_primary_key(&mut tx, table, column, additional).await?;
+            verify_integer_primary_key(&mut tx, table, column, additional, integer_only).await?;
             if Instant::now() >= deadline { return Err(refused()); }
             let select = std::iter::once(column).chain(additional.iter().copied())
                 .map(|name| quote_ident("sqlite", name)).collect::<Vec<_>>().join(", ");
@@ -227,12 +286,7 @@ pub(super) async fn read_projection_guarded(
                         ffi::SQLITE_ROW if values.len() < usize::from(limit) => {
                             if ffi::sqlite3_column_type(stmt, 0) != ffi::SQLITE_INTEGER { return Err(refused()); }
                             let primary_key = ffi::sqlite3_column_int64(stmt, 0);
-                            let cells = (1..=additional.len() as i32).map(|index| match ffi::sqlite3_column_type(stmt, index) {
-                                ffi::SQLITE_NULL => Ok(None),
-                                ffi::SQLITE_INTEGER => Ok(Some(ffi::sqlite3_column_int64(stmt, index))),
-                                _ => Err(refused()),
-                            }).collect::<Result<Vec<_>, _>>()?;
-                            values.push(RetainedIntegerRow { primary_key, values: cells });
+                            values.push(decode(stmt, primary_key)?);
                         }
                         _ => return Err(refused()),
                     }
