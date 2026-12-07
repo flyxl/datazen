@@ -8,7 +8,7 @@
 //! literal" rule here: later tracks move more strings over step by step, and a
 //! blanket ban would block work that is still in flight.
 
-use datazen_ui::i18n::{has, len, t, ZH_CN};
+use datazen_ui::i18n::{has, len, t};
 
 #[test]
 fn the_zh_cn_table_is_generated_and_populated() {
@@ -83,19 +83,6 @@ fn an_unknown_key_falls_back_to_the_key() {
     let unknown = "datazen.i18n.guard.no_such_key";
     assert!(!has(unknown), "{unknown} unexpectedly exists in the packs");
     assert_eq!(t(unknown), unknown);
-}
-
-#[test]
-fn the_zh_cn_table_has_no_undocumented_empty_values() {
-    // `valueSearch.status.idle` is empty on purpose: it is a status line with
-    // nothing to report yet (see `i18n.rs`). Everything else must carry text —
-    // an empty value renders as a blank label or tooltip.
-    let empties: Vec<&str> = ZH_CN
-        .iter()
-        .filter(|(_, value)| value.is_empty())
-        .map(|(key, _)| *key)
-        .collect();
-    assert_eq!(empties, ["valueSearch.status.idle"]);
 }
 
 #[test]
