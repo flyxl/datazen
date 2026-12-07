@@ -420,7 +420,7 @@ pub(super) struct LegacyReportObservation {
 pub(super) fn observe_legacy_report(
     anchor: &ProfileAnchor, data: &Path,
     request: &datazen_ui_api::native_legacy_dashboard_report::RunRequest,
-    connection: &str,
+    connection: &str, namespace: &str,
 ) -> Result<LegacyReportObservation, Error> {
     use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep};
     if !anchor.app_root_matches(data) || connection.is_empty() { return Err(Error::Unavailable); }
@@ -440,7 +440,7 @@ pub(super) fn observe_legacy_report(
     if definition.id!=request.workflow_id || definition.visibility!=WorkflowVisibility::DashboardHidden
         || !matches!(definition.version.as_deref(),None|Some("1"))
         || definition.connection.as_deref()!=Some(connection)
-        || !matches!(definition.database.as_deref(),None|Some("main"))
+        || definition.database.as_deref().is_some_and(|saved| saved != namespace)
         || !definition.blocks.is_empty()||!definition.variables.is_empty()||definition.output.is_some()
         || definition.schedule.is_some()||definition.error_handling.is_some()
         || !matches!(definition.timeout_secs,None|Some(60))
@@ -448,7 +448,7 @@ pub(super) fn observe_legacy_report(
     let [WorkflowStep::Query{id,sql,connection:None,database:None,timeout_secs:None|Some(60),on_error:None}]
         =definition.steps.as_slice() else {return Err(Error::Invalid);};
     if id!="q1" {return Err(Error::Invalid);}
-    let plan=super::legacy_report_candidate::parse(sql).ok_or(Error::Invalid)?;
+    let plan=super::legacy_report_candidate::parse(sql,namespace).ok_or(Error::Invalid)?;
     if stable_pair(&root)?!=pair {return Err(Error::Changed);}
     anchor.try_clone_current_root().ok_or(Error::Changed)?;
     Ok(LegacyReportObservation{pair,plan})

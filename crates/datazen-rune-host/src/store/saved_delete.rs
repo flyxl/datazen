@@ -90,6 +90,21 @@ impl FileConnectionRepository {
         })
     }
 
+    // Read the exact config and retained revision together. A record whose
+    // normal read needs decryption/migration must use the ordinary open path;
+    // this feature cannot grant a report source to that session.
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    pub(crate) fn report_open_with_saved_revision(
+        &self, scope: &ConnectionScope, id: &str,
+    ) -> Result<Option<(SavedDeleteTicket, super::ConnectionConfig)>, ConnectionRepositoryError> {
+        self.saved_delete_snapshot(scope, id, |row| {
+            let config = row.config();
+            (config.read_only && row.format().is_none()
+                && config.password.as_deref().is_none_or(str::is_empty))
+                .then(|| config.clone())
+        })
+    }
+
     #[cfg(unix)]
     fn saved_delete_snapshot<T>(
         &self,
@@ -128,6 +143,28 @@ impl FileConnectionRepository {
         let Some(current) = self.prepare_saved_delete(scope, &ticket.id)? else { return Ok(false); };
         Ok(same_file(&ticket.file, &current.file).map_err(file_version_error)?
             && ticket.snapshot == current.snapshot)
+    }
+
+    /// Bounded non-mutating stamp check for the one selected report. A
+    /// replacement fails even if its row and ID are byte-for-byte equal.
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    pub(crate) fn report_open_ticket_current(
+        &self, scope: &ConnectionScope, ticket: &SavedDeleteTicket,
+    ) -> Result<bool, ConnectionRepositoryError> {
+        use std::io::Read;
+        const MAX_BYTES: u64 = 4 * 1024 * 1024;
+        check_scope(scope)?;
+        let Some(file) = super::disk::open_delete_store_file(&self.path)? else { return Ok(false); };
+        if !same_file(&ticket.file, &file).map_err(file_version_error)?
+            || file.metadata().map_err(file_version_error)?.len() > MAX_BYTES {
+            return Ok(false);
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_BYTES+1).read_to_end(&mut bytes).map_err(file_version_error)?;
+        if bytes.len() as u64 > MAX_BYTES { return Ok(false); }
+        let Ok(store) = serde_json::from_slice::<StoreFile>(&bytes) else { return Ok(false); };
+        let Some(i) = unique_row(&store, &ticket.id) else { return Ok(false); };
+        Ok(snapshot(&store, i)? == ticket.snapshot)
     }
 
     // The existing sidecar lock covers the check and atomic replacement.

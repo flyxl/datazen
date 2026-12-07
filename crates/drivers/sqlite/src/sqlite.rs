@@ -381,6 +381,17 @@ impl DatabaseDriver for SqliteDriver {
     }
 
     #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+    async fn retain_report_source(
+        &self, handle: &ConnectionHandle, namespace: &str,
+    ) -> Result<Box<dyn datazen_driver_api::retained_report::RetainedReportSource>, DriverError> {
+        let sqlite = crate::SqliteFactory.driver();
+        if namespace != "main" || !std::ptr::eq(self, sqlite.as_ref()) {
+            return Err(DriverError::NotSupported("The retained report source is unavailable.".into()));
+        }
+        Ok(Box::new(retained_report::retain_source(sqlite, handle).await?))
+    }
+
+    #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
     async fn open_retained_report(
         &self, handle: &ConnectionHandle, observed_namespace: &str,
     ) -> Result<Box<dyn datazen_driver_api::retained_report::RetainedReportRead>, DriverError> {

@@ -1,7 +1,7 @@
 //! Local opt-in admission candidate. Basic's dispatch is not yet routed here.
 use super::{workflow_observation::observe_legacy_report, DEFAULT_DASHBOARD_ID};
 use crate::startup_diagnostics_consent::ProfileAnchor;
-use datazen_driver_api::{retained_report::{ReportSelect, ReportRow, ReportNumber, RetainedReportRead, SOURCE_NEEDS_INITIALIZATION}, ConnectionHandle, DatabaseDriver, DriverError};
+use datazen_driver_api::{retained_report::{ReportSelect, ReportRow, ReportNumber, RetainedReportRead, SOURCE_NEEDS_INITIALIZATION}, ConnectionHandle, DriverError};
 use datazen_ui_api::native_legacy_dashboard_report::{self as ui, RunError};
 use std::path::Path;
 
@@ -40,7 +40,7 @@ impl super::FileDashboardStore {
     }
 }
 
-pub(super) fn parse(sql: &str) -> Option<ReportSelect> {
+pub(super) fn parse(sql: &str, namespace: &str) -> Option<ReportSelect> {
     if sql.len() > 4096 { return None; }
     let mut rest=sql.trim();
     rest=rest.strip_suffix(';').unwrap_or(rest).trim_end();
@@ -64,7 +64,7 @@ pub(super) fn parse(sql: &str) -> Option<ReportSelect> {
     }
     let value=quoted(&mut rest,'"')?;
     if !alias(&mut rest,"value") || !take_keyword(&mut rest,"FROM")
-        || !take_keyword(&mut rest,"main") || !take_symbol(&mut rest,".") {return None;}
+        || !take_keyword(&mut rest,namespace) || !take_symbol(&mut rest,".") {return None;}
     let table=quoted(&mut rest,'"')?;
     if !take_keyword(&mut rest,"ORDER")||!take_keyword(&mut rest,"BY")||!take_symbol(&mut rest,"1")
         ||!take_symbol(&mut rest,",")||!take_symbol(&mut rest,"2")||!take_keyword(&mut rest,"LIMIT"){return None;}
@@ -104,6 +104,7 @@ fn take_keyword(input:&mut &str,word:&str)->bool{
 pub(crate) struct PreparedLegacyReport {
     request: ui::RunRequest,
     connection: String,
+    namespace: String,
     source: super::workflow_observation::LegacyReportObservation,
     spent: bool,
     physical_read_proof: Option<Box<dyn RetainedReportRead>>,
@@ -116,10 +117,10 @@ pub(crate) fn prepare_selected(
 )->Result<PreparedLegacyReport,RunError>{
     if request.generation==0 || request.board_id!=DEFAULT_DASHBOARD_ID
         || uuid::Uuid::parse_str(&request.widget_id).is_err()
-        || database!="main" || !still_current() {return Err(RunError::Unavailable);}
-    let source=observe_legacy_report(anchor,data_dir,&request,connection).map_err(|_|RunError::IdentityChanged)?;
+        || database.is_empty() || !still_current() {return Err(RunError::Unavailable);}
+    let source=observe_legacy_report(anchor,data_dir,&request,connection,database).map_err(|_|RunError::IdentityChanged)?;
     if !still_current(){return Err(RunError::IdentityChanged);}
-    Ok(PreparedLegacyReport{request,connection:connection.to_owned(),source,spent:false,physical_read_proof:None})
+    Ok(PreparedLegacyReport{request,connection:connection.to_owned(),namespace:database.to_owned(),source,spent:false,physical_read_proof:None})
 }
 
 impl PreparedLegacyReport {
@@ -130,7 +131,7 @@ impl PreparedLegacyReport {
     }
 
     pub(crate) fn source_is_current(&self, anchor:&ProfileAnchor,data_dir:&Path)->bool {
-        observe_legacy_report(anchor,data_dir,&self.request,&self.connection)
+        observe_legacy_report(anchor,data_dir,&self.request,&self.connection,&self.namespace)
             .is_ok_and(|next|next==self.source)
     }
 }
@@ -141,13 +142,13 @@ impl PreparedLegacyReport {
 #[allow(dead_code)]
 pub(crate) async fn run_selected(
     anchor:&ProfileAnchor,data_dir:&Path,admission:&mut PreparedLegacyReport,
-    observed_main:&str,driver:&dyn DatabaseDriver,handle:&ConnectionHandle,
+    source:&dyn datazen_driver_api::retained_report::RetainedReportSource,handle:&ConnectionHandle,
     still_current:impl Fn()->bool,
 )->Result<Vec<ui::ReportRow>,RunError>{
     if std::mem::replace(&mut admission.spent,true) {return Err(RunError::IdentityChanged);}
     let current=||still_current() && admission.source_is_current(anchor,data_dir);
     if !current(){return Err(RunError::IdentityChanged);}
-    let port=driver.open_retained_report(handle,observed_main).await.map_err(|err|match err{
+    let port=source.open(handle).await.map_err(|err|match err{
         DriverError::PoolExhausted=>RunError::Busy,
         DriverError::NotSupported(reason) if reason==SOURCE_NEEDS_INITIALIZATION=>RunError::SourceNeedsInitialization,
         _=>RunError::Unavailable,
@@ -171,17 +172,20 @@ mod tests{
     use super::*;
     #[test]
     fn literal_and_column_admission_without_rewriting_other_sql(){
-        assert_eq!(parse("SELECT 'a''b' AS label, -1.25 AS value;"),Some(ReportSelect::Literal(
+        assert_eq!(parse("SELECT 'a''b' AS label, -1.25 AS value;","main"),Some(ReportSelect::Literal(
             ReportRow{label:"a'b".into(),value:ReportNumber::Real(-1.25)})));
-        assert_eq!(parse(r#"select "name" as label, "total" as value from main."reports" order by 1,2 limit 8"#),
+        assert_eq!(parse(r#"select "name" as label, "total" as value from main."reports" order by 1,2 limit 8"#,"main"),
             Some(ReportSelect::Columns{table:"reports".into(),label:"name".into(),value:"total".into(),limit:8}));
+        let non_default=r#"SELECT "name" AS label, "total" AS value FROM reporting."reports" ORDER BY 1,2 LIMIT 8"#;
+        assert!(parse(non_default,"reporting").is_some());
+        assert!(parse(non_default,"archive").is_none());
         for sql in ["SELECT 'a' AS label, 1 AS value; DELETE FROM other",
             "SELECT 'a' AS label, 1+2 AS value",
             "SELECT 'a' AS label, 1e3000 AS value",
             "SELECT 'a' AS label, 900000000000000000000 AS value",
             r#"SELECT "name" AS label, "total" AS value FROM temp."reports" ORDER BY 1,2 LIMIT 8"#,
             r#"SELECT "name" AS label, "total" AS value FROM main."reports" ORDER BY 1,2 LIMIT 257"#] {
-            assert!(parse(sql).is_none());
+            assert!(parse(sql,"main").is_none());
         }
     }
 }
@@ -221,7 +225,7 @@ async fn explicit_legacy_report_requires_exact_raw_recipe_and_current_lease() {
     let physical=fs::read(&db).unwrap();
     cfg.read_only=true;
     let handle=driver.connect(&cfg).await.unwrap();
-    let identity=datazen_driver_sqlite::sqlite_existing_file_identity(&db).unwrap();
+    let source=driver.retain_report_source(&handle,"main").await.unwrap();
 
     let workflow=format!("dash-wf-{}",uuid::Uuid::new_v4());
     let widget=uuid::Uuid::new_v4().to_string();
@@ -249,8 +253,8 @@ async fn explicit_legacy_report_requires_exact_raw_recipe_and_current_lease() {
     let still=||epoch.get()==request.generation;
     let prepare=|connection:&str|prepare_selected(&anchor,&data,request.clone(),connection,"main",still);
     let run=|mut admission| {
-        let (anchor,data,identity,driver,handle)=(&anchor,&data,&identity,driver.as_ref(),&handle);
-        async move {run_selected(anchor,data,&mut admission,identity,driver,handle,still).await}
+        let (anchor,data,source,handle)=(&anchor,&data,source.as_ref(),&handle);
+        async move {run_selected(anchor,data,&mut admission,source,handle,still).await}
     };
     assert!(matches!(prepare("wrong"),Err(RunError::IdentityChanged)));
     let wrong=ui::RunRequest{widget_id:uuid::Uuid::new_v4().to_string(),..request.clone()};
