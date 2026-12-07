@@ -152,11 +152,13 @@ pub(crate) fn step_text(step: &WorkflowStep) -> String {
 /// The workflow store: a JSON array of definition records, written
 /// atomically. The registry use case reads and writes through the
 /// repository contract; this side only moves rows.
+#[derive(Clone)]
 pub struct FileWorkflowStore {
     path: PathBuf,
     /// Same directory chosen by host assembly for this store, resolved once.
     edit_root: Option<PathBuf>,
-    state: Mutex<Vec<WorkflowDefinitionRecord>>,
+    state: Arc<Mutex<Vec<WorkflowDefinitionRecord>>>,
+    strict_stock_append: bool,
 }
 
 impl FileWorkflowStore {
@@ -171,8 +173,16 @@ impl FileWorkflowStore {
         Ok(Self {
             path: path.to_owned(),
             edit_root: path.parent().and_then(|parent| std::fs::canonicalize(parent).ok()),
-            state: Mutex::new(records),
+            state: Arc::new(Mutex::new(records)),
+            strict_stock_append: false,
         })
+    }
+
+    /// A stock Add shares the same cache and lock, but checks duplicate JSON keys.
+    pub(crate) fn stock_add_registry(&self) -> WorkflowRegistry {
+        let mut store = self.clone();
+        store.strict_stock_append = true;
+        WorkflowRegistry::new(Arc::new(store), Vec::new())
     }
 
     fn persist(&self, records: &[WorkflowDefinitionRecord]) -> Result<(), String> {
@@ -232,7 +242,7 @@ impl WorkflowDefinitionRepository for FileWorkflowStore {
         if record.visibility == WorkflowVisibility::DashboardHidden
             && !records.iter().any(|existing| existing.id == record.id)
         {
-            return self.append_new_record(&mut records, record.clone())
+            return self.append_new_record(&mut records, record.clone(), self.strict_stock_append)
                 .map_err(|_| "The workflow store changed or is unavailable.".to_owned());
         }
         let mut candidate = records.clone();

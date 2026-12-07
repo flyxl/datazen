@@ -9655,6 +9655,7 @@ impl DesktopAdapter for LiveAdapter {
         }
     }
 
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
     fn prepare_native_dashboard_sql_add(&mut self, board_id: &str) -> Result<datazen_ui_api::native_dashboard_sql_add::Prepared, datazen_ui_api::native_dashboard_sql_add::Error> {
         self.prepare_stock_add(board_id)
     }
@@ -9665,10 +9666,12 @@ impl DesktopAdapter for LiveAdapter {
         self.preview_stock_add_columns(lease,sql)
     }
 
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
     fn save_native_dashboard_sql_add(&mut self, request: datazen_ui_api::native_dashboard_sql_add::Request) -> Result<String, datazen_ui_api::native_dashboard_sql_add::Error> {
         self.save_stock_add(request)
     }
 
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
     fn release_native_dashboard_sql_add(&mut self, lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId) {
         if self.dashboard_sql_add_draft.as_ref().is_some_and(|draft| &draft.id == lease) {
             self.dashboard_sql_add_draft = None;
