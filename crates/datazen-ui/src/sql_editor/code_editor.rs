@@ -126,7 +126,7 @@ fn changed_range(before: &str, after: &str) -> (usize, usize, usize) {
 
 fn key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if state.sql.composition().is_some() {
-        return false;
+        return ev.key == Key::Tab;
     }
     // Rune computes the next visual row from the actual shaped layout.
     if matches!(ev.key, Key::Up | Key::Down)
@@ -194,7 +194,15 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
             s.cancel_query_regex();
         })
         .on_change(|s: &mut AppState, _| s.sql.field_changed())
-        .on_input_paste(|s: &mut AppState, content, _| {
+        .on_input_paste(|s: &mut AppState, content, tx| {
+            if s.sql.composition().is_some() {
+                if let Some(viewport) = s.query_editor_viewport() {
+                    let [x, y] = viewport.offset.get();
+                    tx.scroll_to_x(viewport.horizontal_scroll_key(), x);
+                    tx.scroll_to_y(viewport.anchor, y);
+                }
+                return true;
+            }
             s.sql.insert(content.text());
             s.sql.bound_document();
             true
