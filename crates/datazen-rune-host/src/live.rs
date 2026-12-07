@@ -10757,7 +10757,7 @@ mod tests {
     #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
     fn integer_display_case(wait_for_expiry:bool) {
         use crate::startup_diagnostics_consent::{DefaultProfile,ProfileAnchor};
-        use datazen_ui_api::native_dashboard_integer_table::{Action,Outcome,Target};
+        use datazen_ui_api::native_dashboard_integer_table::{Action,Outcome,ReportScalar::{Integer, Null, Real, Text},Target};
         use datazen_ui_api::native_dashboard_sql_add::Request;
         use std::os::unix::fs::PermissionsExt;
         fn act(a:&mut LiveAdapter,t:&Target,op:Action)->Outcome{
@@ -10774,8 +10774,8 @@ mod tests {
         let tmp=tempfile::tempdir().unwrap();let base=tmp.path().canonicalize().unwrap();let dir=base.join("datazen-native");
         std::fs::create_dir(&dir).unwrap();std::fs::set_permissions(&dir,std::fs::Permissions::from_mode(0o700)).unwrap();
         let db=dir.join("fixture.db");let c=rusqlite::Connection::open(&db).unwrap();
-        c.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE items (id INTEGER PRIMARY KEY, qty INTEGER, fee INTEGER) STRICT;
-            INSERT INTO items VALUES(1,NULL,9223372036854775807),(2,-7,NULL)").unwrap();drop(c);
+        c.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE items (id INTEGER PRIMARY KEY, qty ANY, fee ANY) STRICT;
+            INSERT INTO items VALUES(1,NULL,9223372036854775807),(2,-7.25,'原始')").unwrap();drop(c);
         let connections=dir.join("connections.json");
         let mut config=sqlite_config("live",Some(db.to_string_lossy().into_owned()));config.read_only=true;
         save_connection(&connections,config);std::fs::set_permissions(&connections,std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -10802,9 +10802,9 @@ mod tests {
         let c=rusqlite::Connection::open(&db).unwrap();c.execute("UPDATE items SET qty=123 WHERE id=2",[]).unwrap();drop(c);
         let Outcome::History(v)=act(&mut a,&target,Action::History) else{panic!("no history")};
         assert_eq!(v.len(),1);assert_eq!(v[0].execution,id);assert_eq!(v[0].row_count,2);
-        let Outcome::Detail(table)=act(&mut a,&target,Action::Detail(id.clone())) else{panic!("no detail")};
+        let Outcome::ScalarDetail(table)=act(&mut a,&target,Action::Detail(id.clone())) else{panic!("no detail")};
         assert_eq!(table.columns,["id","qty","fee"]);assert_eq!(table.rows,
-            [vec![Some(1),None,Some(i64::MAX)],vec![Some(2),Some(-7),None]]);
+            [vec![Integer(1),Null,Integer(i64::MAX)],vec![Integer(2),Real(-7.25),Text("原始".into())]]);
         let lease=a.native_dashboard_integer_table_display_lease(&target).unwrap();
         assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
         if wait_for_expiry {

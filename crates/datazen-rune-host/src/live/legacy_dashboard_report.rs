@@ -282,9 +282,9 @@ impl IntegerTableRead {
 #[cfg(feature = "native-workflow-widget-run")]
 pub(super) mod stock {
     use super::*;
-    use crate::dashboards::workflow_widget_history::IntegerTableHistory;
-    use datazen_driver_api::retained_report::{RetainedReportDisplay, RetainedReportRead};
-    use datazen_ui_api::native_dashboard_integer_table::{Action, IntegerTable, Outcome, RunSummary, Target};
+    use crate::dashboards::workflow_widget_history::{IntegerTableHistory, ScalarTableHistory};
+    use datazen_driver_api::retained_report::{ReportScalar as DriverCell, ScalarReportProjection, RetainedScalarTableReceipt, RetainedReportDisplay, RetainedReportRead};
+    use datazen_ui_api::native_dashboard_integer_table::{Action, IntegerTable, Outcome, ReportScalar, RunSummary, ScalarTable, Target};
     pub(in crate::live) struct Packet {
         pub target: Target, pub action: Action, pub job: IntegerTableJob,
         pub(in crate::live) predecessor:Option<DisplayGuard>,
@@ -293,10 +293,11 @@ pub(super) mod stock {
         pub packet: Packet,
         proof: Option<(Box<dyn RetainedReportRead>, [u8; 32], [u8; 32])>,
         outcome: Outcome,
+        detail_ids: Vec<(String, bool)>,
     }
     impl Answer {
         pub(in crate::live) fn unavailable(packet: Packet) -> Self {
-            Self { packet, proof: None, outcome: Outcome::Unavailable }
+            Self { packet, proof: None, outcome: Outcome::Unavailable, detail_ids: vec![] }
         }
         pub(in crate::live) fn finish(self, adapter: &LiveAdapter) -> (Target, Action, Outcome, Option<DisplayGuard>) {
             let Packet {target, action, job, predecessor} = self.packet;
@@ -307,11 +308,10 @@ pub(super) mod stock {
                 let job = IntegerTableJob {request,anchor,owner,namespace,source:Arc::downgrade(&live_source),
                     revision,repository,opened,observed,plan};
                 Some(DisplayGuard {
-                target:target.clone(), detail_ids:match &self.outcome {
-                    Outcome::Published(id)=>vec![id.clone()], Outcome::History(runs)=>runs.iter().map(|r|r.execution.clone()).collect(),
-                    Outcome::Detail(_) => predecessor.as_ref().filter(|g| g.current(adapter) && g.source==source && g.profile==profile)
+                target:target.clone(), detail_ids:match &action {
+                    Action::Detail(_) => predecessor.as_ref().filter(|g| g.current(adapter) && g.source==source && g.profile==profile)
                         .map(|g|g.detail_ids.clone()).unwrap_or_default(),
-                    _=>vec![],
+                    _ => self.detail_ids,
                 }, job, observation, source, profile, revoked:std::sync::atomic::AtomicBool::new(false),
                 lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease::from_host_nonce(*uuid::Uuid::new_v4().as_bytes()),
             })}).filter(|g|g.current(adapter) && (!matches!(action, Action::Detail(_)) || !g.detail_ids.is_empty()));
@@ -322,13 +322,13 @@ pub(super) mod stock {
     pub(in crate::live) struct DisplayGuard {
         pub(in crate::live) target:Target,
         pub(in crate::live) lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease,
-        detail_ids:Vec<String>,
+        detail_ids:Vec<(String, bool)>,
         job:IntegerTableJob<std::sync::Weak<dyn RetainedReportSource>>, observation:Box<dyn RetainedReportDisplay>, source:[u8;32], profile:[u8;32],
         revoked:std::sync::atomic::AtomicBool,
     }
     impl DisplayGuard {
         pub(in crate::live) fn admits_detail(&self,target:&Target,id:&str,job:&IntegerTableJob,adapter:&LiveAdapter)->bool {
-            self.target==*target && self.detail_ids.iter().any(|previous| previous==id)
+            self.target==*target && self.detail_ids.iter().any(|(previous, _)| previous==id)
                 && self.job.observed==job.observed && self.job.owner==job.owner
                 && self.job.source.ptr_eq(&Arc::downgrade(&job.source)) && self.current(adapter)
         }
@@ -363,29 +363,59 @@ pub(super) mod stock {
                 && job.anchor.workflow_projection_store_revision() == Some(profile)
                 && proof.current_history_identity() == Some(source);
             if !current(proof.as_ref()) { return None; }
-            let history = IntegerTableHistory::from_verified(job.observed.widget_birth,
+            let legacy = IntegerTableHistory::from_verified(job.observed.widget_birth,
                 job.observed.workflow_revision, profile, source);
-            let (proof, outcome) = match &packet.action {
+            let plan = ScalarReportProjection { table: job.plan.table.clone(), primary_key: job.plan.primary_key.clone(),
+                additional: job.plan.additional.clone(), limit: job.plan.limit };
+            let history = ScalarTableHistory::from_verified(job.observed.widget_birth,
+                job.observed.workflow_revision, profile, source, &plan)?;
+            let (proof, outcome, detail_ids) = match &packet.action {
                 Action::Run => {
-                    let RetainedTableReceipt { table, reader } = proof.read_integer_table(&handle, &job.plan).await.ok()?;
+                    let RetainedScalarTableReceipt { table, reader } = proof.read_scalar_table(&handle, &plan).await.ok()?;
                     let id = uuid::Uuid::new_v4();
-                    history.publish(&root, id, &job.plan, &table, || current(reader.as_ref()))?;
-                    (reader, Outcome::Published(id.to_string()))
+                    history.publish(&root, id, table, || current(reader.as_ref()))?;
+                    (reader, Outcome::Published(id.to_string()), vec![(id.to_string(), true)])
                 }
                 Action::History => {
-                    let runs = history.list(&root, &job.plan, || current(proof.as_ref()))?;
-                    (proof, Outcome::History(runs.into_iter().map(|r| RunSummary { execution:r.execution.to_string(),
-                        completed_at_ms:r.completed_at_ms, row_count:r.row_count }).collect()))
+                    let runs = history.list(&root, || current(proof.as_ref()))?;
+                    let old = legacy.list(&root, &job.plan, || current(proof.as_ref()))?;
+                    let mut indexed = Vec::new();
+                    let mut seen = std::collections::HashSet::new();
+                    for (r, scalar) in runs.into_iter().map(|r| (r, true)).chain(old.into_iter().map(|r| (r, false))) {
+                        if !seen.insert(r.execution) { return None; }
+                        indexed.push((r, scalar));
+                    }
+                    indexed.sort_unstable_by_key(|(r, _)| std::cmp::Reverse((r.completed_at_ms, r.execution)));
+                    indexed.truncate(50);
+                    let ids = indexed.iter().map(|(r,s)| (r.execution.to_string(), *s)).collect();
+                    let runs = indexed.into_iter().map(|(r,_)| RunSummary { execution:r.execution.to_string(),
+                        completed_at_ms:r.completed_at_ms, row_count:r.row_count }).collect();
+                    (proof, Outcome::History(runs), ids)
                 }
                 Action::Detail(id) => {
-                    let table = history.read(&root, uuid::Uuid::parse_str(id).ok()?, &job.plan, || current(proof.as_ref()))?;
-                    (proof, Outcome::Detail(IntegerTable { columns:table.columns, rows:table.rows }))
+                    let previous = packet.predecessor.as_ref()?;
+                    let scalar = previous.detail_ids.iter().find(|(known,_)| known==id)?.1;
+                    let execution = uuid::Uuid::parse_str(id).ok()?;
+                    let outcome = if scalar {
+                        let table = history.read(&root, execution, || current(proof.as_ref()))?;
+                        let rows = table.rows.into_iter().map(|r| r.into_iter().map(|c| match c {
+                            DriverCell::Null => ReportScalar::Null,
+                            DriverCell::Integer(n) => ReportScalar::Integer(n),
+                            DriverCell::Real(n) => ReportScalar::Real(n),
+                            DriverCell::Text(s) => ReportScalar::Text(s),
+                        }).collect()).collect();
+                        Outcome::ScalarDetail(ScalarTable { columns: table.columns, rows })
+                    } else {
+                        let table = legacy.read(&root, execution, &job.plan, || current(proof.as_ref()))?;
+                        Outcome::Detail(IntegerTable { columns: table.columns, rows: table.rows })
+                    };
+                    (proof, outcome, vec![])
                 }
             };
-            current(proof.as_ref()).then_some(((proof, source, profile), outcome))
+            current(proof.as_ref()).then_some(((proof, source, profile), outcome, detail_ids))
         };
         match execute.await {
-            Some((proof, outcome)) => Answer { packet, proof:Some(proof), outcome },
+            Some((proof, outcome, detail_ids)) => Answer { packet, proof:Some(proof), outcome, detail_ids },
             None => Answer::unavailable(packet),
         }
     }
