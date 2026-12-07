@@ -19,6 +19,7 @@ mod native_mcp_inventory;
 pub mod native_navigator_objects;
 pub mod native_dashboard_board_rename;
 pub mod native_dashboard_widget_edit;
+pub mod native_dashboard_sql_add;
 pub mod native_legacy_dashboard_report;
 pub mod native_dashboard_workflow_widget;
 mod native_saved_tunnels;
@@ -4454,6 +4455,14 @@ pub trait DesktopAdapter {
     /// and its query text. An empty title is refused at the port. The
     /// default answers the fixed error; the UI falls back to the memory
     /// port.
+    fn prepare_native_dashboard_sql_add(&mut self, _board_id: &str) -> Result<native_dashboard_sql_add::Prepared, native_dashboard_sql_add::Error> {
+        Err(native_dashboard_sql_add::Error::Unsupported)
+    }
+    fn save_native_dashboard_sql_add(&mut self, _request: native_dashboard_sql_add::Request) -> Result<String, native_dashboard_sql_add::Error> {
+        Err(native_dashboard_sql_add::Error::Unsupported)
+    }
+    fn release_native_dashboard_sql_add(&mut self, _lease: &native_dashboard_sql_add::LeaseId) {}
+
     fn save_dashboard_widget(&mut self, _title: &str, _query: &str) -> Result<u64, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
