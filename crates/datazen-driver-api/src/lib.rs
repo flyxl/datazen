@@ -23,6 +23,7 @@ mod explain_plan;
 mod factory;
 pub mod filters;
 pub mod keyset;
+pub mod retained_report;
 pub mod mock_driver;
 pub mod namespace;
 mod query_stream;

@@ -372,6 +372,8 @@ enum HostJob {
         session: QueuedSqlAdmission,
         table: String,
     },
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    RunNativeLegacyDashboardReport(legacy_dashboard_report::Job),
     RefreshNativeDashboardQuery(datazen_ui_api::NativeDashboardQueryRefresh),
     /// One widget's chart bars (E2): the widget's query runs over the live
     /// session the worker owns.
@@ -577,6 +579,8 @@ enum HostAnswer {
         fk_actions: Option<StructureFkSidecar>,
         structure: Result<TableStructure, String>,
     },
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    NativeLegacyDashboardReportRan(legacy_dashboard_report::Answer),
     NativeDashboardQueryRefreshed {
         request: datazen_ui_api::NativeDashboardQueryRefresh,
         result: Result<(), datazen_ui_api::NativeDashboardCaptureError>,
@@ -1127,6 +1131,10 @@ pub struct LiveAdapter {
     )>,
     /// Answers from the worker, drained on the poll path.
     answers: Mutex<std::sync::mpsc::Receiver<HostAnswer>>,
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    legacy_report_generation: u64,
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+    legacy_report_pending: bool,
     structure_fk_sidecars: std::collections::HashMap<(u32, String), Option<StructureFkSidecar>>,
     /// Lists redacted profiles and resolves credentials for the connection worker.
     service: Arc<ConnectionService>,
@@ -1226,6 +1234,9 @@ pub struct LiveAdapter {
 // sync session itself (E3): the reads it served now run on the worker's
 // runtime as jobs (structure, DDL, inbound refs, widget bars), and the
 // adapter answers from the caches those jobs fill.
+
+#[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+mod legacy_dashboard_report;
 
 impl LiveAdapter {
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
@@ -1734,6 +1745,9 @@ impl LiveAdapter {
                                         request,
                                         result: Err(datazen_ui_api::NativeDashboardCaptureError::Unavailable),
                                     },
+                                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                                HostJob::RunNativeLegacyDashboardReport(job) => HostAnswer::NativeLegacyDashboardReportRan(
+                                    legacy_dashboard_report::Answer {job,result:Err(datazen_ui_api::native_legacy_dashboard_report::RunError::Unavailable)}),
                                 HostJob::WidgetBars { generation, id, .. } => HostAnswer::WidgetBars {
                                     generation,
                                     id,
@@ -2409,6 +2423,9 @@ impl LiveAdapter {
                             ));
                             HostAnswer::NativeDashboardQueryRefreshed { request, result }
                         }
+                        #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                        HostJob::RunNativeLegacyDashboardReport(job) => HostAnswer::NativeLegacyDashboardReportRan(
+                            runtime.block_on(legacy_dashboard_report::run(job,&worker_data_dir,&worker_session,&worker_profiles))),
                         HostJob::WidgetBars { generation, id, session } => {
                             let bars = if session.allows(&worker_session) {
                                 runtime.block_on(widget_bars(
@@ -2928,6 +2945,10 @@ impl LiveAdapter {
             legacy_snippet_reply: None,
             sql_close: None,
             answers: Mutex::new(answer_rx),
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            legacy_report_generation: 0,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            legacy_report_pending: false,
             structure_fk_sidecars: std::collections::HashMap::new(),
             service,
             session,
@@ -5965,6 +5986,19 @@ fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn supports_native_legacy_dashboard_report(&self)->bool {
+       #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+       { return legacy_dashboard_report::supported(self); }
+       #[allow(unreachable_code)]
+       false
+    }
+    fn native_legacy_dashboard_report_available(&self,request:&datazen_ui_api::native_legacy_dashboard_report::RunRequest)->bool {
+       #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+       { return legacy_dashboard_report::offer(self,request); }
+       #[allow(unreachable_code)]
+       { let _=request; false }
+    }
+
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     fn native_dashboard_workflow_widget_scope(&self, target: &workflow_widget_ui::Target)
         -> Option<workflow_widget_ui::Ticket> {
@@ -7368,6 +7402,22 @@ impl DesktopAdapter for LiveAdapter {
 
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let job = match job {
+            AdapterJob::RunNativeLegacyDashboardReport(request) => {
+                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                {
+                    if self.legacy_report_pending||request.generation<=self.legacy_report_generation {return false;}
+                    let Some(packet)=legacy_dashboard_report::prepare(self,request) else {return false;};
+                    let generation=packet.request.generation;
+                    if !self.jobs.lock().is_ok_and(|jobs|jobs.send(HostJob::RunNativeLegacyDashboardReport(packet)).is_ok()) {
+                        return false;
+                    }
+                    self.legacy_report_generation=generation;
+                    self.legacy_report_pending=true;
+                    return true;
+                }
+                #[allow(unreachable_code)]
+                { let _=request; return false; }
+            }
             AdapterJob::NativePrompts { epoch, request } => {
                 HostJob::NativePrompts { epoch, request }
             }
@@ -7516,10 +7566,9 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::RefreshNativeDashboardQuery(request) => {
                 HostJob::RefreshNativeDashboardQuery(request)
             }
-            AdapterJob::WidgetBars { generation, id } => HostJob::WidgetBars {
-                generation,
-                id,
-                session: QueuedSqlAdmission::capture(&self.session),
+            AdapterJob::WidgetBars { generation, id } => {
+                if self.supports_native_legacy_dashboard_report() { return false; }
+                HostJob::WidgetBars {generation,id,session:QueuedSqlAdmission::capture(&self.session)}
             },
             AdapterJob::InboundRefs { generation, table } => HostJob::InboundRefs {
                 generation,
@@ -7837,6 +7886,14 @@ impl DesktopAdapter for LiveAdapter {
                 HostAnswer::NativeDashboardQueryRefreshed { request, result } => {
                     deliveries
                         .push(AdapterDelivery::NativeDashboardQueryRefreshed { request, result });
+                }
+                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                HostAnswer::NativeLegacyDashboardReportRan(answer) => {
+                    if self.legacy_report_pending && answer.job.request.generation==self.legacy_report_generation {
+                        self.legacy_report_pending=false;
+                        let (request,result)=answer.finish(self);
+                        deliveries.push(AdapterDelivery::NativeLegacyDashboardReportRan{request,result});
+                    }
                 }
                 HostAnswer::WidgetBars {
                     generation,
@@ -10062,6 +10119,167 @@ mod tests {
         ));
         let scope = crate::host_connection_scope();
         futures_executor::block_on(service.save(&scope, config)).unwrap();
+    }
+
+    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report"))]
+    #[test]
+    fn opted_in_legacy_report_real_adapter_queue_retires_old_and_returns_exact_row() {
+        use crate::startup_diagnostics_consent::{DefaultProfile,ProfileAnchor};
+        use datazen_ui_api::native_legacy_dashboard_report::{RunRequest,ReportRow,ReportNumber};
+        use std::os::unix::fs::PermissionsExt;
+        let scratch=tempfile::tempdir().unwrap();
+        let base=scratch.path().canonicalize().unwrap();
+        let dir=base.join("datazen-native");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir,std::fs::Permissions::from_mode(0o700)).unwrap();
+        let db=dir.join("live.db");
+        create_sqlite_file(&db);
+        // Set up only this synthetic existing database with rollback journal,
+        // independent of the report's real read-only connection and guards.
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async{
+            let driver= datazen_driver_sqlite::factory().create();
+            let cfg=sqlite_config("seed",Some(db.to_string_lossy().into_owned()));
+            let h=driver.connect(&cfg).await.unwrap();
+            driver.query(&h,"PRAGMA journal_mode=DELETE").await.unwrap();
+            driver.disconnect(h).await.unwrap();
+        });
+        let connections=dir.join("connections.json");
+        let mut config=sqlite_config("live",Some(db.to_string_lossy().into_owned()));
+        config.read_only=true;
+        save_connection(&connections,config);
+        std::fs::set_permissions(&connections,std::fs::Permissions::from_mode(0o600)).unwrap();
+        let anchor=ProfileAnchor::capture(DefaultProfile{connections:&connections,override_present:false,
+            xdg_data_home:Some(base.as_os_str()),home:None}).unwrap();
+        let mut adapter=LiveAdapter::with_file_repository(Arc::new(FileConnectionRepository::open(&connections).unwrap()),&dir)
+            .with_startup_diagnostics(anchor);
+        assert!(adapter.begin_job(AdapterJob::OpenConnection{generation:1,id:"live".into()}));
+        poll_open(&mut adapter).expect("real read-only stock SQLite connection");
+        let id=adapter.save_dashboard_widget("Same title","SELECT '真实' AS label, -1.25 AS value").unwrap();
+        let second=adapter.save_dashboard_widget("Same title","SELECT 'Sibling' AS label, 77 AS value").unwrap();
+        assert_ne!(id,second);
+        let board=adapter.native_dashboard_board().unwrap().unwrap();
+        let exact=adapter.read_native_dashboard(&board.id).unwrap().unwrap();
+        let widget=exact.widgets.into_iter().find(|widget|
+            widget.source==datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart{native_id:id}).unwrap();
+        let request=RunRequest{board_id:board.id,widget_id:widget.id,workflow_id:widget.workflow_id,generation:2};
+        assert!(adapter.supports_native_legacy_dashboard_report());
+        assert!(adapter.native_legacy_dashboard_report_available(&request));
+        assert!(!adapter.begin_job(AdapterJob::WidgetBars{generation:2,id}),"unbound fallback unavailable in opt-in");
+        let wrong=RunRequest{widget_id:uuid::Uuid::new_v4().to_string(),..request.clone()};
+        assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(wrong)));
+        let bytes=std::fs::read(&db).unwrap();
+        assert!(adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(request.clone())));
+        assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(request.clone())));
+        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(3);
+        'result: loop {
+            for answer in adapter.poll_jobs() {
+                if let AdapterDelivery::NativeLegacyDashboardReportRan{request:actual,result}=answer {
+                    assert_eq!(actual,request);
+                    assert_eq!(result,Ok(vec![ReportRow{label:"真实".into(),value:ReportNumber::Real(-1.25)}]));
+                    break 'result;
+                }
+            }
+            assert!(std::time::Instant::now()<deadline,"real exact report queue timed out");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(request)),"same request cannot rerun");
+        assert!(std::fs::read(&db).unwrap()==bytes,"the explicit report changed database bytes");
+    }
+
+    // Test-only addition to live.rs's tests module; run the existing exact host owner target.
+    #[cfg(target_os="linux")]
+    #[test]
+    fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
+        use crate::startup_diagnostics_consent::{DefaultProfile,ProfileAnchor};
+        use datazen_ui::{app_poll,AppState,view};
+        use rune::{Env,Runtime};
+        use std::os::unix::fs::PermissionsExt;
+        fn click(rt: &mut Runtime<AppState>, key: &str) {
+            for _ in 0..24 { rt.frame(1.0/60.0); }
+            let (x,y)=rt.find(key).unwrap_or_else(|| panic!("unmounted {key}"));
+            rt.pointer_move(x,y);
+            rt.frame(1.0/60.0);
+            rt.pointer_down(x,y);
+            rt.pointer_up(x,y);
+            for _ in 0..8 { rt.frame(1.0/60.0); }
+        }
+        fn wait(rt: &mut Runtime<AppState>, key: &str) {
+            let end=std::time::Instant::now()+std::time::Duration::from_secs(5);
+            while rt.find(key).is_none() {
+                rt.frame(1.0/60.0);
+                assert!(std::time::Instant::now()<end,"unmounted result {key}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            for _ in 0..8 {rt.frame(1.0/60.0);}
+        }
+        for size in [(960.0,640.0),(1440.0,900.0)] {
+            let scratch=tempfile::tempdir().unwrap();
+            let base=scratch.path().canonicalize().unwrap();
+            let dir=base.join("datazen-native");
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::set_permissions(&dir,std::fs::Permissions::from_mode(0o700)).unwrap();
+            let db=dir.join("live.db");
+            let seed=rusqlite::Connection::open(&db).unwrap();
+            seed.execute_batch("PRAGMA journal_mode=DELETE;
+                CREATE TABLE legacy_report_values (id INTEGER PRIMARY KEY,label TEXT NOT NULL,value ANY NOT NULL) STRICT;
+                INSERT INTO legacy_report_values VALUES (1,'Same',-3.25),(2,'Same',2),(3,'零',0),(4,'🧪 integer',9007199254740993);").unwrap();
+            drop(seed);
+            let connections=dir.join("connections.json");
+            let mut cfg=sqlite_config("live",Some(db.to_string_lossy().into_owned()));
+            cfg.read_only=true;
+            save_connection(&connections,cfg);
+            std::fs::set_permissions(&connections,std::fs::Permissions::from_mode(0o600)).unwrap();
+            let anchor=ProfileAnchor::capture(DefaultProfile {connections:&connections,
+                override_present:false,xdg_data_home:Some(base.as_os_str()),home:None}).unwrap();
+            let mut adapter=LiveAdapter::with_file_repository(
+                Arc::new(FileConnectionRepository::open(&connections).unwrap()),&dir).with_startup_diagnostics(anchor);
+            assert!(adapter.begin_job(AdapterJob::OpenConnection{generation:1,id:"live".into()}));
+            poll_open(&mut adapter).expect("actual named read-only SQLite connection");
+            let id=adapter.save_dashboard_widget("Same title",
+                r#"SELECT "label" AS label, "value" AS value FROM main."legacy_report_values" ORDER BY 1, 2 LIMIT 4"#).unwrap();
+            let sibling=adapter.save_dashboard_widget("Same title","SELECT 'Sibling' AS label, 77 AS value").unwrap();
+            assert_ne!(id,sibling);
+            let original=std::fs::read(&db).unwrap();
+            let board=std::fs::read(dir.join("dashboards.json")).unwrap();
+            let opt_in=adapter.supports_native_legacy_dashboard_report();
+            assert_eq!(opt_in,cfg!(feature="native-legacy-dashboard-report"));
+    
+            let mut rt=Runtime::new(AppState::default(),view,size,Env{system_dark:false,scale:1.0});
+            rt.state.desktop=Box::new(adapter);
+            rt.poll=Some(app_poll);
+            click(&mut rt,"rail-dashboards");
+            let selected=format!("dashboard-legacy-run-{id}");
+            let other=format!("dashboard-legacy-run-{sibling}");
+            if opt_in {
+                assert!(rt.find(&format!("{selected}-idle")).is_some());
+                assert!(rt.find(&format!("{other}-idle")).is_some());
+                assert!(rt.find(&format!("{selected}-output-rows")).is_none());
+                click(&mut rt,&selected);
+                wait(&mut rt,&format!("{selected}-output-row-3-value"));
+                let els=rt.elements();
+                let render=|index:usize,part:&str| {
+                    let key=format!("{selected}-output-row-{index}-{part}");
+                    els.iter().find(|e| !e.exiting && e.key.as_deref()==Some(key.as_str()))
+                        .and_then(|e| e.text.as_deref()).expect("actual mounted text")
+                };
+                for (i,(name,value)) in [("Same","-3.25"),("Same","2"),("零","0"),
+                    ("🧪 integer","9007199254740993")].into_iter().enumerate() {
+                    assert_eq!(render(i,"label"),name);
+                    assert_eq!(render(i,"value"),value);
+                }
+                assert!(rt.find(&format!("{other}-idle")).is_some(),"same-title sibling must not run");
+            } else {
+                assert!(rt.find(&selected).is_none(),"ordinary Basic does not enable this opt-in");
+                wait(&mut rt,&format!("widget-chart-{sibling}"));
+                wait(&mut rt,&format!("widget-chart-{id}"));
+                assert!(rt.find(&format!("widget-chart-{id}")).is_some(),
+                    "ordinary Basic's old report still functions");
+            }
+            assert_eq!(std::fs::read(&db).unwrap(),original,"real read-only DB bytes unchanged");
+            assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(),board,
+                "report interaction does not rewrite chart configuration");
+            eprintln!("Dashboard mounted Light {}x{} opt_in={opt_in} real exact row",size.0,size.1);
+        }
     }
 
     #[test]

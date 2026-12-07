@@ -15,6 +15,7 @@ mod native_mcp_inventory;
 pub mod native_navigator_objects;
 pub mod native_dashboard_board_rename;
 pub mod native_dashboard_widget_edit;
+pub mod native_legacy_dashboard_report;
 pub mod native_dashboard_workflow_widget;
 mod native_saved_tunnels;
 mod native_startup_diagnostics;
@@ -2866,6 +2867,13 @@ pub struct NativeGeneralLocaleEntryDelivery {
 }
 
 pub trait DesktopAdapter {
+    fn supports_native_legacy_dashboard_report(&self) -> bool { false }
+
+    /// Snapshot-only hint; dispatch still must independently qualify.
+    fn native_legacy_dashboard_report_available(
+        &self, _request: &native_legacy_dashboard_report::RunRequest,
+    ) -> bool { false }
+
     /// Whether this standalone attachment can use the existing Redis scan
     /// commands in All mode. This does not admit or reserve a request.
     fn native_kv_all_search_supported(&self, _owner: &NativeKvStringSearchOwner) -> bool {
@@ -4549,6 +4557,7 @@ pub trait DesktopAdapter {
 /// deliveries whose generation the state has moved past (plan invariant 3).
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterJob {
+    RunNativeLegacyDashboardReport(native_legacy_dashboard_report::RunRequest),
     /// Fresh metadata for the ordinary SQLite table editor. No row SQL is executed.
     PreviewTableRead { epoch: u64, table: String, page: u32, page_size: u32,
         sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<filter_types::FilterCondition>,
@@ -4833,6 +4842,10 @@ pub enum NativeQueryBlockReason {
 /// matches it against the live one before writing any state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterDelivery {
+    NativeLegacyDashboardReportRan {
+        request: native_legacy_dashboard_report::RunRequest,
+        result: Result<Vec<native_legacy_dashboard_report::ReportRow>, native_legacy_dashboard_report::RunError>,
+    },
     TableReadPreview {
         epoch: u64,
         result: Result<NativeAppliedTablePlan, String>,

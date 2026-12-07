@@ -425,6 +425,18 @@ pub trait DatabaseDriver: Send + Sync {
         Err(DriverError::Unsupported("fixed physical sessions".into()))
     }
 
+    /// This driver implements retained report admission, not proof of
+    /// eligibility for any particular connection or saved recipe.
+    fn supports_retained_report(&self) -> bool { false }
+
+    /// Obtain an optional read-only report port bound to the existing live
+    /// handle and a previously observed immutable namespace proof. No reconnect.
+    async fn open_retained_report(
+        &self, _handle: &ConnectionHandle, _observed_namespace: &str,
+    ) -> Result<Box<dyn crate::retained_report::RetainedReportRead>, DriverError> {
+        Err(DriverError::Unsupported("retained report reads".into()))
+    }
+
     /// Read server state on the retained session (or its independent control
     /// connection), after the user protocol has drained.
     async fn observe_fixed_session(
