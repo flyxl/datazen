@@ -2493,9 +2493,15 @@ class OfflineJourneys:
 
     def test_sqlite_dirty_count_reverts_one_cell_and_commits_only_remaining_edits(self):
         fixture(self.store, self.db)
-        with sqlite3.connect(self.db) as connection:
-            connection.execute("ALTER TABLE customers ADD COLUMN score INTEGER NOT NULL DEFAULT 0")
-            connection.execute("UPDATE customers SET score = id * 10")
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
+        with closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.executescript("""
+                ALTER TABLE customers ADD COLUMN score INTEGER NOT NULL DEFAULT 0;
+                UPDATE customers SET score = id * 10;
+                CREATE TABLE edit_audit (id INTEGER);
+                CREATE TRIGGER audit_customer_edit AFTER UPDATE ON customers
+                BEGIN INSERT INTO edit_audit VALUES (NEW.id); END;
+            """)
 
         def rows():
             with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as connection:
@@ -2526,11 +2532,16 @@ class OfflineJourneys:
         self.expect_rendered(reverted, text="fixture-lin", within="cell-1-1")
         self.assertEqual(rows(), before)
 
-        committed = self.replay([*reverted_steps, tap(16.2, "commit-staged")], until=19.0)
+        commit = [*reverted_steps, tap(16.2, "commit-staged")]
+        review = self.replay(commit, until=16.8)
+        self.expect_rendered(review, text="Commit 1 updates and 0 deletes?", within="table-commit-confirm")
+        committed = self.replay([*commit, tap(16.9, "confirm-dialog-ok")], until=19.0)
         self.assertFalse(visible(committed, text="2 pending changes — use Commit/Rollback"))
         self.expect_rendered(committed, text="Ada, staged", within="cell-0-1")
         self.expect_rendered(committed, text="17", within="cell-0-2")
         self.assertEqual(rows(), [(1, "Ada, staged", 17), before[1]])
+        with closing(sqlite3.connect(self.db)) as connection:
+            self.assertEqual(connection.execute("SELECT id FROM edit_audit").fetchall(), [(1,)])
 
     def test_sqlite_grid_rejects_atomic_batch_then_commits_corrected_values(self):
         fixture(self.store, self.db)
@@ -2558,7 +2569,8 @@ class OfflineJourneys:
 
         before = ([(1, "fixture-ada"), (2, "fixture-lin")], [])
         invalid = [*OPEN, *edit(4.8, "cell-0-1", "first-valid"),
-                   *edit(7.4, "cell-1-1", "reject-this"), tap(10.2, "commit-staged")]
+                   *edit(7.4, "cell-1-1", "reject-this"), tap(10.2, "commit-staged"),
+                   tap(10.9, "confirm-dialog-ok")]
         rejected = self.replay(invalid, until=12.6)
         self.assertFalse(visible(rejected, key="commit-loading-banner"))
         self.expect_rendered(rejected, text="2 pending changes — use Commit/Rollback",
@@ -2574,7 +2586,7 @@ class OfflineJourneys:
         self.assertEqual(stored(), before)
 
         committed = self.replay([*invalid, *edit(13.2, "cell-1-1", "second-valid"),
-                                 tap(16.0, "commit-staged")], until=18.6)
+                                 tap(16.0, "commit-staged"), tap(16.7, "confirm-dialog-ok")], until=18.6)
         self.assertFalse(visible(committed, key="commit-loading-banner"))
         self.assertFalse(visible(committed, key="pending-changes-bar"))
         self.expect_rendered(committed, text="first-valid", within="cell-0-1")
@@ -2591,7 +2603,7 @@ class OfflineJourneys:
             """)
         actions = [OPEN[0], tap(3, "tree-table-keyless"), tap(5, "cell-0-0"),
                    key(5.4, "Enter"), *fill(5.75, "grid-editor", "not-persisted"),
-                   key(6.9, "Enter"), tap(7.6, "commit-staged")]
+                   key(6.9, "Enter"), tap(7.6, "commit-staged"), tap(8.3, "confirm-dialog-ok")]
         tree = self.replay(actions, until=9.5)
         self.expect_rendered(tree, text="not-persisted", within="cell-0-0")
         self.expect_rendered(tree, text="first", within="cell-1-0")
@@ -3515,7 +3527,8 @@ class OfflineJourneys:
 
         committed = "Ada's committed"
         second = [*OPEN, *stage(committed), tap(9.1, "pending-preview"),
-                  tap(11.2, "pending-plan-close"), tap(12.9, "commit-staged")]
+                  tap(11.2, "pending-plan-close"), tap(12.9, "commit-staged"),
+                  tap(13.6, "confirm-dialog-ok")]
         result = self.replay(second, until=15.5)
         self.assertFalse(visible(result, key="pending-plan-dialog"))
         self.assertFalse(visible(result, key="pending-changes-bar"))

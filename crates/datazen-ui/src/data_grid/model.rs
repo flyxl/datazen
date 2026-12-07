@@ -927,12 +927,12 @@ impl DataGrid {
             return None;
         }
         let staged = self.staged_edits();
-        if staged.is_empty() {
-            return None;
-        }
         let mut rows: Vec<datazen_ui_api::RowEdit> = Vec::new();
         for (row, column, value) in staged {
             let original = self.original(row, self.column_index(&column)?);
+            if original == value {
+                continue;
+            }
             let entry = match rows.iter_mut().find(|edit| edit.index == row) {
                 Some(entry) => entry,
                 None => {
@@ -962,6 +962,9 @@ impl DataGrid {
                 }
             };
             entry.changes.push((column, original, value));
+        }
+        if rows.is_empty() {
+            return None;
         }
         Some(datazen_ui_api::CellEditBatch {
             table,

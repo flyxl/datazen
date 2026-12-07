@@ -57,14 +57,29 @@
   },
   "lightStatusCounts": {
     "partial": 27,
-    "unverified": 57,
+    "unverified": 56,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 48
+    "passed": 49
   },
   "scopedEvidence": {
+    "macos-r45-table-commit-confirmation-light-20261207": {
+      "exactTask": "R45",
+      "sourceBaseCommit": "15211a640fdcc0979b40a89a1fe528f3b1dc21e4",
+      "nativeBinarySHA256": "a1b626db9db1c49d7f8105d095bc2f9fb51bca322165de5f353fc806a17134b3",
+      "comparisonArchiveSHA256": "5d52c57c961111609fb9bb96848cfaaf3d2851072bb31eb8b4e60f9fe4da1b5b",
+      "environment": "macOS arm64，正式 Rune 二进制和隔离 SQLite。通过普通 Navigator 表格 Commit 与 React TableView 对照 960×640、700×560 英文浅色。",
+      "verification": "正式入口及相关回归 8/8。确认框复用 Saved Views 的警告确认框，两种尺寸均居中且无遮挡。更新按行计数，同一行修改两列只计一项；恢复原值不会进入提交批次，SQLite 审计确认该行无 UPDATE。Cancel 和 Escape 保留草稿、无写入并回焦 Commit；Enter 可重开，Tab 和 Enter 确认后保存并回焦。只读入口禁止编辑和提交。失败批次原子回滚，修正后可重新提交；原有计划预览和回滚流程通过。",
+      "testLogSHA256": {
+        "standard": "50af6ec682cb4086bfd3bde6224611579c737214a2345afdd5760f13799aa2d4",
+        "narrow": "335254633fac5f40ee90c46d83d7e2c4e6a2a638d87a4503db7fb68cdd8b2d96",
+        "writes": "15eca551dcf171bbb06df40de1a09fd89ceaafea1865b184d9f7ce888217bd95",
+        "regression": "1affc2fa130e18d647468026ff72f9117cff1a8d978250080340600ff68a87cd",
+        "reactReference": "541a0c0ec4e2a4b220b2939ba4636f492286fd661ab9160a303ac6e92554ffc3"
+      }
+    },
     "macos-r48-r49-saved-view-confirmations-light-20261207": {
       "exactTasks": [
         "R48",
@@ -14998,17 +15013,13 @@
         "windows/connection/TableView.tsx:917"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "table-commit-confirmation-light",
-          "scope": "复用 Saved Views 共用确认框，从正式表格 Commit 入口验收浅色和窄窗 React 对照、变更计数、取消无写入且保留草稿、键盘确认／回焦和只读。"
-        }
-      }
+      "evidence": [
+        "macos-r45-table-commit-confirmation-light-20261207"
+      ],
+      "notes": "共用警告确认框已从正式表格入口验收。按实际更新行计数，取消保留草稿且无写入，确认和取消后回焦 Commit。",
+      "workStatus": "已完成"
     },
     {
       "id": "R46",

@@ -32,6 +32,7 @@ from sql_selection import SqlSelectionJourneys
 from sql_comments import SqlLineCommentJourney
 from sql_bracket_pairs import SqlBracketPairJourney
 from sql_goto_line import SqlGoToLineJourney
+from table_commit import TableCommitJourney
 from tcp_metadata import TcpMetadataJourneys, with_metadata_journeys
 from tcp_sql import TcpSqlJourneys, with_tcp_journeys
 from tcp_transfer import TcpTransferJourneys, with_sql_transfer_journeys
@@ -39,7 +40,7 @@ from transfer import TransferJourneys
 from workflow import WorkflowJourney
 
 
-class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourney, OfflineJourneys, GridDragJourney, TableFieldFilterJourney, QueryHistoryJourney, QueryResultsLayoutJourney, SavedTunnelJourneys, QueryRowLimitJourney, WorkflowJourney, TcpSqlJourneys, TcpMetadataJourneys, TcpTransferJourneys, TransferJourneys, SchemaDiffJourney, DataSyncJourneys, MigrationHistoryJourneys, MigrationLimitationsJourneys, CsvImportJourneys, SqlSelectionJourneys, SqlLineCommentJourney, SqlBracketPairJourney, SqlGoToLineJourney, ShellDialogJourneys, unittest.TestCase):
+class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourney, OfflineJourneys, TableCommitJourney, GridDragJourney, TableFieldFilterJourney, QueryHistoryJourney, QueryResultsLayoutJourney, SavedTunnelJourneys, QueryRowLimitJourney, WorkflowJourney, TcpSqlJourneys, TcpMetadataJourneys, TcpTransferJourneys, TransferJourneys, SchemaDiffJourney, DataSyncJourneys, MigrationHistoryJourneys, MigrationLimitationsJourneys, CsvImportJourneys, SqlSelectionJourneys, SqlLineCommentJourney, SqlBracketPairJourney, SqlGoToLineJourney, ShellDialogJourneys, unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="datazen-native-e2e-")
         self.addCleanup(tmp.cleanup)
@@ -47,6 +48,7 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
         self.store = self.root / "connections.json"
         self.db = self.root / "customers.sqlite"
         self.replays = 0
+        self.artifacts = ARTIFACTS
         self.env = {
             **os.environ,
             "DATAZEN_NATIVE_KEYRING": "file",
@@ -755,6 +757,7 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
                              ("fixture-ada",))
         tree = self.replay([
             *browse, *edit(5, "fixture-edited"), tap(7.8, "commit-staged"),
+            tap(8.5, "confirm-dialog-ok"),
         ], until=11)
         self.expect_rendered(tree, text="fixture-edited", within="cell-0-1")
         with sqlite3.connect(self.db) as db:

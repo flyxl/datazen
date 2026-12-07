@@ -186,6 +186,7 @@ pub fn init_state() -> AppState {
 // first refusal in app_key, before this state-only modal/overlay fence.
 pub(crate) fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
     crate::data_grid::detail::blocks_grid_keys(state)
+        || state.table_commit_confirmation_active()
         || state.sql_close_request.is_some()
         || crate::views::navigator_saved_delete::closing_live(state)
         || crate::views::navigator_saved_delete::blocks_keys(state)
