@@ -65,6 +65,21 @@
     "passed": 43
   },
   "scopedEvidence": {
+    "linux-4388051-settings-ai-session-context-chooser": {
+      "exactTask": "SET.ai",
+      "publicHostCommit": "438805100f0508c29adcd41e795631a9345f00f5",
+      "lightMountLogSHA256": "dc43833ae7663c4a89fe805bcf6522d95345fa054c663295bfc677b69ae8ba46",
+      "optInHostLogSHA256": "42863dac9d9d50a4bb22f6b18c20b2f09b0fc08e10c3860df064e0f763a496ec",
+      "verification": "云端 Linux 浅色注入挂载 3/3，宿主定向 7/7。选择仅生成草稿，显式批准才改变本次挂载的打开目标；拒绝陈旧请求、路径替换与非规范输入。",
+      "scope": "仅会话级注入证据，未验证真实桌面 Portal 或文件管理器；未持久化自定义目录、未接入 AI 摄取，不代表整项通过。"
+    },
+    "linux-d7f345d-dashboard-driver-connection-return": {
+      "exactTask": "DASH.widget",
+      "publicHostCommit": "d7f345d7dccad56e1486b8b91d0c1fd3a6748266",
+      "driverTestLogSHA256": "4023d4c168a1ca18cd6d1988d2de6829d1e503337d31ef3ea9e8aa304bf05e91",
+      "verification": "SQLite 驱动定向 14/14：验证报表读取结束后连接立即可复用，覆盖字面量及类型化读取。",
+      "scope": "仅驱动行为，未验收 Dashboard SQL UI、其他驱动或 Dashboard 整项。"
+    },
     "linux-ba2dd2a-settings-ai-context-portal-injected": {
       "exactTask": "SET.ai",
       "statusScope": "linux_native_ai_context_opt_in_injected_only",
