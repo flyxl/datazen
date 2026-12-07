@@ -149,6 +149,8 @@ impl AppState {
         {
             return None;
         }
+        self.query_editor_viewport()
+            .filter(|editor| editor.owns_current_query(self))?;
         let tab_id = self
             .tabs
             .selected()
@@ -216,23 +218,22 @@ impl AppState {
         Some((scope, label))
     }
 
-    pub(crate) fn toggle_query_tool(&mut self, expected: &QueryToolScope) {
+    pub(crate) fn toggle_query_tool(&mut self, expected: &QueryToolScope) -> bool {
         let Some((scope, _)) = self.query_tool_entry() else {
-            return;
+            return false;
         };
         if &scope != expected {
-            return;
+            return false;
         }
         if self.query_tool_mounted() {
-            self.hide_query_tool(true);
-            return;
+            return self.hide_query_tool(true);
         }
         self.sync_query_tool_target();
         let Some(token) = self.query_tool.next_token.checked_add(1) else {
-            return;
+            return false;
         };
         let Some(mut provider) = self.query_tool.provider.take() else {
-            return;
+            return false;
         };
         let mount = Mount {
             scope,
@@ -246,6 +247,7 @@ impl AppState {
         if let Some(read) = first_read {
             self.request_query_tool_metadata(&mount, read);
         }
+        false
     }
 
     pub(crate) fn query_tool_view(&self, theme: Theme, dark: bool) -> Option<El> {
@@ -253,7 +255,11 @@ impl AppState {
         let provider = self.query_tool.provider.as_ref()?;
         let token = mount.token;
         let bind = |element: El, action: QueryToolAction| {
-            element.on_press(move |s: &mut AppState| s.dispatch_query_tool(token, action.clone()))
+            element.on_press_tx(move |state: &mut AppState, tx| {
+                if state.dispatch_query_tool(token, action.clone()) {
+                    state.focus_query_tool_editor(tx);
+                }
+            })
         };
         let bind_field = |element: El, field: QueryToolFieldId| {
             element.on_edit(move |state: &mut AppState| state.query_tool_field_mut(token, field))
@@ -284,25 +290,26 @@ impl AppState {
         &mut holder.discarded_field
     }
 
-    fn dispatch_query_tool(&mut self, token: u64, action: QueryToolAction) {
+    fn dispatch_query_tool(&mut self, token: u64, action: QueryToolAction) -> bool {
         let Some(mount) = self
             .current_mount()
             .filter(|mount| mount.token == token)
             .cloned()
         else {
-            return;
+            return false;
         };
         let Some(mut provider) = self.query_tool.provider.take() else {
-            return;
+            return false;
         };
         let effect = provider.action(&self.query_tool_context(&mount.scope), action);
         self.query_tool.provider = Some(provider);
         match effect {
-            QueryToolEffect::None => {}
-            QueryToolEffect::Read(read) => self.request_query_tool_metadata(&mount, read),
-            QueryToolEffect::Close => {
-                self.hide_query_tool(true);
+            QueryToolEffect::None => false,
+            QueryToolEffect::Read(read) => {
+                self.request_query_tool_metadata(&mount, read);
+                false
             }
+            QueryToolEffect::Close => self.hide_query_tool(true),
             QueryToolEffect::Edit {
                 expected_revision,
                 edit,
@@ -313,9 +320,9 @@ impl AppState {
                     .provider
                     .as_mut()
                     .is_some_and(|provider| provider.edit_finished(result));
-                if should_close && matches!(result, QueryToolEditResult::Applied { .. }) {
-                    self.hide_query_tool(true);
-                }
+                should_close
+                    && matches!(result, QueryToolEditResult::Applied { .. })
+                    && self.hide_query_tool(true)
             }
         }
     }
@@ -480,6 +487,15 @@ impl AppState {
             self.sql.focus();
         }
         true
+    }
+
+    pub(crate) fn focus_query_tool_editor(&self, tx: &mut rune::Tx) {
+        if self
+            .query_editor_viewport()
+            .is_some_and(|editor| editor.owns_current_query(self))
+        {
+            tx.focus("sql-editor-scroll", tx.by_keys() || tx.focus_visible());
+        }
     }
 
     pub(crate) fn sync_query_tool_target(&mut self) -> bool {

@@ -229,7 +229,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if query_selected(state) {
         if state.query_tool_mounted() {
             if matches!(ev.key, Key::Escape) {
-                state.hide_query_tool(true);
+                if state.hide_query_tool(true) {
+                    state.focus_query_tool_editor(tx);
+                }
                 return true;
             }
             return false;
