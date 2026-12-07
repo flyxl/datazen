@@ -7,6 +7,9 @@ use uuid::Uuid;
 
 const MAX_V2_BYTES: u64 = 16 * 1024;
 const MAX_BYTES: u64 = 48 * 1024;
+// JSON escaping can expand a 64 KiB UTF-8 payload sixfold. Keep v2/v3
+// envelopes independently bounded by their original limits.
+const MAX_V4_BYTES: u64 = 512 * 1024;
 const MAX_PROFILE_ENTRIES: usize = 4096;
 const MAX_SCOPE_RECORDS: usize = 512;
 const MAX_VISIBLE_RUNS: usize = 50;
@@ -30,6 +33,8 @@ struct Terminal {
     integer_rows: Vec<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     series: Vec<TerminalSeries>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scalar: Option<ScalarPayload>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -87,26 +92,31 @@ impl Terminal {
             .duration_since(std::time::UNIX_EPOCH).ok()
             .and_then(|age| u64::try_from(age.as_millis()).ok())
             .ok_or(Error::Unavailable)?;
-        let terminal = Self { version, execution, completed_at_ms, key, integer_rows, series };
+        let terminal = Self { version, execution, completed_at_ms, key, integer_rows, series, scalar: None };
         terminal.valid_shape().then_some(terminal).ok_or(Error::Invalid)
     }
 
     fn matches_series(&self, columns: &[String]) -> bool {
-        self.series.iter().map(|series| series.column.as_str()).eq(columns.iter().map(String::as_str))
+        self.version != 4 && self.series.iter().map(|series| series.column.as_str()).eq(columns.iter().map(String::as_str))
     }
 
     fn valid_shape(&self) -> bool {
         self.integer_rows.len() <= 256 && match self.version {
-            2 => self.series.is_empty(),
-            3 => !self.series.is_empty() && self.series.len() <= 7 &&
+            2 => self.series.is_empty() && self.scalar.is_none(),
+            3 => self.scalar.is_none() && !self.series.is_empty() && self.series.len() <= 7 &&
                 self.integer_rows.windows(2).all(|pair| pair[0] < pair[1]) &&
                 self.series.iter().enumerate().all(|(i,s)| {
                     s.values.len() == self.integer_rows.len() && !s.column.is_empty() &&
                     s.column.len() <= 255 && !self.series[..i].iter().any(|prev| prev.column.eq_ignore_ascii_case(&s.column))
                 }),
+            4 => self.integer_rows.is_empty() && self.series.is_empty() && self.scalar.as_ref().is_some_and(ScalarPayload::valid),
             _ => false,
         }
     }
+}
+
+fn envelope_limit(version: u8) -> u64 {
+    match version { 2 => MAX_V2_BYTES, 3 => MAX_BYTES, 4 => MAX_V4_BYTES, _ => 0 }
 }
 
 fn event_name(key: &Key, execution: Uuid) -> String { format!("{}{execution}.json", key.prefix()) }
@@ -118,6 +128,7 @@ fn publish(root: &File, result: Terminal) -> Result<(), Error> {
 
 fn publish_checked(root: &File, result: Terminal, authorized: impl Fn() -> bool) -> Result<(), Error> {
     if !authorized() { return Err(Error::Unavailable); }
+    if !result.valid_shape() { return Err(Error::Invalid); }
     let bytes = serde_json::to_vec(&result).map_err(|_| Error::Invalid)?;
     let stage = format!(".workflow-widget-run-stage-{}", Uuid::new_v4());
     let destination = event_name(&result.key, result.execution);
@@ -125,7 +136,7 @@ fn publish_checked(root: &File, result: Terminal, authorized: impl Fn() -> bool)
         OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::RUSR | Mode::WUSR)
         .map_err(|_| Error::Unavailable)?);
     let operation = (|| {
-        if bytes.len() as u64 > if result.version == 2 { MAX_V2_BYTES } else { MAX_BYTES } { return Err(Error::Invalid); }
+        if bytes.len() as u64 > envelope_limit(result.version) { return Err(Error::Invalid); }
         file.write_all(&bytes).and_then(|()| file.sync_all()).map_err(|_| Error::Unavailable)?;
         if !authorized() { return Err(Error::Unavailable); }
         renameat_with(root, stage.as_str(), root, destination.as_str(), RenameFlags::NOREPLACE)
@@ -139,19 +150,24 @@ fn publish_checked(root: &File, result: Terminal, authorized: impl Fn() -> bool)
 }
 
 fn read_record(root: &File, execution: Uuid, currently_verified: &Key) -> Result<Terminal, Error> {
+    read_bounded(root, execution, currently_verified, false)
+}
+
+fn read_bounded(root: &File, execution: Uuid, currently_verified: &Key, scalar: bool) -> Result<Terminal, Error> {
+    let max = if scalar { MAX_V4_BYTES } else { MAX_BYTES };
     let file = File::from(openat(root, event_name(currently_verified, execution).as_str(), OFlags::RDONLY |
         OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK, Mode::empty()).map_err(|_| Error::Unavailable)?);
     let metadata = file.metadata().map_err(|_| Error::Unavailable)?;
     if !metadata.is_file() || metadata.nlink() != 1 || metadata.mode() & 0o7777 != 0o600
-        || metadata.uid() != rustix::process::geteuid().as_raw() || metadata.len() > MAX_BYTES
+        || metadata.uid() != rustix::process::geteuid().as_raw() || metadata.len() > max
     {
         return Err(Error::Invalid);
     }
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|_| Error::Unavailable)?;
+    file.take(max + 1).read_to_end(&mut bytes).map_err(|_| Error::Unavailable)?;
     if bytes.len() as u64 != metadata.len() { return Err(Error::Invalid); }
     let result: Terminal = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
-    if !result.valid_shape() || result.execution != execution || (result.version == 2 && metadata.len() > MAX_V2_BYTES) {
+    if (result.version == 4) != scalar || !result.valid_shape() || result.execution != execution || metadata.len() > envelope_limit(result.version) {
         return Err(Error::Invalid);
     }
     if result.key != *currently_verified { return Err(Error::WrongScope); }
@@ -171,6 +187,12 @@ pub(crate) struct RunSummary {
 }
 
 fn list_exact(root: &File, key: &Key, columns: &[String]) -> Result<Vec<RunSummary>, Error> {
+    list_matching(root, key, false, |record| {
+        record.matches_series(columns).then_some(record.integer_rows.len())
+    })
+}
+
+fn list_matching(root: &File, key: &Key, scalar: bool, count: impl Fn(&Terminal) -> Option<usize>) -> Result<Vec<RunSummary>, Error> {
     let prefix = key.prefix();
     let mut scoped = Vec::new();
     for (position, entry) in Dir::read_from(root).map_err(|_| Error::Unavailable)?.enumerate() {
@@ -184,10 +206,10 @@ fn list_exact(root: &File, key: &Key, columns: &[String]) -> Result<Vec<RunSumma
         if execution.get_version_num() != 4 || execution.to_string() != id {
             return Err(Error::Invalid);
         }
-        let record = read_record(root, execution, key)?;
-        if !record.matches_series(columns) { return Err(Error::WrongScope); }
+        let record = read_bounded(root, execution, key, scalar)?;
+        let row_count = count(&record).ok_or(Error::WrongScope)?;
         scoped.push(RunSummary { execution, completed_at_ms: record.completed_at_ms,
-            row_count: record.integer_rows.len() });
+            row_count });
     }
     scoped.sort_unstable_by_key(|item| std::cmp::Reverse((item.completed_at_ms, item.execution)));
     scoped.truncate(MAX_VISIBLE_RUNS);
@@ -545,4 +567,196 @@ fn typed_table_run_reopens_v3_without_executing_or_crossing_sources() {
     assert!(scope(5).list(&root,&plan,|| true).unwrap().is_empty());
     assert!(scope(5).read(&root,id,&plan,|| true).is_none());
     assert!(scope(4).read(&root,id,&plan,|| false).is_none());
+}
+
+use datazen_driver_api::retained_report::{ReportScalar, ScalarReportProjection, ScalarReportTable};
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScalarPayload {
+    columns: Vec<String>,
+    rows: Vec<Vec<StoredScalar>>,
+}
+
+// Store the IEEE representation, not a JSON decimal (preserves -0.0 and
+// subnormal values independently of the JSON parser's rounding mode).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+enum StoredScalar { Null, Integer(i64), RealBits(u64), Text(String) }
+
+fn valid_names(columns: &[String]) -> bool {
+    (2..=8).contains(&columns.len()) && columns.iter().enumerate().all(|(i,c)|
+        !c.is_empty() && c.len() <= 255 && !c.contains('\0') &&
+        !columns[..i].iter().any(|old| old.eq_ignore_ascii_case(c)))
+}
+
+impl ScalarPayload {
+    fn valid(&self) -> bool {
+        if !valid_names(&self.columns) || self.rows.len() > 256 { return false; }
+        let mut budget = 65536 - self.columns.iter().map(String::len).sum::<usize>();
+        let mut last = None;
+        for row in &self.rows {
+            if row.len() != self.columns.len() { return false; }
+            let Some(StoredScalar::Integer(key)) = row.first() else { return false; };
+            if last.is_some_and(|k| k >= *key) { return false; }
+            last = Some(*key);
+            for cell in row {
+                let size = match cell {
+                    StoredScalar::Null => 1,
+                    StoredScalar::Integer(_) => 8,
+                    StoredScalar::RealBits(b) if f64::from_bits(*b).is_finite() => 8,
+                    StoredScalar::Text(s) if s.len() <= 4096 => s.len(),
+                    _ => return false,
+                };
+                let Some(left) = budget.checked_sub(size) else { return false; };
+                budget = left;
+            }
+        }
+        true
+    }
+}
+
+pub(crate) struct ScalarTableHistory { key: Key, columns: Vec<String>, limit: u16 }
+
+impl ScalarTableHistory {
+    pub(crate) fn from_verified(widget_birth: [u8;32], workflow_revision: [u8;32],
+        connection_store_revision: [u8;32], source_digest: [u8;32], plan: &ScalarReportProjection) -> Option<Self> {
+        use sha2::{Digest, Sha256};
+        if !(1..=256).contains(&plan.limit) || plan.table.is_empty() || plan.table.len() > 255 ||
+            plan.table.contains('\0') || !(1..=7).contains(&plan.additional.len()) ||
+            plan.primary_key.len() > 255 || plan.additional.iter().any(|s| s.len() > 255) { return None; }
+        let columns: Vec<_> = std::iter::once(&plan.primary_key).chain(&plan.additional).cloned().collect();
+        if !valid_names(&columns) { return None; }
+        let mut hash = Sha256::new();
+        hash.update(b"datazen-workflow-scalar-terminal-plan-v4");
+        hash.update(source_digest);
+        hash.update(plan.limit.to_be_bytes());
+        for name in std::iter::once(&plan.table).chain(&columns) {
+            hash.update((name.len() as u32).to_be_bytes());
+            hash.update(name.as_bytes());
+        }
+        Some(Self { key: Key { widget_birth, workflow_revision, connection_store_revision,
+            sqlite_main_identity_digest: hash.finalize().into() }, columns, limit: plan.limit })
+    }
+
+    pub(crate) fn publish(&self, root: &File, execution: Uuid, table: ScalarReportTable,
+        current: impl Fn() -> bool) -> Option<()> {
+        if !current() || execution.get_version_num() != 4 || table.columns != self.columns ||
+            table.rows.len() > usize::from(self.limit) { return None; }
+        let mut rows = Vec::with_capacity(table.rows.len());
+        for row in table.rows {
+            if row.len() != self.columns.len() { return None; }
+            rows.push(row.into_iter().map(|cell| match cell {
+                ReportScalar::Null => StoredScalar::Null,
+                ReportScalar::Integer(n) => StoredScalar::Integer(n),
+                ReportScalar::Real(n) => StoredScalar::RealBits(n.to_bits()),
+                ReportScalar::Text(s) => StoredScalar::Text(s),
+            }).collect());
+        }
+        let scalar = ScalarPayload { columns: table.columns, rows };
+        let completed_at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .ok()?.as_millis().try_into().ok()?;
+        let terminal = Terminal { version: 4, key: self.key.clone(), execution, completed_at_ms,
+            integer_rows: vec![], series: vec![], scalar: Some(scalar) };
+        publish_checked(root, terminal, &current).ok()?;
+        current().then_some(())
+    }
+
+    fn matches(&self, record: &Terminal) -> bool {
+        record.version == 4 && record.scalar.as_ref().is_some_and(|s|
+            s.columns == self.columns && s.rows.len() <= usize::from(self.limit))
+    }
+
+    pub(crate) fn list(&self, root: &File, current: impl Fn() -> bool) -> Option<Vec<RunSummary>> {
+        if !current() { return None; }
+        let runs = list_matching(root, &self.key, true, |r| {
+            self.matches(r).then_some(r.scalar.as_ref()?.rows.len())
+        }).ok()?;
+        current().then_some(runs)
+    }
+
+    pub(crate) fn read(&self, root: &File, execution: Uuid, current: impl Fn() -> bool) -> Option<ScalarReportTable> {
+        if !current() || execution.get_version_num() != 4 { return None; }
+        let record = read_bounded(root, execution, &self.key, true).ok()?;
+        if !self.matches(&record) { return None; }
+        let data = record.scalar?;
+        let rows = data.rows.into_iter().map(|row| row.into_iter().map(|cell| match cell {
+            StoredScalar::Null => ReportScalar::Null,
+            StoredScalar::Integer(n) => ReportScalar::Integer(n),
+            StoredScalar::RealBits(b) => ReportScalar::Real(f64::from_bits(b)),
+            StoredScalar::Text(s) => ReportScalar::Text(s),
+        }).collect()).collect();
+        current().then_some(ScalarReportTable { columns: data.columns, rows })
+    }
+}
+
+#[cfg(test)]
+mod scalar_tests {
+    use super::*;
+
+    fn scope(birth: u8, limit: u16) -> ScalarTableHistory {
+        ScalarTableHistory::from_verified([birth;32], [2;32], [3;32], [4;32], &ScalarReportProjection {
+            table: "sales".into(), primary_key: "id".into(), additional: vec!["value".into()], limit
+        }).unwrap()
+    }
+    fn table(values: impl IntoIterator<Item=ReportScalar>) -> ScalarReportTable {
+        ScalarReportTable { columns: vec!["id".into(), "value".into()],
+            rows: values.into_iter().enumerate().map(|(i,v)| vec![ReportScalar::Integer(i as i64),v]).collect() }
+    }
+
+    #[test]
+    fn reopen_offline_preserves_scalar_types_bits_and_exact_owner() {
+        use ReportScalar::*;
+        let d = tempfile::tempdir().unwrap();
+        let root = File::open(d.path()).unwrap();
+        let s = scope(1,256);
+        let values = || [Null,Integer(i64::MIN),Integer(i64::MAX),Real(-0.0),Real(f64::from_bits(1)),
+            Text("文字\0\n".into()),Text("".into())];
+        let id = Uuid::new_v4();
+        s.publish(&root, id, table(values()), || true).unwrap();
+        let empty = Uuid::new_v4();
+        s.publish(&root,empty,table([]),|| true).unwrap();
+        drop(root);
+        let root = File::open(d.path()).unwrap();
+        assert_eq!(s.list(&root, || true).unwrap().len(),2);
+        assert!(s.publish(&root,id,table([]),|| true).is_none());
+        let result = s.read(&root,id,||true).unwrap();
+        assert_eq!(result.columns, table([]).columns);
+        assert_eq!(result.rows,table(values()).rows);
+        assert!(matches!(&result.rows[3][1], Real(n) if n.to_bits()==(-0.0_f64).to_bits()));
+        assert!(s.read(&root,empty,||true).unwrap().rows.is_empty());
+        assert!(scope(9,256).read(&root,id,||true).is_none());
+        assert!(scope(1,12).list(&root,||true).unwrap().is_empty());
+        let calls = std::cell::Cell::new(0);
+        assert!(s.publish(&root,Uuid::new_v4(),table([]),||{
+            calls.set(calls.get()+1); calls.get()<3
+        }).is_none());
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(),2);
+    }
+    #[test]
+    fn malformed_shape_budget_and_nonfinite_are_refused_on_both_boundaries() {
+        use ReportScalar::*;
+        let d = tempfile::tempdir().unwrap();
+        let root = File::open(d.path()).unwrap();
+        let s = scope(1,256);
+        for input in [table([Real(f64::INFINITY)]), table([Text("x".repeat(4097))]),
+            table((0..16).map(|_| Text("x".repeat(4096)))), table((0..257).map(|_| Null)),
+            ScalarReportTable { columns: table([]).columns, rows: vec![vec![Null,Null]] }] {
+            assert!(s.publish(&root,Uuid::new_v4(),input,||true).is_none());
+        }
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(),0);
+        let id=Uuid::new_v4();
+        s.publish(&root,id,table([Integer(42)]),||true).unwrap();
+        let path=d.path().join(event_name(&s.key,id));
+        let good:serde_json::Value=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for bad in [serde_json::json!([[{"Integer":0},{"RealBits":f64::NAN.to_bits()}]]),
+            serde_json::json!([[{"Integer":0},{"Text":"x".repeat(4097)}]]),
+            serde_json::json!([[{"Integer":0},{"Blob":"a"}]]), serde_json::json!([[{"Integer":0}]]),
+            serde_json::Value::Array((0..16).map(|i|serde_json::json!([{"Integer":i},{"Text":"x".repeat(4096)}])).collect())] {
+            let mut doc=good.clone();
+            doc["scalar"]["rows"]=bad;
+            std::fs::write(&path,serde_json::to_vec(&doc).unwrap()).unwrap();
+            assert!(s.read(&root,id,||true).is_none());
+            assert!(s.list(&root,||true).is_none());
+        }
+    }
 }
