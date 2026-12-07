@@ -199,6 +199,9 @@ driverGateway（**过渡域**，snake_case 名保留——它们是现存 IPC �
 - **异步接受语义（§3 规则 3，web-server-host §9.3）**：两条 execute 路由回 `202` + 稳定
   `executionId`（`ExecutionReceipt`：`executionId` / `streamId` / `state`）。已接受 ≠ SQL 成功
   ——终态经 `getExecution` 或事件流（§6.6）取。
+- `query` 可在 `call.input` 中传 `readOnly: true`，让服务端以只读 SQL 守卫校验该次执行。
+  服务端同时执行连接自身的只读约束，并在调用驱动前移除该字段。运行时发布的结果通过 §6.5 的
+  artifact 端点读取，受组织和产物所有者校验。
 - **会话内执行闸序**（`setSessionContext` 同款，§6.4）：令牌在场 → 可见性（越组织/未知会话
   `404` 合并）→ 体解析 → `handle.dbSessionId` 与路由 `{id}` 一致性（`400`）→ DTO 校验 → 用例。
   体 handle 原样传递、不以目录条目改写——epoch 核对归用例层。

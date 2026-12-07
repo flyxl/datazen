@@ -3272,6 +3272,14 @@ pub trait DesktopAdapter {
 
     /// The connection list from the desktop use case.
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String>;
+
+    /// Hosts requiring async I/O deliver the inventory through `poll_jobs`.
+    fn begin_connection_list(&mut self) -> bool {
+        false
+    }
+
+    /// Release the current workspace attachment when the shared UI disconnects.
+    fn release_workspace_session(&mut self) {}
     /// One page of a table from the desktop use case.
     fn read_table_page(
         &mut self,
@@ -4875,6 +4883,7 @@ pub enum NativeQueryBlockReason {
 /// matches it against the live one before writing any state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterDelivery {
+    ConnectionsListed(Result<Vec<ConnectionProfile>, String>),
     TableReadPreview {
         epoch: u64,
         result: Result<NativeAppliedTablePlan, String>,

@@ -29,7 +29,7 @@
 //!   system clock exactly like the cache's due-at stamps
 //!   (`UNIX_EPOCH` millis, `i64`).
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use rune::time::{SystemTime, UNIX_EPOCH};
 
 use crate::relation_metadata::identity::{
     relation_identity_key, EditorRelationKind, QualifiedRelationId,
