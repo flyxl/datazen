@@ -440,17 +440,21 @@ fn view_row<S: 'static>(
         on_action,
         NamedViewAction::StartRename(id.clone()),
     ));
-    line = line.child(
+    let delete_key = format!("named-view-delete-{}", view.id);
+    let delete = press(on_action, NamedViewAction::Delete(id));
+    line = line.child(crate::ui::dialog::focused_enter(
         row()
             .role("button")
-            .key(format!("named-view-delete-{}", view.id))
+            .key(&delete_key)
             .focusable(true)
             .label(t("filter.view.delete"))
             .help(t("filter.view.delete"))
             .child(icon(&ICON_TRASH, 12.0).color(k.c.danger.fg))
             .child(el().key(format!("named-view-delete-marker-{index}")).a11y_hidden())
-            .on_press_tx(press(on_action, NamedViewAction::Delete(id.clone()))),
-    );
+            .on_press_tx(delete.clone()),
+        delete_key,
+        delete,
+    ));
     row()
         .key(row_key)
         .w_full()

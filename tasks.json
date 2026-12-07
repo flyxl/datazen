@@ -57,14 +57,31 @@
   },
   "lightStatusCounts": {
     "partial": 27,
-    "unverified": 59,
+    "unverified": 57,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 46
+    "passed": 48
   },
   "scopedEvidence": {
+    "macos-r48-r49-saved-view-confirmations-light-20261207": {
+      "exactTasks": [
+        "R48",
+        "R49"
+      ],
+      "sourceBaseCommit": "bacdb2c205c905bf525a9b675980496ec2a4c89a",
+      "nativeBinarySHA256": "e2e5ca5978104c25e9bdcf52efec9053dff7f98b42fad04299861ee9c3bf30d8",
+      "comparisonArchiveSHA256": "1725f5e6bdeffcdd02968d6cb12734fd6c377cf90751f02453af858449607eeb",
+      "environment": "macOS arm64，正式 Rune 宿主、隔离 SQLite。与实际 React Saved Views 确认框对照英文浅色 960×640、700×560 截图。",
+      "verification": "正式入口 3/3。共用警告确认框居中，图标和按钮顺序与 React 对齐，窄窗无遮挡。覆盖仅替换当前对象同名项；删除仅移除选中项。Cancel 和 Escape 均不写入并回焦原按钮，Tab 和 Enter 能确认；确认后覆盖回焦保留项的重命名按钮，删除回焦另存为。目标在确认期间被移除时提示错误、回焦重试且不改写持久化内容。",
+      "testLogSHA256": {
+        "overwrite": "2e40cb4fa66518cc15f26272b1b41c29c0506f2f0a8058864c32a65f6fc947e0",
+        "delete": "3bd606ec22a1c10f20d6143b154fe93d1ad59dc69c2392b5b7b992d47f2af7f6",
+        "savedViewsRegression": "0d9527b2ae1b640421c9aea2a9a5d17ef9abfe0d300de33104034f3dc3d59bfa",
+        "reactReference": "93bea48fffe9706f21fb0d3ba19eec933c938f73672ac6e6f40899cf08e6314e"
+      }
+    },
     "linux-4388051-settings-ai-session-context-chooser": {
       "exactTask": "SET.ai",
       "publicHostCommit": "438805100f0508c29adcd41e795631a9345f00f5",
@@ -15029,7 +15046,7 @@
       "area": "database",
       "kind": "app-dialog",
       "title": "Overwrite named view",
-      "entry": "Named View toolbar > Save As existing name",
+      "entry": "Saved Views > Rename to an existing name",
       "acceptance": [
         "从实际父入口打开，核对锚点/位置、区域与控件的顺序、按钮分组及窄窗行为。",
         "测试对应的准备/正常/错误或权限状态；键盘、提交或退出、Cancel 无副作用及焦点恢复。"
@@ -15038,24 +15055,20 @@
         "components/filter/NamedViewMenu.tsx:211"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Confirmation is a dialog; named-view menu/panel itself excluded",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "saved-view-confirmations-light",
-          "scope": "从正式 Saved Views 入口对照 React，复用现有确认框，验收浅色宽窗与窄窗的覆盖、取消和键盘回焦。"
-        }
-      }
+      "evidence": [
+        "macos-r48-r49-saved-view-confirmations-light-20261207"
+      ],
+      "notes": "复用共用警告确认框。重命名遇到同名项时确认覆盖，另存为保留同名校验。",
+      "workStatus": "已完成"
     },
     {
       "id": "R49",
       "area": "database",
       "kind": "app-dialog",
       "title": "Delete named view",
-      "entry": "Named View toolbar > Delete saved view",
+      "entry": "Saved Views > Delete saved view",
       "acceptance": [
         "从实际父入口打开，核对锚点/位置、区域与控件的顺序、按钮分组及窄窗行为。",
         "测试对应的准备/正常/错误或权限状态；键盘、提交或退出、Cancel 无副作用及焦点恢复。"
@@ -15064,17 +15077,13 @@
         "components/filter/NamedViewMenu.tsx:272"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted confirmation",
-      "workStatus": "处理中",
-      "workstream": {
-        "claim": {
-          "owner": "saved-view-confirmations-light",
-          "scope": "从正式 Saved Views 入口对照 React，复用现有确认框，验收浅色宽窗与窄窗的删除、取消和键盘回焦。"
-        }
-      }
+      "evidence": [
+        "macos-r48-r49-saved-view-confirmations-light-20261207"
+      ],
+      "notes": "复用共用警告确认框。仅移除当前对象的选中保存视图，确认后回焦另存为。",
+      "workStatus": "已完成"
     },
     {
       "id": "R50",
