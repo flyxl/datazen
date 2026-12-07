@@ -231,6 +231,7 @@ pub struct ModelProfileForm<'a, S: 'static> {
     pub(super) key: &'a str,
     pub(super) variant: FormVariant,
     pub(super) slots: ModelProfileFormSlots<S>,
+    pub(super) catalog_connection_labels: bool,
 }
 
 impl<'a, S: 'static> ModelProfileForm<'a, S> {
@@ -239,6 +240,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         Self {
             key: "ai-profile-form",
             variant: FormVariant::Dialog,
+            catalog_connection_labels: false,
             slots,
         }
     }
@@ -352,7 +354,9 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         let validate_ok = (self.slots.validate_ok)(s);
 
         // React's four validate labels, in order.
-        let validate_label = if validating {
+        let validate_label = if self.catalog_connection_labels {
+            t(if validating { "settings.ai.nativeCatalogTesting" } else if validate_ok { "settings.ai.nativeCatalogReachable" } else { "settings.ai.nativeCatalogTest" })
+        } else if validating {
             t("settings.ai.validating")
         } else if validate_ok {
             t("settings.ai.validated")

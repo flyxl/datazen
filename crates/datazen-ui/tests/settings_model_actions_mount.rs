@@ -29,7 +29,9 @@ impl DesktopAdapter for Host {
 }
 fn click(rt:&mut Runtime<AppState>, key:&str) {
     let (x,y)=rt.find(key).unwrap_or_else(||panic!("missing {key}"));
-    rt.pointer_down(x,y);rt.frame(0.02);rt.pointer_up(x,y);rt.frame(0.02);
+    rt.pointer_move(x,y);rt.frame(0.02);
+    rt.pointer_down(x,y);rt.pointer_up(x,y);
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
 }
 fn key(rt:&mut Runtime<AppState>, key:Key) {
     rt.key(KeyEvent { key,mods:Mods::default() });rt.frame(0.02);
@@ -44,7 +46,7 @@ fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_fo
     let mut rt=Runtime::new(state,datazen_ui::view,(1440.,900.),Env{system_dark:false,scale:1.});
     rt.poll=Some(datazen_ui::app_poll);rt.frame(0.);rt.frame(0.05);
     click(&mut rt,"add-ai-model-button");
-    click(&mut rt,"ai-provider-select");
+    click(&mut rt,"ai-provider-select-trigger");
     click(&mut rt,"option6"); // Canonical API provider order: Ollama.
     // Ollama React preset pre-fills a literal six-letter placeholder. Explicitly clear it.
     click(&mut rt,"ai-profile-form-api-key");key(&mut rt,Key::End);
@@ -55,12 +57,13 @@ fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_fo
     assert!(p.borrow_mut().delivery.take().unwrap().send(Reply::Models(vec!["fixture:local".into()])).is_ok());
     rt.frame(0.1);rt.frame(0.1);
     assert!(rt.find("ai-profile-validate-check").is_none());
-    click(&mut rt,"ai-profile-form-model-select");click(&mut rt,"option0");
+    click(&mut rt,"ai-profile-form-model-select-trigger");click(&mut rt,"option0");
     click(&mut rt,VALIDATE);
     assert_eq!(p.borrow().actions, ["fetch","validate:fixture:local"]);
     assert!(p.borrow_mut().delivery.take().unwrap().send(Reply::CatalogReachable).is_ok());
     rt.frame(0.1);rt.frame(0.1);
     assert!(rt.find("ai-profile-validate-check").is_some());
+    assert!(rt.elements().into_iter().any(|el| matches!(el.text.as_deref(), Some("Model catalog reachable" | "模型目录可访问"))));
 
     click(&mut rt,FETCH);
     let old=p.borrow_mut().delivery.take().unwrap();
@@ -72,7 +75,7 @@ fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_fo
     key(&mut rt,Key::Escape);rt.frame(0.1);
     assert!(dismissed.send(Reply::Models(vec!["stale".into()])).is_err());
     click(&mut rt,"add-ai-model-button");
-    assert!(rt.find("ai-profile-form-model-select").is_none());
+    assert!(rt.find("ai-profile-form-model-select-trigger").is_none());
     assert!(rt.find("ai-profile-validate-check").is_none());
     assert_eq!(p.borrow().actions, ["fetch","validate:fixture:local","fetch","fetch"]);
 }

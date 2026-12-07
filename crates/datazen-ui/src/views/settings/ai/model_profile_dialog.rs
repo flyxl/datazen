@@ -157,11 +157,17 @@ impl<S: 'static> Copy for ModelProfileDialogSlots<S> {}
 /// `<ModelProfileDialog open onClose profile onSave />`).
 pub struct ModelProfileDialog<S: ModelProfileDialogHost + 'static> {
     slots: ModelProfileDialogSlots<S>,
+    catalog_connection_labels: bool,
 }
 
 impl<S: ModelProfileDialogHost + 'static> ModelProfileDialog<S> {
     pub fn new(slots: ModelProfileDialogSlots<S>) -> Self {
-        Self { slots }
+        Self { slots, catalog_connection_labels: false }
+    }
+
+    pub(crate) fn catalog_connection_labels(mut self) -> Self {
+        self.catalog_connection_labels = true;
+        self
     }
 
     /// One appearance of the dialog. While closed nothing is pushed (a
@@ -194,7 +200,8 @@ impl<S: ModelProfileDialogHost + 'static> ModelProfileDialog<S> {
 
         // The default variant is the dialog one (React's ModelProfileForm
         // defaults `variant: 'dialog'`).
-        let form = ModelProfileForm::new(form_slots);
+        let mut form = ModelProfileForm::new(form_slots);
+        form.catalog_connection_labels = self.catalog_connection_labels;
         let mut scratch = Vec::new();
         let body = form.build(s, dark, &mut scratch);
 
