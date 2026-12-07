@@ -655,3 +655,74 @@ async fn retained_table_receipt_preserves_shape_and_i64_and_detects_replacement(
     assert!(!receipt.reader.still_current());
     driver.disconnect(handle).await.unwrap();
 }
+
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+#[tokio::test]
+async fn retained_scalar_exact_values_budgets_and_replacement() {
+    use datazen_driver_api::retained_report::{ReportScalar::*, ScalarReportProjection};
+    let (scratch, _, driver, handle, pool, opens) = fixture().await;
+    let path = scratch.0.join("retained.sqlite");
+    let writer = SqlitePoolOptions::new().max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
+    for sql in [
+        "CREATE TABLE metric(id INTEGER PRIMARY KEY, a, b, c)",
+        "INSERT INTO metric VALUES(2,-9223372036854775808,NULL,''),(1,9223372036854775807,'表'||char(0)||'x',-0.25)",
+        "CREATE TABLE empty(id INTEGER PRIMARY KEY, a)",
+        "CREATE TABLE bad(id INTEGER PRIMARY KEY, blob_value, invalid_utf8, nonfinite, long_text)",
+        "INSERT INTO bad VALUES(1,x'00',cast(x'80' as text),1e999,printf('%.*c',4097,'x'))",
+        "CREATE TABLE bulk(id INTEGER PRIMARY KEY,a)",
+        "WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<16) INSERT INTO bulk SELECT n,printf('%.*c',4096,'x') FROM ids",
+    ] { sqlx::query(sql).execute(&writer).await.unwrap(); }
+    writer.close().await;
+    drop(pool.acquire().await.unwrap());
+    wait_idle(&pool).await;
+    let source = driver.retain_report_source(&handle,"main").await.unwrap();
+    let plan = |table:&str, names:&[&str], limit| ScalarReportProjection {
+        table:table.into(), primary_key:"id".into(),
+        additional:names.iter().map(|s| (*s).to_owned()).collect(), limit,
+    };
+    let mut accepted = None;
+    for (table, names, limit, ok) in [
+        ("metric",vec!["c","a","b"],2,true),
+        ("empty",vec!["a"],1,true),
+        ("bulk",vec!["a"],15,true),
+        ("bulk",vec!["a"],16,false),
+        ("bad",vec!["blob_value"],1,false),
+        ("bad",vec!["invalid_utf8"],1,false),
+        ("bad",vec!["nonfinite"],1,false),
+        ("bad",vec!["long_text"],1,false),
+        ("metric",vec!["a"],257,false),
+        ("metric",vec!["missing"],2,false),
+    ] {
+        wait_idle(&pool).await;
+        let reader = source.open(&handle).await.unwrap();
+        let result = reader.read_scalar_table(&handle,&plan(table,&names,limit)).await;
+        assert_eq!(result.is_ok(),ok,"{table} {names:?} {limit}");
+        if let Ok(receipt) = result {
+            match table {
+                "metric" => {
+                    assert_eq!(receipt.table.columns,["id","c","a","b"]);
+                    assert_eq!(receipt.table.rows,[
+                        vec![Integer(1),Real(-0.25),Integer(i64::MAX),Text("表\0x".into())],
+                        vec![Integer(2),Text("".into()),Integer(i64::MIN),Null],
+                    ]);
+                    accepted = Some(receipt.reader);
+                }
+                "empty" => {
+                    assert_eq!(receipt.table.columns,["id","a"]);
+                    assert!(receipt.table.rows.is_empty());
+                }
+                "bulk" => assert_eq!(receipt.table.rows.len(),15),
+                _ => unreachable!(),
+            }
+        }
+    }
+    let accepted = accepted.unwrap();
+    assert!(accepted.still_current());
+    let reader = source.open(&handle).await.unwrap();
+    std::fs::rename(&path,scratch.0.join("parked.sqlite")).unwrap();
+    assert!(!accepted.still_current());
+    assert!(reader.read_scalar_table(&handle,&plan("metric",&["a"],2)).await.is_err());
+    assert_eq!(opens.load(Ordering::Relaxed),1);
+    driver.disconnect(handle).await.unwrap();
+}

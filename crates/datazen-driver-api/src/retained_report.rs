@@ -40,6 +40,33 @@ pub struct IntegerReportTable {
     pub rows: Vec<Vec<Option<i64>>>,
 }
 
+/// Exact scalar projection of ordinary columns after an ascending integer key.
+pub struct ScalarReportProjection {
+    pub table: String,
+    pub primary_key: String,
+    pub additional: Vec<String>,
+    pub limit: u16,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ReportScalar {
+    Null,
+    Integer(i64),
+    Real(f64),
+    Text(String),
+}
+
+/// Columns are key first, followed by additional columns in requested order.
+pub struct ScalarReportTable {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<ReportScalar>>,
+}
+
+pub struct RetainedScalarTableReceipt {
+    pub table: ScalarReportTable,
+    pub reader: Box<dyn RetainedReportRead>,
+}
+
 /// The very reader that performed the projection, retained for terminal
 /// identity revalidation; not a fresh proof obtained after the read.
 pub struct RetainedTableReceipt {
@@ -67,6 +94,14 @@ pub trait RetainedReportRead: Send + Sync {
     /// Consume an unexpired reader at terminal delivery. Implementations must
     /// transfer its observation, never recapture a possibly replaced source.
     fn into_display(self: Box<Self>) -> Option<Box<dyn RetainedReportDisplay>> { None }
+
+    /// Exact scalar storage classes, never coerced to strings or numbers.
+    /// At most 8 columns and 256 rows; 4096 UTF-8 bytes per text cell and
+    /// 65536 bytes total (column names, then text bytes, 1/null, 8/number).
+    async fn read_scalar_table(self: Box<Self>, _handle: &ConnectionHandle, _plan: &ScalarReportProjection)
+        -> Result<RetainedScalarTableReceipt, DriverError> {
+        Err(DriverError::NotSupported("Retained scalar table reports are unavailable.".into()))
+    }
 
     /// Optional bounded table mode: never silently run a different query.
     async fn read_integer_table(self: Box<Self>, _handle: &ConnectionHandle, _plan: &IntegerReportProjection)
