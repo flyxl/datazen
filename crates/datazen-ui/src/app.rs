@@ -114,6 +114,22 @@ pub fn run_with_adapter(adapter: Box<dyn DesktopAdapter>) {
 /// installs its own process capabilities — a system tray, say — between the
 /// construction and `run`, over the handle the app hands out.
 pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
+    native_app(adapter, None)
+}
+
+/// Opt in at the composition root. The ordinary and demo app paths do
+/// not register a provider or expose an entry.
+pub fn app_with_adapter_and_query_tool(
+    adapter: Box<dyn DesktopAdapter>,
+    provider: Box<dyn crate::query_tool::NativeQueryTool>,
+) -> App<AppState> {
+    native_app(adapter, Some(provider))
+}
+
+fn native_app(
+    adapter: Box<dyn DesktopAdapter>,
+    provider: Option<Box<dyn crate::query_tool::NativeQueryTool>>,
+) -> App<AppState> {
     let app = App::new(AppSpec {
         on_key: Some(app_key),
         poll: Some(app_poll),
@@ -130,7 +146,8 @@ pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     let opener = app.handle();
     app.init(move || {
-        let state = crate::bootstrap::start_shared_app_state(Some(adapter));
+        let mut state = crate::bootstrap::start_shared_app_state(Some(adapter));
+        state.query_tool.provider = provider;
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         let state = {
             let mut state = state;
@@ -210,6 +227,13 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if query_selected(state) {
+        if state.query_tool_mounted() {
+            if matches!(ev.key, Key::Escape) {
+                state.hide_query_tool(true);
+                return true;
+            }
+            return false;
+        }
         if sql_editor::goto_line::holds_focus(state, tx) {
             return true;
         }
@@ -548,6 +572,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // mount tracking has to see the workspace being left, so the
     // unmount cancel fires on the transition.
     dirty = state.sync_ai_chat_panel(tx) || dirty;
+    dirty |= state.sync_query_tool_target();
+    dirty |= state.poll_query_tool_metadata(tx);
     // T012: the write-proposal host's expiry tick runs on every section —
     // the dialog is mounted at the app root, not inside a section.
     dirty = state.sync_ai_write_proposals() || dirty;
@@ -626,6 +652,7 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
     let handled = state.active == Section::Workspace
         && !state.database_row_er_foreground()
         && query_selected(state)
+        && !state.query_tool_mounted()
         && !state.native_query_favorite_active()
         && state.query_snippet_menu_owner().is_none()
         && crate::sql_editor::on_ime(&mut state.sql, ev);

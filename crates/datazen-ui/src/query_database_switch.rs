@@ -94,6 +94,7 @@ impl AppState {
     ) {
         target.database = database;
         self.query_database_targets.insert(tab, target);
+        self.sync_query_tool_target();
         self.sql.clear_catalog_completion();
     }
 

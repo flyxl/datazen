@@ -1947,6 +1947,18 @@ pub struct QueryDatabaseContext {
     pub choices: Vec<String>,
 }
 
+pub mod native_query_tool_metadata;
+
+/// Current live editor target reported by the desktop adapter, with no
+/// credentials, driver handle, or inferred schema.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeQueryToolTarget {
+    pub live_generation: u32,
+    pub current: NativeQueryDatabase,
+    pub engine: String,
+    pub connection_read_only: bool,
+}
+
 /// Safe connection test outcomes. Raw driver errors may include credentials
 /// or connection strings, so they never travel in a form delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3674,6 +3686,21 @@ pub trait DesktopAdapter {
         &self,
     ) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {
         Err(NativeMcpClientInventoryError::UnsupportedHost)
+    }
+
+    /// Safe active SQL connection metadata for an optional native query tool.
+    /// An unwired adapter or session with no known database returns None.
+    fn native_query_tool_target(&self) -> Option<NativeQueryToolTarget> {
+        None
+    }
+
+    /// Queue a qualified read. No IO runs on the frame thread; the receiver
+    /// is polled without blocking. Unwired backends simply return None.
+    fn begin_native_query_tool_read(
+        &mut self,
+        _request: native_query_tool_metadata::ReadRequest,
+    ) -> Option<native_query_tool_metadata::ReadReceiver> {
+        None
     }
 
     /// Read-only build capabilities; adapters without a catalog return none.

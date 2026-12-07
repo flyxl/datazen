@@ -1738,6 +1738,7 @@ impl AppState {
                         self.query_plan = None;
                         self.cancel_query_editor_input();
                         self.rebind_scoped_table_tabs(&id, generation, &catalog);
+                        self.query_tool_reset_session();
                         self.desktop_catalog = Some(catalog.clone());
                         self.desktop_connection = Some(id.clone());
                         self.navigator_value_search_session_generation = Some(session_generation);
@@ -2164,6 +2165,7 @@ impl AppState {
             return self.close_database_er_tab(id);
         }
         let previous = self.tabs.selected().map(|tab| tab.id);
+        let was_query = self.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query);
         if !self.tabs.close(id) {
             return false;
         }
@@ -2178,6 +2180,9 @@ impl AppState {
         self.table_field_filter.drop_tab(id);
         self.discard_query_editor_tab(id);
         self.query_database_targets.remove(&id);
+        if was_query {
+            self.query_tool_destroyed_tab(id);
+        }
         self.desktop.retire_native_query_transaction(id);
         if self
             .query_plan

@@ -475,28 +475,30 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .min_w(0.0)
         .min_h(QUERY_EDITOR_HEIGHT_MIN as f32)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
-        .child(crate::sql_editor::panel_with_completion_scope(
-            &state.sql,
-            theme.text,
-            theme.text_secondary,
-            dark,
-            state.catalog_completion_current(),
-            state.query_editor_viewport(),
-            state.desktop.supports_native_query_regex(),
-            state.editor_font_size(),
-            state.editor_font_family(),
-            state.sql_syntax_theme(),
-            {
-                #[cfg(datazen_native_query_soft_wrap)]
+        .child(state.query_tool_view(theme, dark).unwrap_or_else(|| {
+            crate::sql_editor::panel_with_completion_scope(
+                &state.sql,
+                theme.text,
+                theme.text_secondary,
+                dark,
+                state.catalog_completion_current(),
+                state.query_editor_viewport(),
+                state.desktop.supports_native_query_regex(),
+                state.editor_font_size(),
+                state.editor_font_family(),
+                state.sql_syntax_theme(),
                 {
-                    state.native_editor_soft_wrap_policy() == Some(true)
-                }
-                #[cfg(not(datazen_native_query_soft_wrap))]
-                {
-                    false
-                }
-            },
-        ));
+                    #[cfg(datazen_native_query_soft_wrap)]
+                    {
+                        state.native_editor_soft_wrap_policy() == Some(true)
+                    }
+                    #[cfg(not(datazen_native_query_soft_wrap))]
+                    {
+                        false
+                    }
+                },
+            )
+        }));
     let editor = if uses_chart_result && explicit_split {
         editor
             .h(editor_h.min(query_result_layout::chart_editor_max().unwrap_or(editor_h)))
@@ -890,6 +892,15 @@ fn query_toolbar(
         bar = bar.child(
             toolbar_button("sql-cancel", t("common.cancel"), theme)
                 .on_press(|s: &mut AppState| s.cancel_query()),
+        );
+    }
+    if let Some((scope, label)) = state.query_tool_entry() {
+        bar = bar.child(
+            toolbar_button("query-tool-toggle", &label, theme)
+                .role("button")
+                .label(label)
+                .focusable(true)
+                .on_press(move |state: &mut AppState| state.toggle_query_tool(&scope)),
         );
     }
     bar = bar

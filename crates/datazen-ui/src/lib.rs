@@ -112,6 +112,7 @@ mod query_history_clear_state;
 pub fn native_format_shortcut_is_recognized(chord: &str) -> bool {
     native_query_format::parse_format_chord(chord).is_some()
 }
+pub mod query_tool;
 mod native_edit_preview;
 mod native_query_close;
 pub mod query_run_request_store;
@@ -166,7 +167,7 @@ pub use types::{Section, TableView, Tool};
 // kept apart from the light port/contract surface like the React barrel.
 #[cfg(not(target_arch = "wasm32"))]
 pub use app::run_with_adapter;
-pub use app::{app_with_adapter, run};
+pub use app::{app_with_adapter, app_with_adapter_and_query_tool, run};
 pub use bootstrap::start_shared_app_state;
 pub mod bootstrap;
 pub mod commands;
