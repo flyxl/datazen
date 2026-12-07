@@ -58,3 +58,28 @@ impl FileDashboardStore {
         Ok(())
     }
 }
+
+
+/// Only the existing generated hidden recipe participates. This is a
+/// persistent presentation projection, not an execution or history grant.
+pub(super) fn is_idle_table_recipe(row: &WidgetRecord, record: &WorkflowDefinitionRecord) -> bool {
+    use datazen::dashboard::application::create::hidden_sql_workflow;
+    use datazen::workflow::domain::repository::{decode_definition, encode_definition};
+
+    if record.visibility != WorkflowVisibility::DashboardHidden
+        || row.title != record.name
+        || uuid::Uuid::parse_str(&row.id).is_err()
+        || !record.id.strip_prefix("dash-wf-").is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+        || record.definition_yaml.len() > 4 * 1024 * 1024
+    { return false; }
+    let Ok(definition) = decode_definition(&record.definition_yaml) else { return false; };
+    let Some(connection) = definition.connection.as_deref().filter(|id| !id.trim().is_empty()) else { return false; };
+    let Some(database) = definition.database.as_deref().filter(|name| !name.trim().is_empty()) else { return false; };
+    let [WorkflowStep::Query { sql, .. }] = definition.steps.as_slice() else { return false; };
+    if sql.trim().is_empty() { return false; }
+    let mut expected = hidden_sql_workflow(&record.id, &record.name, connection, sql);
+    expected.database = Some(database.to_owned());
+    // Preserve exact authored/generated semantics: unknown YAML fields and
+    // added actions must not be treated as this narrow report shape.
+    encode_definition(&expected).is_ok_and(|yaml| yaml == record.definition_yaml)
+}

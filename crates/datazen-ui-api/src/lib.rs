@@ -2257,6 +2257,8 @@ pub enum NativeDashboardWidgetSource {
     SavedWorkflowTable,
     RetainedQueryChart,
     PendingQueryReport,
+    /// A saved SQL recipe in Table mode with no attached or executed result.
+    IdleSqlTable,
     LegacyDefaultChart { native_id: u64 },
     MissingWorkflow,
     UnsupportedWidget,
