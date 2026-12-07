@@ -634,6 +634,7 @@ impl AppState {
         {
             self.clear_dashboard_report_draft();
             self.dashboard_report_open = true;
+            self.open_stock_sql_drawer();
         }
     }
 
@@ -647,6 +648,7 @@ impl AppState {
     pub(crate) fn save_native_dashboard_report(&mut self) {
         if self.active != Section::Dashboards
             || !self.dashboard_report_open
+            || self.stock_sql_prepare_failed || self.dashboard_sql_add.is_some()
             || !matches!(self.desktop.native_dashboard_board(), Ok(Some(_)))
             || !self.desktop.native_dashboard_report_session_open()
         {
@@ -662,6 +664,10 @@ impl AppState {
     }
 
     fn clear_dashboard_report_draft(&mut self) {
+        self.stock_sql_prepare_failed = false;
+        if let Some(draft) = self.dashboard_sql_add.take() {
+            self.desktop.release_native_dashboard_sql_add(&draft.owner.lease);
+        }
         self.widget_error = None;
         self.widget_title = TextEdit::new(String::new());
         self.widget_query = TextEdit::new(String::new());

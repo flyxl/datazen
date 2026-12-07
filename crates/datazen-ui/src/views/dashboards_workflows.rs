@@ -59,7 +59,11 @@ pub fn dashboards_page(
     } else {
         state.host_widgets()
     };
-    if !native || state.dashboard_report_open {
+    let typed = state.dashboard_sql_add.is_some();
+    if typed {
+        super::dashboard::native_stock_create::overlay(state, dark, body_overlays);
+    }
+    if !native || state.dashboard_report_open && !typed && !state.stock_sql_prepare_failed {
         let active_session = !native || state.desktop.native_dashboard_report_session_open();
         page = page.child(widget_form(state, k, dark, native, active_session));
         if !active_session {
@@ -69,7 +73,10 @@ pub fn dashboards_page(
                 .font(k.ty.text_xsmall).color(k.c.text_muted).wrap());
         }
     }
-    if let Some(error) = state.widget_error.as_ref().filter(|_| !native || state.dashboard_report_open) {
+    if state.stock_sql_prepare_failed {
+        page = page.child(Button::new(t("common.cancel")).on_press(|s: &mut AppState| s.cancel_native_dashboard_report()).build(k));
+    }
+    if let Some(error) = state.widget_error.as_ref().filter(|_| !typed && (!native || state.dashboard_report_open)) {
         page = page.child(
             text(error.clone())
                 .key("widget-form-error")
