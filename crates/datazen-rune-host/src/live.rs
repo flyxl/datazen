@@ -689,6 +689,9 @@ struct LiveSession {
     driver: Option<Arc<dyn DatabaseDriver>>,
     handle: Option<ConnectionHandle>,
     database: Option<String>,
+    /// The configured database passed the live catalog check, or the catalog
+    /// offered exactly one namespace; a multi-database fallback is not a choice.
+    dashboard_save_database_verified: bool,
     sqlite_backup_identity: Option<String>,
     query_databases: Option<datazen_ui_api::QueryDatabaseContext>,
     table_targets: LiveTableTargets,
@@ -724,6 +727,18 @@ fn csv_opened_identity(
         .clone()
         .map(Some)
         .ok_or_else(|| bound_structure::STALE.into())
+}
+
+fn dashboard_save_namespace_is_verified(
+    configured: Option<&str>,
+    active: Option<&str>,
+    catalog: &[String],
+) -> bool {
+    let Some(active) = active.filter(|name| !name.trim().is_empty()) else {
+        return false;
+    };
+    (configured == Some(active) && catalog.iter().any(|name| name == active))
+        || matches!(catalog, [only] if only == active)
 }
 
 /// Snapshot the SQL session at host dispatch. Include the driver handle
@@ -3116,6 +3131,7 @@ impl LiveAdapter {
                     .map_err(|error| error.to_string())?,
             ),
             database: source_config.database.clone(),
+            dashboard_save_database_verified: false,
             sqlite_backup_identity: None,
             query_databases: None,
             table_targets: Default::default(),
@@ -3444,6 +3460,7 @@ async fn open_connection_config(
                 driver: Some(driver),
                 handle: Some(handle),
                 database: Some(format!("db{db}")),
+                dashboard_save_database_verified: false,
                 sqlite_backup_identity: None,
                 query_databases: None,
                 table_targets: Default::default(),
@@ -3536,6 +3553,8 @@ async fn open_connection_config(
         .filter(|name| databases.contains(name))
         .cloned()
         .or_else(|| databases.first().cloned());
+    let dashboard_save_database_verified =
+        dashboard_save_namespace_is_verified(config.database.as_deref(), database.as_deref(), &databases);
     let sqlite_backup_identity = if config.database_type == "sqlite" {
         driver
             .physical_database_identity(&handle, "main")
@@ -3575,6 +3594,7 @@ async fn open_connection_config(
             driver: Some(driver),
             handle: Some(handle),
             database,
+            dashboard_save_database_verified,
             sqlite_backup_identity,
             query_databases,
             table_targets,
@@ -9430,35 +9450,35 @@ impl DesktopAdapter for LiveAdapter {
         if title.trim().is_empty() {
             return Err("a widget needs a title".into());
         }
-        // The widget's hidden workflow carries its query's connection: the
-        // live session names it. Without an open session there is nothing
-        // honest to bind.
-        let connection = {
-            let session = self.session.lock().expect("the live session lock");
-            if !session.is_open() {
-                return Err(
-                    "connect a database first — a widget carries its query's connection".into(),
-                );
-            }
-            session.connection.clone().unwrap_or_default()
-        };
+        // A native report has no database input. Only persist a source
+        // namespace established independently when this SQL lease opened.
+        // Keep that same lease locked through this synchronous local store
+        // operation, so reconnect cannot install a successor before save.
+        let session = self.session.lock().map_err(|_| "The SQL connection is unavailable.")?;
+        let owner = QueuedSqlAdmission::snapshot(&session)
+            .filter(|owner| !owner.connection.trim().is_empty())
+            .ok_or("connect a database first — a widget carries its query's connection")?;
+        let database = session.database.as_ref()
+            .filter(|db| session.dashboard_save_database_verified && !db.trim().is_empty())
+            .cloned();
         let host = crate::dashboards::HostWidgets::new(
             Arc::clone(&self.workflows),
             Arc::clone(&self.dashboard_store),
-        );
+        ).with_report_database(database);
         // The widget use case decides everything: the hidden workflow, the
         // layout, the refresh policy; the two files land through it.
         let result = futures_executor::block_on(create_widget_from_sql(
             &crate::dashboards::host_scope(),
             &host,
             crate::dashboards::DEFAULT_DASHBOARD_ID,
-            &connection,
+            &owner.connection,
             query,
             Some(title.trim().to_owned()),
             crate::dashboards::form_view_mode(),
             None,
         ))
         .map_err(|error| error.to_string())?;
+        drop(session);
         Ok(crate::dashboards::widget_ui_id(&result.widget.id))
     }
 
@@ -14785,6 +14805,17 @@ steps:
     }
 
     #[test]
+    fn dashboard_save_does_not_bind_an_unselected_catalog_fallback() {
+        let catalog = ["sales".to_owned(), "inventory".to_owned()];
+        assert!(!dashboard_save_namespace_is_verified(None, Some("sales"), &catalog));
+        assert!(!dashboard_save_namespace_is_verified(Some("deleted"), Some("sales"), &catalog));
+        assert!(!dashboard_save_namespace_is_verified(Some("invented"), Some("invented"), &catalog));
+        assert!(!dashboard_save_namespace_is_verified(None, None, &[]));
+        assert!(dashboard_save_namespace_is_verified(Some("inventory"), Some("inventory"), &catalog));
+        assert!(dashboard_save_namespace_is_verified(None, Some("sales"), &catalog[..1]));
+    }
+
+    #[test]
     fn a_widget_survives_a_restart_and_its_bars_read_the_live_database() {
         let dir = temp_dir("widget-persist");
         let database = dir.join("live.db");
@@ -14857,6 +14888,16 @@ steps:
         poll_open(&mut adapter).expect("the session opens again");
         let widgets = adapter.dashboard_widgets().unwrap();
         assert_eq!(widgets.len(), 1, "the widget survived the restart");
+        let scope = crate::dashboards::host_scope();
+        let board = dashboard_rules::get_dashboard(
+            &scope, adapter.dashboard_store.as_ref(), crate::dashboards::DEFAULT_DASHBOARD_ID,
+        ).unwrap();
+        let saved = futures_executor::block_on(adapter.workflows.get(
+            &scope, &board.widgets[0].workflow_id,
+        )).unwrap();
+        assert_eq!(saved.connection.as_deref(), Some("live"));
+        assert_eq!(saved.database.as_deref(), Some("main"),
+            "the actual singleton SQLite catalog namespace survives restart");
         assert_eq!(widgets[0].title, "First four");
         assert!(adapter.begin_job(AdapterJob::WidgetBars {
             generation: 2,

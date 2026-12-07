@@ -1149,11 +1149,17 @@ impl DashboardRepository for FileDashboardStore {
 pub(crate) struct HostWidgets {
     registry: Arc<WorkflowRegistry>,
     store: Arc<FileDashboardStore>,
+    report_database: Option<String>,
 }
 
 impl HostWidgets {
     pub fn new(registry: Arc<WorkflowRegistry>, store: Arc<FileDashboardStore>) -> Self {
-        Self { registry, store }
+        Self { registry, store, report_database: None }
+    }
+
+    pub(crate) fn with_report_database(mut self, database: Option<String>) -> Self {
+        self.report_database = database;
+        self
     }
 }
 
@@ -1206,6 +1212,11 @@ impl WidgetCreationHost for HostWidgets {
         scope: &OrganizationScope,
         workflow: &WorkflowDefinition,
     ) -> Result<(), String> {
+        if let Some(database) = &self.report_database {
+            let mut workflow = workflow.clone();
+            workflow.database = Some(database.clone());
+            return self.registry.save(scope, &workflow).await;
+        }
         self.registry.save(scope, workflow).await
     }
 }
