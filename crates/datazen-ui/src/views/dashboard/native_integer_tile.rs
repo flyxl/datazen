@@ -1,6 +1,6 @@
 //! Explicit stock table actions. The only automatic follow-up is a read of
 //! a published or explicitly selected history result, never a Run.
-use datazen_ui_api::{native_dashboard_integer_table::{Action, IntegerTable, Outcome, Target},
+use datazen_ui_api::{native_dashboard_integer_table::{Action, DisplayLease, IntegerTable, Outcome, Target},
     NativeDashboardWidgetIdentity as Widget, NativeDashboardWidgetSource as Source,
     dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable as Table}};
 use rune::{col, row, text, El, Tx};
@@ -11,10 +11,11 @@ use super::{chart_widget_tile::{ChartWidgetVm,TileViewMode},run_history_drawer::
 #[derive(Default)]
 pub(super) struct IntegerState {
     pub(super) drawer: RunHistoryDrawerState,
+    lease: Option<DisplayLease>,
     owner: Option<Target>, pending: Option<Action>, latest: Option<Table>, detail: Option<Table>, failed: bool,
 }
 impl IntegerState {
-    pub(super) fn reset(&mut self) { *self = Self::default(); }
+    pub(super) fn reset(&mut self) { let epoch=self.drawer.index_epoch.saturating_add(1); *self = Self::default(); self.drawer.index_epoch=epoch; }
 }
 fn target(board:&str,w:&Widget)->Target { Target{ board:board.into(),widget:w.id.clone(),workflow:w.workflow_id.clone() } }
 fn vm(w:&Widget)->ChartWidgetVm { ChartWidgetVm {id:w.id.clone(),title:w.title.clone(),view_mode:TileViewMode::Table,chart_config:None,enabled:true} }
@@ -30,12 +31,12 @@ impl AppState {
         if self.active!=Section::Dashboards || self.dashboard_report_open
             || !self.desktop.supports_native_dashboard_integer_table(target) { return None }
         let boards=self.desktop.list_native_dashboard_boards().ok()?;
-        if self.native_dashboard_selection.board.as_deref().or_else(||boards.first().map(|b|b.id.as_str()))!=Some(&target.board){return None}
+        if boards.iter().filter(|b|b.id==target.board).count()!=1 || self.native_dashboard_selection.board.as_deref().or_else(||boards.first().map(|b|b.id.as_str()))!=Some(&target.board){return None}
         let board=self.desktop.read_native_dashboard(&target.board).ok()??;
         if board.board.id!=target.board {return None}
         let mut rows=board.widgets.into_iter().filter(|w|w.id==target.widget);
         let w=rows.next()?;
-        (rows.next().is_none() && w.source==Source::IdleSqlTable && w.workflow_id==target.workflow).then_some(w)
+        (rows.next().is_none() && w.captured_run_id.is_none() && w.source==Source::IdleSqlTable && w.workflow_id==target.workflow).then_some(w)
     }
     fn integer_begin(&mut self,target:&Target,action:Action) {
         let Some(w)=self.integer_owner(target) else {return};
@@ -44,7 +45,7 @@ impl AppState {
         if ui.pending.is_some(){return}
         if ui.owner.as_ref()!=Some(target){ui.reset();ui.owner=Some(target.clone())}
         ui.failed=false;
-        if action==Action::Run {ui.latest=None}
+        ui.latest=None;ui.detail=None;ui.lease=None;
         if !self.desktop.begin_native_dashboard_integer_table(target,action.clone()){ui.failed=true;return}
         if action==Action::History {ui.detail=None;ui.drawer.begin_resync(&target.board,&vm(&w))}
         ui.pending=Some(action);
@@ -53,9 +54,9 @@ impl AppState {
         if self.integer_owner(target).is_none(){return}
         let ui=&mut self.native_dashboard_selection.integer;
         if ui.owner.as_ref()!=Some(target)||ui.pending.is_some()|| !ui.drawer.open ||
-            !ui.drawer.index.iter().any(|e|e.id==id){return}
+            !ui.drawer.index.iter().any(|e|e.id==id) || !ui.lease.as_ref().is_some_and(|l|self.desktop.native_dashboard_integer_table_display_current(target,l)){return}
         if select && !ui.drawer.select(&id){return}
-        ui.detail=None;
+        ui.detail=None;ui.lease=None;
         let action=Action::Detail(id);
         if self.desktop.begin_native_dashboard_integer_table(target,action.clone()){ui.pending=Some(action)}
         else {ui.drawer.deliver_run_error(t("dashboard.nativeCatalogError").into(),ui.drawer.run_epoch);}
@@ -65,15 +66,21 @@ impl AppState {
         let Some(owner)=self.native_dashboard_selection.integer.owner.clone() else {return false};
         if self.integer_owner(&owner).is_none(){self.native_dashboard_selection.integer.reset();return true}
         let ui=&mut self.native_dashboard_selection.integer;
-        let Some((target,action,outcome))=answer else {
+        let Some((target,action,mut outcome))=answer else {
+            if ui.lease.as_ref().is_some_and(|l|!self.desktop.native_dashboard_integer_table_display_current(&owner,l)){ui.reset();ui.owner=Some(owner);ui.failed=true;return true}
             if ui.pending.is_some(){tx.wake_after(std::time::Duration::from_millis(40));}
             return false
         };
         if target!=owner || ui.pending.as_ref()!=Some(&action){return false}
         ui.pending=None;
+        if outcome!=Outcome::Unavailable {
+            ui.lease=self.desktop.native_dashboard_integer_table_display_lease(&owner)
+                .filter(|l|self.desktop.native_dashboard_integer_table_display_current(&owner,l));
+            if ui.lease.is_none(){outcome=Outcome::Unavailable}
+        }
         match (action,outcome) {
             (Action::Run,Outcome::Published(id))=>{
-                let read=Action::Detail(id);
+                ui.lease=None;let read=Action::Detail(id);
                 if self.desktop.begin_native_dashboard_integer_table(&owner,read.clone()){ui.pending=Some(read)}
                 else {ui.failed=true}
             }
@@ -116,7 +123,9 @@ pub(super) fn body(state:&AppState,board:&str,w:&Widget,k:&Kit)->El {
         body=body.child(bar);
         if current {
             if ui.failed {return body.child(text(t("dashboard.nativeCatalogError")).color(k.c.danger.fg))}
-            if let Some(data)=&ui.latest {return body.child(super::native_selected::captured_table(data,k))}
+            if let Some(data)=&ui.latest {
+                if !ui.lease.as_ref().is_some_and(|l|state.desktop.native_dashboard_integer_table_display_current(&target,l)){return body.child(text(t("dashboard.legacyReportSourceChanged")).color(k.c.danger.fg))}
+                return body.child(super::native_selected::captured_table(data,k))}
         }
     }
     body.child(text(t("dashboard.nativeWorkflowNotRun")).key("dashboard-stock-table-not-run").color(k.c.text_muted))
@@ -127,7 +136,14 @@ pub(super) fn overlay(state:&AppState,board:&str,widgets:&[Widget],dark:bool,lay
     let Some(w)=widgets.iter().find(|w|w.source==Source::IdleSqlTable && target(board,w)==*owner) else{return};
     let widget=vm(w);
     let key=owner.clone();let pick=key.clone();let epoch=ui.drawer.index_epoch;
-    let mut drawer=RunHistoryDrawer::new(&ui.drawer,&widget)
+    let proof=ui.lease.as_ref().is_some_and(|l|state.desktop.native_dashboard_integer_table_display_current(owner,l));
+    let muted;
+    let drawer_state=if proof {&ui.drawer} else {
+        let mut hidden=RunHistoryDrawerState::default();hidden.begin_resync(board,&widget);
+        if ui.pending.is_none(){hidden.deliver_index_error(t("dashboard.legacyReportUnavailable").into(),hidden.index_epoch);}
+        muted=hidden;&muted
+    };
+    let mut drawer=RunHistoryDrawer::new(drawer_state,&widget)
         .on_close(move |s:&mut AppState|{
             let ui=&mut s.native_dashboard_selection.integer;
             if ui.owner.as_ref()==Some(&key)&&ui.drawer.index_epoch==epoch{ui.reset()}
@@ -135,7 +151,7 @@ pub(super) fn overlay(state:&AppState,board:&str,widgets:&[Widget],dark:bool,lay
             if s.native_dashboard_selection.integer.drawer.index_epoch==epoch{s.integer_detail(&pick,id,true)}
         });
     let render;
-    if let Some(data)=ui.detail.as_ref(){
+    if let Some(data)=ui.detail.as_ref().filter(|_|proof){
         render=|k:&Kit|super::native_selected::captured_table(data,k);
         drawer=drawer.typed_table(&render);
     }
