@@ -11,6 +11,9 @@ use datazen_driver_api::schema_objects::{quote_ident, sql_string, ObjectKind};
 pub struct MysqlSchemaObjectSql;
 
 impl SchemaObjectSql for MysqlSchemaObjectSql {
+    fn view_definition_sql(&self, request: &ObjectDdlRequest<'_>) -> Option<String> {
+        self.view_metadata_sql(request.name, request.schema)
+    }
     fn supports_cross_database_objects(&self) -> bool {
         true
     }

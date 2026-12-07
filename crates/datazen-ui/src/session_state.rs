@@ -309,7 +309,7 @@ impl AppState {
     }
 
     pub fn set_table_view(&mut self, view: TableView) {
-        if self.selected_bound_table().is_some() && !view.supported_by_bound_table() {
+        if self.selected_bound_table().is_some() && !view.supported_by_bound_table(self.selected_bound_view()) {
             return;
         }
         if self.table_view != view {

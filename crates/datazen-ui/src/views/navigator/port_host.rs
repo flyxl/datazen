@@ -328,9 +328,13 @@ pub(super) fn relation_paths<'a>(catalog: &'a datazen_ui_api::Catalog, table: &'
 }
 
 fn open_relation(state: &mut AppState, database: String, schema: &str, table: String) {
-    let ambiguous = state.desktop_catalog.as_ref().is_some_and(|catalog|
-        relation_paths(catalog, &table).nth(1).is_some());
-    if !ambiguous {
+    let scoped = state.desktop_catalog.as_ref().is_some_and(|catalog| {
+        relation_paths(catalog, &table).nth(1).is_some()
+            || catalog.databases.iter().filter(|node| node.name == database)
+                .flat_map(|node| &node.schemas).filter(|node| node.name == schema)
+                .any(|node| node.views.contains(&table))
+    });
+    if !scoped {
         state.open_table_tab(&table);
         return;
     }

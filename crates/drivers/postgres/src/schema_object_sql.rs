@@ -11,6 +11,15 @@ use datazen_driver_api::schema_objects::{sql_string, ObjectKind};
 pub struct PostgresSchemaObjectSql;
 
 impl SchemaObjectSql for PostgresSchemaObjectSql {
+    fn view_definition_sql(&self, request: &ObjectDdlRequest<'_>) -> Option<String> {
+        Some(format!(
+            "SELECT CASE c.relkind WHEN 'm' THEN 'CREATE MATERIALIZED VIEW ' ELSE 'CREATE OR REPLACE VIEW ' END \
+             || quote_ident(n.nspname) || '.' || quote_ident(c.relname) || ' AS' || chr(10) || pg_get_viewdef(c.oid, true) AS ddl \
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+             WHERE c.relkind IN ('v', 'm') AND c.relname = {} AND n.nspname = {}",
+            sql_string(request.name), sql_string(request.schema.unwrap_or("public")),
+        ))
+    }
     fn supports_cross_database_objects(&self) -> bool {
         true
     }

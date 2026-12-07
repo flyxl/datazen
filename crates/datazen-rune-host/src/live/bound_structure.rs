@@ -63,12 +63,23 @@ pub(super) async fn read(
             target.schema.as_deref(),
         )
         .await
-        .map_err(|error| error.to_string())?;
-    if schema.columns.is_empty() {
-        return Err("The selected relation did not return a schema.".into());
-    }
-    let result =
-        structure_with_ddl(driver, handle, &bound.table, target.clone(), schema, kind).await;
+        .map_err(|error| error.to_string())
+        .and_then(|schema| {
+            if schema.columns.is_empty() {
+                Err("The selected relation did not return a schema.".into())
+            } else {
+                Ok(schema)
+            }
+        });
+    let result = match schema {
+        Ok(schema) => structure_with_ddl(driver, handle, &bound.table, target.clone(), schema, kind).await,
+        Err(error) if kind == "view" => TableStructure {
+            ddl: read_relation_ddl(driver.as_ref(), &handle, &bound.table, &target, kind).await,
+            column_error: Some(error),
+            ..Default::default()
+        },
+        Err(error) => return Err(error),
+    };
     let guard = current.lock().map_err(|_| STALE)?;
     if resolve(bound, &guard).as_ref() != Some(&target) {
         return Err(STALE.into());

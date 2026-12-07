@@ -10,14 +10,26 @@ pub struct NativeStructureTarget {
 
 impl NativeStructureTarget {
     pub fn is_present_in(&self, catalog: &crate::Catalog) -> bool {
+        self.view_kind(catalog).is_some()
+    }
+
+    pub fn is_view_in(&self, catalog: &crate::Catalog) -> bool {
+        self.view_kind(catalog) == Some(true)
+    }
+
+    fn view_kind(&self, catalog: &crate::Catalog) -> Option<bool> {
         let mut matches = catalog
             .databases
             .iter()
             .filter(|node| node.name == self.database)
             .flat_map(|node| &node.schemas)
             .filter(|node| node.name == self.schema)
-            .flat_map(|node| node.tables.iter().chain(&node.views))
-            .filter(|name| **name == self.table);
-        matches.next().is_some() && matches.next().is_none()
+            .flat_map(|node| {
+                node.tables.iter().map(|name| (name, false))
+                    .chain(node.views.iter().map(|name| (name, true)))
+            })
+            .filter(|(name, _)| **name == self.table);
+        let (_, is_view) = matches.next()?;
+        matches.next().is_none().then_some(is_view)
     }
 }

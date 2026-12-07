@@ -1324,6 +1324,11 @@ impl AppState {
         self.bound_table_tabs.get(&self.tabs.selected()?.id)
     }
 
+    pub(crate) fn selected_bound_view(&self) -> bool {
+        self.selected_bound_table().zip(self.desktop_catalog.as_ref())
+            .is_some_and(|(target, catalog)| target.is_view_in(catalog))
+    }
+
     pub(crate) fn selected_bound_value_filter(
         &self,
     ) -> Option<&datazen_ui_api::native_navigator_objects::ValuePredicate> {
@@ -1393,6 +1398,7 @@ impl AppState {
             generation,
             target: target.clone(),
         }) {
+            self.bound_structure = Some((generation, target, Some(Err(crate::i18n::t("common.loadTableStructureFailed").into()))));
             return false;
         }
         self.bound_structure = Some((generation, target, None));
@@ -1482,6 +1488,7 @@ impl AppState {
             primary_keys: Vec::new(),
             indexes: self.structure_indexes(table).unwrap_or_default(),
             foreign_keys: self.structure_foreign_keys(table).unwrap_or_default(),
+            ..Default::default()
         };
         self.structures.insert(
             table.to_owned(),
@@ -2137,7 +2144,9 @@ impl AppState {
         self.connected_fk_actions = None;
         self.bound_structure = None;
         self.bound_table = None;
-        if self.selected_bound_table().is_some() && !self.table_view.supported_by_bound_table() {
+        if self.selected_bound_table().is_some()
+            && !self.table_view.supported_by_bound_table(self.selected_bound_view())
+        {
             self.table_view = crate::types::TableView::Data;
         }
         // The live grid belongs to the displaced tab, even if its table has

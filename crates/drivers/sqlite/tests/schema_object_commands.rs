@@ -291,6 +291,16 @@ async fn test_tester_view_ddl_preserves_query_body_when_as_is_multiline() {
         .unwrap();
         assert_eq!(ddl.data["ddl"], expected, "unexpected DDL for {name}");
     }
+    let full_ddl = execute_schema_object_command(
+        &driver,
+        "sqlite",
+        &handle,
+        "get_object_ddl",
+        json!({ "kind": "view", "name": "active_rows", "database": "main", "fullDefinition": true }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(full_ddl.data["ddl"], "CREATE VIEW active_rows AS\nSELECT id\nFROM source_rows");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

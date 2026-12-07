@@ -58,6 +58,11 @@ pub trait SchemaObjectSql: Send + Sync {
     /// DDL for that object kind.
     fn object_ddl_sql(&self, request: &ObjectDdlRequest<'_>) -> Option<String>;
 
+    /// View definition for inspection, including the CREATE statement where available.
+    fn view_definition_sql(&self, request: &ObjectDdlRequest<'_>) -> Option<String> {
+        self.object_ddl_sql(request)
+    }
+
     /// Privilege listing SQL. `None` when the dialect has no privileges.
     fn list_privileges_sql(&self) -> Option<String>;
 

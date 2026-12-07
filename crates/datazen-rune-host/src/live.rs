@@ -4282,28 +4282,7 @@ async fn structure_with_ddl(
     schema: datazen_driver_api::TableSchema,
     kind: &str,
 ) -> TableStructure {
-    // The DDL: the driver's own command renders the object's definition.
-    let ddl = driver
-        .execute_command(
-            &handle,
-            "get_object_ddl",
-            serde_json::json!({
-                "kind": kind,
-                "name": table,
-                "database": target.database,
-                "schema": target.schema,
-            }),
-        )
-        .await
-        .ok()
-        .and_then(|result| {
-            result
-                .data
-                .get("ddl")
-                .and_then(|ddl| ddl.as_str())
-                .map(str::to_owned)
-        })
-        .unwrap_or_default();
+    let ddl = read_relation_ddl(driver.as_ref(), &handle, table, &target, kind).await;
     TableStructure {
         ddl,
         columns: schema
@@ -4315,6 +4294,13 @@ async fn structure_with_ddl(
                 nullable: column.nullable,
             })
             .collect(),
+        column_details: schema.columns.iter().map(|column| datazen_ui_api::StructureColumnDetail {
+            name: column.name.clone(),
+            default_value: column.default_value.clone(),
+            comment: column.comment.clone(),
+            auto_increment: column.is_auto_increment,
+        }).collect(),
+        column_error: None,
         primary_keys: schema.effective_primary_keys(),
         indexes: schema
             .indexes
@@ -4325,12 +4311,32 @@ async fn structure_with_ddl(
                 unique: index.is_unique,
             })
             .collect(),
+        primary_index_names: schema.indexes.iter().filter(|index| index.is_primary)
+            .map(|index| index.name.clone()).collect(),
         foreign_keys: schema
             .foreign_keys
             .iter()
             .map(foreign_key_spec)
             .collect(),
     }
+}
+
+async fn read_relation_ddl(
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    table: &str,
+    target: &live_table_targets::TableTarget,
+    kind: &str,
+) -> String {
+    let mut input = serde_json::json!({
+        "kind": kind, "name": table, "database": target.database, "schema": target.schema,
+    });
+    if kind == "view" {
+        input["fullDefinition"] = serde_json::Value::Bool(true);
+    }
+    driver.execute_command(handle, "get_object_ddl", input)
+        .await.ok().and_then(|result| result.data["ddl"].as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// One widget's chart bars (E2): the widget's hidden workflow carries its
