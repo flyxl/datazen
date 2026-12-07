@@ -14780,7 +14780,14 @@
       "light": "unverified",
       "dark": "after_light",
       "evidence": [],
-      "notes": "Different workflow from generic export of displayed results"
+      "notes": "Different workflow from generic export of displayed results",
+      "workStatus": "处理中",
+      "workstream": {
+        "claim": {
+          "owner": "navigator-table-export-light",
+          "scope": "从 Navigator 正式单表导出入口复用现有导出组件与 port。对照 React 浅色常规窗和窄窗，验收目标表隔离、取消不写文件、失败提示及键盘回焦。"
+        }
+      }
     },
     {
       "id": "R35",
