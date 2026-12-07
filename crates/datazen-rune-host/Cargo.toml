@@ -14,6 +14,7 @@ name = "datazen-native"
 path = "src/main.rs"
 
 [features]
+native-ai-context-durable = ["native-ai-context-portal"]
 native-ai-context-portal = ["dep:zbus", "dep:futures-util"]
 default = ["native-sql-formatter"]
 native-query-soft-wrap = ["datazen-ui/native-query-soft-wrap"]

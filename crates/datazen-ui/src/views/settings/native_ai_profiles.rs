@@ -332,6 +332,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         };
         row = row.child(rune::text(t(key)).key("settings-native-ai-open-context-status"));
     }
+    let durable = state.desktop.supports_ai_context_durable_directory();
     if state.desktop.supports_ai_context_session_directory() {
         let mut browse = rune_kit::Button::new(t("settings.ai.contextBrowse"));
         if !ui.context_picker_pending && ui.context_status != Some(ContextOpenStatus::Pending) {
@@ -368,24 +369,43 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         if let Some(path) = &ui.context_directory_draft {
             row = row.child(rune::text(path.as_str()).key("settings-native-ai-context-draft"));
             if !ui.context_picker_pending && ui.context_status != Some(ContextOpenStatus::Pending) {
-                row = row.child(rune_kit::Button::new(t("settings.ai.contextUseUntilClose"))
+                row = row.child(rune_kit::Button::new(t(if durable { "settings.ai.contextSaveDurable" } else { "settings.ai.contextUseUntilClose" }))
                     .on_press(move |s: &mut AppState| {
                         if !owns_model_settings(s) || s.native_ai_profiles.context_mount != Some(owner)
                             || s.native_ai_profiles.context_picker_pending
                             || s.native_ai_profiles.context_directory_draft.is_none() { return; }
-                        let approved = s.desktop.approve_ai_context_session_directory(owner);
+                        let approved = if durable {
+                            s.desktop.save_ai_context_durable_directory(owner)
+                        } else {
+                            s.desktop.approve_ai_context_session_directory(owner)
+                        };
                         let ui = &mut s.native_ai_profiles;
                         ui.context_directory_refused = !approved;
                         if approved { ui.context_directory_active = ui.context_directory_draft.take(); }
                     })
-                    .build(&kit).key("settings-native-ai-use-context-session"));
+                    .build(&kit).key(if durable { "settings-native-ai-save-context-durable" } else { "settings-native-ai-use-context-session" }));
+            }
+        }
+        if durable {
+            row = row.child(rune::text(t("settings.ai.contextDurableNote")).key("settings-native-ai-context-durable-note"));
+            if !ui.context_picker_pending && ui.context_status != Some(ContextOpenStatus::Pending) {
+                row = row.child(rune_kit::Button::new(t("settings.ai.contextForgetDurable"))
+                    .on_press(move |s: &mut AppState| {
+                        if !owns_model_settings(s) || s.native_ai_profiles.context_mount != Some(owner)
+                            || s.native_ai_profiles.context_picker_pending { return; }
+                        let forgotten = s.desktop.revoke_ai_context_durable_directory();
+                        let ui = &mut s.native_ai_profiles;
+                        ui.context_directory_refused = !forgotten;
+                        if forgotten { ui.context_directory_active = None; }
+                    })
+                    .build(&kit).key("settings-native-ai-forget-context-durable"));
             }
         }
         if let Some(active) = &ui.context_directory_active {
             row = row.child(rune::text(active.as_str()).key("settings-native-ai-context-active"));
         }
         if ui.context_directory_refused {
-            row = row.child(rune::text(t("settings.ai.contextRefused")).key("settings-native-ai-context-pick-refused"));
+            row = row.child(rune::text(t(if durable { "settings.ai.contextDurableRefused" } else { "settings.ai.contextRefused" })).key("settings-native-ai-context-pick-refused"));
         }
     }
     rune::col().w_full().gap(12.).child(row).child(body)

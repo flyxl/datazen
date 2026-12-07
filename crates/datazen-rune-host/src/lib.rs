@@ -5,6 +5,8 @@
 //! against the file repositories and the driver registry.
 
 mod ai_profiles;
+#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-durable")))]
+mod native_ai_context_approval;
 #[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
 mod native_ai_context_directory;
 #[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]

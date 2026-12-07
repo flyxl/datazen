@@ -9875,6 +9875,24 @@ impl DesktopAdapter for LiveAdapter {
         port.profile.is_current() && port.context_open.approve_directory(owner)
     }
 
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-durable"))]
+    fn supports_ai_context_durable_directory(&self) -> bool {
+        self.supports_ai_context_session_directory()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-durable"))]
+    fn save_ai_context_durable_directory(&mut self, generation: u64) -> bool {
+        let Some(port) = self.startup_diagnostics.as_mut() else { return false };
+        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
+        port.context_open.save_directory(&port.profile, owner)
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-durable"))]
+    fn revoke_ai_context_durable_directory(&mut self) -> bool {
+        let Some(port) = self.startup_diagnostics.as_mut() else { return false };
+        port.context_open.revoke_directory(&port.profile)
+    }
+
     #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
     fn supports_ai_context_open(&self) -> bool { self.startup_diagnostics.is_some() }
 

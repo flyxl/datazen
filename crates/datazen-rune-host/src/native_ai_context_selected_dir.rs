@@ -20,6 +20,11 @@ pub(crate) struct SelectedDirectory {
 }
 
 impl SelectedDirectory {
+    #[cfg(any(test, feature = "native-ai-context-durable"))]
+    pub(super) fn revalidate_with_path(&self) -> Option<(&Path, File)> {
+        Some((&self.path, self.revalidate()?))
+    }
+
     /// Invoke only after the current owner's successful Folder callback.
     pub(crate) fn capture(path: PathBuf) -> Option<Self> {
         let selected = open_exact(&path)?;
@@ -36,7 +41,7 @@ impl SelectedDirectory {
     }
 }
 
-fn open_exact(path: &Path) -> Option<File> {
+pub(super) fn open_exact(path: &Path) -> Option<File> {
     if ["/run", "/proc", "/sys", "/dev"].iter().any(|root| path.starts_with(root)) {
         return None;
     }

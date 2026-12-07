@@ -6,12 +6,15 @@ use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter
 use rune::{Env, Runtime};
 
 #[derive(Default)]
-struct Probe { draft: Option<(u64,std::path::PathBuf)>, active: Option<(u64,std::path::PathBuf)>, opened: Vec<Option<std::path::PathBuf>>, begun: Vec<u64>, retired: Vec<u64>, reply: Option<Status> }
+struct Probe { durable: bool, draft: Option<(u64,std::path::PathBuf)>, active: Option<(u64,std::path::PathBuf)>, opened: Vec<Option<std::path::PathBuf>>, begun: Vec<u64>, retired: Vec<u64>, reply: Option<Status> }
 struct Host(bool, Rc<RefCell<Probe>>);
 impl DesktopAdapter for Host {
     fn supports_native_ai_profiles(&self) -> bool { true }
     fn supports_ai_context_open(&self) -> bool { self.0 }
     fn supports_ai_context_session_directory(&self) -> bool { self.0 }
+    fn supports_ai_context_durable_directory(&self) -> bool { self.1.borrow().durable }
+    fn save_ai_context_durable_directory(&mut self, owner: u64) -> bool { self.approve_ai_context_session_directory(owner) }
+    fn revoke_ai_context_durable_directory(&mut self) -> bool { self.1.borrow_mut().active = None; true }
     fn stage_ai_context_session_directory(&mut self, id: u64, path: std::path::PathBuf) -> bool {
         self.1.borrow_mut().draft = Some((id,path)); true
     }
@@ -22,7 +25,7 @@ impl DesktopAdapter for Host {
     }
     fn begin_ai_context_open(&mut self, id: u64) -> Status {
         let mut p = self.1.borrow_mut();
-        let path = p.active.as_ref().filter(|(owner,_)| *owner == id).map(|(_,path)| path.clone());
+        let path = p.active.as_ref().filter(|(owner,_)| p.durable || *owner == id).map(|(_,path)| path.clone());
         p.opened.push(path); p.begun.push(id); Status::Pending
     }
     fn poll_ai_context_open(&mut self, id: u64) -> Status {
@@ -101,4 +104,32 @@ fn folder_result_is_a_draft_and_only_explicit_approval_changes_open_target() {
     rt.state.set_settings_section("ai"); rt.frame(0.05);
     click(&mut rt);
     assert_eq!(probe.borrow().opened.last(), Some(&None));
+}
+
+#[test]
+fn durable_folder_requires_explicit_save_and_forget() {
+    let (mut rt, probe) = mount(true);
+    probe.borrow_mut().durable = true;
+    rt.frame(0.05);
+    let a = std::path::PathBuf::from("/fixture/a");
+    let choose = |rt: &mut Runtime<AppState>, path| {
+        click_key(rt, "settings-native-ai-browse-context");
+        rt.resolve_file_dialog(path).unwrap();
+        rt.frame(0.05);
+    };
+    choose(&mut rt, Some(a.clone()));
+    assert!(probe.borrow().active.is_none());
+    click_key(&mut rt, "settings-native-ai-save-context-durable");
+    choose(&mut rt, Some(std::path::PathBuf::from("/fixture/b")));
+    choose(&mut rt, None);
+    rt.state.set_settings_section("general");
+    rt.frame(0.05);
+    rt.state.set_settings_section("ai");
+    rt.frame(0.05);
+    click(&mut rt);
+    assert_eq!(probe.borrow().opened.last(), Some(&Some(a)));
+    probe.borrow_mut().reply = Some(Status::Accepted);
+    rt.frame(0.1);
+    click_key(&mut rt, "settings-native-ai-forget-context-durable");
+    assert!(probe.borrow().active.is_none());
 }
