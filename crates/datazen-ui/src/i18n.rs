@@ -183,6 +183,8 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "dashboard.nativeChartConfigSaved" => Some(("图表配置已保存。", "Chart configuration saved.")),
         "dashboard.nativeChartConfigInvalid" => Some(("图表配置无效。请选择当前结果中的字段。", "Invalid chart configuration. Use fields from the current result.")),
         "dashboard.nativeChartConfigStale" => Some(("此图表已变化。请关闭后重新打开，再修改配置。", "This chart changed. Close it and reopen before editing the configuration.")),
+        "dashboard.previewSqlColumns" => Some(("检查可用列", "Check available columns")),
+        "dashboard.previewSqlColumnsUnavailable" => Some(("无法验证此 SQL 的列。", "Could not verify columns for this SQL.")),
         "dashboard.nativeChartConfigUnverified" => Some(("无法确认图表配置是否已保存。请重新打开图表检查后再试。", "Could not verify whether the chart configuration was saved. Reopen the chart and check before trying again.")),
         "dashboard.nativeAttachQuerySaveError" => Some(("未能保存查询图表。", "Could not save the query chart.")),
         "dashboard.nativeQueryRefreshDenied" => Some(("原查询的连接或权限已变化，无法刷新图表。", "The query connection or permission has changed. The chart could not be refreshed.")),
