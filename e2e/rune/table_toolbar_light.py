@@ -19,6 +19,7 @@ from scenarios import tap, visible
 
 OPEN = [CONNECT, tap(3.2, "tree-table-customer_view")]
 SAVED = "named-view-trigger"
+CONFIRM = "confirm-dialog-ok"
 
 
 class Model(BaseHTTPRequestHandler):
@@ -120,7 +121,7 @@ class ToolbarJourney(DatabaseViewJourney):
         reviewed = self.capture("saved-overwrite", rename, size="700x560", until=7.6)
         self.expect_rendered(reviewed, key="named-view-confirm")
         self.assertEqual(json.loads(self.records.read_text()), records)
-        self.replay([*rename, tap(7.65, "named-view-confirm-submit")], size="700x560", until=8.6)
+        self.replay([*rename, tap(7.65, CONFIRM)], size="700x560", until=8.6)
         records = json.loads(self.records.read_text())
         self.assertNotIn("lin", [item["id"] for item in records])
         self.assertEqual(next(item for item in records if item["id"] == "ada")["filters"][0]["value"], 2)
@@ -132,8 +133,100 @@ class ToolbarJourney(DatabaseViewJourney):
         cancelled = self.replay([*delete, key(6.3, "Escape")], size="700x560", until=7.15)
         self.assertEqual(json.loads(self.records.read_text()), records)
         self.assertFalse(visible(cancelled, key="named-view-confirm"))
-        self.replay([*delete, tap(6.3, "named-view-confirm-submit")], size="700x560", until=7.15)
+        self.replay([*delete, tap(6.3, CONFIRM)], size="700x560", until=7.15)
         self.assertNotIn("ada", [item["id"] for item in json.loads(self.records.read_text())])
+
+    def assert_dialog_focus(self, tree, target):
+        self.assertTrue(
+            any(node.get("key") == target and node.get("focused") and not node.get("exiting")
+                for node in tree["elements"]),
+            f"Expected keyboard focus on {target}",
+        )
+
+    def check_named_view_confirmation(self, *, overwrite):
+        source = self.record("Only Lin", identity="lin")
+        target = self.record("Only Ada", identity="ada", value=1)
+        other_scope = self.record("Only Ada", identity="other")
+        other_scope["scope"]["table"] = "customers"
+        opened = [*OPEN, tap(4.7, SAVED)]
+        if overwrite:
+            opener = "named-view-rename-lin"
+            actions = [*opened, tap(5.6, opener),
+                       *fill(6.25, "named-view-rename-input", "Only Ada"), key(6.95, "Enter")]
+            review_at = 7.55
+            confirm_focus = "named-view-rename-ada"
+            screenshot = "r48-overwrite"
+            message = "A view with this name already exists for this table"
+        else:
+            opener = "named-view-delete-ada"
+            actions = [*opened, tap(5.6, opener)]
+            review_at = 6.2
+            confirm_focus = "named-view-save-as"
+            screenshot = "r49-delete"
+            message = 'Delete the saved view "Only Ada"?'
+
+        def database_contents():
+            with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as database:
+                return tuple(database.iterdump())
+
+        for size in ("960x640", "700x560"):
+            with self.subTest(size=size):
+                self.records.write_text(json.dumps([source, target, other_scope]))
+                before = self.records.read_bytes()
+                db_before = database_contents()
+                review = self.capture(screenshot, actions, size=size, until=review_at)
+                self.expect_rendered(review, key="named-view-confirm")
+                self.expect_rendered(review, text=message, within="named-view-confirm")
+                self.assertFalse(visible(review, key="named-view-panel"))
+                self.assert_dialog_focus(review, "named-view-confirm-close")
+                left, top, width, height = self._settled_rect(review, "named-view-confirm")
+                window_width, window_height = map(int, size.split("x"))
+                self.assertAlmostEqual(left + width / 2, window_width / 2, delta=1)
+                self.assertAlmostEqual(top + height / 2, window_height / 2, delta=1)
+                self.assertAlmostEqual(width, 512, delta=1)
+                self.assertAlmostEqual(height, 170, delta=4)
+                cancel_rect = self._settled_rect(review, "confirm-dialog-cancel")
+                ok_rect = self._settled_rect(review, CONFIRM)
+                self.assertAlmostEqual(cancel_rect[1], ok_rect[1], delta=1)
+                self.assertLessEqual(cancel_rect[0] + cancel_rect[2], ok_rect[0])
+                self.assertEqual(self.records.read_bytes(), before)
+
+                for cancel in (key(review_at, "Escape"), tap(review_at, "confirm-dialog-cancel")):
+                    dismissed = self.replay([*actions, cancel], size=size, until=review_at + .85)
+                    self.assertFalse(visible(dismissed, key="named-view-confirm"))
+                    self.assert_dialog_focus(dismissed, opener)
+                    self.assertEqual(self.records.read_bytes(), before)
+
+                confirmed = self.replay([*actions, key(review_at, "Tab"),
+                                         key(review_at + .3, "Tab"), key(review_at + .6, "Enter")],
+                                        size=size, until=review_at + 1.65)
+                self.assertFalse(visible(confirmed, key="named-view-confirm"))
+                self.assert_dialog_focus(confirmed, confirm_focus)
+                records = {record["id"]: record for record in json.loads(self.records.read_text())}
+                self.assertEqual(set(records), {"ada", "other"} if overwrite else {"lin", "other"})
+                if overwrite:
+                    self.assertEqual(records["ada"]["name"], "Only Ada")
+                    self.assertEqual(records["ada"]["filters"], source["filters"])
+                self.assertEqual(records["other"]["scope"], other_scope["scope"])
+                self.assertEqual(records["other"]["filters"], other_scope["filters"])
+                self.assertEqual(database_contents(), db_before)
+
+        self.records.write_text(json.dumps([source, target, other_scope]))
+        after_external_change = json.dumps([source, other_scope])
+        marker = {"t": review_at, "type": "mark", "key": "named-view-confirm", "name": "stale-target"}
+        rejected = self.replay([*actions, marker, tap(review_at + .5, CONFIRM)],
+                               marker_callbacks={"stale-target": lambda: self.records.write_text(after_external_change)},
+                               size="700x560", until=review_at + 1.55)
+        self.expect_rendered(rejected, key="named-view-error", text="The selected relation is no longer current.")
+        self.assert_dialog_focus(rejected, "named-view-retry")
+        self.assertEqual(self.records.read_text(), after_external_change)
+        self.assertEqual(database_contents(), db_before)
+
+    def test_saved_view_overwrite_confirmation_and_focus(self):
+        self.check_named_view_confirmation(overwrite=True)
+
+    def test_saved_view_delete_confirmation_and_focus(self):
+        self.check_named_view_confirmation(overwrite=False)
 
     def test_saved_view_scope_is_shared_with_table_data_and_import_cancels_cleanly(self):
         different_relation = self.record("Only Table Lin", identity="table-only")

@@ -5,10 +5,7 @@ use crate::{
         NamedViewMenu, NamedViewVm, ViewFilter, ViewState,
     },
     i18n,
-    ui::{
-        dialog::{focused_enter, Dialog},
-        kit::kit,
-    },
+    ui::confirm_dialog::ConfirmDialog,
     AppState,
 };
 use datazen_ui_api::{
@@ -16,15 +13,13 @@ use datazen_ui_api::{
     ColumnSort, FilterCondition, FilterConnector, NamedView, SortCondition,
 };
 use rune::{Align, El, Side, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant};
 use std::{
     sync::mpsc::{Receiver, TryRecvError},
     time::Duration,
 };
 
 const TRIGGER: &str = "named-view-trigger";
-const CANCEL: &str = "named-view-confirm-cancel";
-const CONFIRM: &str = "named-view-confirm-submit";
+const CONFIRM_CLOSE: &str = "named-view-confirm-close";
 
 #[derive(Default)]
 pub(super) struct Saved {
@@ -176,7 +171,10 @@ pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool, layer: &mut Vec
                 .map_or(&mut state.filter_editor, |vm| &mut vm.rename_value)
         })
         .on_action_tx(move |state, action, tx| act(state, &dispatch, action, tx));
-    if let Some(panel) = menu.panel(dark) {
+    let confirm = state.grid.toolbar.saved.confirmation.as_ref().filter(|_| current);
+    if let Some(confirm) = confirm {
+        confirmation(owner, confirm, dark, layer);
+    } else if let Some(panel) = menu.panel(dark) {
         let shown = owner.clone();
         layer.push(
             panel
@@ -189,9 +187,6 @@ pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool, layer: &mut Vec
                     }
                 }),
         );
-        if let Some(confirm) = state.grid.toolbar.saved.confirmation.as_ref() {
-            confirmation(owner, confirm, dark, layer);
-        }
     }
     menu.trigger(dark)
 }
@@ -291,7 +286,7 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
                         overwrite: false,
                         detail,
                     });
-                    tx.focus(CANCEL, true);
+                    tx.focus(CONFIRM_CLOSE, tx.by_keys());
                 }
             }
             Effect::ConfirmOverwrite { view, new_name } => {
@@ -321,7 +316,7 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
                                     i18n::t("filter.view.nameExists").into()
                                 }),
                             });
-                            tx.focus(CANCEL, true);
+                            tx.focus(CONFIRM_CLOSE, tx.by_keys());
                         }
                         Err(error) => fail(state, error),
                     }
@@ -504,7 +499,6 @@ fn pick(state: &mut AppState, owner: &Owner, file_name: Option<String>, tx: &mut
 }
 
 fn confirmation(owner: &Owner, confirm: &Confirmation, dark: bool, layer: &mut Vec<El>) {
-    let k = kit(dark);
     let title = i18n::t(if confirm.overwrite {
         "filter.view.overwrite"
     } else {
@@ -522,31 +516,20 @@ fn confirmation(owner: &Owner, confirm: &Confirmation, dark: bool, layer: &mut V
     let submit = move |state: &mut AppState, tx: &mut Tx| {
         if Owner::current(state).as_ref() == Some(&confirm_owner) {
             if let Some(confirm) = state.grid.toolbar.saved.confirmation.take() {
-                start(state, &confirm_owner, confirm.request, None, tx);
+                let focus = match &confirm.request {
+                    Request::RenameOverwriting { replaced_id, .. } => {
+                        Some(format!("named-view-rename-{replaced_id}"))
+                    }
+                    _ => None,
+                };
+                start(state, &confirm_owner, confirm.request, focus, tx);
             }
         }
     };
-    Dialog::new("named-view-confirm", title)
-        .open(true)
-        .width(420.0)
-        .description(confirm.detail.clone())
-        .on_close_tx(cancel.clone())
-        .footer(focused_enter(
-            Button::new(i18n::t("common.cancel"))
-                .build(k)
-                .key(CANCEL)
-                .on_press_tx(cancel.clone()),
-            CANCEL.into(),
-            cancel,
-        ))
-        .footer(focused_enter(
-            Button::new(title)
-                .variant(ButtonVariant::Danger)
-                .build(k)
-                .key(CONFIRM)
-                .on_press_tx(submit.clone()),
-            CONFIRM.into(),
-            submit,
-        ))
-        .build(k, layer);
+    ConfirmDialog::new("named-view-confirm", title, &confirm.detail)
+        .desktop_warning_style()
+        .confirm_label(title)
+        .on_cancel_tx(cancel)
+        .on_confirm_tx(submit)
+        .build(dark, layer);
 }
