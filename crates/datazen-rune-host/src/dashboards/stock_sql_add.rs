@@ -18,7 +18,7 @@ impl FileDashboardStore {
         Ok(lease)
     }
 
-    fn stock_add_board(&self, lease: &BoardLease) -> Result<Dashboard,String> {
+    pub(super) fn stock_add_board(&self, lease: &BoardLease) -> Result<Dashboard,String> {
         let current = self.state.lock().map_err(|_| "unavailable board")?;
         let (_, raw, meta) = self.rename_disk_snapshot(false).map_err(|_| "stale board")?;
         if raw != lease.raw || meta.permissions() != lease.meta.permissions() { return Err("stale board".into()); }
@@ -40,7 +40,7 @@ impl FileDashboardStore {
         Ok(dashboard_rules::dashboard_from_record(row, widgets))
     }
 
-    fn stock_add_append(&self, lease: &BoardLease, board: &Dashboard) -> Result<(),String> {
+    pub(super) fn stock_add_append(&self, lease: &BoardLease, board: &Dashboard) -> Result<(),String> {
         let mut live = self.state.lock().map_err(|_| "unavailable board")?;
         native_widget_edit::verified(&lease.raw, &live).map_err(|_| "stale board")?;
         if board.id != DEFAULT_DASHBOARD_ID || board.widgets.len().checked_sub(1) != Some(live.widgets.len()) { return Err("wrong board".into()); }
