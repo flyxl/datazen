@@ -10,6 +10,7 @@ use super::{chart_widget_tile::{ChartWidgetVm,TileViewMode},run_history_drawer::
 #[derive(Default)]
 pub(super) struct IntegerState {
     pub(super) drawer: RunHistoryDrawerState,
+    next_check: f64,
     lease: Option<DisplayLease>,
     owner: Option<Target>, pending: Option<Action>, latest: Option<IntegerTable>, detail: Option<IntegerTable>, failed: bool,
 }
@@ -58,14 +59,21 @@ impl AppState {
         if self.desktop.begin_native_dashboard_integer_table(target,action.clone()){ui.pending=Some(action)}
         else {ui.drawer.deliver_run_error(t("dashboard.nativeCatalogError").into(),ui.drawer.run_epoch);}
     }
-    pub(crate) fn poll_integer_tile(&mut self,tx:&mut Tx)->bool {
+    pub(crate) fn poll_integer_tile(&mut self,now:f64,tx:&mut Tx)->bool {
         let answer=self.desktop.poll_native_dashboard_integer_table();
         let Some(owner)=self.native_dashboard_selection.integer.owner.clone() else {return false};
+        let state=&self.native_dashboard_selection.integer;
+        if answer.is_none() && self.active==Section::Dashboards && !self.dashboard_report_open {
+            if state.pending.is_some() {
+                tx.wake_after(std::time::Duration::from_millis(40));return false
+            }
+            if state.lease.is_none() || now<state.next_check {return false}
+        }
         if self.integer_owner(&owner).is_none(){self.native_dashboard_selection.integer.reset();return true}
         let ui=&mut self.native_dashboard_selection.integer;
         let Some((target,action,mut outcome))=answer else {
             if ui.lease.as_ref().is_some_and(|l|!self.desktop.native_dashboard_integer_table_display_current(&owner,l)){ui.reset();ui.owner=Some(owner);ui.failed=true;return true}
-            if ui.pending.is_some(){tx.wake_after(std::time::Duration::from_millis(40));}
+            if ui.lease.is_some(){ui.next_check=now+0.5;tx.wake_after(std::time::Duration::from_millis(500));}
             return false
         };
         if target!=owner || ui.pending.as_ref()!=Some(&action){return false}
