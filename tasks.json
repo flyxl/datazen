@@ -13399,6 +13399,7 @@
       "notes": "",
       "workStatus": "处理中",
       "workstream": {
+        "latest": "8a2771a：云端 Linux 默认 Basic 编译链接通过。实际 Native 浅色 1440×900 的 Settings → AI 用隔离合成文件密钥验证上下文保存加密、重启读取及陈旧窗口拒绝覆盖，未调用模型。宿主定向 3/3，含密钥遮盖、缺密钥拒绝和协议改变不复用空密钥。模型实际调用、其他配置区、普通桌面及整项尚未验收。",
         "claim": {
           "owner": "settings-ai-light",
           "scope": "Cloud Linux 浅色：验收 Settings → AI 的配置、保存、条件字段和无配置状态；仅使用合成数据，不调用外部模型。"
@@ -13476,7 +13477,7 @@
       "workStatus": "处理中",
       "workstream": {
         "development": "settings_wrap_wiring",
-        "latest": "真实已保存名称清单的只读候选待验证，不展示端点或凭据；连接、编辑、启动服务仍未接。",
+        "latest": "8a2771a：云端 Linux 默认 Basic 编译链接通过。实际 Native Settings → MCP Client 浅色 960×900／1440×900，隔离合成配置验证只显示已保存名称、空态、重复字段无效并移除旧内容；命令、URL、凭据不显示，配置字节不变。宿主解析 3/3，未执行传输。连接、编辑、启动、工具及普通桌面未验收。",
         "claim": {
           "owner": "settings-mcp-client-light",
           "scope": "Cloud Linux 浅色：先验真实入口的合成已保存名称清单、空态和损坏配置；确认命令、URL 与凭据不显示、不执行。连接、编辑、启动与工具另按真实能力验证，未完成不标通过。"
