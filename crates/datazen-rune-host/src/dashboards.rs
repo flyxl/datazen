@@ -2057,3 +2057,6 @@ mod native_dashboard_binding_tests {
         assert_eq!(entries_without_writer_lock(root.path()), 2);
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+pub(crate) use workflow_observation::{observe_integer_table, IntegerTableObservation};

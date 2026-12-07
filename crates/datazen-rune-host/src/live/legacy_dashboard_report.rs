@@ -140,3 +140,88 @@ impl TitleJob {
         })
     }
 }
+
+use crate::dashboards::{observe_integer_table, IntegerTableObservation};
+use datazen_driver_api::retained_report::{IntegerReportProjection, IntegerReportTable, RetainedTableReceipt};
+
+/// A one-use job for a future explicit Table Run event. Not queued from
+/// Save, mount, refresh, or History. The existing legacy job is unchanged.
+#[allow(dead_code)]
+pub(super) struct IntegerTableJob {
+    request: ui::RunRequest,
+    anchor: ProfileAnchor,
+    owner: QueuedSqlOwner,
+    namespace: String,
+    source: Arc<dyn RetainedReportSource>,
+    revision: u64,
+    repository: Arc<FileConnectionRepository>,
+    opened: Arc<SavedDeleteTicket>,
+    observed: IntegerTableObservation,
+    plan: IntegerReportProjection,
+}
+
+#[allow(dead_code)]
+pub(super) fn prepare_integer_table(
+    adapter: &LiveAdapter, request: ui::RunRequest,
+) -> Result<IntegerTableJob, ui::RunError> {
+    use ui::RunError;
+    let anchor = adapter.startup_diagnostics.as_ref().and_then(|s| s.profile.try_clone_current())
+        .ok_or(RunError::Unavailable)?;
+    let repository = adapter.rename_repository.as_ref().cloned().ok_or(RunError::Unavailable)?;
+    let (owner, namespace, source, opened) = {
+        let session = adapter.session.lock().map_err(|_| RunError::Unavailable)?;
+        let (owner, namespace, source, _) = current_sql(&session).ok_or(RunError::Unavailable)?;
+        let opened = session.opened_report_profile.as_ref().cloned().ok_or(RunError::Unavailable)?;
+        (owner, namespace, source, opened)
+    };
+    let revision = adapter.profiles.revision_of(&owner.connection);
+    if !source_current(&repository, &opened) { return Err(RunError::IdentityChanged); }
+    let (observed, plan) = observe_integer_table(&anchor, &adapter.data_dir, &request, &owner.connection, &namespace)
+        .map_err(|_| RunError::Unavailable)?;
+    let job = IntegerTableJob { request, anchor, owner, namespace, source, revision, repository, opened, observed, plan };
+    job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles)?;
+    Ok(job)
+}
+
+#[allow(dead_code)]
+impl IntegerTableJob {
+    fn revalidate(&self, data: &Path, session: &Mutex<LiveSession>, profiles: &HostProfiles)
+        -> Result<ConnectionHandle, ui::RunError> {
+        use ui::RunError::IdentityChanged;
+        if !source_current(&self.repository, &self.opened) { return Err(IdentityChanged); }
+        if !observe_integer_table(&self.anchor, data, &self.request, &self.owner.connection, &self.namespace)
+            .is_ok_and(|(observed, _)| observed == self.observed) { return Err(IdentityChanged); }
+        if !source_current(&self.repository, &self.opened) { return Err(IdentityChanged); }
+        matches(&self.anchor, &self.owner, &self.namespace, &self.source, self.revision, session, profiles)
+            .ok_or(IdentityChanged)
+    }
+
+    pub(super) async fn read(self, data: &Path, session: &Mutex<LiveSession>, profiles: &HostProfiles)
+        -> Result<IntegerTableRead, ui::RunError> {
+        use ui::RunError;
+        let handle = self.revalidate(data, session, profiles)?;
+        let reader = self.source.open(&handle).await.map_err(|_| RunError::Unavailable)?;
+        self.revalidate(data, session, profiles)?;
+        let receipt = reader.read_integer_table(&handle, &self.plan).await.map_err(|_| RunError::ReadFailed)?;
+        self.revalidate(data, session, profiles)?;
+        if !receipt.reader.still_current() { return Err(RunError::IdentityChanged); }
+        Ok(IntegerTableRead { job: self, receipt })
+    }
+}
+
+#[allow(dead_code)]
+pub(super) struct IntegerTableRead {
+    job: IntegerTableJob,
+    receipt: RetainedTableReceipt,
+}
+
+#[allow(dead_code)]
+impl IntegerTableRead {
+    /// Current typed rows only. This is not a persisted run or history entry.
+    pub(super) fn finish(self, adapter: &LiveAdapter) -> Result<IntegerReportTable, ui::RunError> {
+        if !self.receipt.reader.still_current() { return Err(ui::RunError::IdentityChanged); }
+        self.job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles)?;
+        if !self.receipt.reader.still_current() { return Err(ui::RunError::IdentityChanged); }
+        Ok(self.receipt.table)
+    }
+}
