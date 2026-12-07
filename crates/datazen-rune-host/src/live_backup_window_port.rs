@@ -12,7 +12,10 @@ use std::sync::Arc;
 
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
-use datazen_ui_api::{BackupWindowSession, ConnectionProfile, DesktopAdapter, Setting};
+use datazen_ui_api::{
+    BackupWindowSession, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, Setting,
+    TablePage, ProgressSnapshot,
+};
 
 pub(super) struct BackupPort {
     profiles: Vec<ConnectionProfile>,
@@ -57,6 +60,21 @@ impl DesktopAdapter for BackupPort {
         Ok(self.profiles.clone())
     }
 
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err("the Backup window does not read table pages".into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err("the Backup window never writes cells".into())
+    }
+
     fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
         Ok(self.settings.clone())
     }
@@ -84,10 +102,13 @@ impl DesktopAdapter for BackupPort {
             .map_err(|error| error.to_string())?;
         let databases = futures_executor::block_on(driver.get_databases(&handle))
             .map_err(|error| error.to_string())?;
-        let database = database
-            .filter(|pick| databases.iter().any(|name| name == pick))
-            .or_else(|| databases.first().cloned())
-            .ok_or_else(|| "the connection offered no database".to_owned())?;
+        let database = match database.filter(|pick| databases.iter().any(|name| name == *pick)) {
+            Some(pick) => pick.to_owned(),
+            None => databases
+                .first()
+                .cloned()
+                .ok_or_else(|| "the connection offered no database".to_owned())?,
+        };
         let identity = futures_executor::block_on(
             driver.physical_database_identity(&handle, &database),
         )
