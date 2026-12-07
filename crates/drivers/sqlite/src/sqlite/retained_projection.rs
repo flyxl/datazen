@@ -158,7 +158,7 @@ pub(super) async fn read_guarded(
     driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
     limit: u16, proof: &ProjectionMainProof, after_step: impl FnMut(),
 ) -> Result<Vec<Option<i64>>, DriverError> {
-    read_projection_guarded(driver, handle, table, column, &[], limit, proof, after_step)
+    read_projection_guarded(driver, handle, table, column, &[], limit, proof, false, after_step)
         .await.map(|rows| rows.into_iter().map(|row| Some(row.primary_key)).collect())
 }
 
@@ -166,12 +166,12 @@ pub async fn read_retained_main_integer_projection(
     driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
     additional: &[&str], limit: u16, proof: &ProjectionMainProof,
 ) -> Result<Vec<RetainedIntegerRow>, DriverError> {
-    read_projection_guarded(driver, handle, table, column, additional, limit, proof, || {}).await
+    read_projection_guarded(driver, handle, table, column, additional, limit, proof, false, || {}).await
 }
 
-async fn read_projection_guarded(
+pub(super) async fn read_projection_guarded(
     driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
-    additional: &[&str], limit: u16, proof: &ProjectionMainProof, mut after_step: impl FnMut(),
+    additional: &[&str], limit: u16, proof: &ProjectionMainProof, require_ready_source: bool, mut after_step: impl FnMut(),
 ) -> Result<Vec<RetainedIntegerRow>, DriverError> {
     validate_target(table, column, additional, limit)?;
     let budget = Duration::from_millis(500);
@@ -181,6 +181,11 @@ async fn read_projection_guarded(
         let (_, mut connection) = acquire_exact_main(driver, handle).await?;
         {
             let mut raw = connection.lock_handle().await.map_err(|_| refused())?;
+            if require_ready_source {
+                super::retained_report::require_ready(unsafe {
+                    proof.report_source_state(raw.as_raw_handle().as_ptr())
+                })?;
+            }
             if !unsafe { proof.matches_handle(raw.as_raw_handle().as_ptr()) } { return Err(refused()); }
         }
         let mut tx = begin_exact_main_on(connection, table).await?;
