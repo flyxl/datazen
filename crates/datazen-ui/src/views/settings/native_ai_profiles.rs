@@ -375,7 +375,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .on_delete_model(|s, id| {
             s.edit_native_ai_profiles(NativeAiProfileEdit::Delete(id));
         })
-        .model_dialog(|s, _, layer| ModelProfileDialog::new(dialog_slots(s)).catalog_connection_labels().build(s, layer))
+        .model_dialog(|s, _, layer| ModelProfileDialog::new(dialog_slots(s)).catalog_connection_test(|s| s.native_ai_profiles.retire_model_actions()).build(s, layer))
         .build(state, dark, layer);
     let Some(owner) = ui.context_mount else { return body };
     let kit = crate::ui::kit::kit(dark);
@@ -556,10 +556,10 @@ fn dialog_slots(state: &AppState) -> ModelProfileDialogSlots<AppState> {
             on_cancel_high_risk: |_| {},
             on_confirm_high_risk: |_| {},
             name_edit: |s| &mut s.native_ai_profiles.draft.name,
-            api_key_edit: |s| { s.native_ai_profiles.retire_model_actions(); &mut s.native_ai_profiles.draft.api_key },
-            endpoint_edit: |s| { s.native_ai_profiles.retire_model_actions(); &mut s.native_ai_profiles.draft.endpoint },
-            model_edit: |s| { s.native_ai_profiles.retire_model_actions(); &mut s.native_ai_profiles.draft.model },
-            max_tokens_edit: |s| { s.native_ai_profiles.retire_model_actions(); &mut s.native_ai_profiles.draft.max_tokens },
+            api_key_edit: |s| &mut s.native_ai_profiles.draft.api_key,
+            endpoint_edit: |s| &mut s.native_ai_profiles.draft.endpoint,
+            model_edit: |s| &mut s.native_ai_profiles.draft.model,
+            max_tokens_edit: |s| &mut s.native_ai_profiles.draft.max_tokens,
             cli_path_edit: |s| &mut s.native_ai_profiles.draft.local_cli_path,
             cli_workspace_edit: |s| &mut s.native_ai_profiles.draft.local_cli_workspace,
         },

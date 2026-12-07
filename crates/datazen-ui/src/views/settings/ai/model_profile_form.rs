@@ -232,6 +232,7 @@ pub struct ModelProfileForm<'a, S: 'static> {
     pub(super) variant: FormVariant,
     pub(super) slots: ModelProfileFormSlots<S>,
     pub(super) catalog_connection_labels: bool,
+    pub(super) on_catalog_draft_edit: Option<fn(&mut S)>,
 }
 
 impl<'a, S: 'static> ModelProfileForm<'a, S> {
@@ -241,6 +242,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             key: "ai-profile-form",
             variant: FormVariant::Dialog,
             catalog_connection_labels: false,
+            on_catalog_draft_edit: None,
             slots,
         }
     }
