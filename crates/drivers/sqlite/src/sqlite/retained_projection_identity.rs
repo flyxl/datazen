@@ -91,6 +91,23 @@ impl ProjectionMainProof {
         *valid
     }
 
+    pub(super) fn current_history_identity(&self) -> Option<[u8; 32]> {
+        use sha2::{Digest, Sha256};
+        if !self.still_current() { return None; }
+        let m = fs::symlink_metadata(&self.path).ok()?;
+        if !m.is_file() { return None; }
+        // dev/inode alone can be reused after close. Require birth time
+        // across sessions; mtime/ctime would invalidate history on edits.
+        let birth = m.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        let mut sha = Sha256::new();
+        sha.update(b"datazen-sqlite-dashboard-history-incarnation-v1");
+        sha.update(m.dev().to_le_bytes());
+        sha.update(m.ino().to_le_bytes());
+        sha.update(birth.as_secs().to_le_bytes());
+        sha.update(birth.subsec_nanos().to_le_bytes());
+        self.still_current().then(|| sha.finalize().into())
+    }
+
     fn drain(&self) -> bool {
         let mut buf = [0u8; 8192];
         for _ in 0..MAX_DRAIN {

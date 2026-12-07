@@ -65,6 +65,10 @@ pub trait RetainedReportRead: Send + Sync {
         Err(DriverError::NotSupported("Retained integer table reports are unavailable.".into()))
     }
 
+    /// Opaque physical incarnation for persisted history. No path, query, or
+    /// reconnect. None means history publication and reopen are unavailable.
+    fn current_history_identity(&self) -> Option<[u8; 32]> { None }
+
     /// Non-blocking physical proof recheck for terminal delivery.
     fn still_current(&self) -> bool;
 

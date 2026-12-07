@@ -217,6 +217,22 @@ pub(super) struct IntegerTableRead {
 
 #[allow(dead_code)]
 impl IntegerTableRead {
+    /// Give the existing scoped store genuine rows and a predicate it must
+    /// check at publication. Never turn an absent proof into a history row.
+    pub(super) fn publish<T>(
+        self, adapter: &LiveAdapter,
+        write_checked: impl FnOnce([u8; 32], &IntegerReportTable, &dyn Fn() -> bool) -> Result<T, ui::RunError>,
+    ) -> Result<T, ui::RunError> {
+        let reader = &self.receipt.reader;
+        let scope = reader.current_history_identity().ok_or(ui::RunError::Unavailable)?;
+        let current = || reader.current_history_identity() == Some(scope)
+            && self.job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles).is_ok()
+            && reader.current_history_identity() == Some(scope);
+        if !current() { return Err(ui::RunError::IdentityChanged); }
+        let output = write_checked(scope, &self.receipt.table, &current)?;
+        current().then_some(output).ok_or(ui::RunError::IdentityChanged)
+    }
+
     /// Current typed rows only. This is not a persisted run or history entry.
     pub(super) fn finish(self, adapter: &LiveAdapter) -> Result<IntegerReportTable, ui::RunError> {
         if !self.receipt.reader.still_current() { return Err(ui::RunError::IdentityChanged); }
