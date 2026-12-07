@@ -59,6 +59,13 @@ fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_fo
     rt.frame(0.1);rt.frame(0.1);
     assert!(rt.find("ai-profile-validate-check").is_none());
     click(&mut rt,"ai-profile-form-model-select-trigger");click(&mut rt,"option0");
+    assert!(rt.elements().into_iter().any(|el| el.path.contains("ai-profile-form-model-select-trigger/value") && el.text.as_deref() == Some("fixture:local")));
+    // The modal clips the actions row at this size until its body is scrolled.
+    let (x,y) = rt.find("ai-profile-form-model-select-trigger").unwrap();
+    rt.wheel(x,y,-480.0);
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    let (x,y) = rt.find(VALIDATE).expect("Validate is rendered");
+    assert!(rt.element_at(x,y).is_some_and(|hit| hit.path().contains(VALIDATE)), "Validate must be visible and clickable");
     click(&mut rt,VALIDATE);
     assert_eq!(p.borrow().actions, ["fetch","validate:fixture:local"]);
     assert!(p.borrow_mut().delivery.take().unwrap().send(Reply::CatalogReachable).is_ok());
@@ -66,6 +73,8 @@ fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_fo
     assert!(rt.find("ai-profile-validate-check").is_some());
     assert!(rt.elements().into_iter().any(|el| matches!(el.text.as_deref(), Some("Model catalog reachable" | "模型目录可访问"))));
 
+    rt.wheel(x,y,480.0);
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     click(&mut rt,FETCH);
     let old=p.borrow_mut().delivery.take().unwrap();
     click(&mut rt,"ai-profile-form-endpoint");key(&mut rt,Key::End);key(&mut rt,Key::Backspace);
