@@ -2844,6 +2844,7 @@ dependencies = [
  "flate2",
  "futures",
  "iana-time-zone",
+ "js-sys",
  "parley",
  "regex",
  "resvg",
@@ -2858,6 +2859,7 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "zip 2.4.2",
 ]
 

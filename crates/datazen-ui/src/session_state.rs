@@ -192,7 +192,16 @@ impl AppState {
         self.cancel_connection_rename();
         self.navigator_connection_menu = None;
         crate::views::navigator::folder_live::refresh(self);
-        match self.desktop.list_connections() {
+        if self.desktop.begin_connection_list() {
+            self.desktop_connections.get_or_insert_with(Vec::new);
+            return;
+        }
+        let result = self.desktop.list_connections();
+        self.apply_connection_list(result);
+    }
+
+    pub(crate) fn apply_connection_list(&mut self, result: Result<Vec<ConnectionProfile>, String>) {
+        match result {
             Ok(connections) => {
                 let removed: Vec<_> = self.parked_redis.keys().chain(
                     self.desktop_connection.iter().filter(|_| self.native_kv.is_some())
@@ -525,6 +534,7 @@ impl AppState {
         self.close_navigator_value_search();
         self.close_native_object_search();
         self.close_kv_workbench();
+        self.desktop.release_workspace_session();
         self.workspace.disconnect();
         self.table_detail.dismiss();
         self.table_freeze.clear_session();

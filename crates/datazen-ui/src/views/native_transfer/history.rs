@@ -27,9 +27,13 @@ impl AppState {
             return None;
         }
         let transfer = &self.native_transfer;
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        let in_child_window = self.native_sync_child_lifetime.is_some();
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        let in_child_window = false;
         Some(match transfer.tool {
             NativeTool::Transfer
-                if (transfer.busy() || transfer.mapping.open) && self.native_sync_child_lifetime.is_none() =>
+                if (transfer.busy() || transfer.mapping.open) && !in_child_window =>
             {
                 return None;
             }

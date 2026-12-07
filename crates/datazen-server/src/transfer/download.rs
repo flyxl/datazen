@@ -183,6 +183,7 @@ fn completeness_literal(completeness: ResultCompleteness) -> &'static str {
 /// 受控下载服务。
 pub struct DownloadService {
     artifacts: Arc<ServerArtifacts>,
+    runtime_artifacts: Option<Arc<dyn ArtifactRepository>>,
     audit: Arc<ServerAudit>,
     clock: Arc<dyn Clock>,
 }
@@ -195,9 +196,15 @@ impl DownloadService {
     ) -> Self {
         Self {
             artifacts,
+            runtime_artifacts: None,
             audit,
             clock,
         }
+    }
+
+    pub fn with_runtime_artifacts(mut self, runtime: Arc<dyn ArtifactRepository>) -> Self {
+        self.runtime_artifacts = Some(runtime);
+        self
     }
 
     /// 统一读入口：元数据 / 块 / 区间三取法分流。
@@ -212,7 +219,14 @@ impl DownloadService {
 
         // describe 先行：一次往返同时承担 ACL（组织隔离由仓储谓词执行）、
         // 生命周期可读性判定与信封补充头的取值来源。
-        let metadata = match self.artifacts.describe(ctx, artifact_id.clone()).await {
+        let uploaded = self.artifacts.describe(ctx, artifact_id.clone()).await;
+        let (repository, metadata) = match (uploaded, self.runtime_artifacts.as_deref()) {
+            (Err(PortError::NotFound(_)), Some(runtime)) => {
+                (runtime, runtime.describe(ctx, artifact_id.clone()).await)
+            }
+            (result, _) => (self.artifacts.as_ref() as &dyn ArtifactRepository, result),
+        };
+        let metadata = match metadata {
             Ok(metadata) => metadata,
             Err(PortError::ArtifactExpired) | Err(PortError::NotFound(_)) => {
                 // 有意统一 404（web-server-host §11）：不存在 / 无权 / 过期不可区分。
@@ -238,8 +252,7 @@ impl DownloadService {
         match mode {
             ArtifactReadMode::Metadata => Ok(DownloadReply::Metadata(metadata)),
             ArtifactReadMode::Chunk { chunk_index } => {
-                match self
-                    .artifacts
+                match repository
                     .read_chunk(ctx, artifact_id, Counter::new(chunk_index))
                     .await
                 {
@@ -259,8 +272,7 @@ impl DownloadService {
             }
             ArtifactReadMode::Range { offset, limit } => {
                 let end = offset.saturating_add(limit);
-                match self
-                    .artifacts
+                match repository
                     .read_range(ctx, artifact_id.clone(), ByteRange::between(offset, end))
                     .await
                 {

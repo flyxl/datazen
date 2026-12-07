@@ -17,8 +17,11 @@ use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 
-use datazen::execution::domain::artifact_repository::{ArtifactRepository, ArtifactSpec};
+use datazen::execution::domain::artifact_repository::{
+    ArtifactRepository, ArtifactSpec, ChunkPayload,
+};
 use datazen::execution::domain::ArtifactLifecycle;
+use datazen::execution::runtime::artifact::FileArtifactRepository;
 use datazen::shared::clock::FixedClock;
 use datazen::shared::context::RequestContext;
 use datazen::shared::error::{ApiError, ApiErrorCode};
@@ -284,5 +287,53 @@ async fn the_three_read_modes_are_mutually_exclusive() {
         let error = ArtifactReadMode::from_query(metadata, chunk, offset, limit)
             .expect_err("mutually exclusive read modes");
         assert_eq!(error.code, ApiErrorCode::InvalidArgument);
+    }
+}
+
+#[tokio::test]
+async fn runtime_result_downloads_keep_owner_and_organization_checks() {
+    let (_, download, _, root) = harness("runtime-result", UploadLimits::default());
+    let repository = Arc::new(
+        FileArtifactRepository::open(root.join("runtime-results")).expect("runtime artifact root"),
+    );
+    let download = download.with_runtime_artifacts(repository.clone());
+    let owner = ctx("org-a", "user-a");
+    let (artifact, mut writer) = repository
+        .create(&owner, spec())
+        .await
+        .expect("start result");
+    repository
+        .append_chunk(&mut writer, ChunkPayload::new(b"row data".to_vec()))
+        .await
+        .expect("publish result");
+    repository.finalize(writer).await.expect("finish result");
+    let id = artifact.as_str();
+
+    let metadata = download.read(&owner, id, ArtifactReadMode::Metadata).await;
+    assert!(
+        matches!(metadata, Ok(DownloadReply::Metadata(value)) if value.lifecycle == ArtifactLifecycle::Complete)
+    );
+    let chunk = download
+        .read(&owner, id, ArtifactReadMode::Chunk { chunk_index: 0 })
+        .await;
+    assert!(matches!(chunk, Ok(DownloadReply::Bytes { chunk, .. }) if chunk.bytes == b"row data"));
+    let range = download
+        .read(
+            &owner,
+            id,
+            ArtifactReadMode::Range {
+                offset: 4,
+                limit: 4,
+            },
+        )
+        .await;
+    assert!(matches!(range, Ok(DownloadReply::Bytes { chunk, .. }) if chunk.bytes == b"data"));
+
+    for other in [ctx("org-b", "user-a"), ctx("org-a", "user-b")] {
+        let error = download
+            .read(&other, id, ArtifactReadMode::Metadata)
+            .await
+            .expect_err("another organization or principal cannot read the result");
+        assert_eq!(error.code, ApiErrorCode::NotFound);
     }
 }

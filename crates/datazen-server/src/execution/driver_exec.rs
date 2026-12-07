@@ -422,6 +422,19 @@ impl SessionBackend for ServerDriverExecBackend {
     ) -> Result<ResourceExecution, rc::ProviderError> {
         let resource = self.resource(&request.resource_id).await?;
         let mut input = request.command.input.clone();
+        let read_only_query = match input
+            .as_object_mut()
+            .filter(|_| request.command.command == "query")
+            .and_then(|fields| fields.remove("readOnly"))
+        {
+            None | Some(serde_json::Value::Bool(false)) => false,
+            Some(serde_json::Value::Bool(true)) => true,
+            Some(_) => {
+                return Err(rc::ProviderError::HostRejected(
+                    "readOnly must be a boolean".into(),
+                ))
+            }
+        };
         if matches!(
             request.command.command.as_str(),
             "query" | "execute" | "query_stream" | "explain"
@@ -454,8 +467,12 @@ impl SessionBackend for ServerDriverExecBackend {
                 .ok_or_else(|| {
                     rc::ProviderError::HostRejected("connection config unavailable".into())
                 })?;
-            datazen::execution::domain::sql_guard::check_sql(sql, config.read_only, false)
-                .map_err(rc::ProviderError::HostRejected)?;
+            datazen::execution::domain::sql_guard::check_sql(
+                sql,
+                config.read_only || read_only_query,
+                false,
+            )
+            .map_err(rc::ProviderError::HostRejected)?;
         }
         let publisher = self
             .publisher
@@ -527,6 +544,23 @@ impl SessionBackend for ServerDriverExecBackend {
                 return Err(map::error(error));
             }
         };
+        if let Some(completion) = completion.as_ref().filter(|_| read_only_query) {
+            // Some providers publish rows without a header. Their typed completion
+            // retains the original aliases and types, including for empty results.
+            for (index, statement) in completion.statement_results.iter().enumerate() {
+                dr::ResultSink::write_output(
+                    &sink,
+                    serde_json::json!({
+                        "kind": "statementColumns",
+                        "statementIndex": index,
+                        "columns": statement.columns,
+                        "truncated": statement.truncated,
+                    }),
+                )
+                .await
+                .map_err(map::error)?;
+            }
+        }
         let drained = completion.as_ref().is_some_and(|c| c.protocol_drained)
             || transaction.is_some()
             || observation.as_ref().is_ok_and(|o| o.protocol_drained);
