@@ -690,7 +690,9 @@ impl AppState {
                 self.clear_dashboard_report_draft();
                 // E2: the new widget's bars ask for themselves through the
                 // same path as an explicit Refresh.
-                self.refresh_widget_bars();
+                if !self.desktop.supports_native_legacy_dashboard_report() {
+                    self.refresh_widget_bars();
+                }
                 true
             }
             Err(error) => {
