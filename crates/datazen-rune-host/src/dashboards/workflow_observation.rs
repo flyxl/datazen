@@ -457,7 +457,11 @@ pub(super) fn observe_legacy_report(
 // Exact persisted board and hidden recipe for the opt-in integer Table lane.
 #[cfg(any(test, feature = "native-legacy-dashboard-report"))]
 #[derive(PartialEq, Eq)]
-pub(crate) struct IntegerTableObservation(PairRevision);
+pub(crate) struct IntegerTableObservation {
+    pair: PairRevision,
+    pub(crate) widget_birth: [u8; 32],
+    pub(crate) workflow_revision: [u8; 32],
+}
 
 #[cfg(any(test, feature = "native-legacy-dashboard-report"))]
 pub(crate) fn observe_integer_table(
@@ -477,7 +481,7 @@ pub(crate) fn observe_integer_table(
     if !known_dashboard_document(raw, false) { return Err(Error::Invalid); }
     let doc: DashboardDocument = serde_json::from_str(raw).map_err(|_| Error::Invalid)?;
     if !FileDashboardStore::catalog_is_valid(&doc) { return Err(Error::Invalid); }
-    if !doc.dashboards.iter().any(|b| b.id == request.board_id && b.enabled) { return Err(Error::Changed); }
+    let board = doc.dashboards.iter().find(|b| b.id == request.board_id && b.enabled).ok_or(Error::Changed)?;
     let widget = doc.widgets.iter().find(|w| w.id == request.widget_id && w.dashboard_id == request.board_id &&
         w.workflow_id == request.workflow_id && w.enabled && w.view_mode == "table").ok_or(Error::Missing)?;
     let records: Vec<WorkflowDefinitionRecord> = serde_json::from_slice(&pair.workflows.bytes).map_err(|_| Error::Invalid)?;
@@ -493,7 +497,17 @@ pub(crate) fn observe_integer_table(
     let plan = parse_integer_table(sql).ok_or(Error::Invalid)?;
     if stable_pair(&root)? != pair { return Err(Error::Changed); }
     anchor.try_clone_current_root().ok_or(Error::Changed)?;
-    Ok((IntegerTableObservation(pair), plan))
+    use sha2::{Digest, Sha256};
+    let widget_id = uuid::Uuid::parse_str(&widget.id).map_err(|_| Error::Invalid)?;
+    if widget_id.get_version_num() != 4 || widget_id.to_string() != widget.id ||
+        widget.refresh_mode != "manual" || widget.refresh_sec.is_some() { return Err(Error::Changed); }
+    chrono::DateTime::parse_from_rfc3339(&board.created_at).map_err(|_| Error::Invalid)?;
+    chrono::DateTime::parse_from_rfc3339(&widget.created_at).map_err(|_| Error::Invalid)?;
+    let birth = serde_json::to_vec(&("datazen-workflow-widget-v1", &board.id, &board.created_at,
+        &widget.id, &widget.created_at, &widget.workflow_id)).map_err(|_| Error::Invalid)?;
+    let workflow_revision = select_workflow_kind(&pair.workflows.bytes, &request.workflow_id,
+        record, WorkflowVisibility::DashboardHidden)?.content_revision;
+    Ok((IntegerTableObservation { pair, widget_birth: Sha256::digest(birth).into(), workflow_revision }, plan))
 }
 
 /// Deliberately narrow: exact ordered projection, with no raw execution path.

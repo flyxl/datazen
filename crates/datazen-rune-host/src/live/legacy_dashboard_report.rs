@@ -221,15 +221,20 @@ impl IntegerTableRead {
     /// check at publication. Never turn an absent proof into a history row.
     pub(super) fn publish<T>(
         self, adapter: &LiveAdapter,
-        write_checked: impl FnOnce([u8; 32], &IntegerReportTable, &dyn Fn() -> bool) -> Result<T, ui::RunError>,
+        write_checked: impl FnOnce([u8; 32], [u8; 32], [u8; 32], [u8; 32], &std::fs::File,
+            &IntegerReportProjection, IntegerReportTable, &dyn Fn() -> bool) -> Result<T, ui::RunError>,
     ) -> Result<T, ui::RunError> {
-        let reader = &self.receipt.reader;
+        let Self { job, receipt: RetainedTableReceipt { reader, table } } = self;
         let scope = reader.current_history_identity().ok_or(ui::RunError::Unavailable)?;
+        let profile = job.anchor.workflow_projection_store_revision().ok_or(ui::RunError::Unavailable)?;
+        let root = job.anchor.try_clone_current_root().ok_or(ui::RunError::Unavailable)?;
         let current = || reader.current_history_identity() == Some(scope)
-            && self.job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles).is_ok()
+            && job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles).is_ok()
+            && job.anchor.workflow_projection_store_revision() == Some(profile)
             && reader.current_history_identity() == Some(scope);
         if !current() { return Err(ui::RunError::IdentityChanged); }
-        let output = write_checked(scope, &self.receipt.table, &current)?;
+        let output = write_checked(job.observed.widget_birth, job.observed.workflow_revision, profile,
+            scope, &root, &job.plan, table, &current)?;
         current().then_some(output).ok_or(ui::RunError::IdentityChanged)
     }
 
