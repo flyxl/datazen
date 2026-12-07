@@ -12371,6 +12371,66 @@
         "review-table-ddl": "24ab8718984093a063e4ed88a853be30352f0ffe368f44a5d4cf3364ec94882c",
         "sqlite-commands-workflow": "6ff18847b4d44e93f416a5a2f9cab75e10d12acc5d918e7afc9f416ff31d0eeb"
       }
+    },
+    "macos-db-view-shared-data-and-ddl-light-20261207": {
+      "exactTask": "DB.view",
+      "sourceBaseCommit": "4ec9a72081986eb4bdb9aed3d76dd075bd2fbe27",
+      "sourceDiffSHA256": "9d09764911696985a4300ac8cf4f16242229d74fec767c5f70b1088273b88b78",
+      "viewGridControlsSHA256": "8f0630cfd93f2dd11b1f17d574304e7ab64c16513c2896a708b71f0ef86678b9",
+      "nativeBinarySHA256": "bba19ebb3488616b1d19029369d3b0f5893ca1af6c236549200b88ee9155a8b7",
+      "comparisonArchiveSHA256": "a71ce8c57a8811a212f599150325717017de34b7c678ad71241ef152b1c66f8f",
+      "environment": "macOS arm64，英文浅色，正式 Rune 二进制回放隔离 SQLite，React 挂载实际 PanelContentRenderer。截图尺寸为 700×560 和 960×640。",
+      "verification": "5 条正式入口回归通过。视图可用共用刷新、条件筛选、字段筛选和页长选择；更换页长、翻页后刷新以及隐藏字段后刷新使用实库。正常、只读操作与底表缺失通过，普通表浏览及 DDL 回归通过。两种尺寸的行范围完整显示，DDL 关键字、标识符、数字、运算符和标点像素色值与 React 一致。",
+      "remaining": "React Data 仍显示 Saved Views 和 AI 筛选。Rune 共用工具栏的两个正式入口尚未接通，快捷过滤仍使用按列包含。此证据为已实测的共用能力与 DDL，不关闭任务。",
+      "testLogSHA256": {
+        "verified-view": "b67acbb0d84a1dbfa4df17b522102353df68395c98db6f6102532e9a17f8457b",
+        "verified-controls": "8cfe944c6ebc9654514875b056b075edc4121bcafc5bfd30dc2737e403b821e9",
+        "verified-table": "e517f137fcd0ab56c4728881b68554062649b95e9fc5646f517a60d21eb78175"
+      }
+    },
+    "macos-db-view-data-width-theme-light-20261207": {
+      "exactTask": "DB.view",
+      "sourceBaseCommit": "4ec9a72081986eb4bdb9aed3d76dd075bd2fbe27",
+      "changedSourceTreeSHA256": "e54fff2487cae4aefb33ee401b6348617b7a669e1b1b6406ce8ff2a5ab345ad6",
+      "nativeBinarySHA256": "f7c414ab528895dd6f45f2ce416e797e99b85c139d4fdceeb675dbf5a40266a4",
+      "comparisonArchiveSHA256": "1de1981056bdab37bcda8e506c4e84cec4ba9f88f270a9a6ed0988e3da1c4552",
+      "environment": "macOS arm64，正式 Rune 二进制回放隔离 SQLite；与实际 React PanelContentRenderer 对照 960×640、700×560 英文浅色截图。",
+      "verification": "正式入口回归 7/7，含 4 项视图旅程和 3 项普通表回归。两种宽度的表头铺满网格。行号及两列分别为 40、128、150 点，表头、数据行和列边界的采样颜色与 React 一致。已实测拖拽列宽、刷新和重开后保留宽度、横向滚动、快速表达式 Enter 和失焦应用、无效条件保留已应用结果并用当前语言报错。",
+      "remaining": "Saved Views 与已配置模型的 AI 筛选仍需正式接线。",
+      "testLogSHA256": {
+        "display-view": "14a5742bd3455286d5dae34150c5ad915f7e3f697bc5309570505aaf47915bd4",
+        "display-controls": "181ae1bda6c003dddf26f7301ac33f292f47ea3e529c7b8f2a0509e2addf79c4",
+        "display-table": "67ecb94d0062df67ff533add8a7433c58b792a4bcbf08a2a6c9d753a5be36f99"
+      }
+    },
+    "macos-db-view-saved-and-ai-light-20261207": {
+      "exactTask": "DB.view",
+      "sourceBaseCommit": "4ec9a72081986eb4bdb9aed3d76dd075bd2fbe27",
+      "changedSourceTreeSHA256": "f44277c9544b52287c24c167be52eafa93c8e2bba2103895b408a6da84243fd8",
+      "nativeBinarySHA256": "5954753d5aeba0af8aa171123a85c5cfbc24f6c566148c78740d45de54912610",
+      "comparisonArchiveSHA256": "575968676e4d889a69bb10de045ff30fbd6a4f5f33cda0ce47e5f32ed61a895a",
+      "environment": "macOS arm64，正式 Rune 二进制、隔离 SQLite 和通过 Settings 配置的本地 OpenAI 兼容模型端点。与实际 React PanelContentRenderer 对照 960×640、700×560 英文浅色。",
+      "verification": "11 条不同的正式入口旅程及 38 项组件测试通过。Saved Views 验证保存、重开应用、字段投影、排序、对象作用域、改名覆盖确认、默认项、JSON 导入导出、取消及删除。AI 筛选通过正式模型接口验证正常返回、拒绝后保留结果及清除；验证请求中只有结构元数据和问题。窄窗把展开的 AI 输入区移到第二行，保留可编辑宽度。视图 Data、Structure、DDL 与只读保护及普通表回归通过。",
+      "testLogSHA256": {
+        "model": "94ac2b9207b860250db78ace3ff0f7cb08da7480226ed91215632eec92837d78",
+        "saved": "1bff2f5c3c4f3931797aec0585d4a991b58513801df9dca7d52bacf23ea013c7",
+        "manage": "18434df16587ba14d5682f580d3841e7dd905f04b2d7ebac8a4e4399e4048919",
+        "scope": "116c51d69116d8e9d193de6e55e0f0c22337bd85833ffb5df4b9005398af09cf",
+        "view": "6bbd958725a8d25bd01c1ed943fb0fdf1e44067f1c95f790e6bfbb78e341a6a0",
+        "table": "3e6c97061b691774dafc1f7eefe058806668919e350a37e75885bb8f9c2df630",
+        "components": "ebb3bdbfe81d032f578efc40ff166423351601edfb1653e1933c66bb95431e5e"
+      },
+      "integration": {
+        "sourceBaseCommit": "64db33eac15aa801912532c080a4874d2515ebe2",
+        "changedSourceTreeSHA256": "8db66dda84f2c3a96d886b499b7dcc8c69207405438e0bae673112659374a08f",
+        "nativeBinarySHA256": "95abbb137cdb8e58c73c368e1f5d5cd6f200e684c11d71fe9ff4c0ad4632eb68",
+        "verification": "合入远端 Settings Skills 后，正式入口复验 4/4。重拍的 Saved Views 与 AI 筛选截图和完整验收版本逐字节一致。",
+        "testLogSHA256": {
+          "model": "189c591c76e8e3847bdf3ae67cf1ac2a1254cb687416c41200f9ea0a1610f326",
+          "saved": "ca7f6f51b646f7f5390a4b1f4f2a4605639fc71cdf220c6c387095f443684d71",
+          "view": "dc6ab39c2da572470c38bcebd8a16141620201852067b18cd4a968fe646ca3ec"
+        }
+      }
     }
   },
   "tasks": [
@@ -12742,9 +12802,12 @@
       "light": "passed",
       "dark": "after_light",
       "evidence": [
-        "macos-db-view-sqlite-light-20261207"
+        "macos-db-view-sqlite-light-20261207",
+        "macos-db-view-shared-data-and-ddl-light-20261207",
+        "macos-db-view-data-width-theme-light-20261207",
+        "macos-db-view-saved-and-ai-light-20261207"
       ],
-      "notes": "从 Navigator 正式入口打开 SQLite 视图。Data、六列 Structure、完整 CREATE VIEW DDL 和只读保护通过浅色两尺寸实测。底表缺失时 Data 和 Structure 报错，仍可查看 DDL。通用数据网格工具栏由 DB.table-data 跟踪。",
+      "notes": "从 Navigator 正式入口打开 SQLite 视图。Data、六列 Structure、完整 CREATE VIEW DDL 和只读保护通过两种浅色尺寸实测。底表缺失时 Data 和 Structure 报错，仍可查看 DDL。绑定 View 与 DB.table-data 共用刷新、结构化筛选、Field Filter、分页、Saved Views 和 AI 筛选。列宽、主题色、快捷表达式、保存并重开视图、JSON 文件往返、授权确认、模型错误与清除已验证。继续沿用 Rune 对 Raw WHERE 的限制，带原始谓词的旧记录可导入导出，应用时显示拒绝。深色统一留待后续验收。",
       "workStatus": "已完成"
     },
     {

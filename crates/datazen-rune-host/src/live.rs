@@ -107,6 +107,7 @@ mod live_query_command;
 mod editor_transactions;
 #[path = "native_ai_chat.rs"]
 mod native_ai_chat;
+mod table_toolbar;
 #[path = "live_query_export.rs"]
 mod live_query_export;
 #[cfg(all(
@@ -372,7 +373,7 @@ enum HostJob {
     /// One table's structure, four reads in one job (E1): the schema
     /// (columns, indexes, foreign keys) and the DDL, over the live session
     /// the worker owns.
-    ReadBoundTable { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate> },
+    ReadBoundTable { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>, value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
     ReadQueryCompletionColumns { serial: u64, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
     ReadErCatalog {
@@ -2464,13 +2465,13 @@ impl LiveAdapter {
                             );
                             HostAnswer::RetainedTableTimeDisplayCommitted { ack, committed }
                         }
-                        HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter, value_search } => {
+                        HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter, structured, value_search } => {
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                             retained_time_read.clear();
                             let result = if session.allows(&worker_session) {
                                 runtime.block_on(read_table(&worker_session, &worker_schemas,
                                     &mut grid_export_receipt, generation, session, &target.table,
-                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, vec![], value_search,
+                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, structured, value_search,
                                     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                                     None,
                                 ))
@@ -4010,8 +4011,16 @@ async fn read_table(
     let filters = if let Some(search) = value_search {
         Some(navigator_values::filters(search))
     } else {
-        if !structured.is_empty() && (bound.is_some() || driver_type != "sqlite") {
-            return Err("Structured filters require an ordinary SQLite table.".into());
+        if !structured.is_empty() {
+            let allowed = if let Some(owner) = bound {
+                let current = session.lock().map_err(|_| bound_structure::STALE)?;
+                bound_structure::is_view(owner, &current)
+            } else {
+                driver_type == "sqlite"
+            };
+            if !allowed {
+                return Err("Structured filters are unavailable for this relation.".into());
+            }
         }
         structured_conditions(filter.clone(), structured)?
     };
@@ -6167,6 +6176,27 @@ enum DashboardTitleLease {
 }
 
 impl DesktopAdapter for LiveAdapter {
+    fn supports_native_table_toolbar(&self) -> bool { true }
+
+    fn begin_native_table_ai_filter(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+        prompt: String,
+        language: datazen_ui_api::BuiltinLanguage,
+    ) -> Option<std::sync::mpsc::Receiver<Result<Vec<datazen_ui_api::FilterCondition>, String>>> {
+        table_toolbar::smart_filter(
+            self.session.clone(), self.data_dir.clone(), self.ai_profiles.clone(),
+            target, prompt, language,
+        )
+    }
+
+    fn begin_native_named_views(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+        request: datazen_ui_api::native_table_toolbar::NamedViewRequest,
+    ) -> Option<std::sync::mpsc::Receiver<Result<datazen_ui_api::native_table_toolbar::NamedViewReply, String>>> {
+        table_toolbar::named_views(self.session.clone(), self.data_dir.clone(), target, request)
+    }
     fn native_connection_reference_preview(&self, connection_id: &str)
         -> Option<datazen_ui_api::native_reference_preview::Preview> {
         self.read_native_reference_preview(connection_id)
@@ -7821,8 +7851,8 @@ impl DesktopAdapter for LiveAdapter {
                 }
             }
 
-            AdapterJob::ReadBoundTable { generation, target, page, page_size, sort, filter, value_search } => {
-                HostJob::ReadBoundTable { session: QueuedSqlAdmission::capture(&self.session), generation, target, page, page_size, sort, filter, value_search }
+            AdapterJob::ReadBoundTable { generation, target, page, page_size, sort, filter, structured, value_search } => {
+                HostJob::ReadBoundTable { session: QueuedSqlAdmission::capture(&self.session), generation, target, page, page_size, sort, filter, structured, value_search }
             }
             AdapterJob::ReadQueryCompletionColumns { serial, target } => {
                 HostJob::ReadQueryCompletionColumns { session: QueuedSqlAdmission::capture(&self.session), serial, target }
@@ -11386,6 +11416,7 @@ steps:
                 page_size: 5,
                 sort: None,
                 filter: None,
+                structured: vec![],
                 value_search: None,
             }));
             for _ in 0..300 {

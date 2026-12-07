@@ -520,7 +520,13 @@ impl AppState {
             }
             h
         }
-        let identity = format!("{}\0{}\0{}", self.colw_scope(), table, column);
+        let scoped_view = self.selected_bound_table().filter(|target|
+            target.table == table && self.selected_bound_view());
+        let identity = if let Some(target) = scoped_view {
+            format!("{}\0{}\0{}\0{}\0{}", target.connection, target.database, target.schema, table, column)
+        } else {
+            format!("{}\0{}\0{}", self.colw_scope(), table, column)
+        };
         format!("colw-{:016x}", fnv1a64(&identity))
     }
 

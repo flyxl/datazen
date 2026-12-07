@@ -1,5 +1,5 @@
 use datazen_ui_api::SqlSyntaxTheme;
-use rune::Span;
+use rune::{Color, Span};
 
 use super::syntax_theme::SyntaxPalette;
 
@@ -10,6 +10,14 @@ pub fn highlight_sql(src: &str, dark: bool) -> Vec<Span> {
 }
 
 pub(crate) fn highlight_with_palette(src: &str, palette: SyntaxPalette) -> Vec<Span> {
+    highlight_tokens(src, palette, None)
+}
+
+pub(crate) fn highlight_code_block(src: &str, palette: SyntaxPalette, names: (Color, Color)) -> Vec<Span> {
+    highlight_tokens(src, palette, Some(names))
+}
+
+fn highlight_tokens(src: &str, palette: SyntaxPalette, names: Option<(Color, Color)>) -> Vec<Span> {
     let bytes = src.as_bytes();
     let mut i = 0;
     let mut spans = Vec::new();
@@ -53,7 +61,8 @@ pub(crate) fn highlight_with_palette(src: &str, palette: SyntaxPalette) -> Vec<S
                     i += 1;
                 }
             }
-            spans.push(Span::new(start, i).color(palette.tokens.string));
+            let color = if quote == b'"' { names.map(|(name, _)| name) } else { None };
+            spans.push(Span::new(start, i).color(color.unwrap_or(palette.tokens.string)));
             continue;
         }
         if bytes[i].is_ascii_digit() {
@@ -71,8 +80,17 @@ pub(crate) fn highlight_with_palette(src: &str, palette: SyntaxPalette) -> Vec<S
             while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                 i += 1;
             }
-            if is_keyword(&src[start..i]) {
-                spans.push(Span::new(start, i).color(palette.tokens.keyword).bold());
+            let word = &src[start..i];
+            if names.is_some() && ["TRUE", "FALSE", "NULL"].iter().any(|literal| word.eq_ignore_ascii_case(literal)) {
+                spans.push(Span::new(start, i).color(palette.tokens.number));
+            } else if is_keyword(word) || (names.is_some() && ["VIEW", "MATERIALIZED", "REPLACE"].iter().any(|keyword| word.eq_ignore_ascii_case(keyword))) {
+                let span = Span::new(start, i).color(palette.tokens.keyword);
+                spans.push(if names.is_some() { span } else { span.bold() });
+            } else if let Some((name, type_name)) = names {
+                let types = ["INTEGER", "INT", "BIGINT", "SMALLINT", "TEXT", "CHAR", "VARCHAR", "REAL",
+                    "DOUBLE", "FLOAT", "NUMERIC", "DECIMAL", "BLOB", "BOOLEAN", "DATE", "TIMESTAMP"];
+                let color = if types.iter().any(|typ| word.eq_ignore_ascii_case(typ)) { type_name } else { name };
+                spans.push(Span::new(start, i).color(color));
             }
             continue;
         }

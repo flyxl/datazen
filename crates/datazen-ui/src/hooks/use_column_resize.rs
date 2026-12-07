@@ -128,7 +128,7 @@ pub fn compute_initial_column_widths(
             // Reserve the always-present sort menu button before
             // sorting: it becomes the direction indicator after a sort,
             // so the label keeps the same usable width in both states.
-            let header_width = col.name.chars().count() as f32 * HEADER_CHAR_PX
+            let header_width = col.name.encode_utf16().count() as f32 * HEADER_CHAR_PX
                 + CELL_PADDING
                 + SORT_CONTROL_WIDTH
                 + HEADER_CONTENT_GAP;
@@ -138,7 +138,7 @@ pub fn compute_initial_column_widths(
             for row in rows.iter().take(sample_count) {
                 let Some(cell) = row.get(col_idx) else { continue };
                 let Some(text) = cell_display(cell) else { continue };
-                let w = text.chars().count() as f32 * DATA_CHAR_PX + CELL_PADDING;
+                let w = text.encode_utf16().count() as f32 * DATA_CHAR_PX + CELL_PADDING;
                 if w > data_width {
                     data_width = w;
                 }

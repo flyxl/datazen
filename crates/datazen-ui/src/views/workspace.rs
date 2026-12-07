@@ -253,7 +253,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 viewport,
                 dark,
                 table_chrome,
-                if bound {
+                if bound && !state.selected_bound_view() {
                     None
                 } else {
                     crate::data_grid::field_filter::mount(state, dark, layer)

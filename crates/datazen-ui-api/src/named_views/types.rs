@@ -1,10 +1,12 @@
 use serde_json::Value;
+use serde::{Deserialize, Serialize};
 
 use crate::{FilterCondition, FilterConnector, SortCondition};
 
 pub const NAMED_VIEW_EXPORT_VERSION: u32 = 1;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NamedViewScope {
     pub connection_id: String,
     pub database: Option<String>,
@@ -12,7 +14,8 @@ pub struct NamedViewScope {
     pub table: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NamedView {
     pub id: String,
     pub name: String,
@@ -28,7 +31,8 @@ pub struct NamedView {
     pub updated_at: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NamedViewExportFile {
     pub version: u32,
     pub exported_at: String,

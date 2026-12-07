@@ -57,6 +57,7 @@ pub fn grid_of<'a>(state: &'a crate::AppState, slot: GridSlot) -> &'a DataGrid {
 #[derive(Clone, Copy)]
 struct CellPaint {
     query_result: bool,
+    catalog_view: bool,
     dark: bool,
     alternating_rows: bool,
     show_row_numbers: bool,
@@ -67,6 +68,7 @@ struct CellPaint {
     sqlite_sort_indicators: bool,
     table_pinned: Option<u32>,
     table_header_lease: Option<freeze::HeaderLease>,
+    view_header_lease: Option<freeze::HeaderLease>,
     table_close_lease: Option<super::close_tab::Lease>,
     table_viewport_width: Option<f32>,
     time_display_current: bool,
@@ -95,6 +97,7 @@ impl CellPaint {
         Self {
             dark,
             query_result: slot == GridSlot::Result,
+            catalog_view: slot == GridSlot::Table && state.selected_bound_view(),
             sqlite_number_ink: sqlite_table.then(|| palette::sqlite_table_number_ink(dark)),
             sqlite_sort_indicators: sqlite_table && state.can_cycle_table_sort(),
             table_pinned: if sqlite_table {
@@ -103,6 +106,7 @@ impl CellPaint {
                 (slot == GridSlot::Result).then_some(0)
             },
             table_header_lease: if sqlite_table { freeze::header_lease(state) } else { None },
+            view_header_lease: if slot == GridSlot::Table { freeze::view_header_lease(state) } else { None },
             table_close_lease: if slot == GridSlot::Table { super::close_tab::current(state) } else { None },
             table_viewport_width: None,
             time_display_current: slot == GridSlot::Table && state.time_display_paint_is_current(),
@@ -128,7 +132,7 @@ impl CellPaint {
     }
 
     fn is_pinned(self, col: u32) -> bool {
-        col < self.table_pinned.unwrap_or(1)
+        col < self.table_pinned.unwrap_or(if self.catalog_view { 0 } else { 1 })
     }
 
     fn pin(self, item: El, grid: &DataGrid, col: u32) -> El {
@@ -155,7 +159,7 @@ impl CellPaint {
     }
 
     fn row_background(self, row_index: u32, gp: palette::GridPalette) -> rune::Color {
-        if self.query_result {
+        if self.query_result || self.catalog_view {
             let colors = &crate::ui::kit::kit(self.dark).c;
             if self.alternating_rows && row_index % 2 == 1 {
                 colors.surface_base.mix(colors.surface_raised, 0.5)
@@ -233,7 +237,7 @@ fn sheet(
         .then(|| (grid.table_scroll_y(), grid.table_viewport_width()));
     let scroll_key = slot.key("data-grid-scroll");
     let data_width = grid.sheet_data_width();
-    let header_h = grid_header_height(grid, slot);
+    let header_h = if paint.catalog_view { 41.0 } else { grid_header_height(grid, slot) };
     let classic = slot != GridSlot::SyncPreview;
     // Measure the unpadded area, not the viewport inset by the bar itself.
     // Table Data follows the actual layout; fixed result grids keep their
@@ -250,7 +254,9 @@ fn sheet(
         [paint.gutter_width() + data_width, header_h + body_h],
     );
     paint.table_viewport_width = frame.map(|[width, _]| (width - gutters.right()).max(0.0));
-    if slot == GridSlot::Result || (!paint.show_row_numbers && slot == GridSlot::Table && grid.displayed_count() > 0) {
+    if paint.catalog_view {
+        paint.row_tail_width = (paint.table_viewport_width.unwrap_or(0.0) - paint.gutter_width() - data_width).max(0.0);
+    } else if slot == GridSlot::Result || (!paint.show_row_numbers && slot == GridSlot::Table && grid.displayed_count() > 0) {
         // Only real row background is selectable, not cells or virtual
         // pads. Leave the classic vertical strip to the actual scrollbar.
         let viewport_width = frame.map_or(0.0, |[width, _]| width) - gutters.right();
@@ -407,12 +413,13 @@ pub fn panel(
     layer: &mut Vec<El>,
 ) -> El {
     let grid = &state.grid;
+    let catalog_view = state.selected_bound_view();
     let panel = col()
         .key("data-grid")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(if live_sqlite { 2.0 } else { 8.0 });
+        .gap(if catalog_view { 0.0 } else if live_sqlite { 2.0 } else { 8.0 });
     let status = || text(status_line(grid)).font(label_style()).color(muted)
         .key("data-grid-status");
     let active_selection = grid.has_selection();
@@ -421,7 +428,9 @@ pub fn panel(
         crate::components::data_table::data_export_dialog_options::ExportScope::CurrentPage,
         None,
     );
-    let (status_top, status_in_pager, fk_field_filter) = if live_sqlite {
+    let (status_top, status_in_pager, fk_field_filter) = if catalog_view {
+        (Some(super::view_grid_controls::selection(state, dark, field_filter_trigger, export)), None, None)
+    } else if live_sqlite {
         // Keep selection feedback near cells and idle counts near pagination.
         // Field Filter stays reachable even when no grid cell is selected.
         let controls = (active_selection || export.is_some()).then(|| {
@@ -471,7 +480,7 @@ pub fn panel(
     } else {
         footer(state, ink, muted, dark, layer)
     };
-    let banners = status_banner(state, muted, well, live_sqlite);
+    let banners = status_banner(state, muted, well, live_sqlite, dark);
     let changes = pending_changes_bar(state, muted, well);
     let (toolbar_controls, fk_details) = if state.selected_bound_table().is_none() {
         fk_parts(state, ink, muted, well, live_sqlite, fk_field_filter)
@@ -480,17 +489,18 @@ pub fn panel(
     };
     let filter = filter_bar(state, ink, muted, well, dark, live_sqlite, toolbar_controls, layer);
     if live_sqlite {
-        let panel = panel.child(filter).children(banners).children(changes)
-            .children(fk_details).children(status_top);
-        // The scroll frame and pager share one enclosed data surface.
+        let panel = panel.child(filter).children(banners).children(changes).children(fk_details);
         let k = crate::ui::kit::kit(dark);
-        panel.child(
-            col().key("table-data-surface").w_full().grow(1.0).min_h(0.0)
-                .radius(6.0).border(1.0, k.c.border_base).border_layout().fill(viewport)
-                .child(data)
-                .child(col().w_full().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
-                    .border_layout().child(pager)),
-        )
+        let surface = col().key("table-data-surface").w_full().grow(1.0).min_h(0.0)
+            .radius(6.0).border(1.0, k.c.border_base).border_layout().fill(viewport);
+        let (panel, surface) = if catalog_view {
+            (panel, surface.clip_rounded(6.0).children(status_top))
+        } else {
+            (panel.children(status_top), surface)
+        };
+        panel.child(surface.child(data)
+            .child(col().w_full().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
+                .border_layout().child(pager)))
     } else {
         panel.children(status_top).children(banners).children(changes)
             .child(filter).children(fk_details).child(data).child(pager)
@@ -499,7 +509,7 @@ pub fn panel(
 
 /// A4: status banner (状态横幅) surfacing load/save/read-only/filter and errors.
 fn status_banner(
-    state: &crate::AppState, muted: rune::Color, well: rune::Color, compact: bool,
+    state: &crate::AppState, muted: rune::Color, well: rune::Color, compact: bool, dark: bool,
 ) -> Option<El> {
     let grid = &state.grid;
     let mut lines: Vec<(String, String)> = Vec::new();
@@ -512,8 +522,7 @@ fn status_banner(
     if state.commit_loading.is_some() {
         lines.push(("commit-loading-banner".into(), "Saving staged changes…".into()));
     }
-    if let Some(reason) = grid.read_only_reason() {
-        let reason = if state.selected_bound_view() { t("query.gridReadOnly.view") } else { reason };
+    if let Some(reason) = grid.read_only_reason().filter(|_| !state.selected_bound_view()) {
         lines.push(("grid-readonly".into(), t("query.gridReadOnly.tooltip").replace("{reason}", reason)));
     }
     if let Some(filter) = &state.filter {
@@ -526,22 +535,21 @@ fn status_banner(
         // "fk-error" kept for existing tests/consumers.
         lines.push(("fk-error".into(), error.clone()));
     }
-    if compact && lines.is_empty() {
+    let view = state.selected_bound_view() && grid.has_page();
+    if compact && lines.is_empty() && !view {
         return None;
     }
     let mut col_el = col().key("grid-status-banner").w_full().gap(if compact { 2.0 } else { 4.0 });
     for (key, msg) in lines {
-        let wrap = key == "grid-readonly" && state.selected_bound_view();
         let mut label = text(msg.clone()).font(label_style()).color(muted);
-        let mut notice = row().key(key).w_full().px(8.0).center_y().radius(6.0).fill(well);
-        notice = if wrap { notice.min_h(24.0).py(4.0) } else { notice.h(24.0) };
+        let mut notice = row().key(key).w_full().h(24.0).px(8.0).center_y().radius(6.0).fill(well);
         if compact {
-            label = if wrap { label.min_w(0.0).w_full().wrap() } else { label.min_w(0.0).truncate() };
+            label = label.min_w(0.0).truncate();
             notice = notice.description(msg);
         }
         col_el = col_el.child(notice.child(label));
     }
-    Some(col_el)
+    Some(col_el.children(super::view_grid_controls::status(state, dark)))
 }
 
 /// A4: pending/staged changes bar (待提交条) showing staged change count.
@@ -908,7 +916,8 @@ fn filter_bar(
         .key("grid-filter-count")
         .font(label_style())
         .color(muted);
-    let mut bar = row().key("grid-filter").w_full().gap(8.0).center_y();
+    let mut bar = row().key("grid-filter").w_full()
+        .gap(if state.selected_bound_view() { 2.0 } else { 8.0 }).center_y();
     if let Some(filter) = state.selected_bound_value_filter() {
         let label = format!("{} · {}", t("valueSearch.title"), filter.value);
         bar = bar.child(row().key("value-search-clear-locate")
@@ -921,14 +930,12 @@ fn filter_bar(
     if live_sqlite {
         let k = crate::ui::kit::kit(dark);
         let contains = t("filter.contains");
-        // The owned refresh leads the Filter control, as in React.
-        // Keep the existing quick-contains semantics and its real field.
         let owner = super::filter_sql::panel_owner(state);
         let open = super::filter_sql::panel_open(state);
         let vm = crate::views::table_filter_toolbar::TableFilterToolbarVm {
             loading: state.table_loading.is_some(),
             filter_panel_open: open,
-            applied_filter_count: usize::from(state.filter.is_some()),
+            applied_filter_count: super::filter_sql::applied(state).len(),
             draft_filter_count: usize::from(!state.filter_editor.text.trim().is_empty()),
             ..Default::default()
         };
@@ -966,14 +973,29 @@ fn filter_bar(
         }
         // Real trailing controls use the same lane. With an unusually narrow
         // details pane they wrap together instead of obscuring the filter.
-        let bar = bar.min_h(33.0).px(8.0).py(2.0).flex_wrap().fill(k.c.layer_01)
+        let view_owner = owner.filter(|_| state.selected_bound_view());
+        let (controls, composer) = super::table_toolbar::controls(state, dark, layer);
+        bar = bar.children(controls);
+        // Keep the view's filter lane to one row, with the setup label
+        // truncating before the shortcut field loses its usable width.
+        let bar = if view_owner.is_some() && state.selected_bound_value_filter().is_none() {
+            bar.items_start()
+        } else {
+            bar.flex_wrap()
+        };
+        let bar = bar.min_h(33.0).px(8.0).py(2.0).fill(k.c.layer_01)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base).border_layout();
-        let quick = row().min_w(212.0).grow(1.0).gap(6.0).center_y()
-            .child(chip.max_w(86.0).label(format!("in: {column}")).child(label.truncate()))
-            .child(count.max_w(44.0).truncate())
-            .child(field.height(28.0).grow().pad_x(8.0).radius(4.0)
-                .fill(k.c.layer_01).border(1.0, k.c.border_base).placeholder(contains)
-                .label(format!("{column}: {contains}")).build(dark));
+        let quick = if let Some(owner) = view_owner {
+            row().min_w(84.0).grow(1.0).pl(4.0)
+                .child(super::quick_filter::field(state, owner, dark))
+        } else {
+            row().min_w(212.0).grow(1.0).gap(6.0).center_y()
+                .child(chip.max_w(86.0).label(format!("in: {column}")).child(label.truncate()))
+                .child(count.max_w(44.0).truncate())
+                .child(field.height(28.0).grow().pad_x(8.0).radius(4.0)
+                    .fill(k.c.layer_01).border(1.0, k.c.border_base).placeholder(contains)
+                    .label(format!("{column}: {contains}")).build(dark))
+        };
         let bar = bar.child(quick).children(toolbar_controls);
         let Some(owner) = owner else { return bar; };
         use crate::components::{filter::{FilterCondition, FilterConditionChip, FilterConnector, FilterValue},
@@ -1010,6 +1032,7 @@ fn filter_bar(
             .host_state(&state.grid.filter_editor_host)
             .host_mut(|s| &mut s.grid.filter_editor_host)
             .raw_preview_only()
+            .raw_where_supported(!state.selected_bound_view())
             .on_apply_raw_where(move |s, value| super::filter_sql::preview_raw(s, owner, value,
                 super::filter_sql::PreviewOpener::RawButton))
             .on_submit_raw_preview(move |s, value| super::filter_sql::preview_raw(s, owner, value,
@@ -1136,7 +1159,7 @@ fn filter_bar(
                 body = body.child(line.child(remove));
             }
             let explicit = super::filter_sql::has_explicit_logic(state);
-            let mut actions = row().gap(6.0).items_center();
+            let mut actions = row().gap(6.0).items_center().flex_wrap();
             for option in [datazen_ui_api::FilterConnector::And, datazen_ui_api::FilterConnector::Or] {
                 let update = move |s: &mut crate::AppState| {
                     if super::filter_sql::panel_owner(s) == Some(owner) && super::filter_sql::panel_open(s)
@@ -1177,10 +1200,10 @@ fn filter_bar(
                 .children(super::native_export::trigger(state, dark, "table-filter-export",
                     crate::components::data_table::data_export_dialog_options::ExportScope::FilteredTable, None))
                 .child(hide).child(apply));
-            panel = panel.child(bar).children(editor.build_with_body(dark,
+            panel = panel.child(bar).children(composer).children(super::quick_filter::error(state, dark)).children(editor.build_with_body(dark,
                 Some(body.key("filter-body").w_full().px(8.0).py(6.0))));
         } else {
-            panel = panel.child(bar).children(editor.build(dark));
+            panel = panel.child(bar).children(composer).children(super::quick_filter::error(state, dark)).children(editor.build(dark));
         }
         panel
     } else {
@@ -1214,7 +1237,8 @@ fn table_data_pager(
         NativeTableRowCount::Unknown => t("pagination.rowsUnknown").to_owned(),
     };
     let range = format!("{from}–{to} / {total}");
-    let mut summary = row().key("table-pager-summary").grow(1.0).min_w(0.0)
+    let mut summary = row().key("table-pager-summary").grow(1.0)
+        .min_w(if state.selected_bound_view() { 48.0 } else { 0.0 })
         .center_y().gap(8.0)
         .child(text(range.clone()).key("grid-page-range")
             .font(label_style()).color(muted).min_w(0.0).truncate().help(range));
@@ -1229,19 +1253,21 @@ fn table_data_pager(
     }
     let prev_enabled = !state.table_page_size_change_in_flight() && grid.has_page() && grid.page() > 0;
     let next_enabled = state.can_next_table_page();
-    let step = |id: &'static str, glyph: &'static str, label: &'static str, enabled: bool| {
+    let k = crate::ui::kit::kit(dark);
+    let step = |id: &'static str, glyph: &'static rune::Icon, label: &'static str, enabled: bool| {
         row().key(id).role("button").label(label).help(label).disabled(!enabled)
-            .w(28.0).min_w(28.0).h(28.0).center().radius(6.0)
-            .child(text(glyph).font(label_style()).color(if enabled { ink } else { muted }))
+            .w(32.0).min_w(32.0).h(32.0).center().radius(9.0)
+            .border(1.0, if enabled { k.c.border_base } else { k.c.border_base.alpha(0.50) })
+            .child(rune::icon(glyph, 16.0).color(if enabled { ink } else { muted.alpha(0.50) }))
     };
-    let prev = step("page-prev", "‹", t("pagination.prev"), prev_enabled);
+    let prev = step("page-prev", &crate::icons::ICON_CHEVRON_LEFT, t("pagination.prev"), prev_enabled);
     let prev = if prev_enabled {
         crate::ui::dialog::focused_enter(
             prev.focusable(true).on_press(crate::AppState::prev_table_page),
             "page-prev".into(), |state: &mut crate::AppState, _| state.prev_table_page(),
         )
     } else { prev };
-    let next = step("page-next", "›", t("pagination.next"), next_enabled);
+    let next = step("page-next", &crate::icons::ICON_CHEVRON_RIGHT, t("pagination.next"), next_enabled);
     let next = if next_enabled {
         crate::ui::dialog::focused_enter(
             next.focusable(true).on_press(crate::AppState::next_table_page),
@@ -1253,13 +1279,16 @@ fn table_data_pager(
     } else {
         table_page_text(grid)
     };
-    let controls = row().key("table-pager-controls").center_y().gap(4.0)
+    let label_width = rune::memo::layout_size("grid-footer")
+        .map_or(120.0, |[width, _]| (width - 292.0).clamp(58.0, 120.0));
+    let controls = row().key("table-pager-controls").shrink().center_y().gap(4.0)
         .child(table_page_size_control(state, muted, dark, layer))
         .child(prev)
-        .child(text(page_label).key("grid-page-label").font(label_style()).color(muted))
+        .child(text(page_label).key("grid-page-label").w(label_width).truncate()
+            .align(rune::Align::Center).font(label_style()).color(muted))
         .child(next);
     row().key("grid-footer").w_full().min_w(0.0).h(39.0).px(8.0).gap(8.0)
-        .center_y().fill(crate::ui::kit::kit(dark).c.layer_01)
+        .center_y().fill(k.c.layer_02)
         .child(summary.children(idle_status.map(|status| status.shrink())))
         .child(controls)
 }
@@ -1284,7 +1313,8 @@ fn table_page_size_control(
             s.table_page_size_picker = (s.table_page_size_picker != Some(lease)).then_some(lease);
         }
     };
-    let select = rune_kit::Select::new(KEY, &labels).width(68.0)
+    let select = rune_kit::Select::new(KEY, &labels).width(92.0)
+        .appearance(rune_kit::SelectAppearance::Field)
         .label(t("pagination.perPage")).current(Some(&current))
         .open(state.table_page_size_picker == Some(lease))
         .on_toggle(toggle)
@@ -1457,8 +1487,8 @@ fn header_row(grid: &DataGrid, slot: GridSlot, ink: rune::Color, paint: CellPain
     let gp = palette::grid_palette(paint.dark);
     let k = crate::ui::kit::kit(paint.dark);
     let mut line = row().key(slot.key("data-grid-header")).h(header_h).w_full()
-        .fill(if slot == GridSlot::Result { k.c.layer_02 } else { gp.header_bg });
-    if slot == GridSlot::Result {
+        .fill(if paint.query_result || paint.catalog_view { k.c.layer_02 } else { gp.header_bg });
+    if paint.query_result || paint.catalog_view {
         line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     }
     if paint.show_row_numbers {
@@ -1468,9 +1498,10 @@ fn header_row(grid: &DataGrid, slot: GridSlot, ink: rune::Color, paint: CellPain
             .h(header_h)
             .px(6.0)
             .center_y()
-            .child(text("#").font(label_style()).color(if slot == GridSlot::Result { k.c.text_faint } else { ink }));
-        let gutter = if slot == GridSlot::Result {
-            gutter.justify_center().border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+            .child(text("#").font(label_style()).color(if paint.query_result || paint.catalog_view { k.c.text_faint } else { ink }));
+        let gutter = if paint.query_result || paint.catalog_view {
+            gutter.justify_center().fill(k.c.layer_02)
+                .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
         } else {
             gutter.fill(gp.header_gutter_bg)
         };
@@ -1501,11 +1532,20 @@ fn paint_row(state: &crate::AppState, grid: &DataGrid, slot: GridSlot, row_index
         .role("row")
         .h(paint.row_height);
     let row_selected = grid.selected_row() == Some(row_index);
+    let k = crate::ui::kit::kit(paint.dark);
+    let background = paint.row_background(row_index, gp);
+    let view_row_color = if row_selected {
+        background.mix(k.c.bg_accent, if paint.dark { 0.20 } else { 0.15 })
+    } else {
+        background
+    };
+    if paint.catalog_view {
+        line = line.fill(view_row_color);
+    }
     if paint.show_row_numbers {
         // The existing A4 numbering stays global and 1-based.
         let num = grid.page().saturating_mul(grid.page_size()).saturating_add(row_index + 1);
-        let k = crate::ui::kit::kit(paint.dark);
-        let number_ink = if slot != GridSlot::Result { ink } else if row_selected {
+        let number_ink = if !paint.query_result && !paint.catalog_view { ink } else if row_selected {
             k.c.bg_accent
         } else {
             k.c.text_faint
@@ -1531,6 +1571,10 @@ fn paint_row(state: &crate::AppState, grid: &DataGrid, slot: GridSlot, row_index
                         tx.focus("result-data-grid-scroll", tx.by_keys());
                     }
                 });
+        } else if paint.catalog_view {
+            gutter = gutter.justify_center().fill(view_row_color)
+                .border_sides([0.0, 1.0, 0.0, 0.0], k.alpha(k.c.border_base, 0.30))
+                .on_press(move |state: &mut crate::AppState| state.grid.select_row(row_index));
         } else if slot == GridSlot::Table {
             gutter = gutter.on_press(move |state: &mut crate::AppState| state.grid.select_row(row_index));
         }
@@ -1555,7 +1599,7 @@ fn paint_row(state: &crate::AppState, grid: &DataGrid, slot: GridSlot, row_index
     if paint.row_tail_width > 0.0 {
         let tail = el().key(slot.key(&format!("grid-row-background-{row_index}")))
             .w(paint.row_tail_width).h(paint.row_height)
-            .fill(if row_selected { gp.selected } else { paint.row_background(row_index, gp) }).a11y_hidden();
+            .fill(if paint.catalog_view { view_row_color } else if row_selected { gp.selected } else { background }).a11y_hidden();
         line = line.child(if slot == GridSlot::Table {
             tail.on_press(move |state: &mut crate::AppState| state.grid.select_row(row_index))
         } else { tail });
@@ -1579,7 +1623,14 @@ fn header_cell(
     // or the configured implicit primary-key order.
     let direction = grid.sort().filter(|&(col, _)| col == col_index).map(|(_, descending)| descending);
     let w = grid.col_w(col_index);
-    let sort_label_room = w - 2.0 * TABLE_HEADER_PAD - TABLE_SORT_SLOT - TABLE_SORT_GAP;
+    let (left_pad, right_pad) = if paint.catalog_view {
+        (12.0, 6.0)
+    } else if paint.query_result {
+        (12.0, 12.0)
+    } else {
+        (TABLE_HEADER_PAD, TABLE_HEADER_PAD)
+    };
+    let sort_label_room = w - left_pad - right_pad - TABLE_SORT_SLOT - TABLE_SORT_GAP;
     // A 40px persisted width cannot spare the whole indicator slot without
     // hiding the label. Keep its previous inline cue and still expose a11y.
     let show_glyph = paint.sqlite_sort_indicators && sort_label_room >= TABLE_SORT_MIN_LABEL;
@@ -1591,7 +1642,7 @@ fn header_cell(
     let sql_type = grid_column_type(grid, slot, col_index);
     let content = if sql_type.is_some() || show_glyph {
         let block = if show_glyph { col().w(sort_label_room) } else { col().w_full() };
-        let title_ink = if slot == GridSlot::Result { crate::ui::kit::kit(paint.dark).c.text_muted } else { ink };
+        let title_ink = if paint.query_result || paint.catalog_view { crate::ui::kit::kit(paint.dark).c.text_muted } else { ink };
         let mut title = text(label).font(TextStyle::new(12.0, 500.0).lh(16.0)).color(title_ink).truncate();
         if show_glyph {
             title = title.help(name.clone());
@@ -1617,13 +1668,18 @@ fn header_cell(
         .role("columnheader")
         .w(w)
         .h(header_h)
-        .px(if slot == GridSlot::Result { 12.0 } else { TABLE_HEADER_PAD })
+        .pl(left_pad).pr(right_pad)
         .center_y()
         .child(content);
     if slot == GridSlot::Result {
         let k = crate::ui::kit::kit(paint.dark);
         cell = cell.border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
             .child(result_column_resize(col_index, name.clone(), k.c.border_focus));
+    } else if paint.catalog_view {
+        let k = crate::ui::kit::kit(paint.dark);
+        cell = cell.border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+            .children(paint.view_header_lease.map(|owner|
+                super::view_grid_controls::column_resize(owner, col_index, name.clone(), paint.dark)));
     }
     if paint.sqlite_sort_indicators {
         cell = cell.label(name).sorted(direction.map(|descending| !descending));
@@ -1650,7 +1706,9 @@ fn header_cell(
             freeze::open(state, lease, display, press);
         });
     }
-    if paint.is_pinned(display) {
+    if paint.is_pinned(display) && paint.catalog_view {
+        cell = cell.fill(crate::ui::kit::kit(paint.dark).c.layer_02);
+    } else if paint.is_pinned(display) {
         cell = cell.fill(palette::grid_palette(paint.dark).frozen_bg);
     }
     paint.pin(cell, grid, display)
@@ -1709,11 +1767,14 @@ fn cell(
         gp.find_current
     } else if any_hit {
         gp.find_hit
+    } else if paint.catalog_view && selected {
+        let k = crate::ui::kit::kit(dark);
+        paint.row_background(row_index, gp).mix(k.c.bg_accent, if dark { 0.20 } else { 0.15 })
     } else if active {
         gp.active
     } else if selected {
         gp.selected
-    } else if frozen {
+    } else if frozen && !paint.catalog_view {
         gp.frozen_cell
     } else {
         paint.row_background(row_index, gp)
@@ -1727,6 +1788,10 @@ fn cell(
         .px(if slot == GridSlot::Result { 10.0 } else { 8.0 })
         .center_y()
         .fill(fill);
+    if paint.catalog_view {
+        let k = crate::ui::kit::kit(dark);
+        box_el = box_el.border_sides([0.0, 1.0, 0.0, 0.0], k.alpha(k.c.border_base, 0.30));
+    }
     if let Some(lease) = paint.table_header_lease.filter(|_| grid.has_loaded_cell(row_index, col_index)) {
         box_el = box_el.on_secondary_press(move |state: &mut crate::AppState, point, tx| {
             freeze::open_cell(state, lease, row_index, display, col_index, point, tx.focused() == Some("data-grid-scroll"));
@@ -1803,7 +1868,11 @@ fn cell(
                     state.grid.select(row_index, col_index);
                 }
                 if !state.grid.editing {
-                    super::input::begin_cell_edit(&mut state.grid, tx);
+                    if state.selected_bound_view() {
+                        state.grid.view_read_only_tip_until = Some(tx.clock() + 3.0);
+                    } else {
+                        super::input::begin_cell_edit(&mut state.grid, tx);
+                    }
                 }
             });
     } else if slot == GridSlot::Result {
@@ -1880,8 +1949,12 @@ fn cell(
         let mut label = if sql_null {
             text("NULL").font(label_style().italic()).color(crate::ui::kit::kit(dark).c.text_faint)
         } else {
-            text(raw).font(label_style()).color(number_ink.unwrap_or(ink))
+            text(raw).font(if paint.catalog_view { TextStyle::new(14.0, 400.0) } else { label_style() })
+                .color(number_ink.unwrap_or(ink))
         };
+        if paint.catalog_view {
+            label = label.min_w(0.0).truncate();
+        }
         if number_ink.is_some() {
             label = label.key(slot.key("table-cell-number-value"));
         }
@@ -1889,7 +1962,7 @@ fn cell(
     }
 }
 
-fn label_style() -> TextStyle {
+pub(super) fn label_style() -> TextStyle {
     TextStyle::new(12.0, 400.0)
 }
 

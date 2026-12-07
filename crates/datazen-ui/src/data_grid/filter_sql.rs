@@ -130,6 +130,8 @@ impl AppState {
 
     pub(crate) fn clear_structured_filters(&mut self) {
         self.structured_filter.clear();
+        self.grid.quick_filter_error = None;
+        self.grid.quick_filter_pending_blur = None;
         self.structured_logic = FilterConnector::And;
         self.grid.filter_draft_logic = FilterConnector::And;
         self.grid.filter_mode = crate::components::filter_editor::FilterPanelMode::Structured;
@@ -241,7 +243,7 @@ pub(super) fn remove_row(s: &mut AppState, owner: (u32,u32), index: usize) {
 }
 
 pub(super) fn panel_owner(s: &AppState) -> Option<(u32, u32)> {
-    super::freeze::Owner::current(s).map(|owner| (owner.tab, owner.session))
+    super::freeze::Owner::active_read_grid(s).map(|owner| (owner.tab, owner.session))
 }
 
 pub(super) fn panel_open(s: &AppState) -> bool {
@@ -279,6 +281,43 @@ fn install_draft(s: &mut AppState, applied: &[FilterCondition], seed_empty: bool
         s.grid.filter_panel_column = first.column;
         s.grid.filter_panel_value = first.value;
         s.grid.filter_panel_operator = first.operator;
+}
+
+pub(super) fn apply_toolbar_conditions(s: &mut AppState, conditions: Vec<FilterCondition>) {
+    let logic = conditions.get(1).and_then(|condition| condition.connector)
+        .unwrap_or(FilterConnector::And);
+    if s.structured_filter == conditions && s.structured_logic == logic
+        && s.filter.is_none() && s.selected_bound_value_filter().is_none()
+    {
+        return;
+    }
+    install_toolbar_conditions(s, conditions, logic);
+    reveal_toolbar_conditions(s);
+    s.reload_table_page();
+}
+
+pub(super) fn reveal_toolbar_conditions(s: &mut AppState) {
+    if !s.structured_filter.is_empty() {
+        if let Some(owner) = panel_owner(s) {
+            set_panel(s, owner, true);
+        }
+    }
+}
+
+pub(super) fn install_toolbar_conditions(
+    s: &mut AppState, conditions: Vec<FilterCondition>, logic: FilterConnector,
+) {
+    if let Some(tab) = s.tabs.selected() {
+        s.bound_value_filters.remove(&tab.id);
+    }
+    s.grid.filter_mode = crate::components::filter_editor::FilterPanelMode::Structured;
+    s.grid.filter_draft_logic = logic;
+    s.grid.filter_picker = None;
+    install_draft(s, &conditions, panel_open(s));
+    s.filter = None;
+    s.structured_filter = conditions;
+    s.structured_logic = logic;
+    s.table_page = 0;
 }
 
 pub(super) fn any_column_expansion(s: &AppState, text: &str) -> datazen_ui_api::AnyColumnExpansion {

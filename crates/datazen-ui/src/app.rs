@@ -520,6 +520,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // T144: the home's per-row copy marker carries a real deadline; when the
     // runtime wakes at expiry the label must revert on the next frame.
     let mut dirty = crate::views::home_copy_tick(state, now);
+    dirty |= crate::data_grid::quick_filter::poll_blur(state, tx);
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     {
         dirty |= native_sync_window::poll_open(state, tx);
@@ -561,6 +562,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         }
         dirty = true;
     }
+    dirty |= crate::data_grid::table_toolbar::poll(state, tx);
     dirty |= state.poll_toolbar_history_clear(now, tx);
     state.restore_native_prompt_focus(tx);
     dirty |= crate::views::native_kv::poll_string_search(state, tx);
@@ -622,6 +624,10 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::data_grid::freeze::retire_stale_menu(state);
     dirty |= crate::data_grid::field_filter::retire_stale_popup(state);
     dirty |= crate::data_grid::filter_sql::retire_stale(state, now);
+    if state.grid.view_read_only_tip_until.is_some_and(|deadline| now >= deadline) {
+        state.grid.view_read_only_tip_until = None;
+        dirty = true;
+    }
     dirty |= state.restore_query_editor_scroll(tx);
     dirty |= state.poll_native_query_format(now, tx);
     dirty |= state.poll_workflow_format(now, tx);

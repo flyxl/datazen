@@ -354,6 +354,11 @@ pub static ICON_DONE_CHECK: rune::Icon = rune::Icon {
     view: 24.0,
     body: "<path stroke=\"currentColor\" stroke-width=\"2.4\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"m4 12.5 5 5L20 6.5\"/>",
 };
+pub static ICON_BOOKMARK: rune::Icon = rune::Icon {
+    name: "bookmark",
+    view: 24.0,
+    body: r#"<path d="m6 20 6-4 6 4V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 pub static ICON_STAR: rune::Icon = rune::Icon {
     name: "star",
     view: 24.0,

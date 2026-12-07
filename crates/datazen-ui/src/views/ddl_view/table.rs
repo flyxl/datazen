@@ -137,7 +137,8 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
                 .find(|profile| profile.id == id)
         })
         .map_or("", |profile| profile.engine.as_str());
-    let code = SqlCodeBlockState::new(ddl, dialect);
+    let mut code = SqlCodeBlockState::new(ddl, dialect);
+    code.set_syntax_preset(Some(state.sql_syntax_theme().id()));
     let viewport = SqlCodeBlock::<AppState>::new(&code).build(dark);
     if let Some((owner, point)) = state
         .table_ddl_context
@@ -165,7 +166,7 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
                 .min_w(0.0)
                 .grow(1.0)
                 .min_h(0.0)
-                .fill(k.c.surface_weak)
+                .fill(k.c.surface_base)
                 .child(viewport),
         )
         .on_secondary_press(move |state: &mut AppState, point, _| {

@@ -65,30 +65,7 @@ impl MenuState {
 }
 
 /// React `NamedViewScope`.
-#[allow(dead_code)] // DTO stand-in; delete when the backend-client DTO lands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NamedViewScope {
-    pub connection_id: String,
-    pub database: Option<String>,
-    pub schema: Option<String>,
-    pub table: String,
-}
-
-/// A filter carried by a view (operator kept as a string: the port must not
-/// know the host's operator union, per `namedViews.ts`).
-#[allow(dead_code)] // DTO stand-in; delete when the backend-client DTO lands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ViewFilter {
-    pub column: String,
-    pub operator: String,
-}
-
-#[allow(dead_code)] // DTO stand-in; delete when the backend-client DTO lands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ViewSort {
-    pub column: String,
-    pub descending: bool,
-}
+pub use datazen_ui_api::{NamedViewScope, PortFilterCondition as ViewFilter, SortCondition as ViewSort};
 
 #[allow(dead_code)] // DTO stand-in; delete when the backend-client DTO lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +96,10 @@ pub struct NamedView {
     pub sorts: Vec<ViewSort>,
     pub visible_columns: Option<Vec<String>>,
     pub is_default: bool,
+    pub raw_where: Option<String>,
+    pub column_order: Option<Vec<String>>,
+    pub created_at: String,
+    pub updated_at: Option<String>,
 }
 
 /// The applied (and optionally draft) table state a view is taken from.
@@ -259,6 +240,10 @@ pub fn view_from_state(
         sorts: state.sorts.clone(),
         visible_columns: state.visible_columns.clone(),
         is_default: false,
+        raw_where: None,
+        column_order: None,
+        created_at: String::new(),
+        updated_at: None,
     }
 }
 
@@ -266,9 +251,8 @@ fn replace_in_list(views: &mut Vec<NamedView>, saved: &NamedView) {
     // React `handleSetDefault`: a default is exclusive within its scope.
     // Clearing here covers every save path (new, rename, default, import).
     if saved.is_default {
-        let key = scope_key(&saved.scope);
         for entry in views.iter_mut() {
-            if scope_key(&entry.scope) == key && entry.id != saved.id {
+            if entry.scope == saved.scope && entry.id != saved.id {
                 entry.is_default = false;
             }
         }
@@ -297,7 +281,6 @@ pub enum NamedViewEffect {
     },
     WriteExport {
         file_name: String,
-        content: String,
     },
     ReadImport,
 }
@@ -329,11 +312,10 @@ fn find_view<'a>(views: &'a [NamedView], id: &str) -> Option<&'a NamedView> {
 }
 
 fn scoped(vm: &NamedViewVm) -> Vec<NamedView> {
-    let key = scope_key(&vm.scope);
     sort_named_views(
         &vm.views
             .iter()
-            .filter(|view| scope_key(&view.scope) == key)
+            .filter(|view| view.scope == vm.scope)
             .cloned()
             .collect::<Vec<_>>(),
     )
@@ -493,11 +475,8 @@ pub fn step(vm: &mut NamedViewVm, action: NamedViewAction) -> Vec<NamedViewEffec
         }
         NamedViewAction::CancelConfirm => Vec::new(),
         NamedViewAction::Export => {
-            let views = scoped(vm);
-            let content = format!("{{\"version\":1,\"views\":{}}}", views.len());
             vec![NamedViewEffect::WriteExport {
                 file_name: format!("{}-views.json", vm.scope.table),
-                content,
             }]
         }
         NamedViewAction::Import => {
@@ -508,7 +487,7 @@ pub fn step(vm: &mut NamedViewVm, action: NamedViewAction) -> Vec<NamedViewEffec
     }
 }
 
-fn close(vm: &mut NamedViewVm) {
+pub(crate) fn close(vm: &mut NamedViewVm) {
     vm.state = MenuState::Idle;
     vm.error.clear();
     vm.notice.clear();
