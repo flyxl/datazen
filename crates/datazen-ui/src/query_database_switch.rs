@@ -184,7 +184,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let cancel = Rc::clone(request);
     let message = t("query.session.transactionSwitchConfirm");
     ConfirmDialog::new(DIALOG, message, message)
-        .settings_warning_style()
+        .desktop_warning_style()
         .on_confirm(move |state: &mut AppState| state.answer_query_database_switch(&confirm, true))
         .on_cancel(move |state: &mut AppState| state.answer_query_database_switch(&cancel, false))
         .build(dark, layer);

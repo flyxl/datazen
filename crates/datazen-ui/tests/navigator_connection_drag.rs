@@ -521,6 +521,7 @@ fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
 
     let edits = Rc::new(RefCell::new(Vec::new()));
     let view_snapshot = NativeFolderView {
+        deletable_names: Vec::new(),
         names: vec!["team-a".into(), "team-b".into()],
         memberships: conns().iter().filter_map(|row| Some((row.id.clone(), row.group.clone()?))).collect(),
         navigator: Some(conns().into_iter().map(|row| NativeNavigatorEntry {

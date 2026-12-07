@@ -56,13 +56,13 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 29,
+    "partial": 28,
     "unverified": 62,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 9,
     "not_applicable": 6,
-    "passed": 41
+    "passed": 42
   },
   "scopedEvidence": {
     "mac-rune-shell-20261202": {
@@ -12226,6 +12226,19 @@
       "environment": "Cloud Linux，实际链接 SQLite，隔离合成资源。",
       "verification": "定向 1/1：显式等待关闭同一个物理只读连接后，SQLx 所持进度回调释放一次；连接不归还空闲池、不重开。",
       "scope": "仅关闭和安全回调释放测试。未执行 SQL，不证明原始 authorizer 清理失败、取消或默认界面，整项未验收。"
+    },
+    "macos-r13-light-20261207": {
+      "exactTask": "R13",
+      "nativeCommit": "d419187812d545c3fc41fcce06e544ffe3e64711",
+      "testCommit": "c6c43c2c55043b5e3a76f0a72fec2be6ddfb4e66",
+      "reactSourceCommit": "1ebf82f3d9afed28d405c574a7d3bbe04d809d59",
+      "nativeBinarySHA256": "c5631085d9a911d528f76f986652346c1d41e720cca55476aba50074fa18a5e0",
+      "artifactSHA256": "0bab307607cfb3b1f1254d0002e0be1d9004ec5f781c926e10eb7ff0253c8daa",
+      "environment": "macOS arm64，英文浅色，1×，1440×900、1200×768、960×640。Rune 从正式 Navigator 菜单走真实宿主 port、隔离配置文件和 SQLite。React 挂载仓库 Navigator、上下文菜单及共享确认弹框，连接数据由隔离夹具提供。",
+      "layout": "同一空组和非空组对照确认标题、警示图标、两行成员说明、取消与删除。三尺寸居中，无裁切或重叠。React 512×188，Rune 512×186。父菜单的分组内新建连接仍是独立的 Navigator 缺口。",
+      "behavior": "指针和键盘可打开删除。Cancel、Escape 无写入并回焦发起行。确认删除只移除目标组并将所属连接移到未分组，保留其它分组、同名连接、未知字段、凭据及 SQLite 内容。永久化结果经重启复核。审阅后新加入成员和真实锁写失败均拒绝写入，显示错误，可退出回焦，解除失败后重新审阅成功。",
+      "verification": "333 项 Rune 宿主单测、14 项共享确认弹框测试及 6 条生产 Native E2E 通过。两条 R13 正式入口 E2E 在加入键盘提交后使用同一二进制复跑通过。",
+      "scope": "R13 浅色删除流程通过。"
     }
   },
   "tasks": [
@@ -14042,7 +14055,7 @@
         "windows/connection/navigator/useNavigatorContextMenus.ts:254-258"
       ],
       "scope": "required",
-      "light": "partial",
+      "light": "passed",
       "dark": "after_light",
       "evidence": [
         "6231166-r13-real-empty-group-delete-stable-stock",
@@ -14050,9 +14063,11 @@
         "92afd34-r13-explicit-empty-group-mounted-stock",
         "92afd34e-react5fc-r13-populated-group-menu-difference",
         "react5fc-r13-empty-context-real-menu-diagnostic",
-        "92afd34e-react5fc-r13-empty-review-pointer-cancel"
+        "92afd34e-react5fc-r13-empty-review-pointer-cancel",
+        "macos-r13-light-20261207"
       ],
-      "notes": "Mounted confirmation 6231166 Linux 原生英文浅色 960×640 隔离实测：实际群组菜单只对明确存在、唯一且为空的群组开放删除；有成员、重名及仅由已有连接推断的组不开放，另一明确空组为正对照。Cancel/Escape 均无写入并回到发起群组行。一次显式确认只移除自有合成配置的目标空组；其它群组、连接和组数组以外字节不变，重启仍保留结果。未验证并发新成员、React 对照、权限错误或整项。"
+      "notes": "历史 Linux 构建 6231166 的英文浅色 960×640 实测仅覆盖空分组删除：当时菜单只对明确存在、唯一且为空的分组开放删除；有成员、重名及仅由已有连接推断的组不开放，另一明确空组为正对照。Cancel/Escape 均无写入并回到发起群组行。一次显式确认只移除自有合成配置的目标空组；其它群组、连接和组数组以外字节不变，重启仍保留结果。未验证并发新成员、React 对照、权限错误或整项。 2026-12-07 macOS 正式浅色三尺寸通过。按 React 删除空组及非空组，原子解除成员的分组归属。取消、回焦、并发变更拒绝、锁写失败、重开和重启通过。",
+      "workStatus": "已完成"
     },
     {
       "id": "R14",
@@ -16262,7 +16277,7 @@
         "mac-pro-exact-stage12-clear-filter-scored",
         "mac-pro-exact-stage12-null-stock-run-scored"
       ],
-      "notes": "旧版 90.24% 仅可作历史对照，不是当前验收结论。",
+      "notes": "旧版 Linux 的 90.24% 保留为历史对照。2026-12-07 复核：可访问的私有分支 92e68ee 对应旧 Linux 的 15 个生产文件，已校验 macOS 的 LLVM 统计工具。尚缺台账对应的 Stage12 私有源码及装配版本，无法建立当前 18 文件的新同构建基线。最后的正式 macOS 结果仍为 54.86%。",
       "workstream": {
         "development": "editor_pro",
         "integrationVerification": "Editor Pro verification",
