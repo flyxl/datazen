@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "Shared infrastructure utilities for DataZen (renamed from platform-infra on 2026-10-26, D1.5): credential redaction and archive path safety for every consumer class (drivers / modules / web / desktop)"
 
+[features]
+archive = ["dep:zip"]
+
 [dependencies]
 # Deliberately zero datazen-* dependencies: this crate is the bottom of the
 # platform DAG (enforced by F-11). Add capabilities here before adding a new
@@ -16,3 +19,4 @@ description = "Shared infrastructure utilities for DataZen (renamed from platfor
 # platform transport), so it stays self-contained on purpose.
 regex = "1.13.1"
 url = "2"
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }

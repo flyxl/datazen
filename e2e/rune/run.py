@@ -27,6 +27,7 @@ from query_row_limit import QueryRowLimitJourney
 from redis_replay import add_redis_arguments, configure_redis, register_redis_ui_cases
 from scenarios import fixture, query_steps, tap, type_text, visible
 from schema_diff import SchemaDiffJourney
+from shell_dialogs import ShellDialogJourneys
 from sql_selection import SqlSelectionJourneys
 from sql_comments import SqlLineCommentJourney
 from sql_bracket_pairs import SqlBracketPairJourney
@@ -38,7 +39,7 @@ from transfer import TransferJourneys
 from workflow import WorkflowJourney
 
 
-class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourney, OfflineJourneys, GridDragJourney, TableFieldFilterJourney, QueryHistoryJourney, QueryResultsLayoutJourney, SavedTunnelJourneys, QueryRowLimitJourney, WorkflowJourney, TcpSqlJourneys, TcpMetadataJourneys, TcpTransferJourneys, TransferJourneys, SchemaDiffJourney, DataSyncJourneys, MigrationHistoryJourneys, MigrationLimitationsJourneys, CsvImportJourneys, SqlSelectionJourneys, SqlLineCommentJourney, SqlBracketPairJourney, SqlGoToLineJourney, unittest.TestCase):
+class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourney, OfflineJourneys, GridDragJourney, TableFieldFilterJourney, QueryHistoryJourney, QueryResultsLayoutJourney, SavedTunnelJourneys, QueryRowLimitJourney, WorkflowJourney, TcpSqlJourneys, TcpMetadataJourneys, TcpTransferJourneys, TransferJourneys, SchemaDiffJourney, DataSyncJourneys, MigrationHistoryJourneys, MigrationLimitationsJourneys, CsvImportJourneys, SqlSelectionJourneys, SqlLineCommentJourney, SqlBracketPairJourney, SqlGoToLineJourney, ShellDialogJourneys, unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="datazen-native-e2e-")
         self.addCleanup(tmp.cleanup)
@@ -74,7 +75,7 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
         self.assertEqual(result.returncode, 0, "Native fixture credential setup failed")
 
     def replay(self, actions, *, until=1, exit_code=0, timeout=75, trace=None, size="1440x900",
-               marker_callbacks=None, theme=None):
+               marker_callbacks=None, theme=None, snap=None):
         self.replays += 1
         script, tree = self.root / "input.json", self.root / "tree.json"
         tree.unlink(missing_ok=True)
@@ -85,6 +86,8 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
             command.extend(("--theme", theme))
         if trace is not None:
             command.extend(("--trace", str(trace)))
+        if snap is not None:
+            command.extend(("--snap", str(snap)))
         if marker_callbacks is None:
             result = subprocess.run(
                 command, env=self.env, cwd=self.root, capture_output=True, text=True, timeout=timeout,
@@ -588,11 +591,54 @@ class NativeJourneys(ConnectionLandingJourney, DashboardJourney, FavoritesJourne
         self.expect_rendered(tree, key="connections-empty")
         self.assertFalse(self.store.exists())
 
-    def test_corrupt_store_is_refused_without_overwriting_user_data(self):
+    def test_corrupt_store_stays_on_retry_screen_without_overwriting_user_data(self):
         corrupt = b'{"connections":'
         self.store.write_bytes(corrupt)
-        self.assertIn("the connection store did not open", self.replay([], exit_code=1))
+        failed = self.replay([tap(1.2, "main-load-retry")], until=2.0, size="960x640")
+        self.expect_rendered(failed, key="main-load-error-message", within="main-load-error")
+        self.expect_rendered(failed, key="main-load-retry", within="main-load-error")
+        self.assertFalse(visible(failed, key="connections-empty"))
         self.assertEqual(self.store.read_bytes(), corrupt)
+
+    @unittest.skipUnless(os.name == "posix", "stock replay marks stream over a POSIX pipe")
+    def test_corrupt_store_retry_reads_replacement_in_same_process(self):
+        import selectors
+
+        corrupt = b'{"connections":'
+        replacement = self.root / "restored-connections.json"
+        fixture(replacement, self.db)
+        restored = replacement.read_bytes()
+        self.store.write_bytes(corrupt)
+        script, tree_path = self.root / "retry-input.json", self.root / "retry-tree.json"
+        script.write_text(json.dumps([
+            {"t": 1.1, "type": "mark", "name": "connection-store-replace"},
+            tap(3.0, "main-load-retry"),
+        ]), encoding="utf-8")
+        argv = [str(BINARY), "--script", str(script), "--tree", str(tree_path),
+                "--size", "960x640", "--realtime", "--at", "4.3"]
+
+        with subprocess.Popen(argv, env=self.env, cwd=self.root,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+            try:
+                with selectors.DefaultSelector() as stream:
+                    stream.register(child.stdout, selectors.EVENT_READ)
+                    self.assertTrue(stream.select(30), "stock app did not reach the replacement marker")
+                    self.assertEqual(child.stdout.readline().split()[:2],
+                                     [b"rune-mark", b"connection-store-replace"])
+                self.assertIsNone(child.poll(), "Retry must use the same process")
+                self.assertEqual(self.store.read_bytes(), corrupt)
+                os.replace(replacement, self.store)
+                stdout, stderr = child.communicate(timeout=15)
+                self.assertEqual(child.returncode, 0, stdout + stderr)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+
+        tree = json.loads(tree_path.read_bytes())
+        self.expect_rendered(tree, key="conn-open-e2e-sqlite")
+        self.assertFalse(visible(tree, key="main-load-error"))
+        self.assertEqual(self.store.read_bytes(), restored)
 
     def test_create_connection_is_saved_and_reappears_after_relaunch(self):
         with sqlite3.connect(self.db) as db:

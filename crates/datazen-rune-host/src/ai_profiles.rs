@@ -17,6 +17,7 @@ use crate::secrets::{load_ai_profile_key, resolve_key_backend, KeyBackend};
 const PROFILE_LIMIT: usize = 128;
 const FILE_SIZE_LIMIT: u64 = 1024 * 1024;
 
+#[derive(Clone)]
 pub(crate) struct NativeAiProfileStore {
     dir: PathBuf,
     key_backend: KeyBackend,
@@ -27,6 +28,14 @@ impl NativeAiProfileStore {
         Self {
             dir: data_dir.join("ai"),
             key_backend: resolve_key_backend(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_file_key(data_dir: &Path) -> Self {
+        Self {
+            dir: data_dir.join("ai"),
+            key_backend: KeyBackend::File,
         }
     }
 
@@ -78,6 +87,10 @@ impl NativeAiProfileStore {
     }
 
     pub(crate) fn active_provider(&self) -> Result<Option<datazen::ai::AiProviderConfig>, Error> {
+        self.active_model_profile().map(|profile| profile.as_ref().map(Into::into))
+    }
+
+    pub(crate) fn active_model_profile(&self) -> Result<Option<datazen::ai::AiModelProfile>, Error> {
         let Some((settings, _)) = self.read()? else {
             return Ok(None);
         };

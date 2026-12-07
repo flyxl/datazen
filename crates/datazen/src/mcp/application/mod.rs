@@ -6,6 +6,7 @@
 
 pub mod batch;
 pub mod describe;
+pub mod mutation;
 pub mod redis;
 pub mod session;
 pub mod session_tools;

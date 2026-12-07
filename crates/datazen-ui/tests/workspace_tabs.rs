@@ -285,6 +285,73 @@ fn tab_strip_selects_and_closes_table_tabs() {
 }
 
 #[test]
+fn overflowing_workspace_tabs_activate_reveal_and_close_by_keyboard() {
+    use rune::{Key, KeyEvent, Mods};
+
+    let mut rt = Runtime::new(
+        AppState::default(),
+        view,
+        (960.0, 640.0),
+        Env::new(false, 1.0),
+    );
+    let a = rt.state.open_query_tab("First query").unwrap();
+    let last = (0..12)
+        .map(|_| rt.state.open_query_tab("Long label used by multiple drafts").unwrap())
+        .last()
+        .unwrap();
+    let neighbor = last - 1;
+    rt.frame(0.0);
+    let element = |rt: &Runtime<AppState>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|el| !el.exiting && el.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+    };
+    let settle = |rt: &mut Runtime<AppState>| {
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+    };
+    let click = |rt: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(rt);
+    };
+    let press = |rt: &mut Runtime<AppState>, key| {
+        let event = KeyEvent { key, mods: Mods::default() };
+        rt.key(event.clone());
+        rt.key_up(event);
+        settle(rt);
+    };
+    click(&mut rt, &format!("tab-{a}"));
+    rt.state.sql.insert("SELECT 41;");
+    press(&mut rt, Key::End);
+    assert_eq!(rt.state.tabs.selected().unwrap().id, last);
+    assert!(rt.state.sql.doc().is_empty());
+
+    let last_node = element(&rt, &format!("tab-{last}"));
+    assert!(last_node.focused && last_node.focus_visible && last_node.item_selected);
+    let strip = element(&rt, "tab-strip").rect;
+    assert!(last_node.rect[0] >= strip[0] - 1.0);
+    assert!(last_node.rect[0] + last_node.rect[2] <= strip[0] + strip[2] + 1.0);
+
+    press(&mut rt, Key::Right);
+    assert_eq!(rt.state.tabs.selected().unwrap().id, a);
+    assert_eq!(rt.state.sql.doc(), "SELECT 41;");
+    press(&mut rt, Key::Left);
+    assert_eq!(rt.state.tabs.selected().unwrap().id, last);
+    press(&mut rt, Key::Tab);
+    assert!(element(&rt, &format!("tab-close-{last}")).focused);
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.tabs.selected().unwrap().id, neighbor);
+    assert!(element(&rt, &format!("tab-{neighbor}")).focused);
+    press(&mut rt, Key::Home);
+    assert_eq!(rt.state.tabs.selected().unwrap().id, a);
+    assert_eq!(rt.state.sql.doc(), "SELECT 41;");
+}
+
+#[test]
 fn clicking_a_session_table_opens_a_table_tab() {
     let mut runtime = runtime();
     runtime.frame(0.0);

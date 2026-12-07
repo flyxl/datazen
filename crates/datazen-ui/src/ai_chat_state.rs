@@ -15,20 +15,8 @@
 //! | unmount cancel (371–379) | `cancel_in_flight` once, on the mounted → unmounted transition |
 //! | `loadConfig` (166–168) | read persisted model profiles for the Workflow tab on mount |
 //!
-//! # What the host does NOT own yet (T088)
-//!
-//! `aiStore` has no Rune slice, so the sync writes only what it has a
-//! source for: the live connection id, the host-owned memory switch,
-//! the editor / result snapshot, the draft the host holds, and the
-//! consumed-draft acks. It deliberately does **not** write `database`,
-//! `database_type`, `sql_dialect` or the live chat capability. The model
-//! profiles read enables local workflow history independently, and it does
-//! **not** drain the `sent_messages` / `cancelled_request_ids` /
-//! `memory_create_requests` outboxes: those have no host consumer until
-//! T088 wires the real store, and draining them would destroy the
-//! history T088 reads. The only outbox the host consumes is
-//! `consumed_draft_ids`, because clearing the pending draft is the
-//! host's own ack (React's `onDraftConsumed`).
+//! Native chat consumes the send/cancel queues through the live adapter.
+//! Memory creation and stored chat history remain separate capabilities.
 //!
 //! # Draft re-issue (tester S6 non-blocking #4)
 //!
@@ -135,16 +123,27 @@ impl crate::AppState {
             if self.ai_chat_mounted {
                 self.ai_chat_mounted = false;
                 self.ai_chat_panel.cancel_in_flight();
+                self.sync_native_ai_chat(tx);
                 return true;
             }
             return history_changed;
         }
         self.ai_chat_mounted = true;
         let mut changed = history_changed;
+        if self.desktop.supports_native_ai_chat() {
+            let configured = self.native_ai_profiles.configured();
+            if configured != self.ai_chat_panel.is_configured() {
+                self.ai_chat_panel.set_is_configured(configured);
+                changed = true;
+            }
+        }
 
         // The live connection id re-keys the session (React's
         // session-key effect); the template reset rides on the change.
         let connection_before = self.ai_chat_panel.connection_id().map(str::to_string);
+        if connection_before != self.desktop_connection {
+            self.ai_chat_panel.cancel_in_flight();
+        }
         self.ai_chat_panel
             .set_connection_id(self.desktop_connection.clone());
         if self.ai_chat_panel.connection_id().map(str::to_string) != connection_before {
@@ -224,7 +223,7 @@ impl crate::AppState {
             self.ai_draft_acks_applied = acks.len();
         }
 
-        changed
+        self.sync_native_ai_chat(tx) || changed
     }
 
     /// React's `autoContext` memo (`ContentViewDrawers.tsx:186–224`),

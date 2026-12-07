@@ -6,6 +6,7 @@ use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 use crate::{native_query_format::parse_format_chord, state_def::AppState, types::Section};
 
 const NEW_QUERY: Chord = Chord::new(ChordKey::Char('n')).with(ChordMod::Primary);
+const CLOSE_WINDOW: Chord = CLOSE_TAB.with(ChordMod::Shift);
 pub(super) const SAVE_QUERY: Chord = Chord::new(ChordKey::Char('s')).with(ChordMod::Primary);
 const CLOSE_TAB: Chord = Chord::new(ChordKey::Char('w')).with(ChordMod::Primary);
 const SAVE_QUERY_BINDING: &str = "Mod-s";
@@ -129,6 +130,16 @@ pub(super) fn add_vertical_carets(state: &mut AppState, ev: &KeyEvent, tx: &mut 
     true
 }
 
+pub(super) fn close_window(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if cfg!(target_arch = "wasm32") || !CLOSE_WINDOW.matches_tx(ev, tx) {
+        return false;
+    }
+    if !state.format_before_tab_close(ev, tx) && !tx.key_repeat() {
+        state.request_main_window_close(tx);
+    }
+    true
+}
+
 pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !state.has_query_shortcut_context() {
         return false; // Linux/Windows retain their existing New Connection fallback.
@@ -205,7 +216,16 @@ pub(super) fn close_pristine_query(state: &mut AppState, ev: &KeyEvent, tx: &mut
     if !CLOSE_TAB.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
         return false;
     }
-    if tx.key_repeat() {
+    if tx.key_repeat() || state.format_before_tab_close(ev, tx) {
+        return true;
+    }
+    if state.native_query_selected() && state.has_query_shortcut_context()
+        && !state.sql.has_completion() && !state.query_review_pending()
+        && !state.query_database_switch.busy() && state.query_database_picker_tab.is_none()
+    {
+        if let Some(id) = state.tabs.selected().map(|tab| tab.id) {
+            state.maybe_confirm_running_tab_close(id, Some("sql-editor-scroll".into()));
+        }
         return true;
     }
     let Some(id) = state.pristine_query_close_target() else { return true };

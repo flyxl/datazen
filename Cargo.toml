@@ -21,6 +21,7 @@ members = [
 exclude = [
     "crates/drivers/kiwi",
     "crates/drivers/superset",
+    "vendor/winit-close-bridge",
 ]
 
 [workspace.package]
@@ -125,6 +126,8 @@ sqlparser = { version = "0.59", features = ["visitor"] }
 # Rune DX12 adapter selection and lazy FXC loading use its pinned wgpu-hal patch.
 # Cargo does not inherit [patch.crates-io] from the Rune submodule workspace.
 wgpu-hal = { path = "vendor/rune/vendor/wgpu-hal" }
+# Route Windows and Linux OS close requests before the pinned Rune host hides its window.
+winit = { path = "vendor/winit-close-bridge" }
 
 [workspace.lints.rust]
 # 标识符只许 ASCII：中文测试名（2026-10-27 存量 160 个已全部改英文，

@@ -3,10 +3,13 @@
 //! Hosts provide the [`DesktopAdapter`] implementation. The demo uses
 //! [`MemoryWorkspace`] for its in-memory data.
 
+pub mod native_ai_chat;
 pub mod native_ai_profiles;
+pub mod native_approvals;
 pub mod native_batch_export;
 pub mod native_grid_export;
 pub mod native_table_time_display;
+pub mod native_app_archive;
 pub mod native_connection_export;
 pub mod native_connection_import;
 pub mod native_connection_folders;
@@ -2944,6 +2947,27 @@ pub trait DesktopAdapter {
         false
     }
 
+    fn supports_native_app_archive(&self) -> bool {
+        false
+    }
+
+    fn begin_native_app_archive(
+        &mut self,
+        _request: native_app_archive::Request,
+    ) -> Result<(), native_app_archive::Failure> {
+        Err(native_app_archive::Failure::Unavailable)
+    }
+
+    fn poll_native_app_archive(
+        &mut self,
+    ) -> Option<Result<native_app_archive::Outcome, native_app_archive::Failure>> {
+        None
+    }
+
+    fn take_native_app_archive_restore(&mut self) -> Option<Result<(), native_app_archive::Failure>> {
+        None
+    }
+
     fn supports_native_connection_export(&self) -> bool {
         false
     }
@@ -3268,6 +3292,14 @@ pub trait DesktopAdapter {
 
     /// The connection list from the desktop use case.
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String>;
+
+    /// Hosts requiring async I/O deliver the inventory through `poll_jobs`.
+    fn begin_connection_list(&mut self) -> bool {
+        false
+    }
+
+    /// Release the current workspace attachment when the shared UI disconnects.
+    fn release_workspace_session(&mut self) {}
     /// One page of a table from the desktop use case.
     fn read_table_page(
         &mut self,
@@ -4474,6 +4506,24 @@ pub trait DesktopAdapter {
 
     /// The host binary accepts --mcp-server for its public capability resource.
     fn supports_native_mcp_stdio(&self) -> bool { false }
+    /// Main-window decisions for approval producers owned by this host.
+    fn supports_native_ai_chat(&self) -> bool {
+        false
+    }
+
+    fn begin_native_ai_chat(&mut self, _request: native_ai_chat::NativeAiChatRequest) -> Option<String> {
+        None
+    }
+
+    fn cancel_native_ai_chat(&mut self, _request_id: &str) {}
+
+    fn poll_native_ai_chat(&mut self) -> Vec<native_ai_chat::NativeAiChatUpdate> {
+        Vec::new()
+    }
+
+    fn native_approval_port(&mut self) -> Option<&mut dyn native_approvals::NativeApprovalPort> {
+        None
+    }
 
     /// The real encrypted model profile store exposed from native Settings.
     fn supports_native_ai_profiles(&self) -> bool {
@@ -4869,6 +4919,7 @@ pub enum NativeQueryBlockReason {
 /// matches it against the live one before writing any state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterDelivery {
+    ConnectionsListed(Result<Vec<ConnectionProfile>, String>),
     NativeLegacyDashboardReportRan {
         request: native_legacy_dashboard_report::RunRequest,
         result: Result<Vec<native_legacy_dashboard_report::ReportRow>, native_legacy_dashboard_report::RunError>,

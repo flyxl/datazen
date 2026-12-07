@@ -18,6 +18,7 @@ pub mod menu;
 pub mod nav;
 pub mod palette;
 pub mod path_input;
+pub mod result_message;
 pub mod select;
 pub mod slider;
 pub mod spinner;

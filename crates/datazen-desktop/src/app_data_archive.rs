@@ -1,11 +1,20 @@
 //! Pure helpers for exporting/importing the application data directory as ZIP.
 
 use std::fs::{self, File};
-use std::io::{copy, Read, Write};
+use std::io::{copy, Write};
+#[cfg(test)]
+use std::io::Read;
 use std::path::{Component, Path};
 
+use datazen_infra::archive_extract::extract_zip_to_dir;
+#[cfg(test)]
+use datazen_infra::archive_extract::{
+    extract_zip_to_dir_with_limits, ZipExtractLimits, MAX_UNCOMPRESSED_BYTES, MAX_ZIP_ENTRIES,
+};
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipArchive, ZipWriter};
+#[cfg(test)]
+use zip::ZipArchive;
+use zip::{CompressionMethod, ZipWriter};
 
 /// Zip-slip guards live in `datazen-infra` (`path_safety.rs`); the
 /// host re-exports them so `crate::app_data_archive::validate_zip_entry_path`
@@ -157,184 +166,6 @@ fn add_dir_to_zip<W: Write + std::io::Seek>(
             copy(&mut f, zip)?;
         }
     }
-    Ok(())
-}
-
-/// Maximum total uncompressed bytes allowed when extracting app-data ZIP archives.
-pub const MAX_UNCOMPRESSED_BYTES: u64 = 512 * 1024 * 1024;
-
-/// Maximum number of entries in an app-data ZIP archive.
-pub const MAX_ZIP_ENTRIES: usize = 100_000;
-
-#[derive(Clone, Copy, Debug)]
-struct ZipExtractLimits {
-    max_uncompressed_bytes: u64,
-    max_compression_ratio: u64,
-    max_entries: usize,
-}
-
-impl Default for ZipExtractLimits {
-    fn default() -> Self {
-        Self {
-            max_uncompressed_bytes: MAX_UNCOMPRESSED_BYTES,
-            max_compression_ratio: MAX_COMPRESSION_RATIO,
-            max_entries: MAX_ZIP_ENTRIES,
-        }
-    }
-}
-
-fn zip_bomb_err(message: impl Into<String>) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidData, message.into())
-}
-
-fn ratio_exceeds_limit(uncompressed: u64, compressed: u64, max_ratio: u64) -> bool {
-    if compressed == 0 {
-        return uncompressed > 0;
-    }
-    (uncompressed as u128) > (compressed as u128) * max_ratio as u128
-}
-
-fn check_compression_ratio(
-    uncompressed: u64,
-    compressed: u64,
-    max_ratio: u64,
-    context: &str,
-) -> std::io::Result<()> {
-    if ratio_exceeds_limit(uncompressed, compressed, max_ratio) {
-        return Err(zip_bomb_err(format!(
-            "zip bomb: compression ratio exceeded ({context})"
-        )));
-    }
-    Ok(())
-}
-
-fn check_uncompressed_total(total: u64, max_bytes: u64) -> std::io::Result<()> {
-    if total > max_bytes {
-        return Err(zip_bomb_err(format!(
-            "zip bomb: uncompressed size limit exceeded ({total} > {max_bytes})"
-        )));
-    }
-    Ok(())
-}
-
-struct LimitedZipReader<'a, R: Read> {
-    inner: R,
-    entry_remaining: u64,
-    total_written: &'a mut u64,
-    max_uncompressed_bytes: u64,
-}
-
-impl<R: Read> Read for LimitedZipReader<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        if n == 0 {
-            return Ok(0);
-        }
-
-        let n = n as u64;
-        *self.total_written = self
-            .total_written
-            .checked_add(n)
-            .ok_or_else(|| zip_bomb_err("zip bomb: uncompressed size limit exceeded (overflow)"))?;
-        check_uncompressed_total(*self.total_written, self.max_uncompressed_bytes)?;
-
-        if n > self.entry_remaining {
-            return Err(zip_bomb_err(format!(
-                "zip bomb: entry exceeded declared uncompressed size ({n} bytes over limit)"
-            )));
-        }
-        self.entry_remaining -= n;
-        Ok(n as usize)
-    }
-}
-
-fn extract_zip_to_dir(zip_path: &Path, dest: &Path) -> std::io::Result<()> {
-    extract_zip_to_dir_with_limits(zip_path, dest, ZipExtractLimits::default())
-}
-
-fn extract_zip_to_dir_with_limits(
-    zip_path: &Path,
-    dest: &Path,
-    limits: ZipExtractLimits,
-) -> std::io::Result<()> {
-    fs::create_dir_all(dest)?;
-    let file = File::open(zip_path)?;
-    let mut archive = ZipArchive::new(file)?;
-
-    let entry_count = archive.len();
-    if entry_count > limits.max_entries {
-        return Err(zip_bomb_err(format!(
-            "zip bomb: too many entries ({entry_count} > {})",
-            limits.max_entries
-        )));
-    }
-
-    let mut total_uncompressed: u64 = 0;
-    let mut total_compressed: u64 = 0;
-
-    for i in 0..entry_count {
-        let entry = archive.by_index(i)?;
-        let entry_name = entry.name().to_string();
-        let is_dir = entry_name.ends_with('/') || entry.is_dir();
-
-        if !is_dir {
-            let uncompressed = entry.size();
-            let compressed = entry.compressed_size();
-
-            check_compression_ratio(
-                uncompressed,
-                compressed,
-                limits.max_compression_ratio,
-                &format!("entry `{entry_name}`"),
-            )?;
-
-            total_uncompressed = total_uncompressed
-                .checked_add(uncompressed)
-                .ok_or_else(|| {
-                    zip_bomb_err("zip bomb: uncompressed size limit exceeded (overflow)")
-                })?;
-            total_compressed = total_compressed
-                .checked_add(compressed)
-                .ok_or_else(|| zip_bomb_err("zip bomb: compressed size overflow"))?;
-            check_uncompressed_total(total_uncompressed, limits.max_uncompressed_bytes)?;
-        }
-    }
-
-    if total_compressed > 0 {
-        check_compression_ratio(
-            total_uncompressed,
-            total_compressed,
-            limits.max_compression_ratio,
-            "archive total",
-        )?;
-    }
-
-    let mut bytes_written: u64 = 0;
-
-    for i in 0..entry_count {
-        let mut entry = archive.by_index(i)?;
-        let entry_name = entry.name().to_string();
-        let rel = validate_zip_entry_path(&entry_name)?;
-        let out_path = dest.join(&rel);
-
-        if entry_name.ends_with('/') {
-            fs::create_dir_all(&out_path)?;
-        } else {
-            if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let mut out_file = File::create(&out_path)?;
-            let entry_size = entry.size();
-            let mut limited = LimitedZipReader {
-                inner: &mut entry,
-                entry_remaining: entry_size,
-                total_written: &mut bytes_written,
-                max_uncompressed_bytes: limits.max_uncompressed_bytes,
-            };
-            copy(&mut limited, &mut out_file)?;
-        }
-    }
-
     Ok(())
 }
 

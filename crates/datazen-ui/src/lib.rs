@@ -77,6 +77,7 @@ pub mod table_data_grid_selection;
 pub mod ai;
 pub mod ai_chat_state;
 pub mod ai_write_proposal_state;
+mod app_approvals;
 pub mod components;
 pub mod connections_io_state;
 pub mod constants;
@@ -102,6 +103,7 @@ pub mod types;
 pub mod panel_close_notifier;
 // T385: the query-run request bridge (queryRunRequestStore.ts).
 mod global_query_history_state;
+mod native_ai_chat;
 mod native_query_format;
 mod query_database_switch;
 mod query_editor_tabs;
@@ -115,6 +117,13 @@ pub fn native_format_shortcut_is_recognized(chord: &str) -> bool {
 pub mod query_tool;
 mod native_edit_preview;
 mod native_query_close;
+mod native_app_archive;
+mod shell_feedback;
+#[cfg(target_os = "macos")]
+mod native_window_close;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod native_system_close;
+mod native_result_message;
 pub mod query_run_request_store;
 // T421: the schema request tracker (schemaRequestTracker.ts).
 mod native_csv_state;

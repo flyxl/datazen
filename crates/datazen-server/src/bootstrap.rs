@@ -279,11 +279,6 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         audit.clone(),
         clock.clone(),
     ));
-    let downloads = std::sync::Arc::new(crate::transfer::DownloadService::new(
-        artifacts.clone(),
-        audit.clone(),
-        clock.clone(),
-    ));
     // DomainState 装配后移到 session_directory 定义之后（execution 域路由
     // 刀：令牌签发的会话绑定操作需要目录核对归属，见 router.rs 的
     // `handler_issue_token`）。
@@ -362,6 +357,19 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     // 结果发布钩子与租约源共享同一 RuntimeResultSink（publisher.rs 的装配
     // 纪律）。
     let result_sink = datazen::execution::application::orchestration::RuntimeResultSink::default();
+    let runtime_artifacts = std::sync::Arc::new(
+        datazen::execution::runtime::artifact::FileArtifactRepository::open(
+            config.artifact_root.join("runtime-results"),
+        )
+        .map_err(|error| ServerError::Serve(format!("runtime artifact store: {error}")))?,
+    );
+    result_sink
+        .with_artifact_store(runtime_artifacts.clone())
+        .map_err(|error| ServerError::Serve(format!("runtime artifact store: {error}")))?;
+    let downloads = std::sync::Arc::new(
+        crate::transfer::DownloadService::new(artifacts.clone(), audit.clone(), clock.clone())
+            .with_runtime_artifacts(runtime_artifacts),
+    );
     backend
         .set_publisher(crate::execution::publisher::execution_result_publisher(
             result_sink.clone(),

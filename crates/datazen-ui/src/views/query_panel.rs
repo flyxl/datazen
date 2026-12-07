@@ -38,8 +38,9 @@ pub const RESULTS_HOST_KEY: &str = "query-results-host";
 pub const SIDEBAR_KEY: &str = "query-panel-sidebar";
 pub const SESSION_BANNER_KEY: &str = "query-panel-session-banner";
 pub const NEW_SESSION_KEY: &str = "editor-new-session-button";
-pub const MESSAGE_DIALOG_KEY: &str = "result-message-dialog";
-pub const MESSAGE_OK_KEY: &str = "result-message-ok";
+pub use crate::ui::result_message::{
+    MessageDialogState as MessageDialogVm, MessageKind, MESSAGE_DIALOG_KEY, MESSAGE_OK_KEY,
+};
 pub const EXECUTE_KEY: &str = "query-panel-execute";
 pub const STOP_KEY: &str = "query-panel-stop";
 
@@ -69,24 +70,6 @@ pub enum CancelAvailability {
     Stop,
     /// Running with no execution id yet, or the driver cannot cancel.
     StopDisabled,
-}
-
-/// React `ResultMessageDialog` kind.
-#[allow(dead_code)] // VM mirror; remove when the message host lands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum MessageKind {
-    #[default]
-    Error,
-    Success,
-}
-
-/// React's message dialog `useState` triple.
-#[allow(dead_code)] // VM mirror; remove when the message host lands.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MessageDialogVm {
-    pub open: bool,
-    pub kind: MessageKind,
-    pub text: String,
 }
 
 /// The observable panel state. The host owns the real store/editor/session.

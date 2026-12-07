@@ -346,7 +346,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use datazen_ui_api::WorkspaceApi;
+    use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, TablePage, WorkspaceApi};
 
     #[test]
     fn delayed_dismiss_cannot_take_the_new_menu_and_wrong_route_is_retired() {
@@ -381,6 +381,20 @@ mod tests {
     }
 
     impl datazen_ui_api::DesktopAdapter for Probe {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            panic!("favorites probe unexpectedly listed connections")
+        }
+
+        fn read_table_page(
+            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("favorites probe unexpectedly read a table")
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("favorites probe unexpectedly committed cells")
+        }
+
         fn supports_native_toolbar_favorites(&self) -> bool { true }
 
         fn native_toolbar_favorites_owner(&self) -> Option<ToolbarFavoritesOwner> {

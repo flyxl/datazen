@@ -88,7 +88,7 @@
 //!   its claim across a reset.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{SystemTime, UNIX_EPOCH};
+use rune::time::{SystemTime, UNIX_EPOCH};
 
 /// Milliseconds a `markConnecting` entry may stay `connecting` before the
 /// store fails it with `Connection timeout` (React `setTimeout(…, 30_000)`).
