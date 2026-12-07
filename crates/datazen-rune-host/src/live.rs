@@ -10599,6 +10599,33 @@ mod tests {
                 assert_eq!(history(), history_before);
                 assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(),board);
                 assert_eq!(std::fs::read(&db).unwrap(),original);
+                click(&mut rt,&edit);
+                wait(&mut rt,"dashboard-widget-title-input");
+                rt.ime(rune::Ime::Commit("Renamed proof".into()));
+                for _ in 0..8 { rt.frame(1.0/60.0); }
+                click(&mut rt,"dashboard-widget-title-save");
+                assert!(rt.find("dashboard-widget-title-input").is_none());
+                let edited_board_bytes=std::fs::read(dir.join("dashboards.json")).unwrap();
+                let edited: serde_json::Value=serde_json::from_slice(&edited_board_bytes).unwrap();
+                let prior: serde_json::Value=serde_json::from_slice(&board).unwrap();
+                let updated=edited["widgets"].as_array().unwrap();
+                let mut title=String::new();
+                for (after,before) in updated.iter().zip(prior["widgets"].as_array().unwrap()) {
+                    if before["id"].as_str()==Some(selected_widget.as_str()) {
+                        title=after["title"].as_str().unwrap().to_owned();
+                        assert!(title.contains("Renamed proof"),"typed title did not reach store");
+                        let mut actual=after.clone();
+                        actual["title"]=before["title"].clone();
+                        actual["updatedAt"]=before["updatedAt"].clone();
+                        assert_eq!(&actual,before);
+                    } else { assert_eq!(after,before); }
+                }
+                assert!(!title.is_empty());
+                assert!(rt.elements().iter().any(|e| !e.exiting && e.text.as_deref()==Some(title.as_str())));
+                assert_eq!(history(),history_before);
+                assert_eq!(std::fs::read(&db).unwrap(),original);
+                assert!(rt.find(&format!("{selected}-idle")).is_some());
+                assert!(rt.find(&format!("{other}-idle")).is_some());
                 click(&mut rt,&selected);
                 wait(&mut rt,&format!("{selected}-output-row-3-value"));
                 let els=rt.elements();
@@ -10613,6 +10640,21 @@ mod tests {
                     assert_eq!(render(i,"value"),value);
                 }
                 assert!(rt.find(&format!("{other}-idle")).is_some(),"same-title sibling must not run");
+                assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(),edited_board_bytes);
+                drop(rt);
+                let anchor=ProfileAnchor::capture(DefaultProfile {connections:&connections,
+                    override_present:false,xdg_data_home:Some(base.as_os_str()),home:None}).unwrap();
+                let adapter=LiveAdapter::with_file_repository(
+                    Arc::new(FileConnectionRepository::open(&connections).unwrap()),&dir).with_startup_diagnostics(anchor);
+                rt=Runtime::new(AppState::default(),view,size,Env{system_dark:false,scale:1.0});
+                rt.state.desktop=Box::new(adapter);
+                rt.poll=Some(app_poll);
+                click(&mut rt,"rail-dashboards");
+                let mounted=rt.elements();
+                assert!(mounted.iter().any(|e| !e.exiting && e.text.as_deref()==Some(title.as_str())));
+                assert!(mounted.iter().any(|e| !e.exiting && e.text.as_deref()==Some("Same title")));
+                assert!(rt.find(&format!("{selected}-output-rows")).is_none());
+                assert_eq!(history(),history_before);
             } else {
                 assert!(rt.find(&selected).is_none(),"ordinary Basic does not enable this opt-in");
                 wait(&mut rt,&format!("widget-chart-{sibling}"));
@@ -10621,8 +10663,9 @@ mod tests {
                     "ordinary Basic's old report still functions");
             }
             assert_eq!(std::fs::read(&db).unwrap(),original,"real read-only DB bytes unchanged");
-            assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(),board,
-                "report interaction does not rewrite chart configuration");
+            if !opt_in {
+                assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(),board);
+            }
             eprintln!("Dashboard mounted Light {}x{} opt_in={opt_in} real exact row",size.0,size.1);
         }
     }
