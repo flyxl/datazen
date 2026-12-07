@@ -1,10 +1,17 @@
 //! Read-only live plan preview and explicit confirmation for one staged cell batch.
 use crate::{
+    i18n::t,
     state_def::AppState,
     types::{Section, TableView},
+    ui::confirm_dialog::ConfirmDialog,
     views::pending_plan_dialog::{ChangeWarning, PlannedStatement, RowChangePlanVm},
 };
 use datazen_ui_api::{AdapterJob, CellEditBatch, CellEditPreview, CellEditReview};
+use rune::{El, Tx};
+
+const COMMIT_BUTTON: &str = "commit-staged";
+const COMMIT_DIALOG: &str = "table-commit-confirm";
+const COMMIT_CLOSE: &str = "table-commit-confirm-close";
 
 struct Request {
     nonce: u32,
@@ -26,6 +33,7 @@ pub(crate) struct NativeEditPreview {
     nonce: u32,
     pending: Option<Request>,
     ready: Option<Ready>,
+    confirmation: Option<Request>,
     committing: Option<u32>,
     error: Option<(u32, String)>,
     refocus: Option<(u32, bool)>,
@@ -34,6 +42,7 @@ pub(crate) struct NativeEditPreview {
 impl NativeEditPreview {
     pub(crate) fn blocks_session_close(&self) -> bool {
         self.pending.is_some()
+            || self.confirmation.is_some()
             || self.ready.as_ref().is_some_and(|ready| ready.open)
             || self.committing.is_some()
     }
@@ -55,6 +64,77 @@ impl AppState {
         self.owns_edit_preview(request)
             && !self.grid.is_editing()
             && self.grid.commit_batch().as_ref() == Some(&request.batch)
+    }
+
+    pub(crate) fn request_table_commit(&mut self, tx: &mut Tx) {
+        if self.edit_preview.confirmation.is_some()
+            || self.commit_loading.is_some()
+            || self.grid.dirty_cells() == 0
+            || self.cell_preview_loading()
+            || self.open_cell_preview().is_some()
+        {
+            return;
+        }
+        let Some(batch) = self.grid.commit_batch() else {
+            return;
+        };
+        self.edit_preview.nonce = self.edit_preview.nonce.wrapping_add(1);
+        let request = Request {
+            nonce: self.edit_preview.nonce,
+            generation: self.read_generation,
+            tab: self.tabs.selected().map(|tab| tab.id),
+            ring: tx.by_keys() || tx.focus_visible(),
+            batch,
+        };
+        if self.matches_edit_preview(&request) {
+            self.edit_preview.confirmation = Some(request);
+            tx.focus(COMMIT_CLOSE, tx.by_keys());
+        }
+    }
+
+    pub(crate) fn table_commit_confirmation_active(&self) -> bool {
+        self.edit_preview
+            .confirmation
+            .as_ref()
+            .is_some_and(|request| self.matches_edit_preview(request))
+    }
+
+    pub(crate) fn mount_table_commit_confirmation(&self, dark: bool, layer: &mut Vec<El>) {
+        let Some(request) = self
+            .edit_preview
+            .confirmation
+            .as_ref()
+            .filter(|request| self.matches_edit_preview(request))
+        else {
+            return;
+        };
+        let message = t("tableData.confirmCommit")
+            .replace("{updates}", &request.batch.rows.len().to_string())
+            .replace("{deletes}", "0");
+        let title = t("tableData.commit");
+        let nonce = request.nonce;
+        ConfirmDialog::new(COMMIT_DIALOG, title, &message)
+            .desktop_warning_style()
+            .confirm_label(title)
+            .on_cancel_tx(move |state: &mut Self, tx| state.answer_table_commit(nonce, false, tx))
+            .on_confirm_tx(move |state: &mut Self, tx| state.answer_table_commit(nonce, true, tx))
+            .build(dark, layer);
+    }
+
+    fn answer_table_commit(&mut self, nonce: u32, confirmed: bool, tx: &mut Tx) {
+        if self.edit_preview.confirmation.as_ref().map(|request| request.nonce) != Some(nonce) {
+            return;
+        }
+        let Some(request) = self.edit_preview.confirmation.take() else {
+            return;
+        };
+        if !self.matches_edit_preview(&request) {
+            return;
+        }
+        if confirmed {
+            self.commit_staged_edits();
+        }
+        tx.return_focus(COMMIT_BUTTON, request.ring || tx.by_keys() || tx.focus_visible());
     }
 
     pub(crate) fn request_cell_preview(&mut self, tx: &mut rune::Tx) {
@@ -183,6 +263,9 @@ impl AppState {
     }
 
     pub(crate) fn restore_pending_cell_preview_focus(&mut self, tx: &mut rune::Tx) {
+        if self.edit_preview.confirmation.is_some() && !self.table_commit_confirmation_active() {
+            self.edit_preview.confirmation = None;
+        }
         if self
             .edit_preview
             .ready

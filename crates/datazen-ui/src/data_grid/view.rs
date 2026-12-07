@@ -1244,9 +1244,7 @@ fn table_data_pager(
             .font(label_style()).color(muted).min_w(0.0).truncate().help(range));
     if state.selected_bound_table().is_none() && grid.read_only_reason().is_none() {
         summary = summary
-            .child(row().key("commit-staged").h(24.0).px(8.0).center_y().radius(6.0)
-                .child(text(t("tableData.commit")).font(label_style()).color(ink))
-                .on_press(|state: &mut crate::AppState| state.commit_staged_edits()))
+            .child(table_commit_button(ink))
             .child(row().key("rollback-staged").h(24.0).px(8.0).center_y().radius(6.0)
                 .child(text(t("tableData.rollback")).font(label_style()).color(ink))
                 .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()));
@@ -1460,16 +1458,7 @@ fn footer(
         return footer;
     }
     footer = footer
-        .child(
-            row()
-                .key("commit-staged")
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(6.0)
-                .child(text(t("tableData.commit")).font(label_style()).color(ink))
-                .on_press(|state: &mut crate::AppState| state.commit_staged_edits()),
-        )
+        .child(table_commit_button(ink))
         .child(
             row()
                 .key("rollback-staged")
@@ -1481,6 +1470,25 @@ fn footer(
                 .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()),
         );
     footer
+}
+
+fn table_commit_button(ink: rune::Color) -> El {
+    let label = t("tableData.commit");
+    crate::ui::dialog::focused_enter(
+        row()
+            .key("commit-staged")
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .h(24.0)
+            .px(8.0)
+            .center_y()
+            .radius(6.0)
+            .child(text(label).font(label_style()).color(ink))
+            .on_press_tx(crate::AppState::request_table_commit),
+        "commit-staged".into(),
+        crate::AppState::request_table_commit,
+    )
 }
 
 fn header_row(grid: &DataGrid, slot: GridSlot, ink: rune::Color, paint: CellPaint, header_h: f32) -> El {
