@@ -895,13 +895,22 @@ fn query_toolbar(
         );
     }
     if let Some((scope, label)) = state.query_tool_entry() {
-        bar = bar.child(
-            toolbar_button("query-tool-toggle", &label, theme)
+        const KEY: &str = "query-tool-toggle";
+        let toggle = move |state: &mut AppState, tx: &mut rune::Tx| {
+            if state.toggle_query_tool(&scope) {
+                state.focus_query_tool_editor(tx);
+            }
+        };
+        bar = bar.child(crate::ui::dialog::focused_enter(
+            toolbar_button(KEY, &label, theme)
                 .role("button")
                 .label(label)
                 .focusable(true)
-                .on_press(move |state: &mut AppState| state.toggle_query_tool(&scope)),
-        );
+                .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
+                .on_press_tx(toggle.clone()),
+            KEY.to_owned(),
+            toggle,
+        ));
     }
     bar = bar
         .children(database_picker)

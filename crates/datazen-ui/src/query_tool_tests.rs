@@ -162,6 +162,11 @@ fn query_workspace_mount_is_opt_in_and_edit_is_undoable_without_execution() {
     click(&mut rt, "fixture-tool-apply", 2.0);
     assert!(rt.find("sql-editor").is_some());
     assert!(rt.state.sql.focused());
+    assert!(
+        rt.elements().iter().any(|element| {
+            element.key.as_deref() == Some("sql-editor-scroll") && element.focused
+        })
+    );
     assert_eq!(rt.state.sql.doc(), "SELECT 7;\nSELECT 11;");
     assert_eq!(rt.state.query_generation, generation);
     assert!(rt.state.query_loading.is_none());
