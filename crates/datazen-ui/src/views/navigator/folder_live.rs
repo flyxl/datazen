@@ -1,5 +1,6 @@
 //! Stock logical folders. A displayed label is never an identity or a path.
 use super::navigator_dialogs::{self, NavigatorDialogsAction as Action, NavigatorDialogsVm};
+use crate::ui::confirm_dialog::ConfirmDialog;
 use crate::{i18n::t, types::Section, ui::{kit::kit, menu::{context_menu, Item}}, AppState};
 use datazen_ui_api::{native_connection_folders::*, ConnectionProfile};
 use rune::{el, El, PointerPress, Tx};
@@ -10,6 +11,7 @@ pub(crate) struct FolderUi {
     pub(crate) view: Option<NativeFolderView>,
     vm: NavigatorDialogsVm,
     token: Option<String>,
+    delete: Option<DeleteReview>,
     menu: Option<(MenuTarget, PointerPress, u64)>,
     ungrouped_opener: Option<UngroupedOpener>,
     serial: u64,
@@ -21,6 +23,12 @@ pub(crate) struct FolderUi {
 }
 
 const UNGROUPED_ROW: &str = "nav-group-all";
+const DELETE_DIALOG: &str = "navigator-delete-group-dialog";
+
+struct DeleteReview {
+    group: String,
+    ring: bool,
+}
 
 enum MenuTarget {
     Named(String),
@@ -143,18 +151,32 @@ pub(crate) fn bind_ungrouped_menu(row: El, state: &AppState) -> El {
 pub(crate) fn open_new(s: &mut AppState) { open(s, NativeFolderIntent::Create) }
 
 fn open(s: &mut AppState, intent: NativeFolderIntent) {
+    begin(s, intent, false);
+}
+
+fn begin(s: &mut AppState, intent: NativeFolderIntent, ring: bool) {
     retire_stale(s);
     if !owned(s) || s.native_folders.token.is_some() { return; }
     s.native_folders.menu = None;
     s.native_folders.owner = None;
     s.native_folders.ungrouped_opener = None;
     let Some(port) = s.desktop.native_connection_folders() else { return };
-    let Ok(draft) = port.begin(intent.clone()) else { refresh(s); return };
+    let Ok(draft) = port.begin(intent.clone()) else {
+        if matches!(intent, NativeFolderIntent::Delete { .. }) {
+            s.desktop_error = Some(t("navigator.folder.changed").into());
+        }
+        refresh(s);
+        return;
+    };
     if !s.native_folders.view.as_ref().is_some_and(|view| {
         view.names == draft.view.names && view.memberships == draft.view.memberships
+            && view.deletable_names == draft.view.deletable_names
     }) {
         port.cancel(&draft.token);
         s.native_folders.view = Some(draft.view);
+        if matches!(intent, NativeFolderIntent::Delete { .. }) {
+            s.desktop_error = Some(t("navigator.folder.changed").into());
+        }
         return;
     }
     let f = &mut s.native_folders;
@@ -162,21 +184,23 @@ fn open(s: &mut AppState, intent: NativeFolderIntent) {
     f.token = Some(draft.token);
     f.error = false;
     f.ignore_paired_close = false;
-    f.vm.begin_native_folder(match intent {
-        NativeFolderIntent::Create => None,
-        NativeFolderIntent::Rename { from } => Some(from),
-    });
+    match intent {
+        NativeFolderIntent::Create => f.vm.begin_native_folder(None),
+        NativeFolderIntent::Rename { from } => f.vm.begin_native_folder(Some(from)),
+        NativeFolderIntent::Delete { name } => f.delete = Some(DeleteReview { group: name, ring }),
+    }
 }
 
 fn close(s: &mut AppState) {
     let f = &mut s.native_folders;
     if let (Some(token), Some(p)) = (f.token.take(),s.desktop.native_connection_folders()) { p.cancel(&token); }
     f.owner = None; f.menu = None; f.ungrouped_opener = None;
-    f.vm = Default::default(); f.error = false; f.ignore_paired_close = false;
+    f.vm = Default::default(); f.delete = None; f.error = false; f.ignore_paired_close = false;
 }
 
 fn action(s:&mut AppState, event:Action, token:&str) {
     if !owner_current(s) || s.native_folders.token.as_deref() != Some(token) { return; }
+    if s.native_folders.delete.is_some() { return; }
     let next_name = match event {
         Action::AddGroup(name) if s.native_folders.vm.new_group_open => name,
         Action::RenameGroup{old,new} if s.native_folders.vm.renaming_group.as_deref() == Some(old.as_str()) => new,
@@ -229,6 +253,74 @@ fn rename_with_focus(state: &mut AppState, event: Action, token: &str, tx: &mut 
     }
 }
 
+fn resolve_delete(state: &mut AppState, token: &str, confirm: bool, tx: &mut Tx) {
+    if !owner_current(state) || state.native_folders.token.as_deref() != Some(token) {
+        return;
+    }
+    let Some(review) = state.native_folders.delete.as_ref() else { return; };
+    let group = review.group.clone();
+    let ring = review.ring || tx.by_keys() || tx.focus_visible();
+    if confirm {
+        if state.native_folders.error {
+            return;
+        }
+        let applied = state.desktop.native_connection_folders().is_some_and(|port| {
+            port.confirm_delete(token) == Ok(NativeFolderOutcome::Applied)
+        });
+        if !applied {
+            state.native_folders.error = true;
+            return;
+        }
+        state.navigator_saved_delete.inventory_reloaded();
+    }
+    let restore = tx.focused().is_none_or(|key| {
+        key.starts_with(DELETE_DIALOG) || matches!(key, "confirm-dialog-cancel" | "confirm-dialog-ok")
+    });
+    close(state);
+    refresh(state);
+    if restore {
+        tx.focus(delete_focus_key(state, &group, confirm), ring);
+    }
+}
+
+fn delete_focus_key(state: &AppState, group: &str, confirmed: bool) -> String {
+    if show_ungrouped(state) {
+        if let Some(view) = &state.native_folders.view {
+            if !confirmed && view.names.iter().any(|name| name == group) {
+                return row_key(group);
+            }
+            let profiles = state.desktop_connections.clone().unwrap_or_default();
+            let (groups, ungrouped) = group_rows(state, profiles, "");
+            if !ungrouped.is_empty() {
+                return UNGROUPED_ROW.to_owned();
+            }
+            if let Some((name, _)) = groups.iter().find(|(name, _)| !matches!(
+                name.as_str(), datazen_ui_api::RECENT_GROUP_KEY | datazen_ui_api::PINNED_GROUP_KEY
+            )) {
+                return row_key(name);
+            }
+        }
+    }
+    "navigator-new-group".to_owned()
+}
+
+fn mount_delete(s: &AppState, review: &DeleteReview, token: &str, dark: bool, layer: &mut Vec<El>) {
+    let name = super::build_flat_rows::deps::groups::format_group_label(&review.group);
+    let message = t("main.confirmDeleteGroup").replace("{name}", &name);
+    let confirm_token = token.to_owned();
+    let cancel_token = token.to_owned();
+    let mut dialog = ConfirmDialog::<AppState>::new(DELETE_DIALOG, t("main.ctx.deleteGroup"), &message)
+        .desktop_warning_style()
+        .confirm_label(t("common.delete"))
+        .confirm_disabled(s.native_folders.error)
+        .on_confirm_tx(move |state, tx| resolve_delete(state, &confirm_token, true, tx))
+        .on_cancel_tx(move |state, tx| resolve_delete(state, &cancel_token, false, tx));
+    if s.native_folders.error {
+        dialog = dialog.description(t("navigator.folder.changed"));
+    }
+    dialog.build(dark, layer);
+}
+
 pub(crate) fn mount(s:&AppState, dark:bool, layer:&mut Vec<El>) {
     if !owner_current(s) { return; }
     if let Some((target,point,serial)) = &s.native_folders.menu {
@@ -237,9 +329,8 @@ pub(crate) fn mount(s:&AppState, dark:bool, layer:&mut Vec<El>) {
             MenuTarget::Named(_) => None,
             MenuTarget::Ungrouped(opener) => Some(opener.clone()),
         };
-        let create_label = if ungrouped.is_some() { t("common.newGroup") } else { t("main.ctx.newGroup") };
         let mut menu = context_menu::<AppState>("navigator-folder-context", el().size(0.0,0.0).a11y_hidden(), Some(*point))
-            .item(Item::new(create_label).on_select(move |s| {
+            .item(Item::new(t("common.newGroup")).on_select(move |s| {
                 if owner_current(s) && s.native_folders.menu.as_ref().is_some_and(|m| m.2 == serial) {
                     open_new(s);
                     if s.native_folders.token.is_some() && s.native_folders.vm.new_group_open {
@@ -249,9 +340,15 @@ pub(crate) fn mount(s:&AppState, dark:bool, layer:&mut Vec<El>) {
             }));
         if let MenuTarget::Named(name) = target {
             let from = name.clone();
-            menu = menu.item(Item::new(t("main.ctx.renameGroup")).on_select(move |s| {
+            let group = name.clone();
+            let deletable = s.native_folders.view.as_ref().is_some_and(|v| v.deletable_names.contains(name));
+            menu = menu.separator().item(Item::new(t("main.ctx.renameGroup")).on_select(move |s| {
                 if owner_current(s) && s.native_folders.menu.as_ref().is_some_and(|m| m.2 == serial) {
                     open(s, NativeFolderIntent::Rename { from: from.clone() });
+                }
+            })).item(Item::new(t("main.ctx.deleteGroup")).disabled(!deletable).on_select_tx(move |s, tx| {
+                if owner_current(s) && s.native_folders.menu.as_ref().is_some_and(|m| m.2 == serial) {
+                    begin(s, NativeFolderIntent::Delete { name: group.clone() }, tx.by_keys() || tx.focus_visible());
                 }
             }));
         } else {
@@ -273,6 +370,10 @@ pub(crate) fn mount(s:&AppState, dark:bool, layer:&mut Vec<El>) {
             .on_close(move |s| { if s.native_folders.menu.as_ref().is_some_and(|m| m.2 == serial) { close(s); } })
             .build(kit(dark),layer);
     } else if let Some(token) = &s.native_folders.token {
+        if let Some(review) = &s.native_folders.delete {
+            mount_delete(s, review, token, dark, layer);
+            return;
+        }
         let token = token.clone();
         let dismiss = s.native_folders.ungrouped_opener.as_ref().map(|_| {
             let token = token.clone();

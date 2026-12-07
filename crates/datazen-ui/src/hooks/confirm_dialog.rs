@@ -158,7 +158,7 @@ impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
             .kind(options.kind)
             .copied(self.state.copied);
         if self.settings_warning_style {
-            dialog = dialog.settings_warning_style();
+            dialog = dialog.desktop_warning_style();
         }
         if let Some(badge) = &options.badge {
             dialog = dialog.badge(badge);

@@ -17,6 +17,36 @@ impl FileFolderPort {
         self.repository.folder_snapshot(&host_connection_scope()).map_err(|_| NativeFolderError::Unavailable)
     }
 
+    fn complete(
+        &self,
+        token: &str,
+        new_name: Option<&str>,
+    ) -> Result<NativeFolderOutcome, NativeFolderError> {
+        let mut active = self.active.lock().map_err(|_| NativeFolderError::Unavailable)?;
+        if !active.as_ref().is_some_and(|(id, _, intent)| {
+            id == token && matches!(intent, NativeFolderIntent::Delete { .. }) == new_name.is_none()
+        }) {
+            return Ok(NativeFolderOutcome::Stale);
+        }
+        let Some((_, expected, intent)) = active.take() else {
+            return Ok(NativeFolderOutcome::Stale);
+        };
+        let edit = match (&intent, new_name) {
+            (NativeFolderIntent::Create, Some(name)) => FolderEdit::Create { name },
+            (NativeFolderIntent::Rename { from }, Some(to)) => FolderEdit::Rename { from, to },
+            (NativeFolderIntent::Delete { name }, None) => FolderEdit::Delete { name },
+            _ => return Ok(NativeFolderOutcome::Stale),
+        };
+        let result = self.repository.edit_folder(&host_connection_scope(), &expected, edit)
+            .map_err(|_| NativeFolderError::Unavailable)?;
+        Ok(match result {
+            FolderEditOutcome::Applied => NativeFolderOutcome::Applied,
+            FolderEditOutcome::Unchanged => NativeFolderOutcome::Unchanged,
+            FolderEditOutcome::InvalidName => NativeFolderOutcome::InvalidName,
+            FolderEditOutcome::MissingSource => NativeFolderOutcome::MissingSource,
+            FolderEditOutcome::Stale => NativeFolderOutcome::Stale,
+        })
+    }
 }
 
 impl NativeConnectionFolders for FileFolderPort {
@@ -37,11 +67,18 @@ impl NativeConnectionFolders for FileFolderPort {
         let mut active = self.active.lock().map_err(|_| NativeFolderError::Unavailable)?;
         *active = None;
         let snapshot = self.read()?;
-        if let NativeFolderIntent::Rename { from } = &intent {
-            if !snapshot.names().contains(from) { return Err(NativeFolderError::MissingSource); }
+        let view = snapshot.view();
+        match &intent {
+            NativeFolderIntent::Rename { from } if !view.names.contains(from) => {
+                return Err(NativeFolderError::MissingSource);
+            }
+            NativeFolderIntent::Delete { name } if !view.deletable_names.contains(name) => {
+                return Err(NativeFolderError::MissingSource);
+            }
+            _ => {}
         }
         let token = uuid::Uuid::new_v4().to_string();
-        let draft = NativeFolderDraft { token: token.clone(), view: snapshot.view() };
+        let draft = NativeFolderDraft { token: token.clone(), view };
         *active = Some((token, snapshot, intent));
         Ok(draft)
     }
@@ -52,25 +89,12 @@ impl NativeConnectionFolders for FileFolderPort {
         }
     }
 
+    fn confirm_delete(&self, token: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
+        self.complete(token, None)
+    }
+
     fn submit(&self, token: &str, new_name: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
-        let mut active = self.active.lock().map_err(|_| NativeFolderError::Unavailable)?;
-        if !active.as_ref().is_some_and(|(id, _, _)| id == token) {
-            return Ok(NativeFolderOutcome::Stale);
-        }
-        let Some((_, expected, intent)) = active.take() else { return Ok(NativeFolderOutcome::Stale) };
-        let edit = match &intent {
-            NativeFolderIntent::Create => FolderEdit::Create { name: new_name },
-            NativeFolderIntent::Rename { from } => FolderEdit::Rename { from, to: new_name },
-        };
-        let result = self.repository.edit_folder(&host_connection_scope(), &expected, edit)
-            .map_err(|_| NativeFolderError::Unavailable)?;
-        Ok(match result {
-            FolderEditOutcome::Applied => NativeFolderOutcome::Applied,
-            FolderEditOutcome::Unchanged => NativeFolderOutcome::Unchanged,
-            FolderEditOutcome::InvalidName => NativeFolderOutcome::InvalidName,
-            FolderEditOutcome::MissingSource => NativeFolderOutcome::MissingSource,
-            FolderEditOutcome::Stale => NativeFolderOutcome::Stale,
-        })
+        self.complete(token, Some(new_name))
     }
 }
 
@@ -104,3 +128,7 @@ mod tests {
         assert_eq!(port.snapshot().unwrap().names, ["next"]);
     }
 }
+
+#[cfg(test)]
+#[path = "folder_port/delete_tests.rs"]
+mod delete_tests;
