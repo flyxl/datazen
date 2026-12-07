@@ -2,6 +2,7 @@
 //! The adapter records only requests; no SQL is executed by this UI test.
 use datazen_ui::test_support::view;
 use datazen_ui::AppState;
+use datazen_ui_api::native_dashboard_sql_add as sql_add;
 use datazen_ui_api::{
     native_dashboard_widget_edit::{Error, LeaseId, PendingTarget, PreparedPendingQuery},
     native_legacy_dashboard_report::{ReportNumber, ReportRow, RunError, RunRequest},
@@ -19,12 +20,16 @@ const GUARDED_QUERY: &str = "SELECT \"id\" FROM main.\"customers\" ORDER BY \"id
 enum Event {
     Job(u64),
     SaveLegacy,
+    Typed(bool),
+    Released,
     SaveGuarded,
     Scoped(String, String, String, u64),
+    UnexpectedIdleJob,
 }
 
 struct Host {
     guarded: bool,
+    stock: Option<bool>,
     typed: bool,
     ids: Vec<u64>,
     events: Rc<RefCell<Vec<Event>>>,
@@ -35,6 +40,22 @@ impl Host {
     }
 }
 impl DesktopAdapter for Host {
+    fn prepare_native_dashboard_sql_add(&mut self, board: &str) -> Result<sql_add::Prepared,sql_add::Error> {
+        if self.stock.is_none() {return Err(sql_add::Error::Unsupported)}
+        assert_eq!(board,"default");
+        Ok(sql_add::Prepared{lease:sql_add::LeaseId::from_host_id("current-lease".into()),board_id:board.into(),connection_id:"selected".into()})
+    }
+    fn save_native_dashboard_sql_add(&mut self,r:sql_add::Request)->Result<String,sql_add::Error>{
+        assert!(r.lease==sql_add::LeaseId::from_host_id("current-lease".into()));
+        assert_eq!((r.board_id.as_str(),r.connection_id.as_str(),r.sql.as_str()),("default","selected","SELECT 1 AS v"));
+        assert!(!r.title.unwrap().is_empty());
+        assert!(matches!(r.view_mode,datazen_ui_api::dashboard_types::ViewMode::Chart));
+        assert_eq!(r.chart_config.unwrap().y_axes,vec!["v"]);
+        let ok=self.stock.unwrap();
+        self.events.borrow_mut().push(Event::Typed(ok));
+        if ok {self.ids.push(33);Ok("33".into())} else {Err(sql_add::Error::Unsupported)}
+    }
+    fn release_native_dashboard_sql_add(&mut self, _: &sql_add::LeaseId){self.events.borrow_mut().push(Event::Released);}
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
     fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
         _: Option<&ColumnFilter>) -> Result<TablePage, String> { unreachable!("no table work") }
@@ -53,7 +74,8 @@ impl DesktopAdapter for Host {
             id: native_id.to_string(),
             title: format!("Legacy {native_id}"),
             workflow_id: format!("workflow-{native_id}"),
-            source: NativeDashboardWidgetSource::LegacyDefaultChart { native_id },
+            source: if native_id == 44 { NativeDashboardWidgetSource::IdleSqlTable }
+                else { NativeDashboardWidgetSource::LegacyDefaultChart { native_id } },
             captured_run_id: None,
         }).collect::<Vec<_>>();
         if self.guarded {
@@ -74,6 +96,10 @@ impl DesktopAdapter for Host {
         unreachable!("the spy always accepts the asynchronous bars job")
     }
     fn begin_job(&mut self, job: AdapterJob) -> bool {
+        if self.ids == [44] {
+            self.events.borrow_mut().push(Event::UnexpectedIdleJob);
+            return false;
+        }
         match job {
             AdapterJob::WidgetBars { id, .. } => {
                 self.events.borrow_mut().push(Event::Job(id));
@@ -140,26 +166,30 @@ fn app_with(guarded: bool, typed: bool, size: (f32, f32))
     let mut rt = Runtime::new(AppState::default(), view, size,
         Env { system_dark: false, scale: 1.0 });
     let events = Rc::new(RefCell::new(Vec::new()));
-    rt.state.desktop = Box::new(Host { guarded, typed, ids: vec![11,22], events: events.clone() });
+    rt.state.desktop = Box::new(Host { guarded, typed, stock:None, ids: vec![11,22], events: events.clone() });
     (rt, events)
 }
 
 #[test]
-fn legacy_dashboard_navigation_and_inline_save_dispatch_all_default_board_rows() {
+fn default_board_sql_add_saves_without_running_new_or_sibling_cards() {
     let (mut rt, events) = application(false);
     click(&mut rt, "rail-dashboards");
     assert_eq!(*events.borrow(), [Event::Job(11), Event::Job(22)]);
     events.borrow_mut().clear();
 
+    // The normal board mounts the migrated DashboardPanel control, not a duplicate tile.
+    assert!(rt.find("dashboard-add-widget-icon").is_some());
     click(&mut rt, "dashboard-add-widget");
     assert!(events.borrow().is_empty(), "opening a draft does not dispatch");
     rt.state.widget_title = TextEdit::new("New Legacy");
     rt.state.widget_query = TextEdit::new(LEGACY_QUERY);
     rt.invalidate();
     click(&mut rt, "widget-save");
-    assert_eq!(*events.borrow(), [
-        Event::SaveLegacy,Event::Job(11),Event::Job(22),Event::Job(33),
-    ]);
+    assert_eq!(*events.borrow(), [Event::SaveLegacy]);
+    assert!(rt.find("widget-save").is_none(), "closed after saving");
+    events.borrow_mut().clear();
+    click(&mut rt, "widget-refresh");
+    assert_eq!(*events.borrow(), [Event::Job(11),Event::Job(22),Event::Job(33)]);
 }
 
 #[test]
@@ -261,4 +291,51 @@ fn supported_default_add_and_save_dispatch_no_job() {
     rt.invalidate();
     click(&mut rt, "widget-save");
     assert_eq!(*events.borrow(), [Event::SaveLegacy]);
+}
+
+#[test]
+fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failure() {
+    for ok in [true,false] {
+        let (mut rt,events)=application(false);
+        rt.state.desktop=Box::new(Host{guarded:false,typed:false,stock:Some(ok),ids:vec![11,22],events:events.clone()});
+        click(&mut rt,"rail-dashboards");
+        events.borrow_mut().clear();
+        click(&mut rt,"dashboard-add-widget");
+        assert!(rt.find("widget-editor-drawer").is_some());
+        assert!(rt.find("dashboard-sql-editor").is_some());
+        assert!(rt.find("widget-save").is_none());
+        click(&mut rt,"widget-editor-save");
+        assert!(events.borrow().is_empty(),"explicit connection selection required");
+        click(&mut rt,"widget-editor-connection-select-trigger");
+        click(&mut rt,"option0");
+        click(&mut rt,"widget-editor-save");
+        if ok {
+            assert_eq!(*events.borrow(),[Event::Typed(true), Event::Released]);
+            assert!(rt.find("widget-editor-drawer").is_none());
+        } else {
+            assert_eq!(*events.borrow(),[Event::Typed(false)]);
+            assert!(rt.find("widget-editor-drawer").is_some());
+            click(&mut rt,"widget-editor-cancel");
+            assert_eq!(*events.borrow(),[Event::Typed(false),Event::Released]);
+        }
+    }
+}
+
+#[test]
+fn stock_sql_table_card_is_idle_without_a_capture_or_dispatch() {
+    for size in [(960.0, 640.0), (1440.0, 900.0)] {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let mut rt = Runtime::new(AppState::default(), view, size,
+            Env { system_dark: false, scale: 1.0 });
+        rt.state.desktop = Box::new(Host {
+            guarded: false, typed: true, stock: Some(true), ids: vec![44], events: events.clone(),
+        });
+        click(&mut rt, "rail-dashboards");
+        assert!(rt.find("dashboard-exact-widget-44").is_some());
+        assert!(rt.find("dashboard-stock-table-not-run").is_some());
+        assert!(rt.find("dashboard-exact-data-grid").is_none());
+        assert!(rt.find("dashboard-exact-retained-expand-44").is_none());
+        assert!(rt.find("dashboard-legacy-run-44").is_none());
+        assert!(events.borrow().is_empty());
+    }
 }

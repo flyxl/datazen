@@ -85,10 +85,35 @@ impl ProjectionMainProof {
     /// Every suspicious event invalidates permanently. Ignore unrelated
     /// entries, but reject overflow/errors and bounded drain exhaustion.
     pub fn still_current(&self) -> bool {
+        Instant::now() < self.expired && self.namespace_current() && Instant::now() < self.expired
+    }
+
+    fn namespace_current(&self) -> bool {
         let Ok(mut valid) = self.valid.lock() else { return false; };
-        if !*valid || Instant::now() >= self.expired { return false; }
+        if !*valid { return false; }
         *valid = self.drain();
         *valid
+    }
+
+    pub(super) fn current_history_identity(&self) -> Option<[u8; 32]> {
+        use sha2::{Digest, Sha256};
+        self.identity_if(|| self.still_current())
+    }
+
+    fn identity_if(&self, current: impl Fn() -> bool) -> Option<[u8; 32]> {
+        if !current() { return None; }
+        let m = fs::symlink_metadata(&self.path).ok()?;
+        if !m.is_file() { return None; }
+        // dev/inode alone can be reused after close. Require birth time
+        // across sessions; mtime/ctime would invalidate history on edits.
+        let birth = m.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        let mut sha = Sha256::new();
+        sha.update(b"datazen-sqlite-dashboard-history-incarnation-v1");
+        sha.update(m.dev().to_le_bytes());
+        sha.update(m.ino().to_le_bytes());
+        sha.update(birth.as_secs().to_le_bytes());
+        sha.update(birth.subsec_nanos().to_le_bytes());
+        current().then(|| sha.finalize().into())
     }
 
     fn drain(&self) -> bool {
@@ -219,5 +244,22 @@ impl ProjectionMainProof {
             if let Ok(mut cached) = self.valid.lock() { *cached = false; }
         }
         valid
+    }
+}
+
+/// Private wrapper: only the observation remains reachable, not the driver
+/// or its read operations. The original watch queue is transferred intact.
+struct DisplayObservation(ProjectionMainProof);
+
+impl datazen_driver_api::retained_report::RetainedReportDisplay for DisplayObservation {
+    fn current_history_identity(&self) -> Option<[u8; 32]> {
+        self.0.identity_if(|| self.0.namespace_current())
+    }
+}
+
+impl ProjectionMainProof {
+    pub(super) fn into_display(self) -> Option<Box<dyn datazen_driver_api::retained_report::RetainedReportDisplay>> {
+        self.current_history_identity()?;
+        Some(Box::new(DisplayObservation(self)))
     }
 }

@@ -2616,6 +2616,7 @@ dependencies = [
  "libsqlite3-sys",
  "same-file",
  "serde_json",
+ "sha2 0.10.9",
  "sqlparser",
  "sqlx",
  "tokio",

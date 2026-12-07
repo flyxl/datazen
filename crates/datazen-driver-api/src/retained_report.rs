@@ -25,6 +25,28 @@ pub enum ReportSelect {
     Columns { table: String, label: String, value: String, limit: u16 },
 }
 
+/// Bounded typed plan, not raw SQL. The first output column is the ascending
+/// integer primary key; subsequent columns are nullable integers in order.
+pub struct IntegerReportProjection {
+    pub table: String,
+    pub primary_key: String,
+    pub additional: Vec<String>,
+    pub limit: u16,
+}
+
+/// Exact integer/null cells, including zero rows with their column names.
+pub struct IntegerReportTable {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<i64>>>,
+}
+
+/// The very reader that performed the projection, retained for terminal
+/// identity revalidation; not a fresh proof obtained after the read.
+pub struct RetainedTableReceipt {
+    pub table: IntegerReportTable,
+    pub reader: Box<dyn RetainedReportRead>,
+}
+
 /// Opaque authority captured from a live session at open time, before a
 /// report is selected. Implementations must reject a changed physical source
 /// and must never reconnect. Capturing it must not initialize the source.
@@ -34,9 +56,28 @@ pub trait RetainedReportSource: Send + Sync {
         -> Result<Box<dyn RetainedReportRead>, DriverError>;
 }
 
+/// Continuity of a previously verified result. Cannot execute, reopen or publish.
+pub trait RetainedReportDisplay: Send + Sync {
+    fn current_history_identity(&self) -> Option<[u8; 32]>;
+}
+
 /// Created from a checked live driver claim. No authority to open a new session.
 #[async_trait::async_trait]
 pub trait RetainedReportRead: Send + Sync {
+    /// Consume an unexpired reader at terminal delivery. Implementations must
+    /// transfer its observation, never recapture a possibly replaced source.
+    fn into_display(self: Box<Self>) -> Option<Box<dyn RetainedReportDisplay>> { None }
+
+    /// Optional bounded table mode: never silently run a different query.
+    async fn read_integer_table(self: Box<Self>, _handle: &ConnectionHandle, _plan: &IntegerReportProjection)
+        -> Result<RetainedTableReceipt, DriverError> {
+        Err(DriverError::NotSupported("Retained integer table reports are unavailable.".into()))
+    }
+
+    /// Opaque physical incarnation for persisted history. No path, query, or
+    /// reconnect. None means history publication and reopen are unavailable.
+    fn current_history_identity(&self) -> Option<[u8; 32]> { None }
+
     /// Non-blocking physical proof recheck for terminal delivery.
     fn still_current(&self) -> bool;
 

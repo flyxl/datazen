@@ -18,7 +18,7 @@ impl Leaf {
 const LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Error { Unavailable, Missing, Changed, Oversize, Invalid, DuplicateId }
+pub(crate) enum Error { Unavailable, Missing, Changed, Oversize, Invalid, DuplicateId }
 
 #[derive(Debug, PartialEq, Eq)]
 struct Stamp(u64, u64, u64, i64, i64, i64, i64);
@@ -452,4 +452,105 @@ pub(super) fn observe_legacy_report(
     if stable_pair(&root)?!=pair {return Err(Error::Changed);}
     anchor.try_clone_current_root().ok_or(Error::Changed)?;
     Ok(LegacyReportObservation{pair,plan})
+}
+
+// Exact persisted board and hidden recipe for the opt-in integer Table lane.
+#[cfg(any(test, feature = "native-legacy-dashboard-report"))]
+#[derive(PartialEq, Eq)]
+pub(crate) struct IntegerTableObservation {
+    pair: PairRevision,
+    pub(crate) widget_birth: [u8; 32],
+    pub(crate) workflow_revision: [u8; 32],
+}
+
+#[cfg(any(test, feature = "native-legacy-dashboard-report"))]
+pub(crate) fn observe_integer_table(
+    anchor: &ProfileAnchor, data: &Path,
+    request: &datazen_ui_api::native_legacy_dashboard_report::RunRequest,
+    connection: &str, namespace: &str,
+) -> Result<(IntegerTableObservation, datazen_driver_api::retained_report::IntegerReportProjection), Error> {
+    use datazen::workflow::domain::{
+        model::WorkflowStep, repository::decode_definition};
+    if request.generation == 0 || request.board_id != super::DEFAULT_DASHBOARD_ID ||
+        !anchor.app_root_matches(data) || connection.is_empty() || namespace.is_empty() {
+        return Err(Error::Unavailable);
+    }
+    let root = anchor.try_clone_current_root().ok_or(Error::Unavailable)?;
+    let pair = stable_pair(&root)?;
+    let raw = std::str::from_utf8(&pair.dashboards.bytes).map_err(|_| Error::Invalid)?;
+    if !known_dashboard_document(raw, false) { return Err(Error::Invalid); }
+    let doc: DashboardDocument = serde_json::from_str(raw).map_err(|_| Error::Invalid)?;
+    if !FileDashboardStore::catalog_is_valid(&doc) { return Err(Error::Invalid); }
+    let board = doc.dashboards.iter().find(|b| b.id == request.board_id && b.enabled).ok_or(Error::Changed)?;
+    let widget = doc.widgets.iter().find(|w| w.id == request.widget_id && w.dashboard_id == request.board_id &&
+        w.workflow_id == request.workflow_id && w.enabled && w.view_mode == "table").ok_or(Error::Missing)?;
+    let records: Vec<WorkflowDefinitionRecord> = serde_json::from_slice(&pair.workflows.bytes).map_err(|_| Error::Invalid)?;
+    let mut seen = HashSet::new();
+    if records.iter().any(|w| w.id.is_empty() || !seen.insert(w.id.as_str())) { return Err(Error::DuplicateId); }
+    let record = records.iter().find(|w| w.id == request.workflow_id).ok_or(Error::Missing)?;
+    if !super::stock_sql_add::is_idle_table_recipe(widget, record) { return Err(Error::Changed); }
+    let def = decode_definition(&record.definition_yaml).map_err(|_| Error::Invalid)?;
+    if def.connection.as_deref() != Some(connection) || def.database.as_deref() != Some(namespace) {
+        return Err(Error::Changed);
+    }
+    let [WorkflowStep::Query { sql, .. }] = def.steps.as_slice() else { return Err(Error::Invalid); };
+    let plan = parse_integer_table(sql).ok_or(Error::Invalid)?;
+    if stable_pair(&root)? != pair { return Err(Error::Changed); }
+    anchor.try_clone_current_root().ok_or(Error::Changed)?;
+    use sha2::{Digest, Sha256};
+    let widget_id = uuid::Uuid::parse_str(&widget.id).map_err(|_| Error::Invalid)?;
+    if widget_id.get_version_num() != 4 || widget_id.to_string() != widget.id ||
+        widget.refresh_mode != "manual" || widget.refresh_sec.is_some() { return Err(Error::Changed); }
+    chrono::DateTime::parse_from_rfc3339(&board.created_at).map_err(|_| Error::Invalid)?;
+    chrono::DateTime::parse_from_rfc3339(&widget.created_at).map_err(|_| Error::Invalid)?;
+    let birth = serde_json::to_vec(&("datazen-workflow-widget-v1", &board.id, &board.created_at,
+        &widget.id, &widget.created_at, &widget.workflow_id)).map_err(|_| Error::Invalid)?;
+    let workflow_revision = select_workflow_kind(&pair.workflows.bytes, &request.workflow_id,
+        record, WorkflowVisibility::DashboardHidden)?.content_revision;
+    Ok((IntegerTableObservation { pair, widget_birth: Sha256::digest(birth).into(), workflow_revision }, plan))
+}
+
+/// Deliberately narrow: exact ordered projection, with no raw execution path.
+#[cfg(any(test, feature = "native-legacy-dashboard-report"))]
+fn parse_integer_table(sql: &str) -> Option<datazen_driver_api::retained_report::IntegerReportProjection> {
+    use datazen_driver_api::retained_report::IntegerReportProjection;
+    fn ident(s: &str) -> bool {
+        s.len() <= 128 && s.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    }
+    if sql.len() > 2048 { return None; }
+    let sql = sql.trim();
+    let sql = sql.strip_suffix(';').unwrap_or(sql);
+    let tokens: Vec<_> = sql.split_ascii_whitespace().collect();
+    let [select, columns @ .., from, table, order, by, key, asc, limit, count] = tokens.as_slice() else { return None; };
+    if [(*select,"SELECT"),(*from,"FROM"),(*order,"ORDER"),(*by,"BY"),(*asc,"ASC"),(*limit,"LIMIT")]
+        .into_iter().any(|(a,b)| !a.eq_ignore_ascii_case(b)) || !ident(table) || !ident(key)
+        || !count.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    let count: u16 = count.parse().ok()?;
+    if !(1..=256).contains(&count) { return None; }
+    let joined = columns.join(" ");
+    let mut cols: Vec<_> = joined.split(',').map(str::trim).collect();
+    if !(2..=8).contains(&cols.len()) || cols[0] != *key || !cols.iter().all(|s| ident(s)) { return None; }
+    let mut seen = HashSet::new();
+    if cols.iter().any(|s| !seen.insert(s.to_ascii_lowercase())) { return None; }
+    cols.remove(0);
+    Some(IntegerReportProjection { table: (*table).to_owned(), primary_key: (*key).to_owned(),
+        additional: cols.into_iter().map(str::to_owned).collect(), limit: count })
+}
+
+#[cfg(test)]
+#[test]
+fn integer_table_plan_rejects_semantic_broadening() {
+    let p = parse_integer_table("SELECT id, qty, tax FROM reports ORDER BY id ASC LIMIT 128;").unwrap();
+    assert_eq!((p.table.as_str(), p.primary_key.as_str(), p.limit), ("reports", "id", 128));
+    assert_eq!(p.additional, vec!["qty".to_string(), "tax".to_string()]);
+    for sql in [
+        "SELECT id, qty FROM reports ORDER BY id DESC LIMIT 128",
+        "SELECT id, qty FROM reports ORDER BY id ASC LIMIT 257",
+        "SELECT id, qty FROM reports ORDER BY id ASC LIMIT 1; SELECT 1",
+        "SELECT id, QTY, qty FROM reports ORDER BY id ASC LIMIT 1",
+        "SELECT id, qty FROM main.reports ORDER BY id ASC LIMIT 128",
+        "SELECT id, qty FROM reports WHERE id=1 ORDER BY id ASC LIMIT 128",
+        "SELECT id, qty FROM reports ORDER BY qty ASC LIMIT 128",
+    ] { assert!(parse_integer_table(sql).is_none(), "{sql}"); }
 }

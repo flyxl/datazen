@@ -140,3 +140,253 @@ impl TitleJob {
         })
     }
 }
+
+use crate::dashboards::{observe_integer_table, IntegerTableObservation};
+use datazen_driver_api::retained_report::{IntegerReportProjection, IntegerReportTable, RetainedTableReceipt};
+
+/// A one-use job for a future explicit Table Run event. Not queued from
+/// Save, mount, refresh, or History. The existing legacy job is unchanged.
+#[allow(dead_code)]
+pub(super) struct IntegerTableJob<S=Arc<dyn RetainedReportSource>> {
+    request: ui::RunRequest,
+    anchor: ProfileAnchor,
+    owner: QueuedSqlOwner,
+    namespace: String,
+    source: S,
+    revision: u64,
+    repository: Arc<FileConnectionRepository>,
+    opened: Arc<SavedDeleteTicket>,
+    observed: IntegerTableObservation,
+    plan: IntegerReportProjection,
+}
+
+#[allow(dead_code)]
+pub(super) fn prepare_integer_table(
+    adapter: &LiveAdapter, request: ui::RunRequest,
+) -> Result<IntegerTableJob, ui::RunError> {
+    use ui::RunError;
+    let anchor = adapter.startup_diagnostics.as_ref().and_then(|s| s.profile.try_clone_current())
+        .ok_or(RunError::Unavailable)?;
+    let repository = adapter.rename_repository.as_ref().cloned().ok_or(RunError::Unavailable)?;
+    let (owner, namespace, source, opened) = {
+        let session = adapter.session.lock().map_err(|_| RunError::Unavailable)?;
+        let (owner, namespace, source, _) = current_sql(&session).ok_or(RunError::Unavailable)?;
+        let opened = session.opened_report_profile.as_ref().cloned().ok_or(RunError::Unavailable)?;
+        (owner, namespace, source, opened)
+    };
+    let revision = adapter.profiles.revision_of(&owner.connection);
+    if !source_current(&repository, &opened) { return Err(RunError::IdentityChanged); }
+    let (observed, plan) = observe_integer_table(&anchor, &adapter.data_dir, &request, &owner.connection, &namespace)
+        .map_err(|_| RunError::Unavailable)?;
+    let job = IntegerTableJob { request, anchor, owner, namespace, source, revision, repository, opened, observed, plan };
+    job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles)?;
+    Ok(job)
+}
+
+#[allow(dead_code)]
+impl<S> IntegerTableJob<S> {
+    fn definition_current(&self, data: &Path) -> Result<(), ui::RunError> {
+        use ui::RunError::IdentityChanged;
+        if !source_current(&self.repository, &self.opened) { return Err(IdentityChanged); }
+        if !observe_integer_table(&self.anchor, data, &self.request, &self.owner.connection, &self.namespace)
+            .is_ok_and(|(observed, _)| observed == self.observed) { return Err(IdentityChanged); }
+        if !source_current(&self.repository, &self.opened) { return Err(IdentityChanged); }
+        Ok(())
+    }
+}
+
+#[allow(dead_code)]
+impl IntegerTableJob {
+    fn revalidate(&self, data: &Path, session: &Mutex<LiveSession>, profiles: &HostProfiles)
+        -> Result<ConnectionHandle, ui::RunError> {
+        use ui::RunError::IdentityChanged;
+        self.definition_current(data)?;
+        matches(&self.anchor, &self.owner, &self.namespace, &self.source, self.revision, session, profiles)
+            .ok_or(IdentityChanged)
+    }
+
+    /// Reopen existing history under the same scope as the first Run.
+    /// This opens only the retained proof; it never reads the SQL rows.
+    pub(super) async fn history<T>(
+        self, data: &Path, session: &Mutex<LiveSession>, profiles: &HostProfiles,
+        read_checked: impl FnOnce([u8; 32], [u8; 32], [u8; 32], [u8; 32], &std::fs::File,
+            &IntegerReportProjection, &dyn Fn() -> bool) -> Result<T, ui::RunError>,
+    ) -> Result<T, ui::RunError> {
+        let handle = self.revalidate(data, session, profiles)?;
+        let proof = self.source.open(&handle).await.map_err(|_| ui::RunError::Unavailable)?;
+        let scope = proof.current_history_identity().ok_or(ui::RunError::Unavailable)?;
+        let profile = self.anchor.workflow_projection_store_revision().ok_or(ui::RunError::Unavailable)?;
+        let root = self.anchor.try_clone_current_root().ok_or(ui::RunError::Unavailable)?;
+        let current = || proof.current_history_identity() == Some(scope)
+            && self.revalidate(data, session, profiles).is_ok()
+            && self.anchor.workflow_projection_store_revision() == Some(profile)
+            && proof.current_history_identity() == Some(scope);
+        if !current() { return Err(ui::RunError::IdentityChanged); }
+        let output = read_checked(self.observed.widget_birth, self.observed.workflow_revision,
+            profile, scope, &root, &self.plan, &current)?;
+        current().then_some(output).ok_or(ui::RunError::IdentityChanged)
+    }
+
+    pub(super) async fn read(self, data: &Path, session: &Mutex<LiveSession>, profiles: &HostProfiles)
+        -> Result<IntegerTableRead, ui::RunError> {
+        use ui::RunError;
+        let handle = self.revalidate(data, session, profiles)?;
+        let reader = self.source.open(&handle).await.map_err(|_| RunError::Unavailable)?;
+        self.revalidate(data, session, profiles)?;
+        let receipt = reader.read_integer_table(&handle, &self.plan).await.map_err(|_| RunError::ReadFailed)?;
+        self.revalidate(data, session, profiles)?;
+        if !receipt.reader.still_current() { return Err(RunError::IdentityChanged); }
+        Ok(IntegerTableRead { job: self, receipt })
+    }
+}
+
+#[allow(dead_code)]
+pub(super) struct IntegerTableRead {
+    job: IntegerTableJob,
+    receipt: RetainedTableReceipt,
+}
+
+#[allow(dead_code)]
+impl IntegerTableRead {
+    /// Give the existing scoped store genuine rows and a predicate it must
+    /// check at publication. Never turn an absent proof into a history row.
+    pub(super) fn publish<T>(
+        self, adapter: &LiveAdapter,
+        write_checked: impl FnOnce([u8; 32], [u8; 32], [u8; 32], [u8; 32], &std::fs::File,
+            &IntegerReportProjection, IntegerReportTable, &dyn Fn() -> bool) -> Result<T, ui::RunError>,
+    ) -> Result<T, ui::RunError> {
+        let Self { job, receipt: RetainedTableReceipt { reader, table } } = self;
+        let scope = reader.current_history_identity().ok_or(ui::RunError::Unavailable)?;
+        let profile = job.anchor.workflow_projection_store_revision().ok_or(ui::RunError::Unavailable)?;
+        let root = job.anchor.try_clone_current_root().ok_or(ui::RunError::Unavailable)?;
+        let current = || reader.current_history_identity() == Some(scope)
+            && job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles).is_ok()
+            && job.anchor.workflow_projection_store_revision() == Some(profile)
+            && reader.current_history_identity() == Some(scope);
+        if !current() { return Err(ui::RunError::IdentityChanged); }
+        let output = write_checked(job.observed.widget_birth, job.observed.workflow_revision, profile,
+            scope, &root, &job.plan, table, &current)?;
+        current().then_some(output).ok_or(ui::RunError::IdentityChanged)
+    }
+
+    /// Current typed rows only. This is not a persisted run or history entry.
+    pub(super) fn finish(self, adapter: &LiveAdapter) -> Result<IntegerReportTable, ui::RunError> {
+        if !self.receipt.reader.still_current() { return Err(ui::RunError::IdentityChanged); }
+        self.job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles)?;
+        if !self.receipt.reader.still_current() { return Err(ui::RunError::IdentityChanged); }
+        Ok(self.receipt.table)
+    }
+}
+
+
+#[cfg(feature = "native-workflow-widget-run")]
+pub(super) mod stock {
+    use super::*;
+    use crate::dashboards::workflow_widget_history::IntegerTableHistory;
+    use datazen_driver_api::retained_report::{RetainedReportDisplay, RetainedReportRead};
+    use datazen_ui_api::native_dashboard_integer_table::{Action, IntegerTable, Outcome, RunSummary, Target};
+    pub(in crate::live) struct Packet {
+        pub target: Target, pub action: Action, pub job: IntegerTableJob,
+        pub(in crate::live) predecessor:Option<DisplayGuard>,
+    }
+    pub(in crate::live) struct Answer {
+        pub packet: Packet,
+        proof: Option<(Box<dyn RetainedReportRead>, [u8; 32], [u8; 32])>,
+        outcome: Outcome,
+    }
+    impl Answer {
+        pub(in crate::live) fn unavailable(packet: Packet) -> Self {
+            Self { packet, proof: None, outcome: Outcome::Unavailable }
+        }
+        pub(in crate::live) fn finish(self, adapter: &LiveAdapter) -> (Target, Action, Outcome, Option<DisplayGuard>) {
+            let Packet {target, action, job, predecessor} = self.packet;
+            let guard = self.proof.and_then(|(reader,source,profile)| {
+                let observation = reader.into_display()?;
+                let IntegerTableJob {request,anchor,owner,namespace,source: live_source,revision,
+                    repository,opened,observed,plan} = job;
+                let job = IntegerTableJob {request,anchor,owner,namespace,source:Arc::downgrade(&live_source),
+                    revision,repository,opened,observed,plan};
+                Some(DisplayGuard {
+                target:target.clone(), detail_ids:match &self.outcome {
+                    Outcome::Published(id)=>vec![id.clone()], Outcome::History(runs)=>runs.iter().map(|r|r.execution.clone()).collect(),
+                    Outcome::Detail(_) => predecessor.as_ref().filter(|g| g.current(adapter) && g.source==source && g.profile==profile)
+                        .map(|g|g.detail_ids.clone()).unwrap_or_default(),
+                    _=>vec![],
+                }, job, observation, source, profile, revoked:std::sync::atomic::AtomicBool::new(false),
+                lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease::from_host_nonce(*uuid::Uuid::new_v4().as_bytes()),
+            })}).filter(|g|g.current(adapter) && (!matches!(action, Action::Detail(_)) || !g.detail_ids.is_empty()));
+            let outcome=if guard.is_some() {self.outcome} else {Outcome::Unavailable};
+            (target,action,outcome,guard)
+        }
+    }
+    pub(in crate::live) struct DisplayGuard {
+        pub(in crate::live) target:Target,
+        pub(in crate::live) lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease,
+        detail_ids:Vec<String>,
+        job:IntegerTableJob<std::sync::Weak<dyn RetainedReportSource>>, observation:Box<dyn RetainedReportDisplay>, source:[u8;32], profile:[u8;32],
+        revoked:std::sync::atomic::AtomicBool,
+    }
+    impl DisplayGuard {
+        pub(in crate::live) fn admits_detail(&self,target:&Target,id:&str,job:&IntegerTableJob,adapter:&LiveAdapter)->bool {
+            self.target==*target && self.detail_ids.iter().any(|previous| previous==id)
+                && self.job.observed==job.observed && self.job.owner==job.owner
+                && self.job.source.ptr_eq(&Arc::downgrade(&job.source)) && self.current(adapter)
+        }
+        pub(in crate::live) fn current(&self, adapter:&LiveAdapter)->bool {
+            use std::sync::atomic::Ordering::SeqCst;
+            if self.revoked.load(SeqCst) {return false;}
+            let ok=self.observation.current_history_identity()==Some(self.source)
+                && self.job.definition_current(&adapter.data_dir).is_ok()
+                && self.job.anchor.is_current()
+                && adapter.profiles.revision_of(&self.job.owner.connection)==self.job.revision
+                && adapter.session.lock().ok().and_then(|s| current_sql(&s)).is_some_and(|(owner,namespace,source,_)|
+                    owner==self.job.owner && namespace==self.job.namespace
+                        && self.job.source.ptr_eq(&Arc::downgrade(&source)))
+                && self.job.anchor.workflow_projection_store_revision()==Some(self.profile)
+                && self.observation.current_history_identity()==Some(self.source);
+            if !ok {self.revoked.store(true,SeqCst);}
+            ok && !self.revoked.load(SeqCst)
+        }
+    }
+
+    pub(in crate::live) async fn run(packet: Packet, data: &Path, session: &Mutex<LiveSession>,
+        profiles: &HostProfiles) -> Answer {
+        let execute = async {
+            let job = &packet.job;
+            let handle = job.revalidate(data, session, profiles).ok()?;
+            let proof = job.source.open(&handle).await.ok()?;
+            let source = proof.current_history_identity()?;
+            let profile = job.anchor.workflow_projection_store_revision()?;
+            let root = job.anchor.try_clone_current_root()?;
+            let current = |proof: &dyn RetainedReportRead| proof.current_history_identity() == Some(source)
+                && job.revalidate(data, session, profiles).is_ok()
+                && job.anchor.workflow_projection_store_revision() == Some(profile)
+                && proof.current_history_identity() == Some(source);
+            if !current(proof.as_ref()) { return None; }
+            let history = IntegerTableHistory::from_verified(job.observed.widget_birth,
+                job.observed.workflow_revision, profile, source);
+            let (proof, outcome) = match &packet.action {
+                Action::Run => {
+                    let RetainedTableReceipt { table, reader } = proof.read_integer_table(&handle, &job.plan).await.ok()?;
+                    let id = uuid::Uuid::new_v4();
+                    history.publish(&root, id, &job.plan, &table, || current(reader.as_ref()))?;
+                    (reader, Outcome::Published(id.to_string()))
+                }
+                Action::History => {
+                    let runs = history.list(&root, &job.plan, || current(proof.as_ref()))?;
+                    (proof, Outcome::History(runs.into_iter().map(|r| RunSummary { execution:r.execution.to_string(),
+                        completed_at_ms:r.completed_at_ms, row_count:r.row_count }).collect()))
+                }
+                Action::Detail(id) => {
+                    let table = history.read(&root, uuid::Uuid::parse_str(id).ok()?, &job.plan, || current(proof.as_ref()))?;
+                    (proof, Outcome::Detail(IntegerTable { columns:table.columns, rows:table.rows }))
+                }
+            };
+            current(proof.as_ref()).then_some(((proof, source, profile), outcome))
+        };
+        match execute.await {
+            Some((proof, outcome)) => Answer { packet, proof:Some(proof), outcome },
+            None => Answer::unavailable(packet),
+        }
+    }
+}

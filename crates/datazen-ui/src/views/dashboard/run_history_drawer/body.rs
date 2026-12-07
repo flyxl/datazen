@@ -72,6 +72,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                     ),
             );
         }
+        if self.state.index_error.is_some() { return column; }
         if self.state.index.is_empty() {
             // React's `flex flex-1 items-center justify-center px-3
             // text-center text-xs text-fg-muted`.
@@ -176,6 +177,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             .grow(1.0)
             .min_w(0.0)
             .min_h(0.0);
+        if let Some(render) = self.typed_table { return column.child(render(k)); }
         // React's gate is `loadedRun?.status === 'ok'` alone — the switch
         // stays mounted while the next run loads.
         if matches!(self.state.loaded_run.as_ref().map(|run| run.status), Some(WidgetRunStatus::Ok))
