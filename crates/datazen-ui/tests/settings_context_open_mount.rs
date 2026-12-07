@@ -6,13 +6,24 @@ use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter
 use rune::{Env, Runtime};
 
 #[derive(Default)]
-struct Probe { begun: Vec<u64>, retired: Vec<u64>, reply: Option<Status> }
+struct Probe { draft: Option<(u64,std::path::PathBuf)>, active: Option<(u64,std::path::PathBuf)>, opened: Vec<Option<std::path::PathBuf>>, begun: Vec<u64>, retired: Vec<u64>, reply: Option<Status> }
 struct Host(bool, Rc<RefCell<Probe>>);
 impl DesktopAdapter for Host {
     fn supports_native_ai_profiles(&self) -> bool { true }
     fn supports_ai_context_open(&self) -> bool { self.0 }
+    fn supports_ai_context_session_directory(&self) -> bool { self.0 }
+    fn stage_ai_context_session_directory(&mut self, id: u64, path: std::path::PathBuf) -> bool {
+        self.1.borrow_mut().draft = Some((id,path)); true
+    }
+    fn approve_ai_context_session_directory(&mut self, id: u64) -> bool {
+        let mut p = self.1.borrow_mut();
+        if p.draft.as_ref().is_none_or(|(owner,_)| *owner != id) { return false; }
+        p.active = p.draft.take(); true
+    }
     fn begin_ai_context_open(&mut self, id: u64) -> Status {
-        self.1.borrow_mut().begun.push(id); Status::Pending
+        let mut p = self.1.borrow_mut();
+        let path = p.active.as_ref().filter(|(owner,_)| *owner == id).map(|(_,path)| path.clone());
+        p.opened.push(path); p.begun.push(id); Status::Pending
     }
     fn poll_ai_context_open(&mut self, id: u64) -> Status {
         assert_eq!(self.1.borrow().begun.last(), Some(&id));
@@ -36,7 +47,10 @@ fn mount(on:bool)->(Runtime<AppState>,Rc<RefCell<Probe>>){
 }
 const OPEN:&str="settings-native-ai-open-context";
 fn click(rt:&mut Runtime<AppState>){
-    let (x,y)=rt.find(OPEN).unwrap(); rt.pointer_down(x,y); rt.frame(0.02);
+    click_key(rt, OPEN);
+}
+fn click_key(rt:&mut Runtime<AppState>, key:&str){
+    let (x,y)=rt.find(key).unwrap(); rt.pointer_down(x,y); rt.frame(0.02);
     rt.pointer_up(x,y); rt.frame(0.02);
 }
 #[test]
@@ -57,4 +71,34 @@ fn desktop_outcomes_complete_and_enable_an_explicit_retry(){
         assert!(rt.find("settings-native-ai-open-context-status").is_some());
         assert_eq!(p.borrow().begun.len(),1);click(&mut rt);assert_eq!(p.borrow().begun.len(),2);
     }
+}
+
+#[test]
+fn folder_result_is_a_draft_and_only_explicit_approval_changes_open_target() {
+    const BROWSE: &str = "settings-native-ai-browse-context";
+    const USE: &str = "settings-native-ai-use-context-session";
+    let (mut rt, probe) = mount(true);
+    let a = std::path::PathBuf::from("/fixture/a");
+    let b = std::path::PathBuf::from("/fixture/b");
+    let choose = |rt: &mut Runtime<AppState>, path| {
+        click_key(rt, BROWSE);
+        assert_eq!(rt.file_dialog().unwrap().0, rune::FileDialogKind::Folder);
+        rt.resolve_file_dialog(path).unwrap();
+        rt.frame(0.05);
+    };
+    choose(&mut rt, Some(a.clone()));
+    click_key(&mut rt, USE);
+    choose(&mut rt, Some(b.clone()));
+    choose(&mut rt, None);
+    click(&mut rt);
+    assert_eq!(probe.borrow().opened.last(), Some(&Some(a)));
+    probe.borrow_mut().reply = Some(Status::Accepted);
+    rt.frame(0.1); rt.frame(0.1);
+    click_key(&mut rt, USE);
+    click(&mut rt);
+    assert_eq!(probe.borrow().opened.last(), Some(&Some(b)));
+    rt.state.set_settings_section("general"); rt.frame(0.05);
+    rt.state.set_settings_section("ai"); rt.frame(0.05);
+    click(&mut rt);
+    assert_eq!(probe.borrow().opened.last(), Some(&None));
 }

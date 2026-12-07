@@ -9857,6 +9857,25 @@ impl DesktopAdapter for LiveAdapter {
     fn supports_native_mcp_stdio(&self) -> bool { cfg!(target_os = "linux") }
 
     #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+    fn supports_ai_context_session_directory(&self) -> bool {
+        self.startup_diagnostics.as_ref().is_some_and(|p| p.profile.is_current())
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+    fn stage_ai_context_session_directory(&mut self, generation: u64, path: std::path::PathBuf) -> bool {
+        let Some(port) = self.startup_diagnostics.as_mut() else { return false; };
+        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
+        port.profile.is_current() && port.context_open.stage_directory(owner, path)
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+    fn approve_ai_context_session_directory(&mut self, generation: u64) -> bool {
+        let Some(port) = self.startup_diagnostics.as_mut() else { return false; };
+        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
+        port.profile.is_current() && port.context_open.approve_directory(owner)
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
     fn supports_ai_context_open(&self) -> bool { self.startup_diagnostics.is_some() }
 
     #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
@@ -9888,6 +9907,7 @@ impl DesktopAdapter for LiveAdapter {
         if let Some(port) = self.startup_diagnostics.as_mut() {
             let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
             if port.context_open.owned_by(owner) { port.context_open.retire(); }
+            port.context_open.retire_directories(owner);
         }
     }
 

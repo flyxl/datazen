@@ -153,6 +153,8 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "ai.nativeChatUnavailable" => Some(("此版本尚未接入 AI 对话。", "AI chat is unavailable in this build.")),
         "ai.nativeChatFailed" => Some(("AI 请求失败，请检查模型配置后重试。", "The AI request failed. Check the model profile and try again.")),
         "chat.mode.agentHint" => Some(("在模型配置允许时准备写入提案。", "Prepare write proposals when enabled.")),
+        "settings.ai.contextBrowse" => Some(("选择目录…", "Browse for folder…")),
+        "settings.ai.contextUseUntilClose" => Some(("使用至离开 AI 设置", "Use until leaving AI Settings")),
         "settings.ai.contextPending" => Some(("等待桌面响应…", "Waiting for the desktop…")),
         "settings.ai.contextCancelled" => Some(("已取消。", "Request cancelled.")),
         "settings.ai.contextAccepted" => Some(("桌面已接受请求。", "The desktop accepted the request.")),

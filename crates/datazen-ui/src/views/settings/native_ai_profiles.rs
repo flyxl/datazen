@@ -31,6 +31,10 @@ pub(crate) struct NativeAiSettings {
     context_mount_generation: u64,
     context_mount: Option<u64>,
     context_status: Option<ContextOpenStatus>,
+    context_picker_pending: bool,
+    context_directory_draft: Option<String>,
+    context_directory_active: Option<String>,
+    context_directory_refused: bool,
     unmounted_context_field: Option<TextEdit>,
 }
 
@@ -120,6 +124,10 @@ impl AppState {
         let Some(id) = self.native_ai_profiles.context_mount.take() else { return false; };
         self.desktop.retire_ai_context_open(id);
         self.native_ai_profiles.context_status = None;
+        self.native_ai_profiles.context_picker_pending = false;
+        self.native_ai_profiles.context_directory_draft = None;
+        self.native_ai_profiles.context_directory_active = None;
+        self.native_ai_profiles.context_directory_refused = false;
         true
     }
 
@@ -323,6 +331,62 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             ContextOpenStatus::Refused => "settings.ai.contextRefused",
         };
         row = row.child(rune::text(t(key)).key("settings-native-ai-open-context-status"));
+    }
+    if state.desktop.supports_ai_context_session_directory() {
+        let mut browse = rune_kit::Button::new(t("settings.ai.contextBrowse"));
+        if !ui.context_picker_pending && ui.context_status != Some(ContextOpenStatus::Pending) {
+            browse = browse.on_press_tx(move |s: &mut AppState, tx| {
+                if !owns_model_settings(s) || !s.desktop.supports_ai_context_session_directory()
+                    || s.native_ai_profiles.context_mount != Some(owner)
+                    || s.native_ai_profiles.context_picker_pending { return; }
+                s.native_ai_profiles.context_picker_pending = true;
+                tx.open_folder(rune::FileDialogOptions {
+                    title: t("settings.ai.contextBrowse").to_owned(), ..Default::default()
+                }, move |s: &mut AppState, outcome, _| {
+                    if !owns_model_settings(s) || s.native_ai_profiles.context_mount != Some(owner) {
+                        return;
+                    }
+                    let ui = &mut s.native_ai_profiles;
+                    ui.context_picker_pending = false;
+                    match outcome {
+                        Ok(None) => {}
+                        Ok(Some(path)) => {
+                            let label = path.to_string_lossy().into_owned();
+                            let staged = s.desktop.stage_ai_context_session_directory(owner, path);
+                            ui.context_directory_draft = staged.then_some(label);
+                            ui.context_directory_refused = !staged;
+                        }
+                        Err(_) => {
+                            ui.context_directory_draft = None;
+                            ui.context_directory_refused = true;
+                        }
+                    }
+                });
+            });
+        }
+        row = row.child(browse.build(&kit).key("settings-native-ai-browse-context"));
+        if let Some(path) = &ui.context_directory_draft {
+            row = row.child(rune::text(path.as_str()).key("settings-native-ai-context-draft"));
+            if !ui.context_picker_pending && ui.context_status != Some(ContextOpenStatus::Pending) {
+                row = row.child(rune_kit::Button::new(t("settings.ai.contextUseUntilClose"))
+                    .on_press(move |s: &mut AppState| {
+                        if !owns_model_settings(s) || s.native_ai_profiles.context_mount != Some(owner)
+                            || s.native_ai_profiles.context_picker_pending
+                            || s.native_ai_profiles.context_directory_draft.is_none() { return; }
+                        let approved = s.desktop.approve_ai_context_session_directory(owner);
+                        let ui = &mut s.native_ai_profiles;
+                        ui.context_directory_refused = !approved;
+                        if approved { ui.context_directory_active = ui.context_directory_draft.take(); }
+                    })
+                    .build(&kit).key("settings-native-ai-use-context-session"));
+            }
+        }
+        if let Some(active) = &ui.context_directory_active {
+            row = row.child(rune::text(active.as_str()).key("settings-native-ai-context-active"));
+        }
+        if ui.context_directory_refused {
+            row = row.child(rune::text(t("settings.ai.contextRefused")).key("settings-native-ai-context-pick-refused"));
+        }
     }
     rune::col().w_full().gap(12.).child(row).child(body)
 }

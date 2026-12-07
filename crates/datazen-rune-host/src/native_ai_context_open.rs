@@ -84,6 +84,7 @@ mod service {
     use super::{Owner, PendingOpen, Ticket};
     use crate::{
         native_ai_context_directory::prepare_for_explicit_open,
+        native_ai_context_selected_dir::SelectedDirectory,
         native_ai_context_portal::{self, Outcome},
         startup_diagnostics_consent::ProfileAnchor,
     };
@@ -95,6 +96,8 @@ mod service {
     pub(crate) struct ContextOpen {
         state: PendingOpen,
         request: Option<Request>,
+        draft: Option<(Owner, SelectedDirectory)>,
+        approved: Option<(Owner, SelectedDirectory)>,
     }
 
     impl ContextOpen {
@@ -108,8 +111,12 @@ mod service {
             if self.request.is_some() {
                 return Err(Outcome::Failed);
             }
-            let directory =
-                prepare_for_explicit_open(anchor).ok_or(Outcome::Unavailable)?;
+            let directory = if let Some((_, selected)) = self.approved.as_ref().filter(|(id, _)| *id == owner) {
+                anchor.try_clone_current_root().ok_or(Outcome::Unavailable)?;
+                selected.revalidate().ok_or(Outcome::Unavailable)?
+            } else {
+                prepare_for_explicit_open(anchor).ok_or(Outcome::Unavailable)?
+            };
             let ticket = self.state.begin(owner).ok_or(Outcome::Failed)?;
             let (cancel, cancelled) = oneshot::channel();
             let (reply, result) = oneshot::channel();
@@ -124,6 +131,28 @@ mod service {
             }
             self.request = Some((ticket, cancel, result));
             Ok(())
+        }
+
+        pub(crate) fn stage_directory(&mut self, owner: Owner, path: std::path::PathBuf) -> bool {
+            let Some(directory) = SelectedDirectory::capture(path) else {
+                self.draft = None;
+                return false;
+            };
+            self.draft = Some((owner, directory));
+            true
+        }
+
+        pub(crate) fn approve_directory(&mut self, owner: Owner) -> bool {
+            if !self.draft.as_ref().is_some_and(|(id, dir)| *id == owner && dir.revalidate().is_some()) {
+                return false;
+            }
+            self.approved = self.draft.take();
+            true
+        }
+
+        pub(crate) fn retire_directories(&mut self, owner: Owner) {
+            if self.draft.as_ref().is_some_and(|(id, _)| *id == owner) { self.draft = None; }
+            if self.approved.as_ref().is_some_and(|(id, _)| *id == owner) { self.approved = None; }
         }
 
         pub(crate) fn owned_by(&self, owner: Owner) -> bool {
@@ -158,4 +187,33 @@ mod service {
             self.request = None;
         }
     }
+    #[test]
+    fn native_ai_context_selected_dir_approval_is_mount_scoped() {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        let fixture = tempfile::tempdir().unwrap();
+        let path = fixture.path().canonicalize().unwrap();
+        let a = path.join("a");
+        let b = path.join("b");
+        for dir in [&a, &b] {
+            std::fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
+        }
+        let owner = Owner { window: 1, profile_revision: 1 };
+        let future = Owner { window: 2, ..owner };
+        let mut service = ContextOpen::default();
+        assert!(service.stage_directory(owner, a.clone()));
+        assert!(!service.approve_directory(future));
+        assert!(service.approve_directory(owner));
+        assert!(service.stage_directory(owner, b.clone()));
+        let (_, current) = service.approved.as_ref().unwrap();
+        assert_eq!(current.revalidate().unwrap().metadata().unwrap().ino(), a.metadata().unwrap().ino());
+        assert!(service.approve_directory(owner));
+        let (_, current) = service.approved.as_ref().unwrap();
+        assert_eq!(current.revalidate().unwrap().metadata().unwrap().ino(), b.metadata().unwrap().ino());
+        service.retire_directories(future);
+        assert!(service.approved.is_some());
+        service.retire_directories(owner);
+        assert!(service.approved.is_none());
+        assert!(!service.approve_directory(owner));
+    }
+
 }
