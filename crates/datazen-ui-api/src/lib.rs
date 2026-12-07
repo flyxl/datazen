@@ -2157,6 +2157,19 @@ pub struct NativeBackupSource {
     pub session_generation: u32,
 }
 
+/// The Backup window's own read-only connect result: the databases the
+/// connection offered, the chosen database, and the physical identity the
+/// backup job re-verifies before it writes. The session lives only in the
+/// window's state; no live SQL session is shared with the main window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupWindowSession {
+    pub connection_id: String,
+    pub connection_name: String,
+    pub databases: Vec<String>,
+    pub database: String,
+    pub identity: String,
+}
+
 /// One job the port runs (export or backup). The memory port advances a job
 /// on every progress read; real drivers advance by themselves.
 #[derive(Clone, Debug)]
@@ -3658,6 +3671,34 @@ pub trait DesktopAdapter {
     /// A Transfer window owns its reviewed request and its worker replies.
     fn open_native_transfer_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
         None
+    }
+
+    /// The Backup window's own lane: like the migration ports, no existing
+    /// adapter is shareable across two runtimes. The port serves the
+    /// window's read-only connects and its backup jobs only.
+    fn open_backup_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
+        None
+    }
+
+    /// The Backup window's read-only connect: snapshot the offered
+    /// databases and the physical identity of the chosen one. Synchronous
+    /// and bounded — a file-backed connect only.
+    fn open_backup_window_session(
+        &mut self,
+        _connection_id: &str,
+        _database: Option<&str>,
+    ) -> Result<BackupWindowSession, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    /// Start the Backup window's backup through the shared job lane. The
+    /// job re-verifies the session's identity before it writes.
+    fn start_backup_window_backup(
+        &mut self,
+        _session: &BackupWindowSession,
+        _path: &std::path::Path,
+    ) -> Result<u64, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
     fn migration_limitations_dismissed(&self, _tool: native_transfer::MigrationOperation) -> bool {
