@@ -31,6 +31,7 @@ struct Pending {
     draft: FormatDraftSnapshot,
     query_generation: u32,
     deadline: f64,
+    awaiting_toolbar_focus: bool,
 }
 
 impl AppState {
@@ -129,6 +130,7 @@ impl AppState {
             draft,
             query_generation: self.query_generation,
             deadline: tx.clock() + UI_DEADLINE_SECONDS,
+            awaiting_toolbar_focus: toolbar,
         });
         tx.wake_after(POLL_EVERY);
         true
@@ -163,6 +165,14 @@ impl AppState {
     }
 
     pub(crate) fn poll_native_query_format(&mut self, now: f64, tx: &mut Tx) -> bool {
+        if let Some(pending) = self.native_query_format.pending.as_mut() {
+            // Poll may run on the toolbar press before Rune commits the requested
+            // field focus. Leave the reply queued until the next ownership check.
+            if std::mem::take(&mut pending.awaiting_toolbar_focus) && tx.focused() == Some("sql-format") {
+                tx.wake_after(POLL_EVERY);
+                return false;
+            }
+        }
         if let Some(pending) = self.native_query_format.pending.as_ref() {
             if !self.format_is_current(pending, tx) {
                 self.cancel_native_query_format();
