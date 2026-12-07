@@ -140,3 +140,51 @@ fn risky_edit_cancel_then_confirm_never_calls_provider() {
     assert!(!fs::read_to_string(encrypted).unwrap().contains("fixture-only"));
     }
 }
+
+fn focused_key(rt: &Runtime<AppState>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused && !e.exiting)
+        .and_then(|e| e.key)
+}
+
+fn keyboard(rt: &mut Runtime<AppState>, key: Key) {
+    rt.key(KeyEvent { key, mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+}
+
+#[test]
+#[ignore = "requires explicit synthetic-only DATAZEN_NATIVE_KEYRING=file"]
+fn profile_dialog_keyboard_dismiss_reopen_and_focus_restore() {
+    for width in [960.0, 1440.0] {
+        let profile = fixture();
+        let path = profile.path();
+        let mut rt = mount(path, width);
+        let add = "add-ai-model-button";
+        for _ in 0..64 {
+            if focused_key(&rt).as_deref() == Some(add) {
+                break;
+            }
+            keyboard(&mut rt, Key::Tab);
+        }
+        assert_eq!(focused_key(&rt).as_deref(), Some(add), "Add must be reachable by Tab at width {width}");
+        // Rune Space is the established keyboard button action in this app.
+        keyboard(&mut rt, Key::Text(" ".into()));
+        assert!(rt.find("model-profile-dialog").is_some());
+        assert_ne!(focused_key(&rt).as_deref(), Some(add));
+        keyboard(&mut rt, Key::Escape);
+        assert!(rt.find("model-profile-dialog").is_none());
+        assert_eq!(focused_key(&rt).as_deref(), Some(add), "Escape restores the opener");
+        keyboard(&mut rt, Key::Text(" ".into()));
+        assert!(rt.find("model-profile-dialog").is_some());
+        press(&mut rt, "model-profile-dialog-close");
+        assert!(rt.find("model-profile-dialog").is_none());
+        assert_eq!(focused_key(&rt).as_deref(), Some(add), "Header Close restores the opener");
+        keyboard(&mut rt, Key::Text(" ".into()));
+        press(&mut rt, "ai-profile-cancel");
+        assert!(rt.find("model-profile-dialog").is_none());
+        assert_eq!(focused_key(&rt).as_deref(), Some(add), "Cancel restores the opener");
+        assert!(!path.join("ai").join("profiles.enc").exists());
+    }
+}
