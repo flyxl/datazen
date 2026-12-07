@@ -158,7 +158,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
             }
             if !query_selected(state) && state.grid.has_page() && state.grid.is_editable() {
                 state.grid.paste_tsv(text);
-            } else if query_selected(state) && state.sql.focused() {
+            } else if query_selected(state) && !state.query_tool_mounted() && state.sql.focused() {
                 // CodeMirror reveals the resulting selection after input.paste.
                 // Keep the same insert/undo path; empty text and active IME
                 // are no-ops. Scope the reveal to this draft's mounted anchor,

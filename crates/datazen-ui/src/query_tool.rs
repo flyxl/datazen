@@ -1,0 +1,522 @@
+//! Optional native query-workspace contribution. The default app installs none.
+//! The extension receives only scoped view data and may request an editor edit;
+//! query execution, credentials and the desktop adapter are not exposed.
+
+use crate::{AppState, Section};
+pub use datazen_ui_api::native_query_tool_metadata::{
+    Column, QualifiedRelation, ReadData, ReadError, ReadKind, RelationKind,
+};
+use datazen_ui_api::native_query_tool_metadata::{ReadReceiver, ReadRequest};
+use datazen_ui_api::{BuiltinLanguage, NativeQueryDatabase, TabKind};
+use rune::{El, TextEdit, tok::Theme};
+use std::{any::Any, collections::BTreeMap, rc::Rc, sync::mpsc::TryRecvError};
+
+/// The stable panel target until the host replaces its connection or database.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueryToolScope {
+    pub tab_id: u32,
+    pub session_epoch: u64,
+    live_generation: u32,
+    pub connection_id: String,
+    pub database: String,
+    pub engine: String,
+    pub connection_read_only: bool,
+}
+
+/// Query tabs do not bind a selected schema. Catalog and columns arrive
+/// through qualified metadata reads, never through navigator display groups.
+pub struct QueryToolContext<'a> {
+    pub scope: &'a QueryToolScope,
+    pub editor_revision: u64,
+    pub sql: &'a str,
+    pub language: BuiltinLanguage,
+}
+
+pub type QueryToolAction = Rc<dyn Any>;
+
+/// The renderer must bind callbacks through this host-owned function: Rune
+/// dispatches them to the application's root state, not a provider downcast.
+pub type BindQueryToolAction<'a> = dyn Fn(El, QueryToolAction) -> El + 'a;
+
+/// Private provider field identity, meaningful only for the captured mount.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct QueryToolFieldId(pub u64);
+
+/// Install Rune's native keyboard/IME binding, not an editor write effect.
+pub type BindQueryToolField<'a> = dyn Fn(El, QueryToolFieldId) -> El + 'a;
+
+pub struct QueryToolRead {
+    /// Unique within this mount; echoed only for the exact response.
+    pub nonce: u64,
+    pub kind: ReadKind,
+}
+
+pub enum QueryToolEffect {
+    None,
+    Read(QueryToolRead),
+    Close,
+    Edit {
+        expected_revision: u64,
+        edit: QueryToolEdit,
+    },
+}
+
+pub enum QueryToolEdit {
+    FillEmpty(String),
+    ReplaceConfirmed(String),
+    AppendConfirmed(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryToolEditResult {
+    Applied { revision: u64 },
+    Rejected,
+}
+
+/// The only provider is installed by an opting-in native composition root.
+/// Provider callbacks are UI-only and must not block on database I/O.
+pub trait NativeQueryTool {
+    fn entry_label(&self, scope: &QueryToolScope, language: BuiltinLanguage) -> Option<String>;
+    fn open(&mut self, _context: &QueryToolContext<'_>) -> Option<QueryToolRead> {
+        None
+    }
+    fn metadata_finished(
+        &mut self,
+        _context: &QueryToolContext<'_>,
+        _nonce: u64,
+        _kind: ReadKind,
+        _result: Result<ReadData, ReadError>,
+    ) {
+    }
+    fn hide(&mut self, _scope: &QueryToolScope) {}
+    fn destroy_tab(&mut self, _tab_id: u32, _session_epoch: u64) {}
+    fn reset_session(&mut self, _session_epoch: u64) {}
+    fn render(
+        &self,
+        context: &QueryToolContext<'_>,
+        theme: Theme,
+        dark: bool,
+        bind: &BindQueryToolAction<'_>,
+        bind_field: &BindQueryToolField<'_>,
+    ) -> El;
+
+    /// The provider may lend only its own current input buffer. A field
+    /// lookup grants no mutable access to the actual SQL editor or connector.
+    fn field_mut(&mut self, _field: QueryToolFieldId) -> Option<&mut TextEdit> {
+        None
+    }
+
+    fn action(
+        &mut self,
+        context: &QueryToolContext<'_>,
+        action: QueryToolAction,
+    ) -> QueryToolEffect;
+    /// Return true to close on successful editor write. A rejection cannot
+    /// close the provider or discard its draft in the host.
+    fn edit_finished(&mut self, _result: QueryToolEditResult) -> bool {
+        true
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Mount {
+    scope: QueryToolScope,
+    token: u64,
+    editor_identity: Rc<()>,
+}
+
+struct PendingRead {
+    request: ReadRequest,
+    receiver: ReadReceiver,
+}
+
+#[derive(Default)]
+pub(crate) struct QueryToolHost {
+    pub(crate) provider: Option<Box<dyn NativeQueryTool>>,
+    mount: Option<Mount>,
+    pending_reads: BTreeMap<ReadKind, PendingRead>,
+    discarded_field: TextEdit,
+    next_token: u64,
+    session_epoch: u64,
+}
+
+impl AppState {
+    fn query_tool_scope(&self) -> Option<QueryToolScope> {
+        if self.query_tool.provider.is_none()
+            || self.active != Section::Workspace
+            || self.native_kv.is_some()
+            || self.database_row_er_foreground()
+        {
+            return None;
+        }
+        let tab_id = self
+            .tabs
+            .selected()
+            .filter(|tab| tab.kind == TabKind::Query)?
+            .id;
+        if self.connect_loading.is_some() {
+            return None;
+        }
+        let default = self.desktop.native_query_tool_target()?;
+        let target = self
+            .query_database_targets
+            .get(&tab_id)
+            .unwrap_or(&default.current);
+        if self.desktop_connection.as_deref() != Some(target.connection_id.as_str())
+            || default.current.connection_id != target.connection_id
+            || target.database.is_empty()
+        {
+            return None;
+        }
+        // Explicit per-tab targets must still appear in the adapter's live
+        // query database choices. Never silently reinterpret a stale target.
+        if self.query_database_targets.contains_key(&tab_id) {
+            let context = self.desktop.native_query_database_context()?;
+            if context.current.connection_id != target.connection_id
+                || !context.choices.contains(&target.database)
+            {
+                return None;
+            }
+        }
+        Some(QueryToolScope {
+            tab_id,
+            session_epoch: self.query_tool.session_epoch,
+            live_generation: default.live_generation,
+            connection_id: target.connection_id.clone(),
+            database: target.database.clone(),
+            engine: default.engine,
+            connection_read_only: default.connection_read_only,
+        })
+    }
+
+    fn query_tool_context<'a>(&'a self, scope: &'a QueryToolScope) -> QueryToolContext<'a> {
+        QueryToolContext {
+            scope,
+            editor_revision: self.sql.query_document_stamp().1,
+            sql: self.sql.doc(),
+            language: self.builtin_language(),
+        }
+    }
+
+    fn current_mount(&self) -> Option<&Mount> {
+        let mount = self.query_tool.mount.as_ref()?;
+        (self.query_tool_scope().as_ref() == Some(&mount.scope)
+            && Rc::ptr_eq(self.sql.query_document_stamp().0, &mount.editor_identity))
+        .then_some(mount)
+    }
+
+    pub(crate) fn query_tool_mounted(&self) -> bool {
+        self.current_mount().is_some()
+    }
+
+    pub(crate) fn query_tool_entry(&self) -> Option<(QueryToolScope, String)> {
+        let provider = self.query_tool.provider.as_ref()?;
+        let scope = self.query_tool_scope()?;
+        let label = provider.entry_label(&scope, self.builtin_language())?;
+        Some((scope, label))
+    }
+
+    pub(crate) fn toggle_query_tool(&mut self, expected: &QueryToolScope) {
+        let Some((scope, _)) = self.query_tool_entry() else {
+            return;
+        };
+        if &scope != expected {
+            return;
+        }
+        if self.query_tool_mounted() {
+            self.hide_query_tool(true);
+            return;
+        }
+        self.sync_query_tool_target();
+        let Some(token) = self.query_tool.next_token.checked_add(1) else {
+            return;
+        };
+        let Some(mut provider) = self.query_tool.provider.take() else {
+            return;
+        };
+        let mount = Mount {
+            scope,
+            token,
+            editor_identity: Rc::clone(self.sql.query_document_stamp().0),
+        };
+        self.query_tool.next_token = token;
+        let first_read = provider.open(&self.query_tool_context(&mount.scope));
+        self.query_tool.provider = Some(provider);
+        self.query_tool.mount = Some(mount.clone());
+        if let Some(read) = first_read {
+            self.request_query_tool_metadata(&mount, read);
+        }
+    }
+
+    pub(crate) fn query_tool_view(&self, theme: Theme, dark: bool) -> Option<El> {
+        let mount = self.current_mount()?;
+        let provider = self.query_tool.provider.as_ref()?;
+        let token = mount.token;
+        let bind = |element: El, action: QueryToolAction| {
+            element.on_press(move |s: &mut AppState| s.dispatch_query_tool(token, action.clone()))
+        };
+        let bind_field = |element: El, field: QueryToolFieldId| {
+            element.on_edit(move |state: &mut AppState| state.query_tool_field_mut(token, field))
+        };
+        Some(provider.render(
+            &self.query_tool_context(&mount.scope),
+            theme,
+            dark,
+            &bind,
+            &bind_field,
+        ))
+    }
+
+    fn query_tool_field_mut(&mut self, token: u64, field: QueryToolFieldId) -> &mut TextEdit {
+        let current = self
+            .current_mount()
+            .is_some_and(|mount| mount.token == token);
+        let holder = &mut self.query_tool;
+        if current {
+            if let Some(edit) = holder.provider.as_mut().and_then(|p| p.field_mut(field)) {
+                return edit;
+            }
+        }
+        // Rune's input handler requires a mutable buffer even when a stale
+        // event is delivered. Never fall back to the live SQL editor or the
+        // next tab's provider field. Do not retain data from prior callbacks.
+        holder.discarded_field = TextEdit::default();
+        &mut holder.discarded_field
+    }
+
+    fn dispatch_query_tool(&mut self, token: u64, action: QueryToolAction) {
+        let Some(mount) = self
+            .current_mount()
+            .filter(|mount| mount.token == token)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(mut provider) = self.query_tool.provider.take() else {
+            return;
+        };
+        let effect = provider.action(&self.query_tool_context(&mount.scope), action);
+        self.query_tool.provider = Some(provider);
+        match effect {
+            QueryToolEffect::None => {}
+            QueryToolEffect::Read(read) => self.request_query_tool_metadata(&mount, read),
+            QueryToolEffect::Close => {
+                self.hide_query_tool(true);
+            }
+            QueryToolEffect::Edit {
+                expected_revision,
+                edit,
+            } => {
+                let result = self.apply_query_tool_edit(&mount, expected_revision, edit);
+                let should_close = self
+                    .query_tool
+                    .provider
+                    .as_mut()
+                    .is_some_and(|provider| provider.edit_finished(result));
+                if should_close && matches!(result, QueryToolEditResult::Applied { .. }) {
+                    self.hide_query_tool(true);
+                }
+            }
+        }
+    }
+
+    fn request_query_tool_metadata(&mut self, mount: &Mount, read: QueryToolRead) {
+        if self.current_mount() != Some(mount) {
+            return;
+        }
+        let request = ReadRequest {
+            live_generation: mount.scope.live_generation,
+            mount_epoch: mount.token,
+            nonce: read.nonce,
+            target: NativeQueryDatabase {
+                connection_id: mount.scope.connection_id.clone(),
+                database: mount.scope.database.clone(),
+            },
+            kind: read.kind,
+        };
+        if let ReadKind::Columns(relation) = &request.kind {
+            if relation.database != request.target.database {
+                self.deliver_query_tool_metadata(request, Err(ReadError::UnknownRelation));
+                return;
+            }
+        }
+        if let Some(pending) = self.query_tool.pending_reads.get(&request.kind) {
+            if pending.request.nonce != request.nonce {
+                self.deliver_query_tool_metadata(request, Err(ReadError::Busy));
+            }
+            return;
+        }
+        if self.query_tool.pending_reads.len() >= 16 {
+            self.deliver_query_tool_metadata(request, Err(ReadError::Busy));
+            return;
+        }
+        if let Some(receiver) = self.desktop.begin_native_query_tool_read(request.clone()) {
+            self.query_tool
+                .pending_reads
+                .insert(request.kind.clone(), PendingRead { request, receiver });
+        } else {
+            self.deliver_query_tool_metadata(request, Err(ReadError::Unavailable));
+        }
+    }
+
+    fn deliver_query_tool_metadata(
+        &mut self,
+        request: ReadRequest,
+        result: Result<ReadData, ReadError>,
+    ) {
+        let Some(mount) = self
+            .current_mount()
+            .filter(|mount| {
+                mount.token == request.mount_epoch
+                    && mount.scope.live_generation == request.live_generation
+                    && mount.scope.connection_id == request.target.connection_id
+                    && mount.scope.database == request.target.database
+            })
+            .cloned()
+        else {
+            return;
+        };
+        let Some(mut provider) = self.query_tool.provider.take() else {
+            return;
+        };
+        provider.metadata_finished(
+            &self.query_tool_context(&mount.scope),
+            request.nonce,
+            request.kind,
+            result,
+        );
+        self.query_tool.provider = Some(provider);
+    }
+
+    pub(crate) fn poll_query_tool_metadata(&mut self, tx: &mut rune::Tx) -> bool {
+        if self.query_tool.pending_reads.is_empty() {
+            return false;
+        }
+        if self.sync_query_tool_target() {
+            return true;
+        }
+        let mut ready = Vec::new();
+        self.query_tool.pending_reads.retain(|_, pending| {
+            let result = match pending.receiver.try_recv() {
+                Ok(reply) if reply.request == pending.request => {
+                    if valid_read_payload(&pending.request, &reply.result) {
+                        reply.result
+                    } else {
+                        Err(ReadError::Unavailable)
+                    }
+                }
+                Ok(_) | Err(TryRecvError::Disconnected) => Err(ReadError::Unavailable),
+                Err(TryRecvError::Empty) => return true,
+            };
+            ready.push((pending.request.clone(), result));
+            false
+        });
+        if !self.query_tool.pending_reads.is_empty() {
+            tx.wake_after(std::time::Duration::from_millis(25));
+        }
+        let changed = !ready.is_empty();
+        for (request, result) in ready {
+            self.deliver_query_tool_metadata(request, result);
+        }
+        changed
+    }
+
+    fn apply_query_tool_edit(
+        &mut self,
+        mount: &Mount,
+        expected_revision: u64,
+        edit: QueryToolEdit,
+    ) -> QueryToolEditResult {
+        if self.current_mount() != Some(mount)
+            || self.sql.query_document_stamp().1 != expected_revision
+            || self.sql.composition().is_some()
+        {
+            return QueryToolEditResult::Rejected;
+        }
+        let old = self.sql.doc();
+        let new = match edit {
+            QueryToolEdit::FillEmpty(sql) if old.trim().is_empty() => sql,
+            QueryToolEdit::FillEmpty(_) => return QueryToolEditResult::Rejected,
+            QueryToolEdit::ReplaceConfirmed(sql) => sql,
+            QueryToolEdit::AppendConfirmed(sql) if !sql.trim().is_empty() => {
+                format!(
+                    "{}{}{}",
+                    old,
+                    if old.is_empty() || old.ends_with('\n') {
+                        ""
+                    } else {
+                        "\n"
+                    },
+                    sql
+                )
+            }
+            QueryToolEdit::AppendConfirmed(_) => return QueryToolEditResult::Rejected,
+        };
+        if new.trim().is_empty() {
+            return QueryToolEditResult::Rejected;
+        }
+        if new != old {
+            self.sql.push_history();
+            self.sql.replace_range(0, self.sql.doc().len(), &new);
+            self.sql.set_main_caret(new.len());
+            self.sql.completion_close();
+        }
+        QueryToolEditResult::Applied {
+            revision: self.sql.query_document_stamp().1,
+        }
+    }
+
+    pub(crate) fn hide_query_tool(&mut self, restore_editor_focus: bool) -> bool {
+        self.query_tool.pending_reads.clear();
+        self.query_tool.discarded_field = TextEdit::default();
+        let Some(mount) = self.query_tool.mount.take() else {
+            return false;
+        };
+        if let Some(provider) = self.query_tool.provider.as_mut() {
+            provider.hide(&mount.scope);
+        }
+        if restore_editor_focus {
+            self.result_focused = false;
+            self.sql.focus();
+        }
+        true
+    }
+
+    pub(crate) fn sync_query_tool_target(&mut self) -> bool {
+        self.query_tool.mount.is_some()
+            && self.current_mount().is_none()
+            && self.hide_query_tool(false)
+    }
+
+    pub(crate) fn query_tool_destroyed_tab(&mut self, tab_id: u32) {
+        self.sync_query_tool_target();
+        if let Some(provider) = self.query_tool.provider.as_mut() {
+            provider.destroy_tab(tab_id, self.query_tool.session_epoch);
+        }
+    }
+
+    pub(crate) fn query_tool_reset_session(&mut self) {
+        self.hide_query_tool(false);
+        if let Some(provider) = self.query_tool.provider.as_mut() {
+            provider.reset_session(self.query_tool.session_epoch);
+            self.query_tool.session_epoch = self.query_tool.session_epoch.saturating_add(1);
+        }
+    }
+}
+
+fn valid_read_payload(request: &ReadRequest, result: &Result<ReadData, ReadError>) -> bool {
+    match (&request.kind, result) {
+        (_, Err(_)) => true,
+        (ReadKind::Catalog, Ok(ReadData::Catalog(rows))) => {
+            rows.iter().all(|r| r.database == request.target.database)
+        }
+        (ReadKind::Columns(expected), Ok(ReadData::Columns { relation, .. })) => {
+            relation == expected
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+#[path = "query_tool_tests.rs"]
+mod tests;

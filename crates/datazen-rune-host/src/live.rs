@@ -149,6 +149,11 @@ mod query_dashboard;
 mod query_dashboard_tests;
 use datazen_ui_api::native_migration_profiles as migration_profiles;
 use datazen_ui_api::native_csv_import::{CsvImportChoice, CsvImportReview, ImportWrite};
+#[path = "live_query_tool_metadata.rs"]
+mod live_query_tool_metadata;
+use datazen_ui_api::native_query_tool_metadata::{ReadError as QueryToolReadError,
+    ReadReceiver as QueryToolReadReceiver, ReadReply as QueryToolReadReply,
+    ReadRequest as QueryToolReadRequest};
 use datazen_ui_api::native_transfer::{
     NativeSchemaDiff, NativeSyncPreview, NativeTransferRequest, SqliteReadComparison,
     TransferCatalog, TransferChoice, TransferSide,
@@ -175,6 +180,10 @@ enum NativeWorkflowWidgetJob {
 
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
+    ReadQueryTool {
+        request: QueryToolReadRequest,
+        reply: std::sync::mpsc::SyncSender<QueryToolReadReply>,
+    },
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     RunNativeWorkflowWidget {
         intent: crate::dashboards::workflow_widget_history::RunIntent,
@@ -1659,6 +1668,13 @@ impl LiveAdapter {
                                 HostJob::CompareNativeSchema { epoch, .. } => HostAnswer::NativeSchemaCompared {
                                     epoch, result: Err("The schema comparison worker could not start.".into()),
                                 },
+                                HostJob::ReadQueryTool { request, reply } => {
+                                    let _ = reply.send(QueryToolReadReply {
+                                        request,
+                                        result: Err(QueryToolReadError::Unavailable),
+                                    });
+                                    continue;
+                                }
                                 HostJob::CloseSql { reply, .. } => {
                                     let _ = reply.send(datazen_ui_api::native_sql_close::Outcome::Unavailable);
                                     continue;
@@ -1894,6 +1910,11 @@ impl LiveAdapter {
                     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                     retained_time_read.prune(&worker_time_display, &worker_session);
                     let answer = match job {
+                        HostJob::ReadQueryTool { request, reply } => {
+                            let result = runtime.block_on(live_query_tool_metadata::read(&worker_session, &request));
+                            let _ = reply.send(QueryToolReadReply { request, result });
+                            continue;
+                        }
                         #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
                         HostJob::RunNativeWorkflowWidget { intent, owner, main_id, operation } => {
                             let read_session = || {
@@ -7150,6 +7171,35 @@ impl DesktopAdapter for LiveAdapter {
         self.enqueue_query(generation, sql, true, None, None, session, None)
     }
 
+    fn native_query_tool_target(&self) -> Option<datazen_ui_api::NativeQueryToolTarget> {
+        let session = self.session.lock().ok()?;
+        if !session.is_open() || session.kv.is_some() {
+            return None;
+        }
+        let engine = session.driver.as_ref()?.driver_type();
+        if !live_query_tool_metadata::supports(&engine) {
+            return None;
+        }
+        Some(datazen_ui_api::NativeQueryToolTarget {
+            live_generation: session.generation,
+            current: datazen_ui_api::NativeQueryDatabase {
+                connection_id: session.connection.clone()?,
+                database: session.database.clone()?,
+            },
+            engine,
+            connection_read_only: session.read_only,
+        })
+    }
+
+    fn begin_native_query_tool_read(
+        &mut self,
+        request: QueryToolReadRequest,
+    ) -> Option<QueryToolReadReceiver> {
+        let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+        self.jobs.lock().ok()?.send(HostJob::ReadQueryTool { request, reply }).ok()?;
+        Some(receiver)
+    }
+
     fn native_query_database_context(&self) -> Option<datazen_ui_api::QueryDatabaseContext> {
         self.session.lock().ok()?.query_databases.clone()
     }
@@ -10136,6 +10186,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("the open job never answered");
+    }
+
+    mod query_tool_metadata_tests {
+        include!("live/query_tool_metadata_tests.rs");
     }
 
     /// E4: the host's registry admits the basic SKU's eleven factory ids —

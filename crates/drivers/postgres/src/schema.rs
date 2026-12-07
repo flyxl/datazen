@@ -161,8 +161,11 @@ impl PostgresDriver {
             r#"
                     SELECT a.attname
                     FROM pg_index i
-                    JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+                    JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+                        ON k.position <= i.indnkeyatts
+                    JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
                     WHERE i.indrelid = $1::regclass AND i.indisprimary
+                    ORDER BY k.position
                     "#,
         )
         .bind(&regclass)

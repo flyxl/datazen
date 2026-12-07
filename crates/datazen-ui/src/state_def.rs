@@ -109,6 +109,7 @@ pub struct AppState {
     pub value_presentation_registry:
         crate::support::value_presentation::registry::ValuePresentationRegistry,
     pub tabs: Tabs,
+    pub(crate) query_tool: crate::query_tool::QueryToolHost,
     pub query_database_picker_tab: Option<u32>,
     pub(crate) query_database_switch: crate::query_database_switch::DatabaseSwitch,
     pub(crate) query_plan: Option<NativeExplainState>,
@@ -730,6 +731,7 @@ impl Default for AppState {
             connections_load_error: None,
             value_presentation_registry: Default::default(),
             tabs: Tabs::new(),
+            query_tool: Default::default(),
             query_database_picker_tab: None,
             query_database_switch: Default::default(),
             query_plan: None,

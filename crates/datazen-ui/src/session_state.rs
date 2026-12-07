@@ -81,6 +81,7 @@ impl AppState {
         self.active = section;
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
         self.sync_general_locale_entry();
+        self.sync_query_tool_target();
         if section == Section::Connections
             || (section == Section::Tools && self.desktop.supports_native_transfer())
         {
@@ -272,6 +273,7 @@ impl AppState {
                 .begin_job(AdapterJob::OpenConnection { generation, id })
             {
                 self.connect_loading = Some(generation);
+                self.sync_query_tool_target();
             }
             return;
         }
@@ -349,6 +351,7 @@ impl AppState {
             id: id.to_owned(),
         }) {
             self.connect_loading = Some(generation);
+            self.sync_query_tool_target();
             return;
         }
         if self.workspace.connect(id).is_err() {
@@ -530,6 +533,7 @@ impl AppState {
         self.table_freeze.clear_session();
         self.table_field_filter.clear_session();
         crate::views::navigator::native_objects::clear(self);
+        self.query_tool_reset_session();
         self.tabs = Tabs::new();
         self.bound_table_tabs.clear();
         self.er_open_menu.clear_table_views();
@@ -637,6 +641,7 @@ impl AppState {
 
     pub fn open_table_tab(&mut self, title: &str) -> Option<u32> {
         let id = self.tabs.open(TabKind::Table, title)?;
+        self.sync_query_tool_target();
         // E1: opening a table asks for its structure — the four views and
         // the outbound FK navigation render the cached answer only.
         self.begin_structure_read(title);
@@ -645,6 +650,7 @@ impl AppState {
     }
     pub fn open_query_tab(&mut self, title: &str) -> Option<u32> {
         let id = self.tabs.open(TabKind::Query, title)?;
+        self.sync_query_tool_target();
         self.sync_grid_to_selected_tab();
         Some(id)
     }
@@ -653,6 +659,7 @@ impl AppState {
             return false;
         }
         self.query_database_picker_tab = None;
+        self.sync_query_tool_target();
         self.sync_grid_to_selected_tab();
         true
     }

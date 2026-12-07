@@ -101,7 +101,7 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                     && state.grid.is_editable()
                 {
                     state.grid.paste_tsv(text);
-                } else if query_selected(state) && state.sql.focused() {
+                } else if query_selected(state) && !state.query_tool_mounted() && state.sql.focused() {
                     state.sql.insert(text);
                 }
             })
