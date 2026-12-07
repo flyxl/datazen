@@ -269,49 +269,74 @@ impl IntegerTableRead {
     }
 }
 
-#[cfg(feature = "native-workflow-widget-run")]
-pub(super) enum IntegerTableAction {
-    Run,
-    History,
-    Detail(uuid::Uuid),
-}
 
 #[cfg(feature = "native-workflow-widget-run")]
-pub(super) enum IntegerTableOutcome {
-    Published(uuid::Uuid),
-    History(Vec<crate::dashboards::workflow_widget_history::RunSummary>),
-    Detail(IntegerReportTable),
-}
-
-/// A mount event supplies one action. History and Detail open only the
-/// existing driver proof and return archived rows, never dispatching a Run.
-#[cfg(feature = "native-workflow-widget-run")]
-#[allow(dead_code)]
-pub(super) async fn handle_integer_table_action(
-    adapter: &LiveAdapter, request: ui::RunRequest, action: IntegerTableAction,
-) -> Result<IntegerTableOutcome, ui::RunError> {
+pub(super) mod stock {
+    use super::*;
     use crate::dashboards::workflow_widget_history::IntegerTableHistory;
-    let job = prepare_integer_table(adapter, request)?;
-    let data = &adapter.data_dir;
-    let session = &adapter.session;
-    let profiles = &adapter.profiles;
-    match action {
-        IntegerTableAction::Run => {
-            let read = job.read(data, session, profiles).await?;
-            read.publish(adapter, |birth, workflow, profile, source, root, plan, table, current| {
-                let execution = uuid::Uuid::new_v4();
-                IntegerTableHistory::from_verified(birth, workflow, profile, source)
-                    .publish(root, execution, plan, &table, current).ok_or(ui::RunError::ReadFailed)?;
-                Ok(IntegerTableOutcome::Published(execution))
-            })
+    use datazen_driver_api::retained_report::RetainedReportRead;
+    use datazen_ui_api::native_dashboard_integer_table::{Action, IntegerTable, Outcome, RunSummary, Target};
+    pub(in crate::live) struct Packet {
+        pub target: Target, pub action: Action, pub job: IntegerTableJob,
+    }
+    pub(in crate::live) struct Answer {
+        pub packet: Packet,
+        proof: Option<(Box<dyn RetainedReportRead>, [u8; 32], [u8; 32])>,
+        outcome: Outcome,
+    }
+    impl Answer {
+        pub(in crate::live) fn unavailable(packet: Packet) -> Self {
+            Self { packet, proof: None, outcome: Outcome::Unavailable }
         }
-        other => job.history(data, session, profiles, |birth, workflow, profile, source, root, plan, current| {
-            let history = IntegerTableHistory::from_verified(birth, workflow, profile, source);
-            match other {
-                IntegerTableAction::History => history.list(root, plan, current).map(IntegerTableOutcome::History),
-                IntegerTableAction::Detail(execution) => history.read(root, execution, plan, current).map(IntegerTableOutcome::Detail),
-                IntegerTableAction::Run => None,
-            }.ok_or(ui::RunError::Unavailable)
-        }).await,
+        pub(in crate::live) fn finish(self, adapter: &LiveAdapter) -> (Target, Action, Outcome) {
+            let valid = self.proof.as_ref().is_some_and(|(proof, source, profile)| {
+                proof.current_history_identity() == Some(*source)
+                    && self.packet.job.revalidate(&adapter.data_dir, &adapter.session, &adapter.profiles).is_ok()
+                    && self.packet.job.anchor.workflow_projection_store_revision() == Some(*profile)
+                    && proof.current_history_identity() == Some(*source)
+            });
+            (self.packet.target, self.packet.action, if valid { self.outcome } else { Outcome::Unavailable })
+        }
+    }
+
+    pub(in crate::live) async fn run(packet: Packet, data: &Path, session: &Mutex<LiveSession>,
+        profiles: &HostProfiles) -> Answer {
+        let execute = async {
+            let job = &packet.job;
+            let handle = job.revalidate(data, session, profiles).ok()?;
+            let proof = job.source.open(&handle).await.ok()?;
+            let source = proof.current_history_identity()?;
+            let profile = job.anchor.workflow_projection_store_revision()?;
+            let root = job.anchor.try_clone_current_root()?;
+            let current = |proof: &dyn RetainedReportRead| proof.current_history_identity() == Some(source)
+                && job.revalidate(data, session, profiles).is_ok()
+                && job.anchor.workflow_projection_store_revision() == Some(profile)
+                && proof.current_history_identity() == Some(source);
+            if !current(proof.as_ref()) { return None; }
+            let history = IntegerTableHistory::from_verified(job.observed.widget_birth,
+                job.observed.workflow_revision, profile, source);
+            let (proof, outcome) = match &packet.action {
+                Action::Run => {
+                    let RetainedTableReceipt { table, reader } = proof.read_integer_table(&handle, &job.plan).await.ok()?;
+                    let id = uuid::Uuid::new_v4();
+                    history.publish(&root, id, &job.plan, &table, || current(reader.as_ref()))?;
+                    (reader, Outcome::Published(id.to_string()))
+                }
+                Action::History => {
+                    let runs = history.list(&root, &job.plan, || current(proof.as_ref()))?;
+                    (proof, Outcome::History(runs.into_iter().map(|r| RunSummary { execution:r.execution.to_string(),
+                        completed_at_ms:r.completed_at_ms, row_count:r.row_count }).collect()))
+                }
+                Action::Detail(id) => {
+                    let table = history.read(&root, uuid::Uuid::parse_str(id).ok()?, &job.plan, || current(proof.as_ref()))?;
+                    (proof, Outcome::Detail(IntegerTable { columns:table.columns, rows:table.rows }))
+                }
+            };
+            current(proof.as_ref()).then_some(((proof, source, profile), outcome))
+        };
+        match execute.await {
+            Some((proof, outcome)) => Answer { packet, proof:Some(proof), outcome },
+            None => Answer::unavailable(packet),
+        }
     }
 }

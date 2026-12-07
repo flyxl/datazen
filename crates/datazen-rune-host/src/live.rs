@@ -387,6 +387,8 @@ enum HostJob {
     },
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     RunNativeLegacyDashboardReport(legacy_dashboard_report::Job),
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    RunNativeIntegerTable(legacy_dashboard_report::stock::Packet),
     RefreshNativeDashboardQuery(datazen_ui_api::NativeDashboardQueryRefresh),
     /// One widget's chart bars (E2): the widget's query runs over the live
     /// session the worker owns.
@@ -594,6 +596,8 @@ enum HostAnswer {
     },
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     NativeLegacyDashboardReportRan(legacy_dashboard_report::Answer),
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    NativeIntegerTableRan(legacy_dashboard_report::stock::Answer),
     NativeDashboardQueryRefreshed {
         request: datazen_ui_api::NativeDashboardQueryRefresh,
         result: Result<(), datazen_ui_api::NativeDashboardCaptureError>,
@@ -1178,6 +1182,8 @@ pub struct LiveAdapter {
     legacy_report_generation: u64,
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     legacy_report_pending: bool,
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    integer_table_reply: (bool, Option<legacy_dashboard_report::stock::Answer>),
     structure_fk_sidecars: std::collections::HashMap<(u32, String), Option<StructureFkSidecar>>,
     /// Lists redacted profiles and resolves credentials for the connection worker.
     service: Arc<ConnectionService>,
@@ -1823,6 +1829,9 @@ impl LiveAdapter {
                                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                                 HostJob::RunNativeLegacyDashboardReport(job) => HostAnswer::NativeLegacyDashboardReportRan(
                                     legacy_dashboard_report::Answer {job,result:Err(datazen_ui_api::native_legacy_dashboard_report::RunError::Unavailable)}),
+                                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+                                HostJob::RunNativeIntegerTable(packet) => HostAnswer::NativeIntegerTableRan(
+                                    legacy_dashboard_report::stock::Answer::unavailable(packet)),
                                 HostJob::WidgetBars { generation, id, .. } => HostAnswer::WidgetBars {
                                     generation,
                                     id,
@@ -2526,6 +2535,9 @@ impl LiveAdapter {
                         #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                         HostJob::RunNativeLegacyDashboardReport(job) => HostAnswer::NativeLegacyDashboardReportRan(
                             runtime.block_on(legacy_dashboard_report::run(job,&worker_data_dir,&worker_session,&worker_profiles))),
+                        #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+                        HostJob::RunNativeIntegerTable(packet) => HostAnswer::NativeIntegerTableRan(runtime.block_on(
+                            legacy_dashboard_report::stock::run(packet, &worker_data_dir, &worker_session, &worker_profiles))),
                         HostJob::WidgetBars { generation, id, session } => {
                             let bars = if session.allows(&worker_session) {
                                 runtime.block_on(widget_bars(
@@ -3061,6 +3073,8 @@ impl LiveAdapter {
             legacy_report_generation: 0,
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
             legacy_report_pending: false,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+            integer_table_reply: (false, None),
             structure_fk_sidecars: std::collections::HashMap::new(),
             service,
             session,
@@ -6170,6 +6184,39 @@ enum DashboardTitleLease {
 }
 
 impl DesktopAdapter for LiveAdapter {
+
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    fn supports_native_dashboard_integer_table(&self, target: &workflow_widget_ui::Target) -> bool {
+        self.startup_diagnostics.is_some() && target.board == crate::dashboards::DEFAULT_DASHBOARD_ID
+            && self.session.lock().is_ok_and(|s| s.read_only && s.dashboard_save_database_verified
+                && s.opened_report_profile.is_some() && s.retained_report_source.is_some())
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    fn begin_native_dashboard_integer_table(&mut self, target: &workflow_widget_ui::Target,
+        action: datazen_ui_api::native_dashboard_integer_table::Action) -> bool {
+        if self.integer_table_reply.0 || !self.supports_native_dashboard_integer_table(target) { return false; }
+        let request = datazen_ui_api::native_legacy_dashboard_report::RunRequest {
+            board_id: target.board.clone(), widget_id: target.widget.clone(), workflow_id: target.workflow.clone(),
+            generation: 1, // one non-cloneable job per explicit action; never reused
+        };
+        let Ok(job) = legacy_dashboard_report::prepare_integer_table(self, request) else { return false; };
+        let packet = legacy_dashboard_report::stock::Packet { target: target.clone(), action, job };
+        if !self.jobs.lock().is_ok_and(|queue| queue.send(HostJob::RunNativeIntegerTable(packet)).is_ok()) {
+            return false;
+        }
+        self.integer_table_reply.0 = true;
+        true
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    fn poll_native_dashboard_integer_table(&mut self) -> Option<(workflow_widget_ui::Target,
+        datazen_ui_api::native_dashboard_integer_table::Action, datazen_ui_api::native_dashboard_integer_table::Outcome)> {
+        let answer = self.integer_table_reply.1.take()?;
+        self.integer_table_reply.0 = false;
+        Some(answer.finish(self))
+    }
+
     fn native_connection_reference_preview(&self, connection_id: &str)
         -> Option<datazen_ui_api::native_reference_preview::Preview> {
         self.read_native_reference_preview(connection_id)
@@ -8167,6 +8214,10 @@ impl DesktopAdapter for LiveAdapter {
                         let (request,result)=answer.finish(self);
                         deliveries.push(AdapterDelivery::NativeLegacyDashboardReportRan{request,result});
                     }
+                }
+                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+                HostAnswer::NativeIntegerTableRan(answer) => {
+                    if self.integer_table_reply.0 { self.integer_table_reply.1 = Some(answer); }
                 }
                 HostAnswer::WidgetBars {
                     generation,
