@@ -29,3 +29,7 @@ pub enum NativeAiProfileEdit {
 }
 
 pub type NativeAiProfiles = Result<AiSettingsConfig, NativeAiProfileError>;
+
+/// A desktop request receipt, never proof that a file manager rendered.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum ContextOpenStatus { Pending, Accepted, Cancelled, Refused }

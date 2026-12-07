@@ -4525,6 +4525,15 @@ pub trait DesktopAdapter {
         None
     }
 
+    fn supports_ai_context_open(&self) -> bool { false }
+    fn begin_ai_context_open(&mut self, _owner: u64) -> native_ai_profiles::ContextOpenStatus {
+        native_ai_profiles::ContextOpenStatus::Refused
+    }
+    fn poll_ai_context_open(&mut self, _owner: u64) -> native_ai_profiles::ContextOpenStatus {
+        native_ai_profiles::ContextOpenStatus::Refused
+    }
+    fn retire_ai_context_open(&mut self, _owner: u64) {}
+
     /// The real encrypted model profile store exposed from native Settings.
     fn supports_native_ai_profiles(&self) -> bool {
         false

@@ -2753,6 +2753,7 @@ dependencies = [
  "encoding_rs",
  "fd-lock",
  "futures-executor",
+ "futures-util",
  "keyring",
  "rand 0.8.7",
  "resvg",
@@ -2771,6 +2772,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "zbus 6.2.1",
  "zip 2.4.2",
 ]
 
