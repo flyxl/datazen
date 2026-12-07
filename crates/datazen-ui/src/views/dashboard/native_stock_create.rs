@@ -40,6 +40,9 @@ impl AppState {
     fn submit_stock_sql(&mut self, mounted:&port::LeaseId, payload:WidgetSaveVm) {
         if self.active != Section::Dashboards || !self.dashboard_report_open { return }
         let Some(draft)=self.dashboard_sql_add.as_ref() else {return};
+        // The migrated drawer captures the rendered payload in its Save button.
+        // Reject a delayed press if any field has since changed in the same lease.
+        if draft.drawer.save_payload().as_ref()!=Some(&payload) {return}
         let Some(hidden)=payload.hidden_sql else {return};
         if &draft.owner.lease != mounted || hidden.connection_id != draft.owner.connection_id { return }
         let request=port::Request{lease:draft.owner.lease.clone(),board_id:draft.owner.board_id.clone(),
