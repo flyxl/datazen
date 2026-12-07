@@ -196,6 +196,28 @@ impl IntegerTableJob {
             .ok_or(IdentityChanged)
     }
 
+    /// Reopen existing history under the same scope as the first Run.
+    /// This opens only the retained proof; it never reads the SQL rows.
+    pub(super) async fn history<T>(
+        self, data: &Path, session: &Mutex<LiveSession>, profiles: &HostProfiles,
+        read_checked: impl FnOnce([u8; 32], [u8; 32], [u8; 32], [u8; 32], &std::fs::File,
+            &IntegerReportProjection, &dyn Fn() -> bool) -> Result<T, ui::RunError>,
+    ) -> Result<T, ui::RunError> {
+        let handle = self.revalidate(data, session, profiles)?;
+        let proof = self.source.open(&handle).await.map_err(|_| ui::RunError::Unavailable)?;
+        let scope = proof.current_history_identity().ok_or(ui::RunError::Unavailable)?;
+        let profile = self.anchor.workflow_projection_store_revision().ok_or(ui::RunError::Unavailable)?;
+        let root = self.anchor.try_clone_current_root().ok_or(ui::RunError::Unavailable)?;
+        let current = || proof.current_history_identity() == Some(scope)
+            && self.revalidate(data, session, profiles).is_ok()
+            && self.anchor.workflow_projection_store_revision() == Some(profile)
+            && proof.current_history_identity() == Some(scope);
+        if !current() { return Err(ui::RunError::IdentityChanged); }
+        let output = read_checked(self.observed.widget_birth, self.observed.workflow_revision,
+            profile, scope, &root, &self.plan, &current)?;
+        current().then_some(output).ok_or(ui::RunError::IdentityChanged)
+    }
+
     pub(super) async fn read(self, data: &Path, session: &Mutex<LiveSession>, profiles: &HostProfiles)
         -> Result<IntegerTableRead, ui::RunError> {
         use ui::RunError;
