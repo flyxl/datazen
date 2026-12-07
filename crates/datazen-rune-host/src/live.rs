@@ -9659,6 +9659,12 @@ impl DesktopAdapter for LiveAdapter {
         self.prepare_stock_add(board_id)
     }
 
+    #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+    fn preview_native_dashboard_sql_add_columns(&self, lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId, sql:&str)
+        ->Result<Vec<String>,datazen_ui_api::native_dashboard_sql_add::Error> {
+        self.preview_stock_add_columns(lease,sql)
+    }
+
     fn save_native_dashboard_sql_add(&mut self, request: datazen_ui_api::native_dashboard_sql_add::Request) -> Result<String, datazen_ui_api::native_dashboard_sql_add::Error> {
         self.save_stock_add(request)
     }

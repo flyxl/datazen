@@ -681,6 +681,12 @@ async fn retained_scalar_exact_values_budgets_and_replacement() {
         table:table.into(), primary_key:"id".into(),
         additional:names.iter().map(|s| (*s).to_owned()).collect(), limit,
     };
+    // Unsupported row contents are irrelevant to a metadata-only preview.
+    let metadata = source.open(&handle).await.unwrap();
+    assert_eq!(metadata.preview_scalar_columns(&handle,&plan("bad",&["blob_value","invalid_utf8"],1))
+        .await.unwrap(),["id","blob_value","invalid_utf8"]);
+    wait_idle(&pool).await;
+    assert!(metadata.preview_scalar_columns(&handle,&plan("metric",&["missing"],2)).await.is_err());
     let mut accepted = None;
     for (table, names, limit, ok) in [
         ("metric",vec!["c","a","b"],2,true),
@@ -722,6 +728,7 @@ async fn retained_scalar_exact_values_budgets_and_replacement() {
     let reader = source.open(&handle).await.unwrap();
     std::fs::rename(&path,scratch.0.join("parked.sqlite")).unwrap();
     assert!(!accepted.still_current());
+    assert!(reader.preview_scalar_columns(&handle,&plan("metric",&["a"],2)).await.is_err());
     assert!(reader.read_scalar_table(&handle,&plan("metric",&["a"],2)).await.is_err());
     assert_eq!(opens.load(Ordering::Relaxed),1);
     driver.disconnect(handle).await.unwrap();

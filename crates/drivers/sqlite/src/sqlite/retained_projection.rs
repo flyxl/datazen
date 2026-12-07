@@ -184,6 +184,37 @@ pub(super) async fn read_projection_guarded(
         }).await
 }
 
+pub(super) async fn preview_scalar_projection(
+    driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
+    additional: &[&str], limit: u16, proof: &ProjectionMainProof,
+) -> Result<Vec<String>, DriverError> {
+    validate_target(table, column, additional, limit)?;
+    tokio::time::timeout(Duration::from_millis(500), async {
+        if !proof.still_current() { return Err(refused()); }
+        let (_, mut connection) = acquire_exact_main(driver, handle).await?;
+        {
+            let mut raw = connection.lock_handle().await.map_err(|_| refused())?;
+            let db = raw.as_raw_handle().as_ptr();
+            super::retained_report::require_ready(unsafe { proof.report_source_state(db) })?;
+            if !unsafe { proof.matches_handle(db) } { return Err(refused()); }
+        }
+        let mut tx = begin_exact_main_on(connection, table).await?;
+        let checked = async {
+            let encoding = sqlx::query_scalar::<_, String>("PRAGMA main.encoding")
+                .fetch_one(&mut *tx).await.map_err(|_| refused())?;
+            if encoding != "UTF-8" { return Err(refused()); }
+            verify_integer_primary_key(&mut tx, table, column, additional, false).await?;
+            let mut raw = tx.lock_handle().await.map_err(|_| refused())?;
+            if !unsafe { proof.matches_locked_handle(raw.as_raw_handle().as_ptr()) } { return Err(refused()); }
+            Ok(())
+        }.await;
+        tx.rollback().await.map_err(|_| refused())?;
+        checked?;
+        if !proof.still_current() { return Err(refused()); }
+        Ok(std::iter::once(column).chain(additional.iter().copied()).map(str::to_owned).collect())
+    }).await.map_err(|_| refused())?
+}
+
 pub(super) async fn read_scalar_projection(
     driver: &Arc<dyn DatabaseDriver>, handle: &ConnectionHandle, table: &str, column: &str,
     additional: &[&str], limit: u16, proof: &ProjectionMainProof,

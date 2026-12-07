@@ -563,7 +563,7 @@ pub(super) fn scalar_chart_source(widget:&super::WidgetRecord,record:&WorkflowDe
 
 /// Deliberately narrow: exact ordered projection, with no raw execution path.
 #[cfg(any(test, feature = "native-legacy-dashboard-report"))]
-fn parse_integer_table(sql: &str) -> Option<datazen_driver_api::retained_report::IntegerReportProjection> {
+pub(super) fn parse_integer_table(sql: &str) -> Option<datazen_driver_api::retained_report::IntegerReportProjection> {
     use datazen_driver_api::retained_report::IntegerReportProjection;
     fn ident(s: &str) -> bool {
         s.len() <= 128 && s.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')

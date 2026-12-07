@@ -18,7 +18,7 @@ impl FileDashboardStore {
         Ok(lease)
     }
 
-    pub(super) fn stock_add_board(&self, lease: &BoardLease) -> Result<Dashboard,String> {
+    pub(crate) fn stock_add_board(&self, lease: &BoardLease) -> Result<Dashboard,String> {
         let current = self.state.lock().map_err(|_| "unavailable board")?;
         let (_, raw, meta) = self.rename_disk_snapshot(false).map_err(|_| "stale board")?;
         if raw != lease.raw || meta.permissions() != lease.meta.permissions() { return Err("stale board".into()); }
