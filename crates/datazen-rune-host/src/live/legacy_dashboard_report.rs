@@ -147,12 +147,12 @@ use datazen_driver_api::retained_report::{IntegerReportProjection, IntegerReport
 /// A one-use job for a future explicit Table Run event. Not queued from
 /// Save, mount, refresh, or History. The existing legacy job is unchanged.
 #[allow(dead_code)]
-pub(super) struct IntegerTableJob {
+pub(super) struct IntegerTableJob<S=Arc<dyn RetainedReportSource>> {
     request: ui::RunRequest,
     anchor: ProfileAnchor,
     owner: QueuedSqlOwner,
     namespace: String,
-    source: Arc<dyn RetainedReportSource>,
+    source: S,
     revision: u64,
     repository: Arc<FileConnectionRepository>,
     opened: Arc<SavedDeleteTicket>,
@@ -184,14 +184,23 @@ pub(super) fn prepare_integer_table(
 }
 
 #[allow(dead_code)]
-impl IntegerTableJob {
-    fn revalidate(&self, data: &Path, session: &Mutex<LiveSession>, profiles: &HostProfiles)
-        -> Result<ConnectionHandle, ui::RunError> {
+impl<S> IntegerTableJob<S> {
+    fn definition_current(&self, data: &Path) -> Result<(), ui::RunError> {
         use ui::RunError::IdentityChanged;
         if !source_current(&self.repository, &self.opened) { return Err(IdentityChanged); }
         if !observe_integer_table(&self.anchor, data, &self.request, &self.owner.connection, &self.namespace)
             .is_ok_and(|(observed, _)| observed == self.observed) { return Err(IdentityChanged); }
         if !source_current(&self.repository, &self.opened) { return Err(IdentityChanged); }
+        Ok(())
+    }
+}
+
+#[allow(dead_code)]
+impl IntegerTableJob {
+    fn revalidate(&self, data: &Path, session: &Mutex<LiveSession>, profiles: &HostProfiles)
+        -> Result<ConnectionHandle, ui::RunError> {
+        use ui::RunError::IdentityChanged;
+        self.definition_current(data)?;
         matches(&self.anchor, &self.owner, &self.namespace, &self.source, self.revision, session, profiles)
             .ok_or(IdentityChanged)
     }
@@ -293,6 +302,10 @@ pub(super) mod stock {
             let Packet {target, action, job, predecessor} = self.packet;
             let guard = self.proof.and_then(|(reader,source,profile)| {
                 let observation = reader.into_display()?;
+                let IntegerTableJob {request,anchor,owner,namespace,source: live_source,revision,
+                    repository,opened,observed,plan} = job;
+                let job = IntegerTableJob {request,anchor,owner,namespace,source:Arc::downgrade(&live_source),
+                    revision,repository,opened,observed,plan};
                 Some(DisplayGuard {
                 target:target.clone(), detail_ids:match &self.outcome {
                     Outcome::Published(id)=>vec![id.clone()], Outcome::History(runs)=>runs.iter().map(|r|r.execution.clone()).collect(),
@@ -310,20 +323,25 @@ pub(super) mod stock {
         pub(in crate::live) target:Target,
         pub(in crate::live) lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease,
         detail_ids:Vec<String>,
-        job:IntegerTableJob, observation:Box<dyn RetainedReportDisplay>, source:[u8;32], profile:[u8;32],
+        job:IntegerTableJob<std::sync::Weak<dyn RetainedReportSource>>, observation:Box<dyn RetainedReportDisplay>, source:[u8;32], profile:[u8;32],
         revoked:std::sync::atomic::AtomicBool,
     }
     impl DisplayGuard {
         pub(in crate::live) fn admits_detail(&self,target:&Target,id:&str,job:&IntegerTableJob,adapter:&LiveAdapter)->bool {
             self.target==*target && self.detail_ids.iter().any(|previous| previous==id)
                 && self.job.observed==job.observed && self.job.owner==job.owner
-                && Arc::ptr_eq(&self.job.source,&job.source) && self.current(adapter)
+                && self.job.source.ptr_eq(&Arc::downgrade(&job.source)) && self.current(adapter)
         }
         pub(in crate::live) fn current(&self, adapter:&LiveAdapter)->bool {
             use std::sync::atomic::Ordering::SeqCst;
             if self.revoked.load(SeqCst) {return false;}
             let ok=self.observation.current_history_identity()==Some(self.source)
-                && self.job.revalidate(&adapter.data_dir,&adapter.session,&adapter.profiles).is_ok()
+                && self.job.definition_current(&adapter.data_dir).is_ok()
+                && self.job.anchor.is_current()
+                && adapter.profiles.revision_of(&self.job.owner.connection)==self.job.revision
+                && adapter.session.lock().ok().and_then(|s| current_sql(&s)).is_some_and(|(owner,namespace,source,_)|
+                    owner==self.job.owner && namespace==self.job.namespace
+                        && self.job.source.ptr_eq(&Arc::downgrade(&source)))
                 && self.job.anchor.workflow_projection_store_revision()==Some(self.profile)
                 && self.observation.current_history_identity()==Some(self.source);
             if !ok {self.revoked.store(true,SeqCst);}
