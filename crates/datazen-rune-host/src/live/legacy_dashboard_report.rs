@@ -278,6 +278,7 @@ pub(super) mod stock {
     use datazen_ui_api::native_dashboard_integer_table::{Action, IntegerTable, Outcome, RunSummary, Target};
     pub(in crate::live) struct Packet {
         pub target: Target, pub action: Action, pub job: IntegerTableJob,
+        pub(in crate::live) predecessor:Option<DisplayGuard>,
     }
     pub(in crate::live) struct Answer {
         pub packet: Packet,
@@ -289,14 +290,16 @@ pub(super) mod stock {
             Self { packet, proof: None, outcome: Outcome::Unavailable }
         }
         pub(in crate::live) fn finish(self, adapter: &LiveAdapter) -> (Target, Action, Outcome, Option<DisplayGuard>) {
-            let Packet {target, action, job} = self.packet;
+            let Packet {target, action, job, predecessor} = self.packet;
             let guard = self.proof.map(|(reader,source,profile)| DisplayGuard {
                 target:target.clone(), detail_ids:match &self.outcome {
                     Outcome::Published(id)=>vec![id.clone()], Outcome::History(runs)=>runs.iter().map(|r|r.execution.clone()).collect(),
+                    Outcome::Detail(_) => predecessor.as_ref().filter(|g| g.current(adapter) && g.source==source && g.profile==profile)
+                        .map(|g|g.detail_ids.clone()).unwrap_or_default(),
                     _=>vec![],
                 }, job, reader, source, profile, revoked:std::sync::atomic::AtomicBool::new(false),
                 lease:datazen_ui_api::native_dashboard_integer_table::DisplayLease::from_host_nonce(*uuid::Uuid::new_v4().as_bytes()),
-            }).filter(|g|g.current(adapter));
+            }).filter(|g|g.current(adapter) && (!matches!(action, Action::Detail(_)) || !g.detail_ids.is_empty()));
             let outcome=if guard.is_some() {self.outcome} else {Outcome::Unavailable};
             (target,action,outcome,guard)
         }

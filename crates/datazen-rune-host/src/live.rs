@@ -6205,7 +6205,8 @@ impl DesktopAdapter for LiveAdapter {
         if let datazen_ui_api::native_dashboard_integer_table::Action::Detail(id)=&action {
             if !previous.as_ref().is_some_and(|g|g.admits_detail(target,id,&job,self)) {return false;}
         }
-        let packet = legacy_dashboard_report::stock::Packet { target: target.clone(), action, job };
+        let predecessor=if matches!(action,datazen_ui_api::native_dashboard_integer_table::Action::Detail(_)) {previous} else {None};
+        let packet = legacy_dashboard_report::stock::Packet { target: target.clone(), action, job, predecessor };
         if !self.jobs.lock().is_ok_and(|queue| queue.send(HostJob::RunNativeIntegerTable(packet)).is_ok()) {
             return false;
         }
