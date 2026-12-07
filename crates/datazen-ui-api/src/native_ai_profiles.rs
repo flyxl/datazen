@@ -1,6 +1,6 @@
 //! Local model configuration used by Rune Settings and the AI Workflow panel.
 
-use crate::{AiModelProfile, AiSettingsConfig};
+use crate::{AiModelProfile, AiSettingsConfig, PromptTemplate};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeAiProfileError {
@@ -16,6 +16,12 @@ pub enum NativeAiProfileEdit {
         profile: AiModelProfile,
         /// The editor's existing row. New identities are assigned by the host.
         existing_id: Option<String>,
+    },
+    SaveContext {
+        expected_instructions: String,
+        expected_templates: Vec<PromptTemplate>,
+        instructions: String,
+        templates: Vec<PromptTemplate>,
     },
     Duplicate(String),
     SetDefault(String),
