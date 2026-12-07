@@ -151,6 +151,8 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "workflow.csvUnavailable" => Some(("已加载的工作流结果已不可用。", "The loaded workflow rows are no longer available.")),
         "workflow.csvPickerUnavailable" => Some(("无法打开文件选择器。", "The file picker was unavailable.")),
         "ai.nativeChatUnavailable" => Some(("此版本尚未接入 AI 对话。", "AI chat is unavailable in this build.")),
+        "ai.nativeChatFailed" => Some(("AI 请求失败，请检查模型配置后重试。", "The AI request failed. Check the model profile and try again.")),
+        "chat.mode.agentHint" => Some(("在模型配置允许时准备写入提案。", "Prepare write proposals when enabled.")),
         "settings.ai.nativeModelReadFailed" => Some(("无法读取模型配置。", "Could not read the model profiles.")),
         "settings.ai.nativeModelSaveFailed" => Some(("无法保存模型配置。", "Could not save the model profiles.")),
         "settings.ai.nativeModelInvalid" => Some(("请输入有效的模型信息。", "Enter a valid model.")),
@@ -188,6 +190,11 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "dashboard.pendingQueryInvalid" => Some(("请输入带引号的主键查询。主键放在首列，其后可选普通 INTEGER 列；须包含 ORDER BY、ASC 和 LIMIT。未保存。", "Use a quoted primary-key projection with ORDER BY, ASC and LIMIT. Nothing was saved.")),
         "dashboard.pendingQueryStale" => Some(("报表或连接已变化，未保存。请重新打开。", "The report or connection changed. Nothing was saved. Reopen to try again.")),
         "dashboard.pendingQueryNotRun" => Some(("尚未运行", "Not run")),
+        "dashboard.legacyBasicUnbound" => Some(("此报表没有保存 SQL 连接。请打开所需连接，然后保存一份新报表。", "This report has no saved SQL connection. Open the intended connection and save a new report.")),
+        "dashboard.legacyBasicWrongConnection" => Some(("请先打开此报表保存的 SQL 连接，再运行报表。", "Open the report's saved SQL connection before running it.")),
+        "dashboard.legacyBasicWrongDatabase" => Some(("请先选择此报表保存的 SQL 数据库，再运行报表。", "Select the report's saved SQL database before running it.")),
+        "dashboard.legacyBasicConnectionChanged" => Some(("报表运行前，SQL 连接已切换。请重新打开此报表的连接后再试。", "The SQL connection changed before the widget could run.")),
+        "dashboard.legacyBasicAmbiguous" => Some(("无法唯一确认此看板报表。", "The dashboard report identity is ambiguous.")),
         "dashboard.legacyReportRun" => Some(("运行报表", "Run report")),
         "dashboard.legacyReportIdle" => Some(("尚未运行。", "Not run yet.")),
         "dashboard.legacyReportBusy" => Some(("正在读取报表…", "Reading the report…")),
@@ -526,6 +533,19 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_zh_cn_table_has_no_undocumented_empty_values() {
+        // `valueSearch.status.idle` is empty on purpose: it is a status line with
+        // nothing to report yet (see `i18n.rs`). Everything else must carry text —
+        // an empty value renders as a blank label or tooltip.
+        let empties: Vec<&str> = ZH_CN
+            .iter()
+            .filter(|(_, value)| value.is_empty())
+            .map(|(key, _)| *key)
+            .collect();
+        assert_eq!(empties, ["valueSearch.status.idle"]);
+    }
+
     #[test]
     fn view_owned_pack_only_overlays_generated_keys_without_cross_view_state() {
         use super::*;

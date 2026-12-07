@@ -368,6 +368,8 @@ Agent 永不直接执行写语句。`propose_write` 生成一个**可审阅、�
 - `ai_apply_write` 必须同时匹配 token、连接、库和精确 SQL；服务端重新跑 SQL guard 与生产/只读检查，首次成功即消费 token，重复、过期、任一字段不匹配都拒绝。`ai_deny_write` 显式丢弃提案。
 - 应用动作走现有 `DatabaseToolHost::execute_target` 单一执行入口；审计记录 who、连接、库、语句 hash/摘要、decision 与结果，不记录完整 SQL 或参数值。
 
+Rune 工作区的 Agent 使用当前加密模型配置和共享流式工具编排。模型配置允许审阅写入时，`propose_write` 绑定已打开的 SQL 连接与当前库，由主窗口显示提案。确认时宿主重新校验连接会话、配置版本、生产保护及逐字节 SQL，然后通过执行网关提交，并用回执显示影响行数。该工具只发送对话及逻辑连接和库标识，审计保存在资料目录的 `ai/write-audit.jsonl`。
+
 ### 1.19 安全门与审计边界
 
 - 凭据、token、连接串、原始结果行、MCP 原始 payload 不进入 prompt；`redact_for_gate` 是共享层唯一公开脱敏入口，Provider 边界会再次处理。

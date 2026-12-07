@@ -30,6 +30,8 @@ fn replace_saved_passwords() -> Result<(), &'static str> {
     }
 
     let path = datazen_rune_host::default_connections_path();
+    let _lock = datazen_rune_host::profile_archive::lock_profile(&path)
+        .map_err(|_| "Could not lock the application profile.")?;
     let repository = datazen_rune_host::FileConnectionRepository::open(&path)
         .map_err(|_| "Could not open the connection store.")?;
     repository.replace_saved_passwords(&replacements).map_err(|_| {
@@ -88,6 +90,24 @@ fn main() {
         return;
     }
 
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--generate-mcp-token") {
+        if std::env::args_os().len() != 2 {
+            eprintln!("Usage: datazen-native --generate-mcp-token");
+            std::process::exit(1);
+        }
+        let path = datazen_rune_host::default_connections_path();
+        let data_dir = path.parent().filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        match datazen_rune_host::native_mcp::generate_token(data_dir) {
+            Ok(token) => println!("{token}"),
+            Err(message) => {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
     #[cfg(feature = "redis-e2e-fixture")]
     {
         let mut fixture_args = std::env::args().skip(1);
@@ -106,17 +126,9 @@ fn main() {
     }
     datazen_rune_host::logging::opening_profile();
     #[cfg(target_os = "linux")]
-    let file_diagnostics = startup_file_logging::before_profile_open(&path, first_run.is_some());
-    let repository = match datazen_rune_host::FileConnectionRepository::open(&path) {
-        Ok(repository) => std::sync::Arc::new(repository),
-        Err(error) => {
-            eprintln!("the connection store did not open: {error}");
-            std::process::exit(1);
-        }
-    };
-    #[cfg(target_os = "linux")]
     if let Some(mut fresh) = first_run {
         let root = data_dir.to_owned();
+        let store_path = path.clone();
         let sample_available = fresh.sample_parent().is_some();
         use datazen_rune_host::onboarding_sample::{ImportPreview, ManualSqlite};
         use datazen_ui::app::native_onboarding::{Choice, ImportPorts, PickedImport};
@@ -159,7 +171,13 @@ fn main() {
                     fresh.finish(version).map(|()| None).map_err(|_| ())
                 }
             },
-            move || Box::new(datazen_rune_host::LiveAdapter::with_file_repository(repository, &root)),
+            move || {
+                let path = store_path;
+                let archive = enter_profile(&path);
+                let repository = std::sync::Arc::new(datazen_rune_host::FileConnectionRepository::for_startup(&path));
+                Box::new(datazen_rune_host::LiveAdapter::with_file_repository(repository, &root)
+                    .with_profile_archive(archive).with_native_mcp_listener())
+            },
             |main| datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(main)),
         ).run();
         return;
@@ -167,7 +185,12 @@ fn main() {
     // T9: the app is constructed, not run — the tray installs over the
     // handle between the two. A busless desktop logs the absence and the
     // window interface continues.
-    let adapter = datazen_rune_host::LiveAdapter::with_file_repository(repository, data_dir);
+    let archive = enter_profile(&path);
+    #[cfg(target_os = "linux")]
+    let file_diagnostics = startup_file_logging::before_profile_open(&path, false);
+    let repository = std::sync::Arc::new(datazen_rune_host::FileConnectionRepository::for_startup(&path));
+    let adapter = datazen_rune_host::LiveAdapter::with_file_repository(repository, data_dir)
+        .with_profile_archive(archive).with_native_mcp_listener();
     #[cfg(target_os = "linux")]
     let (adapter, file_diagnostics) = match file_diagnostics {
         Some(original) if original.is_current() => {
@@ -186,4 +209,14 @@ fn main() {
     #[cfg(target_os = "linux")]
     startup_file_logging::before_event_loop(file_diagnostics);
     app.run();
+}
+
+fn enter_profile(path: &std::path::Path) -> Option<datazen_rune_host::profile_archive::ProfileArchive> {
+    match datazen_rune_host::profile_archive::ProfileArchive::enter(path) {
+        Ok(archive) => archive,
+        Err(_) => {
+            eprintln!("Could not open the application profile. Close any other DataZen Native process using this profile and try again.");
+            std::process::exit(1);
+        }
+    }
 }

@@ -113,6 +113,7 @@ fn menus(state: &AppState) -> Vec<MenuBarMenu> {
         state.desktop.supports_native_connection_export(),
         state.desktop.supports_native_connection_import(),
         state.has_query_shortcut_context(),
+        state.desktop.supports_native_app_archive(),
     )
 }
 
@@ -123,6 +124,7 @@ fn supported_menus(
     connection_export: bool,
     app_import: bool,
     query_shortcuts: bool,
+    profile_archive: bool,
 ) -> Vec<MenuBarMenu> {
     let keep = |id: &str| match id {
         "new-connection" | "open-settings" | "theme-light" | "theme-dark" | "theme-system"
@@ -130,6 +132,7 @@ fn supported_menus(
         "schema-diff" | "data-sync" | "data-transfer" => native_tools,
         "import-connections" => true,
         "export-connections" => connection_export,
+        "export-config" | "import-config" => profile_archive,
         "backup" => backup,
         _ => false,
     };
@@ -204,7 +207,8 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
 // File pointer actions and their shortcuts must respect the same
 // foreground connection draft before opening another dialog.
 fn can_open_file_dialog(state: &AppState) -> bool {
-    state.connection_rename.is_none()
+    !crate::native_app_archive::active(state)
+        && state.connection_rename.is_none()
         && !state.connection_dialog_open
         && !super::navigator::connection_export_live::active(state)
         && !state.native_object_search_is_current()
@@ -286,6 +290,12 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
                 let opener = share_menu_opener(tx, "navigator-export");
                 super::navigator::connection_export_live::open_export_from(state, opener);
             }
+            "export-config" if can_open_file_dialog(state) => {
+                crate::native_app_archive::choose(state, crate::native_app_archive::Intent::Export, tx);
+            }
+            "import-config" if can_open_file_dialog(state) => {
+                crate::native_app_archive::choose(state, crate::native_app_archive::Intent::Import, tx);
+            }
             "open-settings" => state.open_settings(None),
             "workflow" => state.select(Section::Workflows),
             "dashboard" => state.select(Section::Dashboards),
@@ -351,7 +361,7 @@ mod tests {
     #[test]
     fn file_connection_export_tracks_only_its_own_capability() {
         for enabled in [false, true] {
-            let menus = supported_menus(MenuBarTheme::Light, false, false, enabled, false, false);
+            let menus = supported_menus(MenuBarTheme::Light, false, false, enabled, false, false, false);
             let file = menus.iter().find(|menu| menu.id == "file").unwrap();
             assert_eq!(
                 file.items.iter().filter(|item| item.id == "export-connections").count(),

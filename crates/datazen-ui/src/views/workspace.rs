@@ -848,14 +848,27 @@ fn query_toolbar(
 ) -> El {
     use crate::query_editor_tabs::execution_ask::{Opener, RUN_KEY, STRATEGY_KEY};
     let ordinary_run = |s: &mut AppState, tx: &mut rune::Tx| s.request_query_run_ask(tx, Opener::Toolbar);
-    let run = crate::ui::dialog::focused_enter(
-        query_toolbar_icon(RUN_KEY, t("query.run"), &icons::ICON_PLAY, theme, dark, true)
-            .focusable(true)
-            .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
-            .on_press_tx(ordinary_run),
-        RUN_KEY.to_owned(),
-        ordinary_run,
-    );
+    let run_disabled = state.native_query.is_some() || state.connect_loading.is_some();
+    let icon = query_toolbar_icon(RUN_KEY, t("query.run"), &icons::ICON_PLAY, theme, dark, true);
+    let run = if run_disabled {
+        icon.disabled(true).layer_opacity(0.5)
+    } else {
+        crate::ui::dialog::focused_enter(
+            icon.focusable(true)
+                .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
+                .on_press_tx(ordinary_run),
+            RUN_KEY.to_owned(),
+            ordinary_run,
+        )
+    };
+    let run_button = |key, label, disabled, run: fn(&mut AppState)| {
+        let button = toolbar_button(key, label, theme).role("button").label(label);
+        if disabled {
+            button.disabled(true).layer_opacity(0.5)
+        } else {
+            button.on_press(run)
+        }
+    };
     let mut bar = row()
         .key("query-toolbar-content")
         .h_full()
@@ -883,10 +896,13 @@ fn query_toolbar(
         }
     }
     if state.desktop.supports_native_query_script() {
-        bar = bar.child(
-            toolbar_button("sql-run-script", t("query.runSelectScript"), theme)
-                .on_press(|s: &mut AppState| s.run_query_script()),
-        );
+        let script_disabled = run_disabled || state.query_loading.is_some();
+        bar = bar.child(run_button(
+            "sql-run-script",
+            t("query.runSelectScript"),
+            script_disabled,
+            AppState::run_query_script,
+        ));
     }
     if !state.desktop.supports_native_query_stop() || state.native_query_selected() {
         bar = bar.child(

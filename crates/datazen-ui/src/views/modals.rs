@@ -4,7 +4,6 @@
 
 use super::*;
 
-use crate::components::ai::AiWriteProposalHost;
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::ui::dialog::Dialog;
@@ -129,12 +128,6 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         crate::snippets_state::mount_snippet_delete_confirmation(state, dark, &mut layer);
     }
     state.mount_cell_preview(dark, &mut layer);
-    // T012: the write-proposal host renders at the app root in React
-    // (`App.tsx:104`), above every page and beside the dialogs — its own
-    // layer entries land after them, as the receipt / audit toasts do.
-    AiWriteProposalHost::<AppState>::new(&state.ai_write_proposal)
-        .host_mut(|state: &mut AppState| &mut state.ai_write_proposal)
-        .build(dark, &mut layer);
     layer
 }
 

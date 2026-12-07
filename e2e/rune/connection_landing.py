@@ -4,6 +4,7 @@ import os
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 from offline import fill, key
 from scenarios import fixture, tap, visible
@@ -64,31 +65,120 @@ class ConnectionLandingJourney:
             '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
         )
 
-        def caption(snapshot, text, chromium_reference_x):
+        def caption(snapshot, text):
             self.expect_rendered(snapshot, key="datazen-titlebar-label", text=text)
             x, _, width, _ = self._settled_rect(snapshot, "datazen-titlebar-label")
-            sx, _, sw, _ = self._settled_rect(snapshot, "datazen-titlebar-title")
-            self.assertAlmostEqual(x + width / 2, sx + sw / 2, delta=1)
-            if sys.platform.startswith("linux"):
-                # Fixed 1440x900 Chromium reference. A 5pt allowance keeps
-                # the existing native menu and theme-control metrics intact.
-                self.assertAlmostEqual(x + width / 2, chromium_reference_x, delta=5)
+            lx, _, lw, _ = next(
+                node["rect"] for node in snapshot["elements"]
+                if node.get("key") == "rune-titlebar-left" and not node.get("exiting")
+            )
+            rx, _, _, _ = self._settled_rect(snapshot, "datazen-theme-toggle")
+            self.assertAlmostEqual(x + width / 2, snapshot["viewport"][0] / 2, delta=1)
+            self.assertGreaterEqual(x, lx + lw - 1)
+            self.assertLessEqual(x + width, rx + 1)
 
         home = self.replay([], until=2)
         self.expect_rendered(home, key="connections-home-title")
-        caption(home, "Connections - DataZen", 723.5)
-        actions = [tap(.5, "conn-open-e2e-sqlite")]
-        active = self.replay(actions, until=3)
+        caption(home, "Connections - DataZen")
+        opened = [tap(.5, "conn-open-e2e-sqlite")]
+        active = self.replay(opened, until=3)
         self.expect_rendered(active, key="tree-table-customers")
-        caption(active, "Rune SQLite E2E - SQLite - DataZen", 723.5)
-        actions.append(tap(3.1, "rail-settings"))
+        given = "Rune SQLite E2E - SQLite - DataZen"
+        caption(active, given)
+
+        actions = [*opened, tap(3.1, "rail-settings")]
         settings = self.replay(actions, until=4.3)
         self.expect_rendered(settings, key="settings-page")
-        caption(settings, "Settings - DataZen", 739.5)
-        actions.append(tap(4.4, "settings-back"))
-        restored = self.replay(actions, until=5.8)
+        caption(settings, "Settings - DataZen")
+        back = [*actions, tap(4.4, "settings-back")]
+        restored = self.replay(back, until=5.8)
         self.expect_rendered(restored, key="tree-table-customers")
-        caption(restored, "Rune SQLite E2E - SQLite - DataZen", 723.5)
+        caption(restored, given)
+        self.assertTrue(any(
+            node.get("key") == "rail-settings" and node.get("focused") and not node.get("exiting")
+            for node in restored["elements"]
+        ), "Settings Back restores focus to the Settings entry in the workspace rail")
+
+        profiles = json.loads(self.store.read_text(encoding="utf8"))
+        long_name = "A very long connection name " * 8 + "end"
+        profiles["connections"][0]["name"] = long_name
+        self.store.write_text(json.dumps(profiles), encoding="utf8")
+        narrow = self.replay([
+            *back, {"t": 5.0, "focus": False}, {"t": 5.5, "focus": True},
+            {"t": 5.7, "type": "resize", "dw": -480, "dh": -260, "dur": .4},
+        ], until=6.8)
+        self.assertEqual(narrow["viewport"], [960, 640])
+        caption(narrow, f"{long_name} - SQLite - DataZen")
+        self.expect_rendered(narrow, key="tree-table-customers")
+        self.assertFalse(visible(narrow, key="settings-page"))
+
+    def test_workspace_tab_overflow_divider_drag_and_route_restore(self):
+        fixture(self.store, self.db)
+        # Match the writable host's journal mode before hashing its fixture.
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+        settings = self.root / "settings.json"
+        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf8")
+        original = self.db.read_bytes()
+        viewport = "960x640"
+        nav_key = "datazen-navigator"
+        divider_key = "splitter:navigator-width"
+        opened = [tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "tree-table-customers")]
+        initial = self.replay(opened, until=4.6, size=viewport)
+        initial_left = self._settled_rect(initial, nav_key)
+        initial_strip = self._settled_rect(initial, "tab-strip")
+        self._expect_plain_table_fills_workspace(initial)
+
+        open_tabs = [*opened, {
+            "t": 4.8, "type": "drag", "key": divider_key, "dx": 80, "dur": .4,
+        }]
+        open_tabs.extend(tap(5.8 + .2 * index, "conn-toolbar-new-query") for index in range(12))
+        nav_width = initial_left[2] + 80
+        overflow = self.replay([*open_tabs, tap(8.5, "tab-1")], until=9.2, size=viewport)
+        nav = self._settled_rect(overflow, nav_key)
+        divider = self._settled_rect(overflow, divider_key)
+        strip = self._settled_rect(overflow, "tab-strip")
+        self.assertAlmostEqual(nav[2], nav_width, delta=2)
+        self.assertAlmostEqual(nav[0] + nav[2], divider[0], delta=1)
+        self.assertAlmostEqual(strip[0], initial_strip[0] + 80, delta=2)
+        self.expect_rendered(overflow, text="fixture-ada", within="cell-0-1")
+
+        def element(tree, key):
+            return next(n for n in tree["elements"] if n.get("key") == key and not n.get("exiting"))
+
+        last = "tab-13"
+        self.assertGreater(element(overflow, last)["rect"][0], strip[0] + strip[2])
+        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf8")
+        wheel = self.replay([*open_tabs, {
+            "t": 8.5, "type": "wheel", "key": "tab-strip", "dy": -2000,
+        }], until=9.2, size=viewport)
+        lx, _, lw, _ = self._settled_rect(wheel, last)
+        sx, _, sw, _ = self._settled_rect(wheel, "tab-strip")
+        self.assertGreaterEqual(lx, sx - 1)
+        self.assertLessEqual(lx + lw, sx + sw + 1)
+
+        # The preceding replays persisted the width. Reset before replaying
+        # the same drag so each run still performs exactly one layout change.
+        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf8")
+        via_keyboard = [*open_tabs, tap(8.5, "tab-1"), key(9, "End")]
+        selected = self.replay(via_keyboard, until=9.6, size=viewport)
+        self.assertTrue(element(selected, last)["focused"])
+        self.expect_rendered(selected, key="sql-editor-scroll")
+        self.assertFalse(visible(selected, text="fixture-ada", within="cell-0-1"))
+
+        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf8")
+        restored = self.replay([
+            *via_keyboard, key(9.7, "Home"), tap(10.2, "rail-dashboards"),
+            tap(10.7, "rail-settings"), tap(11.2, "settings-back"),
+            tap(11.8, "rail-workspace"),
+        ], until=12.9, size=viewport)
+        self.assertAlmostEqual(self._settled_rect(restored, nav_key)[2], nav_width, delta=2)
+        self.assertAlmostEqual(self._settled_rect(restored, "tab-strip")[0], strip[0], delta=1)
+        self.expect_rendered(restored, text="fixture-ada", within="cell-0-1")
+        self.assertFalse(visible(restored, key="sql-editor-scroll"))
+        self.assertEqual(json.loads(settings.read_bytes())["ui"]["layout"]["navigator-width"],
+                         round(nav_width))
+        self.assertEqual(self.db.read_bytes(), original)
 
     def test_legacy_connection_landing_actions_only_expose_query_after_real_connection(self):
         """Migrate EMPTY-001–004 through the ordinary Native connections landing."""

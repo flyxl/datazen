@@ -53,10 +53,6 @@ use datazen_ui_api::WorkspaceApi;
 use rune::tok::{self, type_};
 use rune::{col, row, text, Cx, El, Tx};
 
-/// Title band height, matching the native `Titlebar` chrome and the old
-/// `app::TITLEBAR_HEIGHT`. The port owns its own geometry now.
-const TITLEBAR_HEIGHT: f32 = 40.0;
-
 /// The connection page: Rune's root view. See the module docs for the compose
 /// map and the honest host-contract adaptations.
 pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {

@@ -1115,6 +1115,24 @@ impl AppState {
         }
     }
 
+    fn reject_postgres_quoted_literal(&mut self, sql: &str) -> bool {
+        use crate::components::db_type_badge::canonical_db_type;
+        use crate::i18n::{t, with_language};
+        use crate::ui::result_message::MessageKind;
+        use crate::views::query::query_execution_gate::suspicious_pg_double_quote;
+
+        let postgres = self.desktop_connection.as_ref()
+            .zip(self.desktop_connections.as_ref())
+            .and_then(|(id, profiles)| profiles.iter().find(|profile| &profile.id == id))
+            .is_some_and(|profile| canonical_db_type(&profile.engine) == "postgresql");
+        if !postgres || !suspicious_pg_double_quote(sql) {
+            return false;
+        }
+        let message = with_language(self.builtin_language(), || t("query.postgresDoubleQuoteHint"));
+        self.show_result_message(MessageKind::Error, message);
+        true
+    }
+
     /// Run the statement at the cursor. A failed execution changes nothing; a
     /// successful one lands in the result grid only if still current.
     /// A3: creates a new result tab for this run and selects it (pinned tabs
@@ -1168,7 +1186,7 @@ impl AppState {
             Ok(Some(sql)) => sql,
             Ok(None) => return,
             Err(error) => {
-                self.query_action_notice(error);
+                self.show_result_message(crate::ui::result_message::MessageKind::Error, error);
                 return;
             }
         };
@@ -1187,6 +1205,9 @@ impl AppState {
     ) {
         let canonical_only = ask_owner.is_some();
         let native = self.desktop.supports_native_query_stop();
+        if self.reject_postgres_quoted_literal(&sql) {
+            return;
+        }
         let previous_selected = self.selected_query_result;
         let generation = self.next_query_generation();
         self.query_notice = None;
@@ -1686,6 +1707,7 @@ impl AppState {
                 }
             }
             AdapterDelivery::KvRead { request, result } => self.receive_kv(request, result),
+            AdapterDelivery::ConnectionsListed(result) => self.apply_connection_list(result),
             AdapterDelivery::ConnectionOpened {
                 generation,
                 id,
@@ -2114,15 +2136,18 @@ impl AppState {
         }
         self.connected_fk_actions = None;
         self.bound_structure = None;
-        let previous_bound_read = self.bound_table.take().is_some();
-        let bound = self.selected_bound_table().is_some();
-        if bound && !self.table_view.supported_by_bound_table() {
+        self.bound_table = None;
+        if self.selected_bound_table().is_some() && !self.table_view.supported_by_bound_table() {
             self.table_view = crate::types::TableView::Data;
         }
-        if previous_bound_read || bound {
-            self.grid = DataGrid::new();
-            self.grid.set_editable(false);
+        // The live grid belongs to the displaced tab, even if its table has
+        // the same display name. A new tab owns no rows until its read lands.
+        if self.table_loading.take().is_some() {
+            self.next_read_generation();
         }
+        self.table_read_error = None;
+        self.grid = DataGrid::new();
+        self.grid.set_editable(false);
         self.table_detail.dismiss();
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
@@ -2223,6 +2248,33 @@ mod bound_structure_tests {
     use datazen_ui_api::{
         Catalog, DatabaseNode, NativeStructureTarget, SchemaNode, TableStructure,
     };
+
+    #[test]
+    fn old_loading_or_error_is_discarded_when_a_tab_changes() {
+        let mut state = AppState::default();
+        state.workspace.connect("local").unwrap();
+        let table = state.open_table_tab("customers").unwrap();
+        assert!(state.grid.has_page());
+        let old_read = state.read_generation;
+
+        state.table_loading = Some(old_read);
+        state.table_read_error = Some("Old table error".into());
+        state.open_query_tab("Independent query").unwrap();
+        assert!(state.table_loading.is_none());
+        assert!(state.table_read_error.is_none());
+        assert!(!state.grid.has_page());
+
+        state.deliver_host_job(AdapterDelivery::TablePage {
+            generation: old_read,
+            page: Err("Late table failure".into()),
+        });
+        assert!(state.table_read_error.is_none());
+        assert!(!state.grid.has_page());
+
+        assert!(state.select_tab(table));
+        assert!(state.grid.has_page());
+        assert_eq!(state.grid.table_label(), "customers");
+    }
 
     #[test]
     fn bound_tab_reload_and_structure_never_fall_back_to_bare_jobs() {

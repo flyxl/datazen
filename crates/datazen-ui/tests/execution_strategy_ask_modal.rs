@@ -48,7 +48,7 @@ fn scene(vm: ExecutionStrategyAskVm, dark: bool) -> Scene {
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
     let actions = s.actions.clone();
-    let on_action: Option<ExecutionStrategyActionFn<Scene>> = Some(Rc::new(move |_s, action| {
+    let on_action: Option<ExecutionStrategyActionFn<Scene>> = Some(Rc::new(move |_s, _tx, action| {
         actions.borrow_mut().push(action);
     }));
     build(&s.vm, &on_action, s.dark, &mut layer);

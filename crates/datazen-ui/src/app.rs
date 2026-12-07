@@ -36,6 +36,8 @@ pub(crate) mod native_sync_window;
 pub mod native_onboarding;
 pub(crate) mod query_favorite;
 mod query_shortcuts;
+#[cfg(target_arch = "wasm32")]
+mod web_backend;
 
 use crate::constants::{APP_FONTS, APP_FONT_FAMILIES};
 use crate::sql_editor;
@@ -59,7 +61,7 @@ use rune::{
 /// branch the router has to be able to show.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     crate::i18n::with_language(state.builtin_language(), || {
-        if state.sql_close_request.is_some()
+        let base = if state.sql_close_request.is_some()
             || crate::views::navigator_saved_delete::closing_live(state)
         {
             // Unmount input while the close worker owns a pristine workspace.
@@ -69,14 +71,17 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             } else {
                 "Disconnecting…"
             };
-            return rune::col()
+            state.system_dark.set(cx.system_dark());
+            rune::col()
                 .key("sql-disconnect-pending")
                 .w_full()
                 .h_full()
                 .center()
-                .child(rune::text(notice));
-        }
-        crate::views::app_root(state, cx)
+                .child(rune::text(notice))
+        } else {
+            crate::views::app_root(state, cx)
+        };
+        crate::app_approvals::overlay(crate::shell_feedback::overlay(base, state), state)
     })
 }
 
@@ -97,6 +102,8 @@ pub fn run() {
     })
     .titlebar(Titlebar::new(TITLEBAR_HEIGHT))
     .on_ime(app_ime)
+    .on_focus(crate::shell_feedback::window_focus)
+    .on_visibility(crate::shell_feedback::window_visibility)
     .run();
 }
 
@@ -140,7 +147,9 @@ fn native_app(
     })
     .titlebar(Titlebar::new(TITLEBAR_HEIGHT));
     #[cfg(target_os = "macos")]
-    let app = crate::views::shell_menu::install_tools(app, adapter.as_ref());
+    let app = crate::native_window_close::install(crate::views::shell_menu::install_tools(app, adapter.as_ref()));
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let app = crate::native_system_close::install(app);
     // The spec's `init` is a plain fn pointer; `App::init` takes the closure
     // that captured the host's adapter instead.
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -156,6 +165,8 @@ fn native_app(
         };
         state
     }).on_ime(app_ime)
+        .on_focus(crate::shell_feedback::window_focus)
+        .on_visibility(crate::shell_feedback::window_visibility)
 }
 
 /// The native demo starts with its in-memory adapter. The web build uses
@@ -201,13 +212,23 @@ pub(crate) fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
 }
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.app_approval_active() {
+        // Rune's paging fallback only considers scroll views inside the active modal.
+        return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
+    }
+    if shell_dialog_blocks_keys(state) {
+        // Keep application shortcuts out of the obscured view. Rune's
+        // focused modal still handles its own traversal and text selection.
+        return scroll_shell_dialog(state, ev, tx) || (!ev.is_command('a') && !ev.is_command('c'));
+    }
     if crate::views::native_table_import::active(state) {
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
     if workspace_fallback_keys_blocked(state) || state.toolbar_history_clear_dialog().is_some() {
         return true;
     }
-    if query_shortcuts::new_query(state, ev, tx)
+    if query_shortcuts::close_window(state, ev, tx)
+        || query_shortcuts::new_query(state, ev, tx)
         || crate::views::shell_menu::shortcut(state, ev, tx)
     {
         return true;
@@ -505,6 +526,11 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
     dirty |= state.tick_global_query_history(now);
     dirty |= state.tick_home_recent_queries(tx);
+    dirty |= crate::native_result_message::poll(state, now);
+    dirty |= crate::native_app_archive::poll(state, tx);
+    dirty |= state.expire_running_close_copy(now);
+    let covered = state.app_approval_active() || shell_dialog_blocks_keys(state);
+    dirty |= crate::shell_feedback::poll(state, now, tx, covered);
     dirty |= state.poll_native_legacy_snippets();
     dirty |= crate::views::navigator::connection_export_live::poll(state, now, tx);
     dirty |= state.retire_unmounted_workflow_csv();
@@ -528,7 +554,11 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.tick_toolbar_history_search(now, tx);
     for delivery in state.desktop.poll_jobs() {
         crate::views::workspace::native_query_export::refocus_failed_export(state, &delivery, tx);
-        state.deliver_host_job(delivery);
+        if let datazen_ui_api::AdapterDelivery::QueryTerminal { generation } = delivery {
+            state.finish_running_query_in_window(generation, tx);
+        } else {
+            state.deliver_host_job(delivery);
+        }
         dirty = true;
     }
     dirty |= state.poll_toolbar_history_clear(now, tx);
@@ -576,9 +606,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty = state.sync_ai_chat_panel(tx) || dirty;
     dirty |= state.sync_query_tool_target();
     dirty |= state.poll_query_tool_metadata(tx);
-    // T012: the write-proposal host's expiry tick runs on every section —
-    // the dialog is mounted at the app root, not inside a section.
-    dirty = state.sync_ai_write_proposals() || dirty;
+    dirty |= crate::i18n::with_language(state.builtin_language(), || state.poll_app_approvals(tx));
     dirty |= state.retire_invalid_query_snippet_menu();
     dirty |= crate::views::workspace::query_favorite_ui::poll(state, tx);
     dirty |= state.retire_stale_query_ask(tx);
@@ -633,11 +661,47 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty || (state.grid.has_page() && state.grid.sync_scroll())
 }
 
+fn scroll_shell_dialog(state: &AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.mods != rune::Mods::default() {
+        return false;
+    }
+    let viewport = if let Some(request) = &state.running_close_request {
+        if request.sql.is_empty() {
+            "running-close-dialog-body"
+        } else {
+            "running-close-dialog-code-pre"
+        }
+    } else if crate::native_result_message::active(state)
+        || crate::views::navigator::connection_export_live::active(state)
+    {
+        "result-message-dialog-body"
+    } else {
+        return false;
+    };
+    match ev.key {
+        Key::PageUp => tx.scroll_page(viewport, -1),
+        Key::PageDown => tx.scroll_page(viewport, 1),
+        Key::Home => tx.scroll_to_y(viewport, 0.0),
+        Key::End => tx.scroll_to_bottom_instant(viewport),
+        _ => return false,
+    }
+    true
+}
+
+fn shell_dialog_blocks_keys(state: &AppState) -> bool {
+    crate::native_app_archive::active(state)
+        || crate::native_result_message::active(state)
+        || crate::views::navigator::connection_export_live::active(state)
+        || state.running_close_request.is_some()
+        || state.import_dialog_open
+        || state.connection_dialog_open
+}
+
 pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
-    if crate::views::native_table_import::active(state) {
+    if state.app_approval_active() || shell_dialog_blocks_keys(state) {
         return true;
     }
-    if crate::views::navigator::connection_export_live::active(state) {
+    if crate::views::native_table_import::active(state) {
         return true;
     }
     if state.sql_close_request.is_some()
@@ -665,9 +729,9 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
     handled
 }
 
-/// WebAssembly entrypoint consumed by wasm-bindgen.
+/// Explicit entrypoint for the standalone WebAssembly preview.
 #[cfg(target_arch = "wasm32")]
-#[wasm_bindgen::prelude::wasm_bindgen(start)]
+#[wasm_bindgen::prelude::wasm_bindgen]
 pub fn start() {
     run();
 }

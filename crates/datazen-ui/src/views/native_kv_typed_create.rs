@@ -471,7 +471,7 @@ mod tests {
         vm.overview_visible = false;
         vm.pane.db_index = Some(2);
         vm.pane.create_typed_keys = true;
-        vm.database_tabs.push(super::super::DatabaseTab { database: 2, id: "same-db2".into() });
+        vm.database_tabs.push(super::super::DatabaseTab { database: 2, id: "same-db2".into(), incarnation: 2 });
         let (route, db) = route(&vm).unwrap();
         let success = Ok(KvReply::Tool("Key created.".into()));
         assert_eq!(vm.finish_dialog_string(3, &success), None);
@@ -500,9 +500,9 @@ mod tests {
         assert!(overview_target(&vm).is_none()); // bootstrap only
         vm.pane.scoped_scan_accepted = true;
         assert!(overview_target(&vm).is_none()); // no real tab
-        vm.database_tabs.push(super::super::DatabaseTab { database: 0, id: "wrong".into() });
+        vm.database_tabs.push(super::super::DatabaseTab { database: 0, id: "wrong".into(), incarnation: 1 });
         assert!(overview_target(&vm).is_none());
-        vm.database_tabs.push(super::super::DatabaseTab { database: 2, id: "same-db2".into() });
+        vm.database_tabs.push(super::super::DatabaseTab { database: 2, id: "same-db2".into(), incarnation: 2 });
         let original = overview_target(&vm).expect("real exact DB2 route");
         assert_eq!(original.db, 2);
         assert_eq!(original.route.pane_id, "same-db2");
