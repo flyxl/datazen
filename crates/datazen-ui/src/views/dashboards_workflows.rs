@@ -295,16 +295,10 @@ fn widget_refresh(k: &rune_kit::Kit) -> El {
 }
 
 fn add_report_tile(k: &rune_kit::Kit, width: f32) -> El {
-    let label = t("dashboard.addWidget");
-    col().key("dashboard-add-widget").w(width).min_w(width).h(320.0)
-        .gap(12.0).center().radius(k.radius.lg)
-        .border(2.0, k.alpha(k.c.border_base, 0.6))
-        .hover(k.alpha(k.c.bg_accent, 0.05))
-        .focus_ring(2.0, 2.5, k.c.border_focus)
-        .role("button").label(label).focusable(true)
-        .child(icon(&ICON_PLUS, 32.0).color(k.alpha(k.c.text_muted, 0.6)).a11y_hidden())
-        .child(text(label).key("dashboard-add-widget-text").font(k.ty.body).color(k.c.text_muted).a11y_hidden())
-        .on_press(|state: &mut AppState| state.begin_native_dashboard_report())
+    super::dashboard::dashboard_panel::add_widget_control(
+        k, width, false,
+        Some(std::rc::Rc::new(|state: &mut AppState| state.begin_native_dashboard_report())),
+    ).min_w(width).h(320.0)
 }
 
 fn widget_form(
