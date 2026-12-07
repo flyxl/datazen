@@ -146,7 +146,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             t("appData.nativeImportConfirm"),
         )
         .desktop_warning_style()
-        .confirm_label(t("appData.nativeImportAndRestart"))
         .on_confirm(|state: &mut AppState| {
             if !matches!(state.app_archive.phase, Phase::Confirming(_)) {
                 return;

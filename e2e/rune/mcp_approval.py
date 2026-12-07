@@ -18,7 +18,7 @@ import time
 import unittest
 
 from offline import key
-from scenarios import fixture, query_steps, tap, visible
+from scenarios import fixture, tap, visible
 
 
 DIALOG = "mcp-approval-host-approval"
@@ -105,22 +105,23 @@ class NativeMcpApproval(unittest.TestCase):
         self.assertTrue(unsafe["isError"])
         self.assertIn("Safe Mode", unsafe["content"][0]["text"])
 
-    def replay(self, theme, action=None):
+    def replay(self, theme, action=None, *, sql=SQL):
         (self.root / "settings.json").write_text(json.dumps({
-            "ui": {"language": "en", "themeMode": theme},
+            "ui": {"language": "en", "themeMode": THEME or theme},
             "safeMode": True,
             "mcpHttpEnabled": True,
             "mcpAllowedConnectionIds": ["e2e-sqlite"],
             "mcpAllowedDatabases": ["main"],
         }), encoding="utf-8")
         source, tree, errors = [self.root / path for path in ("input.json", "tree.json", "errors.log")]
-        actions = [*query_steps("")[:3], {"t": 4.4, "type": "mark", "name": "begin"},
+        actions = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "home-quick-new-query"),
+                   tap(4, "sql-editor-scroll"), {"t": 4.4, "type": "mark", "name": "begin"},
                    key(5.9, "n", cmd=True), {"t": 6.2, "type": "mark", "name": "pending"}]
         if action:
             actions.append(action)
         source.write_text(json.dumps(actions), encoding="utf-8")
         argv = [str(BINARY), "--script", str(source), "--tree", str(tree),
-                "--size", "700x560", "--scale", "1", "--realtime", "--at", "8"]
+                "--size", SIZE, "--scale", "1", "--realtime", "--at", "8"]
         if ARTIFACTS and action is None:
             argv.extend(("--snap", str(ARTIFACTS / f"{self._testMethodName}.png")))
         marks = []
@@ -149,7 +150,7 @@ class NativeMcpApproval(unittest.TestCase):
                             self.assertIsNotNone(match, errors.read_text(encoding="utf-8"))
                             port = int(match.group(1))
                             self.verify_transport(port)
-                            call = requests.submit(self.call, port)
+                            call = requests.submit(self.call, port, sql)
                         elif name == b"pending":
                             self.assertIsNotNone(call)
                             self.assertFalse(call.done(), "the server must wait for the native decision")
@@ -202,6 +203,13 @@ class NativeMcpApproval(unittest.TestCase):
                         "mcp-approval-host-allow-once"):
             self.assertTrue(visible(tree, key=element), element)
         self.assertTrue(visible(tree, text=SQL))
+        elements = {node["key"]: node for node in tree["elements"] if node.get("key")}
+        self.assertEqual(elements["mcp-approval-host-detail-value-2"]["text"], "main")
+        arguments = elements["mcp-approval-host-arguments-text"]["text"]
+        self.assertEqual(json.loads(arguments), {"connection_id": "e2e-sqlite", "sql": SQL})
+        self.assertNotIn(str(self.db), arguments)
+        self.assertEqual(len({elements[f"mcp-approval-host-detail-value-{i}"]["rect"][0]
+                              for i in range(4)}), 1)
         buttons = [next(node for node in tree["elements"]
                         if node.get("key") == f"mcp-approval-host-{action}")
                    for action in ("stop", "deny", "allow-once")]
@@ -219,8 +227,27 @@ class NativeMcpApproval(unittest.TestCase):
         self.assertEqual(self.customer(), "fixture-ada")
         self.audit(("deny", "rejected"))
 
+    def test_sql_and_arguments_redact_credentials_before_display(self):
+        private = "fixture-user:fixture-password"
+        sql = f"UPDATE customers SET customer_name='postgresql://{private}@localhost/example' WHERE id=1"
+        tree, _ = self.replay("light", sql=sql)
+        elements = {node["key"]: node for node in tree["elements"] if node.get("key")}
+        for key in ("mcp-approval-host-sql-text", "mcp-approval-host-arguments-text"):
+            preview = elements[key]["text"]
+            self.assertIn("[REDACTED]", preview)
+            self.assertNotIn(private, preview)
+        self.assertEqual(self.customer(), "fixture-ada")
+
     def test_escape_cancel_and_restore_focus(self):
         tree, result = self.replay("dark", key(6.85, "Escape"))
+        self.assertTrue(result["isError"])
+        self.assertIn("cancelled", result["content"][0]["text"])
+        self.assert_finished(tree)
+        self.assertEqual(self.customer(), "fixture-ada")
+        self.audit(("cancel", "rejected"))
+
+    def test_stop_cancels_without_writing_and_restores_focus(self):
+        tree, result = self.replay("light", tap(6.85, "mcp-approval-host-stop"))
         self.assertTrue(result["isError"])
         self.assertIn("cancelled", result["content"][0]["text"])
         self.assert_finished(tree)
@@ -239,13 +266,27 @@ class NativeMcpApproval(unittest.TestCase):
         self.assertEqual(result["structuredContent"]["rowCount"], 1)
         self.assertEqual(result["structuredContent"]["requestId"], receipt["requestId"])
 
+    def test_approved_database_error_does_not_write_and_restores_focus(self):
+        tree, result = self.replay(
+            "light", tap(6.85, "mcp-approval-host-allow-once"),
+            sql="UPDATE missing_customers SET customer_name='fixture-approved' WHERE id=1",
+        )
+        self.assertTrue(result["isError"])
+        self.assertIn("approved MCP statement failed", result["content"][0]["text"])
+        self.assert_finished(tree)
+        self.assertEqual(self.customer(), "fixture-ada")
+        self.audit(("allow", "rejected"))
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", required=True, type=lambda path: Path(path).resolve())
     parser.add_argument("--artifacts", type=lambda path: Path(path).resolve())
+    parser.add_argument("--size", default="700x560")
+    parser.add_argument("--theme", choices=("light", "dark"))
     args, tests = parser.parse_known_args()
     BINARY, ARTIFACTS = args.bin, args.artifacts
+    SIZE, THEME = args.size, args.theme
     if ARTIFACTS:
         ARTIFACTS.mkdir(exist_ok=True, parents=True)
     unittest.main(argv=[__file__, *tests], verbosity=2)

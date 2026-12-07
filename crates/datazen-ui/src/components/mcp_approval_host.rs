@@ -52,7 +52,7 @@
 use std::rc::Rc;
 
 use chrono::DateTime;
-use rune::{col, row, text, El, ScrollSpec};
+use rune::{col, row, text, El, ScrollSpec, TextStyle};
 pub use datazen_ui_api::McpApprovalDecision;
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde::{Deserialize, Serialize};
@@ -364,19 +364,13 @@ impl<S: 'static> McpApprovalHost<S> {
         layer: &mut Vec<El>,
     ) {
         let seconds = state.seconds_left(now_ms);
-        let mut dialog = Dialog::new(format!("{}-approval", self.key), t("mcp.approval.title"))
-            .description(t("mcp.approval.description"))
-            // React `w-full max-w-2xl` = 672pt.
-            .width(672.0)
-            .open(true)
-            .body_keyboard_scroll::<S>(t("mcp.approval.title"));
-        dialog = dialog.child(self.detail_rows(k, current));
-        if current.sql.as_deref().is_some_and(|sql| !sql.is_empty()) {
-            dialog = dialog.child(self.sql_block(k, current.sql.as_deref().unwrap_or("")));
+        let mut body = col().w_full().gap(16.0).child(self.detail_rows(k, current));
+        if let Some(sql) = current.sql.as_deref().filter(|sql| !sql.is_empty()) {
+            body = body.child(self.sql_block(k, sql));
         }
-        dialog = dialog.child(self.arguments_block(k, current));
+        body = body.child(self.arguments_block(k, current));
         if let Some(error) = state.error() {
-            dialog = dialog.child(
+            body = body.child(
                 text(error.to_owned())
                     .key(format!("{}-error", self.key))
                     .font(k.ty.text_xsmall)
@@ -384,16 +378,29 @@ impl<S: 'static> McpApprovalHost<S> {
                     .wrap(),
             );
         }
+        let mut panel_kit = k.clone();
+        panel_kit.c.bg_base = k.c.surface_base;
         let cancel = self.on_stop.clone().filter(|_| !state.responding());
         let id = current.request_id.clone();
-        dialog
+        Dialog::new(format!("{}-approval", self.key), t("mcp.approval.title"))
+            .description(t("mcp.approval.description"))
+            .width(672.0)
+            .open(true)
+            .fit()
+            .without_dividers()
+            .header_pad((20.0, 20.0))
+            .body_pad((20.0, 0.0))
+            .body_max_height(380.0)
+            .body_keyboard_scroll::<S>(t("mcp.approval.title"))
+            .footer_height(72.0)
+            .child(body)
             .footer(self.footer(k, state, current, seconds))
             .on_escape_only(move |state: &mut S| {
                 if let Some(cancel) = &cancel {
                     cancel(state, &id);
                 }
             })
-            .build(k, layer)
+            .build(&panel_kit, layer)
     }
 
     /// React's `dl` grid: four `8rem / 1fr` rows of muted label plus mono
@@ -403,7 +410,7 @@ impl<S: 'static> McpApprovalHost<S> {
             .key(format!("{}-details", self.key))
             .min_w(0.0)
             .w_full()
-            .gap(2.0);
+            .gap(4.0);
         let entries = [
             (t("mcp.approval.tool"), current.tool.clone()),
             (
@@ -426,17 +433,18 @@ impl<S: 'static> McpApprovalHost<S> {
                     .min_w(0.0)
                     .w_full()
                     .items_start()
-                    .gap(6.0)
+                    .gap(12.0)
                     .child(
                         text(label.to_owned())
                             .key(format!("{}-detail-label-{idx}", self.key))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
+                            .w(128.0)
+                            .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                            .color(k.c.text_faint),
                     )
                     .child(
                         text(value)
                             .key(format!("{}-detail-value-{idx}", self.key))
-                            .font(k.ty.mono)
+                            .font(k.ty.mono.lh(16.0))
                             .color(k.c.text_base)
                             .wrap(),
                     ),
@@ -474,15 +482,15 @@ impl<S: 'static> McpApprovalHost<S> {
             .w_full()
             .max_h(max_height)
             .padding(12.0)
-            .radius(k.radius.sm)
+            .radius(8.0)
             .fill(k.c.surface_raised)
             .border(1.0, k.c.border_base)
             .scroll(ScrollSpec { stick_bottom: false })
             .child(
                 text(content)
                     .key(format!("{key}-text"))
-                    .font(k.ty.mono)
-                    .color(k.c.text_base)
+                    .font(k.ty.mono.lh(16.0))
+                    .color(if field == "sql" { k.c.text_base } else { k.c.text_muted })
                     .w_full()
                     .min_w(0.0)
                     .wrap(),
@@ -491,12 +499,12 @@ impl<S: 'static> McpApprovalHost<S> {
             .key(key.clone())
             .min_w(0.0)
             .w_full()
-            .gap(2.0)
+            .gap(4.0)
             .child(
                 text(label)
                     .key(format!("{key}-label"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                    .color(k.c.text_faint),
             )
             .child(keyboard_scroll::<S>(viewport, viewport_key, label))
     }
@@ -519,11 +527,11 @@ impl<S: 'static> McpApprovalHost<S> {
         let countdown_color = if seconds <= 30 {
             k.c.warning.fg
         } else {
-            k.c.text_muted
+            k.c.text_faint
         };
         let left = text(countdown)
             .key(format!("{}-countdown", self.key))
-            .font(k.ty.text_xsmall)
+            .font(TextStyle::new(12.0, 400.0).lh(16.0))
             .color(countdown_color)
             .wrap();
 
@@ -531,19 +539,32 @@ impl<S: 'static> McpApprovalHost<S> {
             .key(format!("{}-actions", self.key))
             .items_center()
             .gap(8.0);
-        for (action, label, nested_key, variant, disabled) in [
-            (&self.on_stop, "mcp.approval.stop", "stop", ButtonVariant::Neutral, state.responding()),
-            (&self.on_deny, "mcp.approval.deny", "deny", ButtonVariant::Neutral, state.responding()),
-            (&self.on_allow_once, "mcp.approval.allowOnce", "allow-once", ButtonVariant::Contrast, state.responding() || seconds == 0),
+        let mut primary_kit = k.clone();
+        primary_kit.c.bg_icon_button_contrast = k.c.bg_accent;
+        for (action, label, nested_key, variant, button_kit, disabled) in [
+            (&self.on_stop, "mcp.approval.stop", "stop", ButtonVariant::Outline, k, state.responding()),
+            (&self.on_deny, "mcp.approval.deny", "deny", ButtonVariant::Outline, k, state.responding()),
+            (
+                &self.on_allow_once,
+                "mcp.approval.allowOnce",
+                "allow-once",
+                ButtonVariant::Submit,
+                &primary_kit,
+                state.responding() || seconds == 0,
+            ),
         ] {
             if let Some(action) = action {
                 let id = current.request_id.clone();
                 let key = format!("{}-{nested_key}", self.key);
-                let button = Button::new(t(label))
+                let label = t(label);
+                let button = Button::new(label)
                     .variant(variant)
-                    .control_size(ControlSize::Small)
+                    .label_with(move |_, ink| text(label).font(TextStyle::new(13.0, 600.0)).color(ink))
                     .disabled(disabled)
-                    .build(k)
+                    .build(button_kit)
+                    .h(36.0)
+                    .px(18.0)
+                    .radius(9.0)
                     .key(key.clone());
                 let button = if disabled {
                     button
