@@ -108,3 +108,37 @@ fn editor_switch_persists_both_directions_and_rejects_other_owner_and_old_revisi
         json!({"ui":{"language":"en"},"other":7,"enableFkPrediction":false})
     );
 }
+
+#[test]
+fn focused_safe_mode_return_persists_once_and_ignores_modified_and_repeated_keys() {
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    let original = br#"{"ui":{"language":"en"},"keep":19}"#;
+    fs::write(&path, original).unwrap();
+    let mut rt = open(profile.path(), "behavior", false);
+    rt.update(|_, tx| tx.focus("settings-safe-mode", true));
+    rt.frame(0.0);
+    let enter = rune::KeyEvent::from(rune::Key::Enter);
+    rt.key(rune::KeyEvent {
+        mods: rune::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+        ..enter.clone()
+    });
+    assert_eq!(fs::read(&path).unwrap(), original);
+    rt.key(enter.clone());
+    rt.frame(0.0);
+    let saved = fs::read(&path).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap(),
+        json!({"ui":{"language":"en"},"keep":19,"safeMode":false})
+    );
+    rt.repeat_key(enter);
+    rt.frame(0.0);
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    drop(rt);
+    let rt = open(profile.path(), "behavior", false);
+    assert!(!rt.state.desktop.read_native_safe_mode().unwrap());
+    assert_eq!(fs::read(&path).unwrap(), saved);
+}

@@ -190,7 +190,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
                     if let Ok(enabled) = state.desktop.read_native_safe_mode() {
                         state.settings_error = state.desktop.write_native_safe_mode(!enabled).err();
                     }
-                }).build(k))
+                }).build(k).press_on_return())
     }));
     let body = body.children(state.settings_error.as_deref().map(|error| {
         text(error).key("settings-behavior-error").role("status").font(CAPTION).color(k.c.danger.fg).wrap()
