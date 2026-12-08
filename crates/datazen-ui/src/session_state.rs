@@ -50,7 +50,7 @@ impl AppState {
         if entering {
             self.retire_table_time_display_route();
             if self.active == Section::Dashboards {
-                if self.basic_dashboard_sql_draft.is_some() { self.cancel_native_dashboard_report(); }
+                self.cancel_native_dashboard_report();
                 self.native_legacy_report_runs.retire();
                 self.retire_exact_dashboard_chart();
                 self.retire_native_dashboard_delete();
@@ -137,6 +137,7 @@ impl AppState {
         }
         self.retire_table_time_display_route();
         if self.active == Section::Dashboards {
+            self.cancel_native_dashboard_report();
             self.retire_exact_dashboard_chart();
             self.retire_native_dashboard_delete();
             self.retire_native_dashboard_rename();
@@ -157,7 +158,6 @@ impl AppState {
             self.cancel_query_editor_input();
         }
         self.retire_kv_database_picker();
-        if self.basic_dashboard_sql_draft.is_some() { self.cancel_native_dashboard_report(); }
         self.active = Section::Settings;
         if self.settings_section() == "general" {
             self.installed_language_packs =
