@@ -517,6 +517,9 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "可以查看已启用扩展提供的页面。请在 React 版中打开这些页面。",
             "Pages from enabled extensions are listed here. Open them in the React app.",
         )),
+        "settings.nativeTunnels.createAgent" => Some(("新建 SSH 代理认证隧道", "Add SSH agent tunnel")),
+        "settings.nativeTunnels.agentScope" => Some(("可编辑 HTTP 代理和使用 SSH Agent 认证的单跳隧道。", "Edit HTTP proxies and single-hop tunnels using SSH agent authentication.")),
+        "settings.nativeTunnels.agentUnavailable" => Some(("无法编辑此隧道。仅支持无已存凭据的单跳 SSH Agent 配置。", "This tunnel could not be opened. Editing requires single-hop SSH agent authentication with no stored credentials.")),
         "settings.nativeTunnels.scope" => Some((
             "可新建和编辑 HTTP 代理。其他类型只读；不支持测试或绑定连接。",
             "Create or edit HTTP proxies. Other types are read-only. Testing and connection binding are unavailable.",

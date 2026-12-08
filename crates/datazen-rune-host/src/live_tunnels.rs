@@ -44,6 +44,10 @@ pub(crate) struct SavedHttpProxyOpenPlan {
     pub(crate) proxy_scheme: datazen_ui_api::HttpProxyScheme,
 }
 
+#[cfg(unix)]
+#[path = "live_tunnels_ssh_agent.rs"]
+mod ssh_agent;
+
 fn authority_host(host: &str) -> bool {
     if host.parse::<std::net::IpAddr>().is_ok() {
         return true;
@@ -272,11 +276,16 @@ impl NativeTunnelFile {
             }
             rows.push(created);
         }
+        self.persist(parent, &rows)?;
+        Ok(saved)
+    }
+
+    fn persist(&self, parent: &Path, rows: &[Value]) -> Result<(), Error> {
         let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|_| Error::Unwritable)?;
         serde_json::to_writer_pretty(temp.as_file_mut(), &rows).map_err(|_| Error::Unwritable)?;
         temp.as_file().sync_all().map_err(|_| Error::Unwritable)?;
         temp.persist(&self.path).map_err(|_| Error::Unwritable)?;
-        Ok(saved)
+        Ok(())
     }
 }
 
@@ -392,7 +401,7 @@ mod tests {
         assert_eq!(std::fs::read(&tunnels.path).unwrap(), bytes);
     }
 
-    fn store(root: &Path) -> NativeTunnelFile {
+    pub(super) fn store(root: &Path) -> NativeTunnelFile {
         NativeTunnelFile {
             path: root.join("tunnels.json"), keys: crate::secrets::KeyBackend::File,
             #[cfg(unix)]

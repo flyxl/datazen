@@ -51,6 +51,7 @@ pub mod native_sql_close;
 pub mod native_sql_format;
 pub use native_bound_structure::NativeStructureTarget;
 pub use native_saved_tunnels::{
+    NativeSshAgentDefinition, NativeSshAgentFields,
     NativeHttpProxyDefinition, NativeTunnelInspectionRow, NativeTunnelPassword, NativeTunnelReferenceStatus, NativeTunnelStoreError,
 };
 
@@ -3364,6 +3365,17 @@ pub trait DesktopAdapter {
 
     fn inspect_native_tunnel_references(&self, _ticket: &str) -> NativeTunnelReferenceStatus {
         NativeTunnelReferenceStatus::Unverified
+    }
+
+    fn supports_native_ssh_agent_tunnels(&self) -> bool { false }
+
+    fn native_ssh_agent_definition(&self, _id: &str) -> Result<NativeSshAgentDefinition, NativeTunnelStoreError> {
+        Err(NativeTunnelStoreError::Unavailable)
+    }
+
+    fn save_native_ssh_agent_definition(&mut self, _reviewed: Option<&NativeSshAgentDefinition>, _fields: NativeSshAgentFields)
+        -> Result<(), NativeTunnelStoreError> {
+        Err(NativeTunnelStoreError::Unavailable)
     }
 
     fn native_http_proxy_definition(
