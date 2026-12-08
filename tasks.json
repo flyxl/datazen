@@ -56,8 +56,8 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 27,
-    "unverified": 53,
+    "partial": 30,
+    "unverified": 50,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 6,
@@ -12620,6 +12620,42 @@
       "environment": "macOS arm64，英文浅色，隔离 SQLite 与 PostgreSQL。",
       "verification": "正式 Rune 真窗回放通过软换行默认开启、关闭后重启维持关闭、PageDown、组合输入提交和运行中关闭确认；取消关闭保留查询，确认后停止 PostgreSQL 查询并正常退出。首启向导真窗通过跳过、示例和手动只读连接，完成后可进入 Main 并重启；在打开前取消不写配置。DBX 从正式入口用受控文件面板回执验证预检与只读导入。Backup 组件 54 项和关闭确认 9 项通过。",
       "scope": "Rune 组合输入为应用回放，DBX 使用受控文件面板。Backup 独立窗口、Onboarding 可选 AI、Windows 首启和其他平台整项桌面验收仍开放。"
+    },
+    "macos-dashboard-react-retained-20261208": {
+      "nativeCommit": "f5fceb6ef35aea7ccac94dea945d87b8014bc833",
+      "replaySourceCommit": "b2aeb9238fa2b000594d549d04cabef2e8262475",
+      "nativeBinarySha256": "bc02b63e62ad7783c2a49f24a851ee0f610f4c37ce4df57f9a76ad69850b7ca2",
+      "reactSourceCommit": "2e3c7f9428add2caefc00c1468a966df46de87c7",
+      "environment": "macOS arm64，英语，1×，960×640 和 1440×900。正式 Rune 宿主隔离回放，使用合成数据与本机临时配置；React 为 Edge 实际组件与同形合成结果。",
+      "layout": "暗色历史抽屉右锚定宽 768、列表宽 224，详情 Chart/Table 分区和操作顺序对照 React；Native 从 40pt 的窗口标题栏下开始。关闭图标 28pt，具名；运行行显示本地日期和时间，成功/错误/超时有状态文字和颜色。全屏两宽从标题栏下占满内容，配置栏可折叠再展开。",
+      "verification": "真实只读 SQLite Query 第二语句保存、结果过期恢复、History 空态、成功/真实 SQL 错误和前次成功回读，暗色两宽验证历史图表与表格切换、全屏配置栏折叠/恢复和 Escape 回焦。旧 Workflow 表格全屏独立验证。SQLite、看板、工作流和查询历史在查看与切换期间字节不变；两端截图使用相同值、状态和主题。8 项 Drawer 和 5 项 retained 表格挂载回归通过。",
+      "scope": "关闭 O02 原浅色记录覆盖的默认 retained Query 的暗色复验。O03 覆盖当前常用图表/表格路径，未在暗色重复活跃全屏遭遇终态错误场景。O01 对照了 React 448 宽编辑抽屉和 Native 挂载中的真实字段；Linux-only stock 实际页面及全字段、权限、保存方式仍开放。看板不计拖拽，当前 React 实际入口也无布局拖动、缩放或调序。",
+      "screenSha256": {
+        "react-aligned-history-dark-960x640-ok.png": "5f06ab11a1a57fd5fed7636cbc7ef54b9d3629c64c79d25473e1d23404d64ea1",
+        "react-aligned-history-dark-1440x900-table.png": "687c0b7a20ee7ef630ee6bfff18294c73c3d0765a51f9b442cabbce65f369374",
+        "react-aligned-expanded-dark-960x640-collapsed.png": "7680aeb17ddc3af3d04b769ff246a3d8a48d5513460a9b3f235b91dab665057c",
+        "react-aligned-editor-light-960x640-ok.png": "8c288944557d247e2a2702afa00755a49b3d2b91edacafca97e8d88dc8163efb",
+        "dashboard-query-history-close-dark-960x640.png": "49bfb03fd617a9873e2753822d6dd262fa935b955a420fa232267904352ca58c",
+        "dashboard-history-table-dark-1440x900.png": "66f13adb774d87fea92d3465c0aade66ed27716007a185f27fcb1d4eaedac8f1",
+        "dashboard-expanded-axes-collapsed-dark-960x640.png": "90f1319169ee88d9cd06f276f1bd5d7975f1da0663e06efbf04c7a459b36d1c1"
+      }
+    },
+    "macos-settings-react-scoped-20261208": {
+      "nativeCommit": "f5fceb6ef35aea7ccac94dea945d87b8014bc833",
+      "replaySourceCommit": "b2aeb9238fa2b000594d549d04cabef2e8262475",
+      "nativeBinarySha256": "bc02b63e62ad7783c2a49f24a851ee0f610f4c37ce4df57f9a76ad69850b7ca2",
+      "reactSourceCommit": "2e3c7f9428add2caefc00c1468a966df46de87c7",
+      "environment": "macOS arm64，英语，1×，960×640 和 1440×900。正式 Rune 宿主隔离回放，使用合成数据与本机临时配置；React 为 Edge 实际组件与同形合成结果。",
+      "layout": "Settings → Behavior 工作流清理浅 1440×900、暗 960×640 确认与 React 均居中、宽 512，取消在确认左侧；Native 保留 UTC 和只删 Workflow 的明确提示，文案高度可不同。General 的 React 空语言包卡片为 71.5pt，Native 双宽挂载检验同一信息层级和单行安装入口。",
+      "verification": "合成 Workflow 历史两主题均验证 Escape 不写、确认只删除过期历史、重启后真实历史入口保留新项，设置和 SQL 历史字节不变。另有主题保存失败不切换且不显示文件路径，Safe Mode Return 与持久化，Settings FK 开关走真实 SQLite ER 并跨重启，SSH Agent 单跳配置和暂停的 stdio MCP 配置均覆盖打开、取消、保存、改名及重新加载。合并树 26 项定向原生回归，Dashboard/Settings 260 项 React 回归和 pnpm typecheck 通过。",
+      "scope": "R72 仅验证 Mac Workflow 分支，暗色的联合/SQL 清理仍由 Linux 能力开启。实际 macOS 系统外观切换和完整 Settings UI 没有标通过。SSH 未开启连接或执行探测，只覆盖 Agent 认证单跳。MCP 仅保存默认停用的 stdio 并修改名称，不启动服务，不覆盖 args/env 编辑、连接和工具。FK 不包括 Editor Pro，原生与 React 同时打开的跨进程设置同步未验证。",
+      "screenSha256": {
+        "react-aligned-cleanup-dark-960x640-ok.png": "f2e55e94dd41a641d285247b29f25ae4c0c1121d49ba0b0e06551ad505af4d64",
+        "react-aligned-cleanup-light-1440x900-ok.png": "bdce34552294d75f25ec7eaa187f6c916f09be55760761263246e4fe88e1dd3a",
+        "react-aligned-general-light-960x640-ok.png": "7f2a124e1ae58d17a39879ffe838031fbd39912c38898f7f937f01af77334e2c",
+        "cleanup-review-light.png": "9f334e4f7284a155ada44fdf5070d815bcde252916ca2a89656cb8ab63f83f75",
+        "cleanup-review-dark.png": "eb0b291b8cc386a381563480d702ea50a0b36e54495a77637ffff9540697168c"
+      }
     }
   },
   "tasks": [
@@ -13424,9 +13460,10 @@
         "linux-9f091ff-dashboard-existing-multi-new-light-scoped",
         "linux-4808dd8-dashboard-board-tabs-light-scoped",
         "latest-cloud-combined",
-        "pilot-p2-e109d294-workflow-dashboard-published"
+        "pilot-p2-e109d294-workflow-dashboard-published",
+        "macos-dashboard-react-retained-20261208"
       ],
-      "notes": "",
+      "notes": "现有两端看板按卡片顺序自动排布；React 未提供拖拽、调序或缩放入口，保留账本布局要求待确认。",
       "workstream": {
         "development": "dashboard_light_parity",
         "integrationVerification": "e2e",
@@ -13458,9 +13495,10 @@
         "pilot-p2-e109d294-workflow-dashboard-published",
         "dashboard-basic-db-save-fa073a9",
         "dashboard-legacy-retained-report-edd8241",
-        "dashboard-legacy-title-rename-8cdb588"
+        "dashboard-legacy-title-rename-8cdb588",
+        "macos-dashboard-react-retained-20261208"
       ],
-      "notes": " [开发进度，非验收] 8e19362：已保存 Workflow 结果表限制卡片高度，独立双向滚动并保持表头；未运行对应回归。",
+      "notes": "[开发进度，非验收] 8e19362：已保存 Workflow 结果表限制卡片高度，独立双向滚动并保持表头；未运行对应回归。 默认 retained Query 及 Workflow 表格的部分显示与焦点路径已复验，整项仍开放。",
       "workstream": {
         "development": "dashboard_light_parity",
         "integrationVerification": "e2e",
@@ -13591,9 +13629,10 @@
         "497e2e10-set-general-language-native-960-raw-tape-stop",
         "497e2e10-set-general-language-native-keyboard-960-1440-guarded",
         "5fc019e-set-general-language-react-in-memory-commit-960-1440",
-        "497e2e10-set-general-native-installed-pack-sample-960-1440-guarded"
+        "497e2e10-set-general-native-installed-pack-sample-960-1440-guarded",
+        "macos-settings-react-scoped-20261208"
       ],
-      "notes": "版本行、内置语言切换及重启有定向证据；Linux 已验证语言包区域顺序及已安装语言包元数据只读展示。安装和预览另有各自局部证据，完整同状态布局、移除、失败和重启组合仍待验收。 官方 5f97 复验 General 实际默认入口，只读确认 Language→Packs→Version，没有使用选择器。 General 两尺寸真实 Native 从英语切换简体中文，只写语言并保留合成哨兵，重启生效；与预置简体中文的实际 React 同状态对照，语言下拉几何一致。语言包卡片高 106 对 71.5、操作区不同；更新区和版本位置不同，Native 另显示 Favorites。React 仅观察已选语言，未测试保存；未验收导入语言包、深色或整页对齐。 两尺寸简体中文浅色、未安装语言包：卡片高由 106 降为 95，仍比 React 的 71.5 高 23.5；按钮/下拉实际可达。确认真实应用发出 ZIP 文件选择请求并以取消结果结束，不启动平台文件选择器、不选择 ZIP、不安装、不写设置；Updates/Favorites 和整页仍未验收。",
+      "notes": "版本行、内置语言切换及重启有定向证据；Linux 已验证语言包区域顺序及已安装语言包元数据只读展示。安装和预览另有各自局部证据，完整同状态布局、移除、失败和重启组合仍待验收。 官方 5f97 复验 General 实际默认入口，只读确认 Language→Packs→Version，没有使用选择器。 General 两尺寸真实 Native 从英语切换简体中文，只写语言并保留合成哨兵，重启生效；与预置简体中文的实际 React 同状态对照，语言下拉几何一致。语言包卡片高 106 对 71.5、操作区不同；更新区和版本位置不同，Native 另显示 Favorites。React 仅观察已选语言，未测试保存；未验收导入语言包、深色或整页对齐。 两尺寸简体中文浅色、未安装语言包：卡片高由 106 降为 95，仍比 React 的 71.5 高 23.5；按钮/下拉实际可达。确认真实应用发出 ZIP 文件选择请求并以取消结果结束，不启动平台文件选择器、不选择 ZIP、不安装、不写设置；Updates/Favorites 和整页仍未验收。 空语言包卡片已完成同态对照，安装系统选择器、版本/更新路径仍按原账本范围。",
       "workstream": {
         "development": "settings_wrap_wiring",
         "latest": "语言包读取库已发布；已安装包列表开发中，选择/安装/移除未接到真实 Rune UI。",
@@ -13623,9 +13662,10 @@
         "wave3",
         "wave4",
         "pilot-p3-1d080656-settings-keyboard-schema-diff-published",
-        "set-appearance-linux-c5d2a696-keyboard-system-scoped-complete"
+        "set-appearance-linux-c5d2a696-keyboard-system-scoped-complete",
+        "macos-settings-react-scoped-20261208"
       ],
-      "notes": "下拉按触发区左边和宽度定位，1440/窄窗有证据；帮助内容与 React 不完全等同，行高/布局及主题包/System 仍核验。 [开发进度，非验收] 6a59b81：当前 Appearance 选择器归属修复已发布。 用户报告 macOS 上「跟随系统」不生效。该报告尚未由独立 macOS 验收复现；已有 Linux 与固定 React 的定向结果不代表 macOS 通过。",
+      "notes": "下拉按触发区左边和宽度定位，1440/窄窗有证据；帮助内容与 React 不完全等同，行高/布局及主题包/System 仍核验。 [开发进度，非验收] 6a59b81：当前 Appearance 选择器归属修复已发布。 用户报告 macOS 上「跟随系统」不生效。该报告尚未由独立 macOS 验收复现；已有 Linux 与固定 React 的定向结果不代表 macOS 通过。 macOS 显式 AppKit 外观覆盖及 System 清除已接线，仍缺真实 OS 外观切换和整页验收。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
@@ -13700,9 +13740,10 @@
         "linux-40f33b1-stock-editor-keymap-reset-actual-assertion-fail",
         "linux-a85083c-stock-editor-keymap-reset-4-replays-actual-pass",
         "linux-5f97-settings-editor-shortcut-reset-owned-defaults-restart",
-        "0c6188b0-query-wrap-editor-setting-durable-off-mounted-opt-in"
+        "0c6188b0-query-wrap-editor-setting-durable-off-mounted-opt-in",
+        "macos-settings-react-scoped-20261208"
       ],
-      "notes": "当前：公开 Settings → Editor 已挂载部分真实控件；FK Prediction 现有设置模型尚无公开 Native Editor 开关与持久接线。软换行见 QUERY.wrap，不代表 Editor 全页通过。 【历史证据／旧阶段说明】软换行已有隔离验证，未能给正式版全页验收。 官方 5f97 已复验键位 Reset 定向路径：只重置现有支持的自定义配置、恢复默认标签并重启保持；未知 override 不显示 Reset、不改字节。未执行快捷键或 SQL，不代表 Editor 全页。 [开发进度，非验收] 5d3dd79：Execute/New Query 选择器的 Enter 已发布，单独的重启回归源码 633a587 尚未运行。",
+      "notes": "早期核对时，公开 Settings → Editor 尚无 FK Prediction 开关及持久接线。软换行见 QUERY.wrap，不代表 Editor 全页通过。 【历史证据／旧阶段说明】软换行已有隔离验证，未能给正式版全页验收。 官方 5f97 已复验键位 Reset 定向路径：只重置现有支持的自定义配置、恢复默认标签并重启保持；未知 override 不显示 Reset、不改字节。未执行快捷键或 SQL，不代表 Editor 全页。 [开发进度，非验收] 5d3dd79：Execute/New Query 选择器的 Enter 已发布，单独的重启回归源码 633a587 尚未运行。 设置偏好已驱动 Native SQLite ER 外键预测并验证重启；完整 Editor 与 Pro 路径仍开放。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
@@ -13733,9 +13774,10 @@
       "dark": "after_light",
       "evidence": [
         "wave3",
-        "linux-5c44140-settings-behavior-focused-workflow-cleanup-return-cancel"
+        "linux-5c44140-settings-behavior-focused-workflow-cleanup-return-cancel",
+        "macos-settings-react-scoped-20261208"
       ],
-      "notes": "数值键盘/保留确认已真实测试，只覆盖特定交互。",
+      "notes": "数值键盘/保留确认已真实测试，只覆盖特定交互。 Safe Mode 获焦 Return 已验证，工作流清理确认框宽与 React 一致。",
       "workstream": {
         "claim": {
           "owner": "settings-linux-verification",
@@ -13864,10 +13906,12 @@
         "windows/settings/McpClientSection.tsx"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "partial",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "",
+      "evidence": [
+        "macos-settings-react-scoped-20261208"
+      ],
+      "notes": "已有安全的 stdio 默认停用新建、改名和原地刷新，尚缺完整编辑、连接和工具路径。",
       "workStatus": "处理中",
       "workstream": {
         "development": "settings_wrap_wiring",
@@ -13895,9 +13939,10 @@
       "light": "partial",
       "dark": "after_light",
       "evidence": [
-        "wave3"
+        "wave3",
+        "macos-settings-react-scoped-20261208"
       ],
-      "notes": "1440 双列/767 单列和 Cancel 不写有证据，整页和真实依赖动作另验。 补充 de218dd 的 Cloud Linux Native 浅色定向实测：真实侧栏物理点击检查引用，960/1440 一共 5/5；查到引用和未查到分别显示独立结果，缺锁、损坏输入或写锁忙三种情况均显示无法核实。Rust 定向 4/4（含重复 JSON 字段拒绝）。仅报告检查当时 Native 已保存的连接范围，不授予删除权限，不显示连接标识或凭据；无数据库连接或外网、不测试或移除隧道、文件内容与元信息不变。带依赖保护的真实移除、隧道测试及其他流程仍未完成，未验收整项。证据 SHA-256 e02c5a8fdf4b0d76c6a88154fc98d689c283a2747b20b080083b7c49df3a6643。",
+      "notes": "1440 双列/767 单列和 Cancel 不写有证据，整页和真实依赖动作另验。 补充 de218dd 的 Cloud Linux Native 浅色定向实测：真实侧栏物理点击检查引用，960/1440 一共 5/5；查到引用和未查到分别显示独立结果，缺锁、损坏输入或写锁忙三种情况均显示无法核实。Rust 定向 4/4（含重复 JSON 字段拒绝）。仅报告检查当时 Native 已保存的连接范围，不授予删除权限，不显示连接标识或凭据；无数据库连接或外网、不测试或移除隧道、文件内容与元信息不变。带依赖保护的真实移除、隧道测试及其他流程仍未完成，未验收整项。证据 SHA-256 e02c5a8fdf4b0d76c6a88154fc98d689c283a2747b20b080083b7c49df3a6643。 单跳 SSH Agent 隧道已实现离线新建/编辑/重启，删除、探测和其他认证仍开放。",
       "workStatus": "处理中",
       "workstream": {
         "claim": {
@@ -15562,10 +15607,12 @@
         "selector widget-editor-drawer"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "partial",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted, same drawer add/edit"
+      "evidence": [
+        "macos-dashboard-react-retained-20261208"
+      ],
+      "notes": "Mounted, same drawer add/edit Linux stock 真实入口与全部字段尚待验收；挂载测试已验证取消、回收、列选择和精确保存。"
     },
     {
       "id": "O02",
@@ -15583,11 +15630,13 @@
       ],
       "scope": "required",
       "light": "passed",
-      "dark": "after_light",
+      "dark": "passed",
       "evidence": [
-        "linux-dashboard-retained-query-history-light-c41afd2"
+        "linux-dashboard-retained-query-history-light-c41afd2",
+        "macos-dashboard-react-retained-20261208"
       ],
-      "notes": "Mounted, dashboard/widget scopes once"
+      "notes": "Mounted, dashboard/widget scopes once 暗色同态复验关闭既有默认 retained Query 历史范围。",
+      "workStatus": "已完成"
     },
     {
       "id": "O03",
@@ -15605,11 +15654,12 @@
       ],
       "scope": "required",
       "light": "passed",
-      "dark": "after_light",
+      "dark": "partial",
       "evidence": [
-        "linux-dashboard-fullscreen-light-77e72cb"
+        "linux-dashboard-fullscreen-light-77e72cb",
+        "macos-dashboard-react-retained-20261208"
       ],
-      "notes": "Independent full-view overlay implementation"
+      "notes": "Independent full-view overlay implementation 暗色双宽图表全屏和恢复焦点已验证，匹配终态错误的完整暗色复验仍开放。"
     },
     {
       "id": "O04",
@@ -15684,10 +15734,12 @@
         "windows/settings/TunnelEditDialog.tsx:223"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "partial",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted, add/edit once"
+      "evidence": [
+        "macos-settings-react-scoped-20261208"
+      ],
+      "notes": "Mounted, add/edit once Agent 单跳已通过正式设置页挂载持久化；其他认证、跳板与完整 React 对照仍开放。"
     },
     {
       "id": "R62",
@@ -15969,16 +16021,17 @@
       ],
       "scope": "required",
       "light": "passed",
-      "dark": "after_light",
+      "dark": "partial",
       "evidence": [
         "linux-bfe588-r72-workflow-only-retention-and-clear-scoped",
         "linux-d180-r72-query-only-finite-confirm-cancel-reopen-zero",
         "linux-d180-r72-query-stale-same-id-confirm-refused",
         "linux-ac26-r72-combined-finite-confirm-cancel-reopen-zero",
         "linux-ac26-r72-combined-workflow-busy-query-only-partial-result",
-        "r72-linux-light-cleanup-confirmation-accepted"
+        "r72-linux-light-cleanup-confirmation-accepted",
+        "macos-settings-react-scoped-20261208"
       ],
-      "notes": "当前：浅色验收已通过并发布（2483bba；焦点修复 2e4b589）：实际两尺寸确认、取消／Escape、回焦与提出全新审阅；用户指定默认两项均不勾选，保留该差异。深色未在本轮验收。 【历史证据／旧阶段说明】Mounted; valid fixture, cancel visual before deletion；已发布 bfe588 Linux 已定向验证仅 Workflow 清理：UTC 警告、Cancel/Escape/无 scope/非法草稿无写，确认 7/30/90/12 天和 Clear 后只变合成运行历史、正常重开。Query/联合、窄窗、焦点/权限以及 React 同态仍未验收。 已发布 d180同一冻结 ELF 的独立 Query-only 7 天路径通过：显示 UTC/1，取消和 Escape 不写，仅确认删除旧行，新进程复核 0；Workflow 历史/定义和旁字段未改。不是联合清理或整项验收。 同一 d180 再获独立同 ID 陈旧拒绝：真实审阅后合成 peer 在锁下改单行，确认拒绝且保留整个新文件和未注册 DB；首次观察器在 exec 前的误报保留，不是产品 RED。 官方 ac26 Linux stock 的联合清理正向与 Workflow Busy 部分结果 2/2（五＋两个实际切点）。只验证局部真实功能；Native 联合有限保留区间 7–365 天，React 的 1–6 天差异仍未对齐，不标整项或 React/视觉通过。"
+      "notes": "当前：浅色验收已通过并发布（2483bba；焦点修复 2e4b589）：实际两尺寸确认、取消／Escape、回焦与提出全新审阅；用户指定默认两项均不勾选，保留该差异。当时未验收深色。 【历史证据／旧阶段说明】Mounted; valid fixture, cancel visual before deletion；已发布 bfe588 Linux 已定向验证仅 Workflow 清理：UTC 警告、Cancel/Escape/无 scope/非法草稿无写，确认 7/30/90/12 天和 Clear 后只变合成运行历史、正常重开。Query/联合、窄窗、焦点/权限以及 React 同态仍未验收。 已发布 d180同一冻结 ELF 的独立 Query-only 7 天路径通过：显示 UTC/1，取消和 Escape 不写，仅确认删除旧行，新进程复核 0；Workflow 历史/定义和旁字段未改。不是联合清理或整项验收。 同一 d180 再获独立同 ID 陈旧拒绝：真实审阅后合成 peer 在锁下改单行，确认拒绝且保留整个新文件和未注册 DB；首次观察器在 exec 前的误报保留，不是产品 RED。 官方 ac26 Linux stock 的联合清理正向与 Workflow Busy 部分结果 2/2（五＋两个实际切点）。只验证局部真实功能；Native 联合有限保留区间 7–365 天，React 的 1–6 天差异仍未对齐，不标整项或 React/视觉通过。 暗色工作流路径已同态验收，Linux SQL/联合清理暗色仍开放。"
     },
     {
       "id": "R73",
