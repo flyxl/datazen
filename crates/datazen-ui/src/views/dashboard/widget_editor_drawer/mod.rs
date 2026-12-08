@@ -206,7 +206,8 @@ const SAVE_KEY: &str = "widget-editor-save";
 /// closure instead of one per control.
 pub type DrawerStateFn<S> = Rc<dyn Fn(&mut S) -> &mut WidgetEditorDrawerState>;
 type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
-type SaveFn<S> = Rc<dyn Fn(&mut S, WidgetSaveVm) + 'static>;
+type CloseFn<S> = Rc<dyn Fn(&mut S, &mut rune::Tx) + 'static>;
+type SaveFn<S> = Rc<dyn Fn(&mut S, WidgetSaveVm, &mut rune::Tx) + 'static>;
 
 /// Builder for the drawer, generic over the app state `S` that owns the
 /// state slice (the ported-dialog pattern of T018/T112/T175).
@@ -221,12 +222,17 @@ pub struct WidgetEditorDrawer<'a, S: 'static> {
     /// The SQL editor seam's host-built surface (the T069
     /// axis-configurator convention).
     sql_editor: Option<El>,
+    database_field: Option<El>,
     stock_axes: Option<(&'a [String], El)>,
     stock_save_ready: bool,
+    show_view_mode: bool,
     state_fn: Option<DrawerStateFn<S>>,
-    on_close: Option<ActionFn<S>>,
+    on_close: Option<CloseFn<S>>,
     on_open_workflow_editor: Option<ActionFn<S>>,
     on_save: Option<SaveFn<S>>,
+    edit_modal: bool,
+    save_error: Option<&'static str>,
+    monitor_dirty: bool,
     on_monitor_authorize: Option<ActionFn<S>>,
     on_monitor_revoke: Option<ActionFn<S>>,
 }
@@ -247,6 +253,19 @@ pub(super) fn drawer_panel(k: &Kit, header: El, body: El, footer: El) -> El {
     k.elevate(aside, &k.elevation.overlay)
 }
 
+pub(super) fn drawer_header(k: &Kit, title: &str, close: El) -> El {
+    row().key(format!("{ROOT_KEY}-header")).w_full().min_h(53.0).shrink().items_center().justify_between()
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base).px(HEADER_PX).py(HEADER_PY)
+        .child(text(title).key(format!("{ROOT_KEY}-title")).font(TextStyle::new(14.0, 600.0))
+            .color(k.c.text_base)).child(close)
+}
+
+pub(super) fn drawer_footer(k: &Kit, cancel: El, save: El) -> El {
+    row().key(format!("{ROOT_KEY}-footer")).w_full().min_h(57.0).shrink().items_center().justify_end().gap(FOOTER_GAP)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).px(HEADER_PX).py(HEADER_PY)
+        .child(cancel).child(save)
+}
+
 impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     pub fn new(
         state: &'a WidgetEditorDrawerState,
@@ -258,20 +277,39 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             user_workflows,
             now_ms,
             sql_editor: None,
+            database_field: None,
             stock_axes: None,
             stock_save_ready: true,
+            show_view_mode: true,
             state_fn: None,
             on_close: None,
             on_open_workflow_editor: None,
             on_save: None,
+            edit_modal: false,
+            save_error: None,
+            monitor_dirty: false,
             on_monitor_authorize: None,
             on_monitor_revoke: None,
         }
     }
 
-    pub(super) fn stock_axes(mut self, columns: &'a [String], preview: El, save_ready: bool) -> Self {
+    pub(super) fn stock_axes(mut self, columns: &'a [String], preview: El) -> Self {
         self.stock_axes = Some((columns, preview));
-        self.stock_save_ready = save_ready;
+        self
+    }
+
+    pub(super) fn stock_save_ready(mut self, ready: bool) -> Self {
+        self.stock_save_ready = ready;
+        self
+    }
+
+    pub(super) fn show_view_mode(mut self, show: bool) -> Self {
+        self.show_view_mode = show;
+        self
+    }
+
+    pub(super) fn database_field(mut self, field: El) -> Self {
+        self.database_field = Some(field);
         self
     }
 
@@ -291,7 +329,11 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// React `onClose` (the header button and the footer cancel; React's
     /// scrim has no handler).
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_close(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_close_tx(move |state, _| f(state))
+    }
+
+    pub(super) fn on_close_tx(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
         self.on_close = Some(Rc::new(f));
         self
     }
@@ -304,8 +346,23 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// React `onSave` — fires only with a valid payload (a blocked save
     /// carries no action, React's early `return`).
-    pub fn on_save(mut self, f: impl Fn(&mut S, WidgetSaveVm) + 'static) -> Self {
+    pub fn on_save(self, f: impl Fn(&mut S, WidgetSaveVm) + 'static) -> Self {
+        self.on_save_tx(move |state, payload, _| f(state, payload))
+    }
+
+    pub(super) fn on_save_tx(mut self, f: impl Fn(&mut S, WidgetSaveVm, &mut rune::Tx) + 'static) -> Self {
         self.on_save = Some(Rc::new(f));
+        self
+    }
+
+    pub(super) fn edit_modal(mut self, error: Option<&'static str>) -> Self {
+        self.edit_modal = true;
+        self.save_error = error;
+        self
+    }
+
+    pub(super) fn monitor_dirty(mut self, dirty: bool) -> Self {
+        self.monitor_dirty = dirty;
         self
     }
 
@@ -340,7 +397,15 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// React's `<aside>`: `relative flex h-full w-full max-w-md flex-col
     /// border-l border-edge bg-surface shadow-xl`.
     fn aside(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-        drawer_panel(k, self.header(k), self.body(k, dark, layer), self.footer(k))
+        let panel = drawer_panel(k, self.header(k), self.body(k, dark, layer), self.footer(k));
+        match (&self.on_close, self.edit_modal) {
+            (Some(close), true) => {
+                let close = Rc::clone(close);
+                panel.key("dashboard-widget-title-panel").role("dialog").label(t("dashboard.editWidget"))
+                    .modal_tx(false, move |state: &mut S, tx| close(state, tx))
+            }
+            _ => panel,
+        }
     }
 
     /// The header strip: `flex shrink-0 items-center justify-between
@@ -353,44 +418,29 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             .label(t("common.close"));
         if let Some(on_close) = self.on_close.as_ref() {
             let on_close = Rc::clone(on_close);
-            close = close.on_press(move |s: &mut S| on_close(s));
+            close = close.on_press_tx(move |s: &mut S, tx| on_close(s, tx));
         }
-        let close = close.build(k).key(format!("{ROOT_KEY}-close"));
+        let close = close.build(k).key(if self.edit_modal {
+            "dashboard-widget-title-close".to_owned()
+        } else {
+            format!("{ROOT_KEY}-close")
+        });
 
-        row()
-            .key(format!("{ROOT_KEY}-header"))
-            .w_full()
-            .items_center()
-            .justify_between()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base) // border-b
-            .px(HEADER_PX)
-            .py(HEADER_PY)
-            .child(
-                text(if self.state.is_new {
-                    t("dashboard.newWidget")
-                } else {
-                    t("dashboard.editWidget")
-                })
-                .key(format!("{ROOT_KEY}-title"))
-                .font(TextStyle::new(14.0, 600.0)) // text-sm font-semibold
-                .color(k.c.text_base), // text-fg
+        let header = drawer_header(k, t(if self.state.is_new { "dashboard.newWidget" } else { "dashboard.editWidget" }), close);
+        if let Some(error) = self.save_error {
+            col().w_full().shrink().child(header).child(
+                text(t(error)).key("dashboard-widget-edit-error").color(k.c.danger.fg)
+                    .role("alert").wrap().px(16.0).py(8.0),
             )
-            .child(close)
+        } else {
+            header
+        }
     }
 
     /// The footer strip: `flex shrink-0 justify-end gap-2 border-t
     /// border-edge px-4 py-3` with the cancel and save buttons.
     fn footer(&self, k: &Kit) -> El {
-        row()
-            .key(format!("{ROOT_KEY}-footer"))
-            .w_full()
-            .justify_end()
-            .gap(FOOTER_GAP)
-            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) // border-t
-            .px(HEADER_PX)
-            .py(HEADER_PY)
-            .child(self.cancel_button(k))
-            .child(self.save_button(k))
+        drawer_footer(k, self.cancel_button(k), self.save_button(k))
     }
 
     /// The footer cancel: `variant="ghost" className="h-8 px-3 text-xs"`.
@@ -400,9 +450,16 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             .control_size(ControlSize::Large); // React h-8 (the area mapping)
         if let Some(on_close) = self.on_close.as_ref() {
             let on_close = Rc::clone(on_close);
-            cancel = cancel.on_press(move |s: &mut S| on_close(s));
+            cancel = cancel.on_press_tx(move |s: &mut S, tx| on_close(s, tx));
         }
-        cancel.build(k).key("widget-editor-cancel")
+        let key = if self.edit_modal { "dashboard-widget-title-cancel" } else { "widget-editor-cancel" };
+        let cancel = cancel.build(k).h(32.0).key(key);
+        if let (true, Some(close)) = (self.edit_modal, &self.on_close) {
+            let close = Rc::clone(close);
+            crate::ui::dialog::focused_enter(cancel, key.into(), move |s: &mut S, tx| close(s, tx))
+        } else {
+            cancel
+        }
     }
 
     /// The footer save: `className="h-8 px-3 text-xs"` (React's default
@@ -414,11 +471,18 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         let mut save = Button::new(t("common.save"))
             .variant(ButtonVariant::Contrast) // React primary (the T018 mapping)
             .control_size(ControlSize::Large); // React h-8 px-3 text-xs
-        if !self.stock_save_ready { return save.disabled(true).build(k).key(SAVE_KEY); }
+        let key = if self.edit_modal { "dashboard-widget-title-save" } else { SAVE_KEY };
+        if !self.stock_save_ready {
+            return save.disabled(true).build(k).h(32.0).key(key);
+        }
         if let (Some(on_save), Some(payload)) = (&self.on_save, self.state.save_payload()) {
             let on_save = Rc::clone(on_save);
-            save = save.on_press(move |s: &mut S| on_save(s, payload.clone()));
+            let submit = move |s: &mut S, tx: &mut rune::Tx| on_save(s, payload.clone(), tx);
+            save = save.on_press_tx(submit.clone());
+            if self.edit_modal {
+                return crate::ui::dialog::focused_enter(save.build(k).h(32.0).key(key), key.into(), submit);
+            }
         }
-        save.build(k).key(SAVE_KEY)
+        save.build(k).h(32.0).key(key)
     }
 }

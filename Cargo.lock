@@ -2632,6 +2632,7 @@ dependencies = [
  "keyring",
  "libc",
  "rand 0.8.7",
+ "reqwest",
  "resvg",
  "rmcp",
  "rune",

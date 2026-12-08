@@ -19,6 +19,7 @@ pub mod run_history_drawer;
 // config — title, source, refresh, the T146 monitor card, view mode, chart
 // axes, the alert rule — with the save guards and the dirty comparison).
 pub mod widget_editor_drawer;
+mod report_database_field;
 pub(crate) mod native_stock_create;
 pub(crate) mod native_basic_sql_draft;
 
@@ -28,7 +29,7 @@ pub(super) mod native_delete;
 pub(crate) mod native_attach;
 pub(crate) mod query_result_chart;
 mod query_refresh;
-mod native_query_history;
+pub(super) mod native_query_history;
 pub(super) mod native_widget_edit;
 mod native_workflow_widget;
 mod native_projection_series;

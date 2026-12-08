@@ -1,6 +1,6 @@
-//! Explicit title-only edit for one exact, supported Native retained tile.
+//! Guarded edits for one exact saved report.
 use datazen_ui_api::{
-    native_dashboard_widget_edit::{validate_title, Error, LeaseId, Outcome, PendingTarget, Source, Target},
+    native_dashboard_widget_edit::{validate_title, EditorDetails, Error, LeaseId, Outcome, PendingTarget, Source, Target},
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
 use rune::{col, el, row, text, Color, El, Key, Mods, TextEdit, Tx};
@@ -33,7 +33,10 @@ struct Draft {
     title: TextEdit,
     ring: bool,
     invalid: bool,
+    failure: Option<&'static str>,
+    details: Option<EditorDetails>,
     presentation: Option<PresentationDraft>,
+    settings: Option<report_settings::Settings>,
 }
 
 use datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay as Display;
@@ -43,15 +46,19 @@ struct PresentationDraft {
     config: datazen_ui_api::ChartConfig,
     display: Display,
     generation: u64,
-    select_open: std::collections::HashMap<String, bool>,
-    spent: bool,
-    reload_denied: bool,
-    view_open: bool,
+    y_axes: TextEdit,
+    open: Option<edit_drawer::SelectField>,
+}
+
+impl Draft {
+    fn can_save(&self) -> bool {
+        self.title.preedit().is_none() && valid_title(&self.title.text) && !self.invalid
+            && self.presentation.as_ref().is_none_or(|p| p.y_axes.preedit().is_none() && p.can_save())
+    }
 }
 
 impl PresentationDraft {
     fn can_save(&self) -> bool {
-        if self.spent { return false; }
         if self.config == self.chart.config { return true; }
         let available = super::query_result_chart::fields(&self.chart);
         let mut ys = std::collections::HashSet::new();
@@ -61,6 +68,11 @@ impl PresentationDraft {
             && !available.is_empty()
     }
 }
+
+#[path = "native_widget_edit_drawer.rs"]
+mod edit_drawer;
+#[path = "native_report_settings.rs"]
+mod report_settings;
 
 impl WidgetEdit {
     pub(super) fn is_open(&self) -> bool { self.draft.is_some() || self.creation.is_some() || self.pending.is_some() }
@@ -77,7 +89,7 @@ fn valid_title(raw: &str) -> bool {
 fn matches_target(widget: &NativeDashboardWidgetIdentity, target: &Target) -> bool {
     widget.id == target.widget_id && widget.workflow_id == target.workflow_id
         && match &target.source {
-            Source::LegacyReport => matches!(widget.source, NativeDashboardWidgetSource::LegacyDefaultChart { .. }) && widget.captured_run_id.is_none(),
+            Source::LegacyReport | Source::SavedSqlReport => matches!(widget.source, NativeDashboardWidgetSource::LegacyDefaultChart { .. }) && widget.captured_run_id.is_none(),
             Source::Projection { .. } => widget.source == NativeDashboardWidgetSource::SavedWorkflowTable
                 && widget.captured_run_id.is_none(),
             Source::QueryChart { .. } => widget.source == NativeDashboardWidgetSource::RetainedQueryChart,
@@ -87,10 +99,10 @@ fn matches_target(widget: &NativeDashboardWidgetIdentity, target: &Target) -> bo
 }
 
 impl AppState {
-    pub(crate) fn retained_query_title_draft_open(&self) -> bool {
+    pub(crate) fn dashboard_widget_editor_active(&self) -> bool {
         self.active == Section::Dashboards
-            && self.native_dashboard_selection.widget_edit.draft.as_ref()
-                .is_some_and(|draft| matches!(&draft.target.source, Source::QueryChart { .. }))
+            && (self.native_dashboard_selection.widget_edit.draft.is_some()
+                || self.dashboard_sql_add.is_some())
     }
 
     fn report_board_is_current(&self, board: &str) -> bool {
@@ -125,6 +137,7 @@ impl AppState {
         }
         match &draft.target.source {
             Source::LegacyReport => self.desktop.supports_native_legacy_dashboard_report(),
+            Source::SavedSqlReport => self.desktop.supports_native_dashboard_sql_add(),
             Source::Projection { ticket } => self.desktop.native_dashboard_workflow_widget_scope(
                 &datazen_ui_api::native_dashboard_workflow_widget::Target { board:draft.target.board_id.clone(),
                     widget:draft.target.widget_id.clone(),workflow:draft.target.workflow_id.clone() }) == Some(*ticket),
@@ -197,8 +210,14 @@ impl AppState {
                 self.desktop.read_native_dashboard_query_chart(&target.board_id, &target.widget_id, &target.workflow_id).ok()
             }).flatten().filter(|chart| chart.config_revision.as_ref() == Some(expected))
                 .map(|chart| PresentationDraft { config: chart.config.clone(), display: chart.preferred_display,
-                    chart, generation: 0, select_open: Default::default(), spent: false, reload_denied: false, view_open: false })
+                    y_axes: TextEdit::new(chart.config.y_axes.join(", ")),
+                    chart, generation: 0, open: None })
         } else { None };
+        let details = self.desktop.read_native_dashboard_editor_details(target);
+        let settings = details.as_ref().and_then(|details| {
+            matches!(target.source, Source::SavedSqlReport | Source::QueryChart { .. } | Source::WorkflowTable { .. })
+                .then(|| report_settings::Settings::open(self, target, &prepared.title, details, presentation.as_ref()))
+        });
         self.native_dashboard_selection.widget_edit = WidgetEdit {
             serial,
             feedback: None,
@@ -207,7 +226,7 @@ impl AppState {
             draft: Some(Draft {
                 target: target.clone(), lease: prepared.lease_id,
                 original_title: prepared.title.clone(), title: TextEdit::new(prepared.title),
-                ring: tx.by_keys() || tx.focus_visible(), invalid: false, presentation,
+                ring: tx.by_keys() || tx.focus_visible(), invalid: false, failure: None, details, presentation, settings,
             }),
         };
         tx.focus(INPUT, tx.by_keys());
@@ -225,105 +244,113 @@ impl AppState {
         if self.widget_edit_is_current(&draft) { self.return_title_focus(&draft, tx); }
     }
 
-    fn reload_presentation(&mut self, serial: u64) {
-        let edit = &self.native_dashboard_selection.widget_edit;
+    fn save_widget_title_edit(&mut self, serial: u64, tx: &mut Tx) {
+        let edit = &mut self.native_dashboard_selection.widget_edit;
         if edit.serial != serial { return; }
-        let Some(draft) = edit.draft.as_ref() else { return; };
-        if !draft.presentation.as_ref().is_some_and(|p| p.spent) { return; }
-        let target = draft.target.clone();
-        let title = draft.original_title.clone();
-        let next = self.widget_edit_is_current(draft).then(||
-            self.desktop.prepare_native_dashboard_widget_title(target)).and_then(Result::ok);
-        let next = match next {
-            Some(next) if next.title == title => next,
-            other => {
-                if let Some(next) = other { self.desktop.release_native_dashboard_widget_title(next.lease_id); }
-                if let Some(p) = self.native_dashboard_selection.widget_edit.draft.as_mut()
-                    .and_then(|d| d.presentation.as_mut()) { p.reload_denied = true; }
-                return;
+        let Some(mut draft) = edit.draft.take() else { return; };
+        if draft.settings.as_ref().is_some_and(|settings| settings.request(draft.lease.clone(), draft.presentation.is_some()).is_none())
+            || (draft.settings.is_none() && !draft.can_save()) {
+            edit.draft = Some(draft);
+            return;
+        }
+        if !self.widget_edit_is_current(&draft) {
+            self.keep_failed_edit(draft, "dashboard.nativeWidgetTitleStale", tx);
+            return;
+        }
+        if draft.failure.is_some() {
+            self.desktop.release_native_dashboard_widget_title(draft.lease.clone());
+            match self.desktop.prepare_native_dashboard_widget_title(draft.target.clone()) {
+                Ok(prepared) if prepared.title == draft.original_title => draft.lease = prepared.lease_id,
+                Ok(prepared) => {
+                    self.desktop.release_native_dashboard_widget_title(prepared.lease_id);
+                    self.keep_failed_edit(draft, "dashboard.nativeWidgetTitleStale", tx);
+                    return;
+                }
+                Err(error) => {
+                    self.keep_failed_edit(draft, error_key(error), tx);
+                    return;
+                }
+            }
+        }
+
+        if let Some(request) = draft.settings.as_ref().and_then(|settings| settings.request(draft.lease.clone(), draft.presentation.is_some())) {
+            let retained = draft.presentation.is_some();
+            let execution_changed = request.sql != request.original_sql ||
+                draft.settings.as_ref().is_some_and(report_settings::Settings::execution_settings_changed);
+            match self.desktop.commit_native_dashboard_report_edit(request) {
+                Ok(saved) => {
+                    self.return_title_focus(&draft, tx);
+                    if saved.enabled && (!retained || execution_changed) {
+                        self.refresh_edited_report(&draft.target, saved.workflow_id);
+                    }
+                }
+                Err(Error::Refused) => self.keep_failed_edit(draft, "dashboard.widgetEditSaveFailed", tx),
+                Err(Error::Unavailable | Error::PersistFailed) => self.keep_failed_edit(draft, "dashboard.widgetEditSaveFailed", tx),
+                Err(error) => self.keep_failed_edit(draft, error_key(error), tx),
+            }
+            return;
+        }
+        let title = draft.title.text.trim();
+        let failure = if let Some(p) = &draft.presentation {
+            use datazen_ui_api::NativeDashboardQueryChartConfigOutcome as Saved;
+            use datazen_ui_api::NativeDashboardQueryChartConfigUpdateError as SaveError;
+            match self.desktop.commit_retained_dashboard_presentation(draft.lease.clone(), title, &p.config, p.display) {
+                Ok(Saved::Updated { revision } | Saved::Unchanged { revision }) => {
+                    let verified = self.current_widget_title(&draft.target).as_deref() == Some(title)
+                        && self.desktop.read_native_dashboard_query_chart(&draft.target.board_id,
+                            &draft.target.widget_id, &draft.target.workflow_id).is_ok_and(|chart|
+                            chart.config_revision.as_ref() == Some(&revision)
+                                && chart.config == p.config && chart.preferred_display == p.display);
+                    (!verified).then_some("dashboard.nativeWidgetTitleUnverified")
+                }
+                Err(SaveError::Stale) => Some("dashboard.nativeWidgetTitleStale"),
+                Err(SaveError::InvalidConfig) => Some("dashboard.displayInvalidAxes"),
+                Err(_) => Some("dashboard.widgetEditSaveFailed"),
+            }
+        } else {
+            match self.desktop.commit_native_dashboard_widget_title(draft.lease.clone(), title) {
+                Ok(Outcome::Updated | Outcome::Unchanged) =>
+                    (self.current_widget_title(&draft.target).as_deref() != Some(title))
+                        .then_some("dashboard.nativeWidgetTitleUnverified"),
+                Err(Error::InvalidTitle) => {
+                    draft.invalid = true;
+                    self.native_dashboard_selection.widget_edit.draft = Some(draft);
+                    return;
+                }
+                Err(Error::Unavailable | Error::PersistFailed) => Some("dashboard.widgetEditSaveFailed"),
+                Err(error) => Some(error_key(error)),
             }
         };
-        let Some(draft) = self.native_dashboard_selection.widget_edit.draft.as_mut() else {return;};
-        draft.lease = next.lease_id;
-        if let Some(p) = draft.presentation.as_mut() {
-            p.spent = false;
-            p.reload_denied = false;
-            p.generation = p.generation.saturating_add(1);
+        if let Some(failure) = failure {
+            self.keep_failed_edit(draft, failure, tx);
+        } else {
+            self.return_title_focus(&draft, tx);
         }
     }
 
-    fn save_widget_title_edit(&mut self, serial: u64, tx: &mut Tx) {
-        let edit = &self.native_dashboard_selection.widget_edit;
-        if edit.serial != serial { return; }
-        let Some(draft) = edit.draft.as_ref() else { return; };
-        if draft.invalid || draft.title.preedit().is_some() || !valid_title(&draft.title.text) { return; }
-        if let Some(p) = &draft.presentation {
-            if !p.can_save() { return; }
-            if !self.widget_edit_is_current(draft) {
-                if let Some(p) = self.native_dashboard_selection.widget_edit.draft.as_mut().and_then(|d|d.presentation.as_mut()) {
-                    p.spent = true;
-                    p.select_open.clear();
-                }
-                return;
-            }
-            let mut draft = self.native_dashboard_selection.widget_edit.draft.take().expect("checked draft");
-            let p = draft.presentation.as_mut().expect("checked presentation");
-            let result = self.desktop.commit_retained_dashboard_presentation(
-                draft.lease.clone(), draft.title.text.trim(), &p.config, p.display);
-            use datazen_ui_api::NativeDashboardQueryChartConfigOutcome as Saved;
-            let verified = result.is_ok_and(|saved| {
-                let (Saved::Updated { revision } | Saved::Unchanged { revision }) = saved;
-                self.current_widget_title(&draft.target).as_deref() == Some(draft.title.text.trim())
-                    && self.desktop.read_native_dashboard_query_chart(&draft.target.board_id,
-                        &draft.target.widget_id, &draft.target.workflow_id).is_ok_and(|chart|
-                        chart.config_revision.as_ref() == Some(&revision)
-                            && chart.config == p.config && chart.preferred_display == p.display)
+    fn refresh_edited_report(&mut self, target: &Target, workflow_id: String) {
+        if matches!(target.source, Source::QueryChart { .. }) {
+            self.refresh_query_chart(datazen_ui_api::NativeDashboardQueryRefresh {
+                epoch: 0, board_id: target.board_id.clone(), widget_id: target.widget_id.clone(), workflow_id,
             });
-            if verified {
-                self.return_title_focus(&draft, tx);
-            } else {
-                p.spent = true;
-                p.select_open.clear();
-                self.native_dashboard_selection.widget_edit.draft = Some(draft);
+        } else if let Ok(Some(board)) = self.desktop.read_native_dashboard(&target.board_id) {
+            if let Some(native_id) = board.widgets.iter().find_map(|widget| match widget.source {
+                NativeDashboardWidgetSource::LegacyDefaultChart { native_id }
+                    if widget.id == target.widget_id && widget.workflow_id == workflow_id => Some(native_id),
+                _ => None,
+            }) {
+                self.refresh_saved_dashboard_sql(native_id);
             }
-            return;
         }
-        if !self.widget_edit_is_current(draft) {
-            let draft = self.native_dashboard_selection.widget_edit.draft.take().expect("checked draft");
-            self.desktop.release_native_dashboard_widget_title(draft.lease);
-            self.native_dashboard_selection.widget_edit.feedback =
-                Some((draft.target.board_id, "dashboard.nativeWidgetTitleStale"));
-            return;
-        }
-        let mut draft = self.native_dashboard_selection.widget_edit.draft.take().expect("checked draft");
-        let title = draft.title.text.trim();
-        let result = self.desktop.commit_native_dashboard_widget_title(draft.lease.clone(), title);
-        let feedback = match result {
-            Ok(Outcome::Updated | Outcome::Unchanged) => {
-                if self.current_widget_title(&draft.target).as_deref() == Some(title) {
-                    self.return_title_focus(&draft, tx);
-                    None
-                } else {
-                    Some("dashboard.nativeWidgetTitleUnverified")
-                }
-            }
-            Err(Error::InvalidTitle) => {
-                // Validation does not consume the host lease; permit a corrected draft.
-                draft.invalid = true;
-                self.native_dashboard_selection.widget_edit.draft = Some(draft);
-                return;
-            }
-            Err(error) => {
-                // Terminal errors consume the matching lease; never auto-retry.
-                if error != Error::Stale && self.widget_edit_is_current(&draft) {
-                    self.return_title_focus(&draft, tx);
-                }
-                Some(error_key(error))
-            }
-        };
-        self.native_dashboard_selection.widget_edit.feedback =
-            feedback.map(|key| (draft.target.board_id, key));
     }
+
+    fn keep_failed_edit(&mut self, mut draft: Draft, message: &'static str, tx: &mut Tx) {
+        draft.failure = Some(message);
+        if let Some(p) = draft.presentation.as_mut() { p.open = None; }
+        self.native_dashboard_selection.widget_edit.draft = Some(draft);
+        tx.focus(SAVE, tx.by_keys() || tx.focus_visible());
+    }
+
 }
 
 fn error_key(error: Error) -> &'static str {
@@ -345,9 +372,18 @@ pub(crate) fn button(
     };
     let key = opener(&widget.id);
     let rendered = widget.title.clone();
+    let shared_drawer = uses_shared_title_drawer(&target.source);
     let open = move |state: &mut AppState, tx: &mut Tx| state.open_widget_title_edit(&target, &rendered, tx);
-    let button = Button::new(t(if matches!(&widget.source, NativeDashboardWidgetSource::LegacyDefaultChart { .. }) { "dashboard.legacyReportRename" } else { "dashboard.nativeWidgetEditTitle" })).variant(ButtonVariant::Ghost)
-        .on_press_tx(open.clone()).build(k).key(key.clone());
+    let button = if shared_drawer {
+        super::chart_widget_tile::header_icon(k, &key, t("dashboard.editWidget"), &crate::icons::ICON_PENCIL)
+            .on_press_tx(open.clone())
+    } else {
+        Button::new(t(if matches!(&widget.source, NativeDashboardWidgetSource::LegacyDefaultChart { .. }) {
+            "dashboard.legacyReportRename"
+        } else {
+            "dashboard.nativeWidgetEditTitle"
+        })).variant(ButtonVariant::Ghost).on_press_tx(open.clone()).build(k).key(key.clone())
+    };
     Some(focused_enter(button, key, open))
 }
 
@@ -357,114 +393,22 @@ pub(crate) fn notice(state: &AppState, board: &str, k: &Kit) -> Option<El> {
         .w_full().shrink().px(12.0).py(6.0).wrap().color(k.c.danger.fg))
 }
 
-fn presentation_key(el: El, key: &'static str, action: impl Fn(&mut AppState, &mut Tx) + 'static) -> El {
-    el.on_key(move |s: &mut AppState, event, tx| {
-        if event.mods != Mods::default() || !tx.by_keys() || tx.focused() != Some(key)
-            || !(event.key == Key::Enter || matches!(&event.key, Key::Text(text) if text == " ")) {
-            return false;
-        }
-        if !tx.key_repeat() { action(s, tx); }
-        true
-    })
-}
-
-fn presentation_controls(draft: &Draft, serial: u64, dark: bool, k: &Kit,
-    layer: &mut Vec<El>) -> Option<El>
-{
-    use crate::components::chart::axis_configurator::AxisConfigurator;
-    let p = draft.presentation.as_ref()?;
-    if p.spent {
-        let key = "dashboard-display-reauthorize";
-        let action = move |s: &mut AppState, _tx: &mut Tx| s.reload_presentation(serial);
-        return Some(col().gap(8.0).child(text(t("dashboard.displaySaveFailed")).wrap().role("status"))
-            .children(p.reload_denied.then(|| text(t("dashboard.displayReloadDenied")).wrap().role("alert")))
-            .child(presentation_key(Button::new(t("dashboard.reloadDisplay")).on_press_tx(action).build(k).key(key),
-                key, action)));
-    }
-    let key = "dashboard-display-mode-trigger";
-    let generation = p.generation;
-    let press = move |s: &mut AppState, _tx: &mut Tx| {
-        let edit = &mut s.native_dashboard_selection.widget_edit;
-        if edit.serial != serial { return; }
-        if let Some(p) = edit.draft.as_mut().and_then(|d|d.presentation.as_mut()).filter(|p| !p.spent && p.generation == generation) {
-            p.view_open = !p.view_open;
-            p.select_open.clear();
-        }
-    };
-    let labels = [t("dashboard.displayChart"), t("dashboard.displayTable")];
-    let mode = rune_kit::Select::new("dashboard-display-mode", &labels)
-        .current(Some(labels[if p.display == Display::Chart {0} else {1}]))
-        .label(t("dashboard.displayDefault")).width(416.0).open(p.view_open)
-        .on_toggle(move |s: &mut AppState| {
-            let edit = &mut s.native_dashboard_selection.widget_edit;
-            if edit.serial != serial { return; }
-            if let Some(p) = edit.draft.as_mut().and_then(|d|d.presentation.as_mut()).filter(|p| !p.spent && p.generation == generation) {
-                p.view_open = !p.view_open;
-                p.select_open.clear();
-            }
-        })
-        .on_close(move |s: &mut AppState| {
-            let edit = &mut s.native_dashboard_selection.widget_edit;
-            if edit.serial == serial {
-                if let Some(p) = edit.draft.as_mut().and_then(|d|d.presentation.as_mut()).filter(|p|p.generation == generation) {
-                    p.view_open = false;
-                }
-            }
-        })
-        .on_choose(move |s: &mut AppState, chosen, tx| {
-            let edit = &mut s.native_dashboard_selection.widget_edit;
-            if edit.serial != serial { return; }
-            let Some(p) = edit.draft.as_mut().and_then(|d|d.presentation.as_mut()).filter(|p| !p.spent && p.view_open && p.generation == generation) else {return;};
-            p.display = if chosen == labels[0] { Display::Chart } else if chosen == labels[1] { Display::Table } else { return; };
-            p.view_open = false;
-            p.select_open.clear();
-            p.generation = p.generation.saturating_add(1);
-            tx.focus(key, tx.by_keys());
-        }).build(k, layer);
-    let mode = col().gap(4.0).child(text(t("dashboard.displayDefault")).color(k.c.text_muted))
-        .child(presentation_key(mode, key, press));
-    let mut body = col().gap(8.0).child(mode)
-        .children((!p.can_save()).then(|| text(t("dashboard.displayInvalidAxes")).wrap().role("alert")));
-    let fields = super::query_result_chart::fields(&p.chart);
-    if p.display == Display::Chart && !fields.is_empty() && !p.chart.table.rows.is_empty() {
-        let model = super::query_result_chart::render_vm(&p.config);
-        let generation = p.generation;
-        body = body.child(AxisConfigurator::<AppState>::new(&fields, &model, None)
-            .embedded()
-            .on_change(move |s, next| {
-                let edit = &mut s.native_dashboard_selection.widget_edit;
-                if edit.serial != serial {return;}
-                let Some(p) = edit.draft.as_mut().and_then(|d|d.presentation.as_mut())
-                    .filter(|p|!p.spent && p.generation == generation && p.display == Display::Chart) else {return;};
-                if let Some(config) = super::query_result_chart::config_update(&p.config, &next) {
-                    p.config = config;
-                    p.generation = p.generation.saturating_add(1);
-                    p.select_open.clear();
-                }
-            })
-            .on_select_open(p.select_open.clone(), move |s, key, open| {
-                let edit = &mut s.native_dashboard_selection.widget_edit;
-                if edit.serial != serial {return;}
-                if let Some(p) = edit.draft.as_mut().and_then(|d|d.presentation.as_mut())
-                    .filter(|p|!p.spent && p.generation == generation && p.display == Display::Chart) {
-                    p.select_open.insert(key.to_owned(), open);
-                }
-            }).build(dark, layer));
-    }
-    Some(body)
-}
-
-pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Option<El> {
+pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
     let edit = &state.native_dashboard_selection.widget_edit;
     if let Some(draft)=edit.pending.as_ref() {return pending_overlay(state,board,draft,dark,k);}
     if let Some(draft) = edit.creation.as_ref() { return create_overlay(state, board, draft, dark, k); }
     let draft = edit.draft.as_ref()?;
     if board != draft.target.board_id { return None; }
     let serial = edit.serial;
+    if draft.settings.is_some() {
+        report_settings::overlay(state, draft, serial, dark, k, layer);
+        return None;
+    }
     let save = move |state: &mut AppState, tx: &mut Tx| state.save_widget_title_edit(serial, tx);
     let cancel = move |state: &mut AppState, tx: &mut Tx| state.cancel_widget_title_edit(serial, tx);
-    let field = TextField::new(INPUT, &draft.title).label(t("dashboard.nativeWidgetTitleField"))
-        .height(32.0)
+    let field = TextField::new(INPUT, &draft.title).label(t("dashboard.widgetTitle"))
+        .height(40.0).text_style(rune::TextStyle::new(12.0, 500.0).mono())
+        .fill(k.c.page).radius(k.radius.md).border(1.0, k.c.border_base)
         .on_edit(|state: &mut AppState| {
             let draft = state.native_dashboard_selection.widget_edit.draft.as_mut()
                 .expect("mounted title field owns its draft");
@@ -487,56 +431,31 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Opt
             }
             true
         }).build(dark).w_full();
-    let can_save = draft.title.preedit().is_none() && valid_title(&draft.title.text) && !draft.invalid
-        && draft.presentation.as_ref().is_none_or(PresentationDraft::can_save);
-    let save_button = Button::new(t("common.save")).disabled(!can_save)
-        .on_press_tx(save).build(k).key(SAVE);
+    let can_save = draft.can_save();
+    let save_button = Button::new(t("common.save")).variant(ButtonVariant::Contrast).control_size(rune_kit::ControlSize::Large).disabled(!can_save)
+        .on_press_tx(save).build(k).h(32.0).key(SAVE);
     let save_button = if can_save { focused_enter(save_button, SAVE.into(), save) } else { save_button };
-    let cancel_button = Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
-        .on_press_tx(cancel).build(k).key(CANCEL);
+    let cancel_button = Button::new(t("common.cancel")).variant(ButtonVariant::Ghost).control_size(rune_kit::ControlSize::Large)
+        .on_press_tx(cancel).build(k).h(32.0).key(CANCEL);
     let source = match &draft.target.source {
-        Source::LegacyReport => "dashboard.legacyReportDisplayTitleOnly",
+        Source::LegacyReport | Source::SavedSqlReport => "dashboard.legacyReportDisplayTitleOnly",
         Source::Projection { .. } => "dashboard.nativeReportManualWorkflow",
         Source::QueryChart { .. } => "dashboard.nativeWidgetTitleQuerySource",
         Source::WorkflowTable { .. } => "dashboard.nativeWidgetTitleWorkflowSource",
     };
-    let label = t(if draft.presentation.is_some() { "dashboard.editDisplay" } else if matches!(&draft.target.source, Source::LegacyReport) { "dashboard.legacyReportRename" } else { "dashboard.nativeWidgetEditTitle" });
-    // Reuse the drawer's visual frame for verified retained sources. A
-    // captured Workflow table exposes only its existing title lease.
+    let label = t(if uses_shared_title_drawer(&draft.target.source) { "dashboard.editWidget" }
+        else if matches!(&draft.target.source, Source::LegacyReport) { "dashboard.legacyReportRename" }
+        else { "dashboard.nativeWidgetEditTitle" });
     if uses_shared_title_drawer(&draft.target.source) {
-        let close_key = "dashboard-widget-title-close";
-        let close = Button::new(t("common.close")).variant(ButtonVariant::Ghost)
-            .on_press_tx(cancel).build(k).key(close_key);
-        let header = row().w_full().shrink().center_y().px(16.0).py(12.0)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-            .child(text(label).grow(1.0).font(k.ty.body).color(k.c.text_base))
-            .child(focused_enter(close, close_key.into(), cancel));
-        let mut axis_layer = Vec::new();
-        let presentation = presentation_controls(draft, serial, dark, k, &mut axis_layer);
-        let body = col().w_full().grow(1.0).min_h(0.0).padding(16.0).gap(8.0)
-            .scroll(rune::ScrollSpec { stick_bottom: false })
-            .child(text(t("dashboard.nativeWidgetTitleField")).font(k.ty.text_small).color(k.c.text_muted))
-            .child(field)
-            .child(text(t(source)).color(k.c.text_muted).wrap())
-            .children(presentation)
-            .children(draft.invalid.then(|| text(t("dashboard.nativeWidgetTitleInvalid")).role("status")
-                .color(k.c.danger.fg).wrap()));
-        let footer = row().w_full().shrink().justify_end().gap(8.0).px(16.0).py(12.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
-            .child(focused_enter(cancel_button, CANCEL.into(), cancel)).child(save_button);
-        let panel = super::widget_editor_drawer::drawer_panel(k, header, body, footer)
-            .key("dashboard-widget-title-panel").role("dialog").label(label).modal_tx(false, cancel);
-        let mut layer = Vec::new();
-        super::widget_editor_drawer::mount_drawer_shell(&mut layer, panel);
-        layer.extend(axis_layer);
-        return Some(col().key("dashboard-widget-title-drawer").absolute(0.0, 0.0).w_full().h_full()
-            .children(layer));
+        return Some(edit_drawer::view(state, draft, serial, field, cancel_button, save_button, dark, k));
     }
     let pane = col().key("dashboard-widget-title-panel").role("dialog").label(label)
         .w_full().max_w(420.0).h_full().min_h(0.0).padding(16.0).gap(12.0)
         .fill(k.c.bg_base).modal_tx(false, cancel)
         .child(text(label).font(k.ty.body).color(k.c.text_base))
         .child(text(t(source)).color(k.c.text_muted).wrap())
+        .children(draft.failure.map(|key| text(t(key)).key("dashboard-widget-edit-error")
+            .role("alert").color(k.c.danger.fg).wrap()))
         .child(field)
         .children(draft.invalid.then(|| text(t("dashboard.nativeWidgetTitleInvalid")).role("status")
             .color(k.c.danger.fg).wrap()))
@@ -551,7 +470,7 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Opt
 
 
 fn uses_shared_title_drawer(source: &Source) -> bool {
-    matches!(source, Source::QueryChart { .. } | Source::WorkflowTable { .. })
+    matches!(source, Source::SavedSqlReport | Source::QueryChart { .. } | Source::WorkflowTable { .. })
 }
 
 const ADD: &str = "dashboard-exact-add-report";
@@ -629,14 +548,23 @@ impl AppState {
     }
 }
 
-pub(super) fn add_report(state: &AppState, board: &str, k: &Kit) -> Option<El> {
+pub(super) fn add_report(state: &AppState, board: &str, k: &Kit, stock: bool) -> Option<El> {
     let manual=state.desktop.supports_native_dashboard_report_create();
     let captured=state.desktop.supports_native_dashboard_captured_query_add();
     let pending=state.desktop.supports_native_dashboard_pending_query();
-    if !(manual || captured || pending) {return None;}
+    if !(manual || captured || pending || stock) {return None;}
     let buttons=[(false,manual,ADD,"dashboard.nativeReportAdd"),
         (true,captured,ADD_CAPTURE,"dashboard.nativeCapturedReportAdd")];
+    let sql = stock.then(|| {
+        let board = board.to_owned();
+        let open = move |state: &mut AppState, _: &mut Tx| state.open_selected_sql_report(&board);
+        let key = "dashboard-exact-add-sql";
+        let button = Button::new(t("dashboard.newWidget")).variant(ButtonVariant::Ghost)
+            .on_press_tx(open.clone()).disabled(state.dashboard_report_open).build(k).key(key);
+        focused_enter(button, key.into(), open)
+    });
     Some(col().w_full().min_h(180.0).center().gap(8.0).border(1.0,k.c.border_base)
+        .children(sql)
         .children(buttons.into_iter().filter_map(|(from_capture,available,key,label)| {
             if !available {return None;}
             let board=board.to_owned();

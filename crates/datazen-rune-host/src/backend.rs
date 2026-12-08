@@ -262,41 +262,64 @@ impl ProfileRepository for HostProfiles {
 // Policy: the single-tenant local answer
 // ---------------------------------------------------------------------------
 
-pub struct HostPolicy;
+pub struct HostPolicy {
+    monitor: Arc<std::sync::OnceLock<Arc<crate::live::report_monitor::Authority>>>,
+}
 
 #[async_trait]
 impl PolicyService for HostPolicy {
-    async fn authorize(
-        &self,
-        ctx: &RequestContext,
-        _subject: AuthorizationSubject,
-        _action: AuthorizationAction,
-    ) -> Result<AuthorizationDecision, PortError> {
-        if ctx.organization_id == crate::host_request_context().organization_id {
-            return Ok(AuthorizationDecision::Allow);
+    async fn authorize(&self, ctx: &RequestContext, subject: AuthorizationSubject,
+        action: AuthorizationAction) -> Result<AuthorizationDecision, PortError> {
+        if ctx.organization_id != crate::host_request_context().organization_id {
+            return Err(PortError::NotFound("organization".into()));
         }
-        Err(PortError::NotFound("organization".into()))
+        if let AuthorizationSubject::Delegated(delegation) = subject {
+            let grant = self.verify_delegation(ctx, delegation).await?;
+            return Ok(if grant.actions.contains(&action) { AuthorizationDecision::Allow }
+                else { AuthorizationDecision::Deny { reason_code: "monitorScope" } });
+        }
+        if ctx.is_delegated() { return Err(PortError::TokenInvalid); }
+        Ok(AuthorizationDecision::Allow)
     }
 
-    async fn verify_delegation(
-        &self,
-        _ctx: &RequestContext,
-        _delegation: DelegationRef,
-    ) -> Result<datazen::execution::application::policy::DelegationGrant, PortError> {
-        // A local single-user host has no delegation chain to verify.
-        Err(PortError::TokenInvalid)
+    async fn resolve_delegation(&self, ctx: &RequestContext)
+        -> Result<datazen::execution::application::policy::DelegationGrant, PortError> {
+        self.monitor.get().ok_or(PortError::TokenInvalid)?.delegation(ctx).await
+    }
+
+    async fn verify_delegation(&self, ctx: &RequestContext, delegation: DelegationRef)
+        -> Result<datazen::execution::application::policy::DelegationGrant, PortError> {
+        let grant = self.resolve_delegation(ctx).await?;
+        if grant.delegation != delegation { return Err(PortError::TokenInvalid); }
+        Ok(grant)
+    }
+
+    async fn authorize_target(&self, ctx: &RequestContext, subject: AuthorizationSubject,
+        action: AuthorizationAction, target: &datazen::execution::ExecutionTarget, command: &str,
+        input: &serde_json::Value) -> Result<AuthorizationDecision, PortError> {
+        if ctx.is_delegated() {
+            let AuthorizationSubject::Delegated(delegation) = subject else { return Err(PortError::TokenInvalid); };
+            self.verify_delegation(ctx, delegation).await?;
+            let allowed = self.monitor.get().ok_or(PortError::TokenInvalid)?
+                .target_allowed(ctx, action, target, command, input).await?;
+            return Ok(if allowed { AuthorizationDecision::Allow }
+                else { AuthorizationDecision::Deny { reason_code: "monitorTarget" } });
+        }
+        self.authorize(ctx, subject, action).await
     }
 
     fn isolation_key(&self, ctx: &RequestContext) -> Result<PolicyIsolationKey, PortError> {
-        if ctx.organization_id == crate::host_request_context().organization_id {
-            return Ok(PolicyIsolationKey::new("native-desktop"));
+        if ctx.organization_id != crate::host_request_context().organization_id {
+            return Err(PortError::NotFound("organization".into()));
         }
-        Err(PortError::NotFound("organization".into()))
+        Ok(PolicyIsolationKey::new(if ctx.is_delegated() {
+            ctx.client_instance_id.as_str()
+        } else { "native-desktop" }))
     }
 
     fn subscribe_version_changes(&self) -> PolicyChangeStream {
-        // The local policy never changes within a process's life; the stream
-        // is empty rather than silent-polluting.
+        // Interactive policy has no revision stream. Delegated calls recheck
+        // the durable grant, and each replacement has a fresh isolation key.
         Box::new(std::iter::empty::<PolicyVersionChange>())
     }
 }
@@ -931,6 +954,15 @@ pub fn assemble_runtime(
     Arc<HostSessionBackend>,
     Arc<HostProfiles>,
 ) {
+    assemble_runtime_with_monitor(registry, repository, data_dir, Arc::new(std::sync::OnceLock::new()))
+}
+
+pub(crate) fn assemble_runtime_with_monitor(
+    registry: Arc<DriverRegistry>,
+    repository: Arc<dyn datazen::connection::domain::ConnectionRepository>,
+    data_dir: &std::path::Path,
+    monitor: Arc<std::sync::OnceLock<Arc<crate::live::report_monitor::Authority>>>,
+) -> (Arc<RuntimeConnectionUseCases>, Arc<HostSessionBackend>, Arc<HostProfiles>) {
     let backend = Arc::new(HostSessionBackend::new(
         Arc::clone(&registry),
         ConnectionService::new(Arc::clone(&repository)),
@@ -940,7 +972,7 @@ pub fn assemble_runtime(
     ))));
     let runtime = Arc::new(RuntimeConnectionUseCases::new(
         profiles.clone() as Arc<dyn ProfileRepository>,
-        Arc::new(HostPolicy),
+        Arc::new(HostPolicy { monitor }),
         Arc::clone(&backend) as Arc<dyn SessionBackend>,
     ));
     backend.set_sink(runtime.result_sink());

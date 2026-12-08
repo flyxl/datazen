@@ -89,7 +89,7 @@
 //! the icon buttons) and `overlay.rs` carries React's `TileExpandOverlay`.
 
 mod header;
-pub(in crate::views) use header::card_header_shell;
+pub(in crate::views) use header::{card_header_shell, header_icon, view_segment};
 mod overlay;
 
 use std::rc::Rc;

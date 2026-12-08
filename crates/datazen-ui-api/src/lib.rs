@@ -2318,7 +2318,7 @@ impl std::fmt::Debug for NativeDashboardQueryRunScope {
 pub enum NativeDashboardQueryRunStatus { Succeeded, SqlError, Timeout }
 /// Read-only state for the live retained card. Never grants write authority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeDashboardQueryViewState { Unknown, Ready, SqlError, Timeout }
+pub enum NativeDashboardQueryViewState { Unknown, Ready, Alert, SqlError, Timeout }
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct NativeDashboardQueryRunSummary {
@@ -4475,6 +4475,8 @@ pub trait DesktopAdapter {
         _scope: &NativeDashboardQueryRunScope, _revision: &NativeDashboardQueryChartConfigRevision)
         -> NativeDashboardQueryViewState { NativeDashboardQueryViewState::Unknown }
 
+    fn native_dashboard_bar_alert_fired(&self, _id: u64, _generation: u32) -> bool { false }
+
     fn native_dashboard_query_run_scope(&self, _board: &str, _widget: &str, _workflow: &str)
         -> Option<NativeDashboardQueryRunScope> { None }
     fn read_native_dashboard_query_run_index(&self, _scope: &NativeDashboardQueryRunScope)
@@ -4505,6 +4507,40 @@ pub trait DesktopAdapter {
         _expected: native_dashboard_workflow_widget::ProjectionPresentationRevision,
         _choices: native_dashboard_workflow_widget::ProjectionPresentation)
         -> Result<native_dashboard_workflow_widget::ProjectionPresentationSnapshot,native_dashboard_widget_edit::Error> {
+        Err(native_dashboard_widget_edit::Error::Unsupported)
+    }
+
+    fn read_native_dashboard_editor_details(
+        &self, _target: &native_dashboard_widget_edit::Target,
+    ) -> Option<native_dashboard_widget_edit::EditorDetails> { None }
+
+    fn native_dashboard_schedule_grant(&self, _target: &native_dashboard_widget_edit::Target)
+        -> Result<Option<native_dashboard_widget_edit::ScheduleGrant>, native_dashboard_widget_edit::ScheduleError> {
+        Err(native_dashboard_widget_edit::ScheduleError::Unavailable)
+    }
+
+    fn authorize_native_dashboard_schedule(&mut self, _target: &native_dashboard_widget_edit::Target, _revision: &str)
+        -> Result<native_dashboard_widget_edit::ScheduleGrant, native_dashboard_widget_edit::ScheduleError> {
+        Err(native_dashboard_widget_edit::ScheduleError::Unavailable)
+    }
+
+    fn revoke_native_dashboard_schedule(&mut self, _target: &native_dashboard_widget_edit::Target)
+        -> Result<(), native_dashboard_widget_edit::ScheduleError> {
+        Err(native_dashboard_widget_edit::ScheduleError::Unavailable)
+    }
+
+    fn latest_native_dashboard_scheduled_run(&self, _board: &str, _widget: &str, _workflow: &str)
+        -> Option<native_dashboard_widget_edit::ScheduledRun> { None }
+
+    fn native_dashboard_on_open_reports(&self, _board: &str) -> Vec<String> { Vec::new() }
+
+    fn native_dashboard_editor_databases(
+        &self, _connection: &str,
+    ) -> Option<native_dashboard_sql_add::DatabaseOptions> { None }
+
+    fn commit_native_dashboard_report_edit(
+        &mut self, _request: native_dashboard_widget_edit::EditReport,
+    ) -> Result<native_dashboard_widget_edit::EditedReport, native_dashboard_widget_edit::Error> {
         Err(native_dashboard_widget_edit::Error::Unsupported)
     }
 
@@ -4620,17 +4656,26 @@ pub trait DesktopAdapter {
         Err(native_dashboard_widget_edit::Error::Unsupported)
     }
 
+    fn native_basic_dashboard_sql_databases(&self, _lease: &native_dashboard_widget_edit::LeaseId)
+        -> Option<native_dashboard_sql_add::DatabaseOptions> { None }
+
+    fn select_native_basic_dashboard_sql_database(
+        &mut self, _lease: &native_dashboard_widget_edit::LeaseId, _database: &str,
+    ) -> bool { false }
+
     fn native_basic_dashboard_sql_draft_current(&self, _lease: &native_dashboard_widget_edit::LeaseId) -> bool {
         false
     }
 
     fn cancel_native_basic_dashboard_sql_draft(&mut self, _lease: &native_dashboard_widget_edit::LeaseId) {}
 
+    fn supports_native_dashboard_sql_add(&self) -> bool { false }
+
     fn prepare_native_dashboard_sql_add(&mut self, _board_id: &str) -> Result<native_dashboard_sql_add::Prepared, native_dashboard_sql_add::Error> {
         Err(native_dashboard_sql_add::Error::Unsupported)
     }
     /// Advisory metadata for exactly this opening and current editor SQL.
-    fn preview_native_dashboard_sql_add_columns(&self, _lease: &native_dashboard_sql_add::LeaseId, _sql: &str)
+    fn preview_native_dashboard_sql_add_columns(&self, _lease: &native_dashboard_sql_add::LeaseId, _database: &str, _sql: &str)
         -> Result<Vec<String>, native_dashboard_sql_add::Error> { Err(native_dashboard_sql_add::Error::Unsupported) }
     fn save_native_dashboard_sql_add(&mut self, _request: native_dashboard_sql_add::Request) -> Result<String, native_dashboard_sql_add::Error> {
         Err(native_dashboard_sql_add::Error::Unsupported)
@@ -5016,6 +5061,8 @@ pub enum AdapterJob {
     },
     /// Refresh the exact retained query chart from its saved read recipe.
     RefreshNativeDashboardQuery(NativeDashboardQueryRefresh),
+    /// Run a saved SQL report against its persisted database, independently of the navigator.
+    RefreshNativeDashboardSql { generation: u32, id: u64 },
     /// Read one widget's chart bars (E2): the widget's query runs as a job
     /// over the live session — the bar chart renders the cached answer
     /// only, never a live query on the frame loop.
@@ -5149,6 +5196,9 @@ pub enum NativeQueryBlockReason {
 /// matches it against the live one before writing any state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterDelivery {
+    NativeDashboardScheduleUpdated,
+    NativeDashboardNotification { title: String, body: String },
+
     ConnectionsListed(Result<Vec<ConnectionProfile>, String>),
     NativeLegacyDashboardReportRan {
         request: native_legacy_dashboard_report::RunRequest,

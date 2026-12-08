@@ -628,27 +628,23 @@ impl AppState {
     }
 
     pub(crate) fn begin_native_dashboard_report(&mut self) {
-        if self.active == Section::Dashboards
-            && !self.dashboard_report_open
-            && matches!(self.desktop.native_dashboard_board(), Ok(Some(_)))
-        {
-            self.clear_dashboard_report_draft();
-            self.dashboard_report_open = true;
-            let board = self.desktop.native_dashboard_board().ok().flatten();
-            if let Some(board) = board.filter(|b| !self.uses_exact_dashboard_route()
-                && self.desktop.supports_native_basic_dashboard_sql_draft(&b.id))
-            {
-                use crate::views::dashboard::native_basic_sql_draft::Draft;
-                match Draft::prepare(self, &board.id) {
-                    Ok(draft) => self.basic_dashboard_sql_draft = Some(draft),
-                    Err(_) => {
-                        self.stock_sql_prepare_failed = true;
-                        self.widget_error = Some(crate::i18n::t("dashboard.reportNeedsConnection").into());
-                    }
+        if self.active != Section::Dashboards || self.dashboard_report_open {
+            return;
+        }
+        let Ok(Some(board)) = self.desktop.native_dashboard_board() else { return };
+        self.clear_dashboard_report_draft();
+        self.dashboard_report_open = true;
+        if !self.uses_exact_dashboard_route() && self.desktop.supports_native_basic_dashboard_sql_draft(&board.id) {
+            use crate::views::dashboard::native_basic_sql_draft::Draft;
+            match Draft::prepare(self, &board.id) {
+                Ok(draft) => self.basic_dashboard_sql_draft = Some(draft),
+                Err(_) => {
+                    self.stock_sql_prepare_failed = true;
+                    self.widget_error = Some(crate::i18n::t("dashboard.reportNeedsConnection").into());
                 }
-            } else {
-                self.open_stock_sql_drawer();
             }
+        } else {
+            self.open_stock_sql_drawer(&board.id);
         }
     }
 

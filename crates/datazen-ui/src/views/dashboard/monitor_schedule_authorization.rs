@@ -301,12 +301,14 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
             .child(
                 text(t("dashboard.scheduleAuthorizationHint"))
                     .key("monitor-schedule-hint")
+                    .w_full().wrap()
                     .font(type_xs())
                     .color(k.c.text_muted), // text-fg-muted
             )
             .child(
                 text(self.state.status_line(self.now_ms))
                     .key("monitor-schedule-status")
+                    .w_full().wrap()
                     .font(type_xs())
                     .color(k.c.text_muted), // text-fg-muted
             );
@@ -315,6 +317,7 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
             section = section.child(
                 text(t("dashboard.scheduleSaveFirst"))
                     .key("monitor-schedule-save-first")
+                    .w_full().wrap()
                     .font(type_xs())
                     .color(k.c.text_muted), // text-fg-muted
             );
@@ -324,6 +327,7 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
             section = section.child(
                 text(error.clone())
                     .key("monitor-schedule-error")
+                    .w_full().wrap()
                     .role("alert")
                     .font(type_xs())
                     .color(k.c.danger.fg), // React text-red-400

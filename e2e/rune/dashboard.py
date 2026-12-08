@@ -75,7 +75,7 @@ class DashboardJourney:
         self.expect_rendered(created, key="dashboard-selected-board-title")
         self.expect_rendered(created, key="dashboard-empty")
         self._expect_selected_dashboard_chrome(created, 0, empty_add=True)
-        self.assertFalse(visible(created, key="widget-form"))
+        self.assertFalse(visible(created, key="widget-editor-drawer"))
         return (self.root / "dashboards.json").read_bytes()
 
     def test_create_first_dashboard_without_database_then_restore_exact_board(self):
@@ -129,36 +129,28 @@ class DashboardJourney:
         before = self._create_local_dashboard_fixture()
         path = self.root / "dashboards.json"
         open_report = [tap(.55, "rail-dashboards"), tap(2.05, "dashboard-add-widget")]
-        title = "Discard draft title"
-        sql = "SELECT 42"
-        typed = [*open_report, *fill(3.25, "widget-title-input", title),
-                 *fill(4.8, "widget-query-input", sql)]
-        back = [*typed, tap(6.5, "rail-settings"), tap(8.0, "settings-back")]
-        open_draft = self.replay([*back, tap(9.5, "widget-save")], until=10.8)
+        open_draft = self.replay(open_report, until=3.5)
         self.expect_rendered(open_draft, key="dashboard-selected-board-title", text="New Dashboard")
-        self.expect_rendered(open_draft, key="widget-form")
         self._expect_selected_dashboard_chrome(open_draft, 0)
-        self.expect_rendered(open_draft, key="dashboard-report-needs-connection",
+        self.expect_rendered(open_draft, key="widget-form-error",
                              text="Open a database connection before saving this report.")
-        self.expect_rendered(open_draft, key="input", text=title, within="widget-title-input")
-        self.expect_rendered(open_draft, key="input", text=sql, within="widget-query-input")
-        self.expect_rendered(open_draft, key="widget-cancel")
+        self.expect_rendered(open_draft, key="dashboard-report-prepare-cancel")
+        self.assertFalse(visible(open_draft, key="widget-editor-save"))
         self.assertFalse(visible(open_draft, key="dashboard-add-widget"))
         self.assertEqual(path.read_bytes(), before)
         self.assertFalse((self.root / "workflows.json").exists())
 
-        cancelled = self.replay([*back, tap(9.5, "widget-cancel")], until=10.8)
+        cancelled = self.replay([*open_report, tap(3.55, "dashboard-report-prepare-cancel")], until=4.8)
         self.expect_rendered(cancelled, key="dashboard-add-widget", within="dashboard-empty")
-        self.assertFalse(visible(cancelled, key="widget-form"))
+        self.assertFalse(visible(cancelled, key="widget-editor-drawer"))
         self.assertFalse(visible(cancelled, key="widget-form-error"))
         self.assertEqual(path.read_bytes(), before)
 
-        reopened = self.replay(
-            [*back, tap(9.5, "widget-cancel"), tap(11, "dashboard-add-widget")], until=12.4,
-        )
-        self.expect_rendered(reopened, key="widget-form")
-        self.expect_rendered(reopened, key="input", text="", within="widget-title-input")
-        self.expect_rendered(reopened, key="input", text="", within="widget-query-input")
+        reopened = self.replay([
+            *open_report, tap(3.55, "dashboard-report-prepare-cancel"), tap(4.95, "dashboard-add-widget"),
+        ], until=6.3)
+        self.expect_rendered(reopened, key="dashboard-report-prepare-cancel")
+        self.assertFalse(visible(reopened, key="widget-editor-save"))
         self.assertEqual(path.read_bytes(), before)
         self.assertFalse((self.root / "workflows.json").exists())
         self.assertFalse(self.store.exists())
@@ -197,10 +189,11 @@ class DashboardJourney:
         empty_board = self._create_local_dashboard_fixture()
         start = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-dashboards")]
         open_report = [*start, tap(4.2, "dashboard-add-widget")]
-        invalid = self.replay([*open_report, tap(5.6, "widget-save")], until=6.9)
-        self.expect_rendered(invalid, key="widget-form-error", text="a widget needs a title")
-        self.expect_rendered(invalid, key="widget-form")
-        self.expect_rendered(invalid, key="widget-cancel")
+        invalid = self.replay([*open_report, tap(5.6, "widget-editor-save")], until=6.9)
+        self.expect_rendered(invalid, key="widget-editor-drawer")
+        self.expect_rendered(invalid, key="widget-editor-database-select-trigger", within="widget-editor-drawer")
+        self.expect_rendered(invalid, text="main", within="widget-editor-database-select-trigger")
+        self.expect_rendered(invalid, key="widget-editor-cancel")
         self.expect_rendered(invalid, key="dashboard-empty")
         self.assertFalse(visible(invalid, key="dashboard-add-widget"))
         self.assertFalse(visible(invalid, key="dashboard-report-needs-connection"))
@@ -208,20 +201,22 @@ class DashboardJourney:
         self.assertFalse((self.root / "workflows.json").exists())
 
         created = self.replay([
-            *open_report, *fill(5.5, "widget-title-input", title),
-            *fill(7, "widget-query-input", sql), tap(9.6, "widget-save"),
-        ], until=11.6)
+            *open_report, *fill(5.5, "widget-editor-title-field", title),
+            tap(7, "dashboard-stock-sql-code-editor"), {"t": 7.45, "type": "paste", "text": sql},
+            tap(9.6, "widget-editor-save"), tap(10.8, "widget-refresh"),
+        ], until=12.6)
         widgets = json.loads((self.root / "dashboards.json").read_text())["widgets"]
         self.assertEqual(len(widgets), 1)
         self.assertEqual(widgets[0]["title"], title)
         workflow_file = json.loads((self.root / "workflows.json").read_text())
         self.assertEqual(len(workflow_file), 1)
         self.assertIn(sql, json.dumps(workflow_file))
+        self.assertIn("database: main", workflow_file[0]["definitionYaml"])
         self.expect_rendered(created, text="fixture-ada 1", within="dashboards-page")
         self.expect_rendered(created, text="fixture-lin 2", within="dashboards-page")
         self.assertFalse(visible(created, key="widget-form-error"))
         self.assertFalse(visible(created, key="dashboard-empty"))
-        self.assertFalse(visible(created, key="widget-form"))
+        self.assertFalse(visible(created, key="widget-editor-drawer"))
         self.expect_rendered(created, key="dashboard-widget-list")
         self.expect_rendered(created, key="dashboard-add-widget", within="dashboard-report-grid")
         native_id = int(widgets[0]["id"].replace("-", "")[:16], 16)
@@ -236,7 +231,7 @@ class DashboardJourney:
                 resized = self.replay(start, until=4.5, size=size)
                 self._expect_dashboard_tracks(resized, first_report=native_id, columns=columns)
         draft = self.replay([*start, tap(4.5, "dashboard-add-widget")], until=5.9)
-        self.expect_rendered(draft, key="widget-form")
+        self.expect_rendered(draft, key="widget-editor-drawer")
         self.assertFalse(visible(draft, key="dashboard-add-widget"))
         self.assertEqual((self.root / "dashboards.json").read_bytes(), board_bytes)
         self.assertEqual((self.root / "workflows.json").read_bytes(), workflow_bytes)
@@ -252,6 +247,336 @@ class DashboardJourney:
         workflow = self.replay([tap(.5, "rail-workflows")], until=2.5)
         self.expect_rendered(workflow, key="workflow-list-empty")
 
+    def test_dashboard_report_editor_saves_cancels_and_recovers_from_write_failure(self):
+        fixture(self.store, self.db)
+        self._create_local_dashboard_fixture()
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8")
+        sql = "SELECT customer_name, id FROM customers ORDER BY id"
+        self.replay([
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-dashboards"),
+            tap(4.2, "dashboard-add-widget"), *fill(5.5, "widget-editor-title-field", "Original report"),
+            tap(7, "dashboard-stock-sql-code-editor"), {"t": 7.45, "type": "paste", "text": sql},
+            tap(9.6, "widget-editor-save"),
+        ], until=10.7)
+        boards = self.root / "dashboards.json"
+        workflows = self.root / "workflows.json"
+        original_board = boards.read_bytes()
+        original_workflows = workflows.read_bytes()
+        (widget,) = json.loads(original_board)["widgets"]
+        opener = "dashboard-widget-title-edit-" + widget["id"]
+        start = [tap(.65, "rail-dashboards"), tap(2.0, opener)]
+        title = "dashboard-widget-title-input"
+        cancel = "dashboard-widget-title-cancel"
+        save = "dashboard-widget-title-save"
+        panel = "dashboard-widget-title-panel"
+
+        for theme, size, dismiss in [
+            ("light", "1440x900", tap(4.9, cancel)),
+            ("dark", "960x640", {"t": 4.9, "type": "key", "name": "Escape"}),
+        ]:
+            settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": theme}}), encoding="utf-8")
+            with self.subTest(theme=theme):
+                shot = self.artifacts / f"o01-widget-editor-{theme}.png" if self.artifacts else None
+                opened = self.replay(start, until=3.0, size=size, theme=theme, snap=shot)
+                bounds = self._settled_rect(opened, panel)
+                page = self._settled_rect(opened, "dashboards-page")
+                header = self._settled_rect(opened, "widget-editor-drawer-header")
+                body = self._settled_rect(opened, "widget-editor-drawer-body")
+                footer = self._settled_rect(opened, "widget-editor-drawer-footer")
+                self.assertEqual(bounds, [opened["viewport"][0] - 448, page[1], 448, page[3]])
+                self.assertAlmostEqual(header[1] + header[3], body[1], delta=1)
+                self.assertAlmostEqual(body[1] + body[3], footer[1], delta=1)
+                self.assertAlmostEqual(footer[1] + footer[3], bounds[1] + bounds[3], delta=1)
+                self.assertLess(self._settled_rect(opened, cancel)[0], self._settled_rect(opened, save)[0])
+                self.expect_rendered(opened, key=title)
+                self.expect_rendered(opened, text="main", within=panel)
+                edited = [*start, *fill(3.35, title, "Discard me"), dismiss]
+                cancelled = self.replay(edited, until=5.9, size=size, theme=theme)
+                self.assertFalse(visible(cancelled, key=panel))
+                self.assertTrue(any(n.get("key") == opener and n.get("focused") for n in cancelled["elements"]))
+                self.assertEqual(boards.read_bytes(), original_board)
+                self.assertEqual(workflows.read_bytes(), original_workflows)
+
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "dark"}}), encoding="utf-8")
+        attempt = [*start, *fill(3.2, title, "Retained changed title"), tap(4.9, save)]
+        def lock():
+            boards.chmod(0o400)
+        def unlock():
+            boards.chmod(0o600)
+        try:
+            lock()
+            failed = self.replay(attempt, until=5.9, size="960x640", theme="dark")
+            self.expect_rendered(failed, key=panel)
+            self.expect_rendered(failed, key="dashboard-widget-edit-error")
+            self.expect_rendered(failed, text="Retained changed title", within=title)
+            self.assertEqual(boards.read_bytes(), original_board)
+            self.assertEqual(workflows.read_bytes(), original_workflows)
+        finally:
+            unlock()
+
+        try:
+            lock()
+            saved = self.replay([
+                *attempt, {"t": 6.05, "type": "mark", "name": "unlock-report-store"}, tap(6.6, save),
+            ], until=7.6, size="960x640", theme="dark",
+                marker_callbacks={"unlock-report-store": unlock})
+        finally:
+            unlock()
+        self.assertFalse(visible(saved, key=panel))
+        self.assertTrue(any(n.get("key") == opener and n.get("focused") for n in saved["elements"]))
+        self.expect_rendered(saved, text="Retained changed title")
+        (persisted,) = json.loads(boards.read_bytes())["widgets"]
+        self.assertEqual(persisted["title"], "Retained changed title")
+        self.assertEqual(persisted["workflowId"], widget["workflowId"])
+        self.assertEqual(workflows.read_bytes(), original_workflows)
+
+    def test_dashboard_report_editor_persists_source_refresh_enabled_and_alert(self):
+        fixture(self.store, self.db)
+        self._create_local_dashboard_fixture()
+        (self.root / "settings.json").write_text(json.dumps({"ui": {"language": "en"}}), encoding="utf-8")
+        profiles = json.loads(self.store.read_text())
+        second_db = self.root / "report-second.sqlite"
+        with sqlite3.connect(second_db) as connection:
+            connection.executescript("CREATE TABLE sample (label TEXT, value INTEGER); INSERT INTO sample VALUES ('new-source', 42)")
+        profiles["connections"].append({
+            **profiles["connections"][0], "id": "second-report-sqlite",
+            "name": "Second SQLite", "database": str(second_db),
+        })
+        self.store.write_text(json.dumps(profiles))
+        old_sql = "SELECT customer_name, id FROM customers ORDER BY id"
+        new_sql = "SELECT label, value FROM sample"
+        self.replay([
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-dashboards"),
+            tap(4.2, "dashboard-add-widget"), *fill(5.3, "widget-editor-title-field", "Editable report"),
+            tap(7, "dashboard-stock-sql-code-editor"), {"t": 7.4, "type": "paste", "text": old_sql},
+            tap(9.4, "widget-editor-save"),
+        ], until=10.7)
+        catalog = self.root / "dashboards.json"
+        registry = self.root / "workflows.json"
+        before = catalog.read_bytes()
+        recipes_before = registry.read_bytes()
+        widget = json.loads(before)["widgets"][0]
+        opener = "dashboard-widget-title-edit-" + widget["id"]
+        panel = "dashboard-widget-title-panel"
+        save = "dashboard-widget-title-save"
+        start = [tap(.75, "rail-dashboards"), tap(2.0, opener)]
+        edits = [
+            *start, tap(3, "widget-editor-connection-select-trigger"),
+            tap(3.65, "option1"),
+            tap(4.6, "dashboard-widget-edit-sql"),
+            {"t": 4.85, "type": "key", "name": "a", "cmd": True},
+            {"t": 5.15, "type": "paste", "text": new_sql},
+            tap(6.1, "widget-editor-refresh-mode-select-trigger"),
+            tap(6.75, "option3"),
+            tap(7.5, "widget-editor-enabled"),
+            tap(8.05, "widget-editor-alert-enabled"),
+            *fill(9, "widget-editor-alert-column-field", "value"),
+            tap(10.5, "widget-editor-alert-operator-select-trigger"),
+            tap(11.05, "option1"),
+            *fill(12, "widget-editor-alert-threshold-field", "40"),
+        ]
+        cancelled = self.replay([*edits, tap(13.5, "dashboard-widget-title-cancel")],
+                                until=14.4, size="1440x1150", theme="light")
+        self.assertFalse(visible(cancelled, key=panel))
+        self.assertTrue(any(n.get("key") == opener and n.get("focused") for n in cancelled["elements"]))
+        self.assertEqual(catalog.read_bytes(), before)
+        self.assertEqual(registry.read_bytes(), recipes_before)
+
+        try:
+            registry.chmod(0o400)
+            failed = self.replay([*edits, tap(13.5, save)], until=14.4, size="1440x1150", theme="dark")
+            self.expect_rendered(failed, key=panel)
+            self.expect_rendered(failed, key="dashboard-widget-edit-error")
+            self.expect_rendered(failed, text="Second SQLite", within="widget-editor-connection-select-trigger")
+            self.assertEqual(catalog.read_bytes(), before)
+            self.assertEqual(registry.read_bytes(), recipes_before)
+        finally:
+            registry.chmod(0o600)
+
+        saved = self.replay([*edits, tap(13.5, save)], until=14.4, size="1440x1150", theme="dark")
+        self.assertFalse(visible(saved, key=panel))
+        self.assertFalse(visible(saved, text="new-source 42", within="dashboards-page"))
+        self.assertTrue(any(n.get("key") == opener and n.get("focused") for n in saved["elements"]))
+        (persisted,) = json.loads(catalog.read_bytes())["widgets"]
+        self.assertEqual(persisted["id"], widget["id"])
+        self.assertNotEqual(persisted["workflowId"], widget["workflowId"])
+        self.assertEqual((persisted["refreshMode"], persisted["refreshSec"], persisted["enabled"]),
+                         ("interval", 3600, False))
+        self.assertEqual(json.loads(persisted["alertJson"]), {
+            "metric": {"kind": "column", "column": "value"}, "op": ">=", "threshold": 40.0,
+            "cooldownSec": 300, "channels": ["app"],
+        })
+        recipes = {recipe["id"]: recipe for recipe in json.loads(registry.read_bytes())}
+        self.assertIn(old_sql, recipes[widget["workflowId"]]["definitionYaml"])
+        new_recipe = recipes[persisted["workflowId"]]["definitionYaml"]
+        self.assertIn(new_sql, new_recipe)
+        self.assertIn("second-report-sqlite", new_recipe)
+        self.assertIn("database: main", new_recipe)
+
+        disabled_catalog = catalog.read_bytes()
+        refused = self.replay([*start, tap(3.55, "monitor-schedule-authorize")],
+                              until=4.9, size="1440x1150", theme="light")
+        self.expect_rendered(refused, key="monitor-schedule-error")
+        self.expect_rendered(refused, text="Enable this report and save an interval refresh policy first.")
+        self.assertEqual(catalog.read_bytes(), disabled_catalog)
+        edited_registry = registry.read_bytes()
+        reenabled = self.replay([
+            *start, tap(3, "widget-editor-refresh-mode-select-trigger"), tap(3.65, "option1"),
+            tap(4.6, "widget-editor-enabled"), tap(5.5, save),
+        ], until=8.0, size="1440x1150", theme="light")
+        self.assertFalse(visible(reenabled, key=panel))
+        self.expect_rendered(reenabled, text="new-source 42", within="dashboards-page")
+        self.expect_rendered(reenabled, key="dashboard-report-alert-fired")
+        self.assertEqual(registry.read_bytes(), edited_registry)
+        self.assertEqual(json.loads(catalog.read_bytes())["widgets"][0]["refreshMode"], "onOpen")
+        restarted = self.replay([tap(.75, "rail-dashboards")], until=3.5)
+        self.expect_rendered(restarted, text="new-source 42", within="dashboards-page")
+        self.expect_rendered(restarted, key="dashboard-report-alert-fired")
+
+    def test_dashboard_interval_authorizes_delivers_and_revokes_on_macos(self):
+        import queue
+        import shutil
+        import socket
+        import subprocess
+        import sys
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        if sys.platform != "darwin":
+            self.skipTest("O01 is validated on macOS")
+        pg = {name: shutil.which(name) for name in ("initdb", "pg_ctl", "psql")}
+        if not all(pg.values()):
+            self.skipTest("The macOS monitor journey requires local PostgreSQL tools")
+        database = self.root / "monitor-pg"
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            pg_port = probe.getsockname()[1]
+        subprocess.run([pg["initdb"], "-D", str(database), "-U", "monitor_test", "-A", "trust",
+                        "--no-locale", "--encoding=UTF8"], check=True, capture_output=True)
+        subprocess.run([pg["pg_ctl"], "-D", str(database), "-l", str(self.root / "monitor-pg.log"),
+                        "-o", f"-h 127.0.0.1 -p {pg_port} -k {self.root}", "-w", "start"],
+                       check=True, capture_output=True)
+        self.addCleanup(subprocess.run, [pg["pg_ctl"], "-D", str(database), "-m", "fast", "-w", "stop"],
+                        capture_output=True)
+
+        def sql(statement):
+            subprocess.run([pg["psql"], "-X", "-w", "-h", "127.0.0.1", "-p", str(pg_port),
+                            "-U", "monitor_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", statement],
+                           check=True, capture_output=True)
+
+        sql("CREATE TABLE monitor_sample(label TEXT, value INTEGER); INSERT INTO monitor_sample VALUES ('monitor-result', 2)")
+        self.write_tcp_profiles([{"id": "monitor-pg", "name": "Monitor PostgreSQL", "databaseType": "postgresql",
+                                  "host": "127.0.0.1", "port": pg_port, "database": "postgres",
+                                  "username": "monitor_test", "password": "isolated-monitor-test",
+                                  "sslMode": "disable", "connectionTimeout": 5, "maxPoolSize": 2}])
+        received = queue.Queue()
+
+        class Receiver(BaseHTTPRequestHandler):
+            def do_POST(self):
+                received.put(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        webhook = ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
+        worker = threading.Thread(target=webhook.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(webhook.server_close)
+        self.addCleanup(webhook.shutdown)
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": "dark"},
+            "monitor": {"trayEnabled": True, "closeToTray": True,
+                        "defaultWebhookUrl": f"http://127.0.0.1:{webhook.server_port}/alerts",
+                        "maxConcurrentQueries": 2, "exportIncludeDashboardRuns": True,
+                        "runRetentionCount": 200, "runRetentionDays": 30},
+        }))
+        self._create_local_dashboard_fixture()
+        self.replay([
+            tap(.6, "conn-open-monitor-pg"), tap(3, "rail-dashboards"),
+            tap(4.2, "dashboard-add-widget"), *fill(5.0, "widget-editor-title-field", "Background report"),
+            tap(7, "dashboard-stock-sql-code-editor"),
+            {"t": 7.4, "type": "paste", "text": "SELECT label, value FROM monitor_sample"},
+            tap(9.4, "widget-editor-save"),
+        ], until=10.7)
+        catalog = self.root / "dashboards.json"
+        dashboard = json.loads(catalog.read_bytes())
+        (report,) = dashboard["widgets"]
+        report.update(refreshMode="interval", refreshSec=30, alertJson=json.dumps({
+            "metric": {"kind": "column", "column": "value"}, "op": ">", "threshold": 10,
+            "cooldownSec": 300, "channels": ["app", "webhook"],
+        }))
+        catalog.write_text(json.dumps(dashboard))
+        opener = "dashboard-widget-title-edit-" + report["id"]
+        start = [tap(.6, "rail-dashboards"), tap(2.0, opener)]
+        store = self.root / "dashboard-monitor.sqlite3"
+
+        def results():
+            with sqlite3.connect(store) as db:
+                return [json.loads(row[0]) for row in db.execute(
+                    "SELECT result FROM occurrences WHERE result IS NOT NULL ORDER BY accepted, rowid"
+                )]
+
+        dirty = self.replay([*start, *fill(3.15, "dashboard-widget-title-input", "Unsaved title")],
+                            until=4.9, size="1440x1150", theme="light",
+                            snap=self.artifacts / "rune-monitor-dirty-light.png" if self.artifacts else None)
+        self.expect_rendered(dirty, key="monitor-schedule-save-first")
+        self.assertFalse(any(n.get("focusable") for n in dirty["elements"]
+                             if n.get("key") == "monitor-schedule-authorize"))
+        self.assertEqual(results(), [])
+
+        def change_value():
+            first = results()
+            self.assertEqual(len(first), 1, "the authorized scheduler must run before the next interval")
+            self.assertEqual(first[0]["rows"][0], ["monitor-result", 2])
+            self.assertFalse(first[0]["alertFired"])
+            sql("UPDATE monitor_sample SET value=42")
+
+        notified = self.replay([
+            *start, tap(3.2, "monitor-schedule-authorize"),
+            tap(4.5, "dashboard-widget-title-cancel"),
+            tap(5.5, "rail-workflows"),
+            {"t": 9, "type": "mark", "name": "change-monitor-value"},
+        ], until=42, timeout=65, size="1440x1150", theme="dark",
+            marker_callbacks={"change-monitor-value": change_value})
+        self.expect_rendered(notified, text="Alert: Background report", within="shell-feedback")
+        payload = received.get_nowait()
+        self.assertEqual((payload["widgetId"], payload["value"], payload["threshold"]),
+                         (report["id"], 42.0, 10.0))
+        self.assertTrue(received.empty())
+        self.assertEqual([run["alertFired"] for run in results()], [False, True])
+
+        reopened = self.replay([tap(.6, "rail-dashboards")], until=2.6, size="1440x1150")
+        self.expect_rendered(reopened, text="monitor-result 42", within="dashboard-scheduled-result")
+        self.expect_rendered(reopened, key="dashboard-report-alert-fired")
+        history = self.replay([
+            tap(.65, "rail-dashboards"), tap(2.1, "dashboard-query-history-open-" + report["id"]),
+        ], until=3.4, size="1440x1150")
+        self.expect_rendered(history, text="Run history")
+        self.expect_rendered(history, text="monitor-result")
+
+        baseline = []
+
+        def after_revoke():
+            baseline.extend(results())
+            sql("UPDATE monitor_sample SET value=0")
+
+        revoked = self.replay([
+            *start, {"t": 2.9, "type": "wheel", "key": "widget-editor-connection", "dy": -460},
+            tap(4.0, "monitor-schedule-revoke"),
+            {"t": 5, "type": "mark", "name": "observe-revocation"},
+        ], until=38, timeout=60, size="960x640", theme="dark",
+            snap=self.artifacts / "rune-monitor-revoked-dark.png" if self.artifacts else None,
+            marker_callbacks={"observe-revocation": after_revoke})
+        self.expect_rendered(revoked, key="monitor-schedule-status")
+        self.assertEqual(results(), baseline, "revocation must block the next background tick")
+        self.assertTrue(received.empty())
+        with sqlite3.connect(store) as db:
+            (saved_grant,) = db.execute("SELECT approval FROM grants").fetchone()
+        self.assertTrue(json.loads(saved_grant)["grant"]["revoked"])
+
     def test_legacy_dashboard_reference_prevents_deleting_shared_workflow(self):
         """Migrate UJ-10 against an actual persisted dashboard and workflow registry."""
         fixture(self.store, self.db)
@@ -261,9 +586,10 @@ class DashboardJourney:
         dashboard_start = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-dashboards"),
                            tap(4.2, "dashboard-add-widget")]
         created = self.replay([
-            *dashboard_start, *fill(5.5, "widget-title-input", title),
-            *fill(7, "widget-query-input", sql), tap(9.6, "widget-save"),
-        ], until=11.6)
+            *dashboard_start, *fill(5.5, "widget-editor-title-field", title),
+            tap(7, "dashboard-stock-sql-code-editor"), {"t": 7.45, "type": "paste", "text": sql},
+            tap(9.6, "widget-editor-save"), tap(10.8, "widget-refresh"),
+        ], until=12.6)
         self.expect_rendered(created, text="fixture-ada 1", within="dashboards-page")
         dashboard_file = self.root / "dashboards.json"
         registry = self.root / "workflows.json"

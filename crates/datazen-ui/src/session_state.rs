@@ -90,9 +90,9 @@ impl AppState {
             self.sync_desktop_connections();
         }
         if section == Section::Dashboards {
-            // E2: entering the dashboards page asks for every widget's
-            // bars — the chart renders the cached answers only.
-            if !self.uses_exact_dashboard_route() && !self.desktop.supports_native_legacy_dashboard_report() {
+            if self.uses_exact_dashboard_route() || self.desktop.supports_native_dashboard_sql_add() {
+                self.refresh_visible_dashboard_reports(true);
+            } else if !self.desktop.supports_native_legacy_dashboard_report() {
                 self.refresh_widget_bars();
             }
         }
