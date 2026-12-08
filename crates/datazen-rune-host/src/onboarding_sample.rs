@@ -127,6 +127,86 @@ impl ManualSqlite {
     }
 }
 
+/// A real seeded SQLite file and a real connection record. Kept private until Open;
+/// Back/cancel drop the unpublished generation without adopting another profile.
+pub struct PreparedSample {
+    stage: fs::StagedDirectory,
+    id: String,
+    root: std::path::PathBuf,
+}
+
+impl PreparedSample {
+    pub fn prepare(parent: &File, root: &Path) -> io::Result<Self> {
+        let base = root.parent().ok_or_else(fs::changed)?;
+        fs::verify_directory(parent, base)?;
+        if !fs::missing(parent, root.file_name().ok_or_else(fs::changed)?)? { return Err(fs::changed()); }
+        let stage = fs::StagedDirectory::new(parent, base)?;
+        let sample = fs::create_directory(&stage.directory, std::ffi::OsStr::new("sample"))?;
+        sample_publish::sample::initialize(&sample, &stage.path.join("sample"))?;
+        sample.sync_all()?;
+        stage.verify()?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let connections = stage.path.join("connections.json");
+        save_connection(&connections, &root.join("sample/playground.db"), None, &id)?;
+        stage.verify()?;
+        File::open(connections)?.sync_all()?;
+        Ok(Self { stage, id, root: root.to_owned() })
+    }
+
+    /// The saved connection's stable path. The seeded file is promoted to it
+    /// with the rest of the staged profile in a single non-replacing rename.
+    pub fn database_path(&self) -> std::path::PathBuf { self.root.join("sample/playground.db") }
+
+    pub fn commit(&self, parent: &File, root: &Path, version: i32) -> io::Result<SampleCompletion> {
+        if root != self.root { return Err(fs::changed()); }
+        let result = sample_publish::finish(&self.stage, parent, root, version, || Ok(()))?;
+        Ok(SampleCompletion { connection_id: self.id.clone(), parent_synced: result == sample_publish::Publication::Committed })
+    }
+}
+
+fn save_connection(staged: &Path, sample_database: &Path, manual: Option<&ManualSqlite>, id: &str) -> io::Result<()> {
+    let database = manual.map_or(sample_database, |manual| manual.path.as_path());
+
+    let database = database.to_str().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Sample location is not valid UTF-8",
+        )
+    })?;
+    let repository = crate::FileConnectionRepository::open(staged)
+        .map_err(|_| io::Error::other("Could not open the staged connection store"))?;
+    let config = ConnectionConfig {
+        id: id.to_owned(),
+        name: manual
+            .map_or(SAMPLE_CONNECTION_NAME, |manual| manual.name.as_str())
+            .into(),
+        database_type: "sqlite".into(),
+        database: Some(database.into()),
+        host: None,
+        port: None,
+        schema: None,
+        username: None,
+        password: None,
+        ssl_mode: SslMode::default(),
+        connection_timeout: 30,
+        max_pool_size: 10,
+        ssh_tunnel: None,
+        tunnel_kind: None,
+        tunnel_id: None,
+        http_proxy_tunnel: None,
+        websocket_tunnel: None,
+        color_tag: manual.is_none().then(|| "#4fc3f7".into()),
+        group: manual.is_none().then(|| "Sample".into()),
+        last_connected_at: None,
+        server_version: None,
+        options: None,
+        read_only: manual.is_some(),
+        pinned: false,
+    };
+    futures_executor::block_on(repository.save(&crate::host_connection_scope(), config))
+        .map_err(|_| io::Error::other("Could not save the onboarding connection"))
+}
+
 fn publish_connection(
     parent: &File,
     root: &Path,
@@ -150,46 +230,7 @@ fn publish_connection_with(
         version,
         manual.is_none(),
         |staged, sample_database| {
-            let database = manual.map_or(sample_database, |manual| manual.path.as_path());
-
-            let database = database.to_str().ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "Sample location is not valid UTF-8",
-                )
-            })?;
-            let repository = crate::FileConnectionRepository::open(staged)
-                .map_err(|_| io::Error::other("Could not open the staged connection store"))?;
-            let config = ConnectionConfig {
-                id: id.clone(),
-                name: manual
-                    .map_or(SAMPLE_CONNECTION_NAME, |manual| manual.name.as_str())
-                    .into(),
-                database_type: "sqlite".into(),
-                database: Some(database.into()),
-                host: None,
-                port: None,
-                schema: None,
-                username: None,
-                password: None,
-                ssl_mode: SslMode::default(),
-                connection_timeout: 30,
-                max_pool_size: 10,
-                ssh_tunnel: None,
-                tunnel_kind: None,
-                tunnel_id: None,
-                http_proxy_tunnel: None,
-                websocket_tunnel: None,
-                color_tag: None,
-                group: None,
-                last_connected_at: None,
-                server_version: None,
-                options: None,
-                read_only: manual.is_some(),
-                pinned: false,
-            };
-            futures_executor::block_on(repository.save(&crate::host_connection_scope(), config))
-                .map_err(|_| io::Error::other("Could not save the onboarding connection"))
+            save_connection(staged, sample_database, manual, &id)
         },
         || {
             if let Some(manual) = manual {
@@ -212,6 +253,32 @@ fn publish_connection_with(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn selecting_sample_seeds_once_before_open_and_cancelling_does_not_complete() {
+        use std::os::unix::fs::MetadataExt;
+        let fixture = tempfile::tempdir().unwrap();
+        let base = fixture.path().canonicalize().unwrap();
+        let parent = File::open(&base).unwrap();
+        let root = base.join("profile");
+        {
+            let preview = PreparedSample::prepare(&parent, &root).unwrap();
+            assert!(!preview.stage.path.join("settings.json").exists());
+            assert!(preview.stage.path.join("connections.json").is_file());
+        }
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
+        let preview = PreparedSample::prepare(&parent, &root).unwrap();
+        let staged = preview.stage.path.join("sample/playground.db");
+        let inode = fs::metadata(&staged).unwrap().ino();
+        let db = rusqlite::Connection::open_with_flags(&staged, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(db.query_row("SELECT count(*) FROM demo_sales", [], |r| r.get::<_, i64>(0)).unwrap(), 8);
+        drop(db);
+        assert!(!root.exists());
+        let path = preview.database_path();
+        preview.commit(&parent, &root, 1).unwrap();
+        assert_eq!(fs::metadata(path).unwrap().ino(), inode);
+        assert!(root.join("settings.json").is_file());
+    }
 
     #[test]
     fn stages_manual_then_publishes_read_only_and_refuses_replaced_source() {

@@ -279,7 +279,7 @@ impl SampleStep {
                 "preparing"
             }
         );
-        let mut glyph_el = icon(glyph, 13.5) // h-[18px] w-[18px]
+        let mut glyph_el = icon(glyph, 18.0) // h-[18px] w-[18px]
             .key(glyph_key)
             .color(well_ink);
         // `animate-pulse` rides the preparing flask alone — Tailwind's 2s
@@ -314,8 +314,9 @@ impl SampleStep {
             .child(
                 text(t("onboarding.s1.sampleReadyDesc").to_owned())
                     .key("onboarding-sample-status-desc")
+                    .w_full().min_w(0.0).wrap()
                     .font(TextStyle::new(12.5, 400.0).lh(20.3125))
-                    .mt(1.5) // mt-0.5
+                    .mt(2.0) // mt-0.5
                     .color(k.c.text_muted), // text-fg-secondary
             );
         // The path line — only once the journey has a path to show.
@@ -324,7 +325,7 @@ impl SampleStep {
                 text(self.vm.sample_path.clone())
                     .key("onboarding-sample-path") // React data-testid, verbatim
                     .font(TextStyle::new(11.5, 400.0).lh(17.25).mono()) // font-mono text-[11.5px]
-                    .mt(3.0) // mt-1
+                    .mt(4.0) // mt-1
                     .truncate() // truncate
                     .color(k.c.text_muted) // text-fg-muted
                     // title={samplePath} — the full path on hover.
@@ -337,7 +338,7 @@ impl SampleStep {
             text(t("onboarding.s1.sampleConnection").replace("{name}", SAMPLE_CONNECTION_NAME))
                 .key("onboarding-sample-connection")
                 .font(TextStyle::new(11.5, 400.0).lh(17.25).mono())
-                .mt(3.0) // mt-1
+                .mt(4.0) // mt-1
                 .color(k.c.text_muted), // text-fg-muted
         );
         // The error line — only on failure.
@@ -346,7 +347,7 @@ impl SampleStep {
                 text(error.clone())
                     .key("onboarding-sample-error") // React data-testid, verbatim
                     .font(TextStyle::new(9.0, 400.0)) // text-[12px]
-                    .mt(3.0) // mt-1
+                    .mt(4.0) // mt-1
                     .color(k.c.danger.fg), // text-red
             );
         }
@@ -358,12 +359,12 @@ impl SampleStep {
         let card = row()
             .key("onboarding-sample-status") // React data-testid, verbatim
             .w_full()
-            .gap(9.0) // gap-3
+            .gap(12.0) // gap-3
             .radius(k.radius.lg) // rounded-xl
-            .px(16.0) // p-4
-            .py(16.0)
+            .px(17.0) // p-4 plus the one-pixel border
+            .py(17.0)
             .border(
-                0.75,
+                1.0,
                 if ready {
                     k.c.success.fg.alpha(0.25) // border-green/25
                 } else {
@@ -380,10 +381,10 @@ impl SampleStep {
             .child(
                 rune::el()
                     .key("onboarding-sample-status-icon")
-                    .size(27.0, 27.0) // h-9 w-9
+                    .size(36.0, 36.0) // h-9 w-9
                     .shrink() // shrink-0
                     .center() // items-center justify-center
-                    .radius(6.0) // rounded-lg (8px → 6pt, the brand_sidebar ruling)
+                    .radius(8.0) // rounded-lg (8px → 6pt, the brand_sidebar ruling)
                     .border(1.0, well_border)
                     .fill(well_fill)
                     .child(glyph_el),

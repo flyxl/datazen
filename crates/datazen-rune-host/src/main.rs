@@ -154,15 +154,22 @@ fn main() {
     }
     datazen_rune_host::logging::opening_profile();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if let Some(mut fresh) = first_run {
+    if let Some(fresh) = first_run {
         let root = data_dir.to_owned();
         let store_path = path.clone();
         let ai_root = data_dir.to_owned();
-        let sample_available = fresh.can_publish_connection();
+        let fresh = std::rc::Rc::new(std::cell::RefCell::new(fresh));
+        let seed_fresh = fresh.clone();
         use datazen_rune_host::onboarding_sample::{ImportPreview, ManualSqlite};
         use datazen_ui::app::native_onboarding::{Choice, ImportPorts, PickedImport};
         datazen_ui::app::native_onboarding::first_run(
-            sample_available,
+            move || {
+                let mut fresh = seed_fresh.borrow_mut();
+                let (parent, root) = fresh.prepare_connection_parent().map_err(|_| ())?;
+                let sample = datazen_rune_host::onboarding_sample::PreparedSample::prepare(parent, root).map_err(|_| ())?;
+                let path = sample.database_path().into_os_string().into_string().map_err(|_| ())?;
+                Ok((path, std::sync::Arc::new(sample)))
+            },
             ImportPorts {
                 // The T346 `ImportAtPath` effect: the kernel parse gate plus
                 // the read-only database test, one shot (the deferred-commit
@@ -187,10 +194,11 @@ fn main() {
             // detected path (the import step's data-path default).
             |source| datazen_rune_host::onboarding_sample::detect_import_source_path(source),
             move |version, choice| {
+                let mut fresh = fresh.borrow_mut();
                 if !matches!(&choice, Choice::Skip) {
                     let (parent, root) = fresh.prepare_connection_parent().map_err(|_| ())?;
                     let committed = match choice {
-                        Choice::Sample => datazen_rune_host::onboarding_sample::publish(parent, root, version),
+                        Choice::Sample(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::PreparedSample>().ok_or(())?.commit(parent, root, version),
                         Choice::Manual(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::ManualSqlite>().ok_or(())?.publish(parent, root, version),
                         Choice::Import(proof) => {
                             let (preview, verified) = proof.downcast_ref::<(ImportPreview, ManualSqlite)>().ok_or(())?;

@@ -4,7 +4,7 @@ use super::fs::{changed, create_directory, missing, verify_directory, StagedDire
 use std::{ffi::OsStr, fs::File, io::{self, Write}, path::Path};
 
 #[path = "sample.rs"]
-mod sample;
+pub(super) mod sample;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Publication {
@@ -42,6 +42,15 @@ pub(super) fn publish(
     save_connection(&connections, &root.join("sample/playground.db"))?;
     stage.verify()?;
     File::open(connections)?.sync_all()?;
+    finish(&stage, parent, root, version, revalidate)
+}
+
+pub(super) fn finish(stage: &StagedDirectory, parent: &File, root: &Path, version: i32, revalidate: impl FnOnce() -> io::Result<()>) -> io::Result<Publication> {
+    let parent_path = root.parent().ok_or_else(changed)?;
+    let leaf = root.file_name().ok_or_else(changed)?;
+    verify_directory(parent, parent_path)?;
+    if !missing(parent, leaf)? { return Err(io::ErrorKind::AlreadyExists.into()); }
+    stage.verify()?;
     let mut settings = StagedFile::new(&stage.directory)?;
     serde_json::to_writer(&mut settings.file, &serde_json::json!({"onboarding":{"completed":true,"version":version}}))?;
     settings.file.flush()?;
