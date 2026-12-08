@@ -88,8 +88,9 @@
 //!   mirrors that branch so a manually-enabled option still behaves
 //!   the same.
 
-// The production consumer is the Backup window (T026-S2); until then the
-// component tests are the only callers, so the dead-code lint is silenced
+// The production consumer is the detached Backup window host
+// (app/native_backup_window.rs); the component tests remain the direct
+// callers for the port's own suite, so the dead-code lint stays silenced
 // here rather than in a crate-wide allow.
 #![allow(dead_code)]
 

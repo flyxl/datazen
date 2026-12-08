@@ -38,10 +38,10 @@
 //! the host emits `datazen:refresh-connection` with the session
 //! id. Any throw goes to [`fail_run`].
 
-// The production consumer is the Backup window host (not yet
-// written); until then the component tests are the only callers, so
-// the dead-code lint is silenced here rather than in a crate-wide
-// allow — the same note as `backup_window.rs`.
+// The production consumer is the detached Backup window host
+// (app/native_backup_window.rs); the component tests remain the direct
+// callers for the port's own suite, so the dead-code lint stays
+// silenced — the same note as `backup_window.rs`.
 #![allow(dead_code)]
 
 use crate::i18n::t;

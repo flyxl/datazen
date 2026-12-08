@@ -4,7 +4,7 @@ use crate::i18n::t;
 use crate::{native_transfer_state::NativeTool, state_def::AppState};
 use datazen_ui_api::native_transfer::{TransferChoice, TransferSide, NATIVE_SYNC_ROW_LIMIT};
 use rune::tok::{self, type_};
-use rune::{col, row, text, El, ScrollSpec};
+use rune::{col, row, text, El, ScrollSpec, Tx};
 
 mod endpoint_pair;
 mod history;
@@ -66,6 +66,30 @@ pub(super) fn button(
         .label(label.clone())
         .child(text(label).font(type_::LABEL).color(theme.text))
         .on_press(on_press)
+}
+
+/// The Tools tool button with a Tx-aware press, for the actions that
+/// open another window (the detached Backup window's opener).
+pub(super) fn button_tx(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    theme: tok::Theme,
+    on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
+) -> El {
+    let label = label.into();
+    row()
+        .key(key.into())
+        .h(24.0)
+        .px(8.0)
+        .center_y()
+        .radius(6.0)
+        .fill(theme.control_off)
+        .hover(theme.hover)
+        .role("button")
+        .focusable(true)
+        .label(label.clone())
+        .child(text(label).font(type_::LABEL).color(theme.text))
+        .on_press_tx(on_press)
 }
 
 pub(super) fn label(key: &str, value: impl Into<String>, theme: tok::Theme) -> El {
@@ -251,11 +275,17 @@ pub(super) fn view(
             s.show_native_transfer_tool(NativeTool::SyncPreview);
         }));
     if state.supports_tools_backup() {
-        tools = tools.child(button(
+        tools = tools.child(button_tx(
             "native-tool-backup",
             t("common.backupDatabase"),
             theme,
-            AppState::open_native_backup_tool,
+            |state: &mut AppState, tx: &mut Tx| {
+                #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+                if crate::app::native_backup_window::open_backup_or_focus(state, tx) {
+                    return;
+                }
+                state.open_native_backup_tool();
+            },
         ));
     }
     let page = col()

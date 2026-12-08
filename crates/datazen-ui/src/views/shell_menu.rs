@@ -259,7 +259,13 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
             }
             open_embedded_data_transfer(state);
         }
-        MenuBarAction::OpenBackup { restore: false } => state.open_native_backup_tool(),
+        MenuBarAction::OpenBackup { restore: false } => {
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            if crate::app::native_backup_window::open_backup_or_focus(state, tx) {
+                return;
+            }
+            state.open_native_backup_tool();
+        }
         MenuBarAction::ToggleFullscreen => tx.toggle_full_screen(),
         MenuBarAction::OpenDocs => {
             let url = datazen_ui_api::build_docs_url(state.builtin_language().code(), None);

@@ -493,6 +493,28 @@ pub struct AppState {
     pub(crate) native_transfer_window: Option<crate::app::native_sync_window::OpenWindow>,
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     pub(crate) native_sync_child_lifetime: Option<crate::app::native_sync_window::Lifetime>,
+    /// The detached Backup window's singleton slot (WIN.backup): same
+    /// lifecycle contract as the migration tool windows.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    pub(crate) backup_window: Option<crate::app::native_backup_window::OpenWindow>,
+    /// The detached Backup window's own view model, edit bindings, log
+    /// pump, read-only session, and copy-feedback state. Only the child
+    /// window's AppState initializes these; the main window's stay empty.
+    pub backup_window_vm: crate::views::BackupWindowVm,
+    pub backup_window_edits: crate::views::BackupWindowEdits,
+    pub backup_window_pump: crate::views::BackupLogPump,
+    pub backup_window_log: crate::views::ProgressLogState,
+    pub backup_window_session: Option<datazen_ui_api::BackupWindowSession>,
+    pub backup_window_job: Option<u64>,
+    pub backup_window_picker_open: bool,
+    pub backup_window_copied_at: Option<(f64, u64)>,
+    /// How many of the backup job's log lines the window already replayed
+    /// as progress events.
+    pub backup_window_log_seen: usize,
+    /// The detached Backup window's lifetime guard, so cancellation and
+    /// teardown stay visible even when on_close has no chance to run.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    pub(crate) backup_window_child_lifetime: Option<crate::app::native_sync_window::Lifetime>,
     pub(crate) native_tools_backup_open: bool,
     pub transfer_left: String,
     pub transfer_right: String,
@@ -989,6 +1011,19 @@ impl Default for AppState {
             native_transfer_window: None,
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             native_sync_child_lifetime: None,
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            backup_window: None,
+            backup_window_vm: crate::views::BackupWindowVm::new(false),
+            backup_window_edits: Default::default(),
+            backup_window_pump: Default::default(),
+            backup_window_log: Default::default(),
+            backup_window_session: None,
+            backup_window_job: None,
+            backup_window_picker_open: false,
+            backup_window_copied_at: None,
+            backup_window_log_seen: 0,
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            backup_window_child_lifetime: None,
             native_tools_backup_open: false,
             transfer_left: "customers".into(),
             transfer_right: "orders".into(),

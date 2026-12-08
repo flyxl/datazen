@@ -12,7 +12,7 @@
 //! error) run end to end through real presses. Every assertion is
 //! checked against the React sources named in the module docs.
 
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
 
 use datazen_ui::i18n::{has, t};
 use datazen_ui::ui::badge::BadgeTone;
@@ -190,7 +190,7 @@ fn connection_closed(st: &mut Probe, payload: Option<&str>) {
 /// The host's `handleBackup`: sync the edits, compute the file
 /// name, arm the run, replay the scripted `backup-progress`
 /// payloads, invoke the fake `backup_database`, and finish or fail.
-fn start_backup(st: &mut Probe) {
+fn start_backup(st: &mut Probe, _tx: &mut Tx) {
     st.edits.sync_into_vm(&mut st.vm);
     st.backup_calls.push(BackupCall {
         default_file_name: st.vm.default_file_name(),
@@ -290,7 +290,9 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         .on_toggle_compress(|st: &mut Probe| st.vm.compress_gzip = !st.vm.compress_gzip)
         .on_start_backup(start_backup)
         .on_start_restore(start_restore)
-        .on_copy_log(|st: &mut Probe| st.copied_log.push(st.vm.progress_log.join("\n")))
+        .on_copy_log(|st: &mut Probe, _tx: &mut Tx| {
+            st.copied_log.push(st.vm.progress_log.join("\n"))
+        })
         .on_confirm_restore(confirm_restore)
         .on_cancel_restore(cancel_restore)
         .on_file_name_edit(|st: &mut Probe| st.edits.file_name_edit())
