@@ -202,7 +202,6 @@ pub(super) fn step(s: &Journey, dark: bool) -> rune::El {
         .on_action(on_action)
         .on_submit(on_submit);
     if s.import.manual_file_active {
-        let kit = crate::ui::kit::kit(dark);
         let mut field = TextField::new("onboarding-import-manual-file", &s.import.manual_file)
             .height(36.0)
             .placeholder(t("onboarding.native.importAbsolutePath"))
@@ -214,7 +213,7 @@ pub(super) fn step(s: &Journey, dark: bool) -> rune::El {
                 &mut s.import.manual_file
             }));
         }
-        built = built.manual_file(field.build(kit));
+        built = built.manual_file(field.build(dark));
     }
     if let Some(result) = &s.state.import_result {
         built = built.import_result(result.clone());
