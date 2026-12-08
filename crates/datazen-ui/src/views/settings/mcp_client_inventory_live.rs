@@ -6,7 +6,7 @@ use rune::tok::{self, type_};
 
 use crate::{i18n::t, AppState};
 
-pub(super) fn view(state: &AppState, theme: tok::Theme) -> El {
+pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let note = |key: &str, message: &str| {
         text(t(message).to_owned()).key(key.to_owned()).role("status")
             .font(type_::LABEL).color(theme.text_secondary).w_full().wrap()
@@ -38,6 +38,19 @@ pub(super) fn view(state: &AppState, theme: tok::Theme) -> El {
             };
             body = body.child(note("mcp-client-inventory-unavailable", message));
         }
+    }
+    if matches!(state.native_mcp_inventory.as_ref(), Some(Ok(_)) | Some(Err(
+        NativeMcpClientInventoryError::UnreadableSettings | NativeMcpClientInventoryError::InvalidInventory
+    ))) {
+        let refresh = rune_kit::Button::new(t("connWin.refresh"))
+            .on_press(|state: &mut AppState| {
+                if state.active == crate::types::Section::Settings && state.settings_section() == "mcpClient" {
+                    state.native_mcp_inventory = Some(state.desktop.read_native_mcp_client_inventory());
+                }
+            })
+            .build(crate::ui::kit::kit(dark))
+            .key("mcp-client-inventory-refresh");
+        body = body.child(rune::row().child(refresh));
     }
     body
 }
@@ -88,14 +101,23 @@ mod tests {
         }
 
         fail.set(true);
-        rt.update(|s, _| {
-            s.set_settings_section("general");
-            s.set_settings_section("mcpClient");
-        });
+        let click_refresh = |rt: &mut Runtime<AppState>| {
+            let (x, y) = rt.find("mcp-client-inventory-refresh").unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.settle_all();
+        };
+        click_refresh(&mut rt);
         rt.settle_all();
         rt.frame(0.016);
         assert!(rt.find("mcp-client-inventory-unavailable").is_some());
         assert!(rt.find("mcp-client-inventory-empty").is_none());
         assert!(rt.find("mcp-client-inventory-row-fixture-only").is_none());
+
+        fail.set(false);
+        click_refresh(&mut rt);
+        rt.frame(0.032);
+        assert!(rt.find("mcp-client-inventory-row-fixture-only").is_some());
+        assert!(rt.find("mcp-client-inventory-unavailable").is_none());
     }
 }

@@ -54,7 +54,7 @@ impl HttpProxyEditor {
                 port: TextEdit::new(proxy.port.to_string()),
                 scheme: FieldScheme::from_value(proxy.scheme.as_str()),
                 username: TextEdit::new(proxy.username.unwrap_or_default()),
-                timeout: TextEdit::new(proxy.connect_timeout_secs.unwrap_or(30).to_string()),
+                timeout: TextEdit::new(proxy.connect_timeout_secs.map(|secs| secs.to_string()).unwrap_or_default()),
                 ..HttpProxyValue::default()
             },
             password_configured: saved.password_configured,
@@ -395,4 +395,27 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     // to the shared window overlay, not to this short section panel.
     dialog(state, dark, k, layer);
     col().key("settings-section-tunnels").w_full().child(panel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_saved_proxy_preserves_optional_timeout() {
+        for timeout in [None, Some(30), Some(120)] {
+            let saved = NativeHttpProxyDefinition {
+                id: "fixture".into(),
+                name: "Local proxy".into(),
+                password_configured: false,
+                proxy: HttpProxyTunnelConfig {
+                    enabled: true, host: "localhost".into(), port: 3128,
+                    scheme: HttpProxyScheme::Http, username: None, password: None,
+                    headers: None, connect_timeout_secs: timeout,
+                },
+            };
+            let form = HttpProxyEditor::from_saved(saved);
+            assert_eq!(form.proxy().unwrap().connect_timeout_secs, timeout);
+        }
+    }
 }

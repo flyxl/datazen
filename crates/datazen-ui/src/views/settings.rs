@@ -302,7 +302,7 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
         "mcpServer" => col().key("settings-section-mcpServer").w_full().gap(12.0)
             .child(section_title(t("settings.mcp.title"), theme))
             .child(text(t("settings.nativeMcpUnavailable")).color(theme.text_secondary).w_full().wrap()),
-        "mcpClient" => mcp_client_inventory_live::view(state, theme),
+        "mcpClient" => mcp_client_inventory_live::view(state, theme, dark),
         "tunnels" if state.desktop.supports_native_saved_tunnels() => tunnels_live::view(state, dark, layer),
         "tunnels" => placeholder_section("tunnels", t("settings.tunnels.title"), theme),
         // Runtime contributions are distinct from workspace app management.
