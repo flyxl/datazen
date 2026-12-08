@@ -346,12 +346,20 @@ async fn projection_reads_only_ordinary_main_integer_on_the_supplied_handle() {
     let other_expected = crate::sqlite_existing_file_identity(&other.0.join("retained.sqlite")).unwrap();
     wait_idle(&pool).await;
     let proof = crate::preflight_retained_main_integer_column(&driver, &handle, "marker", "v", 2, &expected).await.unwrap();
-    wait_idle(&pool).await;
+    // Success means the only original pool checkout is already available.
+    // Do not wait, retry, or ask for a replacement before the guarded read.
+    assert_eq!(pool.num_idle(), 1);
     assert_eq!(project(&driver, &handle, "marker", "v", 2, &proof).await.unwrap(), [Some(71), Some(80)]);
+    // Two complete commands on the only retained connection, with no
+    // caller-side await/yield/retry between read completion and admission.
+    assert_eq!(pool.num_idle(),1);
+    let second = crate::preflight_retained_main_integer_column(&driver,&handle,"marker","v",1,&expected).await.unwrap();
+    assert_eq!(project(&driver,&handle,"marker","v",1,&second).await.unwrap(),[Some(71)]);
+    assert_eq!(pool.num_idle(),1);
     wait_idle(&other_pool).await;
     let other_proof = crate::preflight_retained_main_integer_column(
         &other_driver, &other_handle, "marker", "v", 1, &other_expected).await.unwrap();
-    wait_idle(&other_pool).await;
+    assert_eq!(other_pool.num_idle(), 1);
     assert_eq!(project(&other_driver, &other_handle, "marker", "v", 1, &other_proof).await.unwrap(), [Some(92)]);
     wait_idle(&other_pool).await;
     assert!(project(&other_driver, &other_handle, "marker", "v", 1, &proof).await.is_err());

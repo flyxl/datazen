@@ -157,8 +157,9 @@ const GRID_GAP: f32 = 12.0;
 const GRID_MIN_COL: f32 = 420.0;
 /// React main content `p-4`.
 const MAIN_PAD: f32 = 16.0;
-/// React add-widget card `min-h-[320px]` and its `Plus h-8 w-8`.
-const ADD_CARD_MIN_H: f32 = 320.0;
+/// The Dashboard grid card shell: React report and Add cards reserve 320pt.
+pub(in crate::views) const DASHBOARD_CARD_MIN_H: f32 = 320.0;
+/// React Add uses `Plus h-8 w-8`.
 const ADD_ICON: f32 = 32.0;
 /// React empty-boards `Gauge h-10 w-10 opacity-40` and the block's `gap-3`.
 const EMPTY_ICON: f32 = 40.0;
@@ -968,7 +969,7 @@ pub(in crate::views) fn add_widget_control<S: 'static>(k: &Kit, width: f32, disa
     let mut card = col()
         .key("dashboard-add-widget")
         .w(width) // the grid stretch (the 1fr simplification)
-        .min_h(ADD_CARD_MIN_H) // min-h-[320px]
+        .min_h(DASHBOARD_CARD_MIN_H) // min-h-[320px]
         .items_center()
         .justify_center()
         .gap(GRID_GAP) // gap-3

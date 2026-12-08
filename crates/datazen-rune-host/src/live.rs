@@ -767,6 +767,22 @@ struct QueuedSqlOwner {
     pool_id: String,
 }
 
+struct BasicDashboardSqlPreflight {
+    lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    board: crate::dashboards::stock_sql_add::BoardLease,
+    session: QueuedSqlOwner,
+    namespace: String,
+    profile_revision: u64,
+}
+
+fn same_basic_dashboard_sql_source(
+    original: &QueuedSqlOwner, original_namespace: &str, original_revision: u64,
+    current: Option<&QueuedSqlOwner>, namespace: Option<&str>, profile_revision: u64,
+) -> bool {
+    !original_namespace.trim().is_empty() && current == Some(original)
+        && namespace == Some(original_namespace) && profile_revision == original_revision
+}
+
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 struct NativeManualReportDraft {
     id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
@@ -1140,6 +1156,7 @@ pub struct LiveAdapter {
     profile_archive: crate::profile_archive::Port,
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
     dashboard_sql_add_draft: Option<dashboard_sql_add::Draft>,
+    basic_dashboard_sql_preflight: Option<BasicDashboardSqlPreflight>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     language_pack_install: crate::installed_language_packs::InstallReviewSlot,
@@ -3048,6 +3065,7 @@ impl LiveAdapter {
             profile_archive: Default::default(),
             rename_repository: file_repository,
             dashboard_sql_add_draft: None,
+            basic_dashboard_sql_preflight: None,
             rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             language_pack_install: Default::default(),
@@ -4427,6 +4445,9 @@ async fn widget_bars(
     let mut widgets=dashboard.widgets.iter().filter(|widget|crate::dashboards::widget_ui_id(&widget.id)==id);
     let widget=widgets.next().ok_or_else(||format!("no widget {id}"))?;
     if widgets.next().is_some(){return Err("The dashboard report identity is ambiguous.".into());}
+    // The Basic legacy entry path can queue every report, including
+    // disabled cards. Only the trusted native catalog authorizes execution.
+    if !widget.enabled { return Err("This dashboard report is disabled.".into()); }
     let definition=workflows.get(&scope,&widget.workflow_id).await.ok_or("the widget's workflow is missing")?;
     let (sql,query_connection,query_database)=definition.steps.iter().find_map(|step|match step{
         WorkflowStep::Query{sql,connection,database,..}=>Some((sql,connection.as_deref(),database.as_deref())),
@@ -5828,6 +5849,72 @@ const EDITOR_SOFT_WRAP_KEY: &str = "editorSoftWrap";
 pub(crate) struct EditorSoftWrap(pub(crate) bool);
 
 impl LiveAdapter {
+    // Linux only: other platforms do not yet have a verified real gate.
+    #[cfg(target_os = "linux")]
+    fn commit_basic_dashboard_sql_draft(
+        &mut self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        title: &str, query: &str,
+    ) -> Result<u64, String> {
+        if title.trim().is_empty() { return Err("a widget needs a title".into()); }
+        if query.trim().is_empty() { return Err("a widget needs SQL".into()); }
+        let live = self.session.lock().map_err(|_| "SQL session unavailable")?;
+        let draft = self.basic_dashboard_sql_preflight.as_mut().filter(|draft| &draft.lease == lease)
+            .ok_or("report draft is no longer current")?;
+        let owner = QueuedSqlAdmission::snapshot(&live);
+        let namespace = live.database.as_deref().filter(|_| live.dashboard_save_database_verified);
+        if !same_basic_dashboard_sql_source(&draft.session, &draft.namespace, draft.profile_revision,
+            owner.as_ref(), namespace, self.profiles.revision_of(&draft.session.connection))
+        {
+            return Err("report draft source changed".into());
+        }
+        // No recipe writes until the exact board is revalidated with the gate held.
+        // Busy/stale preflight retains the draft. After entering the two-file
+        // write, consume it even on error: retry could create another orphan.
+        self.dashboard_store.stock_add_hold_writer(&mut draft.board)
+            .map_err(|e| format!("dashboard save preflight failed: {e}"))?;
+        let draft = self.basic_dashboard_sql_preflight.take().ok_or("report draft is no longer current")?;
+        let board_id = draft.board.board_id().to_owned();
+        let host = crate::dashboards::HostWidgets::new(Arc::clone(&self.workflows), Arc::clone(&self.dashboard_store))
+            .with_report_database(Some(draft.namespace)).with_stock_add(draft.board);
+        let result = futures_executor::block_on(create_widget_from_sql(
+            &crate::dashboards::host_scope(), &host, &board_id,
+            &draft.session.connection, query, Some(title.trim().to_owned()),
+            if board_id == crate::dashboards::DEFAULT_DASHBOARD_ID {
+                crate::dashboards::form_view_mode()
+            } else { ViewMode::Table }, None,
+        )).map_err(|error| error.to_string());
+        drop(host);
+        drop(live);
+        result.map(|saved| crate::dashboards::widget_ui_id(&saved.widget.id))
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
+    fn prepare_selected_basic_dashboard_sql_draft(&mut self, board_id: &str)
+        -> Result<datazen_ui_api::native_dashboard_widget_edit::LeaseId, datazen_ui_api::native_dashboard_widget_edit::Error>
+    {
+        use datazen_ui_api::native_dashboard_widget_edit::Error;
+        let board = self.dashboard_store.selected_basic_add_lease(board_id).map_err(|_| Error::Unavailable)?;
+        self.prepare_basic_dashboard_sql_draft_for_lease(board)
+    }
+
+    fn prepare_basic_dashboard_sql_draft_for_lease(&mut self, board: crate::dashboards::stock_sql_add::BoardLease)
+        -> Result<datazen_ui_api::native_dashboard_widget_edit::LeaseId, datazen_ui_api::native_dashboard_widget_edit::Error>
+    {
+        use datazen_ui_api::native_dashboard_widget_edit::{Error, LeaseId};
+        if self.basic_dashboard_sql_preflight.is_some() { return Err(Error::Refused); }
+        let live = self.session.lock().map_err(|_| Error::Unavailable)?;
+        let session = QueuedSqlAdmission::snapshot(&live)
+            .filter(|owner| !owner.connection.trim().is_empty()).ok_or(Error::Unavailable)?;
+        let namespace = live.database.as_ref().filter(|name| !name.trim().is_empty()
+            && live.dashboard_save_database_verified).cloned().ok_or(Error::Unavailable)?;
+        let profile_revision = self.profiles.revision_of(&session.connection);
+        let lease = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
+        self.basic_dashboard_sql_preflight = Some(BasicDashboardSqlPreflight {
+            lease: lease.clone(), board, session, namespace, profile_revision,
+        });
+        Ok(lease)
+    }
+
     fn read_editor_soft_wrap(&self) -> Result<EditorSoftWrap, String> {
         let cache = self.settings_document.lock().map_err(|_| "Could not read the editor soft-wrap preference.")?;
         Ok(EditorSoftWrap(cache.get(EDITOR_SOFT_WRAP_KEY)
@@ -6194,7 +6281,43 @@ enum DashboardTitleLease {
     Legacy(legacy_dashboard_report::TitleJob),
 }
 
+impl LiveAdapter {
+    fn edit_retained_dashboard_presentation(
+        &mut self, lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        title: &str, config: &datazen_ui_api::ChartConfig,
+        display: datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay,
+    ) -> Result<datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
+        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError>
+    {
+        use datazen_ui_api::{NativeDashboardQueryChartConfigOutcome as Outcome,
+            NativeDashboardQueryChartConfigUpdateError as Error};
+        use datazen_ui_api::native_dashboard_widget_edit::Source;
+        if !self.dashboard_widget_title.as_ref().is_some_and(|(id, l)|
+            *id == lease_id && matches!(l, DashboardTitleLease::Existing(l)
+                if matches!(&l.target.source, Source::QueryChart { .. }))) {
+            return Err(Error::Stale);
+        }
+        let Some((_, DashboardTitleLease::Existing(lease))) = self.dashboard_widget_title.take()
+            else { return Err(Error::Stale); };
+        let widget = lease.target.widget_id.clone();
+        let result = self.dashboard_store.edit_retained_presentation(lease, title, config, display,
+            |source| self.verify_retained_dashboard_view_artifact(source).is_some())?;
+        if matches!(result, Outcome::Updated { .. }) { self.query_dashboard.forget_chart(&widget); }
+        Ok(result)
+    }
+}
+
 impl DesktopAdapter for LiveAdapter {
+    fn supports_retained_dashboard_presentation_edit(&self) -> bool { true }
+
+    fn commit_retained_dashboard_presentation(
+        &mut self, lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId, title: &str,
+        config: &datazen_ui_api::ChartConfig,
+        display: datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay,
+    ) -> Result<datazen_ui_api::NativeDashboardQueryChartConfigOutcome, datazen_ui_api::NativeDashboardQueryChartConfigUpdateError> {
+        self.edit_retained_dashboard_presentation(lease, title, config, display)
+    }
+
     fn supports_native_table_toolbar(&self) -> bool { true }
 
     fn begin_native_table_ai_filter(
@@ -9338,6 +9461,12 @@ impl DesktopAdapter for LiveAdapter {
         self.dashboard_store.query_view_is_current(board,widget,workflow,scope,revision)
     }
 
+    fn native_dashboard_query_view_state(&self, board: &str, widget: &str, workflow: &str,
+        scope: &datazen_ui_api::NativeDashboardQueryRunScope,
+        revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision) -> datazen_ui_api::NativeDashboardQueryViewState {
+        self.dashboard_store.query_view_state(board,widget,workflow,scope,revision)
+    }
+
     fn native_dashboard_query_run_scope(&self, board: &str, widget: &str, workflow: &str)
         -> Option<datazen_ui_api::NativeDashboardQueryRunScope> {
         self.dashboard_store.query_run_scope(board, widget, workflow)
@@ -9349,17 +9478,17 @@ impl DesktopAdapter for LiveAdapter {
     fn read_native_dashboard_query_run_detail(&self, scope: &datazen_ui_api::NativeDashboardQueryRunScope, run: &str)
         -> Result<datazen_ui_api::NativeDashboardQueryRunDetail, datazen_ui_api::NativeDashboardCaptureError> {
         use crate::dashboards::DashboardQueryRunResult as Source;
-        use datazen_ui_api::{NativeDashboardQueryRunDetail as Detail, NativeDashboardCaptureError as Error};
+        use datazen_ui_api::NativeDashboardQueryRunDetail as Detail;
         match self.dashboard_store.query_run_result(scope, run)? {
             Source::SqlError => Ok(Detail::SqlError),
             Source::Timeout => Ok(Detail::Timeout),
             Source::Succeeded(source) => {
                 let table = self.sync_runtime.block_on(live_query_export::retained_table(&self.runtime, &source, 1000))
                     .map_err(query_dashboard::capture_error)?;
-                if !matches!(self.dashboard_store.query_run_result(scope, run)?, Source::Succeeded(current) if current == source) {
-                    return Err(Error::IdentityMismatch);
-                }
-                Ok(Detail::Table(table))
+                Ok(match self.dashboard_store.query_run_current_chart_config(scope, run, &source)? {
+                    Some((current_config, preferred_display)) => Detail::Chartable { table, current_config, preferred_display },
+                    None => Detail::Table(table),
+                })
             }
         }
     }
@@ -9645,6 +9774,57 @@ impl DesktopAdapter for LiveAdapter {
             })
             .map_err(|_| Error::Unavailable)?
             .ok_or(Error::NoLongerRetained)?
+    }
+
+    fn supports_native_basic_dashboard_sql_draft(&self, board: &str) -> bool {
+        cfg!(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))
+            && board == crate::dashboards::DEFAULT_DASHBOARD_ID
+    }
+
+    fn supports_selected_native_basic_dashboard_sql_draft(&self, board: &str) -> bool {
+        cfg!(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))
+            && board != crate::dashboards::DEFAULT_DASHBOARD_ID
+            && self.dashboard_store.resolve_native_dashboard_board(board)
+                .is_ok_and(|found| found.is_some_and(|found| found.id == board))
+    }
+
+    fn save_native_basic_dashboard_sql_draft(
+        &mut self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId, title: &str, query: &str,
+    ) -> Result<u64, String> {
+        #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
+        { return self.commit_basic_dashboard_sql_draft(lease, title, query); }
+        #[cfg(not(all(target_os = "linux", feature = "native-basic-dashboard-drawer")))]
+        { let _ = (lease, title, query); Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()) }
+    }
+
+    fn prepare_native_basic_dashboard_sql_draft(&mut self, board_id: &str)
+        -> Result<datazen_ui_api::native_dashboard_widget_edit::LeaseId, datazen_ui_api::native_dashboard_widget_edit::Error>
+    {
+        use datazen_ui_api::native_dashboard_widget_edit::Error;
+        if self.basic_dashboard_sql_preflight.is_some() { return Err(Error::Refused); }
+        #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
+        if board_id != crate::dashboards::DEFAULT_DASHBOARD_ID {
+            return self.prepare_selected_basic_dashboard_sql_draft(board_id);
+        }
+        let board = self.dashboard_store.stock_add_lease(board_id).map_err(|_| Error::Unavailable)?;
+        self.prepare_basic_dashboard_sql_draft_for_lease(board)
+    }
+
+    fn native_basic_dashboard_sql_draft_current(&self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId) -> bool {
+        let Some(draft) = self.basic_dashboard_sql_preflight.as_ref().filter(|draft| &draft.lease == lease)
+            else { return false };
+        let Ok(live) = self.session.lock() else { return false };
+        let owner = QueuedSqlAdmission::snapshot(&live);
+        let namespace = live.database.as_deref().filter(|_| live.dashboard_save_database_verified);
+        same_basic_dashboard_sql_source(&draft.session, &draft.namespace, draft.profile_revision,
+            owner.as_ref(), namespace, self.profiles.revision_of(&draft.session.connection))
+            && self.dashboard_store.stock_add_board(&draft.board).is_ok()
+    }
+
+    fn cancel_native_basic_dashboard_sql_draft(&mut self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
+        if self.basic_dashboard_sql_preflight.as_ref().is_some_and(|draft| &draft.lease == lease) {
+            self.basic_dashboard_sql_preflight = None;
+        }
     }
 
     fn native_dashboard_report_session_open(&self) -> bool {
@@ -11892,6 +12072,349 @@ steps:
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("the bars job never answered");
+    }
+
+    #[test]
+    fn basic_draft_rejects_same_id_reconnect_or_namespace_or_revision_change() {
+        let original = QueuedSqlOwner { connection:"same".into(), generation:1, handle_id:"prior".into(), pool_id:"prior".into() };
+        let successor = QueuedSqlOwner { connection:"same".into(), generation:2, handle_id:"next".into(), pool_id:"next".into() };
+        assert!(same_basic_dashboard_sql_source(&original,"main",4,Some(&original),Some("main"),4));
+        assert!(!same_basic_dashboard_sql_source(&original,"main",4,Some(&successor),Some("main"),4));
+        assert!(!same_basic_dashboard_sql_source(&original,"main",4,Some(&original),Some("other"),4));
+        assert!(!same_basic_dashboard_sql_source(&original,"main",4,Some(&original),Some("main"),5));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn basic_draft_commit_checks_gate_cancels_and_rejects_same_id_reconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let mut adapter = opened_adapter(dir);
+        let board = adapter.create_first_native_dashboard("Synthetic").unwrap();
+        let board_path = dir.join("dashboards.json");
+        let workflow_path = dir.join("workflows.json");
+        let original_board = std::fs::read(&board_path).unwrap();
+        let original_workflows = std::fs::read(&workflow_path).ok();
+        let db_path = dir.join("live.db");
+        let original_db = std::fs::read(&db_path).unwrap();
+        let not_sql = "deliberately not executable!";
+        let assert_no_write = || {
+            assert_eq!(std::fs::read(&board_path).unwrap(), original_board);
+            assert_eq!(std::fs::read(&workflow_path).ok(), original_workflows);
+            assert_eq!(std::fs::read(&db_path).unwrap(), original_db);
+        };
+
+        let canceled = adapter.prepare_native_basic_dashboard_sql_draft(&board.id).unwrap();
+        adapter.cancel_native_basic_dashboard_sql_draft(&canceled);
+        assert!(adapter.commit_basic_dashboard_sql_draft(&canceled, "Test", not_sql).is_err());
+        assert_no_write();
+
+        let stale = adapter.prepare_native_basic_dashboard_sql_draft(&board.id).unwrap();
+        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 2, id: "live".into() }));
+        poll_open(&mut adapter).unwrap();
+        assert!(adapter.commit_basic_dashboard_sql_draft(&stale, "Test", not_sql)
+            .unwrap_err().contains("source changed"));
+        assert_no_write();
+        adapter.cancel_native_basic_dashboard_sql_draft(&stale);
+
+        let lease = adapter.prepare_native_basic_dashboard_sql_draft(&board.id).unwrap();
+        let gate = std::fs::OpenOptions::new().read(true).write(true)
+            .open(dir.join(".datazen-dashboard-writer-v1.lock")).unwrap();
+        gate.try_lock().unwrap();
+        assert!(adapter.commit_basic_dashboard_sql_draft(&lease, "Test", not_sql)
+            .unwrap_err().contains("preflight failed"));
+        assert_no_write();
+        drop(gate);
+
+        adapter.commit_basic_dashboard_sql_draft(&lease, "Test", not_sql).unwrap();
+        assert!(adapter.commit_basic_dashboard_sql_draft(&lease, "Test", not_sql).is_err());
+        let saved = dashboard_rules::get_dashboard(&crate::dashboards::host_scope(),
+            adapter.dashboard_store.as_ref(), &board.id).unwrap();
+        let [widget] = saved.widgets.as_slice() else { panic!("exactly one report should be saved"); };
+        let recipe = futures_executor::block_on(adapter.workflows.get(&crate::dashboards::host_scope(),
+            &widget.workflow_id)).unwrap();
+        assert_eq!(recipe.database.as_deref(), Some("main"));
+        assert_eq!(recipe.connection.as_deref(), Some("live"));
+        assert!(matches!(recipe.steps.as_slice(), [WorkflowStep::Query { sql, .. }] if sql == not_sql));
+        assert_eq!(std::fs::read(&db_path).unwrap(), original_db);
+        assert!(!dir.join("workflow-run-history.json").exists());
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
+    #[test]
+    fn basic_selected_board_add_does_not_fall_through_to_default_or_write_on_stale_target() {
+        let scratch = tempfile::tempdir().unwrap();
+        let dir = scratch.path();
+        let mut adapter = opened_adapter(dir);
+        let a = adapter.create_first_native_dashboard("A/default").unwrap();
+        adapter.save_dashboard_widget("A kept", "SELECT 'A' AS label, 1 AS value").unwrap();
+        let scope = crate::dashboards::host_scope();
+        let mut b = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &a.id).unwrap();
+        b.id = "48ad585e-a70b-4fb8-8906-2948e3c9df8f".to_owned();
+        b.name = "B/selected".into();
+        b.widgets.clear();
+        let b_id = b.id.clone();
+        dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), b).unwrap();
+        let host = crate::dashboards::HostWidgets::new(Arc::clone(&adapter.workflows), Arc::clone(&adapter.dashboard_store))
+            .with_report_database(Some("main".into()));
+        let original_b = futures_executor::block_on(create_widget_from_sql(
+            &scope, &host, &b_id, "live", "SELECT 'B' AS label, 2 AS value",
+            Some("B kept".into()), ViewMode::Chart, None,
+        )).unwrap();
+        drop(host);
+        let board_path = dir.join("dashboards.json");
+        let recipes = dir.join("workflows.json");
+        let read_board = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&board_path).unwrap()).unwrap();
+        let before = read_board();
+        let before_recipes = std::fs::read(&recipes).unwrap();
+        let before_db = std::fs::read(dir.join("live.db")).unwrap();
+        let lease = adapter.prepare_selected_basic_dashboard_sql_draft(&b_id).unwrap();
+        adapter.save_native_basic_dashboard_sql_draft(&lease, "B new", "intentionally not executed").unwrap();
+        let after = read_board();
+        assert_eq!(after["dashboards"], before["dashboards"]);
+        let new_rows = after["widgets"].as_array().unwrap();
+        assert_eq!(&new_rows[..2], before["widgets"].as_array().unwrap());
+        assert_eq!(new_rows.len(), 3);
+        assert_eq!(new_rows[2]["dashboardId"], b_id);
+        assert_eq!(new_rows[2]["sortOrder"], 1);
+        assert_eq!(new_rows[2]["title"], "B new");
+        assert_eq!(new_rows[1]["id"], original_b.widget.id);
+        let stored_workflows = std::fs::read(&recipes).unwrap();
+        let old: Vec<serde_json::Value> = serde_json::from_slice(&before_recipes).unwrap();
+        let new: Vec<serde_json::Value> = serde_json::from_slice(&stored_workflows).unwrap();
+        assert_eq!(&new[..old.len()], old.as_slice());
+        assert_eq!(new.len(), old.len()+1);
+        let created_workflow_id = new_rows[2]["workflowId"].as_str().unwrap();
+        let created = futures_executor::block_on(adapter.workflows.get(&scope, created_workflow_id)).unwrap();
+        assert_eq!(created.database.as_deref(), Some("main"));
+        assert_eq!(created.connection.as_deref(), Some("live"));
+        assert!(matches!(created.steps.as_slice(),
+            [WorkflowStep::Query { sql, .. }] if sql == "intentionally not executed"));
+
+        let changed = adapter.prepare_selected_basic_dashboard_sql_draft(&b_id).unwrap();
+        let b = adapter.resolve_native_dashboard_board(&b_id).unwrap().unwrap();
+        let rename = adapter.rename_native_dashboard_board(datazen_ui_api::native_dashboard_board_rename::Request {
+            expected: b,
+            name: "B changed".into(),
+        }).unwrap();
+        assert!(matches!(rename, datazen_ui_api::native_dashboard_board_rename::Outcome::Renamed(_)));
+        let rename_snapshot = std::fs::read(&board_path).unwrap();
+        assert!(adapter.save_native_basic_dashboard_sql_draft(&changed, "Never", "SELECT 7").is_err());
+        assert_eq!(std::fs::read(&recipes).unwrap(), stored_workflows);
+        assert_eq!(std::fs::read(&board_path).unwrap(), rename_snapshot);
+        adapter.cancel_native_basic_dashboard_sql_draft(&changed);
+
+        let deleted = adapter.prepare_selected_basic_dashboard_sql_draft(&b_id).unwrap();
+        let b = adapter.resolve_native_dashboard_board(&b_id).unwrap().unwrap();
+        let review = adapter.prepare_native_dashboard_delete(&datazen_ui_api::native_dashboard_delete::Target {
+            board: b,
+            widget: None,
+        }).unwrap();
+        adapter.confirm_native_dashboard_delete(&review).unwrap();
+        assert!(adapter.resolve_native_dashboard_board(&b_id).unwrap().is_none());
+        let deleted_snapshot = std::fs::read(&board_path).unwrap();
+        assert!(adapter.save_native_basic_dashboard_sql_draft(&deleted, "Never", "SELECT 7").is_err());
+        assert_eq!(std::fs::read(&recipes).unwrap(), stored_workflows);
+        assert_eq!(std::fs::read(&board_path).unwrap(), deleted_snapshot);
+        assert_eq!(std::fs::read(dir.join("live.db")).unwrap(), before_db);
+        assert!(!dir.join("workflow-run-history.json").exists());
+        assert_eq!(dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &a.id).unwrap().widgets.len(), 1);
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
+    #[test]
+    fn basic_selected_sql_drawer_mounted_saves_only_selected_and_reopens_idle() {
+        use datazen_ui::{app_poll, AppState, view};
+        use datazen_ui_api::NativeDashboardWidgetSource;
+        use rune::{Env, Ime, Key, KeyEvent, Mods, Runtime};
+        fn settle(rt: &mut Runtime<AppState>) {
+            for _ in 0..20 { rt.frame(1.0/60.0); }
+        }
+        fn click(rt: &mut Runtime<AppState>, key: &str) {
+            settle(rt);
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("unmounted {key}"));
+            rt.pointer_move(x, y);
+            rt.frame(1.0/60.0);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            settle(rt);
+        }
+        fn type_text(rt: &mut Runtime<AppState>, key: &str, value: &str) {
+            click(rt, key);
+            rt.ime(Ime::Commit(value.into()));
+            settle(rt);
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        let dir = scratch.path();
+        let mut adapter = opened_adapter(dir);
+        let a = adapter.create_first_native_dashboard("Same name").unwrap();
+        let scope = crate::dashboards::host_scope();
+        let mut b = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &a.id).unwrap();
+        b.id = "48ad585e-a70b-4fb8-8906-2948e3c9df8f".into();
+        let b_id = b.id.clone();
+        dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), b).unwrap();
+        let old_a = adapter.read_native_dashboard(&a.id).unwrap().unwrap();
+        let board_path = dir.join("dashboards.json");
+        let recipe_path = dir.join("workflows.json");
+        let before_board = std::fs::read(&board_path).unwrap();
+        let before_recipes = std::fs::read(&recipe_path).ok();
+        let before_db = std::fs::read(dir.join("live.db")).unwrap();
+        let unchanged = || {
+            assert_eq!(std::fs::read(&board_path).unwrap(), before_board);
+            assert_eq!(std::fs::read(&recipe_path).ok(), before_recipes);
+            assert_eq!(std::fs::read(dir.join("live.db")).unwrap(), before_db);
+        };
+
+        let mut rt = Runtime::new(AppState::default(), view, (960.0, 640.0),
+            Env { system_dark: false, scale: 1.0 });
+        rt.state.desktop = Box::new(adapter);
+        rt.poll = Some(app_poll);
+        click(&mut rt, "rail-dashboards");
+        click(&mut rt, &format!("dashboard-exact-board-{b_id}"));
+        click(&mut rt, "dashboard-exact-basic-add");
+        for by_escape in [false, true] {
+            assert!(rt.find("widget-editor-drawer-panel").is_some());
+            type_text(&mut rt, "dashboard-basic-draft-title", "Discard this");
+            if by_escape {
+                rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+                settle(&mut rt);
+            } else { click(&mut rt, "dashboard-basic-draft-cancel"); }
+            assert!(rt.find("widget-editor-drawer-panel").is_none());
+            unchanged();
+            // Exact Add opener regains focus; Enter reopens B without a click.
+            rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+            settle(&mut rt);
+        }
+        assert!(rt.find("widget-editor-drawer-panel").is_some());
+        type_text(&mut rt, "dashboard-basic-draft-title", "B only");
+        type_text(&mut rt, "dashboard-basic-draft-sql", "INSERT INTO users(name) VALUES ('unexpected')");
+        let gate = std::fs::OpenOptions::new().read(true).write(true)
+            .open(dir.join(".datazen-dashboard-writer-v1.lock")).unwrap();
+        gate.try_lock().unwrap();
+        click(&mut rt, "dashboard-basic-draft-save");
+        assert!(rt.find("dashboard-basic-draft-error").is_some());
+        assert!(rt.find("widget-editor-drawer-panel").is_some());
+        unchanged();
+        drop(gate);
+        click(&mut rt, "dashboard-basic-draft-save");
+        assert!(rt.find("widget-editor-drawer-panel").is_none());
+        drop(rt);
+
+        let reopened = LiveAdapter::with_data_dir(
+            Arc::new(FileConnectionRepository::open(&dir.join("connections.json")).unwrap()), dir,
+        );
+        let new_a = reopened.read_native_dashboard(&a.id).unwrap().unwrap();
+        assert_eq!(old_a.board, new_a.board);
+        assert!(new_a.widgets.is_empty());
+        let board_b = reopened.read_native_dashboard(&b_id).unwrap().unwrap();
+        let [saved] = board_b.widgets.as_slice() else { panic!("expected one B report"); };
+        assert_eq!(saved.title, "B only");
+        assert!(matches!(saved.source, NativeDashboardWidgetSource::IdleSqlTable));
+        assert_eq!(std::fs::read(dir.join("live.db")).unwrap(), before_db);
+        assert!(!dir.join("workflow-run-history.json").exists());
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
+    #[test]
+    fn basic_sql_drawer_mounted_cancel_escape_and_retry_exact_save() {
+        use datazen_ui::{app_poll, AppState, view};
+        use rune::{Env, Ime, Key, KeyEvent, Mods, Runtime};
+        fn settle(rt: &mut Runtime<AppState>) {
+            for _ in 0..16 { rt.frame(1.0/60.0); }
+        }
+        fn click(rt: &mut Runtime<AppState>, key: &str) {
+            settle(rt);
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("unmounted {key}"));
+            rt.pointer_move(x, y);
+            rt.frame(1.0/60.0);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            settle(rt);
+        }
+        fn type_text(rt: &mut Runtime<AppState>, key: &str, value: &str) {
+            click(rt, key);
+            rt.ime(Ime::Commit(value.into()));
+            settle(rt);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let mut adapter = opened_adapter(dir);
+        let board = adapter.create_first_native_dashboard("Synthetic").unwrap();
+        assert!(adapter.supports_native_basic_dashboard_sql_draft(&board.id));
+        assert!(!adapter.supports_native_basic_dashboard_sql_draft("other"));
+        let board_path = dir.join("dashboards.json");
+        let workflow_path = dir.join("workflows.json");
+        let old_board = std::fs::read(&board_path).unwrap();
+        let old_workflows = std::fs::read(&workflow_path).ok();
+        let original_db = std::fs::read(dir.join("live.db")).unwrap();
+        let assert_unchanged = || {
+            assert_eq!(std::fs::read(&board_path).unwrap(), old_board);
+            assert_eq!(std::fs::read(&workflow_path).ok(), old_workflows);
+        };
+
+        let mut rt = Runtime::new(AppState::default(), view, (960.0, 640.0),
+            Env { system_dark: false, scale: 1.0 });
+        rt.state.desktop = Box::new(adapter);
+        rt.poll = Some(app_poll);
+        click(&mut rt, "rail-dashboards");
+        click(&mut rt, "dashboard-add-widget");
+        assert!(rt.find("widget-editor-drawer-panel").is_some());
+        assert!(rt.find("widget-form").is_none());
+        type_text(&mut rt, "dashboard-basic-draft-title", "Discard");
+        click(&mut rt, "dashboard-basic-draft-cancel");
+        assert!(rt.find("widget-editor-drawer-panel").is_none());
+        assert_unchanged();
+
+        click(&mut rt, "dashboard-add-widget");
+        type_text(&mut rt, "dashboard-basic-draft-title", "Escape");
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        settle(&mut rt);
+        assert!(rt.find("widget-editor-drawer-panel").is_none());
+        assert_unchanged();
+
+        click(&mut rt, "dashboard-add-widget");
+        type_text(&mut rt, "dashboard-basic-draft-title", "Keep after failure");
+        let query = "not executable but stored";
+        type_text(&mut rt, "dashboard-basic-draft-sql", query);
+        let gate = std::fs::OpenOptions::new().read(true).write(true)
+            .open(dir.join(".datazen-dashboard-writer-v1.lock")).unwrap();
+        gate.try_lock().unwrap();
+        click(&mut rt, "dashboard-basic-draft-save");
+        assert!(rt.find("dashboard-basic-draft-error").is_some());
+        assert!(rt.find("widget-editor-drawer-panel").is_some());
+        assert_unchanged();
+        drop(gate);
+        click(&mut rt, "dashboard-basic-draft-save");
+        assert!(rt.find("widget-editor-drawer-panel").is_none());
+        let saved = rt.state.desktop.dashboard_widgets().unwrap();
+        let [row] = saved.as_slice() else { panic!("expected one saved report"); };
+        assert_eq!(row.title, "Keep after failure");
+        let recipes = std::fs::read_to_string(workflow_path).unwrap();
+        assert!(recipes.contains(query));
+        assert_eq!(std::fs::read(dir.join("live.db")).unwrap(), original_db);
+        assert!(!dir.join("workflow-run-history.json").exists());
+    }
+
+    #[test]
+    fn legacy_widget_bars_refuses_disabled_card_but_reads_enabled_sibling() {
+        let scratch = tempfile::tempdir().unwrap();
+        let mut adapter = opened_adapter(scratch.path());
+        let first = adapter.save_dashboard_widget("A enabled", "SELECT 'A' AS label, 1 AS value").unwrap();
+        let second = adapter.save_dashboard_widget("B disabled", "SELECT 'B' AS label, 2 AS value").unwrap();
+        let scope = crate::dashboards::host_scope();
+        let board_id = crate::dashboards::DEFAULT_DASHBOARD_ID;
+        let mut board = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), board_id).unwrap();
+        let b = board.widgets.iter_mut().find(|w| crate::dashboards::widget_ui_id(&w.id) == second).unwrap();
+        assert!(b.enabled);
+        b.enabled = false;
+        dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), board).unwrap();
+
+        // Both normal read jobs are admitted to the worker; trusted host
+        // eligibility, not UI visibility, decides whether the query runs.
+        assert!(adapter.begin_job(AdapterJob::WidgetBars { generation: 2, id: second }));
+        assert_eq!(poll_bars(&mut adapter, second).unwrap_err(), "This dashboard report is disabled.");
+        assert!(adapter.begin_job(AdapterJob::WidgetBars { generation: 3, id: first }));
+        assert_eq!(poll_bars(&mut adapter, first).unwrap(), vec![("A".into(), 1)]);
     }
 
     #[test]

@@ -634,7 +634,21 @@ impl AppState {
         {
             self.clear_dashboard_report_draft();
             self.dashboard_report_open = true;
-            self.open_stock_sql_drawer();
+            let board = self.desktop.native_dashboard_board().ok().flatten();
+            if let Some(board) = board.filter(|b| !self.uses_exact_dashboard_route()
+                && self.desktop.supports_native_basic_dashboard_sql_draft(&b.id))
+            {
+                use crate::views::dashboard::native_basic_sql_draft::Draft;
+                match Draft::prepare(self, &board.id) {
+                    Ok(draft) => self.basic_dashboard_sql_draft = Some(draft),
+                    Err(_) => {
+                        self.stock_sql_prepare_failed = true;
+                        self.widget_error = Some(crate::i18n::t("dashboard.reportNeedsConnection").into());
+                    }
+                }
+            } else {
+                self.open_stock_sql_drawer();
+            }
         }
     }
 
@@ -649,6 +663,7 @@ impl AppState {
         if self.active != Section::Dashboards
             || !self.dashboard_report_open
             || self.stock_sql_prepare_failed || self.dashboard_sql_add.is_some()
+            || self.basic_dashboard_sql_draft.is_some()
             || !matches!(self.desktop.native_dashboard_board(), Ok(Some(_)))
             || !self.desktop.native_dashboard_report_session_open()
         {
@@ -665,6 +680,9 @@ impl AppState {
 
     fn clear_dashboard_report_draft(&mut self) {
         self.stock_sql_prepare_failed = false;
+        if let Some(draft) = self.basic_dashboard_sql_draft.take() {
+            draft.cancel(self);
+        }
         if let Some(draft) = self.dashboard_sql_add.take() {
             self.desktop.release_native_dashboard_sql_add(&draft.owner.lease);
         }

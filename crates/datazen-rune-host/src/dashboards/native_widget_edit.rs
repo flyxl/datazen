@@ -6,8 +6,8 @@ use sha2::{Digest, Sha256};
 use std::fs::{File, Metadata};
 
 pub(crate) struct TitleLease {
-    original: File,
-    metadata: Metadata,
+    pub(super) original: File,
+    pub(super) metadata: Metadata,
     digest: [u8;32],
     pub(crate) target: Target,
 }
@@ -39,7 +39,7 @@ fn exact(doc: &DashboardDocument, t: &Target) -> Result<usize, Error> {
     matches.then_some(i).ok_or(Error::Stale)
 }
 
-fn compare(lease: &TitleLease, raw: &[u8], meta: &Metadata) -> Result<(), Error> {
+pub(super) fn compare(lease: &TitleLease, raw: &[u8], meta: &Metadata) -> Result<(), Error> {
     let digest: [u8;32] = Sha256::digest(raw).into();
     if digest != lease.digest || meta.permissions() != lease.metadata.permissions() { return Err(Error::Stale); }
     #[cfg(unix)] {

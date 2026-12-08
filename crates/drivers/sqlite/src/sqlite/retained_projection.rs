@@ -131,14 +131,22 @@ pub async fn preflight_retained_main_integer_projection(
             unsafe { ProjectionMainProof::establish(raw.as_raw_handle().as_ptr(), expected_identity) }
                 .ok_or_else(refused)?
         };
-        let mut tx = begin_exact_main_on(connection, table).await?;
-        verify_integer_primary_key(&mut tx, table, column, additional, true).await?;
-        let current = {
+        // Retain the original pooled checkout so it can be returned
+        // deterministically before the paired exact-handle read. Moving it
+        // into the transaction only schedules SQLx's drop-based pool return.
+        let mut tx = begin_exact_main_on(&mut *connection, table).await?;
+        let checked = async {
+            verify_integer_primary_key(&mut tx, table, column, additional, true).await?;
             let mut raw = tx.lock_handle().await.map_err(|_| refused())?;
             unsafe { proof.matches_locked_handle(raw.as_raw_handle().as_ptr()) }
-        };
+                .then_some(()).ok_or_else(refused)
+        }.await;
         tx.rollback().await.map_err(|_| refused())?;
-        if !current || !proof.still_current() { return Err(refused()); }
+        // This borrows no new connection and performs no retry. If the
+        // check failed, preserve its refusal after releasing this checkout.
+        connection.return_to_pool().await;
+        checked?;
+        if !proof.still_current() { return Err(refused()); }
         Ok(proof)
     }).await.map_err(|_| refused())?
 }
@@ -278,7 +286,7 @@ async fn read_rows_guarded<R>(
             }
             if !unsafe { proof.matches_handle(raw.as_raw_handle().as_ptr()) } { return Err(refused()); }
         }
-        let mut tx = begin_exact_main_on(connection, table).await?;
+        let mut tx = begin_exact_main_on(&mut *connection, table).await?;
         let result = async {
             // This decoder validates original UTF-8 bytes. Do not let SQLite
             // transcode a malformed UTF-16 value into superficially valid text.
@@ -332,8 +340,12 @@ async fn read_rows_guarded<R>(
             })();
             result
         }.await;
+        // The raw guard has dropped (statement and callbacks removed) before
+        // rolling back. End the borrow and await the original checkout's
+        // pool return so a subsequent admission does not race SQLx Drop.
         tx.rollback().await.map_err(|_| refused())?;
-        if !proof.still_current() { return Err(refused()); }
+        connection.return_to_pool().await;
+        if Instant::now() >= deadline || !proof.still_current() { return Err(refused()); }
         result
     }).await.map_err(|_| refused())?
 }

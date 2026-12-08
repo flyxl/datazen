@@ -5,6 +5,7 @@ use datazen_ui_api::{
     NativeDashboardQueryRunStatus, NativeDashboardQueryRunSummary, NativeDashboardWidgetIdentity,
     NativeDashboardWidgetSource,
 };
+use datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay;
 use rune::{col, el, row, text, Color, El, ScrollSpec, Tx};
 use rune_kit::{Button, ButtonVariant, Kit};
 
@@ -29,6 +30,7 @@ struct Open {
     ring: bool,
     index: Index,
     detail: Option<(String, Detail)>,
+    chart_preference: Option<bool>,
 }
 
 fn opener(widget: &str) -> String {
@@ -36,6 +38,10 @@ fn opener(widget: &str) -> String {
 }
 
 impl AppState {
+    pub(crate) fn retained_dashboard_history_active(&self) -> bool {
+        self.active == Section::Dashboards && self.native_dashboard_selection.history.is_open()
+    }
+
     fn current_query_history_scope(
         &self, board: &str, widget: &NativeDashboardWidgetIdentity,
     ) -> Option<NativeDashboardQueryRunScope> {
@@ -69,7 +75,7 @@ impl AppState {
             .map(|entry| entry.run_id.clone());
         self.native_dashboard_selection.history.open = Some(Open {
             board: board.to_owned(), widget: widget.clone(), scope,
-            ring: tx.by_keys() || tx.focus_visible(), index, detail: None,
+            ring: tx.by_keys() || tx.focus_visible(), index, detail: None, chart_preference: None,
         });
         if let Some(run) = first { self.select_query_history_run(serial, &run); }
         tx.focus(CLOSE, tx.by_keys());
@@ -90,6 +96,23 @@ impl AppState {
         let result = self.desktop.read_native_dashboard_query_run_detail(&open.scope, id);
         if let Some(open) = self.native_dashboard_selection.history.open.as_mut() {
             open.detail = Some((id.to_owned(), result));
+        }
+    }
+
+    fn show_query_history_chart(&mut self, serial: u64, id: &str, chart: bool) {
+        let history = &self.native_dashboard_selection.history;
+        let Some(open) = history.open.as_ref().filter(|o| history.serial == serial
+            && o.detail.as_ref().is_some_and(|(run, _)| run == id)) else { return };
+        if self.current_query_history_scope(&open.board, &open.widget).as_ref() != Some(&open.scope) {
+            self.native_dashboard_selection.history.close();
+            return;
+        }
+        // Re-observe exact run and its current card settings when the user
+        // requests Chart. Never call the live tile read or queue a query.
+        let fresh = chart.then(|| self.desktop.read_native_dashboard_query_run_detail(&open.scope, id));
+        if let Some(open) = self.native_dashboard_selection.history.open.as_mut() {
+            if let Some(result) = fresh { open.detail = Some((id.to_owned(), result)); }
+            open.chart_preference = Some(chart);
         }
     }
 
@@ -129,7 +152,7 @@ pub(super) fn button(board: &str, widget: &NativeDashboardWidgetIdentity, k: &Ki
 }
 
 pub(super) fn overlay(
-    state: &AppState, board: &str, widgets: &[NativeDashboardWidgetIdentity], k: &Kit,
+    state: &AppState, board: &str, widgets: &[NativeDashboardWidgetIdentity], dark: bool, k: &Kit,
 ) -> Option<El> {
     let history = &state.native_dashboard_selection.history;
     let open = history.open.as_ref()?;
@@ -157,7 +180,7 @@ pub(super) fn overlay(
         .child(bar)
         .child(row().w_full().grow(1.0).min_h(0.0)
             .child(index_view(open, serial, k))
-            .child(detail_view(open, k)));
+            .child(detail_view(open, serial, dark, k)));
     Some(row().key("dashboard-query-history").absolute(0.0, 0.0).w_full().h_full()
         .justify_end()
         .child(el().absolute(0.0, 0.0).w_full().h_full().a11y_hidden().fill(Color::BLACK.alpha(SCRIM_ALPHA)))
@@ -197,11 +220,44 @@ fn index_view(open: &Open, serial: u64, k: &Kit) -> El {
     }))
 }
 
-fn detail_view(open: &Open, k: &Kit) -> El {
-    let content = col().key("dashboard-query-history-detail").grow(1.0).min_w(0.0).min_h(0.0).padding(12.0);
-    let Some((_, detail)) = open.detail.as_ref() else { return content };
+fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
+    let content = col().key("dashboard-query-history-detail").grow(1.0).min_w(0.0).min_h(0.0);
+    let content=if open.detail.as_ref().is_some_and(|(_,r)|matches!(r,Ok(NativeDashboardQueryRunDetail::Table(_)|NativeDashboardQueryRunDetail::Chartable{..}))) {
+        content
+    } else { content.padding(12.0) };
+    let Some((id, detail)) = open.detail.as_ref() else { return content };
     content.child(match detail {
         Ok(NativeDashboardQueryRunDetail::Table(table)) => super::native_selected::query_history_table(table, k),
+        Ok(NativeDashboardQueryRunDetail::Chartable { table, current_config, preferred_display }) =>
+            match super::query_result_chart::history_chart_model(table, current_config) {
+                None => super::native_selected::query_history_table(table, k),
+                Some(model) => {
+                    let show_chart = open.chart_preference
+                        .unwrap_or(*preferred_display == ProjectionDisplay::Chart);
+                    let toggle = |chart| {
+                        let (key, label) = if chart { ("dashboard-query-history-show-chart", "dashboard.viewChart") }
+                            else { ("dashboard-query-history-show-table", "dashboard.viewTable") };
+                        let id = id.clone();
+                        let press = move |s: &mut AppState, _: &mut Tx| s.show_query_history_chart(serial, &id, chart);
+                        let control = Button::new(t(label)).variant(if chart == show_chart {
+                            ButtonVariant::Contrast
+                        } else { ButtonVariant::Ghost }).on_press_tx(press.clone()).build(k).key(key);
+                        focused_enter(control, key.into(), press)
+                    };
+                    let display = if show_chart {
+                        col().key("dashboard-query-history-chart").w_full().grow(1.0).min_h(0.0)
+                            .child(message(k, "current-chart-settings", "dashboard.historyUsesCurrentChartSettings", false))
+                            .child(super::query_result_chart::mount_retained(&model, dark, None))
+                    } else {
+                        super::native_selected::query_history_table(table, k)
+                    };
+                    col().w_full().grow(1.0).min_h(0.0)
+                        .child(row().key("dashboard-history-view-toggle").w_full().shrink().justify_end()
+                            .px(12.0).py(6.0).gap(4.0).border(1.0,k.c.border_base)
+                            .child(toggle(true)).child(toggle(false)))
+                        .child(display)
+                }
+            },
         Ok(NativeDashboardQueryRunDetail::SqlError) => message(k, "sql-error", "dashboard.runError", true),
         Ok(NativeDashboardQueryRunDetail::Timeout) => message(k, "timeout", "dashboard.runTimeout", true),
         Err(error) => read_error(k, "detail-error", *error),

@@ -2313,6 +2313,10 @@ impl std::fmt::Debug for NativeDashboardQueryRunScope {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeDashboardQueryRunStatus { Succeeded, SqlError, Timeout }
+/// Read-only state for the live retained card. Never grants write authority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeDashboardQueryViewState { Unknown, Ready, SqlError, Timeout }
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct NativeDashboardQueryRunSummary {
     pub run_id: String,
@@ -2320,7 +2324,15 @@ pub struct NativeDashboardQueryRunSummary {
     pub status: NativeDashboardQueryRunStatus,
 }
 pub enum NativeDashboardQueryRunDetail {
-    Table(dashboard_types::NativeWorkflowDashboardTable), SqlError, Timeout,
+    Table(dashboard_types::NativeWorkflowDashboardTable),
+    /// Current settings for this exact card, not an immutable run snapshot.
+    Chartable {
+        table: dashboard_types::NativeWorkflowDashboardTable,
+        current_config: ChartConfig,
+        preferred_display: native_dashboard_workflow_widget::ProjectionDisplay,
+    },
+    SqlError,
+    Timeout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -4416,6 +4428,12 @@ pub trait DesktopAdapter {
     fn native_dashboard_query_view_is_current(&self, _board: &str, _widget: &str, _workflow: &str,
         _scope: &NativeDashboardQueryRunScope, _revision: &NativeDashboardQueryChartConfigRevision) -> bool { false }
 
+    /// Read only. Adapters without an exact persisted terminal projection
+    /// return Unknown rather than presenting a cached success as current.
+    fn native_dashboard_query_view_state(&self, _board: &str, _widget: &str, _workflow: &str,
+        _scope: &NativeDashboardQueryRunScope, _revision: &NativeDashboardQueryChartConfigRevision)
+        -> NativeDashboardQueryViewState { NativeDashboardQueryViewState::Unknown }
+
     fn native_dashboard_query_run_scope(&self, _board: &str, _widget: &str, _workflow: &str)
         -> Option<NativeDashboardQueryRunScope> { None }
     fn read_native_dashboard_query_run_index(&self, _scope: &NativeDashboardQueryRunScope)
@@ -4463,6 +4481,15 @@ pub trait DesktopAdapter {
         &mut self, _lease_id: native_dashboard_widget_edit::LeaseId, _new_title: &str,
     ) -> Result<native_dashboard_widget_edit::Outcome, native_dashboard_widget_edit::Error> {
         Err(native_dashboard_widget_edit::Error::Unsupported)
+    }
+
+    fn supports_retained_dashboard_presentation_edit(&self) -> bool { false }
+
+    fn commit_retained_dashboard_presentation(
+        &mut self, _lease: native_dashboard_widget_edit::LeaseId, _title: &str,
+        _config: &ChartConfig, _display: native_dashboard_workflow_widget::ProjectionDisplay,
+    ) -> Result<NativeDashboardQueryChartConfigOutcome, NativeDashboardQueryChartConfigUpdateError> {
+        Err(NativeDashboardQueryChartConfigUpdateError::Unavailable)
     }
 
     fn supports_native_dashboard_report_create(&self) -> bool { false }
@@ -4534,7 +4561,30 @@ pub trait DesktopAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
-    /// Prepare a one-opening lease for the selected board and live SQL session.
+    /// The Basic SQL drawer is available only when its real guarded save is supported.
+    fn supports_native_basic_dashboard_sql_draft(&self, _board: &str) -> bool { false }
+
+    fn supports_selected_native_basic_dashboard_sql_draft(&self, _board: &str) -> bool { false }
+
+    /// Non-mutating preflight for exactly one opening and live SQL session.
+    fn save_native_basic_dashboard_sql_draft(
+        &mut self, _lease: &native_dashboard_widget_edit::LeaseId, _title: &str, _query: &str,
+    ) -> Result<u64, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn prepare_native_basic_dashboard_sql_draft(&mut self, _board: &str)
+        -> Result<native_dashboard_widget_edit::LeaseId, native_dashboard_widget_edit::Error>
+    {
+        Err(native_dashboard_widget_edit::Error::Unsupported)
+    }
+
+    fn native_basic_dashboard_sql_draft_current(&self, _lease: &native_dashboard_widget_edit::LeaseId) -> bool {
+        false
+    }
+
+    fn cancel_native_basic_dashboard_sql_draft(&mut self, _lease: &native_dashboard_widget_edit::LeaseId) {}
+
     fn prepare_native_dashboard_sql_add(&mut self, _board_id: &str) -> Result<native_dashboard_sql_add::Prepared, native_dashboard_sql_add::Error> {
         Err(native_dashboard_sql_add::Error::Unsupported)
     }

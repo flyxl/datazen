@@ -228,6 +228,17 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if crate::views::native_table_import::active(state) {
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
+    // The retained History drawer is modal even where the desktop menu and
+    // navigation rail remain visible. Its own focused widgets, selection
+    // and scrolling keep their regular Rune key handling.
+    // This drawer edits a single existing title. Never dispatch application
+    // accelerators to the obscured shell, while preserving text operations.
+    if state.retained_query_title_draft_open() {
+        return ev.mods.cmd && !['a', 'c', 'v', 'x', 'z', 'y'].into_iter().any(|c| ev.is_command(c));
+    }
+    if state.retained_dashboard_history_active() {
+        return ev.mods.cmd && !ev.is_command('a') && !ev.is_command('c');
+    }
     if workspace_fallback_keys_blocked(state) || state.toolbar_history_clear_dialog().is_some() {
         return true;
     }
@@ -581,7 +592,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if state.dashboard_query_refresh_pending() {
         tx.wake_after(std::time::Duration::from_millis(40));
     }
-    dirty |= state.retire_invalid_exact_dashboard_chart();
+    dirty |= state.retire_invalid_exact_dashboard_chart(tx);
     dirty |= crate::views::navigator_saved_object_filter::poll(state, tx);
     dirty |= state.poll_navigator_sql_disconnect();
     dirty |= crate::views::er::metadata::poll(state, tx);
