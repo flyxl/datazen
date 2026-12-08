@@ -62,8 +62,8 @@
 //! (`#121824→#0f131c`) and its `#141a26` hover live in `ui/palette.rs`
 //! (`welcome_card_gradient` / `welcome_card_hover`), the fixed-colour
 //! ruling; `text-green` on the detected line is the kit's `success.fg`
-//! (the `execution_result_panel.rs` mapping); `text-on-accent` on the
-//! FASTEST pill is `palette::on_accent`.
+//! (the `execution_result_panel.rs` mapping). The FASTEST pill uses the
+//! React theme's on-accent ink and centers the visible lettering.
 
 // The onboarding wizard host (T114's `welcome` seat) is the production
 // consumer; until the window track wires it, this crate's audit is the
@@ -395,13 +395,21 @@ fn fastest_pill(k: &Kit, dark: bool) -> El {
         .radius(999.0) // rounded-full
         .fill(k.c.bg_accent) // bg-accent
         .px(10.0) // px-2.5
-        .py(3.0) // py-[3px]
-        .center_y()
+        // Keep the 21px React pill. Rune paints these capitals
+        // 1px above the line box center; center the ink, not the line box.
+        .pt(4.0)
+        .pb(2.0)
+        .center()
         .child(
             // `uppercase` at render time (a no-op for the en value, the
             // column_mapping_editor ruling).
             text(t("onboarding.s0.importFastest").to_uppercase())
+                .key("onboarding-entry-import-badge-label")
                 .font(TextStyle::new(10.0, 700.0).tracking(0.5).lh(15.0)) // text-[10px] tracking-wider
-                .color(palette::on_accent(dark)), // text-on-accent
+                .color(if dark {
+                    rune::color::hex("#04121b").unwrap_or(rune::Color::BLACK) // React dark --c-on-accent
+                } else {
+                    rune::Color::WHITE // React light --c-on-accent
+                }),
         )
 }

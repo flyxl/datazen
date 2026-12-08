@@ -98,8 +98,7 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// The first text element under the element keyed `key` (the pill's
-/// unkeyed label — the `ai_provider_step_audit` helper).
+/// The first text element under the element keyed `key`.
 fn label_under(rt: &Runtime<Scene>, key: &str) -> String {
     let Some(el) = maybe(rt, key) else {
         return String::new();
@@ -329,6 +328,23 @@ fn the_fastest_pill_rides_only_the_import_card() {
             "dark={dark}: bg-accent (got {:?}, want {:?})",
             pill.fill,
             k.c.bg_accent
+        );
+        let label = maybe(&rt, "onboarding-entry-import-badge-label").expect("the badge label");
+        let expected_ink = if dark { "#04121bff" } else { "#ffffffff" };
+        assert_eq!(
+            label.text_color.expect("the badge text ink").hex(),
+            expected_ink,
+            "dark={dark}: React on-accent ink"
+        );
+        assert!((pill.rect[3] - 21.0).abs() < 0.1, "dark={dark}: 21px badge");
+        let center = |rect: [f32; 4], axis: usize| rect[axis] + rect[axis + 2] / 2.0;
+        assert!(
+            (center(label.rect, 0) - center(pill.rect, 0)).abs() < 0.1,
+            "dark={dark}: the label is horizontally centered"
+        );
+        assert!(
+            (center(label.rect, 1) - center(pill.rect, 1) - 1.0).abs() < 0.1,
+            "dark={dark}: the line box is offset 1px to center the visible capitals"
         );
         // The pill sits between the text column and the arrow.
         let text = maybe(&rt, "onboarding-entry-import-text").expect("the text column");
