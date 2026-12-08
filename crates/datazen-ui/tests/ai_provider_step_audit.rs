@@ -445,10 +445,19 @@ fn the_shared_form_mounts_inline_inside_the_card() {
     // No primary action of its own — the footer's Finish is the way out.
     assert!(!has(&rt, "ai-profile-save"), "the journey owns the save");
     assert!(!has(&rt, "ai-profile-cancel"), "no cancel on a first-run step");
-    // React `p-5`: the form starts 15pt inside the card on every side.
-    assert!((form.rect[0] - card.rect[0] - 20.0).abs() < 0.5, "the card's left padding");
-    assert!((form.rect[1] - card.rect[1] - 20.0).abs() < 0.5, "the card's top padding");
-    assert!((form.rect[2] - (card.rect[2] - 40.0)).abs() < 0.5, "the card's right padding");
+    // React `p-5` plus the 1px border gives a 21px inset at 1×.
+    assert!((form.rect[0] - card.rect[0] - 21.0).abs() < 0.5, "the card's left padding");
+    assert!((form.rect[1] - card.rect[1] - 21.0).abs() < 0.5, "the card's top padding");
+    assert!((form.rect[2] - (card.rect[2] - 42.0)).abs() < 0.5, "the card's right padding");
+    for (key, height) in [
+        ("onboarding-ai-form-name", 34.0),
+        ("onboarding-ai-form-api-key", 34.0),
+        ("onboarding-ai-form-endpoint", 34.0),
+        ("ai-provider-select-trigger", 36.0),
+    ] {
+        let control = maybe(&rt, key).expect("inline control");
+        assert!((control.rect[3] - height).abs() < 0.5, "{key} height");
+    }
     // The card's chrome: rounded-xl border-edge bg-surface.
     let k = kit(true);
     assert_eq!(card.radius, k.radius.lg, "rounded-xl is the kit's lg token");
