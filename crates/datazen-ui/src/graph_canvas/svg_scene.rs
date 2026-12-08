@@ -76,7 +76,6 @@ fn rect(out: &mut String, r: [f32;4], radius: f32, fill: Color, stroke: Option<(
     color(out,"fill",fill);
     if let Some((ink,width))=stroke{
         color(out,"stroke",ink);
-        if let Some(style) = dash { let _ = write!(out, " stroke-dasharray=\"{} {}\"", style.on, style.off); }
         let _=write!(out," stroke-width=\"{width}\"");
     }
     out.push_str("/>");
