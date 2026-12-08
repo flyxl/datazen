@@ -34,7 +34,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use rune::{FileDialogOptions, TextEdit, Tx};
-use rune_kit::TextField;
+use crate::ui::field::TextField;
 
 use crate::components::connection::connection_import_fields::{ImportAction, ImportVm};
 use crate::components::connection::connection_share_dialog::{
