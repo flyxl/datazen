@@ -8,8 +8,25 @@ pub(crate) enum State {
     #[default]
     Legacy,
     Pending(Request, Pending),
-    Ready(Request, BTreeMap<String, Table>, Cell<bool>),
+    Ready(Request, BTreeMap<String, Table>, ReadyCache),
     Unavailable,
+}
+
+#[derive(Default)]
+pub(crate) struct ReadyCache {
+    timed: Cell<bool>,
+    prediction: super::mounted_prediction::Cache,
+    pub(super) prediction_error: Cell<bool>,
+}
+
+/// Only the current receipt can enable the live ER overlay. The prediction
+/// engine runs once per receipt, on demand after an explicit preference.
+pub(crate) fn prediction(state: &AppState) -> Option<(datazen_ui_api::NativeFkPrediction, &[super::build_er_graph::ErPredictedRelation])> {
+    let preference = state.desktop.native_fk_prediction()?;
+    let State::Ready(request, tables, cache) = &state.er_metadata else { return None; };
+    if !matches(state, request) { return None; }
+    let inputs = cache.prediction.inputs(request, tables)?;
+    Some((preference, if preference.enabled { cache.prediction.edges(inputs) } else { &[] }))
 }
 
 fn matches(state: &AppState, req: &Request) -> bool {
@@ -97,7 +114,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
                 }
             }
             state.er_metadata = reply.result.ok().and_then(|result| complete(&request, result))
-                .map(|output| State::Ready(request, output, Cell::new(false))).unwrap_or(State::Unavailable);
+                .map(|output| State::Ready(request, output, ReadyCache::default())).unwrap_or(State::Unavailable);
             #[cfg(not(target_arch = "wasm32"))]
             if matches!(state.er_metadata, State::Ready(..)) {
                 log_timing("ui_metadata_accepted", epoch, tables, 0);
@@ -182,7 +199,7 @@ pub(crate) fn timing<T>(state: &AppState, phase: &str, nodes: usize, f: impl FnO
     #[cfg(not(target_arch = "wasm32"))]
     if let State::Ready(request, _, sampled) = &state.er_metadata {
         use std::time::Instant;
-        if timing_enabled() && !sampled.replace(true) {
+        if timing_enabled() && !sampled.timed.replace(true) {
             let start = Instant::now();
             let result = f();
             log_timing(phase, request.epoch, nodes, start.elapsed().as_micros());

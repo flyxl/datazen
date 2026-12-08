@@ -403,7 +403,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 disabled: false,
             }, std::rc::Rc::new(move |state: &mut AppState, enabled| {
                 if state.active == Section::Settings && state.settings_section() == "editor" {
-                    state.settings_error = state.desktop.save_native_fk_prediction(preference, enabled).err();
+                    state.settings_error = state.save_fk_prediction(preference, enabled).err();
                 }
             }))
         }))

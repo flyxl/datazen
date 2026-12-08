@@ -208,6 +208,7 @@ pub fn er_relation_legend<S: 'static>(
     }
     let toggle = button
         .build(k)
+        .press_on_return()
         .key(TOGGLE_KEY)
         .w_full()
         .checked(vm.prediction_enabled);

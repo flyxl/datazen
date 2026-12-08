@@ -3,6 +3,8 @@ use std::{collections::{HashMap, HashSet}, rc::Rc};
 use rune::{Color, El, Phase, Shape, Tx, canvas, col, row, text, tok::type_};
 
 mod label_placement;
+mod dashed_edge;
+pub use dashed_edge::DashedEdge;
 mod minimap;
 #[cfg(not(target_arch = "wasm32"))]
 mod export_text_outline;
@@ -169,6 +171,7 @@ pub struct GraphDecorations {
     pub heading_fill: Option<Color>,
     pub border: Option<Color>,
     pub edge: Option<Color>,
+    pub dashed_edges: HashMap<String, DashedEdge>,
     pub badges: HashMap<GraphAnchor, Vec<GraphBadge>>,
     pub column_count: bool,
     pub read_only_ports: bool,
@@ -530,9 +533,13 @@ pub fn render_decorated_graph<S:'static>(
         let min_y=points.iter().map(|p|p[1]).fold(f32::INFINITY,f32::min)-8.0;
         let max_x=points.iter().map(|p|p[0]).fold(f32::NEG_INFINITY,f32::max)+8.0;
         let max_y=points.iter().map(|p|p[1]).fold(f32::NEG_INFINITY,f32::max)+8.0;
-        let ink=if edge.selected{palette.accent}else{decor.edge.unwrap_or(palette.muted)};
-        let shape=Shape::new().stroke(points.iter().map(|p|[p[0]-min_x,p[1]-min_y]).collect::<Vec<_>>(),
-            if edge.selected{2.4}else{1.5},ink);
+        let style=decor.dashed_edges.get(&edge.id);
+        let ink=if edge.selected{palette.accent}else{style.map(|s| s.color).or(decor.edge).unwrap_or(palette.muted)};
+        let local=points.iter().map(|p|[p[0]-min_x,p[1]-min_y]).collect::<Vec<_>>();
+        let width=if edge.selected{2.4}else{1.5};
+        let shape=if let Some(style)=style {
+            style.stroke(&local, width, ink, viewport, [min_x, min_y], decor.viewport_size)
+        } else { Shape::new().stroke(local,width,ink) };
         let shape=shape.fill(edge_arrow(&points).into_iter()
             .map(|[x,y]| [x-min_x,y-min_y]).collect::<Vec<_>>(),ink);
         let caption_help=decor.relation_caption_help.get(&edge.id);
