@@ -1,12 +1,9 @@
-//! SQL editor shaped like CodeMirror 6, drawn by Rune.
-//!
-//! CodeMirror 6 keeps an immutable document and a selection (many ranges, one main). The
-//! contenteditable node is only the input surface: plain characters arrive as key events, and
-//! an IME composition is drawn at the main caret until it commits. This module does the same.
-//! The document is a `String`. Rune does not edit it. `on_key` and `on_ime` build changes, and
-//! the view paints lines, highlight spans and carets. The main caret is an `El::ime_cursor`,
-//! which is what turns the platform input method on.
+//! SQL editing commands and per-tab history shared by the Rune query field and workflow canvas.
 
+mod code_editor;
+pub(crate) use code_editor::{completion_overlay, query_canvas_focused, query_panel};
+mod code_editor_scroll;
+pub(crate) use code_editor_scroll::{QUERY_EDITOR, reveal_query_byte};
 mod function_completion;
 pub(crate) mod find_dock;
 mod find_paint;
@@ -38,7 +35,7 @@ pub(crate) mod wrap_preview;
 
 /// Whether this native binary can draw and edit a wrapped Query.
 pub(crate) const fn native_soft_wrap_renderer_available() -> bool {
-    cfg!(datazen_native_query_soft_wrap)
+    true
 }
 
 mod whole_word;

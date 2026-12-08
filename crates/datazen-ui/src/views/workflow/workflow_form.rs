@@ -2243,7 +2243,7 @@ mod query_step_owner_tests {
     fn ime_preedit_refuses_existing_and_new_step_requests() {
         let mut draft = WorkflowDraft::empty();
         let old = WorkflowQueryStepOwner::capture(&draft, 0).unwrap();
-        let _ = draft.steps[0].sql.ime(&rune::Ime::Preedit("候補".into(), None));
+        let _ = draft.steps[0].sql.ime(&rune::Ime::Preedit("候補".into(), None, Vec::new()));
         assert!(draft.steps[0].sql.is_composing());
         assert!(!old.owns(&draft));
         assert!(WorkflowQueryStepOwner::capture(&draft, 0).is_none());

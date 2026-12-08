@@ -498,28 +498,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .min_h(QUERY_EDITOR_HEIGHT_MIN as f32)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(state.query_tool_view(theme, dark).unwrap_or_else(|| {
-            crate::sql_editor::panel_with_completion_scope(
-                &state.sql,
-                theme.text,
-                theme.text_secondary,
-                dark,
-                state.catalog_completion_current(),
-                state.query_editor_viewport(),
-                state.desktop.supports_native_query_regex(),
-                state.editor_font_size(),
-                state.editor_font_family(),
-                state.sql_syntax_theme(),
-                {
-                    #[cfg(datazen_native_query_soft_wrap)]
-                    {
-                        state.native_editor_soft_wrap_policy() == Some(true)
-                    }
-                    #[cfg(not(datazen_native_query_soft_wrap))]
-                    {
-                        false
-                    }
-                },
-            )
+            crate::sql_editor::query_panel(state, theme.text, dark)
         }));
     let editor = if uses_chart_result && explicit_split {
         editor

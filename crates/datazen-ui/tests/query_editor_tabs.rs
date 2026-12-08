@@ -1,5 +1,5 @@
-use datazen_ui::{app_ime, app_key, app_poll, test_support::*};
-use rune::{Ime, Key, KeyEvent, Mods, Tx};
+use datazen_ui::{app_key, app_poll, test_support::*};
+use rune::{Ime, Key, KeyEvent, Mods};
 
 fn tap(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("visible {key}"));
@@ -49,20 +49,15 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     let a_sel = rt.state.sql.selection().main();
 
     // Uncommitted preedit belongs only to the outgoing editing surface.
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
+    rt.frame(0.0);
     assert_eq!(rt.state.sql.composition(), Some("未提交"));
-    let b = rt.state.open_query_tab("Query").unwrap();
+    rt.update(|state, _| { state.open_query_tab("Query").unwrap(); });
+    let b = rt.state.tabs.selected().unwrap().id;
     assert_ne!(a, b, "identical titles do not identify the document");
     rt.frame(0.0);
-    assert!(!app_ime(
-        &mut rt.state,
-        &Ime::Commit("迟到".into()),
-        &mut Tx::default()
-    ));
+    rt.ime(Ime::Commit("迟到".into()));
+    rt.frame(0.0);
     assert_eq!(
         rt.state.sql.doc(),
         "",
@@ -154,7 +149,7 @@ fn scroll_offsets_follow_the_selected_tab_and_survive_hiding_workspace() {
         // scroll offset of the viewport on the viewport's element itself.
         rt.elements()
             .into_iter()
-            .find(|node| node.key.as_deref() == Some("sql-editor-field") && !node.exiting)
+            .find(|node| node.key.as_deref() == Some("input") && node.path.contains("/query-code-editor/") && !node.exiting)
             .expect("document is mounted in the editor viewport")
             .scrolled
     }
@@ -243,19 +238,14 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
             .find(|node| node.key.as_deref() == Some(key) && !node.exiting)
             .expect(key)
     };
-    let offset_y = |rt: &Runtime<AppState>| info(rt, "sql-editor-field").scrolled[1];
+    let offset_y = |rt: &Runtime<AppState>| info(rt, "code-pane").scrolled[1];
     assert_eq!(offset_y(&rt), 0.0);
     rt.paste(payload);
     rt.frame(0.05);
     let view = info(&rt, "sql-editor-scroll");
-    let caret = info(&rt, "sql-caret");
-    assert!(caret
-        .path
-        .starts_with(&(info(&rt, "sql-line-119").path + "/")));
-    assert!(
-        caret.rect[1] >= view.rect[1]
-            && caret.rect[1] + caret.rect[3] <= view.rect[1] + view.rect[3] + 0.1
-    );
+    let input = info(&rt, "code-pane").path + "/input";
+    let caret = rt.text_line(&input, expected.len()).expect("last pasted line").rect;
+    assert!(caret[1] >= view.rect[1] && caret[1] + caret[3] <= view.rect[1] + view.rect[3] + 0.1);
     assert_eq!(rt.state.sql.doc(), expected);
     assert_eq!(rt.state.sql.selection().main().head, expected.len());
     assert_eq!(rt.state.sql.undo_stack.len(), 1);
@@ -284,29 +274,29 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     rt.wheel_xy(x, y, 0.0, 3600.0);
     rt.frame(0.15);
     assert_eq!(offset_y(&rt), 0.0);
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
+    // The native field reveals an active preedit. Scroll away again to isolate paste.
+    rt.wheel_xy(x, y, 0.0, 3600.0);
+    rt.frame(0.15);
+    assert_eq!(offset_y(&rt), 0.0);
     rt.paste("must not reach the composing draft");
     rt.frame(0.0);
     assert_eq!(rt.state.sql.composition(), Some("未提交"));
     assert_eq!(rt.state.sql.doc(), expected);
     assert_eq!(offset_y(&rt), 0.0, "a no-op IME paste does not reveal");
     assert_eq!(rt.state.sql.undo_stack.len(), 1);
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit(String::new(), None),
-        &mut Tx::default()
-    ));
+    rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
 
     let cmd = Mods {
         cmd: true,
         ..Mods::default()
     };
+    // Ending composition reveals its caret. Move back to the top before switching focus.
+    rt.wheel_xy(x, y, 0.0, 3600.0);
+    rt.frame(0.15);
+    assert_eq!(offset_y(&rt), 0.0);
     key(&mut rt, Key::Command('f'), cmd);
     rt.paste("owned by Find");
     rt.frame(0.0);
@@ -390,50 +380,40 @@ fn sql_gutter_numbers_follow_document_rows_and_stay_left_while_scrolling() {
         rt.find("sql-cursor-count").is_none(),
         "no development status row"
     );
-    assert!(rt.find("sql-selected-0-0").is_some());
+    rt.update(|_, tx| tx.focus("query-code-editor", false));
+    rt.frame(0.05);
     assert!(rt.find("sql-find-bar").is_none(), "the dock is opt-in");
-
-    let box_of = |rt: &Runtime<AppState>, key: &str| rt.presented(key).expect(key).0;
-    let view = box_of(&rt, "sql-editor-scroll");
-    let gutter = box_of(&rt, "sql-editor-gutter");
-    let first = box_of(&rt, "sql-gutter-line-0");
-    assert_eq!(
-        first[1] - view[1],
-        12.0,
-        "document and gutter share top padding"
-    );
+    let gutter = rt.elements().into_iter()
+        .find(|node| node.key.as_deref() == Some("gutter-numbers"))
+        .expect("native line numbers");
+    let numbers = gutter.text.as_deref().unwrap().lines().collect::<Vec<_>>();
+    let input = rt.elements().into_iter()
+        .find(|node| node.key.as_deref() == Some("input") && node.path.contains("/query-code-editor/"))
+        .expect("mounted SQL field");
+    assert_eq!(input.edit_range, Some([0, 6]), "the native field shows the SQL selection");
+    let field = input.path;
+    let first = rt.text_line(&field, 0).unwrap().rect;
+    let starts: Vec<_> = std::iter::once(0)
+        .chain(rt.state.sql.doc().match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    assert_eq!(first[1], gutter.rect[1], "top of the first row aligns");
+    let row_height = gutter.rect[3] / starts.len() as f32;
     for index in [0, 1, 9, 11, 31] {
-        let line = box_of(&rt, &format!("sql-line-{index}"));
-        let number = box_of(&rt, &format!("sql-gutter-line-{index}"));
-        assert_eq!([line[1], line[3]], [number[1], number[3]], "line {index}");
-        let number_key = format!("sql-gutter-number-{index}");
-        let n = rt
-            .elements()
-            .into_iter()
-            .find(|el| el.key.as_deref() == Some(number_key.as_str()))
-            .expect("number mounted");
-        assert_eq!(n.text.as_deref(), Some((index + 1).to_string().as_str()));
+        assert_eq!(numbers[index], (index + 1).to_string());
+        let line = rt.text_line(&field, starts[index]).unwrap().rect;
+        let number_y = gutter.rect[1] + index as f32 * row_height;
+        assert!((line[1] - number_y).abs() < 1.0, "gutter row {index} aligns with its SQL line");
     }
-
     let (x, y) = rt.find("sql-editor-scroll").unwrap();
     rt.wheel_xy(x, y, -100.0, 0.0);
     rt.frame(0.15);
-    let moved = box_of(&rt, "sql-line-11");
-    assert_eq!(
-        box_of(&rt, "sql-editor-gutter")[0],
-        gutter[0],
-        "sticky horizontal gutter"
-    );
-    assert!(
-        moved[0] < first[0],
-        "code actually scrolled under the gutter"
-    );
+    assert_eq!(rt.presented("gutter-numbers").unwrap().0[0], gutter.rect[0]);
+    let moved = rt.text_line(&field, 0).unwrap().rect;
+    assert!(moved[0] < first[0], "code actually scrolled under the gutter");
     rt.wheel_xy(x, y, 0.0, -80.0);
     rt.frame(0.15);
-    let number = box_of(&rt, "sql-gutter-line-11");
-    let document = box_of(&rt, "sql-line-11");
-    assert_eq!(moved[1] - document[1], 80.0);
-    assert_eq!(number[1], document[1], "vertical scroll stays aligned");
+    assert_eq!(moved[1] - rt.text_line(&field, 0).unwrap().rect[1], 80.0);
+    assert_eq!(gutter.rect[1] - rt.presented("gutter-numbers").unwrap().0[1], 80.0);
 }
 
 #[test]
@@ -576,7 +556,7 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
     let focused_canvas = |rt: &Runtime<AppState>| {
         rt.elements()
             .iter()
-            .any(|node| node.key.as_deref() == Some("sql-editor-scroll") && node.focused)
+            .any(|node| node.path.contains("/query-code-editor/") && node.focused)
     };
     let plain = Mods::default();
 
@@ -619,11 +599,8 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
 
     key(&mut rt, Key::Text("e".into()), plain);
     assert!(rt.find("sql-completion").is_some());
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
+    rt.frame(0.0);
     key(&mut rt, Key::Tab, plain);
     assert_eq!(
         rt.state.sql.doc(),
@@ -631,7 +608,8 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
         "an IME preedit is not a completion"
     );
     assert_eq!(rt.state.sql.composition(), Some("未提交"));
-    rt.state.sql.preedit("");
+    rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
+    rt.frame(0.0);
 
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Text("l".into()), plain);
@@ -695,17 +673,15 @@ fn native_execute_shortcut_requires_the_focused_tab_and_no_ime_composition() {
     };
     let unchanged_generation = rt.state.query_generation;
 
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
+    rt.frame(0.0);
     key(&mut rt, Key::Command('r'), primary);
     assert_eq!(rt.state.sql.composition(), Some("未提交"));
     assert_eq!(rt.state.query_generation, unchanged_generation);
     assert_eq!(rt.state.sql.doc(), "SELECT 1");
 
-    rt.state.sql.preedit("");
+    rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
+    rt.frame(0.0);
     key(&mut rt, Key::Enter, primary);
     assert_eq!(
         rt.state.sql.doc(),
@@ -1183,15 +1159,13 @@ fn manual_completion_opens_only_in_a_focused_query_not_dock_or_composition() {
     key(&mut rt, Key::Escape, plain);
     assert!(!rt.state.sql.has_completion());
 
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("输入".into(), None),
-        &mut Tx::default()
-    ));
+    rt.ime(Ime::Preedit("输入".into(), None, Vec::new()));
+    rt.frame(0.0);
     key(&mut rt, Key::Text(" ".into()), ctrl);
     assert!(!rt.state.sql.has_completion());
     assert_eq!(rt.state.sql.composition(), Some("输入"));
-    rt.state.sql.preedit("");
+    rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
+    rt.frame(0.0);
 
     key(&mut rt, Key::Command('f'), Mods { cmd: true, ..plain });
     assert!(rt.find("sql-find-input").is_some());
@@ -1375,18 +1349,16 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
 
     tap(&mut rt, "sql-editor-scroll");
     rt.state.sql.set_main_selection(doc.len(), 10);
-    assert!(app_ime(
-        &mut rt.state,
-        &Ime::Preedit("未提交".into(), None),
-        &mut Tx::default()
-    ));
+    rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
+    rt.frame(0.0);
     key(&mut rt, Key::Enter, primary);
     assert!(
         sent.borrow().is_empty(),
         "an in-progress composition must never execute"
     );
     assert_eq!(rt.state.sql.doc(), doc);
-    rt.state.sql.preedit("");
+    rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
+    rt.frame(0.0);
     rt.state.sql.set_main_selection(doc.len(), 10);
     key(&mut rt, Key::Enter, primary);
     let generation = {

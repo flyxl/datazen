@@ -151,7 +151,7 @@ fn native_app(
     #[cfg(target_os = "macos")]
     let app = crate::native_window_close::install(crate::views::shell_menu::install_tools(app, adapter.as_ref()));
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let app = crate::native_system_close::install(app);
+    let app = app.on_close_request(AppState::native_close_request);
     // The spec's `init` is a plain fn pointer; `App::init` takes the closure
     // that captured the host's adapter instead.
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -285,7 +285,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     return true;
                 }
                 state.sql.set_main_caret(head);
-                tx.scroll_into_view_in("sql-editor-scroll", "sql-caret");
                 return true;
             }
         }
@@ -319,7 +318,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 && state.owns_query_document_shortcut(tx)
                 && state.sql.type_query_bracket(text)
             {
-                tx.scroll_into_view_in("sql-editor-scroll", "sql-caret");
                 return true;
             }
         }
@@ -462,11 +460,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if state.format_query_shortcut(ev, tx) {
                 return true;
             }
-            if let Some(viewport) = state.query_editor_viewport() {
-                if state.sql.delete_query_lines() {
-                    tx.scroll_into_view_in(viewport.anchor, "sql-caret");
-                }
-            }
+            state.sql.delete_query_lines();
             return true;
         }
         let indent_more = Chord::new(ChordKey::Char(']')).with(ChordMod::Primary);
@@ -478,11 +472,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if state.format_query_shortcut(ev, tx) {
                 return true; // keep an existing actionable explicit Format assignment
             }
-            if let Some(viewport) = state.query_editor_viewport() {
-                if state.sql.indent_query_lines_more() {
-                    tx.scroll_into_view_in(viewport.anchor, "sql-caret");
-                }
-            }
+            state.sql.indent_query_lines_more();
             return true;
         }
         // Lower-priority stock binding: actual shell, Execute/Save and editor
@@ -493,12 +483,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         if !consumed && owns_next_occurrence && state.owns_query_document_shortcut(tx) {
             use sql_editor::select_next_occurrence::SelectionAdvance;
-            let Some(viewport) = state.query_editor_viewport() else {
-                return false;
-            };
-            if let Some(SelectionAdvance::Added(target)) = state.sql.select_next_query_occurrence()
+            if let Some(SelectionAdvance::Added(byte)) = state.sql.select_next_query_occurrence()
             {
-                tx.scroll_into_view_in(viewport.anchor, target);
+                sql_editor::reveal_query_byte(state, tx, byte, false);
             }
             // The stock binding prevents its default even if all matches
             // were already picked; only the focused Query owns that policy.
@@ -555,7 +542,12 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // N1: the host's finished jobs land first, whatever section is showing;
     // a delivery redraws (it wrote state or cleared its marker), and stale
     // generations were dropped inside `deliver_host_job`.
-    dirty |= state.retire_alias_columns(tx.focused() == Some("sql-editor-scroll"));
+    let query_canvas_focused = sql_editor::query_canvas_focused(tx);
+    if query_canvas_focused && state.sql.composition().is_some() {
+        state.cancel_native_query_format();
+        state.cancel_query_regex();
+    }
+    dirty |= state.retire_alias_columns(query_canvas_focused);
     dirty |= state.poll_table_time_display(now, tx);
     dirty |= state.tick_toolbar_history_search(now, tx);
     for delivery in state.desktop.poll_jobs() {
@@ -712,7 +704,7 @@ fn shell_dialog_blocks_keys(state: &AppState) -> bool {
         || state.connection_dialog_open
 }
 
-pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
+pub fn app_ime(state: &mut AppState, ev: &Ime, tx: &mut Tx) -> bool {
     if state.app_approval_active() || shell_dialog_blocks_keys(state) {
         return true;
     }
@@ -730,18 +722,13 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, _: &mut Tx) -> bool {
     if state.active == Section::Workflows && state.workflow_yaml_focused() {
         return crate::sql_editor::on_ime(&mut state.workflow_yaml, ev);
     }
-    let handled = state.active == Section::Workspace
-        && !state.database_row_er_foreground()
-        && query_selected(state)
-        && !state.query_tool_mounted()
-        && !state.native_query_favorite_active()
-        && state.query_snippet_menu_owner().is_none()
-        && crate::sql_editor::on_ime(&mut state.sql, ev);
-    if handled && matches!(ev, Ime::Preedit(text, _) if !text.is_empty()) {
-        state.cancel_native_query_format();
-        state.cancel_query_regex();
+    // Rune delivers preedit, commit and range selection to the bound field.
+    // Its app-level callback still owns IME enable/disable notifications.
+    if matches!(ev, Ime::Disabled) && sql_editor::query_canvas_focused(tx) {
+        state.sql.preedit("");
+        return true;
     }
-    handled
+    false
 }
 
 /// Explicit entrypoint for the standalone WebAssembly preview.

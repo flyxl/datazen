@@ -650,16 +650,16 @@ fn insert_ai_sql_replaces_the_query_editor_only_with_a_query_tab() {
     // trigger (an assistant message's insert action) does not exist
     // until T169, so no runtime test can drive it.
     let mut state = AppState::default();
-    let before = state.sql.doc.clone();
+    let before = state.sql.doc().to_owned();
     state.insert_ai_sql("SELECT 1");
     assert_eq!(
-        state.sql.doc, before,
+        state.sql.doc(), before,
         "no query tab: the editor is untouched"
     );
     let _ = state.open_query_tab("Query");
     state.insert_ai_sql("SELECT 1");
     assert_eq!(
-        state.sql.doc, "SELECT 1",
+        state.sql.doc(), "SELECT 1",
         "a query tab: the editor SQL is replaced, not appended to"
     );
 }
@@ -671,7 +671,7 @@ fn open_ai_new_query_opens_a_tab_prefilled_with_the_code() {
     let mut state = AppState::default();
     state.open_ai_new_query("SELECT 2");
     assert!(query_selected(&state), "a query tab opened");
-    assert_eq!(state.sql.doc, "SELECT 2", "the new tab is prefilled");
+    assert_eq!(state.sql.doc(), "SELECT 2", "the new tab is prefilled");
 }
 
 #[test]

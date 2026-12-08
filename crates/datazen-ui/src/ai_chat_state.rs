@@ -239,7 +239,7 @@ impl crate::AppState {
         if !query_selected(self) {
             return None;
         }
-        let editor_sql = self.sql.doc.trim();
+        let editor_sql = self.sql.doc().trim();
         let editor_sql = if editor_sql.is_empty() {
             None
         } else {

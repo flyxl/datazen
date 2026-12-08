@@ -21,14 +21,12 @@ members = [
 exclude = [
     "crates/drivers/kiwi",
     "crates/drivers/superset",
-    "vendor/winit-close-bridge",
+    "vendor/rune",
+    "vendor/rune/crates/*",
+    "vendor/rune/themes/*",
 ]
 
 [workspace.package]
-# Vendored Rune crates use `edition.workspace = true` and Cargo resolves that
-# against this workspace (nested workspaces are not isolated). Rune rev
-# 2e4999f requires edition 2024 (let chains). DataZen members pin edition
-# 2021 explicitly and are unaffected.
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -123,11 +121,16 @@ reqwest = { version = "0.13.3", default-features = false, features = ["rustls", 
 sqlparser = { version = "0.59", features = ["visitor"] }
 
 [patch.crates-io]
-# Rune DX12 adapter selection and lazy FXC loading use its pinned wgpu-hal patch.
-# Cargo does not inherit [patch.crates-io] from the Rune submodule workspace.
+# Cargo reads root patches only. Mirror the pinned Rune workspace patches.
 wgpu-hal = { path = "vendor/rune/vendor/wgpu-hal" }
-# Route Windows and Linux OS close requests before the pinned Rune host hides its window.
-winit = { path = "vendor/winit-close-bridge" }
+naga = { path = "vendor/rune/vendor/naga" }
+winit = { path = "vendor/rune/vendor/winit" }
+sctk-adwaita = { path = "vendor/rune/vendor/sctk-adwaita" }
+parley_engine = { path = "vendor/rune/vendor/parley_engine" }
+accesskit_windows = { path = "vendor/rune/vendor/accesskit_windows" }
+accesskit_atspi_common = { path = "vendor/rune/vendor/accesskit_atspi_common" }
+accesskit_unix = { path = "vendor/rune/vendor/accesskit_unix" }
+accesskit_macos = { path = "vendor/rune/vendor/accesskit_macos" }
 
 [workspace.lints.rust]
 # 标识符只许 ASCII：中文测试名（2026-10-27 存量 160 个已全部改英文，

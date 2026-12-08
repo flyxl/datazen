@@ -488,7 +488,7 @@ fn audit_insert_replaces_and_new_query_adds_a_second_tab() {
     let first = state.open_query_tab("Query").expect("first query tab");
     state.sql = SqlEditor::from_doc("SELECT a");
     state.insert_ai_sql("SELECT b");
-    assert_eq!(state.sql.doc, "SELECT b", "insert replaces, never appends");
+    assert_eq!(state.sql.doc(), "SELECT b", "insert replaces, never appends");
     state.open_ai_new_query("SELECT c");
     assert_eq!(state.tabs.tabs().len(), 2, "new query opens a second tab");
     assert_ne!(
@@ -497,7 +497,7 @@ fn audit_insert_replaces_and_new_query_adds_a_second_tab() {
         "the new tab is selected"
     );
     assert!(query_selected(&state), "the new tab is a query tab");
-    assert_eq!(state.sql.doc, "SELECT c", "the new tab is prefilled");
+    assert_eq!(state.sql.doc(), "SELECT c", "the new tab is prefilled");
 
     // On a table tab the insert is a no-op (React only calls it for a
     // `query` panel) and the document is untouched.
@@ -508,7 +508,7 @@ fn audit_insert_replaces_and_new_query_adds_a_second_tab() {
     assert!(state.select_tab(table_id));
     state.insert_ai_sql("SELECT x");
     assert_eq!(
-        state.sql.doc, "SELECT c",
+        state.sql.doc(), "SELECT c",
         "table tab: the editor is untouched"
     );
 }

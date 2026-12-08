@@ -21,7 +21,7 @@ impl Lease {
             || e.replace_input.text.len() > api::MAX_TEMPLATE || e.selection.len() > api::MAX_RANGES { return Err(Error::Limit); }
         if e.find_input.text.is_empty() { return Err(Error::Empty); }
         if e.selection.ranges.get(e.selection.main).is_none() { return Err(Error::UnsupportedRange); }
-        Ok(Self { identity:e.identity.clone(),revision:e.document_revision,doc:e.doc.clone(),selection:e.selection.clone(),
+        Ok(Self { identity:e.identity.clone(),revision:e.document_revision,doc:e.document.text.clone(),selection:e.selection.clone(),
             pattern:e.find_input.text.clone(),replacement:e.replace_input.text.clone(),case_sensitive:e.find_match_case,whole_word:e.find_whole_word })
     }
     fn request(&self, id: u64, op: Operation) -> Result<api::Request, Error> {
@@ -44,7 +44,7 @@ impl Lease {
     }
     fn owns(&self,e:&SqlEditor)->bool {
         e.find_regex && e.find_open && e.goto_lease.is_none() && e.composition().is_none()
-            && Rc::ptr_eq(&self.identity,&e.identity) && self.revision==e.document_revision && self.doc==e.doc
+            && Rc::ptr_eq(&self.identity,&e.identity) && self.revision==e.document_revision && self.doc==e.document.text
             && self.selection==e.selection && self.pattern==e.find_input.text && self.replacement==e.replace_input.text
             && self.case_sensitive==e.find_match_case && self.whole_word==e.find_whole_word
     }
@@ -64,7 +64,7 @@ impl AppState {
         self.query_regex.last_id=id;
         let request=match lease.request(id, op) { Ok(r)=>r,Err(e)=>{self.sql.regex_error=Some(e);return} };
         if let Err(e)=self.desktop.begin_native_query_regex(request){self.sql.regex_error=Some(e);return}
-        self.query_regex.pending=Some(Pending{from_canvas:tx.focused()==Some("sql-editor-scroll"),id,op,lease,owner,deadline:tx.clock()+2.0,session:self.navigator_value_search_session_generation});
+        self.query_regex.pending=Some(Pending{from_canvas:super::query_canvas_focused(tx),id,op,lease,owner,deadline:tx.clock()+2.0,session:self.navigator_value_search_session_generation});
         tx.wake_after(Duration::from_millis(20));
     }
     pub(crate) fn poll_query_regex(&mut self,now:f64,tx:&mut Tx)->bool {
@@ -79,7 +79,7 @@ impl AppState {
         let in_dock=focused_dock_field || tx.focused().is_some_and(|k| matches!(k,"sql-find-input"|"sql-find-next"|"sql-find-prev"|
             "sql-find-select-all-matches"|"sql-find-regex"|"sql-find-match-case"|"sql-find-whole-word"|"sql-replace-input"|
             "sql-replace-current"|"sql-replace-all"|"sql-add-cursor"));
-        let focus_owned = if p.from_canvas { tx.focused() == Some("sql-editor-scroll") && self.sql.focused() } else { in_dock };
+        let focus_owned = if p.from_canvas { super::query_canvas_focused(tx) && self.sql.focused() } else { in_dock };
         if !focus_owned || !p.owner.owns_current_query(self) || !p.lease.owns(&self.sql)
             || p.session!=self.navigator_value_search_session_generation || self.query_snippet_menu_owner().is_some() || self.result_focused {
             self.cancel_query_regex();return false;
@@ -93,7 +93,7 @@ impl AppState {
                     None => Ok(false),
                 });
             match result {
-                Ok(true)=>{ super::find_dock::reveal_selection(&self.sql,tx); true },
+                Ok(true)=>{ super::find_dock::reveal_selection(self,tx); true },
                 Ok(false)=>false,Err(e)=>{self.sql.regex_error=Some(e);true}
             }
         } else {
@@ -158,15 +158,15 @@ impl SqlEditor {
                     self.selection.ranges.iter().enumerate().map(|(i,s)|Ok((plan.range(*s)?,i==self.selection.main))).collect::<Result<Vec<_>,Error>>()?
                 };
                 let after=super::select_next_occurrence::normalized(mapped).ok_or(Error::InvalidReply)?;
-                let mut updated=String::with_capacity(plan.map(self.doc.len(),true));
+                let mut updated=String::with_capacity(plan.map(self.document.text.len(),true));
                 let mut at=0;
-                for e in &edits {updated.push_str(&self.doc[at..e.range.start]);updated.push_str(&e.insert);at=e.range.end;}
-                updated.push_str(&self.doc[at..]);
+                for e in &edits {updated.push_str(&self.document.text[at..e.range.start]);updated.push_str(&e.insert);at=e.range.end;}
+                updated.push_str(&self.document.text[at..]);
                 if after.ranges.iter().any(|s| updated.get(s.from()..s.to()).is_none()) {return Err(Error::InvalidReply)}
-                if updated!=self.doc {
+                if updated!=self.document.text {
                     self.push_history();
                     self.bracket_closers.map_batch(|at|plan.map_marker(at));
-                    self.doc=updated;
+                    self.document.text=updated;
                     self.document_revision=self.document_revision.wrapping_add(1);
                 }
                 after

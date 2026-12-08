@@ -314,7 +314,7 @@ fn wrapped_query_ime_routes_preedit_commit_and_undo_through_mounted_canvas() {
     assert!(rt.elements().into_iter().any(|e| e.focused && e.key.as_deref() == Some("sql-editor-scroll")));
 
     let preedit = "未確定";
-    rt.ime(Ime::Preedit(preedit.into(), Some((0, preedit.len()))));
+    rt.ime(Ime::Preedit(preedit.into(), Some((0, preedit.len())), Vec::new()));
     for _ in 0..6 { rt.frame(0.05); }
     assert_eq!(rt.state.sql.composition(), Some(preedit));
     assert_eq!(rt.state.sql.doc(), doc);
@@ -391,7 +391,7 @@ fn wrapped_query_ime_routes_preedit_commit_and_undo_through_mounted_canvas() {
     rt.frame(0.0);
     rt.pointer_up(x, y + h * 0.5);
     rt.frame(0.0);
-    rt.ime(Ime::Preedit("留在旧标签".into(), None));
+    rt.ime(Ime::Preedit("留在旧标签".into(), None, Vec::new()));
     rt.frame(0.016);
     assert_eq!(rt.state.sql.composition(), Some("留在旧标签"));
     click_tab(&mut rt, other_tab);
