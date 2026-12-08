@@ -42,15 +42,18 @@ fn press(rt: &mut Runtime<AppState>, key: &str) {
 
 fn field(rt: &mut Runtime<AppState>, key: &str, text: &str) {
     press(rt, key);
-    // Linux Winit Ctrl+A maps to both Rune cmd and ctrl.
-    rt.key(KeyEvent {
+    // Match the native primary shortcut: Command on macOS, Control on Linux.
+    let select_all = KeyEvent {
         key: Key::Command('a'),
         mods: Mods {
             cmd: true,
-            ctrl: true,
+            ctrl: !cfg!(target_os = "macos"),
+            logo: cfg!(target_os = "macos"),
             ..Mods::default()
         },
-    });
+    };
+    assert_eq!(select_all.edit_command(), Some('a'));
+    rt.key(select_all);
     rt.frame(1.0 / 60.0);
     if text.is_empty() {
         rt.key(KeyEvent {
