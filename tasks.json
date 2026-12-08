@@ -65,6 +65,17 @@
     "passed": 57
   },
   "scopedEvidence": {
+    "cloud-onboarding-desk-review-20261208": {
+      "exactTasks": [
+        "WIN.onboarding"
+      ],
+      "sourceBaseCommit": "7d09ca100fe1b5506e8ae89b055bc8e8f95d7824",
+      "runeCommit": "f80b6982dee46f375e208f601c5f97de2000d3cb",
+      "nativeBinarySHA256": "ffb2d5b2ce25c13a77aa7a67f49daf12c7b6bf4a523932125a6579c085b7f3a4",
+      "environment": "Cloud Linux X11，英语，960×720 / 100%，隔离临时 SQLite / DBX；深浅色。",
+      "verification": "Rune 样例已在就绪前真实准备，展示路径，Open 才发布；手动 SQLite 测试、AI 返回重置、保存及完成均通过真窗及重启；首页 Skip 深色真窗通过。合成 AI 草稿经产品二进制回放验证 Open 之前未生成最终配置，Open 后生成隔离密文。React/Tauri 实际桌面三条路径通过，深色导入使用真实 GTK chooser。Rune 组件审计 102 项通过。",
+      "scope": "部分证据，未关闭。Rune 导入成功仅受控文件回执；真实 chooser 被云端 D-Bus UnixProcessIdUnknown 阻断。Fetch Models / Validate 尚未接入首启，未达到逐控件对齐；无凭据 AI 路径已验证。React/Tauri 真实桌面二进制 0dfa975bd，相关 React/Tauri 首启实现与候选一致。"
+    },
     "macos-p02-directory-picker-closeout-20261207": {
       "exactTask": "P02",
       "sourceBaseCommit": "ebdf99fc9e2e5afb9b7e37334ab2964ec90ad1d0",
@@ -14201,11 +14212,12 @@
       "light": "gap_to_recheck",
       "dark": "after_light",
       "evidence": [
-        "macos-rune-codeeditor-onboarding-live-20261208"
+        "macos-rune-codeeditor-onboarding-live-20261208",
+        "cloud-onboarding-desk-review-20261208"
       ],
       "notes": "b9a21ce 整合源码已随官方分支发布；以下为已验证的首启子窗局部能力，不代表整项移植完成。 当前 Cloud Linux 浅色局部证据：实际注册首启子窗验证 Sample、已存在的只读 SQLite 手动连接、明文 DBX 导入，以及明确 Open 后写入隔离配置并重启；预检、返回或取消不作为完成。DBX 使用受控选择器回调，不是原生系统文件选择器。AI、更广驱动与格式、真实桌面窗管及完整 React 对齐未验。 macOS 正式首启已接入，浅色真窗通过跳过、示例、手动只读连接和重启。DBX 用受控文件面板回执通过。Windows 缺首启安全发布与只读探测支持；可选 AI 与外部客户端检测已接线为未验证候选：S1 三入口经 wizard 状态机进入 S2（T148 共享模型表单槽位，与 Settings→AI 同一草稿机），Finish 无凭据即跳过、有凭据经窗口自有端口直写加密存储并回报名称到 S3 复查行；检测探针（T306）走内核 detect_import_path 喂欢迎卡子行。S1 手工/导入正文已切到移植组件（未编译验证）：手工正文挂 T203 共享连接表单（T103 FormBodyVm 持久于宿主，类型快照/默认值镜像 hook，Test/Save 走只读 SQLite 探针——非 SQLite 类型给出诚实的首启边界提示；Save 前校验 proof 与表单一致，漂移则先重验再派发 SAVE_SUCCESS）；导入正文挂 T177 共享字段（T346 ImportState 机器驱动，两步文件流/密码策略/探测代次完整，IMPORT_SUCCESS 原地派发，提交时发布延迟写 proof）。导入文件流经内核解析门扩展为 DataZen/TablePlus/DBX 四扩展名（仍限单条无凭据 SQLite 行 + 64KB + 无符号链接 + 修订绑定）；App 源（DBeaver/DataGrip/Navicat/TablePlus/DBX 本地配置）渲染与探测真实、提交诚实拒绝（主窗口导入流的边界）。",
       "workstream": {
-        "latest": "S1 手工/导入正文已切换到移植组件（未验证候选）：T203/T177 挂接 T103 FormBodyVm/T346 ImportState，探测/校验/派发走 wizard 状态机，导入文件流扩到 DataZen/TablePlus/DBX 导出（内核解析门不变），App 源诚实拒绝；等云端编译与浅色验收。",
+        "latest": "云端双端真实桌面部分验收：样例、手动、无凭据 AI 及重启通过；Rune 真文件选择器待有可用 D-Bus 会话复验，AI Fetch Models / Validate 仍缺接线。",
         "claim": {
           "owner": "onboarding-window-light",
           "scope": "已分派，独立首阶段。 先验全新 HOME 的真实启动流程、示例、手动连接、导入、可选 AI、完成/跳过及再启动；不替换成自制页面或接管 Settings。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"
