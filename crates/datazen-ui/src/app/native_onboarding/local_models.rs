@@ -37,7 +37,11 @@ impl Journey {
                 && !key.is_empty() && key.len() <= 4096
                 && key.bytes().all(|b| b.is_ascii_graphic());
         }
-        if !draft.is_ollama() || !draft.api_key.text.is_empty() { return false; }
+        // The shared Ollama preset writes this fixed placeholder. Neither it
+        // nor any draft credential is copied into the local request.
+        if !draft.is_ollama() || !matches!(draft.api_key.text.as_str(), "" | "ollama") {
+            return false;
+        }
         let loopback = endpoint == "http://127.0.0.1:11434/v1";
         if validate {
             let id = &draft.model.text;
@@ -120,7 +124,8 @@ mod tests {
         assert!(s.allows_catalog(true));
         s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1".into());
         s.ai_draft.api_key = TextEdit::new(String::new());
-        s.ai_draft.provider_type = AiProviderType::Ollama;
+        s.ai_draft.handle_provider_change(AiProviderType::Ollama, &[]);
+        assert_eq!(s.ai_draft.api_key.text, "ollama");
         assert!(s.allows_catalog(false));
         s.ai_draft.model = TextEdit::new("fixture".into());
         assert!(s.allows_catalog(true));
