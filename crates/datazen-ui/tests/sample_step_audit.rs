@@ -19,7 +19,7 @@
 //! wizard's S1-sample seat inside the T072 window — never from a value
 //! the component reports about itself. The glyph bodies themselves are
 //! paint-only in the probe (no icon identity in `ElementInfo`); the
-//! audits pin the observable halves — one icon child at 18px (13.5pt),
+//! audits pin the observable halves — one icon child at 18px at 1×,
 //! its ink, and the pulse loop's `loop_phase`.
 
 use rune::{Cx, El, Env, Runtime};
@@ -431,8 +431,8 @@ fn the_ready_chrome_gates_on_the_local_status_or_the_prop() {
     }
 }
 
-/// The icon well: the 36px (27pt) `rounded-lg` square leading the text
-/// column, with exactly one 18px (13.5pt) glyph whose pulse loop runs
+/// The icon well: the 36px at 1× `rounded-lg` square leading the text
+/// column, with exactly one 18px at 1× glyph whose pulse loop runs
 /// only while preparing (`animate-pulse` rides the flask alone).
 #[test]
 fn the_well_swaps_its_glyph_and_pulses_only_while_preparing() {
@@ -444,21 +444,21 @@ fn the_well_swaps_its_glyph_and_pulses_only_while_preparing() {
             let well = maybe(&rt, "onboarding-sample-status-icon").expect("the icon well");
             let text = maybe(&rt, "onboarding-sample-status-text").expect("the text column");
             assert!(
-                (well.rect[2] - 27.0).abs() < 0.5 && (well.rect[3] - 27.0).abs() < 0.5,
-                "dark={dark}: the well is h-9 w-9 (27pt), got {}×{}",
+                (well.rect[2] - 36.0).abs() < 0.5 && (well.rect[3] - 36.0).abs() < 0.5,
+                "dark={dark}: the well is h-9 w-9 (36px), got {}×{}",
                 well.rect[2],
                 well.rect[3]
             );
             assert!(
-                (well.radius - 6.0).abs() < 0.5,
-                "dark={dark}: the well is rounded-lg (6pt), got {}",
+                (well.radius - 8.0).abs() < 0.5,
+                "dark={dark}: the well is rounded-lg (8px), got {}",
                 well.radius
             );
             assert!(well.rect[0] < text.rect[0], "dark={dark}: the well leads the text column");
             let glyph = icon_under(&rt, "onboarding-sample-status-icon").expect("the well's glyph");
             assert!(
-                (glyph.rect[2] - 13.5).abs() < 0.5 && (glyph.rect[3] - 13.5).abs() < 0.5,
-                "dark={dark}: the glyph is h-[18px] w-[18px] (13.5pt), got {}×{}",
+                (glyph.rect[2] - 18.0).abs() < 0.5 && (glyph.rect[3] - 18.0).abs() < 0.5,
+                "dark={dark}: the glyph is h-[18px] w-[18px], got {}×{}",
                 glyph.rect[2],
                 glyph.rect[3]
             );
