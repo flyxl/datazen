@@ -218,7 +218,7 @@ pub struct AppState {
     /// An open job the host accepted and has not answered yet (N3): the
     /// connections page says so until the catalog or the failure lands.
     pub connect_loading: Option<u32>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) onboarding_sample_open: Option<(u32, String, bool)>,
     pub(crate) sql_close_request: Option<datazen_ui_api::native_sql_close::Request>,
     pub(crate) sql_close_request_id: u64,
@@ -836,7 +836,7 @@ impl Default for AppState {
             query_loading: None,
             native_query: None,
             connect_loading: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             onboarding_sample_open: None,
             sql_close_request: None,
             sql_close_request_id: 0,

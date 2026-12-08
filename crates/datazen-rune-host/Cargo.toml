@@ -95,11 +95,11 @@ datazen-regex-worker = { path = "../datazen-regex-worker", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
+rusqlite = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
 zbus = { version = "=6.2.1", default-features = false, features = ["tokio", "proxy"], optional = true }
 futures-util = { version = "0.3", optional = true }
-rusqlite = { workspace = true }
 
 [dev-dependencies]
 # The use cases are async; the tests poll them to completion over the file

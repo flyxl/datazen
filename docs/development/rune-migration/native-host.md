@@ -82,7 +82,7 @@ cargo build --release -p datazen-rune-host
 - **宿主能力**：系统菜单、多窗口（文件对话框/系统剪贴板 T1/T2、托盘 T9、加密钥匙串 T10、打包分发 T11 均已接线：连接密码以 OS 钥匙串主密钥 AES-GCM 封存，`connections.json` 不再落明文密码，`DATAZEN_NATIVE_KEYRING=file` 为无钥匙串环境的逃生口；`.deb` 与三平台发布流水线就绪）。
 - **用例域**：AI、MCP 审批、监控、隧道、语言包、admin——需要外部服务或宿主能力，另立任务，不做空接线。
 - **工作流引擎**（T8 后）：宿主实现 `WorkflowHost` 四方法，`WorkflowExecutor` 经作业通道真跑 query/command（query 与 list_tables/get_schema/describe_table 目录读）/condition/foreach/merge/transform 步；AI 步如实报"未配置"；命令按引擎 deadline 拒绝过期。计划文档里"进程执行"的说法已更正为引擎的真实词汇（七类读工具）。grants/plan guard/资源块与部件运行历史仍属引擎侧后续任务。
-- **WAPPS 管理与 Onboarding 向导**：永久留在 React（第一阶段 C4 结论）。
+- **首启向导**：Linux 与 macOS 的新配置目录先打开独立向导。确认后可跳过、创建 SQLite 示例，或接入经只读验证的本地 SQLite 文件（手填或明文 DBX 导入）。已有配置直接进入主窗口。原生 AI 设置步骤尚未接入；Windows 暂缺首启目录发布和只读 SQLite 验证所需的宿主适配。
 - **真机端到端冒烟**（E6 环境差距）：postgres/mysql 的真实服务浏览、编辑和查询仍待补验；Redis 真服务覆盖范围与尚存限制以 Redis E2E 文档为准。
 - **同名表的限定范围读取**：Navigator 按所选数据库和 Schema 打开同名表的只读标签，刷新目录会重新核对并保留仍存在的目标。PostgreSQL 与 MySQL 实例已验证同名表没有串读。普通表保留原有编辑入口。
 - **隧道与 SSL 细节**：连接表单先提供直连最小集（`ConnectionConfig` 字段已有落点）；SSH/HTTP 隧道是独立域（tunnel）。

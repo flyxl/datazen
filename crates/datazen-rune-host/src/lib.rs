@@ -37,7 +37,7 @@ pub mod settings;
 pub mod startup_diagnostics_consent;
 #[cfg(target_os = "linux")]
 pub mod native_mcp_consent;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod onboarding_sample;
 mod installed_language_packs;
 pub mod snippets;
