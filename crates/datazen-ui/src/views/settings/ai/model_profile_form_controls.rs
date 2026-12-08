@@ -18,7 +18,7 @@ use crate::ui::slider::Slider;
 use crate::ui::toggle::Switch;
 use crate::ui::tooltip::Tooltip;
 use crate::views::settings::ai::model_profile_form::{
-    ModelFormSelect, ModelProfileForm, INPUT_H, LABEL_MIN_H, LABEL_W, MONO_XS,
+    ModelFormSelect, ModelProfileForm, LABEL_MIN_H, LABEL_W, MONO_XS,
 };
 
 /// React `text-xs` (the "?" hint mark, the `ai_context_settings.rs` size).
@@ -118,7 +118,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         k: &Kit,
     ) -> El {
         let field = TextField::new(key, edit)
-            .height(INPUT_H)
+            .height(self.input_height())
             .w_full()
             .border(1.0, k.c.border_base)
             .fill(k.c.bg_base)
@@ -140,7 +140,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         let path_access = self.slots.cli_path_edit;
         let workspace_access = self.slots.cli_workspace_edit;
         let field_el = TextField::new(key.to_owned(), edit)
-            .height(INPUT_H)
+            .height(self.input_height())
             .w_full()
             .border(1.0, k.c.border_base)
             .fill(k.c.bg_base)
@@ -194,7 +194,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                 on_choose(state, value);
                 (slots.set_open)(state, None);
             });
-        select.build(k, layer).h(INPUT_H)
+        select.build(k, layer).h(if self.variant == super::model_profile_form::FormVariant::Inline { 36.0 } else { self.input_height() })
     }
 
     /// A slider with its mono value readout (React's `flex items-center

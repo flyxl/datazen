@@ -149,8 +149,9 @@ impl<S: 'static> AiProviderStep<S> {
                     .radius(k.radius.lg)
                     .border(1.0, k.c.border_base)
                     .fill(k.c.surface_base)
-                    .px(20.0)
-                    .py(20.0)
+                    // Rune paints its border inside; CSS adds the 1px edge to p-5.
+                    .px(21.0)
+                    .py(21.0)
                     .child(form),
             )
             // The security note: mt-5 flex items-start gap-2.5

@@ -24,7 +24,7 @@ use crate::ui::palette::{
     ai_shield_cloud_strict, ai_shield_enterprise_balanced, ai_shield_local_trust,
 };
 use crate::views::settings::ai::model_profile_form::{
-    ModelFormSelect, ModelProfileForm, INPUT_H,
+    ModelFormSelect, ModelProfileForm,
 };
 use crate::views::settings::ai::model_profile_form_controls::LocalCliField;
 use crate::views::settings::ai::use_model_profile_draft::{
@@ -172,7 +172,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             tab = tab.child(self.setting_row(t("settings.ai.localCliWorkspace"), workspace, k));
         } else {
             let api_key = TextField::new(format!("{}-api-key", self.key), &draft.api_key)
-                .height(INPUT_H)
+                .height(self.input_height())
                 .w_full()
                 .border(1.0, k.c.border_base)
                 .fill(k.c.bg_base)
