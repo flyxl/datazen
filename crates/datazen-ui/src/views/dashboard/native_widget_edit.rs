@@ -501,9 +501,9 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Opt
         Source::WorkflowTable { .. } => "dashboard.nativeWidgetTitleWorkflowSource",
     };
     let label = t(if draft.presentation.is_some() { "dashboard.editDisplay" } else if matches!(&draft.target.source, Source::LegacyReport) { "dashboard.legacyReportRename" } else { "dashboard.nativeWidgetEditTitle" });
-    // A retained query exposes a title lease, not a recipe editor. Reuse
-    // the drawer's visual frame without giving any extra fields authority.
-    if matches!(&draft.target.source, Source::QueryChart { .. }) {
+    // Reuse the drawer's visual frame for verified retained sources. A
+    // captured Workflow table exposes only its existing title lease.
+    if uses_shared_title_drawer(&draft.target.source) {
         let close_key = "dashboard-widget-title-close";
         let close = Button::new(t("common.close")).variant(ButtonVariant::Ghost)
             .on_press_tx(cancel).build(k).key(close_key);
@@ -549,6 +549,10 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, k: &Kit) -> Opt
         .child(k.elevate(pane, &k.elevation.overlay)))
 }
 
+
+fn uses_shared_title_drawer(source: &Source) -> bool {
+    matches!(source, Source::QueryChart { .. } | Source::WorkflowTable { .. })
+}
 
 const ADD: &str = "dashboard-exact-add-report";
 const ADD_CAPTURE: &str = "dashboard-exact-add-captured-query-report";
@@ -834,6 +838,15 @@ mod tests {
         assert!(!valid_title("row\nnew"));
         assert!(valid_title(&"x".repeat(MAX_TITLE_BYTES)));
         assert!(!valid_title(&"é".repeat(MAX_TITLE_BYTES)));
+    }
+
+    #[test]
+    fn captured_workflow_title_reuses_the_shared_drawer_without_legacy_sources() {
+        assert!(uses_shared_title_drawer(&Source::WorkflowTable { run_id: "captured-run".into() }));
+        assert!(!uses_shared_title_drawer(&Source::LegacyReport));
+        assert!(!uses_shared_title_drawer(&Source::Projection {
+            ticket: datazen_ui_api::native_dashboard_workflow_widget::Ticket([0; 32]),
+        }));
     }
 
     #[test]
