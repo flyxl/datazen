@@ -682,10 +682,9 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         if let Some(placeholder) = placeholder {
             select = select.placeholder(placeholder);
         }
-        select = match width {
-            Some(width) => select.width(width),
-            None => select.fill(),
-        };
+        if let Some(width) = width {
+            select = select.width(width);
+        }
         // The kit's contract: an enabled select must be able to open (the
         // handlers no-op without the projection).
         let toggle = self.state_fn.clone();
