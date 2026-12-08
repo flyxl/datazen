@@ -316,6 +316,15 @@ mod tests{
         let bytes = render_viewport_export(&view, palette, &d, [639.0,464.0], ExportFormat::Svg).unwrap();
         assert_eq!(svg.as_bytes(), bytes.as_slice());
         assert!(!svg.contains("<image")&&!svg.contains("<script"));
+        let mut inferred = d.clone();
+        inferred.dashed_edges.insert("fk".into(), crate::graph_canvas::DashedEdge {
+            color: Color::BLACK, on: 4.0, off: 3.0,
+        });
+        let inferred_svg = viewport_svg(&view, palette, &inferred, [639.0, 464.0]).unwrap();
+        assert!(inferred_svg.contains("stroke-dasharray=\"4 3\""));
+        assert!(!svg.contains("stroke-dasharray"));
+        let inferred_png = render_viewport_export(&view, palette, &inferred, [639.0, 464.0], ExportFormat::Png).unwrap();
+        assert_ne!(inferred_png, png, "inferred lines must remain distinguishable in the raster export");
         assert_eq!(viewport_svg(&view,palette,&d,[3_000.0,480.0]),Err(SceneError::TooLarge));
         assert_eq!(viewport_svg(&view,palette,&d,[f32::NAN,480.0]),Err(SceneError::Invalid));
     }
