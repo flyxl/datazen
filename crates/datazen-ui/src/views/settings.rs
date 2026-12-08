@@ -56,6 +56,7 @@ pub mod install_language_pack_dialog;
 /// expandable tool inventories.
 pub mod mcp_client_section;
 mod mcp_client_inventory_live;
+pub(crate) mod mcp_stdio_editor;
 /// `windows/settings/MemorySection.tsx` (T360, split): the AI memory
 /// administration surface — the settings card (the first-use privacy
 /// gate, auto-learn, the cloud policy), the read-only org list and

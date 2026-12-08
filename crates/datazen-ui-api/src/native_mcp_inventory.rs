@@ -23,3 +23,16 @@ pub enum NativeMcpClientInventoryError {
     UnreadableSettings,
     InvalidInventory,
 }
+
+/// Reviewed identity. Transport commands, arguments and environment remain on the host.
+#[derive(Clone)]
+pub struct NativeMcpStdioReview {
+    pub id: String,
+    pub name: String,
+    pub revision: [u8; 32],
+}
+
+pub enum NativeMcpStdioEdit {
+    Create { id: String, name: String, command: String },
+    Rename { reviewed: NativeMcpStdioReview, name: String },
+}

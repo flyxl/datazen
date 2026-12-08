@@ -29,6 +29,7 @@ pub use native_startup_diagnostics::{
     NativeStartupDiagnosticsStatus, NativeStartupDiagnosticsWrite,
 };
 pub use native_mcp_inventory::{
+    NativeMcpStdioEdit, NativeMcpStdioReview,
     NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport,
     SavedMcpClientSummary,
 };
@@ -3855,6 +3856,14 @@ pub trait DesktopAdapter {
     fn invalidate_native_startup_diagnostics(&mut self) {}
 
     /// Read saved definitions only; no process or network client is started.
+    fn supports_native_mcp_stdio_edit(&self) -> bool { false }
+    fn review_native_mcp_stdio(&self, _id: &str) -> Result<NativeMcpStdioReview, NativeMcpClientInventoryError> {
+        Err(NativeMcpClientInventoryError::UnsupportedHost)
+    }
+    fn edit_native_mcp_stdio(&mut self, _edit: NativeMcpStdioEdit) -> Result<(), NativeMcpClientInventoryError> {
+        Err(NativeMcpClientInventoryError::UnsupportedHost)
+    }
+
     fn read_native_mcp_client_inventory(
         &self,
     ) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {

@@ -7,6 +7,7 @@ use rune::tok::{self, type_};
 use crate::{i18n::t, AppState};
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    let editable = state.desktop.supports_native_mcp_stdio_edit();
     let note = |key: &str, message: &str| {
         text(t(message).to_owned()).key(key.to_owned()).role("status")
             .font(type_::LABEL).color(theme.text_secondary).w_full().wrap()
@@ -17,17 +18,21 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         Some(Ok(inventory)) => {
             match inventory.runtime {
                 NativeMcpRuntimeSupport::Unsupported => {
-                    body = body.child(note("mcp-client-readonly-status", "settings.nativeMcpClientReadOnly"));
+                    body = body.child(note("mcp-client-readonly-status", if editable { "settings.nativeMcpStdioScope" } else { "settings.nativeMcpClientReadOnly" }));
                 }
             }
             body = body.child(super::section_title(t("mcpClient.savedConfigs"), theme));
             if inventory.saved.is_empty() {
                 body = body.child(note("mcp-client-inventory-empty", "mcpClient.noSavedConfigs"));
             }
+            if editable {
+                body = body.child(super::mcp_stdio_editor::add_button(dark));
+            }
             for saved in &inventory.saved {
                 body = body.child(text(saved.display_name.clone())
                     .key(format!("mcp-client-inventory-row-{}", saved.id))
                     .font(type_::LABEL).color(theme.text).w_full().wrap());
+                if editable { body = body.child(super::mcp_stdio_editor::edit_button(dark, &saved.id)); }
             }
         }
         error => {
@@ -52,6 +57,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             .key("mcp-client-inventory-refresh");
         body = body.child(rune::row().child(refresh));
     }
+    if editable { body = body.child(super::mcp_stdio_editor::view(state, dark)); }
     body
 }
 

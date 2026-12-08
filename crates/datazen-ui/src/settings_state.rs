@@ -182,6 +182,7 @@ impl AppState {
         if section == "mcpServer" {
             self.native_mcp_launch_permission = self.desktop.native_mcp_launch_permission();
         }
+        self.mcp_stdio_editor = Default::default();
         self.native_mcp_inventory = if section == "mcpClient" {
             Some(self.desktop.read_native_mcp_client_inventory())
         } else {
