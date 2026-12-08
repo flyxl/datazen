@@ -75,7 +75,7 @@ fn stage_ai_with_store(
 pub fn finish_with_ai(
     parent: &File, root: &Path, version: i32, profile: datazen_ui_api::AiModelProfile,
 ) -> io::Result<()> {
-    sample_publish::publish_with(parent, root, version, false, |_, _| Ok(()),
+    sample_publish::publish_with(parent, root, version, false, |_, _| Ok(false),
         |stage| stage_ai(stage, profile), || Ok(())).map(|_| ())
 }
 
@@ -215,7 +215,7 @@ impl PreparedSample {
         // Keep the ready seed untouched on failure: stage the same fixture and
         // connection ID anew so retry cannot publish partial AI artifacts.
         let result = sample_publish::publish_with(parent, root, version, true,
-            |staged, database| save_connection(staged, database, None, &self.id),
+            |staged, database| save_connection(staged, database, None, &self.id).map(|()| true),
             |stage| stage_ai(stage, ai),
             || self.seal.verify(&self.stage.directory, &self.stage.path, false))?;
         Ok(SampleCompletion { connection_id: self.id.clone(), parent_synced: result == sample_publish::Publication::Committed })
@@ -304,7 +304,7 @@ fn publish_connection_and_ai(
         version,
         manual.is_none(),
         |staged, sample_database| {
-            save_connection(staged, sample_database, manual, &id)
+            save_connection(staged, sample_database, manual, &id).map(|()| true)
         },
         |stage| match ai { Some(profile) => stage_ai(stage, profile), None => Ok(()) },
         || {
@@ -345,7 +345,7 @@ mod tests {
             }
         })).unwrap();
         let publish = |profile, fail| sample_publish::publish_with(
-            &parent, &root, 1, false, |_, _| Ok(()),
+            &parent, &root, 1, false, |_, _| Ok(false),
             |stage| stage_ai_with_store(stage, profile, crate::ai_profiles::NativeAiProfileStore::with_file_key),
             || {
                 assert!(!root.exists());

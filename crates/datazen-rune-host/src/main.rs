@@ -157,7 +157,7 @@ fn main() {
     if let Some(fresh) = first_run {
         let root = data_dir.to_owned();
         let store_path = path.clone();
-        let ai_draft = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let ai_draft = std::rc::Rc::new(std::cell::RefCell::new(None::<datazen_ui_api::AiModelProfile>));
         let ai_review = ai_draft.clone();
         let fresh = std::rc::Rc::new(std::cell::RefCell::new(fresh));
         let seed_fresh = fresh.clone();
