@@ -14,6 +14,8 @@ mod fs;
 mod import_dbx;
 #[path = "first_run/sample_publish.rs"]
 mod sample_publish;
+#[path = "first_run/seed_seal.rs"]
+mod seed_seal;
 pub use import_dbx::ImportPreview;
 
 /// The first-run journey's AI save (React's onboarding wizard configures
@@ -131,6 +133,7 @@ impl ManualSqlite {
 /// Back/cancel drop the unpublished generation without adopting another profile.
 pub struct PreparedSample {
     stage: fs::StagedDirectory,
+    seal: seed_seal::SeedSeal,
     id: String,
     root: std::path::PathBuf,
 }
@@ -150,7 +153,8 @@ impl PreparedSample {
         save_connection(&connections, &root.join("sample/playground.db"), None, &id)?;
         stage.verify()?;
         File::open(connections)?.sync_all()?;
-        Ok(Self { stage, id, root: root.to_owned() })
+        let seal = seed_seal::SeedSeal::capture(&stage.directory, &stage.path, sample)?;
+        Ok(Self { stage, seal, id, root: root.to_owned() })
     }
 
     /// The saved connection's stable path. The seeded file is promoted to it
@@ -159,7 +163,9 @@ impl PreparedSample {
 
     pub fn commit(&self, parent: &File, root: &Path, version: i32) -> io::Result<SampleCompletion> {
         if root != self.root { return Err(fs::changed()); }
-        let result = sample_publish::finish(&self.stage, parent, root, version, || Ok(()))?;
+        self.seal.verify(&self.stage.directory, &self.stage.path, false)?;
+        let result = sample_publish::finish(&self.stage, parent, root, version, ||
+            self.seal.verify(&self.stage.directory, &self.stage.path, true))?;
         Ok(SampleCompletion { connection_id: self.id.clone(), parent_synced: result == sample_publish::Publication::Committed })
     }
 }
@@ -278,6 +284,29 @@ mod tests {
         preview.commit(&parent, &root, 1).unwrap();
         assert_eq!(fs::metadata(path).unwrap().ino(), inode);
         assert!(root.join("settings.json").is_file());
+    }
+
+    #[test]
+    fn prepared_sample_refuses_sidecars_replacement_and_mutation_during_review() {
+        let fixture = tempfile::tempdir().unwrap();
+        let base = fixture.path().canonicalize().unwrap();
+        let parent = File::open(&base).unwrap();
+        let root = base.join("profile");
+        for attack in 0..3 {
+            let sample = PreparedSample::prepare(&parent, &root).unwrap();
+            let db = sample.stage.path.join("sample/playground.db");
+            match attack {
+                0 => fs::write(db.with_file_name("playground.db-wal"), b"unexpected").unwrap(),
+                1 => {
+                    let bytes = fs::read(&db).unwrap();
+                    fs::remove_file(&db).unwrap();
+                    fs::write(&db, bytes).unwrap();
+                }
+                _ => fs::write(sample.stage.path.join("connections.json"), b"{}").unwrap(),
+            }
+            assert!(sample.commit(&parent, &root, 1).is_err());
+            assert!(!root.exists());
+        }
     }
 
     #[test]

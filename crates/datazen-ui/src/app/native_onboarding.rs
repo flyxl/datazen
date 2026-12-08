@@ -146,7 +146,10 @@ fn open(s: &mut Journey) {
     // step's verified proof, or the import's verified pair. Every other
     // arrival (the skip paths) commits nothing.
     let choice = match s.state.entry {
-        Entry::Sample if s.sample_proof.is_some() => Choice::Sample(s.sample_proof.clone().unwrap()),
+        Entry::Sample => match s.sample_proof.clone() {
+            Some(proof) => Choice::Sample(proof),
+            None => Choice::Skip,
+        },
         // `SAVE_SUCCESS`'s own record gates the manual publish: a skipped
         // journey keeps the entry (React's reducer preserves it) but never
         // saved, and a skip AFTER the save still publishes — React's store
