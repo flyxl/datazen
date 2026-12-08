@@ -361,6 +361,7 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "settings.nativeMcpEnable" => Some(("允许本地启动", "Allow local launch")),
         "settings.nativeMcpDisable" => Some(("禁止本地启动", "Block local launch")),
         "settings.nativeMcpSaved" => Some(("启动权限已保存。", "Launch permission saved.")),
+        "settings.nativeFkPredictionSaveFailed" => Some(("未能保存外键预测设置。请查看当前选项后重试。", "Could not save foreign key prediction. Review the current setting and try again.")),
         "settings.nativeMcpSaveFailed" => Some(("未能确认保存。请查看当前状态后重试。", "Could not confirm the change. Review the current status before retrying.")),
         "settings.nativeMcpUnavailable" => Some(("此宿主不支持 Native MCP stdio 启动。", "This host does not support Native MCP stdio launch.")),
         "settings.nativeMcpConsent" => Some((

@@ -168,7 +168,7 @@ mod tests {
                     table: " shared.name ".into() },
                 columns: vec![Column { name: "id".into(), sql_type: "INTEGER".into() }],
                 primary_keys: vec!["id".into()], foreign_keys: vec![],
-            })].into_iter().collect(), std::cell::Cell::new(false),
+            })].into_iter().collect(), Default::default(),
         );
         let mut rt = Runtime::new(s, crate::app::view, (1440.0,900.0), Env {system_dark:false,scale:1.0});
         rt.frame(0.0); rt.settle_all();

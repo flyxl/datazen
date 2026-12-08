@@ -389,6 +389,14 @@ impl AppState {
         }
     }
 
+    pub(crate) fn save_fk_prediction(&mut self, expected: datazen_ui_api::NativeFkPrediction, enabled: bool) -> Result<(), String> {
+        self.desktop.save_native_fk_prediction(expected, enabled)?;
+        if expected.enabled != enabled && matches!(self.er_metadata, crate::views::er::metadata::State::Ready(..)) {
+            self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
+        }
+        Ok(())
+    }
+
     /// The active theme mode. React persists `settings.theme.mode`; the Rune
     /// host keeps the same three-way value in `Setting::ThemeMode`. An older
     /// install that only has `themeDark` still reads as light/dark, and a
