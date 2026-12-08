@@ -340,6 +340,37 @@ fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failur
 }
 
 #[test]
+fn leaving_a_board_releases_its_stock_editor_before_return() {
+    use datazen_ui::Section;
+
+    for destination in [Section::Workflows, Section::Settings] {
+        let (mut rt, events) = application(false);
+        rt.state.desktop = Box::new(Host {
+            guarded: false, typed: true, stock: Some(true), ids: vec![11, 22],
+            events: events.clone(),
+        });
+        click(&mut rt, "rail-dashboards");
+        click(&mut rt, "dashboard-add-widget");
+        assert!(rt.find("widget-editor-drawer").is_some());
+        events.borrow_mut().clear();
+
+        rt.state.select(destination);
+        assert_eq!(*events.borrow(), [Event::Released]);
+        if destination == Section::Settings {
+            rt.state.leave_settings();
+        } else {
+            rt.state.select(Section::Dashboards);
+        }
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("widget-editor-drawer").is_none());
+        click(&mut rt, "dashboard-add-widget");
+        click(&mut rt, "widget-editor-cancel");
+        assert_eq!(*events.borrow(), [Event::Released, Event::Released]);
+    }
+}
+
+#[test]
 fn stock_sql_table_card_is_idle_without_a_capture_or_dispatch() {
     for size in [(960.0, 640.0), (1440.0, 900.0)] {
         let events = Rc::new(RefCell::new(Vec::new()));

@@ -221,7 +221,7 @@ impl AppState {
     }
 
     pub(crate) fn select_exact_dashboard(&mut self, id: &str) {
-        if self.basic_dashboard_sql_draft.is_some() { self.cancel_native_dashboard_report(); }
+        self.cancel_native_dashboard_report();
         if !self.native_dashboard_selection.rename.owns(id) {
             self.retire_native_dashboard_rename();
         }
