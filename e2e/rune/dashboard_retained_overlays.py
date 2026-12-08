@@ -41,8 +41,27 @@ def check_query_overlays(self, open_board, widget, observed_at_ms, guarded_files
                     self.assertEqual([node["rect"] for node in dialogs],
                                      [[0, page_y, opened_overlay["viewport"][0], page_h]])
                 self.expect_rendered(opened_overlay, text="fresh customer", within=content)
-                returned = self.replay([*actions, {"t": 3.5, "type": "key", "name": "Escape"}],
-                                       until=4.4, size=size, theme="dark")
+                if close == "dashboard-query-history-close":
+                    changed = [*actions, tap(3.6, "dashboard-query-history-show-table")]
+                    table_snap = self.artifacts / f"dashboard-history-table-dark-{size}.png" if self.artifacts else None
+                    table = self.replay(changed, until=4.5, size=size, theme="dark", snap=table_snap)
+                    self.expect_rendered(table, key="dashboard-query-history-table")
+                    self.expect_rendered(table, text="fresh customer", within="dashboard-query-history-table")
+                    self.assertFalse(visible(table, key="dashboard-query-history-chart"))
+                    dismiss_at = 4.75
+                else:
+                    collapsed = [*actions, tap(3.6, "chart-axis-config-collapse")]
+                    axes_snap = self.artifacts / f"dashboard-expanded-axes-collapsed-dark-{size}.png" if self.artifacts else None
+                    rail = self.replay(collapsed, until=4.5, size=size, theme="dark", snap=axes_snap)
+                    self.expect_rendered(rail, key="chart-axis-config-toggle")
+                    self.assertFalse(visible(rail, key="chart-axis-config-collapse"))
+                    changed = [*collapsed, tap(4.75, "chart-axis-config-toggle")]
+                    restored = self.replay(changed, until=5.65, size=size, theme="dark")
+                    self.expect_rendered(restored, key="chart-axis-config-collapse")
+                    self.assertFalse(visible(restored, key="chart-axis-config-toggle"))
+                    dismiss_at = 5.9
+                returned = self.replay([*changed, {"t": dismiss_at, "type": "key", "name": "Escape"}],
+                                       until=dismiss_at + .9, size=size, theme="dark")
                 self.assertFalse(visible(returned, key=close))
                 self.assertTrue(any(node.get("key") == opener and node.get("focused")
                                     for node in returned["elements"]))
