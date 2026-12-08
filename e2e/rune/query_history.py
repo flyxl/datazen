@@ -160,14 +160,13 @@ class QueryHistoryJourney:
         self.expect_rendered(opened, key="sql-editor-scroll")
         self.assertFalse(visible(opened, key="global-query-history"))
         def rendered_draft(tree):
-            lines = [n for n in tree["elements"] if n.get("key") in
-                     {"sql-line-0", "query-wrap-authored-0"} and not n.get("exiting")]
-            self.assertEqual(len(lines), 1, "exactly one authored SQL row is expected")
-            line = lines[0]
-            if line["key"] == "query-wrap-authored-0":
-                return line.get("text")
-            return "".join(n.get("text") or "" for n in tree["elements"]
-                           if n["path"].startswith(line["path"] + "/") and not n.get("exiting"))
+            editors = [n["path"] for n in tree["elements"]
+                       if n.get("key") == "query-code-editor" and not n.get("exiting")]
+            self.assertEqual(len(editors), 1, "exactly one mounted CodeEditor is expected")
+            fields = [n["text"] for n in tree["elements"] if n.get("key") == "input"
+                      and not n.get("exiting") and n["path"].startswith(editors[0] + "/")]
+            self.assertEqual(len(fields), 1, "exactly one mounted CodeEditor input is expected")
+            return fields[0]
 
         self.assertEqual(rendered_draft(opened), sql)
         connected = self.replay([tap(.6, "conn-open-e2e-sqlite"), tap(3.4, "rail-connections"),

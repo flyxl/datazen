@@ -1,5 +1,5 @@
 use datazen_ui_api::{DesktopAdapter, Setting};
-use rune::{App, MenuItem, Tx};
+use rune::{App, AppHandle, MenuItem, Tx};
 
 use crate::{
     i18n::{t, with_language},
@@ -8,7 +8,17 @@ use crate::{
 
 use super::{dispatch, supported_menus, MenuBarTheme};
 
-pub(crate) fn install_tools(mut app: App<AppState>, desktop: &dyn DesktopAdapter) -> App<AppState> {
+pub(crate) fn install_tools(app: App<AppState>, desktop: &dyn DesktopAdapter) -> App<AppState> {
+    tools_items(desktop).into_iter().fold(app, App::menu_item)
+}
+
+pub(crate) fn refresh_tools(app: &AppHandle<AppState>, desktop: &dyn DesktopAdapter) {
+    if app.set_menu(tools_items(desktop)).is_err() {
+        eprintln!("Could not refresh the Native menu after opening the profile.");
+    }
+}
+
+fn tools_items(desktop: &dyn DesktopAdapter) -> Vec<MenuItem<AppState>> {
     let locale = desktop
         .read_ui_settings()
         .ok()
@@ -22,9 +32,7 @@ pub(crate) fn install_tools(mut app: App<AppState>, desktop: &dyn DesktopAdapter
     let transfer = desktop.supports_native_transfer();
     let import = desktop.supports_native_connection_import();
     let export = desktop.supports_native_connection_export();
-    if import || export {
-        app = with_language(locale, || install_connection_share(app, import, export));
-    }
+    let mut items = with_language(locale, || connection_share_items(import, export));
     let menus = with_language(locale, || {
         supported_menus(
             MenuBarTheme::System,
@@ -39,9 +47,9 @@ pub(crate) fn install_tools(mut app: App<AppState>, desktop: &dyn DesktopAdapter
     for menu in menus {
         for item in menu.items {
             if menu.id == "tools" && item.separator {
-                app = app.menu_item(MenuItem::separator().menu(&menu.label));
+                items.push(MenuItem::separator().menu(&menu.label));
             } else if let Some(action) = native_action(&item.id) {
-                app = app.menu_item(
+                items.push(
                     MenuItem::new(item.label, action)
                         .id(item.id)
                         .menu(&menu.label),
@@ -49,14 +57,15 @@ pub(crate) fn install_tools(mut app: App<AppState>, desktop: &dyn DesktopAdapter
             }
         }
     }
-    app
+    items
 }
 
-fn install_connection_share(mut app: App<AppState>, import: bool, export: bool) -> App<AppState> {
+fn connection_share_items(import: bool, export: bool) -> Vec<MenuItem<AppState>> {
     let file = t("menu.file");
+    let mut items = Vec::new();
     if export {
         let id = "export-connections";
-        app = app.menu_item(
+        items.push(
             MenuItem::new(t("common.exportConnections"), |state, tx| {
                 dispatch(state, "export-connections", tx);
             })
@@ -74,11 +83,11 @@ fn install_connection_share(mut app: App<AppState>, import: bool, export: bool) 
             ("import-connections-tableplus", "menu.importFromTablePlus"),
         ] {
             if let Some(action) = connection_import_action(id) {
-                app = app.menu_item(MenuItem::new(t(label), action).id(id).menu(file));
+                items.push(MenuItem::new(t(label), action).id(id).menu(file));
             }
         }
     }
-    app
+    items
 }
 
 fn connection_import_action(id: &str) -> Option<fn(&mut AppState, &mut Tx)> {

@@ -12567,6 +12567,59 @@
           "1440x900-settings": "5a62f1956683587cefa8aa625e05268a9e7a312662517a4deaeeedade2917ff8"
         }
       }
+    },
+    "macos-rune-codeeditor-backup-waivers-20261208": {
+      "exactTasks": [
+        "QUERY.editor",
+        "QUERY.wrap",
+        "WIN.backup"
+      ],
+      "sourceBaseCommit": "45ee3d4862683dc92fe6fdf1194342119a7aea8b",
+      "runeCommit": "f80b6982dee46f375e208f601c5f97de2000d3cb",
+      "status": "passed",
+      "verification": "用户明确确认下列三项免验，按通过登记。没有补记为系统实测。",
+      "checks": [
+        {
+          "taskIds": [
+            "QUERY.editor",
+            "QUERY.wrap"
+          ],
+          "label": "macOS 系统输入法候选窗",
+          "status": "passed",
+          "method": "user_waiver"
+        },
+        {
+          "taskIds": [
+            "WIN.backup"
+          ],
+          "label": "macOS Tools 原生菜单入口",
+          "status": "passed",
+          "method": "user_waiver"
+        },
+        {
+          "taskIds": [
+            "WIN.backup"
+          ],
+          "label": "macOS 原生保存面板",
+          "status": "passed",
+          "method": "user_waiver"
+        }
+      ],
+      "scope": "只覆盖上述 macOS 子项；不替代 Backup 独立窗口、备份结果、其他平台或整项布局的验收。"
+    },
+    "macos-rune-codeeditor-onboarding-live-20261208": {
+      "exactTasks": [
+        "QUERY.editor",
+        "QUERY.wrap",
+        "WIN.backup",
+        "WIN.onboarding"
+      ],
+      "sourceBaseCommit": "45ee3d4862683dc92fe6fdf1194342119a7aea8b",
+      "runeCommit": "f80b6982dee46f375e208f601c5f97de2000d3cb",
+      "nativeBinarySHA256": "7a8fbb6fab394851cd2a234cecd390c3ad48d2d7e2e4d94c35738938210d378a",
+      "environment": "macOS arm64，英文浅色，隔离 SQLite 与 PostgreSQL。",
+      "verification": "正式 Rune 真窗回放通过软换行默认开启、关闭后重启维持关闭、PageDown、组合输入提交和运行中关闭确认；取消关闭保留查询，确认后停止 PostgreSQL 查询并正常退出。首启向导真窗通过跳过、示例和手动只读连接，完成后可进入 Main 并重启；在打开前取消不写配置。DBX 从正式入口用受控文件面板回执验证预检与只读导入。Backup 组件 54 项和关闭确认 9 项通过。",
+      "scope": "Rune 组合输入为应用回放，DBX 使用受控文件面板。Backup 独立窗口、Onboarding 可选 AI、Windows 首启和其他平台整项桌面验收仍开放。"
     }
   },
   "tasks": [
@@ -13078,9 +13131,11 @@
       "evidence": [
         "stock-four-wiring-6225562-published",
         "linux-c2c4008-query-editor-idle-hint-default-and-saved-ctrl",
-        "linux-e342931-query-editor-indent-two-spaces-undo-both"
+        "linux-e342931-query-editor-indent-two-spaces-undo-both",
+        "macos-rune-codeeditor-onboarding-live-20261208",
+        "macos-rune-codeeditor-backup-waivers-20261208"
       ],
-      "notes": "Linux 空白编辑器提示已实测默认 Ctrl+Enter、改绑 Ctrl+R；本证据不包含按键执行，也未覆盖完整编辑器、焦点、IME 或布局。 [开发进度，非验收] 2f51a26、6a59b81、840c457、8e19362：选择行、Home、垂直新增多光标和删除行已编译并发布。Mod+] 两空格缩进是独立源码候选 579287a，待编译。 50c942f：函数补全说明已编译并发布，不是参数提示。 [开发进度，非验收] Mod+] 两空格缩进后续已在 ef09410 编译发布，定向用例未跑。 补充已发布 31da5a20ef665007d3ed6e3646dd17bfdcb7eaf8 的 Cloud Linux Native 浅色 Basic：两种实际宽度均验证绿色 Run、图标层级、稳定可达键及真实查询结果；保留真实 Format 点击、快捷键及空白禁用；760 窄窗实测 Find 横向可达。原回放 9/11：字面换行状态断言与现有 SQLite Explain 计划能力不可用分开记录；实际视觉捕获另行读回验证，不把不存在的计划算通过。回放 SHA-256 6702473b764d670eb51d565f411f5590a27ed252d98262f73eb1f71625fd49ae，视觉读回 d487db3b25255fa222a05548b9292efcf6d591fac31b6d38c3819519ba6fa0c6。仅已连接工具栏，不含软换行、整编辑器或完整 React 等价，不关项。",
+      "notes": "Linux 空白编辑器提示已实测默认 Ctrl+Enter、改绑 Ctrl+R；本证据不包含按键执行，也未覆盖完整编辑器、焦点、IME 或布局。 [开发进度，非验收] 2f51a26、6a59b81、840c457、8e19362：选择行、Home、垂直新增多光标和删除行已编译并发布。Mod+] 两空格缩进是独立源码候选 579287a，待编译。 50c942f：函数补全说明已编译并发布，不是参数提示。 [开发进度，非验收] Mod+] 两空格缩进后续已在 ef09410 编译发布，定向用例未跑。 补充已发布 31da5a20ef665007d3ed6e3646dd17bfdcb7eaf8 的 Cloud Linux Native 浅色 Basic：两种实际宽度均验证绿色 Run、图标层级、稳定可达键及真实查询结果；保留真实 Format 点击、快捷键及空白禁用；760 窄窗实测 Find 横向可达。原回放 9/11：字面换行状态断言与现有 SQLite Explain 计划能力不可用分开记录；实际视觉捕获另行读回验证，不把不存在的计划算通过。回放 SHA-256 6702473b764d670eb51d565f411f5590a27ed252d98262f73eb1f71625fd49ae，视觉读回 d487db3b25255fa222a05548b9292efcf6d591fac31b6d38c3819519ba6fa0c6。仅已连接工具栏，不含软换行、整编辑器或完整 React 等价，不关项。 macOS CodeEditor 组合输入已用应用回放验证；系统输入法候选窗按用户免验通过。",
       "workstream": {
         "claim": {
           "owner": "query-toolbar-layout-light",
@@ -13120,13 +13175,15 @@
         "208c4567-query-wrap-runtime-ime-preedit-commit-undo-mounted-opt-in",
         "9fecb4d7-query-wrap-adjacent-visual-rows-caret-v2-mounted-opt-in",
         "9fecb4d7-query-wrap-primary-click-v3-mounted-opt-in",
-        "macos-rune-codeeditor-candidate-20261203"
+        "macos-rune-codeeditor-candidate-20261203",
+        "macos-rune-codeeditor-onboarding-live-20261208",
+        "macos-rune-codeeditor-backup-waivers-20261208"
       ],
-      "notes": "当前：公开 Linux Debian 构建配方明确应用 Rune 补丁并启用软换行 feature；不启用该 feature 的 stock 构建不能等同，其他平台也未据此验收。精确安装包、IME、缩放窗口与重启的完整验证尚未通过。 另有独立的 macOS Rune CodeEditor 候选完成定向功能验收，Windows 和 Linux 仅交叉编译或检查通过。详见候选证据。 【历史证据／旧阶段说明】旧 isolated 实现及设置开关不代表已经接入正式版；新版 Rune 首次 Mac 编译与新接线未通过。 [开发进度，非验收] 原生 SQL 软换行和 Settings 开关仍未接入；仅有几何原型及同一已绘制布局的坐标接口方案，未运行。",
+      "notes": "正式构建由上游 Rune CodeEditor 提供软换行。macOS 真窗通过默认开启、关闭、键盘滚动和重启持久化；系统候选窗按用户免验通过。旧 Linux Debian 补丁及专用构建开关已退役。Windows 和 Linux 的桌面完整对照仍开放。历史阶段说明见既有证据。",
       "workstream": {
         "development": "narrow_query_toolbar",
         "integrationVerification": "e2e",
-        "latest": "macOS arm64 同一候选二进制的亮/暗查询 E2E、SQL 执行与 GoTo/Find 定向回归通过；Windows MSVC 和 Linux Debian 交叉编译/检查通过，均不等于桌面实机验收。设置持久化及 React 整页对照未验；旧软换行补丁保留。",
+        "latest": "干净的上游 Rune 提供正式软换行，macOS 已实测设置持久化与滚动。macOS 系统输入法候选窗按用户免验通过；非 macOS 的桌面验收仍开放。",
         "unverifiedCandidateCommits": []
       }
     },
@@ -13995,8 +14052,11 @@
       "scope": "required",
       "light": "gap_to_recheck",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Settings 内备份控件不代替单独工具。 当前 Cloud Linux 浅色局部证据：真实 SQLite host 隔离夹具覆盖 View／Index 定义及失败回滚；两种窗口内容尺寸验证实际表单，实际父窗队列回放使用受控选择器。备份 DDL 源码已随 b9a21ce 整合发布；独立窗口 UI 仍为未发布候选；未验系统文件选择器或真实桌面窗管，不视作 Backup 整项通过。",
+      "evidence": [
+        "macos-rune-codeeditor-onboarding-live-20261208",
+        "macos-rune-codeeditor-backup-waivers-20261208"
+      ],
+      "notes": "Settings 内备份控件不代替单独工具。 当前 Cloud Linux 浅色局部证据：真实 SQLite host 隔离夹具覆盖 View／Index 定义及失败回滚；两种窗口内容尺寸验证实际表单，实际父窗队列回放使用受控选择器。备份 DDL 源码已随 b9a21ce 整合发布；独立窗口 UI 仍为未发布候选；未验系统文件选择器或真实桌面窗管，不视作 Backup 整项通过。 macOS Tools 原生菜单和原生保存面板按用户确认免验通过。Backup 组件回归 54 项通过。",
       "workstream": {
         "development": "shell_routes_parity",
         "latest": "真 SQLite 备份候选已备份：明确选路径且校验原连接，取消不写，去掉 demo/default fallback；未编译/运行验收。",
@@ -14049,8 +14109,10 @@
       "scope": "required",
       "light": "gap_to_recheck",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "b9a21ce 整合源码已随官方分支发布；以下为已验证的首启子窗局部能力，不代表整项移植完成。 当前 Cloud Linux 浅色局部证据：实际注册首启子窗验证 Sample、已存在的只读 SQLite 手动连接、明文 DBX 导入，以及明确 Open 后写入隔离配置并重启；预检、返回或取消不作为完成。DBX 使用受控选择器回调，不是原生系统文件选择器。AI、更广驱动与格式、真实桌面窗管及完整 React 对齐未验。",
+      "evidence": [
+        "macos-rune-codeeditor-onboarding-live-20261208"
+      ],
+      "notes": "b9a21ce 整合源码已随官方分支发布；以下为已验证的首启子窗局部能力，不代表整项移植完成。 当前 Cloud Linux 浅色局部证据：实际注册首启子窗验证 Sample、已存在的只读 SQLite 手动连接、明文 DBX 导入，以及明确 Open 后写入隔离配置并重启；预检、返回或取消不作为完成。DBX 使用受控选择器回调，不是原生系统文件选择器。AI、更广驱动与格式、真实桌面窗管及完整 React 对齐未验。 macOS 正式首启已接入，浅色真窗通过跳过、示例、手动只读连接和重启。DBX 用受控文件面板回执通过。Windows 缺首启安全发布与只读探测支持；可选 AI 尚未接入。",
       "workstream": {
         "claim": {
           "owner": "onboarding-window-light",
