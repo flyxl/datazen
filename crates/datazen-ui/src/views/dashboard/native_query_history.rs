@@ -7,7 +7,7 @@ use datazen_ui_api::{
 };
 use datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay;
 use rune::{col, el, row, text, Color, El, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::{i18n::t, state_def::AppState, types::Section, ui::dialog::focused_enter};
 
@@ -166,7 +166,9 @@ pub(super) fn overlay(
     }
     let serial = history.serial;
     let close = move |state: &mut AppState, tx: &mut Tx| state.close_query_history(serial, tx);
-    let close_button = Button::new(t("common.close")).variant(ButtonVariant::Ghost)
+    let close_button = IconButton::new(&crate::icons::ICON_X)
+        .variant(IconButtonVariant::Ghost).control_size(ControlSize::Large)
+        .label(t("common.close"))
         .on_press_tx(close).build(k).key(CLOSE);
     let bar = row().w_full().shrink().gap(8.0).px(16.0).py(8.0).center_y()
         .border(1.0, k.c.border_base)
@@ -198,12 +200,14 @@ fn index_view(open: &Open, serial: u64, k: &Kit) -> El {
     };
     viewport.children(index.iter().map(|entry| {
         let id = entry.run_id.clone();
-        let (status, failed) = match entry.status {
-            NativeDashboardQueryRunStatus::Succeeded => ("common.success", false),
-            NativeDashboardQueryRunStatus::SqlError => ("dashboard.runError", true),
-            NativeDashboardQueryRunStatus::Timeout => ("dashboard.runTimeout", true),
+        let (status, color) = match entry.status {
+            NativeDashboardQueryRunStatus::Succeeded => ("common.success", k.c.success.fg),
+            NativeDashboardQueryRunStatus::SqlError => ("dashboard.runError", k.c.danger.fg),
+            NativeDashboardQueryRunStatus::Timeout => ("dashboard.runTimeout", k.c.warning.fg),
         };
-        let stamp = crate::support::chart_format::format_epoch_ms(entry.observed_at_ms as f64);
+        let stamp = chrono::DateTime::from_timestamp_millis(entry.observed_at_ms)
+            .map(|instant| crate::support::formatters::format_last_connected(Some(&instant.to_rfc3339())))
+            .unwrap_or_else(|| entry.observed_at_ms.to_string());
         let status = t(status);
         let selected = open.detail.as_ref().is_some_and(|(selected, _)| selected == &id);
         let key = format!("dashboard-query-history-entry-{id}");
@@ -214,7 +218,7 @@ fn index_view(open: &Open, serial: u64, k: &Kit) -> El {
             .fill(if selected { k.c.surface_raised } else { k.c.bg_base }).hover(k.c.surface_raised)
             .child(text(stamp).font(k.ty.body).color(k.c.text_base).truncate())
             .child(text(status).font(k.ty.text_xsmall)
-                .color(if failed { k.c.danger.fg } else { k.c.text_muted }).wrap())
+                .color(color).wrap())
             .on_press_tx(press.clone());
         focused_enter(button, key, press)
     }))
@@ -246,7 +250,7 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
                     };
                     let display = if show_chart {
                         col().key("dashboard-query-history-chart").w_full().grow(1.0).min_h(0.0)
-                            .child(message(k, "current-chart-settings", "dashboard.historyUsesCurrentChartSettings", false))
+                            .description(t("dashboard.historyUsesCurrentChartSettings"))
                             .child(super::query_result_chart::mount_retained(&model, dark, None))
                     } else {
                         super::native_selected::query_history_table(table, k)

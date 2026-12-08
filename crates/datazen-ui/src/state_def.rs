@@ -268,6 +268,7 @@ pub struct AppState {
     pub(crate) settings_content: crate::views::settings_content_state::SettingsContentState,
     pub(crate) native_mcp_launch_permission: datazen_ui_api::NativeMcpLaunchPermission,
     pub(crate) native_mcp_launch_saved: Option<bool>,
+    pub(crate) mcp_stdio_editor: crate::views::mcp_stdio_editor::Editor,
     pub(crate) native_mcp_inventory: Option<Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError>>,
     pub(crate) native_tunnels: crate::views::tunnels_live::NativeTunnels,
     pub(crate) language_pack_preview: crate::views::LanguagePackPreviewState,
@@ -485,7 +486,7 @@ pub struct AppState {
     /// The transfer tool's tables, pairing chips and the pairs themselves.
     pub(crate) native_transfer: crate::native_transfer_state::NativeTransferState,
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-    pub(crate) migration_window_opener: Option<rune::AppHandle<AppState>>,
+    pub(crate) native_app_handle: Option<rune::AppHandle<AppState>>,
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     pub(crate) native_sync_window: Option<crate::app::native_sync_window::OpenWindow>,
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -876,6 +877,7 @@ impl Default for AppState {
             native_mcp_launch_permission: datazen_ui_api::NativeMcpLaunchPermission::Unavailable,
             native_mcp_launch_saved: None,
             native_mcp_inventory: None,
+            mcp_stdio_editor: Default::default(),
             native_tunnels: Default::default(),
             language_pack_preview: Default::default(),
             #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
@@ -1005,7 +1007,7 @@ impl Default for AppState {
             compare_error: None,
             native_transfer: Default::default(),
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-            migration_window_opener: None,
+            native_app_handle: None,
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             native_sync_window: None,
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]

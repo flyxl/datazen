@@ -251,7 +251,7 @@ pub(crate) fn open_backup_or_focus(parent: &mut AppState, tx: &mut Tx) -> bool {
     let life = Rc::new(Cell::new(Life::Opening));
     let guard = crate::app::native_sync_window::Lifetime {
         life: life.clone(),
-        opener: parent.migration_window_opener.clone(),
+        opener: parent.native_app_handle.clone(),
     };
     let ready = life.clone();
     let app = App::new(AppSpec {

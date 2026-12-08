@@ -26,6 +26,7 @@ struct Owner {
     database: String,
     schema: String,
     attachment: Attachment,
+    prediction: Option<datazen_ui_api::NativeFkPrediction>,
 }
 impl Owner {
     fn capture(s: &AppState) -> Option<Self> {
@@ -39,7 +40,8 @@ impl Owner {
         if s.desktop_connection.as_ref() != Some(&attachment.connection) || !owns_database {
             return None;
         }
-        Some(Self { epoch: s.er_graph_epoch, database, schema, attachment })
+        Some(Self { epoch: s.er_graph_epoch, database, schema, attachment,
+            prediction: super::metadata::prediction(s).map(|(preference, _)| preference) })
     }
 }
 

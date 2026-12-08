@@ -361,6 +361,7 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "settings.nativeMcpEnable" => Some(("允许本地启动", "Allow local launch")),
         "settings.nativeMcpDisable" => Some(("禁止本地启动", "Block local launch")),
         "settings.nativeMcpSaved" => Some(("启动权限已保存。", "Launch permission saved.")),
+        "settings.nativeFkPredictionSaveFailed" => Some(("未能保存外键预测设置。请查看当前选项后重试。", "Could not save foreign key prediction. Review the current setting and try again.")),
         "settings.nativeMcpSaveFailed" => Some(("未能确认保存。请查看当前状态后重试。", "Could not confirm the change. Review the current status before retrying.")),
         "settings.nativeMcpUnavailable" => Some(("此宿主不支持 Native MCP stdio 启动。", "This host does not support Native MCP stdio launch.")),
         "settings.nativeMcpConsent" => Some((
@@ -368,6 +369,9 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "Launch is disabled by default. Enable it explicitly for the initialized default local profile. Disabling stops new launches; close existing sessions in the client.",
         )),
         "settings.nativeMcpScope" => Some(("此模式仅公开宿主能力说明，不读取连接或查询历史，不执行 SQL，也不监听网络端口。", "This mode only exposes host capabilities. It does not read connections or query history, execute SQL, or listen on a network port.")),
+        "settings.nativeMcpStdioScope" => Some(("可保存停用的 stdio 配置或修改已保存配置的名称。此版本不启动客户端。", "Save disabled stdio configurations or rename existing ones. This build does not start clients.")),
+        "settings.nativeMcpStdioFailed" => Some(("无法保存配置。请检查 ID、名称和命令；如配置已更改，请重新打开。", "Could not save. Check the ID, name and command. Reopen the editor if the configuration changed.")),
+        "settings.nativeMcpStdioUnavailable" => Some(("无法编辑此配置。只能修改有效 stdio 配置的名称。", "This configuration could not be opened. Only saved stdio configurations can be renamed.")),
         "settings.nativeMcpClientReadOnly" => Some((
             "此 Rune 构建只能查看已保存的 MCP 客户端配置，不能编辑或连接服务器。",
             "This Rune build can only display saved MCP client configurations. Editing and connecting are unavailable.",
@@ -517,6 +521,9 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "可以查看已启用扩展提供的页面。请在 React 版中打开这些页面。",
             "Pages from enabled extensions are listed here. Open them in the React app.",
         )),
+        "settings.nativeTunnels.createAgent" => Some(("新建 SSH 代理认证隧道", "Add SSH agent tunnel")),
+        "settings.nativeTunnels.agentScope" => Some(("可编辑 HTTP 代理和使用 SSH Agent 认证的单跳隧道。", "Edit HTTP proxies and single-hop tunnels using SSH agent authentication.")),
+        "settings.nativeTunnels.agentUnavailable" => Some(("无法编辑此隧道。仅支持无已存凭据的单跳 SSH Agent 配置。", "This tunnel could not be opened. Editing requires single-hop SSH agent authentication with no stored credentials.")),
         "settings.nativeTunnels.scope" => Some((
             "可新建和编辑 HTTP 代理。其他类型只读；不支持测试或绑定连接。",
             "Create or edit HTTP proxies. Other types are read-only. Testing and connection binding are unavailable.",

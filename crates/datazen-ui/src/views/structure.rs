@@ -109,6 +109,17 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
     // parent/child tables. Use the complete qualified catalog, not display
     // names or a transitive traversal. Header counts remain database-wide.
     let drawable_relationships = edges.len();
+    let prediction = (!loading && !unavailable).then(|| super::er::metadata::prediction(state)).flatten();
+    if let Some((_, relations)) = prediction {
+        for (index, relation) in relations.iter().enumerate() {
+            if let Some(edge) = super::er::mounted_prediction::edge(index, relation) {
+                if !relation.ambiguous {
+                    caption_columns.insert(edge.id.clone(), relation.column_pairs.iter().map(|p| p.left.clone()).collect());
+                }
+                edges.push(edge);
+            }
+        }
+    }
     let visible = state.database_er_focus().and_then(|focus| {
         let focused = nodes_by_identity.get(focus)?;
         let mut names = std::collections::BTreeSet::from([focused.id.clone()]);
@@ -122,6 +133,10 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
                     names.insert((*source).to_owned());
                 }
             }
+        }
+        for edge in &edges {
+            if edge.from.node == focused.id { names.insert(edge.to.node.clone()); }
+            if edge.to.node == focused.id { names.insert(edge.from.node.clone()); }
         }
         Some(names)
     });
@@ -163,7 +178,9 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
             t("erDiagram.declaredAndShown").replace("{declared}", &declared.to_string())
                 .replace("{drawn}", &drawable_relationships.to_string())
         }
-        else { t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string()) };
+        else if let Some((_, inferred)) = prediction.filter(|(pref, _)| pref.enabled) {
+            t("erDiagram.relationCount").replace("{count}", &(declared + inferred.len()).to_string())
+        } else { t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string()) };
     let graph = GraphView {
         owner: state.er_graph_epoch, key_prefix: "er".into(),
         viewport: GraphViewport { pan_x: state.er_pan.0, pan_y: state.er_pan.1, zoom: state.er_zoom },
@@ -288,6 +305,11 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
         collapse: Some(GraphCollapseStyle { expand:t("erDiagram.expand").to_owned(), collapse:t("erDiagram.collapse").to_owned() }),
         ..GraphDecorations::default()
     };
+    let prediction = ready.then(|| super::er::metadata::prediction(state)).flatten();
+    if let Some((_, relations)) = prediction {
+        decor.edge = Some(crate::ui::kit::kit(dark).c.text_accent);
+        decor.dashed_edges = super::er::mounted_prediction::styles(relations, dark);
+    }
     let declared = decor.edge.unwrap_or(accent);
     for node in &graph.nodes {
         let Ok(Some(data)) = super::er::metadata::table(state, &node.id) else { continue };
@@ -384,10 +406,12 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
             })))
         .child(row().key("er-relationship-legend-dock").pin(Some(62.0), None, Some(62.0), Some(12.0))
             .center()
-            .child(row().key("er-relationship-legend").h(28.0).gap(7.0).center_y().px(9.0).radius(6.0)
+            .children(prediction.map(|(pref, relations)|
+                super::er::mounted_prediction::legend(state, pref, relations.len(), dark)))
+            .children(prediction.is_none().then(|| row().key("er-relationship-legend").h(28.0).gap(7.0).center_y().px(9.0).radius(6.0)
                 .fill(theme.card)
                 .child(row().size(18.0, 2.0).fill(declared).a11y_hidden())
-                .child(text(t("erDiagram.legendDeclared")).font(type_::LABEL).color(theme.text_secondary))))
+                .child(text(t("erDiagram.legendDeclared")).font(type_::LABEL).color(theme.text_secondary)))))
 
 }
 

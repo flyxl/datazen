@@ -31,6 +31,7 @@ enum Event {
 struct Host {
     guarded: bool,
     stock: Option<bool>,
+    fail_prepare: bool,
     typed: bool,
     ids: Vec<u64>,
     events: Rc<RefCell<Vec<Event>>>,
@@ -42,6 +43,7 @@ impl Host {
 }
 impl DesktopAdapter for Host {
     fn prepare_native_dashboard_sql_add(&mut self, board: &str) -> Result<sql_add::Prepared,sql_add::Error> {
+        if self.fail_prepare { return Err(sql_add::Error::Unavailable); }
         if self.stock.is_none() {return Err(sql_add::Error::Unsupported)}
         assert_eq!(board,"default");
         Ok(sql_add::Prepared{lease:sql_add::LeaseId::from_host_id("current-lease".into()),board_id:board.into(),connection_id:"selected".into()})
@@ -175,7 +177,7 @@ fn app_with(guarded: bool, typed: bool, size: (f32, f32))
     let mut rt = Runtime::new(AppState::default(), view, size,
         Env { system_dark: false, scale: 1.0 });
     let events = Rc::new(RefCell::new(Vec::new()));
-    rt.state.desktop = Box::new(Host { guarded, typed, stock:None, ids: vec![11,22], events: events.clone() });
+    rt.state.desktop = Box::new(Host { guarded, typed, stock:None, fail_prepare:false, ids: vec![11,22], events: events.clone() });
     (rt, events)
 }
 
@@ -302,11 +304,20 @@ fn supported_default_add_and_save_dispatch_no_job() {
     assert_eq!(*events.borrow(), [Event::SaveLegacy]);
 }
 
+fn choose_stock_editor_option(rt: &mut Runtime<AppState>, field: &str) {
+    let trigger = format!("{field}-trigger");
+    rt.update(|_, tx| tx.scroll_center_in_instant("widget-editor-drawer-body", &trigger));
+    click(rt, &trigger);
+    assert!(rt.find(&format!("{field}-content")).is_some(), "{field} listbox did not open");
+    assert!(rt.find("option0").is_some(), "{field} has no first option");
+    click(rt, "option0");
+}
+
 #[test]
 fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failure() {
     for ok in [true,false] {
         let (mut rt,events)=application(false);
-        rt.state.desktop=Box::new(Host{guarded:false,typed:false,stock:Some(ok),ids:vec![11,22],events:events.clone()});
+        rt.state.desktop=Box::new(Host{guarded:false,typed:false,stock:Some(ok),fail_prepare:false,ids:vec![11,22],events:events.clone()});
         click(&mut rt,"rail-dashboards");
         events.borrow_mut().clear();
         click(&mut rt,"dashboard-add-widget");
@@ -315,16 +326,13 @@ fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failur
         assert!(rt.find("widget-save").is_none());
         click(&mut rt,"widget-editor-save");
         assert!(events.borrow().is_empty(),"explicit connection selection required");
-        click(&mut rt,"widget-editor-connection-select-trigger");
-        click(&mut rt,"option0");
+        choose_stock_editor_option(&mut rt, "widget-editor-connection-select");
         assert!(events.borrow().is_empty());
         assert!(rt.find("widget-editor-stock-x-trigger").is_none());
         click(&mut rt,"dashboard-stock-preview-columns");
         assert_eq!(*events.borrow(), [Event::Preview]);
-        click(&mut rt,"widget-editor-stock-x-trigger");
-        click(&mut rt,"option0");
-        click(&mut rt,"widget-editor-stock-y-trigger");
-        click(&mut rt,"option0");
+        choose_stock_editor_option(&mut rt, "widget-editor-stock-x");
+        choose_stock_editor_option(&mut rt, "widget-editor-stock-y");
         assert_eq!(*events.borrow(), [Event::Preview], "choosing axes neither writes nor executes");
         click(&mut rt,"widget-editor-save");
         if ok {
@@ -340,13 +348,73 @@ fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failur
 }
 
 #[test]
+fn leaving_a_board_releases_its_stock_editor_before_return() {
+    use datazen_ui::Section;
+
+    for destination in [Section::Workflows, Section::Settings] {
+        let (mut rt, events) = application(false);
+        rt.state.desktop = Box::new(Host {
+            guarded: false, typed: true, stock: Some(true), fail_prepare: false, ids: vec![11, 22],
+            events: events.clone(),
+        });
+        click(&mut rt, "rail-dashboards");
+        click(&mut rt, "dashboard-add-widget");
+        assert!(rt.find("widget-editor-drawer").is_some());
+        events.borrow_mut().clear();
+
+        rt.state.select(destination);
+        assert_eq!(*events.borrow(), [Event::Released]);
+        if destination == Section::Settings {
+            rt.state.leave_settings();
+        } else {
+            rt.state.select(Section::Dashboards);
+        }
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("widget-editor-drawer").is_none());
+        click(&mut rt, "dashboard-add-widget");
+        click(&mut rt, "widget-editor-cancel");
+        assert_eq!(*events.borrow(), [Event::Released, Event::Released]);
+    }
+}
+
+#[test]
+fn leaving_a_failed_drawer_prepare_allows_a_fresh_add_on_return() {
+    use datazen_ui::Section;
+
+    for destination in [Section::Workflows, Section::Settings] {
+        let (mut rt, events) = application(false);
+        rt.state.desktop = Box::new(Host {
+            guarded: false, typed: true, stock: Some(true), fail_prepare: true, ids: Vec::new(),
+            events: events.clone(),
+        });
+        click(&mut rt, "rail-dashboards");
+        click(&mut rt, "dashboard-add-widget");
+        assert!(rt.find("widget-form-error").is_some());
+        assert!(rt.find("widget-form").is_none());
+        rt.state.select(destination);
+        if destination == Section::Settings {
+            rt.state.leave_settings();
+        } else {
+            rt.state.select(Section::Dashboards);
+        }
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("widget-form-error").is_none());
+        click(&mut rt, "dashboard-add-widget");
+        assert!(rt.find("widget-form-error").is_some());
+        assert!(events.borrow().is_empty(), "failed prepare did not acquire a lease or save");
+    }
+}
+
+#[test]
 fn stock_sql_table_card_is_idle_without_a_capture_or_dispatch() {
     for size in [(960.0, 640.0), (1440.0, 900.0)] {
         let events = Rc::new(RefCell::new(Vec::new()));
         let mut rt = Runtime::new(AppState::default(), view, size,
             Env { system_dark: false, scale: 1.0 });
         rt.state.desktop = Box::new(Host {
-            guarded: false, typed: true, stock: Some(true), ids: vec![44], events: events.clone(),
+            guarded: false, typed: true, stock: Some(true), fail_prepare: false, ids: vec![44], events: events.clone(),
         });
         click(&mut rt, "rail-dashboards");
         assert!(rt.find("dashboard-exact-widget-44").is_some());

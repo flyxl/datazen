@@ -2,10 +2,11 @@
 import json
 import sqlite3
 import sys
+from contextlib import closing
 
 
 def fixture(store, database):
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         db.executescript("""
             CREATE TABLE customers (id INTEGER PRIMARY KEY, customer_name TEXT NOT NULL);
             INSERT INTO customers VALUES (1, 'fixture-ada'), (2, 'fixture-lin');

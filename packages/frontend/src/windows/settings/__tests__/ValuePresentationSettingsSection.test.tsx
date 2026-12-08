@@ -976,8 +976,9 @@ describe('ValuePresentationSettingsSection external updates (issue-32 T11)', () 
   it('keeps a dirty draft and shows a notice when another window saves, and reload restores the saved values', () => {
     const registry = registryWithTimestamp();
     const { rerender } = render(<ValuePresentationSettingsSection registry={registry} />);
-    // 改格式为 iso-tz（未保存）：预览为 UTC 下的 +00:00。
+    // 显式选 UTC，保证在任意本机时区都能验证同一份未保存草稿。
     pickOption('value-presentation-format', 'settings.valuePresentation.format.iso-tz');
+    pickOption('value-presentation-timezone', 'settings.valuePresentation.timeZone.utc');
     expect(previewResult()).toBe('2026-01-15T14:30:00+00:00');
     // 另一窗口保存了 locale 格式。
     setStored(

@@ -487,7 +487,7 @@ pub fn first_run(
                 let handle = owner.clone();
                 owner.update(move |s, _| {
                     *s = crate::bootstrap::start_shared_app_state(Some(adapter()));
-                    s.migration_window_opener = Some(handle.clone());
+                    s.set_native_app_handle(handle.clone());
                     #[cfg(target_os = "macos")]
                     crate::views::shell_menu::refresh_tools(&handle, s.desktop.as_ref());
                     if let Some(id) = sample {

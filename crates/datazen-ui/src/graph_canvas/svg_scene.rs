@@ -106,13 +106,14 @@ fn line_text(value: &str) -> String {
     value.chars().map(|c|
         if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect()
 }
-fn path(out:&mut String,points:&[[f32;2]],kind:&str,ink:Color,width:f32) {
+fn path(out:&mut String,points:&[[f32;2]],kind:&str,ink:Color,width:f32,dash:Option<&super::DashedEdge>) {
     let _=write!(out,"<{kind} points=\"");
     for [x,y] in points { let _=write!(out,"{x:.2},{y:.2} "); }
     out.push('"');
     if kind=="polyline"{
         out.push_str(" fill=\"none\"");
         color(out,"stroke",ink);
+        if let Some(style) = dash { let _ = write!(out, " stroke-dasharray=\"{} {}\"", style.on, style.off); }
         let _=write!(out," stroke-width=\"{width}\" stroke-linejoin=\"round\"");
     }else{color(out,"fill",ink);}
     out.push_str("/>");
@@ -190,9 +191,10 @@ fn viewport_svg(
     let body_style=TextStyle::new(12.0,500.0);
     for edge in &view.edges{
         let Some(points)=rendered_edge_points(view,edge,d)else{continue;};
-        let ink=if edge.selected{palette.accent}else{d.edge.unwrap_or(palette.muted)};
-        path(&mut out,&points,"polyline",ink,if edge.selected{2.4}else{1.5});
-        path(&mut out,&edge_arrow(&points),"polygon",ink,0.0);
+        let dash=d.dashed_edges.get(&edge.id);
+        let ink=if edge.selected{palette.accent}else{dash.map(|s| s.color).or(d.edge).unwrap_or(palette.muted)};
+        path(&mut out,&points,"polyline",ink,if edge.selected{2.4}else{1.5},dash);
+        path(&mut out,&edge_arrow(&points),"polygon",ink,0.0,None);
         if let Some(label)=edge.label.as_deref(){
             let shaped = shaper.shape(&line_text(label), APP_FONT_FAMILIES.0, label_style.size, label_style.weight)?;
             let width = shaped.advance;
@@ -229,7 +231,7 @@ fn viewport_svg(
             } else {
                 [[cx - 4.0, cy - 2.0], [cx, cy + 2.0], [cx + 4.0, cy - 2.0]]
             };
-            path(&mut out, &chevron, "polyline", palette.muted, 1.2);
+            path(&mut out, &chevron, "polyline", palette.muted, 1.2,None);
         }
         text(&mut out,&mut shaper,x+pad,y+m.header*0.5+4.0,if highlight{palette.accent}else{palette.text},title_style,&n.title,false)?;
         if d.column_count{
@@ -313,6 +315,15 @@ mod tests{
         let bytes = render_viewport_export(&view, palette, &d, [639.0,464.0], ExportFormat::Svg).unwrap();
         assert_eq!(svg.as_bytes(), bytes.as_slice());
         assert!(!svg.contains("<image")&&!svg.contains("<script"));
+        let mut inferred = d.clone();
+        inferred.dashed_edges.insert("fk".into(), crate::graph_canvas::DashedEdge {
+            color: Color::BLACK, on: 4.0, off: 3.0,
+        });
+        let inferred_svg = viewport_svg(&view, palette, &inferred, [639.0, 464.0]).unwrap();
+        assert!(inferred_svg.contains("stroke-dasharray=\"4 3\""));
+        assert!(!svg.contains("stroke-dasharray"));
+        let inferred_png = render_viewport_export(&view, palette, &inferred, [639.0, 464.0], ExportFormat::Png).unwrap();
+        assert_ne!(inferred_png, png, "inferred lines must remain distinguishable in the raster export");
         assert_eq!(viewport_svg(&view,palette,&d,[3_000.0,480.0]),Err(SceneError::TooLarge));
         assert_eq!(viewport_svg(&view,palette,&d,[f32::NAN,480.0]),Err(SceneError::Invalid));
     }

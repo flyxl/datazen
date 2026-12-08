@@ -24,3 +24,5 @@ pub use permission::{
 };
 pub use policy::{McpCallPlan, McpToolPolicy};
 pub use sql_scope::{validate_sql_scope, SqlScopeDialect, SqlScopeTargets};
+
+pub mod client_config;

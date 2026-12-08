@@ -182,6 +182,7 @@ impl AppState {
         if section == "mcpServer" {
             self.native_mcp_launch_permission = self.desktop.native_mcp_launch_permission();
         }
+        self.mcp_stdio_editor = Default::default();
         self.native_mcp_inventory = if section == "mcpClient" {
             Some(self.desktop.read_native_mcp_client_inventory())
         } else {
@@ -386,6 +387,14 @@ impl AppState {
         }
     }
 
+    pub(crate) fn save_fk_prediction(&mut self, expected: datazen_ui_api::NativeFkPrediction, enabled: bool) -> Result<(), String> {
+        self.desktop.save_native_fk_prediction(expected, enabled)?;
+        if expected.enabled != enabled && matches!(self.er_metadata, crate::views::er::metadata::State::Ready(..)) {
+            self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
+        }
+        Ok(())
+    }
+
     /// The active theme mode. React persists `settings.theme.mode`; the Rune
     /// host keeps the same three-way value in `Setting::ThemeMode`. An older
     /// install that only has `themeDark` still reads as light/dark, and a
@@ -587,14 +596,34 @@ impl AppState {
         }
     }
 
-    /// Save the connection form through the port. A missing address is refused
-    /// and nothing is saved. E5: the six fields travel as one draft — the
-    /// live host persists it through its connection use case (the password
-    /// lands sealed), the memory port keeps its semantics.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    pub(crate) fn set_native_app_handle(&mut self, handle: rune::AppHandle<AppState>) {
+        self.native_app_handle = Some(handle);
+        #[cfg(target_os = "macos")]
+        self.apply_macos_appearance(self.theme_mode());
+    }
+
+    #[cfg(target_os = "macos")]
+    fn apply_macos_appearance(&self, mode: ThemeMode) {
+        if let Some(handle) = &self.native_app_handle {
+            // System clears NSApplication.appearance so AppKit delivers subsequent
+            // effectiveAppearance changes and themes its menus and native panels.
+            handle.set_color_scheme(match mode {
+                ThemeMode::Light => rune::ColorScheme::Light,
+                ThemeMode::Dark => rune::ColorScheme::Dark,
+                ThemeMode::System => rune::ColorScheme::System,
+            });
+        }
+    }
+
     /// Persist the React theme mode. The host writes one scalar setting;
     /// System is the honest "no override" choice, not a forced dark/light.
     pub(crate) fn save_theme_mode(&mut self, mode: ThemeMode) {
         let error = self.write_ui_setting(Setting::ThemeMode { mode: mode.as_str().to_owned() }).err();
+        #[cfg(target_os = "macos")]
+        if error.is_none() {
+            self.apply_macos_appearance(mode);
+        }
         if self.active == crate::types::Section::Settings && self.settings_section() == "appearance" {
             self.appearance_error = error;
         } else {
