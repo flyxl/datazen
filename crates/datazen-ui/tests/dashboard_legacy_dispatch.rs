@@ -46,17 +46,19 @@ impl DesktopAdapter for Host {
         if self.fail_prepare { return Err(sql_add::Error::Unavailable); }
         if self.stock.is_none() {return Err(sql_add::Error::Unsupported)}
         assert_eq!(board,"default");
-        Ok(sql_add::Prepared{lease:sql_add::LeaseId::from_host_id("current-lease".into()),board_id:board.into(),connection_id:"selected".into()})
+        Ok(sql_add::Prepared{lease:sql_add::LeaseId::from_host_id("current-lease".into()),board_id:board.into(),connection_id:"selected".into(), database_options: sql_add::DatabaseOptions { names: vec!["reporting".into(), "archive".into()], default: None }, preview_database: Some("reporting".into())})
     }
-    fn preview_native_dashboard_sql_add_columns(&self, lease:&sql_add::LeaseId, sql:&str)->Result<Vec<String>,sql_add::Error>{
+    fn preview_native_dashboard_sql_add_columns(&self, lease:&sql_add::LeaseId, database:&str, sql:&str)->Result<Vec<String>,sql_add::Error>{
         assert!(*lease==sql_add::LeaseId::from_host_id("current-lease".into()));
         assert_eq!(sql,"SELECT 1 AS v");
+        assert_eq!(database, "reporting");
         self.events.borrow_mut().push(Event::Preview);
         Ok(vec!["v".into()])
     }
     fn save_native_dashboard_sql_add(&mut self,r:sql_add::Request)->Result<String,sql_add::Error>{
         assert!(r.lease==sql_add::LeaseId::from_host_id("current-lease".into()));
         assert_eq!((r.board_id.as_str(),r.connection_id.as_str(),r.sql.as_str()),("default","selected","SELECT 1 AS v"));
+        assert_eq!(r.database, "reporting");
         assert!(!r.title.unwrap().is_empty());
         assert!(matches!(r.view_mode,datazen_ui_api::dashboard_types::ViewMode::Chart));
         let config = r.chart_config.unwrap();
@@ -325,9 +327,8 @@ fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failur
         assert!(rt.find("dashboard-sql-editor").is_some());
         assert!(rt.find("widget-save").is_none());
         click(&mut rt,"widget-editor-save");
-        assert!(events.borrow().is_empty(),"explicit connection selection required");
-        choose_stock_editor_option(&mut rt, "widget-editor-connection-select");
-        assert!(events.borrow().is_empty());
+        assert!(events.borrow().is_empty(), "ambiguous database must be chosen");
+        choose_stock_editor_option(&mut rt, "widget-editor-database-select");
         assert!(rt.find("widget-editor-stock-x-trigger").is_none());
         click(&mut rt,"dashboard-stock-preview-columns");
         assert_eq!(*events.borrow(), [Event::Preview]);

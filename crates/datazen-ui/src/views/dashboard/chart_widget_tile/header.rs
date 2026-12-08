@@ -42,6 +42,44 @@ pub(in crate::views) fn card_header_shell(key: impl Into<String>, title: El) -> 
         .child(title.grow(1.0).min_w(0.0).truncate())
 }
 
+pub(in crate::views) fn header_icon(k: &Kit, key: &str, label: &str, glyph: &'static rune::Icon) -> El {
+    row().key(key).role("button").label(label).help(label)
+        .size(BUTTON_SIDE, BUTTON_SIDE).center().radius(k.radius.md)
+        .hover(k.c.hover).focusable(true).focus_ring(2.0, 2.0, k.c.border_focus)
+        .child(icon(glyph, ICON_SIZE).color(k.c.text_muted))
+}
+
+/// A compact Chart/Table segment using the same geometry as the React tile.
+pub(in crate::views) fn view_segment(k: &Kit, key: &str, label: &str, selected: bool) -> El {
+    let ink = if selected {
+        k.c.text_accent // React text-accent
+    } else {
+        k.c.text_muted // React text-fg-muted
+    };
+    let mut label_el = text(label)
+        .key(format!("{key}-label"))
+        .font(TextStyle::new(10.0, 400.0)) // React text-[10px]
+        .color(ink);
+    let mut button = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .items_center()
+        .px(VIEW_PX)
+        .py(VIEW_PY)
+        .focusable(true)
+        .focus_ring(2.0, 2.0, k.c.border_focus);
+    if selected {
+        button = button.fill(k.alpha(k.c.bg_accent, 0.2)); // bg-accent/20
+    } else {
+        // React `hover:text-fg`: the hover-group tint.
+        button = button.hover_group();
+        label_el = label_el.group_color(k.c.text_weak);
+    }
+    button.child(label_el)
+}
+
 impl<'a, S: 'static> ChartWidgetTile<'a, S> {
     /// The tile's header strip (`flex shrink-0 items-center gap-1 border-b
     /// border-edge px-2 py-1.5`).
@@ -180,37 +218,12 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
 
     fn view_button(&self, k: &Kit, mode: TileViewMode, key: &str, label: &str) -> El {
         let selected = self.widget.view_mode == mode;
-        let ink = if selected {
-            k.c.text_accent // React text-accent
-        } else {
-            k.c.text_muted // React text-fg-muted
-        };
-        let mut label_el = text(label)
-            .key(format!("{key}-label"))
-            .font(TextStyle::new(10.0, 400.0)) // React text-[10px]
-            .color(ink);
-        let mut button = row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .help(label)
-            .items_center()
-            .px(VIEW_PX)
-            .py(VIEW_PY)
-            .focusable(true)
-            .focus_ring(2.0, 2.0, k.c.border_focus);
-        if selected {
-            button = button.fill(k.alpha(k.c.bg_accent, 0.2)); // bg-accent/20
-        } else {
-            // React `hover:text-fg`: the hover-group tint.
-            button = button.hover_group();
-            label_el = label_el.group_color(k.c.text_weak);
-        }
+        let mut button = view_segment(k, key, label, selected);
         if let Some(on_change) = self.on_view_mode_change.as_ref() {
             let on_change = Rc::clone(on_change);
             button = button.on_press(move |s: &mut S| on_change(s, mode));
         }
-        button.child(label_el)
+        button
     }
 
     /// The refresh button: React `disabled={busy}` swaps `RefreshCw` for the

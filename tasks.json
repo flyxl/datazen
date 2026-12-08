@@ -56,13 +56,13 @@
     "browser_tab": 1
   },
   "lightStatusCounts": {
-    "partial": 30,
+    "partial": 29,
     "unverified": 49,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 6,
     "not_applicable": 6,
-    "passed": 56
+    "passed": 57
   },
   "scopedEvidence": {
     "macos-p02-directory-picker-closeout-20261207": {
@@ -12656,6 +12656,52 @@
         "cleanup-review-light.png": "9f334e4f7284a155ada44fdf5070d815bcde252916ca2a89656cb8ab63f83f75",
         "cleanup-review-dark.png": "eb0b291b8cc386a381563480d702ea50a0b36e54495a77637ffff9540697168c"
       }
+    },
+    "macos-o01-report-drawer-20261208": {
+      "exactTask": "O01",
+      "sourceBaseCommit": "2891f9e8be3f90bd8fcd01a82946ca4a2a1ce32f",
+      "nativeBinarySHA256": "43b8dc9a75a3639f325005a47f0ed334f4333379a180ccbd93c4ddbc86433064",
+      "environment": "macOS arm64，浅色 1440×900、深色 960×640，缩放 1，英文，隔离 SQLite。React 在实际 DashboardPanel 的报表铅笔入口打开正式 WidgetEditorDrawer，固定同一数据与中间态，使用受控服务返回。",
+      "verification": "按原生标题栏的 40pt 偏移归一，两端各尺寸的右侧抽屉宽度 448pt、头部 53pt、底栏 57pt，正文独立滚动，Cancel/Save 顺序一致。真实原生流程 1/1 覆盖改名、Cancel 和 Escape 回焦、保存失败留稿、权限恢复后重试，核对失败与取消时看板和工作流文件不写入。真实 retained Query 挂载 1/1 覆盖图表类型修改、写入失败、重试及回焦，确认 SQLite、历史和工作流不变。抽屉与已有流程审计 35/35。",
+      "remaining": "Rune 已保存 SQL 报表当前支持改名，保留型查询报表另支持默认视图和图表字段修改。React 的来源连接、SQL、刷新策略、启用、告警有可写控件，这些字段在 Rune 编辑抽屉仍为只读，完整交互对齐继续开放。",
+      "comparisonSHA256": {
+        "react-layout.json": "548adfb4ecb3af51714178c6ea26c91a1630a4d26666eb2db83c2dcf1f9a2892",
+        "react-reference-source.tsx": "14be0c1faaae628049ef926649680db6dce84a27fdc2f0c3f68cd04917eedde6",
+        "react-edit-light.png": "2701a00c99f9c0b504c90251a5eda7c9bd22d7f6bf546874ebbf570cf2e3384c",
+        "react-edit-dark.png": "2a8ae980bc38dcca5d4e6e5033e88e548d42ff5a41bdf54b6825a734ba34e51d",
+        "native-final/o01-widget-editor-light.png": "ac5dfd406b0e87ad1677fca276eb68c55e76a9678425256a183bccaadf1cdc2b",
+        "native-final/o01-widget-editor-dark.png": "a45ae3f418905ce2e81fdaba829275e6537d0f1b7900d5f90972332a41652e8f"
+      },
+      "testLogSHA256": {
+        "native-e2e-final.log": "14a12ad10a2d0e28c5b57006dffb09ae0a49f8c871dee466bf83c3c628c5d400",
+        "retained-mounted-retry.log": "255e08d717637f03d173b3484e99b191c73a42d75d80c363aa65cbefbe8d273b",
+        "drawer-audits.log": "86de58cc5c166989fffd664fd52fa9671dd6571abae8136f1376adcba5436d38"
+      }
+    },
+    "macos-o01-monitor-closeout-20261208": {
+      "exactTask": "O01",
+      "sourceBaseCommit": "2891f9e8be3f90bd8fcd01a82946ca4a2a1ce32f",
+      "nativeBinarySHA256": "50349a98ec5371d3acff2e1375b4acf752d234a99734211443e078f8ca1070c9",
+      "environment": "macOS arm64，正式 Rune 二进制、隔离 SQLite 和仅回环 PostgreSQL、回环 Webhook，英语，浅色 1440×900/1150、深色 960×640。React 使用真实 DashboardPanel 和授权卡，配置与授权回执由隔离 fixture 提供。",
+      "layout": "抽屉按系统标题栏 40pt 归一后右侧同宽 448pt。核对刷新策略、间隔、授权卡、启用与底栏按钮的顺序，窄窗确认授权说明自然换行、操作按钮可达。",
+      "verification": "macOS 原生回放 4/4。验证连接、数据库、SQL、刷新策略、启用及告警真实保存，取消和 Escape 回焦，写入失败留稿并重试，打开时刷新。验证未保存和停用时的授权门禁、一小时授权跨重启保留、浏览其他页面期间 PostgreSQL 委托执行、运行历史、应用和 Webhook 告警、撤销后跨一整周期无新增运行。Rune 宿主、持久化、组件和共享授权回归合计 106/106。",
+      "scope": "本次验收覆盖 macOS Rune 的静态只读 SQL 报表。复用 core 的 MonitorEngine、授权和只读 SQL 规则、occurrence 幂等键及告警状态机。Rune 宿主接线本地持久化、Runtime 委托和通知传输。邮件通道沿用 React 宿主的保留状态。",
+      "comparisonSHA256": {
+        "react-layout.json": "3a9fa95e766bdb6c393f87804de8d9b0b83215773085ed76226506e7d39ad4c7",
+        "react-edit-light.png": "2007df1ce23a1646adcb70ee97b367c6784da74a4041c540f1348aae6551a9df",
+        "react-edit-dark.png": "2c74595ebe9177d3ab3afe12a77a76778b0acf6faf19d70186d365cdd65fd3a4",
+        "rune-monitor-dirty-light.png": "f13434a4e2310239d09b43c3b58494bda1a6a059f738d93d2321894e38d07dbc",
+        "rune-monitor-revoked-dark.png": "62b40ba8fc964fdc6db271529927170b20029791876605c2004f5f8d6ea6bfc6"
+      },
+      "testLogSHA256": {
+        "schedule": "416e75d0e5caa209651d8bcc55e0b664f03c5052f6c36a1ae64647219bb7323e",
+        "fields": "bf74034e70a91552468aaa544e78472fbdf55c433a285a0d9cb7a5380ca554c5",
+        "regression": "9dbfe9146141423127c329b1f3ee4480960b41e4c3e186169be889ccebf13100",
+        "runeHost": "685eec7af55de2071f8886f5923b3475aede71786fcd722da6865e0fc8e9f8d8",
+        "durableOccurrence": "5b7cc84999aa0e8e83e9e91a2e50f0f2f25b180ff61183d35e645027a2c676fa",
+        "runeUi": "4bbbb26dab788650bd9bf62c3a95a52806598015e863f2f6cdf780340f7ae5f1",
+        "coreAuthorization": "20fa0159d16b3a2e3c1fcda2a6504ad1fbd6d2a438ff1d3842379673f2a089b4"
+      }
     }
   },
   "tasks": [
@@ -15611,12 +15657,15 @@
         "selector widget-editor-drawer"
       ],
       "scope": "required",
-      "light": "partial",
-      "dark": "after_light",
+      "light": "passed",
+      "dark": "passed",
       "evidence": [
-        "macos-dashboard-react-retained-20261208"
+        "macos-dashboard-react-retained-20261208",
+        "macos-o01-report-drawer-20261208",
+        "macos-o01-monitor-closeout-20261208"
       ],
-      "notes": "Mounted, same drawer add/edit Linux stock 真实入口与全部字段尚待验收；挂载测试已验证取消、回收、列选择和精确保存。"
+      "notes": "macOS 浅色和深色验收通过并关闭。连接、数据库、SQL、刷新策略、启用和告警可编辑并持久化，取消或 Escape 回焦，写入失败可保留草稿并重试。定时刷新需显式授权，可撤销，在其他页面后台执行，结果进入运行历史，应用和 Webhook 告警已实测。",
+      "workStatus": "已完成"
     },
     {
       "id": "O02",

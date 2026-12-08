@@ -578,6 +578,15 @@ impl FileWorkflowStore {
         Ok(root.join(LEAF))
     }
 
+    pub(crate) fn workflow_for_monitor(&self, id: &str) -> Option<WorkflowDefinitionRecord> {
+        let records = self.state.lock().ok()?;
+        let disk = read(&self.edit_path().ok()?).ok()?;
+        let _: super::native_widget_edit::UniqueJson = serde_json::from_slice(&disk.raw).ok()?;
+        let rows: Vec<WorkflowDefinitionRecord> = serde_json::from_slice(&disk.raw).ok()?;
+        if rows.as_slice() != records.as_slice() { return None; }
+        rows.into_iter().find(|record| record.id == id)
+    }
+
     pub(crate) fn native_create_preview(input: CreateInput) -> Result<Document, Error> {
         create_document(input)
     }
@@ -664,6 +673,51 @@ impl FileWorkflowStore {
             }
         }
         cache.push(record);
+        Ok(())
+    }
+
+    /// Publish a fresh recipe for one card. The original remains readable until
+    /// the dashboard swaps its reference, including after an interrupted save.
+    pub(super) fn publish_report_revision(
+        &self,
+        expected: &WorkflowDefinitionRecord,
+        definition: super::WorkflowDefinition,
+        publish: impl FnOnce() -> Result<(), datazen_ui_api::native_dashboard_widget_edit::Error>,
+    ) -> Result<(), datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::Error as SaveError;
+        use datazen::workflow::domain::repository::encode_definition;
+        let path = self.edit_path().map_err(|_| SaveError::PersistFailed)?;
+        let mut cache = self.state.lock().map_err(|_| SaveError::Unavailable)?;
+        if cache.iter().find(|row| row.id == expected.id) != Some(expected) {
+            return Err(SaveError::Stale);
+        }
+        let before = read(&path).map_err(|_| SaveError::Stale)?;
+        let parent = path.parent().ok_or(SaveError::Unavailable)?;
+        let mut rollback = tempfile::Builder::new().prefix(".report-recipe-rollback-").tempfile_in(parent)
+            .map_err(|_| SaveError::PersistFailed)?;
+        rollback.write_all(&before.raw).map_err(|_| SaveError::PersistFailed)?;
+        rollback.as_file().set_permissions(ordinary(&path).map_err(|_| SaveError::Stale)?.permissions())
+            .map_err(|_| SaveError::PersistFailed)?;
+        rollback.as_file().sync_all().map_err(|_| SaveError::PersistFailed)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let record = WorkflowDefinitionRecord {
+            definition_yaml: encode_definition(&definition).map_err(|_| SaveError::Refused)?,
+            id: definition.id, name: definition.name, description: definition.description,
+            visibility: WorkflowVisibility::DashboardHidden, created_at: now.clone(), updated_at: now,
+        };
+        if read(&path).map_err(|_| SaveError::Stale)? != before { return Err(SaveError::Stale); }
+        self.append_new_record(&mut cache, record, true).map_err(|_| SaveError::PersistFailed)?;
+        let appended = read(&path);
+        if let Err(error) = publish() {
+            if appended.as_ref().is_ok_and(|snapshot| read(&path).is_ok_and(|current| current == *snapshot))
+                && rollback.persist(&path).is_ok()
+            {
+                cache.pop();
+            } else {
+                tracing::error!("could not restore the workflow store after an unpublished dashboard edit");
+            }
+            return Err(error);
+        }
         Ok(())
     }
 

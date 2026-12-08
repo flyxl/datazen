@@ -1,5 +1,5 @@
 use datazen::dashboard::application::create::create_widget_from_sql;
-use datazen::dashboard::domain::types::ChartConfig;
+use datazen::dashboard::domain::types::{ChartConfig, DashboardWidget};
 use datazen_ui_api::{NativeDashboardCaptureError, NativeDashboardQueryRefresh, NativeQueryArtifact};
 
 use super::*;
@@ -11,10 +11,28 @@ const MAX_RUNS: usize = 50;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct RetainedRun { execution: String, observed_at_ms: i64, result: RunResult }
+struct RetainedRun {
+    execution: String,
+    observed_at_ms: i64,
+    result: RunResult,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alert: Option<(bool, f64)>,
+}
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum RunResult { Succeeded(NativeQueryArtifact), SqlError, Timeout }
+
+fn stock_scope(doc: &DashboardDocument, row: &WidgetRecord) -> Option<Scope> {
+    if row.view_mode != "chart" || doc.query_captures.iter().any(|cap| cap.widget_id == row.id)
+        || doc.pending_query_reports.iter().any(|pending| pending.widget_id == row.id)
+        || doc.workflow_captures.iter().any(|cap| cap.widget_id == row.id) {
+        return None;
+    }
+    let board = doc.dashboards.iter().find(|board| board.id == row.dashboard_id)?;
+    let seal = serde_json::to_vec(&("rune-monitor-run-scope-v1", &board.id, &board.created_at,
+        &row.id, &row.workflow_id, &row.created_at)).ok()?;
+    Some(Scope::from_host_revision(format!("{:x}", Sha256::digest(seal))))
+}
 
 fn projection_error(error: datazen_ui_api::NativeDashboardQueryChartConfigUpdateError) -> NativeDashboardCaptureError {
     if matches!(error, datazen_ui_api::NativeDashboardQueryChartConfigUpdateError::Stale) {
@@ -48,7 +66,7 @@ impl DashboardQueryCapture {
     }
     pub(super) fn lifetime_binding(&self, doc: &DashboardDocument) -> Option<String> {
         let board = doc.dashboards.iter().find(|b| b.id == self.board_id && b.enabled)?;
-        let widget = doc.widgets.iter().find(|w| w.id == self.widget_id && w.enabled &&
+        let widget = doc.widgets.iter().find(|w| w.id == self.widget_id &&
             w.dashboard_id == board.id && w.workflow_id == self.workflow_id && w.view_mode == "chart")?;
         let bytes = serde_json::to_vec(&("datazen-query-widget-lifetime-v1", &board.id, &board.created_at,
             &widget.id, &widget.created_at, &self.workflow_id, &self.source.execution_id, &self.source.artifact_id, &self.incarnation)).ok()?;
@@ -79,6 +97,8 @@ impl FileDashboardStore {
             let row=d.widgets.iter().find(|w|w.dashboard_id==board && w.id==widget && w.workflow_id==workflow)?;
             (capture.scope(d).as_ref()==Some(scope)
                 && super::native_chart_config::revision(row,capture).as_ref()==Some(revision)).then(|| match capture.runs.last().map(|r| &r.result) {
+                    Some(RunResult::Succeeded(_)) if capture.runs.last().and_then(|run| run.alert)
+                        .is_some_and(|(fired, _)| fired) => View::Alert,
                     None | Some(RunResult::Succeeded(_)) => View::Ready,
                     Some(RunResult::SqlError) => View::SqlError,
                     Some(RunResult::Timeout) => View::Timeout,
@@ -136,7 +156,7 @@ pub(super) struct DashboardQueryCapture {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refreshed_source: Option<NativeQueryArtifact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    refresh_binding: Option<String>,
+    pub(super) refresh_binding: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     runs: Vec<RetainedRun>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,6 +168,7 @@ pub(crate) struct QueryRefreshRecord {
     pub displayed_source: NativeQueryArtifact,
     pub binding: Option<String>,
     last_run: Option<String>,
+    pub(crate) alert: Option<datazen::dashboard::domain::types::AlertRule>,
     lifetime: Scope,
 }
 
@@ -445,6 +466,57 @@ impl FileDashboardStore {
         let display=super::native_chart_config::retained_display(row,capture,&current);
         Ok((capture.displayed_source().clone(), config, revision, display))
     }
+    pub(crate) fn latest_query_alert(&self, request: &NativeDashboardQueryRefresh)
+        -> Option<(String, datazen::dashboard::domain::types::WidgetRunStatus, Option<(bool, f64)>)> {
+        use datazen::dashboard::domain::types::WidgetRunStatus as Status;
+        self.read_run_capture(|doc| {
+            let run = doc.query_captures.iter().find(|capture| capture.matches(request))?.runs.last()?;
+            let status = match run.result {
+                RunResult::Succeeded(_) => Status::Ok,
+                RunResult::SqlError => Status::Error,
+                RunResult::Timeout => Status::Timeout,
+            };
+            Some((run.execution.clone(), status, run.alert))
+        }).ok()
+    }
+
+    pub(crate) fn monitored_widget(&self, board: &str, widget: &str) -> Option<(Dashboard, DashboardWidget, String)> {
+        self.read_run_capture(|doc| {
+            let board = doc.dashboards.iter().find(|row| row.id == board)?;
+            let row = doc.widgets.iter().find(|row| row.dashboard_id == board.id && row.id == widget)?;
+            let widget = dashboard_rules::widget_from_record(row).ok()?;
+            Some((dashboard_rules::dashboard_from_record(board, vec![]), widget, row.created_at.clone()))
+        }).ok()
+    }
+
+    pub(crate) fn scheduled_stock_scope(&self, board: &str, widget: &str, workflow: &str) -> Option<Scope> {
+        self.read_run_capture(|doc| {
+            let row = doc.widgets.iter().find(|row| row.dashboard_id == board
+                && row.id == widget && row.workflow_id == workflow)?;
+            stock_scope(doc, row)
+        }).ok()
+    }
+
+    pub(crate) fn monitored_scope_target(&self, scope: &Scope) -> Option<(String, String, String)> {
+        self.read_run_capture(|doc| {
+            if let Some(capture) = doc.query_captures.iter().find(|capture| capture.scope(doc).as_ref() == Some(scope)) {
+                return Some((capture.board_id.clone(), capture.widget_id.clone(), capture.workflow_id.clone()));
+            }
+            let row = doc.widgets.iter().find(|row| stock_scope(doc, row).as_ref() == Some(scope))?;
+            Some((row.dashboard_id.clone(), row.id.clone(), row.workflow_id.clone()))
+        }).ok()
+    }
+
+    pub(crate) fn reports_to_refresh_on_open(&self, board: &str) -> Vec<String> {
+        self.read_run_capture(|doc| {
+            doc.dashboards.iter().find(|row| row.id == board && row.enabled && !row.refresh_paused)?;
+            Some(doc.widgets.iter().filter(|widget| widget.dashboard_id == board && widget.enabled
+                && widget.refresh_mode == "onOpen" && !doc.query_captures.iter().any(|capture|
+                    capture.widget_id == widget.id && !capture.runs.is_empty()))
+                .map(|widget| widget.id.clone()).collect())
+        }).unwrap_or_default()
+    }
+
     pub(crate) fn query_refresh_record(
         &self,
         request: &NativeDashboardQueryRefresh,
@@ -458,9 +530,9 @@ impl FileDashboardStore {
         super::native_chart_config::verified_document(&raw, &current).map_err(projection_error)?;
         let capture = current.query_captures.iter().find(|capture| capture.matches(request))
             .ok_or(Error::IdentityMismatch)?;
-        if !current.dashboards.iter().any(|board| board.id == request.board_id && board.enabled)
-            || !current.widgets.iter().any(|widget| widget.id == request.widget_id && widget.enabled)
-        {
+        let widget = current.widgets.iter().find(|widget| widget.id == request.widget_id && widget.enabled)
+            .ok_or(Error::PermissionDenied)?;
+        if !current.dashboards.iter().any(|board| board.id == request.board_id && board.enabled) {
             return Err(Error::PermissionDenied);
         }
         Ok(QueryRefreshRecord {
@@ -468,10 +540,12 @@ impl FileDashboardStore {
             displayed_source: capture.displayed_source().clone(),
             binding: capture.refresh_binding.clone(),
             last_run: capture.runs.last().map(|run| run.execution.clone()),
+            alert: widget.alert_json.as_ref().and_then(|json| serde_json::from_str(json).ok()),
             lifetime: capture.scope(&current).ok_or(Error::IdentityMismatch)?,
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn update_query_refresh(
         &self,
         request: &NativeDashboardQueryRefresh,
@@ -479,19 +553,26 @@ impl FileDashboardStore {
         source: NativeQueryArtifact,
         binding: String,
     ) -> Result<(), NativeDashboardCaptureError> {
+        self.update_query_refresh_with_alert(request, previous, source, binding, None)
+    }
+
+    pub(crate) fn update_query_refresh_with_alert(
+        &self, request: &NativeDashboardQueryRefresh, previous: &QueryRefreshRecord,
+        source: NativeQueryArtifact, binding: String, alert: Option<(bool, f64)>,
+    ) -> Result<(), NativeDashboardCaptureError> {
         let execution = source.execution_id.clone();
-        self.commit_query_run(request, previous, execution, RunResult::Succeeded(source), binding)
+        self.commit_query_run(request, previous, execution, RunResult::Succeeded(source), binding, alert)
     }
 
     pub(crate) fn commit_query_failure(&self, request: &NativeDashboardQueryRefresh,
         previous: &QueryRefreshRecord, execution: String, timeout: bool, binding: String,
     ) -> Result<(), NativeDashboardCaptureError> {
         self.commit_query_run(request, previous, execution,
-            if timeout { RunResult::Timeout } else { RunResult::SqlError }, binding)
+            if timeout { RunResult::Timeout } else { RunResult::SqlError }, binding, None)
     }
 
     fn commit_query_run(&self, request: &NativeDashboardQueryRefresh, previous: &QueryRefreshRecord,
-        execution: String, result: RunResult, binding: String,
+        execution: String, result: RunResult, binding: String, alert: Option<(bool, f64)>,
     ) -> Result<(), NativeDashboardCaptureError> {
         use NativeDashboardCaptureError as Error;
         use serde_json::value::{RawValue, to_raw_value};
@@ -499,6 +580,10 @@ impl FileDashboardStore {
         if !self.known_board_shape || !Self::catalog_is_valid(&current) { return Err(Error::Unavailable); }
         let index = current.query_captures.iter().position(|c| c.matches(request)).ok_or(Error::IdentityMismatch)?;
         let mut capture = current.query_captures[index].clone();
+        let row = current.widgets.iter().find(|row| row.id == request.widget_id && row.enabled)
+            .ok_or(Error::PermissionDenied)?;
+        let current_rule = row.alert_json.as_ref().and_then(|json| serde_json::from_str(json).ok());
+        if previous.alert != current_rule { return Err(Error::IdentityMismatch); }
         if capture.scope(&current).as_ref() != Some(&previous.lifetime)
             || capture.source != previous.attachment || capture.displayed_source() != &previous.displayed_source
             || capture.refresh_binding != previous.binding || capture.runs.last().map(|r| &r.execution) != previous.last_run.as_ref()
@@ -517,7 +602,7 @@ impl FileDashboardStore {
             capture.refresh_binding = Some(binding);
         }
         if capture.runs.len() == MAX_RUNS { capture.runs.remove(0); }
-        capture.runs.push(RetainedRun { execution, observed_at_ms: chrono::Utc::now().timestamp_millis(), result });
+        capture.runs.push(RetainedRun { execution, observed_at_ms: chrono::Utc::now().timestamp_millis(), result, alert });
         if !capture.is_valid() { return Err(Error::IdentityMismatch); }
         let mut raw_runs: Vec<Box<RawValue>> = match fields.get("runs") {
             Some(rows) => serde_json::from_str(rows.get()).map_err(|_| Error::Unavailable)?,

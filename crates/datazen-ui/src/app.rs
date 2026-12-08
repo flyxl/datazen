@@ -231,9 +231,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // The retained History drawer is modal even where the desktop menu and
     // navigation rail remain visible. Its own focused widgets, selection
     // and scrolling keep their regular Rune key handling.
-    // This drawer edits a single existing title. Never dispatch application
+    // The Dashboard editor owns its shortcuts. Never dispatch application
     // accelerators to the obscured shell, while preserving text operations.
-    if state.retained_query_title_draft_open() {
+    if state.dashboard_widget_editor_active() {
         return ev.mods.cmd && !['a', 'c', 'v', 'x', 'z', 'y'].into_iter().any(|c| ev.is_command(c));
     }
     if state.retained_dashboard_history_active() {

@@ -14,12 +14,37 @@ pub(crate) struct BoardLease {
 
 impl BoardLease {
     pub(crate) fn board_id(&self) -> &str { &self.board_id }
+    pub(crate) fn requires_writer(&self) -> bool { !self.singleton_only }
 }
 
 impl FileDashboardStore {
+    pub(crate) fn legacy_chart_board(&self, id: u64) -> Result<String, String> {
+        let current = self.state.lock().map_err(|_| "unavailable board")?;
+        let mut matches = current.widgets.iter().filter(|row| widget_ui_id(&row.id) == id);
+        let row = matches.next().ok_or_else(|| format!("no widget {id}"))?;
+        if matches.next().is_some() {
+            return Err("The dashboard report identity is ambiguous.".into());
+        }
+        if row.view_mode != "chart"
+            || current.query_captures.iter().any(|capture| capture.widget_id == row.id)
+            || current.pending_query_reports.iter().any(|recipe| recipe.widget_id == row.id)
+        {
+            return Err("This dashboard report has no runnable SQL recipe.".into());
+        }
+        Ok(row.dashboard_id.clone())
+    }
+
     pub(crate) fn stock_add_lease(&self, board: &str) -> Result<BoardLease, String> {
         if board != DEFAULT_DASHBOARD_ID { return Err("unavailable board".into()); }
         self.exact_stock_add_lease(board, true)
+    }
+
+    pub(crate) fn report_add_lease(&self, board: &str) -> Result<BoardLease, String> {
+        // Preserve the singleton writer discipline when this is the only board.
+        if board == DEFAULT_DASHBOARD_ID && self.native_board().is_ok_and(|board| board.is_some()) {
+            return self.stock_add_lease(board);
+        }
+        self.exact_stock_add_lease(board, false)
     }
 
     #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
@@ -59,7 +84,6 @@ impl FileDashboardStore {
         Ok(dashboard_rules::dashboard_from_record(row, widgets))
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn stock_add_hold_writer(&self, lease: &mut BoardLease) -> Result<(), String> {
         // Use the existing nonblocking gate: legacy publishers already hold
         // the state mutex when attempting it, but cannot wait for this lease.
@@ -108,24 +132,32 @@ impl FileDashboardStore {
 
 /// Only the existing generated hidden recipe participates. This is a
 /// persistent presentation projection, not an execution or history grant.
-pub(super) fn is_idle_table_recipe(row: &WidgetRecord, record: &WorkflowDefinitionRecord) -> bool {
-    use datazen::dashboard::application::create::hidden_sql_workflow;
+pub(super) fn is_generated_sql_recipe(row: &WidgetRecord, record: &WorkflowDefinitionRecord) -> bool {
     use datazen::workflow::domain::repository::{decode_definition, encode_definition};
 
     if record.visibility != WorkflowVisibility::DashboardHidden
-        || row.title != record.name
+        || (row.view_mode == "table" && row.title != record.name)
         || uuid::Uuid::parse_str(&row.id).is_err()
         || !record.id.strip_prefix("dash-wf-").is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
         || record.definition_yaml.len() > 4 * 1024 * 1024
     { return false; }
     let Ok(definition) = decode_definition(&record.definition_yaml) else { return false; };
+    // Unknown YAML fields and added actions must not qualify as a generated report.
+    is_generated_sql_definition(&definition)
+        && encode_definition(&definition).is_ok_and(|yaml| yaml == record.definition_yaml)
+}
+
+pub(crate) fn is_generated_sql_definition(definition: &WorkflowDefinition) -> bool {
+    use datazen::dashboard::application::create::hidden_sql_workflow;
+
+    if definition.visibility != WorkflowVisibility::DashboardHidden { return false; }
     let Some(connection) = definition.connection.as_deref().filter(|id| !id.trim().is_empty()) else { return false; };
     let Some(database) = definition.database.as_deref().filter(|name| !name.trim().is_empty()) else { return false; };
     let [WorkflowStep::Query { sql, .. }] = definition.steps.as_slice() else { return false; };
     if sql.trim().is_empty() { return false; }
-    let mut expected = hidden_sql_workflow(&record.id, &record.name, connection, sql);
+    let mut expected = hidden_sql_workflow(&definition.id, &definition.name, connection, sql);
     expected.database = Some(database.to_owned());
-    // Preserve exact authored/generated semantics: unknown YAML fields and
-    // added actions must not be treated as this narrow report shape.
-    encode_definition(&expected).is_ok_and(|yaml| yaml == record.definition_yaml)
+    use datazen::workflow::domain::repository::encode_definition;
+    encode_definition(&expected).ok().zip(encode_definition(definition).ok())
+        .is_some_and(|(expected, actual)| expected == actual)
 }
