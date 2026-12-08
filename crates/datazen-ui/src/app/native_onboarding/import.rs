@@ -124,7 +124,16 @@ pub(super) fn step(s: &Journey) -> El {
     step.child(Button::new(t("onboarding.common.continue")).disabled(s.import.tested.is_none())
         .on_press(|s: &mut Journey| {
             if s.import.requested && s.import.tested.is_some() {
-                s.state = wizard_reducer(&s.state, &WizardAction::Finish { ai_label: None });
+                // React's inline form dispatches IMPORT_SUCCESS in place
+                // once its writes land; this slice defers the write to the
+                // commit, so the summary (the done screen's own claim)
+                // reports here and the footer-equivalent CONTINUE advances
+                // to the AI step.
+                let source = s.import.preview.as_ref().map(|p| p.name.clone()).unwrap_or_default();
+                s.state = wizard_reducer(&s.state, &WizardAction::ImportSuccess {
+                    result: ImportSummary { imported: 1, overwritten: 0, source },
+                });
+                s.state = wizard_reducer(&s.state, &WizardAction::Continue);
             }
         }).build(k).key("onboarding-import-continue"))
 }

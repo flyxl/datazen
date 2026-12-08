@@ -127,6 +127,7 @@ fn main() {
     if let Some(mut fresh) = first_run {
         let root = data_dir.to_owned();
         let store_path = path.clone();
+        let ai_root = data_dir.to_owned();
         let sample_available = fresh.can_publish_connection();
         use datazen_rune_host::onboarding_sample::{ImportPreview, ManualSqlite};
         use datazen_ui::app::native_onboarding::{Choice, ImportPorts, PickedImport};
@@ -149,6 +150,13 @@ fn main() {
                 let manual = datazen_rune_host::onboarding_sample::ManualSqlite::probe(name, path).map_err(|_| ())?;
                 Ok(std::sync::Arc::new(manual))
             },
+            // The S2 AI save: the same encrypted store Settings → AI edits
+            // (the wizard marks the saved profile the default).
+            move |profile| {
+                datazen_rune_host::onboarding_sample::save_first_run_ai_profile(&ai_root, profile)
+            },
+            // T306's pre-check: the kernel's known-config detection.
+            |source| datazen_rune_host::onboarding_sample::detect_import_source(source),
             move |version, choice| {
                 if !matches!(&choice, Choice::Skip) {
                     let (parent, root) = fresh.prepare_connection_parent().map_err(|_| ())?;
