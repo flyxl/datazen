@@ -517,7 +517,11 @@ pub fn first_run(
     sample_available: bool,
     import_ports: ImportPorts,
     probe: impl Fn(&str, &str) -> Result<Proof, ()> + Send + Sync + 'static,
+    // The S2 save port (React's hook `onSave`): persists the configured
+    // profile through the encrypted store Settings → AI reads.
     ai_save: impl Fn(AiModelProfile) -> Result<(), ()> + 'static,
+    // T306's probe seam: does this client (`source_id`) have a supported
+    // config on this machine, and where? `None` answers nothing detected.
     detect: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
     save: impl FnMut(i32, Choice) -> Result<Option<String>, ()> + 'static,
     adapter: impl FnOnce() -> Box<dyn DesktopAdapter> + Send + 'static,
