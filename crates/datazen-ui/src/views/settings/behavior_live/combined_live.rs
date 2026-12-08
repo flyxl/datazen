@@ -477,7 +477,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .on_press_tx(move |s: &mut AppState, tx| answer(s, owner, false, Some(tx)))
         .build(k).key(CANCEL).h(32.0);
     Dialog::new("data-cleanup-both-confirm", t("settings.dataCleanup.confirmTitle"))
-        .open(true).open_epoch(owner.operation_serial).width(496.0).fit().body_max_height(180.0)
+        .open(true).open_epoch(owner.operation_serial).width(super::CLEANUP_CONFIRM_WIDTH).fit().body_max_height(180.0)
         .on_close_tx(move |s: &mut AppState, tx| answer(s, owner, false, Some(tx)))
         .child(text(message).key("data-cleanup-both-confirm-message")
             .font(LABEL).color(k.c.text_muted).w_full().wrap())
