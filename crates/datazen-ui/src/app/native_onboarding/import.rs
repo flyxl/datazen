@@ -33,7 +33,8 @@
 //!   the new `source` prop): the step's `on_source_change` slot is the cue.
 use std::{path::PathBuf, sync::Arc};
 
-use rune::{FileDialogOptions, Tx};
+use rune::{FileDialogOptions, TextEdit, Tx};
+use rune_kit::TextField;
 
 use crate::components::connection::connection_import_fields::{ImportAction, ImportVm};
 use crate::components::connection::connection_share_dialog::{
@@ -80,6 +81,7 @@ pub(super) struct ImportDraft {
     fields: ImportVm,
     /// The verified import (the commit's proof).
     stash: Option<PickedImport>,
+    manual_file: Option<TextEdit>,
     ports: Option<Arc<ImportPorts>>,
     /// The verify thread's guard (the machine's own generations cover the
     /// detect/browse answers; the import submit carries none, React relies
@@ -94,6 +96,7 @@ impl Default for ImportDraft {
             machine: ImportState::new(MachineSource::File, false),
             fields: ImportVm::default(),
             stash: None,
+            manual_file: None,
             ports: None,
             epoch: 0,
         }
@@ -158,6 +161,7 @@ fn source_id(source: MachineSource) -> &'static str {
 /// it, and a later verified import replaces it.
 pub(super) fn reset(s: &mut Journey, source: ImportSource) {
     s.import.requested = true;
+    s.import.manual_file = None;
     s.import.machine = ImportState::new(machine_source(source), true);
     s.import.fields = ImportVm {
         inline: true,
@@ -169,6 +173,7 @@ pub(super) fn reset(s: &mut Journey, source: ImportSource) {
 
 pub(super) fn leave(s: &mut Journey) {
     s.import.requested = false;
+    s.import.manual_file = None;
     s.import.epoch = s.import.epoch.wrapping_add(1);
     s.import.machine = ImportState::new(MachineSource::File, false);
     s.import.fields = ImportVm::default();
@@ -192,6 +197,20 @@ pub(super) fn step(s: &Journey, dark: bool) -> rune::El {
         .on_vm(|s: &mut Journey| &mut s.import.fields)
         .on_action(on_action)
         .on_submit(on_submit);
+    if let Some(edit) = &s.import.manual_file {
+        let kit = crate::ui::kit::kit(dark);
+        let mut field = TextField::new("onboarding-import-manual-file", edit)
+            .height(36.0)
+            .placeholder(t("onboarding.native.importAbsolutePath"));
+        if s.import.machine.to_vm(true).busy {
+            field = field.disabled(true);
+        } else {
+            field = field.on_edit(rune::edit_access(|s: &mut Journey| {
+                s.import.manual_file.as_mut().expect("mounted manual path field")
+            }));
+        }
+        built = built.manual_file(field.build(kit));
+    }
     if let Some(result) = &s.state.import_result {
         built = built.import_result(result.clone());
     }
@@ -229,6 +248,15 @@ fn on_submit(s: &mut Journey) {
     if !s.import.requested {
         return;
     }
+    if let Some(edit) = &s.import.manual_file {
+        let path = edit.text.trim();
+        if !is_absolute_export_path(path) {
+            s.import.machine.set_local_error(t("onboarding.native.importAbsolutePathRequired").to_owned());
+            return;
+        }
+        let path = path.to_owned();
+        drive(s, ImportInput::FilePicked(Some(path)));
+    }
     s.import
         .machine
         .set_password(s.import.fields.password.text.clone());
@@ -236,6 +264,12 @@ fn on_submit(s: &mut Journey) {
         .machine
         .set_data_path(s.import.fields.data_path.text.clone());
     drive(s, ImportInput::Submit);
+}
+
+fn is_absolute_export_path(path: &str) -> bool {
+    std::path::Path::new(path).is_absolute()
+        && !path.chars().any(char::is_control)
+        && path.len() <= 4096
 }
 
 /// Drive the machine with one input, then execute its effects and deliver
@@ -401,11 +435,12 @@ fn browse_path(s: &mut Journey, kind: BrowseKind, generation: u64) {
 fn pick_import_file(s: &mut Journey) {
     let Some(child) = s.child.clone() else { return };
     let title = t("onboarding.native.importPickTitle").to_owned();
+    let epoch = s.import.epoch;
     let _ = std::thread::Builder::new()
         .name("onboarding-import-pick".into())
         .spawn(move || {
             child.update(move |s: &mut Journey, tx: &mut Tx| {
-                if !s.import.requested {
+                if !s.import.requested || s.import.epoch != epoch {
                     return;
                 }
                 let options = FileDialogOptions {
@@ -422,17 +457,22 @@ fn pick_import_file(s: &mut Journey) {
                     ],
                 );
                 tx.open_file(options, move |s: &mut Journey, reply, _| {
-                    if !s.import.requested {
+                    if !s.import.requested || s.import.epoch != epoch {
                         return;
                     }
                     match reply {
-                        Ok(path) => drive(
-                            s,
-                            ImportInput::FilePicked(
-                                path.map(|path| path.to_string_lossy().into_owned()),
-                            ),
-                        ),
-                        Err(error) => drive(s, ImportInput::FilePickFailed(error.to_string())),
+                        Ok(path) => {
+                            if path.is_some() {
+                                s.import.manual_file = None;
+                            }
+                            drive(s, ImportInput::FilePicked(path.map(|path| path.to_string_lossy().into_owned())));
+                        }
+                        Err(_) => {
+                            s.import.manual_file = Some(TextEdit::new(String::new()));
+                            drive(s, ImportInput::FilePickFailed(
+                                t("onboarding.native.importPickerUnavailable").to_owned(),
+                            ));
+                        }
                     }
                 });
             });
@@ -477,10 +517,22 @@ fn deliver_verify(s: &mut Journey, epoch: u64, result: Result<PickedImport, ()>)
                 source_format: Some(picked.format.to_owned()),
             };
             s.import.stash = Some(picked);
+            s.import.manual_file = None;
             drive(s, ImportInput::ImportOk(found));
         }
         Err(()) => drive(s, ImportInput::ImportFailed(String::new())),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn manual_export_path_is_absolute_and_bounded() {
+    assert!(!is_absolute_export_path(""));
+    assert!(!is_absolute_export_path("relative/export.json"));
+    assert!(!is_absolute_export_path(&format!("{}/bad\nexport.json", std::env::temp_dir().display())));
+    let valid = std::env::temp_dir().join("export with spaces.json");
+    assert!(is_absolute_export_path(valid.to_str().unwrap()));
+    assert!(!is_absolute_export_path(&valid.join("a".repeat(4096)).to_string_lossy()));
 }
 
 #[cfg(test)]

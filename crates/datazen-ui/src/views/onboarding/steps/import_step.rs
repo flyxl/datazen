@@ -252,6 +252,7 @@ pub struct ImportStep<S: 'static> {
     on_submit: Option<ActionFn<S>>,
     /// `setSource`'s machine half (see [`Self::on_source_change`]).
     on_source_change: Option<ActionFn<S>>,
+    manual_file: Option<El>,
 }
 
 impl<S: 'static> ImportStep<S> {
@@ -270,6 +271,7 @@ impl<S: 'static> ImportStep<S> {
             on_action: None,
             on_submit: None,
             on_source_change: None,
+            manual_file: None,
         }
     }
 
@@ -331,6 +333,11 @@ impl<S: 'static> ImportStep<S> {
         self
     }
 
+    pub fn manual_file(mut self, field: El) -> Self {
+        self.manual_file = Some(field);
+        self
+    }
+
     /// Paint the step. `dark` drives the kit tokens.
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
@@ -345,6 +352,7 @@ impl<S: 'static> ImportStep<S> {
             on_action,
             on_submit,
             on_source_change,
+            manual_file,
         } = self;
 
         // React pins the fields' variant here: `variant="inline"`.
@@ -367,6 +375,7 @@ impl<S: 'static> ImportStep<S> {
             fields = fields.on_action(move |s: &mut S, a| action_fn(s, a));
         }
         let fields = fields.build(dark);
+        let using_manual_file = manual_file.is_some();
 
         // The card's scroll area: `min-h-0 flex-1 overflow-y-auto p-5`
         // around the fields, with the success banner below them.
@@ -378,6 +387,9 @@ impl<S: 'static> ImportStep<S> {
             .px(21.0).pr(if written > 0 { 30.0 } else { 21.0 }) // border + p-5; overflow gutter
             .py(21.0)
             .child(fields);
+        if let Some(field) = manual_file {
+            scroll = scroll.child(field);
+        }
         if written > 0 {
             if let Some(result) = &import_result {
                 scroll = scroll.child(success_banner(&k, result));
@@ -387,7 +399,7 @@ impl<S: 'static> ImportStep<S> {
         // The footer's primary label: the hook's `primaryActionLabel`
         // memo (`!appImport && !selectedFile ? chooseImportFile :
         // importAction`), swapped to the busy entry while importing.
-        let primary = if !imp.app_import && imp.selected_file.is_none() {
+        let primary = if !using_manual_file && !imp.app_import && imp.selected_file.is_none() {
             t("connShare.chooseImportFile")
         } else {
             t("connShare.importAction")
