@@ -133,7 +133,7 @@ fn open_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
     let life = Rc::new(Cell::new(Life::Opening));
     let guard = Lifetime {
         life: life.clone(),
-        opener: parent.migration_window_opener.clone(),
+        opener: parent.native_app_handle.clone(),
     };
     let ready = life.clone();
     let app = App::new(AppSpec {
