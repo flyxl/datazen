@@ -205,6 +205,19 @@ fn main() {
         _ => (adapter, None),
     };
     let app = datazen_ui::app_with_adapter(Box::new(adapter));
+    #[cfg(target_os = "macos")]
+    let app = {
+        let handle = app.handle();
+        // NSStatusBar needs the AppKit display connection. A headless replay
+        // can reach on_ready without creating a native AppKit window.
+        app.on_ready(move |window| {
+            let tray_available = window
+                .with_raw_handle(|_| datazen_rune_host::tray::install(handle.clone()))
+                .unwrap_or(false);
+            datazen_rune_host::logging::start_gui(tray_available);
+        })
+    };
+    #[cfg(not(target_os = "macos"))]
     datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(app.handle()));
     #[cfg(target_os = "linux")]
     startup_file_logging::before_event_loop(file_diagnostics);
