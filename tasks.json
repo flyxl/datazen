@@ -16871,13 +16871,13 @@
     }
   ],
   "execution": {
-    "mode": "公开仓在云端按范围并行开发，云端构建与实际验收串行。涉及用户 Mac 先征求同意；Editor Pro 本轮 macOS 覆盖率验收已完成。",
+    "mode": "公开仓在云端按范围并行开发，构建和验收按既有串行规则执行。后续桌面原生验收仅要求 macOS，Windows 和 Linux 不列为验收门槛。涉及用户 Mac 先征求同意；Editor Pro 本轮 macOS 覆盖率验收已完成。",
     "rule": "所有已准备且可共存的公开版候选合一批编译打包，使用同一构建逐项串行验收；冲突或未准备好的单项注明原因，不计通过。",
     "priority": "先把正式版占位替换成真实实现，通过对应验收后移除旧占位。各独立源码线可并行；同机验证串行。Rune WASM 新标签暂停。 当前只做浅色：优先完成 SHELL.nav、SHELL.states、SHELL.split、WIN.main、WIN.sync、WIN.transfer、WIN.schemadiff、WIN.backup、WIN.restore、WIN.onboarding。 首阶段并行责任范围为 SHELL.nav、SHELL.states、WIN.sync、WIN.backup、WIN.onboarding；WIN.main 已单独启动，SHELL.nav 仍在处理；其余四项仅保留责任人并排队，按依赖启动。最后才做 QUERY.wrap 和 R73，两项均延后、不取消、不改既有验收等级；R73 既有 claim 和历史照旧。",
     "lanes": {
       "cloudLinux": {
         "owner": "e2e",
-        "scope": "公开版合批、编译、原生验收和最终放行协调",
+        "scope": "公开版合批、编译和历史 Linux 验收证据。后续桌面验收以 macOS 为准。",
         "candidate": "ef09410f3756ab2a72ffe06c8b7aa44904850626",
         "build": "Linux 最新正式提交 ef09410 编译和链接通过、远端复核；该批缩进未做功能验收。",
         "runtime": "d15af06 Linux 同一 stock ELF 核心实测 3/3（17 树）：R11 未分组新建分组6、新连接3、R31 两宽指针取消回焦及紧凑提交/重启8；另有同 ELF 独立紧凑 Escape 1/1（3 树、49.467 秒）。保留 d88 原始 R31 产品红，无整项。 同一 ELF 的 R66 独立两用例 2/2（11 树）；R14 陈旧保护另一次夹具 marker 超时，非产品结论。 同一 ELF 的 R67 Add→Delete 定向 1/1（9 树），实际确认才删除。 R14 独立诊断复跑到 before-Save，观察 45s 截止，无终态。 d15 R14 同 ID 陈旧 Save 拒绝和独立 Disconnect 实测 1/1（四个真实子进程）；历史观察超时保留。 同一 d15 ELF 的 SQLite literal-prefix 目录独立再验 1/1（一个真实子进程）。 5f97 Linux stock 构建通过并已普通快进独立读回；R66 Busy/Refresh/后续明确 Save 实测 1/1，实际 R67 陈旧确认拒绝和明确 Refresh 2/2，另有普通 Add/Delete 双重启 1/1（九个真实切点）；首次 R66/R67 harness 误码保留为无产品结果。 已发布 5f97 同一 ELF 的 General 顺序与 Editor Reset 双范围 2/2、五个真实切点；无新编译/推送。 bfe588 Linux stock link 51.975s 后正常快进并独立读回；R64 Native 合成锁争用安装 1/1。独立 Core 既有 API 只作 R65 前置，Native Remove 未完成。 bfe588 同一 stock ELF R71 Light/English Reset 实测 1/1 五个切点；两次独立早期护栏中止保留，不计产品失败。 bfe588 同一 stock ELF R72 仅 Workflow 清理 1/1，13 个真实切点；Query/联合无证据。 已发布 d180 Linux stock link 95.020s 后普通快进并独立读回；仅 R72 Query-only 正向和陈旧拒绝 2/2，七个实际切点；旧 bfe588 Workflow-only 证据独立保留，联合未验证。 在较早已正式发布的 50c942f 同一 Linux 冻结构建上，R67 和 R71 合成定向功能实测共 2/2（9＋5 个实际界面树），不代表 ef09410 回归或整项验收。 R12 候选 ec8316e 单测 1/1、两棵实树，只验证精确分组的取消/退出回焦和无写。 ef09410 的 R31 宽窗右键、Escape 和权限失败后重试 2/2，五棵真实界面树，均为合成夹具。",

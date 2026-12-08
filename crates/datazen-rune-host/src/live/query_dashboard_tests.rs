@@ -417,6 +417,9 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
         assert!(rt.find(&format!("dashboard-exact-retained-expand-{}", widgets[0])).is_none());
         assert!(rt.find(&format!("dashboard-query-latest-sql-error-{}", widgets[1])).is_none());
         assert!(rt.find(&format!("dashboard-exact-retained-expand-{}", widgets[2])).is_some());
+        let tab = rt.presented(&format!("dashboard-exact-board-{}", board.id)).unwrap().0;
+        let strip = rt.presented("dashboard-exact-tabs").unwrap().0;
+        assert!(tab[2] < strip[2] / 2.0, "the selected tab must size to its title");
         for widget in &widgets[1..] {
             let bounds = |part: &str| rt.presented(&format!("dashboard-{part}-{widget}")).unwrap().0;
             let header = bounds("exact-widget-header");
