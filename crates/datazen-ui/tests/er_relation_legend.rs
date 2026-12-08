@@ -87,8 +87,8 @@ fn legend_names_both_kinds_and_counts_them_separately() {
         assert!(has(&rt, key), "{key} is mounted");
     }
     let rendered = texts(&rt);
+    assert_eq!(element(&rt, "er-legend-title-text").text, Some(t("erDiagram.legendTitle").to_uppercase()));
     for key in [
-        "erDiagram.legendTitle",
         "erDiagram.legendDeclared",
         "erDiagram.legendPredicted",
     ] {
