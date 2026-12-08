@@ -295,21 +295,22 @@ fn the_sidebar_lists_types_in_popularity_order() {
     let list = maybe(&rt, "onboarding-step-s1-manual-driver-list").expect("the list");
     assert!(
         (search.rect[3] - 32.0).abs() < 0.5,
-        "the search input is h-8 (24pt), got {}",
+        "the search input is h-8 (32px at 1×), got {}",
         search.rect[3]
     );
     assert!(search.rect[1] < list.rect[1], "the search box sits above the list");
-    // The sidebar itself: the fixed 220px (165pt) column, flush left in
-    // the card, with the form column starting at its right edge.
+    // The sidebar is 220px at 1×, inset by the card’s 1px CSS border.
+    // The form column starts at the sidebar’s right edge.
     let sidebar = maybe(&rt, "onboarding-step-s1-manual-sidebar").expect("the sidebar");
     let frame = maybe(&rt, "onboarding-step-s1-manual-frame").expect("the card");
     let main = maybe(&rt, "onboarding-step-s1-manual-main").expect("the form column");
     assert!(
         (sidebar.rect[2] - 220.0).abs() < 0.5,
-        "the sidebar is w-[220px] (165pt), got {}",
+        "the sidebar is w-[220px] (220px at 1×), got {}",
         sidebar.rect[2]
     );
-    assert_eq!(sidebar.rect[0], frame.rect[0], "the sidebar is flush with the card's left");
+    assert_eq!(sidebar.rect[0], frame.rect[0] + 1.0, "the sidebar follows the card’s left border");
+    assert_eq!(sidebar.rect[1], frame.rect[1] + 1.0, "the sidebar follows the card’s top border");
     assert!(
         (main.rect[0] - (sidebar.rect[0] + sidebar.rect[2])).abs() < 0.5,
         "the form column starts at the sidebar's right edge"
