@@ -247,7 +247,7 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
     // The S2 AI form: the ported AiProviderStep (T148) over the shared
     // model-profile slots (T107/T479).
     let ai = AiProviderStep::<Journey>::new(ai_slots(s))
-        .catalog_connection_test(Journey::retire_catalog)
+        .catalog_connection_test(Journey::retire_catalog, s.show_unavailable_openai_catalog())
         .build(s, dark, &mut layer);
     let done = done_step(s, dark);
     let footer = footer_step(s, dark);

@@ -21,7 +21,18 @@ pub(super) struct Catalog {
     generation: u64,
 }
 
+fn is_official_base(endpoint: &str) -> bool {
+    matches!(endpoint.trim(), "" | "https://api.openai.com/v1" | "https://api.openai.com/v1/")
+}
+
 impl Journey {
+    pub(super) fn show_unavailable_openai_catalog(&self) -> bool {
+        self.state.step == Step::S2 && self.ai_catalog.dispatch.is_some()
+            && self.ai_draft.provider_type == AiProviderType::OpenAi
+            && is_official_base(&self.ai_draft.endpoint.text)
+            && self.ai_draft.api_key.text.is_empty()
+    }
+
     pub(super) fn allows_catalog(&self, validate: bool) -> bool {
         let draft = &self.ai_draft;
         if self.state.step != Step::S2 || self.ai_catalog.dispatch.is_none()
@@ -32,8 +43,7 @@ impl Journey {
         let endpoint = draft.endpoint.text.trim();
         if draft.provider_type == AiProviderType::OpenAi {
             let key = &draft.api_key.text;
-            return (endpoint.is_empty() || endpoint == "https://api.openai.com/v1"
-                    || endpoint == "https://api.openai.com/v1/")
+            return is_official_base(endpoint)
                 && !key.is_empty() && key.len() <= 4096
                 && key.bytes().all(|b| b.is_ascii_graphic());
         }
@@ -115,7 +125,10 @@ mod tests {
         let mut s = Journey::default();
         s.state.step = Step::S2;
         s.ai_catalog.dispatch = Some(unavailable);
+        assert!(s.show_unavailable_openai_catalog());
+        assert!(!s.allows_catalog(false));
         s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1".into());
+        assert!(!s.show_unavailable_openai_catalog());
         assert!(!s.allows_catalog(false));
         s.ai_draft.api_key = TextEdit::new("fixture-only".into());
         assert!(!s.allows_catalog(false)); // official account + custom endpoint

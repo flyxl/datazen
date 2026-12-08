@@ -93,17 +93,19 @@ const SUBTITLE_MAX_W: f32 = 420.0;
 pub struct AiProviderStep<S: 'static> {
     slots: ModelProfileFormSlots<S>,
     catalog_edit: Option<fn(&mut S)>,
+    show_disabled_catalog_actions: bool,
 }
 
 impl<S: 'static> AiProviderStep<S> {
     /// The step over the wizard's draft-machine slots (React's `draft`
     /// prop — the `useModelProfileDraft` return value the wizard owns).
     pub fn new(slots: ModelProfileFormSlots<S>) -> Self {
-        Self { slots, catalog_edit: None }
+        Self { slots, catalog_edit: None, show_disabled_catalog_actions: false }
     }
 
-    pub(crate) fn catalog_connection_test(mut self, retire: fn(&mut S)) -> Self {
+    pub(crate) fn catalog_connection_test(mut self, retire: fn(&mut S), show_disabled: bool) -> Self {
         self.catalog_edit = Some(retire);
+        self.show_disabled_catalog_actions = show_disabled;
         self
     }
 
@@ -117,6 +119,7 @@ impl<S: 'static> AiProviderStep<S> {
         let mut form = ModelProfileForm::new(self.slots).variant(FormVariant::Inline);
         form.catalog_connection_labels = self.catalog_edit.is_some();
         form.on_catalog_draft_edit = self.catalog_edit;
+        form.show_disabled_catalog_actions = self.show_disabled_catalog_actions;
         let form = form.build(s, dark, layer);
 
         col()
