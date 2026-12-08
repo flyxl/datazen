@@ -1,9 +1,15 @@
-//! The explicit sample completion operation for an admitted missing Linux profile.
+//! The explicit sample completion operation for an admitted missing desktop profile.
 use std::{fs::File, io, path::Path};
 
 use datazen::connection::domain::ConnectionRepository;
 use datazen_driver_api::{ConnectionConfig, SslMode};
 
+#[path = "first_run.rs"]
+mod admission;
+pub use admission::Fresh;
+
+#[path = "first_run/fs.rs"]
+mod fs;
 #[path = "first_run/sample_publish.rs"]
 mod sample_publish;
 #[path = "first_run/import_dbx.rs"]
@@ -121,16 +127,17 @@ mod tests {
 
     #[test]
     fn stages_manual_then_publishes_read_only_and_refuses_replaced_source() {
-        let fixture = tempfile::tempdir().unwrap();
-        let parent = File::open(fixture.path()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let fixture = temp.path().canonicalize().unwrap();
+        let parent = File::open(&fixture).unwrap();
         let make = |path: &Path| {
             let db = rusqlite::Connection::open(path).unwrap();
             db.execute_batch("CREATE TABLE check_only(value INTEGER); INSERT INTO check_only VALUES(1);").unwrap();
         };
-        let source = fixture.path().join("source.sqlite");
-        let replaced = fixture.path().join("replaced.sqlite");
-        let profile = fixture.path().join("manual-profile");
-        let rejected = fixture.path().join("rejected-profile");
+        let source = fixture.join("source.sqlite");
+        let replaced = fixture.join("replaced.sqlite");
+        let profile = fixture.join("manual-profile");
+        let rejected = fixture.join("rejected-profile");
         make(&source);
         assert!(ManualSqlite::probe("bad", "relative.sqlite").is_err());
         let draft = ManualSqlite::probe("Read-only data", source.to_str().unwrap()).unwrap();
@@ -154,9 +161,10 @@ mod tests {
 
     #[test]
     fn publishes_and_reopens_the_real_native_connection_repository() {
-        let fixture = tempfile::tempdir().unwrap();
-        let parent = File::open(fixture.path()).unwrap();
-        let root = fixture.path().join("profile");
+        let temp = tempfile::tempdir().unwrap();
+        let fixture = temp.path().canonicalize().unwrap();
+        let parent = File::open(&fixture).unwrap();
+        let root = fixture.join("profile");
         let result = publish(&parent, &root, 1).unwrap();
         assert!(result.parent_synced);
         let path = root.join("connections.json");

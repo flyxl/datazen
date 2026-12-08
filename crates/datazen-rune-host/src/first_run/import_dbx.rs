@@ -101,9 +101,10 @@ mod tests {
     use super::*;
     #[test]
     fn dbx_preview_never_opens_target_and_rejects_extra_fields_or_changed_revision() {
-        let fixture = tempfile::tempdir().unwrap();
-        let export = fixture.path().join("export.json");
-        let absent = fixture.path().join("missing.sqlite");
+        let temp = tempfile::tempdir().unwrap();
+        let fixture = temp.path().canonicalize().unwrap();
+        let export = fixture.join("export.json");
+        let absent = fixture.join("missing.sqlite");
         let mut payload = serde_json::json!({"format":"dbx-config","connections":[{"id":"fixture-id","db_type":"sqlite","name":"Local DB","database":absent}]});
         fs::write(&export, serde_json::to_vec(&payload).unwrap()).unwrap();
         let preview = ImportPreview::inspect(&export).unwrap();
@@ -119,12 +120,13 @@ mod tests {
     #[test]
     fn reviewed_dbx_import_publishes_once_and_refuses_stale_export() {
         use datazen::connection::domain::ConnectionRepository;
-        let fixture = tempfile::tempdir().unwrap();
-        let export = fixture.path().join("export.json");
-        let source = fixture.path().join("existing.sqlite");
-        let profile = fixture.path().join("published");
-        let rejected = fixture.path().join("rejected");
-        let parent = File::open(fixture.path()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let fixture = temp.path().canonicalize().unwrap();
+        let export = fixture.join("export.json");
+        let source = fixture.join("existing.sqlite");
+        let profile = fixture.join("published");
+        let rejected = fixture.join("rejected");
+        let parent = File::open(&fixture).unwrap();
         {
             let db = rusqlite::Connection::open(&source).unwrap();
             db.execute_batch("CREATE TABLE fixture(x INT); INSERT INTO fixture VALUES (1);").unwrap();

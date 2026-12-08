@@ -15,7 +15,7 @@ use crate::views::appearance_section::ThemeMode;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::install_tools;
+pub(crate) use macos::{install_tools, refresh_tools};
 
 const REPORT_ISSUE: &str = "https://github.com/flyxl/datazen/issues/new";
 

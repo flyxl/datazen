@@ -1,4 +1,4 @@
-//! Linux first-run window. The real Main spec is registered but hidden until
+//! Native first-run window. The real Main spec is registered but hidden until
 //! completion. Its live adapter is constructed only after the durable commit.
 //!
 //! The window shell, the S0 welcome cards, the S1 sample panel and the S3
@@ -304,6 +304,8 @@ pub fn first_run(
             owner.update(move |s, _| {
                 *s = crate::bootstrap::start_shared_app_state(Some(adapter()));
                 s.migration_window_opener = Some(handle.clone());
+                #[cfg(target_os = "macos")]
+                crate::views::shell_menu::refresh_tools(&handle, s.desktop.as_ref());
                 if let Some(id) = sample {
                     if s.visible_connections().iter().any(|profile| profile.id == id && profile.engine == "sqlite") {
                         s.open_connection(&id);

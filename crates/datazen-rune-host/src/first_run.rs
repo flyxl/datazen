@@ -1,21 +1,16 @@
-//! A first run is positively empty, not merely missing the onboarding setting.
-//! Keep an open directory identity across the welcome window. Never adopt an
-//! existing legacy profile and never overwrite another process's settings.
-use std::{fs::{self, File}, io::{self, Write}, os::unix::fs::MetadataExt, path::{Path, PathBuf}};
+//! Admit only positively empty profiles and keep a directory handle across the welcome window.
+use super::fs::{changed, create_directory, empty_except, missing, open_directory, verify_directory, StagedFile};
+use std::{
+    ffi::OsStr,
+    fs::{self, File},
+    io::{self, Write},
+    path::{Component, Path, PathBuf},
+};
 
 pub struct Fresh {
     root: PathBuf,
     ancestor: PathBuf,
     owner: File,
-}
-
-fn real_directory(path: &Path) -> io::Result<bool> {
-    if fs::canonicalize(path)? != path { return Ok(false); }
-    Ok(fs::symlink_metadata(path)?.is_dir())
-}
-
-fn empty(path: &Path) -> io::Result<bool> {
-    Ok(real_directory(path)? && fs::read_dir(path)?.next().is_none())
 }
 
 impl Fresh {
@@ -29,59 +24,55 @@ impl Fresh {
                 Err(_) => return None,
             }
         }
-        if !real_directory(ancestor).ok()? || (ancestor == root && !empty(root).ok()?) {
+        let owner = open_directory(ancestor).ok()?;
+        verify_directory(&owner, ancestor).ok()?;
+        if ancestor == root && !empty_except(&owner, None).ok()? {
             return None;
         }
-        Some(Self { root: root.into(), ancestor: ancestor.into(), owner: File::open(ancestor).ok()? })
+        Some(Self { root: root.into(), ancestor: ancestor.into(), owner })
     }
 
-    /// Admit only a missing leaf with an already pinned immediate parent.
-    /// Other fresh profiles can still use the unchanged Skip path.
-    pub fn sample_parent(&self) -> Option<(&File, &Path)> {
-        if self.root.parent()? != self.ancestor { return None; }
-        let err = fs::symlink_metadata(&self.root).err()?;
-        (err.kind() == io::ErrorKind::NotFound).then_some((&self.owner, self.root.as_path()))
+    pub fn can_publish_connection(&self) -> bool {
+        self.ancestor != self.root
+            && matches!(fs::symlink_metadata(&self.root), Err(e) if e.kind() == io::ErrorKind::NotFound)
+    }
+
+    fn ensure_directory(&mut self, destination: &Path) -> io::Result<()> {
+        verify_directory(&self.owner, &self.ancestor)?;
+        let remaining = destination.strip_prefix(&self.ancestor).map_err(|_| changed())?;
+        for part in remaining.components() {
+            let Component::Normal(name) = part else { return Err(changed()); };
+            let child = create_directory(&self.owner, name)?;
+            self.ancestor.push(name);
+            self.owner = child;
+        }
+        verify_directory(&self.owner, destination)
+    }
+
+    /// Prepare missing ancestors only after the user has explicitly chosen to open.
+    /// Keep the profile itself absent so publication cannot replace an existing directory.
+    pub fn prepare_connection_parent(&mut self) -> io::Result<(&File, &Path)> {
+        if !self.can_publish_connection() { return Err(changed()); }
+        let parent = self.root.parent().ok_or_else(changed)?.to_owned();
+        self.ensure_directory(&parent)?;
+        let leaf = self.root.file_name().ok_or_else(changed)?;
+        if !missing(&self.owner, leaf)? { return Err(changed()); }
+        Ok((&self.owner, &self.root))
     }
 
     pub fn finish(&mut self, version: i32) -> io::Result<()> {
-        let refused = || io::Error::other("first-run profile changed");
-        let original = self.owner.metadata()?;
-        let now = fs::symlink_metadata(&self.ancestor)?;
-        if !real_directory(&self.ancestor)? || (original.dev(), original.ino()) != (now.dev(), now.ino()) {
-            return Err(refused());
-        }
-        // Walk from the pinned directory, refusing existing/symlinked path components.
-        use std::os::fd::AsRawFd;
-        let mut dir = self.owner.try_clone()?;
-        let remaining = self.root.strip_prefix(&self.ancestor).map_err(|_| refused())?.to_owned();
-        for part in remaining.components() {
-            let std::path::Component::Normal(name) = part else { return Err(refused()) };
-            let child = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd())).join(name);
-            fs::create_dir(&child)?;
-            dir = File::open(child)?;
-            self.ancestor.push(name);
-            self.owner = dir.try_clone()?;
-        }
-        let pinned = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
-        let identity = dir.metadata()?;
-        let verify = || -> io::Result<()> {
-            let live = fs::symlink_metadata(&self.root)?;
-            if !real_directory(&self.root)? || (live.dev(),live.ino()) != (identity.dev(),identity.ino()) {
-                return Err(refused());
-            }
-            Ok(())
-        };
-        verify()?;
-        if fs::read_dir(&pinned)?.next().is_some() { return Err(refused()); }
-        let mut tmp = tempfile::NamedTempFile::new_in(&pinned)?;
-        serde_json::to_writer(&mut tmp, &serde_json::json!({"onboarding":{"completed":true,"version":version}}))?;
-        tmp.flush()?;
-        tmp.as_file().sync_all()?;
-        verify()?;
-        for item in fs::read_dir(&pinned)? {
-            if item?.path() != tmp.path() { return Err(refused()); }
-        }
-        tmp.persist_noclobber(pinned.join("settings.json")).map_err(|e|e.error)?;
+        let root = self.root.clone();
+        self.ensure_directory(&root)?;
+        if !empty_except(&self.owner, None)? { return Err(changed()); }
+        let mut stage = StagedFile::new(&self.owner)?;
+        serde_json::to_writer(&mut stage.file, &serde_json::json!({"onboarding":{"completed":true,"version":version}}))?;
+        stage.file.flush()?;
+        stage.file.sync_all()?;
+        verify_directory(&self.owner, &self.root)?;
+        if !empty_except(&self.owner, Some(stage.name()))? { return Err(changed()); }
+        stage.publish(OsStr::new("settings.json"))?;
+        // Publication is authoritative even if some filesystems cannot sync directories.
+        let _ = self.owner.sync_all();
         Ok(())
     }
 }
@@ -92,7 +83,7 @@ mod tests {
     #[test]
     fn cancelled_first_launch_changes_nothing_then_completion_is_durable() {
         let fixture=tempfile::tempdir().unwrap();
-        let root=fixture.path().join("new/profile");
+        let root=fixture.path().canonicalize().unwrap().join("new/profile");
         drop(Fresh::inspect(&root).unwrap());
         assert!(!root.exists());
         Fresh::inspect(&root).unwrap().finish(1).unwrap();
@@ -102,25 +93,30 @@ mod tests {
     }
 
     #[test]
-    fn sample_requires_missing_leaf_and_preexisting_immediate_parent() {
+    fn sample_can_prepare_missing_ancestors_without_taking_over_an_empty_profile() {
         let fixture = tempfile::tempdir().unwrap();
-        let root = fixture.path().join("profile");
-        let fresh = Fresh::inspect(&root).unwrap();
-        assert!(fresh.sample_parent().is_some());
+        let parent = fixture.path().canonicalize().unwrap().join("missing");
+        let root = parent.join("profile");
+        let mut fresh = Fresh::inspect(&root).unwrap();
+        assert!(fresh.can_publish_connection());
+        assert!(!parent.exists());
+        let (_, destination) = fresh.prepare_connection_parent().unwrap();
+        assert_eq!(destination, root);
+        assert!(parent.is_dir());
         assert!(!root.exists());
         fs::create_dir(&root).unwrap();
-        assert!(fresh.sample_parent().is_none());
-        assert!(Fresh::inspect(&root).unwrap().sample_parent().is_none());
-        assert!(Fresh::inspect(&root.join("missing").join("profile")).unwrap().sample_parent().is_none());
+        assert!(!fresh.can_publish_connection());
+        assert!(fresh.prepare_connection_parent().is_err());
+        assert!(!Fresh::inspect(&root).unwrap().can_publish_connection());
     }
 
     #[test]
     fn existing_unknown_broken_and_replaced_profiles_are_not_adopted() {
         let fixture=tempfile::tempdir().unwrap();
-        let root=fixture.path().join("profile");
+        let root=fixture.path().canonicalize().unwrap().join("profile");
         fs::create_dir(&root).unwrap();
         let mut pending=Fresh::inspect(&root).unwrap();
-        fs::rename(&root,fixture.path().join("old")).unwrap();
+        fs::rename(&root,fixture.path().canonicalize().unwrap().join("old")).unwrap();
         fs::create_dir(&root).unwrap();
         assert!(pending.finish(1).is_err());
         for name in ["connections.json", "settings.json", "unrecognized"] {
