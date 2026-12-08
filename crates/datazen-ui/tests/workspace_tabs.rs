@@ -454,14 +454,17 @@ fn a_query_tab_keeps_the_editor_above_an_empty_result() {
     runtime.frame(1.0);
 
     assert!(runtime.find("query-tab").is_some());
-    assert!(runtime.find("sql-editor-field").is_some());
+    assert!(runtime.find("query-code-editor").is_some());
     assert!(runtime.find("query-results").is_some());
     assert_eq!(
         runtime.state.tabs.selected().unwrap().kind,
         datazen_ui_api::TabKind::Query
     );
 
-    runtime.state.sql.focus();
+    let (x, y) = runtime.find("sql-editor-scroll").expect("Query editor surface");
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
     runtime.key(KeyEvent {
         key: Key::Text("select 1".into()),
         mods: Mods::default(),
@@ -484,7 +487,7 @@ fn switching_between_databases_and_workspace_preserves_the_query_tab() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
-    assert!(runtime.find("sql-editor-field").is_some());
+    assert!(runtime.find("query-code-editor").is_some());
     assert!(runtime.find("tab-strip").is_some());
 
     let query = runtime.state.tabs.selected().expect("open query").id;
@@ -499,7 +502,7 @@ fn switching_between_databases_and_workspace_preserves_the_query_tab() {
     assert!(runtime.find("workspace-view").is_some());
     assert!(runtime.find("datazen-navigator").is_none());
     assert!(
-        runtime.find("sql-editor-field").is_none(),
+        runtime.find("query-code-editor").is_none(),
         "the editor belongs to Databases"
     );
     assert!(
@@ -524,7 +527,7 @@ fn switching_between_databases_and_workspace_preserves_the_query_tab() {
     runtime.frame(0.0);
     assert_eq!(runtime.state.active, Section::Workspace);
     assert_eq!(runtime.state.tabs.selected().map(|tab| tab.id), Some(query));
-    assert!(runtime.find("sql-editor-field").is_some());
+    assert!(runtime.find("query-code-editor").is_some());
 }
 
 #[test]
@@ -743,6 +746,11 @@ fn a_wired_commit_lands_in_the_adapters_use_case_world() {
     assert_eq!(runtime.state.grid.dirty_cells(), 1);
 
     let (x, y) = runtime.find("commit-staged").expect("commit button");
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    assert_eq!(runtime.state.grid.dirty_cells(), 1, "opening confirmation keeps the edits staged");
+    let (x, y) = runtime.find("confirm-dialog-ok").expect("commit confirmation");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);

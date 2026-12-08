@@ -633,6 +633,7 @@ impl DesktopAdapter for JobAdapter {
                             unique: true,
                         }],
                         foreign_keys: Vec::new(),
+                        ..Default::default()
                     }),
                 }
             }
@@ -773,6 +774,7 @@ impl DesktopAdapter for StructureStrictHost {
                             primary_keys: Vec::new(),
                             indexes: Vec::new(),
                             foreign_keys: Vec::new(),
+                            ..Default::default()
                         }),
                     }
                 }

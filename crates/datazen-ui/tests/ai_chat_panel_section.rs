@@ -207,12 +207,12 @@ fn the_ai_toggle_mounts_and_unmounts_the_panel_in_the_workspace_section() {
         "closed again: unconfigured view unmounts"
     );
 
-    // The toggle is a workspace action: other sections have no AI button.
-    rt.state.active = Section::Connections;
-    rt.frame(0.0);
+    // The AI launcher belongs to the connected Databases toolbar.
+    click(&mut rt, "rail-workspace");
+    assert_eq!(rt.state.active, Section::WorkspacePages);
     assert!(
         !has_key(&rt, "conn-toolbar-ai"),
-        "the connections toolbar has no AI toggle"
+        "the Workspace pages have no Databases AI toggle"
     );
 }
 
