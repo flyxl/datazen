@@ -14059,7 +14059,7 @@
       "notes": "Settings 内备份控件不代替单独工具。 当前 Cloud Linux 浅色局部证据：真实 SQLite host 隔离夹具覆盖 View／Index 定义及失败回滚；两种窗口内容尺寸验证实际表单，实际父窗队列回放使用受控选择器。备份 DDL 源码已随 b9a21ce 整合发布；独立窗口 UI 仍为未发布候选；未验系统文件选择器或真实桌面窗管，不视作 Backup 整项通过。 macOS Tools 原生菜单和原生保存面板按用户确认免验通过。Backup 组件回归 54 项通过。",
       "workstream": {
         "development": "shell_routes_parity",
-        "latest": "真 SQLite 备份候选已备份：明确选路径且校验原连接，取消不写，去掉 demo/default fallback；未编译/运行验收。",
+        "latest": "独立 Backup 窗口宿主已挂载（b1cee34d）：自有 DesktopAdapter 泳道（只读连接 + 备份作业），shell 菜单与 Tools 入口切到独立窗口、原工具页回退保留，rune host 端 live_backup_window_port 已实现；真 SQLite 备份候选保留：明确选路径且校验原连接，取消不写；未编译/运行验收。",
         "unverifiedCandidateCommits": [
           "28ca1f2dba7f4b697bab764a564a2fa9eead2887"
         ],
@@ -14112,8 +14112,9 @@
       "evidence": [
         "macos-rune-codeeditor-onboarding-live-20261208"
       ],
-      "notes": "b9a21ce 整合源码已随官方分支发布；以下为已验证的首启子窗局部能力，不代表整项移植完成。 当前 Cloud Linux 浅色局部证据：实际注册首启子窗验证 Sample、已存在的只读 SQLite 手动连接、明文 DBX 导入，以及明确 Open 后写入隔离配置并重启；预检、返回或取消不作为完成。DBX 使用受控选择器回调，不是原生系统文件选择器。AI、更广驱动与格式、真实桌面窗管及完整 React 对齐未验。 macOS 正式首启已接入，浅色真窗通过跳过、示例、手动只读连接和重启。DBX 用受控文件面板回执通过。Windows 缺首启安全发布与只读探测支持；可选 AI 尚未接入。",
+      "notes": "b9a21ce 整合源码已随官方分支发布；以下为已验证的首启子窗局部能力，不代表整项移植完成。 当前 Cloud Linux 浅色局部证据：实际注册首启子窗验证 Sample、已存在的只读 SQLite 手动连接、明文 DBX 导入，以及明确 Open 后写入隔离配置并重启；预检、返回或取消不作为完成。DBX 使用受控选择器回调，不是原生系统文件选择器。AI、更广驱动与格式、真实桌面窗管及完整 React 对齐未验。 macOS 正式首启已接入，浅色真窗通过跳过、示例、手动只读连接和重启。DBX 用受控文件面板回执通过。Windows 缺首启安全发布与只读探测支持；可选 AI 与外部客户端检测已接线为未验证候选：S1 三入口经 wizard 状态机进入 S2（T148 共享模型表单槽位，与 Settings→AI 同一草稿机），Finish 无凭据即跳过、有凭据经窗口自有端口直写加密存储并回报名称到 S3 复查行；检测探针（T306）走内核 detect_import_path 喂欢迎卡子行。S1 手工/导入正文仍为原生切片（等 T103/T346）；本轮未编译验证。",
       "workstream": {
+        "latest": "S2 AI 步骤与 T306 检测已接线（未验证候选）：S1→S2→S3 全程走状态机，AI 保存经 onboarding_sample::save_first_run_ai_profile 直写 Settings→AI 同一加密存储（标记默认）；等云端编译与浅色验收。",
         "claim": {
           "owner": "onboarding-window-light",
           "scope": "已分派，独立首阶段。 先验全新 HOME 的真实启动流程、示例、手动连接、导入、可选 AI、完成/跳过及再启动；不替换成自制页面或接管 Settings。 Cloud Linux 浅色；实际 Native 入口与固定 React/Tauri 参考对应验收，保留旧证据，不以占位或另一路径代替。源码只在共享 claim 发布可见后开始。"

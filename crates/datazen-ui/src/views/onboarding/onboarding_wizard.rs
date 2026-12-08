@@ -120,9 +120,12 @@
 //! unlike the area's other ports).
 
 // The production consumer is the onboarding window's wizard track (the
-// step/footer/state-machine tasks T148–T323 wire the host side); until then
-// the audit module is the only caller, so the dead-code lint is silenced
-// here rather than in a crate-wide allow (the `data_sync` precedent).
+// first-run journey mounts the step/footer seats); the shell's computed
+// wirings (`footer_wiring` / `finish_path` / `open_action` /
+// `import_source` / `resync_detected` / `post_onboarding_sample`) stay
+// audit-only until the journey drives the footer through them, so the
+// dead-code lint is silenced here rather than in a crate-wide allow (the
+// `data_sync` precedent).
 #![allow(dead_code)]
 
 use std::rc::Rc;

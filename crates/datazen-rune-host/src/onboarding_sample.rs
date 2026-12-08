@@ -16,6 +16,39 @@ mod sample_publish;
 mod import_dbx;
 pub use import_dbx::ImportPreview;
 
+/// The first-run journey's AI save (React's onboarding wizard configures
+/// its model-profile hook with `onSave` marking the saved profile the
+/// default): persist through the same encrypted store Settings → AI edits,
+/// so the profile is there the moment the main window opens. The store is
+/// per-call — the live adapter is only constructed after the durable
+/// commit, and the two writes (connections vs `ai/profiles.enc`) never
+/// share a lock. The store assigns the identity (`existing_id: None`).
+pub fn save_first_run_ai_profile(
+    data_dir: &Path,
+    profile: datazen_ui_api::AiModelProfile,
+) -> Result<(), ()> {
+    let mut profile = profile;
+    profile.is_default = Some(true);
+    crate::ai_profiles::NativeAiProfileStore::new(data_dir)
+        .edit(datazen_ui_api::native_ai_profiles::NativeAiProfileEdit::Save {
+            profile,
+            existing_id: None,
+        })
+        .map(|_| ())
+        .map_err(|_| ())
+}
+
+/// The first-run import pre-check (React's `detect_connection_import_path`
+/// invoke): does this client have a supported config on this machine? An
+/// unknown source id answers false (failures degrade to "nothing
+/// detected", exactly like a rejected promise in the hook).
+pub fn detect_import_source(source: &str) -> bool {
+    use datazen::connection_import::{detect_import_path, ImportApp, PathContext};
+    ImportApp::parse(source)
+        .map(|app| detect_import_path(app, &PathContext::from_env()).found)
+        .unwrap_or(false)
+}
+
 pub const SAMPLE_CONNECTION_NAME: &str = "Sample Playground";
 
 #[derive(Debug)]

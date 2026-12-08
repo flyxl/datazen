@@ -65,10 +65,8 @@
 //! T015/T029 ruling); `items-start` on the security note is the row's
 //! default top alignment.
 
-// The onboarding wizard host (T114's `ai` seat) is the production consumer;
-// until the window track wires it, this crate's audit is the only caller.
-#![allow(dead_code)]
-
+// The onboarding wizard host (T114's `ai` seat, the first-run window's
+// journey) is the production consumer; this crate's audit is the second.
 use rune::{col, icon, row, text, El, TextStyle};
 
 use crate::i18n::t;

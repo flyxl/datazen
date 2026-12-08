@@ -68,10 +68,11 @@
 //! Keys: this is a logic port; the entry cards that consume it
 //! (`steps/welcome_step.rs`, `steps/import_step.rs`) own the element keys.
 
-// The onboarding window host (T072's wizard track — the probe round and
-// the wizard/import-step feeds wire there) is the production consumer;
-// until then this crate's tests are the only caller, so the dead-code
-// lint is silenced here rather than crate-wide (the onboarding_wizard.rs
+// The onboarding window host (T072's wizard track) runs the probe round
+// and feeds `detected` to the welcome card's sub-line; `detected_apps` /
+// `loading` wait for T177's ImportStep mount (T346) — until then this
+// crate's tests are their only caller, so the dead-code lint stays
+// silenced here rather than crate-wide (the onboarding_wizard.rs
 // precedent).
 #![allow(dead_code)]
 
