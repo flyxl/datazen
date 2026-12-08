@@ -188,11 +188,6 @@ pub use views::query_selected;
 
 #[doc(hidden)]
 pub mod test_support {
-    #[cfg(datazen_native_query_soft_wrap_test_witness)]
-    pub fn query_wrap_preview_observation(state: &crate::AppState) -> Option<(&str, [f32; 4], Vec<(usize, usize)>)> {
-        crate::sql_editor::wrap_preview::observation(state)
-    }
-
     pub use crate::app::view;
     pub use crate::constants::*;
     pub use crate::{

@@ -1,5 +1,4 @@
 //! Real Settings row over a disposable Native profile, no renderer doubles.
-#![cfg(all(target_os = "linux", feature = "native-query-soft-wrap"))]
 use std::{fs, path::Path, sync::Arc};
 
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
