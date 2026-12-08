@@ -25,6 +25,10 @@ def check_query_overlays(self, open_board, widget, observed_at_ms, guarded_files
                                     for node in opened_overlay["elements"]))
                 page_x, page_y, page_w, page_h = self._settled_rect(opened_overlay, "dashboards-page")
                 if close == "dashboard-query-history-close":
+                    button, = [node for node in opened_overlay["elements"]
+                               if node.get("key") == close and not node.get("exiting")]
+                    self.assertEqual((button["role"], button["label"]), ("button", "Close"))
+                    self.assertEqual(button["rect"][2:], [28, 28])
                     displayed_time = datetime.fromtimestamp(observed_at_ms // 1000).strftime("%Y-%m-%d %H:%M:%S")
                     self.expect_rendered(opened_overlay, text=displayed_time, within="dashboard-query-history-index")
                     panel_w = min(768, page_w)

@@ -7,7 +7,7 @@ use datazen_ui_api::{
 };
 use datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay;
 use rune::{col, el, row, text, Color, El, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::{i18n::t, state_def::AppState, types::Section, ui::dialog::focused_enter};
 
@@ -166,7 +166,9 @@ pub(super) fn overlay(
     }
     let serial = history.serial;
     let close = move |state: &mut AppState, tx: &mut Tx| state.close_query_history(serial, tx);
-    let close_button = Button::new(t("common.close")).variant(ButtonVariant::Ghost)
+    let close_button = IconButton::new(&crate::icons::ICON_X)
+        .variant(IconButtonVariant::Ghost).control_size(ControlSize::Large)
+        .label(t("common.close"))
         .on_press_tx(close).build(k).key(CLOSE);
     let bar = row().w_full().shrink().gap(8.0).px(16.0).py(8.0).center_y()
         .border(1.0, k.c.border_base)
