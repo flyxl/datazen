@@ -469,9 +469,8 @@ fn pick_import_file(s: &mut Journey) {
                         }
                         Err(_) => {
                             s.import.manual_file = Some(TextEdit::new(String::new()));
-                            drive(s, ImportInput::FilePickFailed(
-                                t("onboarding.native.importPickerUnavailable").to_owned(),
-                            ));
+                            drive(s, ImportInput::FilePickFailed(String::new()));
+                            s.import.machine.set_local_error(t("onboarding.native.importPickerUnavailable").to_owned());
                         }
                     }
                 });
