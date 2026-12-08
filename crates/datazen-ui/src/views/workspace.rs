@@ -86,6 +86,8 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
     if let Some(workbench) = &state.native_kv {
         return super::native_kv::workbench_view(state, workbench, theme, dark);
     }
+    crate::data_grid::freeze::mount_menu(state, dark, layer);
+    crate::data_grid::native_column_stats::mount(state, dark, layer);
     let table_selected = state
         .tabs
         .selected()
@@ -115,7 +117,6 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
         }
     } else if table_selected && state.grid.has_page() {
         // A retained table page is not active after its last tab is closed.
-        crate::data_grid::freeze::mount_menu(state, dark, layer);
         table_workspace(state, theme, dark, layer)
     } else if let Some(home) = super::connection_workspace_home::connected_sql_home(state, theme, dark) {
         home

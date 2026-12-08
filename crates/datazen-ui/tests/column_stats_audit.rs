@@ -137,8 +137,8 @@ fn the_ready_rows_match_the_react_order_and_values() {
     assert_eq!(text_of(&runtime, &format!("{KEY}-cell-5-value")), "old");
     assert_eq!(
         element(&runtime, &format!("{KEY}-row-0")).rect[3],
-        32.5,
-        "React py-1.5 rows"
+        33.0,
+        "React row: 20pt line, 12pt padding, and a 1pt separator"
     );
     assert!(maybe(&runtime, &format!("{KEY}-row-6")).is_none());
     assert_eq!(
@@ -334,7 +334,7 @@ fn the_ready_panel_hugs_its_rows() {
             );
             assert_eq!(
                 element(&runtime, &format!("{KEY}-row-0")).rect[3],
-                32.5,
+                33.0,
                 "row height stays React's py-1.5 line"
             );
         }

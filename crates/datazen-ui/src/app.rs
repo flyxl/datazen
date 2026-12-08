@@ -632,6 +632,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::views::installed_language_packs_live::poll_removal_hint(state, tx);
     dirty |= crate::data_grid::detail::poll(state, tx);
     dirty |= crate::data_grid::freeze::retire_stale_menu(state);
+    dirty |= crate::data_grid::native_column_stats::retire_stale(state);
     dirty |= crate::data_grid::field_filter::retire_stale_popup(state);
     dirty |= crate::data_grid::filter_sql::retire_stale(state, now);
     if state.grid.view_read_only_tip_until.is_some_and(|deadline| now >= deadline) {

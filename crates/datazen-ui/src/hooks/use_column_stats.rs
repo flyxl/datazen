@@ -47,116 +47,9 @@ use crate::components::data_table::column_stats_dialog::{
 // lib/columnStats.ts (carried until T180 absorbs it)
 // ---------------------------------------------------------------------------
 
-/// The table half of a stats target: identity + the quoting style.
-pub struct ColumnStatsTable<'a> {
-    /// The connection's database type (identity; the registry seam
-    /// resolves the quote char below).
-    pub database_type: &'a str,
-    /// PG-family schema qualifier; `None` routes via the database only.
-    pub schema: Option<&'a str>,
-    pub table_name: &'a str,
-    /// The registry-resolved quote char (`escapeIdent`'s `quoteChar`).
-    pub quote_char: char,
-}
-
-/// Base type names whose `AVG(col)` is defined in every supported
-/// dialect, sorted for the binary search. The numeric families aggregate
-/// everywhere; `AVG(text)` does not exist in PostgreSQL and would fail
-/// the whole single statement — one non-aggregable column must not cost
-/// the other five values.
-pub const AVERAGABLE_TYPES: &[&str] = &[
-    "bigint",
-    "bigserial",
-    "decimal",
-    "double",
-    "float",
-    "float4",
-    "float8",
-    "int",
-    "int2",
-    "int4",
-    "int8",
-    "integer",
-    "mediumint",
-    "money",
-    "number",
-    "numeric",
-    "real",
-    "serial",
-    "smallint",
-    "smallserial",
-    "tinyint",
-];
-
-fn is_averagable_base(base: &str) -> bool {
-    AVERAGABLE_TYPES.binary_search(&base).is_ok()
-}
-
-/// `isAveragableType`: whether `AVG(col)` is worth asking for. Unknown
-/// types err on the side of *not* averaging (a text column shows five
-/// honest values instead of six). The base name — lower-cased, width
-/// suffix cut — decides, but the first word decides too: `double
-/// precision` (PG) and `int unsigned` (MySQL) are numeric families
-/// written in two words.
-pub fn is_averagable_type(data_type: Option<&str>) -> bool {
-    let Some(data_type) = data_type else { return false };
-    let base = data_type.trim().to_lowercase();
-    let base = base.split('(').next().unwrap_or_default().trim();
-    if is_averagable_base(base) {
-        return true;
-    }
-    base.split_whitespace().next().is_some_and(is_averagable_base)
-}
-
-/// `escapeIdent` (lib/databaseTypes.ts, the registry seam's quoting
-/// half): double the delimiter inside, wrap in it; the `none` style
-/// passes through.
-fn escape_ident(name: &str, quote_char: char) -> String {
-    match quote_char {
-        '`' => format!("`{}`", name.replace('`', "``")),
-        '"' => format!("\"{}\"", name.replace('"', "\"\"")),
-        '[' => format!("[{}]", name.replace(']', "]]")),
-        _ => name.to_owned(),
-    }
-}
-
-/// `qualifiedTable`: quote `schema.table` for the dialect — the same
-/// walk the SQL templates use.
-fn qualified_table(table: &ColumnStatsTable<'_>) -> String {
-    [table.schema, Some(table.table_name)]
-        .into_iter()
-        .flatten()
-        .map(|segment| escape_ident(segment, table.quote_char))
-        .collect::<Vec<_>>()
-        .join(".")
-}
-
-/// The stable projection order the row parser expects.
-const AVGLESS_ALIASES: [&str; 5] =
-    ["row_count", "non_null_count", "distinct_count", "min_value", "max_value"];
-
-/// `buildColumnStatsSql`: the single-statement aggregate for one column
-/// — one round trip, computed server-side. Aliases stay unquoted
-/// snake_case (valid bare identifiers everywhere; the row is parsed by
-/// position).
-pub fn build_column_stats_sql(
-    table: &ColumnStatsTable<'_>,
-    column: &str,
-    include_avg: bool,
-) -> String {
-    let quoted_column = escape_ident(column, table.quote_char);
-    let mut selectors = vec![
-        format!("COUNT(*) AS {}", AVGLESS_ALIASES[0]),
-        format!("COUNT({quoted_column}) AS {}", AVGLESS_ALIASES[1]),
-        format!("COUNT(DISTINCT {quoted_column}) AS {}", AVGLESS_ALIASES[2]),
-        format!("MIN({quoted_column}) AS {}", AVGLESS_ALIASES[3]),
-        format!("MAX({quoted_column}) AS {}", AVGLESS_ALIASES[4]),
-    ];
-    if include_avg {
-        selectors.push(format!("AVG({quoted_column}) AS avg_value"));
-    }
-    format!("SELECT {} FROM {}", selectors.join(", "), qualified_table(table))
-}
+pub use datazen_ui_api::native_column_stats::{
+    build_column_stats_sql, is_averagable_type, ColumnStatsTable, AVERAGABLE_TYPES,
+};
 
 /// `toCount`: `COUNT` reaches the UI as a number in most drivers, but
 /// wider counts may arrive as decimal strings; both parse, anything
@@ -164,6 +57,9 @@ pub fn build_column_stats_sql(
 fn to_count(value: Option<&serde_json::Value>) -> Option<i64> {
     match value {
         Some(serde_json::Value::Number(number)) => {
+            if let Some(count) = number.as_i64() {
+                return Some(count);
+            }
             let parsed = number.as_f64()?;
             if parsed.is_finite() {
                 Some(parsed as i64)
@@ -176,7 +72,9 @@ fn to_count(value: Option<&serde_json::Value>) -> Option<i64> {
             if trimmed.is_empty() {
                 return None;
             }
-            trimmed.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n as i64)
+            trimmed.parse::<i64>().ok().or_else(|| {
+                trimmed.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n as i64)
+            })
         }
         _ => None,
     }
@@ -296,15 +194,8 @@ impl ColumnStatsHook {
     ) -> ColumnStatsStream {
         let include_avg = is_averagable_type(column_type);
         let sql = build_column_stats_sql(&request.table, column, include_avg);
-        self.revision += 1;
+        self.begin(column);
         self.include_avg = include_avg;
-        self.resolved = false;
-        self.state = ColumnStatsState {
-            status: ColumnStatsStatus::Loading,
-            column: Some(column.to_owned()),
-            stats: None,
-            error: None,
-        };
         ColumnStatsStream {
             sql,
             include_avg,
@@ -313,6 +204,37 @@ impl ColumnStatsHook {
             schema: request.table.schema.map(str::to_owned),
             record_history: false,
             apply_result_limit: false,
+        }
+    }
+
+    pub(crate) fn revision(&self) -> u64 { self.revision }
+
+    pub(crate) fn begin(&mut self, column: &str) -> u64 {
+        self.revision = self.revision.wrapping_add(1);
+        self.resolved = false;
+        self.state = ColumnStatsState {
+            status: ColumnStatsStatus::Loading,
+            column: Some(column.to_owned()),
+            stats: None,
+            error: None,
+        };
+        self.revision
+    }
+
+    pub(crate) fn finish_native(
+        &mut self,
+        revision: u64,
+        result: Result<datazen_ui_api::native_column_stats::NativeColumnStats, String>,
+    ) {
+        if revision != self.revision {
+            return;
+        }
+        match result {
+            Ok(stats) => {
+                self.include_avg = stats.include_avg;
+                self.on_rows(revision, &[stats.row]);
+            }
+            Err(error) => self.on_stream_error(revision, &error),
         }
     }
 
@@ -369,7 +291,7 @@ impl ColumnStatsHook {
     /// `dismiss`: retire the request (a late answer reopens nothing) and
     /// return to idle.
     pub fn dismiss(&mut self) {
-        self.revision += 1;
+        self.revision = self.revision.wrapping_add(1);
         self.resolved = false;
         self.state = ColumnStatsState::default();
     }

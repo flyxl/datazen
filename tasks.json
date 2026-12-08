@@ -15079,10 +15079,13 @@
         "components/DataTable/ColumnStatsDialog.tsx:65"
       ],
       "scope": "required",
-      "light": "unverified",
+      "workStatus": "已完成",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
-      "notes": "Mounted capability-gated table stats"
+      "evidence": [
+        "mac-r40-light-20261208"
+      ],
+      "notes": "正式表数据表头菜单读取整张表的列统计，不受分页或筛选影响。macOS 浅色 960×640 与 700×560 对照 React，核对加载、文本及数值结果、错误态、只读及取消不写入、键盘打开和回焦。PostgreSQL 实测两个 Schema 的同名表各自独立统计。深色留待统一验收。"
     },
     {
       "id": "R41",

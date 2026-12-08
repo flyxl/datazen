@@ -16,6 +16,7 @@ pub(crate) mod filter_sql;
 pub(crate) mod quick_filter;
 pub(crate) mod table_toolbar;
 pub(crate) mod freeze;
+pub(crate) mod native_column_stats;
 mod input;
 mod close_tab;
 pub(crate) use close_tab::clean_focused_table_close_target;
