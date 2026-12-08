@@ -92,13 +92,19 @@ const SUBTITLE_MAX_W: f32 = 420.0;
 /// wizard's one draft machine drives both.
 pub struct AiProviderStep<S: 'static> {
     slots: ModelProfileFormSlots<S>,
+    catalog_edit: Option<fn(&mut S)>,
 }
 
 impl<S: 'static> AiProviderStep<S> {
     /// The step over the wizard's draft-machine slots (React's `draft`
     /// prop — the `useModelProfileDraft` return value the wizard owns).
     pub fn new(slots: ModelProfileFormSlots<S>) -> Self {
-        Self { slots }
+        Self { slots, catalog_edit: None }
+    }
+
+    pub(crate) fn catalog_connection_test(mut self, retire: fn(&mut S)) -> Self {
+        self.catalog_edit = Some(retire);
+        self
     }
 
     /// One appearance of the step: the tag, the heading, the subtitle, the
@@ -108,9 +114,10 @@ impl<S: 'static> AiProviderStep<S> {
     /// settings dialog.
     pub fn build(&self, s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
-        let form = ModelProfileForm::new(self.slots)
-            .variant(FormVariant::Inline)
-            .build(s, dark, layer);
+        let mut form = ModelProfileForm::new(self.slots).variant(FormVariant::Inline);
+        form.catalog_connection_labels = self.catalog_edit.is_some();
+        form.on_catalog_draft_edit = self.catalog_edit;
+        let form = form.build(s, dark, layer);
 
         col()
             .key("onboarding-step-s2-ai") // React data-testid, verbatim

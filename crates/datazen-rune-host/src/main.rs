@@ -182,6 +182,7 @@ fn main() {
                     Ok(PickedImport { name, format, token: std::sync::Arc::new((preview, verified)) })
                 },
             },
+            datazen_rune_host::onboarding_sample::begin_local_model_action,
             |name, path| {
                 let manual = datazen_rune_host::onboarding_sample::ManualSqlite::probe(name, path).map_err(|_| ())?;
                 Ok(std::sync::Arc::new(manual))

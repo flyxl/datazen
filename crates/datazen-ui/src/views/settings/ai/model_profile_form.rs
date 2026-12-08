@@ -231,8 +231,8 @@ pub struct ModelProfileForm<'a, S: 'static> {
     pub(super) key: &'a str,
     pub(super) variant: FormVariant,
     pub(super) slots: ModelProfileFormSlots<S>,
-    pub(super) catalog_connection_labels: bool,
-    pub(super) on_catalog_draft_edit: Option<fn(&mut S)>,
+    pub(crate) catalog_connection_labels: bool,
+    pub(crate) on_catalog_draft_edit: Option<fn(&mut S)>,
 }
 
 impl<'a, S: 'static> ModelProfileForm<'a, S> {

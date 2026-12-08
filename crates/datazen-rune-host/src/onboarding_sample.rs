@@ -501,3 +501,12 @@ mod tests {
         assert_eq!(fs::read(path).unwrap(), original);
     }
 }
+
+
+/// Explicitly requested onboarding and Settings calls use the same fixed
+/// loopback-only catalog transport. No saved credential is consulted.
+pub fn begin_local_model_action(
+    request: datazen_ui_api::native_ai_profiles::LocalModelAction,
+) -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
+    crate::ai_profiles::begin_local_model_action(request)
+}
