@@ -25,14 +25,13 @@ pub use import_dbx::ImportPreview;
 /// per-call — the live adapter is only constructed after the durable
 /// commit, and the two writes (connections vs `ai/profiles.enc`) never
 /// share a lock. The store assigns the identity (`existing_id: None`).
-pub fn save_first_run_ai_profile(
-    data_dir: &Path,
+fn save_first_run_ai_profile(
+    store: crate::ai_profiles::NativeAiProfileStore,
     profile: datazen_ui_api::AiModelProfile,
 ) -> Result<(), ()> {
     let mut profile = profile;
     profile.is_default = Some(true);
-    crate::ai_profiles::NativeAiProfileStore::new(data_dir)
-        .edit(
+    store.edit(
             datazen_ui_api::native_ai_profiles::NativeAiProfileEdit::Save {
                 profile,
                 existing_id: None,
@@ -40,6 +39,44 @@ pub fn save_first_run_ai_profile(
         )
         .map(|_| ())
         .map_err(|_| ())
+}
+
+/// Stage an optional AI profile with a single final profile publication.
+fn stage_ai(
+    stage: &fs::StagedDirectory,
+    profile: datazen_ui_api::AiModelProfile,
+) -> io::Result<()> {
+    stage_ai_with_store(stage, profile, crate::ai_profiles::NativeAiProfileStore::new)
+}
+
+fn stage_ai_with_store(
+    stage: &fs::StagedDirectory,
+    profile: datazen_ui_api::AiModelProfile,
+    make_store: impl FnOnce(&Path) -> crate::ai_profiles::NativeAiProfileStore,
+) -> io::Result<()> {
+    stage.verify()?;
+    let ai = fs::create_directory(&stage.directory, std::ffi::OsStr::new("ai"))?;
+    let path = stage.path.join("ai");
+    fs::verify_directory(&ai, &path)?;
+    save_first_run_ai_profile(make_store(&stage.path), profile)
+        .map_err(|_| io::Error::other("Could not save the staged AI profile"))?;
+    fs::verify_directory(&ai, &path)?;
+    for entry in std::fs::read_dir(&path)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file()
+            || !matches!(entry.file_name().to_str(), Some("profiles.enc" | "profiles.lock" | ".key"))
+        {
+            return Err(fs::changed());
+        }
+    }
+    ai.sync_all()
+}
+
+pub fn finish_with_ai(
+    parent: &File, root: &Path, version: i32, profile: datazen_ui_api::AiModelProfile,
+) -> io::Result<()> {
+    sample_publish::publish_with(parent, root, version, false, |_, _| Ok(()),
+        |stage| stage_ai(stage, profile), || Ok(())).map(|_| ())
 }
 
 /// The first-run import pre-check (React's `detect_connection_import_path`
@@ -127,6 +164,13 @@ impl ManualSqlite {
     ) -> io::Result<SampleCompletion> {
         publish_connection(parent, root, version, Some(self))
     }
+    pub fn publish_with_ai(
+        &self, parent: &File, root: &Path, version: i32,
+        ai: Option<datazen_ui_api::AiModelProfile>,
+    ) -> io::Result<SampleCompletion> {
+        publish_connection_and_ai(parent, root, version, Some(self), ai, || Ok(()))
+    }
+
 }
 
 /// A real seeded SQLite file and a real connection record. Kept private until Open;
@@ -160,6 +204,22 @@ impl PreparedSample {
     /// The saved connection's stable path. The seeded file is promoted to it
     /// with the rest of the staged profile in a single non-replacing rename.
     pub fn database_path(&self) -> std::path::PathBuf { self.root.join("sample/playground.db") }
+
+    pub fn commit_with_ai(
+        &self, parent: &File, root: &Path, version: i32,
+        ai: Option<datazen_ui_api::AiModelProfile>,
+    ) -> io::Result<SampleCompletion> {
+        let Some(ai) = ai else { return self.commit(parent, root, version); };
+        if root != self.root { return Err(fs::changed()); }
+        self.seal.verify(&self.stage.directory, &self.stage.path, false)?;
+        // Keep the ready seed untouched on failure: stage the same fixture and
+        // connection ID anew so retry cannot publish partial AI artifacts.
+        let result = sample_publish::publish_with(parent, root, version, true,
+            |staged, database| save_connection(staged, database, None, &self.id),
+            |stage| stage_ai(stage, ai),
+            || self.seal.verify(&self.stage.directory, &self.stage.path, false))?;
+        Ok(SampleCompletion { connection_id: self.id.clone(), parent_synced: result == sample_publish::Publication::Committed })
+    }
 
     pub fn commit(&self, parent: &File, root: &Path, version: i32) -> io::Result<SampleCompletion> {
         if root != self.root { return Err(fs::changed()); }
@@ -229,8 +289,16 @@ fn publish_connection_with(
     manual: Option<&ManualSqlite>,
     verify_export: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<SampleCompletion> {
+    publish_connection_and_ai(parent, root, version, manual, None, verify_export)
+}
+
+fn publish_connection_and_ai(
+    parent: &File, root: &Path, version: i32, manual: Option<&ManualSqlite>,
+    ai: Option<datazen_ui_api::AiModelProfile>,
+    verify_export: impl FnOnce() -> io::Result<()>,
+) -> io::Result<SampleCompletion> {
     let id = uuid::Uuid::new_v4().to_string();
-    let result = sample_publish::publish(
+    let result = sample_publish::publish_with(
         parent,
         root,
         version,
@@ -238,6 +306,7 @@ fn publish_connection_with(
         |staged, sample_database| {
             save_connection(staged, sample_database, manual, &id)
         },
+        |stage| match ai { Some(profile) => stage_ai(stage, profile), None => Ok(()) },
         || {
             if let Some(manual) = manual {
                 let current = probe_file(&manual.path)?;
@@ -259,6 +328,42 @@ fn publish_connection_with(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn ai_profile_is_encrypted_and_readable_only_after_generation_publish() {
+        let fixture = tempfile::tempdir().unwrap();
+        let base = fixture.path().canonicalize().unwrap();
+        let parent = File::open(&base).unwrap();
+        let root = base.join("profile");
+        let profile = serde_json::from_value::<datazen_ui_api::AiModelProfile>(serde_json::json!({
+            "id": "", "name": "Synthetic onboarding", "model": "fixture", "providerType": "open_ai",
+            "apiKey": "fixture-only-value", "safetyGate": {
+                "redactCredentials": true, "dataEgressLevel": "strict", "maxSampleRows": 0,
+                "dbToolPolicy": "disabled", "mcpToolPolicy": "disabled", "requireSqlConfirm": true,
+                "maxContextBytes": 1024, "maxToolRounds": 1, "maxToolTokens": 1024,
+                "maxToolResultBytes": 1024, "maxToolDurationSecs": 30, "apiRetries": 0
+            }
+        })).unwrap();
+        let publish = |profile, fail| sample_publish::publish_with(
+            &parent, &root, 1, false, |_, _| Ok(()),
+            |stage| stage_ai_with_store(stage, profile, crate::ai_profiles::NativeAiProfileStore::with_file_key),
+            || {
+                assert!(!root.exists());
+                if fail { Err(io::Error::other("fixture refuses final promotion")) } else { Ok(()) }
+            },
+        );
+        assert!(publish(profile.clone(), true).is_err());
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
+        publish(profile, false).unwrap();
+        let store = crate::ai_profiles::NativeAiProfileStore::with_file_key(&root);
+        let active = store.profiles().unwrap();
+        assert_eq!(active.profiles[0].name, "Synthetic onboarding");
+        assert_eq!(active.active_profile_id, active.profiles[0].id);
+        assert!(active.profiles[0].api_key.is_none());
+        let ciphertext = fs::read_to_string(root.join("ai/profiles.enc")).unwrap();
+        assert!(!ciphertext.contains("fixture-only-value"));
+        assert!(root.join("settings.json").is_file());
+    }
 
     #[test]
     fn selecting_sample_seeds_once_before_open_and_cancelling_does_not_complete() {

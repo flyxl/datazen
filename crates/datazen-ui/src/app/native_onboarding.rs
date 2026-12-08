@@ -51,7 +51,7 @@ pub enum Choice {
     Import(Proof),
 }
 
-type Save = Box<dyn FnMut(i32, Choice) -> Result<Option<String>, ()>>;
+type Save = Box<dyn FnMut(i32, Choice, bool) -> Result<Option<String>, ()>>;
 type Show = Box<dyn FnOnce(bool, Option<String>)>;
 type Probe = Arc<dyn Fn(&str, &str) -> Result<Proof, ()> + Send + Sync>;
 /// T306's probe seam with the path: the detected config's display path for a
@@ -171,10 +171,11 @@ fn open(s: &mut Journey) {
         _ => Choice::Skip,
     };
     let sample = matches!(&choice, Choice::Sample(_));
+    let ai_configured = s.state.ai_configured;
     let Some(Ok(id)) = s
         .save
         .as_mut()
-        .map(|save| save(completed_onboarding_state().version, choice))
+        .map(|save| save(completed_onboarding_state().version, choice, ai_configured))
     else {
         s.error = true;
         return;
@@ -522,7 +523,7 @@ fn save_ai_profile(s: &mut Journey, mut payload: AiModelProfile) {
     }
 }
 
-/// `ai_save` persists the S2 profile through the encrypted Settings store.
+/// `ai_save` stages the S2 profile in memory until final Open.
 /// `detect` returns the path of a supported local client configuration, if found.
 pub fn first_run(
     seed_sample: impl FnMut() -> Result<(String, Proof), ()> + 'static,
@@ -534,7 +535,7 @@ pub fn first_run(
     // T306's probe seam: does this client (`source_id`) have a supported
     // config on this machine, and where? `None` answers nothing detected.
     detect: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
-    save: impl FnMut(i32, Choice) -> Result<Option<String>, ()> + 'static,
+    save: impl FnMut(i32, Choice, bool) -> Result<Option<String>, ()> + 'static,
     adapter: impl FnOnce() -> Box<dyn DesktopAdapter> + Send + 'static,
     ready: impl FnOnce(AppHandle<AppState>) + Send + 'static,
 ) -> App<AppState> {

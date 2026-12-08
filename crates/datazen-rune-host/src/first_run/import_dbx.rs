@@ -181,10 +181,17 @@ impl ImportPreview {
         root: &Path,
         version: i32,
     ) -> io::Result<SampleCompletion> {
+        self.publish_with_ai(draft, parent, root, version, None)
+    }
+
+    pub fn publish_with_ai(
+        &self, draft: &ManualSqlite, parent: &File, root: &Path, version: i32,
+        ai: Option<datazen_ui_api::AiModelProfile>,
+    ) -> io::Result<SampleCompletion> {
         if draft.name != self.name.trim() || draft.path != Path::new(&self.database) {
             return Err(rejected());
         }
-        super::publish_connection_with(parent, root, version, Some(draft), || self.verify_export())
+        super::publish_connection_and_ai(parent, root, version, Some(draft), ai, || self.verify_export())
     }
 }
 

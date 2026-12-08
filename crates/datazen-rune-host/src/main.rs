@@ -157,7 +157,8 @@ fn main() {
     if let Some(fresh) = first_run {
         let root = data_dir.to_owned();
         let store_path = path.clone();
-        let ai_root = data_dir.to_owned();
+        let ai_draft = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let ai_review = ai_draft.clone();
         let fresh = std::rc::Rc::new(std::cell::RefCell::new(fresh));
         let seed_fresh = fresh.clone();
         use datazen_rune_host::onboarding_sample::{ImportPreview, ManualSqlite};
@@ -188,21 +189,23 @@ fn main() {
             // The S2 AI save: the same encrypted store Settings → AI edits
             // (the wizard marks the saved profile the default).
             move |profile| {
-                datazen_rune_host::onboarding_sample::save_first_run_ai_profile(&ai_root, profile)
+                ai_review.replace(Some(profile));
+                Ok(())
             },
             // T306's pre-check: the kernel's known-config detection, with the
             // detected path (the import step's data-path default).
             |source| datazen_rune_host::onboarding_sample::detect_import_source_path(source),
-            move |version, choice| {
+            move |version, choice, ai_configured| {
+                let ai = if ai_configured { Some(ai_draft.borrow().as_ref().ok_or(())?.clone()) } else { None };
                 let mut fresh = fresh.borrow_mut();
                 if !matches!(&choice, Choice::Skip) {
                     let (parent, root) = fresh.prepare_connection_parent().map_err(|_| ())?;
                     let committed = match choice {
-                        Choice::Sample(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::PreparedSample>().ok_or(())?.commit(parent, root, version),
-                        Choice::Manual(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::ManualSqlite>().ok_or(())?.publish(parent, root, version),
+                        Choice::Sample(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::PreparedSample>().ok_or(())?.commit_with_ai(parent, root, version, ai),
+                        Choice::Manual(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::ManualSqlite>().ok_or(())?.publish_with_ai(parent, root, version, ai),
                         Choice::Import(proof) => {
                             let (preview, verified) = proof.downcast_ref::<(ImportPreview, ManualSqlite)>().ok_or(())?;
-                            preview.publish(verified, parent, root, version)
+                            preview.publish_with_ai(verified, parent, root, version, ai)
                         }
                         Choice::Skip => unreachable!(),
                     }.map_err(|_| ())?;
@@ -210,6 +213,9 @@ fn main() {
                         eprintln!("The onboarding profile was published, but syncing its parent directory failed.");
                     }
                     Ok(Some(committed.connection_id))
+                } else if let Some(ai) = ai {
+                    let (parent, root) = fresh.prepare_connection_parent().map_err(|_| ())?;
+                    datazen_rune_host::onboarding_sample::finish_with_ai(parent, root, version, ai).map(|()| None).map_err(|_| ())
                 } else {
                     fresh.finish(version).map(|()| None).map_err(|_| ())
                 }
