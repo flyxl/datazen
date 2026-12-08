@@ -178,7 +178,7 @@ pub(super) fn leave(s: &mut Journey) {
 /// The S1 import seat: the ported step over the step VM and the machine's
 /// snapshot (with the persistent edit buffers), the wizard's import result
 /// for the success banner and T306's detected apps for the checkmarks.
-pub(super) fn step(s: &Journey) -> rune::El {
+pub(super) fn step(s: &Journey, dark: bool) -> rune::El {
     let mut imp = s.import.machine.to_vm(true);
     // The persistent buffers keep the caret; the machine's strings are the
     // value (React's controlled inputs).
@@ -195,7 +195,7 @@ pub(super) fn step(s: &Journey) -> rune::El {
     if let Some(result) = &s.state.import_result {
         built = built.import_result(result.clone());
     }
-    built.build(false)
+    built.build(dark)
 }
 
 /// The picker's `setSource` machine half: rebuild the machinery for the new

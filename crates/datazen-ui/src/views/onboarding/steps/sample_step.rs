@@ -126,12 +126,12 @@ pub const SAMPLE_CONNECTION_GROUP: &str = "Sample";
 
 /// React `max-w-[640px]` (640px → 480pt): the step column's cap (the
 /// welcome step's own cap — both S1 panels are 640px columns).
-pub const STEP_MAX_W: f32 = 480.0;
+pub const STEP_MAX_W: f32 = 640.0;
 
 /// React `max-w-[56ch]` on the subtitle: 56 × the "0" advance (≈ 0.5em at
 /// 13.5px → 6.75px) ≈ 378px → 283.5pt. Approximate by construction — the
 /// `ch` unit has no Rune counterpart (the `ai_provider_step.rs` ruling).
-const SUBTITLE_MAX_W: f32 = 283.5;
+const SUBTITLE_MAX_W: f32 = 420.0;
 
 /// React `SampleStatus`: the seeding journey's three states.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -306,7 +306,7 @@ impl SampleStep {
                     .to_owned(),
                 )
                 .key("onboarding-sample-status-label")
-                .font(TextStyle::new(10.125, 600.0).tracking(-0.253125))
+                .font(TextStyle::new(13.5, 600.0).tracking(-0.3375).lh(20.25))
                 .color(k.c.text_base), // text-fg
             )
             // The description: mt-0.5 block text-[12.5px] leading-relaxed
@@ -314,7 +314,7 @@ impl SampleStep {
             .child(
                 text(t("onboarding.s1.sampleReadyDesc").to_owned())
                     .key("onboarding-sample-status-desc")
-                    .font(TextStyle::new(9.375, 400.0).lh(15.23))
+                    .font(TextStyle::new(12.5, 400.0).lh(20.3125))
                     .mt(1.5) // mt-0.5
                     .color(k.c.text_muted), // text-fg-secondary
             );
@@ -323,7 +323,7 @@ impl SampleStep {
             text_col = text_col.child(
                 text(self.vm.sample_path.clone())
                     .key("onboarding-sample-path") // React data-testid, verbatim
-                    .font(TextStyle::new(8.625, 400.0).mono()) // font-mono text-[11.5px]
+                    .font(TextStyle::new(11.5, 400.0).lh(17.25).mono()) // font-mono text-[11.5px]
                     .mt(3.0) // mt-1
                     .truncate() // truncate
                     .color(k.c.text_muted) // text-fg-muted
@@ -336,7 +336,7 @@ impl SampleStep {
         text_col = text_col.child(
             text(t("onboarding.s1.sampleConnection").replace("{name}", SAMPLE_CONNECTION_NAME))
                 .key("onboarding-sample-connection")
-                .font(TextStyle::new(8.625, 400.0).mono())
+                .font(TextStyle::new(11.5, 400.0).lh(17.25).mono())
                 .mt(3.0) // mt-1
                 .color(k.c.text_muted), // text-fg-muted
         );
@@ -360,8 +360,8 @@ impl SampleStep {
             .w_full()
             .gap(9.0) // gap-3
             .radius(k.radius.lg) // rounded-xl
-            .px(12.0) // p-4
-            .py(12.0)
+            .px(16.0) // p-4
+            .py(16.0)
             .border(
                 0.75,
                 if ready {
@@ -384,7 +384,7 @@ impl SampleStep {
                     .shrink() // shrink-0
                     .center() // items-center justify-center
                     .radius(6.0) // rounded-lg (8px → 6pt, the brand_sidebar ruling)
-                    .border(0.75, well_border)
+                    .border(1.0, well_border)
                     .fill(well_fill)
                     .child(glyph_el),
             )
@@ -401,8 +401,8 @@ impl SampleStep {
             .child(
                 text(t("onboarding.s1.sampleTitle").to_owned())
                     .key("onboarding-step-s1-sample-title")
-                    .font(TextStyle::new(18.75, 700.0).tracking(-0.46875).lh(23.4375))
-                    .mb(7.5) // mb-2.5
+                    .font(TextStyle::new(25.0, 700.0).tracking(-0.625).lh(31.25))
+                    .mb(10.0) // mb-2.5
                     .color(k.c.text_base),
             )
             // The subtitle: mb-7 max-w-[56ch] text-[13.5px] leading-[1.65]
@@ -410,9 +410,11 @@ impl SampleStep {
             .child(
                 text(t("onboarding.s1.sampleSubtitle").to_owned())
                     .key("onboarding-step-s1-sample-subtitle")
-                    .font(TextStyle::new(10.125, 400.0).lh(16.7))
+                    .font(TextStyle::new(13.5, 400.0).lh(22.275))
+                    .min_w(0.0)
                     .max_w(SUBTITLE_MAX_W)
-                    .mb(21.0) // mb-7
+                    .wrap()
+                    .mb(28.0) // mb-7
                     .color(k.c.text_muted),
             )
             .child(card)

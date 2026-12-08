@@ -74,6 +74,7 @@ type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 pub struct OnboardingWindow<S: 'static> {
     /// The host-delivered app version for the brand sidebar's footer.
     version: Option<String>,
+    viewport_width: Option<f32>,
     /// The T114 seam: the wizard — the children of React's `<main>`.
     wizard: Option<El>,
     /// React `handleComplete` (`invoke('onboarding_complete')`), retained
@@ -93,7 +94,7 @@ impl<S: 'static> OnboardingWindow<S> {
     /// sidebar's em-dash version placeholder.
     #[allow(dead_code)] // the wizard host wiring (T114) is the production consumer
     pub fn new() -> Self {
-        Self { version: None, wizard: None, on_complete: None }
+        Self { version: None, viewport_width: None, wizard: None, on_complete: None }
     }
 
     /// The sidebar's app version (React: the platform port's
@@ -128,13 +129,20 @@ impl<S: 'static> OnboardingWindow<S> {
         self.on_complete.clone()
     }
 
-    /// Paint the window. `dark` drives the kit tokens (the sidebar's
-    /// gradient anchor stays fixed-dark, as in React).
+    pub(crate) fn viewport_width(mut self, width: f32) -> Self {
+        self.viewport_width = Some(width);
+        self
+    }
+
+    /// Paint the window with the host's current system appearance.
     #[allow(dead_code)] // the wizard host wiring (T114) is the production consumer
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
 
         let mut sidebar = BrandSidebar::new();
+        if let Some(width) = self.viewport_width {
+            sidebar = sidebar.width(super::onboarding_layout::aside_width_for(width));
+        }
         if let Some(version) = &self.version {
             sidebar = sidebar.version(version.clone());
         }
@@ -158,7 +166,7 @@ impl<S: 'static> OnboardingWindow<S> {
             .key("onboarding-wizard")
             .w_full()
             .h_full() // h-screen: the window root fills the OS window
-            .fill(k.c.bg_base) // bg-surface
+            .fill(k.c.surface_base) // bg-surface
             .child(sidebar.build(dark))
             .child(main)
     }

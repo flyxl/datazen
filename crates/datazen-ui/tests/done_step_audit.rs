@@ -37,7 +37,7 @@ const H: f32 = 720.0;
 
 /// The wizard's content column: the 264pt brand sidebar plus the 36pt
 /// content padding on each side (the T021/T072 chrome).
-const CONTENT_CENTER_X: f32 = 264.0 + 36.0 + (W - 264.0 - 72.0) / 2.0;
+const CONTENT_CENTER_X: f32 = 352.0 + 48.0 + 412.0 / 2.0;
 
 #[derive(Clone)]
 struct Scene {
@@ -223,11 +223,11 @@ fn the_done_column_centers_its_children() {
                 el.rect[0] + el.rect[2] / 2.0
             );
         }
-        // The card caps at 480px (360pt).
+        // The card fits its standard-width column.
         let card = maybe(&rt, "onboarding-step-s3-summary").expect("the summary card");
         assert!(
-            (card.rect[2] - 360.0).abs() < 0.5,
-            "dark={dark}: the card caps at 480px = 360pt, not {}",
+            (card.rect[2] - 412.0).abs() < 0.5,
+            "dark={dark}: the card fits the 412px panel, not {}",
             card.rect[2]
         );
     }
@@ -244,7 +244,7 @@ fn the_check_well_and_the_header_pack() {
         let k = kit(dark);
         let well = maybe(&rt, "onboarding-step-s3-check").expect("the check well");
         assert!(
-            (well.rect[2] - 48.0).abs() < 0.5 && (well.rect[3] - 48.0).abs() < 0.5,
+            (well.rect[2] - 64.0).abs() < 0.5 && (well.rect[3] - 64.0).abs() < 0.5,
             "dark={dark}: the well is h-16 w-16 (48pt), got {}×{}",
             well.rect[2],
             well.rect[3]
@@ -265,7 +265,7 @@ fn the_check_well_and_the_header_pack() {
         );
         let glyph = icon_under(&rt, "onboarding-step-s3-check").expect("the check glyph");
         assert!(
-            (glyph.rect[2] - 21.0).abs() < 0.5 && (glyph.rect[3] - 21.0).abs() < 0.5,
+            (glyph.rect[2] - 28.0).abs() < 0.5 && (glyph.rect[3] - 28.0).abs() < 0.5,
             "dark={dark}: the glyph is h-7 w-7 (21pt), got {}×{}",
             glyph.rect[2],
             glyph.rect[3]
@@ -282,11 +282,11 @@ fn the_check_well_and_the_header_pack() {
         assert_eq!(title.text_color, Some(k.c.text_base), "dark={dark}: text-fg");
         assert_eq!(subtitle.text_color, Some(k.c.text_muted), "dark={dark}: text-fg-secondary");
         assert!(
-            (title.rect[1] - (well.rect[1] + well.rect[3]) - 18.0).abs() < 0.5,
+            (title.rect[1] - (well.rect[1] + well.rect[3]) - 24.0).abs() < 0.5,
             "dark={dark}: the heading starts gap-6 (18pt) below the well"
         );
         assert!(
-            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 7.5).abs() < 0.5,
+            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 10.0).abs() < 0.5,
             "dark={dark}: the subtitle starts mb-2.5 (7.5pt) below the heading"
         );
     }
@@ -413,7 +413,7 @@ fn the_summary_rows_carry_the_react_values() {
             );
             let label = maybe(&rt, "onboarding-summary-connection-label").expect("the label cell");
             assert!(
-                (label.rect[2] - 84.0).abs() < 0.5,
+                (label.rect[2] - 112.0).abs() < 0.5,
                 "dark={dark}: the label cell is w-[112px] (84pt), got {}",
                 label.rect[2]
             );

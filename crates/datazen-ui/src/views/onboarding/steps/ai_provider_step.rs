@@ -79,12 +79,12 @@ use crate::views::settings::ai::model_profile_form::{
 use super::step_tag::step_tag;
 
 /// React `max-w-[680px]` (680px → 510pt): the step column's cap.
-pub const STEP_MAX_W: f32 = 510.0;
+pub const STEP_MAX_W: f32 = 680.0;
 
 /// React `max-w-[56ch]` on the subtitle: 56 × the "0" advance (≈ 0.5em at
 /// 13.5px → 6.75px) ≈ 378px → 283.5pt. Approximate by construction — the
 /// `ch` unit has no Rune counterpart (see the deltas above).
-const SUBTITLE_MAX_W: f32 = 283.5;
+const SUBTITLE_MAX_W: f32 = 420.0;
 
 /// The journey's second step: the shared model-profile form (inline
 /// variant) inside the step's own first-run framing. Built per frame over
@@ -123,8 +123,8 @@ impl<S: 'static> AiProviderStep<S> {
             .child(
                 text(t("onboarding.s2.title").to_owned())
                     .key("onboarding-step-s2-ai-title")
-                    .font(TextStyle::new(18.75, 700.0).tracking(-0.46875).lh(23.4375))
-                    .mb(7.5)
+                    .font(TextStyle::new(25.0, 700.0).tracking(-0.625).lh(31.25))
+                    .mb(10.0)
                     .color(k.c.text_base),
             )
             // The subtitle: mb-6 max-w-[56ch] text-[13.5px] leading-[1.65]
@@ -132,9 +132,11 @@ impl<S: 'static> AiProviderStep<S> {
             .child(
                 text(t("onboarding.s2.subtitle").to_owned())
                     .key("onboarding-step-s2-ai-subtitle")
-                    .font(TextStyle::new(10.125, 400.0).lh(16.7))
+                    .font(TextStyle::new(13.5, 400.0).lh(22.275))
+                    .min_w(0.0)
                     .max_w(SUBTITLE_MAX_W)
-                    .mb(18.0)
+                    .wrap()
+                    .mb(24.0)
                     .color(k.c.text_muted),
             )
             // The form card: rounded-xl border border-edge bg-surface p-5,
@@ -145,10 +147,10 @@ impl<S: 'static> AiProviderStep<S> {
                     .key("onboarding-step-s2-ai-card")
                     .w_full()
                     .radius(k.radius.lg)
-                    .border(0.75, k.c.border_base)
+                    .border(1.0, k.c.border_base)
                     .fill(k.c.surface_base)
-                    .px(15.0)
-                    .py(15.0)
+                    .px(20.0)
+                    .py(20.0)
                     .child(form),
             )
             // The security note: mt-5 flex items-start gap-2.5
@@ -158,29 +160,30 @@ impl<S: 'static> AiProviderStep<S> {
                 row()
                     .key("onboarding-step-s2-ai-security-note")
                     .w_full()
-                    .mt(15.0)
-                    .gap(7.5)
+                    .mt(20.0)
+                    .gap(10.0)
                     .radius(7.5)
-                    .border(0.75, k.c.bg_accent.alpha(0.16))
+                    .border(1.0, k.c.bg_accent.alpha(0.16))
                     .fill(k.c.bg_accent.alpha(0.05))
-                    .px(10.5)
-                    .py(10.5)
+                    .px(14.0)
+                    .py(14.0)
                     .child(
                         // <Info className="mt-0.5 h-[15px] w-[15px]
                         // shrink-0 text-accent" /> — items-start keeps the
                         // glyph on the note's first line; `shrink-0` is a
                         // FIXED box (the flex `shrink()` here once let the
                         // text squeeze it to 0 width).
-                        icon(&ICON_INFO, 11.25)
+                        icon(&ICON_INFO, 15.0)
                             .key("onboarding-step-s2-ai-security-note-icon")
-                            .w(11.25)
+                            .w(15.0)
                             .mt(1.5)
                             .color(k.c.text_accent),
                     )
                     .child(
                         text(t("onboarding.s2.securityNote").to_owned())
                             .key("onboarding-step-s2-ai-security-note-text")
-                            .font(TextStyle::new(9.375, 400.0).lh(15.0))
+                            .grow(1.0).min_w(0.0).wrap()
+                            .font(TextStyle::new(12.5, 400.0).lh(20.0))
                             .color(k.c.text_muted),
                     ),
             )
@@ -188,8 +191,8 @@ impl<S: 'static> AiProviderStep<S> {
             .child(
                 text(t("onboarding.s2.optionalHint").to_owned())
                     .key("onboarding-step-s2-ai-optional-hint")
-                    .font(TextStyle::new(9.375, 400.0))
-                    .mt(9.0)
+                    .font(TextStyle::new(12.5, 400.0))
+                    .mt(12.0).wrap()
                     .color(k.c.text_muted),
             )
     }

@@ -253,19 +253,19 @@ fn the_header_reads_the_s1_import_pack() {
             "dark={dark}: text-fg-secondary"
         );
         assert!(
-            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 7.5).abs() < 0.5,
+            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 10.0).abs() < 0.5,
             "dark={dark}: the subtitle starts mb-2.5 (7.5pt) below the heading"
         );
         assert!(
-            (picker.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 15.0).abs() < 0.5,
+            (picker.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 20.0).abs() < 0.5,
             "dark={dark}: the picker starts mb-5 (15pt) below the subtitle"
         );
         assert!(
-            (card.rect[1] - (picker.rect[1] + picker.rect[3]) - 12.0).abs() < 0.5,
+            (card.rect[1] - (picker.rect[1] + picker.rect[3]) - 16.0).abs() < 0.5,
             "dark={dark}: the card starts mb-4 (12pt) below the picker"
         );
         assert!(
-            subtitle.rect[2] < card.rect[2] - 100.0,
+            subtitle.rect[2] <= 420.5 && subtitle.rect[2] < card.rect[2],
             "dark={dark}: the 56ch cap binds well below the card (subtitle {} vs card {})",
             subtitle.rect[2],
             card.rect[2]

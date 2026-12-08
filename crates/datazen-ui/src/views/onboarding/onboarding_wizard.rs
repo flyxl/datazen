@@ -487,6 +487,14 @@ impl<S: 'static> OnboardingWizard<S> {
     /// itself; the step and footer slots carry their own theming when their
     /// tasks land.
     pub fn build(self) -> El {
+        self.build_in(None)
+    }
+
+    pub(crate) fn build_for_height(self, height: f32) -> El {
+        self.build_in(Some(height))
+    }
+
+    fn build_in(self, height: Option<f32>) -> El {
         let OnboardingWizard {
             step,
             entry,
@@ -501,7 +509,7 @@ impl<S: 'static> OnboardingWizard<S> {
         } = self;
 
         // React's step branches: exactly one step renders per (step, entry).
-        let step_seat = match (step, entry) {
+        let mut step_seat = match (step, entry) {
             (Step::S0, _) => seat("onboarding-wizard-step-s0", welcome),
             (Step::S1, Entry::Manual) => seat("onboarding-wizard-step-s1-manual", manual),
             (Step::S1, Entry::Import) => seat("onboarding-wizard-step-s1-import", import),
@@ -510,15 +518,30 @@ impl<S: 'static> OnboardingWizard<S> {
             (Step::S3, _) => seat("onboarding-wizard-step-s3", done),
         };
 
+        // An overflow viewport measures its content with unconstrained height.
+        // Give the two nested scroll-panel steps the usable height explicitly so
+        // their flex bodies do not collapse to padding plus a footer.
+        if step == Step::S1 && matches!(entry, Entry::Manual | Entry::Import) {
+            if let Some(height) = height {
+                step_seat = step_seat.h((height - WIZARD_FOOTER_HEIGHT - 72.0).max(300.0));
+            }
+        }
+
+        // The taller AI form uses the outer scroll viewport. Reserve the
+        // narrow scrollbar gutter without constricting the other steps.
+        if step == Step::S2 && height.is_some_and(|h| h < 860.0) {
+            step_seat = step_seat.pr(9.0);
+        }
+
         // React's content area: `flex flex-1 overflow-y-auto
-        // p-[40px_48px_32px]` — 40/48/32px → 30/36/24pt.
+        // p-[40px_48px_32px]`.
         let content = col()
             .key("onboarding-wizard-content")
             .grow(1.0) // flex-1
             .min_h(0.0) // the area yields before it scrolls
-            .pt(30.0)
-            .px(36.0)
-            .pb(24.0)
+            .pt(40.0)
+            .px(48.0)
+            .pb(32.0)
             .scroll(ScrollSpec { stick_bottom: false }) // overflow-y-auto
             .child(step_seat);
 

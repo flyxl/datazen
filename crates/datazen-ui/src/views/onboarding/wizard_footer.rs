@@ -222,7 +222,7 @@ impl<S: 'static> WizardFooter<S> {
         // and marks it `aria-hidden` exactly when React does.
         let mut indicator = row()
             .key("onboarding-step-indicator") // React data-testid, verbatim
-            .gap(6.0) // gap-2
+            .gap(8.0) // gap-2
             .center_y(); // items-center
         for i in [1u8, 2u8] {
             indicator = indicator.child(step_dot(&k, dark, i, step_index));
@@ -236,8 +236,8 @@ impl<S: 'static> WizardFooter<S> {
             text(t(step_label_key(step)).to_owned())
                 .key("onboarding-step-label") // React data-testid, verbatim
                 .font(chrome_text())
-                .ml(3.0) // ml-1
-                .color(k.c.text_muted),
+                .ml(4.0) // ml-1
+                .color(k.c.text_faint),
         );
 
         // React `ml-auto` on the actions row: the free space between the
@@ -245,7 +245,7 @@ impl<S: 'static> WizardFooter<S> {
         // precedent — a growing spacer).
         let spacer = rune::el().key("onboarding-footer-spacer").grow(1.0);
 
-        let mut actions = row().key("onboarding-footer-actions").gap(7.5).center_y(); // gap-2.5
+        let mut actions = row().key("onboarding-footer-actions").gap(10.0).center_y(); // gap-2.5
 
         // Skip — every step except S3 (React's own guard; the wizard shell
         // additionally never mounts the footer at S3).
@@ -265,24 +265,24 @@ impl<S: 'static> WizardFooter<S> {
         // Continue — step 1 of a non-manual entry, gated by completeness.
         if show_continue {
             let mut continue_ = Button::new(t("onboarding.common.continue").to_owned())
-                .variant(ButtonVariant::Contrast) // React primary (T018)
+                .variant(ButtonVariant::Submit) // React primary (T018)
                 .control_size(ControlSize::ExtraLarge) // React md (h-9)
                 .disabled(!can_continue);
             if let Some(on_continue) = on_continue {
                 continue_ = continue_.on_press(move |s: &mut S| on_continue(s));
             }
-            actions = actions.child(continue_.build(&k).key("onboarding-continue"));
+            actions = actions.child(continue_.build(&super::onboarding_layout::primary_kit(k)).key("onboarding-continue"));
         }
         // Finish — S2, gated by the AI draft's saving state.
         if show_finish {
             let mut finish = Button::new(t("onboarding.common.finish").to_owned())
-                .variant(ButtonVariant::Contrast) // React primary (T018)
+                .variant(ButtonVariant::Submit) // React primary (T018)
                 .control_size(ControlSize::ExtraLarge) // React md (h-9)
                 .disabled(busy);
             if let Some(on_finish) = on_finish {
                 finish = finish.on_press(move |s: &mut S| on_finish(s));
             }
-            actions = actions.child(finish.build(&k).key("onboarding-finish"));
+            actions = actions.child(finish.build(&super::onboarding_layout::primary_kit(k)).key("onboarding-finish"));
         }
 
         // React <footer>: `flex shrink-0 items-center gap-4 border-t
@@ -295,7 +295,7 @@ impl<S: 'static> WizardFooter<S> {
             .center_y() // items-center
             .gap(16.0) // gap-4
             .px(WIZARD_FOOTER_PX) // WIZARD_FOOTER_PX_CLASS (px-[48px])
-            .border_sides([0.75, 0.0, 0.0, 0.0], k.c.border_base) // border-t border-edge
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) // border-t border-edge
             .fill(k.c.surface_base) // bg-surface
             .child(indicator)
             .child(spacer)
@@ -309,17 +309,17 @@ impl<S: 'static> WizardFooter<S> {
 /// (`w-[7px] bg-edge`) — every dot `h-[7px]` and `rounded-full`.
 fn step_dot(k: &Kit, dark: bool, i: u8, step_index: u8) -> El {
     let (width, fill) = if step_index == i {
-        (15.0, k.c.bg_accent) // w-5 bg-accent
+        (20.0, k.c.bg_accent) // w-5 bg-accent
     } else if step_index > i {
-        (5.25, k.c.bg_accent.alpha(0.40)) // w-[7px] bg-accent/40
+        (7.0, k.c.bg_accent.alpha(0.40)) // w-[7px] bg-accent/40
     } else {
         // React's `bg-edge` is the OPAQUE theme token, not the kit's
         // translucent border ink.
-        (5.25, crate::ui::palette::edge_solid(dark)) // w-[7px] bg-edge
+        (7.0, crate::ui::palette::edge_solid(dark)) // w-[7px] bg-edge
     };
     rune::el()
         .key(format!("onboarding-footer-dot-{i}"))
-        .size(width, 5.25) // w-* h-[7px]
+        .size(width, 7.0) // w-* h-[7px]
         .radius(999.0) // rounded-full
         .fill(fill)
 }
@@ -330,17 +330,17 @@ fn step_dot(k: &Kit, dark: bool, i: u8, step_index: u8) -> El {
 fn skip_button<S: 'static>(k: &Kit, on_skip: Option<ActionFn<S>>) -> El {
     let mut skip = row()
         .key("onboarding-skip") // React data-testid, verbatim
-        .gap(4.5) // gap-1.5
+        .gap(6.0) // gap-1.5
         .center_y() // items-center
-        .px(4.5) // px-1.5
-        .py(7.5) // py-2.5
+        .px(6.0) // px-1.5
+        .py(10.0) // py-2.5
         .shrink() // the row never yields to the spacer
         // <X className="h-3 w-3" /> in the button's muted ink.
-        .child(icon(&ICON_X, 9.0).key("onboarding-footer-skip-icon").color(k.c.text_muted))
+        .child(icon(&ICON_X, 12.0).key("onboarding-footer-skip-icon").color(k.c.text_faint))
         .child(
             text(t("onboarding.common.skip").to_owned())
-                .font(TextStyle::new(9.0, 400.0)) // text-[12px]
-                .color(k.c.text_muted), // text-fg-muted
+                .font(TextStyle::new(12.0, 400.0).lh(18.0)) // text-[12px]
+                .color(k.c.text_faint), // text-fg-muted
         )
         // React: `<button type="button">` — a raw button.
         .role("button")

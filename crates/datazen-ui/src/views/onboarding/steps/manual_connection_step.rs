@@ -149,12 +149,12 @@ use crate::ui::kit::kit;
 use super::step_tag::step_tag;
 
 /// React `max-w-[56ch]` on the subtitle: 56 × the "0" advance (≈ 0.5em at
-/// 13.5px → 6.75px) ≈ 378px → 283.5pt. Approximate by construction — the
+/// 13.5px) approximated in logical pixels. The
 /// `ch` unit has no Rune counterpart (the `ai_provider_step.rs` ruling).
-const SUBTITLE_MAX_W: f32 = 283.5;
+const SUBTITLE_MAX_W: f32 = 420.0;
 
 /// React `w-[220px]` (220px → 165pt): the driver sidebar's fixed width.
-const SIDEBAR_W: f32 = 165.0;
+const SIDEBAR_W: f32 = 220.0;
 
 /// The step's action slots (`Rc<dyn Fn(&mut S)>`, the crate convention).
 type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
@@ -395,6 +395,7 @@ pub struct ManualConnectionStep<S: 'static> {
     /// The form machine's snapshot (the `useConnectionForm` return value,
     /// T103's `FormBodyVm`).
     form: FormBodyVm,
+    available_width: Option<f32>,
     /// The step-local VM accessor in `S` (the search field's edits).
     on_step: Option<StepVmFn<S>>,
     /// The form machine's VM accessor, forwarded to the T103 body.
@@ -419,6 +420,7 @@ impl<S: 'static> ManualConnectionStep<S> {
         ManualConnectionStep {
             step,
             form,
+            available_width: None,
             on_step: None,
             on_form_vm: None,
             on_action: None,
@@ -426,6 +428,11 @@ impl<S: 'static> ManualConnectionStep<S> {
             on_test: None,
             on_save: None,
         }
+    }
+
+    pub(crate) fn available_width(mut self, width: f32) -> Self {
+        self.available_width = Some(width);
+        self
     }
 
     /// The step-local VM accessor (`driverQuery`'s edits land in `S`).
@@ -483,6 +490,7 @@ impl<S: 'static> ManualConnectionStep<S> {
         let ManualConnectionStep {
             step,
             mut form,
+            available_width,
             on_step,
             on_form_vm,
             on_action,
@@ -560,12 +568,16 @@ impl<S: 'static> ManualConnectionStep<S> {
 
         // The left driver sidebar: `flex w-[220px] shrink-0 flex-col
         // border-r border-edge bg-surface`.
+        let sidebar_width = available_width
+            .map(|w| (w * 0.43).clamp(110.0, SIDEBAR_W))
+            .unwrap_or(SIDEBAR_W);
+        let form_width = available_width.map(|w| w - sidebar_width);
         let sidebar = col()
             .key("onboarding-step-s1-manual-sidebar")
-            .w(SIDEBAR_W) // w-[220px]
+            .w(sidebar_width) // w-[220px] at the standard width
             .shrink() // shrink-0
             .min_h(0.0)
-            .border_sides([0.0, 0.0, 0.75, 0.0], k.c.border_base) // border-r border-edge
+            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base) // border-r border-edge
             .fill(k.c.surface_base) // bg-surface
             // The search box: `shrink-0 p-3` around the h-8 mono Input.
             .child(
@@ -589,14 +601,12 @@ impl<S: 'static> ManualConnectionStep<S> {
                     .key("onboarding-step-s1-manual-form")
                     .grow(1.0) // flex-1
                     .min_h(0.0) // min-h-0
-                    .px(18.0) // p-6
-                    .py(18.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    }) // overflow-y-auto
+                    .px(24.0) // p-6
+                    .py(24.0)
+                    .scroll(ScrollSpec { stick_bottom: false }) // overflow-y-auto
                     .child(body),
             )
-            .child(footer(&k, &step, on_test, on_save));
+            .child(footer(k, &step, on_test, on_save, form_width));
 
         col()
             .key("onboarding-step-s1-manual") // React data-testid, verbatim
@@ -610,8 +620,8 @@ impl<S: 'static> ManualConnectionStep<S> {
             .child(
                 text(t("onboarding.s1.title").to_owned())
                     .key("onboarding-step-s1-manual-title")
-                    .font(TextStyle::new(18.75, 700.0).tracking(-0.46875).lh(23.4375))
-                    .mb(7.5) // mb-2.5
+                    .font(TextStyle::new(25.0, 700.0).tracking(-0.625).lh(31.25))
+                    .mb(10.0) // mb-2.5
                     .color(k.c.text_base),
             )
             // The subtitle: mb-5 max-w-[56ch] text-[13.5px] leading-[1.65]
@@ -628,7 +638,7 @@ impl<S: 'static> ManualConnectionStep<S> {
                     .min_h(0.0) // min-h-0
                     .radius(k.radius.lg) // rounded-xl
                     .clip_rounded(k.radius.lg) // overflow-hidden
-                    .border(0.75, k.c.border_base) // border border-edge
+                    .border(1.0, k.c.border_base) // border border-edge
                     .child(sidebar)
                     .child(main),
             )
@@ -641,18 +651,15 @@ impl<S: 'static> ManualConnectionStep<S> {
 /// field is disabled — the honest inert control (the T103 rule).
 fn search_field<S: 'static>(step: &ManualStepVm, edit: Option<&QueryEditFn<S>>, dark: bool) -> El {
     let k = kit(dark);
-    let mut field = TextField::new(
-        "onboarding-step-s1-manual-driver-search-input",
-        &step.driver_query,
-    )
-    .height(24.0) // h-8
-    .w_full()
-    .pad_x(9.0) // the Input base's px-3
-    .radius(6.75) // rounded-[9px]
-    .fill(k.c.surface_base)
-    .border(0.75, k.c.border_base)
-    .text_style(TextStyle::new(9.0, 400.0).mono()) // text-xs font-mono
-    .placeholder(t("newConn.searchDrivers"));
+    let mut field = TextField::new("onboarding-step-s1-manual-driver-search-input", &step.driver_query)
+        .height(32.0) // h-8
+        .w_full()
+        .pad_x(9.0) // the Input base's px-3
+        .radius(6.75) // rounded-[9px]
+        .fill(k.c.surface_base)
+        .border(1.0, k.c.border_base)
+        .text_style(TextStyle::new(9.0, 400.0).mono()) // text-xs font-mono
+        .placeholder(t("newConn.searchDrivers"));
     match edit {
         Some(edit) => {
             let edit = edit.clone();
@@ -731,6 +738,7 @@ fn footer<S: 'static>(
     step: &ManualStepVm,
     on_test: Option<ActionFn<S>>,
     on_save: Option<ActionFn<S>>,
+    form_width: Option<f32>,
 ) -> El {
     // The Test button: secondary (Outline), disabled while testing, its
     // label swapping to the testing pack entry.
@@ -764,32 +772,46 @@ fn footer<S: 'static>(
     // The Save button: primary (Contrast), the journey's only way forward
     // — locked until a test has passed (`disabled={!tested}`).
     let mut save = Button::new(t("common.save").to_owned())
-        .variant(ButtonVariant::Contrast) // React primary (T018)
+        .variant(ButtonVariant::Submit) // React primary (T018)
         .control_size(ControlSize::ExtraLarge) // React md (h-9)
         .disabled(!step.tested);
     if let Some(on_save) = on_save {
         save = save.on_press(move |s: &mut S| on_save(s));
     }
 
-    row()
+    let compact = form_width.is_some_and(|w| w < 360.0);
+    let padding = if form_width.is_some_and(|w| w < 270.0) { 10.0 } else { 32.0 };
+    let test_width = form_width
+        .map(|w| (w - 2.0 * padding - 82.0).clamp(96.0, 136.0))
+        .unwrap_or(136.0);
+    let result = text(result_text)
+        .key("onboarding-step-s1-manual-test-result")
+        .font(TextStyle::new(12.0, 400.0).lh(18.0).mono())
+        .min_w(0.0)
+        .wrap()
+        .color(result_color);
+    let test = test.build(k).key("onboard-test-connection").w(test_width);
+    let save = save
+        .build(&crate::views::onboarding::onboarding_layout::primary_kit(k))
+        .key("onboard-s1-save");
+    let actions = row().w_full().gap(12.0).center_y().child(test);
+    let footer = col()
         .key("onboarding-step-s1-manual-footer")
         .w_full()
-        .shrink() // shrink-0
-        .center_y() // items-center
-        .gap(9.0) // gap-3
-        .px(24.0) // px-8
-        .py(10.5) // py-3.5
-        .border_sides([0.75, 0.0, 0.0, 0.0], k.c.border_base) // border-t border-edge
-        .fill(k.c.surface_base) // bg-surface
-        .child(test.build(k).key("onboard-test-connection")) // React data-testid, verbatim
-        .child(
-            text(result_text)
-                .key("onboarding-step-s1-manual-test-result")
-                .font(TextStyle::new(9.0, 400.0).mono()) // text-xs font-mono
-                .grow(1.0) // flex-1
-                .color(result_color),
-        )
-        .child(save.build(k).key("onboard-s1-save")) // React data-testid, verbatim
+        .shrink()
+        .gap(4.0)
+        .px(padding)
+        .py(14.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
+        .fill(k.c.surface_base);
+    if compact {
+        // Give the connection status its own line when there is no room
+        // beside the controls; neither button may overflow the frame.
+        let footer = footer.child(actions.child(rune::el().grow(1.0).min_w(0.0)).child(save));
+        if step.test_result.is_some() { footer.child(result) } else { footer }
+    } else {
+        footer.child(actions.child(result.grow(1.0)).child(save))
+    }
 }
 
 /// The subtitle: the translated string with its one `<b>` segment bolded
@@ -802,8 +824,10 @@ fn subtitle(k: &Kit) -> El {
     };
     rich(plain, spans)
         .key("onboarding-step-s1-manual-subtitle")
-        .font(TextStyle::new(10.125, 400.0).lh(16.7)) // text-[13.5px] leading-[1.65]
+        .font(TextStyle::new(13.5, 400.0).lh(22.275)) // text-[13.5px] leading-[1.65]
+        .min_w(0.0)
         .max_w(SUBTITLE_MAX_W) // max-w-[56ch]
-        .mb(15.0) // mb-5
+        .wrap()
+        .mb(20.0) // mb-5
         .color(k.c.text_muted) // text-fg-secondary
 }

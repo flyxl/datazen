@@ -182,12 +182,16 @@ fn open(s: &mut Journey) {
     }
 }
 
-fn view(s: &Journey, _: &mut Cx<Journey>) -> El {
-    crate::i18n::with_language(s.locale.unwrap_or(BuiltinLanguage::English), || content(s))
+fn view(s: &Journey, cx: &mut Cx<Journey>) -> El {
+    let dark = cx.system_dark();
+    let (width, height) = cx.window_size();
+    cx.foreground(crate::ui::kit::kit(dark).c.text_base);
+    crate::i18n::with_language(s.locale.unwrap_or(BuiltinLanguage::English), || {
+        content(s, dark, width, height)
+    })
 }
 
-fn content(s: &Journey) -> El {
-    let dark = false;
+fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
     // The S2 form's high-risk egress confirmation and the S1 form's open
     // listboxes push into this layer; the root mounts it after the window
     // (the main window's dialog-layer convention — `main_page.rs`'s
@@ -254,14 +258,20 @@ fn content(s: &Journey) -> El {
         })
         .welcome(welcome)
         .sample(sample)
-        .manual(manual::step(s, &mut layer))
-        .import(import::step(s))
+        .manual(manual::step(
+            s,
+            dark,
+            width - crate::views::onboarding::onboarding_layout::aside_width_for(width) - 96.0,
+            &mut layer,
+        ))
+        .import(import::step(s, dark))
         .ai(ai)
         .done(done)
         .footer(footer)
-        .build();
+        .build_for_height(height);
     let window = OnboardingWindow::<Journey>::new()
         .version(env!("CARGO_PKG_VERSION"))
+        .viewport_width(width)
         .wizard(wizard)
         .build(dark);
     col()

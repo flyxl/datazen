@@ -285,6 +285,7 @@ fn the_step_renders_only_on_s2() {
 fn the_step_column_caps_at_680px() {
     for dark in [true, false] {
         let mut rt = rt(Scene { dark, ..base() });
+        rt.set_viewport((1200.0, H), 1.0);
         settle(&mut rt);
         let root = maybe(&rt, "onboarding-step-s2-ai").expect("the step root");
         assert!(
@@ -376,7 +377,7 @@ fn the_step_tag_is_the_accent_pill() {
         // away (StepTag's class, not the heading's).
         let title = maybe(&rt, "onboarding-step-s2-ai-title").expect("the heading");
         assert!(
-            (title.rect[1] - (tag.rect[1] + tag.rect[3]) - 12.0).abs() < 0.5,
+            (title.rect[1] - (tag.rect[1] + tag.rect[3]) - 16.0).abs() < 0.5,
             "dark={dark}: the heading starts mb-4 (12pt) below the tag row"
         );
         // The heading is the ink of `text-fg`.
@@ -384,7 +385,7 @@ fn the_step_tag_is_the_accent_pill() {
         // The heading's own mb-2.5 (10px = 7.5pt) gap above the subtitle.
         let subtitle = maybe(&rt, "onboarding-step-s2-ai-subtitle").expect("the subtitle");
         assert!(
-            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 7.5).abs() < 0.5,
+            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 10.0).abs() < 0.5,
             "dark={dark}: the subtitle starts mb-2.5 (7.5pt) below the heading"
         );
     }
@@ -399,13 +400,13 @@ fn the_subtitle_caps_at_56ch_above_the_card() {
     let subtitle = maybe(&rt, "onboarding-step-s2-ai-subtitle").expect("the subtitle");
     let card = maybe(&rt, "onboarding-step-s2-ai-card").expect("the form card");
     assert!(
-        subtitle.rect[2] < card.rect[2] - 100.0,
+        subtitle.rect[2] <= 420.5 && subtitle.rect[2] < card.rect[2],
         "the 56ch cap binds well below the 680px column (subtitle {} vs card {})",
         subtitle.rect[2],
         card.rect[2]
     );
     assert!(
-        (card.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 18.0).abs() < 0.5,
+        (card.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 24.0).abs() < 0.5,
         "the card starts mb-6 (18pt) below the subtitle"
     );
     assert_eq!(subtitle.text_color, Some(kit(true).c.text_muted), "text-fg-secondary");
@@ -445,9 +446,9 @@ fn the_shared_form_mounts_inline_inside_the_card() {
     assert!(!has(&rt, "ai-profile-save"), "the journey owns the save");
     assert!(!has(&rt, "ai-profile-cancel"), "no cancel on a first-run step");
     // React `p-5`: the form starts 15pt inside the card on every side.
-    assert!((form.rect[0] - card.rect[0] - 15.0).abs() < 0.5, "the card's left padding");
-    assert!((form.rect[1] - card.rect[1] - 15.0).abs() < 0.5, "the card's top padding");
-    assert!((form.rect[2] - (card.rect[2] - 30.0)).abs() < 0.5, "the card's right padding");
+    assert!((form.rect[0] - card.rect[0] - 20.0).abs() < 0.5, "the card's left padding");
+    assert!((form.rect[1] - card.rect[1] - 20.0).abs() < 0.5, "the card's top padding");
+    assert!((form.rect[2] - (card.rect[2] - 40.0)).abs() < 0.5, "the card's right padding");
     // The card's chrome: rounded-xl border-edge bg-surface.
     let k = kit(true);
     assert_eq!(card.radius, k.radius.lg, "rounded-xl is the kit's lg token");
@@ -484,7 +485,7 @@ fn the_security_note_and_hint_frame_the_card() {
     let hint = maybe(&rt, "onboarding-step-s2-ai-optional-hint").expect("the optional hint");
 
     assert!(
-        (note.rect[1] - (card.rect[1] + card.rect[3]) - 15.0).abs() < 0.5,
+        (note.rect[1] - (card.rect[1] + card.rect[3]) - 20.0).abs() < 0.5,
         "the note starts mt-5 (15pt) below the card"
     );
     assert!(
@@ -494,7 +495,7 @@ fn the_security_note_and_hint_frame_the_card() {
     );
     // <Info className="mt-0.5 h-[15px] w-[15px] shrink-0 text-accent" />.
     assert!(
-        (icon.rect[2] - 11.25).abs() < 0.5 && (icon.rect[3] - 11.25).abs() < 0.5,
+        (icon.rect[2] - 15.0).abs() < 0.5 && (icon.rect[3] - 15.0).abs() < 0.5,
         "the 15px glyph is 11.25pt (got {}×{})",
         icon.rect[2],
         icon.rect[3]
@@ -507,7 +508,7 @@ fn the_security_note_and_hint_frame_the_card() {
     assert_eq!(text.text_color, Some(kit(true).c.text_muted), "text-fg-secondary");
     // The hint: mt-3 (9pt) below the note, muted.
     assert!(
-        (hint.rect[1] - (note.rect[1] + note.rect[3]) - 9.0).abs() < 0.5,
+        (hint.rect[1] - (note.rect[1] + note.rect[3]) - 12.0).abs() < 0.5,
         "the hint starts mt-3 (9pt) below the note"
     );
     assert_eq!(hint.text_color, Some(kit(true).c.text_muted), "text-fg-muted");

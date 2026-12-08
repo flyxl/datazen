@@ -164,6 +164,7 @@ fn the_step_renders_only_on_s0() {
 fn the_step_column_caps_at_640px() {
     for dark in [true, false] {
         let mut rt = rt(Scene { dark, ..base() });
+        rt.set_viewport((1200.0, H), 1.0);
         settle(&mut rt);
         let root = maybe(&rt, "onboarding-step-s0").expect("the step root");
         assert!(
@@ -222,15 +223,15 @@ fn the_header_reads_the_s0_pack() {
         assert_eq!(title.text_color, Some(k.c.text_base), "dark={dark}: text-fg");
         assert_eq!(subtitle.text_color, Some(k.c.text_muted), "dark={dark}: text-fg-secondary");
         assert!(
-            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 7.5).abs() < 0.5,
+            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 10.0).abs() < 0.5,
             "dark={dark}: the subtitle starts mb-2.5 (7.5pt) below the heading"
         );
         assert!(
-            (cards.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 21.0).abs() < 0.5,
+            (cards.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 28.0).abs() < 0.5,
             "dark={dark}: the cards start mb-7 (21pt) below the subtitle"
         );
         assert!(
-            subtitle.rect[2] < cards.rect[2] - 100.0,
+            subtitle.rect[2] <= 440.5 && subtitle.rect[2] < cards.rect[2],
             "dark={dark}: the 56ch cap binds well below the 640px column (subtitle {} vs cards {})",
             subtitle.rect[2],
             cards.rect[2]
@@ -282,13 +283,13 @@ fn the_icon_wells_lead_the_cards() {
             let well = maybe(&rt, &format!("{testid}-well")).unwrap_or_else(|| panic!("{testid}'s well"));
             let text = maybe(&rt, &format!("{testid}-text")).unwrap_or_else(|| panic!("{testid}'s text column"));
             assert!(
-                (well.rect[2] - 30.0).abs() < 0.5 && (well.rect[3] - 30.0).abs() < 0.5,
+                (well.rect[2] - 40.0).abs() < 0.5 && (well.rect[3] - 40.0).abs() < 0.5,
                 "dark={dark}: {testid}'s well is h-10 w-10 (30pt), got {}×{}",
                 well.rect[2],
                 well.rect[3]
             );
             assert!(
-                (well.radius - 8.25).abs() < 0.5,
+                (well.radius - 11.0).abs() < 0.5,
                 "dark={dark}: {testid}'s well is rounded-[11px] (8.25pt), got {}",
                 well.radius
             );
@@ -365,7 +366,7 @@ fn the_detected_line_reports_the_found_client() {
         assert_eq!(detected.text_color, Some(kit(true).c.success.fg), "text-green");
         let desc = maybe(&rt, "onboarding-entry-import-desc").expect("the import description");
         assert!(
-            (detected.rect[1] - (desc.rect[1] + desc.rect[3]) - 1.5).abs() < 0.5,
+            (detected.rect[1] - (desc.rect[1] + desc.rect[3]) - 2.0).abs() < 0.5,
             "the detected line starts mt-0.5 (1.5pt) below the description"
         );
     }

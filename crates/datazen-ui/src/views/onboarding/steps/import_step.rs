@@ -141,7 +141,7 @@ use super::welcome_step::import_app_label;
 /// React `max-w-[56ch]` on the subtitle: 56 × the "0" advance (≈ 0.5em at
 /// 13.5px → 6.75px) ≈ 378px → 283.5pt. Approximate by construction — the
 /// `ch` unit has no Rune counterpart (the `ai_provider_step.rs` ruling).
-const SUBTITLE_MAX_W: f32 = 283.5;
+const SUBTITLE_MAX_W: f32 = 420.0;
 
 /// The step-local VM accessor (the `ManualStepVm` convention).
 type StepVmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ImportStepVm + 'static>;
@@ -374,11 +374,9 @@ impl<S: 'static> ImportStep<S> {
             .key("onboarding-import-form-scroll")
             .grow(1.0) // flex-1
             .min_h(0.0) // min-h-0
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            }) // overflow-y-auto
-            .px(15.0) // p-5
-            .py(15.0)
+            .scroll(ScrollSpec { stick_bottom: false }) // overflow-y-auto
+            .px(20.0) // p-5
+            .py(20.0)
             .child(fields);
         if written > 0 {
             if let Some(result) = &import_result {
@@ -399,7 +397,7 @@ impl<S: 'static> ImportStep<S> {
         } else {
             primary.to_owned()
         })
-        .variant(ButtonVariant::Contrast) // React primary (T018)
+        .variant(ButtonVariant::Submit) // React primary (T018)
         .control_size(ControlSize::ExtraLarge) // React md (h-9)
         .icon(&ICON_FLASK_CONICAL) // <FlaskConical className="h-3.5 w-3.5" />
         .disabled(imp.busy);
@@ -416,10 +414,10 @@ impl<S: 'static> ImportStep<S> {
             .center_y() // items-center
             .gap(9.0) // gap-3
             .border_sides([0.75, 0.0, 0.0, 0.0], k.c.border_base) // border-t border-edge
-            .fill(k.c.layer_01) // bg-surface-alt (the T141 ruling)
-            .px(15.0) // px-5
-            .py(9.0) // py-3
-            .child(submit.build(k).key("onboarding-import-submit")) // React data-testid, verbatim
+            .fill(k.c.surface_weak) // bg-surface-alt (the T141 ruling)
+            .px(20.0) // px-5
+            .py(12.0) // py-3
+            .child(submit.build(&crate::views::onboarding::onboarding_layout::primary_kit(k)).key("onboarding-import-submit")) // React data-testid, verbatim
             .child(
                 // The detecting line: flex-1 text-xs font-mono
                 // text-fg-muted — the detecting entry, or the empty
@@ -445,7 +443,7 @@ impl<S: 'static> ImportStep<S> {
             .min_h(0.0) // min-h-0
             .radius(k.radius.lg) // rounded-xl
             .clip_rounded(k.radius.lg) // overflow-hidden
-            .border(0.75, k.c.border_base) // border border-edge
+            .border(1.0, k.c.border_base) // border border-edge
             .fill(k.c.surface_base) // bg-surface
             .child(scroll)
             .child(footer);
@@ -456,8 +454,8 @@ impl<S: 'static> ImportStep<S> {
             .key("onboarding-import-sources") // React data-testid, verbatim
             .w_full()
             .flex_wrap() // flex-wrap
-            .gap(6.0) // gap-2
-            .mb(12.0); // mb-4
+            .gap(8.0) // gap-2
+            .mb(16.0); // mb-4
         for source in SOURCE_ORDER {
             picker = picker.child(source_button(
                 &k,
@@ -482,8 +480,8 @@ impl<S: 'static> ImportStep<S> {
             .child(
                 text(t("onboarding.s1.importTitle").to_owned())
                     .key("onboarding-step-s1-import-title")
-                    .font(TextStyle::new(18.75, 700.0).tracking(-0.46875).lh(23.4375))
-                    .mb(7.5) // mb-2.5
+                    .font(TextStyle::new(25.0, 700.0).tracking(-0.625).lh(31.25))
+                    .mb(10.0) // mb-2.5
                     .color(k.c.text_base),
             )
             // The subtitle: mb-5 max-w-[56ch] text-[13.5px] leading-[1.65]
@@ -491,9 +489,11 @@ impl<S: 'static> ImportStep<S> {
             .child(
                 text(t("onboarding.s1.importSubtitle").to_owned())
                     .key("onboarding-step-s1-import-subtitle")
-                    .font(TextStyle::new(10.125, 400.0).lh(16.7))
+                    .font(TextStyle::new(13.5, 400.0).lh(22.275))
+                    .min_w(0.0)
                     .max_w(SUBTITLE_MAX_W)
-                    .mb(15.0) // mb-5
+                    .wrap()
+                    .mb(20.0) // mb-5
                     .color(k.c.text_muted),
             )
             .child(picker)
@@ -521,14 +521,14 @@ fn source_button<S: 'static>(
         .center_y() // items-center
         .gap(4.5) // gap-1.5
         .radius(6.0) // rounded-lg (8px → 6pt)
-        .px(9.0) // px-3
-        .py(4.5) // py-1.5
+        .px(12.0) // px-3
+        .py(6.0) // py-1.5
         .role("button")
         .focusable(true)
         .child(
             text(source_label(source, file_label).to_owned())
                 .key(format!("onboarding-import-source-{id}-label"))
-                .font(TextStyle::new(9.375, 500.0)) // text-[12.5px] font-medium
+                .font(TextStyle::new(12.5, 500.0).lh(18.75)) // text-[12.5px] font-medium
                 .color(if selected {
                     k.c.text_base // text-fg
                 } else {
@@ -537,11 +537,11 @@ fn source_button<S: 'static>(
         );
     if selected {
         button = button
-            .border(0.75, k.c.bg_accent.alpha(0.55)) // border-accent/55
+            .border(1.0, k.c.bg_accent.alpha(0.55)) // border-accent/55
             .fill(k.c.bg_accent.alpha(0.10)); // bg-accent/10
     } else {
         button = button
-            .border(0.75, k.c.border_base) // border-edge
+            .border(1.0, k.c.border_base) // border-edge
             .fill(k.c.surface_base) // bg-surface
             // hover:border-edge-hi hover:text-fg — see the deltas.
             .hover(k.c.surface_raised);
@@ -593,7 +593,7 @@ fn success_banner(k: &Kit, result: &ImportSummary) -> El {
         .items_start() // items-start
         .gap(7.5) // gap-2.5
         .radius(7.5) // rounded-[10px]
-        .border(0.75, k.c.success.fg.alpha(0.25)) // border-green/25
+        .border(1.0, k.c.success.fg.alpha(0.25)) // border-green/25
         .fill(k.c.success.fg.alpha(0.10)) // bg-green/10
         .px(10.5) // p-3.5
         .py(10.5)
@@ -607,7 +607,7 @@ fn success_banner(k: &Kit, result: &ImportSummary) -> El {
         .child(
             text(message)
                 .key("onboarding-import-success-text")
-                .font(TextStyle::new(9.375, 400.0).lh(15.0)) // text-[12.5px] leading-[1.6]
+                .font(TextStyle::new(12.5, 400.0).lh(20.0)) // text-[12.5px] leading-[1.6]
                 .min_w(0.0)
                 .wrap()
                 .color(k.c.success.fg), // text-green
