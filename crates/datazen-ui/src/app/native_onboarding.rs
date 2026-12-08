@@ -39,6 +39,7 @@ use rune::TextEdit;
 use rune::{col, App, AppHandle, AppSpec, Cx, El, WindowSpec};
 
 mod import;
+mod local_models;
 mod manual;
 pub use import::{ImportPorts, PickedImport};
 
@@ -88,6 +89,7 @@ struct Journey {
     // so the journey can never drift from the profile editor.
     ai_draft: ModelProfileDraft,
     ai_open: Option<ModelFormSelect>,
+    ai_catalog: local_models::Catalog,
     ai_error: bool,
     ai_save: Option<AiSave>,
     // T306's pre-check state: the probes report into it and the welcome
@@ -120,6 +122,7 @@ impl Default for Journey {
             detect: None,
             ai_draft: ModelProfileDraft::default(),
             ai_open: None,
+            ai_catalog: Default::default(),
             ai_error: false,
             ai_save: None,
             detected: DetectedImportSource::default(),
@@ -242,7 +245,9 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
     let sample = SampleStep::new(s.sample_vm.clone()).build(dark);
     // The S2 AI form: the ported AiProviderStep (T148) over the shared
     // model-profile slots (T107/T479).
-    let ai = AiProviderStep::<Journey>::new(ai_slots()).build(s, dark, &mut layer);
+    let ai = AiProviderStep::<Journey>::new(ai_slots(s))
+        .catalog_connection_test(Journey::retire_catalog)
+        .build(s, dark, &mut layer);
     let done = done_step(s, dark);
     let footer = footer_step(s, dark);
     let wizard = OnboardingWizard::<Journey>::new()
@@ -335,7 +340,7 @@ fn footer_step(s: &Journey, dark: bool) -> El {
             .show_finish(true)
             .busy(s.ai_draft.saving)
             .on_back(back_from_ai)
-            .on_skip(|s| s.state = wizard_reducer(&s.state, &WizardAction::Skip))
+            .on_skip(|s| { s.retire_catalog(); s.state = wizard_reducer(&s.state, &WizardAction::Skip); })
             .on_finish(finish_ai)
             .build(dark)
     } else {
@@ -347,6 +352,7 @@ fn footer_step(s: &Journey, dark: bool) -> El {
 
 // Returning from S2 remounts the S1 form with the wizard's original entry.
 fn back_from_ai(s: &mut Journey) {
+    s.retire_catalog();
     s.state = wizard_reducer(&s.state, &WizardAction::Back);
     if s.state.step == Step::S1 {
         match s.state.entry {
@@ -413,33 +419,31 @@ fn done_step(s: &Journey, dark: bool) -> El {
 
 /// The shared model-profile form's slots over the journey — the same
 /// machine Settings → AI edits, so the two editors cannot drift. The
-/// provider list stays empty in this slice (the mounted settings
-/// consumer's baseline — the presets come from the built-in provider
-/// table), and the local-catalog validate/fetch actions stay off (no
-/// store in the first-run window; manual model input covers them).
-fn ai_slots() -> ModelProfileFormSlots<Journey> {
+/// provider list is built-in, and only the trusted loopback Ollama catalog
+/// gets an explicit network action. Other providers use manual model input.
+fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
     ModelProfileFormSlots {
         draft: |s| &s.ai_draft,
         draft_mut: |s| &mut s.ai_draft,
         open: |s| s.ai_open,
         set_open: |s, value| s.ai_open = value,
-        validating: |_| false,
+        validating: |s| s.ai_catalog.pending == Some(true),
         config_error: |s| {
-            s.ai_error
-                .then(|| t("settings.ai.nativeModelSaveFailed").to_owned())
+            if s.ai_catalog.failed { Some(t("settings.ai.localCatalogFailed").to_owned()) }
+            else { s.ai_error.then(|| t("settings.ai.nativeModelSaveFailed").to_owned()) }
         },
-        fetching_remote_models: |_| false,
-        remote_models: |_| &[],
+        fetching_remote_models: |s| s.ai_catalog.pending == Some(false),
+        remote_models: |s| &s.ai_catalog.models,
         providers: |_| &[],
-        validate_ok: |_| false,
+        validate_ok: |s| s.ai_catalog.reachable,
         on_set_tab: |s, tab| s.ai_draft.tab = tab,
-        on_provider_change: |s, provider| s.ai_draft.handle_provider_change(provider, &[]),
-        on_protocol_change: |s, protocol| s.ai_draft.handle_protocol_change(&protocol),
-        on_fetch_models: None,
+        on_provider_change: |s, provider| { s.retire_catalog(); s.ai_draft.handle_provider_change(provider, &[]); },
+        on_protocol_change: |s, protocol| { s.retire_catalog(); s.ai_draft.handle_protocol_change(&protocol); },
+        on_fetch_models: s.allows_catalog(false).then_some(|s: &mut Journey| s.start_catalog(false)),
         on_toggle_manual_model: |s| s.ai_draft.manual_model_input = !s.ai_draft.manual_model_input,
-        on_model_change: |s, value| s.ai_draft.model = TextEdit::new(value),
-        on_validate: None,
-        on_apply_preset: |s, preset| s.ai_draft.apply_preset(preset),
+        on_model_change: |s, value| { s.invalidate_catalog_result(); s.ai_draft.model = TextEdit::new(value); },
+        on_validate: s.allows_catalog(true).then_some(|s: &mut Journey| s.start_catalog(true)),
+        on_apply_preset: |s, preset| { s.retire_catalog(); s.ai_draft.apply_preset(preset); },
         on_egress_change: |s, value| s.ai_draft.set_gate_data_egress(value),
         on_gate_max_sample_rows: |s, value| s.ai_draft.set_gate_max_sample_rows(value),
         on_gate_max_tool_rounds: |s, value| s.ai_draft.set_gate_max_tool_rounds(value),
@@ -477,6 +481,7 @@ fn ai_slots() -> ModelProfileFormSlots<Journey> {
 /// unconfigured (it never forces a key); credentials typed → the draft's
 /// save path, whose high-risk egress confirmation renders from the form.
 fn finish_ai(s: &mut Journey) {
+    s.retire_catalog();
     if !s.ai_draft.has_credentials() {
         s.state = wizard_reducer(&s.state, &WizardAction::Finish { ai_label: None });
         return;
@@ -528,6 +533,7 @@ fn save_ai_profile(s: &mut Journey, mut payload: AiModelProfile) {
 pub fn first_run(
     seed_sample: impl FnMut() -> Result<(String, Proof), ()> + 'static,
     import_ports: ImportPorts,
+    local_models: local_models::Dispatch,
     probe: impl Fn(&str, &str) -> Result<Proof, ()> + Send + Sync + 'static,
     // The S2 save port (React's hook `onSave`): persists the configured
     // profile through the encrypted store Settings → AI reads.
@@ -602,6 +608,7 @@ pub fn first_run(
             };
             // The wizard's hook mount: `useModelProfileDraft({ profile: null })`
             // — the fresh add-mode draft (the store assigns the identity).
+            journey.ai_catalog.dispatch = Some(local_models);
             journey.ai_draft.reseed(None, "", &[]);
             // T306's pre-check: one probe round over the known clients (React
             // fires the five invokes on mount); the report lands through the
