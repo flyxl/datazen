@@ -104,6 +104,7 @@ mod live_csv_import;
 mod live_prompts;
 #[path = "live_query_command.rs"]
 mod live_query_command;
+mod fk_prediction;
 mod editor_transactions;
 #[path = "native_ai_chat.rs"]
 mod native_ai_chat;
@@ -1215,6 +1216,7 @@ pub struct LiveAdapter {
     backend: Arc<crate::backend::HostSessionBackend>,
     /// The settings use case over the settings file (N8), with the document
     /// cached in memory — reads are memory-speed, writes go through.
+    fk_prediction: Option<datazen_ui_api::NativeFkPrediction>,
     settings_document: Arc<Mutex<serde_json::Value>>,
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     time_display: Arc<retained_time_display::Port>,
@@ -1537,6 +1539,7 @@ impl LiveAdapter {
         let settings_repository = Arc::new(crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(data_dir),
         ));
+        let fk_prediction = settings_repository.strict_document().ok().and_then(|doc| fk_prediction::snapshot(&doc));
         let settings = datazen::settings::application::SettingsService::new(settings_repository);
         let loaded_settings = futures_executor::block_on(settings.read_app_settings());
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -3101,6 +3104,7 @@ impl LiveAdapter {
             session,
             runtime,
             backend,
+            fk_prediction,
             settings_document,
             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
             time_display,
@@ -8985,6 +8989,14 @@ impl DesktopAdapter for LiveAdapter {
             serde_json::Value::Bool(enabled),
             "Could not save the automatic chart setting.",
         )
+    }
+
+    fn native_fk_prediction(&self) -> Option<datazen_ui_api::NativeFkPrediction> {
+        self.fk_prediction
+    }
+
+    fn save_native_fk_prediction(&mut self, expected: datazen_ui_api::NativeFkPrediction, enabled: bool) -> Result<(), String> {
+        self.commit_fk_prediction(expected, enabled)
     }
 
     fn read_native_editor_soft_wrap(&self) -> Result<Option<bool>, String> {

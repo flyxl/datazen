@@ -394,6 +394,19 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .child(heading)
         .child(font_size)
         .child(editor_syntax_live::font_family_row(state, &k, &mut overlays))
+        .children(state.desktop.native_fk_prediction().map(|preference| {
+            settings_ui::toggle_row(&k, &mut overlays, settings_ui::ToggleRow {
+                key: "settings-toggle-enableFkPrediction".into(),
+                label: t("settings.enableFkPrediction"),
+                hint: Some(t("settings.enableFkPredictionHint")),
+                checked: preference.enabled,
+                disabled: false,
+            }, std::rc::Rc::new(move |state: &mut AppState, enabled| {
+                if state.active == Section::Settings && state.settings_section() == "editor" {
+                    state.settings_error = state.desktop.save_native_fk_prediction(preference, enabled).err();
+                }
+            }))
+        }))
         .children(soft_wrap)
         .child(editor_syntax_live::row(state, dark, &k, &mut overlays))
         .child(editor_syntax_live::completion_quote_policy_row(state, &k, &mut overlays))
