@@ -46,7 +46,7 @@ pub type Proof = Arc<dyn std::any::Any + Send + Sync>;
 
 pub enum Choice {
     Skip,
-    Sample,
+    Sample(Proof),
     Manual(Proof),
     Import(Proof),
 }
@@ -65,9 +65,9 @@ struct Journey {
     state: WizardState,
     save: Option<Save>,
     show: Option<Show>,
-    sample_available: bool,
+    seed_sample: Option<Box<dyn FnMut() -> Result<(String, Proof), ()>>>,
     locale: Option<BuiltinLanguage>,
-    sample_requested: bool,
+    sample_proof: Option<Proof>,
     sample_vm: SampleStepVm,
     probe: Option<Probe>,
     probe_epoch: u64,
@@ -104,9 +104,9 @@ impl Default for Journey {
             state: WizardState::initial(),
             save: None,
             show: None,
-            sample_available: false,
+            seed_sample: None,
             locale: None,
-            sample_requested: false,
+            sample_proof: None,
             sample_vm: SampleStepVm::default(),
             probe: None,
             probe_epoch: 0,
@@ -146,7 +146,7 @@ fn open(s: &mut Journey) {
     // step's verified proof, or the import's verified pair. Every other
     // arrival (the skip paths) commits nothing.
     let choice = match s.state.entry {
-        Entry::Sample if s.sample_requested => Choice::Sample,
+        Entry::Sample if s.sample_proof.is_some() => Choice::Sample(s.sample_proof.clone().unwrap()),
         // `SAVE_SUCCESS`'s own record gates the manual publish: a skipped
         // journey keeps the entry (React's reducer preserves it) but never
         // saved, and a skip AFTER the save still publishes — React's store
@@ -167,7 +167,7 @@ fn open(s: &mut Journey) {
         }
         _ => Choice::Skip,
     };
-    let sample = matches!(&choice, Choice::Sample);
+    let sample = matches!(&choice, Choice::Sample(_));
     let Some(Ok(id)) = s
         .save
         .as_mut()
@@ -220,16 +220,14 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
             // React's seeding effect: one run per entry into the step. A
             // re-entry after back resets the VM (the component unmounted).
             if s.sample_vm.begin_seeding() {
-                if s.sample_available {
-                    // The playground is published on open; the path line
-                    // stays hidden (empty path) exactly like a pending seed.
-                    s.sample_vm.seed_succeeded(String::new());
-                } else {
-                    s.sample_vm
-                        .seed_failed(t("onboarding.native.sampleUnavailable").to_owned());
+                match s.seed_sample.as_mut().and_then(|seed| seed().ok()) {
+                    Some((path, proof)) => {
+                        s.sample_vm.seed_succeeded(path);
+                        s.sample_proof = Some(proof);
+                    }
+                    None => s.sample_vm.seed_failed(t("onboarding.native.sampleUnavailable").to_owned()),
                 }
             }
-            s.sample_requested = true;
             s.state = wizard_reducer(&s.state, &WizardAction::EnterSample);
         });
     if let Some(app) = s.detected.detected() {
@@ -253,7 +251,7 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
             // overwritten > 0).
             Entry::Import => s.state.can_continue_from_step_one(),
             // The sample's deferred gate: the publish is available.
-            Entry::Sample => s.sample_requested && s.sample_available,
+            Entry::Sample => s.sample_proof.is_some(),
             Entry::Manual => false,
         })
         .welcome(welcome)
@@ -292,7 +290,7 @@ fn footer_step(s: &Journey, dark: bool) -> El {
             .show_continue(s.state.entry != Entry::Manual)
             .can_continue(match s.state.entry {
                 Entry::Import => s.state.can_continue_from_step_one(),
-                Entry::Sample => s.sample_requested && s.sample_available,
+                Entry::Sample => s.sample_proof.is_some(),
                 Entry::Manual => false,
             })
             .on_back(|s| {
@@ -317,7 +315,7 @@ fn footer_step(s: &Journey, dark: bool) -> El {
                 Entry::Import => {
                     s.state = wizard_reducer(&s.state, &WizardAction::Continue);
                 }
-                Entry::Sample if s.sample_requested && s.sample_available => {
+                Entry::Sample if s.sample_proof.is_some() => {
                     s.state = wizard_reducer(
                         &s.state,
                         &WizardAction::SaveSuccess {
@@ -359,7 +357,7 @@ fn back_from_ai(s: &mut Journey) {
 /// sample VM, the manual form and the import machinery (the stash included:
 /// a skipped journey commits nothing).
 fn leave_step_one(s: &mut Journey) {
-    s.sample_requested = false;
+    s.sample_proof = None;
     s.sample_vm = SampleStepVm::default();
     manual::reset(s);
     import::leave(s);
@@ -524,7 +522,7 @@ fn save_ai_profile(s: &mut Journey, mut payload: AiModelProfile) {
 /// `ai_save` persists the S2 profile through the encrypted Settings store.
 /// `detect` returns the path of a supported local client configuration, if found.
 pub fn first_run(
-    sample_available: bool,
+    seed_sample: impl FnMut() -> Result<(String, Proof), ()> + 'static,
     import_ports: ImportPorts,
     probe: impl Fn(&str, &str) -> Result<Proof, ()> + Send + Sync + 'static,
     // The S2 save port (React's hook `onSave`): persists the configured
@@ -570,7 +568,7 @@ pub fn first_run(
                 ai_save: Some(Box::new(ai_save)),
                 import: import::ImportDraft::new(import_ports),
                 child: Some(child_handle.clone()),
-                sample_available,
+                seed_sample: Some(Box::new(seed_sample)),
                 locale: Some(locale),
                 show: Some(Box::new(move |prefill, sample| {
                     let handle = owner.clone();

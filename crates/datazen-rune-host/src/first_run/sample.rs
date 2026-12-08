@@ -17,7 +17,7 @@ INSERT INTO demo_sales VALUES
 /// The directory descriptor must have been opened by the caller while acquiring
 /// ownership of a fresh private staging directory. Refuse a moved directory,
 /// symlink path, relative path, or any competing/preexisting artifact.
-pub(super) fn initialize(owned_dir: &File, absolute_dir: &Path) -> io::Result<PathBuf> {
+pub(in crate::onboarding_sample) fn initialize(owned_dir: &File, absolute_dir: &Path) -> io::Result<PathBuf> {
     verify_directory(owned_dir, absolute_dir)?;
     let name = OsStr::new(NAME);
     if !missing(owned_dir, name)? {

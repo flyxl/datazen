@@ -118,20 +118,20 @@ impl Drop for StagedFile<'_> {
     }
 }
 
-pub(super) struct StagedDirectory<'a> {
-    parent: &'a File,
+pub(super) struct StagedDirectory {
+    parent: File,
     name: String,
     pub path: PathBuf,
     pub directory: File,
 }
 
-impl<'a> StagedDirectory<'a> {
-    pub(super) fn new(parent: &'a File, path: &Path) -> io::Result<Self> {
+impl StagedDirectory {
+    pub(super) fn new(parent: &File, path: &Path) -> io::Result<Self> {
         verify_directory(parent, path)?;
         let name = format!(".datazen-onboarding-{}", uuid::Uuid::new_v4());
         let directory = create_directory(parent, name.as_ref())?;
         Ok(Self {
-            parent,
+            parent: parent.try_clone()?,
             path: path.join(&name),
             name,
             directory,
@@ -139,7 +139,7 @@ impl<'a> StagedDirectory<'a> {
     }
 
     pub(super) fn verify(&self) -> io::Result<()> {
-        if !same_entry(self.parent, self.name.as_ref(), &self.directory)? {
+        if !same_entry(&self.parent, self.name.as_ref(), &self.directory)? {
             return Err(changed());
         }
         verify_directory(&self.directory, &self.path)
@@ -148,9 +148,9 @@ impl<'a> StagedDirectory<'a> {
     pub(super) fn publish(&self, leaf: &OsStr) -> io::Result<()> {
         self.verify()?;
         renameat_with(
-            self.parent,
+            &self.parent,
             self.name.as_str(),
-            self.parent,
+            &self.parent,
             leaf,
             RenameFlags::NOREPLACE,
         )?;
@@ -158,7 +158,7 @@ impl<'a> StagedDirectory<'a> {
     }
 }
 
-impl Drop for StagedDirectory<'_> {
+impl Drop for StagedDirectory {
     fn drop(&mut self) {
         if self.verify().is_ok() {
             let _ = fs::remove_dir_all(&self.path);
