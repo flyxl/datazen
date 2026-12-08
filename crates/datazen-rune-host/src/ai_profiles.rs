@@ -398,6 +398,7 @@ mod tests {
 
 // The settings adapter must opt into these actions; opening/saving a form must never dispatch one.
 pub(crate) mod model_actions;
+pub(crate) mod official_catalog;
 #[path = "ai_profiles/model_actions/transport.rs"]
 mod model_action_transport;
 

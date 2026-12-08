@@ -1,10 +1,15 @@
 use super::{Journey, Step};
 use datazen_ui_api::{
     native_ai_profiles::{LocalModelAction, LocalModelDelivery, LocalModelReply},
-    ModelInfo,
+    AiProviderType, ModelInfo,
 };
 
-pub type Dispatch = fn(LocalModelAction) -> Option<LocalModelDelivery>;
+/// No caller-supplied URL or provider metadata crosses this port.
+pub enum CatalogRequest {
+    Local(LocalModelAction),
+    OfficialOpenAi { api_key: String, validate: bool },
+}
+pub type Dispatch = fn(CatalogRequest) -> Option<LocalModelDelivery>;
 
 #[derive(Default)]
 pub(super) struct Catalog {
@@ -19,13 +24,20 @@ pub(super) struct Catalog {
 impl Journey {
     pub(super) fn allows_catalog(&self, validate: bool) -> bool {
         let draft = &self.ai_draft;
-        if self.state.step != Step::S2 || self.ai_catalog.dispatch.is_none() || !draft.is_ollama()
-            || !draft.api_key.text.is_empty()
+        if self.state.step != Step::S2 || self.ai_catalog.dispatch.is_none()
             || draft.extra.as_ref().is_some_and(|v| !v.as_object().is_some_and(|m| m.is_empty()))
         {
             return false;
         }
         let endpoint = draft.endpoint.text.trim();
+        if draft.provider_type == AiProviderType::OpenAi {
+            let key = &draft.api_key.text;
+            return (endpoint.is_empty() || endpoint == "https://api.openai.com/v1"
+                    || endpoint == "https://api.openai.com/v1/")
+                && !key.is_empty() && key.len() <= 4096
+                && key.bytes().all(|b| b.is_ascii_graphic());
+        }
+        if !draft.is_ollama() || !draft.api_key.text.is_empty() { return false; }
         let loopback = endpoint == "http://127.0.0.1:11434/v1";
         if validate {
             let id = &draft.model.text;
@@ -52,8 +64,13 @@ impl Journey {
     pub(super) fn start_catalog(&mut self, validate: bool) {
         if self.ai_catalog.pending.is_some() || !self.allows_catalog(validate) { return; }
         let (Some(dispatch), Some(child)) = (self.ai_catalog.dispatch, self.child.clone()) else { return; };
-        let action = if validate { LocalModelAction::Validate(self.ai_draft.model.text.clone()) }
-            else { LocalModelAction::Fetch };
+        let action = if self.ai_draft.provider_type == AiProviderType::OpenAi {
+            CatalogRequest::OfficialOpenAi { api_key: self.ai_draft.api_key.text.clone(), validate }
+        } else if validate {
+            CatalogRequest::Local(LocalModelAction::Validate(self.ai_draft.model.text.clone()))
+        } else {
+            CatalogRequest::Local(LocalModelAction::Fetch)
+        };
         self.invalidate_catalog_result();
         if !validate { self.ai_catalog.models.clear(); }
         let Some(rx) = dispatch(action) else { self.ai_catalog.failed = true; return; };
@@ -85,18 +102,24 @@ impl Journey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use datazen_ui_api::AiProviderType;
     use rune::TextEdit;
 
-    fn unavailable(_: LocalModelAction) -> Option<LocalModelDelivery> { None }
+    fn unavailable(_: CatalogRequest) -> Option<LocalModelDelivery> { None }
 
     #[test]
-    fn local_catalog_rejects_official_custom_and_credentialed_drafts() {
+    fn catalog_gates_official_and_local_routes_independently() {
         let mut s = Journey::default();
         s.state.step = Step::S2;
         s.ai_catalog.dispatch = Some(unavailable);
         s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1".into());
         assert!(!s.allows_catalog(false));
+        s.ai_draft.api_key = TextEdit::new("fixture-only".into());
+        assert!(!s.allows_catalog(false)); // official account + custom endpoint
+        s.ai_draft.endpoint = TextEdit::new("https://api.openai.com/v1".into());
+        assert!(s.allows_catalog(false));
+        assert!(s.allows_catalog(true));
+        s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1".into());
+        s.ai_draft.api_key = TextEdit::new(String::new());
         s.ai_draft.provider_type = AiProviderType::Ollama;
         assert!(s.allows_catalog(false));
         s.ai_draft.model = TextEdit::new("fixture".into());
