@@ -142,3 +142,38 @@ fn focused_safe_mode_return_persists_once_and_ignores_modified_and_repeated_keys
     assert!(!rt.state.desktop.read_native_safe_mode().unwrap());
     assert_eq!(fs::read(&path).unwrap(), saved);
 }
+
+#[test]
+fn editor_rejects_an_external_change_and_preserves_an_invalid_preference() {
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    fs::write(&path, br#"{"ui":{"language":"en"}}"#).unwrap();
+    let mut rt = open(profile.path(), "editor", false);
+    let before = rt.state.desktop.native_fk_prediction().unwrap();
+    let peer = br#"{"ui":{"language":"en"},"enableFkPrediction":true,"peer":43}"#;
+    fs::write(&path, peer).unwrap();
+    assert!(rt
+        .state
+        .desktop
+        .save_native_fk_prediction(before, true)
+        .is_err());
+    assert_eq!(fs::read(&path).unwrap(), peer);
+    let after = rt.state.desktop.native_fk_prediction().unwrap();
+    assert!(after.enabled);
+    assert_ne!(after.revision, before.revision);
+    let invalid = br#"{"ui":{"language":"en"},"enableFkPrediction":"false","peer":43}"#;
+    fs::write(&path, invalid).unwrap();
+    assert!(rt
+        .state
+        .desktop
+        .save_native_fk_prediction(after, false)
+        .is_err());
+    assert!(rt.state.desktop.native_fk_prediction().is_none());
+    assert_eq!(fs::read(&path).unwrap(), invalid);
+    drop(rt);
+    let rt = open(profile.path(), "editor", false);
+    assert!(rt
+        .find("settings-toggle-enableFkPrediction-switch")
+        .is_none());
+    assert_eq!(fs::read(&path).unwrap(), invalid);
+}
