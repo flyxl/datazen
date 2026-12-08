@@ -27,7 +27,7 @@ pub(super) fn create_directory(parent: &File, name: &OsStr) -> io::Result<File> 
     Ok(File::from(openat(parent, name, DIRECTORY, Mode::empty())?))
 }
 
-fn same_entry(parent: &File, name: &OsStr, expected: &File) -> io::Result<bool> {
+pub(super) fn same_entry(parent: &File, name: &OsStr, expected: &File) -> io::Result<bool> {
     let expected = fstat(expected)?;
     let actual = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
     Ok((expected.st_dev, expected.st_ino) == (actual.st_dev, actual.st_ino))
@@ -129,9 +129,10 @@ impl StagedDirectory {
     pub(super) fn new(parent: &File, path: &Path) -> io::Result<Self> {
         verify_directory(parent, path)?;
         let name = format!(".datazen-onboarding-{}", uuid::Uuid::new_v4());
-        let directory = create_directory(parent, name.as_ref())?;
+        let parent = parent.try_clone()?;
+        let directory = create_directory(&parent, name.as_ref())?;
         Ok(Self {
-            parent: parent.try_clone()?,
+            parent,
             path: path.join(&name),
             name,
             directory,
