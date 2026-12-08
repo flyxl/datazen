@@ -591,14 +591,14 @@ fn success_banner(k: &Kit, result: &ImportSummary) -> El {
         .w_full()
         .mt(12.0) // mt-4
         .items_start() // items-start
-        .gap(7.5) // gap-2.5
+        .gap(10.0) // gap-2.5
         .radius(7.5) // rounded-[10px]
         .border(1.0, k.c.success.fg.alpha(0.25)) // border-green/25
         .fill(k.c.success.fg.alpha(0.10)) // bg-green/10
-        .px(10.5) // p-3.5
-        .py(10.5)
+        .px(15.0) // 14px CSS padding plus the inset border
+        .py(15.0)
         .child(
-            icon(&ICON_CIRCLE_CHECK, 11.25) // h-[15px] w-[15px]
+            icon(&ICON_CIRCLE_CHECK, 15.0) // h-[15px] w-[15px]
                 .key("onboarding-import-success-icon")
                 .mt(1.5) // mt-0.5
                 .shrink() // shrink-0

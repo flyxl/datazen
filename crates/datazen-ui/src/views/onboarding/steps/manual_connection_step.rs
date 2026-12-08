@@ -521,7 +521,7 @@ impl<S: 'static> ManualConnectionStep<S> {
 
         // The right-hand form body, built over the same seams the dialog
         // uses (T103). The driver buttons share `on_action`.
-        let mut body = ConnectionFormBody::<S>::new(form);
+        let mut body = ConnectionFormBody::<S>::new(form).onboarding_width(available_width);
         if let Some(vm_fn) = on_form_vm {
             body = body.on_vm(move |s: &mut S| vm_fn(s));
         }
@@ -584,8 +584,8 @@ impl<S: 'static> ManualConnectionStep<S> {
                 col()
                     .key("onboarding-step-s1-manual-driver-search")
                     .shrink() // shrink-0
-                    .px(9.0) // p-3
-                    .py(9.0)
+                    .px(12.0) // p-3
+                    .py(12.0)
                     .child(search_field(&step, query_edit.as_ref(), dark)),
             )
             .child(list);
@@ -639,6 +639,7 @@ impl<S: 'static> ManualConnectionStep<S> {
                     .radius(k.radius.lg) // rounded-xl
                     .clip_rounded(k.radius.lg) // overflow-hidden
                     .border(1.0, k.c.border_base) // border border-edge
+                    .px(1.0).py(1.0)
                     .child(sidebar)
                     .child(main),
             )
