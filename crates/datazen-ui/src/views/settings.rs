@@ -56,6 +56,7 @@ pub mod install_language_pack_dialog;
 /// expandable tool inventories.
 pub mod mcp_client_section;
 mod mcp_client_inventory_live;
+pub(crate) mod mcp_stdio_editor;
 /// `windows/settings/MemorySection.tsx` (T360, split): the AI memory
 /// administration surface — the settings card (the first-use privacy
 /// gate, auto-learn, the cloud policy), the read-only org list and
@@ -302,7 +303,7 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
         "mcpServer" => col().key("settings-section-mcpServer").w_full().gap(12.0)
             .child(section_title(t("settings.mcp.title"), theme))
             .child(text(t("settings.nativeMcpUnavailable")).color(theme.text_secondary).w_full().wrap()),
-        "mcpClient" => mcp_client_inventory_live::view(state, theme),
+        "mcpClient" => mcp_client_inventory_live::view(state, theme, dark),
         "tunnels" if state.desktop.supports_native_saved_tunnels() => tunnels_live::view(state, dark, layer),
         "tunnels" => placeholder_section("tunnels", t("settings.tunnels.title"), theme),
         // Runtime contributions are distinct from workspace app management.
@@ -397,6 +398,19 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .children(soft_wrap)
         .child(editor_syntax_live::row(state, dark, &k, &mut overlays))
         .child(editor_syntax_live::completion_quote_policy_row(state, &k, &mut overlays))
+        .children(state.desktop.native_fk_prediction().map(|preference| {
+            settings_ui::toggle_row(&k, &mut overlays, settings_ui::ToggleRow {
+                key: "settings-toggle-enableFkPrediction".into(),
+                label: t("settings.enableFkPrediction"),
+                hint: Some(t("settings.enableFkPredictionHint")),
+                checked: preference.enabled,
+                disabled: false,
+            }, std::rc::Rc::new(move |state: &mut AppState, enabled| {
+                if state.active == Section::Settings && state.settings_section() == "editor" {
+                    state.settings_error = state.save_fk_prediction(preference, enabled).err();
+                }
+            }))
+        }))
         .children(editor_syntax_live::execute_shortcut_card(state, &k, &mut overlays))
         .children(state.settings_error.as_ref().map(|_| settings_error_row(state, theme)))
         // The custom list uses the native name/SQL store for Add, Edit and Delete.

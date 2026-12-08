@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 
 from scenarios import fixture, query_steps, tap, type_text, visible
+from dashboard_retained_overlays import check_query_overlays, check_failed_history
 
 
 class QueryResultsLayoutJourney:
@@ -291,6 +292,7 @@ class QueryResultsLayoutJourney:
         workflow_path = self.root / "workflows.json"
         history_path = self.root / "query-history.json"
         sql_steps = query_steps(script)[:-2]
+        sql_steps[1] = tap(3, "home-quick-new-query")
         opened = [
             *sql_steps,
             {"t": 4.8, "type": "paste", "text": script},
@@ -321,6 +323,14 @@ class QueryResultsLayoutJourney:
         self.assertIn(second.encode(), recipes)
         self.assertNotIn(first.encode(), recipes)
         recorded = history_path.read_bytes()
+
+        board_without_runs = board_path.read_bytes()
+        no_history = self.replay([tap(.55, "rail-dashboards"),
+                                  tap(2.4, f'dashboard-query-history-open-{capture["widgetId"]}')],
+                                 until=3.4, size="960x640", theme="dark")
+        self.expect_rendered(no_history, key="dashboard-query-history-empty",
+                             within="dashboard-query-history-index")
+        self.assertEqual(board_path.read_bytes(), board_without_runs)
 
         # Expire only the original artifact in this isolated profile. The next
         # process exercises repository recovery and cannot use an in-memory chart.
@@ -354,6 +364,9 @@ class QueryResultsLayoutJourney:
         restarted = self.replay(open_board, until=2.3, size="960x640")
         self.expect_rendered(restarted, text="fresh customer", within="dashboard-exact-query-chart")
 
+        check_query_overlays(self, open_board, capture["widgetId"], updated["runs"][-1]["observedAtMs"],
+                             [board_path, workflow_path, history_path, self.db])
+
         other = self.root / "unexpected-target.sqlite"
         with closing(sqlite3.connect(other)) as db, db:
             db.executescript("CREATE TABLE customers(id INTEGER, customer_name TEXT);"
@@ -384,6 +397,15 @@ class QueryResultsLayoutJourney:
         self.assertEqual(empty_document["widgets"], updated_document["widgets"])
         self.assertEqual(workflow_path.read_bytes(), recipes)
         self.assertEqual(history_path.read_bytes(), recorded)
+
+        # Change only this disposable SQLite fixture, then observe the real
+        # read-only refresh fail and the earlier result remain browsable.
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("ALTER TABLE customers RENAME TO customers_missing")
+        failed = self.replay([*open_board, tap(2.4, refresh)], until=5.7, size="960x640")
+        self.expect_rendered(failed, key=f'dashboard-exact-query-refresh-error-{capture["widgetId"]}')
+        check_failed_history(self, open_board, capture["widgetId"], updated["runs"][-1]["execution"],
+                             [board_path, workflow_path, history_path, self.db])
 
     def test_pinned_query_split_resizes_real_result_grid_and_survives_restart(self):
         fixture(self.store, self.db)

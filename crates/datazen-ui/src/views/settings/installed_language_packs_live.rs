@@ -29,12 +29,9 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
     if can_install {
         let empty = matches!(result, Ok(rows) if rows.is_empty());
         let hint = empty.then(|| t("settings.languagePacks.emptyHint"));
-        let action = row().w_full().gap(8.0).center_y().flex_wrap()
-            .child(install::entry(dark))
-            .child(text(t("settings.nativeLanguagePackInstallScope").to_owned())
-                .key("settings-installed-languages-readonly").role("status")
-                .grow(1.0).min_w(0.0).font(rune::TextStyle::new(12.0, 400.0))
-                .color(theme.text_secondary).wrap());
+        let install_scope = t("settings.nativeLanguagePackInstallScope");
+        let action = row().w_full().child(install::entry(dark)
+            .description(install_scope).help(install_scope));
         let installed = super::settings_ui::setting_row(k, layer,
             "settings-language-packs-installed".to_owned(), t("settings.languagePacks.installed"),
             hint, action);

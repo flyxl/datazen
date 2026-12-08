@@ -162,7 +162,7 @@ fn native_app(
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         let state = {
             let mut state = state;
-            state.migration_window_opener = Some(opener);
+            state.set_native_app_handle(opener);
             state
         };
         state

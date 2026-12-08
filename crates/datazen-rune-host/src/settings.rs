@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
 pub(crate) mod skill_inventory;
+#[cfg(unix)]
+pub(crate) mod mcp_stdio_edit;
 
 #[path = "settings/time_display.rs"]
 pub(crate) mod time_display;

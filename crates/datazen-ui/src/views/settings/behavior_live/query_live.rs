@@ -386,7 +386,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         None => t("settings.nativeQueryRetention.confirmAll").to_owned(),
     }.replace("{count}", &preview.count.to_string());
     Dialog::new("data-cleanup-query-confirm", t("settings.dataCleanup.confirmTitle"))
-        .open(true).open_epoch(owner.operation_serial).width(496.0).fit().body_max_height(180.0)
+        .open(true).open_epoch(owner.operation_serial).width(super::CLEANUP_CONFIRM_WIDTH).fit().body_max_height(180.0)
         .on_close(move |s: &mut AppState| answer(s, owner, false))
         .child(text(message).key("data-cleanup-query-confirm-message")
             .font(LABEL).color(k.c.text_muted).w_full().wrap())

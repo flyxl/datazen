@@ -80,7 +80,6 @@ const fn dash_points(pattern: &str) -> (f32, f32) {
 }
 
 /// React `ErRelationLegendProps` minus the host callback.
-#[allow(dead_code)] // view VM; consumer: the ER canvas host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ErRelationLegendVm {
     pub declared_count: usize,
@@ -131,7 +130,6 @@ fn predicted_swatch(dark: bool) -> El {
 
 /// Build the legend. `on_toggle` reports the requested new setting state; the
 /// host owns the persisted "smart foreign key prediction" flag.
-#[allow(dead_code)] // view entry point; consumer: the ER canvas host (not wired).
 pub fn er_relation_legend<S: 'static>(
     vm: &ErRelationLegendVm,
     dark: bool,
@@ -150,7 +148,7 @@ pub fn er_relation_legend<S: 'static>(
                 .key("er-legend-declared-label")
                 .font(k.ty.text_xsmall)
                 .color(k.c.text_base)
-                .wrap(),
+                .grow(1.0).min_w(0.0).truncate().help(t("erDiagram.legendDeclared")),
         )
         .child(
             text(vm.declared_count.to_string())
@@ -161,6 +159,7 @@ pub fn er_relation_legend<S: 'static>(
 
     let mut predicted = row()
         .key(PREDICTED_KEY)
+        .mt(4.0)
         .w_full()
         .gap(8.0)
         .center_y()
@@ -177,7 +176,7 @@ pub fn er_relation_legend<S: 'static>(
                 } else {
                     k.c.text_muted
                 })
-                .wrap(),
+                .grow(1.0).min_w(0.0).truncate().help(t("erDiagram.legendPredicted")),
         );
     // The count inherits the row's opacity; no count-only dim here (that would
     // double-apply it and leave the swatch/label bright).
@@ -208,24 +207,27 @@ pub fn er_relation_legend<S: 'static>(
     }
     let toggle = button
         .build(k)
+        .press_on_return()
         .key(TOGGLE_KEY)
+        .mt(8.0)
         .w_full()
         .checked(vm.prediction_enabled);
 
     col()
         .key(ROOT_KEY)
         .w(PANEL_WIDTH)
+        .px(12.0).py(8.0)
         .radius(8.0)
         .border(1.0, k.c.border_base)
-        .fill(k.c.surface_base)
+        .fill(k.c.surface_base.alpha(0.85)).backdrop_blur(8.0)
         .child(
             col()
-                .key("er-legend-title")
+                .key("er-legend-title").mb(6.0)
                 .w_full()
                 .child(
-                    text(t("erDiagram.legendTitle"))
+                    text(t("erDiagram.legendTitle").to_uppercase())
                         .key("er-legend-title-text")
-                        .font(k.ty.text_xsmall)
+                        .font(rune::TextStyle::new(11.0, 500.0).tracking(0.275))
                         .color(k.c.text_muted),
                 ),
         )
@@ -233,7 +235,3 @@ pub fn er_relation_legend<S: 'static>(
         .child(predicted)
         .child(toggle)
 }
-
-// Leftover L1 (removal stage): mount this legend from the ER canvas host when
-// that view lands, binding `on_toggle` to the persisted prediction setting;
-// share the dash/color constants with the canvas renderer and drop the allows.

@@ -29,6 +29,7 @@ pub use native_startup_diagnostics::{
     NativeStartupDiagnosticsStatus, NativeStartupDiagnosticsWrite,
 };
 pub use native_mcp_inventory::{
+    NativeMcpStdioEdit, NativeMcpStdioReview,
     NativeMcpClientInventory, NativeMcpClientInventoryError, NativeMcpRuntimeSupport,
     SavedMcpClientSummary,
 };
@@ -52,6 +53,7 @@ pub mod native_sql_format;
 pub use native_bound_structure::NativeStructureTarget;
 pub mod native_column_stats;
 pub use native_saved_tunnels::{
+    NativeSshAgentDefinition, NativeSshAgentFields,
     NativeHttpProxyDefinition, NativeTunnelInspectionRow, NativeTunnelPassword, NativeTunnelReferenceStatus, NativeTunnelStoreError,
 };
 
@@ -2909,6 +2911,14 @@ pub struct NativeDriverSettingsCapability {
     pub status_key: &'static str,
 }
 
+/// Committed foreign-key prediction preference for one native settings owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeFkPrediction {
+    pub enabled: bool,
+    /// Opaque per-owner token replaced after each successful change.
+    pub revision: u128,
+}
+
 /// One declared settings section for a driver admitted by this build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeDriverSettingsContribution {
@@ -3359,6 +3369,17 @@ pub trait DesktopAdapter {
 
     fn inspect_native_tunnel_references(&self, _ticket: &str) -> NativeTunnelReferenceStatus {
         NativeTunnelReferenceStatus::Unverified
+    }
+
+    fn supports_native_ssh_agent_tunnels(&self) -> bool { false }
+
+    fn native_ssh_agent_definition(&self, _id: &str) -> Result<NativeSshAgentDefinition, NativeTunnelStoreError> {
+        Err(NativeTunnelStoreError::Unavailable)
+    }
+
+    fn save_native_ssh_agent_definition(&mut self, _reviewed: Option<&NativeSshAgentDefinition>, _fields: NativeSshAgentFields)
+        -> Result<(), NativeTunnelStoreError> {
+        Err(NativeTunnelStoreError::Unavailable)
     }
 
     fn native_http_proxy_definition(
@@ -3838,6 +3859,14 @@ pub trait DesktopAdapter {
     fn invalidate_native_startup_diagnostics(&mut self) {}
 
     /// Read saved definitions only; no process or network client is started.
+    fn supports_native_mcp_stdio_edit(&self) -> bool { false }
+    fn review_native_mcp_stdio(&self, _id: &str) -> Result<NativeMcpStdioReview, NativeMcpClientInventoryError> {
+        Err(NativeMcpClientInventoryError::UnsupportedHost)
+    }
+    fn edit_native_mcp_stdio(&mut self, _edit: NativeMcpStdioEdit) -> Result<(), NativeMcpClientInventoryError> {
+        Err(NativeMcpClientInventoryError::UnsupportedHost)
+    }
+
     fn read_native_mcp_client_inventory(
         &self,
     ) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {
@@ -3981,6 +4010,15 @@ pub trait DesktopAdapter {
     }
 
     fn write_native_auto_chart_on_query(&mut self, _enabled: bool) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    /// Native settings-owner revision for the ER foreign-key prediction preference.
+    fn native_fk_prediction(&self) -> Option<NativeFkPrediction> {
+        None
+    }
+
+    fn save_native_fk_prediction(&mut self, _expected: NativeFkPrediction, _enabled: bool) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 

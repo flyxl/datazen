@@ -42,3 +42,20 @@ pub enum NativeTunnelReferenceStatus {
     NoneFound,
     Unverified,
 }
+
+/// Editable fields for single-hop SSH agent authentication. No key or credential
+/// crosses the settings boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeSshAgentFields {
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+}
+
+#[derive(Clone)]
+pub struct NativeSshAgentDefinition {
+    pub id: String,
+    pub revision: [u8; 32],
+    pub fields: NativeSshAgentFields,
+}

@@ -504,7 +504,9 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
                 state.draft.chart_config.get_or_insert_with(Default::default).y_axes = vec![value.to_owned()];
                 state.open_select = None;
             }, k, layer);
-        row().w_full().gap(8.0).child(x).child(y)
+        col().w_full().gap(BODY_GAP)
+            .child(label_block("widget-editor-stock-x-field", t("chart.xAxis"), k, x))
+            .child(label_block("widget-editor-stock-y-field", t("dashboard.yAxis"), k, y))
     }
 
     /// The y-axes `Input` (placeholder `v, count`) — React's
