@@ -128,15 +128,16 @@ pub(super) fn reset(s: &mut Journey) {
 /// The S1 manual seat: the ported step over the two persistent VMs, with the
 /// host's action/test/save/file ports. `layer` is the wizard root's listbox
 /// layer (the T103 convention).
-pub(super) fn step(s: &Journey, layer: &mut Vec<El>) -> El {
+pub(super) fn step(s: &Journey, dark: bool, content_width: f32, layer: &mut Vec<El>) -> El {
     ManualConnectionStep::<Journey>::new(s.manual_vm.clone(), s.manual_form.clone())
+        .available_width(content_width)
         .on_step(|s: &mut Journey| &mut s.manual_vm)
         .on_form_vm(|s: &mut Journey| &mut s.manual_form)
         .on_action(on_action)
         .on_file_fields(on_file_fields)
         .on_test(on_test)
         .on_save(on_save)
-        .build(false, layer)
+        .build(dark, layer)
 }
 
 /// The body/sidebar actions the host translates onto the form VM (the T103

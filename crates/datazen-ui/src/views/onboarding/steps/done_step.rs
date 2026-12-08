@@ -119,10 +119,13 @@ type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 /// at 13.5px → 6.75px) ≈ 324px → 243pt. Approximate by construction —
 /// the `ch` unit has no Rune counterpart (the `ai_provider_step.rs`
 /// ruling).
-const SUBTITLE_MAX_W: f32 = 243.0;
+const SUBTITLE_MAX_W: f32 = 360.0;
 
 /// React `max-w-[480px]` (480px → 360pt): the summary card's cap.
-const SUMMARY_MAX_W: f32 = 360.0;
+const SUMMARY_MAX_W: f32 = 480.0;
+// Keep the finish panel left-seated at its intrinsic React width; center
+// the heading, card and action within the panel, not the whole viewport.
+const DONE_COLUMN_W: f32 = 412.0;
 
 /// The hint's `dangerouslySetInnerHTML` handling: strip every
 /// `<b>…</b>` pair and report the inner byte ranges for the bold
@@ -263,9 +266,10 @@ impl<S: 'static> DoneStep<S> {
         let mut root = col()
             .key("onboarding-step-s3") // React data-testid, verbatim
             .w_full()
+            .max_w(DONE_COLUMN_W)
             .items_center() // items-center
-            .gap(18.0) // gap-6
-            .py(24.0) // py-8
+            .gap(24.0) // gap-6
+            .py(32.0) // py-8
             // The check well: `flex h-16 w-16 items-center justify-center
             // rounded-full border border-green/30 bg-green/10 text-green
             // shadow-[0_0_0_8px_rgba(95,208,138,0.04)]` — the 8px (6pt)
@@ -273,20 +277,20 @@ impl<S: 'static> DoneStep<S> {
             .child(
                 rune::el()
                     .key("onboarding-step-s3-check")
-                    .size(48.0, 48.0) // h-16 w-16
+                    .size(64.0, 64.0) // h-16 w-16
                     .center() // items-center justify-center
                     .radius(999.0) // rounded-full (clamped to half the side)
-                    .border(0.75, k.c.success.fg.alpha(0.30)) // border border-green/30
+                    .border(1.0, k.c.success.fg.alpha(0.30)) // border border-green/30
                     .fill(k.c.success.fg.alpha(0.10)) // bg-green/10
                     .box_shadow(Shadow {
-                        spread: 6.0, // the 8px ring
+                        spread: 8.0, // the 8px ring
                         color: k.c.success.fg.alpha(0.04),
                         inset: false,
                         ..Shadow::default()
                     })
                     // The React file's own inline SVG check (h-7 w-7),
                     // in the registry as `ICON_DONE_CHECK`.
-                    .child(icon(&ICON_DONE_CHECK, 21.0).color(k.c.success.fg)), // text-green
+                    .child(icon(&ICON_DONE_CHECK, 28.0).color(k.c.success.fg)), // text-green
             )
             // The title block: the `text-center` wrapper around the
             // heading and the subtitle.
@@ -299,8 +303,8 @@ impl<S: 'static> DoneStep<S> {
                         // tracking-tight leading-tight text-fg.
                         text(t("onboarding.s3.title").to_owned())
                             .key("onboarding-step-s3-title")
-                            .font(TextStyle::new(18.75, 700.0).tracking(-0.46875).lh(23.4375))
-                            .mb(7.5) // mb-2.5
+                            .font(TextStyle::new(25.0, 700.0).tracking(-0.625).lh(31.25))
+                            .mb(10.0) // mb-2.5
                             .color(k.c.text_base),
                     )
                     .child(
@@ -308,7 +312,8 @@ impl<S: 'static> DoneStep<S> {
                         // text-[13.5px] leading-[1.65] text-fg-secondary.
                         text(t("onboarding.s3.subtitle").to_owned())
                             .key("onboarding-step-s3-subtitle")
-                            .font(TextStyle::new(10.125, 400.0).lh(16.7))
+                            .font(TextStyle::new(13.5, 400.0).lh(22.275))
+                            .min_w(0.0)
                             .max_w(SUBTITLE_MAX_W)
                             .wrap()
                             .align(Align::Center) // text-center
@@ -324,7 +329,7 @@ impl<S: 'static> DoneStep<S> {
                     .max_w(SUMMARY_MAX_W) // max-w-[480px]
                     .radius(k.radius.lg) // rounded-xl
                     .clip_rounded(k.radius.lg) // overflow-hidden
-                    .border(0.75, k.c.border_base) // border border-edge
+                    .border(1.0, k.c.border_base) // border border-edge
                     .fill(k.c.surface_base) // bg-surface
                     .child(summary_row(
                         &k,
@@ -361,12 +366,12 @@ impl<S: 'static> DoneStep<S> {
 
         // The open button — the journey's only exit.
         let mut open = Button::new(t("onboarding.s3.openBtn").to_owned())
-            .variant(ButtonVariant::Contrast) // React primary (T018)
+            .variant(ButtonVariant::Submit) // React primary (T018)
             .control_size(ControlSize::ExtraLarge); // React md (h-9)
         if let Some(on_open) = self.on_open {
             open = open.on_press(move |s: &mut S| on_open(s));
         }
-        root.child(open.build(k).key("onboard-open-datazen")) // React data-testid, verbatim
+        root.child(open.build(&crate::views::onboarding::onboarding_layout::primary_kit(k)).key("onboard-open-datazen")) // React data-testid, verbatim
     }
 }
 
@@ -384,12 +389,13 @@ fn summary_row(k: &Kit, label: &str, value: &str, skipped: bool, last: bool, tes
     let mut row = row()
         .key(testid) // React data-testid, verbatim
         .w_full()
+        .min_h(if last { 43.0 } else { 44.0 })
         .center_y() // items-center
-        .gap(9.0) // gap-3
-        .px(13.5) // px-[18px]
-        .py(9.0) // py-3
+        .gap(12.0) // gap-3
+        .px(18.0) // px-[18px]
+        .py(12.0) // py-3
         .child(
-            icon(&ICON_CIRCLE_CHECK, 11.25) // h-[15px] w-[15px]
+            icon(&ICON_CIRCLE_CHECK, 15.0) // h-[15px] w-[15px]
                 .key(format!("{testid}-check"))
                 .shrink() // shrink-0
                 .color(if skipped {
@@ -401,9 +407,9 @@ fn summary_row(k: &Kit, label: &str, value: &str, skipped: bool, last: bool, tes
         .child(
             text(label.to_owned())
                 .key(format!("{testid}-label"))
-                .w(84.0) // w-[112px]
+                .w(112.0) // w-[112px]
                 .shrink() // shrink-0
-                .font(TextStyle::new(9.375, 400.0)) // text-[12.5px]
+                .font(TextStyle::new(12.5, 400.0).lh(18.75)) // text-[12.5px]
                 .color(k.c.text_muted), // text-fg-secondary
         )
         .child(
@@ -412,7 +418,7 @@ fn summary_row(k: &Kit, label: &str, value: &str, skipped: bool, last: bool, tes
                 .grow(1.0) // min-w-0 flex-1
                 .min_w(0.0)
                 .truncate() // overflow-hidden text-ellipsis whitespace-nowrap
-                .font(TextStyle::new(9.0, 400.0).mono()) // font-mono text-[12px]
+                .font(TextStyle::new(12.0, 400.0).lh(18.0).mono()) // font-mono text-[12px]
                 .color(k.c.text_base), // text-fg
         );
     if !last {
@@ -436,7 +442,7 @@ fn next_hint(k: &Kit) -> El {
         .collect();
     rich(plain, spans)
         .key("onboarding-step-s3-hint")
-        .font(TextStyle::new(9.75, 400.0)) // text-[13px]
+        .font(TextStyle::new(13.0, 400.0).tracking(-0.2).lh(19.5)) // text-[13px]
         .wrap()
         .align(Align::Center) // text-center
         .color(k.c.text_accent) // text-accent

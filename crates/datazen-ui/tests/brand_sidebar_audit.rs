@@ -83,7 +83,7 @@ fn the_column_has_the_brands_fixed_width_and_fills_the_height() {
         let aside = maybe(&rt, "onboarding-sidebar").expect("the aside is keyed");
         let [x, y, w, h] = aside.rect;
         assert_eq!((x, y), (0.0, 0.0), "flush top-left (dark={dark})");
-        assert_eq!(w, ASIDE_WIDTH, "React w-[352px] = 264pt (dark={dark})");
+        assert_eq!(w, ASIDE_WIDTH, "React w-[352px] at 1× (dark={dark})");
         assert_eq!(h, 720.0, "stretched by the wizard row (dark={dark})");
     }
 }
@@ -127,7 +127,7 @@ fn the_three_feature_rows_render_in_react_order() {
         let icon = maybe(&rt, &format!("onboarding-sidebar-feature-{index}-icon"))
             .unwrap_or_else(|| panic!("feature {index}'s icon well is keyed"));
         let [ix, iy, iw, ih] = icon.rect;
-        assert_eq!((iw, ih), (22.5, 22.5), "React h-[30px] w-[30px] = 22.5pt");
+        assert_eq!((iw, ih), (30.0, 30.0), "React h-[30px] w-[30px] at 1×");
         assert!(ix >= rx && iy >= ry, "the icon sits inside its row");
         let title_el = maybe(&rt, &format!("onboarding-sidebar-feature-{index}-title"))
             .unwrap_or_else(|| panic!("feature {index}'s title is keyed"));
@@ -151,7 +151,7 @@ fn the_version_footer_sits_on_the_bottom_line_with_its_height() {
     let foot = maybe(&rt, "onboarding-sidebar-foot").expect("footer");
     let [_, _, _, ah] = aside.rect;
     let [fx, fy, fw, fh] = foot.rect;
-    assert_eq!(fh, FOOTER_HEIGHT, "React h-[56px] = 42pt");
+    assert_eq!(fh, FOOTER_HEIGHT, "React h-[56px] at 1×");
     assert!(
         (fy + fh - ah).abs() < 0.5,
         "the footer ends on the sidebar's bottom line ({fy}+{fh} vs {ah})"

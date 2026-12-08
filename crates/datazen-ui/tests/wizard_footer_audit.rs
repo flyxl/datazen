@@ -177,7 +177,7 @@ fn the_footer_shares_the_chrome_height_with_the_sidebar() {
         // The step row sits at the footer's left padding (px-[48px] = 36pt).
         let indicator = maybe(&rt, "onboarding-step-indicator").expect("the step indicator");
         assert!(
-            (indicator.rect[0] - (footer.rect[0] + 36.0)).abs() < 0.5,
+            (indicator.rect[0] - (footer.rect[0] + 48.0)).abs() < 0.5,
             "dark={dark}: the indicator starts at the footer's 48px left padding"
         );
     }
@@ -254,18 +254,18 @@ fn the_dots_mark_the_current_and_passed_steps() {
         let current = maybe(&rt, wide).unwrap_or_else(|| panic!("{step:?}'s current dot"));
         let other = maybe(&rt, narrow).unwrap_or_else(|| panic!("{step:?}'s other dot"));
         assert!(
-            (current.rect[2] - 15.0).abs() < 0.5,
+            (current.rect[2] - 20.0).abs() < 0.5,
             "{step:?}: the current dot is w-5 (15pt), got {}",
             current.rect[2]
         );
         assert!(
-            (other.rect[2] - 5.25).abs() < 0.5,
+            (other.rect[2] - 7.0).abs() < 0.5,
             "{step:?}: the other dot is w-[7px] (5.25pt), got {}",
             other.rect[2]
         );
         for dot in [current, other] {
             assert!(
-                (dot.rect[3] - 5.25).abs() < 0.5,
+                (dot.rect[3] - 7.0).abs() < 0.5,
                 "{step:?}: every dot is h-[7px] (5.25pt), got {}",
                 dot.rect[3]
             );
@@ -350,8 +350,8 @@ fn skip_and_back_follow_their_step_guards() {
         .expect("the skip label");
     assert!(x.rect[0] < label.rect[0], "the X glyph leads the label");
     assert_eq!(label.text.as_deref(), Some(t("onboarding.common.skip")));
-    assert!((x.rect[3] - 9.0).abs() < 0.5, "the glyph is h-3 (12px = 9pt), got {}", x.rect[3]);
-    assert_eq!(label.text_color, Some(datazen_ui::ui::kit::kit(true).c.text_muted), "text-fg-muted");
+    assert!((x.rect[3] - 12.0).abs() < 0.5, "the glyph is h-3 (12px = 9pt), got {}", x.rect[3]);
+    assert_eq!(label.text_color, Some(datazen_ui::ui::kit::kit(true).c.text_faint), "text-fg-muted");
 }
 
 /// Continue appears only when the step asks for it, and only a complete
@@ -447,7 +447,7 @@ fn the_actions_push_to_the_right_edge() {
     let spacer = maybe(&rt, "onboarding-footer-spacer").expect("the ml-auto spacer");
     assert!(spacer.rect[2] > 0.0, "the spacer consumes the free width: {:?}", spacer.rect);
     assert!(
-        (actions.rect[0] + actions.rect[2] - (footer.rect[0] + footer.rect[2] - 36.0)).abs() < 0.5,
+        (actions.rect[0] + actions.rect[2] - (footer.rect[0] + footer.rect[2] - 48.0)).abs() < 0.5,
         "the actions end at the footer's 48px right padding (got {})",
         actions.rect[0] + actions.rect[2]
     );

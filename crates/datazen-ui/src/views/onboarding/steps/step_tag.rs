@@ -39,7 +39,7 @@ use rune_kit::Kit;
 /// The pill label's type (React `text-[11px] font-semibold uppercase
 /// tracking-wider`): 11px → 8.25pt, weight 600, +0.05em tracking.
 fn tag_text_style() -> TextStyle {
-    TextStyle::new(8.25, 600.0).tracking(8.25 * 0.05)
+    TextStyle::new(11.0, 600.0).tracking(0.55).lh(16.5)
 }
 
 /// One `StepTag`: the accent pill label above a step's heading. Purely
@@ -47,21 +47,22 @@ fn tag_text_style() -> TextStyle {
 pub fn step_tag(k: &Kit, label: &str) -> El {
     row()
         .key("onboarding-step-tag")
-        .mb(12.0) // React mb-4 (16px)
-        .gap(6.0) // React gap-2 (8px)
+        .mb(16.0) // React mb-4 (16px)
+        .gap(8.0) // React gap-2 (8px)
         .center_y() // items-center
         .child(
             // The pill span: the `badge_pill` pattern (a shrinking row with
             // padding around one text), rounded-full via the 999pt radius.
             row()
                 .key("onboarding-step-tag-pill")
+                .min_h(27.0)
                 .shrink() // inline-block inside the row
                 .radius(999.0) // rounded-full (clamped to half the height)
-                .px(7.5) // React px-2.5 (10px)
-                .py(3.0) // React py-1 (4px)
+                .px(10.0) // React px-2.5 (10px)
+                .py(4.0) // React py-1 (4px)
                 .center_y()
                 .fill(k.c.bg_accent.alpha(0.12)) // bg-accent/12
-                .border(0.75, k.c.bg_accent.alpha(0.20)) // border border-accent/20
+                .border(1.0, k.c.bg_accent.alpha(0.20)) // border border-accent/20
                 .child(
                     // `uppercase` at render time (see the mapping above).
                     text(label.to_uppercase())

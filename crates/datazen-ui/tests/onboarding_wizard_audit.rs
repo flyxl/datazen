@@ -171,8 +171,8 @@ fn the_fed_step_lands_inside_its_seat_under_the_content_padding() {
     let [cx, cy, cw, _] = content.rect;
     let seat = maybe(&rt, "onboarding-wizard-step-s1-import").expect("the import seat is keyed");
     let [sx, sy, sw, _] = seat.rect;
-    assert_eq!((sy - cy, sx - cx), (30.0, 36.0), "pt-[40px] / px-[48px] = 30/36pt");
-    assert_eq!(sw, cw - 72.0, "the seat fills the width between the 48px paddings");
+    assert_eq!((sy - cy, sx - cx), (40.0, 48.0), "content insets in logical pixels at 1×");
+    assert_eq!(sw, cw - 96.0, "the seat fills the width between the 48px paddings");
     let probe = maybe(&rt, "probe-import").expect("the fed step is mounted in its seat");
     let [px, py, pw, ph] = probe.rect;
     assert_eq!((px, py), (sx, sy), "the fed step starts at the seat's top-left");
@@ -202,7 +202,7 @@ fn the_footer_seat_shares_the_chrome_height_and_ends_on_the_bottom_line() {
     let rt = rt(Scene { step: Step::S1, entry: Entry::Import, feed: true, ..base() });
     let footer = maybe(&rt, "onboarding-wizard-footer").expect("the footer seat is keyed");
     let [fx, fy, fw, fh] = footer.rect;
-    assert_eq!(fh, WIZARD_FOOTER_HEIGHT, "React h-[56px] = 42pt");
+    assert_eq!(fh, WIZARD_FOOTER_HEIGHT, "React h-[56px] at 1×");
     assert_eq!(fy + fh, H, "ends on the window's bottom line");
     assert_eq!((fx, fw), (ASIDE_WIDTH, W - ASIDE_WIDTH), "fills the main column");
     // The sidebar's version row ends on the same bottom line (T287's rule).

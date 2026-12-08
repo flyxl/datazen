@@ -12,13 +12,11 @@
 //!
 //! ## What maps where
 //!
-//! - Tailwind arbitrary-value classes become point constants (×0.75):
-//!   `h-[56px]` → 42pt, `px-[48px]` → 36pt, `px-[34px]` → 25.5pt.
+//! - Match the CSS pixel values in Rune logical units at 100% scale.
 //! - `WIZARD_CHROME_TEXT_CLASS` (`text-[11.5px] font-mono text-fg-muted`)
-//!   splits in two: the typographic half is [`chrome_text`] (8.625pt mono,
+//!   splits in two: the typographic half is [`chrome_text`] (11.5px mono,
 //!   weight 400), the colour half (`text-fg-muted`) is applied by the
-//!   callers through `kit(dark).c.text_muted` (the established T015/T029
-//!   mapping) — a layout module stays palette-free.
+//!   callers through `kit(dark).c.text_faint`.
 //! - This module absorbs the seam T021 left behind in `brand_sidebar.rs`:
 //!   the sidebar's `ASIDE_PAD_X` / `FOOTER_HEIGHT` consts and its private
 //!   `chrome_text` were the placeholder home for these values ("the seam
@@ -34,27 +32,43 @@
 //! None — the React file exports layout constants only and renders
 //! nothing; its consumers document their own keys in their own modules.
 
-use rune::TextStyle;
+use rune::{Color, TextStyle};
+use rune_kit::Kit;
 
-/// React `WIZARD_FOOTER_HEIGHT_CLASS` (`h-[56px]`, 56px → 42pt): the one
+/// React `WIZARD_FOOTER_HEIGHT_CLASS` (`h-[56px]`, at 100%): the one
 /// height the brand sidebar's version row and the wizard's step-indicator
 /// footer share, so both lines of chrome text end on the same bottom line.
-pub const WIZARD_FOOTER_HEIGHT: f32 = 42.0;
+pub const WIZARD_FOOTER_HEIGHT: f32 = 56.0;
 
-/// React `WIZARD_FOOTER_PX_CLASS` (`px-[48px]`, 48px → 36pt): the
+/// React `WIZARD_FOOTER_PX_CLASS` (`px-[48px]`, at 100%): the
 /// right-hand footer's horizontal rhythm.
-pub const WIZARD_FOOTER_PX: f32 = 36.0;
+pub const WIZARD_FOOTER_PX: f32 = 48.0;
 
-/// React `WIZARD_ASIDE_PX_CLASS` (`px-[34px]`, 34px → 25.5pt): the brand
+/// React `WIZARD_ASIDE_PX_CLASS` (`px-[34px]`, at 100%): the brand
 /// sidebar's horizontal rhythm.
-pub const WIZARD_ASIDE_PX: f32 = 25.5;
+pub const WIZARD_ASIDE_PX: f32 = 34.0;
 
 /// React `WIZARD_CHROME_TEXT_CLASS`'s typographic half
-/// (`text-[11.5px] font-mono`, 11.5px → 8.625pt): the version label and
+/// (`text-[11.5px] font-mono`, at 100%): the version label and
 /// the step indicator's shared small mono text. The class's `text-fg-muted`
 /// colour half is the caller's (`kit(dark).c.text_muted`).
 pub fn chrome_text() -> TextStyle {
-    TextStyle::new(8.625, 400.0).mono()
+    TextStyle::new(11.5, 400.0).lh(17.25).mono()
+}
+
+/// Keep the full React column at the standard size; preserve room for the
+/// form at the existing smaller native window sizes.
+pub(crate) fn aside_width_for(viewport_width: f32) -> f32 {
+    (viewport_width - 552.0).clamp(140.0, super::brand_sidebar::ASIDE_WIDTH)
+}
+
+/// Scope React's flat accent primary action to the onboarding wizard.
+pub(crate) fn primary_kit(kit: &Kit) -> Kit {
+    let mut buttons = kit.clone();
+    buttons.c.bg_icon_button_contrast = kit.c.bg_accent;
+    buttons.c.submit_highlight = Color::TRANSPARENT;
+    buttons.elevation.button_contrast.clear();
+    buttons
 }
 
 #[cfg(test)]
@@ -62,12 +76,12 @@ mod tests {
     use super::*;
     use rune::Family;
 
-    /// The Tailwind arbitrary pixel values ×0.75 — the port's px→pt ruling.
+    /// At 1× Rune units match desktop logical pixels.
     #[test]
-    fn the_arbitrary_pixel_classes_become_points() {
-        assert_eq!(WIZARD_FOOTER_HEIGHT, 56.0 * 0.75); // h-[56px]
-        assert_eq!(WIZARD_FOOTER_PX, 48.0 * 0.75); // px-[48px]
-        assert_eq!(WIZARD_ASIDE_PX, 34.0 * 0.75); // px-[34px]
+    fn matches_react_at_one_x() {
+        assert_eq!(WIZARD_FOOTER_HEIGHT, 56.0); // h-[56px]
+        assert_eq!(WIZARD_FOOTER_PX, 48.0); // px-[48px]
+        assert_eq!(WIZARD_ASIDE_PX, 34.0); // px-[34px]
     }
 
     /// The file's one rule: both chrome rows share the height and centre
@@ -76,7 +90,7 @@ mod tests {
     #[test]
     fn the_chrome_text_fits_the_shared_footer_height() {
         let style = chrome_text();
-        assert_eq!(style.size, 11.5 * 0.75); // text-[11.5px]
+        assert_eq!(style.size, 11.5); // text-[11.5px]
         assert_eq!(style.weight, 400.0); // font-normal
         assert_eq!(style.family, Family::Mono); // font-mono
         assert!(

@@ -86,12 +86,12 @@ use crate::views::onboarding::onboarding_wizard::{Entry, ImportApp};
 type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
 /// React `max-w-[640px]` (640px → 480pt): the step column's cap.
-pub const STEP_MAX_W: f32 = 480.0;
+pub const STEP_MAX_W: f32 = 640.0;
 
 /// React `max-w-[56ch]` on the subtitle: 56 × the "0" advance (≈ 0.5em at
 /// 13.5px → 6.75px) ≈ 378px → 283.5pt. Approximate by construction — the
 /// `ch` unit has no Rune counterpart (the `ai_provider_step.rs` ruling).
-const SUBTITLE_MAX_W: f32 = 283.5;
+const SUBTITLE_MAX_W: f32 = 440.0;
 
 /// React `CONNECTION_IMPORT_APP_LABEL`
 /// (`components/connection/ConnectionShareDialog.tsx:17`): the five
@@ -184,8 +184,8 @@ impl<S: 'static> WelcomeStep<S> {
             .child(
                 text(t("onboarding.s0.title").to_owned())
                     .key("onboarding-step-s0-title")
-                    .font(TextStyle::new(18.75, 700.0).tracking(-0.46875).lh(23.4375))
-                    .mb(7.5)
+                    .font(TextStyle::new(25.0, 700.0).tracking(-0.625).lh(31.25))
+                    .mb(10.0)
                     .color(k.c.text_base),
             )
             // The subtitle: mb-7 max-w-[56ch] text-[13.5px] leading-[1.65]
@@ -193,9 +193,11 @@ impl<S: 'static> WelcomeStep<S> {
             .child(
                 text(t("onboarding.s0.subtitle").to_owned())
                     .key("onboarding-step-s0-subtitle")
-                    .font(TextStyle::new(10.125, 400.0).lh(16.7))
+                    .font(TextStyle::new(13.5, 400.0).lh(22.275))
+                    .min_w(0.0)
                     .max_w(SUBTITLE_MAX_W)
-                    .mb(21.0)
+                    .wrap()
+                    .mb(28.0)
                     .color(k.c.text_muted),
             )
             // The three cards: flex flex-col gap-3.
@@ -296,7 +298,7 @@ fn entry_card<S: 'static>(
             // <b>: block text-[14.5px] font-semibold tracking-tight text-fg.
             text(t(title_key).to_owned())
                 .key(format!("{testid}-title"))
-                .font(TextStyle::new(10.875, 600.0).tracking(-0.272))
+                .font(TextStyle::new(14.5, 600.0).tracking(-0.3625).lh(21.75))
                 .color(k.c.text_base),
         )
         .child(
@@ -304,8 +306,8 @@ fn entry_card<S: 'static>(
             // text-fg-secondary.
             text(t(desc_key).to_owned())
                 .key(format!("{testid}-desc"))
-                .font(TextStyle::new(9.375, 400.0).lh(15.23))
-                .mt(1.5)
+                .font(TextStyle::new(12.5, 400.0).lh(20.3125))
+                .mt(2.0)
                 .color(k.c.text_muted),
         );
     // The detected-client line — the import card's third line, only when a
@@ -315,7 +317,7 @@ fn entry_card<S: 'static>(
             text(t("onboarding.s0.importDetectedApp").replace("{app}", import_app_label(app)))
                 .key("onboarding-detected-app") // React data-testid, verbatim
                 .font(TextStyle::new(8.625, 400.0).mono()) // font-mono text-[11.5px]
-                .mt(1.5)
+                .mt(2.0)
                 .color(k.c.success.fg), // text-green
         );
     }
@@ -326,10 +328,11 @@ fn entry_card<S: 'static>(
         .w_full()
         .center_y() // items-center
         .gap(16.0) // gap-4
-        .radius(k.radius.lg) // rounded-xl
-        .border(0.75, border_color)
-        .px(15.0) // p-[18px_20px] → the 20px sides
-        .py(13.5) // …and the 18px top/bottom
+        .min_h(82.0)
+        .radius(12.0) // rounded-xl
+        .border(1.0, border_color)
+        .px(20.0) // p-[18px_20px] → the 20px sides
+        .py(18.0) // …and the 18px top/bottom
         .hover(hover_fill)
         .role("button")
         .focusable(true)
@@ -338,12 +341,12 @@ fn entry_card<S: 'static>(
         .child(
             rune::el()
                 .key(format!("{testid}-well"))
-                .size(30.0, 30.0) // h-10 w-10 shrink-0
+                .size(40.0, 40.0) // h-10 w-10 shrink-0
                 .center()
-                .radius(8.25) // rounded-[11px]
+                .radius(11.0) // rounded-[11px]
                 .fill(k.c.bg_accent.alpha(0.12)) // bg-accent/12
-                .border(0.75, k.c.bg_accent.alpha(0.18)) // border-accent/18
-                .child(icon(icon_id, 14.25).color(k.c.text_accent)), // h-[19px]
+                .border(1.0, k.c.bg_accent.alpha(0.18)) // border-accent/18
+                .child(icon(icon_id, 19.0).color(k.c.text_accent)), // h-[19px]
         )
         .child(text_col);
     // bg-surface, or the fixed-dark pair under `dark:` (palette-owned) —
@@ -358,7 +361,7 @@ fn entry_card<S: 'static>(
     // (`shadow-[0_0_0_3px_rgba(79,195,247,…)]`, the accent at that alpha).
     if ring_alpha > 0.0 {
         card = card.box_shadow(Shadow {
-            spread: 2.25, // 3px
+            spread: 3.0, // 3px
             color: k.c.bg_accent.alpha(ring_alpha),
             inset: false,
             ..Shadow::default()
@@ -372,7 +375,7 @@ fn entry_card<S: 'static>(
     // The trailing arrow: h-4 w-4 shrink-0 text-fg-muted (the group-hover
     // accent/shift has no counterpart — see the deltas).
     card = card.child(
-        icon(&ICON_ARROW_RIGHT, 12.0)
+        icon(&ICON_ARROW_RIGHT, 16.0)
             .key(format!("{testid}-arrow"))
             .shrink()
             .color(k.c.text_muted),
@@ -391,14 +394,14 @@ fn fastest_pill(k: &Kit, dark: bool) -> El {
         .shrink() // shrink-0
         .radius(999.0) // rounded-full
         .fill(k.c.bg_accent) // bg-accent
-        .px(7.5) // px-2.5
-        .py(2.25) // py-[3px]
+        .px(10.0) // px-2.5
+        .py(3.0) // py-[3px]
         .center_y()
         .child(
             // `uppercase` at render time (a no-op for the en value, the
             // column_mapping_editor ruling).
             text(t("onboarding.s0.importFastest").to_uppercase())
-                .font(TextStyle::new(7.5, 700.0).tracking(0.375)) // text-[10px] tracking-wider
+                .font(TextStyle::new(10.0, 700.0).tracking(0.5).lh(15.0)) // text-[10px] tracking-wider
                 .color(palette::on_accent(dark)), // text-on-accent
         )
 }

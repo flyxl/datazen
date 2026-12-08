@@ -133,7 +133,7 @@ fn icon_under(rt: &Runtime<Scene>, key: &str) -> Option<rune::ElementInfo> {
 /// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
 /// mounted parts read their full geometry (the sibling audits' helper).
 fn settle(rt: &mut Runtime<Scene>) {
-    for _ in 0..24 {
+    for _ in 0..60 {
         rt.frame(1.0 / 60.0);
     }
 }
@@ -190,6 +190,7 @@ fn the_step_renders_only_on_s1_sample() {
 fn the_step_column_caps_at_640px() {
     for dark in [true, false] {
         let mut rt = rt(Scene { dark, ..base() });
+        rt.set_viewport((1200.0, H), 1.0);
         settle(&mut rt);
         let root = maybe(&rt, "onboarding-step-s1-sample").expect("the step root");
         assert!(
@@ -272,19 +273,19 @@ fn the_header_reads_the_s1_sample_pack() {
         assert_eq!(title.text_color, Some(k.c.text_base), "dark={dark}: text-fg");
         assert_eq!(subtitle.text_color, Some(k.c.text_muted), "dark={dark}: text-fg-secondary");
         assert!(
-            (title.rect[1] - (tag.rect[1] + tag.rect[3]) - 12.0).abs() < 0.5,
+            (title.rect[1] - (tag.rect[1] + tag.rect[3]) - 16.0).abs() < 0.5,
             "dark={dark}: the heading starts mb-4 (12pt) below the tag row"
         );
         assert!(
-            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 7.5).abs() < 0.5,
+            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 10.0).abs() < 0.5,
             "dark={dark}: the subtitle starts mb-2.5 (7.5pt) below the heading"
         );
         assert!(
-            (card.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 21.0).abs() < 0.5,
+            (card.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 28.0).abs() < 0.5,
             "dark={dark}: the card starts mb-7 (21pt) below the subtitle"
         );
         assert!(
-            subtitle.rect[2] < card.rect[2] - 100.0,
+            subtitle.rect[2] <= 420.5 && subtitle.rect[2] < card.rect[2],
             "dark={dark}: the 56ch cap binds well below the 640px column (subtitle {} vs card {})",
             subtitle.rect[2],
             card.rect[2]

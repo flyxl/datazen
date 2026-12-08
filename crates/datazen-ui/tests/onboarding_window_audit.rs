@@ -91,7 +91,7 @@ fn the_root_row_fills_the_window_over_the_surface_fill() {
             [0.0, 0.0, W, H],
             "React `flex h-screen` fills the window (dark={dark})"
         );
-        assert_eq!(root.fill, kit(dark).c.bg_base, "bg-surface (dark={dark})");
+        assert_eq!(root.fill, kit(dark).c.surface_base, "bg-surface (dark={dark})");
     }
 }
 

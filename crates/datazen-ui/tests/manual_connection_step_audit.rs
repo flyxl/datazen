@@ -227,16 +227,16 @@ fn the_header_reads_the_s1_pack() {
         assert_eq!(title.text_color, Some(k.c.text_base), "dark={dark}: text-fg");
         assert_eq!(subtitle.text_color, Some(k.c.text_muted), "dark={dark}: text-fg-secondary");
         assert!(
-            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 7.5).abs() < 0.5,
+            (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 10.0).abs() < 0.5,
             "dark={dark}: the subtitle starts mb-2.5 (7.5pt) below the heading"
         );
         assert!(
-            (frame.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 15.0).abs() < 0.5,
+            (frame.rect[1] - (subtitle.rect[1] + subtitle.rect[3]) - 20.0).abs() < 0.5,
             "dark={dark}: the card starts mb-5 (15pt) below the subtitle"
         );
         assert!(
-            subtitle.rect[2] <= 283.5 + 0.5,
-            "dark={dark}: the 56ch cap (283.5pt) binds (got {})",
+            subtitle.rect[2] <= 420.5,
+            "dark={dark}: the subtitle width cap binds (got {})",
             subtitle.rect[2]
         );
         // The step tag: the s1 label, uppercased (the shared chrome).
@@ -294,7 +294,7 @@ fn the_sidebar_lists_types_in_popularity_order() {
         .expect("the search input");
     let list = maybe(&rt, "onboarding-step-s1-manual-driver-list").expect("the list");
     assert!(
-        (search.rect[3] - 24.0).abs() < 0.5,
+        (search.rect[3] - 32.0).abs() < 0.5,
         "the search input is h-8 (24pt), got {}",
         search.rect[3]
     );
@@ -305,7 +305,7 @@ fn the_sidebar_lists_types_in_popularity_order() {
     let frame = maybe(&rt, "onboarding-step-s1-manual-frame").expect("the card");
     let main = maybe(&rt, "onboarding-step-s1-manual-main").expect("the form column");
     assert!(
-        (sidebar.rect[2] - 165.0).abs() < 0.5,
+        (sidebar.rect[2] - 220.0).abs() < 0.5,
         "the sidebar is w-[220px] (165pt), got {}",
         sidebar.rect[2]
     );
