@@ -184,6 +184,14 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
     fn assert_focused(rt: &Runtime<AppState>, key: &str) {
         assert!(rt.elements().iter().any(|e| e.focused && e.key.as_deref() == Some(key)), "no focus on {key}");
     }
+    fn assert_chart_settings_description(rt: &Runtime<AppState>) {
+        let chart = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("dashboard-query-history-chart"))
+            .expect("mounted history chart");
+        assert!(matches!(chart.description.as_deref(),
+            Some("Uses current card chart settings." | "使用当前卡片的图表设置。")));
+        assert!(rt.find("dashboard-query-history-current-chart-settings").is_none());
+    }
+
     fn history_label(rt: &Runtime<AppState>) -> String {
         rt.elements().into_iter().find(|e|
             e.path.contains("dashboard-query-history-detail")
@@ -458,7 +466,7 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
             click(&mut rt, &format!("dashboard-query-history-entry-{}", runs[i][1]));
             assert_eq!(history_label(&rt), format!("card{}-run1", i + 1));
             click(&mut rt, "dashboard-query-history-show-chart");
-            assert!(rt.find("dashboard-query-history-current-chart-settings").is_some());
+            assert_chart_settings_description(&rt);
             assert!(rt.find("dashboard-query-history-chart/dashboard-exact-query-chart").is_some());
             let elements = rt.elements();
             let chart_element = |key: &str| elements.iter().find(|e|
@@ -476,7 +484,7 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
                 assert!(rt.find("dashboard-query-history-sql-error").is_some());
                 assert!(rt.find("dashboard-query-history-show-chart").is_none());
                 click(&mut rt, &format!("dashboard-query-history-entry-{}", runs[0][1]));
-                assert!(rt.find("dashboard-query-history-current-chart-settings").is_some());
+                assert_chart_settings_description(&rt);
             }
             click(&mut rt, "dashboard-query-history-show-table");
             assert_eq!(history_label(&rt), format!("card{}-run1", i + 1));

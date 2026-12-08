@@ -200,10 +200,10 @@ fn index_view(open: &Open, serial: u64, k: &Kit) -> El {
     };
     viewport.children(index.iter().map(|entry| {
         let id = entry.run_id.clone();
-        let (status, failed) = match entry.status {
-            NativeDashboardQueryRunStatus::Succeeded => ("common.success", false),
-            NativeDashboardQueryRunStatus::SqlError => ("dashboard.runError", true),
-            NativeDashboardQueryRunStatus::Timeout => ("dashboard.runTimeout", true),
+        let (status, color) = match entry.status {
+            NativeDashboardQueryRunStatus::Succeeded => ("common.success", k.c.success.fg),
+            NativeDashboardQueryRunStatus::SqlError => ("dashboard.runError", k.c.danger.fg),
+            NativeDashboardQueryRunStatus::Timeout => ("dashboard.runTimeout", k.c.warning.fg),
         };
         let stamp = chrono::DateTime::from_timestamp_millis(entry.observed_at_ms)
             .map(|instant| crate::support::formatters::format_last_connected(Some(&instant.to_rfc3339())))
@@ -218,7 +218,7 @@ fn index_view(open: &Open, serial: u64, k: &Kit) -> El {
             .fill(if selected { k.c.surface_raised } else { k.c.bg_base }).hover(k.c.surface_raised)
             .child(text(stamp).font(k.ty.body).color(k.c.text_base).truncate())
             .child(text(status).font(k.ty.text_xsmall)
-                .color(if failed { k.c.danger.fg } else { k.c.text_muted }).wrap())
+                .color(color).wrap())
             .on_press_tx(press.clone());
         focused_enter(button, key, press)
     }))
@@ -250,7 +250,7 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
                     };
                     let display = if show_chart {
                         col().key("dashboard-query-history-chart").w_full().grow(1.0).min_h(0.0)
-                            .child(message(k, "current-chart-settings", "dashboard.historyUsesCurrentChartSettings", false))
+                            .description(t("dashboard.historyUsesCurrentChartSettings"))
                             .child(super::query_result_chart::mount_retained(&model, dark, None))
                     } else {
                         super::native_selected::query_history_table(table, k)
