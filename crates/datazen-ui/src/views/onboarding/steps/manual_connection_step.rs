@@ -601,7 +601,7 @@ impl<S: 'static> ManualConnectionStep<S> {
                     .key("onboarding-step-s1-manual-form")
                     .grow(1.0) // flex-1
                     .min_h(0.0) // min-h-0
-                    .px(24.0) // p-6
+                    .px(24.0).pr(33.0) // p-6 plus the desktop scrollbar gutter
                     .py(24.0)
                     .scroll(ScrollSpec { stick_bottom: false }) // overflow-y-auto
                     .child(body),
