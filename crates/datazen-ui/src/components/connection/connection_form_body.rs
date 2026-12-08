@@ -307,6 +307,7 @@ fn field_block(
 #[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub struct ConnectionFormBody<S: 'static> {
     vm: FormBodyVm,
+    onboarding_width: Option<f32>,
     on_vm: Option<VmFn<S>>,
     on_action: Option<ActionFn<S>>,
     /// T193 forwards FileConnectionFields presses to the host port.
@@ -318,10 +319,16 @@ impl<S: 'static> ConnectionFormBody<S> {
     pub fn new(vm: FormBodyVm) -> Self {
         ConnectionFormBody {
             vm,
+            onboarding_width: None,
             on_vm: None,
             on_action: None,
             on_file_fields: None,
         }
+    }
+
+    pub(crate) fn onboarding_width(mut self, width: Option<f32>) -> Self {
+        self.onboarding_width = width;
+        self
     }
 
     /// Accessor for the mutable VM in `S`. Without it every text field is
@@ -352,7 +359,7 @@ impl<S: 'static> ConnectionFormBody<S> {
 
     /// Builds the whole body, pushing any open select listboxes into `layer`.
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
-        let ConnectionFormBody { vm, on_vm, on_action, on_file_fields } = self;
+        let ConnectionFormBody { vm, onboarding_width, on_vm, on_action, on_file_fields } = self;
         let k = kit(dark);
         let name_edit = field_edit(on_vm.as_ref(), |vm| &mut vm.name);
         let host_edit = field_edit(on_vm.as_ref(), |vm| &mut vm.host);
@@ -383,7 +390,7 @@ impl<S: 'static> ConnectionFormBody<S> {
                         .required(true)
                         .build(dark),
                 )
-                .child(name_field),
+                .child(if onboarding_width.is_some() { name_field.h(40.0) } else { name_field }),
         );
 
         // React lines 47-75: database type + group selects when requested.
@@ -523,6 +530,7 @@ impl<S: 'static> ConnectionFormBody<S> {
                     password_edit.clone(),
                 )
                 .database_field(Some(index_field(database_edit.as_ref(), &vm.database, dark)))
+                .onboarding_width(onboarding_width)
                 .host_placeholder(host_placeholder)
                 .database_placeholder(database_placeholder)
                 .build(dark);
@@ -539,6 +547,7 @@ impl<S: 'static> ConnectionFormBody<S> {
                     username_edit.clone(),
                     password_edit.clone(),
                 )
+                .onboarding_width(onboarding_width)
                 .host_placeholder(host_placeholder)
                 .database_placeholder(database_placeholder)
                 .build(dark);

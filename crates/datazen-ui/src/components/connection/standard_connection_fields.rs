@@ -50,6 +50,7 @@ pub struct StandardConnectionFields<'a, S: 'static> {
     database_field: Option<El>,
     host_placeholder: String,
     database_placeholder: Option<String>,
+    onboarding_width: Option<f32>,
 }
 
 #[allow(dead_code)] // consumer: ConnectionFormBody (this wave).
@@ -72,7 +73,13 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
             database_field: None,
             host_placeholder: "127.0.0.1".to_owned(),
             database_placeholder: None,
+            onboarding_width: None,
         }
+    }
+
+    pub(crate) fn onboarding_width(mut self, width: Option<f32>) -> Self {
+        self.onboarding_width = width;
+        self
     }
 
     /// React's `databaseField` prop.
@@ -104,7 +111,7 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
         let k = kit(dark);
         let invalid = !error.is_empty();
         let mut input = TextField::new(key, edit)
-            .height(32.0)
+            .height(if self.onboarding_width.is_some() { 40.0 } else { 32.0 })
             .pad_x(10.0)
             .radius(k.radius.sm)
             .fill(k.c.surface_base)
@@ -122,6 +129,14 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
             input = input.disabled(true);
         }
         let mut block = col().key(format!("{key}-block")).grow(1.0).min_w(210.0).gap(4.0);
+        if let Some(w) = self.onboarding_width {
+            // Width supplied by the onboarding pane, not desktop width. The
+            // centered form leaves 48px of inner padding, 2px border.
+            let pane = w - (w * 0.43).clamp(110.0, 220.0) - 50.0;
+            if pane >= 214.0 && key != "new-conn-database" {
+                block = block.min_w(0.0).w((pane - 12.0) / 2.0);
+            } else { block = block.min_w(0.0).w_full(); }
+        }
         block = block.child(
             Label::new(format!("{key}-label"), self.label_for(key))
                 .required(matches!(key, "new-conn-host" | "new-conn-port"))
