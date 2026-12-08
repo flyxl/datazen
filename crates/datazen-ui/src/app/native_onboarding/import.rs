@@ -81,7 +81,8 @@ pub(super) struct ImportDraft {
     fields: ImportVm,
     /// The verified import (the commit's proof).
     stash: Option<PickedImport>,
-    manual_file: Option<TextEdit>,
+    manual_file_active: bool,
+    manual_file: TextEdit,
     ports: Option<Arc<ImportPorts>>,
     /// The verify thread's guard (the machine's own generations cover the
     /// detect/browse answers; the import submit carries none, React relies
@@ -96,7 +97,8 @@ impl Default for ImportDraft {
             machine: ImportState::new(MachineSource::File, false),
             fields: ImportVm::default(),
             stash: None,
-            manual_file: None,
+            manual_file_active: false,
+            manual_file: TextEdit::new(String::new()),
             ports: None,
             epoch: 0,
         }
@@ -161,7 +163,8 @@ fn source_id(source: MachineSource) -> &'static str {
 /// it, and a later verified import replaces it.
 pub(super) fn reset(s: &mut Journey, source: ImportSource) {
     s.import.requested = true;
-    s.import.manual_file = None;
+    s.import.manual_file_active = false;
+    s.import.manual_file = TextEdit::new(String::new());
     s.import.machine = ImportState::new(machine_source(source), true);
     s.import.fields = ImportVm {
         inline: true,
@@ -173,7 +176,8 @@ pub(super) fn reset(s: &mut Journey, source: ImportSource) {
 
 pub(super) fn leave(s: &mut Journey) {
     s.import.requested = false;
-    s.import.manual_file = None;
+    s.import.manual_file_active = false;
+    s.import.manual_file = TextEdit::new(String::new());
     s.import.epoch = s.import.epoch.wrapping_add(1);
     s.import.machine = ImportState::new(MachineSource::File, false);
     s.import.fields = ImportVm::default();
@@ -197,16 +201,16 @@ pub(super) fn step(s: &Journey, dark: bool) -> rune::El {
         .on_vm(|s: &mut Journey| &mut s.import.fields)
         .on_action(on_action)
         .on_submit(on_submit);
-    if let Some(edit) = &s.import.manual_file {
+    if s.import.manual_file_active {
         let kit = crate::ui::kit::kit(dark);
-        let mut field = TextField::new("onboarding-import-manual-file", edit)
+        let mut field = TextField::new("onboarding-import-manual-file", &s.import.manual_file)
             .height(36.0)
-            .placeholder(t("onboarding.native.importAbsolutePath"));
+            .label(t("onboarding.native.importAbsolutePath"));
         if s.import.machine.to_vm(true).busy {
             field = field.disabled(true);
         } else {
             field = field.on_edit(rune::edit_access(|s: &mut Journey| {
-                s.import.manual_file.as_mut().expect("mounted manual path field")
+                &mut s.import.manual_file
             }));
         }
         built = built.manual_file(field.build(kit));
@@ -248,14 +252,16 @@ fn on_submit(s: &mut Journey) {
     if !s.import.requested {
         return;
     }
-    if let Some(edit) = &s.import.manual_file {
-        let path = edit.text.trim();
+    if s.import.manual_file_active {
+        let path = s.import.manual_file.text.trim();
         if !is_absolute_export_path(path) {
             s.import.machine.set_local_error(t("onboarding.native.importAbsolutePathRequired").to_owned());
             return;
         }
-        let path = path.to_owned();
-        drive(s, ImportInput::FilePicked(Some(path)));
+        if s.import.machine.selected_file() != Some(path) {
+            let path = path.to_owned();
+            drive(s, ImportInput::FilePicked(Some(path)));
+        }
     }
     s.import
         .machine
@@ -463,12 +469,14 @@ fn pick_import_file(s: &mut Journey) {
                     match reply {
                         Ok(path) => {
                             if path.is_some() {
-                                s.import.manual_file = None;
+                                s.import.manual_file_active = false;
+                                s.import.manual_file = TextEdit::new(String::new());
                             }
                             drive(s, ImportInput::FilePicked(path.map(|path| path.to_string_lossy().into_owned())));
                         }
                         Err(_) => {
-                            s.import.manual_file = Some(TextEdit::new(String::new()));
+                            s.import.manual_file_active = true;
+                            s.import.manual_file = TextEdit::new(String::new());
                             drive(s, ImportInput::FilePickFailed(String::new()));
                             s.import.machine.set_local_error(t("onboarding.native.importPickerUnavailable").to_owned());
                         }
@@ -516,7 +524,8 @@ fn deliver_verify(s: &mut Journey, epoch: u64, result: Result<PickedImport, ()>)
                 source_format: Some(picked.format.to_owned()),
             };
             s.import.stash = Some(picked);
-            s.import.manual_file = None;
+            s.import.manual_file_active = false;
+            s.import.manual_file = TextEdit::new(String::new());
             drive(s, ImportInput::ImportOk(found));
         }
         Err(()) => drive(s, ImportInput::ImportFailed(String::new())),
