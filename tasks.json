@@ -57,12 +57,12 @@
   },
   "lightStatusCounts": {
     "partial": 30,
-    "unverified": 50,
+    "unverified": 49,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 6,
     "not_applicable": 6,
-    "passed": 55
+    "passed": 56
   },
   "scopedEvidence": {
     "macos-p02-directory-picker-closeout-20261207": {
