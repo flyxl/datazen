@@ -69,7 +69,11 @@ impl DashedEdge {
                 if a < b {
                     shape = shape.stroke(vec![point(a), point(b)], width, ink);
                 }
-                offset += period;
+                let next = offset + period;
+                if next <= offset {
+                    break;
+                }
+                offset = next;
             }
             phase = (phase + length).rem_euclid(period);
         }

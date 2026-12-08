@@ -178,7 +178,9 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> ErDraw
             t("erDiagram.declaredAndShown").replace("{declared}", &declared.to_string())
                 .replace("{drawn}", &drawable_relationships.to_string())
         }
-        else { t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string()) };
+        else if let Some((_, inferred)) = prediction.filter(|(pref, _)| pref.enabled) {
+            t("erDiagram.relationCount").replace("{count}", &(declared + inferred.len()).to_string())
+        } else { t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string()) };
     let graph = GraphView {
         owner: state.er_graph_epoch, key_prefix: "er".into(),
         viewport: GraphViewport { pan_x: state.er_pan.0, pan_y: state.er_pan.1, zoom: state.er_zoom },
