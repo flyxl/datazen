@@ -24,6 +24,18 @@ pub(super) fn publish(
     save_connection: impl FnOnce(&Path, &Path) -> io::Result<()>,
     revalidate: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<Publication> {
+    publish_with(parent, root, version, make_sample, save_connection, |_| Ok(()), revalidate)
+}
+
+pub(super) fn publish_with(
+    parent: &File,
+    root: &Path,
+    version: i32,
+    make_sample: bool,
+    save_connection: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    decorate: impl FnOnce(&StagedDirectory) -> io::Result<()>,
+    revalidate: impl FnOnce() -> io::Result<()>,
+) -> io::Result<Publication> {
     let parent_path = root.parent().ok_or_else(changed)?;
     let leaf = root.file_name().ok_or_else(changed)?;
     verify_directory(parent, parent_path)?;
@@ -41,7 +53,8 @@ pub(super) fn publish(
     let connections = stage.path.join("connections.json");
     save_connection(&connections, &root.join("sample/playground.db"))?;
     stage.verify()?;
-    File::open(connections)?.sync_all()?;
+    if connections.exists() { File::open(connections)?.sync_all()?; }
+    decorate(&stage)?;
     finish(&stage, parent, root, version, revalidate)
 }
 
