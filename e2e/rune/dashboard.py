@@ -422,7 +422,8 @@ class DashboardJourney:
         for theme, size in (("light", "1440x900"), ("dark", "960x640")):
             with self.subTest(theme=theme, size=size):
                 self._set_dashboard_delete_test_theme(theme)
-                opened = self.replay(actions, until=3.4, size=size, theme=theme)
+                screenshot = self.artifacts / f"workflow-table-fullscreen-{theme}.png" if self.artifacts else None
+                opened = self.replay(actions, until=3.4, size=size, theme=theme, snap=screenshot)
                 self.expect_rendered(opened, key=close)
                 self.expect_rendered(opened, key="dashboard-exact-cell-0-0", text="42",
                                      within="dashboard-exact-retained-expanded-content")
