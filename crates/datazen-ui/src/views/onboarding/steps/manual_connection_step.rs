@@ -125,8 +125,8 @@
 //! documented delta.
 
 // The onboarding wizard host (T114's `manual` seat) is the production
-// consumer; until the window track wires it, this crate's audit is the
-// only caller.
+// consumer (the first-run window's `manual.rs` wiring over the T103 form
+// machine seam).
 #![allow(dead_code)]
 
 use std::rc::Rc;
@@ -139,6 +139,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use crate::components::connection::connection_form_body::{
     ConnectionFormBody, FormAction, FormBodyVm,
 };
+use crate::components::connection::file_connection_fields::FileFieldsAction;
 use crate::components::db_type_badge::DbTypeBadge;
 use crate::i18n::t;
 use crate::icons::ICON_FLASK_CONICAL;
@@ -402,6 +403,9 @@ pub struct ManualConnectionStep<S: 'static> {
     /// The form machine's action port, forwarded to the T103 body AND used
     /// by the driver sidebar's buttons (`handleDatabaseTypeChange`).
     on_action: Option<FormActionFn<S>>,
+    /// The file-variant path/ADB presses, forwarded to the T103 body's
+    /// `FileConnectionFields` (T193) — the host owns the picker port.
+    on_file_fields: Option<Rc<dyn Fn(&mut S, FileFieldsAction) + 'static>>,
     /// `handleTest` — the host's test flow around the form's `onTest`.
     on_test: Option<ActionFn<S>>,
     /// `form.onSave()` — the host's save flow (whose completion runs the
@@ -419,6 +423,7 @@ impl<S: 'static> ManualConnectionStep<S> {
             on_step: None,
             on_form_vm: None,
             on_action: None,
+            on_file_fields: None,
             on_test: None,
             on_save: None,
         }
@@ -449,6 +454,16 @@ impl<S: 'static> ManualConnectionStep<S> {
         self
     }
 
+    /// The file-variant path/ADB presses — the T193 seam, forwarded to the
+    /// composed body's `FileConnectionFields`.
+    pub fn on_file_fields(
+        mut self,
+        f: impl Fn(&mut S, FileFieldsAction) + 'static,
+    ) -> Self {
+        self.on_file_fields = Some(Rc::new(f));
+        self
+    }
+
     /// The footer's Test button → React `handleTest` (the host wraps the
     /// form's `onTest`; the outcome reports back through the VM's
     /// `test_succeeded` / `test_failed`).
@@ -475,6 +490,7 @@ impl<S: 'static> ManualConnectionStep<S> {
             on_step,
             on_form_vm,
             on_action,
+            on_file_fields,
             on_test,
             on_save,
         } = self;
@@ -507,6 +523,9 @@ impl<S: 'static> ManualConnectionStep<S> {
         }
         if let Some(action_fn) = on_action.clone() {
             body = body.on_action(move |s: &mut S, a| action_fn(s, a));
+        }
+        if let Some(file_fn) = on_file_fields {
+            body = body.on_file_fields(move |s: &mut S, a| file_fn(s, a));
         }
         let body = body.build(dark, layer);
 

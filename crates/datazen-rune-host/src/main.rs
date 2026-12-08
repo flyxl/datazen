@@ -134,16 +134,14 @@ fn main() {
         datazen_ui::app::native_onboarding::first_run(
             sample_available,
             ImportPorts {
-                inspect: |path| {
-                    let preview = ImportPreview::inspect(&path).map_err(|_| ())?;
+                // The T346 `ImportAtPath` effect: the kernel parse gate plus
+                // the read-only database test, one shot (the deferred-commit
+                // import's whole verification).
+                verify: |path, password| {
+                    let (preview, verified) = ImportPreview::verify(&path, &password).map_err(|_| ())?;
                     let name = preview.name.clone();
-                    let database = preview.database.clone();
-                    Ok(PickedImport { name, database, token: std::sync::Arc::new(preview) })
-                },
-                test: |token| {
-                    let preview = token.clone().downcast::<ImportPreview>().map_err(|_| ())?;
-                    let proof = preview.test().map_err(|_| ())?;
-                    Ok(std::sync::Arc::new((preview, proof)))
+                    let format = preview.format();
+                    Ok(PickedImport { name, format, token: std::sync::Arc::new((preview, verified)) })
                 },
             },
             |name, path| {
@@ -155,8 +153,9 @@ fn main() {
             move |profile| {
                 datazen_rune_host::onboarding_sample::save_first_run_ai_profile(&ai_root, profile)
             },
-            // T306's pre-check: the kernel's known-config detection.
-            |source| datazen_rune_host::onboarding_sample::detect_import_source(source),
+            // T306's pre-check: the kernel's known-config detection, with the
+            // detected path (the import step's data-path default).
+            |source| datazen_rune_host::onboarding_sample::detect_import_source_path(source),
             move |version, choice| {
                 if !matches!(&choice, Choice::Skip) {
                     let (parent, root) = fresh.prepare_connection_parent().map_err(|_| ())?;
@@ -164,7 +163,7 @@ fn main() {
                         Choice::Sample => datazen_rune_host::onboarding_sample::publish(parent, root, version),
                         Choice::Manual(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::ManualSqlite>().ok_or(())?.publish(parent, root, version),
                         Choice::Import(proof) => {
-                            let (preview, verified) = proof.downcast_ref::<(std::sync::Arc<ImportPreview>, ManualSqlite)>().ok_or(())?;
+                            let (preview, verified) = proof.downcast_ref::<(ImportPreview, ManualSqlite)>().ok_or(())?;
                             preview.publish(verified, parent, root, version)
                         }
                         Choice::Skip => unreachable!(),

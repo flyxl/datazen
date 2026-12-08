@@ -25,16 +25,14 @@ pub mod step_tag;
 pub mod welcome_step;
 
 // The onboarding wizard host (T114's seats in the first-run window's
-// journey) is the production consumer; ManualConnectionStep and ImportStep
-// wait for T346's ImportVm/FormBodyVm to replace their native slice forms,
-// and the `step_tag` re-export serves the audits.
+// journey) is the production consumer of every step: the manual and import
+// seats mount over the shared form/import machines (T103's `FormBodyVm` /
+// T346's `ImportVm`), and the `step_tag` re-export serves the audits.
 pub use ai_provider_step::AiProviderStep;
 pub use welcome_step::WelcomeStep;
 pub use sample_step::SampleStep;
 pub use done_step::DoneStep;
-#[allow(unused_imports)] // the T203 form-body port's consumer lands with T103/T346
 pub use manual_connection_step::ManualConnectionStep;
-#[allow(unused_imports)] // the T177 import port's consumer lands with T346's ImportVm
 pub use import_step::ImportStep;
 #[allow(unused_imports)] // the hoisted StepTag export serves the audits
 pub use step_tag::step_tag;

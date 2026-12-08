@@ -1,5 +1,7 @@
-//! A deliberately narrow first-run import: one credential-free SQLite row
-//! from DBX's existing plaintext JSON envelope. No generic LiveAdapter import.
+//! A deliberately narrow first-run import: one credential-free SQLite row from
+//! a connection export the kernel parser accepts (DataZen, TablePlus, DBX).
+//! No generic LiveAdapter import, and no client-config takeover: the file flow
+//! only, exactly like the verified first-run claims.
 use std::{fs::{self, File}, io::{self, Read}, os::unix::fs::MetadataExt, path::{Path, PathBuf}};
 use rustix::fs::{open, Mode, OFlags};
 use sha2::{Digest, Sha256};
@@ -7,23 +9,21 @@ use sha2::{Digest, Sha256};
 use super::{ManualSqlite, SampleCompletion};
 
 const LIMIT: u64 = 64 * 1024;
-fn rejected() -> io::Error { io::Error::other("Unsupported or changed DBX connection export") }
+fn rejected() -> io::Error { io::Error::other("Unsupported or changed connection export") }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Envelope { format: String, connections: Vec<Row> }
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Row {
-    #[serde(rename="id")]
-    _id: Option<String>,
-    name: String,
-    db_type: String,
-    database: String,
-}
+/// The export extensions the first-run file flow accepts — React's
+/// `ConnectionImportFields` formats hint (DataZen / TablePlus / DBX), plus the
+/// plaintext DBX JSON export the verified claims cover.
+const EXPORT_EXTENSIONS: [&str; 4] = [
+    "json",
+    "datazenconnection",
+    "datazenconnections",
+    "tableplusconnection",
+];
 
 fn read_export(path: &Path) -> io::Result<(Vec<u8>, String)> {
-    if !path.is_absolute() || path.extension().and_then(|ext| ext.to_str()) != Some("json")
+    let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !path.is_absolute() || !EXPORT_EXTENSIONS.contains(&extension.as_str())
         || fs::canonicalize(path)? != path { return Err(rejected()); }
     let listed = fs::symlink_metadata(path)?;
     if !listed.is_file() || listed.len() > LIMIT { return Err(rejected()); }
@@ -46,38 +46,47 @@ fn read_export(path: &Path) -> io::Result<(Vec<u8>, String)> {
 pub struct ImportPreview {
     export: PathBuf,
     revision: String,
+    format: datazen::connection_import::ImportFormat,
     pub name: String,
     pub database: String,
 }
 
 impl ImportPreview {
-    pub fn inspect(path: &Path) -> io::Result<Self> {
+    /// Parse the export through the kernel's import parser (the same one
+    /// React's file flow uses), then gate the result to the first-run scope:
+    /// exactly one connection, SQLite, an absolute local database path, and
+    /// no credentials, host, port, tunnel or driver options anywhere. The
+    /// kernel parse replaces the old DBX-only envelope shape gate; the row
+    /// gate plus the file-identity revision below remain the security
+    /// boundary.
+    pub fn inspect(path: &Path, password: &str) -> io::Result<Self> {
         let (bytes, revision) = read_export(path)?;
-        // Shape gate is an allowlist, not a replacement for the DBX parser.
-        // It prevents generic format detection from reopening alternate artifacts.
-        let envelope: Envelope = serde_json::from_slice(&bytes).map_err(|_| rejected())?;
-        let [allowed] = envelope.connections.as_slice() else { return Err(rejected()); };
-        if envelope.format != "dbx-config" || allowed.db_type != "sqlite"
-            || !Path::new(&allowed.database).is_absolute() || allowed.database.len() > 4096
-            || allowed.database.chars().any(char::is_control) || allowed.name.trim().is_empty()
-            || allowed.name.len() > 128 || allowed.name.chars().any(char::is_control) { return Err(rejected()); }
-        let text = std::str::from_utf8(&bytes).map_err(|_| rejected())?;
-        // Shared sniffing checks these prefixes before it reaches JSON.
-        // Use an inert JSON hint, never an actual path that another format can open.
-        if text.contains('<') || text.contains("ConnType=") || text.contains("jdbc-url") {
+        let password = (!password.is_empty()).then_some(password);
+        let parsed = datazen::connection_import::parse_import_file(path, &bytes, password)
+            .map_err(|_| rejected())?;
+        use datazen::connection_import::ImportFormat::{DataZen, DbxEncrypted, DbxPlain, TablePlus};
+        if !matches!(parsed.format, DataZen | TablePlus | DbxPlain | DbxEncrypted) {
             return Err(rejected());
         }
-        let parsed = datazen::connection_import::parse_import_file(Path::new("dbx-config.json"), &bytes, None).map_err(|_| rejected())?;
-        let [actual] = parsed.connections.as_slice() else { return Err(rejected()); };
-        if parsed.format != datazen::connection_import::ImportFormat::DbxPlain
-            || !parsed.skipped.is_empty() || !parsed.groups.is_empty()
-            || actual.database_type != "sqlite" || actual.name != allowed.name
-            || actual.database.as_deref() != Some(allowed.database.as_str())
-            || actual.username.is_some() || actual.password.is_some() || actual.host.is_some()
-            || actual.port.is_some() || actual.ssh_tunnel.is_some() || actual.options.is_some() {
+        let [allowed] = parsed.connections.as_slice() else { return Err(rejected()); };
+        if !parsed.skipped.is_empty() || !parsed.groups.is_empty()
+            || allowed.database_type != "sqlite"
+            || allowed.database.as_deref().is_none_or(|database| !Path::new(database).is_absolute())
+            || allowed.database.as_deref().is_some_and(|database| database.len() > 4096 || database.chars().any(char::is_control))
+            || allowed.name.trim().is_empty() || allowed.name.len() > 128
+            || allowed.name.chars().any(char::is_control)
+            || allowed.username.is_some() || allowed.password.is_some() || allowed.host.is_some()
+            || allowed.port.is_some() || allowed.ssh_tunnel.is_some() || allowed.options.is_some() {
             return Err(rejected());
         }
-        Ok(Self { export: path.into(), revision, name: actual.name.clone(), database: allowed.database.clone() })
+        let database = allowed.database.clone().unwrap_or_default();
+        let name = allowed.name.trim().to_owned();
+        Ok(Self { export: path.into(), revision, format: parsed.format, name, database })
+    }
+
+    /// The summary's source label (React's `result.sourceFormat`).
+    pub fn format(&self) -> &'static str {
+        datazen::connection_import::format_label(self.format)
     }
 
     fn verify_export(&self) -> io::Result<()> {
@@ -88,6 +97,15 @@ impl ImportPreview {
     pub fn test(&self) -> io::Result<ManualSqlite> {
         self.verify_export()?;
         ManualSqlite::probe(&self.name, &self.database)
+    }
+
+    /// The import submit's one-shot verification (the T346 `ImportAtPath`
+    /// effect): parse-gate the export, then read-only test its database. The
+    /// returned pair is the commit's proof.
+    pub fn verify(path: &Path, password: &str) -> io::Result<(ImportPreview, ManualSqlite)> {
+        let preview = Self::inspect(path, password)?;
+        let verified = preview.test()?;
+        Ok((preview, verified))
     }
 
     pub fn publish(&self, draft: &ManualSqlite, parent: &File, root: &Path, version: i32) -> io::Result<SampleCompletion> {
@@ -107,14 +125,44 @@ mod tests {
         let absent = fixture.join("missing.sqlite");
         let mut payload = serde_json::json!({"format":"dbx-config","connections":[{"id":"fixture-id","db_type":"sqlite","name":"Local DB","database":absent}]});
         fs::write(&export, serde_json::to_vec(&payload).unwrap()).unwrap();
-        let preview = ImportPreview::inspect(&export).unwrap();
+        let preview = ImportPreview::inspect(&export, "").unwrap();
         assert_eq!(preview.name, "Local DB");
+        assert_eq!(preview.format(), "DBX");
         assert!(!absent.exists());
         assert!(preview.test().is_err());
         payload["connections"][0]["password"] = serde_json::json!("ignored? no");
         fs::write(&export, serde_json::to_vec(&payload).unwrap()).unwrap();
-        assert!(ImportPreview::inspect(&export).is_err());
+        assert!(ImportPreview::inspect(&export, "").is_err());
         assert!(preview.verify_export().is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_extensions_credentials_and_multi_row_exports() {
+        let temp = tempfile::tempdir().unwrap();
+        let fixture = temp.path().canonicalize().unwrap();
+        let source = fixture.join("existing.sqlite");
+        {
+            let db = rusqlite::Connection::open(&source).unwrap();
+            db.execute_batch("CREATE TABLE fixture(x INT);").unwrap();
+        }
+        let two_rows = serde_json::json!({
+            "format":"dbx-config","connections":[
+                {"id":"a","db_type":"sqlite","name":"One","database":source},
+                {"id":"b","db_type":"sqlite","name":"Two","database":source}]
+        });
+        let credentialed = serde_json::json!({
+            "format":"dbx-config","connections":[
+                {"id":"a","db_type":"sqlite","name":"One","database":source,"username":"u","password":"p"}]
+        });
+        let plain = fixture.join("two.json");
+        fs::write(&plain, serde_json::to_vec(&two_rows).unwrap()).unwrap();
+        assert!(ImportPreview::inspect(&plain, "").is_err());
+        fs::write(&plain, serde_json::to_vec(&credentialed).unwrap()).unwrap();
+        assert!(ImportPreview::inspect(&plain, "").is_err());
+        // A wrong extension is rejected outright, before any parsing.
+        let wrong = fixture.join("export.xml");
+        fs::write(&wrong, serde_json::to_vec(&two_rows).unwrap()).unwrap();
+        assert!(ImportPreview::inspect(&wrong, "").is_err());
     }
 
     #[test]
@@ -137,8 +185,8 @@ mod tests {
             "connections":[{"id":"export-id","db_type":"sqlite","name":"Local DB","database":source}]
         })).unwrap();
         fs::write(&export, &bytes).unwrap();
-        let preview = ImportPreview::inspect(&export).unwrap();
-        let proof = preview.test().unwrap();
+        let (preview, proof) = ImportPreview::verify(&export, "").unwrap();
+        assert_eq!(proof.name, "Local DB");
         assert!(!profile.exists());
         let saved = preview.publish(&proof, &parent, &profile, 1).unwrap();
         let store = crate::FileConnectionRepository::open(&profile.join("connections.json")).unwrap();
@@ -154,4 +202,24 @@ mod tests {
         assert_eq!(fs::read(&source).unwrap(), source_bytes);
     }
 
+    #[test]
+    fn a_datazen_export_with_credentials_stays_outside_the_first_run_scope() {
+        let temp = tempfile::tempdir().unwrap();
+        let fixture = temp.path().canonicalize().unwrap();
+        let source = fixture.join("existing.sqlite");
+        {
+            let db = rusqlite::Connection::open(&source).unwrap();
+            db.execute_batch("CREATE TABLE fixture(x INT);").unwrap();
+        }
+        // Plaintext DataZen JSON whose single row carries a username — the
+        // parser accepts it, the first-run row gate does not.
+        let payload = serde_json::json!({
+            "app":"DataZen",
+            "connections":[{"id":"a","name":"One","database_type":"sqlite",
+                "database":source,"username":"u"}]
+        });
+        let export = fixture.join("export.datazenconnections");
+        fs::write(&export, serde_json::to_vec(&payload).unwrap()).unwrap();
+        assert!(ImportPreview::inspect(&export, "").is_err());
+    }
 }
