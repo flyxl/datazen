@@ -2908,6 +2908,14 @@ pub struct NativeDriverSettingsCapability {
     pub status_key: &'static str,
 }
 
+/// Committed foreign-key prediction preference for one native settings owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeFkPrediction {
+    pub enabled: bool,
+    /// Opaque per-owner token replaced after each successful change.
+    pub revision: u128,
+}
+
 /// One declared settings section for a driver admitted by this build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeDriverSettingsContribution {
@@ -3978,6 +3986,15 @@ pub trait DesktopAdapter {
     }
 
     fn write_native_auto_chart_on_query(&mut self, _enabled: bool) -> Result<(), String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    /// Native settings-owner revision for the ER foreign-key prediction preference.
+    fn native_fk_prediction(&self) -> Option<NativeFkPrediction> {
+        None
+    }
+
+    fn save_native_fk_prediction(&mut self, _expected: NativeFkPrediction, _enabled: bool) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 
