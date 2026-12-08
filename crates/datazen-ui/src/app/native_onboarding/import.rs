@@ -255,7 +255,8 @@ fn on_submit(s: &mut Journey) {
     if s.import.manual_file_active {
         let path = s.import.manual_file.text.trim();
         if !is_absolute_export_path(path) {
-            s.import.machine.set_local_error(t("onboarding.native.importAbsolutePathRequired").to_owned());
+            let message = fallback_text(s, "onboarding.native.importAbsolutePathRequired");
+            s.import.machine.set_local_error(message);
             return;
         }
         if s.import.machine.selected_file() != Some(path) {
@@ -270,6 +271,13 @@ fn on_submit(s: &mut Journey) {
         .machine
         .set_data_path(s.import.fields.data_path.text.clone());
     drive(s, ImportInput::Submit);
+}
+
+fn fallback_text(s: &Journey, key: &str) -> String {
+    crate::i18n::with_language(
+        s.locale.unwrap_or(datazen_ui_api::BuiltinLanguage::English),
+        || t(key).to_owned(),
+    )
 }
 
 fn is_absolute_export_path(path: &str) -> bool {
@@ -478,7 +486,8 @@ fn pick_import_file(s: &mut Journey) {
                             s.import.manual_file_active = true;
                             s.import.manual_file = TextEdit::new(String::new());
                             drive(s, ImportInput::FilePickFailed(String::new()));
-                            s.import.machine.set_local_error(t("onboarding.native.importPickerUnavailable").to_owned());
+                            let message = fallback_text(s, "onboarding.native.importPickerUnavailable");
+                            s.import.machine.set_local_error(message);
                         }
                     }
                 });
