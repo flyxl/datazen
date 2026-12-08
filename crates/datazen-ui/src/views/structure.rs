@@ -307,6 +307,7 @@ pub fn er_view(state: &AppState, database: &str, schema: &str, theme: tok::Theme
     };
     let prediction = ready.then(|| super::er::metadata::prediction(state)).flatten();
     if let Some((_, relations)) = prediction {
+        decor.edge = Some(crate::ui::kit::kit(dark).c.text_accent);
         decor.dashed_edges = super::er::mounted_prediction::styles(relations, dark);
     }
     let declared = decor.edge.unwrap_or(accent);
