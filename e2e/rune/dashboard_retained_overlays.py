@@ -1,8 +1,10 @@
 """Checks for retained Query history and fullscreen through the mounted Dashboard."""
+from datetime import datetime
+
 from scenarios import tap, visible
 
 
-def check_query_overlays(self, open_board, widget, guarded_files):
+def check_query_overlays(self, open_board, widget, observed_at_ms, guarded_files):
     # Open the two read-only presentations against the real retained run.
     # A fresh process for each replay keeps prior UI state out of the result.
     before = {path: path.read_bytes() for path in guarded_files}
@@ -23,6 +25,8 @@ def check_query_overlays(self, open_board, widget, guarded_files):
                                     for node in opened_overlay["elements"]))
                 page_x, page_y, page_w, page_h = self._settled_rect(opened_overlay, "dashboards-page")
                 if close == "dashboard-query-history-close":
+                    displayed_time = datetime.fromtimestamp(observed_at_ms // 1000).strftime("%Y-%m-%d %H:%M:%S")
+                    self.expect_rendered(opened_overlay, text=displayed_time, within="dashboard-query-history-index")
                     panel_w = min(768, page_w)
                     self.assertEqual(self._settled_rect(opened_overlay, "dashboard-query-history-panel"),
                                      [page_x + page_w - panel_w, page_y, panel_w, page_h])

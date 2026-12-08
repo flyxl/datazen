@@ -364,7 +364,7 @@ class QueryResultsLayoutJourney:
         restarted = self.replay(open_board, until=2.3, size="960x640")
         self.expect_rendered(restarted, text="fresh customer", within="dashboard-exact-query-chart")
 
-        check_query_overlays(self, open_board, capture["widgetId"],
+        check_query_overlays(self, open_board, capture["widgetId"], updated["runs"][-1]["observedAtMs"],
                              [board_path, workflow_path, history_path, self.db])
 
         other = self.root / "unexpected-target.sqlite"

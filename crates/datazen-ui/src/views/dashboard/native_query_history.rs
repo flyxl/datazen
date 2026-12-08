@@ -203,7 +203,9 @@ fn index_view(open: &Open, serial: u64, k: &Kit) -> El {
             NativeDashboardQueryRunStatus::SqlError => ("dashboard.runError", true),
             NativeDashboardQueryRunStatus::Timeout => ("dashboard.runTimeout", true),
         };
-        let stamp = crate::support::chart_format::format_epoch_ms(entry.observed_at_ms as f64);
+        let stamp = chrono::DateTime::from_timestamp_millis(entry.observed_at_ms)
+            .map(|instant| crate::support::formatters::format_last_connected(Some(&instant.to_rfc3339())))
+            .unwrap_or_else(|| entry.observed_at_ms.to_string());
         let status = t(status);
         let selected = open.detail.as_ref().is_some_and(|(selected, _)| selected == &id);
         let key = format!("dashboard-query-history-entry-{id}");
