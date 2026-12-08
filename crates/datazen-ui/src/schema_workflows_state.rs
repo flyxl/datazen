@@ -653,7 +653,7 @@ impl AppState {
     }
 
     pub(crate) fn retire_dashboard_sql_drawer(&mut self) {
-        if self.basic_dashboard_sql_draft.is_some() || self.dashboard_sql_add.is_some() {
+        if self.stock_sql_prepare_failed || self.basic_dashboard_sql_draft.is_some() || self.dashboard_sql_add.is_some() {
             self.cancel_native_dashboard_report();
         }
     }
