@@ -124,6 +124,18 @@ fn settings_and_er_share_the_saved_prediction_on_real_sqlite() {
     lines(&rt, false);
     press(&mut rt, "rail-settings");
     press(&mut rt, "settings-nav-editor");
+    let elements = rt.elements();
+    let y = |key: &str| {
+        elements
+            .iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing Editor row {key}"))
+            .rect[1]
+    };
+    assert!(
+        y("settings-completion-quote-policy-row") < y("settings-toggle-enableFkPrediction"),
+        "React places FK prediction after completion and before keyboard bindings"
+    );
     press(&mut rt, "settings-toggle-enableFkPrediction-switch");
     assert!(rt.state.desktop.native_fk_prediction().unwrap().enabled);
     press(&mut rt, "settings-back");
