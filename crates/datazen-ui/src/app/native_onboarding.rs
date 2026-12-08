@@ -430,8 +430,16 @@ fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
         set_open: |s, value| s.ai_open = value,
         validating: |s| s.ai_catalog.pending == Some(true),
         config_error: |s| {
-            if s.ai_catalog.failed { Some(t("settings.ai.localCatalogFailed").to_owned()) }
-            else { s.ai_error.then(|| t("settings.ai.nativeModelSaveFailed").to_owned()) }
+            if s.ai_catalog.failed {
+                let key = if s.ai_draft.is_ollama() {
+                    "settings.ai.localCatalogFailed"
+                } else {
+                    "onboarding.native.officialCatalogFailed"
+                };
+                Some(t(key).to_owned())
+            } else {
+                s.ai_error.then(|| t("settings.ai.nativeModelSaveFailed").to_owned())
+            }
         },
         fetching_remote_models: |s| s.ai_catalog.pending == Some(false),
         remote_models: |s| &s.ai_catalog.models,

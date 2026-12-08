@@ -168,6 +168,7 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
         "settings.ai.nativeCatalogReachable" => Some(("模型目录可访问", "Model catalog reachable")),
         "settings.ai.nativeModelReadFailed" => Some(("无法读取模型配置。", "Could not read the model profiles.")),
         "settings.ai.nativeModelSaveFailed" => Some(("无法保存模型配置。", "Could not save the model profiles.")),
+        "onboarding.native.officialCatalogFailed" => Some(("无法读取 OpenAI 官方模型目录。", "Could not read the official OpenAI model catalog.")),
         "settings.ai.localCatalogFailed" => Some(("无法读取本地模型目录。", "Could not read the local model catalog.")),
         "settings.ai.nativeModelInvalid" => Some(("请输入有效的模型信息。", "Enter a valid model.")),
         "settings.ai.nativeModelMissing" => Some(("模型配置已更改，请重新打开设置。", "The model profile changed. Reopen Settings.")),
