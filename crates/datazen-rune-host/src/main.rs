@@ -186,8 +186,8 @@ fn main() {
                 let manual = datazen_rune_host::onboarding_sample::ManualSqlite::probe(name, path).map_err(|_| ())?;
                 Ok(std::sync::Arc::new(manual))
             },
-            // The S2 AI save: the same encrypted store Settings → AI edits
-            // (the wizard marks the saved profile the default).
+            // S2 retains draft credentials in memory only. Final Open publishes
+            // the default model through the encrypted Settings store.
             move |profile| {
                 ai_review.replace(Some(profile));
                 Ok(())
