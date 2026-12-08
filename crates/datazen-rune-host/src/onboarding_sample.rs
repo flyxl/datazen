@@ -510,3 +510,13 @@ pub fn begin_local_model_action(
 ) -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
     crate::ai_profiles::begin_local_model_action(request)
 }
+
+
+/// Credentials are consumed only by the pinned official catalog transport.
+/// No endpoint or provider string is accepted from the wizard.
+pub fn begin_openai_catalog(
+    api_key: String,
+    validate: bool,
+) -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
+    crate::ai_profiles::official_catalog::begin_official_catalog(api_key, validate)
+}

@@ -182,7 +182,12 @@ fn main() {
                     Ok(PickedImport { name, format, token: std::sync::Arc::new((preview, verified)) })
                 },
             },
-            datazen_rune_host::onboarding_sample::begin_local_model_action,
+            |request| match request {
+                datazen_ui::app::native_onboarding::CatalogRequest::Local(action) =>
+                    datazen_rune_host::onboarding_sample::begin_local_model_action(action),
+                datazen_ui::app::native_onboarding::CatalogRequest::OfficialOpenAi { api_key, validate } =>
+                    datazen_rune_host::onboarding_sample::begin_openai_catalog(api_key, validate),
+            },
             |name, path| {
                 let manual = datazen_rune_host::onboarding_sample::ManualSqlite::probe(name, path).map_err(|_| ())?;
                 Ok(std::sync::Arc::new(manual))

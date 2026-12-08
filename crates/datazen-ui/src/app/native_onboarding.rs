@@ -40,6 +40,7 @@ use rune::{col, App, AppHandle, AppSpec, Cx, El, WindowSpec};
 
 mod import;
 mod local_models;
+pub use local_models::CatalogRequest;
 mod manual;
 pub use import::{ImportPorts, PickedImport};
 
@@ -419,8 +420,8 @@ fn done_step(s: &Journey, dark: bool) -> El {
 
 /// The shared model-profile form's slots over the journey — the same
 /// machine Settings → AI edits, so the two editors cannot drift. The
-/// provider list is built-in, and only the trusted loopback Ollama catalog
-/// gets an explicit network action. Other providers use manual model input.
+/// provider list is built-in. Only trusted loopback Ollama and the fixed
+/// official OpenAI catalog have explicit network actions.
 fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
     ModelProfileFormSlots {
         draft: |s| &s.ai_draft,
