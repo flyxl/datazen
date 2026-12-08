@@ -10,10 +10,10 @@ pub use admission::Fresh;
 
 #[path = "first_run/fs.rs"]
 mod fs;
-#[path = "first_run/sample_publish.rs"]
-mod sample_publish;
 #[path = "first_run/import_dbx.rs"]
 mod import_dbx;
+#[path = "first_run/sample_publish.rs"]
+mod sample_publish;
 pub use import_dbx::ImportPreview;
 
 /// The first-run journey's AI save (React's onboarding wizard configures
@@ -30,10 +30,12 @@ pub fn save_first_run_ai_profile(
     let mut profile = profile;
     profile.is_default = Some(true);
     crate::ai_profiles::NativeAiProfileStore::new(data_dir)
-        .edit(datazen_ui_api::native_ai_profiles::NativeAiProfileEdit::Save {
-            profile,
-            existing_id: None,
-        })
+        .edit(
+            datazen_ui_api::native_ai_profiles::NativeAiProfileEdit::Save {
+                profile,
+                existing_id: None,
+            },
+        )
         .map(|_| ())
         .map_err(|_| ())
 }
@@ -43,10 +45,17 @@ pub fn save_first_run_ai_profile(
 /// unknown source id answers false (failures degrade to "nothing
 /// detected", exactly like a rejected promise in the hook).
 pub fn detect_import_source(source: &str) -> bool {
+    detect_import_source_path(source).is_some()
+}
+
+/// The pre-check's full answer (the T346 `DetectPath` effect): the detected
+/// config's display path when found, `None` otherwise. The import step's
+/// data-path field consumes it; the welcome card only reads found/not-found.
+pub fn detect_import_source_path(source: &str) -> Option<String> {
     use datazen::connection_import::{detect_import_path, ImportApp, PathContext};
-    ImportApp::parse(source)
-        .map(|app| detect_import_path(app, &PathContext::from_env()).found)
-        .unwrap_or(false)
+    let app = ImportApp::parse(source).ok()?;
+    let detected = detect_import_path(app, &PathContext::from_env());
+    detected.found.then(|| detected.path)
 }
 
 pub const SAMPLE_CONNECTION_NAME: &str = "Sample Playground";
@@ -73,80 +82,126 @@ pub struct ManualSqlite {
 }
 
 fn probe_file(path: &Path) -> io::Result<datazen_driver_sqlite::ExistingSqliteReadOnlyProbe> {
-    tokio::runtime::Builder::new_current_thread().enable_all().build()?
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
         .block_on(async {
-            tokio::time::timeout(std::time::Duration::from_secs(3), datazen_driver_sqlite::probe_existing_read_only(path))
-                .await.map_err(|_| io::Error::other("SQLite verification timed out"))?
-                .map_err(|_| io::Error::other("Could not verify the read-only SQLite file"))
+            tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                datazen_driver_sqlite::probe_existing_read_only(path),
+            )
+            .await
+            .map_err(|_| io::Error::other("SQLite verification timed out"))?
+            .map_err(|_| io::Error::other("Could not verify the read-only SQLite file"))
         })
 }
 
 impl ManualSqlite {
     pub fn probe(name: &str, path: &str) -> io::Result<Self> {
         let name = name.trim();
-        if name.is_empty() || name.len() > 128 || name.chars().any(char::is_control) || path.len() > 4096 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid connection name or database path"));
+        if name.is_empty()
+            || name.len() > 128
+            || name.chars().any(char::is_control)
+            || path.len() > 4096
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid connection name or database path",
+            ));
         }
         let witness = probe_file(Path::new(path))?;
-        Ok(Self { name: name.to_owned(), path: witness.canonical_path, identity: witness.file_identity })
+        Ok(Self {
+            name: name.to_owned(),
+            path: witness.canonical_path,
+            identity: witness.file_identity,
+        })
     }
 
-    pub fn publish(&self, parent: &File, root: &Path, version: i32) -> io::Result<SampleCompletion> {
+    pub fn publish(
+        &self,
+        parent: &File,
+        root: &Path,
+        version: i32,
+    ) -> io::Result<SampleCompletion> {
         publish_connection(parent, root, version, Some(self))
     }
 }
 
-fn publish_connection(parent: &File, root: &Path, version: i32, manual: Option<&ManualSqlite>) -> io::Result<SampleCompletion> {
+fn publish_connection(
+    parent: &File,
+    root: &Path,
+    version: i32,
+    manual: Option<&ManualSqlite>,
+) -> io::Result<SampleCompletion> {
     publish_connection_with(parent, root, version, manual, || Ok(()))
 }
 
-fn publish_connection_with(parent: &File, root: &Path, version: i32, manual: Option<&ManualSqlite>, verify_export: impl FnOnce() -> io::Result<()>) -> io::Result<SampleCompletion> {
+fn publish_connection_with(
+    parent: &File,
+    root: &Path,
+    version: i32,
+    manual: Option<&ManualSqlite>,
+    verify_export: impl FnOnce() -> io::Result<()>,
+) -> io::Result<SampleCompletion> {
     let id = uuid::Uuid::new_v4().to_string();
-    let result = sample_publish::publish(parent, root, version, manual.is_none(), |staged, sample_database| {
-        let database = manual.map_or(sample_database, |manual| manual.path.as_path());
+    let result = sample_publish::publish(
+        parent,
+        root,
+        version,
+        manual.is_none(),
+        |staged, sample_database| {
+            let database = manual.map_or(sample_database, |manual| manual.path.as_path());
 
-        let database = database.to_str().ok_or_else(|| io::Error::new(
-            io::ErrorKind::InvalidInput, "Sample location is not valid UTF-8",
-        ))?;
-        let repository = crate::FileConnectionRepository::open(staged)
-            .map_err(|_| io::Error::other("Could not open the staged connection store"))?;
-        let config = ConnectionConfig {
-            id: id.clone(),
-            name: manual.map_or(SAMPLE_CONNECTION_NAME, |manual| manual.name.as_str()).into(),
-            database_type: "sqlite".into(),
-            database: Some(database.into()),
-            host: None,
-            port: None,
-            schema: None,
-            username: None,
-            password: None,
-            ssl_mode: SslMode::default(),
-            connection_timeout: 30,
-            max_pool_size: 10,
-            ssh_tunnel: None,
-            tunnel_kind: None,
-            tunnel_id: None,
-            http_proxy_tunnel: None,
-            websocket_tunnel: None,
-            color_tag: None,
-            group: None,
-            last_connected_at: None,
-            server_version: None,
-            options: None,
-            read_only: manual.is_some(),
-            pinned: false,
-        };
-        futures_executor::block_on(repository.save(&crate::host_connection_scope(), config))
-            .map_err(|_| io::Error::other("Could not save the onboarding connection"))
-    }, || {
-        if let Some(manual) = manual {
-            let current = probe_file(&manual.path)?;
-            if current.canonical_path != manual.path || current.file_identity != manual.identity {
-                return Err(io::Error::other("The SQLite source changed after testing"));
+            let database = database.to_str().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Sample location is not valid UTF-8",
+                )
+            })?;
+            let repository = crate::FileConnectionRepository::open(staged)
+                .map_err(|_| io::Error::other("Could not open the staged connection store"))?;
+            let config = ConnectionConfig {
+                id: id.clone(),
+                name: manual
+                    .map_or(SAMPLE_CONNECTION_NAME, |manual| manual.name.as_str())
+                    .into(),
+                database_type: "sqlite".into(),
+                database: Some(database.into()),
+                host: None,
+                port: None,
+                schema: None,
+                username: None,
+                password: None,
+                ssl_mode: SslMode::default(),
+                connection_timeout: 30,
+                max_pool_size: 10,
+                ssh_tunnel: None,
+                tunnel_kind: None,
+                tunnel_id: None,
+                http_proxy_tunnel: None,
+                websocket_tunnel: None,
+                color_tag: None,
+                group: None,
+                last_connected_at: None,
+                server_version: None,
+                options: None,
+                read_only: manual.is_some(),
+                pinned: false,
+            };
+            futures_executor::block_on(repository.save(&crate::host_connection_scope(), config))
+                .map_err(|_| io::Error::other("Could not save the onboarding connection"))
+        },
+        || {
+            if let Some(manual) = manual {
+                let current = probe_file(&manual.path)?;
+                if current.canonical_path != manual.path || current.file_identity != manual.identity
+                {
+                    return Err(io::Error::other("The SQLite source changed after testing"));
+                }
             }
-        }
-        verify_export()
-    })?;
+            verify_export()
+        },
+    )?;
     Ok(SampleCompletion {
         connection_id: id,
         parent_synced: result == sample_publish::Publication::Committed,
@@ -165,7 +220,10 @@ mod tests {
         let parent = File::open(&fixture).unwrap();
         let make = |path: &Path| {
             let db = rusqlite::Connection::open(path).unwrap();
-            db.execute_batch("CREATE TABLE check_only(value INTEGER); INSERT INTO check_only VALUES(1);").unwrap();
+            db.execute_batch(
+                "CREATE TABLE check_only(value INTEGER); INSERT INTO check_only VALUES(1);",
+            )
+            .unwrap();
         };
         let source = fixture.join("source.sqlite");
         let replaced = fixture.join("replaced.sqlite");
@@ -177,7 +235,8 @@ mod tests {
         assert!(!profile.exists());
         let bytes = fs::read(&source).unwrap();
         let completed = draft.publish(&parent, &profile, 1).unwrap();
-        let repo = crate::FileConnectionRepository::open(&profile.join("connections.json")).unwrap();
+        let repo =
+            crate::FileConnectionRepository::open(&profile.join("connections.json")).unwrap();
         let rows = futures_executor::block_on(repo.list(&crate::host_connection_scope())).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, completed.connection_id);
@@ -212,11 +271,31 @@ mod tests {
         assert_eq!(sample.database_type.as_str(), "sqlite");
         assert_eq!(sample.database.as_deref(), db_path.to_str());
         assert!(sample.host.is_none() && sample.username.is_none() && sample.password.is_none());
-        let db = rusqlite::Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        assert_eq!(db.query_row("SELECT count(*) FROM demo_sales", [], |r| r.get::<_, i64>(0)).unwrap(), 8);
-        let mut entries: Vec<_> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        let db = rusqlite::Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM demo_sales", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            8
+        );
+        let mut entries: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
         entries.sort();
-        assert_eq!(entries, ["connections.json", "connections.json.lock", "sample", "settings.json"]);
+        assert_eq!(
+            entries,
+            [
+                "connections.json",
+                "connections.json.lock",
+                "sample",
+                "settings.json"
+            ]
+        );
         assert!(publish(&parent, &root, 1).is_err());
         assert_eq!(fs::read(path).unwrap(), original);
     }
