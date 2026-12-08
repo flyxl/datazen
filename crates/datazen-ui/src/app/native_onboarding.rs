@@ -18,8 +18,8 @@ use crate::{AppState, constants::{APP_FONTS, APP_FONT_FAMILIES}, i18n::t, views:
     steps::{AiProviderStep, DoneStep, SampleStep, WelcomeStep},
     use_detected_import_source::ImportProbe, DetectedImportSource, IMPORT_APP_ORDER,
 }};
-use crate::views::settings::ai::model_profile_form::{ModelFormSelect, ModelProfileFormSlots};
-use crate::views::settings::ai::use_model_profile_draft::{ModelProfileDraft, SaveRequest};
+use crate::views::ai::model_profile_form::{ModelFormSelect, ModelProfileFormSlots};
+use crate::views::ai::use_model_profile_draft::{ModelProfileDraft, SaveRequest};
 use datazen_ui_api::{AiModelProfile, BuiltinLanguage, DesktopAdapter};
 use rune_kit::Button;
 use crate::ui::field::TextField;
@@ -444,15 +444,13 @@ fn save_ai_profile(s: &mut Journey, mut payload: AiModelProfile) {
     }
 }
 
+/// `ai_save` persists the S2 profile through the encrypted Settings store.
+/// `detect` checks whether an external client has a supported local config.
 pub fn first_run(
     sample_available: bool,
     import: ImportPorts,
     probe: impl Fn(&str, &str) -> Result<Proof, ()> + Send + Sync + 'static,
-    /// The S2 save port (React's hook `onSave`): persists the configured
-    /// profile through the encrypted store Settings → AI reads.
     ai_save: impl Fn(AiModelProfile) -> Result<(), ()> + 'static,
-    /// T306's probe seam: does this client (`source_id`) have a supported
-    /// config on this machine? Failures answer false (nothing detected).
     detect: impl Fn(&str) -> bool + Send + Sync + 'static,
     save: impl FnMut(i32, Choice) -> Result<Option<String>, ()> + 'static,
     adapter: impl FnOnce() -> Box<dyn DesktopAdapter> + Send + 'static,
