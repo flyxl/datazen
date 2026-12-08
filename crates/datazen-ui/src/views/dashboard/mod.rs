@@ -20,6 +20,7 @@ pub mod run_history_drawer;
 // axes, the alert rule — with the save guards and the dirty comparison).
 pub mod widget_editor_drawer;
 pub(crate) mod native_stock_create;
+pub(crate) mod native_basic_sql_draft;
 
 pub(crate) mod native_selected;
 mod native_integer_tile;

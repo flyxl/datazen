@@ -59,8 +59,13 @@ pub fn dashboards_page(
     } else {
         state.host_widgets()
     };
-    let typed = state.dashboard_sql_add.is_some();
-    if typed {
+    let basic = state.basic_dashboard_sql_draft.is_some();
+    let typed = state.dashboard_sql_add.is_some() || basic;
+    if basic {
+        if let Some(board) = &board {
+            super::dashboard::native_basic_sql_draft::overlay(state, &board.id, dark, body_overlays);
+        }
+    } else if typed {
         super::dashboard::native_stock_create::overlay(state, dark, body_overlays);
     }
     if !native || state.dashboard_report_open && !typed && !state.stock_sql_prepare_failed {
@@ -305,10 +310,38 @@ fn widget_refresh(k: &rune_kit::Kit) -> El {
 }
 
 fn add_report_tile(k: &rune_kit::Kit, width: f32) -> El {
-    super::dashboard::dashboard_panel::add_widget_control(
-        k, width, false,
-        Some(std::rc::Rc::new(|state: &mut AppState| state.begin_native_dashboard_report())),
-    ).min_w(0.0).h(320.0)
+    let open = |s: &mut AppState, tx: &mut Tx| {
+        s.begin_native_dashboard_report();
+        if inline_report_active(s) {
+            tx.focus("widget-title-input", tx.by_keys());
+        }
+    };
+    let tile = super::dashboard::dashboard_panel::add_widget_control::<AppState>(
+        k, width, false, None,
+    ).on_press_tx(open).min_w(0.0).h(320.0);
+    crate::ui::dialog::focused_enter(tile, "dashboard-add-widget".into(), open)
+}
+
+fn inline_report_active(s: &AppState) -> bool {
+    s.active == Section::Dashboards && s.dashboard_report_open
+        && s.basic_dashboard_sql_draft.is_none() && s.dashboard_sql_add.is_none()
+        && !s.stock_sql_prepare_failed && !s.uses_exact_dashboard_route()
+}
+
+fn cancel_inline_report(s: &mut AppState, tx: &mut Tx) {
+    if inline_report_active(s) {
+        s.cancel_native_dashboard_report();
+        tx.return_focus("dashboard-add-widget", tx.by_keys() || tx.focus_visible());
+    }
+}
+
+fn inline_field_escape(s: &mut AppState, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if ev.key != rune::Key::Escape || ev.mods != rune::Mods::default()
+        || !inline_report_active(s) || !tx.by_keys()
+        || s.widget_title.preedit().is_some() || s.widget_query.preedit().is_some()
+    { return false; }
+    if !tx.key_repeat() { cancel_inline_report(s, tx); }
+    true
 }
 
 fn widget_form(
@@ -322,12 +355,12 @@ fn widget_form(
         .height(28.0).width(164.0).shrink().pad_x(8.0).radius(k.radius.sm)
         .fill(k.c.bg_base).border(1.0, k.c.border_base)
         .placeholder(t("dashboard.widgetTitlePlaceholder")).label(t("dashboard.widgetTitle"))
-        .on_edit(|state: &mut AppState| &mut state.widget_title).build(dark);
+        .on_edit(|state: &mut AppState| &mut state.widget_title).on_key(inline_field_escape).build(dark);
     let query = TextField::new("widget-query-input", &state.widget_query)
         .height(28.0).width(280.0).shrink().pad_x(8.0).radius(k.radius.sm)
         .fill(k.c.bg_base).border(1.0, k.c.border_base)
         .placeholder(t("dashboard.sql")).label(t("dashboard.sql"))
-        .on_edit(|state: &mut AppState| &mut state.widget_query).build(dark);
+        .on_edit(|state: &mut AppState| &mut state.widget_query).on_key(inline_field_escape).build(dark);
     let label = t("common.save");
     let mut save = row().key("widget-save").h(28.0).px(12.0).gap(4.0).center()
         .radius(k.radius.md)
@@ -355,12 +388,11 @@ fn widget_form(
         .fill(k.c.surface_weak).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(title).child(query).child(save);
     if native {
-        form.child(
-            Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
-                .on_press(|state: &mut AppState| state.cancel_native_dashboard_report())
-                .build(k).key("widget-cancel"),
-        )
+        let cancel = Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
+            .control_size(ControlSize::Large).on_press_tx(cancel_inline_report)
+            .build(k).key("widget-cancel");
+        form.child(crate::ui::dialog::focused_enter(cancel, "widget-cancel".into(), cancel_inline_report))
+
     } else {
         form.child(widget_refresh(k))
     }

@@ -19,7 +19,7 @@
 //!   polylines and fills polygons, so each series paints its `strokeWidth: 2`
 //!   line inside one `rune::canvas` element — no area fill; the `<Line>` of
 //!   the source has none. Grid hairlines and the axis frame are stroke/line
-//!   ops, the two dot layers are filled n-gons. Coordinates are written in
+//!   ops, the two dot layers are round-capped point strokes. Coordinates are written in
 //!   the `view_box(1, 1)` fractions of the plot, so one shape stretches to
 //!   whatever rect layout gives the plot.
 //! * **The plot frame** is the flexbox rebuild of the recharts margin box the
@@ -79,26 +79,23 @@
 //!
 //! ## Deliberate deviations
 //!
-//! * recharts' tick picking ("nice" numbers, auto interval) is not ported: Y
-//!   ticks are five quarter-domain values, X ticks are every `ceil(n/8)`-th
-//!   band; time-axis ticks come from `config.timeTicks` snapped to the nearest
-//!   band (Rune's flexbox has no percent-offset positioning for a label).
+//! * The categorical linear Y axis uses five adaptive ticks matching the
+//!   reference default `[0, auto]` for ordinary finite values. The time and
+//!   log paths keep their original domains. X-axis density is a lean slice:
+//!   every `ceil(n/8)`-th band or the configured time ticks.
 //! * `<Line type="monotone">`'s Fritsch–Carlson smoothing is not ported: the
 //!   stroke runs through the same straight segments. The monotone spline
 //!   exists to keep curves from overshooting between points; the polyline
 //!   cannot overshoot, and the y read is identical at every point — a
 //!   recharts cosmetic, traded for the same data read (T166's trade, kept).
-//! * The Y domain is recharts' default `[0, auto]` behaviour, lean: `[0, max]`
-//!   for non-negative data, `[min, 0]` for non-positive, `[min, max]` across
-//!   zero; no nice-number padding. Hiding a series does not rescale (recharts
-//!   does not either).
+//! * Hiding a series does not rescale this plot.
 //! * `CartesianGrid`'s `strokeDasharray="3 3"` hairlines paint as solid
 //!   hairlines — Rune's `Shape` has no dash on strokes — while the series'
 //!   `strokeDasharray` overlap patterns ARE painted, by cutting the polyline
 //!   into on-runs (`dashed_segments`, the area engine's slice).
-//! * The `dot`/`activeDot` discs paint as filled 16-gons (Rune has no circle
-//!   primitive — T166's `activeDot` decision); `dot`'s `r: 3` and `activeDot`'s
-//!   `r: 5` are exact, in view-box units. The `cursor: 'pointer'` hint has no
+//! * The `dot`/`activeDot` discs use zero-length round-capped strokes:
+//!   positions are normalized, while stroke widths use logical pixels. This
+//!   keeps their 3 / 5 px radii independent of plot size. The cursor hint has no
 //!   Rune counterpart. A row whose slot is null/NaN paints no disc — recharts
 //!   draws no dot where it draws no line point.
 //! * `LabelList position="top"` mounts in the band column its point sits in,
@@ -296,15 +293,51 @@ fn present_runs(points: &[Option<[f32; 2]>]) -> Vec<Vec<[f32; 2]>> {
     runs
 }
 
-/// A regular n-gon (the `dot`/`activeDot` discs — Rune has no circle
-/// primitive).
-fn gon(center: [f32; 2], radius: f32, n: usize) -> Vec<[f32; 2]> {
-    (0..n)
-        .map(|i| {
-            let a = i as f32 / n as f32 * std::f32::consts::TAU;
-            [center[0] + radius * a.cos(), center[1] + radius * a.sin()]
-        })
-        .collect()
+/// Five-tick categorical Line axis. Recharts 3.10.1's default lower bound
+/// includes zero for positive data, but its upper `auto` is the data maximum
+/// even when negative. Snap the step, anchor at zero or a near-midpoint
+/// multiple, and pad until four intervals cover the data. Avoid guessing
+/// extrema when ordinary finite double arithmetic cannot resolve the steps.
+fn categorical_linear_y_domain(values: &[f64]) -> Option<[f64; 2]> {
+    let (&first, rest) = values.split_first()?;
+    let (lo, hi) = rest.iter().fold((first.min(0.0), first), |(l, h), &v| (l.min(v), h.max(v)));
+    let nice = if lo == hi {
+        if hi == 0.0 { return Some([0.0, 4.0]); }
+        let unit = if hi.abs() < 1.0 { 10.0_f64.powf(hi.abs().log10().floor()) } else { 1.0 };
+        let middle = (hi / unit).floor() * unit;
+        [middle - 2.0 * unit, middle + 2.0 * unit]
+    } else {
+        let rough = (hi - lo) / 4.0;
+        if !(1e-270..=1e270).contains(&rough) { return None; }
+        let digits = rough.log10().floor() as i32 + 1;
+        let quantum = 10.0_f64.powi(digits) * if digits == 1 { 0.1 } else { 0.05 };
+        // Decimal arithmetic in the reference does not push exact integers a
+        // tick up. Snap binary roundoff only within a few ulps of an integer.
+        let near_integer = |v: f64| {
+            let n = v.round();
+            if (v-n).abs() <= 8.0 * f64::EPSILON * v.abs().max(1.0) { n } else { v }
+        };
+        let base = near_integer(rough / quantum).ceil();
+        let mut found = None;
+        for correction in 0..64 {
+            let step = (base + f64::from(correction)) * quantum;
+            let middle = if hi >= 0.0 { 0.0 } else {
+                let units = (0.5 * lo + 0.5 * hi) / step;
+                if !units.is_finite() || units.abs() >= (1_u64 << 48) as f64 { return None; }
+                near_integer(units).trunc() * step
+            };
+            let mut down = near_integer((middle - lo) / step).ceil();
+            let mut up = near_integer((hi - middle) / step).ceil();
+            let extra = 4.0 - down - up;
+            if extra < 0.0 { continue; }
+            if hi > 0.0 { up += extra; } else { down += extra; }
+            found = Some([middle - down * step, middle + up * step]);
+            break;
+        }
+        found?
+    };
+    (nice[0].is_finite() && nice[1].is_finite() && nice[0] < nice[1])
+        .then_some([lo.min(nice[0]), hi.max(nice[1])])
 }
 
 /// The X ticks (and their grid positions): `config.timeTicks` snapped to the
@@ -443,7 +476,11 @@ pub fn line_chart_plan(
             }
         }
     }
-    let y_domain = lean_y_domain(&values);
+    let y_domain = if config.time_domain.is_none() && !log_hint.use_log {
+        categorical_linear_y_domain(&values).unwrap_or_else(|| lean_y_domain(&values))
+    } else {
+        lean_y_domain(&values)
+    };
 
     let k = kit(dark);
     let palette = series_palette(k);
@@ -589,7 +626,7 @@ fn dots_shape(plan: &LineChartPlan) -> Shape {
     let mut shape = Shape::new().view_box(1.0, 1.0);
     for series in plan.series.iter().filter(|s| !s.hidden) {
         for point in series.points.iter().flatten() {
-            shape = shape.fill(gon(*point, DOT_R, 16), series.color);
+            shape = shape.line(*point, *point, 2.0 * DOT_R, LineCap::Round, series.color);
         }
     }
     shape
@@ -601,8 +638,8 @@ fn dots_shape(plan: &LineChartPlan) -> Shape {
 fn active_dots_shape(plan: &LineChartPlan, index: usize) -> Shape {
     let mut shape = Shape::new().view_box(1.0, 1.0);
     for series in plan.series.iter().filter(|s| !s.hidden) {
-        if let Some([x, y]) = series.points.get(index).copied().flatten() {
-            shape = shape.fill(gon([x, y], ACTIVE_DOT_R, 16), series.color);
+        if let Some(point) = series.points.get(index).copied().flatten() {
+            shape = shape.line(point, point, 2.0 * ACTIVE_DOT_R, LineCap::Round, series.color);
         }
     }
     shape

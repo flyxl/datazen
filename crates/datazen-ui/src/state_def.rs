@@ -534,6 +534,7 @@ pub struct AppState {
     /// A native SQL report draft is transient, including across Settings.
     pub(crate) dashboard_report_open: bool,
     pub(crate) stock_sql_prepare_failed: bool,
+    pub(crate) basic_dashboard_sql_draft: Option<crate::views::dashboard::native_basic_sql_draft::Draft>,
     pub(crate) dashboard_sql_add: Option<crate::views::dashboard::native_stock_create::Draft>,
     /// The workflow page's YAML document, edited through the SQL editor's
     /// document model (T145: the edit panel's yaml mode and the lite editor
@@ -1040,6 +1041,7 @@ impl Default for AppState {
             dashboard_create_error: None,
             dashboard_report_open: false,
             stock_sql_prepare_failed: false,
+            basic_dashboard_sql_draft: None,
             dashboard_sql_add: None,
             workflow_yaml: SqlEditor::new(),
             workflow_edit_snapshots: std::collections::BTreeMap::new(),

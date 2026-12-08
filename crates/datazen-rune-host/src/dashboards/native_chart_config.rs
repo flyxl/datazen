@@ -120,6 +120,67 @@ impl FileDashboardStore {
         Ok(Outcome::Updated {revision:next})
     }
 
+    /// Presentation only: retain the original workflow and captured data.
+    pub(crate) fn edit_retained_presentation(
+        &self, lease: super::native_widget_edit::TitleLease, title: &str,
+        config: &ChartConfig, display: ProjectionDisplay,
+        verified_source: impl Fn(&NativeQueryArtifact) -> bool,
+    ) -> Result<Outcome, Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::{validate_title, Source};
+        let Source::QueryChart { expected } = &lease.target.source else { return Err(Error::Stale); };
+        validate_title(title).map_err(|_| Error::InvalidConfig)?;
+        let title = title.trim();
+        let mut doc = self.state.lock().map_err(|_| Error::Unavailable)?;
+        if !self.known_board_shape || !Self::catalog_is_valid(&doc) { return Err(Error::Unavailable); }
+        let t = &lease.target;
+        let index = doc.widgets.iter().position(|w| w.dashboard_id == t.board_id && w.id == t.widget_id
+            && w.workflow_id == t.workflow_id && w.enabled && w.view_mode == "chart").ok_or(Error::Stale)?;
+        let row = &doc.widgets[index];
+        let capture = doc.query_captures.iter().find(|x| x.board_id == t.board_id && x.widget_id == t.widget_id
+            && x.workflow_id == t.workflow_id).ok_or(Error::Stale)?;
+        if revision(row, capture).as_ref() != Some(expected) { return Err(Error::Stale); }
+        let source = capture.displayed_source();
+        let old_json = row.chart_config_json.as_deref().ok_or(Error::Unavailable)?;
+        let old: ChartConfig = serde_json::from_str(old_json).map_err(|_| Error::Unavailable)?;
+        let display_changed = retained_display(row, capture, &doc) != display;
+        let changed = row.title != title || &old != config || display_changed;
+        let (_, raw, meta) = self.rename_disk_snapshot(changed).map_err(disk_error)?;
+        super::native_widget_edit::compare(&lease, &raw, &meta).map_err(|_| Error::Stale)?;
+        let mut disk = verified_document(&raw, &doc)?;
+        if !verified_source(source) { return Err(Error::Unavailable); }
+        if !changed { return Ok(Outcome::Unchanged { revision: expected.clone() }); }
+        let mut updated = if display_changed {
+            patch_retained_display(&raw, index, RetainedDisplay {
+                version: 1, lifetime: capture.lifetime_binding(&doc).ok_or(Error::Stale)?, display,
+            })?.1
+        } else { old_json.to_owned() };
+        if &old != config {
+            validate_config(&old, config, source)?;
+            updated = update_config_json(&updated, &old, config)?;
+        }
+        let mut candidate = row.clone();
+        candidate.title = title.to_owned();
+        candidate.chart_config_json = Some(updated);
+        candidate.updated_at = chrono::Utc::now().to_rfc3339();
+        let mut widgets: Vec<Box<RawValue>> = serde_json::from_str(
+            disk.get("widgets").ok_or(Error::Unavailable)?.get()).map_err(|_| Error::Unavailable)?;
+        let slot = widgets.get_mut(index).ok_or(Error::Stale)?;
+        let mut fields = raw_fields(slot.get()).map_err(|_| Error::Unavailable)?;
+        fields.insert("title".into(), to_raw_value(&candidate.title).map_err(|_| Error::InvalidConfig)?);
+        fields.insert("updatedAt".into(), to_raw_value(&candidate.updated_at).map_err(|_| Error::InvalidConfig)?);
+        fields.insert("chartConfigJson".into(), to_raw_value(&candidate.chart_config_json).map_err(|_| Error::InvalidConfig)?);
+        *slot = to_raw_value(&fields).map_err(|_| Error::InvalidConfig)?;
+        disk.insert("widgets".into(), to_raw_value(&widgets).map_err(|_| Error::InvalidConfig)?);
+        let mut verify = doc.clone();
+        verify.widgets[index] = candidate.clone();
+        verified_document(to_raw_value(&disk).map_err(|_| Error::InvalidConfig)?.get().as_bytes(), &verify)?;
+        let next = revision(&candidate, capture).ok_or(Error::InvalidConfig)?;
+        self.publish_checked_document(&lease.original, &raw, &lease.metadata, &disk, || verified_source(source))
+            .map_err(disk_error)?;
+        doc.widgets[index] = candidate;
+        Ok(Outcome::Updated { revision: next })
+    }
+
     pub(crate) fn update_query_chart_config(&self, request: &Update) -> Result<Outcome, Error> {
         let mut current = self.state.lock().map_err(|_| Error::Unavailable)?;
         if !self.known_board_shape || !Self::catalog_is_valid(&current) {
@@ -491,6 +552,10 @@ mod tests {
         let lease = proposal(&store, "widget").expected;
         let scope = store.query_run_scope("board", "widget", "flow-widget").unwrap();
         let peer = store.query_run_scope("board", "neighbor", "flow-neighbor").unwrap();
+        use datazen_ui_api::NativeDashboardQueryViewState as View;
+        let observe = |host: &FileDashboardStore, scope: &datazen_ui_api::NativeDashboardQueryRunScope, revision: &Revision|
+            host.query_view_state("board","widget","flow-widget",scope,revision);
+        assert_eq!(observe(&store,&scope,&lease), View::Ready);
         let original = fs::read(&path).unwrap();
         assert!(store.query_run_index(&scope).unwrap().is_empty());
         assert!(store.query_run_result(&scope, "execution-widget").is_err());
@@ -499,6 +564,8 @@ mod tests {
         let previous = store.query_refresh_record(&request).unwrap();
         store.commit_query_failure(&request, &previous, "failed-1".into(), false, "a".repeat(64)).unwrap();
         assert_eq!(proposal(&store, "widget").expected, lease);
+        assert_eq!(observe(&store,&scope,&lease), View::SqlError);
+        assert_eq!(observe(&store,&peer,&lease), View::Unknown);
         let before_stale = fs::read(&path).unwrap();
         assert!(store.update_query_refresh(&request, &previous, source("stale"), "a".repeat(64)).is_err());
         assert_eq!(fs::read(&path).unwrap(), before_stale);
@@ -508,12 +575,16 @@ mod tests {
         let before = store.query_refresh_record(&request).unwrap();
         store.update_query_refresh(&request, &before, source("new"), "a".repeat(64)).unwrap();
         assert_ne!(proposal(&store, "widget").expected, lease);
+        let new_revision=proposal(&store,"widget").expected;
+        assert_eq!(observe(&store,&scope,&new_revision), View::Ready);
+        assert_eq!(observe(&store,&scope,&lease), View::Unknown);
         let good = store.query_refresh_record(&request).unwrap().displayed_source;
         for n in 0..50 {
             let before = store.query_refresh_record(&request).unwrap();
             store.commit_query_failure(&request, &before, format!("timeout-{n}"), true, "a".repeat(64)).unwrap();
         }
         let restarted = FileDashboardStore::open(&path).unwrap();
+        assert_eq!(observe(&restarted,&scope,&new_revision), View::Timeout);
         let index = restarted.query_run_index(&scope).unwrap();
         assert_eq!(index.len(), 50);
         assert_eq!(index[0].run_id, "timeout-49");
@@ -527,6 +598,7 @@ mod tests {
         doc["query_captures"][0].as_object_mut().unwrap().remove("runs");
         fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
         let replaced = fs::read(&path).unwrap();
+        assert_eq!(observe(&restarted,&scope,&new_revision), View::Unknown);
         assert!(restarted.query_run_index(&scope).is_err());
         let recreated = FileDashboardStore::open(&path).unwrap();
         assert!(recreated.query_run_index(&scope).is_err());

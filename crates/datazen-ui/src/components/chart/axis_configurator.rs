@@ -85,7 +85,7 @@ pub struct AxisRecommendation {
 }
 
 type ChangeFn<S> = Rc<dyn Fn(&mut S, ChartConfig) + 'static>;
-type CollapsedFn<S> = Rc<dyn Fn(&mut S, bool) + 'static>;
+type CollapsedFn<S> = Rc<dyn Fn(&mut S, bool, &mut Tx) + 'static>;
 /// Per-select open state, keyed by the select key (React owns it inside each
 /// `Select`; one shared bool would open every listbox at once).
 type OpenFn<S> = Rc<dyn Fn(&mut S, &str, bool) + 'static>;
@@ -211,6 +211,7 @@ fn select_el<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
     pick: PickFn<S>,
+    embedded: bool,
 ) -> El {
     let k = kit(dark);
     let mut select = Select::new(key, labels)
@@ -236,7 +237,22 @@ fn select_el<S: 'static>(
         select = select.on_toggle(|_s: &mut S| {});
         select = select.on_choose(move |s: &mut S, chosen: &str, _tx: &mut Tx| pick(s, chosen));
     }
-    select.build(&k, layer)
+    let trigger = select.build(&k, layer);
+    if !embedded { return trigger; }
+    let anchor = format!("{key}-trigger");
+    let field_key = key.to_owned();
+    let is_open = open_values.get(key).copied().unwrap_or(false);
+    let accessor = open.clone();
+    trigger.w_full().min_w(0.0).on_key(move |s: &mut S, event, tx| {
+        if !tx.by_keys() || tx.focused() != Some(anchor.as_str()) || event.mods != rune::Mods::default()
+            || !(event.key == rune::Key::Enter || matches!(&event.key, rune::Key::Text(v) if v == " ")) {
+            return false;
+        }
+        if !tx.key_repeat() {
+            if let Some(accessor) = &accessor { accessor(s, &field_key, !is_open); }
+        }
+        true
+    })
 }
 
 fn icon_button<S: 'static>(
@@ -269,7 +285,7 @@ pub struct AxisConfigurator<'a, S: 'static> {
     config: &'a ChartConfig,
     recommendation: Option<&'a AxisRecommendation>,
     collapsed: bool,
-    collapsible: bool,
+    embedded: bool,
     on_collapsed: Option<CollapsedFn<S>>,
     on_change: Option<ChangeFn<S>>,
     select_open: Option<OpenFn<S>>,
@@ -288,12 +304,18 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             config,
             recommendation,
             collapsed: false,
-            collapsible: true,
+            embedded: false,
             on_collapsed: None,
             on_change: None,
             select_open: None,
             open_values: HashMap::new(),
         }
+    }
+
+    /// The parent drawer owns scrolling and provides the form width.
+    pub(crate) fn embedded(mut self) -> Self {
+        self.embedded = true;
+        self
     }
 
     /// React's local `collapsed` state at build time.
@@ -302,14 +324,13 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         self
     }
 
-    /// The expanded Dashboard keeps the configuration column visible.
-    pub(crate) fn fixed_open(mut self) -> Self {
-        self.collapsible = false;
-        self.collapsed = false;
+    pub fn on_collapsed(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_collapsed = Some(Rc::new(move |s, value, _| f(s, value)));
         self
     }
 
-    pub fn on_collapsed(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+    /// A host whose icon is replaced on collapse can explicitly transfer focus.
+    pub(crate) fn on_collapsed_tx(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
         self.on_collapsed = Some(Rc::new(f));
         self
     }
@@ -341,23 +362,19 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
-        let collapsed = self.collapsible && self.collapsed;
-        let toggle_action = {
-            let cb = self.on_collapsed.clone();
-            Some(Rc::new(move |s: &mut S| {
-                if let Some(cb) = &cb {
-                    cb(s, !collapsed);
-                }
-            }) as ActionFn<S>)
+        let collapsed = self.collapsed;
+        let cb = self.on_collapsed.clone();
+        let toggle = |key: &'static str, glyph: &'static Icon| {
+            let cb = cb.clone();
+            let press = move |s: &mut S, tx: &mut Tx| {
+                if let Some(cb) = &cb { cb(s, !collapsed, tx); }
+            };
+            let el = icon_button::<S>(key, glyph, t("chart.configPanel").to_owned(), dark, None)
+                .expanded(!collapsed).on_press_tx(press.clone());
+            crate::ui::dialog::focused_enter(el, key.to_owned(), press)
         };
         if collapsed {
-            return icon_button(
-                "chart-axis-config-toggle",
-                &ICON_CHEVRON_RIGHT,
-                t("chart.configPanel").to_owned(),
-                dark,
-                toggle_action,
-            );
+            return toggle("chart-axis-config-toggle", &ICON_CHEVRON_RIGHT);
         }
 
         const VIEWPORT: &str = "chart-axis-config-scroll";
@@ -377,13 +394,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                     .grow(1.0)
                     .truncate(),
             )
-            .children(self.collapsible.then(|| icon_button(
-                "chart-axis-config-collapse",
-                &ICON_CHEVRON_DOWN,
-                t("chart.configPanel").to_owned(),
-                dark,
-                toggle_action,
-            )));
+            .children((!self.embedded).then(|| toggle("chart-axis-config-collapse", &ICON_CHEVRON_DOWN)));
 
         let mut body = col().key("chart-axis-config-body").w_full().gap(12.0).padding(12.0);
 
@@ -433,6 +444,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                     dark,
                     layer,
                     pick,
+                    self.embedded,
                 )),
         );
 
@@ -475,6 +487,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                     dark,
                     layer,
                     pick,
+                    self.embedded,
                 ));
             if self.config.y_axes.len() > 1 {
                 let cb = self.on_change.clone();
@@ -572,6 +585,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                         dark,
                         layer,
                         pick,
+                        self.embedded,
                     )),
             );
         }
@@ -609,6 +623,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                     dark,
                     layer,
                     pick,
+                    self.embedded,
                 )),
         );
 
@@ -656,6 +671,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                     dark,
                     layer,
                     pick,
+                    self.embedded,
                 )),
         );
 
@@ -730,6 +746,10 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             );
         }
 
+        if self.embedded {
+            return col().key("chart-axis-configurator").w_full().shrink().min_w(0.0)
+                .child(header).child(body);
+        }
         let viewport = col().key(VIEWPORT).w_full().h_full().min_h(0.0)
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(col().key(CONTENT).w_full().child(header).child(body));

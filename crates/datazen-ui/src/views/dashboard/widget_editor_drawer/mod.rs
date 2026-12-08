@@ -232,6 +232,21 @@ pub struct WidgetEditorDrawer<'a, S: 'static> {
 }
 
 #[allow(dead_code)] // reusable port; wired by the dashboard host track
+/// Geometry only. Callers supply their actual fields and admitted actions.
+pub(super) fn mount_drawer_shell(layer: &mut Vec<El>, panel: El) {
+    layer.push(col().key(format!("{ROOT_KEY}-scrim")).absolute(0.0, 0.0)
+        .w_full().h_full().fill(Color::BLACK.alpha(SCRIM_ALPHA)).a11y_hidden());
+    layer.push(row().key(ROOT_KEY).absolute(0.0, 0.0).w_full().h_full()
+        .justify_end().child(panel));
+}
+
+pub(super) fn drawer_panel(k: &Kit, header: El, body: El, footer: El) -> El {
+    let aside = col().key(format!("{ROOT_KEY}-panel")).h_full().w_full()
+        .max_w(DRAWER_MAX_W).border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
+        .fill(k.c.bg_base).child(header).child(body).child(footer);
+    k.elevate(aside, &k.elevation.overlay)
+}
+
 impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     pub fn new(
         state: &'a WidgetEditorDrawerState,
@@ -317,28 +332,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         }
         let k = kit(dark);
         let aside = self.aside(&k, dark, layer);
-        // React's scrim: `absolute inset-0 bg-black/40`, `aria-hidden`, and
-        // inert — only the header button and the footer cancel close.
-        layer.push(
-            col()
-                .key(format!("{ROOT_KEY}-scrim"))
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .fill(Color::BLACK.alpha(SCRIM_ALPHA))
-                .a11y_hidden(),
-        );
-        // React's root: `fixed inset-0 z-50 flex justify-end`; the aside is
-        // the in-flow child the flex end-aligns.
-        layer.push(
-            row()
-                .key(ROOT_KEY)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .justify_end()
-                .child(aside),
-        );
+        mount_drawer_shell(layer, aside);
     }
 
     // ---- the aside ------------------------------------------------------------
@@ -346,18 +340,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// React's `<aside>`: `relative flex h-full w-full max-w-md flex-col
     /// border-l border-edge bg-surface shadow-xl`.
     fn aside(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-        let aside = col()
-            .key(format!("{ROOT_KEY}-panel"))
-            .h_full()
-            .w_full()
-            .max_w(DRAWER_MAX_W) // React max-w-md
-            .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base) // border-l
-            .fill(k.c.bg_base) // bg-surface
-            .child(self.header(k))
-            .child(self.body(k, dark, layer))
-            .child(self.footer(k));
-        // React's `shadow-xl`; the dialog's elevation mapping.
-        k.elevate(aside, &k.elevation.overlay)
+        drawer_panel(k, self.header(k), self.body(k, dark, layer), self.footer(k))
     }
 
     /// The header strip: `flex shrink-0 items-center justify-between

@@ -448,7 +448,8 @@ impl FileDashboardStore {
                     && row.view_mode == "table" => NativeDashboardWidgetSource::SavedWorkflowTable,
                 Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
                     && query_widgets.contains(&row.id) => NativeDashboardWidgetSource::RetainedQueryChart,
-                Some(record) if id == DEFAULT_DASHBOARD_ID
+                Some(record) if (id == DEFAULT_DASHBOARD_ID
+                        || cfg!(all(target_os = "linux", feature = "native-basic-dashboard-drawer")))
                     && row.view_mode == "table" && row.enabled && row.refresh_mode == "manual"
                     && row.refresh_sec.is_none() && !captures.contains_key(&row.id)
                     && stock_sql_add::is_idle_table_recipe(&row, &record) => NativeDashboardWidgetSource::IdleSqlTable,
@@ -613,6 +614,15 @@ impl FileDashboardStore {
     ) -> Result<(), datazen_ui_api::native_dashboard_board_rename::Error> {
         use datazen_ui_api::native_dashboard_board_rename::Error;
         let writer = writer_gate::Gate::acquire(&self.path).map_err(|_| Error::PersistFailed)?;
+        self.publish_checked_document_under_gate(original, raw, metadata, document, eligible, &writer)
+    }
+
+    fn publish_checked_document_under_gate(
+        &self, original: &std::fs::File, raw: &[u8], metadata: &std::fs::Metadata,
+        document: &impl serde::Serialize, eligible: impl FnOnce() -> bool,
+        writer: &writer_gate::Gate,
+    ) -> Result<(), datazen_ui_api::native_dashboard_board_rename::Error> {
+        use datazen_ui_api::native_dashboard_board_rename::Error;
 
         let parent = self.path.parent().filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
@@ -1207,7 +1217,7 @@ impl HostWidgets {
 impl WidgetCreationHost for HostWidgets {
     fn dashboard(&self, scope: &OrganizationScope, id: &str) -> Result<Dashboard, String> {
         if let Some(lease) = self.stock_add.as_ref() {
-            if *scope != host_scope() || id != DEFAULT_DASHBOARD_ID { return Err("wrong report owner".into()); }
+            if *scope != host_scope() || id != lease.board_id() { return Err("wrong report owner".into()); }
             return self.store.stock_add_board(lease);
         }
         match dashboard_rules::get_dashboard(scope, self.store.as_ref(), id) {
@@ -1260,6 +1270,9 @@ impl WidgetCreationHost for HostWidgets {
         scope: &OrganizationScope,
         workflow: &WorkflowDefinition,
     ) -> Result<(), String> {
+        if let Some(lease) = &self.stock_add {
+            self.store.stock_add_verify_held_gate(lease)?;
+        }
         if let Some(database) = &self.report_database {
             let mut workflow = workflow.clone();
             workflow.database = Some(database.clone());

@@ -342,9 +342,9 @@ fn the_log_hint_leaves_one_magnitude_data_untouched() {
     // The rows are the input, no __orig__ stash.
     assert_eq!(plan.chart_data[0].get("a"), Some(&ChartValue::Number(10.0)));
     assert_eq!(plan.chart_data[0].get("__orig__a"), None);
-    // The domain is the plain [0, 25] and the ticks read it.
-    assert_eq!(plan.y_domain, [0.0, 25.0]);
-    assert_eq!(plan.y_ticks[0].label, "25");
+    // The adaptive linear scale rounds 25 up to the next covering tick, 28.
+    assert_eq!(plan.y_domain, [0.0, 28.0]);
+    assert_eq!(plan.y_ticks[0].label, "28");
     assert_eq!(plan.y_ticks[4].label, "0");
 }
 
@@ -422,25 +422,25 @@ fn null_slots_break_the_line_and_skip_their_dots_and_labels() {
             .with("b", ChartValue::Number(30.0)),
     ];
     // (The spread is 30/10 = 3 < 10x — the log hint stays off and the domain
-    // is the plain [0, 30].)
+    // is the adaptive [0, 32].)
     let mut cfg = config(&["a", "b"]);
     cfg.show_values = true;
     let plan = line_chart_plan(&data, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
     assert_eq!(
         plan.series[0].points,
         vec![
-            Some([(0.0 + 0.5) / 3.0, (1.0 - 10.0 / 30.0) as f32]),
+            Some([(0.0 + 0.5) / 3.0, (1.0 - 10.0 / 32.0) as f32]),
             None,
-            Some([(2.0 + 0.5) / 3.0, (1.0 - 30.0 / 30.0) as f32]),
+            Some([(2.0 + 0.5) / 3.0, (1.0 - 30.0 / 32.0) as f32]),
         ]
     );
     assert_eq!(plan.series[0].labels, vec![Some("10".into()), None, Some("30".into())]);
     assert_eq!(
         plan.series[1].points,
         vec![
-            Some([(0.0 + 0.5) / 3.0, (1.0 - 10.0 / 30.0) as f32]),
-            Some([(1.0 + 0.5) / 3.0, (1.0 - 20.0 / 30.0) as f32]),
-            Some([(2.0 + 0.5) / 3.0, (1.0 - 30.0 / 30.0) as f32]),
+            Some([(0.0 + 0.5) / 3.0, (1.0 - 10.0 / 32.0) as f32]),
+            Some([(1.0 + 0.5) / 3.0, (1.0 - 20.0 / 32.0) as f32]),
+            Some([(2.0 + 0.5) / 3.0, (1.0 - 30.0 / 32.0) as f32]),
         ],
         "series b keeps every row"
     );
@@ -656,7 +656,7 @@ fn the_line_grid_axes_series_and_dot_canvases_fill_the_plot_rect() {
     for w in ticks.windows(2) {
         assert!(w[0].rect[1] < w[1].rect[1], "ticks run top to bottom");
     }
-    assert_eq!(ticks[0].text.as_deref(), Some("25"), "the top tick is the domain max");
+    assert_eq!(ticks[0].text.as_deref(), Some("28"), "the top tick is the domain max");
 
     // Legend entries: one per series.
     let items = keys_with(&rt, LEGEND_ITEM_PREFIX);
@@ -797,7 +797,7 @@ fn hiding_a_series_drops_its_discs_but_keeps_the_layer_mounted() {
         &FormatSeams::default(),
     );
     assert!(plan.series[0].hidden && !plan.series[1].hidden);
-    assert_eq!(plan.series[0].points, vec![Some([0.25, 0.6]), Some([0.75, 0.2])]);
+    assert_eq!(plan.series[0].points, vec![Some([0.25, (18.0 / 28.0) as f32]), Some([0.75, (8.0 / 28.0) as f32])]);
 }
 
 // ---- The tooltip mounts -----------------------------------------------------------
@@ -879,7 +879,7 @@ fn hiding_a_series_keeps_it_out_of_the_tooltip_and_keeps_the_domain_spanning_it(
     );
     assert_eq!(
         plan.y_domain,
-        [0.0, 25.0],
+        [0.0, 28.0],
         "b holds the max and still spans the domain (a alone would be [0, 20])"
     );
     assert!(!plan.series[0].hidden && plan.series[1].hidden);
@@ -1108,9 +1108,7 @@ fn an_empty_chart_keeps_an_honest_frame() {
 
 #[test]
 fn negative_mixed_and_flat_data_get_their_own_domain_kinds() {
-    // The lean Y domain (module docs, React's recharts default domain):
-    // non-positive data → [min, 0], across zero → [min, max], flat → widened
-    // by one so the line does not collapse onto the axis.
+    // Reference values are from the pinned React default numeric YAxis.
     let negatives = vec![point("r0", -5.0, -4.0), point("r1", -2.0, -1.0)];
     let plan = line_chart_plan(
         &negatives,
@@ -1119,8 +1117,8 @@ fn negative_mixed_and_flat_data_get_their_own_domain_kinds() {
         true,
         &FormatSeams::default(),
     );
-    assert_eq!(plan.y_domain, [-5.0, 0.0]);
-    assert!((plan.y_ticks[0].value - 0.0).abs() < 1e-12, "the top tick is 0");
+    assert_eq!(plan.y_domain, [-5.0, -1.0]);
+    assert!((plan.y_ticks[0].value + 1.0).abs() < 1e-12);
     assert!((plan.y_ticks[4].value - (-5.0)).abs() < 1e-12);
 
     let mixed = vec![point("r0", -2.0, 3.0)];
@@ -1131,7 +1129,7 @@ fn negative_mixed_and_flat_data_get_their_own_domain_kinds() {
         true,
         &FormatSeams::default(),
     );
-    assert_eq!(plan.y_domain, [-2.0, 3.0]);
+    assert_eq!(plan.y_domain, [-2.0, 6.0]);
 
     let flat = vec![point("r0", 5.0, 5.0)];
     let plan = line_chart_plan(
@@ -1141,8 +1139,30 @@ fn negative_mixed_and_flat_data_get_their_own_domain_kinds() {
         true,
         &FormatSeams::default(),
     );
-    assert_eq!(plan.y_domain, [5.0, 6.0], "flat data widens by one");
-    assert!((plan.y_ticks[0].value - 6.0).abs() < 1e-12);
+    assert_eq!(plan.y_domain, [0.0, 8.0], "positive data includes the zero baseline");
+    assert!((plan.y_ticks[0].value - 8.0).abs() < 1e-12);
+}
+
+#[test]
+fn categorical_line_ticks_match_default_recharts_3_10_1_oracles() {
+    let cases: &[(&[f64], [f64; 5])] = &[
+        (&[1.0], [0.0, 0.25, 0.5, 0.75, 1.0]),
+        (&[0.0], [0.0, 1.0, 2.0, 3.0, 4.0]),
+        (&[-1.0], [-3.0, -2.0, -1.0, 0.0, 1.0]),
+        (&[-2.0, 3.0], [-2.0, 0.0, 2.0, 4.0, 6.0]),
+        (&[1.0, 4.0], [0.0, 1.0, 2.0, 3.0, 4.0]),
+        (&[11.0, 16.0], [0.0, 4.0, 8.0, 12.0, 16.0]),
+        (&[-0.003, 0.007], [-0.003, 0.0, 0.003, 0.006, 0.009]),
+        (&[0.003, 0.007], [0.0, 0.002, 0.004, 0.006, 0.008]),
+        (&[-0.007, -0.003], [-0.007, -0.006, -0.005, -0.004, -0.003]),
+    ];
+    for &(values, expected) in cases {
+        let input: Vec<_> = values.iter().enumerate().map(|(i, &v)| point(&i.to_string(), v, v)).collect();
+        let plan = line_chart_plan(&input, &config(&["a"]), &BTreeSet::new(), false, &FormatSeams::default());
+        for (tick, want) in plan.y_ticks.iter().rev().zip(expected) {
+            assert!((tick.value - want).abs() < 1e-10, "input {values:?}: {} vs {want}", tick.value);
+        }
+    }
 }
 
 // ---- The legend and the recharts defaults -------------------------------------------

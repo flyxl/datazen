@@ -177,7 +177,8 @@ pub(super) fn body(state:&AppState,board:&str,w:&Widget,dark:bool,k:&Kit)->El {
                     else { super::native_selected::integer_table(data,k) })}
         }
     }
-    body.child(text(t("dashboard.nativeWorkflowNotRun")).key("dashboard-stock-table-not-run").color(k.c.text_muted))
+    body.child(text(t("dashboard.nativeWorkflowNotRun")).key("dashboard-stock-table-not-run")
+        .role("status").w_full().min_w(0.0).wrap().color(k.c.text_muted))
 }
 pub(super) fn overlay(state:&AppState,board:&str,widgets:&[Widget],dark:bool,layer:&mut Vec<El>) {
     let ui=&state.native_dashboard_selection.integer;

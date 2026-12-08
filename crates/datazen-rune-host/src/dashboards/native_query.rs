@@ -66,13 +66,24 @@ impl FileDashboardStore {
     }
     pub(crate) fn query_view_is_current(&self, board: &str, widget: &str, workflow: &str,
         scope: &Scope, revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision) -> bool {
+        !matches!(self.query_view_state(board,widget,workflow,scope,revision), datazen_ui_api::NativeDashboardQueryViewState::Unknown)
+    }
+
+    pub(crate) fn query_view_state(&self, board: &str, widget: &str, workflow: &str,
+        scope: &Scope, revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision)
+        -> datazen_ui_api::NativeDashboardQueryViewState {
+        use datazen_ui_api::NativeDashboardQueryViewState as View;
         self.read_run_capture(|d| {
             let capture=d.query_captures.iter().find(|c|
                 c.board_id==board && c.widget_id==widget && c.workflow_id==workflow)?;
             let row=d.widgets.iter().find(|w|w.dashboard_id==board && w.id==widget && w.workflow_id==workflow)?;
             (capture.scope(d).as_ref()==Some(scope)
-                && super::native_chart_config::revision(row,capture).as_ref()==Some(revision)).then_some(())
-        }).is_ok()
+                && super::native_chart_config::revision(row,capture).as_ref()==Some(revision)).then(|| match capture.runs.last().map(|r| &r.result) {
+                    None | Some(RunResult::Succeeded(_)) => View::Ready,
+                    Some(RunResult::SqlError) => View::SqlError,
+                    Some(RunResult::Timeout) => View::Timeout,
+                })
+        }).unwrap_or(View::Unknown)
     }
 
     pub(crate) fn query_run_scope(&self, b: &str, w: &str, wf: &str) -> Option<Scope> {
@@ -93,6 +104,24 @@ impl FileDashboardStore {
         self.read_run_capture(|d| Some(d.query_captures.iter().find(|c| c.scope(d).as_ref() == Some(scope))?
             .runs.iter().find(|r| r.execution == id)?.result.clone()))
     }
+    /// Projection only: after reading the captured payload, verify it remains
+    /// the exact selected run and sample that card's current display settings.
+    pub(crate) fn query_run_current_chart_config(&self, scope: &Scope, id: &str, source: &NativeQueryArtifact)
+        -> Result<Option<(datazen_ui_api::ChartConfig,
+            datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay)>, NativeDashboardCaptureError>
+    {
+        self.read_run_capture(|d| {
+            let capture = d.query_captures.iter().find(|c| c.scope(d).as_ref() == Some(scope))?;
+            let run = capture.runs.iter().find(|run| run.execution == id)?;
+            if !matches!(&run.result, RunResult::Succeeded(retained) if retained == source) { return None; }
+            let row = d.widgets.iter().find(|row| row.enabled && row.id == capture.widget_id
+                && row.dashboard_id == capture.board_id && row.workflow_id == capture.workflow_id)?;
+            let display = super::native_chart_config::retained_display(row, capture, d);
+            Some(row.chart_config_json.as_deref()
+                .and_then(|config| serde_json::from_str(config).ok()).map(|config| (config, display)))
+        })
+    }
+
 }
 
 /// Retain exact artifact identities. The existing artifact repository owns

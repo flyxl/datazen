@@ -4,16 +4,33 @@
 use super::*;
 
 pub(crate) struct BoardLease {
+    board_id: String,
+    singleton_only: bool,
     file: std::fs::File,
     raw: Vec<u8>,
     meta: std::fs::Metadata,
+    preflight_writer: Option<writer_gate::Gate>,
+}
+
+impl BoardLease {
+    pub(crate) fn board_id(&self) -> &str { &self.board_id }
 }
 
 impl FileDashboardStore {
     pub(crate) fn stock_add_lease(&self, board: &str) -> Result<BoardLease, String> {
-        if board != DEFAULT_DASHBOARD_ID || !self.known_board_shape { return Err("unavailable board".into()); }
+        if board != DEFAULT_DASHBOARD_ID { return Err("unavailable board".into()); }
+        self.exact_stock_add_lease(board, true)
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
+    pub(crate) fn selected_basic_add_lease(&self, board: &str) -> Result<BoardLease, String> {
+        self.exact_stock_add_lease(board, false)
+    }
+
+    fn exact_stock_add_lease(&self, board: &str, singleton_only: bool) -> Result<BoardLease, String> {
+        if board.is_empty() || !self.known_board_shape { return Err("unavailable board".into()); }
         let (file, raw, meta) = self.rename_disk_snapshot(false).map_err(|_| "unavailable board")?;
-        let lease = BoardLease { file, raw, meta };
+        let lease = BoardLease { board_id: board.into(), singleton_only, file, raw, meta, preflight_writer: None };
         self.stock_add_board(&lease)?;
         Ok(lease)
     }
@@ -27,11 +44,13 @@ impl FileDashboardStore {
             if (meta.dev(), meta.ino()) != (lease.meta.dev(), lease.meta.ino()) { return Err("stale board".into()); }
         }
         native_widget_edit::verified(&raw, &current).map_err(|_| "stale board")?;
-        if !Self::catalog_is_valid(&current) || Self::native_board_in(&current)?.is_none() {
+        if !Self::catalog_is_valid(&current)
+            || (lease.singleton_only && Self::native_board_in(&current)?.is_none())
+        {
             return Err("unavailable board".into());
         }
-        let row = current.dashboards.first().filter(|b| b.enabled).ok_or("disabled board")?;
-        let mut rows: Vec<_> = current.widgets.iter().collect();
+        let row = current.dashboards.iter().find(|b| b.id == lease.board_id && b.enabled).ok_or("unavailable board")?;
+        let mut rows: Vec<_> = current.widgets.iter().filter(|w| w.dashboard_id == lease.board_id).collect();
         rows.sort_by_key(|w| w.sort_order);
         if rows.last().is_some_and(|w| w.sort_order.checked_add(1).is_none()) { return Err("board is full".into()); }
         let widgets = rows.into_iter().map(dashboard_rules::widget_from_record)
@@ -40,20 +59,47 @@ impl FileDashboardStore {
         Ok(dashboard_rules::dashboard_from_record(row, widgets))
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn stock_add_hold_writer(&self, lease: &mut BoardLease) -> Result<(), String> {
+        // Use the existing nonblocking gate: legacy publishers already hold
+        // the state mutex when attempting it, but cannot wait for this lease.
+        let writer = writer_gate::Gate::acquire(&self.path).map_err(|e| e.to_string())?;
+        self.stock_add_board(lease)?;
+        lease.preflight_writer = Some(writer);
+        Ok(())
+    }
+
+    pub(super) fn stock_add_verify_held_gate(&self, lease: &BoardLease) -> Result<(), String> {
+        if !lease.singleton_only && lease.preflight_writer.is_none() { return Err("missing board writer".into()); }
+        if let Some(writer) = &lease.preflight_writer {
+            writer.verify(&self.path).map_err(|e| e.to_string())?;
+            self.stock_add_board(lease)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn stock_add_append(&self, lease: &BoardLease, board: &Dashboard) -> Result<(),String> {
         let mut live = self.state.lock().map_err(|_| "unavailable board")?;
         native_widget_edit::verified(&lease.raw, &live).map_err(|_| "stale board")?;
-        if board.id != DEFAULT_DASHBOARD_ID || board.widgets.len().checked_sub(1) != Some(live.widgets.len()) { return Err("wrong board".into()); }
+        if !lease.singleton_only && lease.preflight_writer.is_none() { return Err("missing board writer".into()); }
+        let board_rows = live.widgets.iter().filter(|w| w.dashboard_id == lease.board_id);
+        if board.id != lease.board_id || !live.dashboards.iter().any(|b| b.id == lease.board_id && b.enabled)
+            || board.widgets.len().checked_sub(1) != Some(board_rows.clone().count())
+        { return Err("wrong board".into()); }
         let widget = board.widgets.last().ok_or("missing report")?;
         if live.widgets.iter().any(|w| w.id == widget.id) { return Err("existing report".into()); }
-        let order = live.widgets.iter().map(|w| w.sort_order).max().map_or(Some(0),|n| n.checked_add(1)).ok_or("board is full")?;
+        let order = board_rows.map(|w| w.sort_order).max().map_or(Some(0),|n| n.checked_add(1)).ok_or("board is full")?;
         let row = dashboard_rules::widget_to_record(widget, &board.id, order);
         let disk = native_widget_edit::append_report_row(&lease.raw, "widgets", &row).map_err(|_| "invalid board")?;
         let mut next = live.clone();
         next.widgets.push(row);
         if !Self::catalog_is_valid(&next) { return Err("invalid board".into()); }
         native_widget_edit::verified(disk.get().as_bytes(), &next).map_err(|_| "invalid board")?;
-        self.publish_checked_document(&lease.file, &lease.raw, &lease.meta, &disk, || true).map_err(|_| "board changed")?;
+        if let Some(writer) = &lease.preflight_writer {
+            self.publish_checked_document_under_gate(&lease.file, &lease.raw, &lease.meta, &disk, || true, writer)
+        } else {
+            self.publish_checked_document(&lease.file, &lease.raw, &lease.meta, &disk, || true)
+        }.map_err(|_| "board changed")?;
         *live = next;
         Ok(())
     }

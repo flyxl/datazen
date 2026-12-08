@@ -168,6 +168,28 @@ fn mount_result(result: &StatementResult, config: ChartConfig, dark: bool, heigh
     canvas.build().key(key)
 }
 
+pub(super) fn history_chart_model(
+    table: &datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable, config: &ApiConfig,
+) -> Option<NativeDashboardQueryChart> {
+    let exact = |axis: &str| table.columns.iter().filter(|column| column.name == axis).count() == 1;
+    if config.y_axes.is_empty() || config.y_axes.len() > 256
+        || !config.y_axes.iter().enumerate().all(|(idx, axis)| exact(axis) && !config.y_axes[..idx].contains(axis))
+        || config.x_axis.as_deref().is_some_and(|axis| !exact(axis))
+        || config.group_by.as_deref().is_some_and(|axis| !exact(axis))
+    {
+        return None;
+    }
+    let model = NativeDashboardQueryChart {
+        preferred_display: datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay::Chart,
+        config: config.clone(), table: table.clone(), config_revision: None,
+    };
+    if table.rows.is_empty() { return Some(model); } // compatible schema, true No Data
+    let result = transform_data(&statement_result(&model), &render_vm(config));
+    result.data.iter().any(|row| result.series_keys.iter().any(|series|
+        matches!(row.get(series), Some(crate::components::chart::chart_canvas::ChartValue::Number(value)) if value.is_finite())
+    )).then_some(model)
+}
+
 fn statement_result(chart: &NativeDashboardQueryChart) -> StatementResult {
     StatementResult {
         columns: chart

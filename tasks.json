@@ -57,12 +57,12 @@
   },
   "lightStatusCounts": {
     "partial": 27,
-    "unverified": 55,
+    "unverified": 53,
     "gap_to_recheck": 9,
     "candidate_only": 3,
     "pending_desktop_validation": 6,
     "not_applicable": 6,
-    "passed": 53
+    "passed": 55
   },
   "scopedEvidence": {
     "macos-p02-directory-picker-closeout-20261207": {
@@ -12502,6 +12502,71 @@
           "view": "dc6ab39c2da572470c38bcebd8a16141620201852067b18cd4a968fe646ca3ec"
         }
       }
+    },
+    "linux-dashboard-fullscreen-light-77e72cb": {
+      "exactTask": "O03",
+      "sourceCommit": "77e72cb5644d3b8e90e56cc61cd8a561fdafe559",
+      "reactReference": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "scope": "Light only; mounted Linux Native application with isolated SQLite versus Chromium React with synthetic responses, 960x640 and 1440x900. No desktop installation, other Dashboard task, or Dark acceptance implied.",
+      "verification": [
+        "The exact saved card opens fullscreen from Expand. Chart configuration rail expands/collapses/restores: React 208/25/208 and Native 208/24/208. Table header fills the viewport with numbered rows and exact label, decoy, value columns.",
+        "Scoped keyboard dismissal and opener focus; matching terminal SQL error retires fullscreen, preserves historical success and neighboring card, restores the exact History control. Recovery does not automatically reopen.",
+        "Mounted integration passed, actual application screenshots on both sizes and default Basic compilation passed."
+      ],
+      "binarySHA256": "3238d25f4ffe341351dfccbd2a438e26bc20b4828574607e13967a9ef073e432",
+      "screenshotSHA256": {
+        "react-960x640-chart": "60c777886b82e4441d30af9f552d38ba784f667b9008b35fe8e77541ec48fdc9",
+        "react-960x640-collapsed": "a961da8deda58d147212b51b2b9eec9d9bcabb0c0ade95e0ee052413ac4850eb",
+        "react-960x640-table": "ec61996507efcf098d53c8a71d1b2de8028a802d5c376e4f21f10a12bb2c741f",
+        "react-1440x900-chart": "2e344bca9f70e0b5f1ddc402e8d520dcd07d216b483933b5f88615e1ed6e8e10",
+        "react-1440x900-collapsed": "09347d083cf30d51882560b56ef96eebe306f17b51dd4baabd9f9773645a8fcc",
+        "react-1440x900-table": "96529e00592985d9616396be50f0346ee3fc84a74234e689bedc08e4d96e8ac2",
+        "native-960x640-expanded": "c678fe704116a1328bad92ea88ff5ad8279545249f826f991e5f5f26f316d30e",
+        "native-960x640-collapsed": "6e779f2d364989b578820867eab59deaa81dc5bca09f0405aa80f84e6edd679d",
+        "native-960x640-table": "51a7ff84bf39553398184916754fb75e7243a70e1aaf6a7855d8779116f5ced8",
+        "native-1440x900-expanded": "7e0efb011f12e60869f7e76ad0ecfd0e4993a09be26ff23153b55ec2703ff3e2",
+        "native-1440x900-collapsed": "f623ff1467f5b1d61ea97d27f7987baf619e98ffb5c8f2879b67e16b57decdad",
+        "native-1440x900-table": "b4ac5295b5eaec22c47d48817f40a29ee66e51ea6239c788b627ba262931dbba"
+      }
+    },
+    "linux-dashboard-retained-query-history-light-c41afd2": {
+      "exactTask": "O02",
+      "sourceCommit": "c41afd259e74281fcd21447930e8023ce10ec150",
+      "reactReference": "5fc019e2962b4750e5dd62fa1b7162ca0e50a8df",
+      "scope": "Light canonical retained-query Dashboard History; excludes opt-in workflow/integer routes, Dark, physical desktop installation and the parent Dashboard widget item.",
+      "verification": [
+        "Actual Linux application with native-basic-dashboard-drawer and isolated real SQLite, 960x640 and 1440x900, versus Chromium React with same-shape synthetic responses. Opened same-title cards by exact identity; latest SQL error, zero rows, selected historical success, exact numbered cells and transient Table/Chart view.",
+        "Right-anchored 768-wide drawer, 224-wide list, fill-width detail and grouped right controls. Native drawer starts below Linux in-window chrome; relative detail header offset is 91 versus React 96.",
+        "Pointer on the shell rail and Ctrl+, cannot leave active History. Escape and Close return focus to the same opener. Positive control: immediately after closing, the identical Ctrl+, opens Settings. No SQL rerun or persisted preference edits from History.",
+        "Mounted red/green integration passed; same compiled program produced six History content and six modal keyboard screenshots; default Basic compilation passed."
+      ],
+      "binarySHA256": "95472035d3c7e42abfcd58b7fc09b754446b11d624f8ee62cfb67bc2d005a61d",
+      "comparisonSHA256": {
+        "native": {
+          "960x640-history-error": "4e5e7ae420a0f888109b3f859227217836c5fb0f7df5760e54e6b30d10de5eb7",
+          "960x640-history-table": "366f76c3e4299717fc05640ca636837525a23965844ac95c75a6a9543b8827e7",
+          "960x640-history-chart": "2b911065bba757efc1d41dbf79dd6e88a12f4bcd23388ca27737cf41e9c40ce6",
+          "1440x900-history-error": "8dcb7a28a487a1afad0fb4a50875f1c318c309e009fe1fe0a5f71bf5161cff0c",
+          "1440x900-history-table": "075abcecf37e4d96b797575ef50653a2d683851ee533ce01a5bd5c12d162a7e2",
+          "1440x900-history-chart": "ed59bd1a3ce96102e2bf6b5f5245fb57d4dde0fb3d49a94293e2d64c941430e8"
+        },
+        "react": {
+          "960x640-history-error": "56728dd0e681eddd7811d1076ce03e5d8bba1fa22affb577350da03cc6d6eaa0",
+          "960x640-history-good": "34e093328664e866a53ae9cea439c54d26592f0277c84032b0acc176f8c9c769",
+          "960x640-history-chart": "e2ff97b72a200e959e9670e9713844421a1a020f667088a502b97143af7b2a78",
+          "1440x900-history-error": "4a74c38fae73fba3c22c16939a0c94c108c61758bf42f95506f0539f3ae6d710",
+          "1440x900-history-good": "d9768c43dcca77adf52d78eada88af6567460cf5d223ab72c21d7139477c5db6",
+          "1440x900-history-chart": "dd6cc9955a9b0c968309797ca671455c1107e9132f129541ecc90f80c0997be6"
+        },
+        "nativeKeyboard": {
+          "960x640-blocked": "4e5e7ae420a0f888109b3f859227217836c5fb0f7df5760e54e6b30d10de5eb7",
+          "960x640-escape": "326750f4474a70cd6e137b7a9477a0d2432d60d62a23e33b922355680bb56d1f",
+          "960x640-settings": "3af43abbec1973cb1309a6cc4a206fd8de259da7d03298da9542db14ddfbad9e",
+          "1440x900-blocked": "8dcb7a28a487a1afad0fb4a50875f1c318c309e009fe1fe0a5f71bf5161cff0c",
+          "1440x900-escape": "715c070899a24e5a81797badc40a100c52f92b15d29b1c4ae76a86ba141dd4e7",
+          "1440x900-settings": "5a62f1956683587cefa8aa625e05268a9e7a312662517a4deaeeedade2917ff8"
+        }
+      }
     }
   },
   "tasks": [
@@ -15455,9 +15520,11 @@
         "windows/dashboard/RunHistoryDrawer.tsx:131"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
+      "evidence": [
+        "linux-dashboard-retained-query-history-light-c41afd2"
+      ],
       "notes": "Mounted, dashboard/widget scopes once"
     },
     {
@@ -15475,9 +15542,11 @@
         "selector dashboard-tile-expand"
       ],
       "scope": "required",
-      "light": "unverified",
+      "light": "passed",
       "dark": "after_light",
-      "evidence": [],
+      "evidence": [
+        "linux-dashboard-fullscreen-light-77e72cb"
+      ],
       "notes": "Independent full-view overlay implementation"
     },
     {
