@@ -57,8 +57,8 @@ signed integers, bounded DECIMAL and bounded VARCHAR.
 
 ## Query CodeEditor
 
-Run the wrapped Query journey against a Native build that includes the Rune
-CodeEditor migration. It verifies actual wrapped gutter rows, switching away
+Run the wrapped Query journeys against the stock Native build with the recorded
+upstream Rune submodule. One journey verifies actual wrapped gutter rows, switching away
 and back with a UTF-8 selection, and Undo plus caret execution in the other
 tab. The saved history records the exact SQL for both runs, and a separate
 read-only SQLite connection checks the fixture rows.
@@ -66,6 +66,7 @@ read-only SQLite connection checks the fixture rows.
 ```sh
 python3 e2e/rune/query_code_editor.py target/debug/datazen-native --theme light
 python3 e2e/rune/query_code_editor.py target/debug/datazen-native --theme dark
+python3 e2e/rune/editor_soft_wrap.py target/debug/datazen-native --theme light
 ```
 
 ## SQL formatter: real Native editor

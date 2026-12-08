@@ -19,7 +19,6 @@ native-ai-local-model-actions = []
 native-ai-context-durable = ["native-ai-context-portal"]
 native-ai-context-portal = ["dep:zbus", "dep:futures-util"]
 default = ["native-sql-formatter"]
-native-query-soft-wrap = ["datazen-ui/native-query-soft-wrap"]
 # Linux verification only; intentionally distinct from the startup snapshot witness.
 native-settings-locale-entry-witness = ["datazen-ui/native-settings-locale-entry-witness"]
 redis-e2e-fixture = ["datazen-driver-redis/e2e-fixture"]
