@@ -23,16 +23,30 @@ pub(super) fn snapshot(document: &Value) -> Option<NativeFkPrediction> {
 }
 
 impl LiveAdapter {
+    pub(super) fn current_fk_prediction(&self) -> Option<NativeFkPrediction> {
+        let cache = self.settings_document.lock().ok()?;
+        let mut revision = self.fk_prediction.lock().ok()?;
+        let current = (*revision)?;
+        // A separate settings action may have refreshed the shared document
+        // from disk. Invalidate the old reader even when that action edited
+        // another field.
+        if enabled(cache.as_object()?) != Some(current.enabled) {
+            *revision = snapshot(&cache);
+        }
+        *revision
+    }
+
     pub(super) fn commit_fk_prediction(
         &mut self,
         expected: NativeFkPrediction,
         value: bool,
     ) -> Result<(), String> {
-        if self.fk_prediction != Some(expected) {
+        if self.current_fk_prediction() != Some(expected) {
             return Err(CHANGED.into());
         }
         let repository = FileSettingsRepository::open(&settings_path(&self.data_dir));
         let mut cache = self.settings_document.lock().map_err(|_| UNAVAILABLE)?;
+        let mut revision = self.fk_prediction.lock().map_err(|_| UNAVAILABLE)?;
         let mut stale = false;
         let saved = repository
             .update_strict_if_changed(|root| {
@@ -48,7 +62,7 @@ impl LiveAdapter {
             })
             .map_err(|_| UNAVAILABLE)?;
         if stale || value != expected.enabled {
-            self.fk_prediction = snapshot(&saved);
+            *revision = snapshot(&saved);
         }
         *cache = saved;
         if stale {

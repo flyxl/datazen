@@ -1216,7 +1216,7 @@ pub struct LiveAdapter {
     backend: Arc<crate::backend::HostSessionBackend>,
     /// The settings use case over the settings file (N8), with the document
     /// cached in memory — reads are memory-speed, writes go through.
-    fk_prediction: Option<datazen_ui_api::NativeFkPrediction>,
+    fk_prediction: Mutex<Option<datazen_ui_api::NativeFkPrediction>>,
     settings_document: Arc<Mutex<serde_json::Value>>,
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     time_display: Arc<retained_time_display::Port>,
@@ -3104,7 +3104,7 @@ impl LiveAdapter {
             session,
             runtime,
             backend,
-            fk_prediction,
+            fk_prediction: Mutex::new(fk_prediction),
             settings_document,
             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
             time_display,
@@ -9006,7 +9006,7 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn native_fk_prediction(&self) -> Option<datazen_ui_api::NativeFkPrediction> {
-        self.fk_prediction
+        self.current_fk_prediction()
     }
 
     fn save_native_fk_prediction(&mut self, expected: datazen_ui_api::NativeFkPrediction, enabled: bool) -> Result<(), String> {
