@@ -2782,13 +2782,13 @@ mod query_step_comment_key_tests {
         rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(same_sql.len(), 0));
         rt.frame(0.0);
 
-        rt.ime(Ime::Preedit("未提交".into(), None));
+        rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
         rt.frame(0.0);
         assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
         command(&mut rt, '/');
         assert_eq!(rt.state.workflow_draft.steps[1].sql.text, same_sql);
         assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
-        rt.ime(Ime::Preedit(String::new(), None));
+        rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
         rt.frame(0.0);
         rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(same_sql.len(), 0));
         rt.frame(0.0);
@@ -2887,12 +2887,12 @@ mod query_step_comment_key_tests {
         rt.frame(0.0);
         key(&mut rt, 'f');
         assert!(wire.borrow().requests.is_empty(), "configured key replaces default");
-        rt.ime(Ime::Preedit("未提交".into(), None));
+        rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
         rt.frame(0.0);
         assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
         key(&mut rt, 'j');
         assert!(wire.borrow().requests.is_empty(), "intermediate IME input must never be submitted");
-        rt.ime(Ime::Preedit(String::new(), None));
+        rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
         rt.frame(0.0);
         rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(b, a));
         rt.frame(0.0);

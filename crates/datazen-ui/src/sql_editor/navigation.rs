@@ -101,7 +101,7 @@ fn merge(mut ranges: Vec<RangeGoal>) -> (Selection, Vec<usize>) {
 impl SqlEditor {
     pub(super) fn move_caret(&mut self, motion: Motion, extend: bool) {
         self.completion_close();
-        let doc = &self.doc;
+        let doc = &self.document.text;
         let vertical = matches!(motion, Motion::Vertical(_));
         let previous = std::mem::take(&mut self.preferred_columns);
         let ranges = self.selection.ranges().iter().enumerate().map(|(i, sel)| {
@@ -153,7 +153,7 @@ impl SqlEditor {
         if self.composition().is_some() {
             return;
         }
-        let doc = &self.doc;
+        let doc = &self.document.text;
         // Native adds carets in gesture order; CodeMirror's source ranges
         // are already document-ordered before adjacent lines are joined.
         let mut source = self.selection.ranges().to_vec();
@@ -186,7 +186,7 @@ impl SqlEditor {
         if self.composition().is_some() {
             return false;
         }
-        let doc = &self.doc;
+        let doc = &self.document.text;
         let column_at = |position| {
             let head = grapheme_edge(doc, position, false);
             let line = line_bounds(doc, head);
@@ -248,10 +248,10 @@ impl SqlEditor {
     }
 
     pub(super) fn delete_grapheme(&mut self, forward: bool) {
-        if self.composition.is_some() {
+        if self.composition().is_some() {
             return;
         }
-        let doc = &self.doc;
+        let doc = &self.document.text;
         let ranges: Vec<_> = self.selection.ranges().iter().enumerate().map(|(i, sel)| {
             let (from, to) = if sel.from() != sel.to() {
                 edit_range(doc, *sel)

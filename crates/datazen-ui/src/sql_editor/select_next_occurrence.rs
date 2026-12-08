@@ -9,7 +9,7 @@ use super::{
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SelectionAdvance {
     ExpandedWords,
-    Added(String),
+    Added(usize),
 }
 
 pub(super) fn secondary_caret_key(at: usize) -> String {
@@ -106,19 +106,7 @@ impl SqlEditor {
             ranges.push(Sel { anchor, head });
         }
         let next = Selection { ranges, main: selection.main_index() };
-        let advance = added_end.map_or(SelectionAdvance::ExpandedWords, |end| {
-            let target = if next.main().head == end {
-                "sql-caret".to_owned()
-            } else if next.ranges().iter().any(|range| range.head == end) {
-                secondary_caret_key(end)
-            } else {
-                // An overlapping wrapped hit may merge away its independent
-                // endpoint. Reveal that logical row without changing main.
-                let row = self.doc.as_bytes()[..end].iter().filter(|&&b| b == b'\n').count();
-                format!("sql-line-{row}")
-            };
-            SelectionAdvance::Added(target)
-        });
+        let advance = added_end.map_or(SelectionAdvance::ExpandedWords, SelectionAdvance::Added);
         self.preferred_columns.clear();
         self.completion_close();
         self.selection = next;

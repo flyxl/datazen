@@ -94,8 +94,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             state.sql.focus();
             state.result_focused = false;
             tx.instant();
-            tx.focus("sql-editor-scroll", false);
-            tx.scroll_into_view("sql-caret");
+            tx.focus(crate::sql_editor::QUERY_EDITOR, false);
         })), dark);
     let colors = &crate::ui::kit::kit(dark).c;
     layer.push(col().key("query-snippets-popup").w(240.0).min_h(0.0).max_h(352.0)

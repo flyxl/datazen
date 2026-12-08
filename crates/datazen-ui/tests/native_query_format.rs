@@ -1,12 +1,12 @@
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
-use datazen_ui::{app_ime, app_key, app_poll, test_support::*};
+use datazen_ui::{app_key, app_poll, test_support::*};
 use datazen_ui_api::native_sql_format::{
     options_from_settings, NativeSqlFormatContext, NativeSqlFormatDelivery, NativeSqlFormatError,
     NativeSqlFormatLanguage, NativeSqlFormatRequest,
     NATIVE_SQL_FORMAT_MAX_OUTPUT_BYTES,
 };
-use rune::{Ime, Key, KeyEvent, Mods, Tx};
+use rune::{Ime, Key, KeyEvent, Mods};
 use serde_json::json;
 
 #[derive(Default)]
@@ -115,7 +115,7 @@ fn native_query_format_toolbar_uses_exact_selected_text_and_one_undo() {
     tap(&mut rt, "sql-editor-scroll");
     let from = before.find("select 'q").unwrap();
     let to = before.rfind("\r\n").unwrap();
-    rt.state.sql.set_main_selection(to, from);
+    rt.update(|state, _| state.sql.set_main_selection(to, from));
     let selection = rt.state.sql.selection().clone();
     rt.frame(0.0);
     tap(&mut rt, "sql-format");
@@ -194,12 +194,14 @@ fn native_query_format_refuses_ime_substitution_setting_and_scope_changes() {
     tap(&mut rt, "sql-editor-scroll");
     stock_format(&mut rt);
     let old = wire.borrow().requests.last().unwrap().generation;
-    assert!(app_ime(&mut rt.state, &Ime::Preedit("候".into(), None), &mut Tx::default()));
+    rt.ime(Ime::Preedit("候".into(), None, Vec::new()));
+    rt.frame(0.0);
     reply(&wire, old, Ok("STALE".to_owned()));
     rt.frame(1.0 / 25.0);
     assert!(wire.borrow().cancelled.contains(&old));
     assert_eq!(rt.state.sql.composition(), Some("候"));
-    rt.state.sql.preedit("");
+    rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
+    rt.frame(0.0);
     assert_eq!(rt.state.sql.doc(), source);
     assert!(rt.state.sql.undo_stack.is_empty());
 

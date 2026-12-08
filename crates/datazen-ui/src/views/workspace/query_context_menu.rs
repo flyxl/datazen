@@ -7,6 +7,7 @@ use crate::{
     },
     i18n::t,
     query_editor_tabs::QueryEditorViewport,
+    sql_editor::{QUERY_EDITOR, reveal_query_byte},
     ui::{kit::kit, menu::{self, Item}},
 };
 use rune::{El, Key, KeyEvent, Mods, Tx};
@@ -27,8 +28,24 @@ fn activate(state: &mut AppState, tx: &mut Tx, owner: &QueryEditorViewport, epoc
     state.close_query_document_context();
     state.result_focused = false;
     state.sql.focus();
-    tx.focus("sql-editor-scroll", false);
+    tx.focus(QUERY_EDITOR, false);
     match cmd {
+        Command::Edit('v') => {
+            let owner = owner.clone();
+            let revision = state.sql.revision();
+            let selection = state.sql.selection().clone();
+            tx.read_clipboard(move |s: &mut AppState, content, tx| {
+                if owner.owns_current_query(s)
+                    && s.owns_query_document_shortcut(tx)
+                    && s.sql.revision() == revision
+                    && s.sql.selection() == &selection
+                    && !content.text().is_empty()
+                {
+                    s.sql.insert(content.text());
+                    reveal_query_byte(s, tx, s.sql.main_head(), false);
+                }
+            });
+        }
         Command::Edit(c) => {
             crate::sql_editor::on_query_key(&mut state.sql, &KeyEvent {
                 key: Key::Command(c), mods: Mods::default(),

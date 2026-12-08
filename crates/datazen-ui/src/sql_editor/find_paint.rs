@@ -46,6 +46,21 @@ impl FindPaint {
         Some(first..last_byte)
     }
 
+    /// Project the mounted field's visible visual rows into UTF-8 offsets.
+    /// Use the same shaping width and line height as the Rune input and gutter.
+    pub(super) fn field_window(editor: &SqlEditor, style: rune::TextStyle, wrap: bool) -> Option<Range<usize>> {
+        if !within_budget(editor) { return None; }
+        let viewport = memo::window_layout_with("sql-editor-scroll", |r| (r[1], r[3]))?;
+        let (origin, width) = memo::window_layout_with("code-pane/input", |r| (r[1], r[2]))?;
+        let rows = rune::text::measure_lines(editor.doc(), style, wrap.then_some(width));
+        let visible = visible_rows(viewport, origin, rows.len(), style.line_px(), 0.0, None)?;
+        Some(rows.get(visible.start)?.0.start..rows.get(visible.end.checked_sub(1)?)?.0.end)
+    }
+
+    pub(super) fn spans(&self) -> impl Iterator<Item = rune::Span> + '_ {
+        self.0.iter().map(|hit| rune::Span::new(hit.range.start, hit.range.end).bg(hit.fill, 0.0))
+    }
+
     pub(super) fn for_window(editor: &SqlEditor, window: Range<usize>, dark: bool) -> Option<Self> {
         if editor.find_regex || !can_paint(editor) {
             return None;

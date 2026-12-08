@@ -94,11 +94,17 @@ impl AppState {
     }
 
     pub(crate) fn request_main_window_close(&mut self, tx: &mut Tx) {
-        if let Some(tab) = self.native_query.as_ref().map(|query| query.tab) {
-            self.ask_before_closing_running_query(tab, CloseTarget::Window, None);
-        } else {
+        if self.native_close_request(tx) == rune::CloseResponse::Close {
             tx.close_window();
         }
+    }
+
+    pub(crate) fn native_close_request(&mut self, _: &mut Tx) -> rune::CloseResponse {
+        let Some(tab) = self.native_query.as_ref().map(|query| query.tab) else {
+            return rune::CloseResponse::Close;
+        };
+        self.ask_before_closing_running_query(tab, CloseTarget::Window, None);
+        rune::CloseResponse::Defer
     }
 
     pub(crate) fn running_close_targets_window(&self) -> bool {

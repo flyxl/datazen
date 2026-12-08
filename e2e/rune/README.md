@@ -55,6 +55,19 @@ mappings or nontransactional targets before writes. MySQL-to-PostgreSQL
 supports only mappings that can prove their type capacity from the catalog:
 signed integers, bounded DECIMAL and bounded VARCHAR.
 
+## Query CodeEditor
+
+Run the wrapped Query journey against a Native build that includes the Rune
+CodeEditor migration. It verifies actual wrapped gutter rows, switching away
+and back with a UTF-8 selection, and Undo plus caret execution in the other
+tab. The saved history records the exact SQL for both runs, and a separate
+read-only SQLite connection checks the fixture rows.
+
+```sh
+python3 e2e/rune/query_code_editor.py target/debug/datazen-native --theme light
+python3 e2e/rune/query_code_editor.py target/debug/datazen-native --theme dark
+```
+
 ## SQL formatter: real Native editor
 
 The formatter has its own narrow, opt-in acceptance suite. Drive the stock Native

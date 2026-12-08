@@ -10,11 +10,10 @@ use rune::{Chord, KeyEvent, Tx};
 
 use crate::{
     query_editor_tabs::QueryEditorViewport,
-    sql_editor::format_draft::{FormatDraftSnapshot, FormatSourceError},
+    sql_editor::{QUERY_EDITOR, format_draft::{FormatDraftSnapshot, FormatSourceError}, reveal_query_byte},
     state_def::AppState,
 };
 
-const EDITOR: &str = "sql-editor-scroll";
 const POLL_EVERY: Duration = Duration::from_millis(25);
 const UI_DEADLINE_SECONDS: f64 = 3.0;
 
@@ -32,6 +31,7 @@ struct Pending {
     draft: FormatDraftSnapshot,
     query_generation: u32,
     deadline: f64,
+    awaiting_toolbar_focus: bool,
 }
 
 impl AppState {
@@ -103,7 +103,7 @@ impl AppState {
             // Do this at invocation, never from a later worker completion.
             self.result_focused = false;
             self.sql.focus();
-            tx.focus(EDITOR, tx.by_keys());
+            tx.focus(QUERY_EDITOR, tx.by_keys());
         }
 
         let (draft, sql) = match self.sql.capture_native_format() {
@@ -139,6 +139,7 @@ impl AppState {
             draft,
             query_generation: self.query_generation,
             deadline: tx.clock() + UI_DEADLINE_SECONDS,
+            awaiting_toolbar_focus: toolbar,
         });
         tx.wake_after(POLL_EVERY);
         true
@@ -173,6 +174,14 @@ impl AppState {
     }
 
     pub(crate) fn poll_native_query_format(&mut self, now: f64, tx: &mut Tx) -> bool {
+        if let Some(pending) = self.native_query_format.pending.as_mut() {
+            // Poll may run on the toolbar press before Rune commits the requested
+            // field focus. Leave the reply queued until the next ownership check.
+            if std::mem::take(&mut pending.awaiting_toolbar_focus) && tx.focused() == Some("sql-format") {
+                tx.wake_after(POLL_EVERY);
+                return false;
+            }
+        }
         if let Some(pending) = self.native_query_format.pending.as_ref() {
             if !self.format_is_current(pending, tx) {
                 self.cancel_native_query_format();
@@ -198,7 +207,7 @@ impl AppState {
             match delivery.result {
                 Ok(formatted) => {
                     if self.sql.apply_native_format(&pending.draft, formatted) {
-                        tx.scroll_into_view_in(pending.owner.anchor, "sql-caret");
+                        reveal_query_byte(self, tx, self.sql.main_head(), false);
                         return true;
                     }
                     return false;

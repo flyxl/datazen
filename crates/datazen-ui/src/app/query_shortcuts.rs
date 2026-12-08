@@ -121,11 +121,7 @@ pub(super) fn add_vertical_carets(state: &mut AppState, ev: &KeyEvent, tx: &mut 
     if !chord.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
         return false;
     }
-    if let Some(viewport) = state.query_editor_viewport() {
-        if state.sql.add_query_vertical_carets(down) {
-            tx.scroll_into_view_in(viewport.anchor, "sql-caret");
-        }
-    }
+    state.sql.add_query_vertical_carets(down);
     // The stock binding prevents fallback even at the document edge.
     true
 }

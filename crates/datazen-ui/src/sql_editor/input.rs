@@ -66,7 +66,7 @@ fn on_key_with_functions(editor: &mut SqlEditor, ev: &KeyEvent, tx: &mut Tx, que
             _ => {}
         }
     }
-    let owns_query_canvas = query && tx.focused() == Some("sql-editor-scroll");
+    let owns_query_canvas = query && super::query_canvas_focused(tx);
     if let Some(motion) = navigation(ev, owns_query_canvas) {
         editor.move_caret(motion, ev.mods.shift);
         tx.scroll_into_view("sql-caret");
