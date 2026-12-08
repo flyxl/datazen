@@ -304,6 +304,15 @@ fn supported_default_add_and_save_dispatch_no_job() {
     assert_eq!(*events.borrow(), [Event::SaveLegacy]);
 }
 
+fn choose_stock_editor_option(rt: &mut Runtime<AppState>, field: &str) {
+    let trigger = format!("{field}-trigger");
+    rt.update(|_, tx| tx.scroll_center_in_instant("widget-editor-drawer-body", &trigger));
+    click(rt, &trigger);
+    assert!(rt.find(&format!("{field}-content")).is_some(), "{field} listbox did not open");
+    assert!(rt.find("option0").is_some(), "{field} has no first option");
+    click(rt, "option0");
+}
+
 #[test]
 fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failure() {
     for ok in [true,false] {
@@ -317,16 +326,13 @@ fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failur
         assert!(rt.find("widget-save").is_none());
         click(&mut rt,"widget-editor-save");
         assert!(events.borrow().is_empty(),"explicit connection selection required");
-        click(&mut rt,"widget-editor-connection-select-trigger");
-        click(&mut rt,"option0");
+        choose_stock_editor_option(&mut rt, "widget-editor-connection-select");
         assert!(events.borrow().is_empty());
         assert!(rt.find("widget-editor-stock-x-trigger").is_none());
         click(&mut rt,"dashboard-stock-preview-columns");
         assert_eq!(*events.borrow(), [Event::Preview]);
-        click(&mut rt,"widget-editor-stock-x-trigger");
-        click(&mut rt,"option0");
-        click(&mut rt,"widget-editor-stock-y-trigger");
-        click(&mut rt,"option0");
+        choose_stock_editor_option(&mut rt, "widget-editor-stock-x");
+        choose_stock_editor_option(&mut rt, "widget-editor-stock-y");
         assert_eq!(*events.borrow(), [Event::Preview], "choosing axes neither writes nor executes");
         click(&mut rt,"widget-editor-save");
         if ok {
