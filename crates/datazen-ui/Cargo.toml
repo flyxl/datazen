@@ -13,9 +13,6 @@ name = "datazen-rune"
 path = "src/main.rs"
 
 [features]
-# Enabled by the formal Linux Native package after exact provider staging.
-native-query-soft-wrap = []
-native-query-soft-wrap-test-witness = ["native-query-soft-wrap"]
 # Non-default, Linux-only: stock host snapshot paints just two General labels
 # and the initial Install Cancel; never exposes a selection or writes settings.
 native-settings-locale-render-witness = []

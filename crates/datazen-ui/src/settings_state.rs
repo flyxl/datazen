@@ -316,11 +316,8 @@ impl AppState {
 
     /// Native Query and its Settings preview use the same typed mono mode.
     /// Read the committed profile-wide setting; parked SQL drafts never own
-    /// independent copies of it. A non-capable renderer gets no policy.
+    /// independent copies of it. The adapter may omit support for the setting.
     pub(crate) fn native_editor_soft_wrap_policy(&self) -> Option<bool> {
-        if !crate::sql_editor::native_soft_wrap_renderer_available() {
-            return None;
-        }
         self.desktop.read_native_editor_soft_wrap().ok().flatten()
     }
 

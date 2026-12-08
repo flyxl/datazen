@@ -5,8 +5,6 @@
 //! same adapter seam.
 
 #[cfg(target_os = "linux")]
-mod first_run;
-#[cfg(target_os = "linux")]
 mod native_mcp_stdio;
 #[cfg(target_os = "linux")]
 mod startup_file_logging;
@@ -119,17 +117,17 @@ fn main() {
 
     let path = datazen_rune_host::default_connections_path();
     let data_dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-    #[cfg(target_os = "linux")]
-    let first_run = first_run::Fresh::inspect(data_dir);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let first_run = datazen_rune_host::onboarding_sample::Fresh::inspect(data_dir);
     if !datazen_rune_host::logging::init(data_dir) {
         eprintln!("Could not initialize native console diagnostics.");
     }
     datazen_rune_host::logging::opening_profile();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Some(mut fresh) = first_run {
         let root = data_dir.to_owned();
         let store_path = path.clone();
-        let sample_available = fresh.sample_parent().is_some();
+        let sample_available = fresh.can_publish_connection();
         use datazen_rune_host::onboarding_sample::{ImportPreview, ManualSqlite};
         use datazen_ui::app::native_onboarding::{Choice, ImportPorts, PickedImport};
         datazen_ui::app::native_onboarding::first_run(
@@ -153,7 +151,7 @@ fn main() {
             },
             move |version, choice| {
                 if !matches!(&choice, Choice::Skip) {
-                    let (parent, root) = fresh.sample_parent().ok_or(())?;
+                    let (parent, root) = fresh.prepare_connection_parent().map_err(|_| ())?;
                     let committed = match choice {
                         Choice::Sample => datazen_rune_host::onboarding_sample::publish(parent, root, version),
                         Choice::Manual(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::ManualSqlite>().ok_or(())?.publish(parent, root, version),
@@ -178,7 +176,10 @@ fn main() {
                 Box::new(datazen_rune_host::LiveAdapter::with_file_repository(repository, &root)
                     .with_profile_archive(archive).with_native_mcp_listener())
             },
-            |main| datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(main)),
+            |main| {
+                let tray_available = !rune::is_headless() && datazen_rune_host::tray::install(main);
+                datazen_rune_host::logging::start_gui(tray_available);
+            },
         ).run();
         return;
     }
@@ -205,6 +206,19 @@ fn main() {
         _ => (adapter, None),
     };
     let app = datazen_ui::app_with_adapter(Box::new(adapter));
+    #[cfg(target_os = "macos")]
+    let app = {
+        let handle = app.handle();
+        // NSStatusBar needs the AppKit display connection. A headless replay
+        // can reach on_ready without creating a native AppKit window.
+        app.on_ready(move |window| {
+            let tray_available = window
+                .with_raw_handle(|_| datazen_rune_host::tray::install(handle.clone()))
+                .unwrap_or(false);
+            datazen_rune_host::logging::start_gui(tray_available);
+        })
+    };
+    #[cfg(not(target_os = "macos"))]
     datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(app.handle()));
     #[cfg(target_os = "linux")]
     startup_file_logging::before_event_loop(file_diagnostics);

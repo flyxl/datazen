@@ -30,13 +30,6 @@ pub(crate) mod select_next_occurrence;
 mod bracket_pairs;
 mod syntax_theme;
 mod view;
-#[cfg(datazen_native_query_soft_wrap)]
-pub(crate) mod wrap_preview;
-
-/// Whether this native binary can draw and edit a wrapped Query.
-pub(crate) const fn native_soft_wrap_renderer_available() -> bool {
-    true
-}
 
 mod whole_word;
 mod whole_word_data;
@@ -54,7 +47,7 @@ pub use view::{editor_font, panel, plain_panel, EDITOR_SURFACE_WIDTH};
 // T200: crate-visible row renderers — the workflow yaml editor mounts the
 // same rows the plain panel renders.
 pub use view::{line_row, split_lines};
-pub(crate) use view::{panel_with_completion_scope, query_font_family};
+pub(crate) use view::query_font_family;
 
 #[cfg(test)]
 mod tests;

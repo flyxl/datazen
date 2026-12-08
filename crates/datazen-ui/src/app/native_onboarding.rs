@@ -1,4 +1,4 @@
-//! Linux first-run window. The real Main spec is registered but hidden until
+//! Native first-run window. The real Main spec is registered but hidden until
 //! completion. Its live adapter is constructed only after the durable commit.
 //!
 //! The window shell, the S0 welcome cards, the S1 sample panel and the S3
@@ -133,6 +133,8 @@ fn content(s: &Journey) -> El {
     let done = done_step(s, dark);
     let footer = if (s.sample_requested || s.manual_requested || s.import.requested) && s.state.step == Step::S1 {
         WizardFooter::<Journey>::new(Step::S1)
+            .show_continue(s.sample_requested || s.import.requested)
+            .can_continue((s.sample_requested && s.sample_available) || s.import.tested.is_some())
             .on_back(|s| {
                 s.sample_requested = false;
                 s.sample_vm = SampleStepVm::default();
@@ -304,6 +306,8 @@ pub fn first_run(
             owner.update(move |s, _| {
                 *s = crate::bootstrap::start_shared_app_state(Some(adapter()));
                 s.set_native_app_handle(handle.clone());
+                #[cfg(target_os = "macos")]
+                crate::views::shell_menu::refresh_tools(&handle, s.desktop.as_ref());
                 if let Some(id) = sample {
                     if s.visible_connections().iter().any(|profile| profile.id == id && profile.engine == "sqlite") {
                         s.open_connection(&id);

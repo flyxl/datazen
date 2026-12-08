@@ -8,7 +8,7 @@ import unittest
 
 import run as native
 from offline import key
-from scenarios import query_steps, tap, visible
+from scenarios import tap, visible
 
 
 EDITOR = "query-code-editor"
@@ -45,7 +45,8 @@ class QueryCodeEditorJourney(native.NativeJourneys):
         a = "UPDATE customers SET customer_name='must-not-run' WHERE id=1;\n" + sibling + selected
         b = "SELECT '另一个标签' AS picked"
         select_a = [
-            *query_steps("")[:4], {"t": 4.8, "type": "paste", "text": a},
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "home-quick-new-query"),
+            tap(4, "sql-editor-scroll"), {"t": 4.8, "type": "paste", "text": a},
             *[{**key(6.0 + index * .07, "Left"), "shift": True}
               for index in range(len(selected))],
         ]
@@ -89,6 +90,7 @@ def main():
     parser.add_argument("--artifacts", type=Path)
     args = parser.parse_args()
     native.BINARY = args.binary.resolve(strict=True)
+    native.ARTIFACTS = None
     if args.artifacts:
         native.ARTIFACTS = args.artifacts.resolve()
         native.ARTIFACTS.mkdir(parents=True, exist_ok=True)
