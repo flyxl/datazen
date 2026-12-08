@@ -149,15 +149,15 @@
 //!   kit has no orange token, so the warning tone stands in (no new
 //!   oklch literals, per the migration discipline).
 
-// The production consumer is the Backup window host (not yet
-// written); until then the component tests are the only callers, so
-// the dead-code lint is silenced here rather than in a crate-wide
-// allow.
+// The production consumer is the detached Backup window host
+// (app/native_backup_window.rs); the component tests remain the direct
+// callers for the port's own suite, so the dead-code lint stays silenced
+// here rather than in a crate-wide allow.
 #![allow(dead_code)]
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, Color, El, ScrollSpec, TextEdit, TextStyle};
+use rune::{col, icon, row, text, Color, El, ScrollSpec, TextEdit, TextStyle, Tx};
 use rune_kit::{popover, scrim, Button, ButtonVariant, ControlSize, Kit, Placement};
 
 use crate::i18n::t;
@@ -284,9 +284,9 @@ pub struct BackupWindow<'a, S: 'static> {
     on_toggle_dropdown: Option<Rc<dyn Fn(&mut S)>>,
     on_close_dropdown: Option<Rc<dyn Fn(&mut S)>>,
     on_toggle_compress: Option<Rc<dyn Fn(&mut S)>>,
-    on_start_backup: Option<Rc<dyn Fn(&mut S)>>,
+    on_start_backup: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_start_restore: Option<Rc<dyn Fn(&mut S)>>,
-    on_copy_log: Option<Rc<dyn Fn(&mut S)>>,
+    on_copy_log: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     /// React `copied` on the log's copy button. Default `false`.
     log_copied: bool,
     /// React `shouldAutoScroll`, rendered as the log's `stick_bottom`.
@@ -301,6 +301,10 @@ pub struct BackupWindow<'a, S: 'static> {
 
 fn no_op_unit<S: 'static>() -> Rc<dyn Fn(&mut S)> {
     Rc::new(|_: &mut S| {})
+}
+
+fn no_op_unit_tx<S: 'static>() -> Rc<dyn Fn(&mut S, &mut Tx)> {
+    Rc::new(|_: &mut S, _: &mut Tx| {})
 }
 
 fn no_op_string<S: 'static>() -> Rc<dyn Fn(&mut S, String)> {
@@ -394,8 +398,9 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     }
 
     /// React `handleBackup`: the start button's press in backup
-    /// mode (see [`super::backup_run`]).
-    pub fn on_start_backup(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    /// mode (see [`super::backup_run`]). The callback carries the `Tx`
+    /// because the host's async middle starts with the save dialog.
+    pub fn on_start_backup(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_start_backup = Some(Rc::new(f));
         self
     }
@@ -407,8 +412,9 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         self
     }
 
-    /// The log copy button's press: the host copies the joined log.
-    pub fn on_copy_log(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    /// The log copy button's press: the host copies the joined log and
+    /// arms the feedback timer.
+    pub fn on_copy_log(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_copy_log = Some(Rc::new(f));
         self
     }
@@ -1071,7 +1077,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .copied(self.log_copied)
             .auto_scroll(self.log_auto_scroll);
         if let Some(copy) = self.on_copy_log.clone() {
-            log = log.on_copy(move |state| copy(state));
+            log = log.on_copy(move |state, tx| copy(state, tx));
         }
         log.build(k)
     }
@@ -1096,19 +1102,28 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         } else {
             "backup-start-backup"
         };
-        let start = if vm.is_restore {
-            self.on_start_restore
+        let button = if vm.is_restore {
+            let start = self
+                .on_start_restore
                 .clone()
-                .unwrap_or_else(no_op_unit::<S>)
+                .unwrap_or_else(no_op_unit::<S>);
+            Button::new(label)
+                .variant(ButtonVariant::Submit)
+                .disabled(!vm.can_start())
+                .on_press(move |s: &mut S| start(s))
+                .build(k)
         } else {
-            self.on_start_backup.clone().unwrap_or_else(no_op_unit::<S>)
-        };
-        let button = Button::new(label)
-            .variant(ButtonVariant::Submit)
-            .disabled(!vm.can_start())
-            .on_press(move |s: &mut S| start(s))
-            .build(k)
-            .key(key);
+            let start = self
+                .on_start_backup
+                .clone()
+                .unwrap_or_else(no_op_unit_tx::<S>);
+            Button::new(label)
+                .variant(ButtonVariant::Submit)
+                .disabled(!vm.can_start())
+                .on_press_tx(move |s: &mut S, tx: &mut Tx| start(s, tx))
+                .build(k)
+        }
+        .key(key);
         row()
             .key("backup-start-row")
             .w_full()

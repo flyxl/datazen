@@ -64,7 +64,7 @@ impl Tool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Life {
+pub(crate) enum Life {
     Opening,
     Open,
     Failed,
@@ -74,13 +74,13 @@ enum Life {
 pub(crate) struct OpenWindow {
     handle: WindowHandle,
     app: AppHandle<AppState>,
-    life: Rc<Cell<Life>>,
+    pub(crate) life: Rc<Cell<Life>>,
     origin: Section,
 }
 
 pub(crate) struct Lifetime {
-    life: Rc<Cell<Life>>,
-    opener: Option<AppHandle<AppState>>,
+    pub(crate) life: Rc<Cell<Life>>,
+    pub(crate) opener: Option<AppHandle<AppState>>,
 }
 
 impl Drop for Lifetime {

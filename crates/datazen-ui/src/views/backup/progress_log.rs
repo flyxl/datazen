@@ -73,7 +73,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, GrowthSpec, ScrollSpec, TextStyle};
+use rune::{col, icon, row, text, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
 use rune_kit::Kit;
 
 use super::progress_log_state::ROW_HEIGHT;
@@ -88,7 +88,7 @@ pub struct ProgressLog<'a, S: 'static> {
     lines: &'a [String],
     copied: bool,
     auto_scroll: bool,
-    on_copy: Option<Rc<dyn Fn(&mut S)>>,
+    on_copy: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
 }
 
 impl<'a, S: 'static> ProgressLog<'a, S> {
@@ -118,8 +118,8 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
     }
 
     /// The copy button's press. The host copies [`super::progress_log_state::copy_text`]
-    /// and arms the feedback timer.
-    pub fn on_copy(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    /// through the `Tx` and arms the feedback timer.
+    pub fn on_copy(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_copy = Some(Rc::new(f));
         self
     }
@@ -134,7 +134,9 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
                 .grow(1.0)
                 .min_h(0.0);
         }
-        let copy = self.on_copy.unwrap_or_else(|| Rc::new(|_: &mut S| {}));
+        let copy = self
+            .on_copy
+            .unwrap_or_else(|| Rc::new(|_: &mut S, _: &mut Tx| {}));
         let label = if self.copied {
             t("backup.logCopied")
         } else {
@@ -189,7 +191,7 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
                             .center_y()
                             .radius(4.0)
                             .hover(k.c.hover)
-                            .on_press(move |state: &mut S| copy(state))
+                            .on_press_tx(move |state: &mut S, tx: &mut Tx| copy(state, tx))
                             .child(icon(&ICON_COPY, 12.0).color(k.c.text_faint))
                             .child(
                                 text(label.to_owned())

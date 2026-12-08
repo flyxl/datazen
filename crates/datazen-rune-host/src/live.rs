@@ -137,6 +137,8 @@ mod live_data_sync;
 mod live_sync;
 #[path = "live_sync_child.rs"]
 mod live_sync_child;
+#[path = "live_backup_window_port.rs"]
+mod live_backup_window_port;
 #[path = "live_migration_profiles.rs"]
 mod live_migration_profiles;
 #[path = "live_reference_preview.rs"]
@@ -1234,7 +1236,7 @@ pub struct LiveAdapter {
     /// The static driver registry, for the job flows' driver resolution.
     registry: Arc<DriverRegistry>,
     /// The export/backup jobs (N11), behind the UI's job vocabulary.
-    host_jobs: crate::jobs::HostJobs,
+    host_jobs: Arc<crate::jobs::HostJobs>,
     /// The data directory exports and backups land under (N11).
     data_dir: PathBuf,
     wapp_review: Mutex<crate::wapp_review::ReviewWorker>,
@@ -1508,7 +1510,7 @@ impl LiveAdapter {
             data_dir,
         );
         let adapter_registry = Arc::clone(&registry);
-        let jobs = crate::jobs::HostJobs::new();
+        let jobs = Arc::new(crate::jobs::HostJobs::new());
         let adapter_data_dir = data_dir.to_path_buf();
         // The use case is stateless over the repository: the adapter and the
         // worker each hold their own service over the one store.
@@ -7434,6 +7436,31 @@ impl DesktopAdapter for LiveAdapter {
 
     fn open_native_transfer_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
         self.open_migration_window_port(live_sync_child::Tool::Transfer)
+    }
+
+    fn open_backup_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
+        let worker = self.jobs.lock().ok()?.clone();
+        if worker.is_closed() {
+            return None;
+        }
+        let profiles = futures_executor::block_on(self.service.list_redacted(&crate::host_connection_scope()))
+            .ok()?
+            .into_iter()
+            .filter(|config| config.database_type == "sqlite")
+            .map(|config| ConnectionProfile {
+                id: config.id,
+                name: config.name,
+                engine: config.database_type,
+                host: None,
+            })
+            .collect();
+        Some(Box::new(live_backup_window_port::BackupPort::new(
+            profiles,
+            self.read_ui_settings().unwrap_or_default(),
+            Arc::clone(&self.service),
+            Arc::clone(&self.registry),
+            Arc::clone(&self.host_jobs),
+        )))
     }
 
     fn supports_native_sql_close(&self) -> bool {
